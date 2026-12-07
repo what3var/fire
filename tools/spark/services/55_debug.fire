@@ -1022,6 +1022,9 @@ namespace Spark.Services {
     /// The main thread stands at its entry once connected (State "debugging"); `Client.Continue()` lets it go.</summary>
     class DebugRun : IPumped {
         public string ForgePath = undefined
+        /// The platform the program runs on (Environment.Platform; the tests set "windows"). The program is the user's: Job.ConsoleProgram (a console
+        /// window of its own, on Windows with the pause of `fire exec` at its end; a program with a window gets none).
+        public string Platform = Environment.Platform
         /// "vm" or "native".
         public string Engine = "vm"
         /// "tcp" or "stdio".
@@ -1060,6 +1063,7 @@ namespace Spark.Services {
         private int killAt = 0
         private List<Diagnostic> diagnostics
         private bool entered = false
+        private Job lastProgram = undefined
 
         construct() {
             this.BuildArguments = new List<string>()
@@ -1095,6 +1099,8 @@ namespace Spark.Services {
         }
         /// The file the build wrote (the .fbc, the program).
         public string Output { get { return this.outputFile } }
+        /// The job of the last program that was started (for the tests); undefined: none yet.
+        public Job LastProgram { get { return this.lastProgram } }
 
         private undefined SetState(string s) {
             this.state = s
@@ -1174,8 +1180,11 @@ namespace Spark.Services {
             }
             var file = r.Output("program")
             if (file == undefined) { file = this.outputFile }
-            if (this.Engine == "native") { this.Launch(file, new List<string>(), undefined) }
-            else { this.Launch(this.Vm(r), r.OutputsOf("library"), file) }
+            if (this.Engine == "native") { this.Launch(file, new List<string>(), undefined, Tools.Subsystem(file) == "gui", Tools.Vm(this.ForgePath)) }
+            else {
+                var vm = this.Vm(r)
+                this.Launch(vm, r.OutputsOf("library"), file, r.Output("subsystem") == "gui", vm)
+            }
         }
 
         private string Vm(BuildResult r) {
@@ -1184,7 +1193,7 @@ namespace Spark.Services {
             return vm
         }
 
-        private undefined Launch(string program, List<string> libraries, string fbc) {
+        private undefined Launch(string program, List<string> libraries, string fbc, bool gui = false, string wrapper = undefined) {
             if (program == undefined) {
                 this.Fail("the VM fire was not found (FIRE_VM, next to forge, PATH).")
                 return
@@ -1215,6 +1224,8 @@ namespace Spark.Services {
             if (this.Transport == "stdio") { spec = this.Client.UseFramed(func (string line) on this => { this.SendFrame(line) }) }
             else { spec = this.Client.Listen() }
             this.program.Variables["FIRE_DEBUG"] = spec
+            this.program.ConsoleProgram(gui, this.Platform, wrapper, IO.Path.GetFileNameWithoutExtension(this.target))
+            this.lastProgram = this.program
             this.program.OnOutput = func (string line) on this => { this.Out(line) }
             this.program.OnError = func (string line) on this => { this.Err(line) }
             if (!this.program.Start()) {
@@ -1255,8 +1266,9 @@ namespace Spark.Services {
 
         private undefined ClientEnded(int code) {
             if (code != undefined && this.exitCode == undefined) { this.exitCode = code }
-            // (the process ends by itself after exited; a terminate that is not answered is killed after a second)
-            if (this.program != undefined && this.killAt == 0) { this.killAt = Clock.Ticks() + 2000 }
+            // (the process ends by itself after exited; a terminate that is not answered is killed after a second - with the pause of `fire exec` the
+            // job ends at the end of the program, the console window waits on its own: a kill only when that report does not come)
+            if (this.program != undefined && this.killAt == 0) { this.killAt = Clock.Ticks() + (this.program.Pauses ? 15000 : 2000) }
         }
 
         private undefined Fail(string why) {
@@ -1289,6 +1301,11 @@ namespace Spark.Services {
             }
             if (this.program != undefined) {
                 this.stopped = true
+                if (this.program.Pauses) {
+                    // (Stop closes the console window too: `fire exec` and the program with it - its job object)
+                    this.program.Kill()
+                    return
+                }
                 if (this.Client.IsConnected) { this.Client.Terminate(1) }
                 if (this.killAt == 0) { this.killAt = Clock.Ticks() + 1000 }
             }

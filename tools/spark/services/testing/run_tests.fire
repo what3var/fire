@@ -121,6 +121,127 @@ class RunTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "the user's console program on Windows: inside `fire exec --pause-at-exit`, its lines, its exit code and a crash reach spark unchanged"]
+    undefined ConsolePause() {
+        // (Platform "windows" on any system: the same `fire exec` - here the pause waits for a line of stdin, which the end of the job closes)
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "hello.fire", "#import \"io\"\nprint(\"Hello\")\nprint(\"args: \" + \",\".Join(Environment.Args))\nIO.Stdio.ErrorLine(\"to stderr\")\nterminate(4)\n")
+        var run = new Spark.Services.RunClient()
+        run.Platform = "windows"
+        var got = new Got()
+        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
+        run.OnError = func (string line) on got => { log.Add("err " + line) }
+        run.OnExit = func (int code) on got => { count = code }
+        Testing.Assert.IsTrue(run.Start(file, ["a b", "c"]))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual("ended", run.State, run.Failure)
+        Testing.Assert.AreEqual(4, run.ExitCode)
+        Testing.Assert.AreEqual(4, got.count)
+        Testing.Assert.AreEqual("out Hello|out args: a b,c|err to stderr", "|".Join(got.log))
+        var job = run.LastProgram
+        Testing.Assert.IsTrue(job.Pauses)
+        Testing.Assert.IsTrue(job.NewConsole)
+        Testing.Assert.IsTrue(!job.Hidden)
+        var line = job.CommandLine()
+        Testing.Assert.AreEqual("exec|--pause-at-exit|--report-exit|--name|hello|--", line[1] + "|" + line[2] + "|" + line[3] + "|" + line[4] + "|" + line[5] + "|" + line[6])
+        Testing.Assert.AreEqual(line[0], line[7], "fire exec runs the VM itself")
+        Testing.Assert.AreEqual("run", line[8])
+        // a crash: 70 and "Fatal error" through `fire exec`
+        var crash = RunTests.Write(dir, "crash.fire", "class R {\n    public static int Deep(int n) { return R.Deep(n + 1) + 1 }\n}\ntry { R.Deep(0) } catch (StackOverflowException e) {\n    R.Deep(0)\n}\n")
+        Testing.Assert.IsTrue(run.Start(crash))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual(70, run.ExitCode)
+        Testing.Assert.IsTrue(run.Crashed)
+        Testing.Assert.AreEqual("at R.Deep (crash.fire:2)", run.Crash.Where)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a program with a window (#noconsole) gets no console window and no pause; elsewhere than Windows no pause either"]
+    undefined GuiProgram() {
+        var dir = FakeServe.Folder()
+        var file = RunTests.Write(dir, "gui.fire", "#noconsole\nprint(\"gui\")\n")
+        var run = new Spark.Services.RunClient()
+        run.Platform = "windows"
+        Testing.Assert.IsTrue(run.Start(file))
+        RunTests.Finish(run)
+        Testing.Assert.AreEqual(0, run.ExitCode, run.Failure)
+        Testing.Assert.IsTrue(!run.LastProgram.Pauses)
+        Testing.Assert.IsTrue(run.LastProgram.Hidden)
+        Testing.Assert.IsTrue(!run.LastProgram.NewConsole)
+        Testing.Assert.AreEqual("run", run.LastProgram.CommandLine()[1])
+        // a console program on Linux/macOS: its lines are in the Output panel, no window to keep open
+        var plain = RunTests.Write(dir, "plain.fire", "print(\"x\")\n")
+        var other = new Spark.Services.RunClient()
+        other.Platform = "linux"
+        Testing.Assert.IsTrue(other.Start(plain))
+        RunTests.Finish(other)
+        Testing.Assert.IsTrue(!other.LastProgram.Pauses)
+        Testing.Assert.IsTrue(other.LastProgram.NewConsole)
+        Testing.Assert.AreEqual("run", other.LastProgram.CommandLine()[1])
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "helpers start hidden: a Job by default, ConsoleProgram only for the user's program"]
+    undefined HelpersHidden() {
+        var job = new Spark.Services.Job("forge", ["build", "x"])
+        Testing.Assert.IsTrue(job.Hidden)
+        Testing.Assert.IsTrue(!job.NewConsole)
+        Testing.Assert.IsTrue(!job.ConsoleProgram(false, "windows", undefined, "x"), "no VM: no pause")
+        Testing.Assert.AreEqual("forge|build|x", "|".Join(job.CommandLine()))
+        Testing.Assert.IsTrue(job.NewConsole)
+        var exe = new Spark.Services.Job("/p/app.exe", ["a"])
+        Testing.Assert.IsTrue(exe.ConsoleProgram(false, "windows", "/d/fire.exe", "app"))
+        Testing.Assert.AreEqual("/d/fire.exe|exec|--pause-at-exit|--report-exit|--name|app|--|/p/app.exe|a", "|".Join(exe.CommandLine()))
+        // the subsystem of a PE header
+        var head = new byte[512]
+        head[0] = 77
+        head[1] = 90
+        head[60] = 128
+        head[128] = 80
+        head[129] = 69
+        head[128 + 24 + 68] = 2
+        Testing.Assert.AreEqual("gui", Spark.Services.Tools.SubsystemOf(head, 512))
+        head[128 + 24 + 68] = 3
+        Testing.Assert.AreEqual("console", Spark.Services.Tools.SubsystemOf(head, 512))
+        head[0] = 127
+        Testing.Assert.IsUndefined(Spark.Services.Tools.SubsystemOf(head, 512))
+        Testing.Assert.IsUndefined(Spark.Services.Tools.Subsystem(Spark.Services.Tools.Vm()), "a Linux program")
+    }
+
+    [Test "fire exec --pause-at-exit: the exit code of the program, then the message, and it waits for a line of stdin"]
+    undefined FireExec() {
+        if (Environment.Platform == "windows") { return }
+        var vm = Spark.Services.Tools.Vm()
+        var options = new ProcessOptions()
+        options.RedirectInput = true
+        options.RedirectOutput = true
+        options.RedirectError = true
+        var p = Process.Start(vm, ["exec", "--pause-at-exit", "--report-exit", "--name", "prog", "--", "sh", "-c", "echo out; exit 70"], options)
+        var out = new IO.TextReader(p.StandardOutput)
+        Testing.Assert.AreEqual("out", out.ReadLine())
+        Testing.Assert.AreEqual(Spark.Services.Job.ExitMark + "70", out.ReadLine())
+        Testing.Assert.AreEqual("", out.ReadLine())
+        Testing.Assert.AreEqual("prog exited with code 70.", out.ReadLine())
+        Testing.Assert.AreEqual("Press Enter to close this window . . .", out.ReadLine())
+        // it waits: no end before the line
+        Sleep(200)
+        Testing.Assert.IsTrue(!p.HasExited)
+        var w = new IO.TextWriter(p.StandardInput)
+        w.WriteLine("")
+        w.Flush()
+        Testing.Assert.IsTrue(p.WaitForExit(10000))
+        Testing.Assert.AreEqual(70, p.ExitCode)
+        var err = new IO.TextReader(p.StandardError)
+        Testing.Assert.IsUndefined(err.ReadLine())
+        p.Close()
+        // without the pause: the code passes through, nothing is written
+        var r = Process.Run(vm, ["exec", "sh", "-c", "exit 3"])
+        Testing.Assert.AreEqual(3, r.ExitCode)
+        Testing.Assert.AreEqual("", r.Output)
+        Testing.Assert.AreEqual(127, Process.Run(vm, ["exec", "no-such-program-here"]).ExitCode)
+        Testing.Assert.AreEqual(2, Process.Run(vm, ["exec"]).ExitCode)
+    }
+
     [Test "a project of a solution runs (its startup project)"]
     undefined Solution() {
         var dir = PlanTests.MakeSolution()

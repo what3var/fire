@@ -672,6 +672,9 @@ namespace SparkApp {
             this.program = new Spark.Services.Job(exe, this.ArgumentsFor(this.nativeTarget))
             this.program.KeepOutput = false
             this.program.Variables["FIRE_STDOUT_LINES"] = "1"
+            // (the user's program: a console window of its own - on Windows with the pause at its end - or none for a program with a window)
+            this.program.ConsoleProgram(Spark.Services.Tools.Subsystem(exe) == "gui", Environment.Platform, Spark.Services.Tools.Vm(this.bench.services.forgePath),
+                                        IO.Path.GetFileNameWithoutExtension(exe))
             this.program.OnOutput = func (string line) on this => { this.ProgramLine(line, false) }
             this.program.OnError = func (string line) on this => { this.ProgramLine(line, true) }
             this.program.OnExit = func (int code) on this => { this.NativeEnded(code) }

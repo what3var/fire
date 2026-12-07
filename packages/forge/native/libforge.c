@@ -669,7 +669,7 @@ static int fwRunTimed(const char* exe, const char* arguments, const char* workDi
     HANDLE outRead = NULL, outWrite = NULL, errRead = NULL, errWrite = NULL;
     char* old[8];
     int i, envCount = 0;
-    DWORD code = 0;
+    DWORD code = 0, creation = 0;
     BOOL ok;
     if (!resolved) return -1;
     fcBufStr(&line, "");
@@ -689,6 +689,17 @@ static int fwRunTimed(const char* exe, const char* arguments, const char* workDi
         si.hStdOutput = outWrite;
         si.hStdError = errWrite;
     }
+    if (GetConsoleWindow() == NULL) {
+        /* forge without a console window of its own (started hidden or detached by an IDE): the compiler, the linker, the VM it runs get none either -
+         * otherwise every one of them would open a console window of its own. Their streams stay forge's (named: they are not those of the new console). */
+        creation |= CREATE_NO_WINDOW;
+        if (!(si.dwFlags & STARTF_USESTDHANDLES)) {
+            si.dwFlags |= STARTF_USESTDHANDLES;
+            si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+            si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+            si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        }
+    }
     AcquireSRWLockExclusive(&fwEnvLock);
     for (envCount = 0; env && env[envCount] && envCount < 8; envCount++) {
         const char* eq = strchr(env[envCount], '=');
@@ -699,7 +710,7 @@ static int fwRunTimed(const char* exe, const char* arguments, const char* workDi
         old[envCount] = had ? _strdup(had) : NULL;
         SetEnvironmentVariableA(name, eq ? eq + 1 : NULL);
     }
-    ok = CreateProcessA(resolved, line.p, NULL, NULL, TRUE, 0, NULL, workDir, &si, &pi);
+    ok = CreateProcessA(resolved, line.p, NULL, NULL, TRUE, creation, NULL, workDir, &si, &pi);
     for (i = 0; i < envCount; i++) {
         const char* eq = strchr(env[i], '=');
         char name[256];
@@ -76791,6 +76802,8 @@ static FrOutcome frBytecode(FcCtx* c, const TcOptions* o, const char* prelude, c
             frLog(fcFmt(c, "%s (%zu bytes)", full, bytes.len));
             fcBufFree(&bytes);
             frOutput("program", full);
+            /* (the subsystem of the program - #noconsole, settings.subsystem: an IDE runs a program with a window without a console window around the VM) */
+            frOutput("subsystem", linked->asmInfo && linked->asmInfo->gui ? "gui" : "console");
             for (i = 0; i < libraries->count; i++) frOutput("library", fcFullPath(c, ".", (const char*)libraries->items[i]));
             fcBufStr(&log, "");
             vm = nvLocate(c, linked->intWidth, linked->floatWidth, &log, &error);

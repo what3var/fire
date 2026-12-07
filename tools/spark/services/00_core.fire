@@ -362,5 +362,36 @@ namespace Spark.Services {
             if (program != undefined && program != "" && IO.Path.GetFileNameWithoutExtension(program) == "fire") { return program }
             return Process.Which("fire")
         }
+
+        /// The subsystem of a Windows program (its PE header): "gui" (a program with a window), "console"; undefined when it is no PE file (a Linux or
+        /// macOS program, a missing file) - for Job.ConsoleProgram.
+        public static string Subsystem(string exe) {
+            try {
+                if (exe == undefined || !IO.File.Exists(exe)) { return undefined }
+                var head = new byte[4096]
+                var s = IO.File.OpenRead(exe)
+                defined int n = 0
+                try {
+                    while (n < 4096) {
+                        var got = s.Read(head, n, 4096 - n)
+                        if (got <= 0) { break }
+                        n = n + got
+                    }
+                } finally { s.Close() }
+                return Tools.SubsystemOf(head, n)
+            } catch (Exception e) { return undefined }
+        }
+
+        /// The subsystem in the first `n` bytes of a PE file (see Subsystem).
+        public static string SubsystemOf(byte head[], defined int n) {
+            if (n < 64 || head[0] != 77 || head[1] != 90) { return undefined }
+            defined int pe = head[60] | (head[61] << 8) | (head[62] << 16) | (head[63] << 24)
+            if (pe < 0 || pe + 24 + 70 > n) { return undefined }
+            if (head[pe] != 80 || head[pe + 1] != 69 || head[pe + 2] != 0 || head[pe + 3] != 0) { return undefined }
+            defined int sub = head[pe + 24 + 68] | (head[pe + 24 + 69] << 8)
+            if (sub == 2) { return "gui" }
+            if (sub == 3) { return "console" }
+            return undefined
+        }
     }
 }

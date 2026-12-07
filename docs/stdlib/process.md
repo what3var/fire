@@ -56,6 +56,8 @@ p.Close()
 | `Environment` | its environment variables as a `Dictionary<string, string>` (default: those of this program, `Environment.Variables`, with what it `Set`) |
 | `RedirectInput`, `RedirectOutput`, `RedirectError` | the pipe becomes a stream of this program (otherwise the process uses the console of this program) |
 | `MergeError` | the standard error goes into the standard output: one stream, in the order it was written |
+| `Hidden` | starts it without a window - a helper (a compiler, git, a server on stdio). Windows: a console program gets no console window (`CREATE_NO_WINDOW`), a program with a window is told to start hidden (`SW_HIDE`); the streams that are not redirected are this program's. POSIX: no effect |
+| `NewConsole` | Windows: a console program gets a console window of its own (`CREATE_NEW_CONSOLE`), also when this program has a console it could share; `Hidden` wins. POSIX: no effect (no terminal window is opened) |
 
 | `Process` | |
 |---|---|
@@ -69,6 +71,21 @@ p.Close()
 
 Reading from a pipe waits until the process writes something or closes the pipe; `ProcessStream.ReadAvailable(buffer, offset, count)` takes only what is
 there (`-1`: nothing yet). Writing waits until the pipe has taken everything.
+
+### Console windows on Windows
+
+A console program started by a program that has no console window of its own (a program with a window, an IDE) would get a new console window from
+Windows - for a helper whose streams are all redirected that is an empty window that pops up and goes. `Process.WindowMode(options)` says what happens:
+
+| `WindowMode` | when | on Windows |
+|---|---|---|
+| `"hidden"` | `Hidden` | no console window, `SW_HIDE` |
+| `"console"` | `NewConsole` | a console window of its own |
+| `"hiddenWithoutConsole"` | neither, but input, output and error are all redirected (`MergeError` counts for the error) - always so for `Process.Run` | no console window when this program has none; otherwise it shares this program's console (as before) |
+| `"inherit"` | the rest | it shares this program's console, or gets a new window when there is none (the default of Windows) |
+
+So `Process.Run` never opens a console window from a program with a window, and a console program that shares a console with its caller (a password
+prompt of git in a terminal) still works there. POSIX processes have no windows: the options change nothing there.
 
 ## The lines as events
 

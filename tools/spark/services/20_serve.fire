@@ -182,6 +182,8 @@ namespace Spark.Services {
             options.RedirectInput = true
             options.RedirectOutput = true
             options.RedirectError = true
+            // (a helper: never a console window - on Windows spark has none to share)
+            options.Hidden = true
             if (this.Environment != undefined) { options.Environment = this.Environment }
             try {
                 this.child = Process.Start(program, args, options)

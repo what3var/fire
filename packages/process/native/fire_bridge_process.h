@@ -41,6 +41,11 @@ extern char** environ;
 enum { FIRE_PROC_NONE = 0, FIRE_PROC_INVALID_ARGUMENT = 1, FIRE_PROC_INVALID_HANDLE = 2, FIRE_PROC_FILE_NOT_FOUND = 3, FIRE_PROC_PERMISSION = 4,
        FIRE_PROC_NOT_SUPPORTED = 5, FIRE_PROC_OTHER = 6, FIRE_PROC_NOT_EXITED = 7, FIRE_PROC_DIRECTORY_NOT_FOUND = 8 };
 enum { FIRE_PROC_REDIRECT_INPUT = 1, FIRE_PROC_REDIRECT_OUTPUT = 2, FIRE_PROC_REDIRECT_ERROR = 4, FIRE_PROC_MERGE_ERROR = 8 };
+/* the window of the process (Process.WindowMode; Windows only - POSIX processes have no window): HIDDEN no console window (CREATE_NO_WINDOW) and SW_HIDE
+ * for a program with a window; NEW_CONSOLE a console window of its own (CREATE_NEW_CONSOLE); HIDDEN_WITHOUT_CONSOLE: CREATE_NO_WINDOW when this program has
+ * no console window (every stream is redirected - an empty console window would only pop up), else it shares this program's console. (16 is
+ * FIRE_PROC_ELEVATED_EXITCODE below.) */
+enum { FIRE_PROC_HIDDEN = 32, FIRE_PROC_NEW_CONSOLE = 64, FIRE_PROC_HIDDEN_WITHOUT_CONSOLE = 128 };
 #define FIRE_PROC_WOULD_BLOCK (-3)
 
 static int64_t fire_proc_fail(int code, const char* message) {
@@ -374,6 +379,7 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
     DWORD noWait = PIPE_READMODE_BYTE | PIPE_NOWAIT;
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
+    DWORD creation = CREATE_UNICODE_ENVIRONMENT;
     FireWText line = {NULL, 0, 0}, block = {NULL, 0, 0};
     wchar_t* dir = NULL;
     char why[160];
@@ -394,8 +400,16 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
     if (ends[4]) { SetHandleInformation(ends[4], HANDLE_FLAG_INHERIT, 0); SetNamedPipeHandleState(ends[4], &noWait, NULL, NULL); }
     ZeroMemory(&si, sizeof si);
     si.cb = sizeof si;
-    if (flags & (FIRE_PROC_REDIRECT_INPUT | FIRE_PROC_REDIRECT_OUTPUT | FIRE_PROC_REDIRECT_ERROR)) {
-        si.dwFlags = STARTF_USESTDHANDLES;
+    if ((flags & FIRE_PROC_HIDDEN_WITHOUT_CONSOLE) && GetConsoleWindow() == NULL) flags |= FIRE_PROC_HIDDEN;
+    if (flags & FIRE_PROC_HIDDEN) {
+        /* no window: a console program gets a console without one, a program with a window starts hidden */
+        creation |= CREATE_NO_WINDOW;
+        si.dwFlags |= STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+    } else if (flags & FIRE_PROC_NEW_CONSOLE) creation |= CREATE_NEW_CONSOLE;
+    if (flags & (FIRE_PROC_REDIRECT_INPUT | FIRE_PROC_REDIRECT_OUTPUT | FIRE_PROC_REDIRECT_ERROR | FIRE_PROC_HIDDEN)) {
+        /* (hidden: the streams that are not redirected are this program's - named, so that they are not those of the console it gets) */
+        si.dwFlags |= STARTF_USESTDHANDLES;
         si.hStdInput = ends[0] ? ends[0] : GetStdHandle(STD_INPUT_HANDLE);
         si.hStdOutput = ends[3] ? ends[3] : GetStdHandle(STD_OUTPUT_HANDLE);
         si.hStdError = (flags & FIRE_PROC_MERGE_ERROR) && ends[3] ? ends[3] : ends[5] ? ends[5] : GetStdHandle(STD_ERROR_HANDLE);
@@ -418,7 +432,7 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
     }
     if (cwd != NULL) dir = fire_proc_wide(cwd);
     ZeroMemory(&pi, sizeof pi);
-    started = line.data != NULL && CreateProcessW(NULL, line.data, NULL, NULL, TRUE, CREATE_UNICODE_ENVIRONMENT, env != NULL ? (LPVOID)block.data : NULL, dir, &si, &pi);
+    started = line.data != NULL && CreateProcessW(NULL, line.data, NULL, NULL, TRUE, creation, env != NULL ? (LPVOID)block.data : NULL, dir, &si, &pi);
     free(line.data); free(block.data); free(dir);
     if (!started) {
         DWORD e = GetLastError();

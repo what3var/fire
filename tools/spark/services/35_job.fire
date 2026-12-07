@@ -25,6 +25,11 @@ namespace Spark.Services {
         public bool MergeError = false
         /// Keep everything it wrote (Output, Error); off for a program that writes much (the lines still reach the handlers).
         public bool KeepOutput = true
+        /// Started without a window (ProcessOptions.Hidden): a helper - forge, the VM as a tool, git, a compiler - never opens a console window, also
+        /// on Windows where spark has none to share. Off for the user's program (ConsoleProgram).
+        public bool Hidden = true
+        /// A console window of its own (ProcessOptions.NewConsole; Windows) - the user's console program (ConsoleProgram).
+        public bool NewConsole = false
         /// The line written to its input to cancel it (undefined: Cancel kills at once), and how long it may take then (ms).
         public string CancelLine = undefined
         int CancelGrace = 10000
@@ -46,6 +51,8 @@ namespace Spark.Services {
         private StringBuilder output
         private StringBuilder error
         private string startError = ""
+        // ConsoleProgram with the pause: `fire exec` reports the end of the program on stdout (ExitMark) and waits for the key on its own
+        private bool reportsExit = false
 
         construct(string program = "", any arguments = undefined) {
             this.Program = program
@@ -83,6 +90,46 @@ namespace Spark.Services {
             }
         }
 
+        /// The line of `fire exec --report-exit` on stdout: the program has ended with the code behind it (native/vm/vm_exec.c).
+        public static string ExitMark { get { return 30.ToChar().ToString() + "fire-exec-exit " } }
+
+        /// Whether the pause of ConsoleProgram is used: `fire exec --pause-at-exit` waits for a key in the console window (OnExit comes at the end of
+        /// the program, not at the key).
+        public bool Pauses { get { return this.reportsExit } }
+
+        private bool released = false
+
+        /// Makes this job the user's program (Run and Debug): `gui` - a program with a window (subsystem gui): no console window at all (Hidden; the VM
+        /// fire.exe is a console program); else a console window of its own (NewConsole) - and on Windows (`platform`) with `wrapper` (the VM fire, which
+        /// has `fire exec`) the program runs inside `fire exec --pause-at-exit --report-exit --name <name>` so that the window shows "<name> exited
+        /// with code N. Press any key to close this window . . ." at its end and stays (as Visual Studio does). The exit code, the output and a crash
+        /// ("Fatal error", 70) reach spark unchanged; OnExit comes when the program ends. Elsewhere the program's lines are in the Output panel and there is
+        /// no window to keep open: no pause. true when the pause is used.
+        public bool ConsoleProgram(bool gui, string platform, string wrapper, string name) {
+            if (gui) {
+                this.Hidden = true
+                this.NewConsole = false
+                return false
+            }
+            this.Hidden = false
+            this.NewConsole = true
+            if (platform != "windows" || wrapper == undefined || wrapper == "") { return false }
+            var a = new List<string>(["exec", "--pause-at-exit", "--report-exit", "--name", name, "--", this.Program])
+            foreach (x in this.Arguments) { a.Add(x) }
+            this.Program = wrapper
+            this.Arguments = take a
+            this.reportsExit = true
+            return true
+        }
+
+        /// The program and its arguments as they will be started (for the tests and the log).
+        public List<string> CommandLine() {
+            var l = new List<string>()
+            l.Add(this.Program)
+            foreach (x in this.Arguments) { l.Add(x) }
+            return l
+        }
+
         /// Starts it. false when it cannot be started (StartError); then OnExit is not called.
         public bool Start() {
             if (this.running) { return true }
@@ -92,6 +139,8 @@ namespace Spark.Services {
             options.RedirectError = !this.MergeError
             options.MergeError = this.MergeError
             options.WorkingDirectory = this.WorkingDirectory
+            options.NewConsole = this.NewConsole
+            options.Hidden = this.Hidden && !this.NewConsole
             if (this.Variables.Count > 0) {
                 var env = new Dictionary<string, string>()
                 foreach (pair in Environment.Variables) { env[pair.Key] = pair.Value }
@@ -113,6 +162,19 @@ namespace Spark.Services {
         }
 
         private undefined Out(string line) {
+            if (this.released) { return }   // (after the end of the program: the text of the pause of `fire exec`)
+            if (this.reportsExit) {
+                var at = line.IndexOf(Job.ExitMark)
+                if (at >= 0) {
+                    // (the program has ended - its last line may lack its line break: the text before the mark; `fire exec` waits for the key in its
+                    // console window on its own, the run is over)
+                    if (at > 0) { this.Out(line.Substring(0, at)) }
+                    this.exitCode = line.Substring(at + Job.ExitMark.Length).Trim().ToInt()
+                    this.exitedFlag = true
+                    this.released = true
+                    return
+                }
+            }
             if (this.KeepOutput) {
                 this.output.Append(line)
                 this.output.Append("\n")
@@ -183,6 +245,10 @@ namespace Spark.Services {
             if (this.exitedFlag) {
                 this.running = false
                 this.finished = true
+                if (this.released) {
+                    // (its last lines: what is still in the pipes)
+                    try { this.child.Pump() } catch (ProcessException e) { }
+                }
                 this.child.Close()
                 if (this.OnExit != undefined) { this.OnExit(this.exitCode) }
                 busy = true

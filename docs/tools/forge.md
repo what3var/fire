@@ -148,7 +148,7 @@ old reader would misread a new report) and shows a line that is no object as a l
 | `background` | `text`, `done`, `total` | work without a build window (installing the standard packages, building the library of graphics and windows); without `text`: it is over. Without the report, `FIRE_PROGRESS_LINES=1` writes it to the error output as `##fire-progress <done> <total> <text>` |
 | `log` | `text` | a line of the build log: a command, what a compiler said, what was built or copied |
 | `diagnostic` | `severity` (`error`, `warning`), `code` (`E4022`, `W204`, [codes](errors.md)), `file` (a path, or null: the file of the build), `line`, `column` (0: unknown), `message`, `project` | an error or warning of the compiler |
-| `output` | `kind` (`program`, `folder` - a toolchain that only writes files -, `package`, `publish` - a publish folder), `path`, `project` | what was written |
+| `output` | `kind` (`program`, `folder` - a toolchain that only writes files -, `package`, `publish` - a publish folder; `forge bytecode` also `library`, `vm` and `subsystem` - its `path` is `console` or `gui`, the subsystem of the program), `path`, `project` | what was written |
 | `project` | `name`, `ok`, `skipped`, `upToDate`, `error` | one project of `--all` or of a publish |
 | `end` | `ok`, `exitCode`, `cancelled`, `summary`, `error` | the last object: the exit code forge ends with, the summary (the program, "Projects: 2 succeeded, ..."), the first error |
 
