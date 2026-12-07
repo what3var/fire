@@ -29,6 +29,8 @@ namespace SparkApp {
         // a window of its own (set by the dialog's constructor; Workbench.ShowDialog makes it) and the window that holds it then
         public bool OwnWindow = false
         public DialogHost windowHost
+        // where that window opens (Window.StartupPosition): centred on the main window
+        public StartupPosition WindowStartup = StartupPosition.ParentCenter
 
         construct(Workbench bench, string title, defined int width, defined int height) : base(0, 0, width, height) {
             this.bench = bench
@@ -197,7 +199,7 @@ namespace SparkApp {
     // The window of a dialog with a window of its own (SparkDialog.OwnWindow): the desktop's usual frame and title bar (the dialog's title; no minimize and
     // maximize), spark's look (dark or light, the font, the acrylic of spark's windows behind it), the dialog fills it - without its own title bar and
     // border. Escape and Enter as in the main window; closing it with the frame cancels. Run shows it modal (Window.Show(true): the main window takes no
-    // input meanwhile) in the middle of the main window; until then - the tests, a script - it only exists, and the dialog is pressed as any other. The
+    // input meanwhile) in the middle of the main window (SparkDialog.WindowStartup: StartupPosition.ParentCenter); until then - the tests, a script - it only exists, and the dialog is pressed as any other. The
     // window leaves the desktop when the DialogHost goes (Workbench.RunDialogWindows drops it right after Run, before the next dialog's window comes).
     class DialogHost {
         public Framebuffer framebuffer
@@ -239,14 +241,10 @@ namespace SparkApp {
             }
             this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.dialog.PreviewKey(this.root, key, mod) }
             this.root.onTick = func () on this => { if (!this.dialog.IsClosed) { this.dialog.Tick() } }
-            // in the middle of the main window (a third from its top), where the desktop says where that is
-            var at = bench.window.Position()
-            if (at[0] != -1 || at[1] != -1) {
-                var main = from.framebuffer
-                var x = at[0] + (main.Width() - this.framebuffer.Width()) / 2
-                var y = at[1] + UI.M.Max(0, (main.Height() - this.framebuffer.Height()) / 3)
-                this.window.SetPosition(x, y)
-            }
+            // where it opens when it is shown: in the middle of the main window (ParentCenter - on the screen where the desktop does not say where the
+            // main window is; Wayland: where the compositor puts it)
+            this.window.Owner = bench.window
+            this.window.StartupPosition = d.WindowStartup
         }
 
         // Shows the window modal until the dialog is closed (a button) or the window (its frame: cancelled).

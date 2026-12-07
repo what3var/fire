@@ -192,6 +192,7 @@ typedef struct FireXlib {
     FireXId (*CursorLibraryLoadCursor)(void*, const char*);
     /* placing the window (optional) */
     int (*MoveWindow)(void*, FireXId, int, int);
+    int (*QueryPointer)(void*, FireXId, FireXId*, FireXId*, int*, int*, int*, int*, unsigned*);
     int (*UngrabPointer)(void*, FireXId);
     int (*DisplayWidth)(void*, int);
     int (*DisplayHeight)(void*, int);
@@ -267,6 +268,7 @@ static FireXlib* fire_dx11_lib(void) {
             x.xrandr = fire_dx11_open2("libXrandr.so.2", "libXrandr.so");
             if (!(fire_dx11_sym(x.xrandr, "XRRGetMonitors", &x.RRGetMonitors) && fire_dx11_sym(x.xrandr, "XRRFreeMonitors", &x.RRFreeMonitors))) x.RRGetMonitors = NULL;
             fire_dx11_sym(l, "XMoveWindow", &x.MoveWindow);
+            fire_dx11_sym(l, "XQueryPointer", &x.QueryPointer);
             fire_dx11_sym(l, "XUngrabPointer", &x.UngrabPointer);
             fire_dx11_sym(l, "XDisplayWidth", &x.DisplayWidth);
             fire_dx11_sym(l, "XDisplayHeight", &x.DisplayHeight);
@@ -828,6 +830,7 @@ typedef struct FireDx11Window {
     int backdrop;
     /* Window.Frameless / TopMost (FIRE_STYLE_*), the position asked for (posSet), the last press of a button (for BeginMove) */
     int style, posSet, posX, posY;
+    int startState;               /* before it opens (Window.StartupPosition): FIRE_WINOP_MAXIMIZE / MINIMIZE - how it is mapped (0: as usual) */
     unsigned long* icon; int iconLongs;
     short* inputShape; int inputCount;   /* Window.ClickThrough: the rectangles that take clicks (XRectangle: x, y, w, h as shorts; inputCount -1: the whole window) */   /* Window.SetIcon: _NET_WM_ICON as it goes to the window (width, height, ARGB) - set again on a window made anew */
     int pressRootX, pressRootY, pressButton;
@@ -1210,6 +1213,17 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
     fire_dx11_applyIcon(w);
     if (w->inputShape != NULL) fire_dx11_applyInputShape(w);
     if (w->posSet && x->MoveWindow != NULL && !(w->fullscreen && w->fsNoWm)) x->MoveWindow(w->d, w->win, w->posX, w->posY);
+    if (w->startState == FIRE_WINOP_MAXIMIZE) {
+        /* (opened maximized, Window.StartupPosition: _NET_WM_STATE on the window before it is mapped - EWMH - the window manager maximizes it as it takes it) */
+        long states[2];
+        states[0] = (long)w->a.netWmStateMaxVert; states[1] = (long)w->a.netWmStateMaxHorz;
+        x->ChangeProperty(w->d, w->win, w->a.netWmState, w->a.atom, 32, 0, (const unsigned char*)states, 2);
+    } else if (w->startState == FIRE_WINOP_MINIMIZE) {
+        /* (opened minimized: WM_HINTS with initial_state IconicState - ICCCM; InputHint and StateHint, input True) */
+        long hints[9] = { 1 | 2, 1, 3, 0, 0, 0, 0, 0, 0 };
+        x->ChangeProperty(w->d, w->win, 35 /* XA_WM_HINTS */, 35 /* XA_WM_HINTS */, 32, 0, (const unsigned char*)hints, 9);
+    }
+    w->startState = 0;
     x->MapWindow(w->d, w->win);
     if (w->posSet && x->MoveWindow != NULL && !(w->fullscreen && w->fsNoWm)) x->MoveWindow(w->d, w->win, w->posX, w->posY);
     fire_dx11_openIM(w);
@@ -1385,16 +1399,12 @@ static int fire_dx11_stateMax(FireDx11Window* w) {
     free(states);
     return hidden ? 2 : (vert && horz) ? 1 : 0;
 }
-/* The monitor the window is on (the one under its centre; else the primary, the first), in screen pixels: XRandR 1.5's monitors, else the whole X screen. */
-static int fire_dx11_monitor(FireDx11Window* w, int* r) {
-    FireXlib* x = w->x;
-    int at[2] = { 0, 0 }, n = 0, i, best = -1, cx, cy;
-    FireXRRMonitor* m;
-    fire_dx11_position(w, at);
-    cx = at[0] + w->winW / 2; cy = at[1] + w->winH / 2;
-    m = x->RRGetMonitors != NULL ? x->RRGetMonitors(w->d, w->root, 1, &n) : NULL;
+/* The monitor at (px, py) (else the primary, the first), in screen pixels: XRandR 1.5's monitors, else the whole X screen. */
+static int fire_dx11_monitorAt(FireXlib* x, void* d, FireXId root, int screen, int px, int py, int* r) {
+    int n = 0, i, best = -1;
+    FireXRRMonitor* m = x->RRGetMonitors != NULL ? x->RRGetMonitors(d, root, 1, &n) : NULL;
     for (i = 0; m != NULL && i < n; i++) {
-        if (cx >= m[i].x && cy >= m[i].y && cx < m[i].x + m[i].width && cy < m[i].y + m[i].height) { best = i; break; }
+        if (px >= m[i].x && py >= m[i].y && px < m[i].x + m[i].width && py < m[i].y + m[i].height) { best = i; break; }
         if (best < 0 || m[i].primary) best = i;
     }
     if (m != NULL && best >= 0 && m[best].width > 0 && m[best].height > 0) {
@@ -1404,8 +1414,46 @@ static int fire_dx11_monitor(FireDx11Window* w, int* r) {
     }
     if (m != NULL) x->RRFreeMonitors(m);
     if (x->DisplayWidth == NULL || x->DisplayHeight == NULL) return 0;
-    r[0] = 0; r[1] = 0; r[2] = x->DisplayWidth(w->d, w->screen); r[3] = x->DisplayHeight(w->d, w->screen);
+    r[0] = 0; r[1] = 0; r[2] = x->DisplayWidth(d, screen); r[3] = x->DisplayHeight(d, screen);
     return r[2] > 0 && r[3] > 0;
+}
+/* The monitor the window is on (the one under its centre; else the primary, the first), in screen pixels. */
+static int fire_dx11_monitor(FireDx11Window* w, int* r) {
+    int at[2] = { 0, 0 };
+    fire_dx11_position(w, at);
+    return fire_dx11_monitorAt(w->x, w->d, w->root, w->screen, at[0] + w->winW / 2, at[1] + w->winH / 2, r);
+}
+/* The work area of the monitor at (px, py): _NET_WORKAREA of the current desktop (the screen without the panels - over all the monitors) cut to that monitor;
+ * without _NET_WORKAREA the monitor itself. */
+static int fire_dx11_workAt(FireXlib* x, void* d, FireXId root, int screen, FireXId atomWork, FireXId atomDesktop, int px, int py, int* r) {
+    FireXId type = 0;
+    size_t n = 0;
+    unsigned char* area;
+    long desktop = 0;
+    int mon[4], have = fire_dx11_monitorAt(x, d, root, screen, px, py, mon), work = 0;
+    {
+        unsigned char* cur = fire_dx11_readProperty(x, d, root, atomDesktop, 0, &type, &n);
+        if (cur != NULL && n >= sizeof(long)) desktop = ((long*)(void*)cur)[0];
+        free(cur);
+    }
+    area = fire_dx11_readProperty(x, d, root, atomWork, 0, &type, &n);
+    if (area != NULL && desktop >= 0 && n >= (size_t)(desktop + 1) * 4 * sizeof(long)) {
+        long* v = (long*)(void*)area + desktop * 4;
+        r[0] = (int)v[0]; r[1] = (int)v[1]; r[2] = (int)v[2]; r[3] = (int)v[3];
+        work = r[2] > 0 && r[3] > 0;
+    }
+    free(area);
+    if (work && have) {
+        /* (the part of the work area on that monitor; none - a work area of another layout: the monitor) */
+        int x0 = r[0] > mon[0] ? r[0] : mon[0], y0 = r[1] > mon[1] ? r[1] : mon[1];
+        int x1 = r[0] + r[2] < mon[0] + mon[2] ? r[0] + r[2] : mon[0] + mon[2], y1 = r[1] + r[3] < mon[1] + mon[3] ? r[1] + r[3] : mon[1] + mon[3];
+        if (x1 > x0 && y1 > y0) { r[0] = x0; r[1] = y0; r[2] = x1 - x0; r[3] = y1 - y0; }
+        else memcpy(r, mon, sizeof mon);
+        return 1;
+    }
+    if (work) return 1;
+    if (have) { memcpy(r, mon, sizeof mon); return 1; }
+    return 0;
 }
 /* A client message to the root for the window manager (EWMH). */
 static void fire_dx11_wmMessage(FireDx11Window* w, FireXId type, long l0, long l1, long l2, long l3, long l4) {
@@ -1594,30 +1642,47 @@ static int fire_dx11_position(FireDx11Window* w, int* r) {
     return 1;
 }
 
-/* _NET_WORKAREA of the current desktop (the screen without the panels); else the whole screen. */
+/* The work area of the monitor of the window (the one under its centre): _NET_WORKAREA of the current desktop cut to it (fire_dx11_workAt). */
 static int fire_dx11_workArea(FireDx11Window* w, int* r) {
-    FireXlib* x = w->x;
-    FireXId type = 0;
-    size_t n = 0;
-    unsigned char* area;
-    long desktop = 0;
+    int at[2] = { 0, 0 };
     if (w->d == NULL) return 0;
-    {
-        unsigned char* cur = fire_dx11_readProperty(x, w->d, w->root, w->a.netCurrentDesktop, 0, &type, &n);
-        if (cur != NULL && n >= sizeof(long)) desktop = ((long*)(void*)cur)[0];
-        free(cur);
-    }
-    area = fire_dx11_readProperty(x, w->d, w->root, w->a.netWorkArea, 0, &type, &n);
-    if (area != NULL && n >= (size_t)(desktop + 1) * 4 * sizeof(long)) {
-        long* v = (long*)(void*)area + desktop * 4;
-        r[0] = (int)v[0]; r[1] = (int)v[1]; r[2] = (int)v[2]; r[3] = (int)v[3];
-        free(area);
-        return r[2] > 0 && r[3] > 0;
-    }
-    free(area);
-    if (x->DisplayWidth == NULL || x->DisplayHeight == NULL) return 0;
-    r[0] = 0; r[1] = 0; r[2] = x->DisplayWidth(w->d, w->screen); r[3] = x->DisplayHeight(w->d, w->screen);
+    fire_dx11_position(w, at);
+    return fire_dx11_workAt(w->x, w->d, w->root, w->screen, w->a.netWorkArea, w->a.netCurrentDesktop, at[0] + w->winW / 2, at[1] + w->winH / 2, r);
+}
+
+/* The size of the window on the screen (its content: the frame is the window manager's). */
+static int fire_dx11_frameSize(FireDx11Window* w, int* r) {
+    if (w->d == NULL || w->win == 0) return 0;
+    r[0] = w->winW; r[1] = w->winH;
     return 1;
+}
+
+/* Before the window is made: where it goes (as fire_dx11_move: moved before and after it is mapped) and how it is mapped (_NET_WM_STATE maximized, WM_HINTS
+ * iconic) - both taken. */
+static int fire_dx11_prepare(FireDx11Window* w, int hasPos, int x0, int y0, int state) {
+    int took = 0;
+    if (hasPos) { w->posSet = 1; w->posX = x0; w->posY = y0; took |= 1; }
+    if (state == FIRE_WINOP_MAXIMIZE || state == FIRE_WINOP_MINIMIZE) { w->startState = state; took |= 2; }
+    return took;
+}
+
+/* The work area of the monitor the mouse is on, on a connection of its own (no window needed - it may not be open yet). */
+static int fire_dx11_pointerWorkArea(int* r) {
+    FireXlib* x = fire_dx11_lib();
+    void* d;
+    FireXId root, rootRet = 0, child = 0;
+    int screen, px = 0, py = 0, wx, wy, ok;
+    unsigned mask;
+    const char* name = getenv("DISPLAY");
+    if (x == NULL || name == NULL || name[0] == 0 || x->QueryPointer == NULL) return 0;
+    d = x->OpenDisplay(NULL);
+    if (d == NULL) return 0;
+    screen = x->DefaultScreen(d);
+    root = x->RootWindow(d, screen);
+    if (!x->QueryPointer(d, root, &rootRet, &child, &px, &py, &wx, &wy, &mask)) { px = 0; py = 0; }
+    ok = fire_dx11_workAt(x, d, root, screen, x->InternAtom(d, "_NET_WORKAREA", 0), x->InternAtom(d, "_NET_CURRENT_DESKTOP", 0), px, py, r);
+    x->CloseDisplay(d);
+    return ok;
 }
 
 static double fire_dx11_scale(FireDx11Window* w) { return w->scale; }

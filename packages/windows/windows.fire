@@ -36,6 +36,7 @@ class Window {
     // waits until the windows are closed). `modal`: waits until this window is closed (or Close is called); meanwhile the other windows of the manager
     // take no input (they go on being shown) and the cycles run here - also when Show(true) is called from an event of another window.
     public undefined Show(bool modal = false) {
+        if (!this.placed) { this.Place() }
         if (this.Manager == undefined) { WindowManager.Default.Attach(this) }
         var manager = this.Manager
         if (!manager.IsRunning) { manager.Start() }
@@ -47,6 +48,7 @@ class Window {
     // event of one of its windows), the window is only shown there; no second loop is started. Neither is one while another manager's loop runs on
     // this thread: then the manager gets a thread of its own (as with Show).
     public undefined Run() {
+        if (!this.placed) { this.Place() }
         if (this.Manager == undefined) { WindowManager.Default.Attach(this) }
         this.Manager.Run()
     }
@@ -75,6 +77,7 @@ class Window {
     // (an event handler or onCycle that throws: the frame is still shown, the exception goes on to the caller - SPEC 8.1.4)
     public bool Cycle() {
         if (this.IsClosed) { return false }
+        if (!this.placed) { this.Place() }
         any open = true
         try {
             open = __GRPHWinPump(this.id)
@@ -91,6 +94,7 @@ class Window {
     // the window whose event opened the modal one, and that is still running.
     public bool Idle() {
         if (this.IsClosed) { return false }
+        if (!this.placed) { this.Place() }
         any open = __GRPHWinPump(this.id)
         __GRPHWinPresent(this.id)
         if (!open) { this.IsClosed = true }
@@ -102,9 +106,118 @@ class Window {
     // but a drawing loop with one tick per pass then takes 256 x 16.7 ms = 4.3 s. Whoever draws a lot and only wants to
     // show now and then calls Tick less often or sets `win.VSync = false` (Tick then returns immediately).
     public bool Tick() {
+        if (!this.placed) { this.Place() }
         any open = __GRPHWinTick(this.id)
         if (!open) { this.IsClosed = true }
         return open
+    }
+
+    // ---- where the window opens (StartupPosition) ----
+
+    // (0: Default - inside the class the name StartupPosition is the property, so its instance code names no member of the enum: Place is static)
+    StartupPosition startupPosition = 0!StartupPosition
+    // (Place ran: the window was shown once)
+    bool placed = false
+
+    /// <summary>How the window comes onto the screen when it is first shown (Show, Run, Tick): Default - where the desktop puts it; ParentCenter - centred
+    /// on its Owner (without one, or where the desktop does not say where the owner is: as ScreenCenter); ScreenCenter - centred in the work area (without
+    /// the task bar and panels) of the monitor the owner is on, else of the one the mouse is on; Minimized, Maximized. Set it before the window is shown -
+    /// later it changes nothing. A window kept inside the work area: its top left corner where it is larger. Wayland does not let a program place its
+    /// windows: ParentCenter and ScreenCenter are Default there (the compositor places it). docs/ui/windows.md, "Where a window opens".</summary>
+    public StartupPosition StartupPosition {
+        get { return this.startupPosition }
+        set { this.startupPosition = value }
+    }
+
+    /// <summary>The window this one belongs to - the main window of a dialog: StartupPosition.ParentCenter centres on it (the window is only looked at,
+    /// it is not kept open or closed by this one).</summary>
+    public Window Owner
+
+    /// <summary>The size of the window on the screen [width, height] in screen pixels: with the frame of the desktop where it says it (Windows, macOS; X11
+    /// the content), before the window opens the size it opens with; [-1, -1] while it is not known (a window on a manager's thread answers after its next
+    /// cycle; Wayland does not say).</summary>
+    public int[] Size() {
+        int size[] = new int[2]
+        size[0] = __GRPHWinPosition(this.id, 2)
+        size[1] = __GRPHWinPosition(this.id, 3)
+        return size
+    }
+
+    /// <summary>The work area [x, y, width, height] (screen pixels, without the task bar and panels) of the monitor the mouse is on - known also before the
+    /// window opens; [-1, -1, -1, -1] where the desktop does not say (Wayland, the browser).</summary>
+    public int[] PointerWorkArea() {
+        int area[] = new int[4]
+        for (var i = 0; i < 4; i++) { area[i] = __GRPHWinWorkArea(this.id, 4 + i) }
+        return area
+    }
+
+    /// <summary>Where a window of `width` x `height` screen pixels opens for `position`: its top left corner [x, y] - or undefined, the desktop decides
+    /// (Default, Minimized, Maximized, or nothing known to centre on). `owner`: [x, y, width, height] of the owner window (undefined: none, or not known);
+    /// `work`: the work area [x, y, width, height] of the monitor to centre on and to stay inside (undefined: not known). ParentCenter centres on the owner -
+    /// without one as ScreenCenter -, ScreenCenter on the work area; the result is moved into the work area (a window larger than it: its top left corner).
+    /// (No display needed: Window.Place asks the desktop for the rectangles and takes the answer to SetPosition.)</summary>
+    public static any StartupPlacement(StartupPosition position, defined int width, defined int height, any owner, any work) {
+        if (position != StartupPosition.ParentCenter && position != StartupPosition.ScreenCenter) { return undefined }
+        bool hasWork = work != undefined && work.length >= 4 && work[2] > 0 && work[3] > 0
+        bool hasOwner = owner != undefined && owner.length >= 4 && owner[2] > 0 && owner[3] > 0
+        defined int x = 0
+        defined int y = 0
+        if (position == StartupPosition.ParentCenter && hasOwner) {
+            x = owner[0] + (owner[2] - width) / 2
+            y = owner[1] + (owner[3] - height) / 2
+        } else if (hasWork) {
+            x = work[0] + (work[2] - width) / 2
+            y = work[1] + (work[3] - height) / 2
+        } else {
+            return undefined
+        }
+        if (hasWork) {
+            if (x + width > work[0] + work[2]) { x = work[0] + work[2] - width }
+            if (y + height > work[1] + work[3]) { y = work[1] + work[3] - height }
+            if (x < work[0]) { x = work[0] }
+            if (y < work[1]) { y = work[1] }
+        }
+        int at[] = new int[2]
+        at[0] = x
+        at[1] = y
+        return at
+    }
+
+    // The first show: StartupPosition - the place from the owner and the monitors (StartupPlacement), handed to the display before the window opens
+    // (SetPosition; Minimize/Maximize - the display opens it so where it can).
+    undefined Place() { Window.PlaceFirst(this) }
+
+    static undefined PlaceFirst(Window w) {
+        w.placed = true
+        var mode = w.startupPosition
+        if (mode == StartupPosition.Default) { return }
+        if (mode == StartupPosition.Minimized) {
+            w.Minimize()
+            return
+        }
+        if (mode == StartupPosition.Maximized) {
+            w.Maximize()
+            return
+        }
+        any ownerRect = undefined
+        any work = undefined
+        var o = w.Owner
+        if (o != undefined && o is alive && !o.IsClosed) {
+            if (mode == StartupPosition.ParentCenter) {
+                var at = o.Position()
+                var size = o.Size()
+                if ((at[0] != -1 || at[1] != -1) && size[0] > 0 && size[1] > 0) { ownerRect = [at[0], at[1], size[0], size[1]] }
+            }
+            var area = o.WorkArea()
+            if (area[2] > 0 && area[3] > 0) { work = area }
+        }
+        if (work == undefined) {
+            var pointer = w.PointerWorkArea()
+            if (pointer[2] > 0 && pointer[3] > 0) { work = pointer }
+        }
+        var own = w.Size()
+        any to = Window.StartupPlacement(mode, own[0], own[1], ownerRect, work)
+        if (to != undefined) { w.SetPosition(to[0], to[1]) }
     }
 
     string title = ""
@@ -731,6 +844,16 @@ enum EventType
     DropText = 41,
     DragHover = 42,
     DragLeave = 43
+}
+
+// How a window comes onto the screen when it is first shown (Window.StartupPosition).
+enum StartupPosition
+{
+    Default = 0,
+    ParentCenter = 1,
+    ScreenCenter = 2,
+    Minimized = 3,
+    Maximized = 4
 }
 
 // What the desktop shows behind a window (Window.Backdrop).

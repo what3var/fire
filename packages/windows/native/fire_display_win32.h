@@ -145,6 +145,7 @@ typedef struct FireDw32Window {
     int fsSizeW, fsSizeH;  /* a size the program asked for in full screen (0: none) - given afterwards */
     int caption[FIRE_CAPTION_MAX * 5], captionCount;   /* Window.SetTitleBarAreas (FIRE_STYLE_CUSTOMCAPTION): kind, x, y, w, h in framebuffer pixels */
     int fbW, fbH;          /* the size of the last frame (the framebuffer: the areas of the title bar are in its pixels) */
+    int startPos, startX, startY, startState;   /* before it opens (Window.StartupPosition): where its frame goes (startPos 0: where Windows puts it) and how it shows */
 } FireDw32Window;
 
 /* The window style for w->style: a popup without frame and title bar, or the usual window - also for a title bar of the program's own (CUSTOMCAPTION: the
@@ -765,7 +766,7 @@ static void fire_dw32_toGdi(FireDw32Window* w) {
 
 static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int height, int vsync) {
     FireW32* lib = fire_dw32_lib();
-    int ow, oh, dcomp;
+    int ow, oh, dcomp, x, y;
     if (width <= 0 || height <= 0) return 0;
     fire_display_queueInit(&w->queue);
     w->vsync = vsync;
@@ -775,11 +776,14 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
     fire_dw32_outer(w, width, height, &ow, &oh);
     /* (DirectComposition: decided before the window is made - its style depends on it) */
     dcomp = fire_dcomp_available();
-    if (!fire_dw32_create(w, dcomp ? 0x00200000u /* WS_EX_NOREDIRECTIONBITMAP */ : 0, CW_USEDEFAULT, CW_USEDEFAULT, ow, oh)) return 0;
+    /* (where it goes: the place asked for before it opened - Window.StartupPosition -, else where Windows puts it) */
+    x = w->startPos ? w->startX : CW_USEDEFAULT;
+    y = w->startPos ? w->startY : CW_USEDEFAULT;
+    if (!fire_dw32_create(w, dcomp ? 0x00200000u /* WS_EX_NOREDIRECTIONBITMAP */ : 0, x, y, ow, oh)) return 0;
     if (dcomp && !fire_dcomp_open(&w->dc, w->hwnd)) {
         /* (a window without a bitmap of GDI shows nothing without DirectComposition: made anew without) */
         fire_dw32_destroy(w);
-        if (!fire_dw32_create(w, 0, CW_USEDEFAULT, CW_USEDEFAULT, ow, oh)) return 0;
+        if (!fire_dw32_create(w, 0, x, y, ow, oh)) return 0;
     }
     /* the client area at the asked size on the window's own screen (its scale may differ from the primary one's) */
     if (lib->GetDpiForWindow != NULL) {
@@ -789,7 +793,7 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
         SetWindowPos(w->hwnd, NULL, 0, 0, ow, oh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     w->winW = width; w->winH = height;
-    ShowWindow(w->hwnd, SW_SHOW);
+    ShowWindow(w->hwnd, w->startState == FIRE_WINOP_MAXIMIZE ? SW_SHOWMAXIMIZED : w->startState == FIRE_WINOP_MINIMIZE ? SW_SHOWMINIMIZED : SW_SHOW);
     UpdateWindow(w->hwnd);
 #ifdef FIRE_DISPLAY_HAS_SELFTEST
     fire_display_selftest(&w->queue, width, height);
@@ -1076,6 +1080,35 @@ static int fire_dw32_position(FireDw32Window* w, int* r) {
     RECT rc;
     if (w->hwnd == NULL || !GetWindowRect(w->hwnd, &rc)) return 0;
     r[0] = rc.left; r[1] = rc.top;
+    return 1;
+}
+
+/* The outer size of the window (its frame with Windows' invisible borders, as GetWindowRect and SetPosition count). */
+static int fire_dw32_frameSize(FireDw32Window* w, int* r) {
+    RECT rc;
+    if (w->hwnd == NULL || !GetWindowRect(w->hwnd, &rc)) return 0;
+    r[0] = rc.right - rc.left; r[1] = rc.bottom - rc.top;
+    return 1;
+}
+
+/* Before the window opens: where its frame goes and how it shows (ShowWindow with SW_SHOWMAXIMIZED / SW_SHOWMINIMIZED) - both taken. */
+static int fire_dw32_prepare(FireDw32Window* w, int hasPos, int x, int y, int state) {
+    int took = 0;
+    if (hasPos) { w->startPos = 1; w->startX = x; w->startY = y; took |= 1; }
+    if (state == FIRE_WINOP_MAXIMIZE || state == FIRE_WINOP_MINIMIZE) { w->startState = state; took |= 2; }
+    return took;
+}
+
+/* The work area of the monitor the mouse is on (MonitorFromPoint: no window needed). */
+static int fire_dw32_pointerWorkArea(int* r) {
+    MONITORINFO mi;
+    POINT p;
+    HMONITOR m;
+    if (!GetCursorPos(&p)) return 0;
+    m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+    mi.cbSize = sizeof mi;
+    if (m == NULL || !GetMonitorInfoW(m, &mi)) return 0;
+    r[0] = mi.rcWork.left; r[1] = mi.rcWork.top; r[2] = mi.rcWork.right - mi.rcWork.left; r[3] = mi.rcWork.bottom - mi.rcWork.top;
     return 1;
 }
 

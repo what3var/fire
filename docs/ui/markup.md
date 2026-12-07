@@ -115,6 +115,7 @@ The attributes `UIRoot.Name` of `<Window>` set a property of its `UI.Root` (the 
 | attribute | value | the same in code |
 |---|---|---|
 | `UIRoot.WindowBackdrop` | `None`, `Mica`, `Acrylic`, `Blur`, `Transparent` - the material of the desktop behind the window ([windows](windows.md)) | `window.UIRoot.WindowBackdrop = Backdrop.Acrylic` |
+| `UIRoot.StartupPosition` | `Default`, `ParentCenter`, `ScreenCenter`, `Minimized`, `Maximized` - where the window opens ([windows](windows.md#where-a-window-opens)) | `window.UIRoot.StartupPosition = StartupPosition.ScreenCenter` |
 | `UIRoot.WindowBackground` | a colour (`#RRGGBB`, `{Expr ...}` for a brush): what fills the window behind the interface | `window.UIRoot.WindowBackground = new SolidBrush(...)` |
 | `UIRoot.Dark` | `true`/`false`: the dark look, whatever the system says | `window.UIRoot.Dark = true` |
 | `UIRoot.Accent` | the accent colour as a number (`0x8854D0`) | `window.UIRoot.Accent = 0x8854D0` |

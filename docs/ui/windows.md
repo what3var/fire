@@ -135,6 +135,41 @@ The program can size the window itself: `ui.SetSize(width, height)` (logical pix
 interface out anew - for a window that is as big as what it shows (the assistant's bubble grows with its text; with `window.Position()` and `SetPosition` its
 bottom stays where it was).
 
+## Where a window opens
+
+`window.StartupPosition` (also `ui.StartupPosition` on the root, and `UIRoot.StartupPosition="..."` on `<Window>` in the markup) says how a window comes onto
+the screen when it is first shown (`Show`, `Run`, `Tick`):
+
+| value | the window opens |
+|---|---|
+| `StartupPosition.Default` | where the desktop puts it (the default) |
+| `StartupPosition.ParentCenter` | centred on `window.Owner` - without an owner, or where the desktop does not say where it is, as `ScreenCenter` |
+| `StartupPosition.ScreenCenter` | centred in the work area (without the task bar and panels) of the monitor the owner is on - without an owner the one the mouse is on |
+| `StartupPosition.Minimized` | minimized |
+| `StartupPosition.Maximized` | maximized |
+
+```fire
+var dialog = new Window(new Framebuffer(480, 300), "Options")
+dialog.Owner = mainWindow
+dialog.StartupPosition = StartupPosition.ParentCenter
+dialog.Show(true)
+```
+
+Set it before the window is shown; later it changes nothing (`SetPosition`, `Maximize` move it then). A centred window is kept inside the work area: one larger
+than it opens at its top left corner. `window.Owner` is only looked at - the owner is not kept open or closed by the dialog. The place is computed by
+`Window.StartupPlacement(position, width, height, ownerRect, workArea)` - a function without a display, which the tests of `ui` check - from what the
+desktop says: `owner.Position()` and `owner.Size()`, `owner.WorkArea()` (the monitor the owner is on) or `window.PointerWorkArea()` (the monitor the mouse
+is on - asked also before the window opens). The display takes the place (and the minimized or maximized state) before it shows the window, so it does not
+jump after it appeared: Windows creates the window there (`SW_SHOWMAXIMIZED`/`SW_SHOWMINIMIZED`), X11 moves it before it is mapped (`_NET_WM_STATE`
+maximized and `WM_HINTS` iconic on the window before the window manager takes it), macOS sets its frame instead of centring it.
+
+**Wayland** does not let a program place its windows and does not say where they are: `ParentCenter` and `ScreenCenter` are `Default` there - the
+compositor places the window (GNOME and KDE put a new window in the middle of the screen or where there is room); `Maximized` comes with its first
+configure, `Minimized` is asked of the compositor (which may ignore it before the window is shown). A window on the thread of a manager that was started
+(`Show` without `Run`) learns the owner's place only after a cycle: until then `ParentCenter` centres on the screen.
+
+spark's dialogs in windows of their own (the welcome dialog, the assistant of the first start) open `ParentCenter` over the main window.
+
 ## A title bar of your own
 
 `window.Frameless = true` takes away the frame and title bar of the desktop; the program draws its own. `UI.TitleBar` is such a bar (in markup

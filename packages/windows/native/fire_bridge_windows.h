@@ -70,6 +70,7 @@ typedef struct FireWinShared {
     int winOpReq, winState;       /* Window.Minimize/Maximize/Restore/BeginResize (FIRE_WINOP_*; -1: nothing new), and the state the display said last (1 maximized, 2 minimized) */
     int workReq, work[4], workKnown;   /* Window.WorkArea: asked for, and the answer (x, y, w, h of the desktop without its panels) */
     int posWatch, pos[2], posKnown;    /* Window.Position: asked for once (then followed every cycle), and where the window is */
+    int size[2], sizeKnown;            /* Window.Size: the size of the window on the screen (followed with Position) */
     uint32_t* iconReq; int iconW, iconH, iconSet;   /* Window.SetIcon: the picture asked for (RGBA, a copy; NULL with iconSet: none) */
     int clickThrough, shapeReset;   /* Window.ClickThrough: clicks go through the transparent pixels (the shape follows every frame); switched off: the whole window again */
     int* shape; int shapeCount, shapeCap, shapeW, shapeH;   /* the shape the window has now: rectangles x, y, w, h of the pixels that are not transparent */
@@ -532,7 +533,10 @@ static void fire_winb_applyRequests(FireWinShared* s) {
     if (s->winOpReq >= 0) { fire_display_windowOp(&s->display, s->winOpReq); s->winOpReq = -1; }
     s->winState = fire_display_windowOp(&s->display, FIRE_WINOP_STATE);
     if (s->workReq) { s->workKnown = fire_display_workArea(&s->display, s->work); s->workReq = 0; }
-    if (s->posWatch) s->posKnown = fire_display_position(&s->display, s->pos);
+    if (s->posWatch) {
+        s->posKnown = fire_display_position(&s->display, s->pos);
+        s->sizeKnown = fire_display_frameSize(&s->display, s->size);
+    }
     if (s->shapeReset) {
         fire_display_setInputShape(&s->display, NULL, -1, 0, 0);
         s->shapeReset = 0; s->shapeCount = -1;
@@ -563,6 +567,16 @@ static void fire_winb_reportOpenFailure(const FireWinShared* s) {
 static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
     if (s->opened) return !s->failed;
     s->opened = 1;
+#ifdef FIRE_DISPLAY_PLACEMENT
+    /* what was asked before the window opened - SetPosition, Minimize, Maximize (Window.StartupPosition) - is where and how it opens, where the display can:
+     * no jump after it showed (what it does not take comes after the opening, as before) */
+    if (s->moveReq || s->winOpReq == FIRE_WINOP_MINIMIZE || s->winOpReq == FIRE_WINOP_MAXIMIZE) {
+        int state = s->winOpReq == FIRE_WINOP_MINIMIZE || s->winOpReq == FIRE_WINOP_MAXIMIZE ? s->winOpReq : 0;
+        int took = fire_display_prepare(&s->display, s->moveReq, s->moveX, s->moveY, state);
+        if (took & 1) s->moveReq = 0;
+        if (took & 2) s->winOpReq = -1;
+    }
+#endif
     if (!fire_display_open(&s->display, s->title, s->width, s->height, vsync)) { s->failed = 1; fire_winb_reportOpenFailure(s); }
     else fire_winb_applyRequests(s);
     return !s->failed;
@@ -1689,11 +1703,19 @@ static Value fire_win_WinWindowOp(Value id, Value op) {
     return Int(v);
 }
 /* Window.WorkArea(): part `i` (0 x, 1 y, 2 width, 3 height) of the desktop without its panels and task bars, in screen pixels; -1 while it is not known (a managed
- * window answers with its next cycle). */
+ * window answers with its next cycle). Window.PointerWorkArea(): `i` 4..7, the same of the monitor the mouse is on. */
 static Value fire_win_WinWorkArea(Value id, Value i) {
     FireWinState* w = fire_winb_windowOf(id);
     FireWinShared* s = w->sh;
     int threaded = fire_winb_threaded(w), v = -1, k = (int)i.i;
+    if (k >= 4 && k < 8) {
+        /* (4..7: the work area of the monitor under the mouse - asked of the desktop now, without the window: it may not be open yet) */
+#ifdef FIRE_DISPLAY_PLACEMENT
+        int r[4];
+        if (fire_display_pointerWorkArea(r)) v = r[k - 4];
+#endif
+        return Int(v);
+    }
     if (threaded) fire_winb_lock(&s->m);
     if (k == 0) {
         s->workReq = 1;
@@ -1704,20 +1726,28 @@ static Value fire_win_WinWorkArea(Value id, Value i) {
     return Int(v);
 }
 /* Window.Position(): part `i` (0 x, 1 y) of the top left corner of the window on the screen; -1 while it is not known (from the first call on, a managed window
- * says it with every cycle; Wayland never). */
+ * says it with every cycle; Wayland never). Window.Size(): part `i` 2 (width) or 3 (height) of the window on the screen - before it opens the size it opens
+ * with (the display's answer: with the frame where it says it). */
 static Value fire_win_WinPosition(Value id, Value i) {
     FireWinState* w = fire_winb_windowOf(id);
     FireWinShared* s = w->sh;
     int threaded = fire_winb_threaded(w), v = -1, k = (int)i.i;
     if (threaded) fire_winb_lock(&s->m);
-    if (!s->posWatch) {
-        s->posWatch = 1;
-        if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
-    }
+    if (!s->opened && (k == 2 || k == 3)) v = k == 2 ? s->width : s->height;
+    else {
+        if (!s->posWatch) {
+            s->posWatch = 1;
+            if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+        }
 #ifdef FIRE_DISPLAY_PLACEMENT
-    else if (!threaded && s->opened && !s->failed) s->posKnown = fire_display_position(&s->display, s->pos);
+        else if (!threaded && s->opened && !s->failed) {
+            s->posKnown = fire_display_position(&s->display, s->pos);
+            s->sizeKnown = fire_display_frameSize(&s->display, s->size);
+        }
 #endif
-    if (s->posKnown && k >= 0 && k < 2) v = s->pos[k];
+        if (s->posKnown && k >= 0 && k < 2) v = s->pos[k];
+        if (s->sizeKnown && (k == 2 || k == 3)) v = s->size[k - 2];
+    }
     if (threaded) fire_winb_unlock(&s->m);
     return Int(v);
 }

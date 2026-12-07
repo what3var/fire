@@ -543,6 +543,7 @@ namespace fire.UI.Markup
         public static readonly IReadOnlyList<PropertyDef> RootProperties = new PropertyDef[]
         {
             new PropertyDef(RootPrefix + "WindowBackdrop", PropertyKind.Enum, "WindowBackdrop") { EnumType = "Backdrop", Choices = new[] { "None", "Mica", "Acrylic", "Blur", "Transparent" } },
+            new PropertyDef(RootPrefix + "StartupPosition", PropertyKind.Enum, "StartupPosition") { EnumType = "StartupPosition", Choices = new[] { "Default", "ParentCenter", "ScreenCenter", "Minimized", "Maximized" } },
             new(RootPrefix + "WindowBackground", PropertyKind.Color, "WindowBackground"),
             new(RootPrefix + "Dark", PropertyKind.Bool, "Dark"),
             new(RootPrefix + "Accent", PropertyKind.Int, "Accent"),

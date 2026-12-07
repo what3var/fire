@@ -1,0 +1,122 @@
+// Where a window opens (Window.StartupPosition, UI.Root.StartupPosition, UIRoot.StartupPosition in the markup - MarkupStartup.fxml): the property, the
+// markup and the place from the rectangles of the owner and of the work area (Window.StartupPlacement - no display needed).
+#import "testing"
+#include "MarkupStartup.fxml"
+
+class StartupWindow : MarkupStartupBase {
+}
+
+class StartupTests {
+    [Test]
+    undefined PropertyOfWindowAndRoot() {
+        var fb = new Framebuffer(200, 100)
+        var w = new Window(fb, "startup")
+        Testing.Assert.IsTrue(w.StartupPosition == StartupPosition.Default)
+        w.StartupPosition = StartupPosition.Maximized
+        Testing.Assert.IsTrue(w.StartupPosition == StartupPosition.Maximized)
+        var root = new UI.Root(fb, w, false)
+        Testing.Assert.IsTrue(root.StartupPosition == StartupPosition.Maximized)
+        root.StartupPosition = StartupPosition.ParentCenter
+        Testing.Assert.IsTrue(w.StartupPosition == StartupPosition.ParentCenter)
+        // (a root without a window keeps it)
+        var alone = new UI.Root(new Framebuffer(50, 50), systemScale: false)
+        alone.StartupPosition = StartupPosition.ScreenCenter
+        Testing.Assert.IsTrue(alone.StartupPosition == StartupPosition.ScreenCenter)
+        // the owner is only looked at
+        var owner = new Window(new Framebuffer(400, 300), "owner")
+        w.Owner = owner
+        Testing.Assert.IsTrue(w.Owner == owner)
+    }
+
+    [Test]
+    undefined FromTheMarkup() {
+        var w = new StartupWindow()
+        Testing.Assert.IsTrue(w.UIRoot.StartupPosition == StartupPosition.ScreenCenter)
+        Testing.Assert.IsTrue(w.window.StartupPosition == StartupPosition.ScreenCenter)
+    }
+
+    [Test]
+    undefined CentredOnTheOwner() {
+        // the owner at (100, 50), 800 x 600; the window 400 x 300 in its middle
+        any at = Window.StartupPlacement(StartupPosition.ParentCenter, 400, 300, [100, 50, 800, 600], [0, 0, 1920, 1040])
+        Testing.Assert.AreEqual(300, at[0])
+        Testing.Assert.AreEqual(200, at[1])
+        // an odd difference: rounded down
+        at = Window.StartupPlacement(StartupPosition.ParentCenter, 401, 301, [0, 0, 800, 600], undefined)
+        Testing.Assert.AreEqual(199, at[0])
+        Testing.Assert.AreEqual(149, at[1])
+        // a monitor on the left of the primary one (negative coordinates)
+        at = Window.StartupPlacement(StartupPosition.ParentCenter, 200, 100, [-1600, 100, 1000, 700], [-1920, 0, 1920, 1040])
+        Testing.Assert.AreEqual(-1200, at[0])
+        Testing.Assert.AreEqual(400, at[1])
+    }
+
+    [Test]
+    undefined KeptInsideTheWorkArea() {
+        var work = [0, 0, 1920, 1040]
+        // an owner near the right and the bottom edge: the window stays on the screen
+        any at = Window.StartupPlacement(StartupPosition.ParentCenter, 600, 400, [1700, 900, 300, 200], work)
+        Testing.Assert.AreEqual(1320, at[0])
+        Testing.Assert.AreEqual(640, at[1])
+        // an owner over the top left corner
+        at = Window.StartupPlacement(StartupPosition.ParentCenter, 600, 400, [-200, -100, 300, 200], work)
+        Testing.Assert.AreEqual(0, at[0])
+        Testing.Assert.AreEqual(0, at[1])
+        // larger than the work area: its top left corner
+        at = Window.StartupPlacement(StartupPosition.ScreenCenter, 2500, 1200, undefined, [0, 30, 1920, 1010])
+        Testing.Assert.AreEqual(0, at[0])
+        Testing.Assert.AreEqual(30, at[1])
+    }
+
+    [Test]
+    undefined CentredOnTheScreen() {
+        // the work area of a second monitor without its task bar at the top
+        any at = Window.StartupPlacement(StartupPosition.ScreenCenter, 800, 600, [0, 0, 100, 100], [1920, 40, 2560, 1400])
+        Testing.Assert.AreEqual(2800, at[0])
+        Testing.Assert.AreEqual(440, at[1])
+        // ParentCenter without an owner (or one the desktop does not say where it is): as ScreenCenter
+        at = Window.StartupPlacement(StartupPosition.ParentCenter, 800, 600, undefined, [0, 0, 1920, 1080])
+        Testing.Assert.AreEqual(560, at[0])
+        Testing.Assert.AreEqual(240, at[1])
+        at = Window.StartupPlacement(StartupPosition.ParentCenter, 800, 600, [10, 10, 0, 0], [0, 0, 1920, 1080])
+        Testing.Assert.AreEqual(560, at[0])
+    }
+
+    [Test]
+    undefined TheDesktopDecides() {
+        var work = [0, 0, 1920, 1080]
+        Testing.Assert.IsUndefined(Window.StartupPlacement(StartupPosition.Default, 800, 600, [0, 0, 1000, 800], work))
+        Testing.Assert.IsUndefined(Window.StartupPlacement(StartupPosition.Minimized, 800, 600, [0, 0, 1000, 800], work))
+        Testing.Assert.IsUndefined(Window.StartupPlacement(StartupPosition.Maximized, 800, 600, [0, 0, 1000, 800], work))
+        // nothing known (Wayland: neither the owner nor the monitors)
+        Testing.Assert.IsUndefined(Window.StartupPlacement(StartupPosition.ScreenCenter, 800, 600, undefined, undefined))
+        Testing.Assert.IsUndefined(Window.StartupPlacement(StartupPosition.ParentCenter, 800, 600, undefined, [0, 0, -1, -1]))
+    }
+
+    [Test]
+    undefined PlacedWhenShown() {
+        // (with FIRE_DISPLAY=headless - the screen of the headless display is the work area, the position it is given is noted; the display of the test
+        // process is chosen with its first window, so elsewhere only what every display says is checked)
+        var headless = Environment.Get("FIRE_DISPLAY") == "headless"
+        var w = new Window(new Framebuffer(300, 200), "centred")
+        w.StartupPosition = StartupPosition.ScreenCenter
+        var size = w.Size()
+        Testing.Assert.AreEqual(300, size[0])
+        Testing.Assert.AreEqual(200, size[1])
+        var work = w.PointerWorkArea()
+        var opened = w.Tick()
+        if (headless) { Testing.Assert.IsTrue(work[2] > 0) }
+        if (opened && headless) {
+            any want = Window.StartupPlacement(StartupPosition.ScreenCenter, 300, 200, undefined, work)
+            var at = w.Position()
+            Testing.Assert.AreEqual(want[0], at[0])
+            Testing.Assert.AreEqual(want[1], at[1])
+        }
+        w.Close()
+        // Maximized: the display opens it so (headless: the state)
+        var m = new Window(new Framebuffer(300, 200), "maximized")
+        m.StartupPosition = StartupPosition.Maximized
+        if (m.Tick() && headless) { Testing.Assert.IsTrue(m.IsMaximized) }
+        m.Close()
+    }
+}
