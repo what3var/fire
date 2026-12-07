@@ -158,6 +158,22 @@ class ClusterCaretTests {
     }
 }
 
+// The edit menu of a text control calls its edit methods through `any` (UI.Texts.EditMenu): they are public.
+class EditMenuTests {
+    [Test]
+    undefined CopyFromTheMenu() {
+        foreach (control in [new UI.TextBox("hello"), new UI.TextArea("hello")]) {
+            control.SelectAll()
+            Clipboard.SetText("before")
+            var holder = UI.Texts.EditMenu(control, false, true, false, false)
+            // the rows: Undo, Redo, -, Cut, Copy, Paste, -, Select all
+            UI.MenuItem row = holder.items[4]
+            row.Activate()
+            Testing.Assert.AreEqual("hello", Clipboard.GetText())
+        }
+    }
+}
+
 class TtfPictureTests {
     [Test "picture: a label, a button, a text box and a code editor in a TrueType font"]
     undefined Controls() {

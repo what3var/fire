@@ -171,11 +171,11 @@ namespace Dialogs {
 
     // A row of the file list.
     class Entry {
-        string name
-        string path
-        bool folder
-        string size
-        string modified
+        public string name
+        public string path
+        public bool folder
+        public string size
+        public string modified
 
         construct(string name, string path, bool folder, string size, string modified) {
             this.name = name

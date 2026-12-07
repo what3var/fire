@@ -173,13 +173,13 @@ namespace UI {
             this.history.Clear()
             this.history.Applied("")
         }
-        bool Undo() {
+        public bool Undo() {
             if (!this.CanUndo) { return false }
             var step = this.history.TakeUndo()
             this.Apply(step.start, step.inserted.Length, step.removed, step.caretBefore, step.anchorBefore)
             return true
         }
-        bool Redo() {
+        public bool Redo() {
             if (!this.CanRedo) { return false }
             var step = this.history.TakeRedo()
             this.Apply(step.start, step.removed.Length, step.inserted, step.caretAfter, step.anchorAfter)
@@ -641,7 +641,7 @@ namespace UI {
             this.ts.goalX = -1
             this.ts.reveal = true
         }
-        undefined SelectAll() { this.Select(0, this.buffer.length) }
+        public undefined SelectAll() { this.Select(0, this.buffer.length) }
 
         // Replaces the selection (or inserts at the caret) with `value`; MaxLength cuts what does not fit. The caret goes behind it.
         undefined ReplaceSelection(string value) {
@@ -662,13 +662,13 @@ namespace UI {
         }
 
         // The clipboard (line breaks are kept; "\r\n" from another program becomes "\n").
-        undefined Copy() { if (this.HasSelection()) { Clipboard.SetText(this.SelectedText) } }
-        undefined Cut() {
+        public undefined Copy() { if (this.HasSelection()) { Clipboard.SetText(this.SelectedText) } }
+        public undefined Cut() {
             if (!this.HasSelection()) { return }
             Clipboard.SetText(this.SelectedText)
             if (!this.ReadOnly) { this.ReplaceSelection("") }
         }
-        undefined Paste() {
+        public undefined Paste() {
             if (this.ReadOnly) { return }
             var text = Clipboard.GetText()
             if (text == "") { return }

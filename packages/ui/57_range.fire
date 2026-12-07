@@ -206,8 +206,8 @@ namespace UI {
     // back, without it the arrow at the end is greyed and does nothing.
     class Stepper : Element {
         List items
-        string DisplayMember = ""
-        defined int SelectedIndex = -1
+        public string DisplayMember = ""
+        public defined int SelectedIndex = -1
         public bool Wrap = true
         public lambda OnChange
         bool changed = false

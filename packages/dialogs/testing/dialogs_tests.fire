@@ -42,6 +42,14 @@ class FileDialogTests {
         d.DefaultExt = "log"
         Testing.Assert.AreEqual("a/b.log", d.WithExtension("a/b"))
     }
+    // the columns of the file list read the entries by name (UI.M.Member): their fields are public
+    [Test]
+    undefined ColumnsReadEntries() {
+        var e = new Dialogs.Entry("a.txt", "/x/a.txt", false, "1 KB", "today")
+        Testing.Assert.AreEqual("a.txt", UI.M.Text(UI.M.Member(e, "name")))
+        Testing.Assert.AreEqual("1 KB", UI.M.Text(UI.M.Member(e, "size")))
+        Testing.Assert.AreEqual("today", UI.M.Text(UI.M.Member(e, "modified")))
+    }
 }
 
 class DialogTextTests {

@@ -576,13 +576,13 @@ namespace UI {
             this.history.Applied(this.Text)
         }
         // Takes the last step back (the caret and the selection as they were before it); false: nothing to undo.
-        bool Undo() {
+        public bool Undo() {
             if (!this.CanUndo) { return false }
             var step = this.history.TakeUndo()
             this.Apply(step.start, step.inserted.Length, step.removed, step.caretBefore, step.anchorBefore)
             return true
         }
-        bool Redo() {
+        public bool Redo() {
             if (!this.CanRedo) { return false }
             var step = this.history.TakeRedo()
             this.Apply(step.start, step.removed.Length, step.inserted, step.caretAfter, step.anchorAfter)
@@ -675,13 +675,13 @@ namespace UI {
         }
 
         // The clipboard: Copy and Cut put the selection there, Paste puts its text in (line breaks become spaces: the field has one line).
-        undefined Copy() { if (this.HasSelection() && this.PasswordChar == "") { Clipboard.SetText(this.SelectedText) } }
-        undefined Cut() {
+        public undefined Copy() { if (this.HasSelection() && this.PasswordChar == "") { Clipboard.SetText(this.SelectedText) } }
+        public undefined Cut() {
             if (!this.HasSelection() || this.PasswordChar != "") { return }
             Clipboard.SetText(this.SelectedText)
             if (!this.ReadOnly) { this.ReplaceSelection("") }
         }
-        undefined Paste() {
+        public undefined Paste() {
             if (this.ReadOnly) { return }
             var text = Clipboard.GetText()
             if (text == "") { return }

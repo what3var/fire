@@ -510,7 +510,7 @@ namespace Markdown {
             this.Invalidate()
         }
 
-        undefined SelectAll() { this.Select(0, this.st.textLength) }
+        public undefined SelectAll() { this.Select(0, this.st.textLength) }
 
         // The text between the two ends of the selection.
         public string SelectedText {
@@ -531,7 +531,7 @@ namespace Markdown {
             }
         }
 
-        undefined Copy() {
+        public undefined Copy() {
             var t = this.SelectedText
             if (t != "") { Clipboard.SetText(t) }
         }
