@@ -49,7 +49,7 @@ class F4GeneratorTests {
         Testing.Assert.IsTrue(w.generators.generator.Contains("Fsm.Generator"), w.generators.generator)
         Testing.Assert.IsTrue(w.generators.output.Contains("class LightsMachine"), w.generators.output)
         // typed (unsaved): a line the generator does not know - its error with line and column in the error list
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         t.code.SetText("state Red -> Green\nstate Green -> Red\n  bogus line\n")
         var since = w.generators.answered
         t.Edited()

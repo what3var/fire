@@ -7,7 +7,7 @@
 class F2Debug {
     // the rows of the gutter menu of a line (from 1) of the active editor
     public static List<string> Menu(SparkApp.MainWindow w, defined int line) {
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         var holder = new UI.MenuItem("")
         t.code.OnGutterMenu(line - 1, holder)
         var rows = new List<string>()
@@ -20,7 +20,7 @@ class F2Debug {
 
     // activates the row `index` of the gutter menu of a line
     public static undefined Choose(SparkApp.MainWindow w, defined int line, defined int index) {
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         var holder = new UI.MenuItem("")
         t.code.OnGutterMenu(line - 1, holder)
         UI.MenuItem m = holder.items[index]
@@ -55,12 +55,12 @@ class F2DebugTests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         // no breakpoint: insert, conditional, tracepoint
         Testing.Assert.AreEqual("Insert Breakpoint|Insert Conditional Breakpoint...|Insert Tracepoint...", "|".Join(F2Debug.Menu(w, 11)))
         F2Debug.Choose(w, 11, 1)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.BreakpointDialog, "no dialog")
-        SparkApp.BreakpointDialog d = w.OpenDialog
+        SparkApp.BreakpointDialog d = w.OpenDialog!SparkApp.BreakpointDialog
         d.condition.Text = "total > 1"
         d.hitCount.Text = "x"
         d.hitOp.SelectedIndex = 1
@@ -83,7 +83,7 @@ class F2DebugTests {
         Testing.Assert.AreEqual("Breakpoint Settings...|Enable Breakpoint|Delete Breakpoint", "|".Join(F2Debug.Menu(w, 11)))
         // a tracepoint on line 12: the dialog comes with a message
         F2Debug.Choose(w, 12, 2)
-        SparkApp.BreakpointDialog d2 = w.OpenDialog
+        SparkApp.BreakpointDialog d2 = w.OpenDialog!SparkApp.BreakpointDialog
         Testing.Assert.AreEqual("line reached", d2.message.Text)
         d2.message.Text = "s={s}"
         d2.Press("ok")
@@ -91,7 +91,7 @@ class F2DebugTests {
         Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointLog, t.code.markers.At(11))
         // the settings again: the dialog shows what it has
         F2Debug.Choose(w, 11, 0)
-        SparkApp.BreakpointDialog d3 = w.OpenDialog
+        SparkApp.BreakpointDialog d3 = w.OpenDialog!SparkApp.BreakpointDialog
         Testing.Assert.AreEqual("total > 1", d3.condition.Text)
         Testing.Assert.AreEqual("2", d3.hitCount.Text)
         Testing.Assert.AreEqual(1, d3.hitOp.SelectedIndex)
@@ -144,7 +144,7 @@ class F2DebugTests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         w.debugger.SetBreakpoint(path, 11, "b >= 1", 0, "eq", "", true)
         w.debugger.SetBreakpoint(path, 18, "", 0, "eq", "i={i}", true)
         w.debugger.AddWatch("a + b")
@@ -206,7 +206,7 @@ class F2DebugTests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         w.debugger.SetBreakpoint(path, 11, "", 0, "eq", "", true)
         w.debugger.AddWatch("i")
         SparkShots.Key(w.UIRoot, 1073741886)   // F5
@@ -253,7 +253,7 @@ class F2DebugTests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         w.debugger.SetBreakpoint(path, 11, "b >= 1", 0, "eq", "", true)
         SparkShots.Key(w.UIRoot, 1073741886)   // F5
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
@@ -348,7 +348,7 @@ class F2DebugTests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         t.code.GoTo(10, 0)
         w.ToggleBreakpoint(w)
         w.debugger.SetBreakpoint(path, 12, "s > 2", 3, "mod", "", true)
@@ -367,7 +367,7 @@ class F2DebugTests {
         var log = again.debugger.BreakpointAt(path, 18)
         Testing.Assert.AreEqual("i={i}", log.Log)
         Testing.Assert.IsFalse(log.Enabled)
-        SparkApp.TextEditor t2 = again.ActiveDocument.editor
+        SparkApp.TextEditor t2 = again.ActiveDocument.editor!SparkApp.TextEditor
         Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint, t2.code.markers.At(10))
         Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t2.code.markers.At(11))
         Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointLog, t2.code.markers.At(17))

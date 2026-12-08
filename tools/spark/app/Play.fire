@@ -85,7 +85,7 @@ namespace SparkApp {
         TextEditor Editor() {
             var d = this.window.ActiveDocument
             if (d == undefined || !(d.editor is of TextEditor)) { return undefined }
-            TextEditor t = d.editor
+            TextEditor t = d.editor!TextEditor
             return t
         }
 
@@ -162,7 +162,7 @@ namespace SparkApp {
                 // the text of the open question (rename, a new name) and OK
                 this.Wait("question", func () on w => { return OpenDialog is of InputDialog })
                 if (this.failed) { return }
-                InputDialog d = w.OpenDialog
+                InputDialog d = w.OpenDialog!InputDialog
                 d.field.Text = rest
                 d.Press("ok")
                 this.Settle()

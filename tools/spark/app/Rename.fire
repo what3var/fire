@@ -180,7 +180,7 @@ namespace SparkApp {
         bool ApplyOpen(string path) {
             foreach (d in this.bench.open) {
                 if (d.doc.Path != path || !(d.editor is of TextEditor)) { continue }
-                TextEditor t = d.editor
+                TextEditor t = d.editor!TextEditor
                 var mine = new List<RenameEdit>()
                 foreach (e in this.edits) {
                     if (e.Path == path) { mine.Add(e) }

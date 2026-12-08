@@ -202,7 +202,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 
 | Code | Meaning |
 |---|---|
-| `TC001` | a value does not fit the declared type (assignment, initializer, field) |
+| `TC001` | a value does not fit the declared type (assignment, initializer, field); a value whose type is a class or an interface that the declared class or interface is not, does not derive from and does not implement - a downcast without a cast (`Circle c = shape`, write `shape!Circle`) or a type without a relation - is always an error (also as `TC002`, `TC003`; see [Classes and interfaces go up, not down](#classes-and-interfaces-go-up-not-down)) |
 | `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter (on a value whose type is known - a class, an interface, a string, an array, ... -, a method or `new C(...)` with a number of arguments that nothing of that name takes, and the call of a lambda whose type is known (`g()` for a `lambda<int>`; default values of a lambda may be left out): always an error - not inside an expression tree) |
 | `TC003` | a return value or a lambda result does not fit |
 | `TC004` | a parameter has no type |
@@ -233,10 +233,34 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC034` | a value that is certainly no string goes into a `string` declaration: it becomes its text (strict mode only, always a warning) |
 | `TC037` | a number, a `char` or a `bool` is passed to a parameter of type `string` - a method, a constructor, an indexer, an operator, a setter, a lambda: it becomes its text (lax and strict mode, always a warning; see [`string` holds a text](#string-holds-a-text)) |
 | `TC039` | `throw x` where the type of `x` is known and is no `Exception` (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
+| `TC041` | a class implements an interface, but none of its methods of a name takes the parameter types of the interface's method, or its result does not fit the interface's (always an error; see [Interfaces](09-interfaces-and-generics.md#implementing-a-method)) |
 
 In **lax** mode (the default) these are warnings; in **strict** mode they are errors - except where the table says "always". The full texts are in
 Errors and warnings (`docs/tools/errors.md`). Choose the mode with `#strict` or `#lax` at the top of a file, the project
 setting `typeChecking`, or the compiler switch `--types strict`.
+
+### Classes and interfaces go up, not down
+
+A value whose type is a class or an interface goes where its own class or interface is declared, a base class of it or an interface it implements
+(or extends) - an *upcast*, which needs nothing. The other directions are errors in both modes, since a type that fits by its declaration is the point
+of declaring it:
+
+```
+interface IShape { float Area() }
+class Shape { }
+class Circle : Shape, IShape { public float Area() { return 3.0 } }
+class Rock { }
+
+IShape s = new Circle()       // fine: Circle implements IShape
+Shape sh = new Circle()       // fine: Circle derives from Shape
+Circle c = s                  // error TC001: a downcast - write 's!Circle'
+Circle c2 = sh!Circle         // fine: the cast checks it at run time (an ArgumentException for another Shape)
+Rock r = c                    // error TC001: Circle and Rock have nothing to do with each other
+```
+
+The same holds for an argument (`TC002`), a return value (`TC003`), a field's initializer and an element of an array. `if (x is of Circle)` does not
+change the type of `x`: inside, write `Circle c = x!Circle`. Through `any` (and the type `class`) nothing is checked here: the value is checked when it
+is assigned at run time, as before.
 
 A method in strict mode needs its types:
 

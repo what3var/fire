@@ -13134,6 +13134,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_NumberTextCode "TC037"
 #define TC_MethodRefCode "TC038"
 #define TC_ThrowCode "TC039"
+#define TC_ImplementationCode "TC041"
 #define TC_ReadonlyWriteCode "E4052"
 
 static bool fcBufferMethodsHas(const char* name) {
@@ -13325,6 +13326,31 @@ static bool CheckNumberAsText(FcTC* t, const FcST* value, const FcST* target, co
     return true;
 }
 
+static bool CastPossible(FcTC* t, const char* from, const char* to);
+/* A class or an interface of the program (not a type the checker does not know) */
+static bool IsProgramClassOrInterface(FcTC* t, const char* name) { return name != NULL && (fcDictHas(t->classes, name) || IsInterface(t, name)); }
+/* SPEC 5.1 "Classes and interfaces go up, not down": a value whose static type is a class or an interface goes only into a class or an interface
+ * it is, derives from, implements or extends - in lax mode too (the code of the place: TC001, TC002, TC003). A downcast (an interface or a base class
+ * into a class that implements or derives from it) needs a cast (`x!Circle`); a class or an interface without a relation is no assignment at all.
+ * 'any' and 'class' stay dynamic. true: reported. */
+static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
+    const char* name;
+    if (value->kind != STK_Class || target->kind != STK_Class || streq0(value->cls, target->cls)) return false;
+    if (!IsProgramClassOrInterface(t, value->cls) || !IsProgramClassOrInterface(t, target->cls) || DerivesFrom(t, value->cls, target->cls)) return false;
+    if (DerivesFrom(t, target->cls, value->cls)) {
+        name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast (a downcast: '%s' %s '%s') - write '%s!%s' where the value certainly is one",
+            S_(t, value), what, S_(t, target), PlainName(t, target->cls), !IsInterface(t, value->cls) ? "derives from" : IsInterface(t, target->cls) ? "extends" : "implements",
+            PlainName(t, value->cls), name, PlainName(t, target->cls)), line);
+    } else {
+        name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': '%s' %s '%s'%s", S_(t, value), what, S_(t, target), PlainName(t, value->cls),
+            !IsInterface(t, target->cls) ? "does not derive from" : IsInterface(t, value->cls) ? "does not extend" : "does not implement", PlainName(t, target->cls),
+            CastPossible(t, value->cls, target->cls) ? TF(t, " - write '%s!%s' where the object certainly is one", name, PlainName(t, target->cls)) : ""), line);
+    }
+    return true;
+}
+
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter);
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
@@ -13342,6 +13368,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     }
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
+    if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
     if (!Assignable(t, value, target)) { Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
@@ -13457,13 +13484,21 @@ static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName) {
                 if (IsInterface(t, n) && fcListHasStr(InterfaceClosure(t, n), baseName)) return true;
             }
         if (!decl || !decl->baseRefs || decl->baseRefs->count == 0) return false;
-        for (k = 0; k < decl->baseRefs->count; k++) if (streq0(PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName), baseName)) return true;
+        /* (the bases by the names they resolve to where the class is declared - `Shape` in namespace UI is UI.Shape, also next to a global Shape) */
+        for (k = 0; k < decl->baseRefs->count; k++) {
+            const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
+            if (streq0(n, baseName) || streq0(PlainName(t, n), baseName)) return true;
+        }
         for (k = 0; k < decl->baseRefs->count && !next; k++) {
-            const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName);
+            const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
             if (fcDictHas(t->classes, n)) next = n;
         }
         if (next == NULL) {
-            for (k = 0; k < decl->baseRefs->count; k++) if (!fcDictHas(t->classes, PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName))) allKnown = false;
+            /* (a base the checker does not know may derive from anything; interfaces are known) */
+            for (k = 0; k < decl->baseRefs->count; k++) {
+                const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
+                if (!fcDictHas(t->classes, n) && !IsInterface(t, n)) allKnown = false;
+            }
             return !allKnown;
         }
         derived = next;
@@ -14516,6 +14551,7 @@ static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int
 static const char* BaseClassName(FcTC* t);
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
+static void CheckImplementations(FcTC* t, FcClassDecl* decl);
 static FcList* SetterClaimsAmbiguous(FcCtx* c, FcBlockStmt* body);
 static void CheckThrown(FcTC* t, const FcST* thrown, int line);
 
@@ -14769,6 +14805,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->kind == SK_ConstructorDecl) hasCtor = true;
     if (!hasCtor && (baseClass = BaseClassName(t)) != NULL) CheckConstructorAccess(t, baseClass, 0, decl->h.line);
     CheckOverrides(t, decl);
+    CheckImplementations(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;
@@ -14933,6 +14970,124 @@ static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
                     p->type && !fcTrIsInferred(p->type) ? TF(t, "%s ", TypeText(t, p->type)) : "", p->name), p->h.line);
             else if (!replaced && p->isOverride)
                 ReportError(t, TC_NothingToOverrideCode, TF(t, "The property '%s' of '%s' is marked 'override', but no base class of '%s' has a property '%s' - nothing is overridden", p->name, plain, plain, p->name), p->h.line);
+        }
+    }
+}
+
+/* ---- the methods of an implemented interface (TC041, SPEC 8.5) ---- */
+/* A parameter of a class's method takes what the interface's parameter takes: the same type - a class, an interface or an enum by its fully qualified
+ * name, a number by its kind (int, float, word; not by its unit), an array by its element - or every value ('any', no type, a type parameter). An
+ * interface's parameter of 'any' (or without a type) is only taken by one of 'any'; one of a type parameter of the interface that is not given, or of a
+ * type the checker does not know, takes anything. */
+static bool ImplParamFits(FcTC* t, const FcST* want, bool wantAny, const FcST* have) {
+    if (have == NULL || stIsDynamic(have)) return true;
+    if (want == NULL || wantAny) return false;
+    if (stIsDynamic(want)) return !want->declaredAny;
+    if (want->kind == STK_Array || have->kind == STK_Array) return want->kind == have->kind && ImplParamFits(t, want->element, false, have->element);
+    if (want->kind != have->kind) return false;
+    if (want->kind == STK_Class || want->kind == STK_Enum) return streq0(want->cls, have->cls);
+    return true;
+}
+/* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
+ * derives from or implements the interface's; otherwise what can be assigned to it. */
+static bool ImplResultFits(FcTC* t, const FcST* want, const FcST* have) {
+    if (want == NULL || stIsDynamic(want) || want->kind == STK_Undefined || have == NULL || stIsDynamic(have)) return true;
+    if (have->kind == STK_Undefined) return false;
+    if (want->kind == STK_Class && have->kind == STK_Class && IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls))
+        return DerivesFrom(t, have->cls, want->cls);
+    return Assignable(t, have, want);
+}
+static const char* ImplSignatureText(FcTC* t, const char* name, FcList* params, FcTypeRef* returnType) {
+    return TF(t, "%s%s(%s)", returnType && !fcTrIsInferred(returnType) ? TF(t, "%s ", TypeText(t, returnType)) : "", name, ParamsText(t, params));
+}
+/* the interface's method with the types of its interface given (`Put(int value)` of `IBox<int>`) */
+static const char* ImplWantedText(FcTC* t, FcInterfaceMethodSig* sig, FcDict* map) {
+    FcBuf b = {0};
+    const FcST* ret = sig->returnType && !fcTrIsInferred(sig->returnType) ? Declared(t, sig->returnType, 0, map) : NULL;
+    int i;
+    if (ret) { fcBufStr(&b, S_(t, ret)); fcBufChar(&b, ' '); }
+    fcBufStr(&b, sig->name);
+    fcBufChar(&b, '(');
+    for (i = 0; i < sig->params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)sig->params->items[i];
+        if (i) fcBufStr(&b, ", ");
+        if (p->byRef) fcBufStr(&b, "ref ");
+        if (p->type && !fcTrIsInferred(p->type)) { fcBufStr(&b, p->byRef ? TypeText(t, p->type) : S_(t, Declared(t, p->type, p->arrayRanks->count, map))); fcBufChar(&b, ' '); }
+        fcBufStr(&b, p->name);
+    }
+    fcBufChar(&b, ')');
+    return fcBufDone(TC_, &b);
+}
+static bool ImplParamIsAny(FcLambdaParam* p) {
+    return p->type == NULL || fcTrIsInferred(p->type) || (streq0(p->type->baseName, "any") && p->arrayRanks->count == 0 && p->type->arrayRank == 0);
+}
+static void CheckImplementations(FcTC* t, FcClassDecl* decl) {
+    FcList* chain;
+    FcList* done;
+    int b, i, k, j, q;
+    if (!decl->baseRefs || decl->name[0] == '$') return;
+    chain = Chain(t, ThisClass(t));
+    done = fcListNew(TC_);
+    for (b = 0; b < decl->baseRefs->count; b++) {
+        FcTypeRef* baseRef = (FcTypeRef*)decl->baseRefs->items[b];
+        const FcST* ifaceType;
+        FcList* ifaces;
+        if (!IsInterface(t, NameOf(t, baseRef))) continue;
+        ifaceType = Declared(t, baseRef, 0, NULL);
+        if (ifaceType == NULL || ifaceType->kind != STK_Class) continue;
+        ifaces = InterfaceChain(t, ifaceType);
+        for (i = 0; i < ifaces->count; i++) {
+            FcChainEntry* ie = (FcChainEntry*)ifaces->items[i];
+            FcInterfaceDecl* iface = (FcInterfaceDecl*)ie->decl;
+            if (fcListHasStr(done, iface->name)) continue;
+            fcListAdd(TC_, done, (void*)iface->name);
+            for (k = 0; k < iface->methods->count; k++) {
+                FcInterfaceMethodSig* sig = (FcInterfaceMethodSig*)iface->methods->items[k];
+                FcList* candidates = fcListNew(TC_);
+                bool paramsFit = false, fits = false;
+                for (j = 0; j < chain->count && !fits; j++) {
+                    FcChainEntry* ce = (FcChainEntry*)chain->items[j];
+                    FcClassDecl* owner = (FcClassDecl*)ce->decl;
+                    for (q = 0; q < owner->members->count && !fits; q++) {
+                        FcStmt* member = (FcStmt*)owner->members->items[q];
+                        FcMethodDecl* m;
+                        int p;
+                        bool all = true;
+                        if (member->kind != SK_MethodDecl) continue;
+                        m = (FcMethodDecl*)member;
+                        if (m->isStatic || !streq0(m->name, sig->name) || m->params->count != sig->params->count) continue;
+                        fcListAdd(TC_, candidates, m);
+                        for (p = 0; p < sig->params->count && all; p++) {
+                            FcLambdaParam* want = (FcLambdaParam*)sig->params->items[p];
+                            FcLambdaParam* have = (FcLambdaParam*)m->params->items[p];
+                            if (want->byRef || have->byRef) { all = want->byRef == have->byRef; continue; }
+                            if (want->type && want->type->lambdaSignature && want->type->lambdaSignature->isExpression) continue;
+                            all = ImplParamFits(t, Declared(t, want->type, want->arrayRanks->count, ie->map), ImplParamIsAny(want),
+                                Declared(t, have->type, have->arrayRanks->count, ce->map));
+                        }
+                        if (!all) continue;
+                        paramsFit = true;
+                        fits = ImplResultFits(t, Declared(t, sig->returnType, 0, ie->map), Declared(t, m->returnType, 0, ce->map));
+                    }
+                }
+                if (fits || candidates->count == 0) continue;
+                {
+                    FcBuf have = {0};
+                    const char* wanted = ImplWantedText(t, sig, ie->map);
+                    int c;
+                    for (c = 0; c < candidates->count; c++) {
+                        FcMethodDecl* m = (FcMethodDecl*)candidates->items[c];
+                        if (c) fcBufStr(&have, ", ");
+                        fcBufStr(&have, ImplSignatureText(t, m->name, m->params, m->returnType));
+                    }
+                    if (paramsFit)
+                        ReportError(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', but its method '%s' does not return what the interface's '%s' returns (it has %s): the result of an implementation is the interface's type, or a class derived from it",
+                            PlainName(t, decl->name), S_(t, stClassOf(TC_, iface->name, ie->args)), sig->name, wanted, fcBufDone(TC_, &have)), decl->h.line);
+                    else
+                        ReportError(t, TC_ImplementationCode, TF(t, "Class '%s' implements interface '%s', but none of its methods '%s' takes the parameters of the interface's '%s' (it has %s) - add '%s'; overloads for more specific types may stay",
+                            PlainName(t, decl->name), S_(t, stClassOf(TC_, iface->name, ie->args)), sig->name, wanted, fcBufDone(TC_, &have), wanted), decl->h.line);
+                }
+            }
         }
     }
 }

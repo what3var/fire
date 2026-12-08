@@ -62,7 +62,7 @@ var e = 1 var f = 2    // ERROR: neither ';' nor a line break
 - **Every value but `undefined` has `ToString()`**, and every object (a class without one gives `<object Name>`); it is the text of `"" + x`, except
   for a byte buffer (`ToString()` decodes it, `"" + buffer` is `<buffer n bytes>`).
 - A **local variable** declared with int/float/bool, a class, an interface or a type parameter holds the same: a value the type checker cannot
-  prove for it (from `any`, a downcast; a conflict it reports is a warning in lax mode and stays unchecked) is checked when it is assigned (`ArgumentException`: `Variable 'x' is an int, not String.`). Unlike a
+  prove for it (from `any`, `class`, a cast; a conflict it reports as a warning in lax mode stays unchecked) is checked when it is assigned (`ArgumentException`: `Variable 'x' is an int, not String.`). Unlike a
   parameter or a field, a local takes the unit of its value (SPEC 3.5).
 
 ```
@@ -793,7 +793,8 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
   same method on the same target object (the same object, also seen through a base class or an interface, also when it is destroyed), with the same
   captures (a reference captures nothing). The method is compared by fully qualified names: its name, the fully qualified types of its parameters
   (an override that spells a type differently - `Point` in its namespace, `Geo.Point` outside - or leaves it untyped is the same method, and so is
-  the implementation of an interface's method whose parameters are typed more loosely or more strictly - `Handle(any x)` for `Handle(int x)`: an
+  the implementation of an interface's method whose parameters are typed more loosely - `Handle(any x)` for `Handle(int x)` (a more strictly typed
+  method implements nothing, 8.5: `TC041`): an
   instance method is compared by the declaration it overrides or implements first, up the base classes and then the interfaces they implement; a
   looser declaration that several overloads of one class override - `M(any)` above `M(int)` and `M(string)` - joins none of them), for a static
   method and for `base.M` the fully qualified class that declares it; a reference that fills defaults in is another function than one to the whole
@@ -863,6 +864,16 @@ supported.
   parameter types (another overload, 5.4.3), static members (they belong to their class; `static override` is a syntax error), constructors and destructors
   (both chains run). Code generated from markup follows the same rule: the handlers of a `.fxml` code-behind and `OnBuilt` of a circuit replace those of the
   generated base class (`public override undefined Ok(any sender)`).
+- **Classes and interfaces go up, not down:** a value whose static type is a class or an interface goes - as a variable's initializer, an assignment,
+  an argument, a return value, a field's initializer, an element - only where its own class or interface is declared, a base class of it or an
+  interface it implements or extends (an upcast, no cast needed). Since December 2026 the other directions are compile errors, in lax mode too: a
+  *downcast* - an interface into a class that implements it, a base class into a class derived from it, an interface into one that extends it
+  (`IShape s = ...; Circle c = s`) - needs the cast `s!Circle` (checked at run time: an `ArgumentException` for an object of another class); a class
+  or an interface without such a relation in either direction (`Rock r = circle`) is no assignment at all. The code is the one of the place
+  (`TC001`, `TC002` for an argument, `TC003` for a return value). `if (x is of Circle)` does not narrow the type of `x`: inside, write `x!Circle`.
+  Only the classes and interfaces the type checker knows count (a class with a base it does not know may derive from anything); `any` and the type
+  `class` stay dynamic - their value is checked where it is assigned, at run time. Type arguments are compared as before (`List<Dog>` into
+  `List<Animal>` is the `TC001` of the mode).
 
 ### 5.1.1 Access: `public`, `private`, `protected`
 
@@ -2375,6 +2386,19 @@ class List : IEnumerable {
   `IO.IStream` variable or parameter without a cast, and its members include the inherited ones. (The compiler puts the whole closure into the interface list
   of the class; reflection's `Type.Interfaces` stays the list the class names.)
 - `catch (IName e)` with an interface catches an exception whose class implements it.
+- **The signature of an implementation:** a class that implements an interface (names it itself, or one that extends it) has, for every method of
+  it, a method of the name and number of parameters - its own or inherited - whose parameters take what the interface's take, per parameter: the same
+  type, compared as for an override (5.4.3) by fully qualified name for a class, an interface or an enum, by its kind for a number (`int`, `float`,
+  `word`; the unit is not compared), by the element type for an array, with the interface's type arguments put in (`Put(int value)` for
+  `undefined Put(T value)` of `IBox<int>`); or a parameter of `any`, without a type or of a type parameter in the class, which takes everything. An
+  interface's `any` (or a parameter without a type) wants one of those in the class: `Handle(int)` and `Handle(string)` together implement no
+  `Handle(any x)` (a float through the interface would find no method at run time), and a more general class type does not count either. The
+  result of the method fits the interface's (a class derived from it, an int for a float; anything for an interface's `undefined` or `any`). Without
+  such a method the class is the compile error `TC041` (since December 2026, in lax mode too); more methods of the name with more specific types may
+  stand next to it. (Properties: `E4066`, above.)
+- **Which overload a call through an interface runs (current behaviour):** `h.Handle(x)` with `IHandler h` is a call of the name on the object, and
+  among the overloads of its class the values choose at run time, as for a call on the class (5.4.3) - with `Handle(any x)` and `Handle(int x)`,
+  `h.Handle(1)` runs `Handle(int x)` and `h.Handle(2.5)` `Handle(any x)`, in the VM and in native code alike.
 - The methods of an interface are **public**: the method that implements one (found by name and number of parameters, the nearest in the base-class chain) must be
   written public - `private`/`protected` and no modifier (a member without one is private, 5.1.1) is the compile error `E4063`, also in a derived class of an implementing class (it would hide the public one). A public method
   inherited from the base class counts; other methods of the name (another number of parameters) may be private. A call through a value of an interface type is

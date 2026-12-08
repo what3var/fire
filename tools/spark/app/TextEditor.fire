@@ -92,7 +92,7 @@ namespace SparkApp {
             if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
             // (the breakpoints moved with their lines: the debugger hears it at once, also while a session runs)
             if (this.host is of EditorHost) {
-                EditorHost h = this.host
+                EditorHost h = this.host!EditorHost
                 h.bench.debugger.TextEdited(this, this.document.Path)
             }
         }
@@ -123,7 +123,7 @@ namespace SparkApp {
             this.highlightedWord = name
             this.highlightStart = a
             c.ClearSymbolHighlights()
-            FireLanguage fl = this.language
+            FireLanguage fl = this.language!FireLanguage
             defined int start = a
             fl.Occurrences(this.document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets, lengths, (taking start)) })
         }
@@ -174,7 +174,7 @@ namespace SparkApp {
 
         undefined ShowReferences(List places, string name) {
             if (this.host is of EditorHost) {
-                EditorHost h = this.host
+                EditorHost h = this.host!EditorHost
                 h.bench.ShowReferences(places, name)
             }
         }
@@ -183,7 +183,7 @@ namespace SparkApp {
         undefined RenameSymbol() {
             if (this.language == undefined || this.code.ReadOnly) { return }
             if (this.host is of EditorHost) {
-                EditorHost h = this.host
+                EditorHost h = this.host!EditorHost
                 h.bench.renamer.Ask(this.document, this.code.Caret, this.WordAtCaret())
             }
         }
@@ -259,7 +259,7 @@ namespace SparkApp {
         undefined HoverAt(defined int offset) {
             // paused in the debugger: the value of the name there (a path like p.x, this.count), evaluated by the program
             if (this.isScript && this.host is of EditorHost) {
-                EditorHost h = this.host
+                EditorHost h = this.host!EditorHost
                 if (h.bench.debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.code.Text, offset), offset)) { return }
             }
             if (this.language == undefined) { return }

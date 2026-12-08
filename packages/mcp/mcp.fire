@@ -418,7 +418,7 @@ namespace Mcp {
             if (r.Has("instructions")) { this.Instructions = r.Get("instructions") }
             if (r.Has("capabilities")) { this.Capabilities = Mcp.Rpc.Text(r.Get("capabilities")) }
             if (this.transport is of Mcp.HttpTransport) {
-                Mcp.HttpTransport h = this.transport
+                Mcp.HttpTransport h = this.transport!Mcp.HttpTransport
                 h.ProtocolVersion = this.ProtocolVersion
             }
             this.Notify("notifications/initialized", "")

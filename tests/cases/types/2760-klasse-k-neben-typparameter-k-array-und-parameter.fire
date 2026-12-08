@@ -6,7 +6,7 @@ any v = new V()
 Util.Take(new K())
 try { Util.Take(v) } catch (ArgumentException e) { print("E1 " + e.message) }
 K ks[] = new K[1]
-ks[0] = new V()
+ks[0] = v
 print("not reached")
 //# modes: Release
 //# name: types 276: a class K next to the type parameter K of another class - the type checker and the array at run time both see the class

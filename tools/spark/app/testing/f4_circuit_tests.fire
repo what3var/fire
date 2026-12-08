@@ -28,7 +28,7 @@ class F4Circuit {
     public static SparkCircuit.CircuitEditor Open(SparkApp.MainWindow w, string path) {
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.AreEqual("spark.circuit", w.ActiveDocument.extension, w.loader.Named("spark.circuit").message + w.output.Text)
-        SparkCircuit.CircuitEditor m = w.ActiveDocument.editor
+        SparkCircuit.CircuitEditor m = w.ActiveDocument.editor!SparkCircuit.CircuitEditor
         return m
     }
 
@@ -372,9 +372,9 @@ class F4CircuitTests {
         m.AddPort("input")
         m.Tick()
         Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
-        UI.StackPanel row = m.portRows.children[0]
+        UI.StackPanel row = m.portRows.children[0]!UI.StackPanel
         Testing.Assert.AreEqual(5, row.children.Count)
-        SparkCircuit.Swatch swatch = row.children[0]
+        SparkCircuit.Swatch swatch = row.children[0]!SparkCircuit.Swatch
         var first = swatch.Color
         Testing.Assert.AreEqual("#E03030", first)
         // (bound to no pin: its row says so below it)
@@ -385,10 +385,10 @@ class F4CircuitTests {
         m.Tick()
         Testing.Assert.AreEqual(0, m.choosing)
         Testing.Assert.AreEqual(plain + 1, m.portRows.children.Count)
-        UI.StackPanel colors = m.portRows.children[plain]
+        UI.StackPanel colors = m.portRows.children[plain]!UI.StackPanel
         Testing.Assert.AreEqual(9, colors.children.Count)
-        SparkCircuit.Swatch red = colors.children[0]
-        SparkCircuit.Swatch green = colors.children[4]
+        SparkCircuit.Swatch red = colors.children[0]!SparkCircuit.Swatch
+        SparkCircuit.Swatch green = colors.children[4]!SparkCircuit.Swatch
         Testing.Assert.IsTrue(red.Marked)
         Testing.Assert.IsFalse(green.Marked)
         green.OnClick()
@@ -405,19 +405,19 @@ class F4CircuitTests {
         Testing.Assert.AreEqual(-1, SparkCircuit.Swatch.Parse("#12"))
         m.Tick()
         // the name, the direction, the pin
-        row = m.portRows.children[0]
-        UI.TextBox name = row.children[1]
+        row = m.portRows.children[0]!UI.StackPanel
+        UI.TextBox name = row.children[1]!UI.TextBox
         name.Text = "Vin"
         name.OnEnter()
         m.Tick()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|input|"), m.schematic.PortLines()[0])
-        row = m.portRows.children[0]
-        UI.ComboBox pin = row.children[3]
+        row = m.portRows.children[0]!UI.StackPanel
+        UI.ComboBox pin = row.children[3]!UI.ComboBox
         pin.Select(m.schematic.PinNames().IndexOf("r1.1") + 1)
         m.Tick()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|r1.1|"), m.schematic.PortLines()[0])
-        row = m.portRows.children[0]
-        UI.ComboBox direction = row.children[2]
+        row = m.portRows.children[0]!UI.StackPanel
+        UI.ComboBox direction = row.children[2]!UI.ComboBox
         direction.Select(1)
         m.Tick()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|output|"), m.schematic.PortLines()[0])
@@ -427,8 +427,8 @@ class F4CircuitTests {
         m.AddPort("output")
         m.Tick()
         Testing.Assert.AreEqual(2, m.schematic.PortLines().Count)
-        row = m.portRows.children[0]
-        UI.Button remove = row.children[4]
+        row = m.portRows.children[0]!UI.StackPanel
+        UI.Button remove = row.children[4]!UI.Button
         remove.OnClick()
         m.Tick()
         Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)

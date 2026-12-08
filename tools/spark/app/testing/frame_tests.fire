@@ -153,7 +153,7 @@ class FrameTests {
         var d = w.ActiveDocument
         Testing.Assert.IsTrue(d != undefined)
         Testing.Assert.IsTrue(d.editor is of SparkApp.TextEditor)
-        SparkApp.TextEditor t = d.editor
+        SparkApp.TextEditor t = d.editor!SparkApp.TextEditor
         Testing.Assert.IsTrue(t.code.Lexer is of UI.Code.FireLexer)
         Testing.Assert.AreEqual("hello.fire", d.doc.Title)
         Testing.Assert.AreEqual("hello.fire - spark", w.window.Title)   // (the title of the window: task bar, Alt+Tab)
@@ -288,7 +288,7 @@ class FrameTests {
         Testing.Assert.IsTrue(root.theme.bar != undefined)
         // the dialog: the choice is there (only Windows lets it be chosen); OK takes it
         w.Options(w)
-        SparkApp.SettingsDialog d = w.OpenDialog
+        SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
         Testing.Assert.AreEqual(0, d.backdrop.SelectedIndex)
         Testing.Assert.AreEqual(Environment.Platform == "windows", d.backdrop.Enabled)
         d.backdrop.SelectedIndex = 1
@@ -715,7 +715,7 @@ class SparkTitleBarTests {
         // dialog fills it; the main window keeps its own bar
         w.ShowWelcome()
         SparkShots.Settle(w)
-        SparkApp.WelcomeDialog wd = w.OpenDialog
+        SparkApp.WelcomeDialog wd = w.OpenDialog!SparkApp.WelcomeDialog
         Testing.Assert.IsTrue(wd.windowHost != undefined, "the welcome dialog has no window")
         Testing.Assert.IsFalse(root.IsPopup(wd))
         Testing.Assert.IsFalse(wd.titleBar.Visible)

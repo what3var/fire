@@ -1,5 +1,4 @@
 impl handle 1, impl handle 2 True
-impl take 3, impl take 4 True
 True 0
 sub handle 5, sub handle 6, sub handle 7 True True False
 int 1, string s False

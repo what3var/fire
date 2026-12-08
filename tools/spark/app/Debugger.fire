@@ -409,7 +409,7 @@ namespace SparkApp {
             var full = IO.Path.GetFullPath(path)
             foreach (d in this.bench.open) {
                 if (d.doc.Path == full && d.editor is of TextEditor) {
-                    TextEditor t = d.editor
+                    TextEditor t = d.editor!TextEditor
                     return t
                 }
             }
@@ -422,7 +422,7 @@ namespace SparkApp {
         // click has the menu of the breakpoints.
         public undefined Attach(OpenDocument d) {
             if (!(d.editor is of TextEditor) || d.doc.Path == "") { return }
-            TextEditor t = d.editor
+            TextEditor t = d.editor!TextEditor
             var full = IO.Path.GetFullPath(d.doc.Path)
             this.ShowMarkers(t, full)
             if (this.markFile == full) { t.code.SetDebugLine(this.markLine - 1) }
@@ -435,7 +435,7 @@ namespace SparkApp {
         public undefined Toggle() {
             var d = this.bench.active
             if (d == undefined || !(d.editor is of TextEditor)) { return }
-            TextEditor t = d.editor
+            TextEditor t = d.editor!TextEditor
             t.code.ToggleBreakpoint(t.code.CaretLine)
             this.MarkersChanged()
         }
@@ -461,7 +461,7 @@ namespace SparkApp {
         undefined SyncMarkers() {
             foreach (d in this.bench.open) {
                 if (!(d.editor is of TextEditor) || d.doc.Path == "") { continue }
-                TextEditor t = d.editor
+                TextEditor t = d.editor!TextEditor
                 var full = IO.Path.GetFullPath(d.doc.Path)
                 var lines = new List<int>()
                 foreach (l in t.code.markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint)) { lines.Add(l + 1) }
@@ -501,7 +501,7 @@ namespace SparkApp {
             this.SyncMarkers()
             foreach (d in this.bench.open) {
                 if (!(d.editor is of TextEditor) || d.doc.Path == "") { continue }
-                TextEditor t = d.editor
+                TextEditor t = d.editor!TextEditor
                 this.ShowMarkers(t, IO.Path.GetFullPath(d.doc.Path))
             }
             this.BreakpointsChanged()
@@ -779,7 +779,7 @@ namespace SparkApp {
             }
             foreach (d in this.bench.open) {
                 if (!(d.editor is of TextEditor) || d.doc.Path == "") { continue }
-                TextEditor t = d.editor
+                TextEditor t = d.editor!TextEditor
                 this.ShowMarkers(t, IO.Path.GetFullPath(d.doc.Path))
             }
             this.SendAllBreakpoints()

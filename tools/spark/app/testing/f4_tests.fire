@@ -17,7 +17,7 @@ class F4 {
         var path = SparkShots.Sample(name, text)
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.AreEqual("spark.markup", w.ActiveDocument.extension, w.loader.Named("spark.markup").message + w.output.Text)
-        SparkMarkup.MarkupEditor m = w.ActiveDocument.editor
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.editor!SparkMarkup.MarkupEditor
         return m
     }
 
@@ -320,13 +320,13 @@ class F4Tests {
         host.Ask("First", "one", buttons, func (int i) on log => { this.Add("first " + i) })
         host.Message("Second", "A message that is long enough to break into more than one line of the dialog, as the explanations of the designers are.")
         Testing.Assert.AreEqual("first -1", log[4])
-        SparkApp.ExtensionDialog message = w.OpenDialog
+        SparkApp.ExtensionDialog message = w.OpenDialog!SparkApp.ExtensionDialog
         Testing.Assert.AreEqual("message", message.kind)
         message.Press("ok")
         // Input: the check keeps the dialog open with its reason; OK with a good text answers it
         host.Input("Rename", "The name of the part:", "Part 1", func (string text, bool ok) on log => { this.Add("input " + text + " " + (ok ? "ok" : "cancel")) },
             func (string text) => { return text.Trim() == "" ? "A name is needed." : "" })
-        SparkApp.ExtensionDialog input = w.OpenDialog
+        SparkApp.ExtensionDialog input = w.OpenDialog!SparkApp.ExtensionDialog
         Testing.Assert.AreEqual("Part 1", input.field.Text)
         input.field.Text = " "
         input.Press("ok")

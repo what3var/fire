@@ -485,7 +485,7 @@ namespace SparkApp {
             if (this.titleBar.Background != this.titleShell) { back = this.titleBar.Background }
             foreach (c in this.titleTools.children) {
                 if (c is of UI.Docking.ToolStrip) {
-                    UI.Docking.ToolStrip strip = c
+                    UI.Docking.ToolStrip strip = c!UI.Docking.ToolStrip
                     strip.Background = back
                     strip.Invalidate()
                 }
@@ -785,11 +785,11 @@ namespace SparkApp {
             }
             // code in a monospaced font of the system (with the console font of the tests it stays that)
             if (o.editor is of TextEditor && this.UIRoot.theme.font != "") {
-                TextEditor t = o.editor
+                TextEditor t = o.editor!TextEditor
                 t.code.Font = TextEditor.CodeFont()
             }
             if (o.editor is of TextEditor) {
-                TextEditor te = o.editor
+                TextEditor te = o.editor!TextEditor
                 te.code.FontSize = this.EditorFontSize()
                 te.code.TabSize = this.EditorTabSize()
             }
@@ -944,7 +944,7 @@ namespace SparkApp {
         // The text an editor shows now (a text editor's own; else the document's).
         string CurrentText(OpenDocument d) {
             if (d.editor is of TextEditor) {
-                TextEditor t = d.editor
+                TextEditor t = d.editor!TextEditor
                 return t.code.Text
             }
             return d.doc.Text()
@@ -968,7 +968,7 @@ namespace SparkApp {
             }
             var open = this.OpenDialog
             if (open is of ConfirmDialog) {
-                ConfirmDialog c = open
+                ConfirmDialog c = open!ConfirmDialog
                 if (c.purpose == "reload" && c.path == d.doc.Path) { return }
             }
             this.ShowDialog(new ConfirmDialog(this, I18n.Text("spark", "dialog.reload.title"), I18n.Format("spark", "dialog.reload.text", "file", d.doc.Title), "reload", d.doc.Path))
@@ -981,7 +981,7 @@ namespace SparkApp {
             if (d == undefined || IO.File.Exists(path)) { return }
             var open = this.OpenDialog
             if (open is of DeletedDialog) {
-                DeletedDialog c = open
+                DeletedDialog c = open!DeletedDialog
                 if (c.path == path) { return }
             }
             this.deletedNoticed = this.deletedNoticed + 1
@@ -1591,7 +1591,7 @@ namespace SparkApp {
 
         undefined ShowDiagnosticsOf(OpenDocument d) {
             if (!(d.editor is of TextEditor)) { return }
-            TextEditor t = d.editor
+            TextEditor t = d.editor!TextEditor
             var p = SparkApp.Workbench.PathAtServe(d)
             var mine = new List<Spark.Diagnostic>()
             foreach (x in this.diagnostics) {
@@ -1641,7 +1641,7 @@ namespace SparkApp {
             foreach (d in this.open) {
                 if (d.doc.Path == path) {
                     if (d.editor is of TextEditor) {
-                        TextEditor t = d.editor
+                        TextEditor t = d.editor!TextEditor
                         return t.code.Text
                     }
                     return d.doc.Text()
@@ -1670,7 +1670,7 @@ namespace SparkApp {
         undefined RefreshOutline() {
             var d = this.active
             if (d == undefined || !(d.editor is of TextEditor)) { return }
-            TextEditor t = d.editor
+            TextEditor t = d.editor!TextEditor
             if (t.language == undefined || t.language.Id != "fire") { return }
             t.language.Symbols(d.doc, func (List symbols) on this => { this.FillOutline(symbols) })
         }
@@ -1713,7 +1713,7 @@ namespace SparkApp {
         public undefined ApplyEditorSettings() {
             foreach (d in this.open) {
                 if (d.editor is of TextEditor) {
-                    TextEditor t = d.editor
+                    TextEditor t = d.editor!TextEditor
                     t.code.FontSize = this.EditorFontSize()
                     t.code.TabSize = this.EditorTabSize()
                     t.code.Invalidate()
@@ -2205,7 +2205,7 @@ namespace SparkApp {
                 d.pending = ""
             }
             if (made is of TextEditor) {
-                TextEditor te = made
+                TextEditor te = made!TextEditor
                 if (this.UIRoot.theme.font != "") { te.code.Font = TextEditor.CodeFont() }
                 te.code.FontSize = this.EditorFontSize()
                 te.code.TabSize = this.EditorTabSize()

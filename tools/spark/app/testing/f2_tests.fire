@@ -42,7 +42,7 @@ class F2Tests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         // F9 on line 11 (var s = a + b)
         t.code.GoTo(10, 0)
         SparkShots.Key(w.UIRoot, 1073741890)
@@ -113,7 +113,7 @@ class F2Tests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         SparkShots.Key(w.UIRoot, 1073741891)   // F10
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
         Testing.Assert.AreEqual(0, t.code.DebugLine)
@@ -131,7 +131,7 @@ class F2Tests {
         UI.MenuItem change = holder.items[0]
         change.Activate()
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no question")
-        SparkApp.InputDialog d = w.OpenDialog
+        SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
         Testing.Assert.AreEqual("1", d.field.Text)
         d.field.Text = "41"
         d.Press("ok")
@@ -228,7 +228,7 @@ class F2Tests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         w.Start(w)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
         Testing.Assert.AreEqual(1, w.debugger.exceptionRows.Count, w.runner.state + ": " + w.output.Text)
@@ -272,7 +272,7 @@ class F2Tests {
         args[0] = path
         w.Begin(args)
         SparkShots.Settle(w)
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         t.code.SetText("print(\"unsaved text\")\n")
         t.Edited()
         Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
@@ -314,7 +314,7 @@ class F2Tests {
         // Pack: the dialog asks the version
         w.Pack(w)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.PackDialog, "no dialog")
-        SparkApp.PackDialog d = w.OpenDialog
+        SparkApp.PackDialog d = w.OpenDialog!SparkApp.PackDialog
         Testing.Assert.AreEqual("0.1.0", d.version.Text)
         d.version.Text = "x.1"
         d.Press("ok")
@@ -346,7 +346,7 @@ class F2Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
         w.ProjectProperties(w)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ProjectSettingsDialog, "no dialog")
-        SparkApp.ProjectSettingsDialog d = w.OpenDialog
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.AreEqual("general,build,native,run,icon,references,publish,folders,buildActions,notes,toolchains", ",".Join(d.Pages))
         Testing.Assert.AreEqual("1.2.0", d.Setting("version").field.Text)
         Testing.Assert.AreEqual(1, d.Setting("mode").choice.SelectedIndex)
@@ -367,7 +367,7 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(text, "// the program"), text)
         // the pages of the C# dialog: icon, references, publish, folders, notes; the tool definitions of fire.native.json
         w.ProjectProperties(w)
-        SparkApp.ProjectSettingsDialog e = w.OpenDialog
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.AreEqual("A, B", e.Setting("defines").field.Text)
         e.Setting("icon").field.Text = "app.png"
         e.Setting("references").area.Text = "project ../Core/Core.fireproj\npackage fire-http 1.0"
@@ -401,7 +401,7 @@ class F2Tests {
         // read again: the same; a comment in fire.native.json stays
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "fire.native.json"), "{\n  // mine\n  \"toolchains\": { \"my-gcc\": { \"extends\": \"gcc\" } }\n}\n")
         w.ProjectProperties(w)
-        SparkApp.ProjectSettingsDialog f = w.OpenDialog
+        SparkApp.ProjectSettingsDialog f = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.AreEqual("project ../Core/Core.fireproj\npackage fire-http 1.0", f.Setting("references").area.Text)
         Testing.Assert.AreEqual(1, f.Setting("publish.enabled").choice.SelectedIndex)
         Testing.Assert.AreEqual("dist/App, /srv/App", f.Setting("publish.targets").field.Text)
@@ -415,7 +415,7 @@ class F2Tests {
         // the toolchains: gcc of this machine is found and tested
         w.Toolchains(w)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ToolchainDialog, "no toolchain dialog")
-        SparkApp.ToolchainDialog td = w.OpenDialog
+        SparkApp.ToolchainDialog td = w.OpenDialog!SparkApp.ToolchainDialog
         var gccRow = td.panel.choice.Row("gcc")
         Testing.Assert.IsTrue(gccRow != undefined && gccRow.Installed && gccRow.Path.StartsWith("/"), "gcc not found")
         td.Press("cancel")
@@ -450,7 +450,7 @@ class F2Tests {
         w.explorer.Open(proj)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
         w.ProjectProperties(w)
-        SparkApp.ProjectSettingsDialog d = w.OpenDialog
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
         var inc = d.Setting("versionAutoIncrement")
         Testing.Assert.AreEqual("general", inc.Page)
         Testing.Assert.AreEqual("noIncrement", inc.EmptyText)
@@ -464,7 +464,7 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(text, "\"version\": \"1.2.3\""), text)
         // none: the setting goes out of the file
         w.ProjectProperties(w)
-        SparkApp.ProjectSettingsDialog e = w.OpenDialog
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.AreEqual(2, e.Setting("versionAutoIncrement").choice.SelectedIndex)
         e.Setting("versionAutoIncrement").choice.SelectedIndex = 0
         e.Press("ok")
@@ -489,7 +489,7 @@ class F2Tests {
         w.explorer.Open(proj)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
         w.ProjectProperties(w)
-        SparkApp.ProjectSettingsDialog d = w.OpenDialog
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
         var guard = d.Setting("stackGuard")
         Testing.Assert.AreEqual("native", guard.Page)
         Testing.Assert.AreEqual("stackGuardAuto", guard.EmptyText)
@@ -503,7 +503,7 @@ class F2Tests {
         Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"performance\""), text)
         // auto: the setting goes out of the file
         w.ProjectProperties(w)
-        SparkApp.ProjectSettingsDialog e = w.OpenDialog
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.AreEqual(2, e.Setting("stackGuard").choice.SelectedIndex)
         e.Setting("stackGuard").choice.SelectedIndex = 0
         e.Press("ok")
@@ -513,7 +513,7 @@ class F2Tests {
         // an explicit "auto" reads as the empty choice and goes out of the file as well
         IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\",\n  \"entry\": \"main.fire\",\n  \"settings\": { \"stackGuard\": \"auto\" }\n}\n")
         w.ProjectProperties(w)
-        SparkApp.ProjectSettingsDialog f = w.OpenDialog
+        SparkApp.ProjectSettingsDialog f = w.OpenDialog!SparkApp.ProjectSettingsDialog
         Testing.Assert.AreEqual(0, f.Setting("stackGuard").choice.SelectedIndex)
         f.Press("ok")
         text = IO.File.ReadAllText(proj)
@@ -548,7 +548,7 @@ class F2Tests {
         var saved = w.debugger.SaveProfile()
         Testing.Assert.IsTrue(saved.EndsWith("prof.fireprofile"), saved)
         Testing.Assert.AreEqual("spark.profile", w.ActiveDocument.extension)
-        SparkProfile.ProfileView view = w.ActiveDocument.editor
+        SparkProfile.ProfileView view = w.ActiveDocument.editor!SparkProfile.ProfileView
         Testing.Assert.IsTrue(view.valid, view.report)
         Testing.Assert.IsTrue(view.report.IndexOf("prof.fire:18") >= 0, view.report)
     }
@@ -569,7 +569,7 @@ class F2Tests {
         w.ToolClickedId("tests", "tests.runAll")
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 1 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
         w.testTree.SelectNode(w.testTree.nodes[0].children[0])
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         t.code.GoTo(5, 0)
         w.ToggleBreakpoint(w)
         w.ToolClickedId("tests", "tests.debug")

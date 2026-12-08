@@ -131,7 +131,7 @@ class F4BlocksTests {
         IO.File.WriteAllText(path, original)
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.AreEqual("spark.blocks", w.ActiveDocument.extension, w.loader.Named("spark.blocks").message + w.output.Text)
-        SparkBlocks.BlockEditor m = w.ActiveDocument.editor
+        SparkBlocks.BlockEditor m = w.ActiveDocument.editor!SparkBlocks.BlockEditor
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(original, m.Text())
         // the palette under the editor: an outer vertical StackPanel - the editor on top, the colours underneath across its width, in one row
@@ -210,7 +210,7 @@ class F4BlocksTests {
         // a new colour through spark's dialog (a wrong one is refused under the field)
         var colours = m.model.Palette.Count
         m.Tools().Find("blocks.addColor").Run()
-        SparkApp.ExtensionDialog ask = w.OpenDialog
+        SparkApp.ExtensionDialog ask = w.OpenDialog!SparkApp.ExtensionDialog
         Testing.Assert.IsTrue(ask != undefined, "no dialog for the colour")
         ask.field.Text = "red"
         ask.Press("ok")
@@ -222,7 +222,7 @@ class F4BlocksTests {
         Testing.Assert.AreEqual(colours, m.color)
         // a part (a name that is taken is refused) hanging from the part chosen
         m.Tools().Find("blocks.addPart").Run()
-        SparkApp.ExtensionDialog part = w.OpenDialog
+        SparkApp.ExtensionDialog part = w.OpenDialog!SparkApp.ExtensionDialog
         part.field.Text = "head"
         part.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "a part name that is taken")
@@ -237,7 +237,7 @@ class F4BlocksTests {
         Testing.Assert.AreEqual(9, m.model.SizeY)
         // an animation and a key of the part chosen
         m.Tools().Find("blocks.addAnimation").Run()
-        SparkApp.ExtensionDialog anim = w.OpenDialog
+        SparkApp.ExtensionDialog anim = w.OpenDialog!SparkApp.ExtensionDialog
         anim.field.Text = "nod"
         anim.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "the sample has an animation 'nod' already")
@@ -297,7 +297,7 @@ class F4BlocksTests {
         var path = IO.Path.Combine(dir, "figure.fblocks")
         IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks")))
         Testing.Assert.IsTrue(w.OpenPath(path))
-        SparkBlocks.BlockEditor m = w.ActiveDocument.editor
+        SparkBlocks.BlockEditor m = w.ActiveDocument.editor!SparkBlocks.BlockEditor
         m.SetLayer(2)
         m.ShowPreview(true)
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")

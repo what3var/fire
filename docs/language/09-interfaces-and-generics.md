@@ -34,7 +34,8 @@ print(new Square(1.0) is of IShape)     // True
 
 - A class names its interfaces after the base class: `class Dog : Animal, IShape, IComparable`. It has at most one base class but any number of
   interfaces.
-- A class that misses a method of its interfaces is a compile error (`E4010`). A method counts when its name and number of parameters match.
+- A class that misses a method of its interfaces is a compile error (`E4010`): a method of the name with the number of parameters must be there, and
+  its parameters must take what the interface's take (`TC041`, see [Implementing a method](#implementing-a-method)).
 - The methods of an interface are public, and so are the methods that implement them - written `public`: `int Area()` without a modifier
   (it is private), `private int Area()` or `protected` for a method of `IShape` is a compile error (`E4063`). That holds for a derived class too - it cannot hide a method of its base class's interface with a
   `private` one. A public method inherited from the base class counts, and other methods of the same name (another number of parameters) may be
@@ -42,11 +43,57 @@ print(new Square(1.0) is of IShape)     // True
 - An interface is a type: parameters, fields, variables and return values can be declared with it, and `is of IShape` tests it. `catch (IShape e)`
   catches an exception whose class implements it.
 - Interfaces can be generic: `interface ICommand<T> { undefined Execute(T context) }`.
+- A value of an interface type goes into a variable or parameter of a class only with a cast: `Circle c = s!Circle` (`Circle c = s` is the error
+  `TC001`, in lax mode too - see [Classes and interfaces go up, not down](02-types.md#classes-and-interfaces-go-up-not-down)).
 - Through a value of an interface type only what the interface declares (with the interfaces it extends) is reachable: `s.radius` or `s.Grow()`
   with `IShape s` is the error `TC008` (in lax mode too) even when the class of the object has the member, and a call with a
   number of arguments no declared method takes is the error `TC002`. A cast to the class reaches the rest: `(s!Circle).radius`; `(s!any).radius` is
   looked up only at run time. The ownership methods every object has
   (`TakeTo`, `TakeLocal`, `TakeUpwards`, `TakeGlobal`) are always allowed.
+
+### Implementing a method
+
+The method that implements a method of an interface has its name, its number of parameters and, per parameter, its type - so that every value a
+caller may pass through the interface has a method to go to:
+
+```fire
+interface IHandler { undefined Handle(any x) }
+
+class Printer : IHandler {
+    public undefined Handle(any x) { print("something: " + x) }     // implements IHandler.Handle
+    public undefined Handle(int x) { print("a number: " + x) }      // a more specific overload: allowed
+}
+
+// class Split : IHandler {                                          // error TC041: no Handle(any x) -
+//     public undefined Handle(int x) { }                            // a float through IHandler would
+//     public undefined Handle(string x) { }                         // find no method
+// }
+
+IHandler h = new Printer()
+h.Handle(1)       // a number: 1      (the overload for the value, see below)
+h.Handle(2.5)     // something: 2.5
+```
+
+What "the type" means (the same comparison as for `override`, [Classes](08-classes.md#overloading-by-type)):
+
+- A class, an interface or an enum is compared by its fully qualified name (`Point` inside its namespace `Geo` and `Geo.Point` outside are one type); a
+  number by its kind (`int`, `float`, `word` - not by its unit: `float : m` takes a `float`); an array by its element type. The interface's type
+  arguments are put in: `class IntBox : IBox<int>` implements `undefined Put(T value)` with `Put(int value)`.
+- A parameter of the class's method with `any`, without a type or of a type parameter takes everything, so it implements any parameter. An interface's
+  `any` (or a parameter without a type) wants `any` in the class: `Handle(int x)` and `Handle(string x)` together are no `Handle(any x)`.
+- A more general class does not count: `Take(Circle c)` is no `Take(IShape s)`, and neither is `Take(Shape s)` for it - the types are the same.
+- The result of the class's method is the interface's result type or one that fits it: a class derived from it (`Circle Make()` for `IShape Make()`),
+  a number into a float, ... For an interface's `undefined` or `any` any result fits.
+- The method may be inherited from a base class. More methods of the name (other parameter types, other numbers of parameters) may stand next to it.
+
+A wrong signature is the error `TC041` (in lax mode too), at the class: "Class 'Split' implements interface 'IHandler', but none of its methods
+'Handle' takes the parameters of the interface's 'undefined Handle(any x)' (it has ...) - add 'undefined Handle(any x)'; overloads for more specific
+types may stay".
+
+**Which overload runs.** A call through the interface (`h.Handle(1)`) goes to the object's class and chooses among the overloads of the name there by
+the values at run time, as a call on the class itself would - so `h.Handle(1)` runs `Handle(int x)`, not the `Handle(any x)` that implements the
+interface. This is the current behaviour (VM and native alike); the method that implements the interface is the one that takes every value the
+interface lets through.
 
 ### Properties in an interface
 

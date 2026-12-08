@@ -72,7 +72,15 @@ message of the `AccessDeniedException`): on a receiver whose class is known (als
 call of the base constructor), when every class the object can be denies it (a derived class that declares the name again with another access leaves it to the
 run time); `any` and reflection are checked at run time. A method, property or operator that replaces an inherited one without `override` is `TC014`;
 `override` on one that replaces nothing (nothing of that name and parameters in the base classes) is `TC015` (an error in lax mode too; SPEC 5.1). A member of an interface is public (a class implements it with a public method or property, `E4063`), so a call
-through a value of an interface type has nothing to report. A property of an interface has its declared type and unit through a value of the interface; writing
+through a value of an interface type has nothing to report. A class that implements an interface has, per method of it, a method of the name and number of
+parameters whose parameter types are the interface's - by fully qualified name for classes, interfaces and enums, by kind for numbers (not by unit), by element
+for arrays, with the interface's type arguments put in - or `any`/untyped/a type parameter in the class; an interface's `any` wants `any`, and the result fits the
+interface's: otherwise `TC041`, an error in lax mode too (since December 2026; typechecker2.c CheckImplementations, SPEC 8.5). Classes and interfaces are assigned
+only upwards (since December 2026, errors in lax mode too, with the code of the place - `TC001`/`TC002`/`TC003`): a value whose static type is a class or an
+interface goes only into its class or interface, a base class or an interface it implements or extends; a downcast (`Circle c = shape`) needs the cast
+`shape!Circle`, and types without a relation are refused (typechecker1.c CheckClassAssignable, SPEC 5.1). Only classes and interfaces the checker knows count;
+`any` and `class` stay dynamic. DerivesFrom resolves the bases where the class is declared (`Shape` in namespace UI is UI.Shape, also next to a global Shape),
+and a class whose bases are interfaces only derives from no other class. A property of an interface has its declared type and unit through a value of the interface; writing
 one the interface declares without `set` (or reading one without `get`) is `TC016` (an error in lax mode too). An interface that extends others (`interface
 IConnection : IO.IStream`) is assignable to each of them without a cast, and its members include theirs (SPEC 8.5).
 `byte` and `word` are raw data without a unit (SPEC 8.10/8.10a): a value with a unit stored there, or a unit at such a declaration, is `TC017` (an error in

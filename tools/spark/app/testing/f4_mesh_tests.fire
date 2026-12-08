@@ -76,7 +76,7 @@ class F4MeshTests {
         IO.File.WriteAllText(path, original)
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.AreEqual("spark.mesh", w.ActiveDocument.extension, w.loader.Named("spark.mesh").message + w.output.Text)
-        SparkMesh.MeshEditor m = w.ActiveDocument.editor
+        SparkMesh.MeshEditor m = w.ActiveDocument.editor!SparkMesh.MeshEditor
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(original, m.Text())
         // the palette under the editor: an outer vertical StackPanel - the editor on top, the colours underneath across its width, in one row
@@ -115,7 +115,7 @@ class F4MeshTests {
         Testing.Assert.AreEqual(2.25, m.model.Bounds()[3])
         // extrude its faces through spark's dialog (a wrong number is refused under the field)
         m.Tools().Find("mesh.extrude").Run()
-        SparkApp.ExtensionDialog ask = w.OpenDialog
+        SparkApp.ExtensionDialog ask = w.OpenDialog!SparkApp.ExtensionDialog
         Testing.Assert.IsTrue(ask != undefined, "no dialog for the distance")
         ask.field.Text = "far"
         ask.Press("ok")
@@ -129,7 +129,7 @@ class F4MeshTests {
         Testing.Assert.AreEqual(13, m.model.Faces.Count)
         // move it up by half a meter
         m.Tools().Find("mesh.move").Run()
-        SparkApp.ExtensionDialog move = w.OpenDialog
+        SparkApp.ExtensionDialog move = w.OpenDialog!SparkApp.ExtensionDialog
         move.field.Text = "0 0.5 0"
         move.Press("ok")
         // the middle of the faces chosen in the Properties panel
@@ -173,7 +173,7 @@ class F4MeshTests {
         var path = IO.Path.Combine(dir, "house.fmesh")
         IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")))
         Testing.Assert.IsTrue(w.OpenPath(path))
-        SparkMesh.MeshEditor m = w.ActiveDocument.editor
+        SparkMesh.MeshEditor m = w.ActiveDocument.editor!SparkMesh.MeshEditor
         m.Clicked(2, false)
         m.ShowPreview(true)
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")

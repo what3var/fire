@@ -1,0 +1,42 @@
+// A class implements an interface's method with a method of the same parameter types (SPEC 8.5, since December 2026: TC041 otherwise, types/2891);
+// more specific overloads may stand next to it. A call through the interface chooses among the overloads of the object's class by the values at run
+// time, as a call on the class does (the current behaviour): `h.Handle(1)` runs `Handle(int x)`, `h.Handle(2.5)` the implementation `Handle(any x)`.
+// A downcast is written as a cast (`s!Circle`), which fails at run time for an object of another class; an upcast needs none.
+interface IHandler { string Handle(any x) }
+class Printer : IHandler {
+    public string Handle(any x) { return "any " + x }
+    public string Handle(int x) { return "int " + x }
+    public string Handle(string x) { return "string " + x }
+}
+interface IShape { float Area() }
+class Shape : IShape { public float Area() { return 1.0 } }
+class Circle : Shape { public override float Area() { return 3.0 } public float Radius() { return 1.0 } }
+class Square : Shape { public override float Area() { return 4.0 } }
+interface IBox<T> {
+    undefined Put(T value)
+    T Get()
+}
+class IntBox : IBox<int> {
+    int v = 0
+    public undefined Put(int value) { this.v = value }
+    public int Get() { return this.v }
+}
+IHandler h = new Printer()
+print(h.Handle(1) + ", " + h.Handle("a") + ", " + h.Handle(2.5) + ", " + h.Handle(true))
+var direct = new Printer()
+print(direct.Handle(1) + ", " + direct.Handle(2.5))
+IShape s = new Circle()
+Circle c = s!Circle
+print(c.Radius() + " " + c.Area())
+Shape sh = new Square()
+try {
+    Circle wrong = sh!Circle
+    print("not reached " + wrong.Area())
+} catch (ArgumentException e) { print("cast: " + e.message) }
+Shape up = c
+IShape up2 = c
+print(up.Area() + " " + up2.Area())
+IBox<int> box = new IntBox()
+box.Put(7)
+print(box.Get())
+//# name: interfaces: an implementation with the interface's parameter types, more specific overloads chosen by value through the interface, downcasts by cast

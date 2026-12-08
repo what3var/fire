@@ -601,7 +601,7 @@ class Renderer {
     // (the colour of a brush; -1: one that is not a plain colour)
     static int ColorOf(Brush brush) {
         if (brush is of SolidBrush) {
-            SolidBrush b = brush
+            SolidBrush b = brush!SolidBrush
             return b.Color
         }
         return -1

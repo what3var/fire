@@ -162,7 +162,8 @@ class ClusterCaretTests {
 class EditMenuTests {
     [Test]
     undefined CopyFromTheMenu() {
-        foreach (control in [new UI.TextBox("hello"), new UI.TextArea("hello")]) {
+        any controls[] = [new UI.TextBox("hello"), new UI.TextArea("hello")]
+        foreach (control in controls) {
             control.SelectAll()
             Clipboard.SetText("before")
             var holder = UI.Texts.EditMenu(control, false, true, false, false)

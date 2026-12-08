@@ -40,6 +40,7 @@
 #define TC_NumberTextCode "TC037"
 #define TC_MethodRefCode "TC038"
 #define TC_ThrowCode "TC039"
+#define TC_ImplementationCode "TC041"
 #define TC_ReadonlyWriteCode "E4052"
 
 static bool fcBufferMethodsHas(const char* name) {
@@ -231,6 +232,31 @@ static bool CheckNumberAsText(FcTC* t, const FcST* value, const FcST* target, co
     return true;
 }
 
+static bool CastPossible(FcTC* t, const char* from, const char* to);
+/* A class or an interface of the program (not a type the checker does not know) */
+static bool IsProgramClassOrInterface(FcTC* t, const char* name) { return name != NULL && (fcDictHas(t->classes, name) || IsInterface(t, name)); }
+/* SPEC 5.1 "Classes and interfaces go up, not down": a value whose static type is a class or an interface goes only into a class or an interface
+ * it is, derives from, implements or extends - in lax mode too (the code of the place: TC001, TC002, TC003). A downcast (an interface or a base class
+ * into a class that implements or derives from it) needs a cast (`x!Circle`); a class or an interface without a relation is no assignment at all.
+ * 'any' and 'class' stay dynamic. true: reported. */
+static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
+    const char* name;
+    if (value->kind != STK_Class || target->kind != STK_Class || streq0(value->cls, target->cls)) return false;
+    if (!IsProgramClassOrInterface(t, value->cls) || !IsProgramClassOrInterface(t, target->cls) || DerivesFrom(t, value->cls, target->cls)) return false;
+    if (DerivesFrom(t, target->cls, value->cls)) {
+        name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast (a downcast: '%s' %s '%s') - write '%s!%s' where the value certainly is one",
+            S_(t, value), what, S_(t, target), PlainName(t, target->cls), !IsInterface(t, value->cls) ? "derives from" : IsInterface(t, target->cls) ? "extends" : "implements",
+            PlainName(t, value->cls), name, PlainName(t, target->cls)), line);
+    } else {
+        name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': '%s' %s '%s'%s", S_(t, value), what, S_(t, target), PlainName(t, value->cls),
+            !IsInterface(t, target->cls) ? "does not derive from" : IsInterface(t, value->cls) ? "does not extend" : "does not implement", PlainName(t, target->cls),
+            CastPossible(t, value->cls, target->cls) ? TF(t, " - write '%s!%s' where the object certainly is one", name, PlainName(t, target->cls)) : ""), line);
+    }
+    return true;
+}
+
 static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr, const char* parameter);
 static void CheckAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     CheckAssignableAt(t, value, target, line, what, code, valueExpr, streq0(code, TC_ArgumentCode) ? what : NULL);
@@ -248,6 +274,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     }
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
+    if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
     if (!Assignable(t, value, target)) { Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
@@ -363,13 +390,21 @@ static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName) {
                 if (IsInterface(t, n) && fcListHasStr(InterfaceClosure(t, n), baseName)) return true;
             }
         if (!decl || !decl->baseRefs || decl->baseRefs->count == 0) return false;
-        for (k = 0; k < decl->baseRefs->count; k++) if (streq0(PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName), baseName)) return true;
+        /* (the bases by the names they resolve to where the class is declared - `Shape` in namespace UI is UI.Shape, also next to a global Shape) */
+        for (k = 0; k < decl->baseRefs->count; k++) {
+            const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
+            if (streq0(n, baseName) || streq0(PlainName(t, n), baseName)) return true;
+        }
         for (k = 0; k < decl->baseRefs->count && !next; k++) {
-            const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName);
+            const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
             if (fcDictHas(t->classes, n)) next = n;
         }
         if (next == NULL) {
-            for (k = 0; k < decl->baseRefs->count; k++) if (!fcDictHas(t->classes, PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName))) allKnown = false;
+            /* (a base the checker does not know may derive from anything; interfaces are known) */
+            for (k = 0; k < decl->baseRefs->count; k++) {
+                const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
+                if (!fcDictHas(t->classes, n) && !IsInterface(t, n)) allKnown = false;
+            }
             return !allKnown;
         }
         derived = next;

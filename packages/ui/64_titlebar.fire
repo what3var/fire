@@ -199,10 +199,10 @@ namespace UI {
                 return
             }
             if (e is of UI.Panel) {
-                UI.Panel p = e
+                UI.Panel p = e!UI.Panel
                 foreach (c in p.children) { this.AddHoles(list, c) }
             } else if (e is of UI.Border) {
-                UI.Border b = e
+                UI.Border b = e!UI.Border
                 if (b.child != undefined) { this.AddHoles(list, b.child) }
             }
         }

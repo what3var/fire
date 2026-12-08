@@ -33,7 +33,7 @@ class Fixture {
     }
 
     public static SparkApp.TextEditor Editor(SparkApp.MainWindow w) {
-        SparkApp.TextEditor t = w.ActiveDocument.editor
+        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         return t
     }
 
@@ -239,7 +239,7 @@ class ServicesTests {
         UI.TreeNode app = w.solutionTree.nodes[0].children[0]
         w.solutionTree.SelectNode(app)
         w.explorer.NewFile()
-        SparkApp.TemplateDialog d = w.OpenDialog
+        SparkApp.TemplateDialog d = w.OpenDialog!SparkApp.TemplateDialog
         Testing.Assert.IsTrue(d.ids.Count > 0)
         d.list.SelectedIndex = d.ids.IndexOf("Code/Script")
         d.Chosen()
@@ -255,7 +255,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(file != undefined)
         w.solutionTree.SelectNode(file)
         w.explorer.Rename()
-        SparkApp.InputDialog r = w.OpenDialog
+        SparkApp.InputDialog r = w.OpenDialog!SparkApp.InputDialog
         r.field.Text = "bad/name"
         r.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "a bad name keeps it open")
@@ -269,17 +269,17 @@ class ServicesTests {
         foreach (n in w.solutionTree.nodes[0].children[0].children) { if (n.Text == "renamed.fire") { w.solutionTree.SelectNode(n) } }
         Testing.Assert.IsTrue(w.explorer.Selected.EndsWith("renamed.fire"), w.explorer.Selected)
         w.explorer.Delete()
-        SparkApp.ConfirmDialog c = w.OpenDialog
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
         c.Press("cancel")
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
         w.explorer.Delete()
-        SparkApp.ConfirmDialog c2 = w.OpenDialog
+        SparkApp.ConfirmDialog c2 = w.OpenDialog!SparkApp.ConfirmDialog
         c2.Press("yes")
         Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
         // a new folder
         w.solutionTree.SelectNode(w.solutionTree.nodes[0].children[0])
         w.explorer.NewFolder()
-        SparkApp.InputDialog f = w.OpenDialog
+        SparkApp.InputDialog f = w.OpenDialog!SparkApp.InputDialog
         f.field.Text = "lib"
         f.Press("ok")
         Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "lib")))
@@ -294,7 +294,7 @@ class ServicesTests {
         var path = SparkShots.Sample("opt.fire", "var a = 1\n")
         w.OpenPath(path)
         w.Options(w)
-        SparkApp.SettingsDialog d = w.OpenDialog
+        SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
         Testing.Assert.IsTrue(d != undefined)
         SparkShots.Settle(w)
         d.culture.SelectedIndex = 2
@@ -309,7 +309,7 @@ class ServicesTests {
         Testing.Assert.AreEqual(2, Fixture.Editor(w).code.TabSize)
         // Escape cancels
         w.Options(w)
-        SparkApp.SettingsDialog e = w.OpenDialog
+        SparkApp.SettingsDialog e = w.OpenDialog!SparkApp.SettingsDialog
         e.culture.SelectedIndex = 1
         w.UIRoot.SetFocus(e.culture)
         SparkShots.Key(w.UIRoot, 27)
@@ -331,7 +331,7 @@ class ServicesTests {
         I18n.Culture = "en"
         var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
         w.Begin(new string[0])
-        SparkApp.FirstStartDialog d = w.OpenDialog
+        SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
         Testing.Assert.IsTrue(d != undefined, "the assistant did not come")
         // git: found, or the plan to install it (only planned here - Install would ask the system for the rights)
         Testing.Assert.IsTrue(d.gitState.Text != "")
@@ -399,7 +399,7 @@ class ServicesTests {
         again.settings.Store.Set("setup.stamp", "0.0.1|1|1")
         var updated = new SparkApp.MainWindow(new SparkApp.Settings(home))
         updated.Begin(new string[0])
-        SparkApp.FirstStartDialog u = updated.OpenDialog
+        SparkApp.FirstStartDialog u = updated.OpenDialog!SparkApp.FirstStartDialog
         Testing.Assert.IsTrue(u != undefined, "no assistant after an update")
         u.Press("cancel")
         updated.OpenDialog.Press("cancel")
@@ -498,7 +498,7 @@ class ServicesTests {
             var w = SparkShots.Make("filetypes")
             w.Begin(new string[0])
             w.ShowDialog(new SparkApp.SettingsDialog(w))
-            SparkApp.SettingsDialog s = w.OpenDialog
+            SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
             Testing.Assert.IsTrue(s.fileTypes == undefined)
             s.Press("cancel")
         }
@@ -610,7 +610,7 @@ class ServicesTests {
         s.UIRoot.Transparency = false
         s.SetTheme("dark")
         s.Begin(new string[0])
-        SparkApp.FirstStartDialog d = s.OpenDialog
+        SparkApp.FirstStartDialog d = s.OpenDialog!SparkApp.FirstStartDialog
         Testing.Assert.IsTrue(d != undefined)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
         for (var i = 0; i < d.pages.Count; i = i + 1) {
@@ -657,7 +657,7 @@ class ServicesTests {
         w.UIRoot.Transparency = false
         w.SetTheme("dark")
         w.Begin(new string[0])
-        SparkApp.WelcomeDialog d = w.OpenDialog
+        SparkApp.WelcomeDialog d = w.OpenDialog!SparkApp.WelcomeDialog
         Testing.Assert.IsTrue(d != undefined, "no welcome dialog")
         Testing.Assert.AreEqual(3, d.tiles.Count)
         Testing.Assert.AreEqual("New biscuit", d.tiles[1].Text)
@@ -674,19 +674,19 @@ class ServicesTests {
             IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-light.png"), SparkShots.DialogPicture(w, w.OpenDialog))
             // Polish and Russian: the diacritics and the Cyrillic letters in the font (spark-welcome-pl.png, spark-welcome-ru.png)
             foreach (c in ["pl", "ru"]) {
-                SparkApp.WelcomeDialog open = w.OpenDialog
+                SparkApp.WelcomeDialog open = w.OpenDialog!SparkApp.WelcomeDialog
                 open.Press("cancel")
                 w.SetCulture(c)
                 w.ShowWelcome()
                 SparkShots.Settle(w)
                 IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-welcome-" + c + ".png"), SparkShots.DialogPicture(w, w.OpenDialog))
             }
-            d = w.OpenDialog
+            d = w.OpenDialog!SparkApp.WelcomeDialog
             d.Press("cancel")
             w.SetCulture("en")
             w.SetTheme("dark")
             w.ShowWelcome()
-            d = w.OpenDialog
+            d = w.OpenDialog!SparkApp.WelcomeDialog
         }
         // a new circuit from its tile
         var before = w.open.Count
@@ -696,12 +696,12 @@ class ServicesTests {
         Testing.Assert.IsTrue(w.ActiveDocument.doc.Title.EndsWith(".biscuit"), w.ActiveDocument.doc.Title)
         // a recent file from its row
         w.ShowWelcome()
-        d = w.OpenDialog
+        d = w.OpenDialog!SparkApp.WelcomeDialog
         d.rows[1].Click()
         Testing.Assert.AreEqual("WelcomeSample.fire", w.ActiveDocument.doc.Title)
         // switched off: not at the next start
         w.ShowWelcome()
-        d = w.OpenDialog
+        d = w.OpenDialog!SparkApp.WelcomeDialog
         d.showAtStart.IsChecked = false
         d.Press("cancel")
         Testing.Assert.IsFalse(w.settings.Get("spark", "welcomeDialog", true))
@@ -724,7 +724,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(w.IsSmall)
         Testing.Assert.AreEqual(0, w.open.Count)
         Testing.Assert.AreEqual(0, w.dock.Documents().Count)
-        SparkApp.WelcomeDialog d = w.OpenDialog
+        SparkApp.WelcomeDialog d = w.OpenDialog!SparkApp.WelcomeDialog
         Testing.Assert.IsTrue(d != undefined, "no welcome dialog")
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(d.windowHost != undefined, "the welcome dialog has no window")
@@ -739,7 +739,7 @@ class ServicesTests {
         Testing.Assert.AreEqual(0, w.open.Count)
         // a file (a recent one): its editor, small
         w.ShowWelcome()
-        d = w.OpenDialog
+        d = w.OpenDialog!SparkApp.WelcomeDialog
         d.rows[1].Click()
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
         Testing.Assert.IsTrue(w.IsSmall)
@@ -747,7 +747,7 @@ class ServicesTests {
         // a solution (Open...): the full mode, its explorer
         var sln = Fixture.Solution("startsmall")
         w.ShowWelcome()
-        d = w.OpenDialog
+        d = w.OpenDialog!SparkApp.WelcomeDialog
         w.answer = sln
         d.rows[0].Click()
         w.answer = undefined

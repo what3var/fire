@@ -1,3 +1,1 @@
-warning TC001: Cannot assign a value of type 'IReader' to 'o' of type 'IOther' (line 9)
-Unhandled exception of type 'ArgumentException': Variable 'o' is an IOther, not Mem.
-   at <main> (1950-interface-ireader-int-read.fire:9)
+error TC001: Cannot assign a value of type 'IReader' to 'o' of type 'IOther': 'IReader' does not extend 'IOther' - write 'r!IOther' where the object certainly is one (line 9)

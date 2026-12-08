@@ -1,0 +1,40 @@
+// A value whose static type is a class or an interface goes only into a class or an interface it is, derives from or implements (SPEC 5.1,
+// TYPES.md, since December 2026) - an error in lax mode too, wherever a value is assigned: a variable's initializer, an assignment, an argument, a
+// return value, a field's initializer, an element. A downcast (an interface or a base class into a class that implements or derives from it, or
+// a base interface into one that extends it) needs a cast (`s!Circle`); a class or an interface without a relation is no assignment at all. 'any'
+// and 'class' stay dynamic: what they hold is checked at run time. The upcasts at the end are fine.
+interface IShape { float Area() }
+interface ISolid : IShape { float Volume() }
+interface IOther { }
+class Shape { }
+class Circle : Shape, IShape { public float Area() { return 3.0 } }
+class Square : Shape { }
+class Rock { }
+class K {
+    public Circle kept = new Shape()
+    public static undefined Take(Circle c) { }
+    public static Circle Give(Shape s) { return s }
+    public static Circle FromObject(class o) { return o }
+}
+IShape s = new Circle()
+Shape sh = new Circle()
+Circle c = s
+Circle c2 = sh
+c = sh
+K.Take(s)
+Rock r = new Circle()
+IShape s2 = new Rock()
+Square q = c
+IOther o = s
+ISolid solid = s
+Circle all[] = new Circle[1]
+all[0] = sh
+Circle c3 = s!Circle
+Circle c4 = sh!Circle
+any a = sh
+Circle c5 = a
+Shape up = c
+IShape up2 = c
+K.Take(c)
+//# modes: Release
+//# name: types: a class or an interface goes only into a class or an interface it is, derives from or implements - a downcast needs a cast (also in lax mode)

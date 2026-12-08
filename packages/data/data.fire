@@ -1717,7 +1717,7 @@ namespace Data {
         public Data.Query<T> Include(lambda expression<T> navigation) {
             LambdaExpression e = navigation
             if (!(e.Body is of MemberExpression)) { throw new ArgumentException("Data: Include takes a navigation field (p => p.orders), not " + e + ".") }
-            MemberExpression m = e.Body
+            MemberExpression m = e.Body!MemberExpression
             var map = this.db.Map(this.typeName)
             if (map.Relation(m.Name) == undefined) { throw new ArgumentException("Data: '" + m.Name + "' of " + this.typeName + " is no navigation field ([HasMany] or [BelongsTo]).") }
             this.includes.Add(m.Name)
@@ -1881,7 +1881,7 @@ namespace Data {
         public static List Parts(Expression body) {
             var parts = new List()
             if (body is of NewExpression) {
-                NewExpression n = body
+                NewExpression n = body!NewExpression
                 for (var i = 0; i < n.Arguments.length; i++) { parts.Add(n.Arguments[i]) }
             } else { parts.Add(body) }
             return parts
@@ -2422,7 +2422,7 @@ namespace Data {
                 this.Fail(e, m + " needs a lambda (x => x.total)")
             }
             if (!(e.Arguments[0] is of LambdaExpression)) { this.Fail(e, m + " takes a lambda (x => ...)") }
-            LambdaExpression inner = e.Arguments[0]
+            LambdaExpression inner = e.Arguments[0]!LambdaExpression
             this.scopeNames.Add(inner.Parameters[0].Name)
             this.scopeMaps.Add(this.map)
             this.scopeQualifiers.Add("")
@@ -2467,14 +2467,14 @@ namespace Data {
         // (the column of a member of the parameter - also at the end of a navigation x.customer.name -, or undefined)
         Data.ColumnMap ColumnOf(Expression e) {
             if (!(e is of MemberExpression)) { return undefined }
-            MemberExpression m = e
+            MemberExpression m = e!MemberExpression
             if (m.Target is of MemberExpression && this.db != undefined) {
                 Data.EntityMap last = this.NavigationEnd(m.Target)
                 if (last == undefined) { return undefined }
                 return last.Column(m.Name)
             }
             if (!(m.Target is of ParameterExpression)) { return undefined }
-            ParameterExpression p = m.Target
+            ParameterExpression p = m.Target!ParameterExpression
             int at = this.ScopeOf(p.Name)
             if (at < 0) { return undefined }
             Data.EntityMap scope = this.scopeMaps[at]
@@ -2486,8 +2486,8 @@ namespace Data {
             if (e.Type == "string") { return true }
             var c = this.ColumnOf(e)
             if (c != undefined && c.kind == "string") { return true }
-            if (e is of CapturedExpression) { CapturedExpression x = e; return x.Value is of string }
-            if (e is of ConstantExpression) { ConstantExpression x = e; return x.Value is of string }
+            if (e is of CapturedExpression) { CapturedExpression x = e!CapturedExpression; return x.Value is of string }
+            if (e is of ConstantExpression) { ConstantExpression x = e!ConstantExpression; return x.Value is of string }
             return false
         }
 
@@ -2510,14 +2510,14 @@ namespace Data {
         }
         public override any VisitMember(MemberExpression e) {
             if (e.Target is of ParameterExpression && this.groupName != undefined) {
-                ParameterExpression gp = e.Target
+                ParameterExpression gp = e.Target!ParameterExpression
                 if (gp.Name == this.groupName) {
                     if (e.Name == "Key") { return this.groupKey }
                     this.Fail(e, "a group has Key and the aggregates Count, Sum, Average, Min, Max")
                 }
             }
             if (e.Target is of ParameterExpression) {
-                ParameterExpression p = e.Target
+                ParameterExpression p = e.Target!ParameterExpression
                 int at = this.ScopeOf(p.Name)
                 if (at < 0) { this.Fail(e, "an unknown parameter") }
                 Data.EntityMap scope = this.scopeMaps[at]
@@ -2549,12 +2549,12 @@ namespace Data {
             Expression at = e
             var names = new List()
             while (at is of MemberExpression) {
-                MemberExpression m = at
+                MemberExpression m = at!MemberExpression
                 names.Add(m.Name)
                 at = m.Target
             }
             if (!(at is of ParameterExpression)) { return undefined }
-            ParameterExpression p = at
+            ParameterExpression p = at!ParameterExpression
             int scope = this.ScopeOf(p.Name)
             if (scope < 0) { return undefined }
             Data.EntityMap map = this.scopeMaps[scope]
@@ -2574,12 +2574,12 @@ namespace Data {
             Expression at = e.Target
             var names = new List()
             while (at is of MemberExpression) {
-                MemberExpression m = at
+                MemberExpression m = at!MemberExpression
                 names.Add(m.Name)
                 at = m.Target
             }
             if (!(at is of ParameterExpression)) { return undefined }
-            ParameterExpression p = at
+            ParameterExpression p = at!ParameterExpression
             int scope = this.ScopeOf(p.Name)
             if (scope < 0) { this.Fail(e, "an unknown parameter") }
             Data.EntityMap map = this.scopeMaps[scope]
@@ -2665,20 +2665,20 @@ namespace Data {
         // (one side of a comparison: a captured value or a constant converted for the column on the other side)
         string Side(Expression e, Data.ColumnMap other) {
             if (other != undefined && e is of CapturedExpression) {
-                CapturedExpression c = e
+                CapturedExpression c = e!CapturedExpression
                 if (c.Value == undefined) { return "NULL" }
                 return this.Value(c.Value, other)
             }
             if (other != undefined && e is of ConstantExpression) {
-                ConstantExpression c = e
+                ConstantExpression c = e!ConstantExpression
                 if (c.Value == undefined) { return "NULL" }
                 return this.Value(c.Value, other)
             }
             return this.Sql(e)
         }
         static bool IsNull(Expression e) {
-            if (e is of ConstantExpression) { ConstantExpression c = e; return c.Value == undefined }
-            if (e is of CapturedExpression) { CapturedExpression c = e; return c.Value == undefined }
+            if (e is of ConstantExpression) { ConstantExpression c = e!ConstantExpression; return c.Value == undefined }
+            if (e is of CapturedExpression) { CapturedExpression c = e!CapturedExpression; return c.Value == undefined }
             return false
         }
         public override any VisitConditional(ConditionalExpression e) {
@@ -2687,14 +2687,14 @@ namespace Data {
         public override any VisitCall(CallExpression e) {
             string m = e.Method
             if (this.groupName != undefined && e.Target is of ParameterExpression) {
-                ParameterExpression gp = e.Target
+                ParameterExpression gp = e.Target!ParameterExpression
                 if (gp.Name == this.groupName) { return this.Aggregate(e) }
             }
             // (a navigation field of the object with Any(...) / All(...): EXISTS of a subquery of the children)
             if ((m == "Any" || m == "All") && e.Target is of MemberExpression) {
-                MemberExpression nav = e.Target
+                MemberExpression nav = e.Target!MemberExpression
                 if (nav.Target is of ParameterExpression) {
-                    ParameterExpression owner = nav.Target
+                    ParameterExpression owner = nav.Target!ParameterExpression
                     int at = this.ScopeOf(owner.Name)
                     if (at >= 0) {
                         Data.EntityMap ownerMap = this.scopeMaps[at]
@@ -2718,7 +2718,7 @@ namespace Data {
             }
             // (a list or an array of the program that contains a column: IN (...))
             if (m == "Contains" && e.Arguments.length == 1 && e.Target is of CapturedExpression) {
-                CapturedExpression list = e.Target
+                CapturedExpression list = e.Target!CapturedExpression
                 var column = this.ColumnOf(e.Arguments[0])
                 string item = this.Sql(e.Arguments[0])
                 any items = list.Value
@@ -2751,7 +2751,7 @@ namespace Data {
             var sql = "EXISTS (SELECT 1 FROM " + this.dialect.Quote(child.table) + " AS " + alias + " WHERE " + alias + "." + this.dialect.Quote(fk.column) + " = " + ownerQ + "." + this.dialect.Quote(ownerMap.key.column)
             if (e.Arguments.length > 0) {
                 if (!(e.Arguments[0] is of LambdaExpression)) { this.Fail(e, "Any/All take a lambda (o => ...)") }
-                LambdaExpression inner = e.Arguments[0]
+                LambdaExpression inner = e.Arguments[0]!LambdaExpression
                 this.scopeNames.Add(inner.Parameters[0].Name)
                 this.scopeMaps.Add(child)
                 this.scopeQualifiers.Add(alias)
@@ -2784,7 +2784,7 @@ namespace Data {
                 " AND EXISTS (SELECT 1 FROM " + q.Quote(target.table) + " AS " + t + " WHERE " + t + "." + q.Quote(target.key.column) + " = " + j + "." + q.Quote(r.otherColumn)
             if (e.Arguments.length > 0) {
                 if (!(e.Arguments[0] is of LambdaExpression)) { this.Fail(e, "Any/All take a lambda (x => ...)") }
-                LambdaExpression inner = e.Arguments[0]
+                LambdaExpression inner = e.Arguments[0]!LambdaExpression
                 this.scopeNames.Add(inner.Parameters[0].Name)
                 this.scopeMaps.Add(target)
                 this.scopeQualifiers.Add(t)
@@ -2878,7 +2878,7 @@ namespace Data {
         // (the field a lambda names: p => p.name)
         public static string FieldOf(LambdaExpression e) {
             if (!(e.Body is of MemberExpression)) { throw new ArgumentException("Data.Mapping: a field of the object (p => p.name), not " + e + ".") }
-            MemberExpression m = e.Body
+            MemberExpression m = e.Body!MemberExpression
             if (!(m.Target is of ParameterExpression)) { throw new ArgumentException("Data.Mapping: a field of the object itself (p => p.name), not " + e + ".") }
             return m.Name
         }

@@ -145,7 +145,7 @@ namespace SparkApp {
             }
             if (this.due > 0 && SparkApp.Generators.Now() >= this.due) {
                 this.due = 0
-                TextEditor t = active.editor
+                TextEditor t = active.editor!TextEditor
                 this.asked = this.asked + 1
                 defined int n = this.asked
                 this.bench.host.Forge.Generate(file, t.code.Text, func (string result, string error) on this => { this.Generated(result, error, (taking n)) })

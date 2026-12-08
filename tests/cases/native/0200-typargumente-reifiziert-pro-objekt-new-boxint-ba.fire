@@ -39,7 +39,8 @@ raw.Put("anything")
 raw.Put(1)
 print(raw.Get())
 var cd = new Cage<Dog>()
-try { cd.Put(new Animal()) } catch (ArgumentException e) { print(e.message) }
+any animal = new Animal()
+try { cd.Put(animal) } catch (ArgumentException e) { print(e.message) }
 var copied = copy bi
 try { copied.Put(s) } catch (ArgumentException e) { print(e.message) }
 var b = M.Of(5)

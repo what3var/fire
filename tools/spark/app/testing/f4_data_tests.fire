@@ -41,7 +41,7 @@ class F4Data {
     public static SparkData.DataModelEditor Open(SparkApp.MainWindow w, string path) {
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.AreEqual("spark.datamodel", w.ActiveDocument.extension, w.loader.Named("spark.datamodel").message + w.output.Text)
-        SparkData.DataModelEditor m = w.ActiveDocument.editor
+        SparkData.DataModelEditor m = w.ActiveDocument.editor!SparkData.DataModelEditor
         return m
     }
 

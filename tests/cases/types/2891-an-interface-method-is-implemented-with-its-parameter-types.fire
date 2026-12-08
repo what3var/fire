@@ -1,0 +1,54 @@
+// A class that implements an interface has, for each of its methods, a method of the name whose parameters take what the interface's take (SPEC
+// 8.5, since December 2026: TC041, also in lax mode): per parameter the same type - a class, an interface or an enum by its fully qualified name, a
+// number by its kind (not its unit), an array by its element type, the interface's type arguments put in - or 'any' (or no type) in the class.
+// An interface's 'any' wants 'any': `Handle(int)` and `Handle(string)` together implement no `Handle(any x)` (a float would find no method at run
+// time). More specific overloads may stand next to the implementation; one inherited from a base class counts. Its result is the interface's type
+// or one that fits it (a class derived from it); for an interface's 'undefined' or 'any' any result.
+interface IHandler { undefined Handle(any x) }
+class Split : IHandler {
+    public undefined Handle(int x) { }
+    public undefined Handle(string x) { }
+}
+class Whole : IHandler {
+    public undefined Handle(any x) { }
+    public undefined Handle(int x) { }
+}
+class Untyped : IHandler {
+    public undefined Handle(x) { }
+}
+interface IShape { float Area() }
+class Circle : IShape { public float Area() { return 1.0 } }
+interface IMaker { IShape Make(int n) }
+class Maker : IMaker { public Circle Make(int n) { return new Circle() } }
+class NumberMaker : IMaker { public int Make(int n) { return n } }
+interface IBox<T> {
+    undefined Put(T value)
+    T Get()
+}
+class IntBox : IBox<int> {
+    int v = 0
+    public undefined Put(int value) { this.v = value }
+    public int Get() { return this.v }
+}
+class TextBox : IBox<int> {
+    string v = ""
+    public undefined Put(string value) { this.v = value }
+    public int Get() { return 1 }
+}
+class AnyBox<T> : IBox<T> {
+    T v
+    public undefined Put(T value) { this.v = value }
+    public T Get() { return this.v }
+}
+interface ITake { undefined Take(IShape s) }
+class TakeCircle : ITake { public undefined Take(Circle s) { } }
+class TakeBase { public undefined Take(IShape s) { } }
+class TakeDerived : TakeBase, ITake { }
+interface IFloat { undefined Set(float x) }
+class SetInt : IFloat { public undefined Set(int x) { } }
+class SetLength : IFloat { public undefined Set(float:m x) { } }
+interface IList2 { undefined Fill(int values[]) }
+class FillAny : IList2 { public undefined Fill(any values[]) { } }
+class FillInts : IList2 { public undefined Fill(int values[]) { } }
+//# modes: Release
+//# name: types: an interface's method is implemented with its parameter types (TC041, also in lax mode) - more specific overloads may stay

@@ -901,7 +901,7 @@ namespace UI {
         }
 
         // A menu bar takes the short keys of its rows (MenuBar.Poll).
-        public undefined RegisterShortcuts(Element bar) {
+        public undefined RegisterShortcuts(MenuBar bar) {
             if (this.shortcutBars.IndexOf(bar) < 0) { this.shortcutBars.Add(bar) }
         }
 

@@ -24,9 +24,10 @@ try { y = s } catch (ArgumentException e) { print(e.message) }
 float f = five
 print(f is of float)
 Animal a = new Animal()
-try { Dog d = a } catch (ArgumentException e) { print(e.message) }
+any anyAnimal = a
+try { Dog d = anyAnimal } catch (ArgumentException e) { print(e.message) }
 Animal a2 = new Dog()
-Dog d2 = a2
+Dog d2 = a2!Dog
 print(d2.name)
 int withUnit = 5mm
 withUnit = 3cm

@@ -508,7 +508,7 @@ namespace Assistant {
             defined int count = 0
             defined int choicesHeight = 0
             for (int i = 0; i < 4; i++) {
-                UI.Button b = this.choices.children[i]
+                UI.Button b = this.choices.children[i]!UI.Button
                 bool used = shownNow && !this.showHistory && i < this.Brain.Choices.Count
                 b.Visible = used
                 if (used) {

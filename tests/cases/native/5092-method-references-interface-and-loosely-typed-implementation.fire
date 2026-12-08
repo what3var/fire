@@ -1,16 +1,13 @@
-// A method that implements an interface's method with loosely typed parameters (`Handle(x)` for `Handle(int x)`, or the reverse) is the same
-// method: a reference through the interface and one through the class are equal on the same object, and both call the same method (SPEC 4.2.2) -
-// also for an override of it further down. A looser method that several overloads override (`M(any)` above `M(int)` and `M(string)`) joins none of
-// them: those stay different methods, and a method with one untyped parameter is not one without parameters.
+// A method that implements an interface's method with loosely typed parameters (`Handle(x)` for `Handle(int x)`) is the same method: a reference
+// through the interface and one through the class are equal on the same object, and both call the same method (SPEC 4.2.2) - also for an override
+// of it further down. (The reverse - `Take(int x)` for an interface's `Take(any x)` - implements nothing since December 2026: TC041, types/2891.)
+// A looser method that several overloads override (`M(any)` above `M(int)` and `M(string)`) joins none of them: those stay different methods, and
+// a method with one untyped parameter is not one without parameters.
 interface IHandler {
     string Handle(int x)
 }
-interface ILoose {
-    string Take(any x)
-}
-class Impl : IHandler, ILoose {
+class Impl : IHandler {
     public string Handle(any x) { return "impl handle " + x }
-    public string Take(int x) { return "impl take " + x }
 }
 class Sub : Impl {
     public override string Handle(int x) { return "sub handle " + x }
@@ -29,10 +26,6 @@ IHandler ih = o
 string lambda<int> a = o.Handle
 string lambda<int> b = ih.Handle
 print(a(1) + ", " + b(2) + " " + (a == b))
-ILoose il = o
-string lambda<int> c = o.Take
-string lambda<int> d = il.Take
-print(c(3) + ", " + d(4) + " " + (c == d))
 var handlers = new List<string lambda<int>>()
 handlers.Add(ih.Handle)
 print(handlers.Remove(o.Handle) + " " + handlers.Count)

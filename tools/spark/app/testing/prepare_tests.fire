@@ -123,7 +123,7 @@ class PrepareTests {
         foreach (theme in ["dark", "light"]) {
             var w = Prep.Window("prepare-" + theme, theme, true)
             w.Begin(new string[0])
-            SparkApp.FirstStartDialog d = w.OpenDialog
+            SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
             Testing.Assert.IsTrue(d != undefined)
             Testing.Assert.IsTrue(d.standard.IsChecked, "prepare now is the default")
             d.stepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
@@ -173,7 +173,7 @@ class PrepareTests {
     undefined PrepareThroughAndCancel() {
         var w = Prep.Window("prepare-through", "dark", true)
         w.Begin(new string[0])
-        SparkApp.FirstStartDialog d = w.OpenDialog
+        SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
         d.stepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
         d.stepsForTests.Add(Prep.Good("one"))
         d.stepsForTests.Add(Prep.Good("two"))
@@ -185,7 +185,7 @@ class PrepareTests {
 
         var c = Prep.Window("prepare-cancel", "dark", true)
         c.Begin(new string[0])
-        SparkApp.FirstStartDialog e = c.OpenDialog
+        SparkApp.FirstStartDialog e = c.OpenDialog!SparkApp.FirstStartDialog
         e.stepsForTests = new List<SparkApp.SetupStep>(Owns.Values)
         e.stepsForTests.Add(Prep.Good("one"))
         e.stepsForTests.Add(Prep.Good("two"))
@@ -204,7 +204,7 @@ class PrepareTests {
         // nothing to prepare: Finish closes at once
         var n = Prep.Window("prepare-nothing", "dark", true)
         n.Begin(new string[0])
-        SparkApp.FirstStartDialog f = n.OpenDialog
+        SparkApp.FirstStartDialog f = n.OpenDialog!SparkApp.FirstStartDialog
         f.standard.IsChecked = false
         f.toolchains.choice.download = false
         Testing.Assert.AreEqual(0, f.Plan().Count)
@@ -218,7 +218,7 @@ class PrepareTests {
     undefined PreparePlan() {
         var w = Prep.Window("plan", "dark", true)
         w.Begin(new string[0])
-        SparkApp.FirstStartDialog d = w.OpenDialog
+        SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
         if (!w.services.HasForge) {
             Testing.Assert.AreEqual(0, d.Plan().Count)
             d.Press("cancel")
@@ -255,7 +255,7 @@ class PrepareTests {
             // the page of the assistant
             var a = Prep.Window("toolchains-page-" + theme, theme, true)
             a.Begin(new string[0])
-            SparkApp.FirstStartDialog f = a.OpenDialog
+            SparkApp.FirstStartDialog f = a.OpenDialog!SparkApp.FirstStartDialog
             while (f.pageNames[f.page] != "toolchains") { f.Press("next") }
             Testing.Assert.IsTrue(f.toolchains.assistant)
             Prep.Shot(a, f, "spark-toolchains-page-" + theme)
@@ -266,7 +266,7 @@ class PrepareTests {
             var w = Prep.Window("toolchains-" + theme, theme, false)
             w.Begin(new string[0])
             w.Toolchains(w)
-            SparkApp.ToolchainDialog d = w.OpenDialog
+            SparkApp.ToolchainDialog d = w.OpenDialog!SparkApp.ToolchainDialog
             Testing.Assert.IsTrue(d != undefined, "Tools > Toolchains did not open")
             var p = d.panel
             Testing.Assert.IsFalse(p.assistant)
@@ -318,7 +318,7 @@ class PrepareTests {
                 Testing.Assert.IsTrue(Prep.Has(json, "\"kind\": \"gcc\"") && Prep.Has(json, "\"compiler\""), json)
                 // the dialog again: the choice and the own compiler as they were saved
                 w.Toolchains(w)
-                SparkApp.ToolchainDialog again = w.OpenDialog
+                SparkApp.ToolchainDialog again = w.OpenDialog!SparkApp.ToolchainDialog
                 Testing.Assert.AreEqual("gcc", again.panel.Chosen(false))
                 Testing.Assert.AreEqual("gcc", again.panel.custom[0])
                 Testing.Assert.IsFalse(again.panel.Changed())

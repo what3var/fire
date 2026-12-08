@@ -217,7 +217,7 @@ class F3Tests {
         Testing.Assert.IsTrue(x.message.IndexOf("no register") >= 0, x.message)
         Testing.Assert.IsTrue(w.output.Text.IndexOf("no register") >= 0)
         Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
-        SparkApp.TextEditor te = w.ActiveDocument.editor
+        SparkApp.TextEditor te = w.ActiveDocument.editor!SparkApp.TextEditor
         Testing.Assert.AreEqual("x", w.ActiveDocument.doc.Text(), "v" + w.ActiveDocument.doc.Version + " dirty " + w.ActiveDocument.doc.IsDirty + " kind " + w.ActiveDocument.doc.Kind + " code [" + te.code.Text + "] " + w.ActiveDocument.doc.Path)
         // in a handler: a tool of its toolbar, a click into its view (Root.OnFault)
         var good = F3.Plugin("f3-hand", "F3Hand", "f3e")
@@ -301,7 +301,7 @@ class F3Tests {
         Testing.Assert.IsTrue(F3.Built(w))
         Testing.Assert.AreEqual("F3With view", F3.Editor(w))
         w.AskOpenWith("")
-        SparkApp.OpenWithDialog d = w.OpenDialog
+        SparkApp.OpenWithDialog d = w.OpenDialog!SparkApp.OpenWithDialog
         Testing.Assert.AreEqual(3, d.choices.Count)
         Testing.Assert.AreEqual("spark:text", d.choices[0].choice)
         Testing.Assert.AreEqual(1, d.list.SelectedIndex)
@@ -314,7 +314,7 @@ class F3Tests {
         Testing.Assert.AreEqual("F3With view", F3.Editor(w))
         // remembered: every file of the type, also after a new start; the text editor as a choice
         w.AskOpenWith("")
-        SparkApp.OpenWithDialog d2 = w.OpenDialog
+        SparkApp.OpenWithDialog d2 = w.OpenDialog!SparkApp.OpenWithDialog
         d2.list.SelectedIndex = 2
         d2.remember.IsChecked = true
         d2.Press("ok")
@@ -374,7 +374,7 @@ class F3Tests {
         w.answer = undefined
         // the settings dialog: the declared setting and the page of the plugin (loaded for it)
         w.Options(w)
-        SparkApp.SettingsDialog s = w.OpenDialog
+        SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
         Testing.Assert.IsTrue(s.PageNamed("F3Panel") >= 0)
         var page = s.PageNamed("F3Panel page")
         Testing.Assert.IsTrue(page >= 0)

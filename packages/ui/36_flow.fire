@@ -103,7 +103,7 @@ namespace UI {
                     continue
                 }
                 if (child is of UI.Run) {
-                    UI.Run run = child
+                    UI.Run run = child!UI.Run
                     var text = run.Text
                     if (text == undefined) { text = "" }
                     var th = run.TextHeight(root)
@@ -179,7 +179,7 @@ namespace UI {
             for (var i = 0; i < this.pieces.Count; i = i + 1) {
                 UI.FlowPiece p = this.pieces[i]
                 if (p.text != undefined) {
-                    UI.Run run = p.element
+                    UI.Run run = p.element!UI.Run
                     var c = run.Color
                     if (c == undefined) { c = run.Foreground }
                     if (c == undefined) { c = this.Foreground }
