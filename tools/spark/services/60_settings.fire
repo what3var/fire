@@ -151,10 +151,11 @@ namespace Spark.Services {
             if (n == undefined || n.kind != JsonKind.String) { return fallback }
             return n.text
         }
-        public int GetInt(string key, int fallback = 0) {
+        public defined int GetInt(string key, defined int fallback = 0) {
             var n = this.Find(key)
             if (n == undefined || n.kind != JsonKind.Number) { return fallback }
-            try { return n.AsInt() } catch (Exception e) { return fallback }
+            try { int v = n.AsInt(); if (v != undefined) { return trust v } } catch (Exception e) { }
+            return fallback
         }
         public float GetFloat(string key, float fallback = 0.0) {
             var n = this.Find(key)

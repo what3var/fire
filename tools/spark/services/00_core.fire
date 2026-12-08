@@ -138,7 +138,7 @@ namespace Spark.Services {
         /// Milliseconds (since some start; only differences count).
         public int Now() { return DateTime.UtcNow.Ticks / 10000 }
         /// The real clock in milliseconds.
-        public static int Ticks() { return DateTime.UtcNow.Ticks / 10000 }
+        public static defined int Ticks() { int ms = DateTime.UtcNow.Ticks / 10000; return trust ms }
     }
 
     /// <summary>A clock that only moves when told (tests of the debounce).</summary>
@@ -293,23 +293,23 @@ namespace Spark.Services {
             if (v == undefined || !(v is of string)) { return fallback }
             return v
         }
-        public static int Int(any o, string key, int fallback = 0) {
+        public static defined int Int(any o, string key, defined int fallback = 0) {
             any v = J.Get(o, key)
             if (v == undefined) { return fallback }
-            if (v is of int) { return v }
-            if (v is of float) { return v!int }
+            if (v is of int) { return trust v }
+            if (v is of float) { return trust v!int }
             return fallback
         }
-        public static float Float(any o, string key, float fallback = 0.0) {
+        public static defined float Float(any o, string key, defined float fallback = 0.0) {
             any v = J.Get(o, key)
             if (v == undefined) { return fallback }
-            if (v is of int || v is of float) { return v + 0.0 }
+            if (v is of int || v is of float) { float f = v + 0.0; return trust f }
             return fallback
         }
-        public static bool Bool(any o, string key, bool fallback = false) {
+        public static defined bool Bool(any o, string key, defined bool fallback = false) {
             any v = J.Get(o, key)
             if (v == undefined || !(v is of bool)) { return fallback }
-            return v
+            return trust v
         }
         /// The array of a member (an empty array when there is none).
         public static any Arr(any o, string key) {

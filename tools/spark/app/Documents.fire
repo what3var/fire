@@ -116,8 +116,8 @@ namespace SparkApp {
         byte bytes[]
         UndoStack undo
         // the handlers of Watch: ids and lambdas
-        List watchIds
-        List watchers
+        List<int> watchIds
+        List<lambda<string>> watchers
         defined int nextWatch = 1
         // the editor's own undo says whether the content is at the saved state (a text editor with its own history); -1: the document's stack decides
         defined int savedVersion = 0
@@ -130,8 +130,8 @@ namespace SparkApp {
             this.kind = kind
             this.undo = new UndoStack()
             this.undo.onChange = func () on this => { this.UndoChanged() }
-            this.watchIds = new List()
-            this.watchers = new List(Owns.Values)
+            this.watchIds = new List<int>()
+            this.watchers = new List<lambda<string>>(Owns.Values)
         }
 
         // A document of a file on the disk (text unless the name says it is a picture or other bytes).
@@ -154,7 +154,7 @@ namespace SparkApp {
             }
             try {
                 var all = IO.File.ReadAllBytes(path)
-                var n = Math.Min(all.length, 8192)
+                int n = Math.Min(all.length, 8192)
                 for (var i = 0; i < n; i = i + 1) {
                     if (all[i] == 0) { return true }
                 }

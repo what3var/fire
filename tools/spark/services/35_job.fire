@@ -65,7 +65,7 @@ namespace Spark.Services {
         private string programName = ""
         private int wrapperPid = undefined
         private int programPid = undefined
-        private int errRead = 0
+        private defined int errRead = 0
         private IO.MemoryStream errPending
         private int startedAt = 0
         private int polledAt = 0

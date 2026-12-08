@@ -161,8 +161,9 @@ namespace SparkApp {
         public Spark.Services.DebugThread Thread {
             get {
                 var c = this.run.Client
-                if (this.current != undefined) {
-                    var t = c.Thread(this.current)
+                int chosen = this.current
+                if (chosen != undefined) {
+                    var t = c.Thread(trust chosen)
                     if (t != undefined && t.IsPaused) { return t }
                 }
                 return c.Paused
@@ -286,7 +287,7 @@ namespace SparkApp {
             if (this.profiling) { this.run.Client.StartProfile() }
         }
 
-        undefined Ended(int code) {
+        undefined Ended(defined int code) {
             if (this.profiling) { this.ShowProfile() }
             this.active = false
             this.ClearMark()
@@ -901,9 +902,10 @@ namespace SparkApp {
         // A row of the Threads panel: the panels show that thread.
         public undefined ThreadChosen(defined int index) {
             if (index < 0 || index >= this.threadIds.Count) { return }
-            this.current = this.threadIds[index]
+            defined int id = this.threadIds[index]
+            this.current = id
             this.frame = 0
-            var t = this.run.Client.Thread(this.current)
+            var t = this.run.Client.Thread(id)
             if (t != undefined && t.IsPaused) { this.Mark(t) }
             this.Refresh()
         }

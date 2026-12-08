@@ -14,9 +14,9 @@ namespace SparkApp {
         Spark.Services.RecentList files
         Spark.Services.RecentList solutions
         // the watchers: extension, key, id, handler
-        List watchKeys
-        List watchIds
-        List watchers
+        List<string> watchKeys
+        List<int> watchIds
+        List<lambda<string>> watchers
         defined int nextWatch = 1
         IO.FileWatcher watcher
         // how often the file was read again because it changed on the disk
@@ -29,9 +29,9 @@ namespace SparkApp {
             this.store.OnChanged = func (string key) on this => { this.StoreChanged(key) }
             this.files = new Spark.Services.RecentList(this.store, "recent.files", 12)
             this.solutions = new Spark.Services.RecentList(this.store, "recent.solutions", 8)
-            this.watchKeys = new List()
-            this.watchIds = new List()
-            this.watchers = new List(Owns.Values)
+            this.watchKeys = new List<string>()
+            this.watchIds = new List<int>()
+            this.watchers = new List<lambda<string>>(Owns.Values)
         }
 
         destruct() { this.StopWatching() }
@@ -199,19 +199,19 @@ namespace SparkApp {
         public undefined Set(string key, any value) { this.store.Set(this.extension, key, value) }
 
         public bool Bool(string key, bool fallback) {
-            var v = this.Get(key, fallback)
+            any v = this.Get(key, fallback)
             if (v is of bool) { return v }
             return fallback
         }
 
         public defined int Int(string key, defined int fallback) {
-            var v = this.Get(key, fallback)
-            if (v is of int) { return v }
+            any v = this.Get(key, fallback)
+            if (v is of int) { return trust v }
             return fallback
         }
 
         public string Text(string key, string fallback) {
-            var v = this.Get(key, fallback)
+            any v = this.Get(key, fallback)
             if (v is of string) { return v }
             return fallback
         }

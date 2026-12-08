@@ -32,13 +32,13 @@ namespace SparkApp {
                     items.Add(new UI.Code.CompletionItem(label, detail, x.Text))
                 }
             }
-            var f = this.reply
+            any f = this.reply
             f(items, c.Ok ? c.ReplaceStart : -1)
         }
 
         public undefined Hover(Spark.Services.SymbolInfo h) {
             this.done = true
-            var f = this.reply
+            any f = this.reply
             if (!h.Ok || !h.Found) {
                 f("")
                 return
@@ -51,7 +51,7 @@ namespace SparkApp {
 
         public undefined Signature(Spark.Services.SignatureInfo s) {
             this.done = true
-            var f = this.reply
+            any f = this.reply
             if (!s.Ok || !s.Found) {
                 f("", new List<string>(), 0, "")
                 return
@@ -63,7 +63,7 @@ namespace SparkApp {
 
         public undefined Definition(Spark.Services.DefinitionInfo d) {
             this.done = true
-            var f = this.reply
+            any f = this.reply
             if (!d.Ok || !d.Found) {
                 f(undefined)
                 return
@@ -82,7 +82,7 @@ namespace SparkApp {
             if (r.Ok) {
                 foreach (x in r.Items) { places.Add(new Spark.Location(this.language.FilePath(x.Path == "" ? this.path : x.Path), x.Line, x.Column)) }
             }
-            var f = this.reply
+            any f = this.reply
             f(places)
         }
 
@@ -104,7 +104,7 @@ namespace SparkApp {
                 o[i] = offsets[i]
                 l[i] = lengths[i]
             }
-            var f = this.reply
+            any f = this.reply
             f(o, l)
         }
 
@@ -116,7 +116,7 @@ namespace SparkApp {
             if (r.Ok && r.Found) {
                 foreach (x in r.Edits) { places.Add(new RenameEdit(this.language.FilePath(x.Path == "" ? this.path : x.Path), x.Offset, x.Length, x.Line)) }
             }
-            var f = this.reply
+            any f = this.reply
             f(r.Ok && r.Found, r.Name, r.NewName, places, r.Ok ? "" : r.ErrorMessage, r.Ok ? r.Refused : "")
         }
 
@@ -130,7 +130,7 @@ namespace SparkApp {
                 starts[i] = r.Items[i].Start - 1
                 ends[i] = r.Items[i].End - 1
             }
-            var f = this.reply
+            any f = this.reply
             f(starts, ends)
         }
 
@@ -140,7 +140,7 @@ namespace SparkApp {
             if (o.Ok) {
                 foreach (s in o.Items) { list.Add(SparkApp.LanguageCall.SymbolOf(s)) }
             }
-            var f = this.reply
+            any f = this.reply
             f(list)
         }
 

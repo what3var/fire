@@ -154,7 +154,7 @@ namespace SparkApp {
             if (env != undefined && env != "") {
                 var sep = Environment.Platform == "windows" ? ";" : ":"
                 foreach (part in env.Replace(";", sep).Split(sep)) {
-                    var t = part.Trim()
+                    string t = part.Trim()
                     if (t != "") { out.Add(IO.Path.GetFullPath(t)) }
                 }
             }
@@ -469,7 +469,7 @@ namespace SparkApp {
             if (folder == "" || !IO.Directory.Exists(folder)) { return }
             var files = new List<string>()
             foreach (f in IO.Directory.GetFiles(folder, "*", IO.SearchOption.AllDirectories)) {
-                var rel = f.Substring(folder.Length).Replace("\\", "/")
+                string rel = f.Substring(folder.Length).Replace("\\", "/")
                 if (rel.StartsWith("/bin/") || rel.StartsWith("/obj/") || rel.IndexOf("/.") >= 0 || rel.StartsWith("/testing/")) { continue }
                 files.Add(rel)
             }
@@ -626,7 +626,7 @@ namespace SparkApp {
                 if (l.Trim() != "") { lines.Add(l.Trim()) }
             }
             var out = new List<string>()
-            for (var i = Math.Max(0, lines.Count - n); i < lines.Count; i = i + 1) { out.Add(lines[i]) }
+            for (int i = Math.Max(0, lines.Count - n); i < lines.Count; i = i + 1) { out.Add(lines[i]) }
             return " ".Join(out)
         }
 

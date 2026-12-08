@@ -105,7 +105,7 @@ namespace Spark.Services {
         private bool stopping = false
         private bool endedFlag = false
         private int endedCode = 0
-        private int nextId = 0
+        private defined int nextId = 0
         private int starts = 0
         private List<int> restartTimes
         private Dictionary<int, ServePending> pending
@@ -396,11 +396,11 @@ namespace Spark.Services {
         }
 
         /// A request; `done` (a lambda<ServeReply>, or undefined) gets its answer through Pump. The id (for Cancel/Wait).
-        public int Send(string method, string params, any done = undefined) {
+        public defined int Send(string method, string params, any done = undefined) {
             return this.SendShaped(method, params, "raw", done, undefined)
         }
 
-        private int SendShaped(string method, string params, string shape, any done, string path) {
+        private defined int SendShaped(string method, string params, string shape, any done, string path) {
             this.nextId = this.nextId + 1
             var id = this.nextId
             var p = new ServePending()
@@ -443,7 +443,7 @@ namespace Spark.Services {
         }
 
         // waits for a request sent with Keep and gives its answer (typed as sent) to the caller
-        private any WaitAnswer(int id, int timeoutMs) {
+        private any WaitAnswer(defined int id, int timeoutMs) {
             if (this.pending.ContainsKey(id)) { this.pending[id].Keep = true }
             var end = Clock.Ticks() + timeoutMs
             while (this.pending.ContainsKey(id) && !this.pending[id].Finished) {
@@ -534,7 +534,7 @@ namespace Spark.Services {
         }
 
         // the answer delivered: to the handler, or kept for WaitAnswer
-        private undefined Finish(int id, ServeAnswer answer) {
+        private undefined Finish(defined int id, ServeAnswer answer) {
             if (!this.pending.ContainsKey(id)) { return }
             var entry = this.pending[id]
             answer.Id = id
@@ -785,11 +785,11 @@ namespace Spark.Services {
         private static string PathOnly(string path) { return "{\"path\":" + JsonWriter.Quote(path) + "}" }
 
         /// The analysis of a document right now (`diagnose`, no debounce): lambda<DocumentDiagnostics>.
-        public int Diagnose(string path, any done = undefined) { return this.SendShaped("diagnose", ServeClient.PathOnly(path), "diagnose", done, path) }
+        public defined int Diagnose(string path, any done = undefined) { return this.SendShaped("diagnose", ServeClient.PathOnly(path), "diagnose", done, path) }
 
         /// The check of a whole project (`checkProject`, on the server's own thread: other requests are answered while it runs): a .fireproj or .firesln
         /// (with `name` a project of the solution). lambda<ProjectCheck>. Cancel(id) stops it at its next safe point.
-        public int CheckProject(string projectFile, any done = undefined, string name = undefined) {
+        public defined int CheckProject(string projectFile, any done = undefined, string name = undefined) {
             var w = new JsonWriter()
             w.BeginObject().Name("project").String(projectFile)
             if (name != undefined) { w.Name("name").String(name) }
@@ -803,26 +803,26 @@ namespace Spark.Services {
         }
 
         /// The completion at `offset`: lambda<CompletionList>, the best first.
-        public int Completion(string path, int offset, any done = undefined) { return this.SendShaped("completion", ServeClient.At(path, offset), "completion", done, path) }
+        public defined int Completion(string path, int offset, any done = undefined) { return this.SendShaped("completion", ServeClient.At(path, offset), "completion", done, path) }
 
         /// The completion of a markup document (opened with kind "fxml"): lambda<CompletionList>.
         int MarkupCompletion(string path, int offset, any done = undefined) { return this.SendShaped("markupCompletion", ServeClient.At(path, offset), "completion", done, path) }
 
         /// The symbol under `offset`: lambda<SymbolInfo> (Found false: none).
-        public int Hover(string path, int offset, any done = undefined) { return this.SendShaped("hover", ServeClient.At(path, offset), "hover", done, path) }
+        public defined int Hover(string path, int offset, any done = undefined) { return this.SendShaped("hover", ServeClient.At(path, offset), "hover", done, path) }
 
         /// The call around `offset`: lambda<SignatureInfo>.
-        public int Signature(string path, int offset, any done = undefined) { return this.SendShaped("signature", ServeClient.At(path, offset), "signature", done, path) }
+        public defined int Signature(string path, int offset, any done = undefined) { return this.SendShaped("signature", ServeClient.At(path, offset), "signature", done, path) }
 
         /// The declaration of the name under `offset`: lambda<DefinitionInfo>.
-        public int Definition(string path, int offset, any done = undefined) { return this.SendShaped("definition", ServeClient.At(path, offset), "definition", done, path) }
+        public defined int Definition(string path, int offset, any done = undefined) { return this.SendShaped("definition", ServeClient.At(path, offset), "definition", done, path) }
 
         /// Every place of the name under `offset` in the document: lambda<ReferenceList>.
-        public int References(string path, int offset, any done = undefined) { return this.SendShaped("references", ServeClient.At(path, offset), "references", done, path) }
+        public defined int References(string path, int offset, any done = undefined) { return this.SendShaped("references", ServeClient.At(path, offset), "references", done, path) }
 
         /// Every place of the name under `offset` in the document and in the other files of its project (capability `referencesProject`; without
         /// it: the document's): lambda<ReferenceList>.
-        public int ProjectReferences(string path, int offset, any done = undefined) {
+        public defined int ProjectReferences(string path, int offset, any done = undefined) {
             if (!this.Has("referencesProject")) { return this.References(path, offset, done) }
             var w = new JsonWriter()
             w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("scope").String("project").EndObject()
@@ -831,20 +831,20 @@ namespace Spark.Services {
 
         /// What renaming the declaration under `offset` to `newName` changes (`rename`; the server changes nothing): lambda<RenamePlan>. A new name
         /// that is no name is the error `params`.
-        public int Rename(string path, int offset, string newName, any done = undefined) {
+        public defined int Rename(string path, int offset, string newName, any done = undefined) {
             var w = new JsonWriter()
             w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("newName").String(newName).EndObject()
             return this.SendShaped("rename", w.ToString(), "rename", done, path)
         }
 
         /// The outline of a document: lambda<Outline>.
-        public int Symbols(string path, any done = undefined) { return this.SendShaped("symbols", ServeClient.PathOnly(path), "symbols", done, path) }
+        public defined int Symbols(string path, any done = undefined) { return this.SendShaped("symbols", ServeClient.PathOnly(path), "symbols", done, path) }
 
         /// The folds of a document: lambda<LineRanges> (Kind block, comment, region).
-        public int Folding(string path, any done = undefined) { return this.SendShaped("folding", ServeClient.PathOnly(path), "ranges", done, path) }
+        public defined int Folding(string path, any done = undefined) { return this.SendShaped("folding", ServeClient.PathOnly(path), "ranges", done, path) }
 
         /// The lines #if leaves out: lambda<LineRanges>. `target` a native target (its symbols), `defines` those of the project (List<string>).
-        public int Inactive(string path, any done = undefined, string target = undefined, any defines = undefined) {
+        public defined int Inactive(string path, any done = undefined, string target = undefined, any defines = undefined) {
             var w = new JsonWriter()
             w.BeginObject().Name("path").String(path)
             if (target != undefined) { w.Name("target").String(target) }
@@ -854,7 +854,7 @@ namespace Spark.Services {
         }
 
         /// The text of a prelude ("standard" or an import): lambda<PreludeText>.
-        public int PreludeSource(string name, any done = undefined) {
+        public defined int PreludeSource(string name, any done = undefined) {
             return this.SendShaped("preludeSource", "{\"name\":" + JsonWriter.Quote(name) + "}", "prelude", done, undefined)
         }
 
@@ -878,6 +878,6 @@ namespace Spark.Services {
 
         /// The answer of a typed request sent without a handler, waited for (pumping, at most `timeoutMs`) - a test or a synchronous caller:
         /// `var c = serve.Answer(serve.Completion(path, 12))`. A DocumentDiagnostics, CompletionList, ... (or a ServeAnswer with Ok false); the caller owns it.
-        public any Answer(int id, int timeoutMs = 10000) { return this.WaitAnswer(id, timeoutMs) }
+        public any Answer(defined int id, int timeoutMs = 10000) { return this.WaitAnswer(id, timeoutMs) }
     }
 }

@@ -832,7 +832,7 @@ namespace SparkApp {
                     d.extension = x.Name
                     d.info = info
                     var label = SettingsDialog.TitleOf(info.Title != "" ? info.Title : info.Id, x.Name)
-                    var now = store.Get(info.Id, info.Default)
+                    any now = store.Get(info.Id, info.Default)
                     if (info.Type == "bool") {
                         d.check = new UI.CheckBox(label, 0, 0, now == true)
                         view.Add(d.check)
@@ -896,13 +896,13 @@ namespace SparkApp {
             }
             var text = d.field.Text.Trim()
             if (d.info.Type == "int") {
-                var n = text.TryToInt()
+                int n = text.TryToInt()
                 if (n != undefined) { return n }
                 why.text = I18n.Format("spark", "settings.notNumber", "name", SettingsDialog.TitleOf(d.info.Title != "" ? d.info.Title : d.info.Id, d.extension))
                 return undefined
             }
             if (d.info.Type == "float") {
-                var f = text.TryToFloat()
+                float f = text.TryToFloat()
                 if (f != undefined) { return f }
                 why.text = I18n.Format("spark", "settings.notNumber", "name", SettingsDialog.TitleOf(d.info.Title != "" ? d.info.Title : d.info.Id, d.extension))
                 return undefined
@@ -915,7 +915,7 @@ namespace SparkApp {
             this.problem.Text = ""
             foreach (d in this.declared) {
                 var why = new SettingsProblem()
-                var v = this.ValueOf(d, why)
+                any v = this.ValueOf(d, why)
                 if (why.text != "") {
                     this.problem.Text = why.text
                     this.ShowPage(this.PageOf(d))
@@ -949,7 +949,7 @@ namespace SparkApp {
             var b = this.bench
             foreach (d in this.declared) {
                 var why = new SettingsProblem()
-                var v = this.ValueOf(d, why)
+                any v = this.ValueOf(d, why)
                 if (why.text == "") { b.settings.Set(d.extension, d.info.Id, v) }
             }
             string c = SettingsDialog.Cultures()[UI.M.Max(0, this.culture.SelectedIndex)]
