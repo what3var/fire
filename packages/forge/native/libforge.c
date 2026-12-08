@@ -54147,7 +54147,7 @@ static const char* const nbPchProbes[][2] = {
     { "hello", "print(\"Hello, World!\")\n" },
     /* (classes, a list, an exception: FIRE_EXCEPTIONS) */
     { "classes", "class Item {\n    public string Name\n    construct(string name) { this.Name = name }\n}\nvar items = new List<Item>()\nitems.Add(new Item(\"a\"))\n"
-        "try {\n    if (items.Count > 1) { throw new Exception(\"many\") }\n} catch (Exception e) { print(e.Message) }\nforeach (i in items) { print(i.Name) }\n" },
+        "try {\n    if (items.Count > 1) { throw new Exception(\"many\") }\n} catch (Exception e) { print(e.message) }\nforeach (i in items) { print(i.Name) }\n" },
 };
 static int nbPrepareHeadersMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
