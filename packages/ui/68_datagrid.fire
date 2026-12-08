@@ -32,7 +32,7 @@ namespace UI {
     // UI.DataGridColumn>) hears of every change. The keys: Up/Down/Page Up/Page Down/Home/End go through the rows, Left/Right through the cells of a row.
     class DataGrid : Element {
         List items
-        public List columns
+        public List<DataGridColumn> columns
         // display row -> index in items (sorted); the column it is sorted by (-1: as the list has them)
         int order[]
         defined int sortColumn = -1
@@ -69,7 +69,7 @@ namespace UI {
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.items = new List()
-            this.columns = new List()
+            this.columns = new List<DataGridColumn>()
             this.order = new int[0]
             this.vbar = new Scroller(false)
             this.vbar.owner = this
@@ -605,7 +605,7 @@ namespace UI {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             list.Add(this)
             if (this.editor != undefined) { this.editor.Collect(list) }

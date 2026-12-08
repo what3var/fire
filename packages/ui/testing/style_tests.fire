@@ -1,0 +1,51 @@
+// Styles, triggers and bindings at run time: what the element calls of them (Setter.Apply, Binding.Sync, TriggerState) is public - it was private and
+// a style, a trigger or a binding threw AccessDeniedException at the first layout (found when the lists of the elements got their element types).
+#import "testing"
+#import "graphics"
+
+class Model { public string name = "bound" }
+
+class StyleTests {
+    static UI.Root Root() { return new UI.Root(new Framebuffer(200, 100), systemScale: false) }
+
+    [Test]
+    undefined ABindingSetsTheTarget() {
+        var m = new Model()
+        var root = StyleTests.Root()
+        var b = new UI.Button("a", 0, 0, 50, 20)
+        root.Add(b)
+        b.Bind("Text", m, "name")
+        root.Update()
+        Testing.Assert.AreEqual("bound", b.Text)
+        m.name = "again"
+        root.Update()
+        Testing.Assert.AreEqual("again", b.Text)
+    }
+
+    [Test]
+    undefined AStyleSetsItsValues() {
+        var s = new UI.Style()
+        s.Set("Width", 77)
+        var p = new UI.Panel()
+        s.Apply(p)
+        Testing.Assert.AreEqual(77, p.Width)
+    }
+
+    [Test]
+    undefined ATriggerSetsAndRestores() {
+        var root = StyleTests.Root()
+        var b = new UI.Button("a", 0, 0, 50, 20)
+        var t = new UI.Trigger("Enabled", false)
+        t.Set("Text", "off")
+        b.AddTrigger(t)
+        root.Add(b)
+        root.Update()
+        Testing.Assert.AreEqual("a", b.Text)
+        b.Enabled = false
+        root.Update()
+        Testing.Assert.AreEqual("off", b.Text)
+        b.Enabled = true
+        root.Update()
+        Testing.Assert.AreEqual("a", b.Text)
+    }
+}

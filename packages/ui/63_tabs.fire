@@ -38,7 +38,7 @@ namespace UI {
     // The hooks: OnSelect (the page changed), OnClosing (lambda<UI.TabItem> -> bool: false keeps the page), OnClosed (lambda<UI.TabItem>, before the page is
     // destroyed), OnReorder (lambda<int, int>: from, to).
     class TabControl : Element {
-        public List tabs
+        public List<TabItem> tabs
         public defined int SelectedIndex = -1
         bool AllowReorder = true
         public bool Shortcuts = true
@@ -63,22 +63,22 @@ namespace UI {
         defined int pressClose = -1
         bool reordering = false
         public defined int seenSelected = -1
-        public List overflowRows
+        public List<MenuItem> overflowRows
         public UI.MenuPopup overflowMenu
         // Ctrl+Tab goes through the pages in the order they were last used (`MostRecentOrder`, the default; false: in the order of the tabs). `mru` holds
         // the pages, the last used first (references - the pages belong to `tabs`); while Ctrl is held, every Tab goes one further (`mruWalk`), letting Ctrl
         // go makes the page the last used one.
         public bool MostRecentOrder = true
-        List mru
+        List<TabItem> mru
         public bool walking = false
         defined int mruWalk = 0
         // a tab dragged out of the band (DragOutside said it is taken elsewhere)
         bool draggedOut = false
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.tabs = new List()
-            this.overflowRows = new List()
-            this.mru = new List()
+            this.tabs = new List<TabItem>()
+            this.overflowRows = new List<MenuItem>()
+            this.mru = new List<TabItem>()
         }
 
         public override string StyleKey() { return "TabControl" }
@@ -182,8 +182,8 @@ namespace UI {
         }
 
         // The pages, the last used first.
-        public List RecentTabs() {
-            var list = new List()
+        public List<TabItem> RecentTabs() {
+            var list = new List<TabItem>()
             for (var i = 0; i < this.mru.Count; i = i + 1) { list.Add(this.mru[i]) }
             return list
         }
@@ -517,7 +517,7 @@ namespace UI {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             if (this.tabs.Count > 0) { list.Add(this) }
             var tab = this.SelectedTab

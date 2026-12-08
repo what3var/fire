@@ -30,8 +30,8 @@ namespace UI {
         public defined int cw
         defined int ch
         // The fonts that elements have asked for by name (see FontFor)
-        List fontNames
-        List fontObjects
+        List<string> fontNames
+        List<Font> fontObjects
         public bool closed = false
         public defined int mouseX = 0
         public defined int mouseY = 0
@@ -39,20 +39,20 @@ namespace UI {
         Element pressedElement
         public Element focusElement
         // Clipping rectangles (Rect), nested: the topmost applies (see PushClip)
-        List clips
+        List<Rect> clips
         defined int clipDepth = 0
         // the frames (borders) of the elements being drawn: Frame keeps them, DrawChild draws them when the element is done (frameCount: those in use)
-        List frames
+        List<PendingFrame> frames
         defined int frameCount = 0
         defined int drawDepth = 0
         // Floating elements above the interface (menus, suggestion lists): the last one is on top (see ShowPopup)
-        public List popups
+        public List<Element> popups
         // Closed floating elements that go with the next cycle - not at once: a menu closes in its own click, and the row that was chosen runs after that
-        List dropped = new List()
+        List<Element> dropped = new List<Element>()
         // Further roots (windows) that this one processes along with it (see Attach)
-        public List attached
+        public List<Root> attached
         // the menu bars whose rows have short keys (MenuItem.Shortcut): they register themselves when they are polled
-        List shortcutBars
+        List<MenuBar> shortcutBars
         // A lambda without parameters that every cycle of this root calls at the end (the markup classes use it for OnTick)
         public lambda onTick
         // A lambda (width, height) that is called after the interface has been brought to a new window size (see autoResize)
@@ -185,7 +185,7 @@ namespace UI {
         // a board without a desktop: whole-number scaling, the fast built-in font
         bool embedded = false
         // the materials of the floating elements, kept while nothing behind them is repainted (see PopupSurface)
-        List surfaces
+        List<Surface> surfaces
         Backdrop windowBackdrop = Backdrop.None
         // What fills the window behind the interface: undefined - the background of the theme (translucent where the desktop draws behind the window, see
         // WindowBackdrop); a brush of its own - copied with its alpha: with Backdrop.Transparent and UI.Color.Transparent() only what is drawn is seen (a figure
@@ -345,14 +345,14 @@ namespace UI {
             this.renderer = new Renderer(framebuffer)
             this.theme = new Theme()
             this.resources = new ResourceDictionary()
-            this.clips = new List()
-            this.frames = new List()
-            this.popups = new List()
-            this.attached = new List()
-            this.shortcutBars = new List()
-            this.fontNames = new List()
-            this.fontObjects = new List()
-            this.surfaces = new List()
+            this.clips = new List<Rect>()
+            this.frames = new List<PendingFrame>()
+            this.popups = new List<Element>()
+            this.attached = new List<Root>()
+            this.shortcutBars = new List<MenuBar>()
+            this.fontNames = new List<string>()
+            this.fontObjects = new List<Font>()
+            this.surfaces = new List<Surface>()
             this.cw = this.renderer.CellWidth()
             this.ch = this.renderer.CellHeight()
             this.width = framebuffer.Width()
@@ -953,7 +953,7 @@ namespace UI {
 
         // Shows a menu (list of MenuItem) with its top left corner at (x, y); a chosen row or a click next to it closes it. The list stays its caller's: it has to
         // live as long as the menu is open - a list made in a method goes into a field of the caller (`this.menuRows = take items`), not a local.
-        public UI.MenuPopup ShowMenu(List items, defined int x, defined int y, Element owner = undefined) {
+        public UI.MenuPopup ShowMenu(List<MenuItem> items, defined int x, defined int y, Element owner = undefined) {
             var menu = new MenuPopup(items)
             this.ShowPopup(menu, x, y, true, owner)
             return menu

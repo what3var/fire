@@ -216,7 +216,7 @@ namespace UI {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             if (this.first != undefined) { this.first.Collect(list) }
             if (this.second != undefined) { this.second.Collect(list) }

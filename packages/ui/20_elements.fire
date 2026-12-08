@@ -66,14 +66,14 @@ namespace UI {
         public bool watched = false
         public bool laid = false
         Style appliedStyle
-        public List styleStates
-        public List templateStates
-        List templateParts
-        List bindings
+        public List<TriggerState> styleStates
+        public List<TriggerState> templateStates
+        List<Element> templateParts
+        List<Binding> bindings
 
         // Context menu (list of MenuItem) that a right click on the element or a descendant shows (see Root.ShowMenu); SetContextMenu sets it from the rows of
         // one MenuItem that the element keeps (the markup's <ContextMenu>)
-        public List contextMenu
+        public List<MenuItem> contextMenu
         MenuItem contextHolder
         // the rows of the last built-in context menu (BuiltInMenu)
         MenuItem builtInHolder
@@ -207,7 +207,7 @@ namespace UI {
 
         // Register a trigger of the style with this element.
         public undefined AddTrigger(Trigger trigger) {
-            if (this.styleStates == undefined) { this.styleStates = new List() }
+            if (this.styleStates == undefined) { this.styleStates = new List<TriggerState>() }
             var state = new TriggerState(trigger)
             state.TakeTo(this)
             this.styleStates.Add(state)
@@ -215,7 +215,7 @@ namespace UI {
 
         // Connects a property of this element with that of another object (see Binding).
         public UI.Binding Bind(string property, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false) {
-            if (this.bindings == undefined) { this.bindings = new List() }
+            if (this.bindings == undefined) { this.bindings = new List<Binding>() }
             var binding = new Binding(this, property, source, sourceProperty, twoWay, converter, once)
             binding.TakeTo(this)
             this.bindings.Add(binding)
@@ -225,11 +225,11 @@ namespace UI {
         undefined ClearStyle() {
             if (this.styleStates == undefined) { return }
             for (var i = 0; i < this.styleStates.Count; i = i + 1) {
-                any state = this.styleStates[i]
+                TriggerState state = this.styleStates[i]
                 if (state.active) { state.Deactivate() }
                 delete state
             }
-            this.styleStates = new List()
+            this.styleStates = new List<TriggerState>()
         }
 
         // Builds the parts from the template.
@@ -239,11 +239,11 @@ namespace UI {
             tree.TakeTo(this)
             tree.parent = this
             this.templateRoot = tree
-            this.templateParts = new List()
+            this.templateParts = new List<Element>()
             for (var i = 0; i < this.Template.bindings.Count; i = i + 1) {
                 this.templateParts.Add(tree.FindName(this.Template.bindings[i].part))
             }
-            this.templateStates = new List()
+            this.templateStates = new List<TriggerState>()
             for (var j = 0; j < this.Template.triggers.Count; j = j + 1) {
                 var state = new TriggerState(this.Template.triggers[j])
                 state.TakeTo(this)
@@ -325,9 +325,9 @@ namespace UI {
 
         // The built-in context menu of the element (a text field: Cut, Copy, Paste ... in the current culture, UI.Texts.EditMenu), shown by a right click
         // when no element from here upwards has a contextMenu; undefined: none. KeepMenu keeps the rows (the menu before goes).
-        public List BuiltInMenu(Root root) { return undefined }
+        public List<MenuItem> BuiltInMenu(Root root) { return undefined }
 
-        public List KeepMenu(MenuItem holder) {
+        public List<MenuItem> KeepMenu(MenuItem holder) {
             var old = this.builtInHolder
             this.builtInHolder = undefined
             if (old != undefined) { delete old }
@@ -467,7 +467,7 @@ namespace UI {
         }
 
         // Collects all focusable elements in drawing order (for Tab).
-        public undefined Collect(List list) {
+        public undefined Collect(List<Element> list) {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }
 
@@ -575,14 +575,14 @@ namespace UI {
     // Container with children. This panel arranges them at their x/y (like a Canvas) and can draw background and frame; the other containers
     // (StackPanel, DockPanel, WrapPanel, Grid) derive from it and arrange differently.
     class Panel : Element {
-        public List children
+        public List<Element> children
         public bool ShowBorder = false
         // Background (`background`, see Element): undefined = the brush `panel` of the theme; with filled = false there is none (transparent)
         // Frame (showBorder, `pen`): undefined = the pen `border` of the theme
         public bool Filled = true
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.children = new List()
+            this.children = new List<Element>()
         }
 
         // The child belongs to this panel from now on (it lives as long as this one).
@@ -614,7 +614,7 @@ namespace UI {
                 child.parent = undefined
                 delete child
             }
-            this.children = new List()
+            this.children = new List<Element>()
             this.Invalidate()
         }
 
@@ -682,7 +682,7 @@ namespace UI {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             for (var i = 0; i < this.children.Count; i = i + 1) {
                 this.children[i].Collect(list)
@@ -1013,19 +1013,19 @@ namespace UI {
     class Grid : Panel {
         public override string StyleKey() { return "Grid" }
 
-        public List rows
-        public List columns
+        public List<Track> rows
+        public List<Track> columns
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
-            this.rows = new List()
-            this.columns = new List()
+            this.rows = new List<Track>()
+            this.columns = new List<Track>()
         }
 
         public undefined SetRows(string spec) { this.Fill(this.rows, spec) }
         public undefined SetColumns(string spec) { this.Fill(this.columns, spec) }
 
-        undefined Fill(List list, string spec) {
+        undefined Fill(List<Track> list, string spec) {
             list.Clear()
             any parts = spec.Split(",")
             for (var i = 0; i < parts.length; i = i + 1) {
@@ -1055,27 +1055,27 @@ namespace UI {
         }
 
         // The tracks (without specification: one star track) whose sizes are not yet fixed.
-        List Tracks(List list) {
+        List<Track> Tracks(List<Track> list) {
             if (list.Count == 0) { list.Add(new Track(2, 1)) }
             return list
         }
 
         // The sum of the sizes of the tracks start..start+span-1
-        defined int SpanSize(List list, defined int start, defined int span) {
+        defined int SpanSize(List<Track> list, defined int start, defined int span) {
             var total = 0
             for (var i = start; i < start + span && i < list.Count; i = i + 1) { Track track = list[i]; total = total + track.size }
             return total
         }
 
         // The track `index` (clamped to the bounds of the grid)
-        defined int Fit(List list, defined int index) {
+        defined int Fit(List<Track> list, defined int index) {
             if (index < 0) { return 0 }
             if (index >= list.Count) { return list.Count - 1 }
             return index
         }
 
         // Distributes `avail` (or, for -1, as much as the content wants) to the star tracks.
-        undefined ResolveStars(List list, defined int avail, defined int used) {
+        undefined ResolveStars(List<Track> list, defined int avail, defined int used) {
             var weights = 0
             for (var i = 0; i < list.Count; i = i + 1) {
                 if (list[i].mode == 2) { weights = weights + list[i].value }
@@ -1238,7 +1238,7 @@ namespace UI {
         }
 
         // Redistributes the space to the stars of the axis (the other tracks keep their size).
-        undefined Restar(List list, defined int avail) {
+        undefined Restar(List<Track> list, defined int avail) {
             var used = 0
             var stars = 0
             for (var i = 0; i < list.Count; i = i + 1) {
@@ -1334,7 +1334,7 @@ namespace UI {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             if (this.child != undefined) { this.child.Collect(list) }
         }

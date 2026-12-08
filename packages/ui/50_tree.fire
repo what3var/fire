@@ -3,7 +3,7 @@ namespace UI {
     class TreeNode {
         public string Text = ""
         public any value
-        public List children
+        public List<TreeNode> children
         public bool Expanded = false
         // the colour of its text (undefined: the tree's) - a value that changed, a warning
         public Brush Color = undefined
@@ -12,7 +12,7 @@ namespace UI {
         construct(string text = "", any value = undefined) {
             this.Text = text
             this.value = try take value
-            this.children = new List()
+            this.children = new List<TreeNode>()
         }
 
         // Appends a node as a child; it belongs to this node.
@@ -43,7 +43,7 @@ namespace UI {
     // expands/collapses it and activates it (OnActivate/TakeActivated, like Enter); keys: Up/Down move, Right expands (or goes to the first child), Left
     // collapses (or goes to the parent node), Enter toggles and activates.
     class TreeView : Element {
-        public List nodes
+        public List<TreeNode> nodes
         public TreeNode selected
         public defined int Indent = 16
         defined int rowHeight = -1
@@ -58,15 +58,15 @@ namespace UI {
         // the node of the last click on a row: a double click on the same one (Root.clickCount) activates it
         TreeNode lastClickNode
         // the visible nodes of the last arrangement, from top to bottom
-        public List visibleNodes
+        public List<TreeNode> visibleNodes
         defined int hotIndex = -1
         defined int seenSignature = -1
         defined int viewW = 0
         defined int viewH = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 160) : base(x, y, width, height) {
-            this.nodes = new List()
-            this.visibleNodes = new List()
+            this.nodes = new List<TreeNode>()
+            this.visibleNodes = new List<TreeNode>()
             this.scroller = new Scroller(false)
             this.scroller.owner = this
         }
@@ -85,8 +85,8 @@ namespace UI {
         public undefined Clear() {
             this.selected = undefined
             this.lastClickNode = undefined
-            this.nodes = new List()
-            this.visibleNodes = new List()
+            this.nodes = new List<TreeNode>()
+            this.visibleNodes = new List<TreeNode>()
             this.Invalidate()
         }
 
@@ -118,7 +118,7 @@ namespace UI {
             return this.TextHeight(root) + 6
         }
 
-        undefined Collect_(List list, TreeNode node) {
+        undefined Collect_(List<TreeNode> list, TreeNode node) {
             list.Add(node)
             if (node.Expanded) {
                 for (var i = 0; i < node.children.Count; i = i + 1) { this.Collect_(list, node.children[i]) }
@@ -127,7 +127,7 @@ namespace UI {
 
         // Rebuilds the list of visible nodes.
         public undefined Flatten() {
-            this.visibleNodes = new List()
+            this.visibleNodes = new List<TreeNode>()
             for (var i = 0; i < this.nodes.Count; i = i + 1) { this.Collect_(this.visibleNodes, this.nodes[i]) }
         }
 
@@ -252,7 +252,7 @@ namespace UI {
             return this.visibleNodes[index]
         }
 
-        public override List BuiltInMenu(Root root) {
+        public override List<MenuItem> BuiltInMenu(Root root) {
             var callback = Handler.Live(this.OnContextMenu)
             if (callback == undefined) { return undefined }
             var node = this.NodeAt(root, root.mouseX, root.mouseY)
@@ -371,7 +371,7 @@ namespace UI {
             this.EnsureVisible(root, node)
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }
     }
