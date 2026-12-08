@@ -1226,14 +1226,7 @@ static FcList* SignatureKeys(FcResolver* r, FcList* parms, FcList* typeParamName
         else if (t->lambdaSignature && t->lambdaSignature->isExpression) key = "LambdaExpression";
         else if (t->lambdaSignature != NULL || streq0(t->baseName, "lambda")) key = "lambda";
         else if (streq0(t->baseName, "byte")) key = "int";
-        else if (t->namespaces && t->namespaces->count > 0) {
-            FcBuf b = {0};
-            int k;
-            for (k = 0; k < t->namespaces->count; k++) { if (k) fcBufChar(&b, '.'); fcBufStr(&b, (const char*)t->namespaces->items[k]); }
-            fcBufChar(&b, '.');
-            fcBufStr(&b, t->baseName);
-            key = fcBufDone(R_, &b);
-        } else key = t->baseName;
+        else key = PtcResolvedName(r, t);   /* (fully qualified: `Point` in its namespace and `Geo.Point` are one type - the same signature) */
         fcListAdd(R_, keys, (void*)key);
     }
     return keys;

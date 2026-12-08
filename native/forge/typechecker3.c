@@ -116,7 +116,10 @@ static const char* MethodRefKey(FcTC* t, FcMethodDecl* method, FcDict* map) {
     fcBufChar(&b, '(');
     for (i = 0; i < method->params->count; i++) {
         if (i) fcBufChar(&b, ',');
-        fcBufStr(&b, MethodRefParamKey(t, method, (FcLambdaParam*)method->params->items[i], map));
+        {
+            const char* key = MethodRefParamKey(t, method, (FcLambdaParam*)method->params->items[i], map);
+            fcBufStr(&b, *key ? key : "any");   /* (`M(x)` is not `M()`) */
+        }
     }
     fcBufChar(&b, ')');
     return fcBufDone(TC_, &b);
@@ -144,6 +147,30 @@ static int MethodRefChainIndex(FcList* chain, FcMethodDecl* method) {
 static const char* MethodRefClassKey(FcTC* t, void* decl) {
     FC_DICT_EACH(t->classes, e) if (e->value == decl) return (const char*)e->key;
     return NULL;
+}
+/* the methods `name` of a class (or the signatures of an interface, as methods) */
+static FcList* MethodRefNamed(FcTC* t, void* decl, bool isInterface, const char* name) {
+    FcList* out = fcListNew(TC_);
+    int k;
+    if (isInterface) {
+        FcInterfaceDecl* d = (FcInterfaceDecl*)decl;
+        for (k = 0; k < d->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)d->methods->items[k])->name, name)) fcListAdd(TC_, out, fcSigMethod(t, (FcInterfaceMethodSig*)d->methods->items[k]));
+    } else {
+        FcClassDecl* d = (FcClassDecl*)decl;
+        for (k = 0; k < d->members->count; k++) {
+            FcStmt* s = (FcStmt*)d->members->items[k];
+            if (s->kind == SK_MethodDecl && streq0(((FcMethodDecl*)s)->name, name)) fcListAdd(TC_, out, s);
+        }
+    }
+    return out;
+}
+/* the interfaces of `list` (InterfaceChain entries) not yet in `out` */
+static void MethodRefAddInterfaces(FcTC* t, FcList* out, FcDict* seen, FcList* list) {
+    int i;
+    for (i = 0; i < list->count; i++) {
+        FcChainEntry* e = (FcChainEntry*)list->items[i];
+        if (fcSetAdd(seen, ((FcInterfaceDecl*)e->decl)->name)) fcListAdd(TC_, out, e);
+    }
 }
 /* `name` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
  * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs, by `site`). `targetExpr`: the object or
@@ -281,24 +308,59 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             fcListAdd(TC_, ref->typeArgTexts, (void*)(fcDictTry(bestMap, ((FcTypeParam*)best->method->typeParams->items[k])->name, &found) ? TypeArgTextOfType(t, (const FcST*)found) : ""));
         }
     }
-    /* the origin: an instance method by the declaration it overrides first (an override that spells its types differently is the same method), a static
-     * one and one through `base` (not virtual) by the class that declares it */
+    /* the origin: an instance method by the declaration it overrides or implements first - up its base classes, then the interfaces they implement (an
+     * override that spells its types differently, an implementation with loosely typed parameters of an interface's method, is the same method) -, a
+     * static one and one through `base` (not virtual) by the class that declares it */
     root = best->method;
     rootMap = bestMap;
-    if (!isStatic && how != MR_Base && declIndex >= 0)
-        for (i = declIndex + 1; i < chain->count; i++) {
+    if (!isStatic && how != MR_Base) {
+        FcList* levels = fcListNew(TC_);   /* (FcChainEntry: decl = the FcList of the methods `name` there) */
+        FcList* ifaces = fcListNew(TC_);
+        FcDict* seenIface = fcDictNew(TC_, FC_KEY_STR);
+        FcList* siblings = fcListNew(TC_);   /* (the methods `name` where the root is declared) */
+        if (declIndex >= 0) siblings = MethodRefNamed(t, ((FcChainEntry*)chain->items[declIndex])->decl, false, name);
+        else for (i = 0; i < cands->count; i++) fcListAdd(TC_, siblings, ((FcCand*)cands->items[i])->method);
+        for (i = declIndex + 1; declIndex >= 0 && i < chain->count; i++) {
+            FcChainEntry* e = (FcChainEntry*)chain->items[i];
+            fcListAdd(TC_, levels, fcEntry(t, MethodRefNamed(t, e->decl, false, name), e->map, NULL));
+        }
+        if (chain->count == 0) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
+        for (i = 0; i < chain->count; i++) {
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             FcClassDecl* d = (FcClassDecl*)e->decl;
-            FcMethodDecl* loose = NULL;
-            const char* rootKey = MethodRefKey(t, root, rootMap);
-            for (k = 0; k < d->members->count; k++) {   /* (the same types first, then one with an untyped parameter on either side) */
-                FcStmt* s = (FcStmt*)d->members->items[k];
-                if (s->kind != SK_MethodDecl || !streq0(((FcMethodDecl*)s)->name, name) || !SameMethodRefKeys(t, root, rootMap, (FcMethodDecl*)s, e->map)) continue;
-                if (streq0(MethodRefKey(t, (FcMethodDecl*)s, e->map), rootKey)) { loose = (FcMethodDecl*)s; break; }
-                if (loose == NULL) loose = (FcMethodDecl*)s;
-            }
-            if (loose != NULL) { root = loose; rootMap = e->map; }
+            if (d->baseRefs)
+                for (k = 0; k < d->baseRefs->count; k++) {
+                    FcTypeRef* b = (FcTypeRef*)d->baseRefs->items[k];
+                    const char* bn = NameOf(t, b);
+                    if (IsInterface(t, bn)) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, stClassOf(TC_, bn, fcMapArgs(t, b->typeArgs, e->map))));
+                }
         }
+        for (i = 0; i < ifaces->count; i++) {
+            FcChainEntry* e = (FcChainEntry*)ifaces->items[i];
+            fcListAdd(TC_, levels, fcEntry(t, MethodRefNamed(t, e->decl, true, name), e->map, NULL));
+        }
+        for (i = 0; i < levels->count; i++) {
+            FcChainEntry* e = (FcChainEntry*)levels->items[i];
+            FcList* named = (FcList*)e->decl;
+            FcMethodDecl* found = NULL;
+            const char* rootKey = MethodRefKey(t, root, rootMap);
+            bool strict = false;
+            int j, matching = 0;
+            for (k = 0; k < named->count; k++) {   /* (the same types first, then one with an untyped parameter on either side) */
+                FcMethodDecl* md = (FcMethodDecl*)named->items[k];
+                if (!SameMethodRefKeys(t, root, rootMap, md, e->map)) continue;
+                if (streq0(MethodRefKey(t, md, e->map), rootKey)) { found = md; strict = true; break; }
+                if (found == NULL) found = md;
+            }
+            if (found == NULL) continue;
+            /* (a looser declaration that several overloads where the root is declared override - `M(x)` above `M(int)` and `M(string)` - joins none of them) */
+            if (!strict) for (j = 0; j < siblings->count; j++) if (SameMethodRefKeys(t, (FcMethodDecl*)siblings->items[j], rootMap, found, e->map)) matching++;
+            if (!strict && matching > 1) continue;
+            root = found;
+            rootMap = e->map;
+            siblings = named;
+        }
+    }
     ref->origin = isStatic ? TF(t, "%s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap))
         : how == MR_Base ? TF(t, "base %s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap)) : MethodRefKey(t, root, rootMap);
     if (n < best->method->params->count) ref->origin = TF(t, "%s/%d", ref->origin, n);   /* (with defaults filled in: another function than the whole method) */
@@ -627,7 +689,7 @@ static int AccessOf(FcTC* t, const char* className, const char* name, FcMemberUs
                 FcMethodDecl* m = (FcMethodDecl*)named->items[k];
                 bool over = false;
                 if (!Fits(m->params, argc)) continue;
-                for (j = 0; j < seen->count && !over; j++) if (OverridesStatic((FcMethodDecl*)seen->items[j], m)) over = true;
+                for (j = 0; j < seen->count && !over; j++) if (OverridesStatic(t, (FcMethodDecl*)seen->items[j], m)) over = true;
                 if (!over) { fcListAdd(TC_, methods, m); fcListAdd(TC_, declaring, (void*)decl->name); }
             }
             for (k = 0; k < named->count; k++) fcListAdd(TC_, seen, named->items[k]);

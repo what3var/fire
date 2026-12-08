@@ -31,6 +31,7 @@ Nothing open at the moment.
 | # | Task | Why |
 |---|---|---|
 | 4.1 | Conformance tests that compare the error texts of VM and native for every run-time error | the texts match for all errors found so far, but they are checked by single tests |
+| 4.2 | Native: a method reference calls exactly its chosen overload also when it is called on a fire thread with an object the main program shares (the call goes through `globalsCall`), in a program that also calls a method of that name through reflection, and for a call that passes addresses (`ref` arguments, once references to such methods exist: 2.2) | there the overload is chosen by the values today, as for an ordinary call ([Lambdas](12-lambdas.md#methods-as-values)); the VM always calls the chosen one |
 
 ## 5. Documentation and tools
 

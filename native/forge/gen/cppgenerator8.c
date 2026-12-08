@@ -841,11 +841,11 @@ static FgStep StepCore4(FgSC* x) {
             g->kindsKept = true;
             return Next();
         }
-        case OP_MethodTarget: {   /* (the object of a method reference: `undefined` is the exception of its call - SPEC 4.2.2) */
+        case OP_MethodTarget: {   /* (the object of a method reference: `undefined` or a destroyed object is the exception of its call - SPEC 4.2.2) */
             const char* v;
             Need(1);
             v = S(d - 1);
-            E("if (FIRE_UNLIKELY(%s.kind != K_Class)) missingMethod(%s, %s, %d);", v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
+            E("if (FIRE_UNLIKELY(%s.kind != K_Class || !leafAlive(%s))) missingMethod(%s, %s, %d);", v, v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
             Check();
             return Next();
         }

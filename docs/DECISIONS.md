@@ -28,14 +28,26 @@ Entscheidung des Benutzers (Dezember 2026), vor allem für Ereignisse (Handler a
   Übersetzungsfehler (`TC038`). Die Wahl ist nachvollziehbar: die Referenz ruft **genau die Überladung, die der Compiler gewählt hat** (direkt, nicht
   über die Wahl nach den Werten zur Laufzeit); ist der Zieltyp `any`/ungetypt und `any` ohnehin der Parametertyp, ist die `any`-Überladung richtig -
   dann wird aber auch sie gerufen.
-* **Default-Parameter:** hat der Zieltyp weniger Parameter, werden die hinteren Parameter mit Default-Werten mit diesen gefüllt.
+* **Default-Parameter:** hat der Zieltyp weniger Parameter, werden die hinteren Parameter mit Default-Werten mit diesen gefüllt. Eine solche Referenz
+  ist eine andere Funktion als die auf die ganze Methode: die beiden sind nicht gleich (bestätigt, Dezember 2026).
 * **Generische Methoden:** ihre Typparameter werden aus dem Zieltyp hergeleitet; gelingt das nicht: Übersetzungsfehler.
 * **`ref`-Parameter** bleiben ein Übersetzungsfehler (Funktionstypen können `ref` noch nicht ausdrücken; Roadmap: language/roadmap.md 2.2).
 * **Ein Feld (eine Property) des Namens gewinnt**: dann ist es keine Methodenreferenz.
 * **Keine ungebundenen Instanzmethoden**: `Class.InstanceMethod` als Wert ist ein Übersetzungsfehler (`E4057`).
 * **`undefined`:** eine Referenz `obj.M` mit `obj == undefined` wirft schon beim Erzeugen, dieselbe Ausnahme wie der Aufruf `obj.M()` (VM und nativ).
+  Ebenso ein schon **zerstörtes** `obj`: die `DestroyedException` beim Erzeugen (`MethodTarget` prüft auch `leafAlive`).
 * **Gleichheit**: dieselbe Methode + dasselbe Zielobjekt + dieselben Captures; verglichen wird mit voll qualifizierten Namen (eine Überschreibung, die
   einen Typ anders schreibt - `Geo.Point` statt `Point` -, ist dieselbe Methode).
+  Auch die Implementierung einer Interface-Methode mit lockerer getypten Parametern (`Handle(any x)` für `Handle(int x)`, oder umgekehrt) ist dieselbe
+  Methode: eine Instanzmethode wird nach der Deklaration verglichen, die sie zuerst überschreibt oder implementiert (die Basisklassen hinauf, dann deren
+  Interfaces); eine lockerere Deklaration, die mehrere Überladungen einer Klasse überschreiben (`M(any)` über `M(int)` und `M(string)`), verbindet keine
+  davon.
+* **Überschreiben nach voll qualifizierten Typen** (auch für gewöhnliche Aufrufe): eine Überschreibung, die einen Parametertyp anders schreibt
+  (`Geo.Point` statt `Point`), ist dieselbe Methode und keine weitere Überladung - in der Typprüfung (`OverridesStatic`/`OverloadKey`, der Resolver bei
+  doppelten Signaturen: `E4000`), VM und nativ (die Deskriptoren `c:Geo.Point` sind dort schon voll qualifiziert).
+* **Nativ, offen:** auf einem fire-Thread mit einem Objekt, das das Hauptprogramm teilt (`globalsCall`), bei Reflection und Aufrufen, die Adressen
+  übergeben, wählen nativ die Werte die Überladung (dokumentiert in [Lambdas](language/12-lambdas.md#methods-as-values) und NATIVE_BACKEND.md;
+  [Roadmap](language/roadmap.md) 4.2).
 * **Zerstörtes Ziel** beim Aufruf: `DestroyedException` (wie ein Lambda mit `on`, SPEC 4.2).
 * **Sichtbarkeit** wird an der Stelle der Referenz geprüft (eine private Methode nur dort, wo sie aufgerufen werden könnte).
 * **Umgesetzt:** die Typprüfung erkennt die Referenz in `InferMember` und für einen nackten Namen in `InferNameMethodRef` (`InferMethodRef`, der
@@ -47,7 +59,7 @@ Entscheidung des Benutzers (Dezember 2026), vor allem für Ereignisse (Handler a
   (`"\x02Name\x1f..."`, die Überladungs-Deskriptoren der gewählten Methode), nach dem die VM (`vmFindMethodEx`) und der native Generator
   (`fgExactFind`) genau diese Überladung der Klasse des Objekts rufen. Der Opcode `MethodTarget` (171) prüft das Objekt beim Erzeugen, `MethodRef`
   (170) setzt `Lam.origin` (`fire_rt.h`: `eq`/`keyHash` vergleichen zwei Referenzen danach und nach dem Ziel). SPEC 4.2.2,
-  [Lambdas](language/12-lambdas.md#methods-as-values); Tests `tests/cases/native/4960`-`5090`, `tests/cases/types/2840`-`2844`, `2850`-`2852`.
+  [Lambdas](language/12-lambdas.md#methods-as-values); Tests `tests/cases/native/4960`-`5092`, `tests/cases/types/2840`-`2844`, `2850`-`2853`.
 
 ### D17. „Color Color“: ein Name, der Variable und Typ ist, wie in C#
 

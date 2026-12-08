@@ -1044,19 +1044,29 @@ static bool fcHasTypeParamNamed(FcList* tps, const char* name) {
     for (i = 0; i < tps->count; i++) if (streq0(((FcTypeParam*)tps->items[i])->name, name)) return true;
     return false;
 }
-static const char* OverloadKey(FcLambdaParam* p, FcMethodDecl* m) {
+static bool kTcKnownOrEnum(void* self, const char* n) { return tcKnown((FcTC*)self, n) || fcDictHas(&((FcTC*)self)->enumNames, n); }
+/* The key of a parameter type for matching overloads and overrides: a class, an interface or an enum by its fully qualified name (`Point` in its
+ * namespace and `Geo.Point` outside are one type - an override that spells it differently is no other overload), "" for one that takes every value */
+static const char* OverloadKey(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
     FcTypeRef* ty = p->type;
+    const char* n;
+    FcKnown kn;
     if (p->byRef || ty == NULL || fcTrIsInferred(ty) || streq0(ty->baseName, "any")) return "";
     if (fcHasTypeParamNamed(m->typeParams, ty->baseName) && ty->typeArgs == NULL) return "";
     if (p->arrayRanks->count > 0 || ty->arrayRank > 0) return "array";
-    return streq0(ty->baseName, "lambda") ? "lambda" : ty->baseName;
+    n = ty->baseName;
+    if (streq0(n, "lambda") || ty->lambdaSignature != NULL) return "lambda";
+    if (streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "string") || streq0(n, "word") || streq0(n, "class")) return n;
+    if (ty->typeArgs && ty->typeArgs->count > 0) return NameOf(t, ty);
+    kn.fn = kTcKnownOrEnum; kn.self = t;
+    return fcTrResolveBaseName(TC_, ty, kn);
 }
-static bool OverridesStatic(FcMethodDecl* derived, FcMethodDecl* baseMethod) {
+static bool OverridesStatic(FcTC* t, FcMethodDecl* derived, FcMethodDecl* baseMethod) {
     int i;
     if (derived->params->count != baseMethod->params->count) return false;
     for (i = 0; i < derived->params->count; i++) {
-        const char* a = OverloadKey((FcLambdaParam*)derived->params->items[i], derived);
-        const char* b = OverloadKey((FcLambdaParam*)baseMethod->params->items[i], baseMethod);
+        const char* a = OverloadKey(t, (FcLambdaParam*)derived->params->items[i], derived);
+        const char* b = OverloadKey(t, (FcLambdaParam*)baseMethod->params->items[i], baseMethod);
         if (!(streq0(a, b) || !a[0] || !b[0])) return false;
     }
     return true;
@@ -1094,7 +1104,7 @@ static FcList* FindMethods(FcTC* t, const FcST* receiver, const char* name, int 
             FcMethodDecl* m = (FcMethodDecl*)named->items[k];
             bool overridden = false;
             if (!Fits(m->params, argc)) continue;
-            for (j = 0; j < seen->count && !overridden; j++) if (OverridesStatic((FcMethodDecl*)seen->items[j], m)) overridden = true;
+            for (j = 0; j < seen->count && !overridden; j++) if (OverridesStatic(t, (FcMethodDecl*)seen->items[j], m)) overridden = true;
             if (!overridden) fcListAdd(TC_, fitting, m);
         }
         /* OrderBy(m => m.Params.Count == argc ? 0 : 1).ThenBy(m => m.Params.Count): a stable sort */
@@ -1157,7 +1167,7 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
     const char* key;
     const FcST* declared;
     if (p->byRef) return OV_AnyScore;
-    key = OverloadKey(p, m);
+    key = OverloadKey(t, p, m);
     if (!key[0]) {
         bool generic = (p->type != NULL && fcHasTypeParamNamed(m->typeParams, p->type->baseName)) || (p->type != NULL && map && fcDictHas(map, p->type->baseName));
         return arg->kind == STK_Undefined ? OV_UndefinedScore : generic ? OV_GenericScore : OV_AnyScore;
@@ -1276,7 +1286,7 @@ static bool DerivedKeepOverloads(FcTC* t, const char* cls, const char* name, int
                 FcMethodDecl* cand = (FcMethodDecl*)candidates->items[c];
                 bool same = cand->params->count == m->params->count;
                 for (i = 0; same && i < m->params->count; i++)
-                    if (!streq0(OverloadKey((FcLambdaParam*)cand->params->items[i], cand), OverloadKey((FcLambdaParam*)m->params->items[i], m))) same = false;
+                    if (!streq0(OverloadKey(t, (FcLambdaParam*)cand->params->items[i], cand), OverloadKey(t, (FcLambdaParam*)m->params->items[i], m))) same = false;
                 if (same) any = true;
             }
             if (!any) return false;
