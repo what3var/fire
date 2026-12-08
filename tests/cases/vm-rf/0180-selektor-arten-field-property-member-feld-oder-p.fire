@@ -2,6 +2,7 @@
 class C { public int v; public int P { get { return 7 } } public Twice(int n) { return n * 2 } construct() { this.v = 1 } }
 class W {
     public static F(lambda field<C> s, C c) { return s.Name + "=" + s.Get(c) }
+    public static FA(lambda field<> s, C c) { return s.Name + "=" + s.Get(c) }
     public static P(lambda property<C> s, C c) { return s.Name + "=" + s.Get(c) }
     public static M(lambda member<C> s, C c) { return s.Name + "=" + s.Get(c) }
     public static S(lambda selector<C> s, C c) { return s.Name + ":" + s.ActualKind(c) }
@@ -15,7 +16,7 @@ print(W.S(x => x.v, c) + " " + W.S(x => x.P, c) + " " + W.S(x => x.Twice, c) + "
 try { W.F(x => x.P, c) } catch (e) { print("1 " + e.message) }
 try { W.P(x => x.v, c) } catch (e) { print("2 " + e.message) }
 try { W.M(x => x.Twice, c) } catch (e) { print("3 " + e.message) }
-try { W.F(x => x.nope, c) } catch (e) { print("4 " + e.message) }
+try { W.FA(x => x.nope, c) } catch (e) { print("4 " + e.message) }
 try { W.GetOnly(x => x.Twice, c) } catch (e) { print("5 " + e.message) }
 try { W.Call(x => x.v, c) } catch (e) { print("6 " + e.message) }
 print(W.Meth(x => x.Twice, c))
