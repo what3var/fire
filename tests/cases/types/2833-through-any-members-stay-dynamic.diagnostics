@@ -1,2 +1,2 @@
-warning TC004: Parameter 'o' of the lambda has no type and is assumed to be 'any'. Please add a type (use 'any' if every type is allowed). (line 15)
-warning TC008: 'List<Order>' has no method 'Any' (line 15)
+warning TC004: Parameter 'o' of the lambda has no type and is assumed to be 'any'. Please add a type (use 'any' if every type is allowed). (line 14)
+warning TC008: 'List<Order>' has no method 'Any' (line 14)

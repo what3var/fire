@@ -53,7 +53,7 @@ namespace SparkApp {
             if (first >= '0' && first <= '9') { return I18n.Text("spark", "rename.badName") }
             for (var i = 0; i < name.Length; i = i + 1) {
                 // (a letter beyond ASCII is left to serve, which knows the names of the language)
-                if (!SparkApp.TextEditor.IsWord(name[i]) && name.Substring(i, 1).ToUtf8().length == 1) { return I18n.Text("spark", "rename.badName") }
+                if (!SparkApp.TextEditor.IsWord(name[i]) && name[i].ToInt() < 128) { return I18n.Text("spark", "rename.badName") }
             }
             return ""
         }

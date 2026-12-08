@@ -40,9 +40,9 @@ namespace Spark {
     // A command from a lambda (the built-in commands of spark are made this way).
     class LambdaCommand : Spark.ICommand {
         lambda run
-        lambda can
+        bool lambda<string> can   // (the editor -> whether the command can run there)
 
-        construct(lambda run, lambda can = undefined) {
+        construct(lambda run, bool lambda<string> can = undefined) {
             this.run = take run
             this.can = take can
         }

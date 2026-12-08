@@ -1,0 +1,8 @@
+ArgumentException: throw on an object of class 'Oops', which is no Exception - only an Exception (or a class derived from it) can be thrown.
+ArgumentException: throw on a value of type String which is not an object.
+ArgumentException: throw on a value of type Int which is not an object.
+caught not found: k / k
+throw on an object of class 'Oops', which is no Exception - only an Exception (or a class derived from it) can be thrown.
+2
+42
+block: throw on an object of class 'Oops', which is no Exception - only an Exception (or a class derived from it) can be thrown.

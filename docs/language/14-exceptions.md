@@ -31,8 +31,13 @@ try {
 }
 ```
 
-- `throw value` needs an object of a class derived from `Exception`. Its constructor takes the message (`message`, default `""`).
+- `throw value` needs an object of a class derived from `Exception`. Its constructor takes the message (`message`, default `""`). Only an exception
+  can be thrown: `throw x` where the type of `x` is known and is no exception (`throw new Dog()`, `throw "text"`, `throw 5`, a value of an interface type) is
+  the error `TC039`, also in lax mode. Through `any` the run time checks it: the `throw` then throws an `ArgumentException` instead ("throw on an
+  object of class 'Dog', which is no Exception - ..."), which can be caught like any other.
 - The `catch` blocks are checked in order. `catch (Type name)` catches that class and the classes derived from it; `catch (name)` catches everything.
+  Since only exceptions are thrown, the `e` of `catch (e)` is an `Exception`: `e.message` is checked, `e.Mesage` is the error `TC008`. A member of a
+  derived class needs a typed `catch` (`catch (NotFound e) { e.key }`) or a cast (`(e!NotFound).key`).
 - `finally` runs **always** when the `try` is left: normally, after a `catch`, when an exception passes on, on `return`, `break`, `continue`, `leave`
   and `terminate`.
 - An exception that nobody catches stops the program with its message (in the editor a dialog shows it and offers to go on). On the command line
@@ -119,8 +124,8 @@ try {
 
 `e.resume()` without a value gives `undefined`. For a `throw` statement the value is ignored and the program goes on with the next statement.
 Exceptions are objects: a handler can store `e` or pass it to another method that calls `resume` later. `resume` is a method of `Exception`:
-calling it on a value whose type is known and is no exception (`new Dog().resume()`, `"text".resume()`) is the error `TC008`; through `any` -
-also `catch (e)` without a type - it is looked up at run time.
+calling it on a value whose type is known and is no exception (`new Dog().resume()`, `"text".resume()`) is the error `TC008`; through `any` it
+is looked up at run time (`catch (e)` without a type is an `Exception`, so `e.resume(...)` is fine there).
 
 ## Errors of the runtime
 
@@ -130,7 +135,7 @@ The runtime reports its errors as exceptions of the standard library:
 |---|---|
 | `IndexOutOfBoundsException` | an index outside an array, list, buffer or string |
 | `DivideByZeroException` | `int` division or `%` by zero (floats give infinity/NaN) |
-| `ArgumentException` | wrong number of arguments, a value that cannot be converted (`"42"!int`), a condition that is not a `bool`, a value that does not fit its declaration (`Parameter 'a' is an int, not String.`, `undefined` where `defined` is declared); a format specifier that is not one (`$"{x:Q9}"`, `{x:X4Z}`: the message names the part that is wrong); through `any` a value of the wrong kind: an index or an array size that is not an int, `*p` of something that is no pointer, the target of `TakeTo` that is no object, a member of something that is no object; a violation of the ownership rules: `TakeUpwards` with no scope above, a `TakeTo` or `take` that would make a value an owner of itself, a mode that is no `Takes` value (see [Ownership](13-ownership.md#a-reference-does-not-keep-anything-alive)) |
+| `ArgumentException` | `throw` of a value that is no exception (through `any`), wrong number of arguments, a value that cannot be converted (`"42"!int`), a condition that is not a `bool`, a value that does not fit its declaration (`Parameter 'a' is an int, not String.`, `undefined` where `defined` is declared); a format specifier that is not one (`$"{x:Q9}"`, `{x:X4Z}`: the message names the part that is wrong); through `any` a value of the wrong kind: an index or an array size that is not an int, `*p` of something that is no pointer, the target of `TakeTo` that is no object, a member of something that is no object; a violation of the ownership rules: `TakeUpwards` with no scope above, a `TakeTo` or `take` that would make a value an owner of itself, a mode that is no `Takes` value (see [Ownership](13-ownership.md#a-reference-does-not-keep-anything-alive)) |
 | `MissingMemberException` | a method or field that the object does not have - reading or writing it (the fields of a class are fixed) |
 | `AccessDeniedException` | a `private`/`protected` member used from outside |
 | `DestroyedException` | using (also printing) an object, array, buffer or lambda that was destroyed, or one that was handed over to a thread; `Take...`, `copy` and `flat` of a destroyed one |

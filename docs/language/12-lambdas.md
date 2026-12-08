@@ -28,7 +28,9 @@ print(inc(1))
 - Forms: `x => expr`, `(a, b) => expr`, `() => expr`, each also with `=> { ... }`, and `func (params) => ...`.
 - Parameters are written like method parameters: `(int a, int b = 10)` - with types and default values. A parameter without a type is `any`
   (`TC004`) - unless the lambda goes to a typed target, which gives it its types (below).
-- A lambda is called like a method: `f(1, 2)`. The wrong number of arguments is an `ArgumentException`.
+- A lambda is called like a method: `f(1, 2)`. The wrong number of arguments is an `ArgumentException`; where the type of the lambda is known
+  (`lambda<int> g`, `var f = (int a, int b) => a + b`) it is already the compile error `TC002` - a lambda with default values takes from its
+  parameters without one up to all of them. Through `any` it is checked when it is called.
 
 ## Lambda types
 

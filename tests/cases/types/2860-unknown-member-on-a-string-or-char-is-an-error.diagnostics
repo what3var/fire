@@ -1,0 +1,7 @@
+error TC008: 'string' has no method 'Foo' (line 10)
+error TC008: 'string' has no field, property or method 'Nope' (line 11)
+error TC008: 'string' has no method 'Length' - it is a property: '.Length' without '()' (line 12)
+error TC002: 'Substring' of 'string' takes 1 or 2 argument(s), not 0 (line 13)
+error TC002: 'ToUnicode' of 'string' takes 1 argument(s), not 0 (line 14)
+error TC008: 'char' has no method 'Nope' (line 15)
+error TC008: 'char' has no field, property or method 'Length' (line 16)

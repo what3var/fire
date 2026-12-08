@@ -1,0 +1,26 @@
+// Only an exception can be thrown (SPEC 7.2): through `any` the run time checks it - an object of a class that is no Exception, a text or a number is
+// not thrown, the `throw` throws a catchable ArgumentException instead (the VM and the native build the same). So the variable of `catch (e)` is
+// always an Exception (its members are checked: `e.message`; a derived class is reached with a cast).
+class Oops { public string why = "oops" }
+class NotFound : Exception {
+    public string key
+    construct(string key) : base("not found: " + key) { this.key = key }
+}
+class Thrower {
+    public static undefined Throw(any value) { throw value }
+    public static int Resumed(any value) {
+        int v = throw value
+        return v + 1
+    }
+}
+any values[] = [new Oops(), "text", 5, new NotFound("k")]
+foreach (v in values) {
+    try { Thrower.Throw(v) } catch (ArgumentException e) { print("ArgumentException: " + e.message) } catch (e) { print("caught " + e.message + " / " + (e!NotFound).key) }
+}
+try { print(Thrower.Resumed(new Oops())) } catch (e) { print(e.message); e.resume(1) }
+try { print(Thrower.Resumed(new NotFound("r"))) } catch (e) { e.resume(41) }
+{
+    catch (e) { print("block: " + e.message) }
+    Thrower.Throw(new Oops())
+}
+//# name: only an exception can be thrown: through any the throw of another value is an ArgumentException (VM and native)

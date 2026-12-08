@@ -1,0 +1,21 @@
+// The members of a number, a bool, a word and an enum value (since December 2026, errors in lax mode too): `ToString()`, `Bits`, `ToChar()` of an
+// int, `HasFlag(f)` of an enum value (an enum value is an int at run time: `class extends int` reaches it too), the methods of `class extends int`,
+// `class extends float`, `class extends bool` - and nothing else.
+enum Color { Red, Green }
+class extends int { public int Twice() { return this * 2 } }
+int n = 5
+float f = 1.5
+bool b = true
+var e = Color.Green
+word w = 3
+n.Round()
+print(n.Size)
+f.Floor()
+b.Zap = 3
+e.Whatever()
+print(e.Value)
+e.HasFlag()
+w.Twice()
+n.ToChar(1)
+//# modes: Release
+//# name: types: an unknown member of a number, a bool, a word or an enum value is an error (TC008/TC002), also in lax mode

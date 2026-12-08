@@ -1,0 +1,20 @@
+// If the static type of a value is not `any`, only its known members can be used (since December 2026, an error in lax mode too): a string has
+// `Length`/`length`, `ToString()`, `ToBytes()`, `ToUnicode(w)`, `GetEnumerator()`, the methods of `class extends string` (the prelude's -
+// `Substring`, `IndexOf`, ... - and the program's) and the ownership methods; a char `ToByte()`, `ToUnicode(w)` and those of `class extends char`.
+// Anything else is TC008, a known method with a number of arguments it does not take TC002. Through `any` the member is looked up at run time.
+class extends string { public string Twice() { return this + this } }
+var s = "abc"
+print(s.Length + " " + s.length + " " + s.ToUpper() + " " + s.Substring(1) + " " + s.Twice() + " " + s.ToBytes().length)
+char c = 'x'
+print(c.IsDigit() + " " + c.ToByte() + " " + c.ToString())
+"x".Foo()
+print(s.Nope)
+s.Length()
+s.Substring()
+s.ToUnicode()
+c.Nope()
+print(c.Length)
+any later = s
+print(later.ToUpper())
+//# modes: Release
+//# name: types: an unknown member of a string or a char is an error (TC008/TC002), also in lax mode

@@ -1,6 +1,6 @@
 class Runner2 {
     public Execute(lambda<int> callback) {
-        return callback(1, 2)
+        return callback(1)
     }
 }
 var r = new Runner2()

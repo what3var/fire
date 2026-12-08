@@ -1,6 +1,7 @@
 // `resume` is a method of Exception (SPEC 7.5) and may be called from nested code the exception was passed to. On a value whose static type is
 // known and is no Exception (nor derived from one) it is a compile error (TC008) - a class, an interface, a string, a number, an array. A value
-// typed `any` (also the variable of `catch (e)`) stays dynamic as for every other member; a class with its own method `resume` has that one.
+// typed `any` stays dynamic as for every other member; the variable of `catch (e)` is an Exception (SPEC 7.3); a class with its own method `resume`
+// has that one.
 class Retry : Exception { construct() : base("retry") { } }
 class Oops { public string why = "oops" }
 class Tape { public int resume(int n) { return n } }
@@ -9,8 +10,8 @@ class Passer { public static undefined Pass(Exception e) { e.resume(1) } }
 var r = 0
 try { r = throw new Retry() } catch (Retry e) { e.resume(2) }
 try { r = throw new Retry() } catch (Exception e) { Passer.Pass(e) }
-try { r = throw new Oops() } catch (e) { e.resume(3) }
-try { r = throw new Oops() } catch (Oops e) { e.resume(4) }
+try { r = throw new Retry() } catch (e) { e.resume(3) }
+try { r = throw new Retry() } catch (Oops e) { e.resume(4) } catch (e) { }
 print(new Tape().resume(5))
 var o = new Oops()
 o.resume()

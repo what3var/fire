@@ -203,13 +203,13 @@ The checker runs after every compile and in the editor while you type. Its findi
 | Code | Meaning |
 |---|---|
 | `TC001` | a value does not fit the declared type (assignment, initializer, field) |
-| `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter (on a fully known class or interface, a method or `new C(...)` with a number of arguments that nothing of that name takes: always an error - not inside an expression tree) |
+| `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter (on a value whose type is known - a class, an interface, a string, an array, ... -, a method or `new C(...)` with a number of arguments that nothing of that name takes, and the call of a lambda whose type is known (`g()` for a `lambda<int>`; default values of a lambda may be left out): always an error - not inside an expression tree) |
 | `TC003` | a return value or a lambda result does not fit |
 | `TC004` | a parameter has no type |
 | `TC005` | a method has no return type |
 | `TC006` | a unit does not fit (another dimension) |
 | `TC007` | a whole number loses its fraction when it is converted into a coarser unit (always a warning) |
-| `TC008` | a member that the (fully known) class or interface does not have - read, assigned or called (always an error, except a call inside an expression tree); `resume` on a value of a known type that is no `Exception` (always an error); through `any` it stays dynamic |
+| `TC008` | a member that the (fully known) class or interface does not have - read, assigned or called; so on every other type that is not `any`: a string, a char, a number, a bool, an enum value, an array, a lambda have only their built-in members, the methods of `class extends string` (...) and the ownership methods (`"x".Foo()`, `arr.Nope`); reading an unknown member inside an expression tree or a selector (`lambda field<C>`) too (always an error, except a call inside an expression tree); `resume` on a value of a known type that is no `Exception` (always an error); through `any` it stays dynamic |
 | `TC009` | an assignment as a condition (`if (a = b)`, probably meant `==`; always a warning) |
 | `TC010` | a `switch` over an enum misses members and has no `case default` (always a warning) |
 | `TC011` | a named argument that the method does not have, or a parameter without value (always an error) |
@@ -232,6 +232,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC033` | an index or an array size that is certainly no int, `*x` of a value that is certainly no pointer (always an error) |
 | `TC034` | a value that is certainly no string goes into a `string` declaration: it becomes its text (strict mode only, always a warning) |
 | `TC037` | a number, a `char` or a `bool` is passed to a parameter of type `string` - a method, a constructor, an indexer, an operator, a setter, a lambda: it becomes its text (lax and strict mode, always a warning; see [`string` holds a text](#string-holds-a-text)) |
+| `TC039` | `throw x` where the type of `x` is known and is no `Exception` (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
 
 In **lax** mode (the default) these are warnings; in **strict** mode they are errors - except where the table says "always". The full texts are in
 Errors and warnings (`docs/tools/errors.md`). Choose the mode with `#strict` or `#lax` at the top of a file, the project

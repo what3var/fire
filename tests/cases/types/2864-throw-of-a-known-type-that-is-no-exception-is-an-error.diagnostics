@@ -1,0 +1,7 @@
+error TC039: Only an Exception (or a class derived from it) can be thrown, not a value of type 'Oops' (line 12)
+error TC039: Only an Exception (or a class derived from it) can be thrown, not a value of type 'string' (line 13)
+error TC039: Only an Exception (or a class derived from it) can be thrown, not a value of type 'int' (line 14)
+error TC039: Only an Exception (or a class derived from it) can be thrown, not a value of type 'int[]' (line 16)
+error TC039: Only an Exception (or a class derived from it) can be thrown, not a value of type 'IReport' - an interface type: cast it to the exception class ('x!ClassName') (line 17)
+error TC039: Only an Exception (or a class derived from it) can be thrown, not a value of type 'Oops' (line 18)
+error TC039: Only an Exception (or a class derived from it) can be thrown, not a value of type 'undefined' (line 19)

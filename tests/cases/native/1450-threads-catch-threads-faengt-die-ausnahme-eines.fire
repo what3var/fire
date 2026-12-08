@@ -4,8 +4,7 @@ catch threads()
     print("Main-Thread: catch threads() gefangen")
     caught = 1
 }
-class MyError {
-    public string message
+class MyError : Exception {
     construct(string message) { this.message = message }
 }
 fire {

@@ -1,0 +1,7 @@
+error TC008: 'int[]' has no field, property or method 'Count' (line 13)
+error TC008: 'int[]' has no method 'Push' (line 14)
+error TC008: 'int[]' has no method 'Fill' (line 15)
+error TC002: 'Fill' of 'byte[]' takes 1 or 3 argument(s), not 2 (line 16)
+error TC002: 'ReadInt8' of 'byte[]' takes 1 to 2 argument(s), not 0 (line 17)
+error TC008: 'int lambda<int>' has no method 'Invoke' (line 19)
+error TC008: 'int lambda<int>' has no field, property or method 'Name' (line 20)

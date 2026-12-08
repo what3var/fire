@@ -1,0 +1,24 @@
+// Only an exception can be thrown (SPEC 7.2, since December 2026): `throw x` - a statement or a `throw` expression - where the static type of `x` is
+// known and is not Exception or a class derived from it is the compile error TC039, in lax mode too: another class, an interface (a cast to the
+// exception class reaches it), a string, a number, an array, a lambda, undefined. Through `any` (or the type `class`) the run time checks it
+// (native/5020: the ArgumentException).
+class Oops { public string why = "oops" }
+class Failed : Exception { construct() : base("failed") { } }
+interface IReport { string Text() }
+class Report : Exception, IReport { construct() : base("report") { } public string Text() { return this.message } }
+IReport r = new Report()
+any later = new Oops()
+class Holder { public static undefined Pass(class c) { throw c } }
+throw new Oops()
+throw "text"
+throw 5
+int list[] = [1]
+throw list
+throw r
+int v = throw new Oops()
+throw undefined
+throw r!Report
+throw new Failed()
+throw later
+//# modes: Release
+//# name: types: throw of a value whose type is known and is no Exception is an error (TC039), also in lax mode
