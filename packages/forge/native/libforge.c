@@ -16039,10 +16039,15 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         for (i = declIndex + 1; i < chain->count; i++) {
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             FcClassDecl* d = (FcClassDecl*)e->decl;
-            for (k = 0; k < d->members->count; k++) {
+            FcMethodDecl* loose = NULL;
+            const char* rootKey = MethodRefKey(t, root, rootMap);
+            for (k = 0; k < d->members->count; k++) {   /* (the same types first, then one with an untyped parameter on either side) */
                 FcStmt* s = (FcStmt*)d->members->items[k];
-                if (s->kind == SK_MethodDecl && streq0(((FcMethodDecl*)s)->name, name) && SameMethodRefKeys(t, root, rootMap, (FcMethodDecl*)s, e->map)) { root = (FcMethodDecl*)s; rootMap = e->map; break; }
+                if (s->kind != SK_MethodDecl || !streq0(((FcMethodDecl*)s)->name, name) || !SameMethodRefKeys(t, root, rootMap, (FcMethodDecl*)s, e->map)) continue;
+                if (streq0(MethodRefKey(t, (FcMethodDecl*)s, e->map), rootKey)) { loose = (FcMethodDecl*)s; break; }
+                if (loose == NULL) loose = (FcMethodDecl*)s;
             }
+            if (loose != NULL) { root = loose; rootMap = e->map; }
         }
     ref->origin = isStatic ? TF(t, "%s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap))
         : how == MR_Base ? TF(t, "base %s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap)) : MethodRefKey(t, root, rootMap);
@@ -43158,7 +43163,8 @@ static FgStep xCallMethod(FgSC* x) {
     }
     {
         FgHint* callHint;
-        if (!passesAddresses && !WrapDispatchers && !OwnMethodId(method, argc) && !reflected && (callHint = HintBefore(g, f, ins)) != NULL && !fgHintIsConstructor(callHint) && streq0(callHint->method, method)) {
+        if (!passesAddresses && !OwnMethodId(method, argc) && !reflected && (callHint = HintBefore(g, f, ins)) != NULL && !fgHintIsConstructor(callHint) && streq0(callHint->method, method)
+            && (!WrapDispatchers || callHint->exact)) {   /* (an exact hint - a method reference - also with actors and threads: an actor object, and every call on a thread, still go through the dispatcher) */
             FcList* classes;
             FcList* hinted = fcListNew(g->c);
             int k;
@@ -43199,7 +43205,7 @@ static FgStep xCallMethod(FgSC* x) {
                 {
                     const char* s = S(slot);
                     const char* holds = HintHolds(g, callHint, xHintArg, x);
-                    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s) && %s) { g_explicitTArgs = 0; switch (objAt(%s)->cls) { ", s, s, holds, s);
+                    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s) && %s%s) { g_explicitTArgs = 0; switch (objAt(%s)->cls) { ", s, s, holds, fcFmt(g->c, "%s%s", g->usesActors ? fcFmt(g->c, " && !(asObj(%s)->h.flags & 8)", s) : "", g->usesThreads ? fcFmt(g->c, " && !(FIRE_UNLIKELY(g_isThread) && g_secDepth == 0 && g_domainOn && sharedValue(%s))", s) : ""), s);
                 }
                 for (i = 0; i < hinted->count; i++) {
                     FgImpl* t = (FgImpl*)hinted->items[i];

@@ -1,0 +1,23 @@
+// The reference calls exactly the overload the compiler chose (SPEC 4.2.2) also in a program with actors, where the native engine wraps the
+// method dispatchers for the actor messages: an ordinary object still gets the chosen overload, an actor still gets its message.
+class Printer {
+    public string Show(int x) { return "int " + x }
+    public string Show(any x) { return "any " + x }
+}
+actor Counter {
+    public int n
+    construct() { this.n = 0 }
+    public undefined Add(int k) { this.n += k }
+    public int Get() { return this.n }
+}
+var p = new Printer()
+string lambda<any> anyShow = p.Show
+string lambda<int> intShow = p.Show
+print(anyShow(1) + " / " + intShow(1) + " / " + p.Show(1))
+var c = new Counter()
+fire with c {
+    c.Add(5)
+    print("Get: " + await c.Get())
+}
+for (var i = 0; i < 2; i++) process c
+//# name: method references: the exact overload also in a program with actors

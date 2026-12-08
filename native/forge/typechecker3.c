@@ -287,10 +287,15 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
         for (i = declIndex + 1; i < chain->count; i++) {
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             FcClassDecl* d = (FcClassDecl*)e->decl;
-            for (k = 0; k < d->members->count; k++) {
+            FcMethodDecl* loose = NULL;
+            const char* rootKey = MethodRefKey(t, root, rootMap);
+            for (k = 0; k < d->members->count; k++) {   /* (the same types first, then one with an untyped parameter on either side) */
                 FcStmt* s = (FcStmt*)d->members->items[k];
-                if (s->kind == SK_MethodDecl && streq0(((FcMethodDecl*)s)->name, name) && SameMethodRefKeys(t, root, rootMap, (FcMethodDecl*)s, e->map)) { root = (FcMethodDecl*)s; rootMap = e->map; break; }
+                if (s->kind != SK_MethodDecl || !streq0(((FcMethodDecl*)s)->name, name) || !SameMethodRefKeys(t, root, rootMap, (FcMethodDecl*)s, e->map)) continue;
+                if (streq0(MethodRefKey(t, (FcMethodDecl*)s, e->map), rootKey)) { loose = (FcMethodDecl*)s; break; }
+                if (loose == NULL) loose = (FcMethodDecl*)s;
             }
+            if (loose != NULL) { root = loose; rootMap = e->map; }
         }
     ref->origin = isStatic ? TF(t, "%s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap))
         : how == MR_Base ? TF(t, "base %s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap)) : MethodRefKey(t, root, rootMap);
