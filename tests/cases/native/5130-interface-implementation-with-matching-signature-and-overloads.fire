@@ -32,7 +32,7 @@ Shape sh = new Square()
 try {
     Circle wrong = sh!Circle
     print("not reached " + wrong.Area())
-} catch (ArgumentException e) { print("cast: " + e.message) }
+} catch (ArgumentException e) { print("cast: " + e.Message) }
 Shape up = c
 IShape up2 = c
 print(up.Area() + " " + up2.Area())

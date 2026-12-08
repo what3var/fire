@@ -59,8 +59,8 @@ try {
     Fonts.Add(new Resource("resources/notafont.txt"))
     print("no error")
 } catch (GraphicsException e) {
-    print("error " + e.message)
+    print("error " + e.Message)
 }
-try { Fonts.FromBytes(new byte[3]) } catch (GraphicsException e) { print("error " + e.message) }
+try { Fonts.FromBytes(new byte[3]) } catch (GraphicsException e) { print("error " + e.Message) }
 //# note: the fonts are tests/cases/native/resources/ - FireSans.ttf the font of the system (conformance sets FIRE_FONT_DIRS to resources/fonts, as the test program did)
 //# name: Schriften: TrueType-Text, eingebaute Schriften, Systemschrift, Palette, Clip - nativ == VM

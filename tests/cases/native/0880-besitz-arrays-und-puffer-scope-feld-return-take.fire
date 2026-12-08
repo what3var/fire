@@ -18,11 +18,11 @@ print(r[2])
 var p = Make.Pair()
 print(p.length)
 h.Bad()
-try { print(h.data[0]) } catch (DestroyedException e) { print("destroyed: " + e.message) }
+try { print(h.data[0]) } catch (DestroyedException e) { print("destroyed: " + e.Message) }
 var x = [1, 2]
 delete x
-try { print(x[0]) } catch (e) { print("after delete: " + e.message) }
-try { print(x.length) } catch (e) { print("len: " + e.message) }
+try { print(x[0]) } catch (e) { print("after delete: " + e.Message) }
+try { print(x.length) } catch (e) { print("len: " + e.Message) }
 var m = new int[2][3]
 m[1][2] = 9
 print(m[1][2])

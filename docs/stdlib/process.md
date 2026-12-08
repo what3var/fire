@@ -129,7 +129,7 @@ try {
     print(r.Output)
 } catch (ProcessException e) {
     if (e.code == ProcessCodes.ElevationDenied) { print("the user said no") }
-    else { print(e.message) }
+    else { print(e.Message) }
 }
 ```
 

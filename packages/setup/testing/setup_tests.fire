@@ -250,7 +250,7 @@ class ToolTests {
             Setup.Tools.Install(Setup.Tools.InstallPlan("git", new Setup.HostInfo("linux", "/no/such")))
             Testing.Assert.Fail("no exception")
         } catch (Setup.SetupException e) {
-            Testing.Assert.IsTrue(e.message != "")
+            Testing.Assert.IsTrue(e.Message != "")
         }
         ToolTests.Remove(bin)
     }

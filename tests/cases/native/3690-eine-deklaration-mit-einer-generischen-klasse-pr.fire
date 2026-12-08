@@ -32,20 +32,20 @@ any dsi = new Dictionary<string, int>()
 any dis = new Dictionary<int, string>()
 any cat = new Cat()
 print(U.Ints(bi) + U.Ints(plain) + U.Ints(ib) + U.Ints(undefined) + U.Lists(li) + U.Pairs(psi) + U.Half(pss) + U.Dicts(dsi))
-try { U.Ints(bs) } catch (ArgumentException e) { print("E1 " + e.message) }
-try { U.Lists(lf) } catch (ArgumentException e) { print("E2 " + e.message) }
-try { U.Pairs(pss) } catch (ArgumentException e) { print("E3 " + e.message) }
-try { U.Dicts(dis) } catch (ArgumentException e) { print("E4 " + e.message) }
-try { U.Ints(cat) } catch (ArgumentException e) { print("E5 " + e.message) }
+try { U.Ints(bs) } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { U.Lists(lf) } catch (ArgumentException e) { print("E2 " + e.Message) }
+try { U.Pairs(pss) } catch (ArgumentException e) { print("E3 " + e.Message) }
+try { U.Dicts(dis) } catch (ArgumentException e) { print("E4 " + e.Message) }
+try { U.Ints(cat) } catch (ArgumentException e) { print("E5 " + e.Message) }
 var h = new Holder()
 h.ints = bi
-try { h.ints = bs } catch (ArgumentException e) { print("E6 " + e.message) }
-try { h.names = li } catch (ArgumentException e) { print("E7 " + e.message) }
-try { h.Bad() } catch (ArgumentException e) { print("E8 " + e.message) }
-try { Bag<int> loc = bs; print("no error") } catch (ArgumentException e) { print("E9 " + e.message) }
-try { Reflect.Set(h, "ints", bs) } catch (ArgumentException e) { print("E10 " + e.message) }
+try { h.ints = bs } catch (ArgumentException e) { print("E6 " + e.Message) }
+try { h.names = li } catch (ArgumentException e) { print("E7 " + e.Message) }
+try { h.Bad() } catch (ArgumentException e) { print("E8 " + e.Message) }
+try { Bag<int> loc = bs; print("no error") } catch (ArgumentException e) { print("E9 " + e.Message) }
+try { Reflect.Set(h, "ints", bs) } catch (ArgumentException e) { print("E10 " + e.Message) }
 var target = new Bag<int>()
 target.Take(bi)
-try { target.Take(bs) } catch (ArgumentException e) { print("E11 " + e.message) }
+try { target.Take(bs) } catch (ArgumentException e) { print("E11 " + e.Message) }
 print("end")
 //# name: Eine Deklaration mit einer generischen Klasse prueft die Typargumente (DECISIONS D10): Bag<int> b nimmt kein Bag<string> - Parameter, Feld, Rueckgabe, Variable, Reflection, Bag<T> in generischem Code; ohne bekannte Typargumente und abgeleitete Klassen gehen durch

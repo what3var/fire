@@ -49,7 +49,7 @@ var stale = new Point(1, 2)
 var alias = stale
 delete stale
 var fresh = new Point(7, 8)
-try { print(alias.x) } catch (DestroyedException e) { print("destroyed: " + e.message) }
+try { print(alias.x) } catch (DestroyedException e) { print("destroyed: " + e.Message) }
 print(fresh.x + fresh.y)
 var m = new Mixed(5)
 var mAlias = m

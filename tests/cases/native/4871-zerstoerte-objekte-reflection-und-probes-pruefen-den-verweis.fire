@@ -24,19 +24,19 @@ Make.Some()
 var fresh = new List<Label>(Owns.Values)
 for (int i = 0; i < 8; i++) { fresh.Add(new Label("fresh" + i)) }
 any dead = Keep.targets[0]
-try { Reflect.Set(dead, "Text", "x"); print("set ok") } catch (DestroyedException e) { print("Set: " + e.message) }
-try { print(Reflect.Get(dead, "Text")) } catch (DestroyedException e) { print("Get: " + e.message) }
-try { print(Reflect.Call(dead, "Hello", ["you"])) } catch (DestroyedException e) { print("Call: " + e.message) }
+try { Reflect.Set(dead, "Text", "x"); print("set ok") } catch (DestroyedException e) { print("Set: " + e.Message) }
+try { print(Reflect.Get(dead, "Text")) } catch (DestroyedException e) { print("Get: " + e.Message) }
+try { print(Reflect.Call(dead, "Hello", ["you"])) } catch (DestroyedException e) { print("Call: " + e.Message) }
 print("Has " + Reflect.Has(dead, "Text") + " " + Reflect.Has(live, "Text"))
-try { print(Type.Of(dead).Name) } catch (DestroyedException e) { print("Type.Of: " + e.message) }
-try { Reflect.Probe(dead, "Text", "changed", (any o, any m, any a, any b) => print("never")) } catch (DestroyedException e) { print("Probe: " + e.message) }
+try { print(Type.Of(dead).Name) } catch (DestroyedException e) { print("Type.Of: " + e.Message) }
+try { Reflect.Probe(dead, "Text", "changed", (any o, any m, any a, any b) => print("never")) } catch (DestroyedException e) { print("Probe: " + e.Message) }
 Reflect.Silence(dead, "Text")
 print("silenced")
 // a store through an untyped reference takes the probe helper: a destroyed object is reported before its flags are read
 for (int i = 1; i < 4; i++) {
     any d = Keep.targets[i]
-    try { d.Text = "y" } catch (DestroyedException e) { print("store " + i + ": " + e.message) }
-    try { d.width = 3 } catch (DestroyedException e) { print("width " + i + ": " + e.message) }
+    try { d.Text = "y" } catch (DestroyedException e) { print("store " + i + ": " + e.Message) }
+    try { d.width = 3 } catch (DestroyedException e) { print("width " + i + ": " + e.Message) }
 }
 any l = live
 l.Text = "changed"

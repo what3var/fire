@@ -71,7 +71,7 @@ class CompressionTests {
         Testing.Assert.IsTrue(e is of Compression.InvalidDataException)
         packed[packed.length - 6] = packed[packed.length - 6] # 1
         e = Testing.Assert.Throws(() => Compression.GZip.Decompress(packed))
-        Testing.Assert.Contains("CRC-32", e.message)
+        Testing.Assert.Contains("CRC-32", e.Message)
         e = Testing.Assert.Throws(() => Compression.ZLib.Decompress(IO.Utf8.GetBytes("not zlib")))
         Testing.Assert.IsTrue(e is of Compression.InvalidDataException)
         Testing.Assert.Throws(() => Compression.Deflate.Compress("x", 10))

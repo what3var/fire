@@ -20,21 +20,21 @@ class Shapes {
 }
 print(Shapes.Total(new Sq(2.0), new Sq(3.0)))
 any blob = new Blob()
-try { print(Shapes.Total(new Sq(1.0), blob)) } catch (ArgumentException e) { print(e.message) }
+try { print(Shapes.Total(new Sq(1.0), blob)) } catch (ArgumentException e) { print(e.Message) }
 print(Shapes.Count([1, 2, 3]))
 var l = new List<int>()
 l.Add(5)
 print(Shapes.Count(l))
 any notList = 5
-try { Shapes.Count(notList) } catch (ArgumentException e) { print(e.message) }
+try { Shapes.Count(notList) } catch (ArgumentException e) { print(e.Message) }
 var c = new Cage<Dog>()
 c.Put(new Dog())
 print(c.inside.name)
 any str = "cat"
-try { c.Put(str) } catch (ArgumentException e) { print(e.message) }
-try { c.inside = str } catch (ArgumentException e) { print(e.message) }
+try { c.Put(str) } catch (ArgumentException e) { print(e.Message) }
+try { c.inside = str } catch (ArgumentException e) { print(e.Message) }
 var len = new Len<cm>()
 len.value = 5cm
 print(len.value)
-try { len.value = 3kg } catch (ArgumentException e) { print(e.message) }
+try { len.value = 3kg } catch (ArgumentException e) { print(e.Message) }
 //# name: Parameter und Felder mit Interface oder Typparameter (where): grob geprueft - is of, is in, IEnumerable nimmt Arrays

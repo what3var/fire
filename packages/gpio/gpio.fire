@@ -6,11 +6,10 @@ namespace Gpio {
     enum Edge { None, Rising, Falling, Both }
 
     class GpioException : Exception {
-        public string message
         public defined int code
 
         construct(string message, defined int code = 7) {
-            this.message = message
+            this.Message = message
             this.code = code
         }
     }
@@ -323,7 +322,7 @@ namespace Gpio {
                     if (pin.Read()) { value = value | (1 << line) }
                 }
             } catch (GpioException e) {
-                throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be read as a whole: " + e.message)
+                throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be read as a whole: " + e.Message)
             }
             DeviceManager.Host.Trace(this, false, value)
             return value
@@ -339,7 +338,7 @@ namespace Gpio {
                     if (!pin.IsOutput) { pin.Output(high) } else { pin.Write(high) }
                 }
             } catch (GpioException e) {
-                throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be written as a whole: " + e.message)
+                throw new NotSupportedException("The port '" + this.Identifier() + "' cannot be written as a whole: " + e.Message)
             }
             DeviceManager.Host.Trace(this, true, value)
             return true

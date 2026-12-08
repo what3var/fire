@@ -30,12 +30,12 @@ var r2 = Process.Run("sh", ["-c", "echo $ONLY $HOME; pwd"], e)
 print(r2.Output.Trim())
 Environment.Set("FROM_PARENT", "yes")
 print(Process.Run("sh", ["-c", "echo $FROM_PARENT"]).Output.Trim())
-try { Process.Start("no-such-program-xyz") } catch (ProcessException ex) { print(ex.code + " " + ex.message) }
+try { Process.Start("no-such-program-xyz") } catch (ProcessException ex) { print(ex.code + " " + ex.Message) }
 var s = Process.Start("sleep", ["5"])
 print(s.WaitForExit(100))
 s.Kill()
 print(s.WaitForExit() + " " + s.ExitCode)
-try { Process.Run("sleep", ["5"], undefined, 200) } catch (ProcessException ex) { print(ex.message) }
+try { Process.Run("sleep", ["5"], undefined, 200) } catch (ProcessException ex) { print(ex.Message) }
 print(Process.Run("sh", ["-c", "printf 'arg:%s|' \"$@\"", "x", "a b", "c\"d"]).Output)
 //# windows: Process.Run starts 'sh', which Windows does not have
 //# name: Prozesse: Run, Pipes in beide Richtungen, Zeilen-Ereignisse, Umgebung, Arbeitsordner, Fehler, Timeout, Kill, Argumente

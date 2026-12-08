@@ -336,7 +336,7 @@ namespace Assistant {
             catch (Exception e) {
                 this.agent = undefined
                 this.Phase = Assistant.Phase.Failed
-                this.Say("I could not load the model: " + e.message)
+                this.Say("I could not load the model: " + e.Message)
             }
         }
 
@@ -394,7 +394,7 @@ namespace Assistant {
                 Mcp.Client c = this.spark
                 return c.CallTool(name, args).Text
             }
-            catch (Exception e) { return "Error: " + e.message }
+            catch (Exception e) { return "Error: " + e.Message }
         }
 
         // Without spark: the documentation of fire from its folder (Assistant.Docs.Find) - the same two tools spark offers.
@@ -633,7 +633,7 @@ namespace Assistant {
             try { this.agent.Start(question) }
             catch (Exception e) {
                 this.Phase = Assistant.Phase.Failed
-                this.Say("Something went wrong: " + e.message)
+                this.Say("Something went wrong: " + e.Message)
                 return
             }
             this.Phase = Assistant.Phase.Thinking
@@ -732,7 +732,7 @@ namespace Assistant {
                 return true
             }
             catch (Exception e) {
-                this.lastError = e.message
+                this.lastError = e.Message
                 this.spark = undefined
                 return false
             }
@@ -781,7 +781,7 @@ namespace Assistant {
                         // the first spark is the current one
                         if (this.spark == undefined) { this.UseSpark(id, false) }
                     }
-                    catch (Exception e) { this.lastError = e.message }
+                    catch (Exception e) { this.lastError = e.Message }
                 }
             }
             // gone: its file removed - or it does not answer (it ended without removing its file)
@@ -1007,7 +1007,7 @@ namespace Assistant {
                 }
                 catch (Exception e) {
                     this.Phase = Assistant.Phase.Failed
-                    this.Say("Something went wrong: " + e.message)
+                    this.Say("Something went wrong: " + e.Message)
                 }
             }
             this.SparkEvents()

@@ -1,4 +1,4 @@
-class Bad : Exception { public string message; construct(string m) { this.message = m } }
+class Bad : Exception { construct(string m) { this.Message = m } }
 class Thing {
     public string state
     int value
@@ -10,7 +10,7 @@ class Thing {
             this.state = "ok"
         } catch (Bad b) {
             this.value = 0
-            this.state = "recovered " + b.message
+            this.state = "recovered " + b.Message
             return
         } finally {
             print("ctor finally " + v)
@@ -43,7 +43,7 @@ foreach (w in words) {
         if (w == "b") { throw new Bad("b!") }
         out = out + w
     } catch (e) {
-        out = out + "[" + e.message + "]"
+        out = out + "[" + e.Message + "]"
     }
 }
 print(out)
@@ -54,7 +54,7 @@ for (var i = 0; i < 20; i = i + 1) {
         s = s + "x" + i
         if (i % 7 == 6) { throw new Bad("seven " + s) }
     } catch (Bad e) {
-        s = e.message + "|"
+        s = e.Message + "|"
     }
 }
 print(s)

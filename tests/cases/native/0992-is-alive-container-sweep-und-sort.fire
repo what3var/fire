@@ -22,8 +22,8 @@ delete a
 int alive = 0
 foreach (x in dogs) { if (x is alive) { alive++ } }
 print(alive)
-try { dogs.Sort() } catch (DestroyedException e) { print("sort: " + e.message) }
-try { dogs.Sort((p, q) => p.name < q.name ? -1 : 1) } catch (DestroyedException e) { print("sort by: " + e.message) }
+try { dogs.Sort() } catch (DestroyedException e) { print("sort: " + e.Message) }
+try { dogs.Sort((p, q) => p.name < q.name ? -1 : 1) } catch (DestroyedException e) { print("sort by: " + e.Message) }
 print(dogs.Count)
 print(dogs[0].name)
 print(dogs[1] is alive)
@@ -38,7 +38,7 @@ var s2 = new Dog("s2")
 set.Add(s1)
 set.Add(s2)
 delete s1
-try { print(set.Contains(s1)) } catch (DestroyedException e) { print("contains: " + e.message) }
+try { print(set.Contains(s1)) } catch (DestroyedException e) { print("contains: " + e.Message) }
 var living = new HashSet<Dog>()
 foreach (x in set) { if (x is alive) { living.Add(x) } }
 print(living.Count)

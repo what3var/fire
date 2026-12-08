@@ -14,8 +14,8 @@ var objs = [new Item(4), shared]
 var nested = [[5, 6], [7]]
 var l = new L()
 l.f = func() => 1
-try { fire taking l { sync global { done = done + 1 } } } catch (ArgumentException e) { print("lambda: " + e.message) }
-try { fire taking p taking l { sync global { done = done + 1 } } } catch (ArgumentException e) { print("lambda 2: " + e.message) }
+try { fire taking l { sync global { done = done + 1 } } } catch (ArgumentException e) { print("lambda: " + e.Message) }
+try { fire taking p taking l { sync global { done = done + 1 } } } catch (ArgumentException e) { print("lambda 2: " + e.Message) }
 while (done < 2) { sync globals }
 print("lambdas without captures go along: " + done)
 done = 0

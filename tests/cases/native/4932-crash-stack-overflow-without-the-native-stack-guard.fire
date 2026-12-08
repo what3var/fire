@@ -7,7 +7,7 @@ print("before")
 try {
     R.Deep(0)
 } catch (StackOverflowException e) {
-    print("not caught without the guard: " + e.message)
+    print("not caught without the guard: " + e.Message)
 }
 print("not reached")
 //# build: --stack-guard off

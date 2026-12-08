@@ -15,8 +15,8 @@ var twice = lib.Get("twice", "void(int*)")
 unsafe { twice(&x) }
 print(x)
 print(lib.Path == path)
-try { Library.Load("/nonexistent/libnope.so") } catch (LibraryException e) { print("load: " + e.message) }
-try { lib.Get("nope", "int()") } catch (LibraryException e) { print("symbol: " + e.message.Replace(path, "LIB")) }
-try { lib.Get("add", "int(int,") } catch (LibraryException e) { print("sig: " + e.message) }
+try { Library.Load("/nonexistent/libnope.so") } catch (LibraryException e) { print("load: " + e.Message) }
+try { lib.Get("nope", "int()") } catch (LibraryException e) { print("symbol: " + e.Message.Replace(path, "LIB")) }
+try { lib.Get("add", "int(int,") } catch (LibraryException e) { print("sig: " + e.Message) }
 var s = "int(" + "int)"
-try { var f = lib.Get("add", s); print("made") } catch (LibraryException e) { print("dyn: " + e.message) }
+try { var f = lib.Get("add", s); print("made") } catch (LibraryException e) { print("dyn: " + e.Message) }

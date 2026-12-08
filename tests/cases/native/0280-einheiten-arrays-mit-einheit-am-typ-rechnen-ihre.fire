@@ -20,7 +20,7 @@ grid[1][0] = 3km
 float:mm nested[][] = [[1m], [2cm, 3m]]
 print(grid[1][0] + " " + nested[1][1] + " " + grid[0][0])
 any w = 3kg
-try { arr[0] = w } catch (UnitMismatchException e) { print(e.message) }
+try { arr[0] = w } catch (UnitMismatchException e) { print(e.Message) }
 any bad = [1m, 2s]
-try { float:m xs[] = bad } catch (UnitMismatchException e) { print(e.message) }
+try { float:m xs[] = bad } catch (UnitMismatchException e) { print(e.Message) }
 //# name: Einheiten: Arrays mit Einheit am Typ rechnen ihre Elemente um (Initialisierer, Element, Parameter, Feld, Rueckgabe, mehrdimensional)

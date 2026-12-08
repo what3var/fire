@@ -7,7 +7,7 @@ class Sensor {
 }
 int m[2][3]
 m[1][2] = 7
-try { m[1][0] = "s" } catch (ArgumentException e) { print("A: " + e.message) }
+try { m[1][0] = "s" } catch (ArgumentException e) { print("A: " + e.Message) }
 int[8] m8[2][2]
 m8[0][1] = 200
 print(m[1][2] + " " + m8[0][1])

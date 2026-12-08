@@ -69,7 +69,7 @@ System.Text.Json, byte for byte (ember writes its `package.json`, lock file and 
 #import "json"
 
 var text = "{ // the package\n  \"name\": \"kit\", \"tags\": [\"a\", \"b\",], }"
-try { JsonNode.Parse(text) } catch (JsonException e) { print(e.message) }
+try { JsonNode.Parse(text) } catch (JsonException e) { print(e.Message) }
 // '/' is an invalid start of a property name. Expected a '"'. LineNumber: 0 | BytePositionInLine: 2.
 var node = JsonNode.Parse(text, new JsonReadOptions(true))     // comments and trailing commas allowed
 print(node.Get("name").AsString())                              // kit
@@ -135,7 +135,7 @@ options both stay strict.
 [NotSerializable]
 class Session { int token = 42 }
 class AdminSession : Session { }      // excluded as well
-try { Json.Serialize(new AdminSession()) } catch (ArgumentException e) { print(e.message) }
+try { Json.Serialize(new AdminSession()) } catch (ArgumentException e) { print(e.Message) }
 ```
 
 ## Reading

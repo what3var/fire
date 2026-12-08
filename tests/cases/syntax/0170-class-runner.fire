@@ -18,6 +18,6 @@ print(r.Acc(36km / 1h, 2s))
 print(r.Fast + " " + r.Slow)
 float:m/s v = 36km / 1h
 print(v)
-try { r.Bad() } catch (UnitMismatchException e) { print(e.message) }
+try { r.Bad() } catch (UnitMismatchException e) { print(e.Message) }
 //# modes: Release
 //# name: syntax 17: class Runner {

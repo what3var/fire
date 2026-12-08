@@ -186,7 +186,7 @@ class LookupTests {
             I18n.Text("bad2", "a")
             Testing.Assert.Fail("no exception")
         } catch (I18nResourceException e) {
-            Testing.Assert.IsTrue(e.message.Contains("bad2.en(2,6)"))
+            Testing.Assert.IsTrue(e.Message.Contains("bad2.en(2,6)"))
         }
     }
 }

@@ -167,7 +167,7 @@ print(b - a)                    // 500mm
 try {
     print(5mm + 2kg)
 } catch (UnitMismatchException e) {
-    print("caught: " + e.message)
+    print("caught: " + e.Message)
 }
 ```
 

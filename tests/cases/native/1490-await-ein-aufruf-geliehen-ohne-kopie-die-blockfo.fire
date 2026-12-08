@@ -21,7 +21,7 @@ var made = await Calc.Make(7)
 print("made " + made.v)
 var c = new Calc()
 print("times " + (await c.Times(5)))
-try { await Calc.Boom(2) } catch (ArgumentException e) { print("caught " + e.message) }
+try { await Calc.Boom(2) } catch (ArgumentException e) { print("caught " + e.Message) }
 var t = await { return 6 * 7 }
 print("block " + t)
 var await = 5

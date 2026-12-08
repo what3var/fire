@@ -9,9 +9,9 @@ a[3] = 127
 a[3]++
 print(a[3])
 print(a[0] = 500)
-try { a[0] = "x" } catch (ArgumentException e) { print("A: " + e.message) }
-try { a[0] = 2.5 } catch (ArgumentException e) { print("A: " + e.message) }
-try { a[0] = 5cm } catch (UnitMismatchException e) { print("U: " + e.message) }
+try { a[0] = "x" } catch (ArgumentException e) { print("A: " + e.Message) }
+try { a[0] = 2.5 } catch (ArgumentException e) { print("A: " + e.Message) }
+try { a[0] = 5cm } catch (UnitMismatchException e) { print("U: " + e.Message) }
 a[0] = undefined
 print(a[0])
 a[0] = -128
@@ -40,13 +40,13 @@ n[0] = 0.0 / 0.0
 print(n[0] + " " + n[1])
 bool b[3]
 b[0] = true
-try { b[1] = 1 } catch (ArgumentException e) { print("A: " + e.message) }
+try { b[1] = 1 } catch (ArgumentException e) { print("A: " + e.Message) }
 print(b[0] + " " + b[1])
 float:cm w[] = [1cm, 2m]
 print(w[1])
-try { w[0] = 3s } catch (UnitMismatchException e) { print("U: " + e.message) }
-try { int bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.message) }
+try { w[0] = 3s } catch (UnitMismatchException e) { print("U: " + e.Message) }
+try { int bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.Message) }
 int[16] wide[] = [1, 2, 70000]
 print(wide[2])
-try { int[8] q[] = wide } catch (ArgumentException e) { print("A: " + e.message) }
+try { int[8] q[] = wide } catch (ArgumentException e) { print("A: " + e.Message) }
 //# name: Typisierte Arrays: Breiten, undefined und der Merker (-128, NaN, 0xFF, 0xFFFF), strikte Typen, Einheiten, ++, Zuweisung liefert den gespeicherten Wert

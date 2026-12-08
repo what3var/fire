@@ -7,15 +7,15 @@ var h = new Holder()
 h.b = new Bag()
 var dead = h.b
 delete dead
-try { var c = copy h.b; print("copy: " + c.n) } catch (DestroyedException e) { print("copy: " + e.message) }
-try { var f = flat h.b; print("flat: " + f.n) } catch (DestroyedException e) { print("flat: " + e.message) }
-try { var c = copy h.b } catch (ArgumentException e) { print("not an ArgumentException") } catch (Exception e) { print("as an Exception: " + e.message) }
+try { var c = copy h.b; print("copy: " + c.n) } catch (DestroyedException e) { print("copy: " + e.Message) }
+try { var f = flat h.b; print("flat: " + f.n) } catch (DestroyedException e) { print("flat: " + e.Message) }
+try { var c = copy h.b } catch (ArgumentException e) { print("not an ArgumentException") } catch (Exception e) { print("as an Exception: " + e.Message) }
 // (a destroyed object inside a copy stays a reference to it, as before)
 var h2 = copy h
-try { print(h2.b.n) } catch (DestroyedException e) { print("inside: " + e.message) }
+try { print(h2.b.n) } catch (DestroyedException e) { print("inside: " + e.Message) }
 var arr = new int[2]
 var arrRef = arr
 delete arr
-try { var a = copy arrRef } catch (DestroyedException e) { print("array: " + e.message) }
+try { var a = copy arrRef } catch (DestroyedException e) { print("array: " + e.Message) }
 print("end")
 //# name: copy and flat of a destroyed object are the DestroyedException, like every other use of it (docs/language/13-ownership.md, SPEC 8.6; VM and native the same)

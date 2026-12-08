@@ -1,3 +1,3 @@
 error TC008: 'Exception' has no field, property or method 'key' (line 11)
-error TC008: 'Exception' has no field, property or method 'Message' (line 12)
+error TC008: 'Exception' has no field, property or method 'stackTrace' (line 12)
 error TC008: 'Exception' has no field, property or method 'Nope' (line 14)

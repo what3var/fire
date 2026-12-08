@@ -2,5 +2,5 @@ class extends string {
     public string First() { return this.Substring(0, 1) }
 }
 print("abc".First())
-try { print("".First()) } catch (IndexOutOfBoundsException e) { print("leer " + e.index) }
+try { print("".First()) } catch (IndexOutOfBoundsException e) { print("leer " + e.Index) }
 //# name: Ausnahme in der Erweiterung ist fangbar

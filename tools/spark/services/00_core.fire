@@ -29,7 +29,7 @@ namespace Spark.Services {
         construct(string source, Exception e) {
             this.Source = source
             this.Error = "" + e
-            this.Message = e.message
+            this.Message = e.Message
             this.StackTrace = e.StackTrace
             if (this.StackTrace == undefined) { this.StackTrace = "" }
         }

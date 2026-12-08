@@ -51,17 +51,17 @@ print("equal " + equal + ", unequal " + unequal + ", found " + found)
 // a dead reference still equals itself and the other references to the same object
 print("same " + (Holder.keep == Holder.items[3]) + " " + (h.thing == Holder.items[3]) + " " + (Holder.byName["old3"] == Holder.keep))
 print("kind " + (h.thing is of class) + " " + (h.thing == undefined))
-try { print(Holder.items[0].name) } catch (DestroyedException e) { print("list read: " + e.message) }
-try { Holder.items[0].n = 5 } catch (DestroyedException e) { print("list write: " + e.message) }
-try { print(Holder.items[1].Name()) } catch (DestroyedException e) { print("list call: " + e.message) }
-try { print(Holder.keep.name) } catch (DestroyedException e) { print("static read: " + e.message) }
-try { Holder.keep.next = fresh[0] } catch (DestroyedException e) { print("static write: " + e.message) }
-try { print(Holder.byName["old2"].Name()) } catch (DestroyedException e) { print("dictionary value: " + e.message) }
-try { print(h.named.Name()) } catch (DestroyedException e) { print("interface call: " + e.message) }
-try { print(Holder.subs[0]()) } catch (DestroyedException e) { print("lambda: " + e.message) }
-try { print(h.thing is of INamed) } catch (DestroyedException e) { print("is of: " + e.message) }
-try { var c = h.thing!Item } catch (DestroyedException e) { print("cast: " + e.message) }
-try { any x = h.thing; x.name = "z" } catch (DestroyedException e) { print("untyped write: " + e.message) }
+try { print(Holder.items[0].name) } catch (DestroyedException e) { print("list read: " + e.Message) }
+try { Holder.items[0].n = 5 } catch (DestroyedException e) { print("list write: " + e.Message) }
+try { print(Holder.items[1].Name()) } catch (DestroyedException e) { print("list call: " + e.Message) }
+try { print(Holder.keep.name) } catch (DestroyedException e) { print("static read: " + e.Message) }
+try { Holder.keep.next = fresh[0] } catch (DestroyedException e) { print("static write: " + e.Message) }
+try { print(Holder.byName["old2"].Name()) } catch (DestroyedException e) { print("dictionary value: " + e.Message) }
+try { print(h.named.Name()) } catch (DestroyedException e) { print("interface call: " + e.Message) }
+try { print(Holder.subs[0]()) } catch (DestroyedException e) { print("lambda: " + e.Message) }
+try { print(h.thing is of INamed) } catch (DestroyedException e) { print("is of: " + e.Message) }
+try { var c = h.thing!Item } catch (DestroyedException e) { print("cast: " + e.Message) }
+try { any x = h.thing; x.name = "z" } catch (DestroyedException e) { print("untyped write: " + e.Message) }
 // the keys of the dead objects are not the keys of the new ones
 int keys = 0
 foreach (f in fresh) { if (Holder.set.Contains(f)) { keys++ } if (Holder.keys.ContainsKey(f)) { keys++ } }

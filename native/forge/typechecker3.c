@@ -504,10 +504,16 @@ static bool NeverAnException(FcTC* t, const FcST* type) {
         default: return true;
     }
 }
+/* the name a declaration writes: without its namespace (`class Fake`, `interface IReport` inside `namespace Shop { ... }`) */
+static const char* DeclaredName(FcTC* t, const char* name) {
+    const char* plain = PlainName(t, name);
+    const char* dot = strrchr(plain, '.');
+    return dot ? dot + 1 : plain;
+}
 /* the hint for an interface that is no IException */
 static const char* NoExceptionInterfaceHint(FcTC* t, const FcST* type, const char* otherwise) {
     if (type->kind != STK_Class || FullyKnown(t, type)) return "";
-    return TF(t, " - interface '%s' does not derive from IException: declare it 'interface %s : IException', or %s", S_(t, type), PlainName(t, type->cls), otherwise);
+    return TF(t, " - interface '%s' does not derive from IException: declare it 'interface %s : IException', or %s", S_(t, type), DeclaredName(t, type->cls), otherwise);
 }
 /* `throw x` (SPEC 7.2): only an Exception (a class derived from it, IException or an interface derived from it) can be thrown - a value whose static type
  * is known and is none (another class, another interface, a string, a number, an array, a lambda, `undefined`) is an error, in lax mode too (since
@@ -525,7 +531,7 @@ static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line) {
     if (typeRef == NULL) return fcDictHas(t->classes, "Exception") ? stClassOf(TC_, "Exception", NULL) : ST_DYNAMIC;
     type = DeclaredOrDynamic(t, typeRef, 0, NULL);
     if (NeverAnException(t, type))
-        ReportError(t, TC_ThrowCode, TF(t, "A catch of '%s' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown%s",
+        ReportError(t, TC_CatchCode, TF(t, "A catch of '%s' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown%s",
             S_(t, type), NoExceptionInterfaceHint(t, type, "catch its exception class")), line);
     return type;
 }
@@ -538,8 +544,8 @@ static void CheckExceptionInterfaceImplementation(FcTC* t, FcClassDecl* decl) {
     for (k = 0; k < decl->baseRefs->count; k++) {
         const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
         if (!IsExceptionInterface(t, n)) continue;
-        ReportError(t, TC_ThrowCode, TF(t, "Class '%s' implements %s but does not derive from Exception - only an Exception can be thrown: derive it from Exception ('class %s : Exception, %s')",
-            PlainName(t, decl->name), streq0(n, "IException") ? "IException" : TF(t, "'%s' (an IException)", PlainName(t, n)), PlainName(t, decl->name), PlainName(t, n)), decl->h.line);
+        ReportError(t, TC_ExceptionInterfaceCode, TF(t, "Class '%s' implements %s but does not derive from Exception - only an Exception can be thrown: derive it from Exception ('class %s : Exception, %s')",
+            PlainName(t, decl->name), streq0(n, "IException") ? "IException" : TF(t, "'%s' (an IException)", PlainName(t, n)), DeclaredName(t, decl->name), PlainName(t, n)), decl->h.line);
         return;
     }
 }

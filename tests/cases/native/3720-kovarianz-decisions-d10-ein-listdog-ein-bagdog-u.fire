@@ -34,10 +34,10 @@ print(U.First(dogs) + " " + U.Names(dogs) + " " + U.Arr(pack) + " " + U.INs(pack
 List<Animal> la = dogs
 Animal aa[] = pack
 print(la.Count + " " + aa.length + " " + la[0].Name() + " " + aa[0].Name())
-try { U.AddCat(dogs, tom) } catch (ArgumentException e) { print("E1 " + e.message) }
-try { U.SetCat(pack, tom) } catch (ArgumentException e) { print("E2 " + e.message) }
-try { la.Add(tom) } catch (ArgumentException e) { print("E3 " + e.message) }
-try { aa[0] = tom } catch (ArgumentException e) { print("E4 " + e.message) }
+try { U.AddCat(dogs, tom) } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { U.SetCat(pack, tom) } catch (ArgumentException e) { print("E2 " + e.Message) }
+try { la.Add(tom) } catch (ArgumentException e) { print("E3 " + e.Message) }
+try { aa[0] = tom } catch (ArgumentException e) { print("E4 " + e.Message) }
 var z = new Zoo()
 z.all = dogs
 z.pen = pack
@@ -46,9 +46,9 @@ any animals = new List<Animal>()
 any rocks = new List<Rock>()
 Rock stones[] = [new Rock()]
 any anyStones = stones
-try { U.Dogs(animals) } catch (ArgumentException e) { print("E5 " + e.message) }
-try { U.First(rocks) } catch (ArgumentException e) { print("E6 " + e.message) }
-try { U.Arr(anyStones) } catch (ArgumentException e) { print("E7 " + e.message) }
+try { U.Dogs(animals) } catch (ArgumentException e) { print("E5 " + e.Message) }
+try { U.First(rocks) } catch (ArgumentException e) { print("E6 " + e.Message) }
+try { U.Arr(anyStones) } catch (ArgumentException e) { print("E7 " + e.Message) }
 var ab = new Bag<Animal>()
 ab.CopyFrom(bag)
 print(ab.Get().Name())

@@ -40,8 +40,8 @@ var ints = r.NextInt() != r.NextInt()
 print("NextInt " + ints)
 var a = new PseudoRandom()
 print(a.Next() >= 0)
-try { r.Next(0) } catch (RandomException e) { print("Fehler " + e.message) }
-try { r.Next(5, 5) } catch (RandomException e) { print("Fehler " + e.message) }
+try { r.Next(0) } catch (RandomException e) { print("Fehler " + e.Message) }
+try { r.Next(5, 5) } catch (RandomException e) { print("Fehler " + e.Message) }
 var s1 = new PseudoRandom(7)
 var s2 = new PseudoRandom(7)
 var same = true

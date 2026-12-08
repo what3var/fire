@@ -2609,8 +2609,10 @@ static FcStmt* ParseGlobalHandlerDecl(FcParser* p) {
     Expect(p, TT_Identifier, "Expected 'threads' or 'terminate' after 'catch'");
     Expect(p, TT_LParen, "Expected '(' after 'catch threads'");
     if (!Check(p, TT_RParen)) {
-        const char* typeName = Expect(p, TT_Identifier, "Expected a type name in 'catch threads(...)'")->lexeme;
-        if (Check(p, TT_RParen)) varName = typeName;   /* (`catch threads(e)`: untyped, catches every exception - `e` is an Exception, SPEC 7.3) */
+        /* (the type as in `catch (T e)`: a name, also qualified - `Net.TimeoutException e` (no type arguments, as there); without a type, `catch threads(e)`
+         * is untyped and catches every exception - `e` is an Exception, SPEC 7.3) */
+        const char* typeName = ParseDottedName(p, "a type name in 'catch threads(...)'");
+        if (Check(p, TT_RParen) && strchr(typeName, '.') == NULL) varName = typeName;
         else {
             typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
             typeRef->namespaces = CurrentNamespaces(p);

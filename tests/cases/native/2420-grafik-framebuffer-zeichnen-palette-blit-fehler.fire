@@ -81,14 +81,14 @@ var idx = Framebuffer.FromPixels(2, 2, new byte[4], ColorMode.Palette)
 print(idx.Mode() + " " + idx.ByteCount())
 var mask = fb.ToMask(100, true, 128)
 print(mask.Mode() + " " + Util.Hash(mask) + " " + mask.TransparentIndex)
-try { Framebuffer.FromPixels(2, 2, new byte[3], ColorMode.Rgba) } catch (ImageException e) { print(e.message) }
-try { small.WriteBytes(new byte[3]) } catch (GraphicsException e) { print(e.message) }
-try { small.GetPaletteColor(300) } catch (GraphicsException e) { print(e.message) }
-try { small.WritePalette(new byte[10]) } catch (GraphicsException e) { print(e.message) }
+try { Framebuffer.FromPixels(2, 2, new byte[3], ColorMode.Rgba) } catch (ImageException e) { print(e.Message) }
+try { small.WriteBytes(new byte[3]) } catch (GraphicsException e) { print(e.Message) }
+try { small.GetPaletteColor(300) } catch (GraphicsException e) { print(e.Message) }
+try { small.WritePalette(new byte[10]) } catch (GraphicsException e) { print(e.Message) }
 try { var bad = new Framebuffer(0, 5) } catch (HandleUnavailableException e) { print("bad size") }
 try { var bad = new Framebuffer(5, 5, 7) } catch (HandleUnavailableException e) { print("bad mode") }
-try { Framebuffer.FromImage(new byte[4]) } catch (ImageException e) { print(e.message) }
-try { Framebuffer.FromImage(new byte[0]) } catch (ImageException e) { print(e.message) }
+try { Framebuffer.FromImage(new byte[4]) } catch (ImageException e) { print(e.Message) }
+try { Framebuffer.FromImage(new byte[0]) } catch (ImageException e) { print(e.Message) }
 // the slicer
 var slicer = new Slicer(2.0, 1.0)
 var paths = slicer.Slice(mask)

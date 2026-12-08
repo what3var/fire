@@ -5,7 +5,7 @@
 class Oops { public string why = "oops" }
 class Failed : Exception { construct() : base("failed") { } }
 interface IReport { string Text() }
-class Report : Exception, IReport { construct() : base("report") { } public string Text() { return this.message } }
+class Report : Exception, IReport { construct() : base("report") { } public string Text() { return this.Message } }
 IReport r = new Report()
 any later = new Oops()
 class Holder { public static undefined Pass(class c) { throw c } }

@@ -4,7 +4,7 @@ class V { int m = 2 }
 class Util { public static undefined Take(K k) { print("took " + k.n) } }
 any v = new V()
 Util.Take(new K())
-try { Util.Take(v) } catch (ArgumentException e) { print("E1 " + e.message) }
+try { Util.Take(v) } catch (ArgumentException e) { print("E1 " + e.Message) }
 K ks[] = new K[1]
 ks[0] = v
 print("not reached")

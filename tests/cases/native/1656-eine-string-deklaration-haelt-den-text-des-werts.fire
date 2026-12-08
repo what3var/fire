@@ -45,12 +45,12 @@ string viaTyped = new P()
 print(viaTyped)
 string viaNested = new Nested()
 print(viaNested)
-try { string b = new Bad(); print("no exception " + b) } catch (ArgumentException e) { print("variable: " + e.message) }
-try { h.f = new Bad(); print("no exception") } catch (ArgumentException e) { print("field: " + e.message) }
-try { print(h.Take(new Bad())) } catch (ArgumentException e) { print("parameter: " + e.message) }
-try { print(h.Ret(new Bad())) } catch (ArgumentException e) { print("return: " + e.message) }
-try { string ba[] = new string[1]; ba[0] = new Bad(); print("no exception") } catch (ArgumentException e) { print("element: " + e.message) }
-try { h.d = undefined; print("undefined went in") } catch (ArgumentException e) { print(e.message) }
+try { string b = new Bad(); print("no exception " + b) } catch (ArgumentException e) { print("variable: " + e.Message) }
+try { h.f = new Bad(); print("no exception") } catch (ArgumentException e) { print("field: " + e.Message) }
+try { print(h.Take(new Bad())) } catch (ArgumentException e) { print("parameter: " + e.Message) }
+try { print(h.Ret(new Bad())) } catch (ArgumentException e) { print("return: " + e.Message) }
+try { string ba[] = new string[1]; ba[0] = new Bad(); print("no exception") } catch (ArgumentException e) { print("element: " + e.Message) }
+try { h.d = undefined; print("undefined went in") } catch (ArgumentException e) { print(e.Message) }
 h.d = 7
 print(h.d + " " + (h.d is of string))
 string u = undefined

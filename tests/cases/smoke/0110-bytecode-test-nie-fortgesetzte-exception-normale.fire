@@ -1,5 +1,5 @@
 class MyError : Exception {
-    construct(msg) { this.message = msg }
+    construct(msg) { this.Message = msg }
 }
 
 var doWork = func () => {
@@ -11,7 +11,7 @@ var doWork = func () => {
 try {
     doWork()
 } catch (MyError e) {
-    print("gefangen ohne resume: " + e.message)
+    print("gefangen ohne resume: " + e.Message)
 }
 print("weiter nach try/catch")
 //# note: what the test program said to expect (for a reader, it was not checked): gefangen ohne resume: wird nicht fortgesetzt / weiter nach try/catch

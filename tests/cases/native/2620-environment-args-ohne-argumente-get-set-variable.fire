@@ -9,8 +9,8 @@ print(Environment.Get("FIRE_ENV_TEST") == undefined)
 print(Environment.Variables.ContainsKey("FIRE_ENV_TEST"))
 print(Environment.Platform == "linux" || Environment.Platform == "windows" || Environment.Platform == "macos")
 print(Environment.NewLine.Length > 0)
-try { Environment.Get("") } catch (ArgumentException e) { print(e.message) }
-try { Environment.Set("X", 5) } catch (ArgumentException e) { print(e.message) }
+try { Environment.Get("") } catch (ArgumentException e) { print(e.Message) }
+try { Environment.Set("X", 5) } catch (ArgumentException e) { print(e.Message) }
 Environment.Exit(0)
 print("not reached")
 //# name: Environment: Args ohne Argumente, Get/Set/Variables, NewLine, Platform, Exit

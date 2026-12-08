@@ -12,5 +12,5 @@ namespace B {
 try {
     var rpc = new Http.Rpc()
     print("no")
-} catch (ArgumentException e) { print(e.message) }
+} catch (ArgumentException e) { print(e.Message) }
 //# name: Http.Rpc: zwei [Remote]-Klassen mit demselben oeffentlichen Namen sind eine ArgumentException

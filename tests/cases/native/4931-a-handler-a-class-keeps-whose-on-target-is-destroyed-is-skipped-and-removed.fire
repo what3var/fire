@@ -61,7 +61,7 @@ try {
         tries = tries + 1
     }
     print("the watcher: no exception, the handler cleared: " + (watcher.OnEvent == undefined))
-} catch (DestroyedException e) { print("the watcher threw: " + e.message) }
+} catch (DestroyedException e) { print("the watcher threw: " + e.Message) }
 watcher.Stop()
 IO.Directory.Delete(dir, true)
 //# name: a handler a class keeps (Handler.Live, Handler.Prune; IO.FileWatcher.OnEvent) whose 'on' target is destroyed is skipped silently and removed from its field or list (SPEC 4.2; VM and native the same)

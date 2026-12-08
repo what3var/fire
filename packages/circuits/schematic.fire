@@ -1631,7 +1631,7 @@ namespace Circuits {
                         this.Drop(e)
                         e.error = ""
                         try { Circuits.Symbols.Create(e, c) } catch (Exception ex) {
-                            e.error = ex.message
+                            e.error = ex.Message
                             e.pinPorts.Clear()
                             for (int i = 0; i < e.pins.Count / 2; i++) { e.pinPorts.Add(undefined) }
                         }

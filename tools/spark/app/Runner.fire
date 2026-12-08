@@ -538,7 +538,7 @@ namespace SparkApp {
                         this.Log(I18n.Format("spark", "build.cleanRemoved", "folder", folder))
                     } catch (Exception e) {
                         kept = kept + 1
-                        this.Log(I18n.Format("spark", "build.cleanKept", "folder", folder, "reason", e.message))
+                        this.Log(I18n.Format("spark", "build.cleanKept", "folder", folder, "reason", e.Message))
                     }
                 }
             }
@@ -615,7 +615,7 @@ namespace SparkApp {
                 }
                 IO.File.WriteAllText(path, t.Text)
             } catch (Exception e) {
-                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
                 return
             }
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }

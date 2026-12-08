@@ -1049,7 +1049,11 @@ static void vmDescribeClass(Vm* vm, VmClass* c, FireClassDesc* d) {
     c->typeParams = tick ? atoi(tick + 1) : 0;
     d->name = c->name;
     d->nfields = c->nlayout;
-    d->messageIndex = vmFieldIndex(c, message);   /* (any object can be thrown: its `message`, if it has one) */
+    /* (the slot of the message: the protected field `message` behind the property `Message` of Exception - SPEC 7.1 -; a program's own class
+     * Exception may hold it in an auto-property `Message` or a field `Message` instead) */
+    d->messageIndex = vmFieldIndex(c, message);
+    if (d->messageIndex < 0) d->messageIndex = vmFieldIndex(c, vmName(p, "_AutoMessage"));
+    if (d->messageIndex < 0) d->messageIndex = vmFieldIndex(c, vmName(p, "Message"));
     d->ticksIndex = vmFieldIndex(c, vmName(p, "ticks"));   /* (a TimeSpan for the waits: a class with a field `ticks`, fire_rt.h timeObjTicks) */
     d->destroy = c->hasDtor ? vmDestroyObj : NULL;
     d->toString = vmHasMethodNamed(c, toString) ? vmToString : NULL;

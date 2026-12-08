@@ -221,7 +221,7 @@ any some = acc
 try {
     print(some.balance)
 } catch (AccessDeniedException e) {
-    print(e.message)            // Field 'balance' of 'Account' is private and cannot be accessed from here.
+    print(e.Message)            // Field 'balance' of 'Account' is private and cannot be accessed from here.
 }
 ```
 
@@ -232,6 +232,26 @@ checks at run time, not the ones of the compiler.
 The methods and properties of an interface are public: a class implements them with methods and properties written `public` (a `private` or `protected` one, or one without a modifier, is the error `E4063`, see
 [Interfaces and generics](09-interfaces-and-generics.md)). A call through a value of an interface type is therefore always allowed - nothing is
 checked for it, neither by the compiler nor at run time.
+
+## Naming
+
+Public members - fields, properties, methods and events - are written in **PascalCase**: `Message`, `Count`, `Add`, `Changed`. Private members,
+parameters and locals are usually camelCase (`message`, `count`):
+
+```fire
+class Order {
+    int count                                       // private: camelCase
+    public string Customer                          // public: PascalCase
+    public int Count { get { return this.count } }
+    construct(string customer) { this.Customer = customer }
+    public undefined Add(int amount) { this.count = this.count + amount }
+}
+```
+
+This is a style agreement, not a rule of the language: the compiler does not check it and reports nothing - a lowercase public member compiles and
+works as before. The prelude's exceptions follow it (`e.Message`, `IndexOutOfBoundsException.Index`, `StackFrame.Line`,
+[Exceptions](14-exceptions.md#the-message-the-property-message)); other parts of the prelude and the packages still have lowercase public members
+and are renamed step by step ([SPEC 5.1.2](../spec/SPEC.md#512-naming-a-style-convention)).
 
 ## `readonly`
 

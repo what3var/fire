@@ -31,7 +31,7 @@ print(Regex.Find("café", "\\u00e9").Index + " " + Regex.Find("A+B", "\\x2B").In
 print("|".Join(new Regex(",\\s*").Split("a, b,c,,  d")) + " " + "|".Join(new Regex("(-)").Split("1-2-3")))
 // errors
 string bad[] = ["(ab", "ab)", "[a-", "a**", "*a", "x{3,1}", "\\q", "(?<n>a)\\k<m>", "a\\"]
-foreach (p in bad) { try { new Regex(p) } catch (RegexException e) { print(e.message) } }
+foreach (p in bad) { try { new Regex(p) } catch (RegexException e) { print(e.Message) } }
 Regex.MaxSteps = 100000
-try { Regex.Test("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "(a|aa)*$x") } catch (RegexException e) { print(e.message.Substring(0, 30)) }
+try { Regex.Test("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "(a|aa)*$x") } catch (RegexException e) { print(e.Message.Substring(0, 30)) }
 //# name: regex: Regex (a backtracking subset of .NET's syntax): groups (named, non-capturing), classes, quantifiers greedy and lazy, {n,m}, anchors, \b, back references, look-ahead, IgnoreCase/Multiline/Singleline, Matches, Replace ($1, ${name}, $&, $$), Split, Escape, errors

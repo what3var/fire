@@ -116,7 +116,7 @@ class Web {
     /// <summary>The message .NET's EnsureSuccessStatusCode gives.</summary>
     public static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.status + " (" + r.reason + ")." }
 
-    static string Message(Exception e) { return e.message }
+    static string Message(Exception e) { return e.Message }
 }
 
 /// <summary>The index of a source: `{ "format": 1, "packages": [ { "name", "author", ..., "versions": [ { "version", "url", "sha256", "size", "yanked" } ] } ] }`.</summary>
@@ -133,7 +133,7 @@ class PackageIndex {
             if (root.kind == JsonKind.Null) { return result }
             if (root.kind != JsonKind.Object) { throw Json2.Mismatch(root, "fire.Package.Manager.PackageIndex+IndexFile", "$") }
             format = Json2.IntOf(root, "format", "$", 1, true)
-        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.Message) }
         if (format > PackageIndex.Format) { throw new PackageException("The index of '" + sourceName + "' has format " + format + "; this version of ember reads format " + PackageIndex.Format + " - a newer ember is needed.") }
         try {
             var packages = root.GetIgnoreCase("packages")
@@ -169,7 +169,7 @@ class PackageIndex {
                 }
                 result.Add(take listing)
             }
-        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.Message) }
         return result
     }
 
@@ -324,7 +324,7 @@ class IndexSource : IPackageSource {
             Http.Response r = undefined
             try {
                 r = Web.Get(this.location, undefined, true, 20000, 16777216)
-            } catch (Exception e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.message) }
+            } catch (Exception e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.Message) }
             if (!r.Ok) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + Web.StatusText(r)) }
             json = r.Text()
         } else {
@@ -333,7 +333,7 @@ class IndexSource : IPackageSource {
             if (!IO.File.Exists(path)) { return new List<PackageListing>(Owns.Values) }
             try {
                 json = IO.File.ReadAllText(path)
-            } catch (IO.IOException e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.message) }
+            } catch (IO.IOException e) { throw new PackageException("The package source '" + this.location + "' cannot be read: " + e.Message) }
             resolveBase = IO.Path.GetDirectoryName(IO.Path.GetFullPath(path))
         }
         return PackageIndex.Parse(json, this.location, resolveBase, remote)
@@ -350,7 +350,7 @@ class EmberSettings {
         if (!IO.File.Exists(file)) { return undefined }
         try {
             return JsonReader.Parse(IO.File.ReadAllText(file))
-        } catch (JsonException e) { throw new PackageException(file + " is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException(file + " is not valid: " + e.Message) }
     }
 
     public static List<IPackageSource> LoadSources() {
@@ -435,7 +435,7 @@ class Downloads {
             output.Close()
             IO.File.Delete(target)
             response.Close()
-            throw new PackageException("Cannot download '" + url + "': " + e.message)
+            throw new PackageException("Cannot download '" + url + "': " + e.Message)
         }
         output.Close()
         response.Close()
@@ -459,7 +459,7 @@ class Downloads {
             Http.Response r = undefined
             try {
                 r = Web.Send(url, undefined, true, 120000)
-            } catch (Exception e) { throw new PackageException("Cannot download '" + url + "': " + e.message) }
+            } catch (Exception e) { throw new PackageException("Cannot download '" + url + "': " + e.Message) }
             if (!r.Ok) {
                 r.Close()
                 throw new PackageException("Cannot download '" + url + "': " + Web.StatusText(r))

@@ -45,7 +45,7 @@ namespace Forge {
         public int line
         public int column
         construct(string message, int line = 0, int column = 0) {
-            this.message = message
+            this.Message = message
             this.line = line
             this.column = column
         }
@@ -185,12 +185,12 @@ namespace Forge {
                     }
                 }
             } catch (GeneratorException e) {
-                ctx.Error(e.line, e.column, e.message)
+                ctx.Error(e.line, e.column, e.Message)
             } catch (OutOfMemoryException e) {
                 // (not a failure of the generator but its memory limit: the host ends with it, forge names the limit)
                 throw e
             } catch (Exception e) {
-                ctx.Error(0, "the generator failed: " + e.message)
+                ctx.Error(0, "the generator failed: " + e.Message)
             }
             foreach (d in ctx.Diagnostics) {
                 print(mark + " diag " + d.severity + " " + d.line + " " + d.column + " " + GeneratorHost.Escape(d.message))

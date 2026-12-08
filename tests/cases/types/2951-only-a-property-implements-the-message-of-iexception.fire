@@ -1,0 +1,11 @@
+// Only a property implements an interface property (since December 2026 also for IException - before, the field `message` of Exception was the one
+// exception): `Message` of Exception is a property, so a class derived from Exception implements IException and the interfaces derived from it; a
+// field that would implement a property of such an interface is E4065 like everywhere else.
+interface ICoded : IException { string Code { get; } }
+class Coded : Exception, ICoded {
+    public string Code
+    construct(string code) : base("code " + code) { this.Code = code }
+}
+try { throw new Coded("7") } catch (ICoded e) { print(e.Code) }
+//# modes: Release
+//# name: types: only a property implements a property of IException or of an interface derived from it (E4065)

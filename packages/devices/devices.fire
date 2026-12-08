@@ -5,21 +5,21 @@
 // What the program's host offers (the editor: the default device it chose, its packet trace) comes in through `DeviceManager.Host`.
 
 class DeviceNotFoundException : Exception {
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 
 class DeviceConnectionException : Exception {
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 
 // An invalid specification passed to a device function (e.g. a wait time that is not a duration).
 class DeviceArgumentException : Exception {
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 
 // The device cannot do this (a GPIO port that cannot be read as a whole, a bus that has no data of its own).
 class NotSupportedException : Exception {
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 
 // What every device can do at command level (Device implements it; `Command<IDevice>` is a command that DoCommand executes with the device as context).

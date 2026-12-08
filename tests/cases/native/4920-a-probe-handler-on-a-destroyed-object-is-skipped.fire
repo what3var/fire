@@ -23,6 +23,6 @@ c.v = 4
 delete row2
 c.v = 5
 print("v " + c.v)
-try { w2(6) } catch (DestroyedException e) { print("called from the language: " + e.message) }
+try { w2(6) } catch (DestroyedException e) { print("called from the language: " + e.Message) }
 print("end")
 //# name: a lambda the runtime calls itself (a probe's handler) whose 'on' target is destroyed is skipped silently - not run, no exception; a 'changing' handler skipped cancels nothing; called from the language it is the DestroyedException (SPEC 4.2; VM and native the same)

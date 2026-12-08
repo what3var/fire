@@ -17,10 +17,10 @@ var back = Json.Deserialize<Drawing>("{\"shapes\":[{\"$type\":\"Circle\",\"r\":2
 any first = back.shapes[0]
 any second = back.shapes[1]
 print(back.shapes.Count + " " + first.r + " " + second.side + " " + first.name)
-try { print(Json.Serialize(new Secret())) } catch (ArgumentException e) { print(e.message) }
-try { print(Json.Serialize(new MoreSecret())) } catch (ArgumentException e) { print(e.message) }
-try { print(Json.Serialize(new UI.Thickness(3))) } catch (ArgumentException e) { print(e.message) }
-try { Json.Deserialize<Drawing>("{\"shapes\":[{\"$type\":\"Secret\"}]}") } catch (ArgumentException e) { print(e.message) }
-try { Json.Deserialize<Drawing>("{\"shapes\":[{\"$type\":\"MoreSecret\"}]}") } catch (ArgumentException e) { print(e.message) }
-try { Json.Deserialize<Drawing>("{\"shapes\":[{\"$type\":\"UI.Label\"}]}") } catch (ArgumentException e) { print(e.message) }
+try { print(Json.Serialize(new Secret())) } catch (ArgumentException e) { print(e.Message) }
+try { print(Json.Serialize(new MoreSecret())) } catch (ArgumentException e) { print(e.Message) }
+try { print(Json.Serialize(new UI.Thickness(3))) } catch (ArgumentException e) { print(e.Message) }
+try { Json.Deserialize<Drawing>("{\"shapes\":[{\"$type\":\"Secret\"}]}") } catch (ArgumentException e) { print(e.Message) }
+try { Json.Deserialize<Drawing>("{\"shapes\":[{\"$type\":\"MoreSecret\"}]}") } catch (ArgumentException e) { print(e.Message) }
+try { Json.Deserialize<Drawing>("{\"shapes\":[{\"$type\":\"UI.Label\"}]}") } catch (ArgumentException e) { print(e.Message) }
 //# name: Weglassen: JSON - [NotSerializable] (geerbt) und ein Package mit "serializable": false sind eine ArgumentException; Deserialize<T> macht die Unterklassen aus $type

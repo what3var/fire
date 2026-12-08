@@ -35,30 +35,30 @@ namespace Geo {
         static string ParamUsing(Hue h) { return "" + h }
         public static undefined Run(any one) {
             // a local, a field, a return value, a parameter: the short name, the full name, a name of a #using
-            try { Side s = one; print("local " + s) } catch (ArgumentException e) { print("local " + e.message) }
-            try { Geo.Side s = one; print("localFull " + s) } catch (ArgumentException e) { print("localFull " + e.message) }
-            try { Hue s = one; print("localUsing " + s) } catch (ArgumentException e) { print("localUsing " + e.message) }
+            try { Side s = one; print("local " + s) } catch (ArgumentException e) { print("local " + e.Message) }
+            try { Geo.Side s = one; print("localFull " + s) } catch (ArgumentException e) { print("localFull " + e.Message) }
+            try { Hue s = one; print("localUsing " + s) } catch (ArgumentException e) { print("localUsing " + e.Message) }
             var h = new Decls()
-            try { h.field = one; print("field " + h.field) } catch (ArgumentException e) { print("field " + e.message) }
-            try { h.fullField = one; print("fieldFull " + h.fullField) } catch (ArgumentException e) { print("fieldFull " + e.message) }
-            try { h.hue = one; print("fieldUsing " + h.hue) } catch (ArgumentException e) { print("fieldUsing " + e.message) }
-            try { h.fullHue = one; print("fieldUsingFull " + h.fullHue) } catch (ArgumentException e) { print("fieldUsingFull " + e.message) }
-            try { print("ret " + Ret(one)) } catch (ArgumentException e) { print("ret " + e.message) }
-            try { print("retFull " + RetFull(one)) } catch (ArgumentException e) { print("retFull " + e.message) }
-            try { print("param " + Param(one)) } catch (ArgumentException e) { print("param " + e.message) }
-            try { print("paramFull " + ParamFull(one)) } catch (ArgumentException e) { print("paramFull " + e.message) }
-            try { print("paramUsing " + ParamUsing(one)) } catch (ArgumentException e) { print("paramUsing " + e.message) }
+            try { h.field = one; print("field " + h.field) } catch (ArgumentException e) { print("field " + e.Message) }
+            try { h.fullField = one; print("fieldFull " + h.fullField) } catch (ArgumentException e) { print("fieldFull " + e.Message) }
+            try { h.hue = one; print("fieldUsing " + h.hue) } catch (ArgumentException e) { print("fieldUsing " + e.Message) }
+            try { h.fullHue = one; print("fieldUsingFull " + h.fullHue) } catch (ArgumentException e) { print("fieldUsingFull " + e.Message) }
+            try { print("ret " + Ret(one)) } catch (ArgumentException e) { print("ret " + e.Message) }
+            try { print("retFull " + RetFull(one)) } catch (ArgumentException e) { print("retFull " + e.Message) }
+            try { print("param " + Param(one)) } catch (ArgumentException e) { print("param " + e.Message) }
+            try { print("paramFull " + ParamFull(one)) } catch (ArgumentException e) { print("paramFull " + e.Message) }
+            try { print("paramUsing " + ParamUsing(one)) } catch (ArgumentException e) { print("paramUsing " + e.Message) }
             // the elements of an array, a type argument, a lambda type
-            try { h.sides[0] = one; print("array " + h.sides[0]) } catch (ArgumentException e) { print("array " + e.message) }
-            try { h.fullSides[0] = one; print("arrayFull " + h.fullSides[0]) } catch (ArgumentException e) { print("arrayFull " + e.message) }
+            try { h.sides[0] = one; print("array " + h.sides[0]) } catch (ArgumentException e) { print("array " + e.Message) }
+            try { h.fullSides[0] = one; print("arrayFull " + h.fullSides[0]) } catch (ArgumentException e) { print("arrayFull " + e.Message) }
             Side local[] = new Side[1]
-            try { local[0] = one; print("localArray " + local[0]) } catch (ArgumentException e) { print("localArray " + e.message) }
+            try { local[0] = one; print("localArray " + local[0]) } catch (ArgumentException e) { print("localArray " + e.Message) }
             var b = new Box<Side>()
-            try { b.item = one; print("box " + b.item) } catch (ArgumentException e) { print("box " + e.message) }
+            try { b.item = one; print("box " + b.item) } catch (ArgumentException e) { print("box " + e.Message) }
             var list = new List<Hue>()
-            try { list.Add(one); print("list " + list[0]) } catch (ArgumentException e) { print("list " + e.message) }
+            try { list.Add(one); print("list " + list[0]) } catch (ArgumentException e) { print("list " + e.Message) }
             undefined lambda<Hue> f = x => print("lambda " + x)
-            try { f(one) } catch (ArgumentException e) { print("lambda " + e.message) }
+            try { f(one) } catch (ArgumentException e) { print("lambda " + e.Message) }
             // with a cast the number goes in
             Side right = one!Side
             Hue green = one!Hue
@@ -79,15 +79,15 @@ namespace Geo {
             print((left is of Side) + " " + (left is of Geo.Side) + " " + (red is of Hue) + " " + (red is of Side))
             // casts
             print(brush!IPaint.Paint())
-            try { var q = c!IPaint; print("cast " + q) } catch (Exception e) { print("cast " + e.message) }
+            try { var q = c!IPaint; print("cast " + q) } catch (Exception e) { print("cast " + e.Message) }
             print(one!Side + " " + one!Hue)
             // catch
-            try { throw new PaintException("pe") } catch (PaintException e) { print("caught " + e.message) }
-            try { throw new GeoException("ge") } catch (GeoException e) { print("caught " + e.message) }
+            try { throw new PaintException("pe") } catch (PaintException e) { print("caught " + e.Message) }
+            try { throw new GeoException("ge") } catch (GeoException e) { print("caught " + e.Message) }
             print(new Pick<C>().item + " " + new Paint<Brush>().item)
             print(Over(Side.Right) + " " + Over("x") + " " + Over2(new C()) + " " + Over2(new Brush()))
             // a nested namespace sees the names of the one around it
-            try { print(Deep.Inner.Show(one)) } catch (ArgumentException e) { print("deep " + e.message) }
+            try { print(Deep.Inner.Show(one)) } catch (ArgumentException e) { print("deep " + e.Message) }
             print(Deep.Inner.Show(Side.Right))
         }
     }

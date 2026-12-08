@@ -20,5 +20,5 @@ if (flag) {
     var gone = new JsonObject()
     lost.Set("gone", gone)
 }
-try { print(Json.Serialize(lost)) } catch (DestroyedException e) { print("DestroyedException: " + e.message) }
+try { print(Json.Serialize(lost)) } catch (DestroyedException e) { print("DestroyedException: " + e.Message) }
 //# name: JsonObject.Set uebernimmt, was dem Aufruf gehoert (take, neu erzeugt), auch aus einem inneren Block und ueber vier Eintraege hinaus; ein zerstoertes Objekt beim Schreiben ist eine DestroyedException, kein stilles null

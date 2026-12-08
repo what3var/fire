@@ -13,7 +13,7 @@ namespace Data {
         // The SQLSTATE of the error when the driver knows it ("23505"; PostgreSQL), else undefined.
         public string State
         construct(string message, int code = 0) {
-            this.message = message
+            this.Message = message
             this.Code = code
         }
     }
@@ -3438,7 +3438,7 @@ namespace Data {
                 string what = "Up"
                 if (!up) { what = "Down" }
                 string why = "" + e
-                if (e is of Exception) { Exception x = e; why = x.message }
+                if (e is of Exception) { Exception x = e; why = x.Message }
                 throw new Data.DataException("Data: the migration " + info.version + " '" + info.title + "' (" + info.typeName + "." + what + ") failed: " + why)
             }
         }

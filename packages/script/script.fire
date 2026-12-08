@@ -14,7 +14,7 @@ namespace Scripting {
     class CompileException : Exception {
         public Forge.Compilation Compilation
         construct(Forge.Compilation compilation) {
-            this.message = "The script '" + compilation.Name + "' has errors:\n" + compilation.Report()
+            this.Message = "The script '" + compilation.Name + "' has errors:\n" + compilation.Report()
             this.Compilation = compilation
         }
     }
@@ -31,14 +31,14 @@ namespace Scripting {
             this.Type = result.ExceptionType
             this.ScriptMessage = result.ExceptionMessage
             this.ScriptStackTrace = result.StackTrace
-            if (result.Status == Scripting.Status.Exception) { this.message = "The script ended with an exception of type '" + result.ExceptionType + "': " + result.ExceptionMessage }
-            else { this.message = "The script ended with an error: " + result.ExceptionMessage }
+            if (result.Status == Scripting.Status.Exception) { this.Message = "The script ended with an exception of type '" + result.ExceptionType + "': " + result.ExceptionMessage }
+            else { this.Message = "The script ended with an error: " + result.ExceptionMessage }
         }
     }
 
     // The script libfirevm cannot be used, or a script that could not be loaded.
     class ScriptHostException : Exception {
-        construct(string message) { this.message = message }
+        construct(string message) { this.Message = message }
     }
 
     // What a run gives.

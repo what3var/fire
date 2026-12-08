@@ -1,0 +1,5 @@
+refused: refused by db
+late: refused by the clock
+retry: busy x3
+other: ArgumentException: plain
+done

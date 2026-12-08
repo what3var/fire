@@ -1,8 +1,7 @@
 #import "reflection"
 
 class LinqEmptyException : Exception {
-    public string message
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 
 class LinqWhereEnumerator : IEnumerator {

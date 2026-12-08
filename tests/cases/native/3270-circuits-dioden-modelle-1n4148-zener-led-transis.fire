@@ -126,5 +126,5 @@ print(Circuits.Models.Names("NPN").Count + " " + Circuits.Models.Get("1n4148").N
 Circuits.Models.Add(new Circuits.Model("mydiode", "D", 0.000000001, 1.5))
 var c2 = new Circuits.Circuit()
 var d2 = c2.Add(new Circuits.Diode("mydiode"))
-try { new Circuits.Transistor("1N4148") } catch (ArgumentException e) { print(e.message) }
+try { new Circuits.Transistor("1N4148") } catch (ArgumentException e) { print(e.Message) }
 //# name: Circuits: Dioden (Modelle 1N4148/Zener/LED), Transistor (Saettigung, aktiv), MOSFET, OpAmp (Verstaerker, Begrenzung), Gatter, D-Flipflop, Modellbibliothek

@@ -5,7 +5,7 @@ catch threads()
     caught = 1
 }
 class MyError : Exception {
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 fire {
     throw new MyError("boom aus echter Sprachsyntax")

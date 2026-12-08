@@ -79,7 +79,7 @@ namespace Spark.Services {
                 }
                 this.root = take node
             } catch (Exception e) {
-                this.loadError = e.message
+                this.loadError = e.Message
                 this.root = JsonNode.MakeObject()
             }
         }
@@ -107,7 +107,7 @@ namespace Spark.Services {
                 this.loadError = ""
                 return true
             } catch (Exception e) {
-                this.saveError = e.message
+                this.saveError = e.Message
                 return false
             } finally {
                 this.saving = false

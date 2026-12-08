@@ -69,8 +69,8 @@ try {
 } catch (NotFound e) {
     print(e)                         // NotFound: not found: b
     print(e.StackTrace)              // die Zeilen "   at ..." wie oben, ohne die erste
-    foreach (f in e.Frames) {        // StackFrame: function, file, line
-        print(f.function + " " + f.file + ":" + f.line)
+    foreach (f in e.Frames) {        // StackFrame: Function, File, Line
+        print(f.Function + " " + f.File + ":" + f.Line)
     }
 }
 ```
@@ -433,7 +433,7 @@ Gebaut (21.11.2026), Schritte 1-3, die Einstellung beider forge und der Teil von
   und ein gepacktes Programm kennen keinen vollen Pfad, und der Name ist auf jeder Maschine derselbe.
 * **Sprache**: `StackTrace`, `Frames` (Getter an `Exception` im Prelude), `record StackFrame`; dahinter **`__EnvCall` 9 und 10** statt eigener Natives
   (`EnvironmentMethod.ExceptionTrace`/`ExceptionFrames`): der native Generator reicht `__EnvCall` schon an `envCall` der Runtime weiter, ein Programm mit
-  `e.Frames` baut damit auch nativ. `print(e)`/`e.ToString()`: `Klasse: message` über die Runtime (C#: `Value.ToString`, C: `pieceOf` mit dem Bit 2 in
+  `e.Frames` baut damit auch nativ. `print(e)`/`e.ToString()`: `Klasse: Message` über die Runtime (C#: `Value.ToString`, C: `pieceOf` mit dem Bit 2 in
   `FireClassDesc.flags`, das die C-VM und beide native Generatoren für Ausnahmeklassen setzen - `DescFlags`; die Spalte `message` des Deskriptors hat eine
   Ausnahmeklasse jetzt auch in einem Programm ohne Ausnahmen).
 * **Am Objekt**: C# `ObjectInstance.Trace`, C `ObjExt.trace` (gezählt, freigegeben mit dem Objekt); die Kopierer (`ObjectCopier`, `ObjectCloner`,

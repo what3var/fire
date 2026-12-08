@@ -91,7 +91,7 @@ class App {
         print("to 2: " + db.MigrateTo(2) + " applied " + App.List(db.Applied()))
         App.Show(db)
         print("rows " + db.Scalar("select count(*) from people") + " " + db.Scalar("select years from people"))
-        try { db.Migrate() } catch (Data.DataException e) { print("failed: " + e.message) }
+        try { db.Migrate() } catch (Data.DataException e) { print("failed: " + e.Message) }
         print("after the failure " + App.List(db.Applied()) + " columns " + (db.Rows("select * from people")[0].names.length))
         print("down to 1: " + db.MigrateTo(1) + " applied " + App.List(db.Applied()))
         App.Show(db)
@@ -104,7 +104,7 @@ class App {
         m.CreateTable("notes", [m.Key("code", "string", false), m.Column("text", "string"), m.Column("at", "time"), m.Column("kind", "enum"), m.Column("data", "json"), m.Column("blob", "bytes"), m.Column("price", "float")])
         m.Sql("insert into notes(code, text, price) values (?, ?, ?)", ["a", "x", 1.5])
         print("notes " + db.Scalar("select price from notes where code = ?", ["a"]) + " steps " + m.log.Count)
-        try { m.Column("x", "money") } catch (ArgumentException e) { print("kind: " + e.message) }
+        try { m.Column("x", "money") } catch (ArgumentException e) { print("kind: " + e.Message) }
         print("found " + Data.Migrations.Found().Count + " first " + App.First())
         db.Close()
     }

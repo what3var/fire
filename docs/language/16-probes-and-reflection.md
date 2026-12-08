@@ -85,7 +85,7 @@ print(Reflect.Has(c, "Area"))                   // False
 try {
     Reflect.Get(c, "nope")
 } catch (ReflectionException e) {
-    print(e.message)
+    print(e.Message)
 }
 ```
 

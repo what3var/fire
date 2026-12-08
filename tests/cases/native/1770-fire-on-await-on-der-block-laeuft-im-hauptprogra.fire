@@ -19,7 +19,7 @@ fire {
     b.v = 99
     var fresh = await on panel { return new Box(panel.count * 2) }
     print("thread box " + b.v + " fresh " + fresh.v)
-    try { any x = await on panel { throw new ArgumentException("no panel") } } catch (ArgumentException e) { print("thread caught " + e.message) }
+    try { any x = await on panel { throw new ArgumentException("no panel") } } catch (ArgumentException e) { print("thread caught " + e.Message) }
     sync global { done = 1 }
 }
 while (done < 1) { sync globals }

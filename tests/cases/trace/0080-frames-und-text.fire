@@ -10,7 +10,7 @@ try {
     print(e)
     print("text: " + e)
     print(e.ToString())
-    foreach (f in e.Frames) { print(f.function + " | " + f.file + " | " + f.line) }
+    foreach (f in e.Frames) { print(f.Function + " | " + f.File + " | " + f.Line) }
     print(e.Frames.Length)
 }
 var fresh = new Exception("never thrown")

@@ -187,7 +187,7 @@ namespace SparkApp {
                 x.builtIn = b
                 var t = b.texts
                 if (t != undefined) {
-                    try { t() } catch (Exception e) { x.message = "i18n: " + e.message }
+                    try { t() } catch (Exception e) { x.message = "i18n: " + e.Message }
                 }
                 this.Add(take x)
             }
@@ -231,7 +231,7 @@ namespace SparkApp {
                 var parts = IO.Path.GetFileNameWithoutExtension(file).Split(".")
                 if (parts.length < 2) { continue }
                 try { I18n.Add(x.Name, parts[parts.length - 1], IO.File.ReadAllText(file)) } catch (Exception e) {
-                    x.message = "i18n: " + IO.Path.GetFileName(file) + ": " + e.message
+                    x.message = "i18n: " + IO.Path.GetFileName(file) + ": " + e.Message
                 }
             }
         }
@@ -291,7 +291,7 @@ namespace SparkApp {
             this.bench.CloseEditorsOf(x.Name)
             this.Forget(x)
             if (x.library != undefined) {
-                try { x.library.Unload() } catch (Exception e) { x.message = e.message }
+                try { x.library.Unload() } catch (Exception e) { x.message = e.Message }
                 x.library = undefined
             }
             x.state = state
@@ -366,7 +366,7 @@ namespace SparkApp {
                 x.entry = make()
                 this.Register(x)
             } catch (Exception e) {
-                this.Failed(x, e.message, true)
+                this.Failed(x, e.Message, true)
                 return false
             }
             x.state = "loaded"
@@ -384,7 +384,7 @@ namespace SparkApp {
                     x.message = I18n.Text("spark", "ext.nextStart")
                 }
                 try { x.library = Library.Load(file) } catch (Exception e) {
-                    var text = e.message
+                    var text = e.Message
                     if (mayRebuild && !x.linked && text.IndexOf("another interface") >= 0) {
                         this.bench.Output(I18n.Format("spark", "ext.otherInterface", "name", x.Title, "reason", text))
                         this.DeleteStamp(x)
@@ -405,7 +405,7 @@ namespace SparkApp {
                 this.Register(x)
             } catch (Exception e) {
                 if (e.StackTrace != undefined && e.StackTrace != "") { this.bench.Output(e.StackTrace) }
-                this.Failed(x, e.message, true)
+                this.Failed(x, e.Message, true)
                 return false
             }
             x.state = "loaded"
@@ -429,7 +429,7 @@ namespace SparkApp {
                 this.bench.factories[e.Id] = take made
                 x.editors.Add(e.Id)
             } catch (Exception ex) {
-                this.Failed(x, ex.message, true)
+                this.Failed(x, ex.Message, true)
                 return undefined
             }
             return this.bench.factories.Get(e.Id)

@@ -170,7 +170,7 @@ try { db.Execute("insert into person(id, name) values (?, ?)", [1, "Dup"]) } cat
 try { db.Execute("insert into person(age) values (?)", [1]) } catch (Data.ConstraintException e) { print("not null " + e.Code) }
 try { db.Execute("select * from nothing") } catch (Data.DataException e) { print("error " + e.Code) }
 try { db.Execute("selec 1") } catch (Data.DataException e) { print("syntax " + e.Code) }
-try { db.Execute("insert into person(name) values (?)", []) } catch (ArgumentException e) { print("args " + e.message) }
+try { db.Execute("insert into person(name) values (?)", []) } catch (ArgumentException e) { print("args " + e.Message) }
 db.Transaction(t => { t.Execute("update person set age = age + 1 where id = ?", [1]) })
 print("after commit " + db.Scalar("select age from person where id = 1"))
 try {
@@ -178,7 +178,7 @@ try {
         t.Execute("update person set age = 0 where id = ?", [1])
         throw new Exception("stop")
     })
-} catch (e) { print("rolled back: " + e.message) }
+} catch (e) { print("rolled back: " + e.Message) }
 print("after rollback " + db.Scalar("select age from person where id = 1"))
 db.Begin()
 db.Execute("delete from person where id = ?", [3])
@@ -196,7 +196,7 @@ var plain = new Data.Connection(MyDb.url + "?tls=off", new Data.Credentials(MyDb
 print("plain " + plain.Rows("show status like 'Ssl_cipher'")[0].Get(1))
 plain.Close()
 try { new Data.Connection(MyDb.url, new Data.Credentials(MyDb.user, "wrong")) } catch (Data.ConnectionException e) { print("login " + e.Code) }
-try { new Data.Connection(MyDb.url + "?tls=maybe") } catch (ArgumentException e) { print("option " + e.message) }
+try { new Data.Connection(MyDb.url + "?tls=maybe") } catch (ArgumentException e) { print("option " + e.Message) }
 byte salt[] = new byte[20]
 for (var i = 0; i < 20; i++) { salt[i] = i + 1 }
 print("native " + MyDb.Hex(Data.MysqlConnection.Scramble("mysql_native_password", "secret", salt)))
@@ -208,7 +208,7 @@ var spki = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKC
 var pkcs1 = "-----BEGIN RSA PUBLIC KEY-----\nMIIBCgKCAQEAtsB8+42pIYlHpvk8nMCQ9TdESiuUKoH+siuDhELaokE11/63+18v\nPgPMxfVvlcRlrHbGCP3m9KfORehTnG4DYO6piO5UEBBY6sCtDCC6WenihFQkHIhS\njzH1bQPqaVknQvESsKT3PQUwNyEhdGNykLgkBq2VUlvg1N7ppXDa3Onnr1pwix5n\nc4KAmpbfn+azM9JHin2ddvM0XzpFuiFCYleYcgHO37rUe5JdBjR2xQ8Rf5yB5LlS\nx2BzhP5hG71Gr92KOUWDTEtGLUZX1nKOZkOb2LpVF2dYvsQJ/5WIxyerVBo1vi87\nA1WwY3oVtPaGgUMj81xUFaPYyoD6P/7K1wIDAQAB\n-----END RSA PUBLIC KEY-----"
 var expected = "21cde573f17c4b53bee75cabb37561afb9545d456bb0761f986bd0820c876a45849cf7abb7fa60562954afed7490cb33c742d7ec3f9911eb040c441b526456a73fff3dc9dccf44f1e1a73ffd8598e797646f39428b32d64e9c80dbefbac1b27d85fa484809c1a70625f4da8567e6da118f1684eae139fa3472d2098e00eaf556ac746b890b346960cfc0c311bb5697768f99448212c48aa8acbe35cf84a57c232522926e45f929db61f4357e95fd53679282164bb9531253606c6a4e3728ecbc6f041f00751270efed9e6c27eb51e9542b147465d9576723b377307b97279f7777c41e45507287591c3ae839a77dc0ca419b47967e31935f84277a95cf41d142"
 print("rsa " + (MyDb.Hex(Data.MysqlRsa.Password(spki, "secret", salt, seed)) == expected) + " " + (MyDb.Hex(Data.MysqlRsa.Password(pkcs1, "secret", salt, seed)) == expected))
-try { Data.MysqlRsa.Password("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----", "x", salt, seed) } catch (Data.ConnectionException e) { print("bad key " + e.message) }
+try { Data.MysqlRsa.Password("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----", "x", salt, seed) } catch (Data.ConnectionException e) { print("bad key " + e.Message) }
 // (streaming: rows come from the socket one by one; a command in between parks the rest; a reader left early)
 var sdb0 = new Data.Connection(MyDb.url, new Data.Credentials(MyDb.user, MyDb.password))
 sdb0.Execute("create table many(id int primary key, v varchar(20))")
@@ -290,8 +290,8 @@ print("save again " + cdb.Save(cgrace) + " rows " + cdb.Scalar("select count(*) 
 Customer found = cdb.Find("Customer", 1)
 print("found " + found.name + " " + found.age + " " + found.active + " " + found.height + " " + found.born + " " + found.level + " " + found.address.city + " shown " + found.shown)
 print("raw " + cdb.Rows("select full_name, born, level, address from people where id = 1")[0])
-try { cdb.Insert(new Customer("Dup", 1, "cada@x.org")) } catch (Data.ConstraintException e) { print("unique " + e.message) }
-try { cdb.Insert(new Customer(undefined, 1, "n@x.org")) } catch (Data.ConstraintException e) { print("required " + e.message) }
+try { cdb.Insert(new Customer("Dup", 1, "cada@x.org")) } catch (Data.ConstraintException e) { print("unique " + e.Message) }
+try { cdb.Insert(new Customer(undefined, 1, "n@x.org")) } catch (Data.ConstraintException e) { print("required " + e.Message) }
 found.age = 37
 print("update " + cdb.Update(found) + " -> " + cdb.Scalar("select age from people where id = 1"))
 print("all " + cdb.All("Customer").Count)
@@ -305,7 +305,7 @@ var rv = new Revision()
 rv.number = 3
 rv.note = "x"
 print("no key insert " + cdb.Insert(rv) + " rows " + cdb.Scalar("select count(*) from Revision"))
-try { cdb.Update(rv) } catch (ArgumentException e) { print("no key: " + e.message) }
+try { cdb.Update(rv) } catch (ArgumentException e) { print("no key: " + e.Message) }
 cdb.Execute("drop table people")
 cdb.Ensure("Customer")
 print("recreated " + cdb.Rows("select column_name from information_schema.columns where table_schema = database() and table_name = ?", ["people"]).Count)
@@ -350,7 +350,7 @@ print("not " + qdb.From<Resident>().Where(p => !(p.age < 40)).Where(p => p.city 
 print("math " + qdb.From<Resident>().Where(p => p.age * 2 + 1 > 100 - 20).Count())
 print("then " + qdb.From<Resident>().OrderBy(p => p.city).ThenByDescending(p => p.age).First().name)
 print("method " + Lookup.Adults(qdb, 40))
-try { qdb.From<Resident>().Where(p => p.name.Trim() == "x").Count() } catch (Data.NotTranslatableException e) { print("not translatable: " + e.message) }
+try { qdb.From<Resident>().Where(p => p.name.Trim() == "x").Count() } catch (Data.NotTranslatableException e) { print("not translatable: " + e.Message) }
 print("deleted " + qdb.From<Resident>().Where(p => p.age < 30).Delete() + " left " + qdb.From<Resident>().Count())
 List<Resident> fetched = await qdb.From<Resident>().Where(p => p.city == "London").ToList()
 print("fetched " + fetched.Count)
@@ -381,7 +381,7 @@ sg2.balance = 1
 sother.Save()
 sgrace.balance = 70
 sada.balance = 80
-try { ss.Save() } catch (Data.ConcurrencyException e) { print("conflict: " + e.message) }
+try { ss.Save() } catch (Data.ConcurrencyException e) { print("conflict: " + e.Message) }
 print("rolled sback " + sdb.Scalar("select balance from ledgers where id = 1") + " " + sdb.Scalar("select balance from ledgers where id = 2") + " sada version " + sada.version)
 // fresh session: remove and add in one save
 var st = sdb.Session()
@@ -395,7 +395,7 @@ Memo sn1 = su.Add(new Memo("one"))
 su.Add(new Memo(undefined))
 sdb.Execute("create unique index ix_memo_text on Memo (text(100))")
 Memo sdup = su.Add(new Memo("hello"))
-try { su.Save() } catch (Data.ConstraintException e) { print("failed: " + e.message + " key reset " + sn1.id + " notes " + sdb.Scalar("select count(*) from Memo")) }
+try { su.Save() } catch (Data.ConstraintException e) { print("failed: " + e.Message + " key reset " + sn1.id + " notes " + sdb.Scalar("select count(*) from Memo")) }
 su.Remove(sdup)
 print("retry " + su.Save() + " key " + (sn1.id > 0) + " notes " + sdb.Scalar("select count(*) from Memo"))
 // detach and attach
@@ -407,7 +407,7 @@ sw.Attach(take skept)
 Memo sback = sw.Find<Memo>(sn1.id)
 sback.text = "attached"
 print("attached " + sw.Save() + " " + sdb.Scalar("select text from Memo where id = ?", [sback.id]))
-try { ss.Remove(new Memo("x")) } catch (ArgumentException e) { print("not mine: " + e.message) }
+try { ss.Remove(new Memo("x")) } catch (ArgumentException e) { print("not mine: " + e.Message) }
 var rdb = MyDb.Open(MyDb.url, MyDb.user, MyDb.password)
 rdb.Ensure<Client>()
 rdb.Ensure<Purchase>()

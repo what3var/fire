@@ -6,8 +6,8 @@ class Order { public int total }
 class Customer { public List<Order> orders = new List<Order>() }
 class Query<T> { public string Show(lambda expression<T> e) { return e.ToString() } }
 any p = new Point()
-try { p.y = 1 } catch (MissingMemberException e) { print("write: " + e.message) }
-try { p.Nope() } catch (MissingMemberException e) { print("call: " + e.message) }
+try { p.y = 1 } catch (MissingMemberException e) { print("write: " + e.Message) }
+try { p.Nope() } catch (MissingMemberException e) { print("call: " + e.Message) }
 var r = 0
 try { r = throw new Oops() } catch (e) { any kept = e; kept.resume(5) }
 print(r)

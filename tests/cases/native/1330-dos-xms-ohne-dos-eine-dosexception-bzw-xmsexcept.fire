@@ -1,9 +1,9 @@
 #import "dos"
 #import "xms"
-try { Dos.Version() } catch (DosException e) { print("dos: " + e.message) }
+try { Dos.Version() } catch (DosException e) { print("dos: " + e.Message) }
 try { Dos.Interrupt(33, new DosRegisters(12288)) } catch (DosException e) { print("int") }
 print(Xms.Available())
-try { new XmsBlock(16) } catch (XmsException e) { print("xms: " + e.message) }
+try { new XmsBlock(16) } catch (XmsException e) { print("xms: " + e.Message) }
 var r = new DosRegisters(4660)
 r.flags = 1
 print(r.Ah + " " + r.Al + " " + r.Carry)

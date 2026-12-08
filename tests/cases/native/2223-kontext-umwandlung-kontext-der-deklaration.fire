@@ -65,5 +65,5 @@ print(K.F(a:!int))
 print(K.F(a:! + 2km))
 int mm = 5mm
 try { int bad = mm:
-    print(bad) } catch (ArgumentException ex) { print(ex.message) }
+    print(bad) } catch (ArgumentException ex) { print(ex.Message) }
 //# name: Kontext-Umwandlung: der Kontext der Deklaration (Variable, Feld, Parameter, Rueckgabe), ohne Kontext

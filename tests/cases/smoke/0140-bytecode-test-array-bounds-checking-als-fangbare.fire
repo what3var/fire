@@ -4,9 +4,9 @@ try {
     print(arr[10])
     print("SOLLTE NIE LAUFEN")
 } catch (IndexOutOfBoundsException e) {
-    print("gefangen: " + e.message)
-    print(e.index)
-    print(e.length)
+    print("gefangen: " + e.Message)
+    print(e.Index)
+    print(e.Length)
 }
 
 print("weiter nach try/catch")
@@ -19,7 +19,7 @@ try {
     // (not just beyond the .Add() count) triggers the bounds check.
     list[20] = 99
 } catch (IndexOutOfBoundsException e) {
-    print("auch ueber List[] gefangen: " + e.index)
+    print("auch ueber List[] gefangen: " + e.Index)
 }
 //# note: what the test program said to expect (for a reader, it was not checked): gefangen: .../ 10 / 3 / weiter nach try/catch / auch ueber List[] gefangen: 20
 //# name: Bytecode-Test: Array-Bounds-Checking als fangbare Skript-Exception

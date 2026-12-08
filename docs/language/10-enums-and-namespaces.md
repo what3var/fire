@@ -49,7 +49,7 @@ print(Color.Parse("Green"))         // Green (the member, not the number)
 print(Color.IsDefined(Color.Red))   // True
 print(Color.IsDefined(1))           // False
 foreach (x in Color.Values()) { print(x) }   // Red Green Blue
-try { Color.Parse("Pink") } catch (ArgumentException e) { print(e.message) }
+try { Color.Parse("Pink") } catch (ArgumentException e) { print(e.Message) }
 ```
 
 - `Name(v)` gives the name of a member (the number as text if no member has the value), `Parse(text)` the member with that name (an

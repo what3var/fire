@@ -5,7 +5,7 @@ namespace Box {
     class Plain : global.Port { }
     class Thrower { public static undefined Go() { throw new TimeoutException("inner") } }
 }
-try { Box.Thrower.Go() } catch (Box.TimeoutException e) { print("own " + e.message) } catch (Exception e) { print("global") }
+try { Box.Thrower.Go() } catch (Box.TimeoutException e) { print("own " + e.Message) } catch (Exception e) { print("global") }
 var p = new Box.Port()
 print(p.Kind() + " " + p.Own() + " " + new Box.Plain().Kind())
 //# modes: Release

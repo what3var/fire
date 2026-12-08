@@ -67,7 +67,7 @@ class Box {
 Box b = new Box(3)        // 3 becomes 3.0
 print(b.size)
 any text = "big"
-try { b.size = text } catch (ArgumentException e) { print(e.message) }   // Field 'size' is a float, not String.
+try { b.size = text } catch (ArgumentException e) { print(e.Message) }   // Field 'size' is a float, not String.
 b.size = undefined        // allowed
 ```
 
@@ -90,7 +90,7 @@ class Show {
 print(Show.Of(new Point()))
 print(Show.Of(undefined))
 any o = new Other()
-try { Show.Of(o) } catch (ArgumentException e) { print(e.message) }   // Parameter 'p' is a Point, not Other.
+try { Show.Of(o) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'p' is a Point, not Other.
 ```
 
 The native compiler relies on this promise: with it the arithmetic on such parameters and fields is plain C++ on the number, and the fields and
@@ -113,7 +113,7 @@ int total = 0
 for (int i = 0; i < 5; i++) { total = Stats.Mix(total, i) }
 print(total)
 int missing
-try { Stats.Mix(missing, 1) } catch (ArgumentException e) { print(e.message) }   // Parameter 'a' is an int and never undefined.
+try { Stats.Mix(missing, 1) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'a' is an int and never undefined.
 ```
 
 - `undefined` going in is an `ArgumentException`, everything else is checked as above (a value of an enum becomes its number, as in every `int`).
@@ -141,7 +141,7 @@ class Owner {
 var o = new Owner(new Dog("Rex"))
 print("[" + o.label + "] " + o.favourite + " " + o.pet.name)              // [] Red Rex
 any nothing = undefined
-try { o.pet = nothing } catch (ArgumentException e) { print(e.message) }   // Field 'pet' is a Dog and never undefined.
+try { o.pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Field 'pet' is a Dog and never undefined.
 ```
 
 - A `defined string` starts at `""`, a `defined` enum at its first value.
@@ -188,7 +188,7 @@ class Counter {
 }
 var c = new Counter()
 c.Add(2)
-try { Reflect.Set(c, "count", undefined) } catch (ArgumentException e) { print(e.message) }
+try { Reflect.Set(c, "count", undefined) } catch (ArgumentException e) { print(e.Message) }
 // Field 'count' (derived as never undefined: nothing in the program stores undefined in it) is an int and never undefined.
 print(c.count)                             // 2
 ```
@@ -232,8 +232,10 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC033` | an index or an array size that is certainly no int, `*x` of a value that is certainly no pointer (always an error) |
 | `TC034` | a value that is certainly no string goes into a `string` declaration: it becomes its text (strict mode only, always a warning) |
 | `TC037` | a number, a `char` or a `bool` is passed to a parameter of type `string` - a method, a constructor, an indexer, an operator, a setter, a lambda: it becomes its text (lax and strict mode, always a warning; see [`string` holds a text](#string-holds-a-text)) |
-| `TC039` | `throw x` where the type of `x` is known and is no `Exception` (nor an interface derived from `IException`), a `catch` of such a type, a class that implements `IException` without deriving from `Exception` (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
+| `TC039` | `throw x` where the type of `x` is known and is no `Exception` (nor an interface derived from `IException`) (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
+| `TC040` | a `catch (T e)`, `catch threads(T e)` or block catch of a known type that is no exception - it never catches anything (always an error) |
 | `TC041` | a class implements an interface, but none of its methods of a name takes the parameter types of the interface's method, or its result does not fit the interface's (always an error; see [Interfaces](09-interfaces-and-generics.md#implementing-a-method)) |
+| `TC049` | a class implements `IException` (directly or through an interface derived from it) but does not derive from `Exception` (always an error - every thrown object is an `Exception`) |
 
 In **lax** mode (the default) these are warnings; in **strict** mode they are errors - except where the table says "always". The full texts are in
 Errors and warnings (`docs/tools/errors.md`). Choose the mode with `#strict` or `#lax` at the top of a file, the project
@@ -322,7 +324,7 @@ IAnimal c = new Cat()
 try {
     print(c!Dog.Bark())
 } catch (ArgumentException e) {
-    print(e.message)            // Cannot convert a value of type 'Cat' to 'Dog'.
+    print(e.Message)            // Cannot convert a value of type 'Cat' to 'Dog'.
 }
 if (c is of Dog) { print("never") }     // test first with `is of` when unsure
 ```

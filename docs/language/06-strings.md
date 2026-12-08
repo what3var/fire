@@ -154,7 +154,7 @@ print(" -17 ".ToInt())              // -17
 print("0xFF".ToInt())               // 255
 print("2.5".ToFloat() * 2)          // 5
 print("abc".TryToInt())             // undefined
-try { "12a".ToInt() } catch (ArgumentException e) { print(e.message) }   // '12a' is not a whole number.
+try { "12a".ToInt() } catch (ArgumentException e) { print(e.Message) }   // '12a' is not a whole number.
 print("5mm".ToFloat() + 1cm)        // 15mm
 print("2.5 km/h".ToFloat())         // 2.5km/h
 print("3 l".ToInt():ml)             // 3000ml

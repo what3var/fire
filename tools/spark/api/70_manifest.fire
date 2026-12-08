@@ -134,7 +134,7 @@ namespace Spark {
             JsonNode root = undefined
             try { root = JsonNode.Parse(json) } catch (Exception e) {
                 var d = new Spark.Description()
-                d.Problems.Add("the file is no JSON: " + e.message)
+                d.Problems.Add("the file is no JSON: " + e.Message)
                 return d
             }
             if (root == undefined || !root.IsObject) { return undefined }
@@ -160,7 +160,7 @@ namespace Spark {
             string text = ""
             try { text = IO.File.ReadAllText(path) } catch (Exception e) {
                 var bad = new Spark.Description()
-                bad.Problems.Add("the project file cannot be read: " + e.message)
+                bad.Problems.Add("the project file cannot be read: " + e.Message)
                 bad.ProjectFile = path
                 bad.Folder = IO.Path.GetDirectoryName(path)
                 bad.Name = IO.Path.GetFileNameWithoutExtension(path)

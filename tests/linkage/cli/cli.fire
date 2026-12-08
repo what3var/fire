@@ -21,4 +21,4 @@ print("big " + back.items.Where(x => x.count > 5).ToList().Count)
 print(Hash.Sha256.HexOf(text))
 var packed = Compression.Deflate.Compress(text)
 print("deflate " + (packed.Length < text.Length) + " " + Compression.Deflate.DecompressText(packed).Length)
-try { Json.Deserialize<Store>("{") } catch (JsonException e) { print("bad: " + e.message) }
+try { Json.Deserialize<Store>("{") } catch (JsonException e) { print("bad: " + e.Message) }

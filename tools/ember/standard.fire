@@ -54,8 +54,8 @@ class Standard {
             options.MergeError = true
             var r = Process.Run(forge[0], Standard.ToArray(args), options)
             foreach (line in Standard.Lines(r.Output)) { Log.Line(line) }
-        } catch (ProcessException e) { Log.Line("The standard packages could not be checked: " + e.message) }
-        catch (IO.IOException e) { Log.Line("The standard packages could not be checked: " + e.message) }
+        } catch (ProcessException e) { Log.Line("The standard packages could not be checked: " + e.Message) }
+        catch (IO.IOException e) { Log.Line("The standard packages could not be checked: " + e.Message) }
     }
 
     /// <summary>Packs a library project of a source snapshot with `forge build project -o folder`.</summary>

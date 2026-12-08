@@ -25,7 +25,7 @@ class Checks {
     public static undefined Run(Data.Pool pool) {
         var a = pool.Take()
         var b = pool.Take()
-        try { pool.Take(100ms) } catch (TimeoutException e) { print("full: " + e.message) }
+        try { pool.Take(100ms) } catch (TimeoutException e) { print("full: " + e.Message) }
         a.Begin()
         a.Execute("insert into hits(worker) values (?)", [99])
         pool.Give(take a)
@@ -33,9 +33,9 @@ class Checks {
         b.Close()
         pool.Give(take b)
         print("broken one forgotten: open " + pool.Open + " idle " + pool.Idle)
-        try { pool.Use(c => c.Execute("insert into nope values (1)")) } catch (Data.DataException e) { print("use threw: " + e.message + " idle " + pool.Idle) }
+        try { pool.Use(c => c.Execute("insert into nope values (1)")) } catch (Data.DataException e) { print("use threw: " + e.Message + " idle " + pool.Idle) }
         pool.Close()
-        try { pool.Take() } catch (Data.StateException e) { print("closed: " + e.message) }
+        try { pool.Take() } catch (Data.StateException e) { print("closed: " + e.Message) }
     }
 }
 string file = IO.Path.GetTempFileName()

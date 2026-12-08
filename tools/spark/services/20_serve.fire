@@ -188,7 +188,7 @@ namespace Spark.Services {
             try {
                 this.child = Process.Start(program, args, options)
             } catch (ProcessException e) {
-                this.lastError = "forge serve did not start: " + e.message
+                this.lastError = "forge serve did not start: " + e.Message
                 return false
             }
             this.child.OnOutput = func (string line) on this => { Received(line) }
@@ -384,7 +384,7 @@ namespace Spark.Services {
                 this.child.StandardInput.Write(bytes, 0, bytes.length)
             } catch (Exception e) {
                 // (the server is gone: Pump notices its end)
-                this.lastError = "writing to forge serve failed: " + e.message
+                this.lastError = "writing to forge serve failed: " + e.Message
             }
         }
 

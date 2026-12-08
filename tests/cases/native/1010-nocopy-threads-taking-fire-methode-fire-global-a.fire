@@ -18,22 +18,22 @@ var h = new Holder("h")
 var arr = [new Plain(), r]
 var p = new Plain()
 p.v = 5
-try { fire taking r { print("never r") } } catch (ArgumentException e) { print("taking: " + e.message) }
-try { fire taking s { print("never s") } } catch (ArgumentException e) { print("taking sub: " + e.message) }
-try { fire taking p taking h { print("never h") } } catch (ArgumentException e) { print("taking field: " + e.message) }
-try { fire taking arr { print("never arr") } } catch (ArgumentException e) { print("taking array: " + e.message) }
+try { fire taking r { print("never r") } } catch (ArgumentException e) { print("taking: " + e.Message) }
+try { fire taking s { print("never s") } } catch (ArgumentException e) { print("taking sub: " + e.Message) }
+try { fire taking p taking h { print("never h") } } catch (ArgumentException e) { print("taking field: " + e.Message) }
+try { fire taking arr { print("never arr") } } catch (ArgumentException e) { print("taking array: " + e.Message) }
 var w = new Worker()
 w.res = new Res(4)
-try { w.Start() } catch (ArgumentException e) { print("fire method: " + e.message) }
-try { fire global taking p taking r { total = total + 100 } } catch (ArgumentException e) { print("global: " + e.message) }
-try { fire global taking h { total = total + 1000 } } catch (ArgumentException e) { print("global field: " + e.message) }
+try { w.Start() } catch (ArgumentException e) { print("fire method: " + e.Message) }
+try { fire global taking p taking r { total = total + 100 } } catch (ArgumentException e) { print("global: " + e.Message) }
+try { fire global taking h { total = total + 1000 } } catch (ArgumentException e) { print("global field: " + e.Message) }
 fire global taking p taking arr { total = total + p.v + arr.Length }
 print("jobs: " + sync globals)
 print("total: " + total)
 fire taking p {
-    try { fire global taking p { total = total + 10 } } catch (ArgumentException e) { print("never: " + e.message) }
+    try { fire global taking p { total = total + 10 } } catch (ArgumentException e) { print("never: " + e.Message) }
     var own = new Holder("own")
-    try { fire global taking own { total = total + 1000 } } catch (ArgumentException e) { print("thread global: " + e.message) }
+    try { fire global taking own { total = total + 1000 } } catch (ArgumentException e) { print("thread global: " + e.Message) }
     delete own
     sync global { done = 1 }
 }

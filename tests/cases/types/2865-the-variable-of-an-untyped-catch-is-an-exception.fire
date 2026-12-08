@@ -1,15 +1,15 @@
 // Since only an exception can be thrown (SPEC 7.2), the variable of an untyped `catch (e)` is an Exception (SPEC 7.3, since December 2026): its
-// members are checked as on `catch (Exception e)` - `message`, `StackTrace`, `resume` are fine, a member Exception does not have is TC008. A member of a
+// members are checked as on `catch (Exception e)` - `Message`, `StackTrace`, `resume` are fine, a member Exception does not have is TC008. A member of a
 // derived exception is reached with a typed catch or a cast; `any` makes it dynamic again. The implicit block catch (7.4) is the same.
 class NotFound : Exception {
     public string key
     construct(string key) : base("not found: " + key) { this.key = key }
 }
-try { throw new NotFound("a") } catch (e) { print(e.message + " " + (e!NotFound).key) }
+try { throw new NotFound("a") } catch (e) { print(e.Message + " " + (e!NotFound).key) }
 try { throw new NotFound("b") } catch (NotFound e) { print(e.key) }
 try { throw new NotFound("c") } catch (e) { any loose = e; print(loose.key) }
 try { throw new NotFound("d") } catch (e) { print(e.key) }
-try { throw new NotFound("e") } catch (e) { print(e.Message) }
+try { throw new NotFound("e") } catch (e) { print(e.stackTrace) }
 {
     catch (e) { print(e.Nope) }
     throw new NotFound("f")

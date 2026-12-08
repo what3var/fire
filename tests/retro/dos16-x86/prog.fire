@@ -27,5 +27,5 @@ X86.RunProtected(code2, r2)
 print("filled " + fill[0] + " " + fill[7])
 try { X86.LinearOf(fill, 99) } catch (ArgumentException e) { print("outside") }
 print("long " + X86.CanLongMode())
-try { X86.RunLong(code2, r2) } catch (X86Exception e) { print("no long: " + e.message) }
+try { X86.RunLong(code2, r2) } catch (X86Exception e) { print("no long: " + e.Message) }
 print("done")

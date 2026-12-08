@@ -7,30 +7,30 @@ class P { public float x
 P p = new P(3, 4)
 print(p.x + " " + p.n + " " + p.b + " " + p.Len())
 any s = "text"
-try { p.n = s } catch (ArgumentException e) { print(e.message) }
-try { p.n = 2.5 } catch (ArgumentException e) { print(e.message) }
+try { p.n = s } catch (ArgumentException e) { print(e.Message) }
+try { p.n = 2.5 } catch (ArgumentException e) { print(e.Message) }
 p.x = 7
 print(p.x / 2)
 p.x = undefined
 print(p.x)
-try { P q = new P(s, 1) } catch (ArgumentException e) { print(e.message) }
-try { P q2 = new P(1, 1.5) } catch (ArgumentException e) { print(e.message) }
+try { P q = new P(s, 1) } catch (ArgumentException e) { print(e.Message) }
+try { P q2 = new P(1, 1.5) } catch (ArgumentException e) { print(e.Message) }
 P r = new P(undefined, undefined)
 print(r.x + " " + r.n)
 class H { public static int Twice(int a) { return a * 2 }
   public static float F = 1 }
 print(H.Twice(21))
-try { print(H.Twice(s)) } catch (ArgumentException e) { print(e.message) }
+try { print(H.Twice(s)) } catch (ArgumentException e) { print(e.Message) }
 any t = true
-try { H.F = t } catch (ArgumentException e) { print(e.message) }
+try { H.F = t } catch (ArgumentException e) { print(e.Message) }
 H.F = 3
 print(H.F / 2)
 var lam = (int v) => v + 1
 print(lam(1))
-try { print(lam("a")) } catch (ArgumentException e) { print(e.message) }
+try { print(lam("a")) } catch (ArgumentException e) { print(e.Message) }
 any meter = 5m
-try { P q3 = new P(meter, 1) } catch (UnitMismatchException e) { print(e.message) }
-try { p.x = meter } catch (UnitMismatchException e) { print(e.message) }
+try { P q3 = new P(meter, 1) } catch (UnitMismatchException e) { print(e.Message) }
+try { p.x = meter } catch (UnitMismatchException e) { print(e.Message) }
 class U { public float:m len = 0m
   public float : any free = 0m
   public static float Scale(float:cm v) { return v / 1cm } }

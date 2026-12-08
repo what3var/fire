@@ -14,15 +14,15 @@ List<float> f = new List<float>(); f.Add(1.5); f.Add(2.5); print(B.FSum(f))
 List<string> ss = new List<string>(); ss.Add("a"); print(B.First(ss))
 Dictionary<int, int> d = new Dictionary<int, int>(); B.Put(d, 3, 4); print(B.Get(d, 3))
 any none = undefined
-try { B.Sum(none, 1) } catch (Exception e) { print("E1 " + e.message) }
-try { B.Fill(none, 1) } catch (Exception e) { print("E2 " + e.message) }
-try { B.Get(none, 1) } catch (Exception e) { print("E3 " + e.message) }
-try { B.Put(none, 1, 2) } catch (Exception e) { print("E4 " + e.message) }
-try { B.Sum(l, 99) } catch (Exception e) { print("E5 " + e.message) }
-try { B.Get(d, 99) } catch (Exception e) { print("E6 " + e.message) }
+try { B.Sum(none, 1) } catch (Exception e) { print("E1 " + e.Message) }
+try { B.Fill(none, 1) } catch (Exception e) { print("E2 " + e.Message) }
+try { B.Get(none, 1) } catch (Exception e) { print("E3 " + e.Message) }
+try { B.Put(none, 1, 2) } catch (Exception e) { print("E4 " + e.Message) }
+try { B.Sum(l, 99) } catch (Exception e) { print("E5 " + e.Message) }
+try { B.Get(d, 99) } catch (Exception e) { print("E6 " + e.Message) }
 {
     List<int> tmp = new List<int>(); tmp.Add(1)
     l = tmp
 }
-try { B.Sum(l, 1) } catch (Exception e) { print("E7 " + e.message) }
+try { B.Sum(l, 1) } catch (Exception e) { print("E7 " + e.Message) }
 //# name: Spezialisierungen (ROADMAP 21): Indexzugriffe auf Parameter, die undefined sein koennen - List<int>, List<float>, List<string>, Dictionary<int, int>

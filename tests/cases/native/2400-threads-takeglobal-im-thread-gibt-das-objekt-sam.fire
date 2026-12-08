@@ -26,12 +26,12 @@
         var loose = new Leaf(7)
         var m = new Node(5)
         m.other = loose
-        try { m.TakeGlobal() } catch (ArgumentException e) { print("refused: " + e.message) }
+        try { m.TakeGlobal() } catch (ArgumentException e) { print("refused: " + e.Message) }
         m.TakeGlobal(Takes.Locals)
         keep2 = m
         var own = new Node(6)
         own.TakeGlobal(true)
-        try { mineOnly = own } catch (ArgumentException e) { print("own: " + e.message) }
+        try { mineOnly = own } catch (ArgumentException e) { print("own: " + e.Message) }
         step = 1
     }
     while (step < 1) { Sleep(1ms) }

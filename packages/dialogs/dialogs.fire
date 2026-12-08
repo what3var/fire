@@ -421,7 +421,7 @@ namespace Dialogs {
         bool Navigate(string folder) {
             var full = ""
             try { full = IO.Path.GetFullPath(folder) } catch (IO.IOException e) {
-                this.status.Text = e.message
+                this.status.Text = e.Message
                 return false
             }
             var rows = new List()
@@ -442,7 +442,7 @@ namespace Dialogs {
                     }
                 }
             } catch (IO.IOException e) {
-                this.status.Text = e.message
+                this.status.Text = e.Message
                 return false
             }
             this.current = full

@@ -12,7 +12,7 @@ class K {
     public static float:m[] M(any a) { return a }
     public int[] Prop { get { return "no" } }
 }
-class U { public static undefined T(lambda f) { try { print(f()) } catch (ArgumentException e) { print(e.message) } } }
+class U { public static undefined T(lambda f) { try { print(f()) } catch (ArgumentException e) { print(e.Message) } } }
 any d = new Dog[2]
 U.T(() => K.F(d).length)
 U.T(() => K.G(d).length)

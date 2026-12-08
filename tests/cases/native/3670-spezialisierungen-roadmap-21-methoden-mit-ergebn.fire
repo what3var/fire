@@ -20,7 +20,7 @@ print(U.Sum(b, 2) + " " + U.Tw(b, 5))
 var f = new Bag<float>(); f.Put(1.5); f.Put(2.5); print(U.FSum(f, 2))
 var s = new Bag<string>(); s.Put("a"); print(U.Any(s))
 any none = undefined
-try { U.Sum(none, 1) } catch (Exception e) { print("E1 " + e.message) }
-try { U.Sum(b, 5) } catch (Exception e) { print("E3 " + e.message) }
-try { U.Tw(b, none) } catch (Exception e) { print("E4 " + e.message) }
+try { U.Sum(none, 1) } catch (Exception e) { print("E1 " + e.Message) }
+try { U.Sum(b, 5) } catch (Exception e) { print("E3 " + e.Message) }
+try { U.Tw(b, none) } catch (Exception e) { print("E4 " + e.Message) }
 //# name: Spezialisierungen (ROADMAP 21): Methoden mit Ergebnis und l[i] / l[i] = v auf einem Parameter List<int> l, Bag<int> b - auch undefined als Empfaenger, ein zu grosser Index, ein fehlender Schluessel

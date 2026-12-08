@@ -29,15 +29,15 @@ print(b.open)
 print(b.Reveal())
 print(c.Peek())
 print(Base.PublicCounter())
-try { print(ab.secret) } catch (AccessDeniedException e) { print("denied 1: " + e.message) }
-try { ab.secret = 5 } catch (AccessDeniedException e) { print("denied 2: " + e.message) }
-try { print(ab.shared) } catch (AccessDeniedException e) { print("denied 3: " + e.message) }
-try { print(ab.Hidden()) } catch (AccessDeniedException e) { print("denied 4: " + e.message) }
-try { print(ab.Guarded()) } catch (AccessDeniedException e) { print("denied 5: " + e.message) }
-try { print(ac.Guarded()) } catch (AccessDeniedException e) { print("denied 6: " + e.message) }
-try { print(c.PeekSecret()) } catch (AccessDeniedException e) { print("denied 7: " + e.message) }
-try { ab.Hush = 5 } catch (AccessDeniedException e) { print("denied 8: " + e.message) }
-try { print(ab.Hush) } catch (AccessDeniedException e) { print("denied 8b: " + e.message) }
+try { print(ab.secret) } catch (AccessDeniedException e) { print("denied 1: " + e.Message) }
+try { ab.secret = 5 } catch (AccessDeniedException e) { print("denied 2: " + e.Message) }
+try { print(ab.shared) } catch (AccessDeniedException e) { print("denied 3: " + e.Message) }
+try { print(ab.Hidden()) } catch (AccessDeniedException e) { print("denied 4: " + e.Message) }
+try { print(ab.Guarded()) } catch (AccessDeniedException e) { print("denied 5: " + e.Message) }
+try { print(ac.Guarded()) } catch (AccessDeniedException e) { print("denied 6: " + e.Message) }
+try { print(c.PeekSecret()) } catch (AccessDeniedException e) { print("denied 7: " + e.Message) }
+try { ab.Hush = 5 } catch (AccessDeniedException e) { print("denied 8: " + e.Message) }
+try { print(ab.Hush) } catch (AccessDeniedException e) { print("denied 8b: " + e.Message) }
 print(Locked.Make() is of Locked)
 print(b.Total)
 b.Reset()

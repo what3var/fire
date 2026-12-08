@@ -1,4 +1,4 @@
 #import "linq"
 class P { public string name; public int price; construct(string n, int p) { this.name = n; this.price = p } }
-try { Linq.From([]).First() } catch (e) { print("leer: " + e.message) }
+try { Linq.From([]).First() } catch (e) { print("leer: " + e.Message) }
 //# name: LINQ: First auf einer leeren Folge wirft LinqEmptyException

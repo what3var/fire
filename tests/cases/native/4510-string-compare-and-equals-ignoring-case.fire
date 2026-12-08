@@ -13,5 +13,5 @@ names.Sort((x, y) => x.CompareIgnoreCase(y))
 print(", ".Join(names))
 string s = undefined
 print("x".EqualsIgnoreCase(s))
-try { print("x".CompareIgnoreCase(s)) } catch (Exception e) { print("undefined: " + e.message) }
+try { print("x".CompareIgnoreCase(s)) } catch (Exception e) { print("undefined: " + e.Message) }
 //# name: string.EqualsIgnoreCase and CompareIgnoreCase: ordinal without regard to case (each character as its upper case, as StringComparison.OrdinalIgnoreCase), ß stays ß

@@ -1,8 +1,7 @@
 class D { public string n
   construct(string n) { this.n = n }
   destruct() { print("~" + this.n) } }
-class Boom : Exception { public string message
-  construct(string m) { this.message = m } }
+class Boom : Exception { construct(string m) { this.Message = m } }
 class F {
   static Thrower() {
     var t = new D("thrower-local")
@@ -15,7 +14,7 @@ class F {
       F.Thrower()
     } catch (Boom e) {
       var inCatch = new D("in-catch")
-      print("caught " + e.message)
+      print("caught " + e.Message)
     }
     print("after catch")
   }

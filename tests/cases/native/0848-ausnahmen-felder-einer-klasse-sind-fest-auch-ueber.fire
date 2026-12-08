@@ -26,11 +26,11 @@ for (var i = 0; i < tries.Length; i++) {
         tries[i]()
         print(i + ": no exception")
     } catch (MissingMemberException e) {
-        print(i + ": MissingMemberException: " + e.message)
+        print(i + ": MissingMemberException: " + e.Message)
     } catch (ArgumentException e) {
-        print(i + ": ArgumentException: " + e.message)
+        print(i + ": ArgumentException: " + e.Message)
     } catch (e) {
-        print(i + ": Exception: " + e.message)
+        print(i + ": Exception: " + e.Message)
     }
 }
 // resumed: the assignment that failed is skipped

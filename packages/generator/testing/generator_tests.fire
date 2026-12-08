@@ -59,7 +59,7 @@ class GeneratorTests {
         } catch (Forge.GeneratorException e) {
             Testing.Assert.AreEqual(2, e.line)
             Testing.Assert.AreEqual(3, e.column)
-            Testing.Assert.AreEqual("bad word", e.message)
+            Testing.Assert.AreEqual("bad word", e.Message)
         }
     }
 }

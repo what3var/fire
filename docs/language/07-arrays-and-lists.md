@@ -34,7 +34,7 @@ try {
     var a = [1, 2, 3]
     print(a[5])
 } catch (IndexOutOfBoundsException e) {
-    print("caught: " + e.message)
+    print("caught: " + e.Message)
 }
 ```
 
@@ -75,7 +75,7 @@ try {
     any v = "x"
     small[3] = v
 } catch (ArgumentException e) {
-    print(e.message)            // An element of an array of int[8] must be an int (or undefined), not String.
+    print(e.Message)            // An element of an array of int[8] must be an int (or undefined), not String.
 }
 ```
 
@@ -107,7 +107,7 @@ int raw[] = [1, undefined, 3]
 defined int sure[] = raw        // the array becomes defined: its undefined element becomes 0
 print(raw[1])                   // 0 - it is the same array
 any nothing = undefined
-try { sure[0] = nothing } catch (ArgumentException e) { print(e.message) }   // An element of a defined array of int cannot be undefined.
+try { sure[0] = nothing } catch (ArgumentException e) { print(e.Message) }   // An element of a defined array of int cannot be undefined.
 ```
 
 - Reading an element gives a `defined` value (the type checker knows it; storing `undefined` where it can see it is `TC022`). Natively an element of a
@@ -128,9 +128,9 @@ class Cat : Animal { }
 Dog dogs[] = new Dog[2]
 dogs[0] = new Dog()
 any other = new Cat()
-try { dogs[1] = other } catch (ArgumentException e) { print(e.message) }   // An element of an array of Dog must be a Dog (or undefined), not Cat.
+try { dogs[1] = other } catch (ArgumentException e) { print(e.Message) }   // An element of an array of Dog must be a Dog (or undefined), not Cat.
 Animal all[] = dogs                 // fine: every Dog is an Animal
-try { all[1] = other } catch (ArgumentException e) { print(e.message) }    // the same: it is still the Dog array
+try { all[1] = other } catch (ArgumentException e) { print(e.Message) }    // the same: it is still the Dog array
 defined Color colors[] = new Color[2]
 print(colors[1])                    // Red - a defined enum array starts at the first value
 int lambda<int, int> ops[] = [(int a, int b) => a + b, (int a, int b) => a * b]

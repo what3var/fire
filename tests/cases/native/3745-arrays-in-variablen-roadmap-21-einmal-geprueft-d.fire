@@ -42,9 +42,9 @@ class P {
     }
 }
 print(P.Sum(0))
-try { print(P.Sum(1)) } catch (Exception e) { print("E1 " + e.message) }
+try { print(P.Sum(1)) } catch (Exception e) { print("E1 " + e.Message) }
 print(P.Swap())
-try { print(P.Del()) } catch (Exception e) { print("E2 " + e.message) }
+try { print(P.Del()) } catch (Exception e) { print("E2 " + e.Message) }
 print(P.Holes())
 print(P.Floats())
 //# name: Arrays in Variablen (ROADMAP 21): einmal geprueft, dann je Element nur der Index - ausserhalb, delete, neu zugewiesen, undefined-Elemente, float

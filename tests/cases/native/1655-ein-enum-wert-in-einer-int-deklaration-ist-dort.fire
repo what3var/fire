@@ -41,5 +41,5 @@ var q = h.Ret()
 print("return " + q + " " + (q is of int))
 Color c = Color.Blue
 print(c + " " + (c is of Color) + " " + (c is of int) + " " + c!int)
-try { c = 2; print("an int went into a Color") } catch (ArgumentException e) { print(e.message) }
+try { c = 2; print("an int went into a Color") } catch (ArgumentException e) { print(e.Message) }
 //# name: Ein Enum-Wert in einer int-Deklaration ist dort seine Zahl: Variable, Feld (auch an einem Objekt bekannter Klasse), statisches Feld, Parameter, Rueckgabe, Element, ueber any, in einer generischen Klasse

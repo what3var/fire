@@ -37,15 +37,15 @@ var any = b
 var total = 0
 foreach (var v in any) { total += v }
 print("total " + total)
-try { throw new MyError("bad", 7) } catch (ArgumentException e) { print("caught " + e.message) }
-try { b.Add(Untyped.Text()) } catch (Exception e) { print("type " + e.message) }
+try { throw new MyError("bad", 7) } catch (ArgumentException e) { print("caught " + e.Message) }
+try { b.Add(Untyped.Text()) } catch (Exception e) { print("type " + e.Message) }
 var o = pts[1]
 var holder = new List()
 holder.Add(o)
 var d = holder[0]
 print("dyn " + d.x + " " + d.Sum)
-try { d.Nope() } catch (Exception e) { print("miss " + e.message) }
-try { d.CompareTo() } catch (Exception e) { print("arity " + e.message) }
+try { d.Nope() } catch (Exception e) { print("miss " + e.Message) }
+try { d.CompareTo() } catch (Exception e) { print("arity " + e.Message) }
 print(Json.Serialize(pts[2]))
 print(Type.Of(pts[0]).Name)
 var np = Reflect.New("Pt", [7, 8])

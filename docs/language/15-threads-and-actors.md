@@ -212,7 +212,7 @@ fire {
     store.Put(copy mine)                        // a copy goes, `mine` stays the thread's
     store.Put(take mine)                        // `mine` moves - every other reference to it is dead, as after `handover`
     var other = new Box(3)
-    try { store.Put(other) } catch (ArgumentException e) { print(e.message) }   // no word: refused
+    try { store.Put(other) } catch (ArgumentException e) { print(e.Message) }   // no word: refused
     done = true
 }
 while (!done) { Sleep(1ms) }
@@ -354,7 +354,7 @@ print(n + " " + sum)
 ```fire
 #import "time"
 class Work { public static int Slow() { Sleep(1s); return 1 } }
-try { var r = await Work.Slow() until 50ms } catch (TimeoutException e) { print(e.message) }   // The time limit ran out.
+try { var r = await Work.Slow() until 50ms } catch (TimeoutException e) { print(e.Message) }   // The time limit ran out.
 var source = new CancellationSource()
 fire until source.Token {
     try { Sleep(10s) } catch (CancelledException e) { print("cancelled") }
@@ -566,7 +566,7 @@ ends with the line of the thread, `in thread 'Fire #1', started at main.fire:4` 
 ```fire
 #import "time"
 catch threads(Exception e) {
-    print("a thread failed: " + e.message)
+    print("a thread failed: " + e.Message)
 }
 fire {
     throw new Exception("boom")

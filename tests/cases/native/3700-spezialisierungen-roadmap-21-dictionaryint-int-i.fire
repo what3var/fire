@@ -18,7 +18,7 @@ print(U.S(new Dictionary<string, Node>()))
 print(U.H(new HashSet<int>()))
 var d = new Dictionary<int, int>()
 d[5] = 6
-try { print(d[7]) } catch (ArgumentException e) { print("E1 " + e.message) }
+try { print(d[7]) } catch (ArgumentException e) { print("E1 " + e.Message) }
 var keys = d.Keys
 print(keys.Count + " " + keys[0])
 foreach (var kv in d) { print(kv.Key + "=" + kv.Value) }

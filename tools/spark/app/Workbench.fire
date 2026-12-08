@@ -629,7 +629,7 @@ namespace SparkApp {
             }
             Document doc = undefined
             try { doc = Document.Load(full) } catch (Exception e) {
-                this.Status(I18n.Format("spark", "status.cannotOpen", "file", full, "reason", e.message))
+                this.Status(I18n.Format("spark", "status.cannotOpen", "file", full, "reason", e.Message))
                 return false
             }
             var o = this.Show(take doc)
@@ -776,7 +776,7 @@ namespace SparkApp {
             try {
                 o.editor = factory.Create(o.doc, this.host)
             } catch (Exception e) {
-                this.Failed(o.extension, o.doc.Title, e.message)
+                this.Failed(o.extension, o.doc.Title, e.Message)
                 if (o.extension == "spark") { return undefined }
                 o.editor = this.factories.Get("text").Create(o.doc, this.host)
                 o.extension = "spark"
@@ -885,7 +885,7 @@ namespace SparkApp {
                 d.doc.WriteTo(path)
                 ok = true
             } catch (Exception e) {
-                this.Status(I18n.Format("spark", "status.cannotOpen", "file", path, "reason", e.message))
+                this.Status(I18n.Format("spark", "status.cannotOpen", "file", path, "reason", e.Message))
                 return false
             }
             this.settings.AddRecent(path)
@@ -1024,7 +1024,7 @@ namespace SparkApp {
             var text = d.doc.ReadDisk()
             if (text == undefined) { return }
             d.doc.TakeDisk(text)
-            try { d.editor.Reload(d.doc) } catch (Exception e) { this.Failed(d.extension, d.doc.Title, e.message) }
+            try { d.editor.Reload(d.doc) } catch (Exception e) { this.Failed(d.extension, d.doc.Title, e.Message) }
             this.Status(I18n.Format("spark", "status.reloaded", "file", d.doc.Title))
         }
 
@@ -1058,7 +1058,7 @@ namespace SparkApp {
         // ---- the guard of the extensions: a call into an editor that throws closes it, three failures switch the extension off ----
 
         public undefined Guard(OpenDocument d, lambda call) {
-            try { call() } catch (Exception e) { this.GuardFailed(d, e.message) }
+            try { call() } catch (Exception e) { this.GuardFailed(d, e.Message) }
         }
 
         // A call into the editor of `d` threw (undefined: no editor).
@@ -1080,7 +1080,7 @@ namespace SparkApp {
             foreach (d in this.open) {
                 if ((d.doc.Path == path || (d.doc.Path == "" && d.doc.Title == path)) && d.extension != "spark") {
                     this.forcedChoice = "spark:text"
-                    try { this.Reopen(d) } catch (Exception e) { this.Output(e.message) }
+                    try { this.Reopen(d) } catch (Exception e) { this.Output(e.Message) }
                     this.forcedChoice = ""
                     return
                 }
@@ -1133,7 +1133,7 @@ namespace SparkApp {
             foreach (d in this.open) {
                 Spark.Toolbar bar = undefined
                 try { bar = d.editor.Tools() } catch (Exception e) {
-                    this.Failed(d.extension, d.doc.Title, e.message)
+                    this.Failed(d.extension, d.doc.Title, e.Message)
                     continue
                 }
                 var want = !this.small && bar != undefined && bar.Items.Count > 0
@@ -1150,7 +1150,7 @@ namespace SparkApp {
             Spark.Toolbar tools = undefined
             if (this.active != undefined) {
                 try { tools = this.active.editor.Tools() } catch (Exception e) {
-                    this.GuardFailed(this.active, e.message)
+                    this.GuardFailed(this.active, e.Message)
                     return
                 }
             }
@@ -1241,7 +1241,7 @@ namespace SparkApp {
             if (owner == "extensions") { return this.extensionTools }
             if (this.active == undefined) { return undefined }
             Spark.Toolbar bar = undefined
-            try { bar = this.active.editor.Tools() } catch (Exception e) { this.GuardFailed(this.active, e.message) }
+            try { bar = this.active.editor.Tools() } catch (Exception e) { this.GuardFailed(this.active, e.Message) }
             return bar
         }
 
@@ -1257,7 +1257,7 @@ namespace SparkApp {
             if (bar == undefined) { return }
             var t = bar.Find(id)
             if (t == undefined) { return }
-            try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.active, e.message) }
+            try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.active, e.Message) }
         }
 
         public undefined Choose(Spark.ToolItem t, defined int index) {
@@ -1283,7 +1283,7 @@ namespace SparkApp {
                 this.RunCommand(t.Command)
                 return
             }
-            try { this.RunTool(t) } catch (Exception e) { this.GuardFailed(this.active, e.message) }
+            try { this.RunTool(t) } catch (Exception e) { this.GuardFailed(this.active, e.Message) }
         }
 
         undefined RunTool(Spark.ToolItem t) {
@@ -1334,7 +1334,7 @@ namespace SparkApp {
                     }
                     pos = d.editor.Position()
                 } catch (Exception e) {
-                    this.GuardFailed(d, e.message)
+                    this.GuardFailed(d, e.Message)
                     return
                 }
                 if (this.statusPosition.Text != pos) { this.statusPosition.Text = pos }
@@ -1597,7 +1597,7 @@ namespace SparkApp {
             foreach (x in this.diagnostics) {
                 if (x.Path == p) { mine.Add(x) }
             }
-            try { t.ShowDiagnostics(mine) } catch (Exception e) { this.Failed(d.extension, d.doc.Title, e.message) }
+            try { t.ShowDiagnostics(mine) } catch (Exception e) { this.Failed(d.extension, d.doc.Title, e.Message) }
         }
 
         // A row of the Error List was chosen: its file opens at its line.
@@ -1911,7 +1911,7 @@ namespace SparkApp {
                 this.RestoreFloating(panels, floating)
                 this.savedLayout = this.LayoutJson()
             } catch (Exception e) {
-                this.Output("spark: the layout could not be restored (" + e.message + ")")
+                this.Output("spark: the layout could not be restored (" + e.Message + ")")
             }
         }
 
@@ -2168,7 +2168,7 @@ namespace SparkApp {
                     this.dock.Documents().Activate(open.tab)
                 } else { ok = this.OpenPath(full) }
             } catch (Exception e) {
-                this.Status(e.message)
+                this.Status(e.Message)
                 ok = false
             }
             this.forcedChoice = ""
@@ -2198,7 +2198,7 @@ namespace SparkApp {
             Spark.IEditorFactory factory = this.FactoryFor(d.doc.Path == "" ? d.doc.Title : d.doc.Path, d)
             Spark.IEditor made = undefined
             try { made = factory.Create(d.doc, this.host) } catch (Exception e) {
-                this.Failed(d.extension, d.doc.Title, e.message)
+                this.Failed(d.extension, d.doc.Title, e.Message)
                 made = this.factories.Get("text").Create(d.doc, this.host)
                 d.extension = "spark"
                 d.editorId = "text"
@@ -2266,7 +2266,7 @@ namespace SparkApp {
                             this.panels[info.Id] = take made
                             x.panels.Add(info.Id)
                         }
-                    } catch (Exception e) { this.Output(I18n.Format("spark", "ext.loadFailed", "name", x.Title, "reason", e.message)) }
+                    } catch (Exception e) { this.Output(I18n.Format("spark", "ext.loadFailed", "name", x.Title, "reason", e.Message)) }
                 }
                 if (!this.panels.ContainsKey(info.Id) || this.panelWindows.ContainsKey(info.Id)) { continue }
                 Spark.IPanel panel = this.panels.Get(info.Id)
@@ -2403,7 +2403,7 @@ namespace SparkApp {
                                 x.commands.Add(id)
                             }
                         } catch (Exception e) {
-                            this.loader.Failed(x, e.message, true)
+                            this.loader.Failed(x, e.Message, true)
                             return false
                         }
                     }
@@ -2414,7 +2414,7 @@ namespace SparkApp {
                         if (!cmd.CanRun(this.host, editor)) { return false }
                         cmd.Run(this.host)
                     } catch (Exception e) {
-                        this.Failed(x.Name, c.Title, e.message)
+                        this.Failed(x.Name, c.Title, e.Message)
                         return false
                     }
                     return true
@@ -2443,7 +2443,7 @@ namespace SparkApp {
                 if (d.extension == name && (doc == undefined || d == this.active)) { doc = d }
             }
             if (f.StackTrace != "") { this.Output(f.StackTrace) }
-            if (doc != undefined) { this.GuardFailed(doc, e.message) } else { this.Failed(name, name, e.message) }
+            if (doc != undefined) { this.GuardFailed(doc, e.Message) } else { this.Failed(name, name, e.Message) }
         }
 
         // ---- the Extensions panel: every extension, its state, version and message; enable, disable, rebuild, open its folder ----
@@ -2521,7 +2521,7 @@ namespace SparkApp {
                         if (Environment.Platform == "windows") { Process.Start("explorer", [x.Folder]) }
                         else if (Environment.Platform == "macos") { Process.Start("open", [x.Folder]) }
                         else { Process.Start("xdg-open", [x.Folder]) }
-                    } catch (Exception e) { this.Status(e.message) }
+                    } catch (Exception e) { this.Status(e.Message) }
                 }
             }
             this.FillExtensionRows()

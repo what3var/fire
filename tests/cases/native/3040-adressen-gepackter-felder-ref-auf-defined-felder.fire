@@ -18,7 +18,7 @@ unsafe {
     float* r = &p.len
     *r = 450cm
     print(*r + " " + p.len)
-    try { *q = undefined } catch (ArgumentException e) { print(e.message) }
+    try { *q = undefined } catch (ArgumentException e) { print(e.Message) }
     print(p.n)
 }
 //# name: Adressen gepackter Felder: ref auf defined-Felder, &p.n und &p.len lesen und schreiben (Einheit umgerechnet), undefined ueber den Zeiger abgelehnt

@@ -19,7 +19,7 @@ try {
     later("b")
     print("not reached")
 } catch (DestroyedException e) {
-    print("DestroyedException: " + e.message)
+    print("DestroyedException: " + e.Message)
 }
 print(later == again)
 print(Handler.Alive(later))
@@ -27,5 +27,5 @@ print(Handler.Prune(handlers) + " " + handlers.Count)
 var gone = new Window("gone")
 lambda<string> bound = gone.OnClick
 delete gone
-try { bound("c") } catch (DestroyedException e) { print("deleted: " + e.message) }
+try { bound("c") } catch (DestroyedException e) { print("deleted: " + e.Message) }
 //# name: method references: a destroyed target is a DestroyedException

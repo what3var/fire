@@ -10,22 +10,22 @@ class Grid { public int cells[]
 var g = new Grid()
 g.cells = [1, 2, 3]
 print(g.Sum() + " " + g.cells.length)
-try { g.cells[0] = "x"; print("untyped") } catch (ArgumentException e) { print("typed: " + e.message) }
+try { g.cells[0] = "x"; print("untyped") } catch (ArgumentException e) { print("typed: " + e.Message) }
 any o = g
-try { o.cells = "nope"; print("took a string") } catch (ArgumentException e) { print("any: " + e.message) }
+try { o.cells = "nope"; print("took a string") } catch (ArgumentException e) { print("any: " + e.Message) }
 o.cells = [4, 5]
 print(g.Sum())
-try { Reflect.Set(g, "cells", 7); print("reflect took 7") } catch (ArgumentException e) { print("reflect: " + e.message) }
+try { Reflect.Set(g, "cells", 7); print("reflect took 7") } catch (ArgumentException e) { print("reflect: " + e.Message) }
 any arr = [10, 20, 30]
 Reflect.Set(g, "cells", arr)
-try { g.cells[1] = 2.5; print("float in int") } catch (ArgumentException e) { print("reflect typed: " + e.message) }
+try { g.cells[1] = 2.5; print("float in int") } catch (ArgumentException e) { print("reflect typed: " + e.Message) }
 print(g.Sum())
 Grid back = Json.Deserialize("{\"$type\": \"Grid\", \"cells\": [7, 8, 9], \"w\": [0.5, 1]}", "Grid")
-try { back.cells[0] = "s"; print("json untyped") } catch (ArgumentException e) { print("json typed: " + e.message) }
+try { back.cells[0] = "s"; print("json untyped") } catch (ArgumentException e) { print("json typed: " + e.Message) }
 print(back.Sum() + " " + back.w[1])
 Grid.counts = [1, 1]
-try { Grid.counts = 3; print("static took 3") } catch (ArgumentException e) { print("static: " + e.message) }
-try { Grid.counts[0] = true; print("static untyped") } catch (ArgumentException e) { print("static typed: " + e.message) }
+try { Grid.counts = 3; print("static took 3") } catch (ArgumentException e) { print("static: " + e.Message) }
+try { Grid.counts[0] = true; print("static untyped") } catch (ArgumentException e) { print("static typed: " + e.Message) }
 g.cells = undefined
-try { print(g.Sum()) } catch (e) { print("undefined: " + e.message) }
+try { print(g.Sum()) } catch (e) { print("undefined: " + e.Message) }
 //# name: Felder mit typisiertem Array: jede Zuweisung typisiert (direkt, ueber any, Reflection, JSON, statisch), ein Nicht-Array ist die ArgumentException, Elemente direkt gelesen

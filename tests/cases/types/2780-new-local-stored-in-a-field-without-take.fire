@@ -37,7 +37,7 @@ class Holder {
     }
 }
 var h = new Holder()
-try { print(h.items.Count) } catch (DestroyedException e) { print("destroyed: " + e.message) }
+try { print(h.items.Count) } catch (DestroyedException e) { print("destroyed: " + e.Message) }
 print(h.kept.Count)
 h.Reset()
 print(h.Items.Count)

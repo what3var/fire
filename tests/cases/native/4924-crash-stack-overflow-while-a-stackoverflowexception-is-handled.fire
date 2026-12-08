@@ -6,7 +6,7 @@ class R {
 try {
     R.Deep(0)
 } catch (StackOverflowException e) {
-    print("caught: " + e.message)
+    print("caught: " + e.Message)
     // (the handler runs on top of the deep stack: calls without end there run out of the rest)
     R.Deep(0)
 }

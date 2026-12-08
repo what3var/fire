@@ -1,5 +1,5 @@
 class ReflectionException : Exception {
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 
 // An attribute before a method (`[Test "Title", 3]`, SPEC 5.12): its name, the values of its arguments (undefined for one that is no

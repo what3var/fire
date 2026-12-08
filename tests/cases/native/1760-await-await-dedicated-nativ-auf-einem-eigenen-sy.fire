@@ -9,7 +9,7 @@ class Work {
     public static undefined Run(string who) {
         var list = [new Item(1), new Item(2), new Item(3)]
         print(who + " sum " + await dedicated Work.Sum(list))
-        try { await dedicated Work.Fail(7) } catch (ArgumentException e) { print(who + " caught " + e.message) }
+        try { await dedicated Work.Fail(7) } catch (ArgumentException e) { print(who + " caught " + e.Message) }
         print(who + " inner " + await dedicated Work.Inner(4))
         print(who + " nested " + await dedicated Work.Nested(5))
         int b = await dedicated taking list { list[0].v = 50; return list[0].v + list.Length }

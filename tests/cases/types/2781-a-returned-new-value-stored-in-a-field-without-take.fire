@@ -41,8 +41,8 @@ class Holder {
 }
 var maker = new Sub()
 var h = new Holder(maker)
-try { print(h.a.Count) } catch (DestroyedException e) { print("destroyed: " + e.message) }
-try { print(h.b.Count) } catch (DestroyedException e) { print("destroyed: " + e.message) }
+try { print(h.a.Count) } catch (DestroyedException e) { print("destroyed: " + e.Message) }
+try { print(h.b.Count) } catch (DestroyedException e) { print("destroyed: " + e.Message) }
 print(h.c.Count)
 print(h.d.Count)
 print(h.e.Count)

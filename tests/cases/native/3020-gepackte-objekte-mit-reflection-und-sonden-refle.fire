@@ -5,7 +5,7 @@ p.x = 4
 Reflect.Set(p, "x", 9)
 Reflect.Set(p, "w", 2m)
 print(Reflect.Get(p, "x") + " " + Reflect.Get(p, "w") + " " + p.x + " " + p.w + " " + Reflect.Get(p, "name"))
-try { Reflect.Set(p, "x", undefined) } catch (ArgumentException e) { print(e.message) }
+try { Reflect.Set(p, "x", undefined) } catch (ArgumentException e) { print(e.Message) }
 var seen = 0
 probe p.x changed (int old, int nv) => { seen = seen + 1 }
 p.x = 11

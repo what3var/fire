@@ -18,28 +18,28 @@ any three = 3
 any none = undefined
 Dog pets[] = new Dog[3]
 pets[0] = new Dog("Rex")
-try { pets[1] = cat } catch (ArgumentException e) { print("E1 " + e.message) }
-try { pets[2] = text } catch (ArgumentException e) { print("E2 " + e.message) }
+try { pets[1] = cat } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { pets[2] = text } catch (ArgumentException e) { print("E2 " + e.Message) }
 print(pets[0].name + " " + pets[1] + " " + pets.length + " " + Zoo.Count(pets))
 Animal all[] = [new Dog("a"), new Cat("b")]
 print(all[1].name)
 IShape shapes[] = [new Sq(2.0)]
-try { shapes[0] = dog } catch (ArgumentException e) { print("E3 " + e.message) }
+try { shapes[0] = dog } catch (ArgumentException e) { print("E3 " + e.Message) }
 print(shapes[0].Area())
 string names[] = ["x", "y"]
-try { names[0] = three } catch (ArgumentException e) { print("E4 " + e.message) }
+try { names[0] = three } catch (ArgumentException e) { print("E4 " + e.Message) }
 defined string ds[] = new string[2]
 print("[" + ds[0] + "]" + ds.length)
-try { ds[1] = none } catch (ArgumentException e) { print("E5 " + e.message) }
+try { ds[1] = none } catch (ArgumentException e) { print("E5 " + e.Message) }
 Color cs[] = [Color.Red, Color.Blue]
-try { cs[0] = three } catch (ArgumentException e) { print("E6 " + e.message) }
+try { cs[0] = three } catch (ArgumentException e) { print("E6 " + e.Message) }
 defined Color dc[] = new Color[2]
 print(dc[0] + " " + dc[1])
 Pt ps[] = new Pt[1]
-try { ps[0] = dog } catch (ArgumentException e) { print("E7 " + e.message) }
+try { ps[0] = dog } catch (ArgumentException e) { print("E7 " + e.Message) }
 ps[0] = new Pt(1, 2)
 print(ps[0].x + ps[0].y)
-try { defined Dog dd[] = new Dog[2] } catch (ArgumentException e) { print("E8 " + e.message) }
+try { defined Dog dd[] = new Dog[2] } catch (ArgumentException e) { print("E8 " + e.Message) }
 defined Dog full[] = [new Dog("f1"), new Dog("f2")]
 print(full[1].name)
 class Tagged { public defined string names[3]
@@ -47,10 +47,10 @@ class Tagged { public defined string names[3]
 var tg = new Tagged()
 print("[" + tg.names[2] + "]" + tg.names.length + " " + tg.colors[1])
 var z = new Zoo()
-try { z.dogs[0] = cat } catch (ArgumentException e) { print("E9 " + e.message) }
+try { z.dogs[0] = cat } catch (ArgumentException e) { print("E9 " + e.Message) }
 print("[" + z.tags[1] + "]")
 any petsAny = pets
-try { Cat cats[] = petsAny } catch (ArgumentException e) { print("E10 " + e.message) }
+try { Cat cats[] = petsAny } catch (ArgumentException e) { print("E10 " + e.Message) }
 pets = new Dog[1]
-try { pets[0] = cat } catch (ArgumentException e) { print("E11 " + e.message) }
+try { pets[0] = cat } catch (ArgumentException e) { print("E11 " + e.Message) }
 //# name: Arrays mit jedem Typ (SPEC 8.4.2): Klassen (auch Unterklassen), Interfaces, Records, string, Enums, als Feld und Parameter; falsche Elemente und Arrays einer anderen Klasse sind eine ArgumentException, defined string beginnt bei "", ein defined Enum beim ersten Wert, ein defined Klassen-Array nur mit allen Elementen

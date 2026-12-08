@@ -1,11 +1,10 @@
 #import "devices"
 namespace I2c {
     class I2cException : Exception {
-        public string message
         public defined int code
 
         construct(string message, defined int code = 7) {
-            this.message = message
+            this.Message = message
             this.code = code
         }
     }

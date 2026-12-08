@@ -51,7 +51,7 @@ namespace SparkApp {
                 var verb = space < 0 ? line : line.Substring(0, space)
                 var rest = space < 0 ? "" : SparkApp.Player.Unescape(line.Substring(space + 1).Trim())
                 try { this.Step(verb, rest) } catch (Exception e) {
-                    print("spark: FAILED " + line + ": " + e.message)
+                    print("spark: FAILED " + line + ": " + e.Message)
                     this.failed = true
                 }
                 if (this.failed) { return 1 }

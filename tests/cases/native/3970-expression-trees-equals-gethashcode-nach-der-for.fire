@@ -25,11 +25,11 @@ print(no.ToString() + " " + no.Invoke(new P(5, "x")) + " " + no.Invoke(new P(50,
 var age = pr.Keep(p => p.age).Body
 any r = Expression.Replace(a, age, pr.Keep(p => p.orders.Count).Body)
 print(r.ToString() + " " + r.Equals(a) + " " + a.ToString())
-try { r.Invoke(ada) } catch (ArgumentException e) { print(e.message) }
+try { r.Invoke(ada) } catch (ArgumentException e) { print(e.Message) }
 var j = new Probe2<P, Order>().Keep((p, o) => p.age > o.total)
 var k = new Probe2<P, Order>().Keep((x, y) => y.total < 100)
 var jk = Expression.And(j, k)
 print(jk.ToString() + " " + jk.Invoke(ada, new Order(5)) + " " + jk.Invoke(ada, new Order(500)))
-try { Expression.And(a, j) } catch (ArgumentException e) { print(e.message) }
+try { Expression.And(a, j) } catch (ArgumentException e) { print(e.Message) }
 print(a.Captures()[0].Value + " " + b.Captures()[0].Value)
 //# name: Expression trees: Equals/GetHashCode nach der Form (Captures nach Name, Dictionary-Schluessel), And/Or/Not mit Invoke, Replace, zwei Parameter

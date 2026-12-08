@@ -913,6 +913,15 @@ supported.
 - **Breaking change (30.11.2026):** before, a member without a modifier was public. Code that uses such a member from outside its class writes `public`
   now; an override and an implementation of an interface write their modifier.
 
+### 5.1.2 Naming (a style convention)
+
+**Public members - fields, properties, methods, events - are written in PascalCase** (`Message`, `StackTrace`, `Count`, `Add`, `Changed`); private
+members, parameters and locals are usually camelCase (`message`, `count`). This is a convention of style - an unwritten law the prelude, the standard
+packages and the documentation keep -, **not a rule of the language**: the compiler does not check it and reports nothing (no error, no warning, no
+diagnostic in any mode), and a lowercase public member works as before. Since December 2026 the exceptions of the prelude follow it (7.1:
+`Exception.Message`, `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line`);
+other lowercase public members of the prelude and the packages are renamed step by step.
+
 ### 5.2 Constructor
 
 ```
@@ -1536,13 +1545,14 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
 
 ### 7.1 Base class
 
-There is a built-in base class `Exception` (a class of the prelude, with a `message`) from which all exception classes inherit. The errors of the runtime (`IndexOutOfBoundsException`, `DestroyedException`,
+There is a built-in base class `Exception` (a class of the prelude, with the property `Message`) from which all exception classes inherit. The errors of the runtime (`IndexOutOfBoundsException`, `DestroyedException`,
 `AccessDeniedException`, `UnitMismatchException`, `OverflowException`, `ArgumentException`, `MissingMemberException`, `ReflectionException`) derive from it as well. A call with a number of arguments that no method, constructor or lambda takes is an `ArgumentException`; a method or field that the value does not have (`obj.Nope()`, `p.Mesage`) is a `MissingMemberException` - both can be caught (and the type checker reports them already where it knows the class: `TC002`, `TC008`). A `private`/`protected` member that the code may not use is reported where the class of the object is known (the compile error `TC012`, in lax mode too); only a value of type `any` and the reflection throw the `AccessDeniedException` at run time. Its constructor takes the message and has the default `""`, so a derived class that does not call `base(...)`
 simply has an empty message:
 
 ```
-class Exception {
-    public string message
+class Exception : IException {
+    protected string message                        // the field behind the property
+    public string Message { get { return this.message } set { this.message = value } }
 
     construct(string message = "") {
         this.message = message
@@ -1552,16 +1562,28 @@ class Exception {
 class InvalidUnitException : Exception {
     construct(string message) : base(message) { }
 }
+class TooLarge : Exception {
+    construct(int size) { this.Message = "too large: " + size }
+}
 ```
+
+**`Message` is a property** (since December 2026; before, `message` was a public field): the property of `Exception` over its protected field
+`message`, which keeps its name - so the runtime reads it for `print(e)` (`Class: Message`) and for the text of an unhandled exception as before, the
+serializer writes `"message"` and the reflection lists the field as before (now protected). A derived class sets the message with `this.Message = ...`
+or `base(...)`, and may still write `this.message = ...` (the exceptions of the prelude do: they also derive from a program's own class `Exception`
+that has a field `message`); `e.message` outside the classes of exceptions is `TC012`. A derived class that still declares its own field `message` (as
+several did, to "redeclare" it) shares the field of `Exception` - the same storage, so `Message` reads what it holds. The other public members of the prelude's exceptions are
+PascalCase too: `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line` (the
+naming convention of 5.1.2).
 
 A program that declares a class `Exception` itself (as programs had to before the prelude brought one) replaces the one of the prelude; its derived classes get that one as their base.
 
-**`IException`** (since December 2026): the prelude's interface of what every exception offers - `message`, `StackTrace`, `Frames` and, built in as on `Exception`, `resume` (7.5). `Exception`
-implements it (its field `message` implements the property `message` of IException - the one field that implements an interface property). Interfaces of exceptions derive from it:
+**`IException`** (since December 2026): the prelude's interface of what every exception offers - `Message`, `StackTrace`, `Frames` and, built in as on `Exception`, `resume` (7.5). `Exception`
+implements it like any class implements an interface: only a property implements a property (a field does not, `E4065` - there is no exception to that). Interfaces of exceptions derive from it:
 
 ```
 interface IException {
-    string message { get; set; }
+    string Message { get; set; }
     string StackTrace { get; }
     StackFrame[] Frames { get; }
 }
@@ -1571,7 +1593,7 @@ class NotFound : Exception, INotFound { ... }
 ```
 
 A value of IException or of an interface derived from it can be thrown (7.2) and caught (`catch (INotFound e)`, 7.3; the VM and the native build match the catch by the interface).
-**A class that implements IException** - directly or through an interface derived from it - **must derive from `Exception`**: otherwise the compile error `TC039` ("Class 'Fake'
+**A class that implements IException** - directly or through an interface derived from it - **must derive from `Exception`**: otherwise the compile error `TC049` ("Class 'Fake'
 implements 'INotFound' (an IException) but does not derive from Exception - ..."), in lax mode too. So every object an IException holds - every thrown object - is an Exception at run time.
 
 `throw` expects a value that derives (directly or indirectly) from `Exception` (checked like `is of`); otherwise a run-time error already at the `throw` itself.
@@ -1607,14 +1629,14 @@ try {
 
 - Several `catch` blocks are checked in order; a typed `catch (Type name)` filters via an `is of` check, an untyped `catch (name)` catches everything. The type stands - as with every declaration (`int x`) - BEFORE the name.
   The type is an exception class or an interface derived from `IException` (7.1: `catch (INotFound e)` catches every exception whose class implements INotFound). A known type that is
-  neither - another class, an interface that does not derive from IException - never catches anything, since only exceptions are thrown: the compile error `TC039` ("A catch of 'Oops'
+  neither - another class, an interface that does not derive from IException - never catches anything, since only exceptions are thrown: the compile error `TC040` ("A catch of 'Oops'
   never catches anything: ..."), in lax mode too; the same for `catch threads(Type e)` and the implicit block catch (7.4).
-- Since only an exception can be thrown (7.2), the variable of an untyped `catch (e)` has the type `Exception` (since December 2026): `e.message`, `e.StackTrace` and `e.resume(...)` are
+- Since only an exception can be thrown (7.2), the variable of an untyped `catch (e)` has the type `Exception` (since December 2026): `e.Message`, `e.StackTrace` and `e.resume(...)` are
   checked like on `catch (Exception e)`, and a member that `Exception` does not have is `TC008` (`e.Mesage`). A member of a derived exception is reached with a typed `catch`
   (`catch (HttpException e) { e.status }`) or a cast (`(e!HttpException).status`); `any x = e` makes it dynamic again. Every thrown object is an Exception - also one thrown through an
   IException, whose classes derive from Exception (7.1) -, so `Exception` (with its whole API) is the type, not `IException`.
 - The exception of a thread that no `catch` of the thread handles goes to the main program (SPEC 13): `catch threads(Type e) { ... }` catches it by its class or an interface derived from
-  IException, `catch threads(e) { ... }` (a name without a type) and `catch threads() { ... }` every one. The `e` of an untyped `catch threads(e)` is an `Exception` like the one of `catch (e)`.
+  IException - the type is written as in `catch (Type e)`: a name, also qualified (`catch threads(Net.TimeoutException e)`, `catch threads(Shop.Orders.Refused e)`) -, `catch threads(e) { ... }` (a name without a type) and `catch threads() { ... }` every one. The `e` of an untyped `catch threads(e)` is an `Exception` like the one of `catch (e)`.
 - `finally` is optional and runs **always**, on every path that leaves the `try`: normally, after a `catch`, on an exception that passes this `try` (also out of a `catch` block), on `return`
   (also in the `try`/`catch`/in a `foreach` inside it), on `break`/`continue` and on `leave`/`terminate`. The block sees the local variables of the function. A `return` in the `finally` replaces the return value, a `throw`
   in it replaces the original exception; `break`/`continue` out of the `finally` are an error. The return value of a `return` in the `try` is fixed before the `finally` runs (if it changes the variable, the return value stays).
@@ -1628,7 +1650,7 @@ try {
     riskyStepOne()
 
     catch (e) {
-        log(e.message)
+        log(e.Message)
     }
 
     riskyStepTwo()   // errors here are caught by the catch above
@@ -2980,7 +3002,7 @@ interface; it is more convenient to derive from `IO.Stream` and override `Read`/
 `CanRead`/`CanWrite`/`Position`/... whatever is supported) - `ReadByte`, `ReadBytes`, `ReadAll`,
 `CopyTo` then work automatically.
 
-**Errors** are catchable exceptions, all deriving from `IO.IOException` (fields `message`, `code`):
+**Errors** are catchable exceptions, all deriving from `IO.IOException` (`Message`, the field `code`):
 `IO.FileNotFoundException` (3), `IO.DirectoryNotFoundException` (4), `IO.FileExistsException`
 (7), `IO.StreamClosedException` (2), `IO.PermissionException` (5 = operating system, 6 =
 host policy), otherwise `IO.IOException` (1 invalid argument, 8 not supported,
@@ -3080,7 +3102,7 @@ t.Find("radius").Get(circle)            // Member.Get/Set/Call(obj, ...)
 - **Rules:** Reflection bypasses nothing, it runs through the same paths as normal code. `private`/`protected` apply to the code that **called** the library (from a method of the class itself `Reflect.Get(this, "secret")`
   is allowed, from outside not: `AccessDeniedException`; in `Performance` mode the check is omitted as everywhere); a `readonly` field cannot be assigned; units are checked (`UnitMismatchException`); property accessors
   run as normal methods (an exception in them runs to the outer `catch`); for objects of the globals the section rules apply (THREADING_DESIGN.md section 7).
-- **Errors** are catchable **`ReflectionException`**s (`message`): unknown or unreadable/unwritable member, wrong number of arguments, not an object, unknown class.
+- **Errors** are catchable **`ReflectionException`**s (`Message`): unknown or unreadable/unwritable member, wrong number of arguments, not an object, unknown class.
 - **Limits:** Static members appear in the description, but cannot be read/written/called via `Reflect`. `Reflect.New` builds via a nested execution: if a constructor throws an exception, that is an
   internal error instead of a catchable exception. An object has only the fields its class declares (writing another one through `any` is a `MissingMemberException`, `Reflect.Set` of it a `ReflectionException`).
 

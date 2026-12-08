@@ -42,4 +42,4 @@ print(d.Format(8))
 any ee = new E()
 print(ee.Format(10))
 var e = new A()
-try { e.Done(9) } catch (MissingMemberException x) { print(x.message) }
+try { e.Done(9) } catch (MissingMemberException x) { print(x.Message) }

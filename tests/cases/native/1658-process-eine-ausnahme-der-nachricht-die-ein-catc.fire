@@ -10,9 +10,9 @@ fire {
     var w = new Worker()
     string out = ""
     w.Fail("first")
-    try { process w; out = out + "not reached\n" } catch (Oops e) { out = out + "process: " + e.message + "\n" }
+    try { process w; out = out + "not reached\n" } catch (Oops e) { out = out + "process: " + e.Message + "\n" }
     w.Fail("second")
-    try { while (try process w) { out = out + "not reached\n" } } catch (Oops e) { out = out + "try process: " + e.message + "\n" }
+    try { while (try process w) { out = out + "not reached\n" } } catch (Oops e) { out = out + "try process: " + e.Message + "\n" }
     w.Ok()
     w.Fail("third")
     w.Ok()
@@ -20,7 +20,7 @@ fire {
         int n = 0
         while (try process w) { n = n + 1 }
         out = out + "not reached " + n + "\n"
-    } catch (Exception e) { out = out + "outer: " + e.message + "\n" }
+    } catch (Exception e) { out = out + "outer: " + e.Message + "\n" }
     int rest = 0
     while (try process w) { rest = rest + 1 }
     out = out + "rest " + rest + " handled " + w.handled
@@ -31,9 +31,9 @@ print(log)
 actor Main2 { public undefined Boom() { throw new Oops("main") } }
 var m = new Main2()
 m.Boom()
-try { process m; print("not reached") } catch (Oops e) { print("main process: " + e.message) }
+try { process m; print("not reached") } catch (Oops e) { print("main process: " + e.Message) }
 m.Boom()
 int k = 5
-try { if (try process m) { print("not reached") } } catch (Oops e) { print("main try process: " + e.message + " " + k) }
+try { if (try process m) { print("not reached") } } catch (Oops e) { print("main try process: " + e.Message + " " + k) }
 print("end")
 //# name: process: eine Ausnahme der Nachricht, die ein catch um das process faengt (fire-Thread und Hauptprogramm, process und try process, catch weiter aussen)

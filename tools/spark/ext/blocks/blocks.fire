@@ -169,7 +169,7 @@ namespace SparkBlocks {
             try {
                 this.LoadModel(text)
             } catch (Exception e) {
-                this.broken = e.message
+                this.broken = e.Message
                 this.LoadModel("")
             }
         }
@@ -321,7 +321,7 @@ namespace SparkBlocks {
                     try {
                         IO.File.WriteAllBytes(output, SparkBlocks.Base64.Decode(b64.AsString()))
                     } catch (Exception e) {
-                        this.exportLines.Add(e.message)
+                        this.exportLines.Add(e.Message)
                     }
                 } else {
                     var items = root.Get("items")

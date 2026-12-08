@@ -9,8 +9,8 @@ class U {
   public static int Shrink() { G.items = [new X(7)]; return 1 }
   public static int UseArr(X a[], int b) { return a.length + b }
 }
-try { print(U.Use(G.obj, U.Replace())) } catch (DestroyedException e) { print("1 " + e.message) }
-try { print(U.UseLater(G.obj)) } catch (DestroyedException e) { print("2 " + e.message) }
-try { print(U.UseArr(G.items, U.Shrink())) } catch (DestroyedException e) { print("3 " + e.message) }
+try { print(U.Use(G.obj, U.Replace())) } catch (DestroyedException e) { print("1 " + e.Message) }
+try { print(U.UseLater(G.obj)) } catch (DestroyedException e) { print("2 " + e.Message) }
+try { print(U.UseArr(G.items, U.Shrink())) } catch (DestroyedException e) { print("3 " + e.Message) }
 print(G.obj.v + " " + G.items.length)
 //# name: Besitz: geliehenes Objekt oder Array als Argument - die Quelle wird ersetzt

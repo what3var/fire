@@ -7,11 +7,11 @@ class Q {
 }
 var q = new Q()
 q.Keep(new P(1))
-try { print(q.loose[0]) } catch (Exception e) { print("E0 " + e.message) }
-try { print(q.kept[0]) } catch (Exception e) { print("E1 " + e.message) }
-try { print("" + q.kept[0]) } catch (Exception e) { print("E2 " + e.message) }
-try { string s = "x" + q.kept[0]; print(s) } catch (Exception e) { print("E3 " + e.message) }
-try { print($"v={q.kept[0]}") } catch (Exception e) { print("E4 " + e.message) }
+try { print(q.loose[0]) } catch (Exception e) { print("E0 " + e.Message) }
+try { print(q.kept[0]) } catch (Exception e) { print("E1 " + e.Message) }
+try { print("" + q.kept[0]) } catch (Exception e) { print("E2 " + e.Message) }
+try { string s = "x" + q.kept[0]; print(s) } catch (Exception e) { print("E3 " + e.Message) }
+try { print($"v={q.kept[0]}") } catch (Exception e) { print("E4 " + e.Message) }
 var live = new P(5)
 print(live)
 //# name: print eines zerstoerten Objekts ohne ToString() (DECISIONS D9): die DestroyedException; ein lebendes zeigt <object P>

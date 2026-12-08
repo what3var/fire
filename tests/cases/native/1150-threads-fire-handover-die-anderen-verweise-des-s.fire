@@ -32,19 +32,19 @@ fire handover c handover b {
 }
 while (step < 1) { sync globals }
 print("undefined: " + (c == undefined) + " " + (b == undefined))
-try { print(keepRes.id) } catch (DestroyedException e) { print("field: " + e.message) }
-try { keepRes.id = 3 } catch (DestroyedException e) { print("set: " + e.message) }
-try { print(keepRes.Twice()) } catch (DestroyedException e) { print("call: " + e.message) }
-try { print(other.v) } catch (DestroyedException e) { print("reached: " + e.message) }
-try { print(keepItems[0].v) } catch (DestroyedException e) { print("element: " + e.message) }
-try { keepItems[0] = undefined } catch (DestroyedException e) { print("element set: " + e.message) }
-try { print(keepItems.Length) } catch (DestroyedException e) { print("length: " + e.message) }
-try { print(keepC is of Conn) } catch (DestroyedException e) { print("is of: " + e.message) }
+try { print(keepRes.id) } catch (DestroyedException e) { print("field: " + e.Message) }
+try { keepRes.id = 3 } catch (DestroyedException e) { print("set: " + e.Message) }
+try { print(keepRes.Twice()) } catch (DestroyedException e) { print("call: " + e.Message) }
+try { print(other.v) } catch (DestroyedException e) { print("reached: " + e.Message) }
+try { print(keepItems[0].v) } catch (DestroyedException e) { print("element: " + e.Message) }
+try { keepItems[0] = undefined } catch (DestroyedException e) { print("element set: " + e.Message) }
+try { print(keepItems.Length) } catch (DestroyedException e) { print("length: " + e.Message) }
+try { print(keepC is of Conn) } catch (DestroyedException e) { print("is of: " + e.Message) }
 print("is of class: " + (keepC is of class) + ", compare: " + (keepRes == keepRes) + " " + (keepRes == undefined) + " " + (keepC != undefined))
 print("a stays: " + a.id + ", the same object: " + (other == back) + " " + (back == other) + " " + (back != other) + ", the thread's reference works: " + back.v)
 step = 2
 while (released < 2) { sync globals }
-try { print(keepRes.id) } catch (DestroyedException e) { print("after the thread: " + e.message) }
+try { print(keepRes.id) } catch (DestroyedException e) { print("after the thread: " + e.Message) }
 fire {
     var own = new Res(8)
     var alias = own
@@ -52,7 +52,7 @@ fire {
         while (step < 3) { Sleep(1ms) }
         print("inner " + own.id)
     }
-    try { print(alias.id) } catch (DestroyedException e) { print("in a thread: " + e.message) }
+    try { print(alias.id) } catch (DestroyedException e) { print("in a thread: " + e.Message) }
     sync global { step = 3 }
 }
 while (released < 3) { sync globals }

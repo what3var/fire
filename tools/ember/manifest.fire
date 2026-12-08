@@ -501,11 +501,11 @@ class PackageManifest {
         JsonNode root = undefined
         try {
             root = JsonReader.Parse(json)
-        } catch (JsonException e) { throw new PackageException("The package description is not valid JSON: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The package description is not valid JSON: " + e.Message) }
         if (root.kind == JsonKind.Null) { throw new PackageException("The package description is empty.") }
         try {
             return PackageManifest.FromNode(root)
-        } catch (JsonException e) { throw new PackageException("The package description is not valid JSON: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The package description is not valid JSON: " + e.Message) }
     }
 
     static PackageManifest FromNode(JsonNode v) {
@@ -538,7 +538,7 @@ class PackageManifest {
         string text = undefined
         try {
             text = IO.File.ReadAllText(path)
-        } catch (IO.IOException e) { throw new PackageException("Cannot read '" + path + "': " + e.message) }
+        } catch (IO.IOException e) { throw new PackageException("Cannot read '" + path + "': " + e.Message) }
         return PackageManifest.Parse(text)
     }
 

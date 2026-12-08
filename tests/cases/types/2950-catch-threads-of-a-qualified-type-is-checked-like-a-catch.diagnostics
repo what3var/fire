@@ -1,0 +1,4 @@
+error TC049: Class 'Shop.Fake' implements 'Shop.IRetry' (an IException) but does not derive from Exception - only an Exception can be thrown: derive it from Exception ('class Fake : Exception, Shop.IRetry') (line 9)
+error TC040: A catch of 'Shop.Plain' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown (line 16)
+error TC040: A catch of 'Shop.IReport' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown - interface 'Shop.IReport' does not derive from IException: declare it 'interface IReport : IException', or catch its exception class (line 17)
+error TC008: 'Shop.Refused' has no field, property or method 'Mesage' (line 18)

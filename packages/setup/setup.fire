@@ -10,7 +10,7 @@
 namespace Setup {
     /// <summary>An error of the setup: a plan that cannot run, a stamp that is not one.</summary>
     class SetupException : Exception {
-        construct(string message) { this.message = message }
+        construct(string message) { this.Message = message }
     }
 
     /// <summary>The version, the modification time and the creation time of a program file. The first-start assistant keeps `ToString()` in the settings

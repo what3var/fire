@@ -1,6 +1,6 @@
 #import "x86"
 print(X86.Mode() + " " + X86.CanSwitch() + " " + X86.CanLongMode())
-try { X86.EnableA20() } catch (X86Exception e) { print("a20: " + e.message) }
+try { X86.EnableA20() } catch (X86Exception e) { print("a20: " + e.Message) }
 byte code[] = new byte[1]
 code[0] = 195
 try { X86.RunProtected(code, new X86Registers(1)) } catch (X86Exception e) { print("run") }

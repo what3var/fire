@@ -26,7 +26,7 @@ a.Limit = 5
 print(Use.Show(a))
 print(a.d)
 IGauge s = new Strict()
-try { print(Use.Show(s)) } catch (ArgumentException e) { print("caught: " + e.message) }
+try { print(Use.Show(s)) } catch (ArgumentException e) { print("caught: " + e.Message) }
 s.Delay = 20ms
 print(s.Delay + " " + s.Label)
 IGauge none = undefined

@@ -260,7 +260,7 @@ namespace SparkData {
                 replace this.model = SparkData.DataModel.Parse(text)
             } catch (Exception e) {
                 if (this.model == undefined) { replace this.model = new SparkData.DataModel() }
-                this.broken = e.message
+                this.broken = e.Message
             }
             if (this.diagram >= this.model.Diagrams.Count) { this.diagram = 0 }
             this.loading = true
@@ -320,7 +320,7 @@ namespace SparkData {
                 replace this.model = SparkData.DataModel.Parse(t)
                 this.broken = ""
             } catch (Exception e) {
-                this.broken = e.message
+                this.broken = e.Message
             }
             if (this.diagram >= this.model.Diagrams.Count) { this.diagram = 0 }
             this.version = this.version + 1
@@ -613,7 +613,7 @@ namespace SparkData {
                     this.Before()
                     this.Restore(output)
                 } catch (Exception e) {
-                    error = e.message
+                    error = e.Message
                 }
             }
             this.DatabaseDone(error == "" ? SparkData.DataModelEditor.T("db.imported") : "", error)

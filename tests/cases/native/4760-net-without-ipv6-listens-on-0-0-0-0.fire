@@ -24,7 +24,7 @@ try {
     var server = new Http.Server("", 0)
     print("http " + (server.Port > 0))
     server.Close()
-} catch (Net.NetException e) { print("error " + e.message) }
+} catch (Net.NetException e) { print("error " + e.Message) }
 setenv("FIRE_NET_NO_IPV6", "0", 1)
 //# note: an empty host without IPv6 (a container): FIRE_NET_NO_IPV6=1, set by the program through the C library of Linux so the natives see it too
 //# needs: linux

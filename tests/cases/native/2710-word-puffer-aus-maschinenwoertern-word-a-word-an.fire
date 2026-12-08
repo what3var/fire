@@ -21,11 +21,11 @@ var plain = [10, 20]
 a = plain
 a[0] = 11
 print(a + " " + plain[0] + " " + a[0])
-try { a[0] = "s" } catch (ArgumentException e) { print("A: " + e.message) }
-try { a[0] = 2.5 } catch (ArgumentException e) { print("A: " + e.message) }
-try { word bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.message) }
-try { WRef.Set(a[0], 5) } catch (ArgumentException e) { print("A: " + e.message) }
-try { print(a[5]) } catch (IndexOutOfBoundsException e) { print("I: " + e.message) }
+try { a[0] = "s" } catch (ArgumentException e) { print("A: " + e.Message) }
+try { a[0] = 2.5 } catch (ArgumentException e) { print("A: " + e.Message) }
+try { word bad[] = [1, "z"] } catch (ArgumentException e) { print("A: " + e.Message) }
+try { WRef.Set(a[0], 5) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { print(a[5]) } catch (IndexOutOfBoundsException e) { print("I: " + e.Message) }
 word u[] = [undefined, 7]
 print(u[0] + " " + u[1])
 class WRef { public static undefined Set(ref int x, int v) { x = v } }
@@ -41,7 +41,7 @@ print(h.data + " " + h.data[2] + " " + h.more[1] + " " + Holder.table.length)
 word m[2][3]
 m[1][2] = 6
 print(m[1] + " " + m[1][2] + " " + m.length)
-try { Hash.Crc32.HexOf(h.more) } catch (ArgumentException e) { print("A: " + e.message) }
+try { Hash.Crc32.HexOf(h.more) } catch (ArgumentException e) { print("A: " + e.Message) }
 print(Json.Serialize(h))
 var back = Json.Deserialize<Holder>("{\"data\":[1,18446744073709551615,3],\"more\":[9]}")
 print(back.data + " " + back.data[1] + " " + back.more[0])
@@ -54,5 +54,5 @@ var arr = [5, 6]
 arr[1!word] = 7
 print(tot + " " + z[1!word] + " " + arr[1!word] + " " + "abc"[2!word])
 var ms = new IO.MemoryStream([1, 2])
-try { ms.Read(n, 0, 1) } catch (ArgumentException e) { print("A: " + e.message) }
+try { ms.Read(n, 0, 1) } catch (ArgumentException e) { print("A: " + e.Message) }
 //# name: Word: Puffer aus Maschinenwoertern (word a[] = [..], word a[n], new word[n], Felder, static, mehrdimensional, Index, length, foreach, copy, ++, Json, an Natives abgelehnt)

@@ -14,5 +14,5 @@ print(a.perm + " " + (a.perm is of Perm) + " " + a.colors[0] + " " + a.colors[1]
 var back = Json.Deserialize<Box>(Json.Serialize(new Box()))
 print(back.color)
 print(Json.Deserialize<Color>("1") + " " + Json.Deserialize<Color>("\"Blue\""))
-try { Json.Deserialize<Box>("{\"color\":\"Pink\"}") } catch (JsonException e) { print(e.message) }
+try { Json.Deserialize<Box>("{\"color\":\"Pink\"}") } catch (JsonException e) { print(e.Message) }
 //# name: JSON: Enums als Name, Zahl, Flags, in Arrays, als Wurzel; unbekannter Name ist JsonException

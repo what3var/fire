@@ -17,16 +17,16 @@ try {
     lambda<string> h = gone.OnClick
     print("not reached")
 } catch (DestroyedException e) {
-    print("reference: " + e.message)
+    print("reference: " + e.Message)
 }
-try { gone.OnClick("x") } catch (DestroyedException e) { print("call:      " + e.message) }
+try { gone.OnClick("x") } catch (DestroyedException e) { print("call:      " + e.Message) }
 try {
     int lambda<int> t = gone.Twice
     print("not reached")
 } catch (DestroyedException e) {
-    print("static:    " + e.message)
+    print("static:    " + e.Message)
 }
-try { early("y") } catch (DestroyedException e) { print("early:     " + e.message) }
+try { early("y") } catch (DestroyedException e) { print("early:     " + e.Message) }
 var holder = new Holder()
 holder.window = new Window("inner")
 delete holder.window
@@ -34,7 +34,7 @@ try {
     lambda<string> h = holder.window.OnClick
     print("not reached")
 } catch (DestroyedException e) {
-    print("field:     " + e.message)
+    print("field:     " + e.Message)
 }
 holder.window = new Window("new")
 lambda<string> ok = holder.window.OnClick

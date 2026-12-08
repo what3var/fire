@@ -391,7 +391,7 @@ class DebugTests {
     // catch; an uncaught one stops as unhandled, resume makes the throw undefined
     static undefined Thrown(string engine) {
         var dir = FakeServe.Folder()
-        var file = DebugTests.Write(dir, "throws.fire", "try {\n    throw new ArgumentException(\"caught one\")\n} catch (ArgumentException e) {\n    print(\"caught \" + e.message)\n}\nthrow new Exception(\"not caught\")\nprint(\"after\")\n")
+        var file = DebugTests.Write(dir, "throws.fire", "try {\n    throw new ArgumentException(\"caught one\")\n} catch (ArgumentException e) {\n    print(\"caught \" + e.Message)\n}\nthrow new Exception(\"not caught\")\nprint(\"after\")\n")
         var run = new Spark.Services.DebugRun()
         run.Engine = engine
         var got = new Got()

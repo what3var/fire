@@ -733,7 +733,7 @@ namespace SparkMarkup {
             try {
                 this.design.Start()
             } catch (Exception e) {
-                this.Note(I18n.Format("spark.markup", "design.failed", "reason", e.message))
+                this.Note(I18n.Format("spark.markup", "design.failed", "reason", e.Message))
             }
         }
 

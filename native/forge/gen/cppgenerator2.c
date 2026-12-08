@@ -1905,7 +1905,13 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
     }
     m = FG_FIND(cls->rc, "ToString", 0).proto;
     toString = m && m->paramCount == 0 ? ((FgFunc*)fcDictGet(g->funcByProto, m))->name : "NULL";
-    if ((g->usesExceptions || fgIsExceptionClass(cls->rc)) && (i = fgFieldIndexOf(g, cls->rc, "message")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); message = slot; }
+    /* (the slot of the message: the protected field `message` behind the property `Message` of Exception - SPEC 7.1 -; a program's own class
+     * Exception may hold it in an auto-property `Message` or a field `Message` instead - as vmDescribeClass) */
+    if ((g->usesExceptions || fgIsExceptionClass(cls->rc))
+        && ((i = fgFieldIndexOf(g, cls->rc, "message")) >= 0 || (i = fgFieldIndexOf(g, cls->rc, "_AutoMessage")) >= 0 || (i = fgFieldIndexOf(g, cls->rc, "Message")) >= 0)) {
+        FieldPlace(g, cls->rc, i, &slot, &half);
+        message = slot;
+    }
     if (g->needsTimeObj && (i = fgFieldIndexOf(g, cls->rc, "ticks")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); ticks = slot; }
     if (g->usesExceptions && excTypes) {
         FcList* ids = fcListNew(g->c);

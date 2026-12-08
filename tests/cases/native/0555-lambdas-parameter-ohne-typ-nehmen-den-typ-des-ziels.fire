@@ -55,14 +55,14 @@ print(fs[0](num) + " " + fs[1](num))
 // int and float
 int lambda<int> i1 = x => x * 2
 int lambda<int> i2 = (int x) => x * 2
-try { print("i1 " + i1(text)) } catch (ArgumentException e) { print("i1 " + e.message) }
-try { print("i2 " + i2(text)) } catch (ArgumentException e) { print("i2 " + e.message) }
-try { print("i1 " + i1(fl)) } catch (ArgumentException e) { print("i1 " + e.message) }
-try { print("i2 " + i2(fl)) } catch (ArgumentException e) { print("i2 " + e.message) }
+try { print("i1 " + i1(text)) } catch (ArgumentException e) { print("i1 " + e.Message) }
+try { print("i2 " + i2(text)) } catch (ArgumentException e) { print("i2 " + e.Message) }
+try { print("i1 " + i1(fl)) } catch (ArgumentException e) { print("i1 " + e.Message) }
+try { print("i2 " + i2(fl)) } catch (ArgumentException e) { print("i2 " + e.Message) }
 float lambda<float> f1 = x => x / 2
 float lambda<float> f2 = (float x) => x / 2
-try { print("f1 " + f1(text)) } catch (ArgumentException e) { print("f1 " + e.message) }
-try { print("f2 " + f2(text)) } catch (ArgumentException e) { print("f2 " + e.message) }
+try { print("f1 " + f1(text)) } catch (ArgumentException e) { print("f1 " + e.Message) }
+try { print("f2 " + f2(text)) } catch (ArgumentException e) { print("f2 " + e.Message) }
 print("f1 " + f1(one) + " f2 " + f2(one))
 int lambda<byte> b1 = b => b
 int lambda<byte> b2 = (byte b) => b
@@ -70,8 +70,8 @@ print(b1(big) + " " + b2(big))
 // bool and char
 string lambda<bool> o1 = o => "" + o
 string lambda<bool> o2 = (bool o) => "" + o
-try { print(o1(one)) } catch (ArgumentException e) { print("o1 " + e.message) }
-try { print(o2(one)) } catch (ArgumentException e) { print("o2 " + e.message) }
+try { print(o1(one)) } catch (ArgumentException e) { print("o1 " + e.Message) }
+try { print(o2(one)) } catch (ArgumentException e) { print("o2 " + e.Message) }
 string lambda<char> c1 = c => "" + c
 string lambda<char> c2 = (char c) => "" + c
 print(c1(letter) + c2(letter))
@@ -79,35 +79,35 @@ print(c1(letter) + c2(letter))
 string lambda<Animal> a1 = a => a.name
 string lambda<Animal> a2 = (Animal a) => a.name
 print(a1(new Animal("Rex")) + " " + a2(new Animal("Rex")))
-try { print(a1(rock)) } catch (ArgumentException e) { print("a1 " + e.message) }
-try { print(a2(rock)) } catch (ArgumentException e) { print("a2 " + e.message) }
+try { print(a1(rock)) } catch (ArgumentException e) { print("a1 " + e.Message) }
+try { print(a2(rock)) } catch (ArgumentException e) { print("a2 " + e.Message) }
 float lambda<IShape> s1 = s => s.Area()
 float lambda<IShape> s2 = (IShape s) => s.Area()
 print(s1(sq) + " " + s2(sq))
-try { print(s1(text)) } catch (ArgumentException e) { print("s1 " + e.message) }
-try { print(s2(text)) } catch (ArgumentException e) { print("s2 " + e.message) }
+try { print(s1(text)) } catch (ArgumentException e) { print("s1 " + e.Message) }
+try { print(s2(text)) } catch (ArgumentException e) { print("s2 " + e.Message) }
 string lambda<Color> e1 = c => "" + c
 string lambda<Color> e2 = (Color c) => "" + c
-try { print(e1(one)) } catch (ArgumentException e) { print("e1 " + e.message) }
-try { print(e2(one)) } catch (ArgumentException e) { print("e2 " + e.message) }
+try { print(e1(one)) } catch (ArgumentException e) { print("e1 " + e.Message) }
+try { print(e2(one)) } catch (ArgumentException e) { print("e2 " + e.Message) }
 // units: an int of the signature is unitless, a type argument brings its unit
-try { print(i1(metres)) } catch (UnitMismatchException e) { print("i1 " + e.message) }
-try { print(i2(metres)) } catch (UnitMismatchException e) { print("i2 " + e.message) }
+try { print(i1(metres)) } catch (UnitMismatchException e) { print("i1 " + e.Message) }
+try { print(i2(metres)) } catch (UnitMismatchException e) { print("i2 " + e.Message) }
 new Box<float : cm>().Each(x => print(x), metres)
 new Box<float : cm>().Each((float : cm x) => print(x), metres)
 new Box<int : any>().Each(x => print(x), metres)
 new Box<int : any>().Each((int : any x) => print(x), metres)
 new Box<float : any m>().Each(x => print(x), metres)
 new Box<float : any m>().Each((float : any m x) => print(x), metres)
-try { new Box<int>().Each(x => print(x), metres) } catch (UnitMismatchException e) { print("box " + e.message) }
-try { new Box<int>().Each((int x) => print(x), metres) } catch (UnitMismatchException e) { print("box " + e.message) }
+try { new Box<int>().Each(x => print(x), metres) } catch (UnitMismatchException e) { print("box " + e.Message) }
+try { new Box<int>().Each((int x) => print(x), metres) } catch (UnitMismatchException e) { print("box " + e.Message) }
 // type arguments: of a class, of a generic method
 new Box<string>().Each(x => print(x.length), num)
 new Box<string>().Each((string x) => print(x.length), num)
 Gen.Run("a", x => print(x.length), num)
 Gen.Run("a", (string x) => print(x.length), num)
-try { Gen.Run(5, x => print(x * 2), fl) } catch (ArgumentException e) { print("run " + e.message) }
-try { Gen.Run(5, (int x) => print(x * 2), fl) } catch (ArgumentException e) { print("run " + e.message) }
+try { Gen.Run(5, x => print(x * 2), fl) } catch (ArgumentException e) { print("run " + e.Message) }
+try { Gen.Run(5, (int x) => print(x * 2), fl) } catch (ArgumentException e) { print("run " + e.Message) }
 // two parameters, one of them typed
 int lambda<int, string> t1 = (a, b) => a + b.length
 int lambda<int, string> t2 = (int a, string b) => a + b.length

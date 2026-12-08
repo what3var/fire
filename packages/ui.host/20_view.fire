@@ -207,7 +207,7 @@ namespace UI.Host {
             if (!this.st.started && this.AutoStart && this.Program != "") {
                 try { this.Start() } catch (Exception e) {
                     this.st.started = true
-                    this.st.lastError = e.message
+                    this.st.lastError = e.Message
                 }
             }
             this.Pump()

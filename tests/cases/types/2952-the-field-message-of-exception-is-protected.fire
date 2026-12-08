@@ -1,0 +1,13 @@
+// Since December 2026 the message of an exception is the property `Message` (SPEC 7.1); the field `message` behind it is protected. A derived class
+// may still write it (`this.message = m`, as before); code outside the classes of exceptions that still uses the field - `e.message` - is TC012 (in
+// lax mode too; through `any` the run time refuses it: an AccessDeniedException). The property works everywhere.
+class Old : Exception {
+    construct(string m) { this.message = m }
+}
+class New : Exception {
+    construct(string m) { this.Message = m }
+}
+try { throw new New("x") } catch (e) { print(e.message); print(e.Message) }
+try { throw new Old("y") } catch (Old e) { e.message = "z"; print(e.Message) }
+//# modes: Release
+//# name: types: the field message of Exception is protected - e.message outside is TC012, e.Message is the member

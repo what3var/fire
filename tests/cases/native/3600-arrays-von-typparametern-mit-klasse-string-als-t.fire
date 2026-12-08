@@ -15,18 +15,18 @@ var dogs = new Bag<Dog>()
 var rex = new Dog("Rex")
 dogs.Put(rex)
 print(dogs.At(0).Say())
-try { dogs.Raw(cat) } catch (ArgumentException e) { print("E1 " + e.message) }
-try { dogs.Raw("text") } catch (ArgumentException e) { print("E2 " + e.message) }
+try { dogs.Raw(cat) } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { dogs.Raw("text") } catch (ArgumentException e) { print("E2 " + e.Message) }
 Animal zoo[] = [new Animal("Tier")]
-try { dogs.Take(zoo) } catch (ArgumentException e) { print("E3 " + e.message) }
-try { dogs.Take([1, 2]) } catch (ArgumentException e) { print("E4 " + e.message) }
+try { dogs.Take(zoo) } catch (ArgumentException e) { print("E3 " + e.Message) }
+try { dogs.Take([1, 2]) } catch (ArgumentException e) { print("E4 " + e.Message) }
 var bello = new Dog("Bello")
 any pack[] = [bello, undefined]
 dogs.Take(pack)
 print(dogs.At(0).Say() + " " + dogs.At(1))
 var names = new Bag<string>()
 names.Put("a")
-try { names.Raw(5) } catch (ArgumentException e) { print("E5 " + e.message) }
+try { names.Raw(5) } catch (ArgumentException e) { print("E5 " + e.Message) }
 var anything = new Bag<any>()
 anything.Raw(5); anything.Raw("x"); print(anything.At(0) + " " + anything.At(1))
 var l = new List<Dog>()
@@ -41,12 +41,12 @@ var la = new List<Animal>(); la.Add(new Dog("sub")); la.Add(new Animal("base"));
 // Lambdas
 lambda<int, int> fs[] = [func (int a, int b) => a + b, undefined]
 print(fs[0](1, 2) + " " + fs[1])
-try { fs[1] = func (int a) => a } catch (ArgumentException e) { print("E8 " + e.message) }
-try { fs[1] = 5 } catch (ArgumentException e) { print("E9 " + e.message) }
+try { fs[1] = func (int a) => a } catch (ArgumentException e) { print("E8 " + e.Message) }
+try { fs[1] = 5 } catch (ArgumentException e) { print("E9 " + e.Message) }
 fs[1] = func (int a, int b) => a * b
 print(fs[1](3, 4))
 lambda<int> one[2]
-try { fs = one } catch (ArgumentException e) { print("E10 " + e.message) }
+try { fs = one } catch (ArgumentException e) { print("E10 " + e.Message) }
 class Ops {
     public lambda<int> steps[]
     construct() { this.steps = [func (int x) => x + 1] }
@@ -56,11 +56,11 @@ class Ops {
     }
 }
 var ops = new Ops(); print(ops.Run(4))
-try { ops.steps = [func () => 1] } catch (ArgumentException e) { print("E11 " + e.message) }
+try { ops.steps = [func () => 1] } catch (ArgumentException e) { print("E11 " + e.Message) }
 class U { public static int Apply(lambda<int> gs[], int v) { return gs[0](v) } }
 print(U.Apply([func (int x) => x * 2], 21))
-try { U.Apply([func (int x, int y) => x], 1) } catch (ArgumentException e) { print("E12 " + e.message) }
-try { any two[2]; defined lambda<int> ds[] = two } catch (ArgumentException e) { print("E13 " + e.message) }
+try { U.Apply([func (int x, int y) => x], 1) } catch (ArgumentException e) { print("E12 " + e.Message) }
+try { any two[2]; defined lambda<int> ds[] = two } catch (ArgumentException e) { print("E13 " + e.Message) }
 defined lambda<int> ok[] = [func (int x) => x]
-try { ok[0] = undefined } catch (ArgumentException e) { print("E14 " + e.message) }
+try { ok[0] = undefined } catch (ArgumentException e) { print("E14 " + e.Message) }
 //# name: Arrays von Typparametern mit Klasse/string als Typargument und Arrays von Lambdas (ROADMAP 19): T items[] prueft die Elemente nach dem Typargument, lambda<int> fs[] nach der Parameterzahl, auch defined

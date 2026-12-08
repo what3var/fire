@@ -1,6 +1,5 @@
 class Oops : Exception {
-    public string message
-    construct(string m) { this.message = m }
+    construct(string m) { this.Message = m }
 }
 class Node {
     public string name
@@ -21,8 +20,8 @@ class Svc {
             this.log = this.log + tmp + ","
             return "ok " + tmp
         } catch (Oops o) {
-            this.log = this.log + "!" + o.message + ","
-            return "failed " + o.message
+            this.log = this.log + "!" + o.Message + ","
+            return "failed " + o.Message
         } finally {
             this.log = this.log + "f" + n + ","
         }
@@ -40,7 +39,7 @@ var total = 0
 try {
     total = s.Parse("a") + s.Parse("b") + 1
 } catch (Oops o) {
-    print("fix " + o.message)
+    print("fix " + o.Message)
     o.resume(100)
 }
 print("total " + total)

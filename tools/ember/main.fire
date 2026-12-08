@@ -48,7 +48,7 @@ class Ember {
             if (command != "create" && command != "blank" && command != "forge" && command != "index" && command != "cache" && command != "sources") { Standard.EnsureInstalled() }
             return Ember.Run(command, rest)
         } catch (PackageException e) {
-            Log.Error("ember: " + e.message)
+            Log.Error("ember: " + e.Message)
             return 1
         }
     }

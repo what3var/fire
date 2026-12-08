@@ -30,7 +30,7 @@ Counter.Fill(small, 250)
 print(small[0] + " " + small[3])
 print(Counter.Kind(undefined))
 print(Counter.Kind([1, 2, 3]))
-try { print(Counter.Kind("text")) } catch (ArgumentException e) { print("error: " + e.message) }
-try { print(Counter.CountBytes(undefined)) } catch (Exception e) { print("undefined: " + e.message) }
-try { print(Counter.SumInts([1, "x"])) } catch (ArgumentException e) { print("ints: " + e.message) }
+try { print(Counter.Kind("text")) } catch (ArgumentException e) { print("error: " + e.Message) }
+try { print(Counter.CountBytes(undefined)) } catch (Exception e) { print("undefined: " + e.Message) }
+try { print(Counter.SumInts([1, "x"])) } catch (ArgumentException e) { print("ints: " + e.Message) }
 //# name: Puffer und typisierte Arrays als Parameter und Feld: Elementzugriffe in Schleifen (schneller Weg), undefined, falsche Werte, Umwandlung eines Arrays

@@ -22,9 +22,9 @@ class N { public static string Of(string a, string b) { return a + b } }
 var d = new Dog("rex")
 print(d.Bark())
 print(Reflect.Call(d, "Bark", []))
-try { print(Reflect.Call(d, N.Of("Wa", "g"), [])) } catch (ReflectionException e) { print("call: " + e.message) }
+try { print(Reflect.Call(d, N.Of("Wa", "g"), [])) } catch (ReflectionException e) { print("call: " + e.Message) }
 print(Reflect.Call(d, N.Of("Si", "t"), []))
-try { any g = Reflect.New(N.Of("Gho", "st"), []); print("ghost " + g.b) } catch (ReflectionException e) { print("new: " + e.message) }
+try { any g = Reflect.New(N.Of("Gho", "st"), []); print("ghost " + g.b) } catch (ReflectionException e) { print("new: " + e.Message) }
 any k = Reflect.New(N.Of("Ke", "pt"), [])
 print("kept: " + Reflect.Call(k, N.Of("Hid", "den"), []))
 //# engine: native

@@ -6,7 +6,7 @@ print(30.0dBm:W + " " + 1.0W:dBm + " " + (20.0dBm + 1.0mW) + " " + 30.0mpg:lhkm)
 float v : dBm = 2mW
 print(v + " " + 20C * 2 + " " + 20.0C * 2s + " " + 20.0C:unitless)
 print(2.0dBx:mW)
-try { print(9.0dBx:mW) } catch (ArgumentException e) { print("caught: " + e.message) }
+try { print(9.0dBx:mW) } catch (ArgumentException e) { print("caught: " + e.Message) }
 unit Kelvin: K
 unit Celsius: C { coerce K => value + 273.15 }
 unit Fahrenheit: F { coerce C => (value - 32) * 5 / 9 }

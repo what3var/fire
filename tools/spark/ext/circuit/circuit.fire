@@ -260,7 +260,7 @@ namespace SparkCircuit {
             try {
                 this.schematic.Schematic.Load(text)
             } catch (Exception e) {
-                this.broken = e.message
+                this.broken = e.Message
             }
             this.schematic.readOnly = this.broken != "" || this.document.ReadOnly
             this.keptText = text

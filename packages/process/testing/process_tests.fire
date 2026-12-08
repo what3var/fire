@@ -311,7 +311,7 @@ class ProcessTests {
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
             Testing.Assert.AreEqual(ProcessCodes.ElevationDenied, e.code)
-            Testing.Assert.IsTrue(e.message.Contains("Not authorized."))
+            Testing.Assert.IsTrue(e.Message.Contains("Not authorized."))
         }
         Environment.Set("PATH", old)
         ProcessTests.RemoveTools(dir)
