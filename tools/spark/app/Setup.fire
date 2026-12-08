@@ -80,6 +80,10 @@ namespace SparkApp {
             t.Add(new ProjectSetting("toolchain", "native", "text"))
             t.Add(new ProjectSetting("linkage", "native", "choice", "|source|static|shared|plugin"))
             t.Add(new ProjectSetting("optimize", "native", "choice", "|speed|size"))
+            // the check of the stack at the entry of every function of a native build (docs/tools/projects.md, settings); empty: auto
+            var guard = new ProjectSetting("stackGuard", "native", "choice", "|on|off")
+            guard.EmptyText = "stackGuardAuto"
+            t.Add(guard)
             t.Add(new ProjectSetting("port", "native", "text"))
             t.Add(new ProjectSetting("baud", "native", "int"))
             t.Add(new ProjectSetting("subsystem", "run", "choice", "|console|gui"))

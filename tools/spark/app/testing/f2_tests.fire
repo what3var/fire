@@ -476,6 +476,53 @@ class F2Tests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "Project > Properties: stackGuard on the Native page - auto (the empty choice: taken out of the file, an explicit \"auto\" too), on or off, read and written back in place"]
+    undefined ProjectStackGuard() {
+        var w = SparkShots.Make("project-stack-guard")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-stackguard")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        var proj = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\",\n  \"entry\": \"main.fire\",\n  \"settings\": {\n    \"mode\": \"performance\",\n    \"stackGuard\": \"on\" // deep recursion\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        w.explorer.Open(proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog
+        var guard = d.Setting("stackGuard")
+        Testing.Assert.AreEqual("native", guard.Page)
+        Testing.Assert.AreEqual("stackGuardAuto", guard.EmptyText)
+        Testing.Assert.AreEqual(",on,off", ",".Join(guard.Choices))
+        Testing.Assert.AreEqual(1, guard.choice.SelectedIndex)
+        // off: written in place, the comment stays
+        guard.choice.SelectedIndex = 2
+        d.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"stackGuard\": \"off\" // deep recursion"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"performance\""), text)
+        // auto: the setting goes out of the file
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog
+        Testing.Assert.AreEqual(2, e.Setting("stackGuard").choice.SelectedIndex)
+        e.Setting("stackGuard").choice.SelectedIndex = 0
+        e.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsFalse(Fixture.Has(text, "stackGuard"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"performance\""), text)
+        // an explicit "auto" reads as the empty choice and goes out of the file as well
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\",\n  \"entry\": \"main.fire\",\n  \"settings\": { \"stackGuard\": \"auto\" }\n}\n")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog f = w.OpenDialog
+        Testing.Assert.AreEqual(0, f.Setting("stackGuard").choice.SelectedIndex)
+        f.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsFalse(Fixture.Has(text, "stackGuard"), text)
+        // the texts (the six languages have the same keys: ExtTests.TextsComplete)
+        Testing.Assert.IsTrue(I18n.Has("spark", "project.stackGuardAuto") && I18n.Has("spark", "project.key.stackGuard"))
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "Run with Profiler: the program runs under the debugger and counts its lines; the Profile panel shows the lines of its file by their time"]
     undefined Profile() {
         var w = SparkShots.Make("profile")
