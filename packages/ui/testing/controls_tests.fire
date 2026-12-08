@@ -1013,6 +1013,30 @@ class TitleBarTests {
         Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)) == UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.faceHover, 0)))
     }
 
+    [Test "an element destroyed while the root remembers it (under the pointer, without Forget) is forgotten: clearing another panel and the next event do not touch it (spark: the title bar's tools made anew after a choice in a selector - DestroyedException in Root.Holds)"]
+    undefined DestroyedRememberedElementIsForgotten() {
+        var root = Shots.Root(200, 100)
+        var outer = new UI.StackPanel(0, 0, 200, 100)
+        var first = new UI.StackPanel(0, 0, 200, 40)
+        var b = new UI.Button("Gone", 0, 0, 100, 30)
+        first.Add(b)
+        outer.Add(first)
+        var second = new UI.StackPanel(0, 0, 200, 40)
+        second.Add(new UI.Button("Other", 0, 0, 100, 30))
+        outer.Add(second)
+        root.Add(outer)
+        root.Draw()
+        root.Dispatch([9, 10, 10])
+        Testing.Assert.IsTrue(root.hoverElement == b)
+        // destroyed behind the root's back
+        first.children.RemoveAt(0)
+        delete b
+        second.Clear()
+        Testing.Assert.IsTrue(root.hoverElement == undefined)
+        root.Dispatch([9, 12, 12])
+        root.Draw()
+    }
+
     [Test "a button with a face of its own (Background: a flat button in a title bar, a tile) answers the pointer too - lighter on a dark face, darker on a light one, more while pressed"]
     undefined ButtonWithItsOwnFaceHovers() {
         var root = Shots.Root(200, 60)

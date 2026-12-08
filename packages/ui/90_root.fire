@@ -880,6 +880,7 @@ namespace UI {
         // the root remembers of it or of an element inside it (under the pointer, pressed, focused, dragged, its tool tip) is forgotten - else the next mouse
         // event would reach a destroyed element (a choice that makes its buttons anew in its own click).
         public undefined Forget(Element gone) {
+            this.ForgetDestroyed()
             if (gone == undefined) { return }
             if (this.Holds(this.hoverElement, gone)) { this.hoverElement = undefined }
             if (this.Holds(this.pressedElement, gone)) { this.pressedElement = undefined }
@@ -895,6 +896,28 @@ namespace UI {
                 k = k - 1
             }
             if (this.Holds(this.tipElement, gone)) {
+                this.tipElement = undefined
+                this.HideToolTip()
+            }
+        }
+
+        // What the root remembers and is destroyed by now (an element deleted while it was under the pointer, pressed or focused, without Forget - a
+        // destroyed object only answers `is alive`): forgotten, so neither Forget nor the next event touches it.
+        undefined ForgetDestroyed() {
+            if (!(this.hoverElement is alive)) { this.hoverElement = undefined }
+            if (!(this.pressedElement is alive)) { this.pressedElement = undefined }
+            if (!(this.focusElement is alive)) { this.focusElement = undefined }
+            if (!(this.dragFrom is alive)) { this.dragFrom = undefined }
+            if (!(this.dragSource is alive)) { this.dragSource = undefined }
+            if (!(this.dragTarget is alive)) { this.dragTarget = undefined }
+            if (!(this.hoverTarget is alive)) { this.hoverTarget = undefined }
+            if (!(this.touchPanner is alive)) { this.touchPanner = undefined }
+            var k = this.shortcutBars.Count - 1
+            while (k >= 0) {
+                if (!(this.shortcutBars[k] is alive)) { this.shortcutBars.RemoveAt(k) }
+                k = k - 1
+            }
+            if (this.tipElement != undefined && !(this.tipElement is alive)) {
                 this.tipElement = undefined
                 this.HideToolTip()
             }
@@ -917,7 +940,8 @@ namespace UI {
         // Is `e` the element `outer` or inside it? (not "Inside": that is the point test of the root)
         public bool Holds(Element e, Element outer) {
             var x = e
-            while (x != undefined) {
+            // (a destroyed element - or one whose panel is destroyed - is inside nothing any more)
+            while (x is alive) {
                 if (x == outer) { return true }
                 x = x.parent
             }
@@ -992,6 +1016,7 @@ namespace UI {
         // (only what has changed is painted) and call onTick. The manager then shows the frame.
         undefined Cycle() {
             this.cycles = this.cycles + 1
+            this.ForgetDestroyed()
             if (this.window != undefined) {
                 this.DispatchEvents()
                 if (this.window.IsClosed) { this.closed = true }
