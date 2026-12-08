@@ -32,10 +32,12 @@ try {
 ```
 
 - `throw value` needs an object of a class derived from `Exception`. Its constructor takes the message (`message`, default `""`). Only an exception
-  can be thrown: `throw x` where the type of `x` is known and is no exception (`throw new Dog()`, `throw "text"`, `throw 5`, a value of an interface type) is
-  the error `TC039`, also in lax mode. Through `any` the run time checks it: the `throw` then throws an `ArgumentException` instead ("throw on an
+  can be thrown: `throw x` where the type of `x` is known and is no exception (`throw new Dog()`, `throw "text"`, `throw 5`, a value of an interface that
+  does not derive from `IException` - see [Exception interfaces](#exception-interfaces-iexception)) is the error `TC039`, also in lax mode. Through `any` the run time checks it: the `throw` then throws an `ArgumentException` instead ("throw on an
   object of class 'Dog', which is no Exception - ..."), which can be caught like any other.
-- The `catch` blocks are checked in order. `catch (Type name)` catches that class and the classes derived from it; `catch (name)` catches everything.
+- The `catch` blocks are checked in order. `catch (Type name)` catches that class and the classes derived from it (or, for an interface derived from
+  `IException`, the classes that implement it); `catch (name)` catches everything. A `catch` of a known type that is no exception (`catch (Dog e)`, an
+  interface that does not derive from `IException`) would never catch anything: the error `TC039`.
   Since only exceptions are thrown, the `e` of `catch (e)` is an `Exception`: `e.message` is checked, `e.Mesage` is the error `TC008`. A member of a
   derived class needs a typed `catch` (`catch (NotFound e) { e.key }`) or a cast (`(e!NotFound).key`).
 - `finally` runs **always** when the `try` is left: normally, after a `catch`, when an exception passes on, on `return`, `break`, `continue`, `leave`
@@ -45,6 +47,38 @@ try {
   [stack trace](#stack-traces) - the same text for the VM in C# and the VM in C, for the exceptions of the runtime (`UnitMismatchException`,
   `IndexOutOfBoundsException`, `ArgumentException`, `DestroyedException`, `DivideByZeroException`, ...), for own classes and for an exception of a
   thread that no `catch threads` handles. (A native build writes the first line; its traces follow, docs/spec/STACKTRACE.md.)
+
+## Exception interfaces: `IException`
+
+`Exception` implements the interface `IException` of the prelude: `message`, `StackTrace`, `Frames` - and `resume`, built in as on `Exception`. An
+interface of exceptions derives from it; such an interface can be thrown and caught like an exception class:
+
+```fire
+interface INotFound : IException { string key { get; } }
+
+class FileMissing : Exception, INotFound {
+    string path
+    construct(string path) : base("missing: " + path) { this.path = path }
+    public string key { get { return this.path } }
+}
+
+class Files {
+    public static INotFound Missing(string path) { return new FileMissing(path) }
+}
+
+try {
+    throw Files.Missing("a.txt")
+} catch (INotFound e) {
+    print(e.message + " / " + e.key)     // missing: a.txt / a.txt
+}
+```
+
+- A class that implements `IException` - directly or through an interface derived from it - must derive from `Exception` (`TC039` otherwise). So
+  everything that is thrown is an `Exception`, and the `e` of an untyped `catch (e)` stays an `Exception` with all of its members.
+- An interface that does not derive from `IException` cannot be thrown or caught, whatever object it holds (`TC039`): derive it from `IException`, or
+  cast the value to its exception class (`throw x!MyError`).
+- `catch (IException e)` catches every exception, like `catch (Exception e)`; the VM and a native build match a `catch` - also `catch threads(...)` -
+  by the interface.
 
 ## `finally` and `return`
 
@@ -123,9 +157,9 @@ try {
 ```
 
 `e.resume()` without a value gives `undefined`. For a `throw` statement the value is ignored and the program goes on with the next statement.
-Exceptions are objects: a handler can store `e` or pass it to another method that calls `resume` later. `resume` is a method of `Exception`:
-calling it on a value whose type is known and is no exception (`new Dog().resume()`, `"text".resume()`) is the error `TC008`; through `any` it
-is looked up at run time (`catch (e)` without a type is an `Exception`, so `e.resume(...)` is fine there).
+Exceptions are objects: a handler can store `e` or pass it to another method that calls `resume` later. `resume` is a method of `Exception` (and of
+every `IException`): calling it on a value whose type is known and is no exception (`new Dog().resume()`, `"text".resume()`) is the error `TC008`;
+through `any` it is looked up at run time (`catch (e)` without a type is an `Exception`, so `e.resume(...)` is fine there).
 
 ## Errors of the runtime
 
@@ -282,7 +316,8 @@ With `resume` nothing is left, so nothing is destroyed. See [Ownership](13-owner
 ## Exceptions in threads
 
 An exception that is not caught in a `fire` thread ends that thread and is delivered to the main program. There, `catch threads(Type e) { ... }`
-catches it; without such a handler the program stops - its trace ends with the line of the thread (`in thread 'Fire #1', started at main.fire:2`). See
+catches it (by its class, or an interface derived from `IException`), `catch threads(e) { ... }` - a name without a type, `e` is an `Exception` as in
+`catch (e)` - and `catch threads() { ... }` catch every one; without such a handler the program stops - its trace ends with the line of the thread (`in thread 'Fire #1', started at main.fire:2`). See
 [Threads and actors](15-threads-and-actors.md#errors-in-threads).
 
 ## Exceptions in callbacks

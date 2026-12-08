@@ -369,7 +369,11 @@ static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName) {
             if (fcDictHas(t->classes, n)) next = n;
         }
         if (next == NULL) {
-            for (k = 0; k < decl->baseRefs->count; k++) if (!fcDictHas(t->classes, PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName))) allKnown = false;
+            /* (a base that is an interface is known: a class whose bases are interfaces derives from no other class - `class Foo : IReport` is no Exception) */
+            for (k = 0; k < decl->baseRefs->count; k++) {
+                FcTypeRef* b = (FcTypeRef*)decl->baseRefs->items[k];
+                if (!fcDictHas(t->classes, PlainName(t, b->baseName)) && !IsInterface(t, NameOf(t, b))) allKnown = false;
+            }
             return !allKnown;
         }
         derived = next;

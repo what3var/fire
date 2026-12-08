@@ -339,7 +339,8 @@ static void vmRegisterCatch(Vm* vm, VmProto* p, bool threads, const char* typeNa
         int32_t type = -1;
         if (typeName && typeName != vmName(vm->prog, "Exception")) {
             VmClass* c = vmClassNamed(vm->prog, typeName);
-            type = c ? (int32_t)c->id + 1 : 0x7FFFFFFF;
+            int32_t k = c ? -1 : vmIfaceFind(vm, typeName);   /* (`catch threads (IBoom e)`: an interface derived from IException, as vmResolveHandler) */
+            type = c ? (int32_t)c->id + 1 : k >= 0 ? VM_IFACE_TYPE + k : 0x7FFFFFFF;
         }
         registerThreadsCatch(type, g_vmCatchFns[g_vmCatchCount++]);
     }

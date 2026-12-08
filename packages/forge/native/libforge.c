@@ -7481,9 +7481,12 @@ static FcStmt* ParseGlobalHandlerDecl(FcParser* p) {
     Expect(p, TT_LParen, "Expected '(' after 'catch threads'");
     if (!Check(p, TT_RParen)) {
         const char* typeName = Expect(p, TT_Identifier, "Expected a type name in 'catch threads(...)'")->lexeme;
-        typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
-        typeRef->namespaces = CurrentNamespaces(p);
-        varName = Expect(p, TT_Identifier, "Expected a parameter name in 'catch threads(...)'")->lexeme;
+        if (Check(p, TT_RParen)) varName = typeName;   /* (`catch threads(e)`: untyped, catches every exception - `e` is an Exception, SPEC 7.3) */
+        else {
+            typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
+            typeRef->namespaces = CurrentNamespaces(p);
+            varName = Expect(p, TT_Identifier, "Expected a parameter name in 'catch threads(...)'")->lexeme;
+        }
     }
     Expect(p, TT_RParen, "Expected ')' after 'catch threads(...)'");
     return (FcStmt*)FC_NEW(C_, FcCatchThreadsDecl, .h = {SK_CatchThreadsDecl, p->sourceIndex, line}, .typeRef = typeRef, .varName = varName, .body = ParseBlock(p));
@@ -10560,6 +10563,9 @@ static void ValidateImplementsInterface(FcResolver* r, FcClassDecl* cd, FcInterf
             }
             wanted = p->hasGet && p->hasSet ? "get; set;" : p->hasGet ? "get;" : "set;";
             if (own == NULL) {
+                /* (the one field that implements an interface property: `message` of IException is the field of Exception - SPEC 7.1; a class that
+                 * implements IException derives from Exception, TC039) */
+                if (streq0(iface->name, "IException") && streq0(p->name, "message") && FieldInClassChain(r, cd, p->name)) continue;
                 if (FieldInClassChain(r, cd, p->name))
                     RERR(cd->h.line, "'%s' of class '%s' is a field - interface '%s' wants a property '%s' with '%s'", p->name, cd->name, iface->name, p->name, wanted);
                 RERR(cd->h.line, "Class '%s' does not implement interface '%s' completely (missing property '%s' with '%s')", cd->name, iface->name, p->name, wanted);
@@ -11556,7 +11562,7 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
         case SK_TerminateStmt: if (((FcTerminateStmt*)stmt)->value) ResolveExpr(r, ((FcTerminateStmt*)stmt)->value); break;
         case SK_CatchThreadsDecl: {
             FcCatchThreadsDecl* td = (FcCatchThreadsDecl*)stmt;
-            if (td->typeRef && !IsKnownClassName(r, ResolveTypeRef(r, td->typeRef))) ADDERR(td->h.line, "Unknown exception type '%s'", td->typeRef->baseName);
+            if (td->typeRef && !IsKnownClassName(r, ResolveTypeRef(r, td->typeRef)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, td->typeRef))) ADDERR(td->h.line, "Unknown exception type '%s'", td->typeRef->baseName);
             ResolveGlobalHandlerBody(r, td->varName, td->body);
             break;
         }
@@ -13463,7 +13469,11 @@ static bool DerivesFrom(FcTC* t, const char* derived, const char* baseName) {
             if (fcDictHas(t->classes, n)) next = n;
         }
         if (next == NULL) {
-            for (k = 0; k < decl->baseRefs->count; k++) if (!fcDictHas(t->classes, PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName))) allKnown = false;
+            /* (a base that is an interface is known: a class whose bases are interfaces derives from no other class - `class Foo : IReport` is no Exception) */
+            for (k = 0; k < decl->baseRefs->count; k++) {
+                FcTypeRef* b = (FcTypeRef*)decl->baseRefs->items[k];
+                if (!fcDictHas(t->classes, PlainName(t, b->baseName)) && !IsInterface(t, NameOf(t, b))) allKnown = false;
+            }
             return !allKnown;
         }
         derived = next;
@@ -14518,6 +14528,8 @@ static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
 static FcList* SetterClaimsAmbiguous(FcCtx* c, FcBlockStmt* body);
 static void CheckThrown(FcTC* t, const FcST* thrown, int line);
+static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line);
+static void CheckExceptionInterfaceImplementation(FcTC* t, FcClassDecl* decl);
 
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
@@ -14580,7 +14592,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 FcCatchClause* cc = (FcCatchClause*)ts->catches->items[i];
                 Push(t);
                 /* (an untyped `catch (e)` is an Exception: only an Exception can be thrown, SPEC 7.2 - its members are checked as for `catch (Exception e)`) */
-                Declare(t, cc->varName, cc->typeRef == NULL && fcDictHas(t->classes, "Exception") ? stClassOf(TC_, "Exception", NULL) : DeclaredOrDynamic(t, cc->typeRef, 0, NULL));
+                Declare(t, cc->varName, CatchVariableType(t, cc->typeRef, cc->line > 0 ? cc->line : stmt->line));
                 Check(t, (FcStmt*)cc->body);
                 Pop(t);
             }
@@ -14629,7 +14641,10 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_CatchThreadsDecl: {
             FcCatchThreadsDecl* ct = (FcCatchThreadsDecl*)stmt;
             Push(t);
-            if (ct->varName) Declare(t, ct->varName, DeclaredOrDynamic(t, ct->typeRef, 0, NULL));
+            {   /* (as `catch (e)`: an untyped `catch threads (e)` is an Exception) */
+                const FcST* type = CatchVariableType(t, ct->typeRef, stmt->line);
+                if (ct->varName) Declare(t, ct->varName, type);
+            }
             Check(t, (FcStmt*)ct->body);
             Pop(t);
             break;
@@ -14769,6 +14784,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->kind == SK_ConstructorDecl) hasCtor = true;
     if (!hasCtor && (baseClass = BaseClassName(t)) != NULL) CheckConstructorAccess(t, baseClass, 0, decl->h.line);
     CheckOverrides(t, decl);
+    CheckExceptionInterfaceImplementation(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;
@@ -15769,6 +15785,7 @@ static bool FullyKnown(FcTC* t, const FcST* receiver);
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
 static bool IsKnownValueType(const FcST* t);
 static bool ValueHasMember(FcTC* t, const FcST* target, const char* name);
+static bool EnumHasMember(FcTC* t, const char* enumName, const char* name);
 static bool IsUniversalMember(const char* name) { return streq0(name, "TakeLocal") || streq0(name, "TakeUpwards") || streq0(name, "TakeGlobal") || streq0(name, "TakeTo"); }
 
 static FcProof ProveMember(FcTC* t, const FcST* ty, const char* name) {
@@ -16191,7 +16208,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     }
     /* (so on a value of another known type - a string, a number, an array, a lambda: only what IsKnownValueType's kinds have) */
     if (IsKnownValueType(target) && !ValueHasMember(t, target, m->name)) {
-        if (use == MU_Write) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
+        if (target->kind == STK_Enum && EnumHasMember(t, target->cls, m->name))
+            /* (`Mode.On` where `Mode` is a variable of the enum Mode - "Color Color" when the type of the variable was not known at its declaration: SPEC 4.1.1) */
+            ReportError(t, TC_UnknownMemberCode, TF(t, "A value of enum '%s' has no field, property or method '%s' - '%s' is a member of the enum type, not of its values%s",
+                S_(t, target), m->name, m->name, m->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)m->target)->name, PlainName(t, target->cls))
+                    ? TF(t, " (here '%s' is the variable, not the enum)", ((FcIdentifierExpr*)m->target)->name) : ""), m->h.line);
+        else if (use == MU_Write) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
@@ -16234,40 +16256,87 @@ static const char* fcJoinDistinct(FcTC* t, FcList* texts, const char* sep) {
     for (i = 0; i < d->count; i++) { if (i) fcBufStr(&b, sep); fcBufStr(&b, (const char*)d->items[i]); }
     return fcBufDone(TC_, &b);
 }
-/* `resume` on a value whose static type is known and no Exception (SPEC 7.5): an error - only an Exception (or a class derived from it) has it, and a
- * receiver typed 'any' is looked up at run time as for every other member */
+/* an interface that is IException or derives from it (SPEC 7.1): what it holds is an Exception - it can be thrown, caught and resumed */
+static bool IsExceptionInterface(FcTC* t, const char* name) { return name != NULL && IsInterface(t, name) && DerivesFrom(t, name, "IException"); }
+/* `resume` on a value whose static type is known and no Exception (SPEC 7.5): an error - only an Exception (or a class derived from it, or an
+ * IException) has it, and a receiver typed 'any' is looked up at run time as for every other member */
 static bool ResumeOnNonException(FcTC* t, const char* name, const FcST* target) {
     if (!streq0(name, "resume") || target == NULL || stIsDynamic(target)) return false;
     switch (target->kind) {
-        case STK_Class: return FullyKnown(t, target) ? !DerivesFrom(t, target->cls, "Exception") && !HasMethodNamed(t, target, "resume") : InterfaceFullyKnown(t, target);
+        case STK_Class: return FullyKnown(t, target) ? !DerivesFrom(t, target->cls, "Exception") && !HasMethodNamed(t, target, "resume") : InterfaceFullyKnown(t, target) && !IsExceptionInterface(t, target->cls);
         case STK_String: case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Word: case STK_Enum: case STK_Array: case STK_Lambda: return true;
         default: return false;
     }
 }
-/* `throw x` (SPEC 7.2): only an Exception (or a class derived from it) can be thrown - a value whose static type is known and is none (another class, an
- * interface, a string, a number, an array, a lambda, `undefined`) is an error, in lax mode too (since December 2026). Through `any` (or `class`, a type
- * parameter) the run time checks it: what is no Exception is the ArgumentException at the `throw`. */
-static void CheckThrown(FcTC* t, const FcST* thrown, int line) {
-    bool never;
-    if (thrown == NULL || stIsDynamic(thrown)) return;
-    switch (thrown->kind) {
+/* A known type that is no exception (SPEC 7.2): not `Exception`, a class derived from it, `IException` or an interface derived from it - another class,
+ * an interface that does not derive from IException (whatever object it holds at run time), a string, a number, an array, a lambda, `undefined`. A
+ * type that is not fully known, `any`, `class` and a type parameter are not (the run time checks them). */
+static bool NeverAnException(FcTC* t, const FcST* type) {
+    if (type == NULL || stIsDynamic(type)) return false;
+    switch (type->kind) {
         case STK_Class:
-            if (thrown->cls == NULL) return;
-            if (FullyKnown(t, thrown)) never = !DerivesFrom(t, thrown->cls, "Exception");
-            else never = InterfaceFullyKnown(t, thrown);
-            break;
-        case STK_Object: return;
-        default: never = true; break;
+            if (type->cls == NULL) return false;
+            if (FullyKnown(t, type)) return !DerivesFrom(t, type->cls, "Exception");
+            return InterfaceFullyKnown(t, type) && !IsExceptionInterface(t, type->cls);
+        case STK_Object: return false;
+        default: return true;
     }
-    if (never)
-        ReportError(t, TC_ThrowCode, TF(t, "Only an Exception (or a class derived from it) can be thrown, not a value of type '%s'%s", S_(t, thrown),
-            thrown->kind == STK_Class && !FullyKnown(t, thrown) ? " - an interface type: cast it to the exception class ('x!ClassName')" : ""), line);
+}
+/* the hint for an interface that is no IException */
+static const char* NoExceptionInterfaceHint(FcTC* t, const FcST* type, const char* otherwise) {
+    if (type->kind != STK_Class || FullyKnown(t, type)) return "";
+    return TF(t, " - interface '%s' does not derive from IException: declare it 'interface %s : IException', or %s", S_(t, type), PlainName(t, type->cls), otherwise);
+}
+/* `throw x` (SPEC 7.2): only an Exception (a class derived from it, IException or an interface derived from it) can be thrown - a value whose static type
+ * is known and is none (another class, another interface, a string, a number, an array, a lambda, `undefined`) is an error, in lax mode too (since
+ * December 2026). Through `any` (or `class`, a type parameter) the run time checks it: what is no Exception is the ArgumentException at the `throw`. */
+static void CheckThrown(FcTC* t, const FcST* thrown, int line) {
+    if (NeverAnException(t, thrown))
+        ReportError(t, TC_ThrowCode, TF(t, "Only an Exception (a class derived from it, or an interface derived from IException) can be thrown, not a value of type '%s'%s",
+            S_(t, thrown), NoExceptionInterfaceHint(t, thrown, "cast the value to its exception class ('x!ClassName')")), line);
+}
+/* `catch (T e)`, `catch threads (T e)` (SPEC 7.3): a known type that is no exception never catches anything (only exceptions are thrown) - an error, in lax
+ * mode too. The type of the variable: T, or `Exception` for an untyped catch (every thrown object is one: a class that implements IException derives
+ * from Exception, CheckExceptionInterfaceImplementation). */
+static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line) {
+    const FcST* type;
+    if (typeRef == NULL) return fcDictHas(t->classes, "Exception") ? stClassOf(TC_, "Exception", NULL) : ST_DYNAMIC;
+    type = DeclaredOrDynamic(t, typeRef, 0, NULL);
+    if (NeverAnException(t, type))
+        ReportError(t, TC_ThrowCode, TF(t, "A catch of '%s' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown%s",
+            S_(t, type), NoExceptionInterfaceHint(t, type, "catch its exception class")), line);
+    return type;
+}
+/* A class that implements IException - directly or through an interface derived from it - derives from Exception (SPEC 7.1), so every object an
+ * IException holds is an Exception: what is thrown and caught always is one. An error, in lax mode too. (Checked at the class that names the interface;
+ * a class derived from it inherits both.) */
+static void CheckExceptionInterfaceImplementation(FcTC* t, FcClassDecl* decl) {
+    int k;
+    if (decl->baseRefs == NULL || !fcDictHas(t->classes, "Exception") || DerivesFrom(t, decl->name, "Exception")) return;
+    for (k = 0; k < decl->baseRefs->count; k++) {
+        const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
+        if (!IsExceptionInterface(t, n)) continue;
+        ReportError(t, TC_ThrowCode, TF(t, "Class '%s' implements %s but does not derive from Exception - only an Exception can be thrown: derive it from Exception ('class %s : Exception, %s')",
+            PlainName(t, decl->name), streq0(n, "IException") ? "IException" : TF(t, "'%s' (an IException)", PlainName(t, n)), PlainName(t, decl->name), PlainName(t, n)), decl->h.line);
+        return;
+    }
 }
 
 /* ---- the members of a value whose static type is known and is no class (since December 2026): a string, a char, a number, a bool, a word, an enum
  * value, an array (a buffer), a lambda. They are the built-in ones of its kind - what the VM and the native runtime answer (vm_run.c OP_CallMethod and
  * OP_GetField, fire_builtinHas) -, the methods of the base-type extensions (`class extends string`: the prelude's and the program's, the class `$string`)
  * and the ownership methods. Every other member is an error, in lax mode too, as on a fully known class; through `any` it stays dynamic. ---- */
+/* the enum `enumName` has the member `name` (`On` of `enum Mode { Off, On }`) */
+static bool EnumHasMember(FcTC* t, const char* enumName, const char* name) {
+    int i, k;
+    if (enumName == NULL || t->program == NULL) return false;
+    for (i = 0; i < t->program->count; i++) {
+        FcStmt* s = (FcStmt*)t->program->items[i];
+        if (s->kind != SK_EnumDecl || !streq0(((FcEnumDecl*)s)->name, enumName)) continue;
+        for (k = 0; k < ((FcEnumDecl*)s)->members->count; k++) if (streq0(((FcEnumMember*)((FcEnumDecl*)s)->members->items[k])->name, name)) return true;
+    }
+    return false;
+}
 static bool IsKnownValueType(const FcST* t) {
     switch (t->kind) {
         case STK_String: case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Word: case STK_Enum: case STK_Array: return true;
@@ -16377,7 +16446,7 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
     void (*report)(FcTC*, const char*, const char*, int) = tree ? Report : ReportError;
     int i, k;
     if (ResumeOnNonException(t, name, target)) {
-        ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method 'resume' - only an Exception (or a class derived from it) can be resumed", S_(t, target)), line);
+        ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method 'resume' - only an Exception (a class derived from it, or an interface derived from IException) can be resumed", S_(t, target)), line);
         return;
     }
     if (IsKnownValueType(target)) { ReportMissingValueMethod(t, name, line, target, argc, report); return; }
@@ -16386,6 +16455,7 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
         FcList* ic;
         FcList* sigs = fcListNew(TC_);
         if (!InterfaceFullyKnown(t, target) || FindMember(t, target, name) != NULL) return;
+        if (streq0(name, "resume") && IsExceptionInterface(t, target->cls)) return;   /* (built in, as on Exception: SPEC 7.5) */
         ic = InterfaceChain(t, target);
         for (i = 0; i < ic->count; i++) {
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
@@ -22226,7 +22296,7 @@ static void CompileCatchThreadsDecl(FcComp* cm, FcCatchThreadsDecl* decl) {
     E_op(cm, OP_RegisterThreadsCatch);
     E_u16(cm, protoIdx);
     E_u8(cm, hasType ? 1 : 0);
-    if (hasType) E_u16(cm, E_str(cm, ResolveTypeRef(cm, decl->typeRef)));
+    if (hasType) E_u16(cm, E_str(cm, ResolveCatchType(cm, decl->typeRef)));   /* (a class, or an interface derived from IException: as a catch) */
 }
 
 static void CompileCatchTerminateDecl(FcComp* cm, FcCatchTerminateDecl* decl) {

@@ -17,6 +17,8 @@ static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
 static FcList* SetterClaimsAmbiguous(FcCtx* c, FcBlockStmt* body);
 static void CheckThrown(FcTC* t, const FcST* thrown, int line);
+static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line);
+static void CheckExceptionInterfaceImplementation(FcTC* t, FcClassDecl* decl);
 
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
@@ -79,7 +81,7 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 FcCatchClause* cc = (FcCatchClause*)ts->catches->items[i];
                 Push(t);
                 /* (an untyped `catch (e)` is an Exception: only an Exception can be thrown, SPEC 7.2 - its members are checked as for `catch (Exception e)`) */
-                Declare(t, cc->varName, cc->typeRef == NULL && fcDictHas(t->classes, "Exception") ? stClassOf(TC_, "Exception", NULL) : DeclaredOrDynamic(t, cc->typeRef, 0, NULL));
+                Declare(t, cc->varName, CatchVariableType(t, cc->typeRef, cc->line > 0 ? cc->line : stmt->line));
                 Check(t, (FcStmt*)cc->body);
                 Pop(t);
             }
@@ -128,7 +130,10 @@ static void Check(FcTC* t, FcStmt* stmt) {
         case SK_CatchThreadsDecl: {
             FcCatchThreadsDecl* ct = (FcCatchThreadsDecl*)stmt;
             Push(t);
-            if (ct->varName) Declare(t, ct->varName, DeclaredOrDynamic(t, ct->typeRef, 0, NULL));
+            {   /* (as `catch (e)`: an untyped `catch threads (e)` is an Exception) */
+                const FcST* type = CatchVariableType(t, ct->typeRef, stmt->line);
+                if (ct->varName) Declare(t, ct->varName, type);
+            }
             Check(t, (FcStmt*)ct->body);
             Pop(t);
             break;
@@ -268,6 +273,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->kind == SK_ConstructorDecl) hasCtor = true;
     if (!hasCtor && (baseClass = BaseClassName(t)) != NULL) CheckConstructorAccess(t, baseClass, 0, decl->h.line);
     CheckOverrides(t, decl);
+    CheckExceptionInterfaceImplementation(t, decl);
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;

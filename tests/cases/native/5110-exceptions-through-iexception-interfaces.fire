@@ -1,0 +1,42 @@
+// IException (SPEC 7.1): an exception is thrown through an interface derived from IException and caught by it - `catch (INotFound e)` matches by the
+// interface, `catch (IException e)` every exception, `catch threads(IBoom e)` the exception of a thread by its interface, the untyped
+// `catch threads(e)` every other one (an Exception). message, StackTrace, Frames, an own member and the built-in resume work through the interface
+// (the VM and the native build the same).
+interface INotFound : IException { string key { get; } }
+interface IBoom : IException { int code { get; } }
+class NotFound : Exception, INotFound {
+    string k
+    construct(string k) : base("not found: " + k) { this.k = k }
+    public string key { get { return this.k } }
+}
+class Boom : Exception, IBoom {
+    construct() : base("from thread") { }
+    public int code { get { return 7 } }
+}
+class Store {
+    public static int Find(string key) {
+        if (key == "a") { return 1 }
+        INotFound e = new NotFound(key)
+        throw e
+    }
+    public static int Read() {
+        IException e = new NotFound("r")
+        int v = throw e
+        return v + 1
+    }
+}
+try { Store.Find("b") } catch (INotFound e) { print("caught " + e.message + " / " + e.key + " / " + (e.StackTrace.Length > 0)) }
+try { Store.Find("c") } catch (IException e) { print("IException " + e.message + " / " + (e.Frames.length > 0) + " / " + (e is of NotFound)) }
+try { print(Store.Read()) } catch (IException e) { e.resume(41) }
+try { throw new ArgumentException("x") } catch (INotFound e) { print("wrong") } catch (IException e) { print("other " + e.message) }
+try { Store.Find("d") } catch (IBoom e) { print("wrong") } catch (e) { print("untyped " + e.message) }
+try { Store.Find("e") } catch (INotFound e) { e.message = "changed"; print(e.message) }
+var caught = 0
+catch threads(IBoom e) { print("thread: " + e.message + " " + e.code); caught++ }
+catch threads(e) { print("thread, untyped: " + e.message); caught++ }
+fire { throw new Boom() }
+while (caught < 1) { sync globals }
+fire { throw new NotFound("t") }
+while (caught < 2) { sync globals }
+print("done")
+//# name: exceptions through interfaces derived from IException: throw, catch, resume, catch threads (VM and native)

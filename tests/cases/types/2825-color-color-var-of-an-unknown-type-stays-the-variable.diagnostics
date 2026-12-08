@@ -1,1 +1,1 @@
-error TC008: 'Mode' has no field, property or method 'On' (line 10)
+error TC008: A value of enum 'Mode' has no field, property or method 'On' - 'On' is a member of the enum type, not of its values (here 'Mode' is the variable, not the enum) (line 10)

@@ -1,0 +1,20 @@
+// Only an exception is thrown (SPEC 7.2), so a `catch (T e)` - also `catch threads(T e)` and the implicit block catch - of a known type that is no
+// Exception, no class derived from it and no interface derived from IException never catches anything: TC039 (SPEC 7.3, since December 2026), in lax
+// mode too. A class whose only bases are interfaces derives from no class: it is no Exception (`throw new Plain()` too). The variable of an untyped
+// `catch threads(e)` is an Exception like the one of `catch (e)`: its members are checked (TC008).
+class Oops { public string why = "oops" }
+interface IReport { string Text() }
+class Plain : IReport { public string Text() { return "plain" } }
+class Failed : Exception { construct() : base("failed") { } }
+try { print(1) } catch (Oops e) { print(e.why) } catch (Failed e) { print(e.message) }
+try { print(2) } catch (Plain e) { print(e.Text()) }
+{
+    catch (Oops e) { print(e.why) }
+    print(3)
+}
+throw new Plain()
+catch threads(Oops e) { print(e.why) }
+catch threads(e) { print(e.message + e.Mesage) }
+catch threads(Failed e) { print(e.message) }
+//# modes: Release
+//# name: types: a catch of a known type that is no Exception never catches anything (TC039); catch threads(e) is an Exception

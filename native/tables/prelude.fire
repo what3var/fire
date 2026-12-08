@@ -29,7 +29,20 @@ class __Await {
     }
 }
 
-class Exception {
+/// What every exception offers (SPEC 7.1): `Exception` implements it, and interfaces of exceptions derive from it (`interface INotFound : IException`)
+/// - such an interface can be thrown (`throw x` with `x` of type INotFound) and caught (`catch (INotFound e)`). A class that implements it (directly or
+/// through such an interface) must derive from `Exception` (TC039): so every thrown object is an Exception. Like on `Exception`, `resume(value)` is a
+/// built-in method of every IException (SPEC 7.5); `message` is the field of `Exception` (the one field that implements an interface property).
+interface IException {
+    /// The message of the exception (`Exception`'s constructor takes it).
+    string message { get; set; }
+    /// The stack of its first `throw`, a line per frame ("" when it was never thrown or the program shows no traces).
+    string StackTrace { get; }
+    /// The frames of StackTrace as records.
+    StackFrame[] Frames { get; }
+}
+
+class Exception : IException {
     public string message
 
     construct(string message = "") {
