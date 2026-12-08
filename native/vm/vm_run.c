@@ -1103,11 +1103,11 @@ static void vmRun(Vm* vm, int32_t base) {
             if (sp[-1].kind == K_Lambda && origin) lamOf(sp[-1])->origin = origin;
             break;
         }
-        case OP_MethodTarget: {   /* (the object of a method reference `obj.M`: `undefined` is the exception its call `obj.M(...)` would be - SPEC 4.2.2) */
+        case OP_MethodTarget: {   /* (the object of a method reference `obj.M`: `undefined` - or a destroyed object - is the exception its call `obj.M(...)` would be - SPEC 4.2.2) */
             const char* name = KNAME(U16(ip));
             uint32_t argc = ip[2];
             ip += 3;
-            if (FIRE_UNLIKELY(sp[-1].kind != K_Class)) { SYNC(); missingMethod(sp[-1], name, (int)argc); goto unwind; }
+            if (FIRE_UNLIKELY(sp[-1].kind != K_Class || !leafAlive(sp[-1]))) { SYNC(); missingMethod(sp[-1], name, (int)argc); goto unwind; }   /* (missingMethod: a destroyed one is the DestroyedException) */
             break;
         }
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }

@@ -815,7 +815,11 @@ ohne formatierte Zeilen.
   (SPEC 8.10; ein Puffer trägt seine Byte-Reihenfolge, die der Maschine wird zur Laufzeit festgestellt) stehen im Dispatcher der Methode, wenn keine Klasse sie selbst deklariert.
 
 * **Bekannte Abweichungen von der VM**: (Beim Verlassen eines `catch` zerstören VM und nativ zuerst die Objekte des Wurfortes, dann die des `catch`: der Scope des `catch` wird erst an der Landestelle verlassen.) Ein Zeiger auf eine lokale Variable (`unsafe`), der die Funktion überlebt, zeigt in der VM
-  auf den noch lebenden Scope, nativ ins Leere (wie in C).
+  auf den noch lebenden Scope, nativ ins Leere (wie in C). Eine Methodenreferenz (SPEC 4.2.2) ruft genau die gewählte Überladung über ihr bindendes
+  `OverloadHint` (`fgExactFind`, der Switch des Hinweises in `xCallMethod`) - außer wo der Aufruf diesen Switch nicht nimmt: auf einem fire-Thread mit einem
+  Objekt, das das Hauptprogramm teilt (der Aufruf geht über den Dispatcher und `globalsCall`), in einem Programm, das eine Methode des Namens auch über Reflection
+  ruft, und bei einem Aufruf, der Adressen übergibt (`ref`-Argumente). Dort wählen die Werte die Überladung wie bei einem gewöhnlichen Aufruf; die VM ruft immer
+  die gewählte (language/roadmap.md 4.2).
 
 * **`copy` und `flat`** (SPEC 2.4): `flatCopy`/`deepCopy` arbeiten allgemein auf den Köpfen (Klassen-Id, Felderzahl, Felder): kein Konstruktor, die Kopie gehört dem
   Besitzer wie jedes neue Objekt; `copy` kopiert alles Erreichbare einmal (Identitätstabelle `CopyMap`, Zyklen eingeschlossen) und hält die Besitzverhältnisse

@@ -1,0 +1,13 @@
+// Two methods whose parameter types are the same fully qualified types - `Point` and `Geo.Point` in the namespace Geo - have the same signature:
+// the second is no overload but a duplicate (E4000), as with the same spelling.
+namespace Geo {
+    class Point {
+        public int x
+    }
+    class Shape {
+        public string Move(Point p) { return "a" }
+        public string Move(Geo.Point p) { return "b" }
+    }
+}
+//# modes: Release
+//# name: types: an overload spelling a parameter type differently (Point / Geo.Point) is a duplicate

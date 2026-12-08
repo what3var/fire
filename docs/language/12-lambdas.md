@@ -269,18 +269,25 @@ print(twice == alsoTwice)                       // True
   types first, then one with exactly as many parameters, then one that is not generic. `var f = obj.M`, `any f = obj.M`, `print(obj.M)` or a type
   that fits no overload or several of them equally are the error `TC038`.
 - The reference calls **exactly the overload chosen there** - also when the values would choose another one at run time (a `lambda<any>` that chose
-  `Show(any)` calls it with an int too); an override of that overload in the object's class is called.
-- **Default values:** a method whose last parameters have defaults fits a type with fewer parameters - the reference fills in the defaults.
+  `Show(any)` calls it with an int too); an override of that overload in the object's class is called. *Today's limit of native programs:* when the
+  object is shared by the main program and the reference is called on a fire thread, in a program that also calls a method of that name through
+  reflection, and for a call that passes addresses (`ref` arguments), the overload is chosen by the values, as for an ordinary call
+  ([roadmap](roadmap.md#4-runtime-and-native-backend) 4.2).
+- **Default values:** a method whose last parameters have defaults fits a type with fewer parameters - the reference fills in the defaults. Such a
+  reference is another function than one to the whole method: the two are not equal.
   **Generic methods** get their type parameters from the type (`int lambda<int> f = obj.Id` calls `Id<int>`); when the type does not give them all:
   `TC038`. A method with a **`ref` parameter** cannot be used as a value yet (`TC038`; [roadmap](roadmap.md#2-language)).
 - `obj.M` is bound to the object like a lambda with `on` (`func (string who) on main => this.OnClick(who)`): the object is not kept alive - a call
   after it is destroyed is a `DestroyedException` - and an override of its class is called. `base.M` is bound to `this` and calls the base class's
   method (not the override), as `base.M()` does. A static method through an object binds nothing: `obj.Twice` equals `Window.Twice`.
-- When `obj` is `undefined`, making `obj.M` throws right there - the `MissingMemberException` that `obj.M()` would throw.
+- When `obj` is `undefined` or already destroyed, making `obj.M` throws right there - the exception that `obj.M()` would throw (a
+  `MissingMemberException`, a `DestroyedException`).
 - Two references are equal (`==`, `List.Remove`, a `Dictionary` key) when they refer to the same method on the same object - so a handler is
   unsubscribed with the same expression it was subscribed with (or another form of it: `OnClick` and `this.OnClick`). The method is compared by its
-  fully qualified name and parameter types, so an override that writes `Geo.Point` where its base wrote `Point` is the same method. A lambda written
-  by hand is equal only to itself.
+  fully qualified name and parameter types, so an override that writes `Geo.Point` where its base wrote `Point` is the same method (for calls too:
+  it overrides, it is no other overload), and so is a method that implements an interface's method with loosely typed parameters (`Handle(any x)`
+  for `Handle(int x)`): `obj.Handle` equals `handler.Handle` when `handler` is `obj` seen as the interface. A lambda written by hand is equal only to
+  itself.
 - When a field or property of the name exists, `obj.name` is the field. `Class.InstanceMethod` is an error (`E4057`): an instance method needs its
   object. A private method can be referenced only where it could be called (`TC012`).
 

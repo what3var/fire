@@ -782,14 +782,19 @@ handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal referenc
 - **No unbound instance methods:** `Class.InstanceMethod` as a value is a compile error (`E4057`, as for every instance member named through the class).
 - **Access** is checked where the reference is written, as for a call there (`TC012`): a private method can be referenced in its class, a protected
   one in the class and its derived classes; the reference can then be called anywhere.
-- **`undefined`:** making the reference `obj.M` (also `obj.StaticM`) when `obj` is `undefined` throws where it is made - the exception the call
-  `obj.M(...)` would throw there (a `MissingMemberException`: "'M' (n argument(s)) is not a known built-in method on a value of type Undefined.").
+- **`undefined`, destroyed:** making the reference `obj.M` (also `obj.StaticM`) when `obj` is `undefined` or an object that is already destroyed
+  throws where it is made - the exception the call `obj.M(...)` would throw there (a `MissingMemberException`: "'M' (n argument(s)) is not a known
+  built-in method on a value of type Undefined.", a `DestroyedException`: "Access to a destroyed object."). An object destroyed after the reference
+  is made is the `DestroyedException` of its call (Lifetime, below).
 - **Equality:** two references are equal (`==`, `!=`, `List.Remove`/`IndexOf`/`Contains`, the key of a `Dictionary`/`HashSet`) when they refer to the
   same method on the same target object (the same object, also seen through a base class or an interface, also when it is destroyed), with the same
   captures (a reference captures nothing). The method is compared by fully qualified names: its name, the fully qualified types of its parameters
-  (an override that spells a type differently - `Point` in its namespace, `Geo.Point` outside - or leaves it untyped is the same method: an instance
-  method is compared by the declaration it overrides first), for a static method and for `base.M` the fully qualified class that declares it; a
-  reference that fills defaults in is another function than one to the whole method. Two references made at different places (or in different
+  (an override that spells a type differently - `Point` in its namespace, `Geo.Point` outside - or leaves it untyped is the same method, and so is
+  the implementation of an interface's method whose parameters are typed more loosely or more strictly - `Handle(any x)` for `Handle(int x)`: an
+  instance method is compared by the declaration it overrides or implements first, up the base classes and then the interfaces they implement; a
+  looser declaration that several overloads of one class override - `M(any)` above `M(int)` and `M(string)` - joins none of them), for a static
+  method and for `base.M` the fully qualified class that declares it; a reference that fills defaults in is another function than one to the whole
+  method, and the two are not equal. Two references made at different places (or in different
   forms: `Tick` and `this.Tick`, `obj.StaticM` and `Class.StaticM`) are equal; `base.M` is not equal to `this.M`; a lambda written with the same body
   is not (a lambda is equal only to itself). `r on other` (4.2) keeps the method: it equals `other.M`.
 - **Lifetime:** a reference does not keep its object alive (like `on`). Calling it after the object is destroyed is the catchable `DestroyedException`
@@ -939,7 +944,8 @@ Several methods with the same name are allowed as long as they differ in the
 **number of parameters** or in the **types** of their parameters (5.4.3). Two
 methods with the same name, the same number of parameters and the same
 parameter types in the same class are an error (an untyped parameter and a
-type parameter count as the same type there). A derived class can add
+type parameter count as the same type there, and so do two spellings of one
+fully qualified type: `Point` and `Geo.Point` in the namespace `Geo`). A derived class can add
 overloads without hiding the inherited overloads of the base class – the call
 searches across the whole inheritance chain for the overload that matches the
 arguments.
@@ -1088,6 +1094,11 @@ The type checker reports `TC002` when there is no such generic method.
 when it has the same number of parameters and, per parameter, the same type –
 or an untyped parameter or a type parameter on either side (`public override string Over(int
 x)` in the derived class overrides `string Over(any x)` of the base class; such a method is marked `override`, 5.1).
+Types are compared by their fully qualified names: an override that spells a
+type differently - `Point` inside its namespace `Geo`, `Geo.Point` outside - is
+the same method, not another overload (a call through the base class reaches it,
+a call on the derived class finds one method), and two methods of one class whose
+types differ only so are the same signature (`E4000`).
 With other parameter types it stands next to the inherited method as another
 overload: `Derived.Hello(int)` and the inherited `Base.Hello(string)` are both
 callable on a `Derived`.

@@ -1,0 +1,57 @@
+// A method that implements an interface's method with loosely typed parameters (`Handle(x)` for `Handle(int x)`, or the reverse) is the same
+// method: a reference through the interface and one through the class are equal on the same object, and both call the same method (SPEC 4.2.2) -
+// also for an override of it further down. A looser method that several overloads override (`M(any)` above `M(int)` and `M(string)`) joins none of
+// them: those stay different methods, and a method with one untyped parameter is not one without parameters.
+interface IHandler {
+    string Handle(int x)
+}
+interface ILoose {
+    string Take(any x)
+}
+class Impl : IHandler, ILoose {
+    public string Handle(any x) { return "impl handle " + x }
+    public string Take(int x) { return "impl take " + x }
+}
+class Sub : Impl {
+    public override string Handle(int x) { return "sub handle " + x }
+}
+class Base {
+    public string M(any x) { return "base " + x }
+    public string N() { return "n0" }
+    public string N(any x) { return "n1 " + x }
+}
+class Derived : Base {
+    public override string M(int x) { return "int " + x }
+    public override string M(string x) { return "string " + x }
+}
+var o = new Impl()
+IHandler ih = o
+string lambda<int> a = o.Handle
+string lambda<int> b = ih.Handle
+print(a(1) + ", " + b(2) + " " + (a == b))
+ILoose il = o
+string lambda<int> c = o.Take
+string lambda<int> d = il.Take
+print(c(3) + ", " + d(4) + " " + (c == d))
+var handlers = new List<string lambda<int>>()
+handlers.Add(ih.Handle)
+print(handlers.Remove(o.Handle) + " " + handlers.Count)
+var s = new Sub()
+IHandler ihs = s
+Impl asImpl = s
+string lambda<int> e = s.Handle
+string lambda<int> f = ihs.Handle
+string lambda<int> g = asImpl.Handle
+print(e(5) + ", " + f(6) + ", " + g(7) + " " + (e == f) + " " + (f == g) + " " + (a == e))
+var dv = new Derived()
+string lambda<int> mi = dv.M
+string lambda<string> ms = dv.M
+any x = mi
+any y = ms
+print(mi(1) + ", " + ms("s") + " " + (x == y))
+string lambda n0 = dv.N
+string lambda<any> n1 = dv.N
+any z0 = n0
+any z1 = n1
+print(n0() + ", " + n1(2) + " " + (z0 == z1))
+//# name: method references: an interface's method and its loosely typed implementation are equal

@@ -1,0 +1,42 @@
+// Making the reference `obj.M` when `obj` is already destroyed throws where it is made - the DestroyedException the call `obj.M()` would throw
+// there (SPEC 4.2.2), like a reference on undefined (5080); also for a static method reached through the object. A reference made while the object
+// lives throws only when it is called (4990).
+class Window {
+    public string title
+    construct(string title) { this.title = title }
+    public undefined OnClick(string who) { print(this.title + " got " + who) }
+    public static int Twice(int x) { return x * 2 }
+}
+class Holder {
+    public Window window
+}
+var gone = new Window("gone")
+lambda<string> early = gone.OnClick
+delete gone
+try {
+    lambda<string> h = gone.OnClick
+    print("not reached")
+} catch (DestroyedException e) {
+    print("reference: " + e.message)
+}
+try { gone.OnClick("x") } catch (DestroyedException e) { print("call:      " + e.message) }
+try {
+    int lambda<int> t = gone.Twice
+    print("not reached")
+} catch (DestroyedException e) {
+    print("static:    " + e.message)
+}
+try { early("y") } catch (DestroyedException e) { print("early:     " + e.message) }
+var holder = new Holder()
+holder.window = new Window("inner")
+delete holder.window
+try {
+    lambda<string> h = holder.window.OnClick
+    print("not reached")
+} catch (DestroyedException e) {
+    print("field:     " + e.message)
+}
+holder.window = new Window("new")
+lambda<string> ok = holder.window.OnClick
+ok("now")
+//# name: method references: a reference on a destroyed object throws where it is made

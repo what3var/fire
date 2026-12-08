@@ -10747,14 +10747,7 @@ static FcList* SignatureKeys(FcResolver* r, FcList* parms, FcList* typeParamName
         else if (t->lambdaSignature && t->lambdaSignature->isExpression) key = "LambdaExpression";
         else if (t->lambdaSignature != NULL || streq0(t->baseName, "lambda")) key = "lambda";
         else if (streq0(t->baseName, "byte")) key = "int";
-        else if (t->namespaces && t->namespaces->count > 0) {
-            FcBuf b = {0};
-            int k;
-            for (k = 0; k < t->namespaces->count; k++) { if (k) fcBufChar(&b, '.'); fcBufStr(&b, (const char*)t->namespaces->items[k]); }
-            fcBufChar(&b, '.');
-            fcBufStr(&b, t->baseName);
-            key = fcBufDone(R_, &b);
-        } else key = t->baseName;
+        else key = PtcResolvedName(r, t);   /* (fully qualified: `Point` in its namespace and `Geo.Point` are one type - the same signature) */
         fcListAdd(R_, keys, (void*)key);
     }
     return keys;
@@ -14141,19 +14134,29 @@ static bool fcHasTypeParamNamed(FcList* tps, const char* name) {
     for (i = 0; i < tps->count; i++) if (streq0(((FcTypeParam*)tps->items[i])->name, name)) return true;
     return false;
 }
-static const char* OverloadKey(FcLambdaParam* p, FcMethodDecl* m) {
+static bool kTcKnownOrEnum(void* self, const char* n) { return tcKnown((FcTC*)self, n) || fcDictHas(&((FcTC*)self)->enumNames, n); }
+/* The key of a parameter type for matching overloads and overrides: a class, an interface or an enum by its fully qualified name (`Point` in its
+ * namespace and `Geo.Point` outside are one type - an override that spells it differently is no other overload), "" for one that takes every value */
+static const char* OverloadKey(FcTC* t, FcLambdaParam* p, FcMethodDecl* m) {
     FcTypeRef* ty = p->type;
+    const char* n;
+    FcKnown kn;
     if (p->byRef || ty == NULL || fcTrIsInferred(ty) || streq0(ty->baseName, "any")) return "";
     if (fcHasTypeParamNamed(m->typeParams, ty->baseName) && ty->typeArgs == NULL) return "";
     if (p->arrayRanks->count > 0 || ty->arrayRank > 0) return "array";
-    return streq0(ty->baseName, "lambda") ? "lambda" : ty->baseName;
+    n = ty->baseName;
+    if (streq0(n, "lambda") || ty->lambdaSignature != NULL) return "lambda";
+    if (streq0(n, "int") || streq0(n, "float") || streq0(n, "bool") || streq0(n, "char") || streq0(n, "string") || streq0(n, "word") || streq0(n, "class")) return n;
+    if (ty->typeArgs && ty->typeArgs->count > 0) return NameOf(t, ty);
+    kn.fn = kTcKnownOrEnum; kn.self = t;
+    return fcTrResolveBaseName(TC_, ty, kn);
 }
-static bool OverridesStatic(FcMethodDecl* derived, FcMethodDecl* baseMethod) {
+static bool OverridesStatic(FcTC* t, FcMethodDecl* derived, FcMethodDecl* baseMethod) {
     int i;
     if (derived->params->count != baseMethod->params->count) return false;
     for (i = 0; i < derived->params->count; i++) {
-        const char* a = OverloadKey((FcLambdaParam*)derived->params->items[i], derived);
-        const char* b = OverloadKey((FcLambdaParam*)baseMethod->params->items[i], baseMethod);
+        const char* a = OverloadKey(t, (FcLambdaParam*)derived->params->items[i], derived);
+        const char* b = OverloadKey(t, (FcLambdaParam*)baseMethod->params->items[i], baseMethod);
         if (!(streq0(a, b) || !a[0] || !b[0])) return false;
     }
     return true;
@@ -14191,7 +14194,7 @@ static FcList* FindMethods(FcTC* t, const FcST* receiver, const char* name, int 
             FcMethodDecl* m = (FcMethodDecl*)named->items[k];
             bool overridden = false;
             if (!Fits(m->params, argc)) continue;
-            for (j = 0; j < seen->count && !overridden; j++) if (OverridesStatic((FcMethodDecl*)seen->items[j], m)) overridden = true;
+            for (j = 0; j < seen->count && !overridden; j++) if (OverridesStatic(t, (FcMethodDecl*)seen->items[j], m)) overridden = true;
             if (!overridden) fcListAdd(TC_, fitting, m);
         }
         /* OrderBy(m => m.Params.Count == argc ? 0 : 1).ThenBy(m => m.Params.Count): a stable sort */
@@ -14254,7 +14257,7 @@ static int StaticScore(FcTC* t, const FcST* arg, FcLambdaParam* p, FcMethodDecl*
     const char* key;
     const FcST* declared;
     if (p->byRef) return OV_AnyScore;
-    key = OverloadKey(p, m);
+    key = OverloadKey(t, p, m);
     if (!key[0]) {
         bool generic = (p->type != NULL && fcHasTypeParamNamed(m->typeParams, p->type->baseName)) || (p->type != NULL && map && fcDictHas(map, p->type->baseName));
         return arg->kind == STK_Undefined ? OV_UndefinedScore : generic ? OV_GenericScore : OV_AnyScore;
@@ -14373,7 +14376,7 @@ static bool DerivedKeepOverloads(FcTC* t, const char* cls, const char* name, int
                 FcMethodDecl* cand = (FcMethodDecl*)candidates->items[c];
                 bool same = cand->params->count == m->params->count;
                 for (i = 0; same && i < m->params->count; i++)
-                    if (!streq0(OverloadKey((FcLambdaParam*)cand->params->items[i], cand), OverloadKey((FcLambdaParam*)m->params->items[i], m))) same = false;
+                    if (!streq0(OverloadKey(t, (FcLambdaParam*)cand->params->items[i], cand), OverloadKey(t, (FcLambdaParam*)m->params->items[i], m))) same = false;
                 if (same) any = true;
             }
             if (!any) return false;
@@ -15867,7 +15870,10 @@ static const char* MethodRefKey(FcTC* t, FcMethodDecl* method, FcDict* map) {
     fcBufChar(&b, '(');
     for (i = 0; i < method->params->count; i++) {
         if (i) fcBufChar(&b, ',');
-        fcBufStr(&b, MethodRefParamKey(t, method, (FcLambdaParam*)method->params->items[i], map));
+        {
+            const char* key = MethodRefParamKey(t, method, (FcLambdaParam*)method->params->items[i], map);
+            fcBufStr(&b, *key ? key : "any");   /* (`M(x)` is not `M()`) */
+        }
     }
     fcBufChar(&b, ')');
     return fcBufDone(TC_, &b);
@@ -15895,6 +15901,30 @@ static int MethodRefChainIndex(FcList* chain, FcMethodDecl* method) {
 static const char* MethodRefClassKey(FcTC* t, void* decl) {
     FC_DICT_EACH(t->classes, e) if (e->value == decl) return (const char*)e->key;
     return NULL;
+}
+/* the methods `name` of a class (or the signatures of an interface, as methods) */
+static FcList* MethodRefNamed(FcTC* t, void* decl, bool isInterface, const char* name) {
+    FcList* out = fcListNew(TC_);
+    int k;
+    if (isInterface) {
+        FcInterfaceDecl* d = (FcInterfaceDecl*)decl;
+        for (k = 0; k < d->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)d->methods->items[k])->name, name)) fcListAdd(TC_, out, fcSigMethod(t, (FcInterfaceMethodSig*)d->methods->items[k]));
+    } else {
+        FcClassDecl* d = (FcClassDecl*)decl;
+        for (k = 0; k < d->members->count; k++) {
+            FcStmt* s = (FcStmt*)d->members->items[k];
+            if (s->kind == SK_MethodDecl && streq0(((FcMethodDecl*)s)->name, name)) fcListAdd(TC_, out, s);
+        }
+    }
+    return out;
+}
+/* the interfaces of `list` (InterfaceChain entries) not yet in `out` */
+static void MethodRefAddInterfaces(FcTC* t, FcList* out, FcDict* seen, FcList* list) {
+    int i;
+    for (i = 0; i < list->count; i++) {
+        FcChainEntry* e = (FcChainEntry*)list->items[i];
+        if (fcSetAdd(seen, ((FcInterfaceDecl*)e->decl)->name)) fcListAdd(TC_, out, e);
+    }
 }
 /* `name` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
  * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs, by `site`). `targetExpr`: the object or
@@ -16032,24 +16062,59 @@ static const FcST* InferMethodRef(FcTC* t, FcExpr* site, const char* name, FcExp
             fcListAdd(TC_, ref->typeArgTexts, (void*)(fcDictTry(bestMap, ((FcTypeParam*)best->method->typeParams->items[k])->name, &found) ? TypeArgTextOfType(t, (const FcST*)found) : ""));
         }
     }
-    /* the origin: an instance method by the declaration it overrides first (an override that spells its types differently is the same method), a static
-     * one and one through `base` (not virtual) by the class that declares it */
+    /* the origin: an instance method by the declaration it overrides or implements first - up its base classes, then the interfaces they implement (an
+     * override that spells its types differently, an implementation with loosely typed parameters of an interface's method, is the same method) -, a
+     * static one and one through `base` (not virtual) by the class that declares it */
     root = best->method;
     rootMap = bestMap;
-    if (!isStatic && how != MR_Base && declIndex >= 0)
-        for (i = declIndex + 1; i < chain->count; i++) {
+    if (!isStatic && how != MR_Base) {
+        FcList* levels = fcListNew(TC_);   /* (FcChainEntry: decl = the FcList of the methods `name` there) */
+        FcList* ifaces = fcListNew(TC_);
+        FcDict* seenIface = fcDictNew(TC_, FC_KEY_STR);
+        FcList* siblings = fcListNew(TC_);   /* (the methods `name` where the root is declared) */
+        if (declIndex >= 0) siblings = MethodRefNamed(t, ((FcChainEntry*)chain->items[declIndex])->decl, false, name);
+        else for (i = 0; i < cands->count; i++) fcListAdd(TC_, siblings, ((FcCand*)cands->items[i])->method);
+        for (i = declIndex + 1; declIndex >= 0 && i < chain->count; i++) {
+            FcChainEntry* e = (FcChainEntry*)chain->items[i];
+            fcListAdd(TC_, levels, fcEntry(t, MethodRefNamed(t, e->decl, false, name), e->map, NULL));
+        }
+        if (chain->count == 0) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, target));
+        for (i = 0; i < chain->count; i++) {
             FcChainEntry* e = (FcChainEntry*)chain->items[i];
             FcClassDecl* d = (FcClassDecl*)e->decl;
-            FcMethodDecl* loose = NULL;
-            const char* rootKey = MethodRefKey(t, root, rootMap);
-            for (k = 0; k < d->members->count; k++) {   /* (the same types first, then one with an untyped parameter on either side) */
-                FcStmt* s = (FcStmt*)d->members->items[k];
-                if (s->kind != SK_MethodDecl || !streq0(((FcMethodDecl*)s)->name, name) || !SameMethodRefKeys(t, root, rootMap, (FcMethodDecl*)s, e->map)) continue;
-                if (streq0(MethodRefKey(t, (FcMethodDecl*)s, e->map), rootKey)) { loose = (FcMethodDecl*)s; break; }
-                if (loose == NULL) loose = (FcMethodDecl*)s;
-            }
-            if (loose != NULL) { root = loose; rootMap = e->map; }
+            if (d->baseRefs)
+                for (k = 0; k < d->baseRefs->count; k++) {
+                    FcTypeRef* b = (FcTypeRef*)d->baseRefs->items[k];
+                    const char* bn = NameOf(t, b);
+                    if (IsInterface(t, bn)) MethodRefAddInterfaces(t, ifaces, seenIface, InterfaceChain(t, stClassOf(TC_, bn, fcMapArgs(t, b->typeArgs, e->map))));
+                }
         }
+        for (i = 0; i < ifaces->count; i++) {
+            FcChainEntry* e = (FcChainEntry*)ifaces->items[i];
+            fcListAdd(TC_, levels, fcEntry(t, MethodRefNamed(t, e->decl, true, name), e->map, NULL));
+        }
+        for (i = 0; i < levels->count; i++) {
+            FcChainEntry* e = (FcChainEntry*)levels->items[i];
+            FcList* named = (FcList*)e->decl;
+            FcMethodDecl* found = NULL;
+            const char* rootKey = MethodRefKey(t, root, rootMap);
+            bool strict = false;
+            int j, matching = 0;
+            for (k = 0; k < named->count; k++) {   /* (the same types first, then one with an untyped parameter on either side) */
+                FcMethodDecl* md = (FcMethodDecl*)named->items[k];
+                if (!SameMethodRefKeys(t, root, rootMap, md, e->map)) continue;
+                if (streq0(MethodRefKey(t, md, e->map), rootKey)) { found = md; strict = true; break; }
+                if (found == NULL) found = md;
+            }
+            if (found == NULL) continue;
+            /* (a looser declaration that several overloads where the root is declared override - `M(x)` above `M(int)` and `M(string)` - joins none of them) */
+            if (!strict) for (j = 0; j < siblings->count; j++) if (SameMethodRefKeys(t, (FcMethodDecl*)siblings->items[j], rootMap, found, e->map)) matching++;
+            if (!strict && matching > 1) continue;
+            root = found;
+            rootMap = e->map;
+            siblings = named;
+        }
+    }
     ref->origin = isStatic ? TF(t, "%s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap))
         : how == MR_Base ? TF(t, "base %s.%s", declKey ? declKey : target->cls, MethodRefKey(t, root, rootMap)) : MethodRefKey(t, root, rootMap);
     if (n < best->method->params->count) ref->origin = TF(t, "%s/%d", ref->origin, n);   /* (with defaults filled in: another function than the whole method) */
@@ -16250,7 +16315,7 @@ static int AccessOf(FcTC* t, const char* className, const char* name, FcMemberUs
                 FcMethodDecl* m = (FcMethodDecl*)named->items[k];
                 bool over = false;
                 if (!Fits(m->params, argc)) continue;
-                for (j = 0; j < seen->count && !over; j++) if (OverridesStatic((FcMethodDecl*)seen->items[j], m)) over = true;
+                for (j = 0; j < seen->count && !over; j++) if (OverridesStatic(t, (FcMethodDecl*)seen->items[j], m)) over = true;
                 if (!over) { fcListAdd(TC_, methods, m); fcListAdd(TC_, declaring, (void*)decl->name); }
             }
             for (k = 0; k < named->count; k++) fcListAdd(TC_, seen, named->items[k]);
@@ -44209,11 +44274,11 @@ static FgStep StepCore4(FgSC* x) {
             g->kindsKept = true;
             return Next();
         }
-        case OP_MethodTarget: {   /* (the object of a method reference: `undefined` is the exception of its call - SPEC 4.2.2) */
+        case OP_MethodTarget: {   /* (the object of a method reference: `undefined` or a destroyed object is the exception of its call - SPEC 4.2.2) */
             const char* v;
             Need(1);
             v = S(d - 1);
-            E("if (FIRE_UNLIKELY(%s.kind != K_Class)) missingMethod(%s, %s, %d);", v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
+            E("if (FIRE_UNLIKELY(%s.kind != K_Class || !leafAlive(%s))) missingMethod(%s, %s, %d);", v, v, v, CString(g, fgConstStr(x->chunk, ins->a[0])), ins->a[1]);
             Check();
             return Next();
         }
