@@ -732,48 +732,71 @@ class T {
 
 ### 4.2.2 Method references
 
-A method named without a call - `obj.Method` or `Class.StaticMethod` - is a function value, like a lambda: it can be stored, passed, returned and
-called (December 2026, DECISIONS D18):
+A method named without a call is a function value, like a lambda: it can be stored, passed, returned and called (December 2026, DECISIONS D18).
+**A method can be referenced in every form in which it can be called; without the parentheses the call is the reference:** `obj.Method`,
+`Class.StaticMethod`, `obj.StaticMethod` (a static method reached through an object), `this.Method`, a bare `Method` or `StaticMethod` inside the
+class, `obj.child.Method`, a method inherited from a base class or declared by an interface, and `base.Method`:
 
 ```
 class Window {
     public string title = "main"
     public undefined OnClick(string who) { print(this.title + " got " + who) }
     public static int Twice(int x) { return x * 2 }
+    public lambda<string> Handler() { return OnClick }   // a bare name: this.OnClick
 }
 var w = new Window()
 lambda<string> h = w.OnClick          // bound to w
 h("ok")                               // main got ok
 int lambda<int> t = Window.Twice
 print(t(21))                          // 42
+int lambda<int> t2 = w.Twice          // the static method - w is not bound; t2 == t
 handlers.Add(w.OnClick)               // a List<lambda<string>>: subscribe ...
 handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal reference
 ```
 
-- **What it is:** `obj.M` is the lambda `func (params) on obj => this.M(params)` - bound with `on` to the object the expression gives when the reference
-  is made (evaluated once); `Class.M` is `(params) => Class.M(params)`. The call dispatches as a call written there would (an override of the object's
-  class is called). Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3, `int lambda<string> g =
-  s => ...`): a value is converted and checked as for `(string s)`.
+- **What it is:** `obj.M` (and `this.M`, a bare `M` of an instance method: `this.M`) is the lambda `func (params) on obj => this.M(params)` - bound
+  with `on` to the object the expression gives when the reference is made (evaluated once); `Class.M` (and a bare static `M`) is
+  `(params) => Class.M(params)`. `obj.StaticM` refers to the static method: the object is evaluated (and checked, below) but not bound - the reference
+  equals `Class.StaticM` and does not depend on the object's life. `base.M` is bound to `this` and calls the base class's implementation, not
+  virtually, as `base.M()` does. Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3,
+  `int lambda<string> g = s => ...`): a value is converted and checked as for `(string s)`.
 - **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
   element (`List<lambda<string>>.Add`, the index of `Dictionary<lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
   overload with a lambda parameter at that position. That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
-  `obj.M`) with exactly as many parameters, no `ref` parameter and no type parameters of their own, those whose parameter types take the target's
-  parameter types and whose result fits the target's result (a method that gives nothing fits no target with a result). One whose parameter types
-  are exactly the target's wins; else exactly one must fit. No target type (`var f = obj.M`, `any`, `print(obj.M)`, an operand of `==`), no fitting
-  overload or more than one: the compile error `TC038`.
-- **A field wins:** when a field or property `name` exists (in the class or a base class), `obj.name` reads it, as before - no reference.
+  `base.M`, either for the other forms) a call with as many arguments as the target has parameters reaches, without a `ref` parameter, those whose
+  parameter types take the target's parameter types and whose result fits the target's result (a method that gives nothing fits no target with a
+  result). The closest wins: parameter types exactly the target's first, then a method with exactly as many parameters (no default filled in), then
+  one that is not generic; when two are equally close, or none fits, or there is no target type (`var f = obj.M`, `any`, `print(obj.M)`, an operand
+  of `==`): the compile error `TC038`.
+- **Exactly that overload:** the reference calls the overload the compiler chose - not the one the values would choose at run time (5.4.3): a
+  `lambda<any>` that chose `Show(any)` calls `Show(any)` also with an int, a `lambda<Animal>` that chose `Of(Animal)` calls it also with a `Dog`.
+  An override of the chosen overload in the object's class is called (the call is virtual by its signature); through `base` it is not.
+- **Default parameters:** a method whose last parameters have default values fits a target with fewer parameters; the reference fills them with
+  their defaults, as a call with fewer arguments does.
+- **Generic methods:** the method's type parameters are inferred from the target type - from its parameter types and its result, as a call infers
+  them from its arguments - and the reference calls the method with them. A type parameter the target type does not give: `TC038`.
+- **`ref` parameters:** a method with a `ref` parameter cannot be referenced (`TC038`): a lambda type cannot express `ref` yet
+  ([roadmap](../language/roadmap.md#2-language)).
+- **A field wins:** when a field or property `name` exists (in the class or a base class), `obj.name` (and a bare `name`) reads it, as before - no
+  reference.
 - **No unbound instance methods:** `Class.InstanceMethod` as a value is a compile error (`E4057`, as for every instance member named through the class).
 - **Access** is checked where the reference is written, as for a call there (`TC012`): a private method can be referenced in its class, a protected
   one in the class and its derived classes; the reference can then be called anywhere.
+- **`undefined`:** making the reference `obj.M` (also `obj.StaticM`) when `obj` is `undefined` throws where it is made - the exception the call
+  `obj.M(...)` would throw there (a `MissingMemberException`: "'M' (n argument(s)) is not a known built-in method on a value of type Undefined.").
 - **Equality:** two references are equal (`==`, `!=`, `List.Remove`/`IndexOf`/`Contains`, the key of a `Dictionary`/`HashSet`) when they refer to the
-  same method - the same name and parameter types, for a static one the same class - on the same target object (the same object, also seen through a
-  base class or an interface, also when it is destroyed), with the same captures (a reference captures nothing). Two references made at different
-  places are equal; a lambda written with the same body is not (a lambda is equal only to itself). `r on other` (4.2) keeps the method: it equals
-  `other.M`.
+  same method on the same target object (the same object, also seen through a base class or an interface, also when it is destroyed), with the same
+  captures (a reference captures nothing). The method is compared by fully qualified names: its name, the fully qualified types of its parameters
+  (an override that spells a type differently - `Point` in its namespace, `Geo.Point` outside - or leaves it untyped is the same method: an instance
+  method is compared by the declaration it overrides first), for a static method and for `base.M` the fully qualified class that declares it; a
+  reference that fills defaults in is another function than one to the whole method. Two references made at different places (or in different
+  forms: `Tick` and `this.Tick`, `obj.StaticM` and `Class.StaticM`) are equal; `base.M` is not equal to `this.M`; a lambda written with the same body
+  is not (a lambda is equal only to itself). `r on other` (4.2) keeps the method: it equals `other.M`.
 - **Lifetime:** a reference does not keep its object alive (like `on`). Calling it after the object is destroyed is the catchable `DestroyedException`
   ("Access to a destroyed object.") before the method runs; `Handler.Live`/`Alive`/`Prune` (4.2) treat it as dead. The reference itself is a lambda
   value with an owner (2.1) - a callee that keeps it takes it (`this.handlers.Add(take h)`).
-- VM and native the same: the compiler makes the lambda (`MakeLambda`, then `MethodRef` with what it compares by: the runtime's `Lam.origin`).
+- VM and native the same: the compiler makes the lambda (`MakeLambda`, then `MethodRef` with what it compares by: the runtime's `Lam.origin`); the
+  call in it carries the signature of the chosen overload (a binding `OverloadHint`), and `MethodTarget` checks the object where the reference is made.
 
 ### 4.3 Lambda types with a signature
 
@@ -1084,7 +1107,9 @@ assumptions are checked (one test per argument); when they hold, the overload
 runs without scoring the candidates, and the call site caches it like any other
 call. Should a value not be what its static type says (in lax mode after a
 warning), the call scores the candidates as usual - the result is always the
-same as without the shortcut ([Gradual typing](TYPES.md)).
+same as without the shortcut ([Gradual typing](TYPES.md)). The call in a method reference (4.2.2)
+carries a binding hint instead: the overload of the chosen signature runs,
+whatever the values are.
 
 ### 5.5 Extension classes (`class extends`)
 

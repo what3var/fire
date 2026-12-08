@@ -56,9 +56,17 @@ typedef struct FcResolveResult {
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
     FcDict* methodRefs;            /* MemberExpr* -> FcMethodRef*: a method used as a value (`obj.Method`, `Class.StaticMethod`; the type checker, SPEC 4.2.2) */
 } FcResolveResult;
-/* A method reference (SPEC 4.2.2): the lambda `(params of the target) => target.name(params)` bound with `on` to the target (an instance method), or
- * `(params) => className.name(params)` (a static one); `origin` is what two references compare by (with the target). */
-typedef struct FcMethodRef { const char* className; const char* name; bool isStatic; FcList* paramTypes; const char* origin; } FcMethodRef;   /* paramTypes: FcTypeRef* or NULL each */
+/* A method reference (SPEC 4.2.2): the lambda `(params of the target) => target.name(params)` bound with `on` to the target (an instance method; through
+ * `base` the base class's method, not virtual), or `(params) => className.name(params)` (a static one - also through an object, which is evaluated and
+ * checked, not bound); the call goes exactly to `method` (and its overrides); `origin` is what two references compare by (with the target). */
+typedef struct FcMethodRef {
+    const char* className; const char* name; bool isStatic; FcList* paramTypes; const char* origin;   /* paramTypes: FcTypeRef* or NULL each */
+    bool isBase, throughObject;
+    FcExpr* target;              /* the object or the class before the name; NULL: a bare name in the class (`this`, or the class of a static method) */
+    FcMethodDecl* method;        /* the overload the target type chose */
+    FcList* classTypeParams;     /* the type parameters of the class that declares it (NULL: none) */
+    FcList* typeArgTexts;        /* a generic method: its type arguments as the target type gave them (TypeArgText; NULL: not generic) */
+} FcMethodRef;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
 #define FC_ALIVE_SPEC "\x07"

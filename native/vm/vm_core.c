@@ -307,11 +307,50 @@ static int vmSelect(Vm* vm, VmProto* const* cands, uint32_t n, const Value* args
     return best;
 }
 /* The method a call of `name` with these arguments reaches on an object of `cls` (NULL: none); `declaring`: the class that declares it. */
-static VmProto* vmFindMethod(Vm* vm, VmClass* cls, const char* name, int argc, const Value* args, Value self, VmClass** declaring) {
+/* The candidate of the exact signature of a method reference (OverloadHint "\x02name\x1f argc\x1f params\x1f type params\x1f type...", SPEC 4.2.2):
+ * the one with the same parameter count, type parameter count and descriptors - else one that overrides it (an untyped or generic parameter on either
+ * side, vmOverrides); -1: none (the values choose as for any call). */
+static bool vmLooseType(const char* d) { return !d || !*d || d[0] == 'g'; }
+static int vmExactCandidate(VmCands* c, const char* exact) {
+    const char* types[64];
+    char buf[1024];
+    char* parts[70];
+    int nparts = 0, nparams, tpc, pass, i;
+    uint32_t k;
+    size_t len = strlen(exact + 1);
+    if (len >= sizeof buf) return -1;
+    memcpy(buf, exact + 1, len + 1);
+    parts[nparts++] = buf;
+    for (i = 0; buf[i] && nparts < 70; i++) if (buf[i] == '\x1f') { buf[i] = 0; parts[nparts++] = buf + i + 1; }
+    if (nparts < 4) return -1;
+    nparams = atoi(parts[2]);
+    tpc = atoi(parts[3]);
+    if (nparams < 0 || nparams > 64 || nparts != 4 + nparams) return -1;
+    for (i = 0; i < nparams; i++) types[i] = parts[4 + i];
+    for (pass = 0; pass < 2; pass++)
+        for (k = 0; k < c->n; k++) {
+            VmProto* p = c->protos[k];
+            bool same = p->nparams == nparams && p->typeParamCount == tpc;
+            for (i = 0; same && i < nparams; i++) {
+                const char* have = vmTypeAt(p, i);
+                if (!have) have = "";
+                if (pass == 0) same = strcmp(have, types[i]) == 0 || (have[0] == 'g' && types[i][0] == 'g');
+                else same = strcmp(have, types[i]) == 0 || vmLooseType(have) || vmLooseType(types[i]);
+            }
+            if (same) return (int)k;
+        }
+    return -1;
+}
+static VmProto* vmFindMethodEx(Vm* vm, VmClass* cls, const char* name, int argc, const Value* args, Value self, VmClass** declaring, const char* exact) {
     VmCands* c = vmCandidates(vm->prog, cls, name, argc);
     int i = 0, explicitCount = vm->pendingExplicit ? (int)vm->pendingTArgsN : 0;
     vm->pendingExplicit = 0;
     if (c->n == 0) return NULL;
+    if (exact && (i = vmExactCandidate(c, exact)) >= 0) {
+        if (declaring) *declaring = c->declaring[i];
+        return c->protos[i];
+    }
+    i = 0;
     if ((c->runtimeChoice || explicitCount > 0) && args) {
         i = vmSelect(vm, c->protos, c->n, args, argc, self, vm->pendingTArgs, explicitCount);
         if (i < 0) {
@@ -323,6 +362,9 @@ static VmProto* vmFindMethod(Vm* vm, VmClass* cls, const char* name, int argc, c
     }
     if (declaring) *declaring = c->declaring[i];
     return c->protos[i];
+}
+static VmProto* vmFindMethod(Vm* vm, VmClass* cls, const char* name, int argc, const Value* args, Value self, VmClass** declaring) {
+    return vmFindMethodEx(vm, cls, name, argc, args, self, declaring, NULL);
 }
 static bool vmHasMethodNamed(VmClass* c, const char* name) {
     for (; c; c = c->base) { uint32_t i; for (i = 0; i < c->nmethods; i++) if (c->methods[i].name == name) return true; }

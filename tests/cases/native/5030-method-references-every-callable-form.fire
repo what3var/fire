@@ -1,0 +1,50 @@
+// A method can be referenced in every form in which it can be called - without the parentheses the call is the reference (SPEC 4.2.2): a bare name
+// in its class (`Tick`, the static `Twice`), `this.Tick`, `obj.child.Tick`, a method inherited from a base class, an interface's method, a private or
+// protected method where it can be called. The bare name of an instance method is bound to `this`; it equals `this.Tick`.
+interface ITicker { undefined Tick(int n) }
+class Part {
+    public string name
+    construct(string name) { this.name = name }
+    public undefined Tick(int n) { print(this.name + " tick " + n) }
+    protected undefined Hidden(int n) { print(this.name + " hidden " + n) }
+}
+class Machine : Part, ITicker {
+    public Part child = new Part("child")
+    construct(string name) : base(name) { }
+    public static int Twice(int x) { return x * 2 }
+    private int Square(int x) { return x * x }
+    public List<lambda<int>> All() {
+        var all = new List<lambda<int>>()
+        all.Add(Tick)
+        all.Add(this.Tick)
+        all.Add(this.child.Tick)
+        all.Add(Hidden)
+        return all
+    }
+    public int lambda<int> StaticBare() { return Twice }
+    public int lambda<int> PrivateBare() { return Square }
+    public undefined Compare() {
+        lambda<int> bare = Tick
+        lambda<int> withThis = this.Tick
+        print(bare == withThis)
+    }
+}
+class Owner {
+    public Machine machine = new Machine("m")
+}
+var m = new Machine("m")
+foreach (var h in m.All()) { h(1) }
+var twice = m.StaticBare()
+var square = m.PrivateBare()
+print(twice(4) + " " + square(5))
+m.Compare()
+var owner = new Owner()
+lambda<int> deep = owner.machine.child.Tick
+deep(2)
+lambda<int> inherited = m.Tick
+inherited(3)
+ITicker asTicker = m
+lambda<int> viaInterface = asTicker.Tick
+viaInterface(4)
+print(viaInterface == inherited)
+//# name: method references: every form a method can be called in gives a reference (bare names, this, chains, inherited)

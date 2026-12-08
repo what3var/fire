@@ -899,6 +899,7 @@ static FgStep xCallMethod(FgSC* x) {
                 for (i = 0; i < g->classList->count; i++) {
                     FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
                     const FcRtClass* r;
+                    if (callHint->exact) { fcListAdd(g->c, classes, c); continue; }   /* (a method reference: any class with the signature) */
                     for (r = c->rc; r; r = r->base) if (streq0(r->name, callHint->declaringClass)) { fcListAdd(g->c, classes, c); break; }
                 }
             }

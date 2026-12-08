@@ -1,0 +1,10 @@
+// The type parameters of a generic method referenced as a value come from the target type (SPEC 4.2.2); when the target type does not give each of
+// them (a type parameter only in the result, a target that gives nothing), the reference is the compile error TC038.
+class Make {
+    public static T Default<T>() { return undefined }
+    public static string Name<T>(int x) { return "n" }
+}
+lambda f = Make.Default
+string lambda<int> g = Make.Name
+//# modes: Release
+//# name: types: a generic method whose type parameters the target type does not give is no method reference (TC038)

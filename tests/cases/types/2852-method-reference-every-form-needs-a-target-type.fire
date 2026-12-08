@@ -1,0 +1,19 @@
+// Every form in which a method can be called gives a method reference without the parentheses (SPEC 4.2.2) - so every form needs a lambda type to
+// go to: a bare name in the class, `base.M`, a static method through an object - otherwise TC038.
+class Base {
+    public int Size(int x) { return x }
+}
+class Box : Base {
+    public static int Twice(int x) { return x * 2 }
+    public override int Size(int x) { return x + 1 }
+    public undefined Use() {
+        var a = Size
+        var b = base.Size
+        var c = Twice
+        print(Size)
+    }
+}
+var box = new Box()
+var d = box.Twice
+//# modes: Release
+//# name: types: a bare name, base.M and a static method through an object without a target type (TC038)

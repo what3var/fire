@@ -1,0 +1,34 @@
+// Making the reference `obj.M` when `obj` is undefined is the exception the call `obj.M()` would be (SPEC 4.2.2) - where the reference is made, not
+// when it is called; also for a static method reached through the object. It is catchable like the call's.
+class Window {
+    public undefined OnClick(string who) { print("click " + who) }
+    public static int Twice(int x) { return x * 2 }
+}
+class Holder {
+    public Window window
+}
+Window none = undefined
+try {
+    lambda<string> h = none.OnClick
+    print("not reached")
+} catch (MissingMemberException e) {
+    print("reference: " + e.message)
+}
+try { none.OnClick("x") } catch (MissingMemberException e) { print("call:      " + e.message) }
+try {
+    int lambda<int> t = none.Twice
+    print("not reached")
+} catch (MissingMemberException e) {
+    print("static:    " + e.message)
+}
+var holder = new Holder()
+try {
+    lambda<string> h = holder.window.OnClick
+    print("not reached")
+} catch (MissingMemberException e) {
+    print("field:     " + e.message)
+}
+holder.window = new Window()
+lambda<string> ok = holder.window.OnClick
+ok("now")
+//# name: method references: a reference on undefined throws where it is made

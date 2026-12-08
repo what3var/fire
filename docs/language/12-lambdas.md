@@ -218,7 +218,9 @@ Lambdas work well with lists and queries (see [Arrays and lists](07-arrays-and-l
 
 ## Methods as values
 
-A method named without a call is a function value too: `obj.Method` calls the method on `obj`, `Class.StaticMethod` the static method.
+A method named without a call is a function value too: `obj.Method` calls the method on `obj`, `Class.StaticMethod` the static method. Every form
+in which a method can be called gives such a reference when the parentheses are left out: a bare `Method` inside its class, `this.Method`,
+`obj.child.Method`, an inherited method, a static method through an object (`obj.StaticMethod`), `base.Method`.
 
 ```fire
 class Window {
@@ -226,6 +228,7 @@ class Window {
     construct(string title) { this.title = title }
     public undefined OnClick(string who) { print(this.title + " got " + who) }
     public static int Twice(int x) { return x * 2 }
+    public lambda<string> Handler() { return OnClick }   // the same as this.OnClick
 }
 class Button {
     List<lambda<string>> handlers = new List<lambda<string>>()
@@ -237,18 +240,30 @@ var main = new Window("main")
 var button = new Button()
 button.Subscribe(main.OnClick)
 button.Click()                                  // main got ok
-print(button.Unsubscribe(main.OnClick))         // True - an equal reference
+print(button.Unsubscribe(main.Handler()))       // True - an equal reference
 int lambda<int> twice = Window.Twice
 print(twice(21))                                // 42
+int lambda<int> alsoTwice = main.Twice          // the static method: main is not bound
+print(twice == alsoTwice)                       // True
 ```
 
 - **It needs a lambda type to go to** - a variable, field, parameter or return value declared with one. That type chooses the overload: the method
-  with as many parameters as the type, whose parameter types take the type's (an exact match first) and whose result fits. `var f = obj.M`,
-  `any f = obj.M`, `print(obj.M)` or a type that fits no overload or several of them are the error `TC038`.
+  a call with as many arguments reaches whose parameter types take the type's and whose result fits - the one with exactly the type's parameter
+  types first, then one with exactly as many parameters, then one that is not generic. `var f = obj.M`, `any f = obj.M`, `print(obj.M)` or a type
+  that fits no overload or several of them equally are the error `TC038`.
+- The reference calls **exactly the overload chosen there** - also when the values would choose another one at run time (a `lambda<any>` that chose
+  `Show(any)` calls it with an int too); an override of that overload in the object's class is called.
+- **Default values:** a method whose last parameters have defaults fits a type with fewer parameters - the reference fills in the defaults.
+  **Generic methods** get their type parameters from the type (`int lambda<int> f = obj.Id` calls `Id<int>`); when the type does not give them all:
+  `TC038`. A method with a **`ref` parameter** cannot be used as a value yet (`TC038`; [roadmap](roadmap.md#2-language)).
 - `obj.M` is bound to the object like a lambda with `on` (`func (string who) on main => this.OnClick(who)`): the object is not kept alive - a call
-  after it is destroyed is a `DestroyedException` - and an override of its class is called.
+  after it is destroyed is a `DestroyedException` - and an override of its class is called. `base.M` is bound to `this` and calls the base class's
+  method (not the override), as `base.M()` does. A static method through an object binds nothing: `obj.Twice` equals `Window.Twice`.
+- When `obj` is `undefined`, making `obj.M` throws right there - the `MissingMemberException` that `obj.M()` would throw.
 - Two references are equal (`==`, `List.Remove`, a `Dictionary` key) when they refer to the same method on the same object - so a handler is
-  unsubscribed with the same expression it was subscribed with. A lambda written by hand is equal only to itself.
+  unsubscribed with the same expression it was subscribed with (or another form of it: `OnClick` and `this.OnClick`). The method is compared by its
+  fully qualified name and parameter types, so an override that writes `Geo.Point` where its base wrote `Point` is the same method. A lambda written
+  by hand is equal only to itself.
 - When a field or property of the name exists, `obj.name` is the field. `Class.InstanceMethod` is an error (`E4057`): an instance method needs its
   object. A private method can be referenced only where it could be called (`TC012`).
 

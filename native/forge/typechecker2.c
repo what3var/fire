@@ -587,7 +587,7 @@ static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     FcExpr* asking = expr;
     if (expected && expected->kind == STK_Float) MarkFloatTarget(expr);
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
-    if (expr->kind == EK_MemberExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
+    if (expr->kind == EK_MemberExpr || expr->kind == EK_IdentifierExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
     if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr)) {
         FcExpr* previousExpr = t->declaredFor;
@@ -783,6 +783,7 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
 static const FcST* InferWith(FcTC* t, FcWithExpr* with);
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use);
+static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id);
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line);
 static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line);
 
@@ -804,10 +805,13 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             }
             return ST_DYNAMIC;
         }
-        case EK_IdentifierExpr:
+        case EK_IdentifierExpr: {
+            const FcST* reference = InferNameMethodRef(t, (FcIdentifierExpr*)expr);   /* (a bare method name: a method reference - SPEC 4.2.2) */
+            if (reference != NULL) return reference;
             fcSetAdd(&t->unseenNames, ((FcIdentifierExpr*)expr)->name);
             CheckImplicitThisAccess(t, (FcIdentifierExpr*)expr, MU_Read);
             return Lookup(t, ((FcIdentifierExpr*)expr)->name);
+        }
         case EK_ThisExpr: return t->thisType ? t->thisType : (t->cls ? ThisClass(t) : ST_DYNAMIC);
         case EK_InterpolatedStringExpr: {
             FcList* parts = ((FcInterpolatedStringExpr*)expr)->parts;
@@ -1197,7 +1201,7 @@ static const FcST* IndexKeyType(FcTC* t, const FcST* target, FcExpr* index, cons
     FcMethodDecl* m;
     FcDict* map;
     FcLambdaParam* p;
-    if (index->kind != EK_MemberExpr || target->kind != STK_Class || (m = FindMethod(t, target, accessor, argc, &map)) == NULL || m->params->count < 1) return NULL;
+    if ((index->kind != EK_MemberExpr && index->kind != EK_IdentifierExpr) || target->kind != STK_Class || (m = FindMethod(t, target, accessor, argc, &map)) == NULL || m->params->count < 1) return NULL;
     p = (FcLambdaParam*)m->params->items[0];
     return p->byRef ? NULL : Declared(t, p->type, p->arrayRanks->count, map);
 }
