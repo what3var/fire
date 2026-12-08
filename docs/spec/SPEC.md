@@ -375,7 +375,9 @@ Work(flat a)          // also as an argument
 ```
 
 `flat` and `copy` are prefixes in front of an expression (`copy a.b` copies `a.b`) and reserved as words - `copy` is thus
-no longer an identifier; `flat` already was one (`sync flat`).
+no longer an identifier; `flat` already was one (`sync flat`). They stay reserved (unlike the contextual `on` and `word`): in front
+of an operand a name could not be told from the prefix - `copy (a)` would be the call of a lambda `copy` or the copy of `a`, `copy [0]` an index or
+the copy of an array, `copy -x` a subtraction or the copy of `-x`.
 
 **`flat x`** copies the object itself together with its fields (including the backing fields of auto-properties). Value-like fields
 (`bool`/`int`/`float`/`char`/`string`/`undefined`) are taken over as a value, everything reference-like - objects, arrays, buffers,
@@ -474,7 +476,7 @@ A `lambda` type counts the parameters of the lambda it takes (`lambda` = none, `
 written at its own parameters count (`var f = (int k, string s) => k`), and a parameter without one is `any` and said so (`TC004`). A lambda with another number of
 parameters than its target, a parameter type that does not take the target's argument, a wrong result (`TC003`) and a call with the wrong number of arguments (`TC002`)
 are reported. **Arrays** have the type of their elements (`int[]`, from the declaration, `new int[n]` or a literal `[1, 2]`): an element, `foreach` over the array and
-`a.length` are typed; `s[i]` of a string is a `char`, `obj[i]` is what the `operator[]` of the class returns. A **generic method** (`T Id<T>(T x)`) takes its type parameters from the arguments (`Util.Id("a")` is a `string`); the queries of `#import "linq"` are typed this way (`Query<T>`). Using a member that a known class does not have is `TC008`.
+`a.length` are typed; `s[i]` of a string is a `char`, `obj[i]` is what the `operator[]` of the class returns. A **generic method** (`T Id<T>(T x)`) takes its type parameters from the arguments (`Util.Id("a")` is a `string`); the queries of `#import "linq"` are typed this way (`Query<T>`). Using a member that a known class does not have is `TC008`. On a receiver whose class is fully known, three of them are errors in lax mode too (since December 2026): assigning a field or property the class does not have (`TC008`, also `with { .x = ... }`), calling a method it does not have at all (`TC008`) and `new C(...)` with a number of arguments that no constructor of `C` takes (`TC002`; a class without a constructor takes none). Through `any` these stay dynamic (the run-time `MissingMemberException`/`ArgumentException`); reading an unknown member, a call whose name exists with another number of arguments, a member an interface type does not declare, `resume` on a thrown value and calls inside an expression tree stay warnings in lax mode.
 
 The **type** of a variable is given BEFORE the name (`int x`, `float y = 2.5`, `Foo f`); `var x` derives it from the value. A `:` after the variable name (`var x : mm`), on the other hand, only fixes the **unit** (see "unit declarations") – `var x : int` as a type declaration no longer exists.
 
@@ -675,6 +677,7 @@ always hid the type, and instance code wrote `0!StartupPosition` for the first v
 
 - During name lookup a lambda sees **its own scope, the global scope and copies of the outer local values that its body uses** (captures, see 4.2.1) – no closure over scopes in between.
 - `on obj` binds an object as the `this` context, at definition (`func (X) on obj => { ... }`). `a on obj2` rebinds an existing lambda value: a NEW lambda with the same body, captures and default values and `obj2` as `this` (`a` stays as it is; a value that is not a lambda is an `ArgumentException`).
+- `on` is a contextual word (since December 2026): it binds where it follows a lambda literal's parameters or an operand **on the same line** (`func () on c`, `f on c`, `fire on`, `await on`), and is a name everywhere else - a variable, a parameter, a field, a property or a method may be called `on` (`var on = 3`, `this.on`, `Dog on = d`; `Dog on` alone on a line declares). An `on` at the start of a line begins a new statement, so a binding is written on the line of its lambda.
   The binding does not keep the object alive: calling a lambda whose `on` target is destroyed (2.1 "Destroyed objects") is the catchable `DestroyedException`
   before its body runs - also when the body does not use `this`; a target that dies during the call makes the next use of `this` or of a member throw the same
   (VM and native the same).
@@ -2589,6 +2592,11 @@ FreeRTOS boards such as Cortex-M, wasm, DOS with DPMI, Win9x), 64 bits (x86-64 a
 `#if word16` / `#if word32` / `#if word64` and `Word.Bits` (an `int`, a static field of the class `Word` of the prelude)
 see it. The VM follows the target of the build: `forge run` is the machine itself (64 bits; a target other than the machine
 is always built natively). There is no `word[16]`: a fixed width is `int[16]`, `int[32]` or `int`.
+
+`word` is a contextual word (since December 2026): it is the type where a type can stand - a declaration (`word x`, `word* p`: at the start of a
+statement a pointer declaration, never a product), `new word[n]`, a coercion `x!word`, `word.Bits` and a generic argument - and a name everywhere
+else (`var word = 4`, a field or a parameter `word`). `word.Bits` is the type even where a variable `word` is visible (an exception to 4.1.1);
+`word[16] w` stays the error that names the missing width.
 
 **Representation.** A word is a value of its own kind (`ValueKind.Word` in the VM, `K_Word` natively) that keeps the bits
 of the word (zero above the width) - with 64 bits really all 64 bits, read as an unsigned number: `print`, `ToString`,
