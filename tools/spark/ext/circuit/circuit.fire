@@ -254,11 +254,12 @@ namespace SparkCircuit {
             if (root != undefined) { root.SetFocus(e) }
         }
 
-        // The schematic of a text: a text that is no schematic is kept (and said); the view is read-only until it is one.
+        // The schematic of a text: a text that is no schematic is kept (and said); the view is read-only until it is one. An empty text (a new circuit,
+        // File > New or the welcome dialog, or an empty file) is an empty schematic that can be drawn on.
         undefined Load(string text) {
             this.broken = ""
             try {
-                this.schematic.Schematic.Load(text)
+                this.schematic.Schematic.Load(text.Trim() == "" ? "{}" : text)
             } catch (Exception e) {
                 this.broken = e.message
             }

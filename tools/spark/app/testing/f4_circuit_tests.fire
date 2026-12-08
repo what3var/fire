@@ -49,6 +49,49 @@ class F4Circuit {
             return e.due == 0 && e.answered == e.version
         }, 60000)
     }
+
+    // The split button that shows the selector with these choices, found under `e`.
+    public static UI.Docking.ToolStripSplitButton SelectorButton(UI.Element e, List<string> choices) {
+        if (e is of UI.Docking.ToolStripSplitButton) {
+            UI.Docking.ToolStripSplitButton b = e!UI.Docking.ToolStripSplitButton
+            if (b.Visible && b.items.Count == choices.Count && b.items.Count > 1 && b.items[1].Header == choices[1]) { return b }
+        }
+        if (!e.Visible || !(e is of UI.Panel)) { return undefined }
+        UI.Panel p = e!UI.Panel
+        foreach (c in p.children) {
+            UI.Element child = c
+            var found = F4Circuit.SelectorButton(child, choices)
+            if (found != undefined) { return found }
+        }
+        return undefined
+    }
+
+    // A click on choice `index` of the selector `id` of the active editor, as the mouse does it: the arrow of its split button opens the menu, a press
+    // on the row chooses it.
+    public static undefined ClickChoice(SparkApp.MainWindow w, string id, defined int index) {
+        SparkShots.Settle(w)
+        var root = w.UIRoot
+        Spark.ToolItem t = w.ActiveDocument.editor.Tools().Find(id)
+        UI.Element place = w.IsSmall ? w.pillSelectors : w.ActiveDocument.strip
+        var b = F4Circuit.SelectorButton(place, t.Choices)
+        Testing.Assert.IsTrue(b != undefined, "the selector " + id + " is not shown")
+        var popups = root.popups.Count
+        var x = b.ax + b.actualWidth - 5
+        var y = b.ay + b.actualHeight / 2
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(popups + 1, root.popups.Count, "the menu of " + id + " did not open")
+        UI.MenuPopup menu = root.popups[root.popups.Count - 1]!UI.MenuPopup
+        var h = (menu.actualHeight - 4) / menu.entries.Count
+        var ry = menu.ay + 2 + index * h + h / 2
+        var rx = menu.ax + 20
+        root.Dispatch([9, rx, ry])
+        root.Dispatch([8, 1, rx, ry])
+        root.Dispatch([11, 1, rx, ry])
+        SparkShots.Settle(w)
+    }
 }
 
 class F4CircuitTests {
@@ -436,5 +479,57 @@ class F4CircuitTests {
         m.ShowPorts(false)
         Testing.Assert.IsFalse(m.portsBar.Visible)
         Testing.Assert.IsFalse(m.Tools().Find("circuit.ports").IsChecked)
+    }
+
+    [Test "the circuit editor: a new circuit from the welcome dialog at the start (small mode) is an empty schematic that can be edited - the Toolbox's palette is enabled -; an example chosen with the mouse in the Samples of the title bar loads at once (nothing drawn: no question), a second one after Replace; the palette places parts"]
+    undefined NewCircuitSample() {
+        var w = SparkShots.Make("f4circuit5")
+        w.Begin(new string[0])
+        w.ShowWelcome()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.WelcomeDialog)
+        w.OpenDialog.Press("circuit")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument != undefined, "no new circuit")
+        Testing.Assert.AreEqual("spark.circuit", w.ActiveDocument.extension, w.loader.Named("spark.circuit").message + w.output.Text)
+        Testing.Assert.AreEqual("", w.ActiveDocument.doc.Path)
+        SparkCircuit.CircuitEditor m = w.ActiveDocument.editor!SparkCircuit.CircuitEditor
+        // an empty schematic, not a text that is none
+        Testing.Assert.AreEqual("", m.broken)
+        Testing.Assert.IsFalse(m.schematic.readOnly)
+        Testing.Assert.AreEqual(0, m.schematic.Schematic.Elements().Count)
+        SparkCircuit.Toolbox box = w.panels.Get("circuit.toolbox")
+        Testing.Assert.IsTrue(box.editor == m)
+        Testing.Assert.IsTrue(box.palette.Enabled, "the palette of a new circuit is disabled")
+        Testing.Assert.IsFalse(box.note.Visible)
+        Testing.Assert.IsFalse(w.ActiveDocument.doc.IsDirty)
+        // an example from the Samples of the title bar, clicked: loaded at once
+        F4Circuit.ClickChoice(w, "circuit.samples", 1)
+        Testing.Assert.IsFalse(m.asking)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(m.schematic.Schematic.Find("R1") != undefined, "the example was not loaded")
+        Testing.Assert.AreEqual(0, m.Tools().Find("circuit.samples").Selected)
+        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(box.palette.Enabled)
+        // another one: now a question first (Replace)
+        var first = m.Text()
+        F4Circuit.ClickChoice(w, "circuit.samples", 3)
+        Testing.Assert.IsTrue(m.asking)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog)
+        w.OpenDialog.Press("b0")
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(m.asking)
+        Testing.Assert.IsTrue(m.Text() != first, "the second example was not loaded")
+        Testing.Assert.IsTrue(m.schematic.Schematic.Elements().Count > 3)
+        m.Undo()
+        Testing.Assert.AreEqual(first, m.Text())
+        // the palette places a part in the new circuit
+        box.palette.Select(box.palette.types.IndexOf("Resistor"))
+        Testing.Assert.IsTrue(m.schematic.status.Contains("Resistor"), m.schematic.status)
+        m.Place("")
+        // its text is a schematic; forge answers for it
+        Testing.Assert.IsTrue(m.Text().Contains("\"elements\""), m.Text())
+        Testing.Assert.IsTrue(F4Circuit.Answered(w), "forge did not answer")
+        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
     }
 }
