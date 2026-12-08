@@ -1,6 +1,6 @@
 class extends string { public int Foo() { return 1 } }
 print("s".Foo())
-int i = 5
+any i = 5   // (an int whose type is known: `i.Foo()` is the compile error TC008)
 print(i.Foo())
 //# note: An extension of string only applies to string - an int does not know `Foo` (a MissingMemberException).
 //# name: Erweiterung gilt nur fuer ihren Typ

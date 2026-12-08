@@ -16,6 +16,7 @@ static const char* BaseClassName(FcTC* t);
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
 static FcList* SetterClaimsAmbiguous(FcCtx* c, FcBlockStmt* body);
+static void CheckThrown(FcTC* t, const FcST* thrown, int line);
 
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
@@ -70,14 +71,15 @@ static void Check(FcTC* t, FcStmt* stmt) {
             } else { NoteReturn(t, NULL, NULL); if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)ST_UNDEFINED); }
             break;
         }
-        case SK_ThrowStmt: Infer(t, ((FcThrowStmt*)stmt)->value); break;
+        case SK_ThrowStmt: CheckThrown(t, Infer(t, ((FcThrowStmt*)stmt)->value), stmt->line); break;
         case SK_TryStmt: {
             FcTryStmt* ts = (FcTryStmt*)stmt;
             Check(t, (FcStmt*)ts->tryBlock);
             for (i = 0; i < ts->catches->count; i++) {
                 FcCatchClause* cc = (FcCatchClause*)ts->catches->items[i];
                 Push(t);
-                Declare(t, cc->varName, DeclaredOrDynamic(t, cc->typeRef, 0, NULL));
+                /* (an untyped `catch (e)` is an Exception: only an Exception can be thrown, SPEC 7.2 - its members are checked as for `catch (Exception e)`) */
+                Declare(t, cc->varName, cc->typeRef == NULL && fcDictHas(t->classes, "Exception") ? stClassOf(TC_, "Exception", NULL) : DeclaredOrDynamic(t, cc->typeRef, 0, NULL));
                 Check(t, (FcStmt*)cc->body);
                 Pop(t);
             }
@@ -914,7 +916,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             byteT = stCopy(TC_, ST_INT); byteT->unit = FC_UNITLESS; byteT->raw = true;
             return stArrayOf(TC_, byteT);
         }
-        case EK_ThrowExpr: Infer(t, ((FcThrowExpr*)expr)->value); return ST_DYNAMIC;
+        case EK_ThrowExpr: CheckThrown(t, Infer(t, ((FcThrowExpr*)expr)->value), expr->line); return ST_DYNAMIC;
         case EK_SyncExpr: Infer(t, ((FcSyncExpr*)expr)->target); return ST_BOOL;
         case EK_SyncGlobalsExpr: return ST_INT;
         case EK_ProbeExpr: {

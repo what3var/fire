@@ -39,6 +39,7 @@ struct FcST {
     bool anyUnit;       /* declared with ': any' (a type argument `int : any`): no unit is demanded - what a lambda's parameter typed by it gets (ContextParamType) */
     bool lambdaShape;   /* a lambda type of a declaration (DeclaredLambda), not a selector or a name alone: its number of parameters is the one `(lambda<int> g)` checks */
     bool selector;      /* a selector type (`lambda member<T>`, SPEC 8.13): its lambda's body names a member, it calls no method and refers to none */
+    int required;       /* a lambda with default values (paramCount -1, params: all of them): the number of arguments it needs at least, + 1 (0: not known) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -116,12 +117,14 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Lambda:
             if (t->ret) { stText(c, b, t->ret); fcBufChar(b, ' '); }
             fcBufStr(b, "lambda");
-            if (t->paramCount > 0) {
+            if (t->paramCount > 0 || (t->required > 0 && t->params && t->params->count > 0)) {
+                int n = t->paramCount > 0 ? t->paramCount : t->params->count;   /* (a lambda with default values: all of its parameters, those with one marked `= ...`) */
                 fcBufChar(b, '<');
-                for (i = 0; i < t->paramCount; i++) {
+                for (i = 0; i < n; i++) {
                     if (i) fcBufStr(b, ", ");
                     if (t->params) { if (i < t->params->count) stText(c, b, (const FcST*)t->params->items[i]); }
                     else fcBufStr(b, "any");
+                    if (t->paramCount < 0 && i >= t->required - 1) fcBufStr(b, " = ...");
                 }
                 fcBufChar(b, '>');
             }

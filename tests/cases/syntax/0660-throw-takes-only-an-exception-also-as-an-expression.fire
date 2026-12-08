@@ -1,0 +1,15 @@
+// `throw` is a statement and an expression (SPEC 7.5): in both forms it takes only an Exception (SPEC 7.2) - a value of a known type that is none is
+// TC039 wherever the `throw` stands: a statement, an initializer, an operand of `??` and of a condition, an argument, a return value, a lambda body.
+class Bad { }
+class Check {
+    public static int Need(any x) { return x ?? throw "missing" }
+    public static int Pick(bool ok) { return ok ? 1 : throw new Bad() }
+    public static undefined Use(int v) { }
+}
+throw "statement"
+int v = throw 5
+Check.Use(throw new Bad())
+var f = () => throw "lambda"
+var g = () => throw new ArgumentException("fine")
+//# modes: Release
+//# name: syntax: throw takes only an exception, as a statement and as an expression (TC039)

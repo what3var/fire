@@ -39,6 +39,7 @@
 #define TC_StoredLocalCode "TC036"
 #define TC_NumberTextCode "TC037"
 #define TC_MethodRefCode "TC038"
+#define TC_ThrowCode "TC039"
 #define TC_ReadonlyWriteCode "E4052"
 
 static bool fcBufferMethodsHas(const char* name) {

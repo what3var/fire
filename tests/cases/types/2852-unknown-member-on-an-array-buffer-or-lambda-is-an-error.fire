@@ -1,0 +1,22 @@
+// The members of an array: `Length`/`length`, `ToString()`, `GetEnumerator()`, the methods of `class extends array` (linq's, the program's) and the
+// ownership methods; a buffer (`byte[]`, `word[]`, and an `any[]`, which may hold one) also `littleEndian` and its methods (`Fill`, `CopyTo`, `Slice`,
+// `ReadInt32`, ...). A lambda has `ToString()` and the ownership methods. A selector parameter (`lambda field<C> sel`) holds a Selector in the body and
+// is not checked as a lambda. Since December 2026 anything else is an error (TC008; TC002 for a number of arguments a known method does not take).
+#import "reflection"
+class Point { public int x }
+class Probe { public static any PathOf(lambda field<Point> sel) { return sel.Path } }
+int arr[] = [1, 2]
+byte buf[] = new byte[4]
+any loose[] = new byte[2]
+print(arr.length + " " + arr.Length + " " + buf.littleEndian + " " + buf.ReadInt8(0) + " " + loose.Slice(0, 1).length)
+arr.TakeLocal()
+print(arr.Count)
+arr.Push(3)
+arr.Fill(0)
+buf.Fill(1, 2)
+buf.ReadInt8()
+var g = (int x) => x + 1
+g.Invoke(2)
+print(g.Name)
+//# modes: Release
+//# name: types: an unknown member of an array, a buffer or a lambda is an error (TC008/TC002), also in lax mode

@@ -1,0 +1,20 @@
+// A call of a lambda value whose type is known, with a number of arguments that its type does not take, is a compile error in lax mode too (TC002,
+// since December 2026) - the run time refuses it as well. `lambda` takes none, `lambda<int>` one; a lambda written with default values takes from its
+// parameters without one up to all of them (a `lambda<...>` type carries no defaults). Through `any` the call is checked at run time.
+class Box {
+    public int lambda<int> map
+    public lambda done
+}
+int lambda<int> g = x => x + 1
+var h = (int x, int y = 2) => x + y
+var b = new Box()
+g()
+g(1, 2)
+h()
+h(1, 2, 3)
+b.map()
+b.done(1)
+any later = g
+later()
+//# modes: Release
+//# name: types: a lambda call with a number of arguments its type does not take is an error (TC002), also in lax mode

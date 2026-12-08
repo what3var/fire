@@ -1,8 +1,7 @@
-// Only a known class is checked: through 'any' a member is looked up at run time (MissingMemberException, ArgumentException), and so is
-// `resume` on the variable of `catch (e)` (typed any) - also of a thrown object that is no Exception; an expression tree may name methods its
-// provider translates (List has no Any).
+// Only a known type is checked: through 'any' a member is looked up at run time (MissingMemberException, ArgumentException), and so is
+// `resume` on an exception kept as `any`; an expression tree may name methods its provider translates (List has no Any).
 class Point { public int x }
-class Oops { public string why = "oops" }
+class Oops : Exception { public string why = "oops" }
 class Order { public int total }
 class Customer { public List<Order> orders = new List<Order>() }
 class Query<T> { public string Show(lambda expression<T> e) { return e.ToString() } }
@@ -10,7 +9,7 @@ any p = new Point()
 try { p.y = 1 } catch (MissingMemberException e) { print("write: " + e.message) }
 try { p.Nope() } catch (MissingMemberException e) { print("call: " + e.message) }
 var r = 0
-try { r = throw new Oops() } catch (e) { e.resume(5) }
+try { r = throw new Oops() } catch (e) { any kept = e; kept.resume(5) }
 print(r)
 print(new Query<Customer>().Show(c => c.orders.Any(o => o.total > 10)))
 //# modes: Release

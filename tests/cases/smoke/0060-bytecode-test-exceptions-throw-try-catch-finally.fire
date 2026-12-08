@@ -1,5 +1,4 @@
-class MyError {
-    public string message
+class MyError : Exception {
     construct(string message) { this.message = message }
 }
 

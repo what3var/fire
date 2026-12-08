@@ -13,7 +13,7 @@ try {
 float w : mm = 5mm
 try {
     w = 3
-} catch (e) {
+} catch (UnitMismatchException e) {
     print("w: " + e.message + " | " + e.expectedUnit + " | " + e.actualUnit)
 }
 print(w)

@@ -12944,6 +12944,7 @@ struct FcST {
     bool anyUnit;       /* declared with ': any' (a type argument `int : any`): no unit is demanded - what a lambda's parameter typed by it gets (ContextParamType) */
     bool lambdaShape;   /* a lambda type of a declaration (DeclaredLambda), not a selector or a name alone: its number of parameters is the one `(lambda<int> g)` checks */
     bool selector;      /* a selector type (`lambda member<T>`, SPEC 8.13): its lambda's body names a member, it calls no method and refers to none */
+    int required;       /* a lambda with default values (paramCount -1, params: all of them): the number of arguments it needs at least, + 1 (0: not known) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -13021,12 +13022,14 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Lambda:
             if (t->ret) { stText(c, b, t->ret); fcBufChar(b, ' '); }
             fcBufStr(b, "lambda");
-            if (t->paramCount > 0) {
+            if (t->paramCount > 0 || (t->required > 0 && t->params && t->params->count > 0)) {
+                int n = t->paramCount > 0 ? t->paramCount : t->params->count;   /* (a lambda with default values: all of its parameters, those with one marked `= ...`) */
                 fcBufChar(b, '<');
-                for (i = 0; i < t->paramCount; i++) {
+                for (i = 0; i < n; i++) {
                     if (i) fcBufStr(b, ", ");
                     if (t->params) { if (i < t->params->count) stText(c, b, (const FcST*)t->params->items[i]); }
                     else fcBufStr(b, "any");
+                    if (t->paramCount < 0 && i >= t->required - 1) fcBufStr(b, " = ...");
                 }
                 fcBufChar(b, '>');
             }
@@ -13129,6 +13132,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_StoredLocalCode "TC036"
 #define TC_NumberTextCode "TC037"
 #define TC_MethodRefCode "TC038"
+#define TC_ThrowCode "TC039"
 #define TC_ReadonlyWriteCode "E4052"
 
 static bool fcBufferMethodsHas(const char* name) {
@@ -14502,6 +14506,7 @@ static const char* BaseClassName(FcTC* t);
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
 static FcList* SetterClaimsAmbiguous(FcCtx* c, FcBlockStmt* body);
+static void CheckThrown(FcTC* t, const FcST* thrown, int line);
 
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
@@ -14556,14 +14561,15 @@ static void Check(FcTC* t, FcStmt* stmt) {
             } else { NoteReturn(t, NULL, NULL); if (t->collectedReturns) fcListAdd(TC_, t->collectedReturns, (void*)ST_UNDEFINED); }
             break;
         }
-        case SK_ThrowStmt: Infer(t, ((FcThrowStmt*)stmt)->value); break;
+        case SK_ThrowStmt: CheckThrown(t, Infer(t, ((FcThrowStmt*)stmt)->value), stmt->line); break;
         case SK_TryStmt: {
             FcTryStmt* ts = (FcTryStmt*)stmt;
             Check(t, (FcStmt*)ts->tryBlock);
             for (i = 0; i < ts->catches->count; i++) {
                 FcCatchClause* cc = (FcCatchClause*)ts->catches->items[i];
                 Push(t);
-                Declare(t, cc->varName, DeclaredOrDynamic(t, cc->typeRef, 0, NULL));
+                /* (an untyped `catch (e)` is an Exception: only an Exception can be thrown, SPEC 7.2 - its members are checked as for `catch (Exception e)`) */
+                Declare(t, cc->varName, cc->typeRef == NULL && fcDictHas(t->classes, "Exception") ? stClassOf(TC_, "Exception", NULL) : DeclaredOrDynamic(t, cc->typeRef, 0, NULL));
                 Check(t, (FcStmt*)cc->body);
                 Pop(t);
             }
@@ -15400,7 +15406,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             byteT = stCopy(TC_, ST_INT); byteT->unit = FC_UNITLESS; byteT->raw = true;
             return stArrayOf(TC_, byteT);
         }
-        case EK_ThrowExpr: Infer(t, ((FcThrowExpr*)expr)->value); return ST_DYNAMIC;
+        case EK_ThrowExpr: CheckThrown(t, Infer(t, ((FcThrowExpr*)expr)->value), expr->line); return ST_DYNAMIC;
         case EK_SyncExpr: Infer(t, ((FcSyncExpr*)expr)->target); return ST_BOOL;
         case EK_SyncGlobalsExpr: return ST_INT;
         case EK_ProbeExpr: {
@@ -15746,6 +15752,8 @@ typedef enum FcProof { PR_Proven, PR_Unprovable, PR_Absent } FcProof;
 static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
 static bool FullyKnown(FcTC* t, const FcST* receiver);
 static bool InterfaceFullyKnown(FcTC* t, const FcST* receiver);
+static bool IsKnownValueType(const FcST* t);
+static bool ValueHasMember(FcTC* t, const FcST* target, const char* name);
 static bool IsUniversalMember(const char* name) { return streq0(name, "TakeLocal") || streq0(name, "TakeUpwards") || streq0(name, "TakeGlobal") || streq0(name, "TakeTo"); }
 
 static FcProof ProveMember(FcTC* t, const FcST* ty, const char* name) {
@@ -15968,6 +15976,11 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else if (FullyKnown(t, target)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
         else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) ReportError(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
     }
+    /* (so on a value of another known type - a string, a number, an array, a lambda: only what IsKnownValueType's kinds have) */
+    if (IsKnownValueType(target) && !ValueHasMember(t, target, m->name)) {
+        if (use == MU_Write) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
+        else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
+    }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
     if (target->kind == STK_Array && streq0(m->name, "length")) return ST_INT;
     if (target->kind == STK_String && streq0(m->name, "Length")) return ST_INT;
@@ -16018,9 +16031,131 @@ static bool ResumeOnNonException(FcTC* t, const char* name, const FcST* target) 
         default: return false;
     }
 }
+/* `throw x` (SPEC 7.2): only an Exception (or a class derived from it) can be thrown - a value whose static type is known and is none (another class, an
+ * interface, a string, a number, an array, a lambda, `undefined`) is an error, in lax mode too (since December 2026). Through `any` (or `class`, a type
+ * parameter) the run time checks it: what is no Exception is the ArgumentException at the `throw`. */
+static void CheckThrown(FcTC* t, const FcST* thrown, int line) {
+    bool never;
+    if (thrown == NULL || stIsDynamic(thrown)) return;
+    switch (thrown->kind) {
+        case STK_Class:
+            if (thrown->cls == NULL) return;
+            if (FullyKnown(t, thrown)) never = !DerivesFrom(t, thrown->cls, "Exception");
+            else never = InterfaceFullyKnown(t, thrown);
+            break;
+        case STK_Object: return;
+        default: never = true; break;
+    }
+    if (never)
+        ReportError(t, TC_ThrowCode, TF(t, "Only an Exception (or a class derived from it) can be thrown, not a value of type '%s'%s", S_(t, thrown),
+            thrown->kind == STK_Class && !FullyKnown(t, thrown) ? " - an interface type: cast it to the exception class ('x!ClassName')" : ""), line);
+}
+
+/* ---- the members of a value whose static type is known and is no class (since December 2026): a string, a char, a number, a bool, a word, an enum
+ * value, an array (a buffer), a lambda. They are the built-in ones of its kind - what the VM and the native runtime answer (vm_run.c OP_CallMethod and
+ * OP_GetField, fire_builtinHas) -, the methods of the base-type extensions (`class extends string`: the prelude's and the program's, the class `$string`)
+ * and the ownership methods. Every other member is an error, in lax mode too, as on a fully known class; through `any` it stays dynamic. ---- */
+static bool IsKnownValueType(const FcST* t) {
+    switch (t->kind) {
+        case STK_String: case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Word: case STK_Enum: case STK_Array: return true;
+        /* (a selector parameter - `lambda field<C> sel` - holds the Selector of the member in the body, not the lambda: SPEC 8.13) */
+        case STK_Lambda: return !t->selector;
+        default: return false;
+    }
+}
+/* an array whose value may be a buffer: of `byte` (raw int), of `word`, or of `any` (`any b[] = new byte[4]`) - `int b[]` never holds one */
+static bool MayBeBuffer(const FcST* t) {
+    return t->kind == STK_Array && (t->element == NULL || stIsDynamic(t->element) || t->element->kind == STK_Word || (t->element->kind == STK_Int && t->element->raw));
+}
+/* the ownership methods (`x.TakeTo(owner)`, also as `try x.TakeTo(owner)`), which every owned value has */
+static bool IsOwnershipName(const char* name) { return IsUniversalMember(name) || (fcStartsWith(name, "try") && IsUniversalMember(name + 3)); }
+/* the class of the base-type extensions of the kind (`$string`, ...), NULL when the program has none */
+static FcClassDecl* ValueExtension(FcTC* t, const FcST* target) {
+    const char* name = target->kind == STK_String ? "string" : target->kind == STK_Char ? "char" : target->kind == STK_Int || target->kind == STK_Enum ? "int"
+        : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Array ? "array" : NULL;
+    return name == NULL ? NULL : (FcClassDecl*)fcDictGet(t->classes, fcFmt(TC_, "$%s", name));
+}
+/* a built-in method of the kind: true with the numbers of arguments it takes (`Fill` takes 1 or 3: `*gap` is the one between them it does not take) */
+static bool BuiltinValueMethod(const FcST* target, const char* name, int* min, int* max, int* gap) {
+    *gap = -1;
+    if (streq0(name, "ToString")) { *min = *max = 0; return true; }
+    switch (target->kind) {
+        case STK_String:
+            if (streq0(name, "ToBytes") || streq0(name, "GetEnumerator")) { *min = *max = 0; return true; }
+            if (streq0(name, "ToUnicode")) { *min = *max = 1; return true; }
+            return false;
+        case STK_Char:
+            if (streq0(name, "ToByte")) { *min = *max = 0; return true; }
+            if (streq0(name, "ToUnicode")) { *min = *max = 1; return true; }
+            return false;
+        case STK_Int: case STK_Enum:
+            if (streq0(name, "ToChar")) { *min = *max = 0; return true; }
+            if (target->kind == STK_Enum && streq0(name, "HasFlag")) { *min = *max = 1; return true; }
+            return false;
+        case STK_Array:
+            if (streq0(name, "GetEnumerator")) { *min = *max = 0; return true; }
+            if (!MayBeBuffer(target)) return false;
+            if (streq0(name, "ToUnicode") || streq0(name, "ToUnicodeChar")) { *min = 0; *max = 1; return true; }
+            if (streq0(name, "ToLittleEndian") || streq0(name, "ToBigEndian")) { *min = *max = 0; return true; }
+            if (streq0(name, "Fill")) { *min = 1; *max = 3; *gap = 2; return true; }
+            if (streq0(name, "CopyTo")) { *min = 2; *max = 4; *gap = 3; return true; }
+            if (streq0(name, "Slice") || streq0(name, "IndexOf")) { *min = 1; *max = 2; return true; }
+            if (streq0(name, "Compare")) { *min = *max = 1; return true; }
+            if (fcBufferMethodsHas(name)) { *min = fcStartsWith(name, "Read") ? 1 : 2; *max = *min + 1; return true; }
+            return false;
+        default: return false;
+    }
+}
+/* a member read or assigned (not called): `Length`/`length` of a text or an array, `littleEndian` of a buffer, `Bits` of a number - or the name of one of
+ * its methods (what a reference to it means is not this check's question) */
+static bool ValueHasMember(FcTC* t, const FcST* target, const char* name) {
+    FcClassDecl* ext;
+    int min, max, gap, i;
+    if (IsOwnershipName(name) || BuiltinValueMethod(target, name, &min, &max, &gap)) return true;
+    if ((target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length"))) return true;
+    if (MayBeBuffer(target) && streq0(name, "littleEndian")) return true;
+    if (streq0(name, "Bits") && target->kind != STK_Array && target->kind != STK_Lambda && target->kind != STK_String) return true;
+    if ((ext = ValueExtension(t, target)) != NULL)
+        for (i = 0; i < ext->members->count; i++) {
+            FcStmt* s = (FcStmt*)ext->members->items[i];
+            if (s->kind == SK_MethodDecl && !((FcMethodDecl*)s)->isStatic && streq0(((FcMethodDecl*)s)->name, name)) return true;
+        }
+    return false;
+}
+static const char* ArityText(FcTC* t, FcList* parameters);
+static const char* fcJoinDistinct(FcTC* t, FcList* texts, const char* sep);
+/* a call on such a value that BuiltinCallType and ExtensionCallType did not type: a method it does not have, or a number of arguments no method of that
+ * name takes */
+static void ReportMissingValueMethod(FcTC* t, const char* name, int line, const FcST* target, int argc, void (*report)(FcTC*, const char*, const char*, int)) {
+    FcClassDecl* ext = ValueExtension(t, target);
+    FcList* texts = fcListNew(TC_);
+    bool found = false, anyFits = false;
+    int min, max, gap, i;
+    if (IsOwnershipName(name)) return;
+    if (BuiltinValueMethod(target, name, &min, &max, &gap)) {
+        found = true;
+        if (argc >= min && argc <= max && argc != gap) anyFits = true;
+        fcListAdd(TC_, texts, (void*)(gap >= 0 ? TF(t, "%d or %d", min, max) : min == max ? TF(t, "%d", min) : TF(t, "%d to %d", min, max)));
+    }
+    if (ext != NULL)
+        for (i = 0; i < ext->members->count; i++) {
+            FcStmt* s = (FcStmt*)ext->members->items[i];
+            if (s->kind != SK_MethodDecl || ((FcMethodDecl*)s)->isStatic || !streq0(((FcMethodDecl*)s)->name, name)) continue;
+            found = true;
+            if (Fits(((FcMethodDecl*)s)->params, argc)) anyFits = true;
+            fcListAdd(TC_, texts, (void*)ArityText(t, ((FcMethodDecl*)s)->params));
+        }
+    if (!found) {
+        bool property = (target->kind == STK_String || target->kind == STK_Array) && (streq0(name, "Length") || streq0(name, "length"));
+        report(t, TC_UnknownMemberCode, TF(t, property ? "'%s' has no method '%s' - it is a property: '.%s' without '()'" : "'%s' has no method '%s'", S_(t, target), name, name), line);
+    } else if (!anyFits)
+        report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
+}
+
 /* A call of a method that the receiver does not have, or with a number of arguments that no overload of it takes (arguments with a default value may be
  * left out). On a fully known class or interface both are errors, in lax mode too (since December 2026) - except in an expression tree, which is data
- * that a provider translates (`orders.Any(...)` for SQL): there they stay TC008/TC002 of the mode. */
+ * that a provider translates (`orders.Any(...)` for SQL): there they stay TC008/TC002 of the mode. So on a value of another known type: a string, a
+ * number, an array, ... (IsKnownValueType). */
 static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST* target, int argc) {
     FcList* chain;
     FcList* named;
@@ -16032,6 +16167,7 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
         ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method 'resume' - only an Exception (or a class derived from it) can be resumed", S_(t, target)), line);
         return;
     }
+    if (IsKnownValueType(target)) { ReportMissingValueMethod(t, name, line, target, argc, report); return; }
     if (target->kind != STK_Class || IsUniversalMember(name) || (streq0(name, "ToString") && argc == 0)) return;
     if (!FullyKnown(t, target)) {
         FcList* ic;
@@ -16652,7 +16788,14 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
     else if (values->count == 0) returned = ST_UNDEFINED;
     else { const FcST* joined = Join(t, values, NULL); returned = stIsDynamic(joined) ? NULL : joined; }
     for (i = 0; i < lam->params->count; i++) if (((FcLambdaParam*)lam->params->items[i])->defaultValue) anyDefault = true;
-    return stLambdaOf(TC_, anyDefault ? -1 : lam->params->count, returned, parameterTypes);
+    if (anyDefault) {
+        /* (a lambda with default values takes from the number of the parameters without one up to all of them: CallLambda checks that range) */
+        FcST* r = stCopy(TC_, stLambdaOf(TC_, -1, returned, parameterTypes));
+        r->required = 1;
+        for (i = 0; i < lam->params->count; i++) if (((FcLambdaParam*)lam->params->items[i])->defaultValue == NULL) r->required++;
+        return r;
+    }
+    return stLambdaOf(TC_, lam->params->count, returned, parameterTypes);
 }
 
 static const FcST* CommonBase(FcTC* t, FcList* types);
@@ -16844,9 +16987,14 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
     }
     return fcDictHas(t->classes, name) ? name : NULL;
 }
+/* A call of a lambda value whose type is known: a number of arguments its type does not take is an error, in lax mode too (since December 2026) - the
+ * run time refuses it as well (ArgumentException). A lambda with default values takes from those without one up to all; through `any` it stays dynamic. */
 static const FcST* CallLambda(FcTC* t, const FcST* lambda, FcList* args, FcCallExpr* c, const char* name) {
+    void (*report)(FcTC*, const char*, const char*, int) = t->treeTypes != NULL ? Report : ReportError;   /* (a call in an expression tree: of the mode) */
     if (lambda->paramCount >= 0 && args->count != lambda->paramCount)
-        Report(t, TC_ArgumentCode, TF(t, "'%s' (%s) takes %d argument(s), not %d", name, S_(t, lambda), lambda->paramCount, args->count), c->h.line);
+        report(t, TC_ArgumentCode, TF(t, "'%s' (%s) takes %d argument(s), not %d", name, S_(t, lambda), lambda->paramCount, args->count), c->h.line);
+    else if (lambda->paramCount < 0 && lambda->required > 0 && lambda->params && c->argNames == NULL && (args->count < lambda->required - 1 || args->count > lambda->params->count))
+        report(t, TC_ArgumentCode, TF(t, "'%s' (%s) takes %d to %d argument(s), not %d", name, S_(t, lambda), lambda->required - 1, lambda->params->count, args->count), c->h.line);
     else if (lambda->params && c->argNames == NULL) {
         int i;
         for (i = 0; i < args->count && i < lambda->params->count; i++)

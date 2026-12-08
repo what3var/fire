@@ -6370,6 +6370,11 @@ FIRE_FN Value throwValueR(Value exception, bool resumable) {
     Handler* h;
     if (FIRE_UNLIKELY(exception.kind != K_Class)) return kindError("throw on a value of type %s which is not an object.", exception.kind);   /* (the VM's ArgumentException) */
     if (FIRE_UNLIKELY(!leafAlive(exception))) return destroyedError(exception);   /* (a destroyed object: what is thrown is the DestroyedException, like in the VM) */
+    if (FIRE_UNLIKELY(!fire_isExceptionObj(asObj(exception)))) {   /* (only an Exception can be thrown, SPEC 7.2: an object of another class - through `any` - is the ArgumentException) */
+        char text[300];
+        snprintf(text, sizeof text, "throw on an object of class '%s', which is no Exception - only an Exception (or a class derived from it) can be thrown.", className(asObj(exception)->cls));
+        return fireError("ArgumentException", text);
+    }
     takeGlobal(asObj(exception));
 #ifdef FIRE_VM
     fire_vmTraceThrow(asObj(exception));   /* (the stack of its first throw, docs/spec/STACKTRACE.md) */

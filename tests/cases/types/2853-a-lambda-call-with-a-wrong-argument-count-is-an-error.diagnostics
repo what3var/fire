@@ -1,0 +1,6 @@
+error TC002: 'g' (int lambda<int>) takes 1 argument(s), not 0 (line 11)
+error TC002: 'g' (int lambda<int>) takes 1 argument(s), not 2 (line 12)
+error TC002: 'h' (int lambda<int, int = ...>) takes 1 to 2 argument(s), not 0 (line 13)
+error TC002: 'h' (int lambda<int, int = ...>) takes 1 to 2 argument(s), not 3 (line 14)
+error TC002: 'map' (int lambda<int>) takes 1 argument(s), not 0 (line 15)
+error TC002: 'done' (lambda) takes 0 argument(s), not 1 (line 16)
