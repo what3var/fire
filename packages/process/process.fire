@@ -5,7 +5,7 @@
 class ProcessException : Exception {
     public ProcessCodes code
     construct(string message, ProcessCodes code = ProcessCodes.Other) {
-        this.Message = message
+        this.message = message
         this.code = code
     }
 

@@ -3,7 +3,7 @@
 // (the processor is in the mode of its operating system).
 
 class X86Exception : Exception {
-    construct(string message) { this.Message = message }
+    construct(string message) { this.message = message }
 }
 
 // The registers of a routine: what it gets, and what it leaves.

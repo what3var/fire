@@ -4,7 +4,7 @@
 
 /// <summary>A pattern that cannot be read, or a match that needs too many steps.</summary>
 class RegexException : Exception {
-    construct(string message) { this.Message = message }
+    construct(string message) { this.message = message }
 }
 
 /// <summary>A node of the parsed pattern.</summary>

@@ -1,7 +1,7 @@
 class HandleUnavailableException : Exception {
 
     construct(string message) {
-        this.Message = message
+        this.message = message
     }
 }
 
@@ -24,7 +24,7 @@ enum BlitMode {
 class GraphicsException : Exception {
 
     construct(string message) {
-        this.Message = message
+        this.message = message
     }
 }
 

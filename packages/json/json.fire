@@ -2,7 +2,7 @@
 
 /// <summary>A JSON text that cannot be read (with line and column), or a value that does not fit the type it is read into.</summary>
 class JsonException : Exception {
-    construct(string message) { this.Message = message }
+    construct(string message) { this.message = message }
 }
 
 /// <summary>How Json.Serialize writes.</summary>

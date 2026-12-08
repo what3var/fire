@@ -3,7 +3,7 @@
 // Machine.MachineException. An interrupt is only counted when it comes: the program asks for it (Irq.Count, Irq.Wait) - fire code never runs inside one.
 namespace Machine {
     class MachineException : Exception {
-        construct(string message) { this.Message = message }
+        construct(string message) { this.message = message }
     }
 
     // (the hardware is there - else the MachineException that says why)

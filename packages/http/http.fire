@@ -14,7 +14,7 @@ namespace Http {
         public defined int length
 
         construct(string message, defined int code = 2, defined int length = -1) {
-            this.Message = message
+            this.message = message
             this.code = code
             this.length = length
         }

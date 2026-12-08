@@ -8,7 +8,7 @@ namespace Forge {
 
     // The compiler cannot be used: libforge was not found or could not be loaded.
     class ForgeException : Exception {
-        construct(string message) { this.Message = message }
+        construct(string message) { this.message = message }
     }
 
     // A warning or an error of a translation.

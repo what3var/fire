@@ -1,5 +1,5 @@
 class TimeException : Exception {
-    construct(string message) { this.Message = message }
+    construct(string message) { this.message = message }
 }
 
 // A duration. Calculate as with numbers: `a + b`, `a - b`, `a * 2`, `a / 2`, comparisons, `a == b`.

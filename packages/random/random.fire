@@ -1,7 +1,7 @@
 #import "time"
 
 class RandomException : Exception {
-    construct(string message) { this.Message = message }
+    construct(string message) { this.message = message }
 }
 
 class PseudoRandom {

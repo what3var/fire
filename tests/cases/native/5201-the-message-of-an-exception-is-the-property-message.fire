@@ -43,4 +43,4 @@ class Thrower {
 }
 try { Thrower.Go() } catch (e) { var f = e.Frames[0]; print(f.Function + " " + (f.Line > 0)) }
 throw new Refused("the end")
-//# name: the message of an exception is the property Message (set in constructors, through interfaces and any; runtime exceptions; VM and native)
+//# name: Abbruch: the message of an exception is the property Message (set in constructors, through interfaces and any; runtime exceptions; VM and native)

@@ -3,7 +3,7 @@
 // every call is a DosException. For the hardware itself (ports, memory, IRQs): #import "machine".
 
 class DosException : Exception {
-    construct(string message) { this.Message = message }
+    construct(string message) { this.message = message }
 }
 
 // The registers of an interrupt call: set what the function wants, read what it gives back. DS/ES 0: the program's own data segment.

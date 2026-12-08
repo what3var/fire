@@ -2,7 +2,7 @@
 // read when its language is first needed; a text has named placeholders ({count}, {file}) - {{ and }} are a brace.
 /// <summary>A resource that cannot be read: not a JSON object of texts (with the line and the column).</summary>
 class I18nResourceException : Exception {
-    construct(string message) { this.Message = message }
+    construct(string message) { this.message = message }
 }
 
 /// <summary>Reads the texts of a resource: a JSON object whose values are texts; a value that is an object adds its members with the key and a dot

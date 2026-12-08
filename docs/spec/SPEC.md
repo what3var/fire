@@ -1570,7 +1570,7 @@ class TooLarge : Exception {
 **`Message` is a property** (since December 2026; before, `message` was a public field): the property of `Exception` over its protected field
 `message`, which keeps its name - so the runtime reads it for `print(e)` (`Class: Message`) and for the text of an unhandled exception as before, the
 serializer writes `"message"` and the reflection lists the field as before (now protected). A derived class sets the message with `this.Message = ...`
-or `base(...)`, and may still write `this.message = ...` (the exceptions of the prelude do: they also derive from a program's own class `Exception`
+or `base(...)`, and may still write `this.message = ...` (the exceptions of the prelude and of the standard packages do: they also derive from a program's own class `Exception`
 that has a field `message`); `e.message` outside the classes of exceptions is `TC012`. A derived class that still declares its own field `message` (as
 several did, to "redeclare" it) shares the field of `Exception` - the same storage, so `Message` reads what it holds. The other public members of the prelude's exceptions are
 PascalCase too: `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line` (the
