@@ -154,7 +154,7 @@ namespace Mcp {
     class HttpTransport : Mcp.ITransport {
         string url
         Http.Client client
-        List queue = new List()
+        List<string> queue = new List<string>()
         string SessionId = ""
         public string ProtocolVersion = ""
         // sent with every request (e.g. "Authorization": "Bearer ...")
@@ -317,7 +317,7 @@ namespace Mcp {
     // A server in the same program: the messages go straight to it (tools of the program itself, and tests).
     class DirectTransport : Mcp.ITransport {
         Mcp.Server server
-        List queue = new List()
+        List<string> queue = new List<string>()
         construct(Mcp.Server server) { this.server = server }
         public undefined Send(string message) {
             string answer = this.server.Handle(message)
@@ -365,7 +365,7 @@ namespace Mcp {
         public string Name
         public string Description = ""
         // the names of its arguments
-        public List Arguments = new List()
+        public List<string> Arguments = new List<string>()
     }
 
     // A message of the server that is no answer: its method ("notifications/tools/list_changed", "notifications/resources/updated", "notifications/message"
@@ -379,7 +379,7 @@ namespace Mcp {
     class Client {
         Mcp.ITransport transport
         defined int nextId = 1
-        List notifications = new List()
+        List<Mcp.Notification> notifications = new List<Mcp.Notification>()
         public string ServerName = ""
         public string ServerVersion = ""
         public string ProtocolVersion = ""
@@ -494,18 +494,18 @@ namespace Mcp {
         }
 
         // The notifications that came (and were not given to OnNotification); taken out.
-        public List Notifications() {
+        public List<Mcp.Notification> Notifications() {
             this.Poll()
             var list = this.notifications
-            this.notifications = new List()
+            this.notifications = new List<Mcp.Notification>()
             return list
         }
 
         public undefined Ping() { this.Call("ping") }
 
         // The tools of the server (all pages).
-        public List Tools() {
-            var list = new List()
+        public List<Mcp.Tool> Tools() {
+            var list = new List<Mcp.Tool>()
             string cursor = ""
             while (true) {
                 string p = ""
@@ -549,8 +549,8 @@ namespace Mcp {
             return result
         }
 
-        public List Resources() {
-            var list = new List()
+        public List<Mcp.Resource> Resources() {
+            var list = new List<Mcp.Resource>()
             string cursor = ""
             while (true) {
                 string p = ""
@@ -587,8 +587,8 @@ namespace Mcp {
         // Asks the server to send notifications/resources/updated when the resource changes.
         public undefined Subscribe(string uri) { this.Call("resources/subscribe", "{\"uri\":" + Mcp.Rpc.Text(uri) + "}") }
 
-        public List Prompts() {
-            var list = new List()
+        public List<Mcp.Prompt> Prompts() {
+            var list = new List<Mcp.Prompt>()
             JsonObject r = Json.Parse(this.Call("prompts/list", ""))
             foreach (x in r.Get("prompts")) {
                 JsonObject o = x
@@ -675,7 +675,7 @@ namespace Mcp {
     class ServerPrompt {
         public string Name
         public string Description
-        public List arguments = new List()
+        public List<string> arguments = new List<string>()
         public string lambda<JsonObject> handler
     }
 
@@ -688,11 +688,11 @@ namespace Mcp {
         string Version
         // Shown to the client at the start (what the server is for).
         public string Instructions = ""
-        List tools = new List()
-        List resources = new List()
-        List prompts = new List()
-        List outgoing = new List()
-        List subscribed = new List()
+        List<Mcp.ServerTool> tools = new List<Mcp.ServerTool>()
+        List<Mcp.ServerResource> resources = new List<Mcp.ServerResource>()
+        List<Mcp.ServerPrompt> prompts = new List<Mcp.ServerPrompt>()
+        List<string> outgoing = new List<string>()
+        List<string> subscribed = new List<string>()
         bool initialized = false
         string SessionId = ""
         // Called with every request that is no part of MCP itself (method, params as JSON text) - an answer (JSON text) or undefined for "no such method".
@@ -756,9 +756,9 @@ namespace Mcp {
         undefined Changed(string method) { if (this.initialized) { this.Notify(method, "") } }
 
         // The notifications to send (taken out): the transports send them after the answers.
-        public List TakeNotifications() {
+        public List<string> TakeNotifications() {
             var list = this.outgoing
-            this.outgoing = new List()
+            this.outgoing = new List<string>()
             return list
         }
 
@@ -909,7 +909,7 @@ namespace Mcp {
             server.Route("POST", path, func (Http.Request req) on this => {
                 string answer = this.Handle(req.Text())
                 if (this.SessionId == "" && req.Text().IndexOf("\"initialize\"") >= 0) { this.SessionId = Net.SecureRandom.Hex(16) }
-                List notes = this.TakeNotifications()
+                List<string> notes = this.TakeNotifications()
                 if (answer == "") { return Http.Response.FromText("", 202) }
                 Http.Response r = undefined
                 if (notes.Count == 0) { r = Http.Response.FromJson(answer) }
