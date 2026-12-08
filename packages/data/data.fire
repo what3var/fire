@@ -350,10 +350,10 @@ namespace Data {
                 Attribute a = t.FindAttribute("Driver")
                 if (a == undefined || a.ArgCount() == 0) { continue }
                 // ([Driver "postgres,postgresql"]: several schemes)
-                any schemes = ("" + a.Args[0]).Split(",")
+                var schemes = ("" + a.Args[0]).Split(",")
                 for (var j = 0; j < schemes.length; j++) {
                     string one = schemes[j]
-                    if (one.Trim() == scheme) { return t.New(new any[0]) }
+                    if (one.Trim() == scheme) { return t.New(new any[0])!Data.IDriver }
                 }
             }
             return undefined
@@ -488,7 +488,7 @@ namespace Data {
                 this.driver.Exec("CREATE TABLE " + d.Quote(map.table) + " " + map.TableBody(d) + d.TableOptions())
             } else {
                 for (var i = 0; i < map.columns.Count; i++) {
-                    Data.ColumnMap c = map.columns[i]
+                    Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                     if (have.IndexOf(c.column.ToLower()) < 0) { this.driver.Exec(d.AddColumn(d.Quote(map.table), d.ColumnDefinition(c))) }
                 }
             }
@@ -506,7 +506,7 @@ namespace Data {
                 this.CreateIndex("ix_" + r.joinTable + "_" + r.thisColumn, r.joinTable, r.thisColumn, false)
             }
             for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]
+                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                 if (!c.unique && !c.index) { continue }
                 var kind = "INDEX"
                 if (c.unique) { kind = "UNIQUE INDEX" }
@@ -545,7 +545,7 @@ namespace Data {
             var marks = ""
             var args = new List()
             for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]
+                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                 any v = Reflect.Get(obj, c.field)
                 if (c.key && c.generated && (v == undefined || v == 0)) { continue }
                 if (args.Count > 0) { names = names + ", "; marks = marks + ", " }
@@ -574,7 +574,7 @@ namespace Data {
             var sets = ""
             var args = new List()
             for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]
+                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                 if (c.key) { continue }
                 if (args.Count > 0) { sets = sets + ", " }
                 sets = sets + d.Quote(c.column) + " = ?"
@@ -610,7 +610,7 @@ namespace Data {
             any fresh = this.Find(map.typeName, Reflect.Get(obj, map.key.field))
             if (fresh == undefined) { return false }
             for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]
+                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                 any v = Reflect.Get(fresh, c.field)
                 if (v == undefined || v is of int || v is of float || v is of string || v is of bool) { Reflect.Set(obj, c.field, v) } else { Reflect.Set(obj, c.field, copy v) }
             }
@@ -722,16 +722,16 @@ namespace Data {
     /// <summary>The home of a pool (an actor on a thread of its own): it owns the idle connections; Take hands one over (moved, never copied), or allows
     /// one more to be opened, or registers the caller to be woken when one comes back.</summary>
     actor PoolHome {
-        List idle            // Data.Connection
-        List waiters         // Completion
+        List<Data.Connection> idle            // Data.Connection
+        List<Completion> waiters         // Completion
         List waiterIds       // the number of each waiter (its Take finds its own)
         int open             // connections out there and idle
         int max
         public bool stopped
 
         construct(int max) {
-            this.idle = new List()
-            this.waiters = new List()
+            this.idle = new List<Data.Connection>()
+            this.waiters = new List<Completion>()
             this.waiterIds = new List()
             this.lastWaiter = 0
             this.open = 0
@@ -801,7 +801,7 @@ namespace Data {
         // (every waiter looks again - one that gave up meanwhile is not woken in vain for the others)
         static undefined Wake(List waiters) {
             for (var i = 0; i < waiters.Count; i++) {
-                Completion w = waiters[i]
+                Completion w = waiters[i]!Completion
                 w.Set(true)
             }
             waiters.Clear()
@@ -815,7 +815,7 @@ namespace Data {
                 Data.Connection c = this.idle[i]
                 c.Close()
             }
-            this.idle = new List()
+            this.idle = new List<Data.Connection>()
             this.open = 0
             this.stopped = true
             Data.PoolHome.Wake(this.waiters)
@@ -840,7 +840,7 @@ namespace Data {
             var ready = new Completion()
             var back = ready.Share()
             Data.Pool.StartHome(max, take back)
-            this.home = ready.Wait(10s)
+            this.home = ready.Wait(10s)!Data.PoolHome
         }
 
         static undefined StartHome(int max, Completion back) {
@@ -966,14 +966,14 @@ namespace Data {
         public any snapshot
         public int state
         public bool lent           // (the object belongs to the list of another object of the session, not to the session)
-        public List links          // Data.LinkSnapshot: the pairs of its [ManyToMany] fields when they were loaded or saved
+        public List<Data.LinkSnapshot> links          // Data.LinkSnapshot: the pairs of its [ManyToMany] fields when they were loaded or saved
         construct(any obj, string typeName, int state) {
             this.obj = take obj
             this.typeName = typeName
             this.state = state
             this.keyText = ""
             this.lent = false
-            this.links = new List()
+            this.links = new List<Data.LinkSnapshot>()
         }
         // (an entry for an object that belongs to somebody else - a child in the list of a parent)
         public static Data.SessionEntry Lent(any obj, string typeName) {
@@ -998,11 +998,11 @@ namespace Data {
     /// ones (UPDATE of the columns that changed; a [Version] field is checked and counted), the removed ones (DELETE).</summary>
     class Session {
         Data.Connection db
-        List entries
+        List<Data.SessionEntry> entries
 
         construct(Data.Connection db) {
             this.db = db
-            this.entries = new List()
+            this.entries = new List<Data.SessionEntry>()
         }
 
         // (the keys now in the [ManyToMany] list of the object: its snapshot)
@@ -1102,9 +1102,9 @@ namespace Data {
         }
         // (the values of the columns as the database gets them, as text: what Save compares)
         static any Snapshot(any obj, Data.EntityMap map) {
-            any values = new any[map.columns.Count]
+            var values = new any[map.columns.Count]
             for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]
+                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                 values[i] = Json.Serialize(Data.EntityMap.ToDb(Reflect.Get(obj, c.field), c))
             }
             return values
@@ -1361,7 +1361,7 @@ namespace Data {
         List ChangedColumns(Data.SessionEntry e) {
             var map = this.db.Map(e.typeName)
             any now = Data.Session.Snapshot(e.obj, map)
-            var changed = new List()
+            var changed = new List<int>()
             for (var i = 0; i < map.columns.Count; i++) { if (now[i] != e.snapshot[i]) { changed.Add(i) } }
             return changed
         }
@@ -1371,8 +1371,8 @@ namespace Data {
         public int Save() {
             var d = this.db.Dialect
             int written = 0
-            List inserted = new List()        // (entries whose key this Save generated: undefined again after a rollback)
-            List versions = new List()        // (entry, the new version) to set after the commit
+            List<Data.SessionEntry> inserted = new List<Data.SessionEntry>()        // (entries whose key this Save generated: undefined again after a rollback)
+            List<Data.SessionEntry> versions = new List<Data.SessionEntry>()        // (entry, the new version) to set after the commit
             this.Discover()
             this.db.Begin()
             try {
@@ -1395,7 +1395,7 @@ namespace Data {
                     var args = new List()
                     for (var k = 0; k < changed.Count; k++) {
                         int at = changed[k]
-                        Data.ColumnMap c = map.columns[at]
+                        Data.ColumnMap c = map.columns[at]!Data.ColumnMap
                         if (c.key) { throw new Data.DataException("Data.Session.Save: the key of a " + e.typeName + " changed - a key is not changed, delete and add instead.") }
                         if (map.version != undefined && c.field == map.version.field) { continue }
                         if (args.Count > 0) { sets = sets + ", " }
@@ -1546,7 +1546,7 @@ namespace Data {
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
                 string mine = Json.Serialize(Reflect.Get(o, map.key.field))
-                List list = Reflect.Get(o, r.field)
+                List list = Reflect.Get(o, r.field)!List
                 for (var p = 0; p < pairThis.Count; p++) {
                     if (pairThis[p] != mine) { continue }
                     int at = foundTexts.IndexOf(Json.Serialize(pairOther[p]))
@@ -1603,7 +1603,7 @@ namespace Data {
                             }
                             break
                         }
-                        List list = Reflect.Get(o, r.field)
+                        List list = Reflect.Get(o, r.field)!List
                         if (session != undefined) {
                             any tracked = session.Track(take c, r.target)
                             if (list.IndexOf(tracked) < 0) { list.Add(tracked) }
@@ -1674,22 +1674,22 @@ namespace Data {
         public Data.Connection db
         public string typeName
         public Data.Session session // (a query of a session: its objects are the session's)
-        List includes        // the navigation fields to load with the objects
-        public List wheres          // LambdaExpression
-        List orders          // LambdaExpression
-        List descending      // bool per order
+        List<string> includes        // the navigation fields to load with the objects
+        public List<LambdaExpression> wheres          // LambdaExpression
+        List<LambdaExpression> orders          // LambdaExpression
+        List<bool> descending      // bool per order
         public int skipped
         public int limited
 
         construct(Data.Connection db, string typeName) {
             this.db = db
             this.typeName = typeName
-            this.wheres = new List()
-            this.orders = new List()
-            this.descending = new List()
+            this.wheres = new List<LambdaExpression>()
+            this.orders = new List<LambdaExpression>()
+            this.descending = new List<bool>()
             this.skipped = 0
             this.limited = -1
-            this.includes = new List()
+            this.includes = new List<string>()
         }
 
         // Only the objects for which the condition holds (several Where: all of them).
@@ -1705,8 +1705,8 @@ namespace Data {
         // (a key of the order: the tree, its direction; `first`: the keys before it go)
         Data.Query<T> Order(LambdaExpression key, bool desc, bool first) {
             if (first) {
-                this.orders = new List()
-                this.descending = new List()
+                this.orders = new List<LambdaExpression>()
+                this.descending = new List<bool>()
             }
             this.orders.Add(take key)
             this.descending.Add(desc)
@@ -1824,7 +1824,7 @@ namespace Data {
             var parts = Data.Projection.Parts(e.Body)
             var cols = ""
             for (var i = 0; i < parts.Count; i++) {
-                Expression p = parts[i]
+                Expression p = parts[i]!Expression
                 if (i > 0) { cols = cols + ", " }
                 cols = cols + Data.Projection.Column(pw, p) + " AS " + this.db.Dialect.Quote("c" + i)
             }
@@ -1879,7 +1879,7 @@ namespace Data {
             return w.Sql(p)
         }
         public static List Parts(Expression body) {
-            var parts = new List()
+            var parts = new List<Expression>()
             if (body is of NewExpression) {
                 NewExpression n = body
                 for (var i = 0; i < n.Arguments.length; i++) { parts.Add(n.Arguments[i]) }
@@ -1910,9 +1910,9 @@ namespace Data {
                 if (Type.Named(made) == undefined) { made = Data.EntityMap.Qualify(made, owner) }
             }
             foreach (row in db.Rows(sql, args)) {
-                any values = new any[parts.Count]
+                var values = new any[parts.Count]
                 for (var i = 0; i < parts.Count; i++) {
-                    Expression p = parts[i]
+                    Expression p = parts[i]!Expression
                     values[i] = Data.Projection.As(row.Get(i), p.Type)
                 }
                 if (made != undefined) { out.Add(Reflect.New(made, values)) } else { out.Add(values[0]) }
@@ -1972,15 +1972,15 @@ namespace Data {
     class Grouping<T> {
         Data.Query<T> query
         LambdaExpression key
-        List havings
-        List orders
-        List descending
+        List<LambdaExpression> havings
+        List<LambdaExpression> orders
+        List<bool> descending
         construct(Data.Query<T> query, LambdaExpression key) {
             this.query = query
             this.key = take key
-            this.havings = new List()
-            this.orders = new List()
-            this.descending = new List()
+            this.havings = new List<LambdaExpression>()
+            this.orders = new List<LambdaExpression>()
+            this.descending = new List<bool>()
         }
         // Only the groups for which the condition holds (`g => g.Count() > 2`): HAVING.
         public Data.Grouping<T> Having(lambda expression<Data.Group<T>> condition) {
@@ -2028,7 +2028,7 @@ namespace Data {
             var parts = Data.Projection.Parts(e.Body)
             var cols = ""
             for (var i = 0; i < parts.Count; i++) {
-                Expression p = parts[i]
+                Expression p = parts[i]!Expression
                 if (i > 0) { cols = cols + ", " }
                 cols = cols + Data.Projection.Column(pw, p) + " AS " + d.Quote("c" + i)
             }
@@ -2137,7 +2137,7 @@ namespace Data {
         }
         static bool Before(any x, any y, List orders, List descending, bool pair) {
             for (var k = 0; k < orders.Count; k++) {
-                LambdaExpression e = orders[k]
+                LambdaExpression e = orders[k]!LambdaExpression
                 int c = Data.InProgram.Compare(Data.InProgram.KeyOf(e, x, pair), Data.InProgram.KeyOf(e, y, pair))
                 if (descending[k]) { c = 0 - c }
                 if (c != 0) { return c < 0 }
@@ -2162,9 +2162,9 @@ namespace Data {
         LambdaExpression condition
         string other
         bool left
-        List wheres
-        List orders
-        List descending
+        List<LambdaExpression> wheres
+        List<LambdaExpression> orders
+        List<bool> descending
         int skipped
         int limited
         construct(Data.Query<T> query, LambdaExpression condition, string other, bool left) {
@@ -2172,9 +2172,9 @@ namespace Data {
             this.condition = take condition
             this.other = other
             this.left = left
-            this.wheres = new List()
-            this.orders = new List()
-            this.descending = new List()
+            this.wheres = new List<LambdaExpression>()
+            this.orders = new List<LambdaExpression>()
+            this.descending = new List<bool>()
             this.skipped = 0
             this.limited = -1
         }
@@ -2258,7 +2258,7 @@ namespace Data {
             var parts = Data.Projection.Parts(e.Body)
             var cols = ""
             for (var i = 0; i < parts.Count; i++) {
-                Expression p = parts[i]
+                Expression p = parts[i]!Expression
                 if (i > 0) { cols = cols + ", " }
                 cols = cols + Data.Projection.Column(pw, p) + " AS " + d.Quote("c" + i)
             }
@@ -2278,12 +2278,12 @@ namespace Data {
             var b = db.Map(this.other)
             var cols = ""
             for (var i = 0; i < a.columns.Count; i++) {
-                Data.ColumnMap c = a.columns[i]
+                Data.ColumnMap c = a.columns[i]!Data.ColumnMap
                 if (cols != "") { cols = cols + ", " }
                 cols = cols + "j0." + d.Quote(c.column)
             }
             for (var i = 0; i < b.columns.Count; i++) {
-                Data.ColumnMap c = b.columns[i]
+                Data.ColumnMap c = b.columns[i]!Data.ColumnMap
                 cols = cols + ", j1." + d.Quote(c.column)
             }
             var t = this.Tail(d, a, b)
@@ -2297,9 +2297,9 @@ namespace Data {
             mb.Columns(namesB)
             var out = new List<Data.Pair<T, U>>()
             foreach (row in db.Rows("SELECT " + cols + t.text, t.Parameters())) {
-                any va = new any[a.columns.Count]
+                var va = new any[a.columns.Count]
                 for (var i = 0; i < a.columns.Count; i++) { va[i] = row.Get(i) }
-                any vb = new any[b.columns.Count]
+                var vb = new any[b.columns.Count]
                 bool none = true
                 for (var i = 0; i < b.columns.Count; i++) {
                     vb[i] = row.Get(a.columns.Count + i)
@@ -2318,7 +2318,7 @@ namespace Data {
             List seconds = this.query.db.All(this.other)
             var pairs = new List()
             for (var i = 0; i < firsts.Count; i++) {
-                any a = firsts[i]
+                var a = firsts[i]
                 bool matched = false
                 for (var j = 0; j < seconds.Count; j++) {
                     any b = seconds[j]
@@ -2356,8 +2356,8 @@ namespace Data {
         public Data.Connection db       // (for the maps of the other classes: subqueries of navigation fields)
         // the lambda parameters in reach - the object of the query, and those of the lambdas of subqueries: their names, maps and qualifiers
         List scopeNames
-        List scopeMaps
-        public List scopeQualifiers
+        List<Data.EntityMap> scopeMaps
+        public List<string> scopeQualifiers
         int aliases
 
         construct(Data.EntityMap map, Data.Dialect dialect) {
@@ -2366,8 +2366,8 @@ namespace Data {
             this.values = new List()
             this.text = ""
             this.scopeNames = new List()
-            this.scopeMaps = new List()
-            this.scopeQualifiers = new List()
+            this.scopeMaps = new List<Data.EntityMap>()
+            this.scopeQualifiers = new List<string>()
             this.aliases = 0
         }
 
@@ -2390,8 +2390,8 @@ namespace Data {
         public undefined EnterGroup(LambdaExpression e, string key) {
             if (e.Parameters.length != 1) { throw new Data.NotTranslatableException("A lambda of groups has one parameter (the group), not " + e.Parameters.length + ": " + e) }
             this.scopeNames = new List()
-            this.scopeMaps = new List()
-            this.scopeQualifiers = new List()
+            this.scopeMaps = new List<Data.EntityMap>()
+            this.scopeQualifiers = new List<string>()
             this.groupName = e.Parameters[0].Name
             this.groupKey = key
         }
@@ -2399,8 +2399,8 @@ namespace Data {
         public undefined EnterJoin(LambdaExpression e, Data.EntityMap other) {
             if (e.Parameters.length != 2) { throw new Data.NotTranslatableException("A lambda of a join has two parameters, not " + e.Parameters.length + ": " + e) }
             this.scopeNames = new List()
-            this.scopeMaps = new List()
-            this.scopeQualifiers = new List()
+            this.scopeMaps = new List<Data.EntityMap>()
+            this.scopeQualifiers = new List<string>()
             this.scopeNames.Add(e.Parameters[0].Name)
             this.scopeMaps.Add(this.map)
             this.scopeQualifiers.Add("j0")
@@ -2439,8 +2439,8 @@ namespace Data {
         public undefined Enter(LambdaExpression e) {
             if (e.Parameters.length != 1) { throw new Data.NotTranslatableException("A query lambda has one parameter (the object), not " + e.Parameters.length + ": " + e) }
             this.scopeNames = new List()
-            this.scopeMaps = new List()
-            this.scopeQualifiers = new List()
+            this.scopeMaps = new List<Data.EntityMap>()
+            this.scopeQualifiers = new List<string>()
             this.scopeNames.Add(e.Parameters[0].Name)
             this.scopeMaps.Add(this.map)
             this.scopeQualifiers.Add("")
@@ -2547,7 +2547,7 @@ namespace Data {
         // (the entity at the end of a navigation of [BelongsTo] fields: x.customer -> Customer, x.customer.country -> Country)
         Data.EntityMap NavigationEnd(Expression e) {
             Expression at = e
-            var names = new List()
+            var names = new List<string>()
             while (at is of MemberExpression) {
                 MemberExpression m = at
                 names.Add(m.Name)
@@ -2572,7 +2572,7 @@ namespace Data {
         string Navigation(MemberExpression e) {
             if (this.db == undefined) { this.Fail(e, "a navigation needs the connection") }
             Expression at = e.Target
-            var names = new List()
+            var names = new List<string>()
             while (at is of MemberExpression) {
                 MemberExpression m = at
                 names.Add(m.Name)
@@ -2587,8 +2587,8 @@ namespace Data {
             if (ownerQ == "") { ownerQ = this.dialect.Quote(map.table) }
             var d = this.dialect
             // (the hops from the parameter on: the relation of each, checked)
-            var hops = new List()
-            var maps = new List()
+            var hops = new List<Data.RelationMap>()
+            var maps = new List<Data.EntityMap>()
             for (var i = names.Count - 1; i >= 0; i--) {
                 string name = names[i]
                 Data.RelationMap r = map.Relation(name)
@@ -2840,7 +2840,7 @@ namespace Data {
             if (spec == undefined) { return undefined }
             if (spec.IndexOf(":") < 0) { return spec.Trim() }
             string other = undefined
-            any parts = spec.Split(";")
+            var parts = spec.Split(";")
             for (var i = 0; i < parts.length; i++) {
                 string p = parts[i]
                 int colon = p.IndexOf(":")
@@ -2948,7 +2948,7 @@ namespace Data {
         }
         // (the children of a [HasMany] list or the one of a [HasOne] field as a list)
         public static List Items(Data.RelationMap r, any value) {
-            if (!r.single) { return value }
+            if (!r.single) { return value!List }
             var l = new List()
             if (value != undefined) { l.Add(value) }
             return l
@@ -2971,7 +2971,7 @@ namespace Data {
         public List columns
         public Data.ColumnMap key
         public Data.ColumnMap version   // (the field with [Version]: optimistic concurrency in sessions)
-        public List relations           // Data.RelationMap: the navigation fields ([HasMany], [HasOne], [BelongsTo], [ManyToMany])
+        public List<Data.RelationMap> relations           // Data.RelationMap: the navigation fields ([HasMany], [HasOne], [BelongsTo], [ManyToMany])
         public string view              // [View "SELECT ..."]: the table is a view of this query
         public string check             // [Check "a < b"] of the class: a condition of the table
 
@@ -2990,8 +2990,8 @@ namespace Data {
             any cha = Data.EntityMap.ClassArgs(t, typeName, "Check")
             if (cha != undefined && cha.length > 0) { this.check = "" + cha[0] }
             this.columns = new List()
-            this.relations = new List()
-            List members = t.Fields()
+            this.relations = new List<Data.RelationMap>()
+            List<Member> members = t.Fields()
             Data.ColumnMap byName = undefined
             for (var i = 0; i < members.Count; i++) {
                 Member m = members[i]
@@ -3082,7 +3082,7 @@ namespace Data {
             if (code != undefined) { return code }
             Attribute a = t.FindAttribute(name)
             if (a == undefined) { return undefined }
-            any args = new any[a.ArgCount()]
+            var args = new any[a.ArgCount()]
             for (var i = 0; i < args.length; i++) { args[i] = a.Args[i] }
             return args
         }
@@ -3091,7 +3091,7 @@ namespace Data {
         public string TableBody(Data.Dialect d) {
             var cols = ""
             for (var i = 0; i < this.columns.Count; i++) {
-                Data.ColumnMap c = this.columns[i]
+                Data.ColumnMap c = this.columns[i]!Data.ColumnMap
                 if (i > 0) { cols = cols + ", " }
                 cols = cols + d.ColumnDefinition(c)
             }
@@ -3133,7 +3133,7 @@ namespace Data {
 
         public Data.ColumnMap Column(string field) {
             for (var i = 0; i < this.columns.Count; i++) {
-                Data.ColumnMap c = this.columns[i]
+                Data.ColumnMap c = this.columns[i]!Data.ColumnMap
                 if (c.field == field) { return c }
             }
             return undefined
@@ -3141,7 +3141,7 @@ namespace Data {
         // (the column of this name in the table)
         public Data.ColumnMap ColumnByName(string column) {
             for (var i = 0; i < this.columns.Count; i++) {
-                Data.ColumnMap c = this.columns[i]
+                Data.ColumnMap c = this.columns[i]!Data.ColumnMap
                 if (c.column.ToLower() == column.ToLower()) { return c }
             }
             return undefined
@@ -3181,7 +3181,7 @@ namespace Data {
                 any found = undefined
                 any kind = undefined
                 for (var f = 0; f < this.map.columns.Count; f++) {
-                    Data.ColumnMap c = this.map.columns[f]
+                    Data.ColumnMap c = this.map.columns[f]!Data.ColumnMap
                     if (c.column.ToLower() == ("" + names[n]).ToLower() || Data.RowMap.Key(c.field) == key) {
                         found = c.field
                         kind = c.kind
@@ -3273,7 +3273,7 @@ namespace Data {
             var d = this.db.Dialect
             var cols = ""
             for (var i = 0; i < columns.length; i++) {
-                Data.ColumnMap c = columns[i]
+                Data.ColumnMap c = columns[i]!Data.ColumnMap
                 if (i > 0) { cols = cols + ", " }
                 cols = cols + d.ColumnDefinition(c)
             }
@@ -3332,7 +3332,7 @@ namespace Data {
                 if (a.ArgCount() > 1) { title = "" + a.Args[1] }
                 int version = v
                 for (var k = 0; k < found.Count; k++) {
-                    Data.MigrationInfo other = found[k]
+                    Data.MigrationInfo other = found[k]!Data.MigrationInfo
                     if (other.version == version) { throw new ArgumentException("Data: the migrations '" + other.typeName + "' and '" + full + "' have the same number " + version + ".") }
                 }
                 found.Add(new Data.MigrationInfo(version, title, full))
@@ -3344,15 +3344,15 @@ namespace Data {
                 int best = -1
                 for (var k = 0; k < found.Count; k++) {
                     if (used.IndexOf(k) >= 0) { continue }
-                    Data.MigrationInfo x = found[k]
+                    Data.MigrationInfo x = found[k]!Data.MigrationInfo
                     if (best < 0) { best = k }
                     else {
-                        Data.MigrationInfo b = found[best]
+                        Data.MigrationInfo b = found[best]!Data.MigrationInfo
                         if (x.version < b.version) { best = k }
                     }
                 }
                 used.Add(best)
-                Data.MigrationInfo pick = found[best]
+                Data.MigrationInfo pick = found[best]!Data.MigrationInfo
                 sorted.Add(new Data.MigrationInfo(pick.version, pick.title, pick.typeName))
             }
             return sorted
@@ -3391,7 +3391,7 @@ namespace Data {
             int ran = 0
             var d = db.Dialect
             for (var i = 0; i < found.Count; i++) {
-                Data.MigrationInfo info = found[i]
+                Data.MigrationInfo info = found[i]!Data.MigrationInfo
                 if (upto >= 0 && info.version > upto) { break }
                 if (done.IndexOf(info.version) >= 0) { continue }
                 Data.Migrations.Step(db, info, true)
@@ -3413,7 +3413,7 @@ namespace Data {
                 if (v <= version) { break }
                 Data.MigrationInfo info = undefined
                 for (var k = 0; k < found.Count; k++) {
-                    Data.MigrationInfo f = found[k]
+                    Data.MigrationInfo f = found[k]!Data.MigrationInfo
                     if (f.version == v) { info = f }
                 }
                 if (info == undefined) { throw new Data.StateException("Data: the migration " + v + " ran on this database, but the program has no [Migration " + v + "] to undo it.") }
@@ -3471,15 +3471,15 @@ namespace Data {
     class SchemaTable {
         public string name
         public List columns     // Data.SchemaColumn
-        public List indexes     // Data.SchemaIndex
+        public List<Data.SchemaIndex> indexes     // Data.SchemaIndex
         construct(string name) {
             this.name = name
             this.columns = new List()
-            this.indexes = new List()
+            this.indexes = new List<Data.SchemaIndex>()
         }
         public Data.SchemaColumn Column(string name) {
             for (var i = 0; i < this.columns.Count; i++) {
-                Data.SchemaColumn c = this.columns[i]
+                Data.SchemaColumn c = this.columns[i]!Data.SchemaColumn
                 if (c.name.ToLower() == name.ToLower()) { return c }
             }
             return undefined
@@ -3503,7 +3503,7 @@ namespace Data {
         // (the tables of the database - not the table of the migrations)
         public static List Read(Data.Connection db) {
             var d = db.Dialect
-            var tables = new List()
+            var tables = new List<Data.SchemaTable>()
             foreach (row in db.Rows(d.TablesQuery())) {
                 string name = "" + row.Get(0)
                 if (name.ToLower() == Data.Migrations.Table()) { continue }
@@ -3519,7 +3519,7 @@ namespace Data {
         }
         public static Data.SchemaTable Find(List tables, string name) {
             for (var i = 0; i < tables.Count; i++) {
-                Data.SchemaTable t = tables[i]
+                Data.SchemaTable t = tables[i]!Data.SchemaTable
                 if (t.name.ToLower() == name.ToLower()) { return t }
             }
             return undefined
@@ -3560,8 +3560,8 @@ namespace Data {
         // The code of the migration `version` that makes the database what the mapping of the [Table] classes says (new tables, columns, indexes,
         // join tables); "" when nothing is missing. What the database has and the mapping not is named in comments, never dropped.
         public static string Diff(Data.Connection db, int version, string title) {
-            List tables = Data.SchemaReader.Read(db)
-            List entities = Data.Differ.Entities()
+            List<Data.SchemaTable> tables = Data.SchemaReader.Read(db)
+            List<string> entities = Data.Differ.Entities()
             var up = new List()
             var down = new List()
             var notes = new List()
@@ -3585,7 +3585,7 @@ namespace Data {
                     var cols = ""
                     bool special = map.check != undefined
                     for (var i = 0; i < map.columns.Count; i++) {
-                        Data.ColumnMap c = map.columns[i]
+                        Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                         if (i > 0) { cols = cols + ", " }
                         cols = cols + Data.Differ.Spec(c)
                         if (c.check != undefined || c.dbType != undefined) { special = true }
@@ -3596,7 +3596,7 @@ namespace Data {
                     down.Add("m.DropTable(" + Data.Differ.Text(map.table) + ")")
                 } else if (have != undefined) {
                     for (var i = 0; i < map.columns.Count; i++) {
-                        Data.ColumnMap c = map.columns[i]
+                        Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                         if (have.Column(c.column) != undefined) { continue }
                         // (a new column that must have a value: the rows that are there have none - it is added as it may be NULL)
                         var spec = Data.Differ.Spec(c)
@@ -3608,13 +3608,13 @@ namespace Data {
                         down.Add("m.DropColumn(" + Data.Differ.Text(map.table) + ", " + Data.Differ.Text(c.column) + ")")
                     }
                     for (var i = 0; i < have.columns.Count; i++) {
-                        Data.SchemaColumn sc = have.columns[i]
+                        Data.SchemaColumn sc = have.columns[i]!Data.SchemaColumn
                         if (map.ColumnByName(sc.name) == undefined) { notes.Add("// " + map.table + "." + sc.name + " is in the database, not in the mapping: m.DropColumn(" + Data.Differ.Text(map.table) + ", " + Data.Differ.Text(sc.name) + ") would drop it") }
                     }
                 }
                 // (the indexes of [Unique] and [Index] columns, named as Ensure names them)
                 for (var i = 0; i < map.columns.Count; i++) {
-                    Data.ColumnMap c = map.columns[i]
+                    Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                     if (!c.unique && !c.index) { continue }
                     string name = "ix_" + map.table + "_" + c.column
                     if (have != undefined && have.Index(name) != undefined) { continue }
@@ -3705,7 +3705,7 @@ namespace Data {
 
         // Classes for the tables of the database: [Table], [Key], [Required], [Length], [Unique]/[Index] - the start of a mapping to edit.
         public static string Import(Data.Connection db, string ns) {
-            List tables = Data.SchemaReader.Read(db)
+            List<Data.SchemaTable> tables = Data.SchemaReader.Read(db)
             var t = "// Made by forge data import from the tables of the database.\n#import \"data\"\n\n"
             var indent = ""
             if (ns != undefined && ns != "") {
@@ -3717,7 +3717,7 @@ namespace Data {
                 if (i > 0) { t = t + "\n" }
                 t = t + indent + "[Table " + Data.Differ.Text(table.name) + "]\n" + indent + "class " + Data.Importer.ClassName(table.name) + " {\n"
                 for (var c = 0; c < table.columns.Count; c++) {
-                    Data.SchemaColumn col = table.columns[c]
+                    Data.SchemaColumn col = table.columns[c]!Data.SchemaColumn
                     var line = ""
                     if (col.key) { line = line + "[Key] " }
                     else if (!col.nullable) { line = line + "[Required] " }
@@ -3781,7 +3781,7 @@ namespace Data {
             if (start == undefined) { return undefined }
             string plain = start.Replace("_", "")
             for (var i = 0; i < tables.Count; i++) {
-                Data.SchemaTable t = tables[i]
+                Data.SchemaTable t = tables[i]!Data.SchemaTable
                 string single = Data.ModelImporter.Singular(t.name).ToLower().Replace("_", "")
                 if (single == plain || t.name.ToLower().Replace("_", "") == plain) { return t }
             }
@@ -3789,15 +3789,15 @@ namespace Data {
         }
         static Data.SchemaColumn KeyOf(Data.SchemaTable t) {
             for (var i = 0; i < t.columns.Count; i++) {
-                Data.SchemaColumn c = t.columns[i]
+                Data.SchemaColumn c = t.columns[i]!Data.SchemaColumn
                 if (c.key) { return c }
             }
             return undefined
         }
         static bool IsJoin(List tables, Data.SchemaTable t) {
             if (t.columns.Count != 2 || Data.ModelImporter.KeyOf(t) != undefined) { return false }
-            Data.SchemaColumn a = t.columns[0]
-            Data.SchemaColumn b = t.columns[1]
+            Data.SchemaColumn a = t.columns[0]!Data.SchemaColumn
+            Data.SchemaColumn b = t.columns[1]!Data.SchemaColumn
             return Data.ModelImporter.Target(tables, a.name) != undefined && Data.ModelImporter.Target(tables, b.name) != undefined
         }
         static string Json(string s) { return Data.Differ.Text(s) }
@@ -3812,7 +3812,7 @@ namespace Data {
         }
 
         public static string Model(Data.Connection db, string ns) {
-            List tables = Data.SchemaReader.Read(db)
+            List<Data.SchemaTable> tables = Data.SchemaReader.Read(db)
             if (ns == undefined || ns == "") { ns = "Model" }
             var entities = ""
             var relations = ""
@@ -3822,8 +3822,8 @@ namespace Data {
                 Data.SchemaTable t = tables[i]
                 if (Data.ModelImporter.IsJoin(tables, t)) {
                     // (a join table: a many-to-many relation of the two tables)
-                    Data.SchemaColumn a = t.columns[0]
-                    Data.SchemaColumn b = t.columns[1]
+                    Data.SchemaColumn a = t.columns[0]!Data.SchemaColumn
+                    Data.SchemaColumn b = t.columns[1]!Data.SchemaColumn
                     string fromEntity = Data.ModelImporter.EntityName(Data.ModelImporter.Target(tables, a.name).name)
                     string toEntity = Data.ModelImporter.EntityName(Data.ModelImporter.Target(tables, b.name).name)
                     if (relations != "") { relations = relations + ",\n" }
@@ -3835,7 +3835,7 @@ namespace Data {
                 string entity = Data.ModelImporter.EntityName(t.name)
                 var fields = ""
                 for (var c = 0; c < t.columns.Count; c++) {
-                    Data.SchemaColumn col = t.columns[c]
+                    Data.SchemaColumn col = t.columns[c]!Data.SchemaColumn
                     string ft = Data.Importer.FireType(col.type)
                     if (ft == "byte[]") { ft = "bytes" }
                     string field = Data.Importer.Ident(col.name)
@@ -3888,7 +3888,7 @@ namespace Data {
             if (command == "migrate") {
                 int ran = 0
                 if (arg != undefined && arg != "") {
-                    any to = arg.TryToInt()
+                    var to = arg.TryToInt()
                     if (to == undefined) { throw new ArgumentException("forge data migrate --to takes the number of a migration, not '" + arg + "'.") }
                     ran = db.MigrateTo(trust to)
                 } else { ran = db.Migrate() }
@@ -3897,7 +3897,7 @@ namespace Data {
                 List done = db.Applied()
                 List found = Data.Migrations.Found()
                 for (var i = 0; i < found.Count; i++) {
-                    Data.MigrationInfo f = found[i]
+                    Data.MigrationInfo f = found[i]!Data.MigrationInfo
                     var state = "pending"
                     if (done.IndexOf(f.version) >= 0) { state = "applied" }
                     t = t + f.version + "  " + state + "  " + f.title + "  (" + f.typeName + ")\n"
@@ -3920,7 +3920,7 @@ namespace Data {
                 // (the difference is what comes after the migrations the program has: they must have run on this database)
                 var pending = ""
                 for (var i = 0; i < found.Count; i++) {
-                    Data.MigrationInfo f = found[i]
+                    Data.MigrationInfo f = found[i]!Data.MigrationInfo
                     if (done.IndexOf(f.version) < 0) { pending = pending + " " + f.version }
                 }
                 if (pending != "") { throw new Data.StateException("forge data diff: the migrations" + pending + " have not run on this database - run forge data migrate first (the difference is what comes after them).") }
@@ -3968,7 +3968,7 @@ namespace Data {
                     t = t + "CREATE INDEX " + d.Quote("ix_" + r.joinTable + "_" + r.thisColumn) + " ON " + d.Quote(r.joinTable) + " (" + d.Quote(r.thisColumn) + ");\n"
                 }
                 for (var i = 0; i < map.columns.Count; i++) {
-                    Data.ColumnMap c = map.columns[i]
+                    Data.ColumnMap c = map.columns[i]!Data.ColumnMap
                     if (!c.unique && !c.index) { continue }
                     var kind = "INDEX"
                     if (c.unique) { kind = "UNIQUE INDEX" }

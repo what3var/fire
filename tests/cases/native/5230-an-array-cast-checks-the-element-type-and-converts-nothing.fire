@@ -1,0 +1,65 @@
+// The array cast (SPEC 3.1): 'x!int[]', 'x!Circle[]', 'x!int[][]' check at run time that a value is an array of that element type - an array made
+// for it (or for a class derived from it), an untyped array whose elements all are of it, arrays of arrays level by level - and convert nothing.
+class Shape { }
+class Circle : Shape { public int r = 1 }
+class Rock { }
+enum Color { Red, Green }
+class K { public static any Get(any v) { return v } }
+int ints[] = [1, 2, 3]
+any a = ints
+int b[] = a!int[]
+print(b.Length)
+any u = [1, 2, 3]
+int c[] = u!int[]
+print(c[2])
+try { float f[] = a!float[] } catch (ArgumentException e) { print(e) }
+try { float f[] = K.Get([1, 2.5])!float[] } catch (ArgumentException e) { print(e) }
+any m = [[1, 2], [3]]
+int mm[][] = m!int[][]
+print(mm[1][0])
+Circle circles[] = [new Circle()]
+any ac = circles
+Shape s[] = ac!Shape[]
+print(s.Length)
+Circle back[] = ac!Circle[]
+print(back[0].r)
+try { Rock rs[] = ac!Rock[] } catch (ArgumentException e) { print(e) }
+any shapes = K.Get([new Circle(), new Circle()])
+Circle cs[] = shapes!Circle[]
+print(cs.Length)
+any words = ["a", "b"]
+string ws[] = words!string[]
+print(ws[1])
+try { string ws2[] = K.Get([1, 2])!string[] } catch (ArgumentException e) { print(e) }
+any colors = K.Get([Color.Red, Color.Green])
+Color cols[] = colors!Color[]
+print(cols[1])
+any nothing = undefined
+int n[] = nothing!int[]
+print(n == undefined)
+try { int x[] = K.Get(5)!int[] } catch (ArgumentException e) { print(e) }
+try { int x[] = K.Get("abc")!int[] } catch (ArgumentException e) { print(e) }
+int[8] small[] = [1, 2]
+any sm = small
+any s8 = sm!int[]
+print(s8.length)
+try { int s64[] = sm!int[] } catch (ArgumentException e) { print(e) }
+float fl[] = [1.5, 2.5]
+any af = fl
+float f2[] = af!float[]
+print(f2[1])
+try { int x[] = af!int[] } catch (ArgumentException e) { print(e) }
+Shape plain[] = [new Shape()]
+any ap = plain
+try { Circle c2[] = ap!Circle[] } catch (ArgumentException e) { print(e) }
+any mixed = K.Get([[1, 2], ["x"]])
+try { int mx[][] = mixed!int[][] } catch (ArgumentException e) { print(e) }
+bool flags[] = [true, false]
+any fa = flags
+bool fb[] = fa!bool[]
+print(fb[0])
+char letters[] = ['a', 'b']
+any la = letters
+char lc[] = la!char[]
+print(lc[1])
+//# name: the array cast checks the element type of an array and converts nothing (VM and native)

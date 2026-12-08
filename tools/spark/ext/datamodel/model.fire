@@ -200,7 +200,7 @@ namespace SparkData {
             // (a place with a fraction: the whole pixels)
             var t = v.text
             var dot = t.IndexOf(".")
-            any whole = (dot > 0 ? t.Substring(0, dot) : t).TryToInt()
+            var whole = (dot > 0 ? t.Substring(0, dot) : t).TryToInt()
             return whole == undefined ? 0 : whole
         }
 

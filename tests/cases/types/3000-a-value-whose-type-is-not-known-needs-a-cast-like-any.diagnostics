@@ -1,0 +1,7 @@
+warning TC001: Cannot assign a value whose type is not known here ('any') to 's' of type 'string' without a cast - write 'x!string' where the value certainly is one (or test it: 'if (x is of string s)') (line 15)
+warning TC001: Cannot assign a value whose type is not known here ('any') to 'c' of type 'Circle' without a cast - write 'x!Circle' where the value certainly is one (or test it: 'if (x is of Circle c)') (line 16)
+warning TC001: Cannot assign a value whose type is not known here ('any') to 'i' of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 17)
+warning TC001: Cannot assign a value whose type is not known here ('any') to 'r' of type 'float' without a cast - 'x!float' converts it (an int becomes a float), or test that it is one: 'if (x is of float f)' (line 19)
+warning TC001: Cannot assign a value of type 'any' to 'words' of type 'string[]' without a cast - write 'texts!string[]' where the value certainly is one (the cast checks at run time that it is an array of 'string') (line 21)
+warning TC001: Cannot assign a value of type 'any' to 'grid' of type 'int[][]' without a cast - write 'numbers!int[][]' where the value certainly is one (the cast checks at run time that it is an array of 'int[]') (line 23)
+warning TC001: Cannot assign a value whose type is not known here ('any') to 'ch' of type 'char' without a cast - 'x!char' converts it (65!char is 'A'), or test that it is one: 'if (x is of char c)' (line 24)

@@ -77,9 +77,9 @@ namespace UI.Host {
 
         // The tool next to this program (FIRE_FORGE / FIRE_VM first), else its name for PATH.
         static string Tool(string name, string variable) {
-            any given = Environment.Get(variable)
+            var given = Environment.Get(variable)
             if (given != undefined && given != "") { return given }
-            any self = Environment.ProgramPath
+            var self = Environment.ProgramPath
             if (self != undefined && self != "") {
                 var next = IO.Path.Combine(IO.Path.GetDirectoryName(self), UI.Host.HostView.Exe(name))
                 if (IO.File.Exists(next)) { return next }

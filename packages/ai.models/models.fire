@@ -72,7 +72,7 @@ namespace AI {
         public static string MirrorUrl() {
             string m = AI.Models.Mirror
             if (m == "") {
-                any env = Environment.Get("FIRE_MODELS_MIRROR")
+                var env = Environment.Get("FIRE_MODELS_MIRROR")
                 if (env != undefined) { m = env }
             }
             if (m == "") { m = "https://huggingface.co/" }
@@ -104,7 +104,7 @@ namespace AI {
         // A model of the catalog by its id (or its file name); undefined when there is none.
         public static any Find(string id) {
             foreach (x in AI.Models.Catalog()) {
-                AI.ModelInfo m = x
+                AI.ModelInfo m = x!AI.ModelInfo
                 if (m.Id == id || m.File == id) { return m }
             }
             return undefined
@@ -113,7 +113,7 @@ namespace AI {
         // The folder of the models: FIRE_MODELS when it is set, else "fire/models" in the folder of the user's application data (%AppData% on Windows,
         // ~/.config on Linux, ~/Library/Application Support on macOS). It is made when it is not there.
         public static string Folder() {
-            any env = Environment.Get("FIRE_MODELS")
+            var env = Environment.Get("FIRE_MODELS")
             string folder = ""
             if (env != undefined && env != "") { folder = env }
             else { folder = IO.Path.Combine(AI.Models.DataFolder(), "fire", "models") }
@@ -140,13 +140,13 @@ namespace AI {
         // The model for this machine, without asking: Qwen3.5 0.8B, the smallest on a weak one (less than 3 GB memory, or no SIMD with less than 4 threads).
         public static AI.ModelInfo Recommended() {
             int memory = AI.Machine.MemoryMB()
-            if ((memory > 0 && memory < 3072) || (!AI.Machine.Simd() && AI.Machine.Cores() < 4)) { return AI.Models.Find("qwen2.5-0.5b") }
-            return AI.Models.Find("qwen3.5-0.8b")
+            if ((memory > 0 && memory < 3072) || (!AI.Machine.Simd() && AI.Machine.Cores() < 4)) { return AI.Models.Find("qwen2.5-0.5b")!AI.ModelInfo }
+            return AI.Models.Find("qwen3.5-0.8b")!AI.ModelInfo
         }
 
         // The stronger model to offer when the machine is good enough for it (8 GB memory, 4 threads, SIMD); undefined when it is not.
         public static any Stronger() {
-            AI.ModelInfo m = AI.Models.Find("lfm3-1.7b")
+            AI.ModelInfo m = AI.Models.Find("lfm3-1.7b")!AI.ModelInfo
             int memory = AI.Machine.MemoryMB()
             if ((memory < 0 || memory >= m.GoodMemoryMB) && AI.Machine.Cores() >= 4 && AI.Machine.Simd()) { return m }
             return undefined
@@ -162,7 +162,7 @@ namespace AI {
         static List Installed() {
             var list = new List()
             foreach (x in AI.Models.Catalog()) {
-                AI.ModelInfo m = x
+                AI.ModelInfo m = x!AI.ModelInfo
                 if (m.Installed()) { list.Add(m) }
             }
             return list
@@ -173,7 +173,7 @@ namespace AI {
             if (preferred != "") {
                 any p = AI.Models.Find(preferred)
                 if (p != undefined) {
-                    AI.ModelInfo m = p
+                    AI.ModelInfo m = p!AI.ModelInfo
                     if (m.Installed()) { return m.Path() }
                 }
                 else {
@@ -181,7 +181,7 @@ namespace AI {
                 }
             }
             foreach (x in AI.Models.Catalog()) {
-                AI.ModelInfo m = x
+                AI.ModelInfo m = x!AI.ModelInfo
                 if (m.Installed()) { return m.Path() }
             }
             return ""

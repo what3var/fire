@@ -449,14 +449,14 @@ namespace Setup {
     /// <summary>The tools of the first-start assistant: find them (PATH, typical places, the version) and plan their installation per system. The tables
     /// are data: git and the common package managers are there, Define/DefineManager add more.</summary>
     class Tools {
-        static List all = undefined
+        static List<Setup.ToolDefinition> all = undefined
         static List managers = undefined
 
         /// The tools fire knows (git; and what Define added).
         public static List Catalog() {
             if (Setup.Tools.all != undefined) { return Setup.Tools.all }
             Setup.Tools.all = new List()
-            List all = Setup.Tools.all
+            List<Setup.ToolDefinition> all = Setup.Tools.all
             all.Add(new Setup.ToolDefinition("git", "git")
                 .At("windows", "%ProgramFiles%\\Git\\cmd\\git.exe").At("windows", "%ProgramW6432%\\Git\\cmd\\git.exe")
                 .At("windows", "%ProgramFiles(x86)%\\Git\\cmd\\git.exe").At("windows", "%LOCALAPPDATA%\\Programs\\Git\\cmd\\git.exe")
@@ -472,7 +472,7 @@ namespace Setup {
         public static List Managers() {
             if (Setup.Tools.managers != undefined) { return Setup.Tools.managers }
             Setup.Tools.managers = new List()
-            List m = Setup.Tools.managers
+            List<Setup.PackageManager> m = Setup.Tools.managers
             m.Add(new Setup.PackageManager("winget", "windows", "winget", false)
                 .Installs(["install", "--id", "{package}", "--exact", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements", "--silent"]))
             m.Add(new Setup.PackageManager("brew", "macos", "brew", false).Installs(["install", "{package}"]))
@@ -494,7 +494,7 @@ namespace Setup {
         public static undefined Define(ToolDefinition tool) {
             var all = Setup.Tools.Catalog()
             for (int i = 0; i < all.Count; i++) {
-                Setup.ToolDefinition known = all[i]
+                Setup.ToolDefinition known = all[i]!Setup.ToolDefinition
                 if (known.Name == tool.Name) {
                     all.RemoveAt(i)
                     break
@@ -507,7 +507,7 @@ namespace Setup {
         public static undefined DefineManager(PackageManager manager) {
             var m = Setup.Tools.Managers()
             for (int i = 0; i < m.Count; i++) {
-                Setup.PackageManager known = m[i]
+                Setup.PackageManager known = m[i]!Setup.PackageManager
                 if (known.Name == manager.Name) {
                     m.RemoveAt(i)
                     break
@@ -519,7 +519,7 @@ namespace Setup {
         /// The tool of the table by its name; undefined when there is none.
         public static ToolDefinition Definition(string name) {
             foreach (x in Setup.Tools.Catalog()) {
-                Setup.ToolDefinition t = x
+                Setup.ToolDefinition t = x!Setup.ToolDefinition
                 if (t.Name == name) { return t }
             }
             return undefined
@@ -612,13 +612,13 @@ namespace Setup {
             var order = new List<Setup.PackageManager>()
             foreach (id in host.SystemIds()) {
                 foreach (x in Setup.Tools.Managers()) {
-                    Setup.PackageManager m = x
+                    Setup.PackageManager m = x!Setup.PackageManager
                     if (m.Platform == host.Platform && m.Systems.Contains(id) && !order.Contains(m)) { order.Add(m) }
                 }
             }
             var named = order.Count
             foreach (x in Setup.Tools.Managers()) {
-                Setup.PackageManager m = x
+                Setup.PackageManager m = x!Setup.PackageManager
                 if (m.Platform == host.Platform && !order.Contains(m)) { order.Add(m) }
             }
             Setup.PackageManager chosen = undefined

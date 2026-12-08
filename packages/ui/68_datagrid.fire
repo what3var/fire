@@ -501,7 +501,7 @@ namespace UI {
             if (UI.M.Text(old) == UI.M.Text(value) && (old is of string) == (value is of string)) { return }
             var check = Handler.Live(this.OnCommit)
             if (check != undefined) {
-                any allowed = check(item, column, value)
+                var allowed = check(item, column, value)
                 if (allowed == false) { return }
             }
             UI.M.PathSet(item, column.Member, value)
@@ -540,7 +540,7 @@ namespace UI {
         static any ParseLike(any like, string text) {
             if (like is of int) { return text.Trim().TryToInt() }
             if (like is of float) {
-                any f = text.Trim().TryToFloat()
+                var f = text.Trim().TryToFloat()
                 if (f == undefined) { return undefined }
                 return f * 1.0
             }
@@ -562,7 +562,7 @@ namespace UI {
             if (!(value is of bool)) { return }
             var check = Handler.Live(this.OnCommit)
             if (check != undefined) {
-                any allowed = check(item, column, !value)
+                var allowed = check(item, column, !value)
                 if (allowed == false) { return }
             }
             UI.M.PathSet(item, column.Member, !value)

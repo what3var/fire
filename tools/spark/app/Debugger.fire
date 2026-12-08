@@ -104,7 +104,7 @@ namespace SparkApp {
         List<string> openScope
         // a request for the children of a node is out (by the node's key)
         List<string> loading
-        List loadingNodes
+        List<UI.TreeNode> loadingNodes
         // how many stops the session had (the tests wait for them)
         public defined int stops = 0
         public Spark.Toolbar exceptionTools
@@ -129,7 +129,7 @@ namespace SparkApp {
             this.kinds = new Dictionary<string, string>()
             this.openScope = new List<string>()
             this.loading = new List<string>()
-            this.loadingNodes = new List()
+            this.loadingNodes = new List<UI.TreeNode>()
             this.run = new Spark.Services.DebugRun()
             this.run.OnOutput = func (string line) on this => { this.bench.runner.ProgramLine(line, false) }
             this.run.OnError = func (string line) on this => { this.bench.runner.ProgramLine(line, true) }
@@ -1012,7 +1012,7 @@ namespace SparkApp {
 
         undefined PollTree(List nodes, bool remember) {
             foreach (x in nodes) {
-                UI.TreeNode n = x
+                UI.TreeNode n = x!UI.TreeNode
                 var key = SparkApp.Debugger.KeyOf(n)
                 if (remember && key != "") {
                     var known = this.openScope.Contains(key)

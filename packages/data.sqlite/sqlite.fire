@@ -56,7 +56,7 @@ namespace Data {
             int q = target.IndexOf("?")
             if (q >= 0) {
                 path = target.Substring(0, q)
-                any options = target.Substring(q + 1).Split("&")
+                var options = target.Substring(q + 1).Split("&")
                 for (var i = 0; i < options.length; i++) {
                     string option = options[i]
                     int eq = option.IndexOf("=")
@@ -104,7 +104,7 @@ namespace Data {
             return r == 1
         }
         public any Values() {
-            any values = __SqlRow(this.handle)
+            var values = __SqlRow(this.handle)
             for (var i = 0; i < values.length; i++) {
                 if (values[i] is of bool) { values[i] = __SqlBlob(this.handle, i) }   // (a BLOB: its bytes)
             }

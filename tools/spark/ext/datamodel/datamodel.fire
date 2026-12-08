@@ -976,7 +976,7 @@ namespace SparkData {
             if (what == "") { return true }
             var box = SparkData.DataModelEditor.BoxOf(what)
             if (what.StartsWith("rel:")) {
-                any i = what.Substring(4).TryToInt()
+                var i = what.Substring(4).TryToInt()
                 return i != undefined && i < this.model.Relations.Count
             }
             if (box == "" || !this.model.Names().Contains(box)) { return false }
@@ -1025,7 +1025,7 @@ namespace SparkData {
                 // the diagram shown: its name (renamed here)
                 this.Row(set, "diagram", "text", this.model.DiagramOf(this.diagram).Name, "category.diagram", "diagram")
             } else if (what.StartsWith("rel:")) {
-                any i = what.Substring(4).TryToInt()
+                var i = what.Substring(4).TryToInt()
                 var r = this.model.Relations[i]
                 set = new Spark.PropertySet(r.From + " → " + r.To)
                 var entities = new List<string>()
@@ -1111,7 +1111,7 @@ namespace SparkData {
                 else if (key == "tables") { this.model.TableNaming = value == "" ? "name" : value }
                 else if (key == "columns") { this.model.ColumnNaming = value == "" ? "field" : value }
             } else if (what.StartsWith("rel:")) {
-                any i = what.Substring(4).TryToInt()
+                var i = what.Substring(4).TryToInt()
                 var r = this.model.Relations[i]
                 if (key == "kind" && value != "") { r.Kind = value }
                 else if (key == "from" && value != "") { r.From = value }
@@ -1129,7 +1129,7 @@ namespace SparkData {
                 else if (key == "key") { f.Key = yes }
                 else if (key == "required") { f.Required = yes }
                 else if (key == "length") {
-                    any n = value.Trim().TryToInt()
+                    var n = value.Trim().TryToInt()
                     f.Length = n == undefined || n < 0 ? 0 : n
                 }
                 else if (key == "unique") { f.Unique = yes }
@@ -1271,7 +1271,7 @@ namespace SparkData {
             var k = SparkData.DataModelEditor.FieldIndexOf(what)
             this.Before()
             if (what.StartsWith("rel:")) {
-                any i = what.Substring(4).TryToInt()
+                var i = what.Substring(4).TryToInt()
                 this.model.Relations.RemoveAt(i)
             } else if (k >= 0) {
                 this.model.FieldsOf(box).RemoveAt(k)

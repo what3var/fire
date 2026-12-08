@@ -1,0 +1,2 @@
+warning TC002: Cannot assign a value of type 'any' to parameter 'key' of 'Find' of type 'string' without a cast - write 'a!string' where the value certainly is one (or test it: 'if (a is of string s)') (line 21)
+warning TC002: Cannot assign a value of type 'any' to parameter 'key' of 'Find' of type 'string' without a cast - write 'x!string' where the value certainly is one (or test it: 'if (x is of string s)') (line 24)

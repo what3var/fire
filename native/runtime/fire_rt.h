@@ -7450,6 +7450,77 @@ FIRE_FN void arrMarkOpen(Value v, uint8_t kind, int rank, int depth) {
     if (!a->typed) a->open = kind;
 }
 
+/* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): is `v` an array of `elem` at depth `rank` - nothing is converted. `elem` is
+ * int, float, bool, char, string or the name of a class, an interface or an enum (`plain`: its plain name, as g_arrClasses has it; `isOf`: its `is of` test).
+ * A typed array fits when its element type is `elem` (any width of int or float) or, for classes, a class below it (as an assignment takes it: the array
+ * keeps its element type); an untyped one when each element is `undefined` or `is of` the element type (an array of arrays: each one, a level down).
+ * `undefined` passes (as every cast). */
+FIRE_FN bool arrCastElemIs(Value e, const char* elem, bool (*isOf)(Value)) {
+    if (e.kind == K_Undefined) return true;
+    if (!strcmp(elem, "int")) return e.kind == K_Int && e.reserved == 0;
+    if (!strcmp(elem, "float")) return e.kind == K_Float;
+    if (!strcmp(elem, "bool")) return e.kind == K_Bool;
+    if (!strcmp(elem, "char")) return e.kind == K_Char;
+    if (!strcmp(elem, "string")) return e.kind == K_String;
+    if (e.kind == K_Class && !leafAlive(e)) return false;
+    return isOf != NULL && isOf(e);
+}
+FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), int depth) {
+    Arr* a;
+    uint32_t i;
+    if (v.kind == K_Undefined) return true;
+    if (v.kind != K_Array || depth > 64) return false;
+    if (!leafAlive(v)) return false;
+    a = arrOf(v);
+    if (depth < rank) {
+        if (a->typed) return false;
+        for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
+        return true;
+    }
+    if (a->typed) {
+        const ArrTyped* t = a->typed;
+        if (t->flags & TU_CLASS) {
+            const char* display = g_arrClasses && t->unit ? g_arrClasses[t->unit - 1].display : NULL;
+            if (!display) return false;
+            if (!strcmp(display, plain) || !strcmp(display, elem)) return true;
+            return g_arrClasses[t->unit - 1].isA != NULL && typeNameIn(plain, g_arrClasses[t->unit - 1].isA);
+        }
+        if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64;
+        if (!strcmp(elem, "float")) return arrElemIsFloat(t->elem);
+        if (!strcmp(elem, "bool")) return t->elem == E_Bool;
+        if (!strcmp(elem, "char")) return t->elem == E_Char;
+        return false;
+    }
+    if (a->open) {
+        uint8_t want = !strcmp(elem, "int") ? (uint8_t)E_I64 : !strcmp(elem, "float") ? (uint8_t)E_F64 : !strcmp(elem, "bool") ? (uint8_t)E_Bool : !strcmp(elem, "char") ? (uint8_t)E_Char : 0;
+        if (want != a->open) return false;
+    }
+    for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) return false;
+    return true;
+}
+/* The ArgumentException of an array cast that does not hold: what the value is, and the first element that does not fit (an untyped array). */
+FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* typeName, int rank, bool (*isOf)(Value)) {
+    char text[300];
+    if (v.kind != K_Array) { castFailed(v, typeName); return; }
+    if (!leafAlive(v)) { snprintf(text, sizeof text, "Cannot convert a destroyed array to '%s'.", typeName); fireError("ArgumentException", text); return; }
+    {
+        Arr* a = arrOf(v);
+        uint32_t i;
+        if (a->typed) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
+        else if (rank > 1) snprintf(text, sizeof text, "Cannot convert an array to '%s': an element is no array of the type.", typeName);
+        else if (a->open) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrElemName(a->open), typeName);
+        else {
+            for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) break;
+            {
+                Value e = i < a->length ? arrElemGet(a, i) : Undef();
+                snprintf(text, sizeof text, "Cannot convert an array to '%s': its element %u is of type '%s', not '%s'.", typeName, (unsigned)i,
+                    e.kind == K_Class && leafAlive(e) ? className(asObj(e)->cls) : kindName(e), elem);
+            }
+        }
+        fireError("ArgumentException", text);
+    }
+}
+
 /* A `byte` declaration holds a byte buffer (SPEC 8.4.2; the VM: BufferFromArrayValue): the array `v` stored there is replaced by a buffer with its elements -
  * THE conversion of an array into a buffer (an int is cut to 8 bits like `buffer[i] = 300`, `undefined` is 0, anything else an ArgumentException: then false
  * and *out stays). The buffer gets the owner of the array (an inner one's: the outer array), `list` when the array has none (it travels). At depth `rank` the

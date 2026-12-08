@@ -110,7 +110,7 @@ namespace IO {
             if (!IO.Directory.Exists(this.Folder)) { throw new IO.DirectoryNotFoundException("The folder '" + this.Folder + "' does not exist.") }
             this.full = IO.Path.GetFullPath(this.Folder)
             this.pending.Clear()
-            any force = Environment.Get("FIRE_FSWATCH_POLL")
+            var force = Environment.Get("FIRE_FSWATCH_POLL")
             if (!this.UsePolling && force != "1" && IO.FileWatcher.NativeAvailable()) {
                 var h = __FSWatchOpen(this.full, this.IncludeSubdirectories, this.Delay)
                 if (h > 0) {
@@ -173,7 +173,7 @@ namespace IO {
                 }
                 return
             }
-            any raw = __FSWatchRead(this.handle)
+            var raw = __FSWatchRead(this.handle)
             if (raw == undefined) { return }
             for (var i = 0; i + 2 < raw.length; i = i + 3) { this.Note((raw[i])!IO.WatcherChange, raw[i + 1], raw[i + 2]) }
         }

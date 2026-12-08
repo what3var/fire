@@ -1,0 +1,6 @@
+// An array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]') - not a bit width or a byte:
+// the cast checks the element type of an array and converts nothing, so there is no array of 'byte' to make.
+any a = [1, 2]
+var b = a!byte[]
+//# modes: Release
+//# name: syntax: an array cast names no bit width ('x!byte[]')

@@ -53,10 +53,10 @@ namespace Assistant {
 
         public static Assistant.Character Find(string id) {
             foreach (x in Assistant.Character.All()) {
-                Assistant.Character c = x
+                Assistant.Character c = x!Assistant.Character
                 if (c.Id == id) { return c }
             }
-            return Assistant.Character.All()[0]
+            return Assistant.Character.All()[0]!Assistant.Character
         }
 
         // Paints the character into the area (x, y, w, h); `frame` counts up by one per frame (about 60 a second).

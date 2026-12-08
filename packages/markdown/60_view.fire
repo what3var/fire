@@ -291,7 +291,7 @@ namespace Markdown {
                 st.missing.Add(url)
                 return undefined
             }
-            st.images[url] = fb
+            st.images[url] = fb!Framebuffer
             return st.images[url]
         }
 

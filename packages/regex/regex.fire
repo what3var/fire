@@ -876,7 +876,7 @@ class Regex {
                 int g = -1
                 if (close > i + 2) {
                     string name = replacement.Substring(i + 2, close - i - 2)
-                    any number = name.TryToInt()
+                    var number = name.TryToInt()
                     if (number != undefined) { g = number } else { g = m.NumberOf(name) }
                 }
                 if (g >= 0 && g < m.GroupCount) {

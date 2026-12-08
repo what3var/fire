@@ -39,9 +39,9 @@ namespace Spark.Services {
         /// The settings file of spark: FIRE_SPARK_SETTINGS, else settings.json in the folder of the program (the folder of spark - in the VM the one of
         /// its main source file).
         static string DefaultPath() {
-            any env = Environment.Get("FIRE_SPARK_SETTINGS")
+            var env = Environment.Get("FIRE_SPARK_SETTINGS")
             if (env != undefined && env != "") { return env }
-            any program = Environment.ProgramPath
+            var program = Environment.ProgramPath
             if (program == undefined || program == "") { return IO.Path.GetFullPath("settings.json") }
             return IO.Path.Combine(IO.Path.GetDirectoryName(program), "settings.json")
         }

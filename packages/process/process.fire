@@ -372,7 +372,7 @@ class Process {
     /// before the file; osascript [tool, "-e", the AppleScript]; "sh" [the line for sh in that AppleScript]; "runas" [file, the parameters of
     /// ShellExecuteEx]. To show the user what will run, and for the tests of the quoting.
     public static string[] ElevatedCommand(string method, string tool, string file, any args = undefined, string workingDirectory = undefined) {
-        any words = __ProcElevatedCommand(method, tool, file, Process.ArgumentsOf(args), workingDirectory, 0)
+        var words = __ProcElevatedCommand(method, tool, file, Process.ArgumentsOf(args), workingDirectory, 0)
         if (words == undefined) { ProcessException.ThrowLast() }
         var result = new string[words.length]
         for (int i = 0; i < words.length; i++) { result[i] = words[i] }

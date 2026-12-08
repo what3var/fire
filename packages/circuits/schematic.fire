@@ -13,17 +13,17 @@ namespace Circuits {
         public defined int y1
         public defined int x2
         public defined int y2
-        public List keys
-        public List values
+        public List<string> keys
+        public List<string> values
         // made by the schematic: the part (it belongs to the circuit), the scope of a Scope element (it belongs to the element)
         public Part part
         public Circuits.Scope scope
         // the points of the pins (x, y, x, y, ...), the port of the part at each pin (undefined: none), ports that go to ground
         public List pins
-        public List pinPorts
-        public List groundPorts
+        public List<Port> pinPorts
+        public List<Port> groundPorts
         // a port on the node of each pin (to read its voltage; undefined: the pin is connected to nothing that has a port)
-        public List nets
+        public List<Port> nets
         public bool dirty = true
         public string error = ""
 
@@ -34,12 +34,12 @@ namespace Circuits {
             this.y1 = y1
             this.x2 = x2
             this.y2 = y2
-            this.keys = new List()
-            this.values = new List()
+            this.keys = new List<string>()
+            this.values = new List<string>()
             this.pins = new List()
-            this.pinPorts = new List()
-            this.groundPorts = new List()
-            this.nets = new List()
+            this.pinPorts = new List<Port>()
+            this.groundPorts = new List<Port>()
+            this.nets = new List<Port>()
             this.part = undefined
             this.scope = undefined
         }
@@ -50,7 +50,7 @@ namespace Circuits {
         /// <summary>Why the element has no part ("" if all is well).</summary>
         public string Error { get { return this.error } }
 
-        bool Has(string key) { return this.keys.IndexOf(key) >= 0 }
+        public bool Has(string key) { return this.keys.IndexOf(key) >= 0 }
 
         /// <summary>The text of a property ("" if it has none).</summary>
         public string Get(string key) {
@@ -85,7 +85,7 @@ namespace Circuits {
         defined int PinCoord(defined int k) {
             any v = this.pins[k]
             if (v == undefined) { throw new IndexOutOfBoundsException("The element has no pin coordinate " + k + ".", k, this.pins.Count) }
-            return trust v
+            return trust v!int
         }
 
         /// <summary>The voltage at pin i against ground (volts as a plain number).</summary>
@@ -116,8 +116,8 @@ namespace Circuits {
     class Symbols {
         /// <summary>All kinds, one per line: category|type|properties. The properties are `name:kind=default` separated by ';'; the kind is a unit (Ohm, F, H,
         /// V, A, Hz, s or empty for a plain number), `bool`, `int`, `text`, `choice:a/b/c` or `model:NPN/PNP` (a model of these kinds).</summary>
-        public static List Catalog() {
-            var l = new List()
+        public static List<string> Catalog() {
+            var l = new List<string>()
             l.Add("Basic|Wire|")
             l.Add("Basic|Ground|")
             l.Add("Basic|Resistor|resistance:Ohm=1k")
@@ -222,7 +222,7 @@ namespace Circuits {
         public static string Entry(string type) {
             foreach (line in Circuits.Symbols.Catalog()) {
                 string s = line
-                any parts = s.Split("|")
+                var parts = s.Split("|")
                 if (parts[1] == type) { return s }
             }
             return ""
@@ -235,12 +235,12 @@ namespace Circuits {
             var entry = Circuits.Symbols.Entry(type)
             if (entry == "") { throw new ArgumentException("There is no element '" + type + "' (see Circuits.Symbols.Catalog()).") }
             var e = new Circuits.Element(type, x1, y1, x2, y2)
-            any props = entry.Split("|")[2]
+            var props = entry.Split("|")[2]
             if (props != "") {
                 foreach (p in props.Split(";")) {
                     string prop = p
-                    any eq = prop.IndexOf("=")
-                    any colon = prop.IndexOf(":")
+                    var eq = prop.IndexOf("=")
+                    var colon = prop.IndexOf(":")
                     e.keys.Add(prop.Substring(0, colon))
                     e.values.Add(prop.Substring(eq + 1))
                 }
@@ -302,7 +302,7 @@ namespace Circuits {
 
         /// <summary>The distance of the pins of a chip in grid units ("spacing", default 2; Falstad's large chips have 4).</summary>
         public static defined int ChipSpacing(Circuits.Element e) {
-            any n = e.Get("spacing").TryToInt()
+            var n = e.Get("spacing").TryToInt()
             if (n == undefined || n < 1) { return 2 }
             if (n > 8) { return 8 }
             return n
@@ -310,9 +310,9 @@ namespace Circuits {
 
         /// <summary>The rows of a chip (the longer side; empty names are gaps).</summary>
         public static defined int ChipRows(Circuits.Element e) {
-            any sides = Circuits.Symbols.ChipPins(e).Split("|")
-            any a = Circuits.Symbols.Names(sides[0]).length
-            any b = Circuits.Symbols.Names(sides[1]).length
+            var sides = Circuits.Symbols.ChipPins(e).Split("|")
+            var a = Circuits.Symbols.Names(sides[0]).length
+            var b = Circuits.Symbols.Names(sides[1]).length
             if (a > b) { return a }
             return b
         }
@@ -328,25 +328,25 @@ namespace Circuits {
         }
 
         static defined int Channels(Circuits.Element e, defined int fallback) {
-            any n = e.Get("channels").TryToInt()
+            var n = e.Get("channels").TryToInt()
             if (n == undefined || n < 1) { return fallback }
             if (n > 16) { return 16 }
             return n
         }
 
         /// <summary>An I2C address of an element: "0x48", "72" (undefined if it is none).</summary>
-        public static any Address(Circuits.Element e) {
-            any text = e.Get("address").Trim().ToLower()
+        public static int Address(Circuits.Element e) {
+            var text = e.Get("address").Trim().ToLower()
             var v = 0
             if (text.StartsWith("0x")) {
                 if (text.Length < 3) { return undefined }
                 for (int i = 2; i < text.Length; i++) {
-                    any d = "0123456789abcdef".IndexOf(text.Substring(i, 1))
+                    var d = "0123456789abcdef".IndexOf(text.Substring(i, 1))
                     if (d < 0) { return undefined }
                     v = v * 16 + d
                 }
             } else {
-                any n = text.TryToInt()
+                var n = text.TryToInt()
                 if (n == undefined) { return undefined }
                 v = n
             }
@@ -355,27 +355,27 @@ namespace Circuits {
         }
 
         public static defined int Line(Circuits.Element e) {
-            any n = e.Get("line").TryToInt()
+            var n = e.Get("line").TryToInt()
             if (n == undefined || n < 0) { return 0 }
             return n
         }
 
         static defined int Bits(Circuits.Element e) {
-            any n = e.Get("bits").TryToInt()
+            var n = e.Get("bits").TryToInt()
             if (n == undefined || n < 1) { return 4 }
             if (n > 16) { return 16 }
             return n
         }
 
         public static defined int Throws(Circuits.Element e) {
-            any n = e.Get("throws").TryToInt()
+            var n = e.Get("throws").TryToInt()
             if (n == undefined || n < 2) { return 2 }
             if (n > 8) { return 8 }
             return n
         }
 
         public static defined int Inputs(Circuits.Element e) {
-            any n = e.Get("inputs").TryToInt()
+            var n = e.Get("inputs").TryToInt()
             if (n == undefined || n < 2) { return 2 }
             if (n > 8) { return 8 }
             return n
@@ -396,7 +396,7 @@ namespace Circuits {
         // a point at fraction f of the way from (x1, y1) to (x2, y2), moved g grid units sideways (to the right of the direction for g > 0)
         // the parameters of a tube as written in its property ("mu=95, kg1=1100"): checked here, so that a mistake shows at the element
         static string TubeParameters(string text) {
-            any t = text.Trim()
+            var t = text.Trim()
             if (t == "") { return "" }
             var message = __CirCheckFormula("0", t, false)
             if (message != "") { throw new ArgumentException(message) }
@@ -406,7 +406,7 @@ namespace Circuits {
         static undefined Interp(Circuits.Element e, defined float f, defined float g, List into) {
             float dx = e.x2 - e.x1
             float dy = e.y2 - e.y1
-            any len = Math.Sqrt(dx * dx + dy * dy)
+            float len = Math.Sqrt(dx * dx + dy * dy)!float
             var px = 0.0
             var py = 0.0
             if (len > 0.0) {
@@ -484,7 +484,7 @@ namespace Circuits {
                 if (e.Flag("flip")) { fl = -fl }
                 float dx = e.x2 - e.x1
                 float dy = e.y2 - e.y1
-                any len = Math.Sqrt(dx * dx + dy * dy)
+                float len = Math.Sqrt(dx * dx + dy * dy)!float
                 if (len < 4.0) { len = 4.0 }
                 Circuits.Symbols.Interp(e, 1.0, 4.0 * fl, e.pins)
                 Circuits.Symbols.Interp(e, 1.0 + 4.0 / len, 1.0 * fl, e.pins)
@@ -499,7 +499,7 @@ namespace Circuits {
                 if (e.Flag("flip")) { fl = -fl }
                 float dx = e.x2 - e.x1
                 float dy = e.y2 - e.y1
-                any len = Math.Sqrt(dx * dx + dy * dy)
+                float len = Math.Sqrt(dx * dx + dy * dy)!float
                 if (len < 4.0) { len = 4.0 }
                 Circuits.Symbols.Interp(e, 1.0, 4.0 * fl, e.pins)
                 e.pins.Add(e.x1)
@@ -536,11 +536,11 @@ namespace Circuits {
             if (Circuits.Symbols.IsChip(t)) {
                 // a box: the pins of the left side go down from the first point, those of the right side from the point `width` to the right (`spacing`
                 // apart; an empty name is a gap)
-                any sides = Circuits.Symbols.ChipPins(e).Split("|")
+                var sides = Circuits.Symbols.ChipPins(e).Split("|")
                 var width = Circuits.Symbols.ChipWidth(e)
                 var sp = Circuits.Symbols.ChipSpacing(e)
-                any left = Circuits.Symbols.Names(sides[0])
-                any right = Circuits.Symbols.Names(sides[1])
+                var left = Circuits.Symbols.Names(sides[0])
+                var right = Circuits.Symbols.Names(sides[1])
                 for (int i = 0; i < left.length; i++) {
                     if (left[i] == "") { continue }
                     e.pins.Add(e.x1)
@@ -562,9 +562,9 @@ namespace Circuits {
             if (t == "Transformer") {
                 // the primary from the first point down (or to the side) by `width`, the secondary at the second point, as in Falstad's simulator
                 var end = Circuits.Symbols.AxisEnd(e)
-                any w = e.Get("width").TryToInt()
+                var w = e.Get("width").TryToInt()
                 if (w == undefined || w == 0) { w = 4 }
-                any g = -Circuits.Symbols.Dsign(e) * w
+                var g = -Circuits.Symbols.Dsign(e) * w
                 if (e.Flag("flip")) { g = -g }
                 var axis = new Circuits.Element("Wire", e.x1, e.y1, end[0], end[1])
                 e.pins.Add(e.x1)
@@ -627,7 +627,7 @@ namespace Circuits {
             if (t == "TransmissionLine") {
                 // the conductor from the first point to the second, the return `width` units beside it (as Falstad's line)
                 var end = Circuits.Symbols.AxisEnd(e)
-                any w = e.Get("width").TryToInt()
+                var w = e.Get("width").TryToInt()
                 if (w == undefined || w == 0) { w = 4 }
                 var ds = 1
                 if (end[1] == e.y1) {
@@ -695,9 +695,9 @@ namespace Circuits {
             if (e.Flag("smallGrid")) { grid = 8.0 }
             float axis = n * 8.0
             float dn = axis
-            if (e.Flag("legacy")) { dn = Math.Sqrt(dx * dx + dy * dy + 0.0) * 8.0 }
+            if (e.Flag("legacy")) { dn = Math.Sqrt(dx * dx + dy * dy + 0.0)!float * 8.0 }
             var leadlen = (dn - 16.0) / 2.0
-            any gatelen = grid + (leadlen - grid * Math.Floor(leadlen / grid))
+            var gatelen = grid + (leadlen - grid * Math.Floor(leadlen / grid))
             if (leadlen < gatelen || axis <= 0.0) {
                 // too short for a gate: it sits on the first point
                 e.pins.Add(e.x1)
@@ -705,7 +705,7 @@ namespace Circuits {
                 return
             }
             var lead2 = axis * (dn + 16.0) / (2.0 * dn)
-            any along = (lead2 + (axis - lead2) * gatelen / leadlen) / 8.0
+            var along = (lead2 + (axis - lead2) * gatelen / leadlen) / 8.0
             var side = grid * 2.0 * dir / 8.0
             // the direction of the axis and the side to the right of it (Interp's)
             float ux = Circuits.Symbols.Sign(end[0] - e.x1)
@@ -727,9 +727,9 @@ namespace Circuits {
             var ds = Circuits.Symbols.Dsign(e)
             float dx = e.x2 - e.x1
             float dy = e.y2 - e.y1
-            any len = Math.Sqrt(dx * dx + dy * dy)
+            float len = Math.Sqrt(dx * dx + dy * dy)!float
             if (len < 1.0) { len = 1.0 }
-            any end = len
+            var end = len
             if (end < 11.75) { end = 11.75 }
             Circuits.Symbols.Interp(e, 0.0, 4.0 * ds, e.pins)
             Circuits.Symbols.Interp(e, 0.0, -4.0 * ds, e.pins)
@@ -829,7 +829,7 @@ namespace Circuits {
         }
 
         static defined int Count(Circuits.Element e, string key, defined int fallback, defined int low, defined int high) {
-            any n = e.Get(key).TryToInt()
+            var n = e.Get(key).TryToInt()
             if (n == undefined) { return fallback }
             if (n < low) { return low }
             if (n > high) { return high }
@@ -887,26 +887,26 @@ namespace Circuits {
 
         // the size of a cell of a Falstad chip in grid units (4, or 2 for a small one)
         public static defined int FalstadCell(Circuits.Element e) {
-            any n = e.Get("spacing").TryToInt()
+            var n = e.Get("spacing").TryToInt()
             if (n == undefined || n < 1) { return 4 }
             return n
         }
 
         public static defined int Int(string text) {
-            any n = text.TryToInt()
+            var n = text.TryToInt()
             if (n == undefined) { return 0 }
             return n
         }
 
         static undefined FalstadChipPins(Circuits.Element e) {
-            any parts = Circuits.Symbols.FalstadLayout(e).Split("|")
-            any size = parts[0].Split(",")
+            var parts = Circuits.Symbols.FalstadLayout(e).Split("|")
+            var size = parts[0].Split(",")
             var sx = Circuits.Symbols.Int(size[0])
             var sy = Circuits.Symbols.Int(size[1])
             var cs = Circuits.Symbols.FalstadCell(e)
             foreach (p in parts[1].Split(";")) {
                 string pin = p
-                any f = pin.Split(":")
+                var f = pin.Split(":")
                 var pos = Circuits.Symbols.Int(f[1])
                 if (f[0] == "W") {
                     e.pins.Add(e.x1)
@@ -931,7 +931,7 @@ namespace Circuits {
             return w
         }
 
-        public static any Names(string list) {
+        public static string[] Names(string list) {
             if (list == "") { return new string[0] }
             return list.Split(",")
         }
@@ -946,8 +946,8 @@ namespace Circuits {
         /// the parameters of the circuit ("2*R").</summary>
         public static defined float Value(Circuits.Element e, string key, Circuits.Circuit circuit) {
             var text = e.Get(key)
-            any v = Circuits.Symbols.Number(text)
-            if (v != undefined) { return v }
+            var v = Circuits.Symbols.Number(text)
+            if (v != undefined) { return trust v }
             if (circuit != undefined) { return circuit.Value(Circuits.Symbols.Expand(text)) }
             throw new ArgumentException("'" + text + "' is not a number.")
         }
@@ -958,7 +958,7 @@ namespace Circuits {
             var i = 0
             var n = text.Length
             while (i < n) {
-                any c = text.CharAt(i)
+                var c = text.CharAt(i)
                 var startsNumber = c.IsDigit() || (c == '.' && i + 1 < n && text.CharAt(i + 1).IsDigit())
                 var afterName = i > 0 && (text.CharAt(i - 1).IsLetterOrDigit() || text.CharAt(i - 1) == '_')
                 if (startsNumber && !afterName) {
@@ -966,7 +966,7 @@ namespace Circuits {
                     while (j < n && (text.CharAt(j).IsDigit() || text.CharAt(j) == '.')) { j = j + 1 }
                     var k = j
                     while (k < n && (text.CharAt(k).IsLetter() || text.CharAt(k) == 'µ' || text.CharAt(k) == 'Ω')) { k = k + 1 }
-                    any v = Circuits.Symbols.Number(text.Substring(i, k - i))
+                    var v = Circuits.Symbols.Number(text.Substring(i, k - i))
                     if (v != undefined && k > j) {
                         r = r + v
                         i = k
@@ -983,28 +983,28 @@ namespace Circuits {
         }
 
         /// <summary>A number with SI prefix and unit ("4.7k", "10uF", "2.2µH", "1meg", "-5V"); undefined if the text is not one.</summary>
-        public static any Number(string text) {
-            any s = text.Trim()
+        public static float Number(string text) {
+            var s = text.Trim()
             if (s == "") { return undefined }
             // the longest start that is a number
             var end = 0
-            any n = s.Length
+            var n = s.Length
             while (end < n) {
-                any c = s.CharAt(end)
+                var c = s.CharAt(end)
                 if (c.IsDigit() || c == '.' || c == '-' || c == '+') { end = end + 1 }
                 else {
                     if ((c == 'e' || c == 'E') && end + 1 < n && (s.CharAt(end + 1).IsDigit() || s.CharAt(end + 1) == '-' || s.CharAt(end + 1) == '+')) { end = end + 2 } else { break }
                 }
             }
             if (end == 0) { return undefined }
-            any number = s.Substring(0, end).TryToFloat()
+            var number = s.Substring(0, end).TryToFloat()
             if (number == undefined) { return undefined }
             float v = number
-            any rest = s.Substring(end).Trim()
+            var rest = s.Substring(end).Trim()
             if (rest == "") { return v }
-            any lower = rest.ToLower()
+            var lower = rest.ToLower()
             if (lower.StartsWith("meg")) { return v * 1000000.0 }
-            any p = rest.CharAt(0)
+            var p = rest.CharAt(0)
             var factor = 1.0
             var prefixed = true
             if (p == 'f') { factor = 0.000000000000001 }
@@ -1017,7 +1017,7 @@ namespace Circuits {
             else if (p == 'G') { factor = 1000000000.0 }
             else if (p == 'T') { factor = 1000000000000.0 }
             else { prefixed = false }
-            any unit = rest
+            var unit = rest
             if (prefixed) { unit = rest.Substring(1) }
             // what is left must be a unit (or nothing): "F" alone is farad, not femto
             if (!Circuits.Symbols.IsUnit(unit)) {
@@ -1028,7 +1028,7 @@ namespace Circuits {
         }
 
         static bool IsUnit(string u) {
-            any s = u.Trim()
+            var s = u.Trim()
             return s == "" || s == "V" || s == "A" || s == "Ohm" || s == "ohm" || s == "Ω" || s == "R" || s == "F" || s == "H" || s == "Hz" || s == "s" || s == "W"
         }
 
@@ -1052,7 +1052,7 @@ namespace Circuits {
                                           Circuits.Symbols.Value(e, "offCurrent", c))
             }
             else if (t == "Switch2") {
-                any pos = e.Get("position").TryToInt()
+                var pos = e.Get("position").TryToInt()
                 if (pos == undefined) { pos = 0 }
                 part = new Circuits.Switch2(pos, Circuits.Symbols.Throws(e), e.Flag("centerOff"))
             }
@@ -1168,14 +1168,14 @@ namespace Circuits {
             else if (t == "Ground") { part = new Circuits.Ground() }
             else if (t == "GpioLine") { part = new Circuits.GpioLine(Circuits.Symbols.Line(e), Circuits.Symbols.Value(e, "supply", c)) }
             else if (t == "I2cAdc" || t == "I2cDac") {
-                any address = Circuits.Symbols.Address(e)
+                var address = Circuits.Symbols.Address(e)
                 if (address == undefined) { throw new ArgumentException("'" + e.Get("address") + "' is no I2C address (0x08 to 0x77).") }
                 if (t == "I2cAdc") {
-                    any bits = e.Get("bits").TryToInt()
+                    var bits = e.Get("bits").TryToInt()
                     if (bits == undefined || bits < 1 || bits > 16) { bits = 8 }
-                    part = new Circuits.I2cAdc(address, Circuits.Symbols.Channels(e, 4), Circuits.Symbols.Value(e, "reference", c), bits)
+                    part = new Circuits.I2cAdc(trust address, Circuits.Symbols.Channels(e, 4), Circuits.Symbols.Value(e, "reference", c), bits)
                 } else {
-                    part = new Circuits.I2cDac(address, Circuits.Symbols.Channels(e, 1), Circuits.Symbols.Value(e, "reference", c))
+                    part = new Circuits.I2cDac(trust address, Circuits.Symbols.Channels(e, 1), Circuits.Symbols.Value(e, "reference", c))
                 }
             }
             else if (t == "SpiShiftOut") { part = new Circuits.SpiShiftOut(Circuits.Symbols.Value(e, "supply", c)) }
@@ -1273,7 +1273,7 @@ namespace Circuits {
         }
 
         static Part MakeSource(Circuits.Element e, Circuits.Circuit c) {
-            any w = e.Get("waveform").ToLower()
+            var w = e.Get("waveform").ToLower()
             var v = Circuits.Symbols.Value(e, "voltage", c)
             if (w == "sine") {
                 return new Circuits.SineSource(v, Circuits.Symbols.Value(e, "frequency", c), Circuits.Symbols.Value(e, "offset", c), Circuits.Symbols.Value(e, "phase", c))
@@ -1323,9 +1323,9 @@ namespace Circuits {
 
     class Schematic {
         Circuits.Circuit circuit
-        List elements
+        List<Circuits.Element> elements
         // the inputs and outputs of the circuit (PortDefinition)
-        List portDefs
+        List<Circuits.PortDefinition> portDefs
         public string className = ""
         public string namespaceName = ""
         // counts the changes (an editor saves when it moved on)
@@ -1338,12 +1338,12 @@ namespace Circuits {
 
         construct(Circuits.Circuit circuit) {
             this.circuit = circuit
-            this.elements = new List()
-            this.portDefs = new List()
+            this.elements = new List<Circuits.Element>()
+            this.portDefs = new List<Circuits.PortDefinition>()
         }
 
         /// <summary>The inputs and outputs of the circuit (PortDefinition), in their order.</summary>
-        public List PortDefinitions() { return this.portDefs }
+        public List<Circuits.PortDefinition> PortDefinitions() { return this.portDefs }
 
         /// <summary>The color of the n-th port when it gets none: red, violet, orange, blue, green, magenta, ochre, cyan.</summary>
         public static string PortColor(defined int n) {
@@ -1450,7 +1450,7 @@ namespace Circuits {
         /// <summary>The pin (from 0) of the element that "which" names: a number counted from 1 or the name of the port of its part; -1 if none.</summary>
         public static defined int PinIndex(Circuits.Element target, string which) {
             var count = target.pins.Count / 2
-            any number = which.TryToInt()
+            var number = which.TryToInt()
             if (number != undefined) {
                 if (number >= 1 && number <= count) { return number - 1 }
                 return -1
@@ -1466,7 +1466,7 @@ namespace Circuits {
             return -1
         }
 
-        public List Elements() { return this.elements }
+        public List<Circuits.Element> Elements() { return this.elements }
         Circuits.Circuit Circuit() { return this.circuit }
         public defined int Version { get { return this.version } }
 
@@ -1476,7 +1476,7 @@ namespace Circuits {
             e.name = name
             Circuits.Schematic.SetAll(e, properties)
             this.elements.Add(take e)
-            any added = this.elements[this.elements.Count - 1]
+            var added = this.elements[this.elements.Count - 1]
             this.Changed(true)
             return added
         }
@@ -1485,7 +1485,7 @@ namespace Circuits {
             if (properties == "") { return }
             foreach (p in properties.Split(";")) {
                 string prop = p
-                any eq = prop.IndexOf("=")
+                var eq = prop.IndexOf("=")
                 if (eq > 0) { e.Set(prop.Substring(0, eq).Trim(), prop.Substring(eq + 1).Trim()) }
             }
         }
@@ -1668,7 +1668,7 @@ namespace Circuits {
         // connects the ports of the parts from the drawing: pins at the same point, the ends of wires, labels of the same text, pins of the circuit
         undefined Connect() {
             var c = this.circuit
-            any top = c.Top() == c
+            var top = c.Top() == c
             // the connections of before go away
             foreach (e in this.elements) {
                 foreach (p in e.pinPorts) {
@@ -1683,7 +1683,7 @@ namespace Circuits {
             // every pin is a point; the points are joined in groups (union-find)
             var xs = new List()
             var ys = new List()
-            var owners = new List()
+            var owners = new List<Circuits.Element>()
             var slots = new List()
             foreach (e in this.elements) {
                 for (int i = 0; i < e.pins.Count / 2; i++) {
@@ -1705,12 +1705,12 @@ namespace Circuits {
             // the two ends of a wire, the labels of the same text
             var start = 0
             foreach (e in this.elements) {
-                any count = e.pins.Count / 2
+                var count = e.pins.Count / 2
                 if (e.type == "Wire" && count == 2) { Circuits.Schematic.Union(parent, start, start + 1) }
                 if (e.type == "Label") {
                     var other = 0
                     foreach (f in this.elements) {
-                        any fc = f.pins.Count / 2
+                        var fc = f.pins.Count / 2
                         if (f != e && f.type == "Label" && f.Get("text") == e.Get("text") && fc > 0) { Circuits.Schematic.Union(parent, start, other) }
                         other = other + fc
                     }
@@ -1738,7 +1738,7 @@ namespace Circuits {
                 key.Append(e.pins.Count)
                 key.Append(";")
             }
-            var first = new class[n]
+            var first = new Port[n]
             var grounded = new bool[n]
             for (int i = 0; i < n; i++) {
                 first[i] = undefined
@@ -1793,7 +1793,7 @@ namespace Circuits {
                     d.error = "It is bound to no pin."
                     continue
                 }
-                any dot = d.pin.LastIndexOf(".")
+                var dot = d.pin.LastIndexOf(".")
                 Circuits.Element target = undefined
                 if (dot > 0) { target = this.Find(d.pin.Substring(0, dot)) }
                 if (target == undefined) {
@@ -1891,11 +1891,11 @@ namespace Circuits {
             var pin = -1
             var target = this.Find(probe)
             if (target == undefined && probe.LastIndexOf(".") > 0) {
-                any dot = probe.LastIndexOf(".")
+                var dot = probe.LastIndexOf(".")
                 target = this.Find(probe.Substring(0, dot))
                 if (target != undefined) {
-                    any which = probe.Substring(dot + 1)
-                    any number = which.TryToInt()
+                    var which = probe.Substring(dot + 1)
+                    var number = which.TryToInt()
                     if (number != undefined && number >= 1 && number <= target.nets.Count) { pin = number - 1 }
                     else {
                         for (int k = 0; k < target.nets.Count; k++) {
@@ -1957,7 +1957,7 @@ namespace Circuits {
         public static bool IsName(string s) {
             if (s.Length == 0) { return false }
             for (int i = 0; i < s.Length; i++) {
-                any c = s.CharAt(i)
+                var c = s.CharAt(i)
                 var letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
                 if (!letter && (i == 0 || c < '0' || c > '9')) { return false }
             }
@@ -1976,7 +1976,7 @@ namespace Circuits {
             return r
         }
 
-        static undefined Union(any parent, defined int a, defined int b) {
+        static undefined Union(int parent[], defined int a, defined int b) {
             var ra = Circuits.Schematic.Root(parent, a)
             var rb = Circuits.Schematic.Root(parent, b)
             if (ra != rb) { parent[rb] = ra }
@@ -1987,7 +1987,7 @@ namespace Circuits {
         public static string Quote(string s) {
             var r = "\""
             for (int i = 0; i < s.Length; i++) {
-                any c = s.CharAt(i)
+                var c = s.CharAt(i)
                 if (c == '"') { r = r + "\\\"" }
                 else if (c == '\\') { r = r + "\\\\" }
                 else if (c == '\n') { r = r + "\\n" }
@@ -2048,7 +2048,7 @@ namespace Circuits {
         }
 
         public static string Trim(defined float x) {
-            any r = Math.Round(x * 1000000.0) / 1000000.0
+            var r = Math.Round(x * 1000000.0) / 1000000.0
             if (r == Math.Round(r)) { return "" + Math.Round(r)!int }
             var s = "" + r
             return s
@@ -2092,21 +2092,21 @@ namespace Circuits {
                 if (ns != undefined) { this.namespaceName = "" + ns }
                 any step = o.Get("timeStep")
                 if (step != undefined) {
-                    any dt = Circuits.Symbols.Number("" + step)
+                    var dt = Circuits.Symbols.Number("" + step)
                     if (dt != undefined && dt > 0.0 && Math.Abs(this.circuit.StepRaw() - dt) > dt * 0.000001) { this.circuit.TimeStep = dt * 1s }
                 }
                 // the pace of real time (simulated seconds per second); a file without it runs in real time
                 any speed = o.Get("speed")
                 this.circuit.speed = 1.0
                 if (speed != undefined) {
-                    any sp = Circuits.Symbols.Number("" + speed)
-                    if (sp != undefined && sp >= 0.0001 && sp <= 1000.0) { this.circuit.speed = sp }
+                    var sp = Circuits.Symbols.Number("" + speed)
+                    if (sp != undefined && sp >= 0.0001 && sp <= 1000.0) { this.circuit.speed = trust sp }
                 }
                 any prms = o.Get("parameters")
                 if (prms != undefined && prms is of JsonObject) {
                     JsonObject po = prms!JsonObject
                     foreach (k in po.Keys()) {
-                        any v = Circuits.Symbols.Number("" + po.Get(k))
+                        var v = Circuits.Symbols.Number("" + po.Get(k))
                         if (v == undefined) { throw new ArgumentException("The parameter '" + k + "' is not a number.") }
                         var i = this.circuit.paramNames.IndexOf(k)
                         if (i < 0) {

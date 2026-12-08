@@ -62,7 +62,7 @@ namespace Assistant {
             if (!IO.Directory.Exists(dir)) { return ids }
             foreach (f in IO.Directory.GetFiles(dir, "*.json")) {
                 string path = f
-                any t = IO.File.GetLastWriteTimeUtc(path).Ticks
+                var t = IO.File.GetLastWriteTimeUtc(path).Ticks
                 string name = IO.Path.GetFileNameWithoutExtension(path)
                 defined int at = 0
                 while (at < times.Count && times[at] >= t) { at++ }

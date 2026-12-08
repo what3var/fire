@@ -103,7 +103,7 @@ namespace SparkApp {
             this.newName = next
             var files = new List<string>()
             foreach (x in places) {
-                RenameEdit e = x
+                RenameEdit e = x!SparkApp.RenameEdit
                 this.edits.Add(new RenameEdit(e.Path, e.Offset, e.Length, e.Line))
                 if (!files.Contains(e.Path)) { files.Add(e.Path) }
             }

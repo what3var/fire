@@ -85,7 +85,7 @@ namespace UI {
 
         // The buttons shown, from the left: their kinds (0 minimize, 1 maximize, 2 close), by the rule.
         public List Shown(Root root) {
-            var kinds = new List()
+            var kinds = new List<int>()
             if (!this.ShowButtons) { return kinds }
             var rule = this.Rule()
             var min = this.CanMin(root)
@@ -154,7 +154,7 @@ namespace UI {
         // 3 maximize, 4 close), x, y, width, height in pixels of the framebuffer (the layout is logical: with a scale - 150 % on Windows - each edge is
         // converted, Renderer.Px). The bar drags; what takes the mouse in it is the program's; the buttons that are on are the desktop's.
         public int[] Areas(Root root) {
-            var list = new List()
+            var list = new List<int>()
             this.AddArea(list, 1, this.ax, this.ay, this.actualWidth, this.actualHeight)
             foreach (c in this.children) { this.AddHoles(list, c) }
             var kinds = this.Shown(root)
@@ -232,7 +232,7 @@ namespace UI {
         public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             if (this.host != undefined && this.ButtonAt(this.host, px, py) >= 0) { return this }
-            UI.Element hit = base.HitTest(px, py)
+            UI.Element hit = base.HitTest(px, py)!UI.Element
             if (hit == undefined) { return this }
             if (hit != this && this.Passive(hit)) { return this }
             return hit

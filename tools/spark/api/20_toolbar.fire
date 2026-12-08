@@ -117,7 +117,7 @@ namespace Spark {
             var item = new Spark.ToolItem(Spark.ToolKind.Selector, id, "")
             item.ToolTip = toolTip
             if (choices is of string) {
-                any parts = choices.Split("|")
+                var parts = choices.Split("|")
                 for (var i = 0; i < parts.length; i = i + 1) { item.Choices.Add(parts[i]) }
             } else if (choices != undefined) {
                 foreach (c in choices) { item.Choices.Add("" + c) }

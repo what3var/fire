@@ -57,7 +57,7 @@ namespace SparkApp {
         UI.ListBox pageList
         UI.StackPanel pageHost
         List<string> pageNames
-        List pageViews
+        List<UI.StackPanel> pageViews
         public UI.Label problem
 
         public static List<ProjectSetting> Table(bool solution) {
@@ -137,7 +137,7 @@ namespace SparkApp {
             this.nativePath = ProjectSettingsDialog.NativeConfigFor(path)
             this.settings = ProjectSettingsDialog.Table(this.solutionPath != undefined)
             this.pageNames = new List<string>()
-            this.pageViews = new List()
+            this.pageViews = new List<UI.StackPanel>()
             var row = new UI.DockPanel(0, 0, -1, 390)
             this.pageList = new UI.ListBox(0, 0, 170, -1)
             this.pageList.Dock = UI.Dock.Left

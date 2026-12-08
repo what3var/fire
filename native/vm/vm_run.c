@@ -153,6 +153,28 @@ static bool vmIsOfName(Vm* vm, Value v, const char* t) {
     return false;
 }
 
+/* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): arrCastFits of the runtime with the VM's `is of` for an element of a class,
+ * an interface or an enum. False: the ArgumentException is set. */
+static FIRE_TLS const char* g_vmCastElem;
+static bool vmCastElemIsOf(Value v) { return vmIsOfName(g_vmCur, v, g_vmCastElem); }
+static bool vmArrayCast(Value v, const char* t) {
+    char elem[200], plain[200];
+    size_t n = strlen(t);
+    int rank = 0;
+    bool ok;
+    const char* saved = g_vmCastElem;
+    while (n >= 2 && t[n - 1] == ']' && t[n - 2] == '[') { n -= 2; rank++; }
+    if (n >= sizeof elem) n = sizeof elem - 1;
+    memcpy(elem, t, n);
+    elem[n] = 0;
+    vmPlainName(elem, plain, sizeof plain);
+    g_vmCastElem = elem;
+    ok = arrCastFits(v, elem, plain, rank, vmCastElemIsOf, 1);
+    if (!ok) arrCastFailed(v, elem, t, rank, vmCastElemIsOf);
+    g_vmCastElem = saved;
+    return ok;
+}
+
 /* DeclaredType (a declaration with a class, an interface or a type parameter: GuardTopType/GuardLocalType, FieldInfo.RequiredType, an overload `g:...`):
  * the text for messages up to \x01, then `@k@Class` \x03 for the k-th type parameter of a class (`@k@` of the call), then the alternatives (`|`) of
  * conditions (`&`, `in:` before a unit); \x04 in front: `defined`; \x05 behind: the type arguments of a generic class (`Bag<int> b`, DECISIONS D10:
@@ -1810,6 +1832,9 @@ static void vmRun(Vm* vm, int32_t base) {
             Value v = sp[-1];
             ip += 2;
             SYNC();
+            {   size_t tn = strlen(t);
+                if (tn > 2 && t[tn - 1] == ']' && t[tn - 2] == '[') { if (!vmArrayCast(v, t)) goto unwind; break; }
+            }
             if (v.kind == K_Class && !leafAlive(v) && strcmp(t, "class")) { destroyedError(v); goto unwind; }
             if (v.kind != K_Undefined && !vmIsOfName(vm, v, t)) { castFailed(v, t); goto unwind; }
             break;

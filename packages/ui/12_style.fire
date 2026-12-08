@@ -110,7 +110,7 @@ namespace UI {
             this.active = true
             for (var i = 0; i < this.trigger.setters.Count; i = i + 1) {
                 Setter setter = this.trigger.setters[i]
-                any element = setter.Find(owner)
+                var element = setter.Find(owner)
                 if (element == undefined) { continue }
                 if (!Reflect.Has(element, setter.property)) { continue }
                 var s = new Saved()
@@ -219,7 +219,7 @@ namespace UI {
 
         public UI.Element Build(any item) {
             var make = this.factory
-            return make(item)
+            return make(item)!UI.Element
         }
     }
 
@@ -360,7 +360,7 @@ namespace UI {
                 }
             }
             for (var j = 0; j < other.styles.Count; j = j + 1) {
-                Style style = other.styles[j]
+                Style style = other.styles[j]!UI.Style
                 var found = false
                 for (var k = 0; k < this.styles.Count; k = k + 1) {
                     if (this.styles[k].target == style.target) {

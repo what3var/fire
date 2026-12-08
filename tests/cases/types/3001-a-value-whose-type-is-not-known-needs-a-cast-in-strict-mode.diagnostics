@@ -1,0 +1,6 @@
+error TC001: Cannot assign a value whose type is not known here ('any') to 's' of type 'string' without a cast - write 'x!string' where the value certainly is one (or test it: 'if (x is of string s)') (line 9)
+error TC001: Cannot assign a value of type 'any' to 'i' of type 'int' without a cast - 'a!int' converts it (2.6!int is 3), or test that it is one: 'if (a is of int i)' (line 10)
+error TC001: Cannot assign a value of type 'any' to 'names' of type 'string[]' without a cast - write 'a!string[]' where the value certainly is one (the cast checks at run time that it is an array of 'string') (line 11)
+error TC013: A value of type 'int' can never be a 'int[]': the cast '!int[]' always fails at run time (only undefined passes) (line 14)
+error TC013: A value of type 'Circle[]' can never be a 'Rock[]': the cast '!Rock[]' always fails at run time (only undefined passes) (line 16)
+error TC013: A value of type 'string' can never be a 'string[]': the cast '!string[]' always fails at run time (only undefined passes) (line 17)

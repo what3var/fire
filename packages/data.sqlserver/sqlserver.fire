@@ -354,7 +354,7 @@ namespace Data {
         public defined int at
         public bool last
         public bool reading
-        public List columns
+        public List<Data.TdsColumn> columns
         // the token of the statement whose rows are streaming on it (0: free)
         public defined int owner
         construct(defined int sid) {
@@ -370,7 +370,7 @@ namespace Data {
             this.at = 0
             this.last = true
             this.reading = false
-            this.columns = new List()
+            this.columns = new List<Data.TdsColumn>()
             this.owner = 0
         }
         // (bytes that came for it)
@@ -415,7 +415,7 @@ namespace Data {
         bool last
         public bool reading
         // the result of the response: its columns, the error to throw at its end, the row count
-        public List columns
+        public List<Data.TdsColumn> columns
         public defined int changes
         public bool counted
         public defined int lastId
@@ -423,9 +423,9 @@ namespace Data {
         defined int errorNumber
         // the result whose rows are being read (0: none) - on the current channel -, the parked rest of results interrupted by a command (without MARS)
         defined int tokens
-        List parked
+        List<Data.TdsParked> parked
         // the channels: one without MARS, the SMP sessions with it; the one being read; MARS asked for, SMP running
-        List channels
+        List<Data.TdsChannel> channels
         public Data.TdsChannel ch
         bool mars
         public bool smp
@@ -445,9 +445,9 @@ namespace Data {
             this.collation[2] = 0xD0
             this.collation[3] = 0x00
             this.collation[4] = 0x34
-            this.columns = new List()
-            this.parked = new List()
-            this.channels = new List()
+            this.columns = new List<Data.TdsColumn>()
+            this.parked = new List<Data.TdsParked>()
+            this.channels = new List<Data.TdsChannel>()
             this.channels.Add(new Data.TdsChannel(0))
             this.ch = this.channels[0]
             this.mars = false
@@ -490,7 +490,7 @@ namespace Data {
             if (colon >= 0) {
                 portGiven = true
                 host = rest.Substring(0, colon)
-                any parsed = rest.Substring(colon + 1).TryToInt()
+                var parsed = rest.Substring(colon + 1).TryToInt()
                 if (parsed == undefined) { throw new ArgumentException("data.sqlserver: the port '" + rest.Substring(colon + 1) + "' is not a number.") }
                 port = trust parsed
             }
@@ -500,7 +500,7 @@ namespace Data {
             string ca = undefined
             this.timeout = 10000
             if (options != "") {
-                any parts = options.Split("&")
+                var parts = options.Split("&")
                 for (var i = 0; i < parts.length; i++) {
                     string option = parts[i]
                     int eq = option.IndexOf("=")
@@ -513,12 +513,12 @@ namespace Data {
                     else if (key == "mars" || key == "multipleactiveresultsets") { this.mars = value.ToLower() == "true" || value == "1" }
                     else if (key == "instance") { instance = value }
                     else if (key == "browser") {
-                        any b = value.TryToInt()
+                        var b = value.TryToInt()
                         if (b == undefined) { throw new ArgumentException("data.sqlserver: browser is the UDP port of the SQL Server Browser, not '" + value + "'.") }
                         browser = trust b
                     }
                     else if (key == "timeout") {
-                        any t = value.TryToInt()
+                        var t = value.TryToInt()
                         if (t == undefined) { throw new ArgumentException("data.sqlserver: timeout is a number of ms, not '" + value + "'.") }
                         this.timeout = trust t
                     }
@@ -592,14 +592,14 @@ namespace Data {
             udp.Close()
             if (n < 3) { throw new Data.ConnectionException("data.sqlserver: the SQL Server Browser on " + host + ":" + browser + " (UDP) did not answer for the instance '" + instance + "' - is it running, or give the port (host:port).", 26) }
             string text = IO.Utf8.GetString(answer, 3, n - 3)
-            any parts = text.Split(";")
+            var parts = text.Split(";")
             bool mine = false
             for (var i = 0; i + 1 < parts.length; i++) {
                 string key = parts[i]
                 string value = parts[i + 1]
                 if (key == "InstanceName") { mine = value.ToLower() == instance.ToLower() }
                 if (mine && key == "tcp") {
-                    any p = value.TryToInt()
+                    var p = value.TryToInt()
                     if (p != undefined) { return trust p }
                 }
             }
@@ -885,7 +885,7 @@ namespace Data {
             if (this.mars) { data.Byte(1) } else { data.Byte(0) }   // (MARS)
             var p = new Data.TdsOut()
             int offset = 5 * 5 + 1
-            any lengths = [6, 1, 1, 4, 1]
+            var lengths = [6, 1, 1, 4, 1]
             for (var i = 0; i < 5; i++) {
                 int length = lengths[i]
                 p.Byte(i)
@@ -957,7 +957,7 @@ namespace Data {
         }
 
         undefined Login(string host, string user, string password, string database, bool loginOnly) {
-            any texts = [host, user, "", "fire", host, "", "fire Data", "", database]
+            var texts = [host, user, "", "fire", host, "", "fire Data", "", database]
             var body = new Data.TdsOut()
             var fixed = new Data.TdsOut()
             int offset = 94
@@ -1082,7 +1082,7 @@ namespace Data {
                 // (the packet size as a text)
                 int n = data[1]
                 string size = Data.Tds.FromUtf16(data, 2, n * 2)
-                any v = size.TryToInt()
+                var v = size.TryToInt()
                 if (v != undefined) { this.packetSize = trust v }
             } else if (type == 7 && length >= 7) {
                 int n = data[1]
@@ -1107,7 +1107,7 @@ namespace Data {
         // COLMETADATA: the columns of the result that follows.
         public undefined Metadata() {
             int count = this.Int(2)
-            this.columns = new List()
+            this.columns = new List<Data.TdsColumn>()
             if (count == 0xFFFF) { return }
             for (var i = 0; i < count; i++) {
                 this.Int(4)                       // (UserType)
@@ -1370,7 +1370,7 @@ namespace Data {
         string Guid() {
             byte g[] = this.Bytes(16)
             var digits = "0123456789abcdef"
-            any order = [3, 2, 1, 0, -1, 5, 4, -1, 7, 6, -1, 8, 9, -1, 10, 11, 12, 13, 14, 15]
+            var order = [3, 2, 1, 0, -1, 5, 4, -1, 7, 6, -1, 8, 9, -1, 10, 11, 12, 13, 14, 15]
             var t = ""
             for (var i = 0; i < order.length; i++) {
                 int k = order[i]
@@ -1387,7 +1387,7 @@ namespace Data {
         // ROW / NBCROW: the values of a row of the current columns.
         public any ReadRow(bool nbc) {
             int n = this.columns.Count
-            any values = new any[n]
+            var values = new any[n]
             byte nulls[] = undefined
             if (nbc) { nulls = this.Bytes((n + 7) / 8) }
             for (var i = 0; i < n; i++) {
@@ -1856,7 +1856,7 @@ namespace Data {
                 this.ran = true
                 this.Run()
             }
-            any names = new any[this.names.Count]
+            var names = new any[this.names.Count]
             for (var i = 0; i < this.names.Count; i++) { names[i] = this.names[i] }
             return names
         }

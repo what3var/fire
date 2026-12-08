@@ -109,7 +109,7 @@ namespace SparkApp {
         undefined Start(ForgeJob j) {
             var jobs = this.bench.services.jobs
             jobs.Add(take j)
-            ForgeJob added = jobs[jobs.Count - 1]
+            ForgeJob added = jobs[jobs.Count - 1]!SparkApp.ForgeJob
             added.job.OnOutput = func (string text) on added => { this.Line(text) }
             // (one that does not start is finished: it is answered at the next cycle)
             added.job.Start()

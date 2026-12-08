@@ -274,7 +274,19 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
             FcEnumType* enumType;
-            if (tc->targetClass != NULL && ((enumType = EnumOfTypeRef(cm, tc->targetClass)) != NULL
+            if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
+                /* `x!int[]`, `x!Circle[][]` (SPEC 6): CastTo of the element's name (as `is of` names it) with a "[]" per rank - the run time checks that the
+                 * value is such an array (its element type the same or one below; an untyped one: each element is one) and converts nothing */
+                FcTypeRef* element = fcTrCopy(c, tc->targetClass);
+                FcBuf name = {0};
+                int k;
+                element->arrayRank = 0;
+                fcBufStr(&name, ResolveTypeRef(cm, element));
+                for (k = 0; k < tc->targetClass->arrayRank; k++) fcBufStr(&name, "[]");
+                CompileExpr(cm, tc->operand);
+                E_op(cm, OP_CastTo);
+                E_u16(cm, E_str(cm, fcBufDone(c, &name)));
+            } else if (tc->targetClass != NULL && ((enumType = EnumOfTypeRef(cm, tc->targetClass)) != NULL
                     || (!fcKnownAnyType(cm, ResolveTypeRef(cm, tc->targetClass)) && (enumType = EnumTypeNamed(cm, tc->targetClass->baseName)) != NULL))) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ToEnum);

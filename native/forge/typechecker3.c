@@ -439,8 +439,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
-    if (target->kind == STK_Array && streq0(m->name, "length")) return ST_INT;
-    if (target->kind == STK_String && streq0(m->name, "Length")) return ST_INT;
+    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length"))) return ST_INT;
     return ST_DYNAMIC;
 }
 
@@ -1013,6 +1012,26 @@ static bool CastPossible(FcTC* t, const char* from, const char* to) {
     return false;
 }
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line) {
+    if (target->kind == STK_Array) {
+        /* (an array cast `x!int[]`: a value that is certainly no array, or an array whose element type can never be the cast's) */
+        const FcST* have = operand;
+        const FcST* want = target;
+        bool never = false;
+        switch (operand->kind) {
+            case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_String: case STK_Lambda: case STK_Enum: case STK_Word: case STK_Object: never = true; break;
+            case STK_Array:
+                while (have->kind == STK_Array && want->kind == STK_Array && have->element && want->element) { have = have->element; want = want->element; }
+                if (stIsDynamic(have) || stIsDynamic(want) || have->typeParam || want->typeParam) break;
+                if (have->kind == STK_Array || want->kind == STK_Array) never = have->kind != want->kind;
+                else if (have->kind == STK_Class && want->kind == STK_Class) never = ElementRelation(t, have, want) == 2;
+                else if (have->kind != STK_Class && want->kind != STK_Class) never = have->kind != want->kind || ((have->kind == STK_Enum) && !streq0(have->cls, want->cls));
+                break;
+            default: break;
+        }
+        if (never)
+            Report(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' can never be a '%s': the cast '!%s' always fails at run time (only undefined passes)", S_(t, operand), S_(t, target), S_(t, target)), line);
+        return;
+    }
     if (operand->kind != STK_Class || target->kind != STK_Class || CastPossible(t, operand->cls, target->cls)) return;
     Report(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' can never be a '%s': the cast '!%s' always fails at run time (only undefined passes)", S_(t, operand), S_(t, target), S_(t, target)), line);
 }
@@ -1430,8 +1449,57 @@ static const FcST* ExtensionCallType(FcTC* t, const FcST* target, const char* na
 }
 
 static const FcST* InferCallCore(FcTC* t, FcCallExpr* c);
+/* Math.Abs/Min/Max/Clamp of values of one number type (the same unit), Math.Round/Floor/Ceiling of one: a value of that type - the prelude declares them
+   `any` (they keep int, float and the unit of what they get), and the value they give needs no cast where its arguments say what it is (SPEC 5.1) */
+static const FcST* MathResult(FcTC* t, FcCallExpr* c, const FcST* type) {
+    static const char* const same[] = { "Abs", "Min", "Max", "Clamp", "Round", "Floor", "Ceiling" };
+    FcMemberExpr* m;
+    const FcST* first = NULL;
+    const char* text = NULL;
+    bool known = false, defined = true;
+    int i, before;
+    if (type->kind != STK_Dynamic || !type->declaredAny || c->callee->kind != EK_MemberExpr || !c->args || c->args->count < 1 || c->args->count > 3) return type;
+    m = (FcMemberExpr*)c->callee;
+    if (m->target->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)m->target)->name, "Math")) return type;
+    for (i = 0; i < (int)(sizeof same / sizeof same[0]); i++) if (streq0(m->name, same[i])) known = true;
+    if (!known || c->args->count != (streq0(m->name, "Min") || streq0(m->name, "Max") ? 2 : streq0(m->name, "Clamp") ? 3 : 1)) return type;
+    /* (the arguments were checked by the call: their types again, without reporting anything twice) */
+    before = t->diagnostics->count;
+    for (i = 0; i < c->args->count; i++) {
+        const FcST* a = Infer(t, (FcExpr*)c->args->items[i]);
+        const char* at;
+        if (a->kind != STK_Int && a->kind != STK_Float) { first = NULL; break; }
+        if (a->nul != NUL_Defined) defined = false;
+        at = S_(t, stWithNull(TC_, a, NUL_Defined));
+        if (!first) { first = a; text = at; }
+        else if (!streq0(text, at)) { first = NULL; break; }
+    }
+    t->diagnostics->count = before;
+    if (!first) return type;
+    return stWithNull(TC_, first, defined ? NUL_Defined : NUL_Unknown);
+}
+
+/* `Mode.Name(v)` of an enum `Mode`: a text (the prelude gives no type to it) */
+static const FcST* EnumNameResult(FcTC* t, FcCallExpr* c, const FcST* type) {
+    const char* id;
+    int i;
+    if (type->kind != STK_Dynamic || type->declaredAny || c->callee->kind != EK_MemberExpr || !streq0(((FcMemberExpr*)c->callee)->name, "Name") || !c->args || c->args->count != 1
+        || ((FcMemberExpr*)c->callee)->target->kind != EK_IdentifierExpr || t->program == NULL) return type;
+    id = ((FcIdentifierExpr*)((FcMemberExpr*)c->callee)->target)->name;
+    for (i = 0; i < t->program->count; i++) {
+        FcStmt* s = (FcStmt*)t->program->items[i];
+        const char* n;
+        size_t a, b;
+        if (s->kind != SK_EnumDecl) continue;
+        n = ((FcEnumDecl*)s)->name;
+        a = strlen(n); b = strlen(id);
+        if (streq0(n, id) || (a > b && n[a - b - 1] == '.' && streq0(n + a - b, id))) return stWithNull(TC_, ST_STRING, NUL_Defined);
+    }
+    return type;
+}
+
 static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
-    const FcST* type = InferCallCore(t, c);
+    const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
     return type;

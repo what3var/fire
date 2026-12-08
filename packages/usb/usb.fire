@@ -109,7 +109,7 @@ namespace Usb {
         public defined int address
 
         construct(string line) {
-            any f = line.Split("|")
+            var f = line.Split("|")
             this.id = f[0]
             this.vendorId = f[1].ToInt()
             this.productId = f[2].ToInt()
@@ -148,7 +148,7 @@ namespace Usb {
         defined int interfaceClass
 
         construct(string line) {
-            any f = line.Split("|")
+            var f = line.Split("|")
             this.interfaceNumber = f[0].ToInt()
             this.alternate = f[1].ToInt()
             this.address = f[2].ToInt()
@@ -359,7 +359,7 @@ namespace Usb {
             var inEp = -1
             var packet = 64
             foreach (item in this.Endpoints()) {
-                Usb.Endpoint e = item
+                Usb.Endpoint e = item!Usb.Endpoint
                 if (e.Interface == interfaceNumber && e.AlternateSetting == 0 && e.Type == 2) {
                     if (e.IsIn && inEp < 0) {
                         inEp = e.Address
@@ -458,7 +458,7 @@ namespace Usb {
 
         // Writes text (UTF-8).
         public undefined WriteText(string text) {
-            any bytes = text.ToBytes()
+            var bytes = text.ToBytes()
             this.Write(bytes, 0, bytes.length)
         }
 
@@ -487,7 +487,7 @@ namespace Usb {
 
         public override string Description() {
             var text = Usb.Format.Hex(this.info.VendorId) + ":" + Usb.Format.Hex(this.info.ProductId)
-            any names = (this.info.Manufacturer + " " + this.info.Product).Trim()
+            var names = (this.info.Manufacturer + " " + this.info.Product).Trim()
             if (names != "") { text = text + " " + names }
             if (this.info.Id == "sim") { text = "simulated USB device (echo)" }
             return text

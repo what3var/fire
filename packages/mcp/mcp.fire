@@ -75,7 +75,7 @@ namespace Mcp {
     class ProcessTransport : Mcp.ITransport {
         Process proc
         IO.TextWriter input
-        List lines = new List()
+        List<string> lines = new List<string>()
         string Log = ""
         bool closed = false
 
@@ -139,7 +139,7 @@ namespace Mcp {
         }
 
         public any Receive(defined int timeoutMs) {
-            any line = this.reader.ReadLine()
+            var line = this.reader.ReadLine()
             if (line == undefined) { this.ended = true }
             return line
         }
@@ -184,12 +184,12 @@ namespace Mcp {
 
         public undefined Send(string message) {
             var r = this.client.Post(this.url, message, "application/json", this.RequestHeaders())
-            any sid = r.Header("Mcp-Session-Id")
+            var sid = r.Header("Mcp-Session-Id")
             if (sid != undefined && sid != "") { this.SessionId = sid }
             if (r.status == 202) { return }
             if (r.status == 404 && this.SessionId != "") { throw new Mcp.McpException("MCP: the server does not know the session any more (404).") }
             if (!r.Ok) { throw new Mcp.McpException("MCP: the server answered " + r.status + " " + r.reason + ": " + r.Text()) }
-            any type = r.Header("Content-Type")
+            var type = r.Header("Content-Type")
             string body = r.Text()
             if (type != undefined && type.IndexOf("text/event-stream") >= 0) { Mcp.HttpTransport.Events(body, this.queue) }
             else if (body.Trim() != "") { this.queue.Add(body) }
@@ -407,11 +407,11 @@ namespace Mcp {
             info.Set("name", clientName)
             info.Set("version", clientVersion)
             p.Set("clientInfo", info)
-            JsonObject r = Json.Parse(this.Call("initialize", Mcp.Rpc.Text(p)))
+            JsonObject r = Json.Parse(this.Call("initialize", Mcp.Rpc.Text(p)))!JsonObject
             this.ProtocolVersion = r.Get("protocolVersion")
             if (Mcp.Protocol.Versions().IndexOf(this.ProtocolVersion) < 0) { throw new Mcp.McpException("MCP: the server speaks version " + this.ProtocolVersion + ", which this client does not.") }
             if (r.Has("serverInfo")) {
-                JsonObject si = r.Get("serverInfo")
+                JsonObject si = r.Get("serverInfo")!JsonObject
                 if (si.Has("name")) { this.ServerName = si.Get("name") }
                 if (si.Has("version")) { this.ServerVersion = si.Get("version") }
             }
@@ -440,12 +440,12 @@ namespace Mcp {
                     }
                     continue
                 }
-                JsonObject m = Mcp.Client.ParseMessage(text)
+                JsonObject m = Mcp.Client.ParseMessage(text)!JsonObject
                 if (m == undefined) { continue }
                 if (m.Has("method")) { this.Incoming(m); continue }
                 if (!m.Has("id") || Mcp.Rpc.IdOf(m) != "" + id) { continue }
                 if (m.Has("error")) {
-                    JsonObject e = m.Get("error")
+                    JsonObject e = m.Get("error")!JsonObject
                     throw new Mcp.McpException("MCP: " + e.Get("message"), e.Get("code"))
                 }
                 if (!m.Has("result")) { return "{}" }
@@ -487,7 +487,7 @@ namespace Mcp {
             while (true) {
                 any text = this.transport.Receive(0)
                 if (text == undefined) { return }
-                JsonObject m = Mcp.Client.ParseMessage(text)
+                JsonObject m = Mcp.Client.ParseMessage(text)!JsonObject
                 if (m != undefined && m.Has("method")) { this.Incoming(m) }
             }
         }
@@ -509,9 +509,9 @@ namespace Mcp {
             while (true) {
                 string p = ""
                 if (cursor != "") { p = "{\"cursor\":" + Mcp.Rpc.Text(cursor) + "}" }
-                JsonObject r = Json.Parse(this.Call("tools/list", p))
+                JsonObject r = Json.Parse(this.Call("tools/list", p))!JsonObject
                 foreach (t in r.Get("tools")) {
-                    JsonObject o = t
+                    JsonObject o = t!JsonObject
                     var tool = new Mcp.Tool()
                     tool.Name = o.Get("name")
                     if (o.Has("title")) { tool.Title = o.Get("title") }
@@ -530,13 +530,13 @@ namespace Mcp {
             string args = "{}"
             if (arguments is of string) { args = arguments }
             else if (arguments != undefined) { args = Mcp.Rpc.Text(arguments) }
-            JsonObject r = Json.Parse(this.Call("tools/call", "{\"name\":" + Mcp.Rpc.Text(name) + ",\"arguments\":" + args + "}"))
+            JsonObject r = Json.Parse(this.Call("tools/call", "{\"name\":" + Mcp.Rpc.Text(name) + ",\"arguments\":" + args + "}"))!JsonObject
             var result = new Mcp.ToolResult()
             if (r.Has("isError") && r.Get("isError") == true) { result.IsError = true }
             if (r.Has("structuredContent")) { result.Structured = Mcp.Rpc.Text(r.Get("structuredContent")) }
             if (r.Has("content")) {
                 foreach (c in r.Get("content")) {
-                    JsonObject part = c
+                    JsonObject part = c!JsonObject
                     if (part.Get("type") == "text") {
                         if (result.Text != "") { result.Text += "\n" }
                         result.Text += part.Get("text")
@@ -554,9 +554,9 @@ namespace Mcp {
             while (true) {
                 string p = ""
                 if (cursor != "") { p = "{\"cursor\":" + Mcp.Rpc.Text(cursor) + "}" }
-                JsonObject r = Json.Parse(this.Call("resources/list", p))
+                JsonObject r = Json.Parse(this.Call("resources/list", p))!JsonObject
                 foreach (x in r.Get("resources")) {
-                    JsonObject o = x
+                    JsonObject o = x!JsonObject
                     var res = new Mcp.Resource()
                     res.Uri = o.Get("uri")
                     if (o.Has("name")) { res.Name = o.Get("name") }
@@ -572,10 +572,10 @@ namespace Mcp {
 
         // The text of a resource (its text parts together; a binary part is its base64 text).
         public string ReadResource(string uri) {
-            JsonObject r = Json.Parse(this.Call("resources/read", "{\"uri\":" + Mcp.Rpc.Text(uri) + "}"))
+            JsonObject r = Json.Parse(this.Call("resources/read", "{\"uri\":" + Mcp.Rpc.Text(uri) + "}"))!JsonObject
             string text = ""
             foreach (c in r.Get("contents")) {
-                JsonObject part = c
+                JsonObject part = c!JsonObject
                 if (text != "") { text += "\n" }
                 if (part.Has("text")) { text += part.Get("text") }
                 else if (part.Has("blob")) { text += part.Get("blob") }
@@ -588,15 +588,15 @@ namespace Mcp {
 
         public List<Mcp.Prompt> Prompts() {
             var list = new List<Mcp.Prompt>()
-            JsonObject r = Json.Parse(this.Call("prompts/list", ""))
+            JsonObject r = Json.Parse(this.Call("prompts/list", ""))!JsonObject
             foreach (x in r.Get("prompts")) {
-                JsonObject o = x
+                JsonObject o = x!JsonObject
                 var pr = new Mcp.Prompt()
                 pr.Name = o.Get("name")
                 if (o.Has("description")) { pr.Description = o.Get("description") }
                 if (o.Has("arguments")) {
                     foreach (a in o.Get("arguments")) {
-                        JsonObject ao = a
+                        JsonObject ao = a!JsonObject
                         pr.Arguments.Add(ao.Get("name"))
                     }
                 }
@@ -610,11 +610,11 @@ namespace Mcp {
             string args = "{}"
             if (arguments is of string) { args = arguments }
             else if (arguments != undefined) { args = Mcp.Rpc.Text(arguments) }
-            JsonObject r = Json.Parse(this.Call("prompts/get", "{\"name\":" + Mcp.Rpc.Text(name) + ",\"arguments\":" + args + "}"))
+            JsonObject r = Json.Parse(this.Call("prompts/get", "{\"name\":" + Mcp.Rpc.Text(name) + ",\"arguments\":" + args + "}"))!JsonObject
             string text = ""
             foreach (m in r.Get("messages")) {
-                JsonObject mo = m
-                JsonObject c = mo.Get("content")
+                JsonObject mo = m!JsonObject
+                JsonObject c = mo.Get("content")!JsonObject
                 if (c.Has("text")) {
                     if (text != "") { text += "\n" }
                     text += c.Get("text")
@@ -814,7 +814,7 @@ namespace Mcp {
                     Mcp.ServerTool t = x
                     if (t.Name == name) {
                         JsonObject args = new JsonObject()
-                        if (p.Has("arguments") && p.Get("arguments") != undefined) { args = p.Get("arguments") }
+                        if (p.Has("arguments") && p.Get("arguments") != undefined) { args = p.Get("arguments")!JsonObject }
                         try {
                             Mcp.Result r = t.handler(args)
                             return r.Json()
@@ -871,7 +871,7 @@ namespace Mcp {
                     Mcp.ServerPrompt pr = x
                     if (pr.Name == name) {
                         JsonObject args = new JsonObject()
-                        if (p.Has("arguments") && p.Get("arguments") != undefined) { args = p.Get("arguments") }
+                        if (p.Has("arguments") && p.Get("arguments") != undefined) { args = p.Get("arguments")!JsonObject }
                         string text = pr.handler(args)
                         return "{\"description\":" + Mcp.Rpc.Text(pr.Description) + ",\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":" + Mcp.Rpc.Text(text) + "}}]}"
                     }

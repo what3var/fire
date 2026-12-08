@@ -1,0 +1,1 @@
+0710-an-array-cast-names-no-bit-width.fire(4): error E3000: There is no cast to an array of 'byte': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')

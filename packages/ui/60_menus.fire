@@ -28,7 +28,7 @@ namespace UI {
         // Appends a submenu row; it belongs to this row.
         public any Add(any item) {
             item.TakeTo(this)
-            this.items.Add(item)
+            this.items.Add(item!UI.MenuItem)
             return item
         }
 
@@ -145,7 +145,7 @@ namespace UI {
             var n = name.ToLower()
             if (n.Length == 1) { return n.CharAt(0).ToInt()!UI.Keys }
             if (n.StartsWith("f") && n.Length <= 3) {
-                any number = n.Substring(1, n.Length - 1).TryToInt()
+                var number = n.Substring(1, n.Length - 1).TryToInt()
                 if (number != undefined && number >= 1 && number <= 12) { return (UI.Keys.F1!int + number - 1)!UI.Keys }
             }
             if (n == "del" || n == "delete") { return UI.Keys.Delete }
@@ -169,7 +169,7 @@ namespace UI {
         // The first enabled row (in `items` and their submenus) whose Shortcut is the key.
         public static UI.MenuItem Find(List<MenuItem> items, UI.Keys key, UI.KeyMods mod) {
             for (var i = 0; i < items.Count; i = i + 1) {
-                any row = items[i]
+                var row = items[i]
                 if (row.separator || !row.Enabled) { continue }
                 if (row.HasSubmenu()) {
                     var inner = UI.Shortcut.Find(row.items, key, mod)
@@ -210,7 +210,7 @@ namespace UI {
             var w = 0
             var h = 4
             for (var i = 0; i < this.entries.Count; i = i + 1) {
-                any item = this.entries[i]
+                var item = this.entries[i]
                 h = h + this.HeightOf(root, item)
                 if (item.separator) { continue }
                 var line = 28 + this.TextWidth(root, item.Label()) + 12
@@ -249,7 +249,7 @@ namespace UI {
             else { root.PopupSurface(this, ax, ay, this.actualWidth, this.actualHeight, back) }
             var y = ay + 2
             for (var i = 0; i < this.entries.Count; i = i + 1) {
-                any item = this.entries[i]
+                var item = this.entries[i]
                 var h = this.HeightOf(root, item)
                 if (item.separator) {
                     r.DrawLine(ax + 4, y + 3, ax + this.actualWidth - 5, y + 3, theme.border)
@@ -384,7 +384,7 @@ namespace UI {
             } else if (!UI.Keyboard.Shortcut(mod)) {
                 // a letter chooses the row whose access key it is
                 for (var i = 0; i < this.entries.Count; i = i + 1) {
-                    any item = this.entries[i]
+                    var item = this.entries[i]
                     if (!item.separator && item.Enabled && item.HasAccessKey(key)) {
                         this.hot = i
                         this.keyboard = true
@@ -412,7 +412,7 @@ namespace UI {
                 i = i + direction
                 if (i >= n) { i = 0 }
                 if (i < 0) { i = n - 1 }
-                any item = this.entries[i]
+                var item = this.entries[i]
                 if (!item.separator && item.Enabled) {
                     this.hot = i
                     return
@@ -472,7 +472,7 @@ namespace UI {
         // Appends a menu of the top level (a MenuItem with submenu rows); it belongs to the bar.
         public any Add(any item) {
             item.TakeTo(this)
-            this.menus.Add(item)
+            this.menus.Add(item!UI.MenuItem)
             return item
         }
 
@@ -503,7 +503,7 @@ namespace UI {
                 }
             }
             for (var i = 0; i < this.menus.Count; i = i + 1) {
-                any menu = this.menus[i]
+                var menu = this.menus[i]
                 if (!menu.Enabled) { continue }
                 var row = UI.Shortcut.Find(menu.items, key, mod)
                 if (row != undefined) {
@@ -552,7 +552,7 @@ namespace UI {
             root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
             var x = ax
             for (var i = 0; i < this.menus.Count; i = i + 1) {
-                any item = this.menus[i]
+                var item = this.menus[i]
                 var w = this.HeaderWidth(root, item)
                 var text = theme.text
                 if (this.Foreground != undefined) { text = this.Foreground }
@@ -574,7 +574,7 @@ namespace UI {
                 this.open = undefined
             }
             this.openIndex = index
-            any item = this.menus[index]
+            var item = this.menus[index]
             if (!item.Enabled || !item.HasSubmenu()) {
                 this.openIndex = -1
                 item.Activate()

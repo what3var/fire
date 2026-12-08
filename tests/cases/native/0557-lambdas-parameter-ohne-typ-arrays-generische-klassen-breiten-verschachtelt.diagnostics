@@ -1,1 +1,3 @@
+warning TC003: Cannot assign a value whose type is not known here ('any') to the return value of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 49)
+warning TC003: Cannot assign a value whose type is not known here ('any') to the return value of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 50)
 warning TC004: Parameter 'n' of the lambda has no type and is assumed to be 'any'. Please add a type (use 'any' if every type is allowed). (line 132)

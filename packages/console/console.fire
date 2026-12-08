@@ -64,7 +64,7 @@ class Console {
 
     // The colours of what is written from now on; `background` left out: the one the console had at the start.
     static undefined SetColor(ConsoleColor foreground, ConsoleColor background = (-1)!ConsoleColor) {
-        any bg = background! < 0 ? undefined : background!
+        var bg = background! < 0 ? undefined : background!
         __ConSetColor(foreground!, bg)
     }
     // The colours the console had at the start.

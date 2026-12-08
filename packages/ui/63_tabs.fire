@@ -164,7 +164,7 @@ namespace UI {
         public bool Closing(UI.TabItem tab) {
             var closing = Handler.Live(this.OnClosing)
             if (closing == undefined) { return true }
-            any allowed = closing(tab)
+            var allowed = closing(tab)
             return allowed != false
         }
         public undefined Closed(UI.TabItem tab) {
@@ -387,7 +387,7 @@ namespace UI {
                 this.Select(want)
             }
             for (var i = 0; i < this.tabs.Count; i = i + 1) {
-                any c = this.tabs[i].Content
+                var c = this.tabs[i].Content
                 if (c != undefined) { c.Poll(root) }
             }
             if (this.overflowMenu != undefined && !root.IsPopup(this.overflowMenu)) { this.overflowMenu = undefined }
@@ -527,9 +527,9 @@ namespace UI {
         public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             for (var i = 0; i < this.tabs.Count; i = i + 1) {
-                any c = this.tabs[i].Content
+                var c = this.tabs[i].Content
                 if (c != undefined) {
-                    any found = c.FindName(name)
+                    var found = c.FindName(name)
                     if (found != undefined) { return found }
                 }
             }

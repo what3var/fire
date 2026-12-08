@@ -206,14 +206,14 @@ namespace Data {
         // the result whose rows are being read from the socket (0: none), the numbers of the results, the rest of results interrupted by a command
         public int streamToken
         int tokens
-        List parked
+        List<Data.MysqlParked> parked
 
         construct(string target, Data.Credentials credentials) {
             this.dialect = new Data.MysqlDialect()
             this.closed = true
             this.streamToken = 0
             this.tokens = 0
-            this.parked = new List()
+            this.parked = new List<Data.MysqlParked>()
             this.status = 0
             // //[user@]host[:port]/database?options
             string rest = target
@@ -247,7 +247,7 @@ namespace Data {
             int colon = rest.LastIndexOf(":")
             if (colon >= 0) {
                 host = rest.Substring(0, colon)
-                any parsed = rest.Substring(colon + 1).ToInt()
+                var parsed = rest.Substring(colon + 1).ToInt()
                 if (parsed == undefined) { throw new ArgumentException("data.mysql: the port '" + rest.Substring(colon + 1) + "' is not a number.") }
                 port = trust parsed
             }
@@ -257,7 +257,7 @@ namespace Data {
             this.fetchKey = false
             this.timeout = 10000
             if (options != "") {
-                any parts = options.Split("&")
+                var parts = options.Split("&")
                 for (var i = 0; i < parts.length; i++) {
                     string option = parts[i]
                     int eq = option.IndexOf("=")
@@ -632,7 +632,7 @@ namespace Data {
         undefined Park() {
             int token = this.streamToken
             this.streamToken = 0
-            var rows = new List()
+            var rows = new List<Data.MysqlIn>()
             while (true) {
                 var p = this.Read()
                 bool err = Data.MysqlConnection.IsErr(p)
@@ -746,7 +746,7 @@ namespace Data {
     /// <summary>The rest of the packets of a result that a command interrupted.</summary>
     class MysqlParked {
         public int token
-        public List rows
+        public List<Data.MysqlIn> rows
         construct(int token, List rows) {
             this.token = token
             this.rows = take rows
@@ -757,7 +757,7 @@ namespace Data {
         Data.MysqlConnection connection
         defined int id
         defined int params
-        List columns
+        List<Data.MysqlColumn> columns
         any args
         any current
         int token
@@ -858,7 +858,7 @@ namespace Data {
             p.Byte()
             int n = this.columns.Count
             byte nulls[] = p.Bytes((n + 7 + 2) / 8)
-            any values = new any[n]
+            var values = new any[n]
             for (var i = 0; i < n; i++) {
                 int bit = i + 2
                 int b = nulls[bit / 8]
@@ -1001,7 +1001,7 @@ namespace Data {
             return copy row
         }
         public any Names() {
-            any names = new any[this.columns.Count]
+            var names = new any[this.columns.Count]
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.MysqlColumn c = this.columns[i]
                 names[i] = c.name
@@ -1110,7 +1110,7 @@ namespace Data {
         // (a PEM text as its bytes)
         static byte[] Pem(string pem) {
             var text = ""
-            any lines = pem.Replace("\r", "").Split("\n")
+            var lines = pem.Replace("\r", "").Split("\n")
             bool inside = false
             for (var i = 0; i < lines.length; i++) {
                 string line = lines[i]

@@ -1,2 +1,2 @@
 warning TC006: A value in 'mm' does not fit 'n' in 'unitless' (line 8)
-warning TC001: Cannot assign a value of type 'any' to 'd' of type 'int' without a cast - write 'x!int' where the value certainly is one (or test it: 'if (x is of int i)') (line 12)
+warning TC001: Cannot assign a value of type 'any' to 'd' of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 12)

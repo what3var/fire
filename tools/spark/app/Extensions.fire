@@ -150,7 +150,7 @@ namespace SparkApp {
         // ext/ folder of spark's installation (next to the program, or tools/spark/ext of a checkout above it).
         public List<string> DefaultFolders() {
             var out = new List<string>()
-            any env = Environment.Get("FIRE_SPARK_EXTENSIONS")
+            var env = Environment.Get("FIRE_SPARK_EXTENSIONS")
             if (env != undefined && env != "") {
                 var sep = Environment.Platform == "windows" ? ";" : ":"
                 foreach (part in env.Replace(";", sep).Split(sep)) {
@@ -363,7 +363,7 @@ namespace SparkApp {
         bool LoadStatic(Extension x) {
             try {
                 var make = x.builtIn.make
-                x.entry = make()
+                x.entry = make()!Spark.IExtension
                 this.Register(x)
             } catch (Exception e) {
                 this.Failed(x, e.message, true)
@@ -421,7 +421,7 @@ namespace SparkApp {
 
         // An editor of the description that Register did not register: made from its class by name.
         public Spark.IEditorFactory FactoryOf(Extension x, Spark.EditorInfo e) {
-            if (this.bench.factories.ContainsKey(e.Id)) { return this.bench.factories.Get(e.Id) }
+            if (this.bench.factories.ContainsKey(e.Id)) { return this.bench.factories.Get(e.Id)!Spark.IEditorFactory }
             if (e.Class == "") { return undefined }
             try {
                 any made = Reflect.New(e.Class, [])
@@ -432,7 +432,7 @@ namespace SparkApp {
                 this.Failed(x, ex.message, true)
                 return undefined
             }
-            return this.bench.factories.Get(e.Id)
+            return this.bench.factories.Get(e.Id)!Spark.IEditorFactory
         }
 
         // ---- the cache ----

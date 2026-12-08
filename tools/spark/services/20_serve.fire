@@ -429,7 +429,7 @@ namespace Spark.Services {
         /// A request and its answer, waited for (pumping, at most `timeoutMs`): the caller owns the reply. A test or a synchronous caller; the UI uses Send.
         public ServeReply Request(string method, string params, int timeoutMs = 10000) {
             var id = this.SendShaped(method, params, "raw", undefined, undefined)
-            return this.WaitAnswer(id, timeoutMs)
+            return this.WaitAnswer(id, timeoutMs)!Spark.Services.ServeReply
         }
 
         /// Waits (pumping) until the answer of `id` came (its handler ran) - at most `timeoutMs`. true when it came.

@@ -216,9 +216,9 @@ namespace Spark.Services {
 
         /// The terminal emulator for a console window on `platform` from this environment ($TERMINAL, DISPLAY/WAYLAND_DISPLAY, PATH); undefined: none.
         public static List<string> Terminal(string platform) {
-            any term = Environment.Get("TERMINAL")
-            any x11 = Environment.Get("DISPLAY")
-            any wayland = Environment.Get("WAYLAND_DISPLAY")
+            var term = Environment.Get("TERMINAL")
+            var x11 = Environment.Get("DISPLAY")
+            var wayland = Environment.Get("WAYLAND_DISPLAY")
             var display = (x11 != undefined && x11 != "") || (wayland != undefined && wayland != "")
             return Job.FindTerminal(platform, term, display, undefined)
         }

@@ -1,4 +1,5 @@
-warning TC001: Cannot assign a value of type 'any' to an element of type 'float : km/h' without a cast - write 'w!float' where the value certainly is one (or test it: 'if (w is of float f)') (line 23)
+warning TC001: Cannot assign a value of type 'any' to an element of type 'float : km/h' without a cast - 'w!float' converts it (an int becomes a float), or test that it is one: 'if (w is of float f)' (line 23)
+warning TC001: Cannot assign a value of type 'any' to 'xs' of type 'float : m[]' without a cast - write 'bad!float[]' where the value certainly is one (the cast checks at run time that it is an array of 'float') (line 25)
 warning TC006: A value in 'kg' does not fit an element of 'wrong' in 'km/h' (line 26)
 Unhandled exception of type 'UnitMismatchException': Expected unit 'km/h', got: kg.
    at <main> (1090-float-km-h-arr-36m-1s-10km-1h.fire:26)

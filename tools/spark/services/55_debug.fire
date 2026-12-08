@@ -1232,7 +1232,7 @@ namespace Spark.Services {
                 var d = IO.Path.GetDirectoryName(IO.Path.GetFullPath(l))
                 if (d != "" && !folders.Contains(d)) { folders.Add(d) }
             }
-            any before = Environment.Get("FIRE_PKG_PATH")
+            var before = Environment.Get("FIRE_PKG_PATH")
             if (before != undefined && before != "") { folders.Add(before) }
             if (folders.Count > 0) { this.program.Variables["FIRE_PKG_PATH"] = (Environment.Platform == "windows" ? ";" : ":").Join(folders) }
             foreach (pair in this.Variables) { this.program.Variables[pair.Key] = pair.Value }

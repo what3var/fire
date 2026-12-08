@@ -132,7 +132,7 @@ namespace UI {
         public any Parse(string text) {
             if (this.Kind == UI.PropertyKind.Integer) { return text.Trim().TryToInt() }
             if (this.Kind == UI.PropertyKind.Number) {
-                any f = text.Trim().TryToFloat()
+                var f = text.Trim().TryToFloat()
                 if (f == undefined) { return undefined }
                 return f * 1.0
             }
@@ -488,7 +488,7 @@ namespace UI {
 
         public undefined Clear() {
             for (var i = 0; i < this.items.Count; i = i + 1) {
-                any item = this.items[i]
+                var item = this.items[i]
                 delete item
             }
             this.items.Clear()
@@ -561,7 +561,7 @@ namespace UI {
             if (index >= 0) { this.collapsed.RemoveAt(index) } else { this.collapsed.Add(category) }
             var hidden = this.IsCollapsed(category)
             for (var i = 0; i < this.rows.children.Count; i = i + 1) {
-                any row = this.rows.children[i]
+                var row = this.rows.children[i]
                 if (row is of UI.PropertyRow && row.item.Category == category) { row.Visible = !hidden }
                 else if (row is of UI.PropertyCategoryRow) { row.Invalidate() }
             }
@@ -631,7 +631,7 @@ namespace UI {
         // The row of an item (undefined: none, or not built yet).
         public UI.PropertyRow RowOf(UI.PropertyItem item) {
             for (var i = 0; i < this.rows.children.Count; i = i + 1) {
-                any row = this.rows.children[i]
+                var row = this.rows.children[i]
                 if (row is of UI.PropertyRow && row.item == item) { return row }
             }
             return undefined

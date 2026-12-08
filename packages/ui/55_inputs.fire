@@ -260,7 +260,7 @@ namespace UI {
                 for (var i = 0; i < list.Count && i < this.MaxSuggestions; i = i + 1) { found.Add(list[i]) }
                 return found
             }
-            any needle = this.Text.ToLower()
+            var needle = this.Text.ToLower()
             for (var i = 0; i < this.suggestions.Count && found.Count < this.MaxSuggestions; i = i + 1) {
                 any item = this.suggestions[i]
                 if (this.TextOf(item).ToLower().Contains(needle)) { found.Add(item) }
@@ -772,7 +772,7 @@ namespace UI {
                 any made = c.ConvertFor(root, this.Source)
                 if (made == undefined) { made = this.Source }
                 if (made != this.Source) { made.TakeTo(this) }
-                this.shown = made
+                this.shown = made!Framebuffer
                 this.shownFrom = this.Source
                 this.shownDark = root.dark
                 this.shownBy = c

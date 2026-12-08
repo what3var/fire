@@ -107,7 +107,7 @@ class JsonObject {
     }
 
     /// <summary>The names of the members, in order.</summary>
-    public any Keys() {
+    public string[] Keys() {
         var result = new string[this.count]
         for (int i = 0; i < this.count; i++) { result[i] = this.keys[i] }
         return result

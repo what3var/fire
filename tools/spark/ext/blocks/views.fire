@@ -11,7 +11,7 @@ namespace SparkBlocks {
         construct() { this.brushes = new Dictionary<int, any>() }
         public Brush Of(defined int rgb) {
             if (!this.brushes.ContainsKey(rgb)) { this.brushes[rgb] = new SolidBrush(UI.Theme.FromRgb(rgb)) }
-            Brush b = this.brushes[rgb]
+            Brush b = this.brushes[rgb]!Brush
             return b
         }
         // a colour made darker (k 0 .. 1)

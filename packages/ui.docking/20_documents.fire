@@ -255,7 +255,7 @@ namespace UI.Docking {
         public UI.TabItem TabAt(defined int index) {
             var all = this.Documents()
             if (index < 0 || index >= all.Count) { return undefined }
-            return all[index]
+            return all[index]!UI.TabItem
         }
 
         defined int IndexOf(UI.TabItem document) { return this.Documents().IndexOf(document) }
@@ -263,7 +263,7 @@ namespace UI.Docking {
         // The active document: the selected one of the active group (undefined: none).
         public UI.Docking.Document ActiveDocument {
             get {
-                any tab = this.ActiveGroup().SelectedTab
+                var tab = this.ActiveGroup().SelectedTab
                 if (tab != undefined && tab is of UI.Docking.Document) { return tab }
                 return undefined
             }
@@ -407,7 +407,7 @@ namespace UI.Docking {
         public bool DocumentClosing(UI.TabItem document) {
             var closing = Handler.Live(this.OnClosing)
             if (closing == undefined) { return true }
-            any allowed = closing(document)
+            var allowed = closing(document)
             return allowed != false
         }
 
@@ -642,7 +642,7 @@ namespace UI.Docking {
         public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             for (var i = 0; i < this.groups.Count; i = i + 1) {
-                any hit = this.groups[i].HitTest(px, py)
+                var hit = this.groups[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
             }
             return this
@@ -656,7 +656,7 @@ namespace UI.Docking {
         public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             for (var i = 0; i < this.groups.Count; i = i + 1) {
-                any found = this.groups[i].FindName(name)
+                var found = this.groups[i].FindName(name)
                 if (found != undefined) { return found }
             }
             return undefined

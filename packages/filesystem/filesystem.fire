@@ -133,7 +133,7 @@ namespace IO {
             var parts = new List()
             var root = IO.Path.GetPathRoot(full)
             parts.Add(root.Replace("\\", "").Replace("/", "") == "" ? "/" : root.Replace("\\", "").Replace("/", ""))
-            any rest = full.Substring(root.length).Replace("\\", "/")
+            var rest = full.Substring(root.length).Replace("\\", "/")
             foreach (part in rest.Split("/")) {
                 if (part != "") { parts.Add(part) }
             }
@@ -339,7 +339,7 @@ namespace IO {
         }
 
         static List Entries(string path, string pattern, any searchOption, defined int kind) {
-            any recursive = searchOption is of bool ? searchOption : searchOption == IO.SearchOption.AllDirectories
+            var recursive = searchOption is of bool ? searchOption : searchOption == IO.SearchOption.AllDirectories
             var list = __IODirList(path, pattern, recursive, kind)
             if (list == undefined) { IO.IOErrors.Throw() }
             return new List(list)

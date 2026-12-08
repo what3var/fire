@@ -445,6 +445,7 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
   - `value!type` → the type is explicitly forced.
   - Targets: `int`, `float`, `bool`, `string`, `char` (from/to the character code; a float is rounded), a bit width `int[8|16|32|64]` (signed two's complement), `byte` (unsigned 8 bits), `float[32|64]` (`float[32]` rounds to single precision).
   - `value!ClassName` (a class or an interface) is a checked **cast**: the static type becomes `ClassName`; at run time an object of another class throws an `ArgumentException` (`Cannot convert a value of type 'Cat' to 'Dog'.`), `undefined` passes unchanged. A class of a namespace is named with it (`value!Shop.Item`, relative names as everywhere): after `!` a dot goes on with the type name while the name so far is a namespace of the program (all files are scanned for `namespace` declarations before parsing); otherwise the dot is a member of the result (`value!Dog.Bark()`).
+  - `value!int[]`, `value!Circle[]`, `value!int[][]` (an **array cast**, the element type `int`, `float`, `bool`, `char`, `string`, a class, an interface or an enum; any number of `[]`) checks at run time that the value is an array whose elements are of that type - an array made for that element type (`new int[3]`, a `float[]` field), or for a class that derives from it, or an untyped array (`[1, 2]`) whose every element `is of` it; an array of arrays level by level - and gives it unchanged: it **converts nothing**, not the array and not its elements (an `int[]` is no `float[]`, `[1, 2]!float[]` throws). An array of a width (`int[8]`) passes `!int[]`. Otherwise an `ArgumentException` (`Cannot convert an array of Int to 'string[]'.`, `Cannot convert an array to 'float[]': its element 0 is of type 'Int', not 'float'.`, `Cannot convert a value of type 'Int' to 'int[]'.`); `undefined` passes. Its use: a value whose type is not known that is certainly such an array (5.1). A value whose type says it can never be one (an `int`, a `string`, an array of another element type) is `TC013` at compile time (a warning in lax mode: "can never be"). There is no array cast to a bit width or `byte` (`x!byte[]` is a syntax error).
 - `:` (unit) and `!` (type) are independent operators and can be combined freely: `a:km!`, `a:!`. However they are written, the type is converted before the unit (`500m:!` next to a float in km is `0.5km`, not a rounded `1km`).
 - `value!` to a `string` or a `bool` converts nothing: next to a string or bool anchor only a value of that type passes, anything else is an `ArgumentException` (`Cannot coerce type Int to String: '!' does not make the text of a value (write "" + x or x.ToString()).`) - and `TC013` at compile time where the types are known (an error in lax mode too; also for `5!string` and `1!bool`). The text of a value is `"" + x` or `x.ToString()`.
 - As an argument: `F(a:)`, `F(a:!)`, `F(a:, b)`, `F(a:!int)`, `F(a:! + b)` are the conversion of `a`; `F(size: 2)` and `F(flag: !x)` are named arguments (after `name:` a named argument has a value; a `!` there is a logical not when a value follows it). `F(a: -b)` is a named argument too - write `F((a:) - b)` for the subtraction.
@@ -459,7 +460,7 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 **Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)): a warning in
 `lax` mode (the default), an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file). `int` goes to `float` implicitly, everything goes to
 `string`, `undefined` goes to everything, an object goes to the class it derives from. The type of a variable never changes. `var x = expr` has the type of its initializer (a value, a variable, a
-return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). Untyped values are `dynamic` and never reported; a value declared `any` (or of type `class`) into a specific type wants a cast or an `is of` test (5.1).
+return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). A value whose type is not known - declared `any`, of type `class`, or without a type the checker knows (an element of a raw `List`, a native without a declared type) - into a specific type wants a cast or an `is of` test (5.1).
 
 **`any`** is the type that accepts every value (also in strict mode); use it where every type is really allowed - everywhere else a declaration says what it holds. **`class`** holds object
 instances only (not an `int`, a `string`, an array or a lambda); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `lambda<int> onTick`,
@@ -881,19 +882,27 @@ supported.
   the same generic type with the same type arguments or with type arguments its own go up into (`List<Shape> ls = circleList`, `Box<Shape> b =
   circleBox`) - element by element, arrays of arrays too. A downcast (`Circle cs[] = shapes`, `List<Circle> lc = shapeList`) and types without a
   relation (`Rock rs[] = circles`) are refused: the element type of an array and the type arguments of an object stay at run time, so no cast
-  could help (there is no cast to `Circle[]` or `List<Circle>`) - make a new array or list and copy the elements (with `x!Circle`). Up is
+  could help (there is no cast to `List<Circle>`, and the array cast `x!Circle[]` only checks the element type the array has - it converts
+  nothing, so an array of `Shape` stays no array of `Circle`) - make a new array or list and copy the elements (with `x!Circle`). Up is
   allowed because the run time checks what is stored through the wider view: `shapes[0] = new Shape()` into the array of `Circle` above throws
   the `ArgumentException` "An element of an array of Circle must be a Circle (or undefined), not Shape.", `ls.Add(new Shape())` into the
   `List<Circle>` "Parameter 'value' is a T (Circle), not Shape.", a field of type `T` "Field 'v' is a T (Circle), not Shape." - in the VM and
   natively. Numbers, strings and the other element types are compared as before.
-- **`any` and `class` need a cast into a specific type:** a value whose static type is a declared `any` (a variable, a parameter, a field, a
-  result declared `any`, and a `var` initialized from one) or the type `class` goes into a class, an interface, an enum, `int`, `float`, `bool`,
-  `char` or `word` only with a cast (`a!Circle`, `a!int`) or where a test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode
-  and an error in strict mode (`TC001`/`TC002`/`TC003`, the code of the place), at every place a value is assigned. The value is still checked
-  where it is assigned, at run time, as before. Method calls and member reads on `any` stay dynamic (`a.radius`); a value without a type that is
-  no declared `any` (an element of a raw `List`, the result of a native without a declared type) is not reported; a `string`, an array, a lambda
-  and `any` itself take an `any` as before (`!string` would be no conversion). Note: `!int`, `!float` and `!char` convert (`2.6!int` is 3),
-  `!Circle`, `!string`, `!bool` only check.
+- **`any` and `class` need a cast into a specific type:** a value whose static type is not known goes into a class, an interface, an enum,
+  `int`, `float`, `bool`, `char`, `word`, `string` or an array of these only with a cast (`a!Circle`, `a!int`, `a!string`, `a!int[]`) or where a
+  test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode and an error in strict mode (`TC001`/`TC002`/`TC003`, the code of
+  the place), at every place a value is assigned. One rule for every value whose type is not known: a declared `any` (a variable, a parameter, a
+  field, a result declared `any`, a `var` initialized from one), the type `class`, and a value the checker has no type for - an element of a raw
+  `List`, a member read or a call on `any`, the result of a native without a declared type, a member of a value of a type parameter. The value is
+  still checked where it is assigned, at run time, as before. Method calls and member reads on such a value stay dynamic (`a.radius`). Not
+  reported: a lambda, `any` itself, a value of a type parameter, a value that is known to be a number of either kind (`int` or `float`), and a
+  value whose expression already has an error (an unknown member, a wrong call) or that is a `throw` (it has no value). The checker knows some
+  results the prelude declares `any`: `Math.Abs`, `Math.Min`, `Math.Max`, `Math.Clamp` of values of one number type (with the same unit) and
+  `Math.Round`, `Math.Floor`, `Math.Ceiling` of one have that type; `"5".TryToInt()` is an `int : any`, `TryToFloat()` a `float : any`;
+  `Mode.Name(v)` of an enum is a `string`; `x + "text"` is a `string` unless a class has its own `operator+`.
+  The hint of the message says what the cast does: `!int`, `!float`, `!char` and `!word` **convert** (`2.6!int` is 3, rounded half to even like
+  `Convert.ToInt32`: `2.5!int` is 2, `3.5!int` is 4) - where the value must already be the number, test it instead (`if (x is of float f)`);
+  `!Circle`, `!string`, `!bool` and the array casts only check.
 - **`is of` narrows** (since December 2026): where `x is of T` succeeded, the static type of the local variable or parameter `x` is `T` - `T` a
   class or an interface `x`'s type is a base of (or `x` is `any`, `class` or a type parameter), an enum, `int`, `float`, `bool`, `char`, `string`
   or `word`. That is: the `then` of an `if`, the body of a `while`, the right side of `&&` and the rest of an `&&` chain in a condition, the
@@ -1560,6 +1569,7 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
   A **destroyed object** (2.3, 2.5) has no class any more: `x is of Dog` (a class, an interface or an enum), `x!Dog` and `throw x` throw the `DestroyedException`,
   in the VM and natively; the kind tests (`x is of class`, `is of int`, ...) only look at the value and stay answerable (`is of class` is `true`).
   `undefined is of Dog` stays `false`. `x is from`/`is under` of a destroyed object is `false` (it belongs to nothing).
+- **No `is of` for the element type of an array** (`x is of int[]` is a syntax error): the array cast `x!int[]` (3.1) checks it and throws an `ArgumentException` when it does not fit. A value of no known type that is certainly such an array is cast (5.1).
 - **`object is from ownerExpression`** → `bool`. Checks whether the current owner of `object` is exactly `ownerExpression` (direct owner comparison). Example: `obj is from objList`.
 - **`object is under ownerExpression`** → `bool`. Like `is from`, but **transitive**: checks whether `ownerExpression` is anywhere in the ownership chain above `object` (direct owner, its owner, and so on, arbitrarily deep).
 - **`value is alive`** → `bool`, never throws: `false` for `undefined` and for a **dead** object, array or buffer (destroyed - 2.3, 2.5 - or handed over to a thread), `true` for every other value

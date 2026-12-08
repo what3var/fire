@@ -1109,8 +1109,16 @@ static int BitsOfType(FcTC* t, const char* baseName, int width) {
 }
 static const FcST* InferWithNull(FcTC* t, FcExpr* expr);
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type);
+/* (a value whose inference reported an error - an unknown member, a wrong call - is not reported once more for having no type: CheckDynamicAssignable) */
+static bool ErrorSince(FcTC* t, int from) {
+    for (int i = from; i < t->diagnostics->count; i++) if (((FcDiagnostic*)t->diagnostics->items[i])->severity == FC_SEV_ERROR) return true;
+    return false;
+}
+static const FcST* stSilent(FcTC* t, const FcST* type) { FcST* r; if (type->silent) return type; r = stCopy(TC_, type); r->silent = true; return r; }
 static const FcST* Infer(FcTC* t, FcExpr* expr) {
+    int before = t->diagnostics->count;
     const FcST* result = InferWithNull(t, expr);
+    if (result->kind == STK_Dynamic && !result->silent && ErrorSince(t, before)) result = stSilent(t, result);
     fcNoteExprType(t, expr, result);
     return result;
 }
@@ -1292,7 +1300,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             byteT = stCopy(TC_, ST_INT); byteT->unit = FC_UNITLESS; byteT->raw = true;
             return stArrayOf(TC_, byteT);
         }
-        case EK_ThrowExpr: CheckThrown(t, Infer(t, ((FcThrowExpr*)expr)->value), expr->line); return ST_DYNAMIC;
+        case EK_ThrowExpr: CheckThrown(t, Infer(t, ((FcThrowExpr*)expr)->value), expr->line); return stSilent(t, ST_DYNAMIC);
         case EK_SyncExpr: Infer(t, ((FcSyncExpr*)expr)->target); return ST_BOOL;
         case EK_SyncGlobalsExpr: return ST_INT;
         case EK_ProbeExpr: {
@@ -1439,6 +1447,17 @@ static const FcU* BinaryUnit(FcTC* t, FcBinaryExpr* b, const FcST* left, const F
     }
 }
 static bool fcIsComparison(FcBinaryOp op) { return op == BOP_Eq || op == BOP_NotEq || op == BOP_Lt || op == BOP_LtEq || op == BOP_Gt || op == BOP_GtEq; }
+static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
+static bool FullyKnown(FcTC* t, const FcST* receiver);
+/* A comparison with an object is a 'bool' unless an operator of a class may decide it (the left operand's class, or one derived from it, declares
+ * 'operator==' ...): the left operand is no object and not 'any', or a class the checker fully knows of which no class declares the operator. */
+static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
+    const char* name = TF(t, "operator%s", OverloadableSymbol(op));
+    if (left->kind != STK_Class) return !stIsDynamic(left) && left->kind != STK_Object;
+    if (left->cls == NULL || !FullyKnown(t, left)) return false;
+    FC_DICT_EACH(t->classes, e) if (DerivesFrom(t, (const char*)e->key, left->cls) && HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) return false;
+    return true;
+}
 static bool fcIsBitOp(FcBinaryOp op) { return op == BOP_BitAnd || op == BOP_BitOr || op == BOP_BitXor; }
 static bool fcIsShift(FcBinaryOp op) { return op == BOP_ShiftLeft || op == BOP_ShiftRight || op == BOP_ShiftRightLogical; }
 static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
@@ -1456,14 +1475,21 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
     switch (op) {
         case BOP_And: case BOP_Or: return ST_BOOL;
         case BOP_Eq: case BOP_NotEq: case BOP_Lt: case BOP_LtEq: case BOP_Gt: case BOP_GtEq:
-            return left->kind == STK_Class || right->kind == STK_Class ? ST_DYNAMIC : ST_BOOL;
+            return left->kind == STK_Class || right->kind == STK_Class ? (PlainComparison(t, op, left) ? ST_BOOL : ST_DYNAMIC) : ST_BOOL;
         case BOP_BitAnd: case BOP_BitOr: case BOP_BitXor: case BOP_ShiftLeft: case BOP_ShiftRight: case BOP_ShiftRightLogical:
             return left->kind == STK_Int && right->kind == STK_Int ? ST_INT : ST_DYNAMIC;
         default: break;
     }
     if (op == BOP_Add && (left->kind == STK_String || right->kind == STK_String)) {
         if (left->kind == STK_String) return ST_STRING;
-        return stIsDynamic(left) || left->kind == STK_Class ? ST_DYNAMIC : ST_STRING;
+        /* (a value of no known type, an object: text, unless a class could take the text with its own `operator+`) */
+        if (left->kind == STK_Class) return PlainComparison(t, op, left) ? ST_STRING : ST_DYNAMIC;
+        if (stIsDynamic(left) || left->kind == STK_Object) {
+            const char* name = TF(t, "operator%s", OverloadableSymbol(op));
+            FC_DICT_EACH(t->classes, e) if (HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) return ST_DYNAMIC;
+            return ST_STRING;
+        }
+        return ST_STRING;
     }
     if ((op == BOP_Add || op == BOP_Sub || op == BOP_Mul || op == BOP_Mod || op == BOP_Div || op == BOP_Power)
         && ((left->kind == STK_Float && right->eitherNumber) || (right->kind == STK_Float && left->eitherNumber))) return ST_FLOAT;

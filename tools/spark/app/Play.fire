@@ -239,7 +239,7 @@ namespace SparkApp {
                 string name = parts[0]
                 string state = parts[1]
                 this.Wait("extension " + name + " " + state, func () on w => {
-                    SparkApp.Extension x = loader.Named((taking name))
+                    SparkApp.Extension x = loader.Named((taking name))!SparkApp.Extension
                     return x != undefined && (x.state == (taking state) || x.state == "failed" || x.state == "refused")
                 })
                 var x = w.loader.Named(name)
@@ -283,7 +283,7 @@ namespace SparkApp {
         // whether a row of the tree (the top level) has the text
         public static bool HasNode(List nodes, string text) {
             foreach (x in nodes) {
-                UI.TreeNode n = x
+                UI.TreeNode n = x!UI.TreeNode
                 if (n.Text.IndexOf(text) >= 0) { return true }
             }
             return false

@@ -580,7 +580,7 @@ namespace UI {
         // Arranges the floating elements (a new or moved one is repainted).
         undefined LayoutPopups() {
             for (var i = 0; i < this.popups.Count; i = i + 1) {
-                any popup = this.popups[i]
+                var popup = this.popups[i]
                 popup.Measure(this, -1, -1)
                 // not beyond the edge
                 if (popup.Left + popup.dw > this.width) { popup.Left = UI.M.Max(0, this.width - popup.dw) }
@@ -620,7 +620,7 @@ namespace UI {
             } else { return }
             this.DrawChild(this.content, 0, 0)
             for (var i = 0; i < this.popups.Count; i = i + 1) {
-                any popup = this.popups[i]
+                var popup = this.popups[i]
                 this.PopupShadow(popup, popup.rx, popup.ry)
                 this.DrawChild(popup, popup.rx, popup.ry)
             }
@@ -817,7 +817,7 @@ namespace UI {
         undefined DrawFrames(defined int mark) {
             var i = mark
             while (i < this.frameCount) {
-                any f = this.frames[i]
+                var f = this.frames[i]
                 this.Box(f.x, f.y, f.w, f.h, undefined, f.pen, f.radius)
                 f.pen = undefined
                 i = i + 1
@@ -849,7 +849,7 @@ namespace UI {
             this.clipDepth = this.clipDepth - 1
             if (this.clipDepth == 0) { this.renderer.ResetClip() }
             else {
-                any r = this.clips[this.clipDepth - 1]
+                var r = this.clips[this.clipDepth - 1]
                 this.renderer.SetClip(r.x, r.y, r.w, r.h)
             }
         }
@@ -908,7 +908,7 @@ namespace UI {
         // The short key of a menu row (MenuItem.Shortcut) of a visible menu bar: it runs; true if there was one.
         bool MenuShortcut(UI.Keys key, UI.KeyMods mod) {
             for (var i = 0; i < this.shortcutBars.Count; i = i + 1) {
-                any bar = this.shortcutBars[i]
+                var bar = this.shortcutBars[i]
                 if (bar.Visible && bar.Enabled && bar.host == this && bar.RunShortcut(this, key, mod)) { return true }
             }
             return false
@@ -940,7 +940,7 @@ namespace UI {
         // The closed floating elements are destroyed (ClosePopup only noted them).
         undefined DropClosed() {
             while (this.dropped.Count > 0) {
-                any gone = this.dropped[0]
+                var gone = this.dropped[0]
                 this.dropped.RemoveAt(0)
                 delete gone
             }
@@ -963,7 +963,7 @@ namespace UI {
         UI.Element Hit(defined int px, defined int py) {
             var i = this.popups.Count - 1
             while (i >= 0) {
-                any hit = this.popups[i].HitTest(px, py)
+                var hit = this.popups[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
@@ -978,7 +978,7 @@ namespace UI {
             var open = this.TickOne()
             var i = 0
             while (i < this.attached.Count) {
-                any other = this.attached[i]
+                var other = this.attached[i]
                 if (!other.TickOne()) {
                     this.attached.RemoveAt(i)
                     continue
@@ -1284,7 +1284,7 @@ namespace UI {
 
         // Arrow key: the focus moves to the next focusable element in this direction. If there is none, the ScrollViewer around the element (or under the pointer) is scrolled instead.
         undefined FocusMove(UI.Keys key) {
-            var list = new List()
+            var list = new List<UI.Element>()
             this.content.Collect(list)
             var current = this.focusElement
             var found = false
@@ -1335,7 +1335,7 @@ namespace UI {
                     bestScore = score
                 }
             }
-            if (best != undefined) { this.KeyFocus(best) } else { this.ScrollFrom(current, key) }
+            if (best != undefined) { this.KeyFocus(best!UI.Element) } else { this.ScrollFrom(current, key) }
         }
 
         // The distance of two segments [a0, a1) and [b0, b1) (0 if they overlap).
@@ -1508,7 +1508,7 @@ namespace UI {
 
         // Tab: the focus moves to the next (with Shift: to the previous) focusable element.
         undefined FocusStep(bool backwards) {
-            var list = new List()
+            var list = new List<UI.Element>()
             this.content.Collect(list)
             if (list.Count == 0) { return }
             var index = -1
@@ -1603,7 +1603,7 @@ namespace UI {
                 var consumed = false
                 var i = this.popups.Count - 1
                 while (i >= 0 && i < this.popups.Count) {
-                    any popup = this.popups[i]
+                    var popup = this.popups[i]
                     if (popup.PopupOutside(this, px, py)) { consumed = true }
                     i = i - 1
                 }
@@ -2099,7 +2099,7 @@ namespace UI {
             }
             // a menu or a list that wants keys gets them first
             if (this.popups.Count > 0) {
-                any top = this.popups[this.popups.Count - 1]
+                var top = this.popups[this.popups.Count - 1]
                 if (top.grabsKeys) {
                     top.KeyDown(this, key, mod)
                     return

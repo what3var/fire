@@ -356,7 +356,7 @@ namespace SparkMarkup {
                 var parts = m.Substring(1).Split(" ")
                 if (parts.length != 5) { continue }
                 var p = new SparkMarkup.Place()
-                any index = parts[0].TryToInt()
+                var index = parts[0].TryToInt()
                 if (index == undefined) { continue }
                 p.Index = index
                 p.X = parts[1].ToInt()

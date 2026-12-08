@@ -63,7 +63,7 @@ namespace Http {
         public static Data.Connection Of(Http.Context ctx, string item = "data") {
             any scope = ctx.Item(item)
             if (scope == undefined) { throw new Data.StateException("No Http.Database in the chain before this router (or not under the item '" + item + "').") }
-            Http.DatabaseScope s = scope
+            Http.DatabaseScope s = scope!Http.DatabaseScope
             return s.Connection()
         }
     }

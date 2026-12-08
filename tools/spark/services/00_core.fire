@@ -351,14 +351,14 @@ namespace Spark.Services {
 
         /// The VM `fire` (to run a .fbc); undefined when there is none.
         public static string Vm(string forge = undefined) {
-            any env = Environment.Get("FIRE_VM")
+            var env = Environment.Get("FIRE_VM")
             if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
             if (forge == undefined) { forge = Tools.Forge() }
             if (forge != undefined) {
                 var next = IO.Path.Combine(IO.Path.GetDirectoryName(forge), Tools.Exe("fire"))
                 if (IO.File.Exists(next)) { return next }
             }
-            any program = Environment.ProgramPath
+            var program = Environment.ProgramPath
             if (program != undefined && program != "" && IO.Path.GetFileNameWithoutExtension(program) == "fire") { return program }
             return Process.Which("fire")
         }

@@ -235,7 +235,7 @@ namespace SparkApp {
                 var f = IO.Path.Combine(d, exe)
                 if (IO.File.Exists(f)) { return f }
             }
-            any onPath = Process.Which(program)
+            var onPath = Process.Which(program)
             if (onPath != undefined) { return onPath }
             if (kind == "msvc" && ToolchainScan.IsWindows) { return ToolchainScan.FindMsvc() }
             if (kind == "watcom") {

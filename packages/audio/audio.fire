@@ -217,7 +217,7 @@ namespace Audio {
             if (text != "" && text.Length > 0) {
                 var digits = true
                 for (var i = 0; i < text.Length; i++) {
-                    any c = text.CharAt(i).ToInt()
+                    var c = text.CharAt(i).ToInt()
                     if (c < 48 || c > 57) { digits = false }
                 }
                 if (digits) { text = "pwm:" + text }

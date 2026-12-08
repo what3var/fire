@@ -17,7 +17,7 @@ print(r.Find("n = " + n))
 print(r.Find($"n = {n}"))
 print(n)
 print("" + 1.5 + true + 'c')
-// the static type is any or not known: no warning
+// the static type is any or not known: no TC037 (the value needs a cast to string, SPEC 5.1: TC002)
 print(r.Find(a))
 var list = new List<any>()
 list.Add(7)
