@@ -1,0 +1,26 @@
+#import "testing"
+#import "io"
+#import "time"
+
+class VirtTests {
+    // The test program reaches members of core, io and time through the tables of their classes (a property, an override, an interface method).
+    [Test "a stream of the program, the collections and a date by their tables"]
+    undefined ByTheTables() {
+        any s = new Shout()
+        Testing.Assert.AreEqual(true, s.CanWrite, "CanWrite")
+        Testing.Assert.AreEqual(false, s.CanRead, "CanRead")
+        var b = new byte[2]
+        b[0] = 7
+        b[1] = 9
+        Testing.Assert.AreEqual(2, s.Write(b, 0, 2), "Write")
+        s.Flush()
+        Testing.Assert.AreEqual("7 9 ", s.got, "got")
+        var list = new List<int>()
+        list.Add(3)
+        any things = [list, new HashSet<int>()]
+        foreach (t in things) { t.Clear() }
+        Testing.Assert.AreEqual(0, list.Count, "Clear")
+        any when = DateTime.FromUnixSeconds(0)
+        Testing.Assert.AreEqual("utc", when.Kind, "Kind")
+    }
+}

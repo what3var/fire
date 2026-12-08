@@ -1,0 +1,11 @@
+#import "io"
+// (a project with linkage static: forge test builds its test program so, at stripping 3 - the libraries for the test program)
+class Shout : IO.Stream {
+    public override bool CanWrite { get { return true } }
+    public string got = ""
+    public override defined int Write(byte buffer[], defined int offset, defined int count) {
+        for (int i = 0; i < count; i++) { this.got = this.got + buffer[offset + i] + " " }
+        return count
+    }
+}
+print("virt")

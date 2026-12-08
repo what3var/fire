@@ -1,0 +1,1 @@
+{ "name": "Virt", "entry": "main.fire", "settings": { "linkage": "static" } }

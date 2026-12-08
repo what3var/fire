@@ -1753,7 +1753,9 @@ In einem Ordner liegen `<modul>.c` (für gdb und `#line`), `fire_<modul>.a` und 
 heute 1 -, `Abi` - der Hash der Teile, die andere Module sehen: Klassen, Basis, Interfaces, Felder mit Layout, Art, Einheit, Typ und Zugriff, Member mit Parametern,
 Typen, Zugriff und Defaults -, `Key`, die Schalter, die Klassen, die Exporte und die Needs). Die Schnittstelle wird zuletzt geschrieben: ohne sie gilt die
 Bibliothek als nicht da. Eine Library, deren Code sich ändert, bekommt einen neuen Schlüssel; die Libraries, die sie brauchen, nur wenn sich ihr ABI-Hash ändert.
-Deklariert das Programm eine Klasse einer Library neu (eine eigene `class Exception`), passen die Klassen nicht mehr zur Bibliothek: der Bau nimmt `source` und sagt es.
+Deklariert das Programm eine Klasse einer Library neu (eine eigene `class Exception`), passen die Klassen nicht mehr zu einer Bibliothek im Cache, die ein anderes
+Programm dort gebaut hat: bei `shared` (die Bibliotheken behalten ihre ganze Schnittstelle) nimmt der Bau `source` und sagt es. Bei `static` auf Stufe 2-3 werden die
+Bibliotheken für das Programm gebaut (ihr Schlüssel enthält, was es erreicht, "Größe des Programms"): es bekommt sein eigenes core, mit seiner `Exception`.
 `ember cache` zeigt Ort und Größe, `ember cache clean` leert den Cache.
 
 ### Ziele

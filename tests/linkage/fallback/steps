@@ -1,20 +1,28 @@
-title: Rueckfall: ein Programm, das sich nicht in Module teilen laesst (es erklaert eine Klasse der Prelude neu, und die Bibliothek von core im Cache hat die ihre), wird mit linkage source gebaut und sagt es
-# (the check of the interface in the cache: the classes of the module core there are not those of this program - LinkageTests built the CLI program into the
-#  same cache before; with an empty cache core is built for this program, and that is right, too)
+title: Rueckfall bei linkage shared: ein Programm, das sich nicht in Module teilen laesst (es erklaert eine Klasse der Prelude neu, und die geteilte Bibliothek von core im Cache hat die ihre), wird mit linkage source gebaut und sagt es; mit linkage static (Stufe 2-3) bekommt es sein eigenes core
+# (shared: the check of the interface in the cache - the classes of the module core there are not those of this program, another program built core into the
+#  same cache before; with an empty cache core is built for this program, and that is right, too. static at stripping 2-3: the libraries are built for each
+#  program (their key has what the program reaches), so core is built anew for this one, with its own Exception - no fallback)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
-sh mkdir -p $OUT/first $OUT/static $OUT/fresh && printf 'print("first")\n' > $OUT/first.fire
-forge build own.fire --engine native --toolchain gcc --linkage static -o $OUT/fresh/own
+sh mkdir -p $OUT/first $OUT/static $OUT/shared $OUT/fresh && printf 'print("first")\n' > $OUT/first.fire
+forge build own.fire --engine native --toolchain gcc --linkage shared -o $OUT/fresh/own
 lacks "not possible"
 run $OUT/fresh/own
 expect-text "caught x\n"
 sh rm -rf $OUT/cache
-forge build $OUT/first.fire --engine native --toolchain gcc --linkage static -o $OUT/first/first
+forge build $OUT/first.fire --engine native --toolchain gcc --linkage shared -o $OUT/first/first
 forge bytecode own.fire -o $OUT/own.fbc
 vm $OUT/own.fbc
 expect-text "caught x\n"
-forge build own.fire --engine native --toolchain gcc --linkage static -o $OUT/static/own
-contains "not possible"
+forge build own.fire --engine native --toolchain gcc --linkage shared -o $OUT/shared/own
+contains "Linkage \"shared\" is not possible"
 contains "declares classes of the module anew"
+run $OUT/shared/own
+expect-text "caught x\n"
+# static: core of the cache (the first program's, shared) does not count - core is built for this program
+forge build $OUT/first.fire --engine native --toolchain gcc --linkage static -o $OUT/first/first-static
+forge build own.fire --engine native --toolchain gcc --linkage static -o $OUT/static/own
+lacks "not possible"
+contains "module core: new ("
 run $OUT/static/own
 expect-text "caught x\n"

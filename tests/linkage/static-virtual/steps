@@ -1,0 +1,27 @@
+title: Linkage static mit Stufe 3 und 2: die Bibliotheken werden fuer das Programm gestrippt - was das Programm ueber die Tabellen der Member erreicht (eine Property und eine ueberschriebene Methode von IO.Stream, die Basisklasse einer Klasse des Programms mit ihrem Konstruktor, Clear der Sammlungen von core, Kind von DateTime), behalten sie; auch das Testprogramm von forge test (vorher: undefined reference to mcore_mt_Clear_0, mio_mt_get_CanWrite_0, fx_mio_IO__Stream__ctor0)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/s3 $OUT/s2 $OUT/dbg
+forge bytecode virtual.fire -o $OUT/virtual.fbc
+vm $OUT/virtual.fbc
+expect virtual.expected
+forge build virtual.fire --engine native --toolchain gcc --linkage static --stripping 3 -o $OUT/s3/virtual
+lacks "undefined reference"
+lacks "not possible"
+contains "module pkg:io: new ("
+run $OUT/s3/virtual
+expect virtual.expected
+forge build virtual.fire --engine native --toolchain gcc --linkage static --stripping 2 -o $OUT/s2/virtual
+lacks "undefined reference"
+run $OUT/s2/virtual
+expect virtual.expected
+forge build virtual.fire --engine native --toolchain gcc --linkage static -m debug -o $OUT/dbg/virtual
+lacks "undefined reference"
+run $OUT/dbg/virtual
+expect virtual.expected
+# forge test: das Projekt hat linkage static - das Testprogramm (der Runner und die Tests) bekommt seine eigenen Bibliotheken
+cd proj
+forge test Virt.fireproj --engine native --toolchain gcc
+lacks "undefined reference"
+contains "  ok      VirtTests.a stream of the program, the collections and a date by their tables"
+contains "1 test: 1 passed, 0 failed, 0 errors"
