@@ -186,6 +186,9 @@ namespace Forge {
                 }
             } catch (GeneratorException e) {
                 ctx.Error(e.line, e.column, e.message)
+            } catch (OutOfMemoryException e) {
+                // (not a failure of the generator but its memory limit: the host ends with it, forge names the limit)
+                throw e
             } catch (Exception e) {
                 ctx.Error(0, "the generator failed: " + e.message)
             }
