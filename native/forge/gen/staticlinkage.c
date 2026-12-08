@@ -883,7 +883,12 @@ static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives,
         CollectPackages(w, store);
         Run(w);
         for (i = 0; i < w->funcs->count; i++) { FgFunc* f = (FgFunc*)w->funcs->items[i]; if (f->proto) fgDemandMore(d, f->proto, false); }
-        for (i = 0; i < w->classList->count; i++) fgDemandMore(d, ((FgClassInfo*)w->classList->items[i])->rc->name, true);
+        /* (a class with the classes it derives from: a library serves the base of a class of the program too - its constructor, the table of the members it
+         * declares, which the program's table of the derived class names) */
+        for (i = 0; i < w->classList->count; i++) {
+            const FcRtClass* rc;
+            for (rc = ((FgClassInfo*)w->classList->items[i])->rc; rc; rc = rc->base) fgDemandMore(d, rc->name, true);
+        }
         fgGenDone(w);
     } FC_CATCH(c) {
         fcRegionEnd(c, region, true);

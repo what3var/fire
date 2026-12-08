@@ -44327,9 +44327,13 @@ static void fgDemandCheck(FgGen* g, FgDemand* d) {
         if (f->external && f->proto && !fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
     }
     for (i = 0; i < g->classList->count; i++) {
-        FgClassInfo* info = (FgClassInfo*)g->classList->items[i];
-        FgModuleSpec* m = ModuleOf(g, info->rc);
-        if (m && m != g->self && !fcDictHas(d->classes, info->rc->name)) fgDemandMore(d, info->rc->name, true);
+        const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
+        /* (a library registers all its own classes: the bases of those it serves only) */
+        if (g->self && ModuleOf(g, rc) == g->self && !fcDictHas(d->classes, rc->name)) continue;
+        for (; rc; rc = rc->base) {
+            FgModuleSpec* m = ModuleOf(g, rc);
+            if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+        }
     }
     FC_DICT_EACH(g->demandedClasses, e) {
         FcRtClass* rc = fgClassOf(g, (const char*)e->key);
@@ -45825,7 +45829,8 @@ static const char* LibraryClassTable(FgGen* g, FgModuleSpec* m, const FcRtClass*
             FcProto* p = (FcProto*)protos->items[j];
             FgModuleSpec* o;
             if (!p->isStatic && ProtoKey(g, p, &o, NULL) && o == m
-                && (p->access != ACC_Private || KeepsPrivate(g, c, name) || (libNeeds && fgAnyDispatcherNamed(g, libNeeds->dispatchers, name)))) fcListAdd(g->c, mine, p);
+                && (p->access != ACC_Private || KeepsPrivate(g, c, name) || (libNeeds && fgAnyDispatcherNamed(g, libNeeds->dispatchers, name)))
+                && (!fgLibraryDemand || fcDictHas(fgLibraryDemand->protos, p))) fcListAdd(g->c, mine, p);   /* (a library built for this program: what it keeps) */
         }
         if (mine->count == 0) continue;
         counts = fgArgCounts(g, mine);
@@ -46837,7 +46842,12 @@ static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives,
         CollectPackages(w, store);
         Run(w);
         for (i = 0; i < w->funcs->count; i++) { FgFunc* f = (FgFunc*)w->funcs->items[i]; if (f->proto) fgDemandMore(d, f->proto, false); }
-        for (i = 0; i < w->classList->count; i++) fgDemandMore(d, ((FgClassInfo*)w->classList->items[i])->rc->name, true);
+        /* (a class with the classes it derives from: a library serves the base of a class of the program too - its constructor, the table of the members it
+         * declares, which the program's table of the derived class names) */
+        for (i = 0; i < w->classList->count; i++) {
+            const FcRtClass* rc;
+            for (rc = ((FgClassInfo*)w->classList->items[i])->rc; rc; rc = rc->base) fgDemandMore(d, rc->name, true);
+        }
         fgGenDone(w);
     } FC_CATCH(c) {
         fcRegionEnd(c, region, true);
@@ -51530,7 +51540,7 @@ static FgStaticPlan* nbGenerateStatic(FcCtx* c, FcLinked* linked, FcNatives* reg
             nbStaticSplitMode(config, toolchain, shared), store);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_NATIVE) fcRethrow(c);
-        *why = fcFmt(c, "Linkage \"static\" is not possible for this program (%s): built with linkage \"source\".", c->err.message);
+        *why = fcFmt(c, "Linkage \"%s\" is not possible for this program (%s): built with linkage \"source\".", shared ? "shared" : "static", c->err.message);
     } FC_END_TRY;
     return plan;
 }

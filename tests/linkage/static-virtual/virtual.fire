@@ -1,0 +1,44 @@
+#import "io"
+#import "time"
+// Linkage static, stripping 3: the libraries are stripped for the program - what the program calls by name on objects of their classes (a property, a
+// method of an interface, one a class of the program overrides) goes through the tables of the members, and those name only what the library kept.
+class Upper : IO.Stream {
+    string text
+    int at = 0
+    construct(string text) { this.text = text }
+    public override bool CanRead { get { return true } }
+    public override defined int Read(byte buffer[], defined int offset, defined int count) {
+        var n = 0
+        while (n < count && this.at < this.text.Length) {
+            buffer[offset + n] = 65 + this.at
+            this.at = this.at + 1
+            n = n + 1
+        }
+        return n
+    }
+    public override undefined Close() { print("closed") }
+}
+class Box : Exception {
+    construct(string message) : base(message) { }
+}
+any stream = new Upper("fire")
+print("can read " + stream.CanRead + ", can write " + stream.CanWrite)
+var buffer = new byte[8]
+int got = stream.Read(buffer, 0, 8)
+print("read " + got + ": " + buffer[0] + " " + buffer[3])
+stream.Flush()
+stream.Close()
+var list = new List<int>()
+list.Add(1)
+var dict = new Dictionary<string, int>()
+dict.Add("a", 1)
+var set = new HashSet<int>()
+set.Add(1)
+any things = [list, dict, set]
+foreach (t in things) {
+    t.Clear()
+    print("cleared " + t.Count)
+}
+any when = DateTime.FromUnixSeconds(0)
+print("kind " + when.Kind + ", year " + when.Year)
+try { throw new Box("boxed") } catch (Exception e) { print("caught " + e.message) }

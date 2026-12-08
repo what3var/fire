@@ -953,7 +953,8 @@ static const char* LibraryClassTable(FgGen* g, FgModuleSpec* m, const FcRtClass*
             FcProto* p = (FcProto*)protos->items[j];
             FgModuleSpec* o;
             if (!p->isStatic && ProtoKey(g, p, &o, NULL) && o == m
-                && (p->access != ACC_Private || KeepsPrivate(g, c, name) || (libNeeds && fgAnyDispatcherNamed(g, libNeeds->dispatchers, name)))) fcListAdd(g->c, mine, p);
+                && (p->access != ACC_Private || KeepsPrivate(g, c, name) || (libNeeds && fgAnyDispatcherNamed(g, libNeeds->dispatchers, name)))
+                && (!fgLibraryDemand || fcDictHas(fgLibraryDemand->protos, p))) fcListAdd(g->c, mine, p);   /* (a library built for this program: what it keeps) */
         }
         if (mine->count == 0) continue;
         counts = fgArgCounts(g, mine);

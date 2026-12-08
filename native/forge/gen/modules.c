@@ -407,9 +407,13 @@ static void fgDemandCheck(FgGen* g, FgDemand* d) {
         if (f->external && f->proto && !fcDictHas(d->protos, f->proto)) fgDemandMore(d, f->proto, false);
     }
     for (i = 0; i < g->classList->count; i++) {
-        FgClassInfo* info = (FgClassInfo*)g->classList->items[i];
-        FgModuleSpec* m = ModuleOf(g, info->rc);
-        if (m && m != g->self && !fcDictHas(d->classes, info->rc->name)) fgDemandMore(d, info->rc->name, true);
+        const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
+        /* (a library registers all its own classes: the bases of those it serves only) */
+        if (g->self && ModuleOf(g, rc) == g->self && !fcDictHas(d->classes, rc->name)) continue;
+        for (; rc; rc = rc->base) {
+            FgModuleSpec* m = ModuleOf(g, rc);
+            if (m && m != g->self && !fcDictHas(d->classes, rc->name)) fgDemandMore(d, rc->name, true);
+        }
     }
     FC_DICT_EACH(g->demandedClasses, e) {
         FcRtClass* rc = fgClassOf(g, (const char*)e->key);

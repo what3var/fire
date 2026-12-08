@@ -76,7 +76,7 @@ static FgStaticPlan* nbGenerateStatic(FcCtx* c, FcLinked* linked, FcNatives* reg
             nbStaticSplitMode(config, toolchain, shared), store);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_NATIVE) fcRethrow(c);
-        *why = fcFmt(c, "Linkage \"static\" is not possible for this program (%s): built with linkage \"source\".", c->err.message);
+        *why = fcFmt(c, "Linkage \"%s\" is not possible for this program (%s): built with linkage \"source\".", shared ? "shared" : "static", c->err.message);
     } FC_END_TRY;
     return plan;
 }
