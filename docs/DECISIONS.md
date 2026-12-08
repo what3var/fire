@@ -19,19 +19,35 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 Entscheidung des Benutzers (Dezember 2026), vor allem für Ereignisse (Handler an- und wieder abmelden):
 
 * `obj.Method` und `Class.StaticMethod` ohne Aufruf sind ein Funktionswert wie ein Lambda (speichern, übergeben, aufrufen).
+* **Leitregel (Nachtrag):** eine Methode lässt sich in jeder Form referenzieren, in der sie aufgerufen werden kann; ohne die Klammern bekommt man die
+  Referenz. Also auch ein nackter Name in der Klasse (`Method`, `StaticMethod`), `this.M`, `obj.child.M`, geerbte Methoden, Methoden eines Interfaces.
+* **Statisch über ein Objekt** (`obj.StaticMethod`, ein erlaubter Aufruf): eine Referenz auf die statische Methode; das Objekt wird nicht gebunden;
+  sie ist gleich `Class.StaticMethod`.
+* **`base.M` als Wert** ist erlaubt: an `this` gebunden, ruft die Implementierung der Basisklasse (nicht virtuell), wie `base.M()`.
 * **Überladungen** wählt der Zieltyp (der deklarierte Lambda-Typ der Variable/des Parameters, an die die Referenz geht); mehrdeutig oder ohne Zieltyp:
-  Übersetzungsfehler (`TC038`).
+  Übersetzungsfehler (`TC038`). Die Wahl ist nachvollziehbar: die Referenz ruft **genau die Überladung, die der Compiler gewählt hat** (direkt, nicht
+  über die Wahl nach den Werten zur Laufzeit); ist der Zieltyp `any`/ungetypt und `any` ohnehin der Parametertyp, ist die `any`-Überladung richtig -
+  dann wird aber auch sie gerufen.
+* **Default-Parameter:** hat der Zieltyp weniger Parameter, werden die hinteren Parameter mit Default-Werten mit diesen gefüllt.
+* **Generische Methoden:** ihre Typparameter werden aus dem Zieltyp hergeleitet; gelingt das nicht: Übersetzungsfehler.
+* **`ref`-Parameter** bleiben ein Übersetzungsfehler (Funktionstypen können `ref` noch nicht ausdrücken; Roadmap: language/roadmap.md 2.2).
 * **Ein Feld (eine Property) des Namens gewinnt**: dann ist es keine Methodenreferenz.
 * **Keine ungebundenen Instanzmethoden**: `Class.InstanceMethod` als Wert ist ein Übersetzungsfehler (`E4057`).
-* **Gleichheit**: dieselbe Methode + dasselbe Zielobjekt + dieselben Captures.
+* **`undefined`:** eine Referenz `obj.M` mit `obj == undefined` wirft schon beim Erzeugen, dieselbe Ausnahme wie der Aufruf `obj.M()` (VM und nativ).
+* **Gleichheit**: dieselbe Methode + dasselbe Zielobjekt + dieselben Captures; verglichen wird mit voll qualifizierten Namen (eine Überschreibung, die
+  einen Typ anders schreibt - `Geo.Point` statt `Point` -, ist dieselbe Methode).
 * **Zerstörtes Ziel** beim Aufruf: `DestroyedException` (wie ein Lambda mit `on`, SPEC 4.2).
 * **Sichtbarkeit** wird an der Stelle der Referenz geprüft (eine private Methode nur dort, wo sie aufgerufen werden könnte).
-* **Umgesetzt:** die Typprüfung erkennt die Referenz in `InferMember` (`InferMethodRef`, der Zieltyp kommt über `InferExpected`, auch an überladenen
-  Aufrufen und als Index von `operator[]`) und legt sie in `FcResolveResult.methodRefs` ab; der Compiler macht daraus ein Lambda
-  (`CompileMethodRef`: `(params) => this.M(params)` mit `on` = Ziel, bzw. `Class.M(params)`, Parameter getypt wie ein Lambda am Ziel) und den neuen
-  Opcode `MethodRef` (170), der `Lam.origin` setzt (`fire_rt.h`: `eq`/`keyHash` vergleichen zwei Referenzen danach und nach dem Ziel; die VM und der
-  native Generator setzen es gleich). SPEC 4.2.2, [Lambdas](language/12-lambdas.md#methods-as-values); Tests `tests/cases/native/4960`-`5010`,
-  `tests/cases/types/2840`-`2844`.
+* **Umgesetzt:** die Typprüfung erkennt die Referenz in `InferMember` und für einen nackten Namen in `InferNameMethodRef` (`InferMethodRef`, der
+  Zieltyp kommt über `InferExpected`, auch an überladenen Aufrufen und als Index von `operator[]`), wählt die Überladung (exakte Parametertypen, dann
+  ohne gefüllte Defaults, dann nicht generisch; Typparameter per `Bind` aus dem Zieltyp) und legt sie in `FcResolveResult.methodRefs` ab (mit der
+  gewählten `FcMethodDecl`, den Typargumenten und dem Ursprung aus voll qualifizierten Typen: eine Instanzmethode nach der Deklaration, die sie zuerst
+  überschreibt). Der Compiler macht daraus ein Lambda (`CompileMethodRef`: `(params) => this.M(params)` mit `on` = Ziel, `base.M(params)` mit
+  `on` = `this`, bzw. `Class.M(params)`, Parameter getypt wie ein Lambda am Ziel); der Aufruf darin trägt ein bindendes `OverloadHint`
+  (`"\x02Name\x1f..."`, die Überladungs-Deskriptoren der gewählten Methode), nach dem die VM (`vmFindMethodEx`) und der native Generator
+  (`fgExactFind`) genau diese Überladung der Klasse des Objekts rufen. Der Opcode `MethodTarget` (171) prüft das Objekt beim Erzeugen, `MethodRef`
+  (170) setzt `Lam.origin` (`fire_rt.h`: `eq`/`keyHash` vergleichen zwei Referenzen danach und nach dem Ziel). SPEC 4.2.2,
+  [Lambdas](language/12-lambdas.md#methods-as-values); Tests `tests/cases/native/4960`-`5090`, `tests/cases/types/2840`-`2844`, `2850`-`2852`.
 
 ### D17. „Color Color“: ein Name, der Variable und Typ ist, wie in C#
 

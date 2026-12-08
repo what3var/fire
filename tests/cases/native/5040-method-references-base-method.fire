@@ -1,0 +1,30 @@
+// `base.M` as a value is a method reference as well (SPEC 4.2.2): bound to `this`, it calls the base class's implementation - not virtual, as
+// `base.M()` would - also when it is called later and from outside. It is another method than `this.M` (an override): the two are not equal.
+class Animal {
+    public string name
+    construct(string name) { this.name = name }
+    public string Sound(string how) { return this.name + " makes a sound " + how }
+}
+class Dog : Animal {
+    construct(string name) : base(name) { }
+    public override string Sound(string how) { return this.name + " barks " + how }
+    public string lambda<string> Plain() { return base.Sound }
+    public string lambda<string> Own() { return this.Sound }
+    public bool Same() {
+        string lambda<string> a = base.Sound
+        string lambda<string> b = base.Sound
+        return a == b
+    }
+}
+var rex = new Dog("rex")
+var plain = rex.Plain()
+var own = rex.Own()
+print(plain("quietly"))
+print(own("loudly"))
+print(plain == own)
+print(rex.Same())
+string lambda<string> outside = rex.Sound
+print(outside == own)
+delete rex
+try { plain("again") } catch (DestroyedException e) { print("destroyed: " + e.message) }
+//# name: method references: base.M is bound to this and calls the base implementation

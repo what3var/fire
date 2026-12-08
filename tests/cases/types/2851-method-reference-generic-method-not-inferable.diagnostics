@@ -1,0 +1,2 @@
+error TC038: The type parameters of 'Make.Default' cannot be inferred from 'lambda': the target type must give each of them (through the parameter types or the result) (line 7)
+error TC038: The type parameters of 'Make.Name' cannot be inferred from 'string lambda<int>': the target type must give each of them (through the parameter types or the result) (line 8)

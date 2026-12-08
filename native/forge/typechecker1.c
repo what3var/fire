@@ -82,7 +82,7 @@ typedef struct FcTC {
     FcList* bodyTypeParams;
     bool inLambda, inBoundLambda;
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
-    FcExpr* methodRefFor;         /* the member expression InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
+    FcExpr* methodRefFor;         /* the member expression (or bare name) InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
     const FcST* methodRefTarget;
     bool inSelector;              /* the body of a selector lambda (`c => c.Twice`, SPEC 8.13): a method named there is no method reference */
     const FcST* thisType;

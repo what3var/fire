@@ -332,6 +332,7 @@ typedef struct Vm {
     uint8_t pendingExplicit;    /* SetTypeArgs 3: the call names its type arguments (`M<string>(x)`) - a generic overload is meant */
     uint32_t pendingTArgsN;
     const char* pendingArgNames;
+    const char* pendingExact;   /* OverloadHint "\x02..." (a method reference, SPEC 4.2.2): the next call goes exactly to the overload of this signature */
     bool initNext;          /* InitNext (`with`): the store that follows writes a record that is being made */ /* ArgNames: the names of the next call's arguments */
     VmHandlerRec* dead;     /* handlers whose catch block was left by another exception (the runtime may still read them until its throwValue returns) */
     jmp_buf* exitJump;      /* the runtime's exitNow (FIRE_VM): back to the runner of the script */

@@ -1103,6 +1103,13 @@ static void vmRun(Vm* vm, int32_t base) {
             if (sp[-1].kind == K_Lambda && origin) lamOf(sp[-1])->origin = origin;
             break;
         }
+        case OP_MethodTarget: {   /* (the object of a method reference `obj.M`: `undefined` is the exception its call `obj.M(...)` would be - SPEC 4.2.2) */
+            const char* name = KNAME(U16(ip));
+            uint32_t argc = ip[2];
+            ip += 3;
+            if (FIRE_UNLIKELY(sp[-1].kind != K_Class)) { SYNC(); missingMethod(sp[-1], name, (int)argc); goto unwind; }
+            break;
+        }
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }
         case OP_CheckLambdaSignature: { uint32_t n = *ip++; SYNC(); checkLambda(sp[-1], (int)n); CHECK(); break; }
         case OP_Call: {
@@ -1220,6 +1227,8 @@ static void vmRun(Vm* vm, int32_t base) {
             VmClass* declaring = NULL;
             VmProto* m;
             bool hit;
+            const char* exact = vm->pendingExact;   /* (a method reference: exactly this overload) */
+            vm->pendingExact = NULL;
             ip += 3;
             SYNC();
             if (FIRE_UNLIKELY(recv.kind != K_Class)) {
@@ -1326,7 +1335,7 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (!hit) {
                 VmCands* cs = vmCandidates(prog, c, name, (int)argc);
-                m = vmFindMethod(vm, c, name, (int)argc, sp - argc, recv, &declaring);
+                m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, recv, &declaring, exact);
                 if (m && !cs->runtimeChoice && !vm->pendingArgNames) {
                     if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
                     vmIcSet(fr->chunk, at, asObj(recv)->cls, m);
@@ -1386,10 +1395,12 @@ static void vmRun(Vm* vm, int32_t base) {
             uint32_t argc = ip[4];
             VmClass* declaring = NULL;
             VmProto* m;
+            const char* exact = vm->pendingExact;   /* (a method reference `base.M`: exactly this overload) */
+            vm->pendingExact = NULL;
             ip += 5;
             SYNC();
             if (!c) vmUnsupported("the class", KNAME(U16(ip - 5)));
-            m = vmFindMethod(vm, c, name, (int)argc, sp - argc, fr->self, &declaring);
+            m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, fr->self, &declaring, exact);
             if (!m && !strcmp(name, "ToString") && argc == 0) { PUSH(toStringValue(fr->self, &fr->scope->temp)); CHECK(); break; }
             if (!m) { vmMethodNotFound(c, name, (int)argc); goto unwind; }
             if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
@@ -1404,6 +1415,8 @@ static void vmRun(Vm* vm, int32_t base) {
             uint32_t argc = ip[4];
             VmProto* m;
             bool hit;
+            const char* exact = vm->pendingExact;   /* (a method reference: exactly this overload) */
+            vm->pendingExact = NULL;
             ip += 5;
             SYNC();
             m = (VmProto*)vmIc(ch, at, 0, prog, &hit);
@@ -1412,7 +1425,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 const char* name = ch->kname[U16(at + 3)];
                 VmClass* declaring = NULL;
                 if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", ch->kname[U16(at + 1)]); fireError("MissingMemberException", text); goto unwind; }
-                m = vmFindMethod(vm, c, name, (int)argc, sp - argc, Undef(), &declaring);
+                m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, Undef(), &declaring, exact);
                 if (!m) { vmMethodNotFound(c, name, (int)argc); goto unwind; }
                 if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) { vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"); goto unwind; }
                 if (!vmCandidates(prog, c, name, (int)argc)->runtimeChoice) vmIcSet(ch, at, 0, m);
@@ -1481,7 +1494,12 @@ static void vmRun(Vm* vm, int32_t base) {
             ip += 8;
             break;
         }
-        case OP_OverloadHint: ip += 2; break;   /* (the scoring of the VM finds the same overload: the hint only spares it) */
+        case OP_OverloadHint: {   /* (the scoring of the VM finds the same overload: the hint only spares it - but that of a method reference binds, SPEC 4.2.2) */
+            const char* hint = KNAME(U16(ip));
+            ip += 2;
+            if (hint && hint[0] == '\x02') vm->pendingExact = hint;
+            break;
+        }
         case OP_ArgNames: vm->pendingArgNames = KNAME(U16(ip)); ip += 2; break;
         case OP_SetTypeArgs: {
             const char* text = KNAME(U16(ip));

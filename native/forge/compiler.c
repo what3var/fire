@@ -1503,7 +1503,7 @@ static bool TryGetConstantInitializer(FcProto* proto, FcConst** constant) {
     return true;
 }
 
-static bool MayBeUnclaimed(FcExpr* e);
+static bool MayBeUnclaimed(FcComp* cm, FcExpr* e);
 static void CompileExprFor(FcComp* cm, FcExpr* value, int widthCode);
 static void EmitClaimToScope(FcComp* cm, int depth, bool unclaimed, bool hoist);
 static void EmitCheckLambdaSignatureIfNeeded(FcComp* cm, const FcTypeRef* type);
@@ -1517,13 +1517,13 @@ static FcProto* CompileFieldInitProto(FcComp* cm, FcRtClass* rc, FcTypeRef* type
     inner->chunk->ownerClass = rc;
     if (initializer != NULL) {
         if (line > 0) fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(inner), line);
-        if (!isStatic && MayBeUnclaimed(initializer)) {
+        if (!isStatic && MayBeUnclaimed(cm, initializer)) {
             E_op(inner, OP_LoadThis);
             CompileExpr(inner, initializer);
             E_op(inner, OP_ClaimToObject);
         } else {
             CompileExprFor(inner, initializer, arrayRanks && arrayRanks->count > 0 ? 0 : (type ? fcTrWidthCode(type) : 0));
-            if (isStatic) EmitClaimToScope(inner, 0xFFFF, MayBeUnclaimed(initializer), false);
+            if (isStatic) EmitClaimToScope(inner, 0xFFFF, MayBeUnclaimed(cm, initializer), false);
         }
         if (!(arrayRanks && arrayRanks->count > 0)) EmitCheckLambdaSignatureIfNeeded(inner, type);
     } else if (arrayRanks && arrayRanks->count > 0 && arrayRanks->items[0] != NULL) {
@@ -1937,7 +1937,7 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
             if ((classArrayCode = ClassArrayCode(cm, vd->type, vd->arrayRanks->count, cm->enclosingClass, &classArrayText)) != 0) EmitWidthIfNeeded(cm, classArrayCode, classArrayText);
             else EmitWidthIfNeeded(cm, vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
                 vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
-            if (vd->initializer != NULL ? MayBeUnclaimed(vd->initializer) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
+            if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
             fcChunkMarkDeclaredName(c, CH_, E_here(cm), vd->name);
             E_op(cm, OP_DeclareLocal);
             if (vd->initializer != NULL) EmitReleaseTemps(cm, vd->initializer);

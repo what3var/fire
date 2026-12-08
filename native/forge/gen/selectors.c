@@ -3,12 +3,27 @@
  * HintTarget, HintHolds, ClassHolds) with src/fire/Bytecode/Overloads.cs OverloadHint (Parse, Resolve/Find). */
 
 /* ---- OverloadHint ---- */
-typedef struct FgHint { const char* declaringClass; const char* method; int ordinal, paramCount, argc; FcList* assumptions; } FgHint;
+/* exact: the hint of a method reference (SPEC 4.2.2, "\x02name\x1f argc\x1f params\x1f type params\x1f type..."): it binds - the overload of that
+ * signature on the object's class, whatever the values are (no assumptions); types: its overload descriptors */
+typedef struct FgHint { const char* declaringClass; const char* method; int ordinal, paramCount, argc; FcList* assumptions; bool exact; int typeParamCount; FcList* types; } FgHint;
 static bool fgHintIsConstructor(const FgHint* h) { return streq0(h->method, "#new"); }
 static FgHint* fgHintParse(FcCtx* c, const char* text) {
     FcList* parts = fgSplit(c, text, '\x1f');
     FgHint* h = (FgHint*)fcAlloc(c, sizeof *h);
     int i;
+    if (text[0] == '\x02') {
+        parts = fgSplit(c, text + 1, '\x1f');
+        h->exact = true;
+        h->declaringClass = "";
+        h->method = (const char*)parts->items[0];
+        h->argc = parts->count > 1 ? atoi((const char*)parts->items[1]) : 0;
+        h->paramCount = parts->count > 2 ? atoi((const char*)parts->items[2]) : 0;
+        h->typeParamCount = parts->count > 3 ? atoi((const char*)parts->items[3]) : 0;
+        h->assumptions = fcListNew(c);
+        h->types = fcListNew(c);
+        for (i = 4; i < parts->count; i++) fcListAdd(c, h->types, parts->items[i]);
+        return h;
+    }
     h->declaringClass = (const char*)parts->items[0];
     h->method = parts->count > 1 ? (const char*)parts->items[1] : "";
     h->ordinal = parts->count > 2 ? atoi((const char*)parts->items[2]) : 0;
@@ -17,6 +32,27 @@ static FgHint* fgHintParse(FcCtx* c, const char* text) {
     h->assumptions = fcListNew(c);
     for (i = 5; i < parts->count; i++) fcListAdd(c, h->assumptions, parts->items[i]);
     return h;
+}
+/* The overload of the exact signature of a method reference on class `rc` (as the VM's vmExactCandidate): the same descriptors, else one that overrides it */
+static bool fgLooseType(const char* d) { return !d || !*d || d[0] == 'g'; }
+static FcProto* fgExactFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
+    FgCands* set;
+    int pass, k, i;
+    if (h->types->count != h->paramCount) return NULL;
+    set = fgCandidates(g->c, g->rtCands, rc, h->method, h->argc);
+    for (pass = 0; pass < 2; pass++)
+        for (k = 0; k < set->count; k++) {
+            FcProto* p = set->protos[k];
+            bool same = p->paramCount == h->paramCount && p->typeParamCount == h->typeParamCount;
+            for (i = 0; same && i < h->paramCount; i++) {
+                const char* have = fcOverloadTypeAt(p, i);
+                const char* want = (const char*)h->types->items[i];
+                if (pass == 0) same = streq0(have, want) || (have[0] == 'g' && want[0] == 'g');
+                else same = streq0(have, want) || fgLooseType(have) || fgLooseType(want);
+            }
+            if (same) return p;
+        }
+    return NULL;
 }
 /* OverloadHint.Find: the overload on an object of class `rc` (for a constructor `rc` is the class itself); NULL when it cannot be found */
 static FcProto* fgHintFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
@@ -27,6 +63,7 @@ static FcProto* fgHintFind(FgGen* g, const FgHint* h, const FcRtClass* rc) {
     FgCands* set;
     bool derives = false;
     int i;
+    if (h->exact) return fgExactFind(g, h, rc);
     if (fgHintIsConstructor(h)) {
         FcList* group = fcListNew(g->c);
         FcProto* first = NULL;
@@ -133,6 +170,10 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
             h->declaringClass = fcStr(g->c, hint->declaringClass); h->method = fcStr(g->c, hint->method);
             h->assumptions = fcListNew(g->c);
             for (i = 0; i < hint->assumptions->count; i++) fcListAdd(g->c, h->assumptions, (void*)fcStr(g->c, (const char*)hint->assumptions->items[i]));
+            if (hint->types) {
+                h->types = fcListNew(g->c);
+                for (i = 0; i < hint->types->count; i++) fcListAdd(g->c, h->types, (void*)fcStr(g->c, (const char*)hint->types->items[i]));
+            }
             hint = h;
         }
         selector->hint = hint;

@@ -889,7 +889,8 @@ static FgStep xCallMethod(FgSC* x) {
     }
     {
         FgHint* callHint;
-        if (!passesAddresses && !WrapDispatchers && !OwnMethodId(method, argc) && !reflected && (callHint = HintBefore(g, f, ins)) != NULL && !fgHintIsConstructor(callHint) && streq0(callHint->method, method)) {
+        if (!passesAddresses && !OwnMethodId(method, argc) && !reflected && (callHint = HintBefore(g, f, ins)) != NULL && !fgHintIsConstructor(callHint) && streq0(callHint->method, method)
+            && (!WrapDispatchers || callHint->exact)) {   /* (an exact hint - a method reference - also with actors and threads: an actor object, and every call on a thread, still go through the dispatcher) */
             FcList* classes;
             FcList* hinted = fcListNew(g->c);
             int k;
@@ -899,6 +900,7 @@ static FgStep xCallMethod(FgSC* x) {
                 for (i = 0; i < g->classList->count; i++) {
                     FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
                     const FcRtClass* r;
+                    if (callHint->exact) { fcListAdd(g->c, classes, c); continue; }   /* (a method reference: any class with the signature) */
                     for (r = c->rc; r; r = r->base) if (streq0(r->name, callHint->declaringClass)) { fcListAdd(g->c, classes, c); break; }
                 }
             }
@@ -929,7 +931,7 @@ static FgStep xCallMethod(FgSC* x) {
                 {
                     const char* s = S(slot);
                     const char* holds = HintHolds(g, callHint, xHintArg, x);
-                    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s) && %s) { g_explicitTArgs = 0; switch (objAt(%s)->cls) { ", s, s, holds, s);
+                    fcBufFmt(&line, "if (%s.kind == K_Class && leafAlive(%s) && %s%s) { g_explicitTArgs = 0; switch (objAt(%s)->cls) { ", s, s, holds, fcFmt(g->c, "%s%s", g->usesActors ? fcFmt(g->c, " && !(asObj(%s)->h.flags & 8)", s) : "", g->usesThreads ? fcFmt(g->c, " && !(FIRE_UNLIKELY(g_isThread) && g_secDepth == 0 && g_domainOn && sharedValue(%s))", s) : ""), s);
                 }
                 for (i = 0; i < hinted->count; i++) {
                     FgImpl* t = (FgImpl*)hinted->items[i];

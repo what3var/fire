@@ -14,7 +14,11 @@ Nothing open at the moment.
 
 ## 2. Language
 
-Nothing open at the moment (2.1, captures only with `taking`/`handover`, is built: ROADMAP_TASKS.md step 8).
+(2.1, captures only with `taking`/`handover`, is built: ROADMAP_TASKS.md step 8.)
+
+| # | Task | Why |
+|---|---|---|
+| 2.2 | Function types with `ref` parameters (`lambda<ref int>`, a lambda written with `(ref int x)`), and method references to methods with `ref` parameters | a method with a `ref` parameter cannot be used as a value today (`TC038`, [Lambdas](12-lambdas.md#methods-as-values)): no lambda type can express it |
 
 ## 3. Type checker
 

@@ -1,0 +1,2 @@
+error TC038: 'Calc.Bump' has a 'ref' parameter: a lambda type cannot express 'ref' yet, so the method cannot be used as a value - call it with 'Bump(...)' in a lambda (line 8)
+error TC038: 'Calc.Swap' has a 'ref' parameter: a lambda type cannot express 'ref' yet, so the method cannot be used as a value - call it with 'Swap(...)' in a lambda (line 9)

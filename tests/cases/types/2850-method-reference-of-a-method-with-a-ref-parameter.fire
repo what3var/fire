@@ -1,0 +1,11 @@
+// A method with a `ref` parameter cannot be used as a value yet (SPEC 4.2.2): a lambda type cannot express `ref` - TC038; call it in a lambda instead.
+// (ROADMAP: function types with ref parameters, and method references to them.)
+class Calc {
+    public undefined Bump(ref int x) { x = x + 1 }
+    public static undefined Swap(ref int a, ref int b) { int t = a; a = b; b = t }
+}
+var c = new Calc()
+lambda<int> bump = c.Bump
+lambda<int, int> swap = Calc.Swap
+//# modes: Release
+//# name: types: a method with a ref parameter is no method reference (TC038)

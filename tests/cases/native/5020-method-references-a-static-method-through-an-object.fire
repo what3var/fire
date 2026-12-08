@@ -1,0 +1,33 @@
+// A static method reached through an object is a legal call (`obj.Twice(3)`), so `obj.Twice` is a method reference too (SPEC 4.2.2): to the static
+// method - the object is evaluated where the reference is made but not bound: the reference equals `Class.Twice` (also when written through a derived
+// class or another object of the class), and it outlives the object.
+class Base {
+    public static int Twice(int x) { return x * 2 }
+}
+class Calc : Base {
+    public string name
+    construct(string name) { this.name = name }
+    public static string Label(string s) { return "[" + s + "]" }
+    public string Named(string s) { return this.name + " " + s }
+}
+var a = new Calc("a")
+var b = new Calc("b")
+int lambda<int> t1 = a.Twice
+int lambda<int> t2 = Calc.Twice
+int lambda<int> t3 = Base.Twice
+int lambda<int> t4 = b.Twice
+print(t1(21))
+print(t1 == t2)
+print(t1 == t3)
+print(t1 == t4)
+string lambda<string> label = a.Label
+string lambda<string> named = a.Named
+print(label("x") + " " + named("y"))
+string lambda<string> label2 = Calc.Label
+print(label == label2)
+delete a
+print(t1(5) + " " + label("still"))
+var handlers = new List<int lambda<int>>()
+handlers.Add(b.Twice)
+print(handlers.Remove(Calc.Twice) + " " + handlers.Count)
+//# name: method references: a static method through an object is a reference to the static method

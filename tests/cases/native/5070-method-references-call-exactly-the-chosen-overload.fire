@@ -1,0 +1,36 @@
+// The overload a reference refers to is the one the compiler chose by the target type, and the reference calls exactly that overload (SPEC 4.2.2) -
+// not the one the values would choose at run time: `lambda<any>` goes to Show(any) also for an int, `lambda<Animal>` to Of(Animal) also for a Dog
+// (static, instance, through base, through an interface). An override of the chosen overload in the object's class is still called.
+interface IShow { string Show(any x) }
+class Animal { }
+class Dog : Animal { }
+class Printer : IShow {
+    public string Show(int x) { return "int " + x }
+    public string Show(any x) { return "any " + x }
+    public static string Of(Animal a) { return "animal" }
+    public static string Of(Dog d) { return "dog" }
+    public string Kind(Animal a) { return "printer animal" }
+    public string Kind(Dog d) { return "printer dog" }
+}
+class Loud : Printer {
+    public override string Kind(Animal a) { return "loud animal" }
+    public string lambda<Animal> BaseKind() { return base.Kind }
+}
+var p = new Printer()
+string lambda<any> anyShow = p.Show
+string lambda<int> intShow = p.Show
+print(anyShow(1) + " / " + intShow(1) + " / " + p.Show(1))
+string lambda<Animal> of = Printer.Of
+print(of(new Dog()) + " / " + Printer.Of(new Dog()))
+string lambda<Animal> kind = p.Kind
+print(kind(new Dog()))
+var loud = new Loud()
+Printer asPrinter = loud
+string lambda<Animal> loudKind = asPrinter.Kind
+print(loudKind(new Dog()))
+var baseKind = loud.BaseKind()
+print(baseKind(new Dog()))
+IShow asShow = p
+string lambda<any> viaInterface = asShow.Show
+print(viaInterface(7))
+//# name: method references: the reference calls exactly the overload the compiler chose
