@@ -23,6 +23,8 @@ count "/Yc\"<native-cache>/windows/pch/" =1
 contains "/fire_pch.c\" /Yc\"<native-cache>/windows/pch/"
 contains "/fire_pch.h\" /Fp\"<native-cache>/windows/pch/"
 count "/Yu\"<native-cache>/windows/pch/" >=10
+# /Yl-: keine Einheit verweist auf ein Symbol im Objekt von /Yc (das nicht mitgebunden wird: sonst LNK2011)
+count "/Yl- " >=11
 count "/FI\"<native-cache>/windows/pch/" >=11
 contains "/Fo:\"<native-cache>/windows/pch/"
 # ein Schnellbuild: geteilt wie mit gcc - das Programm mit /Od (ohne FIRE_SPLIT_OPTIMIZE), die Natives der Packages behalten /O2

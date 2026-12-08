@@ -1507,8 +1507,8 @@ Rechner) einmal je Einheit. forge-c (`native/forge/build/pch.c`) übersetzt dies
 mit:
 
 * gcc (auch MinGW): `-x c-header fire_pch.h -o fire_pch.h.gch`, die Einheiten mit `-include <ordner>/fire_pch.h` (gcc nimmt die `.gch` daneben); clang:
-  `fire_pch.pch`, `-include-pch`; msvc: `cl /c /Tc fire_pch.c /Yc"fire_pch.h" /FI"fire_pch.h" /Fp"fire_pch.pch"`, die Einheiten `/Yu /FI /Fp` mit denselben
-  Namen. Open Watcom, TinyCC, Emscripten und `custom`: kein PCH, ohne Meldung; ein Debug-Build mit msvc auch nicht (mit `/Z7` stünden die Typen des Kopfs im
+  `fire_pch.pch`, `-include-pch`; msvc: `cl /c /Tc fire_pch.c /Yc"fire_pch.h" /Yl- /FI"fire_pch.h" /Fp"fire_pch.pch"`, die Einheiten `/Yu /Yl- /FI /Fp` mit denselben
+  Namen (`/Yl-`: keine Einheit verweist auf ein Symbol im Objekt von `/Yc`, das kein Programm und keine Library mitbindet - sonst LNK2011). Open Watcom, TinyCC, Emscripten und `custom`: kein PCH, ohne Meldung; ein Debug-Build mit msvc auch nicht (mit `/Z7` stünden die Typen des Kopfs im
   Objekt von `/Yc`, das jedes Programm mitbinden müsste). Ein Debug-Build mit gcc oder clang nimmt ihn (seine Debug-Informationen nennen die Kopien der Köpfe
   im Cache, die bleiben).
 * Der Befehl, der ihn baut, ist der einer Einheit (dieselben Defines, `-O`, `-fwrapv`, `-std`, `/DFIRE_SPLIT_OPTIMIZE`, ...) mit dem Vorspann statt der

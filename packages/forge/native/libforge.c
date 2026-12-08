@@ -54346,7 +54346,7 @@ static int nbBuildRun(NbArgs* argsIn, const char* prelude, const char* storeRoot
  * runtime (#define FIRE_TARGET ..., FIRE_EXCEPTIONS, FIRE_NDIMS, ...) and `#include "fire_rt.h"` - are the same in every unit: the compiler parses the
  * runtime (16 000 lines and the platform layer) once per unit. Those lines are the prefix of the header; forge compiles it once to a precompiled header
  * and the units include it first (gcc: `-include <dir>/fire_pch.h` next to fire_pch.h.gch; clang: `-include-pch <dir>/fire_pch.pch`; msvc: /Yc to make it,
- * /Yu /FI /Fp to use it). The header then includes the prefix once more: its macros are the same, the runtime's include guard skips the rest.
+ * /Yu /FI /Fp to use it, both with /Yl-: no unit refers to a symbol of the object of /Yc, which no program links - else LNK2011). The header then includes the prefix once more: its macros are the same, the runtime's include guard skips the rest.
  *
  * Kept in the user-wide native cache next to the objects and programs: <cache>/<target>/pch/<key>/ - the key is the SHA-256 over the compiler (kind, program:
  * path, size, time), the command of the units (the flags: defines, -O, -fwrapv, ...; the folders neutral), the prefix (the mode, the int and float width,
@@ -54608,7 +54608,7 @@ static void nbPchTrim(FcCtx* c, const char* folder) {
 static const char* nbPchUseArgs(FcCtx* c, const char* kind, const char* dir, const char* args) {
     if (streq0(kind, "msvc")) {
         const char* h = nbCombine(c, dir, "fire_pch.h");
-        return fcFmt(c, "/Yu\"%s\" /FI\"%s\" /Fp\"%s\" %s", h, h, nbCombine(c, dir, "fire_pch.pch"), args);
+        return fcFmt(c, "/Yu\"%s\" /Yl- /FI\"%s\" /Fp\"%s\" %s", h, h, nbCombine(c, dir, "fire_pch.pch"), args);
     }
     if (streq0(kind, "clang")) return fcFmt(c, "-include-pch \"%s\" %s", nbCombine(c, dir, "fire_pch.pch"), args);
     return fcFmt(c, "-include \"%s\" %s", nbCombine(c, dir, "fire_pch.h"), args);
@@ -54619,7 +54619,7 @@ static NbCommand* nbPchBuildCommand(FcCtx* c, const char* kind, const NbCommand*
     const char* args;
     NbCommand* k;
     if (streq0(kind, "msvc")) {
-        args = fgReplace(c, unit->args, fcFmt(c, "\"%s\"", unit->source), fcFmt(c, "\"%s\" /Yc\"%s\" /FI\"%s\" /Fp\"%s\"", nbCombine(c, dir, "fire_pch.c"), h, h, out));
+        args = fgReplace(c, unit->args, fcFmt(c, "\"%s\"", unit->source), fcFmt(c, "\"%s\" /Yc\"%s\" /Yl- /FI\"%s\" /Fp\"%s\"", nbCombine(c, dir, "fire_pch.c"), h, h, out));
         args = fgReplace(c, args, fcFmt(c, "\"%s\"", unit->output), fcFmt(c, "\"%s\"", nbCombine(c, dir, "fire_pch.obj")));
         args = fgReplace(c, fgReplace(c, args, fcFmt(c, "/I\"%s\"", root), fcFmt(c, "/I\"%s\"", dir)), fcFmt(c, "/I\"%s\"", workDir), fcFmt(c, "/I\"%s\"", dir));
     } else {
