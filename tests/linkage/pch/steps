@@ -49,7 +49,8 @@ lacks "-include \""
 run $OUT/p/cli
 expect ../cli/cli.expected
 # laesst sich nicht bauen (ein gcc, der keine Koepfe uebersetzt - ein anderer Compiler, ein anderer Schluessel): als Text, failed.txt; der naechste Bau versucht es nicht wieder
-sh mkdir -p $OUT/bin && printf '#!/bin/sh\ncase "$*" in *c-header*) echo "no precompiled headers here" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v gcc)" > $OUT/bin/gcc && chmod +x $OUT/bin/gcc
+# (forge findet zuerst g++ und nimmt das gcc daneben: beide in $OUT/bin)
+sh mkdir -p $OUT/bin && printf '#!/bin/sh\ncase "$*" in *c-header*) echo "no precompiled headers here" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v gcc)" > $OUT/bin/gcc && chmod +x $OUT/bin/gcc && ln -sf "$(command -v g++)" $OUT/bin/g++
 env PATH=$OUT/bin:$PATH
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
 contains "no precompiled headers here"
@@ -62,7 +63,7 @@ contains "Precompiled header: not used - building it failed before"
 lacks "-x c-header"
 run $OUT/p/cli
 expect ../cli/cli.expected
-sh rm $OUT/bin/gcc
+sh rm $OUT/bin/gcc $OUT/bin/g++
 # clang: -include-pch mit fire_pch.pch, beim zweiten Bau wieder genommen
 when clang
 forge build $OUT/p/cli.fire --engine native --toolchain clang -o $OUT/p/cli
