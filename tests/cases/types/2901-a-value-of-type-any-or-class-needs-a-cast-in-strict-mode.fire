@@ -1,0 +1,28 @@
+#strict
+// The same in strict mode: a value of type 'any' or 'class' into a specific type without a cast or a narrowing test is an error.
+class Shape { public string name = "shape" }
+class Circle : Shape { public float radius = 2.0 }
+class K {
+    public Circle kept
+    public static undefined Take(Circle c) { print("took " + c.radius) }
+    public static Circle Give(any a) { return a }
+    public static Circle FromObject(class o) { return o }
+    public static Circle Cast(any a) { return a!Circle }
+}
+any a = new Circle()
+Circle c = a
+c = a
+K.Take(a)
+var k = new K()
+k.kept = a
+Circle all[] = new Circle[1]
+all[0] = a
+any five = 5
+int i = five
+float f = five
+int j = five!int
+Circle d = a!Circle
+if (a is of Circle) { Circle e = a }
+if (a is of Circle g) { Circle h = g }
+//# modes: Release
+//# name: types: a value of type 'any' or 'class' needs a cast into a specific type (strict: an error)

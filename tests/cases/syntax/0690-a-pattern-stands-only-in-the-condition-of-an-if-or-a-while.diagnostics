@@ -1,0 +1,1 @@
+0690-a-pattern-stands-only-in-the-condition-of-an-if-or-a-while.fire(5): error E3000: The pattern '... is of Circle c' declares 'c': it stands only in the condition of an 'if' or a 'while'

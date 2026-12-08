@@ -1,0 +1,7 @@
+// A pattern (`x is of T y`, SPEC 6) declares its variable only in the condition of an 'if' or a 'while' - not in an initializer, a 'for',
+// a lambda or an argument.
+class Circle { }
+any a = new Circle()
+bool b = a is of Circle c
+//# modes: Release
+//# name: syntax: a pattern stands only in the condition of an 'if' or a 'while'

@@ -1,2 +1,4 @@
+warning TC002: Cannot assign a value of type 'any' to parameter 'k' of 'Take' of type 'K' without a cast - write 'v!K' where the value certainly is one (or test it: 'if (v is of K k)') (line 7)
+warning TC001: Cannot assign a value of type 'any' to an element of type 'K' without a cast - write 'v!K' where the value certainly is one (or test it: 'if (v is of K k)') (line 9)
 Unhandled exception of type 'ArgumentException': An element of an array of K must be a K (or undefined), not V.
    at <main> (2760-klasse-k-neben-typparameter-k-array-und-parameter.fire:9)

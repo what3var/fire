@@ -1,3 +1,5 @@
+warning TC003: Cannot assign a value of type 'class' to the return value of type 'Circle' without a cast - write 'o!Circle' where the value certainly is one (or test it: 'if (o is of Circle c)') (line 17)
+warning TC001: Cannot assign a value of type 'any' to 'c5' of type 'Circle' without a cast - write 'a!Circle' where the value certainly is one (or test it: 'if (a is of Circle c)') (line 35)
 error TC001: Cannot assign a value of type 'Shape' to field 'kept' of type 'Circle' without a cast (a downcast: 'Circle' derives from 'Shape') - write 'x!Circle' where the value certainly is one (line 14)
 error TC003: Cannot assign a value of type 'Shape' to the return value of type 'Circle' without a cast (a downcast: 'Circle' derives from 'Shape') - write 's!Circle' where the value certainly is one (line 16)
 error TC001: Cannot assign a value of type 'IShape' to 'c' of type 'Circle' without a cast (a downcast: 'Circle' implements 'IShape') - write 's!Circle' where the value certainly is one (line 21)

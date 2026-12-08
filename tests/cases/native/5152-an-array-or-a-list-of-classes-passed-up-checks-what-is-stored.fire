@@ -1,0 +1,22 @@
+// An array or a generic object of a class goes up without a cast ('Circle[]' into 'Shape[]', 'List<Circle>' into 'List<Shape>', SPEC 5.1),
+// and the run time keeps its element type: what is stored through the wider view is checked - a Shape into the array of Circle, the List of
+// Circle or the Box of Circle is an ArgumentException, in the VM and natively. A Circle goes in.
+class Shape { }
+class Circle : Shape { }
+class Box<T> { public T v }
+Circle circles[] = [new Circle()]
+Shape shapes[] = circles
+try { shapes[0] = new Shape() } catch (ArgumentException e) { print(e.message) }
+shapes[0] = new Circle()
+print(circles.Length)
+List<Circle> lc = new List<Circle>()
+List<Shape> ls = lc
+try { ls.Add(new Shape()) } catch (ArgumentException e) { print(e.message) }
+ls.Add(new Circle())
+print(lc.Count)
+Box<Circle> bc = new Box<Circle>()
+Box<Shape> bs = bc
+try { bs.v = new Shape() } catch (ArgumentException e) { print(e.message) }
+bs.v = new Circle()
+print(bc.v is of Circle)
+//# name: an array or a List of classes passed up checks what is stored through it (VM and native)

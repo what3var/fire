@@ -1,0 +1,6 @@
+An element of an array of Circle must be a Circle (or undefined), not Shape.
+1
+Parameter 'value' is a T (Circle), not Shape.
+1
+Field 'v' is a T (Circle), not Shape.
+True

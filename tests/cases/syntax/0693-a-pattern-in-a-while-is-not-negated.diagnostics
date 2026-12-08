@@ -1,0 +1,1 @@
+0693-a-pattern-in-a-while-is-not-negated.fire(4): error E3000: In a 'while' a pattern binds its variable 'g' in the loop body: it cannot be negated

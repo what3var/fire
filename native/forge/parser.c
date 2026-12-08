@@ -39,7 +39,15 @@ typedef struct FcParser {
     FcList* braceArrayTokens;    /* token positions (intptr_t) */
     FcCleanup* cleanups;
     int cleanupCount, cleanupCap;
+    /* patterns `x is of T y` (SPEC 6): those parsed (FcPattern*), whether a condition of an if/while is being parsed, the first token of the statement
+     * a block parses now, and the declarations to put before it (a negated pattern whose 'if' leaves) */
+    FcList* patterns;
+    int patternCond;
+    const FcToken* stmtListStart;
+    FcList* pendingStmts;
+    int patternTemps;
 } FcParser;
+typedef struct FcPattern { FcIsOfExpr* e; const FcToken* tok; bool done; } FcPattern;
 
 /* ---- the cleanup stack (the `finally` blocks) ---- */
 static void pPushCleanup(FcParser* p, FcCleanupKind kind, int i, bool b, const void* ptr) {
@@ -251,6 +259,8 @@ static FcParser* fcParserNew(FcCtx* c, FcTokens tokens) {
     p->hoistedInlineC = fcListNew(c);
     p->captureUses = fcListNew(c);
     p->braceArrayTokens = fcListNew(c);
+    p->patterns = fcListNew(c);
+    p->pendingStmts = fcListNew(c);
     return p;
 }
 
@@ -1206,7 +1216,14 @@ static FcBlockStmt* ParseBlock(FcParser* p) {
         if (Match(p, TT_Semicolon)) continue;
         if (Check(p, TT_Catch)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
-        LA(p, statements, ParseStatement(p));
+        p->stmtListStart = Peek(p);
+        {
+            FcStmt* s = ParseStatement(p);
+            int k;
+            for (k = 0; k < p->pendingStmts->count; k++) LA(p, statements, p->pendingStmts->items[k]);
+            p->pendingStmts->count = 0;
+            LA(p, statements, s);
+        }
     }
     Expect(p, TT_RBrace, "Expected '}' at the end of the block");
     return mkBlock(p, line, statements);
@@ -1695,18 +1712,144 @@ static bool TypeThenOperatorAhead(FcParser* p) {
     return PeekAt(p, offset)->type == TT_Operator;
 }
 
+/* ---- patterns `x is of T y` in the condition of an if or a while (SPEC 6) ---- */
+/* PatternSlots: the patterns the condition binds when it is `whenTrue` - the test itself, the operands of `&&` (true), of `||` (false), under `!` the
+ * other way round (their slots, so that each can be replaced) */
+static void PatternSlots(FcCtx* c, FcExpr** slot, bool whenTrue, FcList* out) {
+    FcExpr* e = *slot;
+    switch (e->kind) {
+        case EK_IsOfExpr: if (whenTrue && ((FcIsOfExpr*)e)->bindName) fcListAdd(c, out, slot); return;
+        case EK_UnaryExpr: if (((FcUnaryExpr*)e)->op == UOP_LogicalNot) PatternSlots(c, &((FcUnaryExpr*)e)->operand, !whenTrue, out); return;
+        case EK_BinaryExpr: {
+            FcBinaryExpr* b = (FcBinaryExpr*)e;
+            if ((b->op == BOP_And && whenTrue) || (b->op == BOP_Or && !whenTrue)) { PatternSlots(c, &b->left, whenTrue, out); PatternSlots(c, &b->right, whenTrue, out); }
+            return;
+        }
+        default: return;
+    }
+}
+/* a statement after which the code does not go on (return, throw, break, continue, terminate, a block or an if/else that ends so) */
+static bool StmtLeaves(FcStmt* s) {
+    if (s == NULL) return false;
+    switch (s->kind) {
+        case SK_ReturnStmt: case SK_ThrowStmt: case SK_BreakStmt: case SK_ContinueStmt: case SK_TerminateStmt: return true;
+        case SK_BlockStmt: { FcList* l = ((FcBlockStmt*)s)->statements; return l->count > 0 && StmtLeaves((FcStmt*)l->items[l->count - 1]); }
+        case SK_IfStmt: return ((FcIfStmt*)s)->otherwise != NULL && StmtLeaves(((FcIfStmt*)s)->then) && StmtLeaves(((FcIfStmt*)s)->otherwise);
+        default: return false;
+    }
+}
+static int PatternCastKeyword(const char* typeName) {
+    if (streq(typeName, "int")) return TT_KwInt;
+    if (streq(typeName, "float")) return TT_KwFloat;
+    if (streq(typeName, "bool")) return TT_KwBool;
+    if (streq(typeName, "char")) return TT_KwChar;
+    if (streq(typeName, "string")) return TT_KwString;
+    if (streq(typeName, "word")) return TT_KwWord;
+    if (streq(typeName, "byte")) return TT_KwByte;
+    return -1;
+}
+/* The patterns of a condition (p->patterns): every one binds where the condition decides it (true, or false under '!'); each becomes
+ * `x is of T && ((y = x!T) is alive)` - with a hidden `any` variable for an operand that is not a name (`(tmp = e) is of T && ((y = tmp!T) is alive)`),
+ * so that the operand is evaluated once - and its variable is declared into decls. Returns whether one binds where the condition is false. */
+static bool DesugarPatterns(FcParser* p, FcExpr** cond, bool loop, FcList* decls) {
+    FcList* trueSlots = fcListNew(p->ctx);
+    FcList* falseSlots = fcListNew(p->ctx);
+    bool anyFalse = false;
+    int i, k;
+    PatternSlots(p->ctx, cond, true, trueSlots);
+    PatternSlots(p->ctx, cond, false, falseSlots);
+    for (i = 0; i < p->patterns->count; i++) {
+        FcPattern* pat = (FcPattern*)p->patterns->items[i];
+        bool found = false, onFalse = false;
+        if (pat->done) continue;
+        pat->done = true;
+        for (k = 0; k < trueSlots->count && !found; k++) if (*(FcExpr**)trueSlots->items[k] == (FcExpr*)pat->e) found = true;
+        for (k = 0; k < falseSlots->count && !found; k++) if (*(FcExpr**)falseSlots->items[k] == (FcExpr*)pat->e) found = onFalse = true;
+        if (!found)
+            Error(p, S(p, "The pattern variable '%s' is bound only by a test that decides the condition: alone, joined with '&&', or negated with '!' (then the 'if' binds it in 'else', or after the 'if' when it leaves)", pat->e->bindName), pat->tok);
+        if (onFalse && loop)
+            Error(p, S(p, "In a 'while' a pattern binds its variable '%s' in the loop body: it cannot be negated", pat->e->bindName), pat->tok);
+        if (onFalse) anyFalse = true;
+    }
+    for (i = 0; i < trueSlots->count + falseSlots->count; i++) {
+        FcExpr** slot = (FcExpr**)(i < trueSlots->count ? trueSlots->items[i] : falseSlots->items[i - trueSlots->count]);
+        FcIsOfExpr* iof = (FcIsOfExpr*)*slot;
+        int line = iof->h.line;
+        FcExpr* source;
+        FcExpr* cast;
+        FcTypeRef* declType = (FcTypeRef*)fcAlloc(p->ctx, sizeof *declType);
+        int kw = PatternCastKeyword(iof->typeRef->baseName);
+        FcAssignExpr* bind;
+        FcVarDeclStmt* d;
+        *declType = *iof->typeRef;
+        if (streq(declType->baseName, "int") || streq(declType->baseName, "float")) declType->unit = "any";   /* (the test says nothing about the unit) */
+        if (iof->operand->kind == EK_IdentifierExpr) source = (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = ((FcIdentifierExpr*)iof->operand)->name);
+        else {
+            const char* tmp = S(p, "__is_%s_%d", iof->bindName, ++p->patternTemps);
+            FcAssignExpr* keep = (FcAssignExpr*)mkAssign(p, line, (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = tmp), iof->operand);
+            keep->parenthesized = true;
+            keep->pattern = true;
+            iof->operand = (FcExpr*)keep;
+            LA(p, decls, mkVarDecl(p, line, tmp, newTypeRef(p, "any", FC_NULL_INT, 0), L(p), NULL, false));
+            source = (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = tmp);
+        }
+        if (kw == TT_KwByte) cast = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = source, .targetTypeKeyword = TT_KwInt, .width = 8, .isUnsigned = true);
+        else if (kw >= 0) cast = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = source, .targetTypeKeyword = kw);
+        else cast = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = source, .targetTypeKeyword = -1, .targetClass = iof->typeRef);
+        bind = (FcAssignExpr*)mkAssign(p, line, (FcExpr*)FC_NEW(C_, FcIdentifierExpr, .h = {EK_IdentifierExpr, line}, .name = iof->bindName), cast);
+        bind->parenthesized = true;
+        bind->pattern = true;
+        d = (FcVarDeclStmt*)mkVarDecl(p, line, iof->bindName, declType, L(p), NULL, false);
+        d->isPattern = true;
+        LA(p, decls, d);
+        *slot = mkBinary(p, line, BOP_And, (FcExpr*)iof,
+            (FcExpr*)FC_NEW(C_, FcIsFromExpr, .h = {EK_IsFromExpr, line}, .operand = (FcExpr*)bind, .ownerExpr = mkUndefined(p, line), .place = "alive"));
+    }
+    return anyFalse;
+}
+/* the patterns parsed from `mark` to `markEnd` (the condition of this statement) desugared, see DesugarPatterns */
+static bool DesugarPatternsOf(FcParser* p, FcExpr** cond, int mark, int markEnd, bool loop, FcList* decls) {
+    FcList* patterns = p->patterns;
+    bool anyFalse;
+    int k;
+    p->patterns = fcListNew(p->ctx);
+    for (k = mark; k < markEnd; k++) LA(p, p->patterns, patterns->items[k]);
+    anyFalse = DesugarPatterns(p, cond, loop, decls);
+    p->patterns = patterns;
+    return anyFalse;
+}
+
 static FcStmt* ParseIf(FcParser* p) {
     int line = Peek(p)->line;
     FcExpr* cond;
     FcStmt* thenBranch;
     FcStmt* elseBranch = NULL;
+    FcStmt* ifStmt;
+    bool inList = p->stmtListStart == Peek(p);
+    int mark = p->patterns->count, markEnd, savedCond = p->patternCond;
     Expect(p, TT_If, "Expected 'if'");
     Expect(p, TT_LParen, "Expected '(' after 'if'");
+    p->patternCond = 1;
     cond = ParseExpression(p);
+    p->patternCond = savedCond;
+    markEnd = p->patterns->count;
     Expect(p, TT_RParen, "Expected ')' after the if condition");
     thenBranch = ParseStatement(p);
     if (Match(p, TT_Else)) elseBranch = ParseStatement(p);
-    return (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch);
+    ifStmt = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = cond, .then = thenBranch, .otherwise = elseBranch);
+    if (markEnd > mark) {
+        /* (the variables of patterns: declared in a block around the 'if' - or, when a negated one binds after an 'if' that leaves, before it in its block) */
+        FcList* decls = L(p);
+        int k;
+        bool anyFalse = DesugarPatternsOf(p, &((FcIfStmt*)ifStmt)->condition, mark, markEnd, false, decls);
+        if (anyFalse && inList && elseBranch == NULL && StmtLeaves(thenBranch)) {
+            for (k = 0; k < decls->count; k++) LA(p, p->pendingStmts, decls->items[k]);
+            return ifStmt;
+        }
+        LA(p, decls, ifStmt);
+        return (FcStmt*)mkBlock(p, line, decls);
+    }
+    return ifStmt;
 }
 
 static int ParseLoopLevels(FcParser* p, const char* keyword) {
@@ -1742,11 +1885,23 @@ static FcStmt* ParseDoWhile(FcParser* p) {
 static FcStmt* ParseWhile(FcParser* p) {
     int line = Peek(p)->line;
     FcExpr* cond;
+    FcStmt* whileStmt;
+    int mark = p->patterns->count, markEnd, savedCond = p->patternCond;
     Expect(p, TT_While, "Expected 'while'");
     Expect(p, TT_LParen, "Expected '(' after 'while'");
+    p->patternCond = 1;
     cond = ParseExpression(p);
+    p->patternCond = savedCond;
+    markEnd = p->patterns->count;
     Expect(p, TT_RParen, "Expected ')' after the while condition");
-    return (FcStmt*)FC_NEW(C_, FcWhileStmt, .h = {SK_WhileStmt, p->sourceIndex, line}, .condition = cond, .body = ParseStatement(p));
+    whileStmt = (FcStmt*)FC_NEW(C_, FcWhileStmt, .h = {SK_WhileStmt, p->sourceIndex, line}, .condition = cond, .body = ParseStatement(p));
+    if (markEnd > mark) {
+        FcList* decls = L(p);
+        DesugarPatternsOf(p, &((FcWhileStmt*)whileStmt)->condition, mark, markEnd, true, decls);
+        LA(p, decls, whileStmt);
+        return (FcStmt*)mkBlock(p, line, decls);
+    }
+    return whileStmt;
 }
 
 static FcStmt* ParseFor(FcParser* p) {
@@ -3740,6 +3895,18 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                 FcTypeRef* t = newTypeRef(p, typeName, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
                 left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
+                /* the pattern `x is of T y`: a name on the line of the type binds the value where the test succeeds */
+                if (Check(p, TT_Identifier) && !Peek(p)->newlineBefore && !CheckWord(p, "is", 0) && !IsUntilClause(p)) {
+                    const FcToken* nameTok = Advance(p);
+                    FcPattern* pat = (FcPattern*)fcAlloc(p->ctx, sizeof *pat);
+                    if (p->patternCond == 0)
+                        Error(p, S(p, "The pattern '... is of %s %s' declares '%s': it stands only in the condition of an 'if' or a 'while'", typeName, nameTok->lexeme, nameTok->lexeme), nameTok);
+                    if (streq(typeName, "any") || streq(typeName, "class") || streq(typeName, "undefined") || streq(typeName, "lambda"))
+                        Error(p, S(p, "A pattern binds a class, an interface, an enum or a value type, not '%s' (test it with 'is of %s' alone)", typeName, typeName), nameTok);
+                    ((FcIsOfExpr*)left)->bindName = nameTok->lexeme;
+                    pat->e = (FcIsOfExpr*)left; pat->tok = nameTok;
+                    LA(p, p->patterns, pat);
+                }
             } else if (MatchWord(p, "from")) {
                 FcTokenType t1 = PeekAt(p, 1)->type;
                 if (Check(p, TT_Identifier) && (streq(Peek(p)->lexeme, "local") || streq(Peek(p)->lexeme, "global")) && !(t1 == TT_Dot || t1 == TT_LParen || t1 == TT_LBracket)) {
@@ -4328,16 +4495,19 @@ static FcExpr* ParseLambdaTail(FcParser* p, int line, FcList* parms, FcExpr* onT
     FcList* uses;
     bool expressionBody;
     FcLambdaExpr* lambda;
+    int savedPatternCond = p->patternCond;
     Expect(p, TT_Arrow, "Expected '=>' in the lambda");
     LA(p, p->captureUses, L(p));
     pPushCleanup(p, CL_CAPTURE_USES, 0, false, NULL);
     expressionBody = !Check(p, TT_LBrace);
+    p->patternCond = 0;   /* (a pattern in the body of a lambda belongs to a statement there) */
     if (Check(p, TT_LBrace)) body = ParseBlock(p);
     else {
         int exprLine = Peek(p)->line;
         FcExpr* value = ParseExpression(p);
         body = mkBlock(p, exprLine, L1(p, mkReturn(p, exprLine, value)));
     }
+    p->patternCond = savedPatternCond;
     pPopCleanup(p);
     uses = PopCaptureUses(p);
     lambda = (FcLambdaExpr*)mkLambda(p, line, parms, onTarget, body, true);

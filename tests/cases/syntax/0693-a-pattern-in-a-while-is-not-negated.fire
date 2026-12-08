@@ -1,0 +1,6 @@
+// In a 'while' a pattern binds its variable in the loop body: a negated one would bind it nowhere.
+class Circle { }
+any a = new Circle()
+while (!(a is of Circle g)) { }
+//# modes: Release
+//# name: syntax: a pattern in a 'while' is not negated

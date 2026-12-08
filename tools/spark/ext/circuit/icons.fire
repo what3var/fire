@@ -118,7 +118,7 @@ namespace SparkCircuit {
         public static undefined Draw(UI.Root root, string data, defined int x, defined int y, defined float scale, Brush brush) {
             defined int color = 0xC0C0C0
             if (brush is of SolidBrush) {
-                SolidBrush b = brush!SolidBrush
+                SolidBrush b = brush
                 color = b.Color
             }
             var pen = new Pen(color, 1)

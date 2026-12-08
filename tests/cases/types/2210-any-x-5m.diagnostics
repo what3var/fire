@@ -1,0 +1,3 @@
+warning TC001: Cannot assign a value of type 'any' to 'c' of type 'byte' without a cast - write 'x!byte' where the value certainly is one (or test it: 'if (x is of byte b)') (line 2)
+warning TC001: Cannot assign a value of type 'any' to 'd' of type 'byte' without a cast - write 'x!byte' where the value certainly is one (or test it: 'if (x is of byte b)') (line 4)
+warning TC001: Cannot assign a value of type 'any' to 'i8' of type 'int' without a cast - write 'x!int' where the value certainly is one (or test it: 'if (x is of int i)') (line 5)

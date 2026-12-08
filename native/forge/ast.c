@@ -221,7 +221,7 @@ static void dExpr(FcDumper* d, int ind, const char* label, const FcExpr* e) {
         }
         case EK_IsInExpr: { const FcIsInExpr* x = (const FcIsInExpr*)e; dExpr(d, k, "Operand", x->operand); dStr(d, k, "UnitName", x->unitName); break; }
         case EK_RangeExpr: { const FcRangeExpr* x = (const FcRangeExpr*)e; dExpr(d, k, "From", x->from); dExpr(d, k, "To", x->to); break; }
-        case EK_IsOfExpr: { const FcIsOfExpr* x = (const FcIsOfExpr*)e; dExpr(d, k, "Operand", x->operand); dTypeRef(d, k, "TypeRef", x->typeRef); break; }
+        case EK_IsOfExpr: { const FcIsOfExpr* x = (const FcIsOfExpr*)e; dExpr(d, k, "Operand", x->operand); dTypeRef(d, k, "TypeRef", x->typeRef); if (x->bindName) dStr(d, k, "BindName", x->bindName); break; }
         case EK_IsFromExpr: {
             const FcIsFromExpr* x = (const FcIsFromExpr*)e;
             dExpr(d, k, "Operand", x->operand); dExpr(d, k, "OwnerExpr", x->ownerExpr); dBool(d, k, "Transitive", x->transitive); dStr(d, k, "Place", x->place);

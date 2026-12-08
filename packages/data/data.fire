@@ -1881,7 +1881,7 @@ namespace Data {
         public static List Parts(Expression body) {
             var parts = new List()
             if (body is of NewExpression) {
-                NewExpression n = body!NewExpression
+                NewExpression n = body
                 for (var i = 0; i < n.Arguments.length; i++) { parts.Add(n.Arguments[i]) }
             } else { parts.Add(body) }
             return parts
@@ -2467,7 +2467,7 @@ namespace Data {
         // (the column of a member of the parameter - also at the end of a navigation x.customer.name -, or undefined)
         Data.ColumnMap ColumnOf(Expression e) {
             if (!(e is of MemberExpression)) { return undefined }
-            MemberExpression m = e!MemberExpression
+            MemberExpression m = e
             if (m.Target is of MemberExpression && this.db != undefined) {
                 Data.EntityMap last = this.NavigationEnd(m.Target)
                 if (last == undefined) { return undefined }
@@ -2486,8 +2486,8 @@ namespace Data {
             if (e.Type == "string") { return true }
             var c = this.ColumnOf(e)
             if (c != undefined && c.kind == "string") { return true }
-            if (e is of CapturedExpression) { CapturedExpression x = e!CapturedExpression; return x.Value is of string }
-            if (e is of ConstantExpression) { ConstantExpression x = e!ConstantExpression; return x.Value is of string }
+            if (e is of CapturedExpression) { CapturedExpression x = e; return x.Value is of string }
+            if (e is of ConstantExpression) { ConstantExpression x = e; return x.Value is of string }
             return false
         }
 
@@ -2549,12 +2549,12 @@ namespace Data {
             Expression at = e
             var names = new List()
             while (at is of MemberExpression) {
-                MemberExpression m = at!MemberExpression
+                MemberExpression m = at
                 names.Add(m.Name)
                 at = m.Target
             }
             if (!(at is of ParameterExpression)) { return undefined }
-            ParameterExpression p = at!ParameterExpression
+            ParameterExpression p = at
             int scope = this.ScopeOf(p.Name)
             if (scope < 0) { return undefined }
             Data.EntityMap map = this.scopeMaps[scope]
@@ -2574,12 +2574,12 @@ namespace Data {
             Expression at = e.Target
             var names = new List()
             while (at is of MemberExpression) {
-                MemberExpression m = at!MemberExpression
+                MemberExpression m = at
                 names.Add(m.Name)
                 at = m.Target
             }
             if (!(at is of ParameterExpression)) { return undefined }
-            ParameterExpression p = at!ParameterExpression
+            ParameterExpression p = at
             int scope = this.ScopeOf(p.Name)
             if (scope < 0) { this.Fail(e, "an unknown parameter") }
             Data.EntityMap map = this.scopeMaps[scope]
@@ -2665,20 +2665,20 @@ namespace Data {
         // (one side of a comparison: a captured value or a constant converted for the column on the other side)
         string Side(Expression e, Data.ColumnMap other) {
             if (other != undefined && e is of CapturedExpression) {
-                CapturedExpression c = e!CapturedExpression
+                CapturedExpression c = e
                 if (c.Value == undefined) { return "NULL" }
                 return this.Value(c.Value, other)
             }
             if (other != undefined && e is of ConstantExpression) {
-                ConstantExpression c = e!ConstantExpression
+                ConstantExpression c = e
                 if (c.Value == undefined) { return "NULL" }
                 return this.Value(c.Value, other)
             }
             return this.Sql(e)
         }
         static bool IsNull(Expression e) {
-            if (e is of ConstantExpression) { ConstantExpression c = e!ConstantExpression; return c.Value == undefined }
-            if (e is of CapturedExpression) { CapturedExpression c = e!CapturedExpression; return c.Value == undefined }
+            if (e is of ConstantExpression) { ConstantExpression c = e; return c.Value == undefined }
+            if (e is of CapturedExpression) { CapturedExpression c = e; return c.Value == undefined }
             return false
         }
         public override any VisitConditional(ConditionalExpression e) {

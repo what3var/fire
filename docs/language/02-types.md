@@ -202,7 +202,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 
 | Code | Meaning |
 |---|---|
-| `TC001` | a value does not fit the declared type (assignment, initializer, field); a value whose type is a class or an interface that the declared class or interface is not, does not derive from and does not implement - a downcast without a cast (`Circle c = shape`, write `shape!Circle`) or a type without a relation - is always an error (also as `TC002`, `TC003`; see [Classes and interfaces go up, not down](#classes-and-interfaces-go-up-not-down)) |
+| `TC001` | a value does not fit the declared type (assignment, initializer, field); a value whose type is a class or an interface that the declared class or interface is not, does not derive from and does not implement - a downcast without a cast (`Circle c = shape`, write `shape!Circle`) or a type without a relation - is always an error (also as `TC002`, `TC003`; see [Classes and interfaces go up, not down](#classes-and-interfaces-go-up-not-down)), and so is an array or a generic object whose element type or type argument does not go up (`Circle cs[] = shapes`, `List<Circle> lc = shapeList`); a value of type `any` or `class` into a specific type without a cast (`Circle c = a`, write `a!Circle` - see [`any` needs a cast](#any-needs-a-cast)) |
 | `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter (on a value whose type is known - a class, an interface, a string, an array, ... -, a method or `new C(...)` with a number of arguments that nothing of that name takes, and the call of a lambda whose type is known (`g()` for a `lambda<int>`; default values of a lambda may be left out): always an error - not inside an expression tree) |
 | `TC003` | a return value or a lambda result does not fit |
 | `TC004` | a parameter has no type |
@@ -233,7 +233,8 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC034` | a value that is certainly no string goes into a `string` declaration: it becomes its text (strict mode only, always a warning) |
 | `TC037` | a number, a `char` or a `bool` is passed to a parameter of type `string` - a method, a constructor, an indexer, an operator, a setter, a lambda: it becomes its text (lax and strict mode, always a warning; see [`string` holds a text](#string-holds-a-text)) |
 | `TC039` | `throw x` where the type of `x` is known and is no `Exception` (nor an interface derived from `IException`), a `catch` of such a type, a class that implements `IException` without deriving from `Exception` (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
-| `TC041` | a class implements an interface, but none of its methods of a name takes the parameter types of the interface's method, or its result does not fit the interface's (always an error; see [Interfaces](09-interfaces-and-generics.md#implementing-a-method)) |
+| `TC041` | a class implements an interface, but none of its methods of a name takes the parameter types of the interface's method (or more general classes), or its result does not fit the interface's (always an error; see [Interfaces](09-interfaces-and-generics.md#implementing-a-method)) |
+| `TC042` | the variable of a pattern (`x is of Circle c`) is read where it is not bound - outside the `if`/`while` whose test bound it (always an error; see [`is of` narrows](#is-of-narrows)) |
 
 In **lax** mode (the default) these are warnings; in **strict** mode they are errors - except where the table says "always". The full texts are in
 Errors and warnings (`docs/tools/errors.md`). Choose the mode with `#strict` or `#lax` at the top of a file, the project
@@ -258,9 +259,64 @@ Circle c2 = sh!Circle         // fine: the cast checks it at run time (an Argume
 Rock r = c                    // error TC001: Circle and Rock have nothing to do with each other
 ```
 
-The same holds for an argument (`TC002`), a return value (`TC003`), a field's initializer and an element of an array. `if (x is of Circle)` does not
-change the type of `x`: inside, write `Circle c = x!Circle`. Through `any` (and the type `class`) nothing is checked here: the value is checked when it
-is assigned at run time, as before.
+The same holds for an argument (`TC002`), a return value (`TC003`), a field's initializer and an element of an array. After a test, no cast is needed:
+`if (x is of Circle)` narrows `x` (see [`is of` narrows](#is-of-narrows)).
+
+Arrays and the type arguments of generic types go up too, element by element: a `Circle[]` goes into a `Shape[]`, a `List<Circle>` into a
+`List<Shape>`. Down or sideways is an error in both modes - and there is no cast for it, because an array and a list keep their element type at run
+time: make a new one and copy the elements.
+
+```
+Circle circles[] = [new Circle()]
+Shape shapes[] = circles      // fine: up
+Circle back[] = shapes        // error TC001: an array of 'Shape' is no array of 'Circle'
+shapes[0] = new Shape()       // ArgumentException at run time: the array is still an array of Circle
+List<Shape> ls = new List<Circle>()   // fine; ls.Add(new Shape()) is an ArgumentException
+```
+
+### `any` needs a cast
+
+A value whose type is `any` (declared so) or `class` goes into a class, an interface, an enum, `int`, `float`, `bool`, `char` or `word` only with a cast
+or after a test - otherwise a warning in lax mode, an error in strict mode:
+
+```
+any a = new Circle()
+Circle c = a                  // warning TC001 (strict: error) - write 'a!Circle'
+Circle c2 = a!Circle          // fine: checked at run time
+if (a is of Circle c3) { print(c3.radius) }   // fine: a pattern (see below)
+print(a.radius)               // fine: calls and member reads on any stay dynamic
+```
+
+The value is still checked at run time where it is assigned. A `string`, an array, a lambda and `any` take an `any` without a cast. Mind that `!int`,
+`!float` and `!char` convert (`2.6!int` is 3) while `!Circle`, `!string` and `!bool` only check.
+
+### `is of` narrows
+
+Where `x is of T` succeeded, a local variable or parameter `x` has the type `T` - no cast needed. That is the `then` of an `if`, the body of a `while`,
+the rest of an `&&`, the `else` of a negated test and, when the `then` of a negated test leaves (`return`, `break`, `continue`, `throw`), the rest of
+the block:
+
+```
+static string Describe(IShape s) {
+    if (!(s is of Circle)) { return "other" }
+    Circle c = s              // fine: s is a Circle here
+    return "circle " + c.radius
+}
+```
+
+An assignment to `x` ends it from that statement on (in a loop that assigns it, for the whole loop). Fields (`this.shape`), elements and calls are not
+narrowed - each read may give another value; neither is `x` inside a lambda written there. For them, a **pattern** names the value: `x is of T name`
+tests and, where the test succeeded, declares `name` of type `T` holding it - the operand is evaluated once:
+
+```
+if (this.shape is of Circle c) { print(c.radius) }
+if (!(a is of Circle c)) return
+print(c.radius)               // c is bound after an 'if' that leaves when the test fails
+while (i < items.Count && items[i] is of Circle c) { print(c.radius); i++ }
+```
+
+A pattern stands only in the condition of an `if` or a `while`, alone, in an `&&` chain or negated in an `if` (`E3000` elsewhere); reading its variable
+where it is not bound is `TC042`.
 
 A method in strict mode needs its types:
 
