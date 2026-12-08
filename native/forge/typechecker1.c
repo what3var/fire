@@ -41,6 +41,7 @@
 #define TC_MethodRefCode "TC038"
 #define TC_ThrowCode "TC039"
 #define TC_ImplementationCode "TC041"
+#define TC_PatternVarCode "TC042"
 #define TC_ReadonlyWriteCode "E4052"
 
 static bool fcBufferMethodsHas(const char* name) {
@@ -134,7 +135,14 @@ typedef struct FcTC {
     FcDict* tlBlockInner;         /* TC036: the statements of a block -> FcTLInner* (the names declared in it) */
     FcList* tlProgramTop;         /* TC036: the statements of the top level of the program being walked */
     const FcST* memberReceiver;   /* TC037: the type of the target of the last member InferMember saw (its class for a static one) */
+    /* flow narrowing (SPEC 5.1): the types `x is of T` proved for local variables where the test succeeded, and the variables of patterns */
+    FcList* narrows;              /* FcTcNarrow*, innermost last */
+    FcDict* bodyAssigned;         /* the names assigned in the body of a method or a lambda: a global variable of them is never narrowed */
+    FcDict* refMethods;           /* the names of the methods with a 'ref' parameter: a name passed to one may be assigned */
 } FcTC;
+/* name in scope (the dictionary of scopes it was declared in) is of type; off: an assignment ended it; unbound: the variable of a pattern outside the
+ * place where its test succeeded */
+typedef struct FcTcNarrow { const char* name; FcDict* scope; const FcST* type; bool off; bool unbound; bool pattern; } FcTcNarrow;
 static const FcKeptAt fcNoKept = { NULL, NULL, NULL };
 
 #define TC_ (t->c)
@@ -239,8 +247,54 @@ static bool IsProgramClassOrInterface(FcTC* t, const char* name) { return name !
  * it is, derives from, implements or extends - in lax mode too (the code of the place: TC001, TC002, TC003). A downcast (an interface or a base class
  * into a class that implements or derives from it) needs a cast (`x!Circle`); a class or an interface without a relation is no assignment at all.
  * 'any' and 'class' stay dynamic. true: reported. */
+/* the relation of two classes or interfaces of the program as the elements of arrays or type arguments: 0 the same or upwards (or not known), 1 a
+ * downcast, 2 none */
+static int ElementRelation(FcTC* t, const FcST* have, const FcST* want) {
+    if (have == NULL || want == NULL || have->kind != STK_Class || want->kind != STK_Class || streq0(have->cls, want->cls)) return 0;
+    if (!IsProgramClassOrInterface(t, have->cls) || !IsProgramClassOrInterface(t, want->cls) || DerivesFrom(t, have->cls, want->cls)) return 0;
+    return DerivesFrom(t, want->cls, have->cls) ? 1 : 2;
+}
+static const char* ElementRelationText(FcTC* t, const FcST* have, const FcST* want, int relation) {
+    if (relation == 1)
+        return TF(t, "a downcast: '%s' %s '%s'", PlainName(t, want->cls), !IsInterface(t, have->cls) ? "derives from" : IsInterface(t, want->cls) ? "extends" : "implements", PlainName(t, have->cls));
+    return TF(t, "'%s' %s '%s'", PlainName(t, have->cls), !IsInterface(t, want->cls) ? "does not derive from" : IsInterface(t, have->cls) ? "does not extend" : "does not implement",
+        PlainName(t, want->cls));
+}
+/* Arrays of classes and type arguments go up as classes do (SPEC 5.1): `Shape[] s = circles` and `List<Shape> l = circleList` are fine, the other
+ * directions - a downcast of the elements (`Circle[] c = shapes`, `List<Circle> = List<Shape>`) or element types without a relation - are errors in
+ * both modes. There is no cast of an array or of a type argument: the element type of an array and the type arguments of an object stay what they
+ * were made with at run time. true: reported. */
+static bool CheckElementAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code) {
+    const FcST* have = value;
+    const FcST* want = target;
+    int relation, depth = 0, i;
+    while (have->kind == STK_Array && want->kind == STK_Array && have->element && want->element) { have = have->element; want = want->element; depth++; }
+    if (depth > 0) {
+        if ((relation = ElementRelation(t, have, want)) == 0) return false;
+        ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' (%s): an array of '%s' is no array of '%s' - the element type of an array stays at run time; make a '%s' and copy the elements%s",
+            S_(t, value), what, S_(t, target), ElementRelationText(t, have, want, relation), S_(t, value->element), S_(t, target->element), S_(t, target),
+            relation == 1 && depth == 1 ? TF(t, " with 'x!%s'", PlainName(t, want->cls)) : ""), line);
+        return true;
+    }
+    if (value->kind == STK_Class && target->kind == STK_Class && value->args && target->args && IsProgramClassOrInterface(t, value->cls) && IsProgramClassOrInterface(t, target->cls)
+        && (streq0(value->cls, target->cls) || DerivesFrom(t, value->cls, target->cls))) {
+        const FcST* view = streq0(value->cls, target->cls) ? value : AsBase(t, value, target->cls);
+        if (view == NULL || view->args == NULL) return false;
+        for (i = 0; i < view->args->count && i < target->args->count; i++) {
+            const FcST* a = (const FcST*)view->args->items[i];
+            const FcST* b = (const FcST*)target->args->items[i];
+            if ((relation = ElementRelation(t, a, b)) == 0) continue;
+            ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': its type argument '%s' is no '%s' (%s) - the type arguments of an object stay at run time; make a '%s' and copy the elements%s",
+                S_(t, value), what, S_(t, target), S_(t, a), S_(t, b), ElementRelationText(t, a, b, relation), S_(t, target),
+                relation == 1 ? TF(t, " with 'x!%s'", PlainName(t, b->cls)) : ""), line);
+            return true;
+        }
+    }
+    return false;
+}
 static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     const char* name;
+    if (CheckElementAssignable(t, value, target, line, what, code)) return true;
     if (value->kind != STK_Class || target->kind != STK_Class || streq0(value->cls, target->cls)) return false;
     if (!IsProgramClassOrInterface(t, value->cls) || !IsProgramClassOrInterface(t, target->cls) || DerivesFrom(t, value->cls, target->cls)) return false;
     if (DerivesFrom(t, target->cls, value->cls)) {
@@ -253,6 +307,43 @@ static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target,
         ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s': '%s' %s '%s'%s", S_(t, value), what, S_(t, target), PlainName(t, value->cls),
             !IsInterface(t, target->cls) ? "does not derive from" : IsInterface(t, value->cls) ? "does not extend" : "does not implement", PlainName(t, target->cls),
             CastPossible(t, value->cls, target->cls) ? TF(t, " - write '%s!%s' where the object certainly is one", name, PlainName(t, target->cls)) : ""), line);
+    }
+    return true;
+}
+
+/* SPEC 5.1 "A value of type any goes into a type with a cast": a value whose static type is declared 'any' (a variable, a parameter, a field, a
+ * property, a method's result, an element of 'any[]' or of 'List<any>') or 'class' goes into a declaration of a class, an interface, an enum, an int,
+ * a float, a bool, a char or a word only with a cast (`a!Circle`, `a!int`) - TC001/TC002/TC003, a warning in lax mode and an error in strict mode. A
+ * value whose type the checker does not know (untyped, a native, the element of a raw `List`, a member of 'any') stays unchecked, as before; members
+ * of 'any' are still looked up at run time. A string, an array and a lambda are not asked for (no cast makes them: `a!string` does not convert, an
+ * array or a lambda has no cast). true: reported. */
+static bool CastWanted(FcTC* t, const FcST* target) {
+    switch (target->kind) {
+        case STK_Class: return target->cls != NULL;
+        case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_Word: case STK_Enum: return true;
+        default: return false;
+    }
+}
+static const char* CastText(FcTC* t, const FcST* target) {
+    if (target->kind == STK_Class || target->kind == STK_Enum) return PlainName(t, target->cls);
+    if (target->kind == STK_Int && target->raw) return "byte";
+    return fcSKindLower[target->kind];
+}
+static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
+    const char* name;
+    const char* cast;
+    if (!((value->kind == STK_Dynamic && value->declaredAny && value->typeParam == NULL) || (value->kind == STK_Object && target->kind == STK_Class))) return false;
+    if (!CastWanted(t, target)) return false;
+    name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
+    cast = CastText(t, target);
+    {
+        /* (the name the pattern of the hint binds: the first letter of the type, another one than the value's) */
+        const char* last = strrchr(cast, '.');
+        char bound[3] = { 0, 0, 0 };
+        bound[0] = (char)tolower((unsigned char)(last ? last[1] : cast[0]));
+        if (streq0(bound, name)) bound[1] = '2';
+        Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
+            S_(t, value), what, S_(t, target), name, cast, name, cast, bound), line);
     }
     return true;
 }
@@ -275,6 +366,7 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (value->kind == STK_Undefined && target->nul == NUL_Defined) return;
     if (value->kind == STK_Class && streq0(value->cls, "LambdaExpression") && target->kind == STK_Lambda && valueExpr != NULL) { fcSetAdd(t->rr->treeToCompiled, valueExpr); return; }
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
+    CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
     if (!Assignable(t, value, target)) { Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)

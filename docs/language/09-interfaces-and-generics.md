@@ -81,7 +81,9 @@ What "the type" means (the same comparison as for `override`, [Classes](08-class
   arguments are put in: `class IntBox : IBox<int>` implements `undefined Put(T value)` with `Put(int value)`.
 - A parameter of the class's method with `any`, without a type or of a type parameter takes everything, so it implements any parameter. An interface's
   `any` (or a parameter without a type) wants `any` in the class: `Handle(int x)` and `Handle(string x)` together are no `Handle(any x)`.
-- A more general class does not count: `Take(Circle c)` is no `Take(IShape s)`, and neither is `Take(Shape s)` for it - the types are the same.
+- A more general class counts (contravariance): `Take(Shape s)` implements the interface's `Take(Circle c)` when `Circle` derives from `Shape` - directly
+  or through a chain of bases - or `Shape` is an interface `Circle` implements: every `Circle` the interface passes is a `Shape`. A class that only
+  shares a base with the interface's (`Take(Rock r)` with `Rock : Shape`) or a more specific one (`Take(Circle c)` for `Take(IShape s)`) does not.
 - The result of the class's method is the interface's result type or one that fits it: a class derived from it (`Circle Make()` for `IShape Make()`),
   a number into a float, ... For an interface's `undefined` or `any` any result fits.
 - The method may be inherited from a base class. More methods of the name (other parameter types, other numbers of parameters) may stand next to it.

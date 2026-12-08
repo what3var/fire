@@ -74,12 +74,22 @@ run time); `any` and reflection are checked at run time. A method, property or o
 `override` on one that replaces nothing (nothing of that name and parameters in the base classes) is `TC015` (an error in lax mode too; SPEC 5.1). A member of an interface is public (a class implements it with a public method or property, `E4063`), so a call
 through a value of an interface type has nothing to report. A class that implements an interface has, per method of it, a method of the name and number of
 parameters whose parameter types are the interface's - by fully qualified name for classes, interfaces and enums, by kind for numbers (not by unit), by element
-for arrays, with the interface's type arguments put in - or `any`/untyped/a type parameter in the class; an interface's `any` wants `any`, and the result fits the
-interface's: otherwise `TC041`, an error in lax mode too (since December 2026; typechecker2.c CheckImplementations, SPEC 8.5). Classes and interfaces are assigned
+for arrays, with the interface's type arguments put in - or `any`/untyped/a type parameter in the class, or a class or an interface the interface's class derives from or implements (contravariance: `Take(Shape)`
+implements `Take(Circle)`, through a chain of bases too; a class that only shares a base does not); an interface's `any` wants `any`, and the result fits the
+interface's (covariance): otherwise `TC041`, an error in lax mode too (since December 2026; typechecker2.c CheckImplementations, SPEC 8.5). Classes and interfaces are assigned
 only upwards (since December 2026, errors in lax mode too, with the code of the place - `TC001`/`TC002`/`TC003`): a value whose static type is a class or an
 interface goes only into its class or interface, a base class or an interface it implements or extends; a downcast (`Circle c = shape`) needs the cast
-`shape!Circle`, and types without a relation are refused (typechecker1.c CheckClassAssignable, SPEC 5.1). Only classes and interfaces the checker knows count;
-`any` and `class` stay dynamic. DerivesFrom resolves the bases where the class is declared (`Shape` in namespace UI is UI.Shape, also next to a global Shape),
+`shape!Circle`, and types without a relation are refused (typechecker1.c CheckClassAssignable, SPEC 5.1). Only classes and interfaces the checker knows count.
+Arrays of classes and the type arguments of generic types follow the rule element by element (typechecker1.c CheckElementAssignable): `Circle[]` into `Shape[]`
+and `List<Circle>` into `List<Shape>` go (the run time checks what is stored through them), a downcast (`Circle[]` from `Shape[]`, `List<Circle>` from
+`List<Shape>`) and unrelated element types are errors in lax mode too - there is no cast for them, the element type stays at run time. A value of a declared
+`any` or of the type `class` into a class, an interface, an enum, `int`, `float`, `bool`, `char` or `word` needs a cast (`a!Circle`) or a test that narrows
+it: a warning in lax mode, an error in strict mode (typechecker1.c CheckDynamicAssignable; a string, an array, a lambda and untyped values that are no declared
+`any` are not reported). **Flow narrowing** (typechecker2.c, "flow narrowing"): where `x is of T` succeeded (the `then` of an `if`, a `while` body, the
+rest of an `&&`, the `else` of a negated test, after an `if` that leaves when the test fails, a conditional expression) a local variable or parameter `x`
+has the static type `T` until a statement assigns it; a pattern `x is of T y` declares `y` there (the parser lowers it to `x is of T && ((y = x!T) is alive)`
+with `T y` declared before the `if`/`while`, so the walkers and backends see nothing new; reading `y` where it is not bound is `TC042`). Fields, elements,
+calls, globals a method or a lambda assigns, and the code of lambdas and methods inside the region are not narrowed. DerivesFrom resolves the bases where the class is declared (`Shape` in namespace UI is UI.Shape, also next to a global Shape),
 and a class whose bases are interfaces only derives from no other class. A property of an interface has its declared type and unit through a value of the interface; writing
 one the interface declares without `set` (or reading one without `get`) is `TC016` (an error in lax mode too). An interface that extends others (`interface
 IConnection : IO.IStream`) is assignable to each of them without a cast, and its members include theirs (SPEC 8.5).

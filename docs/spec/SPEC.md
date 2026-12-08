@@ -459,7 +459,7 @@ the copy) - belongs to the owner of the root copy. This way every copy is destro
 **Type checking.** A conflict between two *known* types - assigning a string to an `int`, an argument that does not fit a typed parameter - is reported by the type checker ([Gradual typing](TYPES.md)): a warning in
 `lax` mode (the default), an error in `strict` mode (`--types strict`, the project setting `typeChecking`, `#strict` / `#lax` at the top of a file). `int` goes to `float` implicitly, everything goes to
 `string`, `undefined` goes to everything, an object goes to the class it derives from. The type of a variable never changes. `var x = expr` has the type of its initializer (a value, a variable, a
-return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). Untyped values are `dynamic` and never reported.
+return value, `undefined!Type`); `var x` without an initializer is an error (declare it with a type: `int x`). Untyped values are `dynamic` and never reported; a value declared `any` (or of type `class`) into a specific type wants a cast or an `is of` test (5.1).
 
 **`any`** is the type that accepts every value (also in strict mode); use it where every type is really allowed - everywhere else a declaration says what it holds. **`class`** holds object
 instances only (not an `int`, a `string`, an array or a lambda); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `lambda<int> onTick`,
@@ -870,10 +870,36 @@ supported.
   *downcast* - an interface into a class that implements it, a base class into a class derived from it, an interface into one that extends it
   (`IShape s = ...; Circle c = s`) - needs the cast `s!Circle` (checked at run time: an `ArgumentException` for an object of another class); a class
   or an interface without such a relation in either direction (`Rock r = circle`) is no assignment at all. The code is the one of the place
-  (`TC001`, `TC002` for an argument, `TC003` for a return value). `if (x is of Circle)` does not narrow the type of `x`: inside, write `x!Circle`.
-  Only the classes and interfaces the type checker knows count (a class with a base it does not know may derive from anything); `any` and the type
-  `class` stay dynamic - their value is checked where it is assigned, at run time. Type arguments are compared as before (`List<Dog>` into
-  `List<Animal>` is the `TC001` of the mode).
+  (`TC001`, `TC002` for an argument, `TC003` for a return value). Where a test proved it, no cast is needed: `if (x is of Circle)` narrows `x`
+  (**is of narrows**, below). Only the classes and interfaces the type checker knows count (a class with a base it does not know may derive from
+  anything).
+- **Arrays and type arguments of classes follow the same rule** (since December 2026, an error in lax mode too, the code of the place): an array
+  of a class goes into an array of the same class or of a base class or interface of it (`Shape shapes[] = circles`), a generic type's object into
+  the same generic type with the same type arguments or with type arguments its own go up into (`List<Shape> ls = circleList`, `Box<Shape> b =
+  circleBox`) - element by element, arrays of arrays too. A downcast (`Circle cs[] = shapes`, `List<Circle> lc = shapeList`) and types without a
+  relation (`Rock rs[] = circles`) are refused: the element type of an array and the type arguments of an object stay at run time, so no cast
+  could help (there is no cast to `Circle[]` or `List<Circle>`) - make a new array or list and copy the elements (with `x!Circle`). Up is
+  allowed because the run time checks what is stored through the wider view: `shapes[0] = new Shape()` into the array of `Circle` above throws
+  the `ArgumentException` "An element of an array of Circle must be a Circle (or undefined), not Shape.", `ls.Add(new Shape())` into the
+  `List<Circle>` "Parameter 'value' is a T (Circle), not Shape.", a field of type `T` "Field 'v' is a T (Circle), not Shape." - in the VM and
+  natively. Numbers, strings and the other element types are compared as before.
+- **`any` and `class` need a cast into a specific type:** a value whose static type is a declared `any` (a variable, a parameter, a field, a
+  result declared `any`, and a `var` initialized from one) or the type `class` goes into a class, an interface, an enum, `int`, `float`, `bool`,
+  `char` or `word` only with a cast (`a!Circle`, `a!int`) or where a test narrowed it (`if (a is of Circle c)`): otherwise a warning in lax mode
+  and an error in strict mode (`TC001`/`TC002`/`TC003`, the code of the place), at every place a value is assigned. The value is still checked
+  where it is assigned, at run time, as before. Method calls and member reads on `any` stay dynamic (`a.radius`); a value without a type that is
+  no declared `any` (an element of a raw `List`, the result of a native without a declared type) is not reported; a `string`, an array, a lambda
+  and `any` itself take an `any` as before (`!string` would be no conversion). Note: `!int`, `!float` and `!char` convert (`2.6!int` is 3),
+  `!Circle`, `!string`, `!bool` only check.
+- **`is of` narrows** (since December 2026): where `x is of T` succeeded, the static type of the local variable or parameter `x` is `T` - `T` a
+  class or an interface `x`'s type is a base of (or `x` is `any`, `class` or a type parameter), an enum, `int`, `float`, `bool`, `char`, `string`
+  or `word`. That is: the `then` of an `if`, the body of a `while`, the right side of `&&` and the rest of an `&&` chain in a condition, the
+  `else` of a negated test (`if (!(x is of T))`) or of a `||` chain of negated tests, the statements after an `if` whose `then` leaves (`return`,
+  `break`, `continue`, `throw`) when its test fails, and the true branch of a conditional expression (`x is of Circle ? x.radius : 0`). An
+  assignment to `x` (`x = ...`, `x++`, passing it to a `ref` parameter) ends the narrowing from that statement on; in a loop body that assigns it,
+  for the whole loop. Not narrowed: fields and properties (`this.shape`, `p.element`), elements and calls (each read may give another value), a
+  global variable that a method or a lambda assigns, and the code of a lambda or a method around which the test stood (it may run later). The
+  narrowing changes no run-time behavior; only the checks of the type checker see it.
 
 ### 5.1.1 Access: `public`, `private`, `protected`
 
@@ -1517,6 +1543,16 @@ The range `a..b` (section 1.1) is an array of the `int`s from `a` to `b` inclusi
 ## 6. Test operators: `is in`, `is of`, `is from`, `is alive`
 
 - **`value is in unit`** → `bool`. Checks whether `value` (int/float/undefined) carries a unit that is dimensionally compatible with `unit` (see 3.4), regardless of prefix/scaling factor. Example: `5mm is in m` → `true`, `5mm is in kg` → `false`.
+- **Pattern `value is of Type name`** (since December 2026): the test of `is of`, and where it succeeded `name` is a new local variable of type
+  `Type` holding the value - `if (shape is of Circle c) { print(c.radius) }`. The operand is evaluated once (a call, a field, an element are
+  fine: `if (this.transport is of HttpTransport h)`). It stands only in the condition of an `if` or a `while`, as a test that decides it: alone,
+  in an `&&` chain, or negated (`!(x is of T y)`) in an `if` - not under `||`, not negated in a `while`, not in a `for`, an initializer, an
+  argument or a lambda (`E3000`). `Type` is a class, an interface, an enum or a value type (`int`, `float`, `string`, ...), not `any`, `class`,
+  `undefined` or `lambda`; the name is on the same line. The variable is bound - like C#'s definite assignment - where the test succeeded: the
+  `then` of the `if`, the body of the `while`, the rest of an `&&` chain, the `else` of a negated test, and after an `if` without `else` whose
+  `then` leaves when the negated test fails (`if (!(a is of Circle c)) return` - then `c` is a local of the rest of the block). Its scope is the
+  `if` or the `while` otherwise; reading it where it is not bound is `TC042` (an error in lax mode too). An `int`/`float` pattern takes the number
+  without its unit; `x is of int n` is true only for an int (a float is no int).
 - **`value is of Type`** → `bool`. Checks type membership **recursively**: for base types a simple kind comparison; for `class` instances the inheritance chain is searched upwards (the instance itself or one of its parent classes matches `Type`). Example: `a is of float`. An **interface** is also allowed as a type (`value is of IEnumerable`): true if the class (or a base class) names it in `class X : IFoo`; **arrays and buffers** satisfy `IEnumerable`.
   A **destroyed object** (2.3, 2.5) has no class any more: `x is of Dog` (a class, an interface or an enum), `x!Dog` and `throw x` throw the `DestroyedException`,
   in the VM and natively; the kind tests (`x is of class`, `is of int`, ...) only look at the value and stay answerable (`is of class` is `true`).
@@ -2392,9 +2428,13 @@ class List : IEnumerable {
   `word`; the unit is not compared), by the element type for an array, with the interface's type arguments put in (`Put(int value)` for
   `undefined Put(T value)` of `IBox<int>`); or a parameter of `any`, without a type or of a type parameter in the class, which takes everything. An
   interface's `any` (or a parameter without a type) wants one of those in the class: `Handle(int)` and `Handle(string)` together implement no
-  `Handle(any x)` (a float through the interface would find no method at run time), and a more general class type does not count either. The
+  `Handle(any x)` (a float through the interface would find no method at run time), and no class type counts either. The
   result of the method fits the interface's (a class derived from it, an int for a float; anything for an interface's `undefined` or `any`). Without
-  such a method the class is the compile error `TC041` (since December 2026, in lax mode too); more methods of the name with more specific types may
+  such a method the class is the compile error `TC041` (since December 2026, in lax mode too). A parameter may also be **more general** than the
+  interface's (contravariance): a class or an interface the interface's class derives from or implements - directly or through a chain of bases
+  (`Take(Circle)` of the interface, `Take(Shape)` in the class, `Circle : Round`, `Round : Shape`); a class that only shares a base with it
+  (`Take(Rock)`, `Rock : Shape`) or a more specific one does not implement it. The result goes the other way (a class derived from the
+  interface's result type, covariance). More methods of the name with more specific types may
   stand next to it. (Properties: `E4066`, above.)
 - **Which overload a call through an interface runs (current behaviour):** `h.Handle(x)` with `IHandler h` is a call of the name on the object, and
   among the overloads of its class the values choose at run time, as for a call on the class (5.4.3) - with `Handle(any x)` and `Handle(int x)`,

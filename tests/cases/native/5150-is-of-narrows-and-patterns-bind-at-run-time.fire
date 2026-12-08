@@ -1,0 +1,86 @@
+// `x is of T` narrows a local or a parameter where the test succeeded, and a pattern `x is of T y` binds 'y' there (SPEC 5.1, 6): in the
+// 'then' of an 'if', the rest of an `&&`, the 'else' of a negated test, after an 'if' that leaves when a negated test fails, the body of a
+// 'while', a conditional expression. The operand of a pattern is evaluated once (a call, a field, an element); an int pattern takes an int
+// only; a pattern variable stays bound for the rest of the block when the negated 'if' leaves.
+interface IShape { float Area() }
+class Shape { public string name = "shape" }
+class Circle : Shape, IShape { public float radius = 2.0; construct(float r) { this.radius = r } public float Area() { return 3.0 * this.radius * this.radius } }
+class Rock : Shape { construct() { this.name = "rock" } }
+enum Color { Red, Green }
+class Holder { public any item; public int reads = 0; public any Next() { this.reads++; return this.item } }
+class K {
+    public static string Describe(IShape s) {
+        if (s is of Circle) {
+            Circle c = s
+            return "circle " + c.radius
+        }
+        return "other"
+    }
+    public static string First(any a) {
+        if (!(a is of Circle c)) return "no circle"
+        return "circle " + c.radius
+    }
+    public static string Either(Shape s) {
+        if (!(s is of Circle c)) { return "not round: " + s.name } else { return "round " + c.radius }
+    }
+    public static int Twice(any a) {
+        if (a is of int n) return n * 2
+        return -1
+    }
+    public static string Name(Shape s) {
+        if (s is of Circle c && c.radius > 1.0) return "big " + c.name
+        else if (s is of Rock r) return "rock " + r.name
+        return "small"
+    }
+    public static string Paint(any a) {
+        if (a is of Color col && col == Color.Green) return "green"
+        if (a is of string text) return "text " + text.Length
+        if (a is of float f) return "float " + f
+        return "?"
+    }
+    public static string Reassigned(Shape s) {
+        if (s is of Circle) {
+            float before = s.radius
+            s = new Rock()
+            return before + " then " + s.name
+        }
+        return "-"
+    }
+}
+print(K.Describe(new Circle(2.0)))
+print(K.First(new Circle(3.0)))
+print(K.First(5))
+print(K.Either(new Rock()))
+print(K.Either(new Circle(4.0)))
+print(K.Twice(21))
+print(K.Twice(2.5))
+print(K.Twice("x"))
+print(K.Name(new Circle(2.0)))
+print(K.Name(new Circle(0.5)))
+print(K.Name(new Rock()))
+print(K.Paint(Color.Green))
+print(K.Paint("abc"))
+print(K.Paint(1.5))
+print(K.Paint(undefined))
+print(K.Reassigned(new Circle(1.5)))
+List<any> items = new List<any>()
+items.Add(new Circle(1.0))
+items.Add(new Circle(2.0))
+items.Add(new Rock())
+items.Add(new Circle(3.0))
+int i = 0
+while (i < items.Count && items[i] is of Circle c) {
+    print("item " + c.radius)
+    i++
+}
+any v = new Circle(5.0)
+string t = v is of Circle ? "r=" + v.radius : "none"
+print(t)
+var h = new Holder()
+h.item = new Circle(6.0)
+if (h.Next() is of Circle hc) { print("next " + hc.radius + " after " + h.reads + " read") }
+if (h.item is of Circle fc) { print("field " + fc.radius) }
+Shape shapes[] = [new Rock(), new Circle(7.0)]
+if (shapes[1] is of Circle ec) { print("element " + ec.radius) }
+if (shapes[0] is of Circle no) { print("wrong") } else { print("element 0 is no circle") }
+//# name: is of narrows and a pattern binds its variable where the test succeeded (VM and native)

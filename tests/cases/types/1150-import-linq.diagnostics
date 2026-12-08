@@ -1,2 +1,3 @@
 warning TC001: Cannot assign a value of type 'string' to 'w1' of type 'bool' (line 6)
 warning TC001: Cannot assign a value of type 'float' to 'w2' of type 'bool' (line 7)
+warning TC002: Cannot assign a value of type 'any' to parameter 'source' of 'From' of type 'IEnumerable<any>' without a cast - write 'raw!IEnumerable' where the value certainly is one (or test it: 'if (raw is of IEnumerable i)') (line 11)

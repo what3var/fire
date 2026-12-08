@@ -1,0 +1,1 @@
+0692-a-pattern-does-not-stand-under-or.fire(5): error E3000: The pattern variable 'e' is bound only by a test that decides the condition: alone, joined with '&&', or negated with '!' (then the 'if' binds it in 'else', or after the 'if' when it leaves)

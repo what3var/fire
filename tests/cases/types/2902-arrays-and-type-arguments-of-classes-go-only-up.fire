@@ -1,0 +1,26 @@
+// An array of classes and a generic type's type arguments follow the rule of the classes (SPEC 5.1): an array of 'Shape' into an array of
+// 'Circle' (a downcast) or of 'Rock' (no relation) is an error in lax mode too - the element type of an array stays at run time, so a cast
+// cannot help: make a new array and copy the elements. The same for 'List<Shape>' into 'List<Circle>' and 'Box<Shape>' into 'Box<Circle>'.
+// Up is allowed ('Circle[]' into 'Shape[]', 'List<Circle>' into 'List<Shape>'): the run time keeps the element type and checks what is stored.
+class Shape { }
+class Circle : Shape { }
+class Rock { }
+class Box<T> { public T v }
+class K {
+    public static undefined Take(Circle cs[]) { }
+    public static List<Circle> Give(List<Shape> ls) { return ls }
+}
+Shape shapes[] = [new Circle()]
+Circle circles[] = shapes
+Rock rocks[] = circles
+K.Take(shapes)
+List<Shape> ls = new List<Shape>()
+List<Circle> lc = ls
+List<Rock> lr = new List<Circle>()
+Box<Circle> bc = new Box<Shape>()
+Circle grid[][] = new Shape[1][1]
+Shape up[] = new Circle[1]
+List<Shape> upList = new List<Circle>()
+Box<Shape> upBox = new Box<Circle>()
+//# modes: Release
+//# name: types: arrays and type arguments of classes go only up, also in lax mode

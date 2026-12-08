@@ -82,14 +82,16 @@ typedef struct { FcExpr h; FcExpr* operand; const char* targetUnitName; bool rel
 typedef struct { FcExpr h; FcExpr* operand; int targetTypeKeyword; int width; bool isUnsigned; FcTypeRef* targetClass; } FcTypeCoerceExpr;   /* keyword: a FcTokenType, -1 null */
 typedef struct { FcExpr h; FcExpr* operand; const char* unitName; } FcIsInExpr;
 typedef struct { FcExpr h; FcExpr* from; FcExpr* to; } FcRangeExpr;
-typedef struct { FcExpr h; FcExpr* operand; FcTypeRef* typeRef; } FcIsOfExpr;
+/* bindName: the pattern `x is of T y` (SPEC 6) - the variable it binds where the test succeeded; the parser declares it before the statement and
+ * assigns it in the condition (`x is of T && ((y = x!T) is alive)`), the type checker knows where it is bound */
+typedef struct { FcExpr h; FcExpr* operand; FcTypeRef* typeRef; const char* bindName; } FcIsOfExpr;
 typedef struct { FcExpr h; FcExpr* operand; FcExpr* ownerExpr; bool transitive; const char* place; } FcIsFromExpr;
 typedef struct { FcExpr h; FcExpr* inner; FcList* limits; } FcUntilExpr;
 typedef struct { FcExpr h; FcExpr* lambda; FcList* args; } FcAwaitOnExpr;
 typedef struct { FcExpr h; FcExpr* callee; FcList* args; FcList* typeArgs; FcList* argNames; bool awaited; bool dedicated; } FcCallExpr;
 typedef struct { FcExpr h; FcExpr* target; const char* name; } FcMemberExpr;
 typedef struct { FcExpr h; FcExpr* target; FcExpr* index; } FcIndexExpr;
-typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; } FcAssignExpr;   /* parenthesized: Parser.ParenthesizedAssignments */
+typedef struct { FcExpr h; FcExpr* target; FcExpr* value; bool replace; bool parenthesized; bool pattern; } FcAssignExpr;   /* parenthesized: Parser.ParenthesizedAssignments; pattern: the binding of a pattern (`x is of T y`) */
 typedef struct FcWithSet { int line; const char* name; FcExpr* value; } FcWithSet;
 typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null */
 typedef struct { FcExpr h; FcExpr* target; bool isIncrement; bool isPrefix; } FcIncDecExpr;
@@ -119,7 +121,7 @@ typedef struct { FcStmt h; bool strict; } FcTypeCheckDirective;
 typedef struct { FcStmt h; FcExpr* value; } FcTimeoutDirective, FcEndWaitDirective;
 typedef struct FcEnumMember { const char* name; FcExpr* valueExpr; } FcEnumMember;
 typedef struct { FcStmt h; const char* name; FcList* members; bool isFlags; } FcEnumDecl;
-typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; } FcVarDeclStmt;   /* switchValues: Parser.Switches */
+typedef struct { FcStmt h; const char* name; FcTypeRef* type; FcList* arrayRanks; FcExpr* initializer; bool isReadonly; FcList* switchValues; bool isPattern; } FcVarDeclStmt;   /* switchValues: Parser.Switches; isPattern: the variable of a pattern `x is of T y` (bound only where the test succeeded) */
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* then; FcStmt* otherwise; } FcIfStmt;
 typedef struct { FcStmt h; FcExpr* condition; FcStmt* body; } FcWhileStmt;
 typedef struct { FcStmt h; FcStmt* body; FcExpr* condition; } FcDoWhileStmt;

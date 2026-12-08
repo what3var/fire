@@ -1,0 +1,37 @@
+// A value whose static type is 'any' (declared so) or 'class' goes into a specific type only with a cast (`a!Circle`) or after a test that
+// narrows it (`if (a is of Circle)`, `if (a is of Circle c)`): in lax mode a warning, wherever a value is assigned - a variable's initializer,
+// an assignment, an argument, a return value, a field, an element. What the value holds is still checked at run time. Calls and member
+// reads on 'any' stay dynamic, an untyped value (a raw List's element) is no 'any', and a string, an array or a lambda takes 'any' as before.
+class Shape { public string name = "shape" }
+class Circle : Shape { public float radius = 2.0 }
+class K {
+    public Circle kept
+    public static undefined Take(Circle c) { print("took " + c.radius) }
+    public static Circle Give(any a) { return a }
+    public static Circle FromObject(class o) { return o }
+    public static Circle Cast(any a) { return a!Circle }
+}
+any a = new Circle()
+Circle c = a
+c = a
+K.Take(a)
+var k = new K()
+k.kept = a
+Circle all[] = new Circle[1]
+all[0] = a
+any five = 5
+int i = five
+float f = five
+int j = five!int
+print(a.radius)
+print(a.name)
+Circle d = a!Circle
+if (a is of Circle) { Circle e = a; print("narrowed " + e.radius) }
+if (a is of Circle g) { print("bound " + g.radius) }
+List raw = new List()
+raw.Add(new Circle())
+Circle r = raw[0]
+string s = a
+print(K.Give(a).radius + " " + K.FromObject(new Circle()).radius + " " + K.Cast(a).radius + " " + i + " " + j + " " + f)
+//# modes: Release
+//# name: types: a value of type 'any' or 'class' needs a cast into a specific type (lax: a warning)

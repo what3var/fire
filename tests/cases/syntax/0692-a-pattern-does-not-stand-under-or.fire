@@ -1,0 +1,7 @@
+// A pattern binds its variable only where the test decides the condition: alone, joined with '&&', or negated with '!' - under '||' the
+// variable would not be bound when the other side succeeded.
+class Circle { }
+any a = new Circle()
+if (a is of Circle e || a is of int n) { }
+//# modes: Release
+//# name: syntax: a pattern does not stand under '||'

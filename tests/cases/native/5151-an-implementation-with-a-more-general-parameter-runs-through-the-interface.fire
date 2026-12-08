@@ -1,0 +1,17 @@
+// An implementation may take a more general class than its interface (contravariance, SPEC 8.5): a call through the interface reaches it with
+// the interface's argument, also through a chain of bases and an interface as the parameter; its result may be more specific (covariance).
+interface IShape { string Kind() }
+class Shape : IShape { public string Kind() { return "shape" } }
+class Round : Shape { }
+class Circle : Round { public override string Kind() { return "circle" } }
+interface ITake { string Take(Circle c) }
+class TakeShape : ITake { public string Take(Shape s) { return "TakeShape got a " + s.Kind() } }
+class TakeIShape : ITake { public string Take(IShape s) { return "TakeIShape got a " + s.Kind() } }
+interface IMake { Round Make() }
+class MakeCircle : IMake { public Circle Make() { return new Circle() } }
+ITake takers[] = [new TakeShape(), new TakeIShape()]
+foreach (t in takers) { print(t.Take(new Circle())) }
+IMake m = new MakeCircle()
+Round r = m.Make()
+print(r.Kind())
+//# name: an implementation with a more general parameter runs through the interface (contravariance, VM and native)

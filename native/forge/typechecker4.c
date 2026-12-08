@@ -1005,6 +1005,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     for (i = 0; i < program->count; i++) {
         FcStmt* stmt = (FcStmt*)program->items[i];
         t->source = stmt->source;
+        KillStmt(t, stmt);
         Check(t, stmt);
     }
     ReportPendingVars(t, (FcDict*)t->scopes->items[0]);

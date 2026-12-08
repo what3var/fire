@@ -1,0 +1,1 @@
+0691-a-pattern-in-the-condition-of-a-for-is-refused.fire(4): error E3000: The pattern '... is of Circle k' declares 'k': it stands only in the condition of an 'if' or a 'while'

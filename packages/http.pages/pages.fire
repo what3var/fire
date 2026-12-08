@@ -38,43 +38,43 @@ namespace Http {
         public static string Props(UI.Element e) {
             var t = ""
             if (e is of UI.Label) {
-                UI.Label l = e!UI.Label
+                UI.Label l = e
                 t = l.Text
             } else if (e is of UI.Button) {
-                UI.Button b = e!UI.Button
+                UI.Button b = e
                 t = b.Text
             } else if (e is of UI.CheckBox) {
-                UI.CheckBox cb = e!UI.CheckBox
+                UI.CheckBox cb = e
                 t = cb.Text
             } else if (e is of UI.TextBox) {
-                UI.TextBox tb = e!UI.TextBox
+                UI.TextBox tb = e
                 t = tb.Text
             }
             var c = ""
             if (e is of UI.CheckBox) {
-                UI.CheckBox ch = e!UI.CheckBox
+                UI.CheckBox ch = e
                 c = "" + ch.IsChecked
             }
             var fg = Http.PageHtml.Color(e.Foreground)
             if (e is of UI.Label) {
-                UI.Label lc = e!UI.Label
+                UI.Label lc = e
                 var own = Http.PageHtml.Color(lc.Color)
                 if (own != undefined) { fg = own }
             }
             var img = ""
-            if (e is of UI.DrawingCanvas) { img = "" + Http.PageHtml.ImageSignature(e!UI.DrawingCanvas) }
+            if (e is of UI.DrawingCanvas) { img = "" + Http.PageHtml.ImageSignature(e) }
             if (e is of UI.ItemsControl) {
-                UI.ItemsControl ic = e!UI.ItemsControl
+                UI.ItemsControl ic = e
                 img = Http.PageHtml.RowsJson(ic) + "#" + ic.SelectedIndex + "#" + Http.PageHtml.Head(ic)
             }
             if (e is of UI.TreeView) {
-                UI.TreeView tv = e!UI.TreeView
+                UI.TreeView tv = e
                 img = Http.PageHtml.TreeRowsJson(tv) + "#" + Http.PageHtml.TreeSelected(tv)
             }
-            if (e is of UI.MenuBar) { img = Http.PageHtml.Menus(e!UI.MenuBar) }
+            if (e is of UI.MenuBar) { img = Http.PageHtml.Menus(e) }
             if (e is of UI.Image) {
                 // (another picture: another framebuffer - the pixels of the same one are not compared)
-                UI.Image im = e!UI.Image
+                UI.Image im = e
                 if (im.Source != undefined) { img = "fb" + im.Source.id }
             }
             return Json.Serialize(t) + "|" + c + "|" + img + "|" + e.Visible + "|" + e.Enabled + "|" + fg + "|" + Http.PageHtml.Color(e.Background)
@@ -83,27 +83,27 @@ namespace Http {
         // The patch of an element (all that the browser shows of it).
         public static string Patch(UI.Element e, defined int id) {
             var t = ""
-            if (e is of UI.Label) { UI.Label l = e!UI.Label; t = l.Text }
-            else if (e is of UI.Button) { UI.Button b = e!UI.Button; t = b.Text }
-            else if (e is of UI.CheckBox) { UI.CheckBox cb = e!UI.CheckBox; t = cb.Text }
-            else if (e is of UI.TextBox) { UI.TextBox tb = e!UI.TextBox; t = tb.Text }
+            if (e is of UI.Label) { UI.Label l = e; t = l.Text }
+            else if (e is of UI.Button) { UI.Button b = e; t = b.Text }
+            else if (e is of UI.CheckBox) { UI.CheckBox cb = e; t = cb.Text }
+            else if (e is of UI.TextBox) { UI.TextBox tb = e; t = tb.Text }
             var p = "{\"e\": " + id + ", \"t\": " + Json.Serialize(t) + ", \"v\": " + Http.PageHtml.Bool(e.Visible) + ", \"n\": " + Http.PageHtml.Bool(e.Enabled)
-            if (e is of UI.CheckBox) { UI.CheckBox ch = e!UI.CheckBox; p = p + ", \"c\": " + Http.PageHtml.Bool(ch.IsChecked) }
+            if (e is of UI.CheckBox) { UI.CheckBox ch = e; p = p + ", \"c\": " + Http.PageHtml.Bool(ch.IsChecked) }
             if (e is of UI.DrawingCanvas) {
-                var ops = Http.PageHtml.Ops(e!UI.DrawingCanvas)
-                if (ops != undefined) { p = p + ", \"ops\": " + ops } else { p = p + ", \"img\": " + Json.Serialize(Http.PageHtml.Image(e!UI.DrawingCanvas)) }
+                var ops = Http.PageHtml.Ops(e)
+                if (ops != undefined) { p = p + ", \"ops\": " + ops } else { p = p + ", \"img\": " + Json.Serialize(Http.PageHtml.Image(e)) }
             }
             if (e is of UI.ItemsControl) {
-                UI.ItemsControl lc = e!UI.ItemsControl
+                UI.ItemsControl lc = e
                 p = p + ", \"rows\": " + Http.PageHtml.RowsJson(lc) + ", \"sel\": " + lc.SelectedIndex
                 var head = Http.PageHtml.Head(lc)
                 if (head != "") { p = p + ", \"head\": " + Json.Serialize(head) }
             }
-            if (e is of UI.TreeView) { UI.TreeView tp = e!UI.TreeView; p = p + ", \"rows\": " + Http.PageHtml.TreeRowsJson(tp) + ", \"sel\": " + Http.PageHtml.TreeSelected(tp) }
-            if (e is of UI.MenuBar) { p = p + ", \"menu\": " + Json.Serialize(Http.PageHtml.Menus(e!UI.MenuBar)) }
-            if (e is of UI.Image) { UI.Image pic = e!UI.Image; p = p + ", \"img\": " + Json.Serialize(Http.PageHtml.Picture(pic.Source)) }
+            if (e is of UI.TreeView) { UI.TreeView tp = e; p = p + ", \"rows\": " + Http.PageHtml.TreeRowsJson(tp) + ", \"sel\": " + Http.PageHtml.TreeSelected(tp) }
+            if (e is of UI.MenuBar) { p = p + ", \"menu\": " + Json.Serialize(Http.PageHtml.Menus(e)) }
+            if (e is of UI.Image) { UI.Image pic = e; p = p + ", \"img\": " + Json.Serialize(Http.PageHtml.Picture(pic.Source)) }
             var fg = Http.PageHtml.Color(e.Foreground)
-            if (e is of UI.Label) { UI.Label lc = e!UI.Label; var own = Http.PageHtml.Color(lc.Color); if (own != undefined) { fg = own } }
+            if (e is of UI.Label) { UI.Label lc = e; var own = Http.PageHtml.Color(lc.Color); if (own != undefined) { fg = own } }
             // (always both: "" takes a colour back - the end of a hover)
             if (fg == undefined) { fg = "" }
             var bg = Http.PageHtml.Color(e.Background)
@@ -137,7 +137,7 @@ namespace Http {
                 if (built != undefined) { return Http.PageHtml.Render(built, new List()) }
             }
             if (ic.ItemTemplate == undefined && ic is of UI.ListView) {
-                UI.ListView lv = ic!UI.ListView
+                UI.ListView lv = ic
                 if (lv.columns.Count > 0) {
                     var cells = ""
                     for (var c = 0; c < lv.columns.Count; c++) {
@@ -153,7 +153,7 @@ namespace Http {
         // The header of a ListView with columns (its titles, an arrow at the column it is sorted by; a click sorts); "" for other lists.
         static string Head(UI.ItemsControl ic) {
             if (ic.ItemTemplate != undefined || !(ic is of UI.ListView)) { return "" }
-            UI.ListView lv = ic!UI.ListView
+            UI.ListView lv = ic
             if (lv.columns.Count == 0) { return "" }
             var t = ""
             for (var c = 0; c < lv.columns.Count; c++) {
@@ -238,7 +238,7 @@ namespace Http {
         // The rows of the lists with a template are built (all of them: the browser scrolls itself; the UI library builds only the visible ones).
         public static undefined BuildRows(UI.Element e, UI.Root root) {
             if (e is of UI.ItemsControl) {
-                UI.ItemsControl ic = e!UI.ItemsControl
+                UI.ItemsControl ic = e
                 if (ic.ItemTemplate == undefined) { return }
                 var rows = ic.Rows()
                 if (ic.builtCount != rows.Count) {
@@ -261,10 +261,10 @@ namespace Http {
                 return
             }
             if (e is of UI.Panel) {
-                UI.Panel p = e!UI.Panel
+                UI.Panel p = e
                 for (var i = 0; i < p.children.Count; i++) { Http.PageHtml.BuildRows(p.children[i], root) }
             } else if (e is of UI.Border) {
-                UI.Border b = e!UI.Border
+                UI.Border b = e
                 any child = b.child
                 if (child != undefined) { Http.PageHtml.BuildRows(child, root) }
             }
@@ -308,10 +308,10 @@ namespace Http {
         public static undefined Collect(UI.Element e, List into) {
             into.Add(e)
             if (e is of UI.Panel) {
-                UI.Panel p = e!UI.Panel
+                UI.Panel p = e
                 for (var i = 0; i < p.children.Count; i++) { Http.PageHtml.Collect(p.children[i], into) }
             } else if (e is of UI.Border) {
-                UI.Border b = e!UI.Border
+                UI.Border b = e
                 any child = b.child
                 if (child != undefined) { Http.PageHtml.Collect(child, into) }
             }
@@ -336,7 +336,7 @@ namespace Http {
             if (e.Font != "") { s = s + "font-family:'" + e.Font.Replace("'", "") + "';" }
             if (e.FontSize > 0) { s = s + "font-size:" + e.FontSize + "px;" }
             var fg = Http.PageHtml.Color(e.Foreground)
-            if (e is of UI.Label) { UI.Label l = e!UI.Label; var own = Http.PageHtml.Color(l.Color); if (own != undefined) { fg = own } }
+            if (e is of UI.Label) { UI.Label l = e; var own = Http.PageHtml.Color(l.Color); if (own != undefined) { fg = own } }
             if (fg != undefined) { s = s + "color:" + fg + ";" }
             var bg = Http.PageHtml.Color(e.Background)
             if (bg != undefined) { s = s + "background:" + bg + ";" }
@@ -373,7 +373,7 @@ namespace Http {
         // The HTML of an element and what is inside it.
         public static string Render(UI.Element e, List elements) {
             if (e is of UI.DrawingCanvas) {
-                UI.DrawingCanvas dc = e!UI.DrawingCanvas
+                UI.DrawingCanvas dc = e
                 var size = " width=\"" + dc.actualWidth + "\" height=\"" + dc.actualHeight + "\""
                 var ops = Http.PageHtml.Ops(dc)
                 if (ops != undefined) { return "<canvas data-k=\"draw\"" + Http.PageHtml.Attrs(e, elements, "f-draw", "") + size + " data-ops=\"" + Http.PageHtml.Escape(ops) + "\"></canvas>" }
@@ -381,7 +381,7 @@ namespace Http {
             }
             if (e is of UI.TreeView) {
                 // (the visible nodes as rows, like a list: a click selects, a click on the box opens or closes, a double click does both and activates)
-                UI.TreeView tv = e!UI.TreeView
+                UI.TreeView tv = e
                 tv.Flatten()
                 var sel = Http.PageHtml.TreeSelected(tv)
                 var html = ""
@@ -393,12 +393,12 @@ namespace Http {
                 return "<div data-k=\"list\" tabindex=\"0\"" + Http.PageHtml.Attrs(e, elements, "f-list f-tree", "overflow:auto;") + ">" + html + "</div>"
             }
             if (e is of UI.MenuBar) {
-                return "<div data-k=\"menu\"" + Http.PageHtml.Attrs(e, elements, "f-menubar", "") + ">" + Http.PageHtml.Menus(e!UI.MenuBar) + "</div>"
+                return "<div data-k=\"menu\"" + Http.PageHtml.Attrs(e, elements, "f-menubar", "") + ">" + Http.PageHtml.Menus(e) + "</div>"
             }
             if (e is of UI.ItemsControl) {
                 // (ListBox, ListView: the rows - text, cells of the columns or the template; a click selects, a double click activates, a click on a title
                 // of the columns sorts)
-                UI.ItemsControl ic = e!UI.ItemsControl
+                UI.ItemsControl ic = e
                 var rows = ic.Rows()
                 var html = ""
                 var head = Http.PageHtml.Head(ic)
@@ -415,7 +415,7 @@ namespace Http {
                 return "<div data-k=\"list\" tabindex=\"0\"" + Http.PageHtml.Attrs(e, elements, listClass, "overflow:auto;") + ">" + html + "</div>"
             }
             if (e is of UI.Image) {
-                UI.Image im = e!UI.Image
+                UI.Image im = e
                 var fit = "contain"
                 if (im.Stretch == UI.Stretch.None) { fit = "none" }
                 else if (im.Stretch == UI.Stretch.Fill) { fit = "fill" }
@@ -423,36 +423,36 @@ namespace Http {
                 return "<img" + Http.PageHtml.Attrs(e, elements, "f-image", "object-fit:" + fit + ";") + " alt=\"\" src=\"" + Http.PageHtml.Picture(im.Source) + "\">"
             }
             if (e is of UI.Run) {
-                UI.Run r = e!UI.Run
+                UI.Run r = e
                 return "<span" + Http.PageHtml.Attrs(e, elements, "f-run", "") + ">" + Http.PageHtml.Escape(r.Text) + "</span>"
             }
             if (e is of UI.LineBreak) { return "<br" + Http.PageHtml.Attrs(e, elements, "f-br", "") + ">" }
             if (e is of UI.Label) {
-                UI.Label l = e!UI.Label
+                UI.Label l = e
                 return "<div" + Http.PageHtml.Attrs(e, elements, "f-label", "") + ">" + Http.PageHtml.Escape(l.Text) + "</div>"
             }
             if (e is of UI.Button) {
-                UI.Button b = e!UI.Button
+                UI.Button b = e
                 var dis = ""
                 if (!e.Enabled) { dis = " disabled" }
                 return "<button data-k=\"click\"" + Http.PageHtml.Attrs(e, elements, "f-button", "") + dis + ">" + Http.PageHtml.Escape(b.Text) + "</button>"
             }
             if (e is of UI.CheckBox) {
-                UI.CheckBox cb = e!UI.CheckBox
+                UI.CheckBox cb = e
                 var flags = ""
                 if (cb.IsChecked) { flags = " checked" }
                 if (!e.Enabled) { flags = flags + " disabled" }
                 return "<label data-kind=\"check\"" + Http.PageHtml.Attrs(e, elements, "f-check", "") + "><input type=\"checkbox\" data-k=\"check\"" + flags + "> <span>" + Http.PageHtml.Escape(cb.Text) + "</span></label>"
             }
             if (e is of UI.TextBox) {
-                UI.TextBox tb = e!UI.TextBox
+                UI.TextBox tb = e
                 var more = ""
                 if (!e.Enabled) { more = " disabled" }
                 if (tb.ReadOnly) { more = more + " readonly" }
                 return "<input type=\"text\" data-k=\"input\"" + Http.PageHtml.Attrs(e, elements, "f-text", "") + " value=\"" + Http.PageHtml.Escape(tb.Text) + "\"" + more + ">"
             }
             if (e is of UI.Border) {
-                UI.Border bo = e!UI.Border
+                UI.Border bo = e
                 var inner = ""
                 any child = bo.child
                 if (child != undefined) { inner = Http.PageHtml.Render(child, elements) }
@@ -460,7 +460,7 @@ namespace Http {
             }
             if (e is of UI.FlowPanel) { return "<div" + Http.PageHtml.Attrs(e, elements, "f-flow", "") + ">" + Http.PageHtml.Children(e, elements) + "</div>" }
             if (e is of UI.StackPanel) {
-                UI.StackPanel sp = e!UI.StackPanel
+                UI.StackPanel sp = e
                 var dir = "column"
                 if (sp.Horizontal) { dir = "row" }
                 var st = "display:flex;flex-direction:" + dir + ";"
@@ -469,13 +469,13 @@ namespace Http {
                 return "<div" + Http.PageHtml.Attrs(e, elements, "f-stack", st) + ">" + Http.PageHtml.Children(e, elements) + "</div>"
             }
             if (e is of UI.WrapPanel) {
-                UI.WrapPanel wp = e!UI.WrapPanel
+                UI.WrapPanel wp = e
                 var wd = "row"
                 if (wp.Vertical) { wd = "column" }
                 return "<div" + Http.PageHtml.Attrs(e, elements, "f-wrap", "display:flex;flex-wrap:wrap;flex-direction:" + wd + ";") + ">" + Http.PageHtml.Children(e, elements) + "</div>"
             }
             if (e is of UI.Grid) {
-                UI.Grid g = e!UI.Grid
+                UI.Grid g = e
                 var gs = "display:grid;grid-template-columns:" + Http.PageHtml.Tracks(g.columns) + ";grid-template-rows:" + Http.PageHtml.Tracks(g.rows) + ";"
                 var cells = ""
                 for (var i = 0; i < g.children.Count; i++) {
@@ -485,12 +485,12 @@ namespace Http {
                 return "<div" + Http.PageHtml.Attrs(e, elements, "f-grid", gs) + ">" + cells + "</div>"
             }
             if (e is of UI.DockPanel) {
-                UI.DockPanel dp = e!UI.DockPanel
+                UI.DockPanel dp = e
                 return "<div" + Http.PageHtml.Attrs(e, elements, "f-dock", "display:flex;flex-direction:column;") + ">" + Http.PageHtml.Dock(dp, 0, elements) + "</div>"
             }
             if (e is of UI.Panel) {
                 // (Panel, Canvas: the children at their places)
-                UI.Panel pn = e!UI.Panel
+                UI.Panel pn = e
                 var ps = "position:relative;"
                 if (e.Width < 0) { ps = ps + "width:" + e.cw + "px;" }
                 if (e.Height < 0) { ps = ps + "height:" + e.ch + "px;" }
@@ -717,14 +717,14 @@ namespace Http {
                 UI.Element e = this.elements[id]
                 if (e.Enabled && e.Visible) {
                     if (kind == "click" && e is of UI.Button) {
-                        UI.Button b = e!UI.Button
+                        UI.Button b = e
                         b.Click()
                     } else if (kind == "check" && e is of UI.CheckBox) {
-                        UI.CheckBox cb = e!UI.CheckBox
+                        UI.CheckBox cb = e
                         bool v = o.Get("v")
                         if (cb.IsChecked != v) { cb.Toggle() }
                     } else if ((kind == "select" || kind == "activate") && e is of UI.ItemsControl) {
-                        UI.ItemsControl ic = e!UI.ItemsControl
+                        UI.ItemsControl ic = e
                         int row = o.Get("v")
                         ic.Select(row)
                         if (kind == "activate" && ic.OnActivate != undefined) {
@@ -733,7 +733,7 @@ namespace Http {
                             act()
                         }
                     } else if ((kind == "select" || kind == "toggle" || kind == "activate") && e is of UI.TreeView) {
-                        UI.TreeView tv = e!UI.TreeView
+                        UI.TreeView tv = e
                         tv.Flatten()
                         int row = o.Get("v")
                         if (row >= 0 && row < tv.visibleNodes.Count) {
@@ -766,7 +766,7 @@ namespace Http {
                         this.menuOwner = -1
                         if (item != undefined && item.Enabled && !item.separator && !item.HasSubmenu()) { item.Activate() }
                     } else if (kind == "menu" && e is of UI.MenuBar) {
-                        UI.MenuBar mb = e!UI.MenuBar
+                        UI.MenuBar mb = e
                         string path = o.Get("v")
                         any steps = path.Split("/")
                         List level = mb.menus
@@ -780,14 +780,14 @@ namespace Http {
                         }
                         if (item != undefined && item.Enabled && !item.separator && !item.HasSubmenu()) { item.Activate() }
                     } else if (kind == "sort" && e is of UI.ListView) {
-                        UI.ListView lv = e!UI.ListView
+                        UI.ListView lv = e
                         int column = o.Get("v")
                         if (column >= 0 && column < lv.columns.Count) {
                             UI.GridColumn gc = lv.columns[column]
                             lv.SortBy(gc.member)
                         }
                     } else if (kind == "mouse" && e is of UI.DrawingCanvas) {
-                        UI.DrawingCanvas dc = e!UI.DrawingCanvas
+                        UI.DrawingCanvas dc = e
                         string what = o.Get("t")
                         int x = o.Get("x")
                         int y = o.Get("y")
@@ -796,7 +796,7 @@ namespace Http {
                         if (what == "move" && dc.OnMouseMove != undefined) { var move = dc.OnMouseMove; move(x, y) }
                         if (what == "up" && dc.OnMouseUp != undefined) { var up = dc.OnMouseUp; up(x, y, button) }
                     } else if (kind == "input" && e is of UI.TextBox) {
-                        UI.TextBox tb = e!UI.TextBox
+                        UI.TextBox tb = e
                         string text = o.Get("v")
                         if (!tb.ReadOnly && tb.Text != text) {
                             tb.Text = text

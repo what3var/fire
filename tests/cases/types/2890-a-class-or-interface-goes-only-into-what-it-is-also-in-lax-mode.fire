@@ -2,7 +2,7 @@
 // TYPES.md, since December 2026) - an error in lax mode too, wherever a value is assigned: a variable's initializer, an assignment, an argument, a
 // return value, a field's initializer, an element. A downcast (an interface or a base class into a class that implements or derives from it, or
 // a base interface into one that extends it) needs a cast (`s!Circle`); a class or an interface without a relation is no assignment at all. 'any'
-// and 'class' stay dynamic: what they hold is checked at run time. The upcasts at the end are fine.
+// and 'class' want a cast too, but only as a warning in lax mode (types/2900): what they hold is checked at run time. The upcasts at the end are fine.
 interface IShape { float Area() }
 interface ISolid : IShape { float Volume() }
 interface IOther { }

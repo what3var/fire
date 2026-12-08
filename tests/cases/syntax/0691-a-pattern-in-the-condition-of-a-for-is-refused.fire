@@ -1,0 +1,6 @@
+// Also the condition of a 'for' declares no pattern variable.
+class Circle { }
+any a = new Circle()
+for (var i = 0; a is of Circle k; i++) { }
+//# modes: Release
+//# name: syntax: a pattern in the condition of a 'for' is refused

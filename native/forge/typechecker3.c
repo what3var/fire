@@ -1058,7 +1058,11 @@ static const FcST* InferLambda(FcTC* t, FcLambdaExpr* lam, const FcST* expected)
     if (lam->onTarget != NULL) t->thisType = Infer(t, lam->onTarget);
     t->inLambda = true;
     t->inBoundLambda |= lam->onTarget != NULL;
-    r = InferLambdaCore(t, lam, expected);
+    {
+        FcList* narrows = NarrowsAside(t);   /* (a lambda runs at another time: no narrowing of the code around it) */
+        r = InferLambdaCore(t, lam, expected);
+        NarrowsBack(t, narrows);
+    }
     t->inLambda = previous; t->inBoundLambda = previousBound; t->thisType = previousThis;
     return r;
 }

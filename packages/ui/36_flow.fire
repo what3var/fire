@@ -103,7 +103,7 @@ namespace UI {
                     continue
                 }
                 if (child is of UI.Run) {
-                    UI.Run run = child!UI.Run
+                    UI.Run run = child
                     var text = run.Text
                     if (text == undefined) { text = "" }
                     var th = run.TextHeight(root)

@@ -485,7 +485,7 @@ namespace SparkApp {
             if (this.titleBar.Background != this.titleShell) { back = this.titleBar.Background }
             foreach (c in this.titleTools.children) {
                 if (c is of UI.Docking.ToolStrip) {
-                    UI.Docking.ToolStrip strip = c!UI.Docking.ToolStrip
+                    UI.Docking.ToolStrip strip = c
                     strip.Background = back
                     strip.Invalidate()
                 }
@@ -968,7 +968,7 @@ namespace SparkApp {
             }
             var open = this.OpenDialog
             if (open is of ConfirmDialog) {
-                ConfirmDialog c = open!ConfirmDialog
+                ConfirmDialog c = open
                 if (c.purpose == "reload" && c.path == d.doc.Path) { return }
             }
             this.ShowDialog(new ConfirmDialog(this, I18n.Text("spark", "dialog.reload.title"), I18n.Format("spark", "dialog.reload.text", "file", d.doc.Title), "reload", d.doc.Path))
@@ -981,7 +981,7 @@ namespace SparkApp {
             if (d == undefined || IO.File.Exists(path)) { return }
             var open = this.OpenDialog
             if (open is of DeletedDialog) {
-                DeletedDialog c = open!DeletedDialog
+                DeletedDialog c = open
                 if (c.path == path) { return }
             }
             this.deletedNoticed = this.deletedNoticed + 1
@@ -2205,7 +2205,7 @@ namespace SparkApp {
                 d.pending = ""
             }
             if (made is of TextEditor) {
-                TextEditor te = made!TextEditor
+                TextEditor te = made
                 if (this.UIRoot.theme.font != "") { te.code.Font = TextEditor.CodeFont() }
                 te.code.FontSize = this.EditorFontSize()
                 te.code.TabSize = this.EditorTabSize()

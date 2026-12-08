@@ -2,6 +2,7 @@
 
 static void Check(FcTC* t, FcStmt* stmt);
 static void CheckScoped(FcTC* t, FcStmt* stmt);
+static void CheckRegion(FcTC* t, FcStmt* stmt);
 static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v);
 static void CheckClass(FcTC* t, FcClassDecl* decl);
 static void CheckMembers(FcTC* t, FcList* members, const char* ownerName);
@@ -19,26 +20,247 @@ static void CheckImplementations(FcTC* t, FcClassDecl* decl);
 static FcList* SetterClaimsAmbiguous(FcCtx* c, FcBlockStmt* body);
 static void CheckThrown(FcTC* t, const FcST* thrown, int line);
 
+/* ---- flow narrowing (SPEC 5.1 "is of narrows"): where `x is of T` succeeded - the 'then' of an 'if', the body of a 'while', the rest of an `&&`,
+ * the 'else' of a negated test or the code after an 'if' that leaves when the test fails - the static type of the local variable or parameter `x`
+ * is T, until a statement assigns it; the variable `y` of a pattern `x is of T y` is bound there (TC042 elsewhere). Not narrowed: fields, a global
+ * variable a method or a lambda assigns, the code around inside a lambda or a method. ---- */
+typedef struct FcAssignScan { FcTC* t; const char* name; FcDict* into; bool found; } FcAssignScan;
+static const char* fcCalleeName(FcExpr* callee) {
+    if (callee->kind == EK_IdentifierExpr) return ((FcIdentifierExpr*)callee)->name;
+    if (callee->kind == EK_MemberExpr) return ((FcMemberExpr*)callee)->name;
+    return NULL;
+}
+/* the names a node assigns: `x = ...` (not the binding of a pattern), `x++`, `x` passed to a method of that name with a 'ref' parameter */
+static void fcAssignedNames(FcTC* t, FcExpr* e, void (*found)(FcAssignScan*, const char*), FcAssignScan* a) {
+    const char* callee;
+    int i;
+    if (e->kind == EK_AssignExpr && ((FcAssignExpr*)e)->target->kind == EK_IdentifierExpr && !((FcAssignExpr*)e)->pattern) found(a, ((FcIdentifierExpr*)((FcAssignExpr*)e)->target)->name);
+    else if (e->kind == EK_IncDecExpr && ((FcIncDecExpr*)e)->target->kind == EK_IdentifierExpr) found(a, ((FcIdentifierExpr*)((FcIncDecExpr*)e)->target)->name);
+    else if (e->kind == EK_CallExpr && t->refMethods && (callee = fcCalleeName(((FcCallExpr*)e)->callee)) != NULL && fcDictHas(t->refMethods, callee)) {
+        FcList* args = ((FcCallExpr*)e)->args;
+        for (i = 0; i < args->count; i++) if (((FcExpr*)args->items[i])->kind == EK_IdentifierExpr) found(a, ((FcIdentifierExpr*)args->items[i])->name);
+    }
+}
+static void fcFoundName(FcAssignScan* a, const char* name) { if (a->into) fcSetAdd(a->into, name); else if (streq0(name, a->name)) a->found = true; }
+static void kAssignScan(void* self, FcNodeTag tag, void* node) {
+    FcAssignScan* a = (FcAssignScan*)self;
+    if (tag == FN_EXPR && !a->found) fcAssignedNames(a->t, (FcExpr*)node, fcFoundName, a);
+}
+static bool StmtAssigns(FcTC* t, FcStmt* s, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkStmt(s, kAssignScan, &a); return a.found; }
+static bool ExprAssigns(FcTC* t, FcExpr* e, const char* name) { FcAssignScan a; a.t = t; a.name = name; a.into = NULL; a.found = false; fcWalkExpr(e, kAssignScan, &a); return a.found; }
+/* (the names assigned in the bodies of methods and lambdas - a global variable one of them assigns is never narrowed; a lambda assigns its own copy of
+ * a local -, the methods with a 'ref' parameter) */
+static void kRefScan(void* self, FcNodeTag tag, void* node) {
+    FcTC* t = (FcTC*)self;
+    int i;
+    if (tag == FN_STMT && ((FcStmt*)node)->kind == SK_MethodDecl) {
+        FcMethodDecl* m = (FcMethodDecl*)node;
+        for (i = 0; i < m->params->count; i++) if (((FcLambdaParam*)m->params->items[i])->byRef) fcSetAdd(t->refMethods, m->name);
+    }
+}
+static void kBodyScan(void* self, FcNodeTag tag, void* node) {
+    FcTC* t = (FcTC*)self;
+    FcAssignScan a;
+    FcBlockStmt* body = NULL;
+    a.t = t; a.name = NULL; a.found = false;
+    if (tag == FN_EXPR && ((FcExpr*)node)->kind == EK_LambdaExpr) {
+        body = ((FcLambdaExpr*)node)->body;
+    } else if (tag == FN_STMT) {
+        FcStmt* s = (FcStmt*)node;
+        if (s->kind == SK_MethodDecl) body = ((FcMethodDecl*)s)->body;
+        else if (s->kind == SK_ConstructorDecl) body = ((FcConstructorDecl*)s)->body;
+        else if (s->kind == SK_DestructorDecl) body = ((FcDestructorDecl*)s)->body;
+    }
+    if (body) { a.into = t->bodyAssigned; fcWalkStmt((FcStmt*)body, kAssignScan, &a); }
+}
+static void NarrowSets(FcTC* t) {
+    int i;
+    if (t->bodyAssigned) return;
+    t->bodyAssigned = fcDictNew(TC_, FC_KEY_STR);
+    t->refMethods = fcDictNew(TC_, FC_KEY_STR);
+    if (!t->program) return;
+    for (i = 0; i < t->program->count; i++) fcWalkStmt((FcStmt*)t->program->items[i], kRefScan, t);
+    /* (the preludes do not see the program's global variables) */
+    for (i = 0; i < t->program->count; i++) if (((FcStmt*)t->program->items[i])->source >= t->firstUserSource) fcWalkStmt((FcStmt*)t->program->items[i], kBodyScan, t);
+}
+static FcDict* FindScope(FcTC* t, const char* name) {
+    int i;
+    for (i = t->scopes->count - 1; i >= 0; i--) if (fcDictHas((FcDict*)t->scopes->items[i], name)) return (FcDict*)t->scopes->items[i];
+    return NULL;
+}
+/* the narrowing of `name` in force here (NULL: none) */
+static FcTcNarrow* NarrowOf(FcTC* t, const char* name) {
+    FcDict* scope;
+    int k;
+    if (!t->narrows || t->narrows->count == 0 || (scope = FindScope(t, name)) == NULL) return NULL;
+    for (k = t->narrows->count - 1; k >= 0; k--) {
+        FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+        if (!n->off && n->scope == scope && streq0(n->name, name)) return n;
+    }
+    return NULL;
+}
+/* Lookup for reading a name: its narrowed type, TC042 for the variable of a pattern where it is not bound */
+static const FcST* LookupRead(FcTC* t, const char* name, int line) {
+    FcTcNarrow* n = NarrowOf(t, name);
+    if (n == NULL) return Lookup(t, name);
+    if (n->unbound) {
+        ReportError(t, TC_PatternVarCode, TF(t, "'%s' is the variable of a pattern ('... is of %s %s'): it is bound only where the test succeeded - inside the 'if' or the 'while', or after an 'if' that leaves when a negated test fails",
+            name, S_(t, Lookup(t, name)), name), line);
+        return Lookup(t, name);
+    }
+    return n->type;
+}
+static const FcST* NarrowedType(FcTC* t, const FcST* current, FcTypeRef* typeRef) {
+    const FcST* target = Declared(t, typeRef, 0, NULL);
+    if (target == NULL) return NULL;
+    switch (target->kind) {
+        case STK_Class: if (target->cls == NULL || target->args != NULL) return NULL; break;
+        case STK_Enum: case STK_Bool: case STK_Char: case STK_String: case STK_Word: break;
+        case STK_Int: case STK_Float: if (!target->raw) target = stWithUnit(TC_, target, NULL, false); break;
+        default: return NULL;
+    }
+    if (stIsDynamic(current)) { /* any, a type parameter, unknown: narrowed */ }
+    else if (current->kind == STK_Object && target->kind == STK_Class) { }
+    else if (current->kind == STK_Class && target->kind == STK_Class && current->args == NULL && !streq0(current->cls, target->cls)
+             && IsProgramClassOrInterface(t, current->cls) && IsProgramClassOrInterface(t, target->cls) && DerivesFrom(t, target->cls, current->cls)) { }
+    else return NULL;
+    return stWithNull(TC_, target, NUL_Inferred);
+}
+static FcTcNarrow* fcNarrowNew(FcTC* t, const char* name, FcDict* scope, const FcST* type) {
+    FcTcNarrow* n = (FcTcNarrow*)fcAlloc(TC_, sizeof *n);
+    n->name = name; n->scope = scope; n->type = type;
+    return n;
+}
+/* the narrowings a condition gives where it is `whenTrue` (out: FcTcNarrow*) */
+static void CondFacts(FcTC* t, FcExpr* e, bool whenTrue, FcList* out) {
+    switch (e->kind) {
+        case EK_IsOfExpr: {
+            FcIsOfExpr* iof = (FcIsOfExpr*)e;
+            FcDict* scope;
+            if (!whenTrue) return;
+            NarrowSets(t);
+            if (iof->operand->kind == EK_IdentifierExpr) {
+                const char* name = ((FcIdentifierExpr*)iof->operand)->name;
+                if ((scope = FindScope(t, name)) != NULL && !(scope == t->scopes->items[0] && fcDictHas(t->bodyAssigned, name))) {
+                    FcTcNarrow* now = NarrowOf(t, name);
+                    const FcST* type = NarrowedType(t, now && !now->unbound ? now->type : Lookup(t, name), iof->typeRef);
+                    if (type) fcListAdd(TC_, out, fcNarrowNew(t, name, scope, type));
+                }
+            }
+            if (iof->bindName && (scope = FindScope(t, iof->bindName)) != NULL) {
+                FcTcNarrow* n = fcNarrowNew(t, iof->bindName, scope, stWithNull(TC_, Lookup(t, iof->bindName), NUL_Inferred));
+                n->pattern = true;
+                fcListAdd(TC_, out, n);
+            }
+            return;
+        }
+        case EK_UnaryExpr: if (((FcUnaryExpr*)e)->op == UOP_LogicalNot) CondFacts(t, ((FcUnaryExpr*)e)->operand, !whenTrue, out); return;
+        case EK_BinaryExpr: {
+            FcBinaryExpr* b = (FcBinaryExpr*)e;
+            int from = out->count, k;
+            if (!((b->op == BOP_And && whenTrue) || (b->op == BOP_Or && !whenTrue))) return;
+            CondFacts(t, b->left, whenTrue, out);
+            for (k = from; k < out->count; k++) {   /* (the right side assigns the name again: what the left proved is gone) */
+                FcTcNarrow* n = (FcTcNarrow*)out->items[k];
+                if (!n->pattern && ExprAssigns(t, b->right, n->name)) n->off = true;
+            }
+            CondFacts(t, b->right, whenTrue, out);
+            return;
+        }
+        default: return;
+    }
+}
+static int PushFacts(FcTC* t, FcList* facts) {
+    int base;
+    int i;
+    if (!t->narrows) t->narrows = fcListNew(TC_);
+    base = t->narrows->count;
+    for (i = 0; i < facts->count; i++) fcListAdd(TC_, t->narrows, facts->items[i]);
+    return base;
+}
+static void PopFacts(FcTC* t, int base) { if (t->narrows && t->narrows->count > base) t->narrows->count = base; }
+static int NarrowMark(FcTC* t) { return t->narrows ? t->narrows->count : 0; }
+/* a statement (or an expression) that assigns a narrowed name ends its narrowing - before it, for the whole of a loop */
+static void KillStmt(FcTC* t, FcStmt* s) {
+    int k;
+    if (!t->narrows) return;
+    for (k = 0; k < t->narrows->count; k++) {
+        FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+        if (!n->off && !n->unbound && !n->pattern && StmtAssigns(t, s, n->name)) n->off = true;
+    }
+}
+static void KillExpr(FcTC* t, FcExpr* e) {
+    int k;
+    if (!t->narrows) return;
+    for (k = 0; k < t->narrows->count; k++) {
+        FcTcNarrow* n = (FcTcNarrow*)t->narrows->items[k];
+        if (!n->off && !n->unbound && !n->pattern && ExprAssigns(t, e, n->name)) n->off = true;
+    }
+}
+/* a code without the narrowings around it (the body of a method or a lambda, a class): they may run at any other time */
+static FcList* NarrowsAside(FcTC* t) { FcList* saved = t->narrows; t->narrows = NULL; return saved; }
+static void NarrowsBack(FcTC* t, FcList* saved) { t->narrows = saved; }
+/* the variable of a pattern (`x is of T y`) is not bound where it is declared */
+static void DeclarePatternVar(FcTC* t, const char* name) {
+    FcTcNarrow* n = fcNarrowNew(t, name, (FcDict*)t->scopes->items[t->scopes->count - 1], NULL);
+    n->unbound = true;
+    if (!t->narrows) t->narrows = fcListNew(TC_);
+    fcListAdd(TC_, t->narrows, n);
+}
+/* an assignment of its own makes the variable of a pattern an ordinary one */
+static void AssignedPatternVar(FcTC* t, const char* name) {
+    FcTcNarrow* n = NarrowOf(t, name);
+    if (n && n->unbound) n->off = true;
+}
+
 static void Check(FcTC* t, FcStmt* stmt) {
     int i, k;
     switch (stmt->kind) {
         case SK_BlockStmt: {
             FcBlockStmt* block = (FcBlockStmt*)stmt;
+            int mark = NarrowMark(t);
             Push(t);
-            for (i = 0; i < block->statements->count; i++) Check(t, (FcStmt*)block->statements->items[i]);
+            for (i = 0; i < block->statements->count; i++) {
+                KillStmt(t, (FcStmt*)block->statements->items[i]);
+                Check(t, (FcStmt*)block->statements->items[i]);
+            }
             Pop(t);
+            PopFacts(t, mark);
             break;
         }
         case SK_ExprStmt: Infer(t, ((FcExprStmt*)stmt)->expression); break;
         case SK_VarDeclStmt: CheckVarDecl(t, (FcVarDeclStmt*)stmt); break;
         case SK_IfStmt: {
             FcIfStmt* s = (FcIfStmt*)stmt;
+            FcList* whenTrue = fcListNew(TC_);
+            FcList* whenFalse = fcListNew(TC_);
+            bool thenLeaves, elseLeaves;
+            int mark;
             CheckCondition(t, s->condition);
-            CheckScoped(t, s->then);
-            if (s->otherwise) CheckScoped(t, s->otherwise);
+            CondFacts(t, s->condition, true, whenTrue);
+            CondFacts(t, s->condition, false, whenFalse);
+            mark = PushFacts(t, whenTrue);
+            CheckRegion(t, s->then);
+            PopFacts(t, mark);
+            if (s->otherwise) { mark = PushFacts(t, whenFalse); CheckRegion(t, s->otherwise); PopFacts(t, mark); }
+            /* (after an 'if' that leaves, what its test says the other way holds for the rest of the block) */
+            thenLeaves = StmtLeaves(s->then);
+            elseLeaves = s->otherwise != NULL && StmtLeaves(s->otherwise);
+            if (thenLeaves && !elseLeaves) PushFacts(t, whenFalse);
+            else if (elseLeaves && !thenLeaves) PushFacts(t, whenTrue);
             break;
         }
-        case SK_WhileStmt: CheckCondition(t, ((FcWhileStmt*)stmt)->condition); CheckScoped(t, ((FcWhileStmt*)stmt)->body); break;
+        case SK_WhileStmt: {
+            FcList* whenTrue = fcListNew(TC_);
+            int mark;
+            KillExpr(t, ((FcWhileStmt*)stmt)->condition);
+            CheckCondition(t, ((FcWhileStmt*)stmt)->condition);
+            CondFacts(t, ((FcWhileStmt*)stmt)->condition, true, whenTrue);
+            mark = PushFacts(t, whenTrue);
+            CheckRegion(t, ((FcWhileStmt*)stmt)->body);
+            PopFacts(t, mark);
+            break;
+        }
         case SK_DoWhileStmt: CheckScoped(t, ((FcDoWhileStmt*)stmt)->body); CheckCondition(t, ((FcDoWhileStmt*)stmt)->condition); break;
         case SK_ForStmt: {
             FcForStmt* f = (FcForStmt*)stmt;
@@ -169,7 +391,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
     }
 }
 
-static void CheckScoped(FcTC* t, FcStmt* stmt) { Push(t); Check(t, stmt); Pop(t); }
+static void CheckScoped(FcTC* t, FcStmt* stmt) { int mark = NarrowMark(t); Push(t); Check(t, stmt); Pop(t); PopFacts(t, mark); }
+/* the 'then' or 'else' of an 'if', the body of a 'while': a statement that is no block ends the narrowings it assigns before it */
+static void CheckRegion(FcTC* t, FcStmt* stmt) { if (stmt->kind != SK_BlockStmt) KillStmt(t, stmt); CheckScoped(t, stmt); }
 
 static FcNull fcInitNull(bool noInit, FcNull initNull) {
     if (noInit) return NUL_MayBeUndefined;
@@ -194,6 +418,7 @@ static void CheckVarDecl(FcTC* t, FcVarDeclStmt* v) {
             target = stWithNull(TC_, target, fcInitNull(v->initializer == NULL, init->nul));
         Declare(t, v->name, target);
         if (v->arrayRanks->count == 0 && v->type && v->type->arrayRank == 0 && v->type->pointerDepth == 0) DeclareLocalType(t, v->name, v->type, -1);
+        if (v->isPattern) DeclarePatternVar(t, v->name);
     } else {
         const FcST* type = init->kind == STK_Undefined ? ST_DYNAMIC : init;
         bool pending = false;
@@ -264,6 +489,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     FcClassDecl* previousClass = t->cls;
     bool hasCtor = false;
     const char* baseClass;
+    FcList* narrows = NarrowsAside(t);
     int i;
     t->cls = decl;
     for (i = 0; i < decl->members->count; i++) if (((FcStmt*)decl->members->items[i])->kind == SK_ConstructorDecl) hasCtor = true;
@@ -273,6 +499,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     if (decl->isRecord) CheckRecordDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;
+    NarrowsBack(t, narrows);
 }
 
 /* ---- `override` ---- */
@@ -449,7 +676,11 @@ static bool ImplParamFits(FcTC* t, const FcST* want, bool wantAny, const FcST* h
     if (stIsDynamic(want)) return !want->declaredAny;
     if (want->kind == STK_Array || have->kind == STK_Array) return want->kind == have->kind && ImplParamFits(t, want->element, false, have->element);
     if (want->kind != have->kind) return false;
-    if (want->kind == STK_Class || want->kind == STK_Enum) return streq0(want->cls, have->cls);
+    if (want->kind == STK_Enum) return streq0(want->cls, have->cls);
+    /* (contravariant: a class or an interface the interface's derives from, implements or extends takes every value the interface lets through -
+     * `Take(Shape s)` implements `Take(Circle c)`; a class that only shares a base with it does not) */
+    if (want->kind == STK_Class)
+        return streq0(want->cls, have->cls) || (IsProgramClassOrInterface(t, want->cls) && IsProgramClassOrInterface(t, have->cls) && DerivesFrom(t, want->cls, have->cls));
     return true;
 }
 /* The result of the class's method goes where the interface's goes: anything for an interface's 'undefined' or 'any'; a class or an interface that is,
@@ -660,6 +891,7 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
     const FcST* previousReturn = t->returnType;
     FcTypeRef* previousRef = t->returnTypeRef;
     const char* previousWhat = t->returnWhat;
+    FcList* narrows = NarrowsAside(t);
     int i;
     t->returnType = returnType;
     t->returnTypeRef = returnTypeRef; t->returnWhat = what;
@@ -684,10 +916,11 @@ static void CheckBody(FcTC* t, FcList* parameters, FcBlockStmt* body, const FcST
             && p->arrayRanks->count == 0 && !p->byRef)
             DeclareLocalType(t, p->name, p->type, -1);
     }
-    for (i = 0; i < body->statements->count; i++) Check(t, (FcStmt*)body->statements->items[i]);
+    for (i = 0; i < body->statements->count; i++) { KillStmt(t, (FcStmt*)body->statements->items[i]); Check(t, (FcStmt*)body->statements->items[i]); }
     Pop(t);
     t->returnType = previousReturn;
     t->returnTypeRef = previousRef; t->returnWhat = previousWhat;
+    NarrowsBack(t, narrows);
 }
 
 /* ---- expressions ---- */
@@ -932,7 +1165,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (reference != NULL) return reference;
             fcSetAdd(&t->unseenNames, ((FcIdentifierExpr*)expr)->name);
             CheckImplicitThisAccess(t, (FcIdentifierExpr*)expr, MU_Read);
-            return Lookup(t, ((FcIdentifierExpr*)expr)->name);
+            return LookupRead(t, ((FcIdentifierExpr*)expr)->name, expr->line);
         }
         case EK_ThisExpr: return t->thisType ? t->thisType : (t->cls ? ThisClass(t) : ST_DYNAMIC);
         case EK_InterpolatedStringExpr: {
@@ -951,8 +1184,21 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             const FcST* joined;
             FcNull n;
             CheckCondition(t, ce->condition);
-            thenType = Infer(t, ce->then);
-            elseType = Infer(t, ce->otherwise);
+            {
+                FcList* facts = fcListNew(TC_);
+                int mark;
+                CondFacts(t, ce->condition, true, facts);
+                mark = PushFacts(t, facts);
+                KillExpr(t, ce->then);
+                thenType = Infer(t, ce->then);
+                PopFacts(t, mark);
+                facts = fcListNew(TC_);
+                CondFacts(t, ce->condition, false, facts);
+                mark = PushFacts(t, facts);
+                KillExpr(t, ce->otherwise);
+                elseType = Infer(t, ce->otherwise);
+                PopFacts(t, mark);
+            }
             fcListAdd(TC_, both, (void*)thenType); fcListAdd(TC_, both, (void*)elseType);
             joined = Join(t, both, expr);
             if (thenType->nul == NUL_MayBeUndefined || elseType->nul == NUL_MayBeUndefined) n = NUL_MayBeUndefined;
@@ -1088,7 +1334,19 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
 static const FcU* BinaryUnit(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right);
 static void InferOperands(FcTC* t, FcBinaryExpr* b, const FcST** left, const FcST** right) {
     FcCoercionInfo leftInfo, rightInfo;
-    if (b->op == BOP_And || b->op == BOP_Or || b->op == BOP_Coalesce) { *left = Infer(t, b->left); *right = Infer(t, b->right); return; }
+    if (b->op == BOP_And || b->op == BOP_Or) {
+        /* (the right side of `&&` where the left one is true, of `||` where it is false: what it proves narrows there) */
+        FcList* facts = fcListNew(TC_);
+        int mark;
+        *left = Infer(t, b->left);
+        CondFacts(t, b->left, b->op == BOP_And, facts);
+        mark = PushFacts(t, facts);
+        KillExpr(t, b->right);
+        *right = Infer(t, b->right);
+        PopFacts(t, mark);
+        return;
+    }
+    if (b->op == BOP_Coalesce) { *left = Infer(t, b->left); *right = Infer(t, b->right); return; }
     leftInfo = fcAnalyzeCoercion(b->left);
     rightInfo = fcAnalyzeCoercion(b->right);
     if (!ciRequestsAnyAuto(&leftInfo) && !ciRequestsAnyAuto(&rightInfo)) { *left = Infer(t, b->left); *right = Infer(t, b->right); return; }
@@ -1257,6 +1515,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
             bool scoped = false;
             CheckImplicitThisAccess(t, (FcIdentifierExpr*)a->target, MU_Write);
             target = Lookup(t, name);
+            if (!a->pattern) AssignedPatternVar(t, name);
             for (i = 0; i < t->scopes->count && !scoped; i++) if (fcDictHas((FcDict*)t->scopes->items[i], name)) scoped = true;
             if (!scoped && t->cls != NULL && IsPropertyMember(t, ThisClass(t), name)) parameter = TF(t, "the setter of the property '%s'", name);
             break;

@@ -1,0 +1,1 @@
+warning TC003: Cannot assign a value of type 'any' to the return value of type 'int' without a cast - write 'v!int' where the value certainly is one (or test it: 'if (v is of int i)') (line 1)

@@ -870,7 +870,7 @@ namespace UI {
             }
             // more text below: it fades out over the bottom edge
             if (this.FadeBottom > 0 && this.vbar.offset + this.viewH < this.vbar.extent && back is of SolidBrush) {
-                SolidBrush solid = back!SolidBrush
+                SolidBrush solid = back
                 defined int rgb = solid.Color & 0xFFFFFF
                 defined int fade = UI.M.Min(this.FadeBottom, this.viewH)
                 var line = new SolidBrush(rgb)
