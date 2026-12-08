@@ -1247,7 +1247,8 @@ static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* targe
     header = fbReadFile(nbCombine(c, dir, "fire_program.h"), &hn);
     if (nbIsDebugProgram(text, n) || (header && nbIsDebugProgram(header, hn))) { free(text); free(header); return; }
     fcShaInit(&h);
-    nbHashStr(c, &h, "fire object cache 1");
+    /* (msvc 2: the objects of /Yu without /Yl- referred to the object of /Yc, which no program links - LNK2011) */
+    nbHashStr(c, &h, streq0(nbKind(t), "msvc") ? "fire object cache 2" : "fire object cache 1");
     nbHashStr(c, &h, target->name);
     nbHashStr(c, &h, nbToolchainStamp(c, t));
     nbHashStr(c, &h, nbProgramStamp(c, cmd->exe));

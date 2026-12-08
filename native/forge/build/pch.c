@@ -370,7 +370,7 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
         if (users->count == 0 && !prepare) continue;
         /* the key: the compiler, the command, the prefix and what it includes */
         fcShaInit(&h);
-        nbHashStr(c, &h, "fire pch 1");
+        nbHashStr(c, &h, "fire pch 2");   /* (2: msvc with /Yl- - a PCH of 1 made its units refer to the object of /Yc) */
         nbHashStr(c, &h, target->name);
         nbHashStr(c, &h, kind);
         nbHashStr(c, &h, nbProgramStamp(c, grp->first->exe));
