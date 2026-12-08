@@ -88,7 +88,9 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
     if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
-        if (FullyKnown(t, target)) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
+        /* (assigning a member that a fully known class does not have is always an error: an object has exactly the fields its class declares) */
+        if (FullyKnown(t, target) && use == MU_Write && t->treeTypes == NULL) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
+        else if (FullyKnown(t, target)) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
         else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) Report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
@@ -166,7 +168,14 @@ static void ReportMissingMethod(FcTC* t, FcMemberExpr* callee, const FcST* targe
             if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, callee->name)) fcListAdd(TC_, named, m);
         }
     }
-    if (named->count == 0) { Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), callee->name), callee->h.line); return; }
+    /* (a method that a fully known class does not have is always an error - only a call through 'any' is looked up at run time) */
+    if (named->count == 0) {
+        /* (`resume` of an object thrown that is no Exception stays what it was: a warning in lax mode - the run time resumes any thrown object; so does
+         * a call in an expression tree, which is data that a provider translates - `orders.Any(...)` for SQL) */
+        if (streq0(callee->name, "resume") || t->treeTypes != NULL) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), callee->name), callee->h.line);
+        else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), callee->name), callee->h.line);
+        return;
+    }
     for (i = 0; i < named->count; i++) if (Fits(((FcMethodDecl*)named->items[i])->params, argc)) anyFits = true;
     if (!anyFits) {
         FcList* texts = fcListNew(TC_);
@@ -295,7 +304,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
             const FcST* member;
             CheckAccess(t, source, set->name, MU_Write, 0, set->line, false, false);
             if ((member = FindMember(t, source, set->name)) != NULL) target = member;
-            else if (FullyKnown(t, source)) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line);
+            else if (FullyKnown(t, source)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line);
         }
         value = InferExpected(t, set->value, target);
         CheckAssignable(t, value, target, set->line, TF(t, "'%s'", set->name), TC_AssignCode, set->value);
@@ -1321,6 +1330,17 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
     for (i = 0; i < decl->members->count; i++) {
         FcStmt* m = (FcStmt*)decl->members->items[i];
         if (m->kind == SK_ConstructorDecl && Fits(((FcConstructorDecl*)m)->params, n->args->count)) fcListAdd(TC_, ctors, m);
+    }
+    if (ctors->count == 0) {
+        /* no constructor takes that many arguments - always an error (a class without a constructor has the empty one; constructors are not inherited) */
+        FcList* texts = fcListNew(TC_);
+        for (i = 0; i < decl->members->count; i++) {
+            FcStmt* m = (FcStmt*)decl->members->items[i];
+            if (m->kind == SK_ConstructorDecl) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcConstructorDecl*)m)->params));
+        }
+        if (texts->count == 0 && n->args->count > 0) fcListAdd(TC_, texts, (void*)"0");
+        if (texts->count > 0) ReportError(t, TC_ArgumentCode, TF(t, "No constructor of '%s' takes %d argument(s) - it takes %s", PlainName(t, plain), n->args->count, fcJoinDistinct(t, texts, " or ")), n->h.line);
+        if (texts->count > 0) { for (i = 0; i < n->args->count; i++) Infer(t, (FcExpr*)n->args->items[i]); return stClassOf(TC_, plain, typeArgs); }
     }
     if (n->argNames) {
         FcList* kept = fcListNew(TC_);

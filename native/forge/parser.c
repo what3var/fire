@@ -196,6 +196,9 @@ static void ExpectStatementTerminator(FcParser* p) {
 static bool IsTypeKeyword(FcTokenType t) {
     return t == TT_KwBool || t == TT_KwInt || t == TT_KwFloat || t == TT_KwChar || t == TT_KwString || t == TT_KwByte || t == TT_KwWord || t == TT_Class || t == TT_Undefined;
 }
+/* `word` is contextual (lexer.c): the type where a type stands, a name elsewhere */
+static bool IsWordTypeAt(FcParser* p, int offset) { return CheckWord(p, "word", offset); }
+static bool IsTypeKeywordAt(FcParser* p, int offset) { return IsTypeKeyword(PeekAt(p, offset)->type) || IsWordTypeAt(p, offset); }
 
 /* ---- forward declarations ---- */
 static FcStmt* ParseStatement(FcParser* p);
@@ -1655,6 +1658,14 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
     if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
+    if (IsWordTypeAt(p, 0) && PeekAt(p, 1)->type == TT_Star) {
+        /* `word* p` (`word** p`) declares a pointer; a variable `word` times something is no statement */
+        while (PeekAt(p, offset)->type == TT_Star) offset++;
+        return PeekAt(p, offset)->type == TT_Identifier;
+    }
+    if (IsWordTypeAt(p, 0) && PeekAt(p, 1)->type == TT_LBracket && PeekAt(p, 2)->type == TT_IntLiteral && PeekAt(p, 3)->type == TT_RBracket
+        && PeekAt(p, 4)->type == TT_Identifier && !PeekAt(p, 4)->newlineBefore)
+        return true;   /* (`word[16] w`: a declaration - the type says that 'word' takes no width) */
     if (!Check(p, TT_Identifier)) return false;
     while (PeekAt(p, offset)->type == TT_Dot && PeekAt(p, offset + 1)->type == TT_Identifier) offset += 2;
     if (PeekAt(p, offset)->type == TT_Lt) {
@@ -2126,7 +2137,9 @@ static FcList* ParseUntilLimits(FcParser* p) {
     return limits;
 }
 
-static bool IsOnClause(FcParser* p) { return Check(p, TT_On) && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This); }
+static bool IsOnClause(FcParser* p) {
+    return CheckWord(p, "on", 0) && !PeekAt(p, 1)->newlineBefore && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This);
+}
 
 static void ParseFireTakingWithClauses(FcParser* p, FcList** takingOut, FcList** withOut);
 
@@ -2370,7 +2383,7 @@ static FcStmt* ParseFireCallForm(FcParser* p, int line, bool dedicated) {
 static bool IsAwaitStart(FcParser* p) {
     FcTokenType t = PeekAt(p, 1)->type;
     return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "await") && !PeekAt(p, 1)->newlineBefore
-        && (t == TT_Identifier || t == TT_This || t == TT_LBracket || t == TT_Taking || t == TT_Handover || t == TT_LBrace || t == TT_New || t == TT_On);
+        && (t == TT_Identifier || t == TT_This || t == TT_LBracket || t == TT_Taking || t == TT_Handover || t == TT_LBrace || t == TT_New);
 }
 
 static FcExpr* ParseAwaitAll(FcParser* p, FcToken* awaitTok);
@@ -2790,7 +2803,7 @@ static FcStmt* ParseClassExtensionDecl(FcParser* p, int line) {
     const char* savedExtension;
     int i;
     Expect(p, TT_Extends, "Expected 'extends'");
-    isBaseType = IsTypeKeyword(Peek(p)->type) && Peek(p)->type != TT_Class && Peek(p)->type != TT_Undefined;
+    isBaseType = IsTypeKeywordAt(p, 0) && Peek(p)->type != TT_Class && Peek(p)->type != TT_Undefined;
     targetName = isBaseType ? Advance(p)->lexeme : Expect(p, TT_Identifier, "Expected the name of the class to extend")->lexeme;
     while (!isBaseType && Check(p, TT_Dot) && PeekAt(p, 1)->type == TT_Identifier) {
         Advance(p);
@@ -3357,7 +3370,7 @@ static FcList* TryParseSpecialization(FcParser* p, bool isStatic) {
     FcList* specTypes = L(p);
     bool allAny = true;
     int i;
-    if (!Check(p, TT_Lt) || (!anyFirst && (!IsTypeKeyword(PeekAt(p, 1)->type) || PeekAt(p, 1)->type == TT_Class || PeekAt(p, 1)->type == TT_Undefined))) return NULL;
+    if (!Check(p, TT_Lt) || (!anyFirst && (!IsTypeKeywordAt(p, 1) || PeekAt(p, 1)->type == TT_Class || PeekAt(p, 1)->type == TT_Undefined))) return NULL;
     ltToken = Advance(p);
     do {
         FcTypeRef* specType = ParseTypeRef(p, false);
@@ -3516,7 +3529,7 @@ static bool IsNamedArgumentStart(FcParser* p) {
     if (after->type == TT_Bang) {
         FcToken* negated = PeekAt(p, 3);
         if (negated->type == TT_RParen || negated->type == TT_Comma || negated->type == TT_Eof || negated->type == TT_Colon || negated->type == TT_Minus
-            || NoExpressionStart(negated->type) || IsOperatorAt(p, 3) || IsTypeKeyword(negated->type)) return false;
+            || NoExpressionStart(negated->type) || IsOperatorAt(p, 3) || IsTypeKeywordAt(p, 3)) return false;
     }
     adjacent = after->line == colon->line && after->column == colon->column + 1 && !after->newlineBefore;
     return !(adjacent && (after->type == TT_Identifier || IsCustomUnitWordAt(p, 2)));
@@ -3924,13 +3937,18 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int line = Advance(p)->line;
             const char* unitName = LineContinues(p) && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0)) ? Advance(p)->lexeme : NULL;
             expr = (FcExpr*)FC_NEW(C_, FcUnitCoerceExpr, .h = {EK_UnitCoerceExpr, line}, .operand = expr, .targetUnitName = unitName);
-        } else if (Check(p, TT_On)) {
+        } else if (CheckWord(p, "on", 0) && !Peek(p)->newlineBefore) {
             int line = Advance(p)->line;
             FcExpr* target = ParsePostfix(p);
             expr = (FcExpr*)FC_NEW(C_, FcRebindExpr, .h = {EK_RebindExpr, line}, .lambda = expr, .target = target);
         } else if (Check(p, TT_Bang)) {
             int line = Advance(p)->line;
             int typeKw = -1;
+            if (LineContinues(p) && IsWordTypeAt(p, 0)) {
+                Advance(p);
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord);
+                continue;
+            }
             if (LineContinues(p) && Check(p, TT_Identifier)) {
                 const char* className = Advance(p)->lexeme;
                 FcTypeRef* t;
@@ -4013,7 +4031,8 @@ static FcExpr* ParsePrimary(FcParser* p) {
     FcToken* tok;
     p->suppressShortLambda = false;
     tok = Peek(p);
-    if (tok->type == TT_KwInt || tok->type == TT_KwFloat || tok->type == TT_KwBool || tok->type == TT_KwChar || tok->type == TT_KwByte || tok->type == TT_KwWord) {
+    if (tok->type == TT_KwInt || tok->type == TT_KwFloat || tok->type == TT_KwBool || tok->type == TT_KwChar || tok->type == TT_KwByte || tok->type == TT_KwWord
+        || (IsWordTypeAt(p, 0) && PeekAt(p, 1)->type == TT_Dot && CheckWord(p, "Bits", 2))) {
         int dot = PeekAt(p, 1)->type == TT_Dot ? 1
             : PeekAt(p, 1)->type == TT_LBracket && PeekAt(p, 2)->type == TT_IntLiteral && PeekAt(p, 3)->type == TT_RBracket && PeekAt(p, 4)->type == TT_Dot ? 4 : 0;
         if (dot > 0 && PeekAt(p, dot + 1)->type == TT_Identifier && streq(PeekAt(p, dot + 1)->lexeme, "Bits")) {
@@ -4105,12 +4124,12 @@ static FcExpr* ParsePrimary(FcParser* p) {
             FcTypeRef* classRef;
             int i;
             Advance(p);
-            if (IsTypeKeyword(Peek(p)->type) || (Check(p, TT_Identifier) && PeekAt(p, DottedNameLength(p))->type == TT_LBracket)) {
+            if (IsTypeKeywordAt(p, 0) || (Check(p, TT_Identifier) && PeekAt(p, DottedNameLength(p))->type == TT_LBracket)) {
                 const char* elementTypeName;
                 FcTypeRef* elementType;
                 FcList* sizeExprs;
-                if (Check(p, TT_KwByte) || Check(p, TT_KwWord)) {
-                    bool words = Advance(p)->type == TT_KwWord;
+                if (Check(p, TT_KwByte) || IsWordTypeAt(p, 0)) {
+                    bool words = Advance(p)->type != TT_KwByte;
                     FcList* bufSizeExprs = ParseArrayRanks(p);
                     if (bufSizeExprs->count == 0) Error(p, "Expected '[' after 'byte' in 'new'", Peek(p));
                     if (bufSizeExprs->count > 1 || bufSizeExprs->items[0] == NULL)
@@ -4218,7 +4237,7 @@ static FcExpr* ParseLambda(FcParser* p) {
     FcExpr* onTarget = NULL;
     Expect(p, TT_Func, "Expected 'func'");
     parms = ParseParamList(p, false);
-    if (Match(p, TT_On)) {
+    if (MatchWord(p, "on")) {
         p->suppressShortLambda = true;
         onTarget = ParsePostfix(p);
         p->suppressShortLambda = false;

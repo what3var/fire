@@ -195,7 +195,7 @@ static int svExpressionLambdaParam(SvIndex* x, const char* name, int offset) {
                 if (level == 0 && !sibling) {
                     int start, p;
                     FcList* ps = svLambdaParamsBefore(x, j, &start);
-                    if (ps && !(start > 0 && SVTY(x, start - 1) == TT_On) && (p = svParamTokIn(x, start, name)) >= 0) return p;   /* (`on c =>`: c is no parameter) */
+                    if (ps && !(start > 0 && SVON(x, start - 1)) && (p = svParamTokIn(x, start, name)) >= 0) return p;   /* (`on c =>`: c is no parameter) */
                 }
                 continue;
             default: continue;
@@ -212,7 +212,7 @@ static int svLocalAt(SvIndex* x, int k, const char* name, int* kind) {
     if (k < 0 || SVTY(x, k) != TT_Identifier) return -1;
     if (k > 0 && (SVTY(x, k - 1) == TT_Dot || SVTY(x, k - 1) == TT_New)) return -1;
     /* the parameter of a lambda with an expression body: the declaration itself (`x =>`, `(int x, y) =>`) or a use in the body */
-    if (k + 1 < x->ntok && SVTY(x, k + 1) == TT_Arrow && (k == 0 || (SVTY(x, k - 1) != TT_RParen && SVTY(x, k - 1) != TT_On))) { *kind = SV_LOCAL_LAMBDA; return k; }
+    if (k + 1 < x->ntok && SVTY(x, k + 1) == TT_Arrow && (k == 0 || (SVTY(x, k - 1) != TT_RParen && !SVON(x, k - 1)))) { *kind = SV_LOCAL_LAMBDA; return k; }
     {
         int j, depth = 0;
         for (j = k + 1; j < x->ntok && j < k + 64; j++) {

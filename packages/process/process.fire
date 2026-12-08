@@ -73,7 +73,7 @@ class ProcessStream : IO.Stream {
     public override bool CanWrite { get { return !this.closed && this.which == 0 } }
 
     public override defined int Read(byte buffer[], defined int offset, defined int count) {
-        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.", 9) }
+        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
         if (this.which == 0) { throw new IO.IOException("The input of a process cannot be read.", 8) }
         var tries = 0
         while (true) {
@@ -87,7 +87,7 @@ class ProcessStream : IO.Stream {
 
     // Reads what is there now without waiting: the bytes read, 0 at the end, -1 when nothing is there yet.
     public defined int ReadAvailable(byte buffer[], defined int offset, defined int count) {
-        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.", 9) }
+        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
         var n = __ProcRead(this.owner.handle, this.which, buffer, offset, count)
         if (n == -1) { ProcessException.ThrowLast() }
         if (n == -3) { return -1 }
@@ -95,7 +95,7 @@ class ProcessStream : IO.Stream {
     }
 
     public override defined int Write(byte buffer[], defined int offset, defined int count) {
-        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.", 9) }
+        if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
         if (this.which != 0) { throw new IO.IOException("The output of a process cannot be written.", 8) }
         var done = 0
         var tries = 0

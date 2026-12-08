@@ -242,7 +242,7 @@ namespace UI {
         // An entry of an index (the starts of the rows): the index is complete up to its count - a missing entry is a fault of the index.
         static defined int At(int index[], defined int i) {
             any v = index[i]
-            if (v == undefined) { throw new IndexOutOfBoundsException("The text index has no entry " + i + ".") }
+            if (v == undefined) { throw new IndexOutOfBoundsException("The text index has no entry " + i + ".", i, index.length) }
             return trust v
         }
         public defined int LineStartOf(defined int line) { return this.buffer.LineStart(line) }
