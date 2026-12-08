@@ -807,6 +807,7 @@
       "download": "Pobierz {name}",
       "standard": "Zainstaluj pakiety standardowe",
       "libraries": "Natywne biblioteki pakietów dla tego komputera",
+      "headers": "Prekompilowane nagłówki środowiska uruchomieniowego dla kompilacji natywnych",
       "plugin": "Zbuduj rozszerzenie {name}"
     },
     "noExtension": "Rozszerzenia {name} nie ma (lub jest wyłączone).",

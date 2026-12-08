@@ -134,6 +134,7 @@ static bool fcStrictTag(const char* path);
 #include "build/linkage.c"   /* linkage static/shared/plugin */
 #include "build/stats.c"
 #include "build/command.c"
+#include "build/pch.c"   /* the precompiled header of the runtime for the units of a split build, `prepare-headers` */
 #include "build/pkglib.c"
 #include "build/provider.c"
 #include "build/peres.c"
@@ -507,6 +508,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 4: the rest of the command line, the report (tools/) */
     /* (Program.cs: the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */
     if (argc >= 2 && strcmp(argv[1], "install-standard") == 0) { nsEnsureInstalled(prelude, store, stdout); return 0; }
+    if (argc >= 2 && strcmp(argv[1], "prepare-headers") == 0) { nsEnsureInstalled(prelude, store, stderr); return nbPrepareHeadersMain(argc, argv, prelude, store); }   /* build/pch.c */
     if (argc >= 2 && (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "publish") == 0 || strcmp(argv[1], "bytecode") == 0)) nsEnsureInstalled(prelude, store, stderr);
     if (argc >= 2 && strcmp(argv[1], "build") == 0) {
         int i;

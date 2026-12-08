@@ -17,6 +17,14 @@ contains "/Fe:\"<program>\" /link advapi32.lib shell32.lib user32.lib kernel32.l
 lacks "/Tc\"<build>/fire_program.obj\""
 lacks ".o\""
 lacks "-pthread"
+# der vorkompilierte Kopf der Laufzeit (build/pch.c): /Yc baut ihn einmal aus fire_pch.c im nativen Cache, die Einheiten nehmen ihn mit /Yu, /FI und /Fp
+contains "Precompiled header of the runtime: to be built for "
+count "/Yc\"<native-cache>/windows/pch/" =1
+contains "/fire_pch.c\" /Yc\"<native-cache>/windows/pch/"
+contains "/fire_pch.h\" /Fp\"<native-cache>/windows/pch/"
+count "/Yu\"<native-cache>/windows/pch/" >=10
+count "/FI\"<native-cache>/windows/pch/" >=11
+contains "/Fo:\"<native-cache>/windows/pch/"
 # ein Schnellbuild: geteilt wie mit gcc - das Programm mit /Od (ohne FIRE_SPLIT_OPTIMIZE), die Natives der Packages behalten /O2
 forge buildplan t:windows+tc:msvc+quick cli.fire
 contains "Schnellbuild (/Od, geteilt)"

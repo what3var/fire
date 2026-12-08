@@ -214,7 +214,7 @@ class PrepareTests {
         n.OpenDialog.Press("cancel")
     }
 
-    [Test "the plan of the preparation: with prepare now the standard packages and their native libraries (forge install-standard, forge pkglib --all graphics+windows); without, only the downloads the compilers need"]
+    [Test "the plan of the preparation: with prepare now the standard packages, their native libraries and the precompiled headers of the runtime (forge install-standard, forge pkglib --all graphics+windows, forge prepare-headers); without, only the downloads the compilers need"]
     undefined PreparePlan() {
         var w = Prep.Window("plan", "dark", true)
         w.Begin(new string[0])
@@ -226,12 +226,14 @@ class PrepareTests {
         }
         d.toolchains.choice.download = false
         var plan = d.Plan()
-        Testing.Assert.IsTrue(plan.Count >= 2)
+        Testing.Assert.IsTrue(plan.Count >= 3)
         Testing.Assert.AreEqual("standard", plan[0].Key)
         Testing.Assert.AreEqual("install-standard", plan[0].Arguments[0])
         Testing.Assert.AreEqual("libraries", plan[1].Key)
         Testing.Assert.AreEqual("pkglib --all graphics+windows", plan[1].Arguments[0] + " " + plan[1].Arguments[1] + " " + plan[1].Arguments[2])
-        for (var i = 2; i < plan.Count; i = i + 1) { Testing.Assert.IsTrue(plan[i].Key.StartsWith("ext:"), plan[i].Key) }
+        Testing.Assert.AreEqual("headers", plan[2].Key)
+        Testing.Assert.AreEqual("prepare-headers", plan[2].Arguments[0])
+        for (var i = 3; i < plan.Count; i = i + 1) { Testing.Assert.IsTrue(plan[i].Key.StartsWith("ext:"), plan[i].Key) }
         // the summary says what Finish will do
         while (d.pageNames[d.page] != "summary") { d.Press("next") }
         var last = d.summary.children[d.summary.children.Count - 1].Text

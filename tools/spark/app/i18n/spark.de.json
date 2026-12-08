@@ -807,6 +807,7 @@
       "download": "{name} herunterladen",
       "standard": "Die Standardpakete installieren",
       "libraries": "Native Bibliotheken der Pakete für diesen Rechner",
+      "headers": "Vorkompilierte Köpfe der Laufzeit für native Builds",
       "plugin": "Die Erweiterung {name} bauen"
     },
     "noExtension": "Die Erweiterung {name} ist nicht da (oder ausgeschaltet).",

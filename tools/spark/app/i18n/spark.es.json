@@ -807,6 +807,7 @@
       "download": "Descargar {name}",
       "standard": "Instalar los paquetes estándar",
       "libraries": "Bibliotecas nativas de los paquetes para esta máquina",
+      "headers": "Cabeceras precompiladas del runtime para compilaciones nativas",
       "plugin": "Compilar la extensión {name}"
     },
     "noExtension": "La extensión {name} no está (o está desactivada).",

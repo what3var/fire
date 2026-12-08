@@ -1,0 +1,90 @@
+title: Der vorkompilierte Kopf der Laufzeit (build/pch.c, NATIVE_BACKEND.md "Precompiled headers"): ein geteiltes Programm baut ihn einmal und nimmt ihn in den Einheiten, der zweite Bau nimmt ihn wieder; FIRE_PCH=0 und "pch": false schalten ihn ab, ein kaputter Kopf und einer, der sich nicht bauen laesst, fallen auf das Einbinden als Text zurueck - das Programm laeuft immer wie vorher
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+env FIRE_SPLIT=1
+env FIRE_PROGRAM_CACHE=0
+env FIRE_BUILD_TIMES=1
+sh mkdir -p $OUT/p && cp ../cli/cli.fire $OUT/p/cli.fire
+# gebaut und genommen: die Einheiten mit -include <Cache>/fire_pch.h (gcc findet fire_pch.h.gch daneben), Einheit 0 (FIRE_RT_IMPLEMENTATION davor) ohne
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "Precompiled header of the runtime: built in "
+contains "-x c-header"
+contains "[build-times] precompiled header: "
+count "-include \"" >=4
+contains "/pch/"
+run $OUT/p/cli
+expect ../cli/cli.expected
+sh ls $OUT/cache/linux/pch/*/fire_pch.h.gch $OUT/cache/linux/pch/*/fire_rt.h
+# der zweite Bau nimmt ihn wieder (kein Bau des Kopfs)
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "Precompiled header of the runtime: reused for "
+lacks "-x c-header"
+count "-include \"" >=4
+run $OUT/p/cli
+expect ../cli/cli.expected
+# abgeschaltet: FIRE_PCH=0 - die Einheiten binden die Laufzeit als Text ein, eine Zeile im Log sagt es
+env FIRE_PCH=0
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "Precompiled header: off (FIRE_PCH=0) - the units include the runtime as text."
+lacks "-include \""
+run $OUT/p/cli
+expect ../cli/cli.expected
+unenv FIRE_PCH
+# abgeschaltet in fire.native.json
+sh printf '{ "pch": false }\n' > $OUT/p/fire.native.json
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "Precompiled header: off (\"pch\": false in fire.native.json)"
+lacks "-include \""
+sh rm $OUT/p/fire.native.json
+# kaputt (der Kopf im Cache unbrauchbar, sein Text mit #error): jede Einheit wird ohne ihn noch einmal uebersetzt, das Programm ist dasselbe; danach wird er nicht mehr genommen
+sh for pchdir in $OUT/cache/linux/pch/*; do echo garbage > "$pchdir/fire_pch.h.gch"; printf '#error broken\n' > "$pchdir/fire_pch.h"; done
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "Precompiled header of the runtime: reused for "
+contains "(the unit did not compile with the precompiled header of the runtime: compiled again without it"
+run $OUT/p/cli
+expect ../cli/cli.expected
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "Precompiled header: not used - a unit did not compile with it before"
+lacks "-include \""
+run $OUT/p/cli
+expect ../cli/cli.expected
+# laesst sich nicht bauen (ein gcc, der keine Koepfe uebersetzt - ein anderer Compiler, ein anderer Schluessel): als Text, failed.txt; der naechste Bau versucht es nicht wieder
+sh mkdir -p $OUT/bin && printf '#!/bin/sh\ncase "$*" in *c-header*) echo "no precompiled headers here" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v gcc)" > $OUT/bin/gcc && chmod +x $OUT/bin/gcc
+env PATH=$OUT/bin:$PATH
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "no precompiled headers here"
+contains "Precompiled header: building it failed - the units include the runtime as text"
+lacks "-include \""
+run $OUT/p/cli
+expect ../cli/cli.expected
+forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
+contains "Precompiled header: not used - building it failed before"
+lacks "-x c-header"
+run $OUT/p/cli
+expect ../cli/cli.expected
+sh rm $OUT/bin/gcc
+# clang: -include-pch mit fire_pch.pch, beim zweiten Bau wieder genommen
+when clang
+forge build $OUT/p/cli.fire --engine native --toolchain clang -o $OUT/p/cli
+contains "Precompiled header of the runtime: built in "
+count "-include-pch \"" >=4
+run $OUT/p/cli
+expect ../cli/cli.expected
+forge build $OUT/p/cli.fire --engine native --toolchain clang -o $OUT/p/cli
+contains "Precompiled header of the runtime: reused for "
+lacks "did not compile"
+run $OUT/p/cli
+expect ../cli/cli.expected
+end
+# im Voraus: forge prepare-headers baut die Koepfe kleiner Programme (normal und Schnellbuild); ein zweites Mal sind sie schon da
+env FIRE_NATIVE_CACHE=$OUT/cache2
+forge prepare-headers --toolchain gcc
+contains "Preparing the precompiled headers: 0% (gcc, normal, hello)"
+contains "Precompiled header of the runtime: built in "
+contains "Preparing the precompiled headers: 100%"
+forge prepare-headers --toolchain gcc
+contains "Precompiled header of the runtime: already there"
+lacks "built in"
+env FIRE_PCH=0
+forge prepare-headers --toolchain gcc
+contains "Precompiled headers: off (FIRE_PCH=0) - nothing to prepare."

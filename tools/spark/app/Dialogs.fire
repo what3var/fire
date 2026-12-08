@@ -1292,7 +1292,7 @@ namespace SparkApp {
         }
 
         // The steps of the preparation: the downloads the choice of the compilers needs, then - with "prepare now" - the standard packages, their
-        // native libraries, the plugins whose build is not current. Nothing without forge.
+        // native libraries, the precompiled headers of the runtime, the plugins whose build is not current. Nothing without forge.
         public List<SetupStep> Plan() {
             var out = new List<SetupStep>(Owns.Values)
             if (!this.bench.services.HasForge) { return out }
@@ -1300,6 +1300,7 @@ namespace SparkApp {
             if (this.standard.IsChecked) {
                 out.Add(SetupRun.Standard())
                 out.Add(SetupRun.Libraries())
+                out.Add(SetupRun.Headers())
                 foreach (s in SetupRun.PluginSteps(this.bench)) { out.Add(s) }
             }
             return out

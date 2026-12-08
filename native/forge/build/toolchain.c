@@ -331,7 +331,9 @@ static FcList* nbWatcomStartupSources(FcCtx* c, const FgTarget* target, const ch
     return r;
 }
 /* (objKey, obj: a unit whose object the object cache keeps - the file in the cache and the object the command writes; NULL: not cached - builder.c) */
-typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* obj; } NbCommand;
+/* source, output: what a command that compiles one C file to an object compiles and writes (nbCompilerCommand; NULL otherwise) - the precompiled header of
+ * the runtime looks at them (build/pch.c); plainArgs: the arguments without the precompiled header (NULL: it has none), pchDir: its folder in the cache */
+typedef struct NbCommand { const char* exe; const char* args; const char* objKey; const char* obj; const char* source; const char* output; const char* plainArgs; const char* pchDir; } NbCommand;
 static NbCommand* nbCommand(FcCtx* c, const char* exe, const char* args) { NbCommand* k = (NbCommand*)fcAlloc(c, sizeof *k); k->exe = exe; k->args = args; return k; }
 /* CompileRequest -> the command of owcc */
 static NbCommand* nbWatcomCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* sourceFile, const char* includeDir, const char* output,
@@ -732,6 +734,7 @@ typedef struct NbConfig {
     int split;                  /* FG_SPLIT_* (SplitValue: auto when not given) */
     bool splitGiven;            /* `"split"` was in the file (Split ?? ...: publish, Phase D 3) */
     int quick;                  /* -1: a normal build, else the level */
+    int pch;                    /* `"pch"`: the precompiled header of the runtime (build/pch.c) - -1 not given, 0 false, 1 true */
     const char* host;
     FcList* targets;            /* NbTargetDef* */
     FcList* toolchainNames;     /* the keys of Toolchains */
@@ -740,7 +743,7 @@ typedef struct NbConfig {
 } NbConfig;
 static NbConfig* nbConfigNew(FcCtx* c) {
     NbConfig* k = (NbConfig*)fcAlloc(c, sizeof *k);
-    k->stripping = -1; k->optimize = -1; k->split = FG_SPLIT_AUTO; k->quick = -1;
+    k->stripping = -1; k->optimize = -1; k->split = FG_SPLIT_AUTO; k->quick = -1; k->pch = -1;
     k->targets = fcListNew(c); k->toolchainNames = fcListNew(c); k->toolchains = fcListNew(c);
     return k;
 }
@@ -794,6 +797,10 @@ static NbConfig* nbConfigLoad(FcCtx* c, const char* path) {
     if ((s = fcJsonStr(json, "split")) != NULL) {
         if ((k->split = fgSplitModeParse(s)) < 0) NB_CONFIG_FAIL("fire.native.json: \"split\": '%s' is not one of: auto, on, off.", s);
         k->splitGiven = true;
+    }
+    if ((v = fcJsonGet(json, "pch")) != NULL && v->kind != FJ_NULL) {
+        if (v->kind != FJ_BOOL) NB_CONFIG_FAIL("fire.native.json: \"pch\" is not true or false.");
+        k->pch = v->b ? 1 : 0;
     }
     if ((v = fcJsonGet(json, "targets")) && v->kind == FJ_OBJ)
         for (i = 0; i < v->keys->count; i++) {

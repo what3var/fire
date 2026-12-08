@@ -1126,6 +1126,7 @@ Die Datei (gesucht ab dem Ordner der Quelle nach oben, oder `--config`) enthält
   "stripping": 3,                // was wegfällt: 0 "none" .. 3 "all" (Standard), Zahl oder Name (siehe "Größe des Programms")
   "optimize": "speed",           // die Richtung: "speed" oder "size"; ohne Angabe die des Ziels (siehe "Optimierungsrichtung")
   "globalJobs": "safepoints",    // wann das Hauptprogramm `fire global`-Aufträge abarbeitet: "safepoints" (Standard), "sleep", "sync" (THREADING_DESIGN.md 7)
+  "pch": true,                   // der vorkompilierte Kopf der Laufzeit für die Einheiten eines geteilten Baus (Standard; FIRE_PCH=0/1 geht vor - "Vorkompilierte Köpfe")
   "targets": {
     "my-board": {
       "extends": "freertos",     // eingebautes Ziel oder anderes aus dieser Datei; nur Abweichungen stehen hier
@@ -1491,6 +1492,58 @@ nach geschätzten Kosten geschnitten) und `fire_natives_<import>.c` (die Natives
   (`fire_program_<modul>_<Klasse>.c`, die Helfer `fire_program_h_<name>.c`), die Namen im geteilten C kommen aus dem Inhalt (`fs_<modul>_<Klasse>__<Member>_<i>`,
   `K_<hash>`, `ta_h<hash>`), jede Einheit hat die Deklarationen, die sie benutzt, und der **Cache der Objekte** übersetzt nach einer kleinen Änderung nur die
   Einheiten, die sich geändert haben (spark: ein Bau ohne Änderung ~25 s statt 7 min, nach einer Zeile 1-2 von 26 Einheiten übersetzt, ~50 s).
+* Die Runtime parst der Compiler nicht in jeder Einheit neu: der **vorkompilierte Kopf** (nächster Abschnitt).
+
+#### Vorkompilierte Köpfe der Laufzeit (PCH)
+
+Jede Einheit eines geteilten Programms (und eines Moduls in Einheiten, linkage `static`/`shared`) beginnt mit `#include "fire_program.h"`, und dessen erste
+Zeilen - die Schalter der Runtime (`FIRE_TARGET`, `FIRE_EXCEPTIONS`, `FIRE_THREADS`, `FIRE_NDIMS`, `FIRE_INT32`, ...) und `#include "fire_rt.h"` - sind in
+jeder Einheit dieselben: ohne PCH parst der Compiler die Runtime (16 000 Zeilen mit Plattformschicht, gcc ~0,5 s bei -O0/-O2, ~1 s auf einem belasteten
+Rechner) einmal je Einheit. forge-c (`native/forge/build/pch.c`) übersetzt diesen **Vorspann** einmal zu einem vorkompilierten Kopf und gibt ihn den Einheiten
+mit:
+
+* gcc (auch MinGW): `-x c-header fire_pch.h -o fire_pch.h.gch`, die Einheiten mit `-include <ordner>/fire_pch.h` (gcc nimmt die `.gch` daneben); clang:
+  `fire_pch.pch`, `-include-pch`; msvc: `cl /c /Tc fire_pch.c /Yc"fire_pch.h" /FI"fire_pch.h" /Fp"fire_pch.pch"`, die Einheiten `/Yu /FI /Fp` mit denselben
+  Namen. Open Watcom, TinyCC, Emscripten und `custom`: kein PCH, ohne Meldung; ein Debug-Build mit msvc auch nicht (mit `/Z7` stünden die Typen des Kopfs im
+  Objekt von `/Yc`, das jedes Programm mitbinden müsste). Ein Debug-Build mit gcc oder clang nimmt ihn (seine Debug-Informationen nennen die Kopien der Köpfe
+  im Cache, die bleiben).
+* Der Befehl, der ihn baut, ist der einer Einheit (dieselben Defines, `-O`, `-fwrapv`, `-std`, `/DFIRE_SPLIT_OPTIMIZE`, ...) mit dem Vorspann statt der
+  Einheit; die Einheiten mit demselben Befehl und demselben Kopf teilen sich einen PCH (ein Schnellbuild hat zwei: das Programm mit `-O0`, die Natives mit
+  `-O2`; die Module einer Library einen je Befehl).
+* Der Vorspann wird danach im Kopf noch einmal gelesen: dieselben Makros, der Include-Guard von `fire_rt.h` überspringt den Rest - das C der Einheit ist
+  dasselbe (gemessen: die Objekte mit und ohne PCH sind Byte für Byte gleich). **Einheit 0** definiert vorher `FIRE_RT_IMPLEMENTATION` und übersetzt wie
+  bisher; Einheiten, die vorher nur Makros definieren, die keine Datei des Vorspanns nennt (`FIRE_NATIVES_UNIT` der Natives), nehmen ihn.
+* **Im Cache, pro Nutzer, nicht in der Distribution**: `<FIRE_NATIVE_CACHE>/<ziel>/pch/<schlüssel>/` neben `objects/` und `programs/`. Der Schlüssel ist der
+  SHA-256 über den Compiler (Art; Programm mit Pfad, Größe, Zeit), den Befehl (die Ordner neutral), den Vorspann (Modus, `#intwidth`/`#floatwidth`, der
+  Stack-Wächter, was das Programm benutzt) und den Text jeder Datei, die der Vorspann aus dem Bauordner einbindet (`fire_rt.h`, `cc/`, `platform/`; die
+  Systemköpfe stehen über den Compiler darin). Diese Dateien werden in den Ordner des Schlüssels kopiert und der PCH aus ihnen gebaut: feste Pfade (clang
+  prüft sie beim Benutzen). Ein anderer Compiler, Schalter oder Kopf ist ein anderer Schlüssel - ein veralteter PCH wird nie genommen; die neuesten 16
+  bleiben. Gebaut wird **beim ersten Bau, der ihn braucht** (mindestens zwei Einheiten, die nicht aus dem Cache der Objekte kommen), genommen, sobald er da
+  ist; der Schlüssel der Objekte und der des Programm-Caches hängen nicht von ihm ab.
+* **Bricht keinen Bau**: aus (`FIRE_PCH=0`, `"pch": false` in `fire.native.json`; `FIRE_PCH` geht vor), sein Bau scheitert (`failed.txt` im Ordner: nicht
+  noch einmal versucht), eine Einheit übersetzt mit ihm nicht (sie wird ohne ihn noch einmal übersetzt; `broken.txt`: nicht mehr genommen), der Ordner
+  lässt sich nicht schreiben - die Einheiten binden die Runtime als Text ein, und das Log sagt es einmal (`Precompiled header: off (FIRE_PCH=0) - the units
+  include the runtime as text.`, `... built in N ms (<schlüssel>), used by N units.`, `... reused for N units`). `FIRE_BUILD_TIMES=1`: `[build-times]
+  precompiled header: N ms`. Ein Plan (`forge buildplan`) zeigt den Befehl, der ihn bauen würde, vor den Einheiten (`<native-cache>/...`).
+* **Im Voraus**: `forge prepare-headers [--toolchain t] [-t ziel] [--no-quick] [datei...]` baut die PCHs kleiner Programme der häufigen Formen (die Vorlage
+  Terminal; Klassen, eine List und eine Ausnahme - oder die Dateien) für den Compiler des Rechners, normal und als Schnellbuild; spark ruft es am Ende der
+  Vorbereitung des ersten Starts auf (`tools/spark/app/Prepare.fire`, Schritt `headers`, mit Fortschritt). Weil der Vorspann von dem abhängt, was ein Programm
+  benutzt, deckt das nicht jedes Programm; die anderen bauen ihren PCH beim ersten Bau (~1 s).
+
+Gemessen mit gcc 13 auf diesem Rechner (4 Kerne, mit Last von außen; `FIRE_BUILD_JOBS=1`, `FIRE_PROGRAM_CACHE=0`, `FIRE_SPLIT=1`, die Summe der Einheiten;
+je zwei Läufe abwechselnd mit und ohne):
+
+| Programm | Bau | ohne PCH | mit PCH | |
+|---|---|---:|---:|---:|
+| `tools/ember` (17 Einheiten, 16 nehmen ihn) | -O2 | 146,2 s / 137,9 s | 129,2 s (mit Bau des PCH, 1,0 s) / 138,1 s | ~-6 % (im Rauschen) |
+| `tools/ember` | Schnellbuild (`--quick`: -O0, die Natives -O2) | 40,3 s / 43,4 s | 28,7 s / 29,4 s | -30 % |
+| `tools/ember` | Debug (`-m debug`: -O0 -g, 19 Einheiten, 18 nehmen ihn) | 46,2 s / 43,9 s | 30,3 s (mit Bau, 1,1 s) / 28,5 s | -34 % |
+| `tests/linkage/cli` (`FIRE_SPLIT_UNIT_KB=8`: 30 kleine Einheiten) | -O2 | 40,5 s | 28,9 s (mit Bau) / 30,1 s | -27 % |
+
+Ehrlich: bei einem Release-Build (-O2) mit großen Einheiten gewinnt er wenig - dort ist die Optimierung des Programms die Zeit, das Parsen der Runtime
+(~0,5-1 s je Einheit) ein kleiner Teil. Er lohnt sich, wo die Einheiten klein sind oder nicht optimiert wird: Schnellbuilds, Debug-Builds, viele kleine Einheiten,
+die Natives der Packages (`fire_natives_filesystem.c`: 0,9 s -> 0,04 s).
+
 
 #### Ziel `esp32`: Run und Debug auf dem Board (ROADMAP 8.6)
 

@@ -490,6 +490,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             /* (the Win32 resources of the project: with the link) */
             if (k == programCommands->count - 1) args = nbLinkArgsWithResources(c, kind, args, resources.objects);
             k2->exe = cmd->exe; k2->args = args;
+            k2->source = cmd->source; k2->output = cmd->output;
             /* (a unit's object in the object cache - not with the map of --stats: other flags) */
             if (!statsMap) { k2->objKey = cmd->objKey; k2->obj = cmd->obj; }
             programCommands->items[k] = k2;
@@ -514,6 +515,13 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
             fcListAdd(c, chains, ch);
         }
     }
+    /* (the precompiled header of the runtime for the units of the program and of the libraries in units - build/pch.c) */
+    if (b->dryRun) nbPchApply(c, config, kind, target, workDir, commands, true, false, commands, &log);
+    else {
+        FcList* all = fcListNew(c);
+        for (i = 0; i < chains->count; i++) for (k = 0; k < ((NbChain*)chains->items[i])->commands->count; k++) fcListAdd(c, all, ((NbChain*)chains->items[i])->commands->items[k]);
+        nbPchApply(c, config, kind, target, workDir, all, false, false, NULL, &log);
+    }
     if (b->dryRun) {
         /* FrontendDump.DumpStaticPlan: the commands, the files of the build, the C file of each library */
         FcBuf* p = b->plan;
@@ -526,7 +534,7 @@ static NbResult nbBuildStatic(FcCtx* c, const NbBuild* b, NbConfig* config, cons
         if (*text) { fcBufStr(p, "log\n"); fcOut8(p, text); }
         for (i = 0; i < commands->count; i++) {
             NbCommand* cmd = (NbCommand*)commands->items[i];
-            fcBufFmt(p, "command %s %s\n", cmd->exe, fgReplace(c, fgReplace(c, fgReplace(c, cmd->args, exe, "<program>"), workDir, "<build>"), cacheRoot, "<cache>"));
+            fcBufFmt(p, "command %s %s\n", cmd->exe, fgReplace(c, fgReplace(c, fgReplace(c, fgReplace(c, cmd->args, exe, "<program>"), workDir, "<build>"), cacheRoot, "<cache>"), nbNativeCacheRoot(c), "<native-cache>"));
         }
         fcBufStr(p, "key none\n");
         for (i = 0; i < files->count; i++) {

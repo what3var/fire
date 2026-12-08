@@ -749,9 +749,12 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         fcBufFmt(&args, "/I\"%s\" ", includeDir);
         for (i = 0; i < includes->count; i++) fcBufFmt(&args, "/I\"%s\" ", (const char*)includes->items[i]);
         if (compileOnly) {
+            NbCommand* k;
             fcBufFmt(&args, "/Fo:\"%s\"", exe);
             found = nbFind(c, t);
-            return nbCommand(c, found ? found : nbEffectiveCompiler(t), fcBufDone(c, &args));
+            k = nbCommand(c, found ? found : nbEffectiveCompiler(t), fcBufDone(c, &args));
+            if (isC) { k->source = cppFile; k->output = exe; }
+            return k;
         }
         /* (the link of a split program: only objects, nothing that /Fo would name) */
         if (isC && (nbEndsWithI(cppFile, ".obj") || nbEndsWithI(cppFile, ".o"))) fcBufFmt(&args, "/Fe:\"%s\"", exe);
@@ -790,7 +793,9 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         if (compileOnly && streq0(kind, "emscripten")) for (i = 0; i < libs->count; i++) if (fcStartsWith((const char*)libs->items[i], "-s")) fcBufFmt(&args, " %s", (const char*)libs->items[i]);
         if (compileOnly) {
             const char* found = isC ? nbFindC(c, t) : nbFind(c, t);
-            return nbCommand(c, found ? found : isC ? nbEffectiveCCompiler(c, t) : nbEffectiveCompiler(t), fcBufDone(c, &args));
+            NbCommand* k = nbCommand(c, found ? found : isC ? nbEffectiveCCompiler(c, t) : nbEffectiveCompiler(t), fcBufDone(c, &args));
+            if (isC) { k->source = cppFile; k->output = exe; }
+            return k;
         }
         /* the C library of the program: libm */
         if (isC && !sharedLibrary && !streq0(kind, "emscripten") && !(streq0(kind, "clang") && streq0(target->platform, "windows")) && !fcListHasStr(libs, "-lm")) fcListAdd(c, libs, (void*)"-lm");
@@ -866,8 +871,7 @@ static NbCommand* nbUnitCommand(FcCtx* c, NbCommand* cmd, const char* kind) {
     const char* zi;
     if (!streq0(kind, "msvc")) return cmd;
     k = (NbCommand*)fcAlloc(c, sizeof *k);
-    k->exe = cmd->exe;
-    k->args = cmd->args;
+    *k = *cmd;
     if ((zi = strstr(k->args, "/Od /Zi ")) != NULL) k->args = fcFmt(c, "%.*s/Od /Z7 %s", (int)(zi - k->args), k->args, zi + 8);
     else if (!strstr(k->args, "/Od ")) k->args = fcFmt(c, "/DFIRE_SPLIT_OPTIMIZE %s", k->args);
     return k;
@@ -1289,6 +1293,30 @@ static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
         return r;
     }
     r = nbRun(k->exe, k->args, workDir);
+    if (!r.ok && k->plainArgs) {
+        /* (it did not compile with the precompiled header of the runtime: once more without it - and the header is not used again, build/pch.c) */
+        NbRunResult again = nbRun(k->exe, k->plainArgs, workDir);
+        if (again.ok) {
+            char note[4400];
+            char* text;
+            FILE* f;
+            snprintf(note, sizeof note, "%s/broken.txt", k->pchDir);
+            if ((f = fopen(note, "wb")) != NULL) { if (r.text) fwrite(r.text, 1, r.len, f); fclose(f); }
+            snprintf(note, sizeof note, "(the unit did not compile with the precompiled header of the runtime: compiled again without it - the header is not used again, %s/broken.txt)\n", k->pchDir);
+            text = (char*)malloc(r.len + strlen(note) + again.len + 1);
+            if (!text) fbOutOfMemory();
+            memcpy(text, r.text ? r.text : "", r.len);
+            memcpy(text + r.len, note, strlen(note));
+            memcpy(text + r.len + strlen(note), again.text ? again.text : "", again.len);
+            again.len += r.len + strlen(note);
+            text[again.len] = 0;
+            free(again.text);
+            again.text = text;
+            again.ms += r.ms;
+        }
+        free(r.text);
+        r = again;
+    }
     if (k->objKey && r.ok && nbFileExists(k->obj)) {
         char temp[4200];
         /* (a name of its own: this process and this command - a worker each) */
@@ -1445,6 +1473,8 @@ typedef struct NbBuild {
     /* a project: the link of its plan for the VM (a plugin's bytecode, build/plugin.c) and its name (NULL: the file) */
     FcLinked* (*vmLink)(FcCtx* c, const struct NbBuild* b, FcNatives** registry, FcStore** store);
     const char* projectName;
+    /* `forge prepare-headers` (build/pch.c): the files written and the commands planned, then only the precompiled headers of the units built */
+    bool pchOnly;
 } NbBuild;
 static int nbUnitOrderCmp(const void* a, const void* b);
 static bool nbUnitOrderNatives;
@@ -1472,7 +1502,8 @@ static void nbWritePlan(FcCtx* c, FcBuf* plan, const NbToolchain* t, const char*
     if (*log) { fcBufStr(plan, "log\n"); fcOut8(plan, fgReplace(c, log, workDir, "<build>")); }
     for (i = 0; i < commands->count; i++) {
         NbCommand* k = (NbCommand*)commands->items[i];
-        fcBufFmt(plan, "command %s %s\n", k->exe, fgReplace(c, fgReplace(c, k->args, exe, "<program>"), workDir, "<build>"));
+        /* (the precompiled header of the units, build/pch.c: in the native cache) */
+        fcBufFmt(plan, "command %s %s\n", k->exe, fgReplace(c, fgReplace(c, fgReplace(c, k->args, exe, "<program>"), workDir, "<build>"), nbNativeCacheRoot(c), "<native-cache>"));
     }
     fcBufFmt(plan, "key %s\n", key ? key : "none");
     for (i = 0; i < files->count; i++) {
@@ -1767,6 +1798,10 @@ static const char* nbLinkArgsWithResources(FcCtx* c, const char* kind, const cha
     return fcFmt(c, "%s%s", args, fcBufDone(c, &b));
 }
 
+/* (build/pch.c: the precompiled header of the runtime for the units of a split build) */
+static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const FgTarget* target, const char* workDir, FcList* commands, bool dryRun, bool prepare,
+    FcList* planned, FcBuf* log);
+static FcList* nbFirstOf(FcCtx* c, FcList* l, int n) { FcList* r = fcListNew(c); int i; for (i = 0; i < n && i < l->count; i++) fcListAdd(c, r, l->items[i]); return r; }
 /* NativeBuilder.Build for linkage "source": translate and build. output is the program, or the folder for a toolchain that only writes files. */
 static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTarget* target, NbToolchain* toolchain, const char* output) {
     NbResult r = { false, output, "", NULL };
@@ -1915,6 +1950,13 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             sourceCommands = nbSplitCommands(c, toolchain, target, units, ((FgSplitUnit*)program.units->items[0])->name, nativesFile, workDir, exe, gui, nativesToolchain, unitObjects);
             sideBySide = units->count;
         } else sourceCommands = nbBuildCommands(c, toolchain, target, cppFile, nativesFile, workDir, exe, gui, unitObjects);
+        /* (`forge prepare-headers`: only the precompiled headers of the units) */
+        if (b->pchOnly) {
+            nbPchApply(c, config, kind, target, workDir, nbFirstOf(c, sourceCommands, sideBySide), false, true, NULL, &log);
+            if (!b->keepSources) nbDeleteTree(c, workDir);
+            r.ok = true; r.output = exe; r.log = fcBufDone(c, &log);
+            return r;
+        }
         /* (the units of packages before the link) */
         if (unitCommands) {
             NbCommand* link = (NbCommand*)sourceCommands->items[sourceCommands->count - 1];
@@ -1949,6 +1991,8 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
         /* (the same files and commands as a program built before: that program - ProgramCache) */
         cacheKey = nbProgramCacheKey(c, toolchain, target, workDir, exe, planned, config->stats, sideBySide, config->quick);
         if (b->dryRun) {
+            /* (the precompiled header of the units: planned after the key - the program does not depend on it) */
+            if (sideBySide > 0) nbPchApply(c, config, kind, target, workDir, nbFirstOf(c, sourceCommands, sideBySide), true, false, planned, &log);
             nbWritePlan(c, b->plan, toolchain, fcBufDone(c, &log), planned, cacheKey, workDir, exe);
             if (!b->keepSources) nbDeleteTree(c, workDir);
             r.ok = true; r.output = exe; r.log = "";
@@ -1964,6 +2008,7 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
             FcList* first = fcListNew(c);
             FcList* rest = fcListNew(c);
             for (i = 0; i < sourceCommands->count; i++) fcListAdd(c, i < sideBySide ? first : rest, sourceCommands->items[i]);
+            nbPchApply(c, config, kind, target, workDir, first, false, false, NULL, &log);
             ok = nbCompileUnits(c, first, units, workDir, &log);
             if (nbObjectCacheOn()) nbObjectCacheTrim(c, target);
             sourceCommands = ok ? rest : fcListNew(c);

@@ -36,7 +36,8 @@ namespace SparkApp {
 
     // Steps run one after the other (what the old spark's SetupRun did after its wizard): the portable toolchains that were chosen (forge
     // toolchain-setup), the standard packages (forge install-standard), the native libraries of the packages for this machine and its toolchain (forge
-    // pkglib --all graphics+windows: the prebuilt ones where they fit, else built), the plugins of ext/ (built ahead, as their first use would). A step
+    // pkglib --all graphics+windows: the prebuilt ones where they fit, else built), the precompiled headers of the runtime for native builds (forge
+    // prepare-headers), the plugins of ext/ (built ahead, as their first use would). A step
     // that fails stops the run until Retry or Skip (continue anyway); Cancel stops the step that runs and leaves the others. Pumped by SetupActions on
     // the dispatcher (the main window's cycle; the assistant's window drains it while it runs modal). With `popup` the steps show in the progress popup.
     class SetupRun {
@@ -73,6 +74,8 @@ namespace SparkApp {
         }
         public static SetupStep Standard() { return new SetupStep("standard", I18n.Text("spark", "prepare.step.standard"), ["install-standard"]) }
         public static SetupStep Libraries() { return new SetupStep("libraries", I18n.Text("spark", "prepare.step.libraries"), ["pkglib", "--all", "graphics+windows"]) }
+        // the precompiled headers of the runtime for native builds (forge prepare-headers, docs/tools/forge.md): the first split build does not parse it per unit
+        public static SetupStep Headers() { return new SetupStep("headers", I18n.Text("spark", "prepare.step.headers"), ["prepare-headers"]) }
         public static SetupStep Plugin(string name, string title) {
             var s = new SetupStep("ext:" + name, I18n.Format("spark", "prepare.step.plugin", "name", title))
             s.Extension = name
@@ -199,7 +202,7 @@ namespace SparkApp {
             this.bench.runner.Log(t)
             s.Last = t
             var at = t.IndexOf("%")
-            if (t.StartsWith("Downloading") && at > 0) {
+            if ((t.StartsWith("Downloading") || t.StartsWith("Preparing")) && at > 0) {
                 var from = at - 1
                 while (from > 0 && t[from - 1].IsDigit()) { from = from - 1 }
                 int n = t.Substring(from, at - from).TryToInt()

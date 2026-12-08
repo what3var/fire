@@ -807,6 +807,7 @@
       "download": "Download {name}",
       "standard": "Install the standard packages",
       "libraries": "Native libraries of the packages for this machine",
+      "headers": "Precompiled headers of the runtime for native builds",
       "plugin": "Build the extension {name}"
     },
     "noExtension": "The extension {name} is not there (or switched off).",
