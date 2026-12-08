@@ -1,6 +1,6 @@
-warning TC008: 'Point' has no field, property or method 'depth' (line 19)
 error TC008: 'Point' has no field or property 'z' - it cannot be assigned (line 10)
 error TC008: 'Point' has no field or property 'Z' - it cannot be assigned (line 11)
 error TC008: 'Point3' has no field or property 'w' - it cannot be assigned (line 14)
 error TC008: 'Point3' has no field or property 'w' (line 15)
 error TC008: 'Point' has no field or property 'colour' - it cannot be assigned (line 18)
+error TC008: 'Point' has no field, property or method 'depth' (line 19)

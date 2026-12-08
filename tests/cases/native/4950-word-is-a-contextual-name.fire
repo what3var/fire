@@ -1,0 +1,49 @@
+// `word` is contextual: a name of variables, fields, properties, methods and parameters - and still the type `word` (declarations, pointers,
+// `new word[n]`, `x!word`, `word.Bits`). (`on` is a reserved word: the binding of a lambda, `func () on c`, `f on c`, `fire on`/`await on`.)
+class Switch {
+    public bool enabled = false
+    public int word = 7
+    public int Word2 { get { return word * 2 } }
+    public undefined Toggle(bool enabled) { this.enabled = enabled }
+    public int Plus(int word) { return word + this.word }
+    public string word3() { return "w3" }
+}
+class Counter { public int n = 0 }
+class Wire {
+    public word level
+    public word Read(word word) { return word + this.level }
+}
+var word = 4
+print(3 + word)
+word++
+print("" + 6 + " " + word)
+var s = new Switch()
+s.Toggle(true)
+print(s.enabled)
+print(s.word + s.Word2 + s.Plus(1))
+print(s.word3())
+word w = 5
+word* pointer = undefined
+print(w)
+print(pointer == undefined)
+print(word.Bits >= 16)
+print(3!word)
+var buffer = new word[4]
+buffer[1] = 9
+print(buffer.length + buffer[1])
+var wire = new Wire()
+wire.level = 2!word
+print(wire.Read(40!word))
+var c = new Counter()
+var inc = (() => n++) on c
+inc()
+var add = func () on c => { n = n + 10 }
+add()
+var again = add on c
+again()
+print(c.n)
+int lambda<int> twice = func (int word) => word * 2
+print(twice(1))
+any list[] = [1, 2]
+foreach (var word in list) { print(word) }
+//# name: word is contextual: a name of variables, members and parameters, and the type word

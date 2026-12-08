@@ -221,10 +221,11 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
     if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
-        /* (assigning a member that a fully known class does not have is always an error: an object has exactly the fields its class declares) */
-        if (FullyKnown(t, target) && use == MU_Write && t->treeTypes == NULL) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
-        else if (FullyKnown(t, target)) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
-        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) Report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
+        /* (a member that a fully known class or interface does not have is always an error, read or assigned - an object has exactly the members its class
+         * declares, and an interface type reaches only what the interface declares; only through 'any' is a member looked up at run time) */
+        if (FullyKnown(t, target) && use == MU_Write) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
+        else if (FullyKnown(t, target)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
+        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) ReportError(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
     if (target->kind == STK_Array && streq0(m->name, "length")) return ST_INT;
@@ -266,54 +267,66 @@ static const char* fcJoinDistinct(FcTC* t, FcList* texts, const char* sep) {
     for (i = 0; i < d->count; i++) { if (i) fcBufStr(&b, sep); fcBufStr(&b, (const char*)d->items[i]); }
     return fcBufDone(TC_, &b);
 }
-static void ReportMissingMethod(FcTC* t, FcMemberExpr* callee, const FcST* target, int argc) {
+/* `resume` on a value whose static type is known and no Exception (SPEC 7.5): an error - only an Exception (or a class derived from it) has it, and a
+ * receiver typed 'any' is looked up at run time as for every other member */
+static bool ResumeOnNonException(FcTC* t, const char* name, const FcST* target) {
+    if (!streq0(name, "resume") || target == NULL || stIsDynamic(target)) return false;
+    switch (target->kind) {
+        case STK_Class: return FullyKnown(t, target) ? !DerivesFrom(t, target->cls, "Exception") && !HasMethodNamed(t, target, "resume") : InterfaceFullyKnown(t, target);
+        case STK_String: case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Word: case STK_Enum: case STK_Array: case STK_Lambda: return true;
+        default: return false;
+    }
+}
+/* A call of a method that the receiver does not have, or with a number of arguments that no overload of it takes (arguments with a default value may be
+ * left out). On a fully known class or interface both are errors, in lax mode too (since December 2026) - except in an expression tree, which is data
+ * that a provider translates (`orders.Any(...)` for SQL): there they stay TC008/TC002 of the mode. */
+static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST* target, int argc) {
     FcList* chain;
     FcList* named;
     bool anyFits = false;
+    bool tree = t->treeTypes != NULL;
+    void (*report)(FcTC*, const char*, const char*, int) = tree ? Report : ReportError;
     int i, k;
-    if (target->kind != STK_Class || IsUniversalMember(callee->name) || (streq0(callee->name, "ToString") && argc == 0)) return;
+    if (ResumeOnNonException(t, name, target)) {
+        ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method 'resume' - only an Exception (or a class derived from it) can be resumed", S_(t, target)), line);
+        return;
+    }
+    if (target->kind != STK_Class || IsUniversalMember(name) || (streq0(name, "ToString") && argc == 0)) return;
     if (!FullyKnown(t, target)) {
         FcList* ic;
         FcList* sigs = fcListNew(TC_);
-        if (!InterfaceFullyKnown(t, target) || FindMember(t, target, callee->name) != NULL) return;
+        if (!InterfaceFullyKnown(t, target) || FindMember(t, target, name) != NULL) return;
         ic = InterfaceChain(t, target);
         for (i = 0; i < ic->count; i++) {
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
-            for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, callee->name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
+            for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
         }
-        if (sigs->count == 0) { Report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, callee->name, "method"), callee->h.line); return; }
+        if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); return; }
         for (i = 0; i < sigs->count; i++) if (Fits(((FcInterfaceMethodSig*)sigs->items[i])->params, argc)) anyFits = true;
         if (!anyFits) {
             FcList* texts = fcListNew(TC_);
             for (i = 0; i < sigs->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcInterfaceMethodSig*)sigs->items[i])->params));
-            Report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", callee->name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), callee->h.line);
+            report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
         }
         return;
     }
-    if (streq0(callee->name, "resume") && DerivesFrom(t, target->cls, "Exception")) return;
-    if (FindMember(t, target, callee->name) != NULL) return;
+    if (streq0(name, "resume") && DerivesFrom(t, target->cls, "Exception")) return;
+    if (FindMember(t, target, name) != NULL) return;
     chain = Chain(t, target);
     named = fcListNew(TC_);
     for (i = 0; i < chain->count; i++) {
         FcClassDecl* decl = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
-            if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, callee->name)) fcListAdd(TC_, named, m);
+            if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)) fcListAdd(TC_, named, m);
         }
     }
-    /* (a method that a fully known class does not have is always an error - only a call through 'any' is looked up at run time) */
-    if (named->count == 0) {
-        /* (`resume` of an object thrown that is no Exception stays what it was: a warning in lax mode - the run time resumes any thrown object; so does
-         * a call in an expression tree, which is data that a provider translates - `orders.Any(...)` for SQL) */
-        if (streq0(callee->name, "resume") || t->treeTypes != NULL) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), callee->name), callee->h.line);
-        else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), callee->name), callee->h.line);
-        return;
-    }
+    if (named->count == 0) { report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), name), line); return; }
     for (i = 0; i < named->count; i++) if (Fits(((FcMethodDecl*)named->items[i])->params, argc)) anyFits = true;
     if (!anyFits) {
         FcList* texts = fcListNew(TC_);
         for (i = 0; i < named->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcMethodDecl*)named->items[i])->params));
-        Report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", callee->name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), callee->h.line);
+        report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
     }
 }
 
@@ -1272,6 +1285,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     const FcST* lambda = NULL;
     const char* name = "the lambda";
     const FcST* calleeTarget = NULL;
+    const FcST* implicitClass = NULL;
     FcList* candidates = NULL;
     FcList* argParams;
     FcDict* open = NULL;
@@ -1333,8 +1347,14 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             candidates = FindMethods(t, ThisClass(t), id->name, c->args->count);
             receiverClass = ThisClass(t)->cls;
             if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+            /* (`Run(1, 2)` in a class, of a method of this class (or of the class of the static method the resolver found): checked as `this.Run(1, 2)` for
+             * its number of arguments - not in a lambda, where a name without `this.` may be a member of the object it is bound to (`func () on d => Run()`) */
+            if (bare != NULL && bare->kind == RR_StaticMember && bare->className != NULL && HasMethodNamed(t, stClassOf(TC_, bare->className, NULL), id->name))
+                implicitClass = stClassOf(TC_, bare->className, NULL);
+            else if (bare != NULL && bare->kind == RR_ImplicitThisMember && !t->inLambda && t->thisType == NULL && HasMethodNamed(t, ThisClass(t), id->name))
+                implicitClass = ThisClass(t);
         }
-        if (!(candidates && candidates->count > 0) && (variable = Lookup(t, id->name))->kind == STK_Lambda) { lambda = variable; name = id->name; }
+        if (!(candidates && candidates->count > 0) && (variable = Lookup(t, id->name))->kind == STK_Lambda) { lambda = variable; name = id->name; implicitClass = NULL; }
     } else {
         const FcST* callee = Infer(t, c->callee);
         if (callee->kind == STK_Lambda) lambda = callee;
@@ -1427,7 +1447,8 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     }
     if (lambda) return CallLambda(t, lambda, args, c, name);
     if (method == NULL) {
-        if (c->callee->kind == EK_MemberExpr && calleeTarget) ReportMissingMethod(t, (FcMemberExpr*)c->callee, calleeTarget, c->args->count);
+        if (c->callee->kind == EK_MemberExpr && calleeTarget) ReportMissingMethod(t, ((FcMemberExpr*)c->callee)->name, ((FcMemberExpr*)c->callee)->h.line, calleeTarget, c->args->count);
+        else if (implicitClass) ReportMissingMethod(t, ((FcIdentifierExpr*)c->callee)->name, ((FcIdentifierExpr*)c->callee)->h.line, implicitClass, c->args->count);
         return ST_DYNAMIC;
     }
     CheckArguments(t, argParams, args, c->args, method->name, map);

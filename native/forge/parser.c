@@ -178,8 +178,9 @@ static FcToken* Expect(FcParser* p, FcTokenType type, const char* message) {
     Error(p, message, Peek(p));
 }
 
+/* (`on` continues too: the binding of a lambda may stand on the next line - `var h = func () => { ... }` / `    on dog`, SPEC 0) */
 static bool ContinuesAtLineStart(FcParser* p, FcTokenType type) {
-    return (type == TT_Dot && p->withVarStack->count == 0) || type == TT_QuestionDot || type == TT_QuestionQuestionDot
+    return type == TT_On || (type == TT_Dot && p->withVarStack->count == 0) || type == TT_QuestionDot || type == TT_QuestionQuestionDot
         || type == TT_And || type == TT_Or || type == TT_Plus || type == TT_Minus || type == TT_Slash || type == TT_Percent || type == TT_Caret || type == TT_Pipe
         || type == TT_Eq || type == TT_NotEq || type == TT_Lt || type == TT_LtEq || type == TT_Gt || type == TT_GtEq || type == TT_Question || type == TT_QuestionQuestion;
 }
@@ -2138,7 +2139,7 @@ static FcList* ParseUntilLimits(FcParser* p) {
 }
 
 static bool IsOnClause(FcParser* p) {
-    return CheckWord(p, "on", 0) && !PeekAt(p, 1)->newlineBefore && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This);
+    return Check(p, TT_On) && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This);
 }
 
 static void ParseFireTakingWithClauses(FcParser* p, FcList** takingOut, FcList** withOut);
@@ -2383,7 +2384,7 @@ static FcStmt* ParseFireCallForm(FcParser* p, int line, bool dedicated) {
 static bool IsAwaitStart(FcParser* p) {
     FcTokenType t = PeekAt(p, 1)->type;
     return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "await") && !PeekAt(p, 1)->newlineBefore
-        && (t == TT_Identifier || t == TT_This || t == TT_LBracket || t == TT_Taking || t == TT_Handover || t == TT_LBrace || t == TT_New);
+        && (t == TT_Identifier || t == TT_This || t == TT_LBracket || t == TT_Taking || t == TT_Handover || t == TT_LBrace || t == TT_New || t == TT_On);
 }
 
 static FcExpr* ParseAwaitAll(FcParser* p, FcToken* awaitTok);
@@ -3937,7 +3938,7 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int line = Advance(p)->line;
             const char* unitName = LineContinues(p) && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0)) ? Advance(p)->lexeme : NULL;
             expr = (FcExpr*)FC_NEW(C_, FcUnitCoerceExpr, .h = {EK_UnitCoerceExpr, line}, .operand = expr, .targetUnitName = unitName);
-        } else if (CheckWord(p, "on", 0) && !Peek(p)->newlineBefore) {
+        } else if (Check(p, TT_On)) {
             int line = Advance(p)->line;
             FcExpr* target = ParsePostfix(p);
             expr = (FcExpr*)FC_NEW(C_, FcRebindExpr, .h = {EK_RebindExpr, line}, .lambda = expr, .target = target);
@@ -4237,7 +4238,7 @@ static FcExpr* ParseLambda(FcParser* p) {
     FcExpr* onTarget = NULL;
     Expect(p, TT_Func, "Expected 'func'");
     parms = ParseParamList(p, false);
-    if (MatchWord(p, "on")) {
+    if (Match(p, TT_On)) {
         p->suppressShortLambda = true;
         onTarget = ParsePostfix(p);
         p->suppressShortLambda = false;

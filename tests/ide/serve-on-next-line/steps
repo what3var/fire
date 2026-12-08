@@ -1,0 +1,9 @@
+title: forge serve - 'on' is a keyword and at the start of a line binds the lambda of the line before: no error, the members of the bound object are known, the lambda parameters are found (references, hover)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class Dog {\n    public string Name = \"Rex\"\n}\nvar dog = new Dog()\nvar h = func (int x) => { print(Name + x) }\n    on dog\nh(1)\nvar k = ((int y) => y * 2)\n    on dog\nprint(k(2))\n"}}' '{"id":2,"method":"diagnose","params":{"path":"$OUT/a.fire"}}' '{"id":3,"method":"references","params":{"path":"$OUT/a.fire","offset":104}}' '{"id":4,"method":"hover","params":{"path":"$OUT/a.fire","offset":139}}' '{"id":5,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
+save serve
+contains "{\"id\":2,\"result\":{\"version\":1,\"items\":[]}}"
+contains "{\"id\":3,\"result\":[{\"path\":\"$OUT/a.fire\",\"offset\":83,\"line\":5,\"column\":19,\"length\":1},{\"path\":\"$OUT/a.fire\",\"offset\":104,\"line\":5,\"column\":40,\"length\":1}]}"
+contains "{\"id\":4,\"result\":{\"header\":\"(lambda parameter) y : int\",\"kind\":\"lambdaParameter\",\"doc\":\"A parameter of the lambda.\",\"path\":\"$OUT/a.fire\",\"line\":8}}"
+contains "{\"id\":5,\"result\":null}"
+sh test ! -s $OUT/serve.err

@@ -154,8 +154,6 @@ static const char* svAfterLastDot(const char* s) { const char* d = strrchr(s, '.
 /* ---- the token stream ---- */
 #define SVT(x, i) (&(x)->tok[i])
 #define SVTY(x, i) ((x)->tok[i].type)
-/* `on` is contextual (lexer.c): an identifier with that text */
-#define SVON(x, i) ((x)->tok[i].type == TT_Identifier && strcmp((x)->tok[i].lexeme, "on") == 0)
 static bool svIsTypeKeyword(FcTokenType t) { return t == TT_KwBool || t == TT_KwInt || t == TT_KwFloat || t == TT_KwChar || t == TT_KwString || t == TT_KwByte || t == TT_KwWord; }
 static bool svLex(const SvIndex* x, int i, const char* s) { return strcmp(x->tok[i].lexeme, s) == 0; }
 

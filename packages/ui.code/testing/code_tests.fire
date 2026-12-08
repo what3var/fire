@@ -339,6 +339,10 @@ class LexerTests {
         line = "y */ true"
         Testing.Assert.AreEqual(0, lexer.Lex(line, 1, spans))
         Testing.Assert.AreEqual("cccc.vvvv", LexerTests.Kinds(spans, line.Length))
+        // `on` is a keyword, also at the start of a line (the binding of the lambda of the line before)
+        line = "    on dog"
+        lexer.Lex(line, 0, spans)
+        Testing.Assert.AreEqual("....kk.mmm", LexerTests.Kinds(spans, line.Length))
     }
 
     [Test]

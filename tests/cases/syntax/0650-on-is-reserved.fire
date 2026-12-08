@@ -1,0 +1,7 @@
+// `on` is a reserved word (unlike `word`): the binding of a lambda (`func () on c`, `f on c`) and `fire on`/`await on` - not a name of a
+// variable, a field, a parameter or a method. At the start of a line it continues the expression before (native/4951).
+class Switch { public bool enabled }
+var s = new Switch()
+var on = 1
+//# modes: Release
+//# name: syntax: on is a reserved word (not a name)

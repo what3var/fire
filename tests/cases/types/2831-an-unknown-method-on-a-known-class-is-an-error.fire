@@ -1,5 +1,5 @@
 // Calling a method that a known class does not have is a compile error in lax mode too: on an object, on a typed list (List has no Reverse),
-// on `this` (an unknown static member is E4056 of the resolver). A method with the name but no fitting arity stays TC002 (a warning in lax mode).
+// on `this` (an unknown static member is E4056 of the resolver). A method with the name but no fitting arity is TC002, an error too (2836).
 class Box {
     public int n
     public int Get() { return this.n }
