@@ -2610,9 +2610,12 @@ static FcStmt* ParseGlobalHandlerDecl(FcParser* p) {
     Expect(p, TT_LParen, "Expected '(' after 'catch threads'");
     if (!Check(p, TT_RParen)) {
         const char* typeName = Expect(p, TT_Identifier, "Expected a type name in 'catch threads(...)'")->lexeme;
-        typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
-        typeRef->namespaces = CurrentNamespaces(p);
-        varName = Expect(p, TT_Identifier, "Expected a parameter name in 'catch threads(...)'")->lexeme;
+        if (Check(p, TT_RParen)) varName = typeName;   /* (`catch threads(e)`: untyped, catches every exception - `e` is an Exception, SPEC 7.3) */
+        else {
+            typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
+            typeRef->namespaces = CurrentNamespaces(p);
+            varName = Expect(p, TT_Identifier, "Expected a parameter name in 'catch threads(...)'")->lexeme;
+        }
     }
     Expect(p, TT_RParen, "Expected ')' after 'catch threads(...)'");
     return (FcStmt*)FC_NEW(C_, FcCatchThreadsDecl, .h = {SK_CatchThreadsDecl, p->sourceIndex, line}, .typeRef = typeRef, .varName = varName, .body = ParseBlock(p));

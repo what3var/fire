@@ -1,0 +1,10 @@
+// A value of an enum has no members of its own (SPEC 4.1): `m.Off` - a member of the enum type used on a value - is TC008, and the message says that
+// it is about the value (the type has the member, its values do not). A member the enum does not have either keeps the usual message. "Color Color"
+// with a variable named like the enum: types/2825.
+enum Mode { Off, On }
+Mode m = Mode.On
+print(m.Off)
+print(m.Nope)
+print(m.ToString() + " " + Mode.Off)
+//# modes: Release
+//# name: types: a member of the enum type used on an enum value is TC008 - the message names the value

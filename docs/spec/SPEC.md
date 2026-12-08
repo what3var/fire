@@ -647,6 +647,9 @@ rule C# calls "Color Color" (C# spec 12.8.7.2, "Identical simple names and type 
   An array, a generic type (`List<int> List`), a pointer or a lambda type does not take part. A member whose type is another type (`Shade Color` next to a class `Color`) is the member only: `Color.Count()` looks in `Shade`, not in
   `Color` (as in C#: no fallback to the type).
 - fire forbids a static and an instance member of the same name in one class, so the choice by `I` is never ambiguous.
+- Where `E` is the variable and `I` a member of the type that its value does not have - `Mode.On` with a `var Mode` of a conditional, or `m.Off` on any
+  value of an enum - it is the error `TC008`, whose message says that it is about the value: "A value of enum 'Mode' has no field, property or method
+  'On' - 'On' is a member of the enum type, not of its values (here 'Mode' is the variable, not the enum)" (since December 2026).
 
 ```fire
 enum StartupPosition { Default, ParentCenter, ScreenCenter }
@@ -1553,6 +1556,24 @@ class InvalidUnitException : Exception {
 
 A program that declares a class `Exception` itself (as programs had to before the prelude brought one) replaces the one of the prelude; its derived classes get that one as their base.
 
+**`IException`** (since December 2026): the prelude's interface of what every exception offers - `message`, `StackTrace`, `Frames` and, built in as on `Exception`, `resume` (7.5). `Exception`
+implements it (its field `message` implements the property `message` of IException - the one field that implements an interface property). Interfaces of exceptions derive from it:
+
+```
+interface IException {
+    string message { get; set; }
+    string StackTrace { get; }
+    StackFrame[] Frames { get; }
+}
+
+interface INotFound : IException { string key { get; } }
+class NotFound : Exception, INotFound { ... }
+```
+
+A value of IException or of an interface derived from it can be thrown (7.2) and caught (`catch (INotFound e)`, 7.3; the VM and the native build match the catch by the interface).
+**A class that implements IException** - directly or through an interface derived from it - **must derive from `Exception`**: otherwise the compile error `TC039` ("Class 'Fake'
+implements 'INotFound' (an IException) but does not derive from Exception - ..."), in lax mode too. So every object an IException holds - every thrown object - is an Exception at run time.
+
 `throw` expects a value that derives (directly or indirectly) from `Exception` (checked like `is of`); otherwise a run-time error already at the `throw` itself.
 
 ### 7.2 Throwing
@@ -1561,9 +1582,11 @@ A program that declares a class `Exception` itself (as programs had to before th
 throw expression;
 ```
 
-**Only an exception can be thrown** (since December 2026): `throw x` where the static type of `x` is known and is not `Exception` or a class derived from it - another
-class, an interface, a string, a number, an array, a lambda, `undefined` - is the compile error `TC039` ("Only an Exception (or a class derived from it) can be thrown, not a value of type 'Oops'"),
-in lax mode too, for the statement and for `throw` as an expression (7.5). A value of an interface type is cast to its exception class first (`throw x!MyError`). Through `any` (or the type `class`, a type
+**Only an exception can be thrown** (since December 2026): `throw x` where the static type of `x` is known and is not `Exception`, a class derived from it, `IException` or an
+interface derived from it (7.1) - another class, another interface, a string, a number, an array, a lambda, `undefined` - is the compile error `TC039` ("Only an Exception (a class derived
+from it, or an interface derived from IException) can be thrown, not a value of type 'Oops'"), in lax mode too, for the statement and for `throw` as an expression (7.5). An interface that
+does not derive from IException stays `TC039` whatever object it holds at run time: derive it from IException (`interface IReport : IException`) or cast the value to its exception class
+first (`throw x!MyError`). A class whose only bases are interfaces derives from no class - it is no Exception. Through `any` (or the type `class`, a type
 parameter) the run time checks it at the `throw`: a value that is no `Exception` is not thrown, the `throw` throws a catchable **`ArgumentException`** instead - "throw on an object of class
 'Oops', which is no Exception - only an Exception (or a class derived from it) can be thrown." for an object, "throw on a value of type Int which is not an object." for a value that is
 no object (the VM and the native build the same). So a `catch` only ever gets an `Exception`.
@@ -1583,9 +1606,15 @@ try {
 ```
 
 - Several `catch` blocks are checked in order; a typed `catch (Type name)` filters via an `is of` check, an untyped `catch (name)` catches everything. The type stands - as with every declaration (`int x`) - BEFORE the name.
+  The type is an exception class or an interface derived from `IException` (7.1: `catch (INotFound e)` catches every exception whose class implements INotFound). A known type that is
+  neither - another class, an interface that does not derive from IException - never catches anything, since only exceptions are thrown: the compile error `TC039` ("A catch of 'Oops'
+  never catches anything: ..."), in lax mode too; the same for `catch threads(Type e)` and the implicit block catch (7.4).
 - Since only an exception can be thrown (7.2), the variable of an untyped `catch (e)` has the type `Exception` (since December 2026): `e.message`, `e.StackTrace` and `e.resume(...)` are
   checked like on `catch (Exception e)`, and a member that `Exception` does not have is `TC008` (`e.Mesage`). A member of a derived exception is reached with a typed `catch`
-  (`catch (HttpException e) { e.status }`) or a cast (`(e!HttpException).status`); `any x = e` makes it dynamic again.
+  (`catch (HttpException e) { e.status }`) or a cast (`(e!HttpException).status`); `any x = e` makes it dynamic again. Every thrown object is an Exception - also one thrown through an
+  IException, whose classes derive from Exception (7.1) -, so `Exception` (with its whole API) is the type, not `IException`.
+- The exception of a thread that no `catch` of the thread handles goes to the main program (SPEC 13): `catch threads(Type e) { ... }` catches it by its class or an interface derived from
+  IException, `catch threads(e) { ... }` (a name without a type) and `catch threads() { ... }` every one. The `e` of an untyped `catch threads(e)` is an `Exception` like the one of `catch (e)`.
 - `finally` is optional and runs **always**, on every path that leaves the `try`: normally, after a `catch`, on an exception that passes this `try` (also out of a `catch` block), on `return`
   (also in the `try`/`catch`/in a `foreach` inside it), on `break`/`continue` and on `leave`/`terminate`. The block sees the local variables of the function. A `return` in the `finally` replaces the return value, a `throw`
   in it replaces the original exception; `break`/`continue` out of the `finally` are an error. The return value of a `return` in the `try` is fixed before the `finally` runs (if it changes the variable, the return value stays).
@@ -1616,7 +1645,7 @@ Exceptions are perfectly normal `class` instances (subclasses of `Exception`) �
 - **With resume:** If a `catch` handler calls `e.resume(replacementValue)`, execution continues *exactly at the resume point* – the `throw` expression evaluates to `replacementValue` at that position, the surrounding code carries on normally as if there had never been an exception. For `throw` as a pure statement `replacementValue` is simply ignored and execution continues with the next statement.
 - `e.resume()` without an argument is equivalent to `e.resume(undefined)`.
 - Since the exception instance "lives" until the resume (its owner – typically the throwing scope – remains as long as the stack is open at that position), `resume()` can also be called from more deeply nested code to which the exception instance was passed on.
-- `resume` on a value whose static type is known and is no `Exception` (nor a class derived from it) - another class, an interface, a string, a number, an array - is a compile error (`TC008`, in lax mode too; since December 2026), unless that class declares a method `resume` of its own. A receiver typed `any` stays dynamic as for every other member. The variable of `catch (e)` is an `Exception` (7.3), so `catch (e) { e.resume(5) }` is checked like `catch (Exception e)`.
+- `resume` on a value whose static type is known and is no `Exception` (nor a class derived from it, nor IException or an interface derived from it: there it is built in as well, 7.1) - another class, another interface, a string, a number, an array - is a compile error (`TC008`, in lax mode too; since December 2026), unless that class declares a method `resume` of its own. A receiver typed `any` stays dynamic as for every other member. The variable of `catch (e)` is an `Exception` (7.3), so `catch (e) { e.resume(5) }` is checked like `catch (Exception e)`.
 
 ### 7.6 Interplay with ownership
 

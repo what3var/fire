@@ -1726,7 +1726,7 @@ static void CompileCatchThreadsDecl(FcComp* cm, FcCatchThreadsDecl* decl) {
     E_op(cm, OP_RegisterThreadsCatch);
     E_u16(cm, protoIdx);
     E_u8(cm, hasType ? 1 : 0);
-    if (hasType) E_u16(cm, E_str(cm, ResolveTypeRef(cm, decl->typeRef)));
+    if (hasType) E_u16(cm, E_str(cm, ResolveCatchType(cm, decl->typeRef)));   /* (a class, or an interface derived from IException: as a catch) */
 }
 
 static void CompileCatchTerminateDecl(FcComp* cm, FcCatchTerminateDecl* decl) {

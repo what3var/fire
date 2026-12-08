@@ -1,0 +1,9 @@
+// `catch threads(e)` (SPEC 7.3): a name without a type - like `catch (e)` it catches every exception of a thread, and `e` is an Exception. Beside
+// `catch threads()` (no name) and `catch threads(Type e)`.
+var caught = 0
+catch threads(e) { print("caught: " + e.message); caught = 1 }
+fire { throw new ArgumentException("boom") }
+while (caught == 0) { sync globals }
+print("end")
+//# modes: Release
+//# name: syntax: catch threads(e) - a name without a type catches every exception of a thread

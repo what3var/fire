@@ -232,7 +232,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC033` | an index or an array size that is certainly no int, `*x` of a value that is certainly no pointer (always an error) |
 | `TC034` | a value that is certainly no string goes into a `string` declaration: it becomes its text (strict mode only, always a warning) |
 | `TC037` | a number, a `char` or a `bool` is passed to a parameter of type `string` - a method, a constructor, an indexer, an operator, a setter, a lambda: it becomes its text (lax and strict mode, always a warning; see [`string` holds a text](#string-holds-a-text)) |
-| `TC039` | `throw x` where the type of `x` is known and is no `Exception` (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
+| `TC039` | `throw x` where the type of `x` is known and is no `Exception` (nor an interface derived from `IException`), a `catch` of such a type, a class that implements `IException` without deriving from `Exception` (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
 | `TC041` | a class implements an interface, but none of its methods of a name takes the parameter types of the interface's method, or its result does not fit the interface's (always an error; see [Interfaces](09-interfaces-and-generics.md#implementing-a-method)) |
 
 In **lax** mode (the default) these are warnings; in **strict** mode they are errors - except where the table says "always". The full texts are in

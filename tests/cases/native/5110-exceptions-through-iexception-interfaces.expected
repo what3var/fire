@@ -1,0 +1,9 @@
+caught not found: b / b / True
+IException not found: c / True / True
+42
+other x
+untyped not found: d
+changed
+thread: from thread 7
+thread, untyped: not found: t
+done

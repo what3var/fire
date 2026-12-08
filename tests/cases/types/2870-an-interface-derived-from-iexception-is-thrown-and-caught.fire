@@ -1,0 +1,35 @@
+// IException (SPEC 7.1, since December 2026): Exception implements it, interfaces of exceptions derive from it. A value of such an interface can be
+// thrown and caught (`catch (INotFound e)`), its members - those of IException (message, StackTrace, Frames) and its own - and the built-in `resume`
+// are checked; an interface that does not derive from IException stays TC039 whatever object it holds. A class that implements IException (directly
+// or through such an interface) must derive from Exception (TC039): so every thrown object is an Exception.
+interface INotFound : IException { string key { get; } }
+interface IReport { string Text() }
+class NotFound : Exception, INotFound {
+    string k
+    construct(string k) : base("not found: " + k) { this.k = k }
+    public string key { get { return this.k } }
+}
+class Report : Exception, IReport { construct() : base("report") { } public string Text() { return this.message } }
+class Fake : INotFound {
+    public string message
+    public string key { get { return "fake" } }
+    public string StackTrace { get { return "" } }
+    public StackFrame[] Frames { get { return [] } }
+}
+class Base { }
+class Fake2 : Base, IException {
+    public string message
+    public string StackTrace { get { return "" } }
+    public StackFrame[] Frames { get { return [] } }
+}
+class Derived : NotFound { construct() : base("d") { } }
+INotFound nf = new NotFound("a")
+IException ie = nf
+IReport r = new Report()
+try { throw nf } catch (INotFound e) { print(e.message + " " + e.key + " " + e.StackTrace + e.Frames.length); e.resume(1) }
+try { throw ie } catch (IException e) { print(e.message); print(e.Nope) }
+try { throw r } catch (IReport e) { print(e.Text()) }
+try { throw r!Report } catch (e) { print(e.message) }
+try { throw new Derived() } catch (INotFound e) { e.message = "changed"; print(e.message) }
+//# modes: Release
+//# name: types: an interface derived from IException is thrown and caught; a class implementing IException derives from Exception (TC039)
