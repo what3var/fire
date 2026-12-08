@@ -161,7 +161,7 @@ namespace UI.Docking {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<UI.Element> list) {
             if (this.content != undefined) { this.content.Collect(list) }
         }
 
@@ -175,7 +175,7 @@ namespace UI.Docking {
     // A pane: one or more tool windows on top of each other (tabs at the bottom when there are several), a caption with the title of the visible one and buttons
     // to float/dock and close it. Panes sit at an edge of the DockManager or float.
     class DockPane : UI.Element {
-        public List windows
+        public List<UI.Docking.ToolWindow> windows
         public defined int active = 0
         public UI.Dock side = UI.Dock.Left
         public bool floating = false
@@ -192,7 +192,7 @@ namespace UI.Docking {
         defined int lastClickCycle = -1000
 
         construct() : base(0, 0, -1, -1) {
-            this.windows = new List()
+            this.windows = new List<UI.Docking.ToolWindow>()
         }
 
         public override string StyleKey() { return "DockPane" }
@@ -229,7 +229,7 @@ namespace UI.Docking {
         }
 
         // A right click on the caption: Float (Dock when the pane floats) and Close, in the culture (docs/i18n/README.md).
-        public override List BuiltInMenu(UI.Root root) {
+        public override List<UI.MenuItem> BuiltInMenu(UI.Root root) {
             var part = this.PartAt(root, root.mouseX, root.mouseY)
             if (part != 1 && part != 3 && part != 4) { return undefined }
             var holder = new UI.MenuItem("")
@@ -460,7 +460,7 @@ namespace UI.Docking {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<UI.Element> list) {
             var win = this.ActiveWindow()
             if (win != undefined) { win.Collect(list) }
         }
@@ -679,7 +679,7 @@ namespace UI.Docking {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<UI.Element> list) {
             if (this.Visible && this.body != undefined) { this.body.Collect(list) }
         }
 
@@ -825,14 +825,14 @@ namespace UI.Docking {
         public UI.Docking.ToolStripPanel leftStrips
         UI.Docking.ToolStripPanel rightStrips
         public UI.Docking.StatusBar statusBar
-        public List leftPanes
-        List topPanes
-        public List rightPanes
-        List bottomPanes
-        public List floats
-        public List hidden
-        List sparePanes
-        List spareFloats
+        public List<UI.Docking.DockPane> leftPanes
+        List<UI.Docking.DockPane> topPanes
+        public List<UI.Docking.DockPane> rightPanes
+        List<UI.Docking.DockPane> bottomPanes
+        public List<UI.Docking.FloatWindow> floats
+        public List<UI.Docking.ToolWindow> hidden
+        List<UI.Docking.DockPane> sparePanes
+        List<UI.Docking.FloatWindow> spareFloats
         public defined int leftSize = 200
         defined int topSize = 140
         public defined int rightSize = 200
@@ -848,9 +848,9 @@ namespace UI.Docking {
         // the main window is not possible (the drag of the desktop does not tell the program where it is) - dock it with its button. Off (the default):
         // floating panes stay inside the manager.
         public bool SeparateWindows = false
-        public List hosts
+        public List<UI.Docking.FloatHost> hosts
         // closed windows of their own: they go at the next cycle (a click in such a window may close it, and its root still handles that click)
-        public List retired
+        public List<UI.Docking.FloatHost> retired
         // the dock area (between the strip panels), the four edges (x, y, w, h each; w = 0: no pane there) and the centre, relative to the manager
         defined int areaX = 0
         defined int areaY = 0
@@ -894,16 +894,16 @@ namespace UI.Docking {
         defined int previewH = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.leftPanes = new List()
-            this.topPanes = new List()
-            this.rightPanes = new List()
-            this.bottomPanes = new List()
-            this.floats = new List()
-            this.hidden = new List()
-            this.sparePanes = new List()
-            this.spareFloats = new List()
-            this.hosts = new List()
-            this.retired = new List()
+            this.leftPanes = new List<UI.Docking.DockPane>()
+            this.topPanes = new List<UI.Docking.DockPane>()
+            this.rightPanes = new List<UI.Docking.DockPane>()
+            this.bottomPanes = new List<UI.Docking.DockPane>()
+            this.floats = new List<UI.Docking.FloatWindow>()
+            this.hidden = new List<UI.Docking.ToolWindow>()
+            this.sparePanes = new List<UI.Docking.DockPane>()
+            this.spareFloats = new List<UI.Docking.FloatWindow>()
+            this.hosts = new List<UI.Docking.FloatHost>()
+            this.retired = new List<UI.Docking.FloatHost>()
             this.sideRects = new int[16]
             this.topStrips = new UI.Docking.ToolStripPanel(UI.Dock.Top)
             this.bottomStrips = new UI.Docking.ToolStripPanel(UI.Dock.Bottom)
@@ -1039,7 +1039,7 @@ namespace UI.Docking {
 
         // ---- tool windows ----
 
-        List PanesOf(UI.Dock side) {
+        List<UI.Docking.DockPane> PanesOf(UI.Dock side) {
             if (side == UI.Dock.Top) { return this.topPanes }
             if (side == UI.Dock.Bottom) { return this.bottomPanes }
             if (side == UI.Dock.Left) { return this.leftPanes }
@@ -1752,7 +1752,7 @@ namespace UI.Docking {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<UI.Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             this.topStrips.Collect(list)
             this.leftStrips.Collect(list)

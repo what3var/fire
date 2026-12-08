@@ -10,7 +10,7 @@ namespace SparkApp {
 
         public undefined Answered(Spark.Services.ServeReply r) {
             this.done = true
-            var f = this.reply
+            any f = this.reply
             if (!r.Ok) {
                 f("", r.ErrorCode == "" ? "error" : r.ErrorCode)
                 return

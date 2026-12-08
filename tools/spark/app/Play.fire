@@ -239,7 +239,7 @@ namespace SparkApp {
                 string name = parts[0]
                 string state = parts[1]
                 this.Wait("extension " + name + " " + state, func () on w => {
-                    var x = loader.Named((taking name))
+                    SparkApp.Extension x = loader.Named((taking name))
                     return x != undefined && (x.state == (taking state) || x.state == "failed" || x.state == "refused")
                 })
                 var x = w.loader.Named(name)

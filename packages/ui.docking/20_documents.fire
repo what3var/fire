@@ -79,7 +79,7 @@ namespace UI.Docking {
     // becomes empty goes (the last stays). The hooks: OnSelect (another document is active), OnClosing (lambda<UI.TabItem> -> bool: a document with changes
     // asks whether to save; false keeps it), OnClosed, OnReorder. An empty area shows `EmptyText`.
     class DocumentArea : UI.Element {
-        List groups
+        List<UI.Docking.DocumentGroup> groups
         public UI.Docking.DocumentGroup activeGroup
         bool Horizontal = true
         defined int SplitterSize = 5
@@ -90,7 +90,7 @@ namespace UI.Docking {
         public lambda<UI.TabItem> OnClosed
         lambda<int, int> OnReorder
         // the documents of all groups, the last used first; Ctrl+Tab walks it while Ctrl is held
-        List mru
+        List<UI.TabItem> mru
         bool walking = false
         defined int mruWalk = 0
         // a tab dragged out of its group: the group it would go to (and whether into a new one before/after it: -1 before, 1 after, 0 into it) and the
@@ -113,8 +113,8 @@ namespace UI.Docking {
         bool dropEmpty = false
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.groups = new List()
-            this.mru = new List()
+            this.groups = new List<UI.Docking.DocumentGroup>()
+            this.mru = new List<UI.TabItem>()
             this.menuRows = new List()
             this.AddGroup(-1)
         }
@@ -648,7 +648,7 @@ namespace UI.Docking {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<UI.Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Collect(list) }
         }

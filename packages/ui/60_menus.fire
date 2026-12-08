@@ -3,7 +3,7 @@ namespace UI {
     class MenuItem {
         public string Header = ""
         public lambda OnClick
-        public List items
+        public List<MenuItem> items
         public bool separator = false
         // With checkable a click toggles the check mark (isChecked) before onClick runs.
         public bool Checkable = false
@@ -15,7 +15,7 @@ namespace UI {
         construct(string header = "", any onClick = undefined) {
             this.Header = header
             this.OnClick = take onClick   // (the row owns its action - a lambda belongs to its owner like an object)
-            this.items = new List()
+            this.items = new List<MenuItem>()
         }
 
         // A separator.
@@ -167,7 +167,7 @@ namespace UI {
         }
 
         // The first enabled row (in `items` and their submenus) whose Shortcut is the key.
-        public static UI.MenuItem Find(List items, UI.Keys key, UI.KeyMods mod) {
+        public static UI.MenuItem Find(List<MenuItem> items, UI.Keys key, UI.KeyMods mod) {
             for (var i = 0; i < items.Count; i = i + 1) {
                 any row = items[i]
                 if (row.separator || !row.Enabled) { continue }
@@ -182,7 +182,7 @@ namespace UI {
 
     // The expanded list of a menu (floating, see Root.ShowMenu); a submenu is a further MenuPopup next to it.
     class MenuPopup : Element {
-        public List entries
+        public List<MenuItem> entries
         public defined int hot = -1
         public MenuPopup sub
         defined int subIndex = -1
@@ -190,7 +190,7 @@ namespace UI {
         // opened from the keyboard (F10, Alt+letter, the arrows): the access keys are underlined
         public bool keyboard = false
 
-        construct(List entries) : base(0, 0, -1, -1) {
+        construct(List<MenuItem> entries) : base(0, 0, -1, -1) {
             this.entries = try take entries
             this.grabsKeys = true
         }
@@ -423,7 +423,7 @@ namespace UI {
 
     // The menu bar: the titles of the top level side by side; a click opens the menu, with a menu open the pointer moving over another title switches the menu.
     class MenuBar : Element {
-        public List menus
+        public List<MenuItem> menus
         public defined int openIndex = -1
         // the title under the pointer (-1: none)
         defined int hotIndex = -1
@@ -432,7 +432,7 @@ namespace UI {
         bool keyboard = false
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.menus = new List()
+            this.menus = new List<MenuItem>()
         }
 
         // The first enabled title from `index` on in the direction (1 or -1), around the end; -1: none.

@@ -295,12 +295,12 @@ namespace Http {
 
     // The header fields of a message: names are compared without regard to case, the order is kept.
     class Headers {
-        public List names
-        public List values
+        public List<string> names
+        public List<string> values
 
         construct() {
-            this.names = new List()
-            this.values = new List()
+            this.names = new List<string>()
+            this.values = new List<string>()
         }
 
         public int Count { get { return this.names.Count } }
@@ -1595,7 +1595,7 @@ namespace Http {
     // 200 text response, undefined a 204).
     class Server {
         Net.TcpListener listener
-        List routes
+        List<Http.RouteEntry> routes
         lambda<Http.Request> fallback
         lambda<any> onError
         Tls.Server tlsServer
@@ -1605,7 +1605,7 @@ namespace Http {
 
         // new Http.Server("127.0.0.1", 8080) - host "" listens on every interface, port 0 takes a free port (see Port).
         construct(string host, defined int port, defined int backlog = 16) {
-            this.routes = new List()
+            this.routes = new List<Http.RouteEntry>()
             this.fallback = undefined
             this.onError = undefined
             this.tlsServer = undefined
@@ -1746,10 +1746,10 @@ namespace Http {
 
     // The rest of the chain behind a router.
     class Next {
-        List chain
+        List<Http.IRouter> chain
         defined int index
 
-        construct(List chain, defined int index) {
+        construct(List<Http.IRouter> chain, defined int index) {
             this.chain = try take chain
             this.index = index
         }
@@ -1808,9 +1808,9 @@ namespace Http {
     // The explicit routes as a link of the chain: method and path to a lambda that gets the Http.Context (a text becomes a 200 text response, undefined a
     // 204); a request that no route matches goes on to the next link.
     class Routes : IRouter {
-        List entries
+        List<Http.RouteEntry> entries
 
-        construct() { this.entries = new List() }
+        construct() { this.entries = new List<Http.RouteEntry>() }
 
         public Http.Routes Map(string method, string path, lambda<Http.Context> handler) {
             var entry = new Http.RouteEntry(method, path, handler)
@@ -1852,14 +1852,14 @@ namespace Http {
     //     server.Run()                       // until Stop() or the task's token is cancelled (await server.Run() until source.Token)
     class AppServer {
         Net.TcpListener listener
-        List chain
+        List<Http.IRouter> chain
         Http.ServerSettings settings
         Tls.Server tlsServer
         bool stopped
         defined int served
 
         construct(string host, defined int port, defined int backlog = 128) {
-            this.chain = new List()
+            this.chain = new List<Http.IRouter>()
             this.settings = new Http.ServerSettings()
             this.tlsServer = undefined
             this.stopped = false
@@ -1914,7 +1914,7 @@ namespace Http {
 
         // The task of a connection: it owns the connection, makes the TLS handshake (when the server has a context for it) and serves it with copies of the
         // chain and the settings. False when the chain cannot be copied (nothing moved then).
-        static bool Spawn(Net.TcpClient tcp, int tls, List chain, Http.ServerSettings settings) {
+        static bool Spawn(Net.TcpClient tcp, int tls, List<Http.IRouter> chain, Http.ServerSettings settings) {
             try {
                 fire handover tcp taking chain taking settings taking tls {
                     Net.IConnection connection = Http.AppServer.Secure(tcp, tls, settings)
@@ -1948,7 +1948,7 @@ namespace Http {
         // ---- inside the task of a connection ----
 
         // Serves the requests of one connection until the client closes it, asks to close it, stays idle longer than `keepAlive` or `maxRequests` are done.
-        static undefined Serve(Net.IConnection connection, List chain, Http.ServerSettings settings, bool keepAlive) {
+        static undefined Serve(Net.IConnection connection, List<Http.IRouter> chain, Http.ServerSettings settings, bool keepAlive) {
             try {
                 connection.WriteTimeout = settings.readTimeout
                 var reader = new Http.Reader(connection)
@@ -2022,7 +2022,7 @@ namespace Http {
         }
 
         // The answer of the chain; an exception of a router is a 500.
-        static Http.Response Dispatch(List chain, Http.Context ctx, Http.ServerSettings settings) {
+        static Http.Response Dispatch(List<Http.IRouter> chain, Http.Context ctx, Http.ServerSettings settings) {
             try {
                 var first = new Http.Next(chain, 0)
                 return first.Invoke(ctx)
@@ -2183,7 +2183,7 @@ namespace Http {
     class Files : IRouter {
         string root
         string prefix
-        List defaults
+        List<string> defaults
         bool omitExtensions
         defined int maxAge
         List maps            // Http.FileMap: a pattern and the lambda that names the file of a request
@@ -2193,7 +2193,7 @@ namespace Http {
             this.root = IO.Path.GetFullPath(root)
             this.prefix = prefix
             if (!this.prefix.EndsWith("/")) { this.prefix = this.prefix + "/" }
-            this.defaults = new List()
+            this.defaults = new List<string>()
             this.defaults.Add("index.html")
             this.defaults.Add("index.htm")
             this.omitExtensions = omitExtensions
@@ -3109,13 +3109,13 @@ namespace Http {
     class WebSockets : IRouter {
         string path
         Http.IWebSocketHandler handler
-        List origins
+        List<string> origins
         bool compress
 
         construct(string path, Http.IWebSocketHandler handler) {
             this.path = path
             this.handler = take handler
-            this.origins = new List()
+            this.origins = new List<string>()
             this.compress = true
         }
 

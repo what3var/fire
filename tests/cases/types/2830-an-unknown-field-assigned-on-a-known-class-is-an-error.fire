@@ -1,0 +1,21 @@
+// The fields of a class are fixed: assigning a member that a known class (and its bases) does not declare is a compile error in lax mode too -
+// directly, with ++, in `copy x with { ... }` and on an element of a typed list. Reading one stays TC008 as before (a warning in lax mode).
+class Point {
+    public int x
+    public int y
+}
+class Point3 : Point { public int z }
+var p = new Point()
+p.x = 1
+p.z = 2
+p.Z++
+var q = new Point3()
+q.z = 3
+q.w = 4
+var r = copy q with { .w = 5 }
+List<Point> points = new List<Point>()
+points.Add(p)
+points[0].colour = "red"
+print(p.depth)
+//# modes: Release
+//# name: types: an unknown field assigned on a known class is an error (TC008), also in lax mode

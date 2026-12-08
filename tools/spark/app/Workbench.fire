@@ -46,7 +46,7 @@ namespace SparkApp {
         bool extensionsDirty = false
         Spark.IEditorFactory pendingFactory
         // failures per extension (three switch it off for the session)
-        public Dictionary<string, any> failures
+        public Dictionary<string, int> failures
         public List<string> disabled
         // work for the next cycle (host.Post)
         List posted
@@ -131,7 +131,7 @@ namespace SparkApp {
             this.factories = new Dictionary<string, any>()
             this.settingsPages = new Dictionary<string, any>()
             this.extensions = new List<Spark.Description>(Owns.Values)
-            this.failures = new Dictionary<string, any>()
+            this.failures = new Dictionary<string, int>()
             this.disabled = new List<string>()
             this.commands = new Dictionary<string, any>()
             this.panels = new Dictionary<string, any>()
@@ -1098,8 +1098,9 @@ namespace SparkApp {
         }
 
         public undefined Failed(string extension, string file, string reason) {
-            var n = 1
-            if (this.failures.ContainsKey(extension)) { n = this.failures.Get(extension) + 1 }
+            defined int n = 1
+            int had = this.failures.Get(extension)
+            if (had != undefined) { n = (trust had) + 1 }
             this.failures[extension] = n
             this.Status(I18n.Format("spark", "status.editorFailed", "file", file, "reason", reason))
             this.Output(I18n.Format("spark", "status.editorFailed", "file", file, "reason", reason))
@@ -1317,7 +1318,7 @@ namespace SparkApp {
         // The rows and buttons that depend on the active document.
         undefined SyncCommands() {
             var d = this.active
-            var canSave = d != undefined
+            bool canSave = d != undefined
             var canUndo = false
             var canRedo = false
             if (d != undefined) {
@@ -1698,14 +1699,14 @@ namespace SparkApp {
         // ---- the editor's settings ----
 
         public defined int EditorFontSize() {
-            var v = this.settings.Get("editor", "fontSize", 14)
-            if (v is of int) { return v }
+            any v = this.settings.Get("editor", "fontSize", 14)
+            if (v is of int) { return trust v }
             return 14
         }
 
         public defined int EditorTabSize() {
-            var v = this.settings.Get("editor", "tabSize", 4)
-            if (v is of int) { return v }
+            any v = this.settings.Get("editor", "tabSize", 4)
+            if (v is of int) { return trust v }
             return 4
         }
 
@@ -1949,7 +1950,7 @@ namespace SparkApp {
                 defined int fx = Spark.Services.J.Int(head, "x", -1)
                 defined int fy = Spark.Services.J.Int(head, "y", -1)
                 // in a window of its own as it was (the manager opens one only with SeparateWindows)
-                var separate = this.dock.SeparateWindows
+                defined bool separate = this.dock.SeparateWindows == true
                 this.dock.SeparateWindows = Spark.Services.J.Bool(head, "window", separate)
                 // (a window of its own hangs on the root of the manager: it knows it once it was drawn)
                 if (this.dock.SeparateWindows && this.dock.host == undefined) { this.UIRoot.Update() }
@@ -2123,7 +2124,7 @@ namespace SparkApp {
             if (this.forcedChoice != "") { return this.forcedChoice }
             var type = Workbench.TypeOf(path)
             foreach (pair in this.settings.Get("spark", "openWith", "").Split("|")) {
-                var eq = pair.IndexOf("=")
+                int eq = pair.IndexOf("=")
                 if (eq > 0 && pair.Substring(0, eq) == type) { return pair.Substring(eq + 1, pair.Length - eq - 1) }
             }
             return ""

@@ -381,7 +381,7 @@ namespace UI {
     // before it while it goes on at its end, within `pause` milliseconds, and no new word begins (a space typed before it); deleting single characters likewise.
     // `text` is the text after the last step: a field whose Text is something else was set by the program - the history no longer fits and is cleared.
     class TextHistory {
-        List steps
+        List<TextEdit> steps
         defined int done = 0
         string text = ""
         // the next step starts anew (after Undo/Redo)
@@ -389,7 +389,7 @@ namespace UI {
         defined int pause = 1000
 
         construct(string text) {
-            this.steps = new List()
+            this.steps = new List<TextEdit>()
             this.text = text
         }
 
@@ -432,7 +432,7 @@ namespace UI {
                 return
             }
             if (kind != 0 && this.done > 0 && !this.sealed) {
-                any step = this.steps[this.done - 1]
+                TextEdit step = this.steps[this.done - 1]
                 if (step.kind == kind && now - step.time <= this.pause) {
                     if (kind == 1 && removed == "" && start == step.start + step.inserted.Length &&
                         !(step.inserted.Length > 0 && UI.TextHistory.IsSpace(step.inserted, step.inserted.Length - 1) && inserted.Length > 0 && !UI.TextHistory.IsSpace(inserted, 0))) {
@@ -708,7 +708,7 @@ namespace UI {
         static string OneLine(string text) { return text.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ") }
 
         // The right click: Undo, Redo, Cut, Copy, Paste, Select all (UI.Texts.EditMenu).
-        public override List BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection() && this.PasswordChar == "", this.CanUndo, this.CanRedo)) }
+        public override List<MenuItem> BuiltInMenu(Root root) { return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection() && this.PasswordChar == "", this.CanUndo, this.CanRedo)) }
 
         // What the field shows of `count` characters from `start`: the text, or for a password as many PasswordChar.
         string Shown(defined int start, defined int count) {

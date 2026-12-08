@@ -169,12 +169,12 @@ namespace UI.Docking {
 
     // A button with an arrow on the right: the button runs `onClick`, the arrow opens a menu of MenuItem rows (`AddItem("Text", func () => { ... })`).
     class ToolStripSplitButton : UI.Docking.ToolStripButton {
-        public List items
+        public List<UI.MenuItem> items
         bool arrowHot = false
         UI.MenuPopup menu
 
         construct(string text = "", any onClick = undefined) : base(text, onClick) {
-            this.items = new List()
+            this.items = new List<UI.MenuItem>()
         }
 
         public override string StyleKey() { return "ToolStripSplitButton" }
@@ -472,16 +472,16 @@ namespace UI.Docking {
         public defined int Pad = 4
         public UI.Docking.DockManager manager
         public bool floating = false
-        List shown
-        public List overflowItems
+        List<UI.Element> shown
+        public List<UI.Element> overflowItems
         UI.Docking.ToolStripOverflow overflowPopup
         bool overflowHot = false
         bool dragging = false
 
         construct(string text = "") : base(0, 0, -1, -1) {
             this.Text = text
-            this.shown = new List()
-            this.overflowItems = new List()
+            this.shown = new List<UI.Element>()
+            this.overflowItems = new List<UI.Element>()
             this.overflowPopup = new UI.Docking.ToolStripOverflow()
             this.overflowPopup.strip = this
         }
@@ -814,7 +814,7 @@ namespace UI.Docking {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<UI.Element> list) {
             if (!this.Visible || !this.Enabled) { return }
             for (var i = 0; i < this.shown.Count; i = i + 1) { this.shown[i].Collect(list) }
         }
@@ -878,12 +878,12 @@ namespace UI.Docking {
     // there is room, otherwise they are pushed together and finally shortened (their items go into the overflow menu).
     class ToolStripPanel : UI.Element {
         public UI.Dock side
-        public List strips
+        public List<UI.Docking.ToolStrip> strips
         public UI.Docking.DockManager manager
 
         construct(UI.Dock side = UI.Dock.Top) : base(0, 0, -1, -1) {
             this.side = side
-            this.strips = new List()
+            this.strips = new List<UI.Docking.ToolStrip>()
         }
 
         public override string StyleKey() { return "ToolStripPanel" }
@@ -1109,7 +1109,7 @@ namespace UI.Docking {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<UI.Element> list) {
             for (var i = 0; i < this.strips.Count; i = i + 1) { this.strips[i].Collect(list) }
         }
 

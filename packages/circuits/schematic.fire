@@ -84,7 +84,7 @@ namespace Circuits {
         // (an entry of the pins: x and y of every pin are there - a missing one is a fault of the element)
         defined int PinCoord(defined int k) {
             any v = this.pins[k]
-            if (v == undefined) { throw new IndexOutOfBoundsException("The element has no pin coordinate " + k + ".") }
+            if (v == undefined) { throw new IndexOutOfBoundsException("The element has no pin coordinate " + k + ".", k, this.pins.Count) }
             return trust v
         }
 

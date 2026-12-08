@@ -42,11 +42,11 @@ namespace UI {
     class FlowPanel : Panel {
         // Pixels between two lines.
         defined int LineSpacing = 0
-        public List pieces
+        public List<FlowPiece> pieces
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
-            this.pieces = new List()
+            this.pieces = new List<FlowPiece>()
         }
 
         public override string StyleKey() { return "FlowPanel" }
@@ -83,7 +83,7 @@ namespace UI {
 
         // Breaks the children into lines `limit` pixels wide (-1: no limit); sets the pieces and the size of the content.
         undefined Flow(Root root, defined int limit) {
-            this.pieces = new List()
+            this.pieces = new List<FlowPiece>()
             var x = 0
             var lineTop = 0
             var lineHeight = 0

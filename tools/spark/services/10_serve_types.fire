@@ -7,7 +7,7 @@ namespace Spark.Services {
     /// <summary>What every answer of the server has: the request (Id, Method), whether it worked, and the error of the server otherwise.</summary>
     class ServeAnswer {
         /// The id of the request.
-        public int Id = 0
+        public defined int Id = 0
         /// The method of the request ("completion", ...).
         public string Method = ""
         /// false: the server answered with an error, the request was cancelled, or the server ended first.
@@ -42,8 +42,8 @@ namespace Spark.Services {
     /// <summary>One diagnostic (an error or a warning): its line (from 1), column (0: unknown), severity ("error", "warning"), code, message, and the
     /// file it is in (undefined: the document itself; a library, an included file, the input of a generator otherwise).</summary>
     class Diagnostic {
-        public int Line = 0
-        public int Column = 0
+        public defined int Line = 0
+        public defined int Column = 0
         public string Severity = "error"
         public string Code = ""
         public string Message = ""
@@ -51,7 +51,7 @@ namespace Spark.Services {
         /// The project the diagnostic belongs to (a report of forge build; undefined from serve).
         string Project = undefined
 
-        construct(int line = 0, string message = "", string severity = "error", string code = "", string file = undefined, int column = 0) {
+        construct(defined int line = 0, string message = "", string severity = "error", string code = "", string file = undefined, defined int column = 0) {
             this.Line = line
             this.Message = message
             this.Severity = severity
@@ -89,10 +89,10 @@ namespace Spark.Services {
     /// `Version` is the version of the text they belong to; `Stale`: a newer version was asked for while they were computed.</summary>
     class DocumentDiagnostics : ServeAnswer {
         public string Path = ""
-        public int Version = 0
+        public defined int Version = 0
         public bool Stale = false
         /// How long the analysis took (0: remembered).
-        int Ms = 0
+        defined int Ms = 0
         public List<Diagnostic> Items
 
         construct() { this.Items = new List<Diagnostic>(Owns.Values) }
@@ -125,14 +125,14 @@ namespace Spark.Services {
         public string Detail = undefined
         public string Doc = undefined
         /// Markup: how far the caret goes back after the insertion; the text to show (undefined: Text).
-        public int CaretBack = 0
+        public defined int CaretBack = 0
         public string Display = undefined
         construct() { }
     }
 
     /// <summary>The answer of `completion` and `markupCompletion`: where the word at the caret starts (the items replace from there) and the items, the best first.</summary>
     class CompletionList : ServeAnswer {
-        public int ReplaceStart = 0
+        public defined int ReplaceStart = 0
         public List<CompletionItem> Items
         construct() { this.Items = new List<CompletionItem>(Owns.Values) }
 
@@ -162,7 +162,7 @@ namespace Spark.Services {
         public string Doc = undefined
         string Path = undefined
         string Prelude = undefined
-        int Line = 0
+        defined int Line = 0
         construct() { }
 
         public undefined Read(any r) {
@@ -181,8 +181,8 @@ namespace Spark.Services {
     /// its parameters. Found false: the place is in no call.</summary>
     class SignatureInfo : ServeAnswer {
         public bool Found = false
-        int Paren = 0
-        public int Active = 0
+        defined int Paren = 0
+        public defined int Active = 0
         public SymbolInfo Symbol
         public List<string> Parameters
         construct() {
@@ -205,7 +205,7 @@ namespace Spark.Services {
         public bool Found = false
         public string Path = undefined
         public string Prelude = undefined
-        public int Line = 0
+        public defined int Line = 0
         construct() { }
 
         public undefined Read(any r) {
@@ -220,10 +220,10 @@ namespace Spark.Services {
     /// <summary>One place of a name (`references`).</summary>
     class Reference {
         public string Path = ""
-        public int Offset = 0
-        public int Line = 0
-        public int Column = 0
-        public int Length = 0
+        public defined int Offset = 0
+        public defined int Line = 0
+        public defined int Column = 0
+        public defined int Length = 0
         construct() { }
     }
 
@@ -254,7 +254,7 @@ namespace Spark.Services {
         public string Name = ""
         public string NewName = ""
         string Path = undefined
-        int Line = 0
+        defined int Line = 0
         public List<Reference> Edits
         construct() { this.Edits = new List<Reference>(Owns.Values) }
 
@@ -293,7 +293,7 @@ namespace Spark.Services {
     class OutlineSymbol {
         public string Name = ""
         public string Kind = ""
-        public int Line = 0
+        public defined int Line = 0
         string Detail = undefined
         public List<OutlineSymbol> Children
         construct() { this.Children = new List<OutlineSymbol>(Owns.Values) }
@@ -321,10 +321,10 @@ namespace Spark.Services {
 
     /// <summary>A range of lines (from 1, both included): a fold (Kind "block", "comment", "region") or lines that #if leaves out (Kind "").</summary>
     class LineRange {
-        public int Start = 0
-        public int End = 0
+        public defined int Start = 0
+        public defined int End = 0
         public string Kind = ""
-        construct(int start = 0, int end = 0, string kind = "") {
+        construct(defined int start = 0, defined int end = 0, string kind = "") {
             this.Start = start
             this.End = end
             this.Kind = kind
@@ -355,7 +355,7 @@ namespace Spark.Services {
         public string Project = undefined
         public List<string> Errors
         public List<FileDiagnostics> Files
-        int Ms = 0
+        defined int Ms = 0
         construct() {
             this.Errors = new List<string>()
             this.Files = new List<FileDiagnostics>(Owns.Values)
@@ -415,7 +415,7 @@ namespace Spark.Services {
         public string Method = ""
         public string Title = ""
         public string Description = ""
-        public int Line = 0
+        public defined int Line = 0
         construct() { }
     }
 

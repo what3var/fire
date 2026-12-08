@@ -1,0 +1,4 @@
+warning TC002: 'Get' of 'Box' takes 0 argument(s), not 1 (line 15)
+error TC008: 'Box' has no method 'Missing' (line 7)
+error TC008: 'Box' has no method 'Gte' (line 11)
+error TC008: 'List<int>' has no method 'Reverse' (line 14)

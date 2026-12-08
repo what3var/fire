@@ -377,7 +377,7 @@ namespace UI {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (this.Visible && this.Enabled) { this.editor.Collect(list) }
         }
 
@@ -418,8 +418,8 @@ namespace UI {
     // user drags (`NameWidth`), an editor per row (PropertyKind). Hooks: OnChanged (lambda<UI.PropertyItem>) after every edit, EditorFor (lambda
     // <UI.PropertyItem> -> UI.Element) for an editor of the program for any row (undefined: the built-in one).
     class PropertyGrid : Element {
-        public List items
-        List collapsed
+        public List<PropertyItem> items
+        List<string> collapsed
         UI.ScrollViewer scroll
         UI.StackPanel rows
         public defined int NameWidth = 120
@@ -439,8 +439,8 @@ namespace UI {
         }
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
-            this.items = new List()
-            this.collapsed = new List()
+            this.items = new List<PropertyItem>()
+            this.collapsed = new List<string>()
             this.scroll = new UI.ScrollViewer()
             this.scroll.TakeTo(this)
             this.scroll.parent = this
@@ -674,7 +674,7 @@ namespace UI {
             return this
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (this.Visible && this.Enabled) { this.scroll.Collect(list) }
         }
 

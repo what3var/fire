@@ -154,7 +154,7 @@ namespace UI {
         bool changed = false
         public bool activated = false
         // the built row elements of the template (by index)
-        public List rowElements
+        public List<Element> rowElements
         public defined int builtCount = -1
         // what Poll saw last: row count of the list and state of the view
         defined int seenCount = -1
@@ -175,7 +175,7 @@ namespace UI {
             this.items = new List()
             this.scroller = new Scroller(false)
             this.scroller.owner = this
-            this.rowElements = new List()
+            this.rowElements = new List<Element>()
         }
 
         // The rows: those of the view (brought up to date first: a view is built at the first use, Select(0) before the first drawing finds its rows),
@@ -299,7 +299,7 @@ namespace UI {
                     delete row
                 }
             }
-            this.rowElements = new List()
+            this.rowElements = new List<Element>()
             this.builtCount = -1
         }
 
@@ -572,7 +572,7 @@ namespace UI {
             this.EnsureVisible(root, index)
         }
 
-        public override undefined Collect(List list) {
+        public override undefined Collect(List<Element> list) {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }
 
@@ -592,13 +592,13 @@ namespace UI {
     // Like the ListBox, but with columns and a header row: `AddColumn("Name", "name", 120)` shows the property `name` of the elements.
     // A click on a column title sorts the rows by it (with a CollectionView via `SortBy`, otherwise the own list).
     class ListView : ItemsControl {
-        public List columns
+        public List<GridColumn> columns
         // the column last sorted by, and the direction
         public string sortedBy = ""
         public bool sortDescending = false
 
         construct(defined int x = 0, defined int y = 0, defined int width = 240, defined int height = 140) : base(x, y, width, height) {
-            this.columns = new List()
+            this.columns = new List<GridColumn>()
         }
 
         public override string StyleKey() { return "ListView" }

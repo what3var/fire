@@ -22,7 +22,7 @@ namespace UI {
             return owner.FindPart(this.target)
         }
 
-        undefined Apply(Element owner) {
+        public undefined Apply(Element owner) {
             var element = this.Find(owner)
             if (element == undefined) { return }
             if (Reflect.Has(element, this.property)) { Reflect.Set(element, this.property, this.value) }
@@ -53,12 +53,12 @@ namespace UI {
     // As long as all conditions hold, the setters set their values; afterwards the old ones return.
     // `new Trigger("Hover", true)` - further conditions with And(...), the values with Set(...).
     class Trigger {
-        public List conditions
-        public List setters
+        public List<Condition> conditions
+        public List<Setter> setters
 
         construct(string property, any value, string source = "") {
-            this.conditions = new List()
-            this.setters = new List()
+            this.conditions = new List<Condition>()
+            this.setters = new List<Setter>()
             this.And(property, value, source)
         }
 
@@ -92,12 +92,12 @@ namespace UI {
     // The state of a trigger on ONE element (style and template are shared by many elements).
     class TriggerState {
         public Trigger trigger
-        bool active = false
-        List saved
+        public bool active = false
+        List<Saved> saved
 
         construct(Trigger trigger) {
             this.trigger = try take trigger
-            this.saved = new List()
+            this.saved = new List<Saved>()
         }
 
         public undefined Update(Element owner) {
@@ -109,7 +109,7 @@ namespace UI {
         undefined Activate(Element owner) {
             this.active = true
             for (var i = 0; i < this.trigger.setters.Count; i = i + 1) {
-                any setter = this.trigger.setters[i]
+                Setter setter = this.trigger.setters[i]
                 any element = setter.Find(owner)
                 if (element == undefined) { continue }
                 if (!Reflect.Has(element, setter.property)) { continue }
@@ -123,10 +123,10 @@ namespace UI {
             }
         }
 
-        undefined Deactivate() {
+        public undefined Deactivate() {
             var i = this.saved.Count - 1
             while (i >= 0) {
-                any s = this.saved[i]
+                Saved s = this.saved[i]
                 Reflect.Set(s.element, s.property, s.value)
                 i = i - 1
             }
@@ -143,13 +143,13 @@ namespace UI {
     class Style {
         public string target
         Style basedOn
-        List setters
-        List triggers
+        List<Setter> setters
+        List<Trigger> triggers
 
         construct(string target = "") {
             this.target = target
-            this.setters = new List()
-            this.triggers = new List()
+            this.setters = new List<Setter>()
+            this.triggers = new List<Trigger>()
         }
 
         public undefined Set(string property, any value) {
@@ -173,9 +173,9 @@ namespace UI {
 
     // Binds the property of a part of the template to a property of the element that owns the template.
     class TemplateBinding {
-        string part
-        string partProperty
-        string ownerProperty
+        public string part
+        public string partProperty
+        public string ownerProperty
 
         construct(string part, string partProperty, string ownerProperty) {
             this.part = part
@@ -190,13 +190,13 @@ namespace UI {
     // Without a template the control draws itself.
     class ControlTemplate {
         public lambda<Element> factory
-        public List bindings
-        public List triggers
+        public List<TemplateBinding> bindings
+        public List<Trigger> triggers
 
         construct(lambda<Element> factory) {
             this.factory = take factory
-            this.bindings = new List()
-            this.triggers = new List()
+            this.bindings = new List<TemplateBinding>()
+            this.triggers = new List<Trigger>()
         }
 
         public undefined Bind(string part, string partProperty, string ownerProperty) {
@@ -253,7 +253,7 @@ namespace UI {
             this.once = once
         }
 
-        undefined Sync() {
+        public undefined Sync() {
             if (this.once && this.synced) { return }
             if (!Reflect.Has(this.target, this.targetProperty)) { return }
             bool present = UI.M.PathHas(this.source, this.sourceProperty)
@@ -291,14 +291,14 @@ namespace UI {
     // Named values (brushes, pens, numbers, styles, ...) and implicit styles. Every element and the root has one (`resources`, initially undefined
     // on the element); the search goes upwards from the element (Element.FindResource, Element.FindStyle).
     class ResourceDictionary {
-        List keys
+        List<string> keys
         List values
-        List styles
+        List<Style> styles
 
         construct() {
-            this.keys = new List()
+            this.keys = new List<string>()
             this.values = new List()
-            this.styles = new List()
+            this.styles = new List<Style>()
         }
 
         defined int IndexOf(string key) {
@@ -360,7 +360,7 @@ namespace UI {
                 }
             }
             for (var j = 0; j < other.styles.Count; j = j + 1) {
-                any style = other.styles[j]
+                Style style = other.styles[j]
                 var found = false
                 for (var k = 0; k < this.styles.Count; k = k + 1) {
                     if (this.styles[k].target == style.target) {

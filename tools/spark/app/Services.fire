@@ -113,7 +113,7 @@ namespace SparkApp {
             }
         }
 
-        undefined Ready(int n) {
+        undefined Ready(defined int n) {
             this.readyCount = n
             if (n > 1) {
                 this.bench.Status(I18n.Format("spark", "status.serveRestarted", "n", n - 1))
@@ -166,13 +166,14 @@ namespace SparkApp {
             if (this.job.Finished) {
                 this.finished = true
                 defined int code = -1
-                if (this.job.ExitCode != undefined) { code = this.job.ExitCode }
+                int exit = this.job.ExitCode
+                if (exit != undefined) { code = trust exit }
                 if (this.reply != undefined) {
-                    var r = this.reply
+                    any r = this.reply
                     if (code == 0) { r(this.job.Output, "") } else { r("", ("forge: " + this.job.Error + this.job.StartError).Trim()) }
                 }
                 if (this.done != undefined) {
-                    var d = this.done
+                    any d = this.done
                     d(code)
                 }
                 busy = true
@@ -181,7 +182,7 @@ namespace SparkApp {
         }
 
         public undefined Line(string text) {
-            var f = this.line
+            any f = this.line
             if (f != undefined) { f(text) }
         }
     }

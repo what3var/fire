@@ -1,0 +1,7 @@
+// `copy` and `flat` stay reserved words (unlike `on` and `word`): as a prefix in front of an operand they cannot be told from a name -
+// `copy (a)` would be the call of a lambda `copy` or the copy of `a`, `copy [0]` an index or the copy of an array, `copy -x` a subtraction or the copy of `-x`.
+class Box { public int n }
+var a = new Box()
+var copy = 1
+//# modes: Release
+//# name: syntax: copy and flat stay reserved words (they cannot be told from a name in front of an operand)

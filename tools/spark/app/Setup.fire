@@ -538,14 +538,17 @@ namespace SparkApp {
             if (this.job == undefined) { return busy }
             if (this.job.Pump()) { busy = true }
             if (this.job.Finished) {
-                this.lastCode = this.job.ExitCode == undefined ? -1 : this.job.ExitCode
+                int exit = this.job.ExitCode
+                defined int code = -1
+                if (exit != undefined) { code = trust exit }
+                this.lastCode = code
                 this.job = undefined
                 var text = I18n.Format("spark", this.lastCode == 0 ? "setup.done" : "setup.failed", "what", this.what, "code", this.lastCode)
                 this.bench.runner.Log(text)
                 this.bench.buildState.Text = text
                 this.bench.Status(text)
                 if (this.showsProgress) { this.bench.ProgressEnd("setup", this.lastCode == 0, text) }
-                this.Ended(this.what, this.lastCode)
+                this.Ended(this.what, code)
                 busy = true
             }
             return busy

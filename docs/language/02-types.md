@@ -203,13 +203,13 @@ The checker runs after every compile and in the editor while you type. Its findi
 | Code | Meaning |
 |---|---|
 | `TC001` | a value does not fit the declared type (assignment, initializer, field) |
-| `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter |
+| `TC002` | a call has a number of arguments that no overload takes, or an argument does not fit its parameter (`new C(...)` with a number of arguments no constructor of `C` takes: always an error) |
 | `TC003` | a return value or a lambda result does not fit |
 | `TC004` | a parameter has no type |
 | `TC005` | a method has no return type |
 | `TC006` | a unit does not fit (another dimension) |
 | `TC007` | a whole number loses its fraction when it is converted into a coarser unit (always a warning) |
-| `TC008` | a member that the (fully known) class does not have |
+| `TC008` | a member that the (fully known) class does not have (assigning such a field or calling such a method: always an error; through `any` it stays dynamic) |
 | `TC009` | an assignment as a condition (`if (a = b)`, probably meant `==`; always a warning) |
 | `TC010` | a `switch` over an enum misses members and has no `case default` (always a warning) |
 | `TC011` | a named argument that the method does not have, or a parameter without value (always an error) |

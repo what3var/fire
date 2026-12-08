@@ -13,8 +13,8 @@ namespace Spark.Services {
         public string Type = ""
         public string Text = undefined
         public string Phase = undefined
-        public int Done = 0
-        public int Total = 0
+        public defined int Done = 0
+        public defined int Total = 0
         public Diagnostic Diagnostic = undefined
         public string Kind = undefined
         public string Path = undefined
@@ -23,11 +23,11 @@ namespace Spark.Services {
         bool Skipped = false
         bool UpToDate = false
         public bool Cancelled = false
-        public int ExitCode = 0
+        public defined int ExitCode = 0
         public string Summary = undefined
         public string Error = undefined
         string Command = undefined
-        int Version = 0
+        defined int Version = 0
         construct() { }
 
         /// Reads a line of the report; a line that is not one gives Type "text".
@@ -668,7 +668,7 @@ namespace Spark.Services {
         public string Output = ""
         /// Where the test is: its file (a full path; "" when forge does not say) and the line of its method (0: not known).
         public string File = ""
-        public int Line = 0
+        public defined int Line = 0
         construct() { }
         bool Passed { get { return this.Status == "passed" } }
     }
@@ -678,9 +678,9 @@ namespace Spark.Services {
         public List<TestCase> Cases
         public List<string> Problems
         public List<string> Errors
-        public int Passed = 0
-        public int Failed = 0
-        public int ErrorCount = 0
+        public defined int Passed = 0
+        public defined int Failed = 0
+        public defined int ErrorCount = 0
         public float Seconds = 0.0
         public int ExitCode = undefined
         public bool Succeeded = false
@@ -873,9 +873,9 @@ namespace Spark.Services {
         /// The last values: CPU (percent of one core, 0 at the first sample) and memory (bytes) - the sum of base and program - the program's share
         /// of them, and whether there are numbers at all.
         public float Cpu = 0.0
-        public int Memory = 0
+        public defined int Memory = 0
         public float ProgramCpu = 0.0
-        public int ProgramMemory = 0
+        public defined int ProgramMemory = 0
         public bool Available = false
         /// The samples so far, oldest first (at most Keep of them): the sums, and the base under them (sum - base: the program).
         public List<float> CpuHistory
@@ -884,9 +884,9 @@ namespace Spark.Services {
         public List<int> BaseMemoryHistory
         /// A run in the VM: the memory of the program's process at its first sample is the VM's own (the base), only what comes on top the program's.
         public bool VmBaseline = false
-        int Keep = 120
+        defined int Keep = 120
         /// The clock ticks of /proc (USER_HZ: 100 on every Linux there is) and the size of a page.
-        int TicksPerSecond = 100
+        defined int TicksPerSecond = 100
 
         private ProcessCpu programCpu
         private ProcessCpu baseCpu

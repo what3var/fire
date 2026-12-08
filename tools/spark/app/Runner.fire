@@ -209,7 +209,7 @@ namespace SparkApp {
         public bool debugging = false
 
         // The end of a run under the debugger (Debugger): like the end of a plain run - the exit code, a build that failed, Stop.
-        public undefined DebugEnded(int code, string failure, bool stopped, defined int diagnostics) {
+        public undefined DebugEnded(defined int code, string failure, bool stopped, defined int diagnostics) {
             this.Progress(0, 0)
             this.exitCode = code
             if (code == -1 && failure != "" && failure != "stopped") {
@@ -774,7 +774,7 @@ namespace SparkApp {
             this.StateChanged("running")
         }
 
-        undefined NativeEnded(int code) {
+        undefined NativeEnded(defined int code) {
             // (the job is dropped after its Pump, in this one's Pump)
             this.programEnd = code
         }
@@ -871,7 +871,7 @@ namespace SparkApp {
             this.StateChanged("ended")
         }
 
-        public undefined ProgramEnded(int code) {
+        public undefined ProgramEnded(defined int code) {
             this.Progress(0, 0)
             this.exitCode = code
             var run = this.bench.services.run

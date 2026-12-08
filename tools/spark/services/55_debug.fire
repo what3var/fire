@@ -20,7 +20,7 @@ namespace Spark.Services {
         public string Display = ""
         public string Ref = undefined
         public bool Expandable = false
-        public int Length = 0
+        public defined int Length = 0
         public bool Truncated = false
         construct() { }
 
@@ -62,15 +62,15 @@ namespace Spark.Services {
     /// the source (undefined: the prelude, a library).</summary>
     class DebugFrame {
         public string Function = ""
-        public int Source = 0
-        public int Line = 0
+        public defined int Source = 0
+        public defined int Line = 0
         public string File = undefined
         construct() { }
     }
 
     /// <summary>One level of the scope chain (`scopes`): depth 0 is the innermost block; `FunctionTop` the level of the function (its parameters).</summary>
     class DebugScope {
-        public int Depth = 0
+        public defined int Depth = 0
         public bool FunctionTop = false
         public List<DebugValue> Variables
         construct() { this.Variables = new List<DebugValue>(Owns.Values) }
@@ -80,14 +80,14 @@ namespace Spark.Services {
     /// (`Reason`: entry, breakpoint, step, pause, unhandled, thrown - a caught one, with BreakOnThrown), where (source index, line, `File`) and how deep (`Depth`: 0 the top level); stopped at an
     /// unhandled exception also its class and message.</summary>
     class DebugThread {
-        public int Id = 0
+        public defined int Id = 0
         public string Name = ""
         public bool IsMain = false
         public string State = "running"
         public string Reason = undefined
-        public int Source = 0
-        public int Line = 0
-        public int Depth = 0
+        public defined int Source = 0
+        public defined int Line = 0
+        public defined int Depth = 0
         public string File = undefined
         public string ExceptionClass = undefined
         public string ExceptionMessage = undefined
@@ -123,13 +123,13 @@ namespace Spark.Services {
     /// `Log` (a message with `{expr}` placeholders: logged, the program does not stop - a tracepoint; "" none). A disabled one (`Enabled` false) is not
     /// sent. The program evaluates the condition itself (no round trip per hit).</summary>
     class DebugBreakpoint {
-        public int Line = 0
+        public defined int Line = 0
         public string Condition = ""
-        public int HitCount = 0
+        public defined int HitCount = 0
         public string HitOp = "eq"
         public string Log = ""
         public bool Enabled = true
-        construct(int line = 0) { this.Line = line }
+        construct(defined int line = 0) { this.Line = line }
 
         /// Whether it asks anything before it stops (a condition, a hit count, a message).
         public bool IsConditional { get { return this.Condition != "" || this.HitCount > 0 } }
@@ -160,9 +160,9 @@ namespace Spark.Services {
 
     /// <summary>A message of a tracepoint (event `log`): the thread, where (source, line, file) and the text with its `{expr}` filled in.</summary>
     class DebugLogLine {
-        public int Thread = 0
-        public int Source = 0
-        public int Line = 0
+        public defined int Thread = 0
+        public defined int Source = 0
+        public defined int Line = 0
         public string File = undefined
         public string Text = ""
         construct() { }
@@ -170,10 +170,10 @@ namespace Spark.Services {
 
     /// <summary>A line of the profile the program sends at its end (after `StartProfile`): source, line, how often a thread entered it, microseconds.</summary>
     class DebugProfileLine {
-        public int Source = 0
-        public int Line = 0
-        public int Hits = 0
-        public int Micros = 0
+        public defined int Source = 0
+        public defined int Line = 0
+        public defined int Hits = 0
+        public defined int Micros = 0
         public string File = undefined
         construct() { }
     }
@@ -230,9 +230,9 @@ namespace Spark.Services {
 
     // a command that waits for its answer
     class DebugPending {
-        public int Id = 0
+        public defined int Id = 0
         public string Command = ""
-        public int Deadline = 0
+        public defined int Deadline = 0
         public lambda<DebugReply> Done
         construct() { }
     }
@@ -312,8 +312,8 @@ namespace Spark.Services {
     /// lambda; the lines that are no frames are the console (`Feed` returns false for them).</summary>
     class DebugClient : IPumped {
         /// How long a command waits for its answer (ms), and how long Listen waits for the program.
-        public int RequestTimeout = 10000
-        public int ConnectTimeout = 20000
+        public defined int RequestTimeout = 10000
+        public defined int ConnectTimeout = 20000
 
         /// hello came (the sources are known); the main thread stops at its entry next.
         public lambda OnConnected
@@ -337,13 +337,13 @@ namespace Spark.Services {
         /// index; undefined: the prelude, a library), the first source of the program itself, the main thread.
         public string Engine = undefined
         public string Transport = undefined
-        public int Pid = 0
+        public defined int Pid = 0
         public string Target = undefined
         public string Mode = undefined
         public List<string> SourceFiles
         public List<string> SourceHashes
-        public int FirstUserSource = 0
-        public int MainThread = 1
+        public defined int FirstUserSource = 0
+        public defined int MainThread = 1
         public List<DebugThread> Threads
         /// The profile of the end (after StartProfile; empty otherwise).
         public List<DebugProfileLine> Profile
@@ -362,7 +362,7 @@ namespace Spark.Services {
         private string inbox = ""
         private byte chunk[]
         private List<DebugPending> pending
-        private int nextId = 0
+        private defined int nextId = 0
         private lambda<string> framedWrite
         private bool framed = false
         // the breakpoints by file (full paths) and what was sent last ("" none yet)
@@ -638,7 +638,7 @@ namespace Spark.Services {
             }
         }
 
-        private undefined Answer(int id, any m) {
+        private undefined Answer(defined int id, any m) {
             for (var i = 0; i < this.pending.Count; i = i + 1) {
                 if (this.pending[i].Id == id) {
                     var p = this.pending.TakeAt(i)
@@ -730,9 +730,9 @@ namespace Spark.Services {
         }
 
         /// The thread with the id (made when `make` and it is new; undefined otherwise).
-        public DebugThread Thread(int id) { return this.ThreadOf(id, false) }
+        public DebugThread Thread(defined int id) { return this.ThreadOf(id, false) }
 
-        private DebugThread ThreadOf(int id, bool make) {
+        private DebugThread ThreadOf(defined int id, bool make) {
             foreach (t in this.Threads) { if (t.Id == id) { return t } }
             if (!make) { return undefined }
             var n = new DebugThread()
@@ -926,7 +926,7 @@ namespace Spark.Services {
         }
 
         /// One step of a paused thread: `kind` "line" (over), "into", "out". `done` gets the answer (out at the top level: Ok false, it stays).
-        public bool Step(int thread, string kind, lambda<DebugReply> done = undefined) {
+        public bool Step(defined int thread, string kind, lambda<DebugReply> done = undefined) {
             var t = this.ThreadOf(thread, false)
             if (kind == "out" && t != undefined && t.Depth == 0) {
                 var r = new DebugReply()

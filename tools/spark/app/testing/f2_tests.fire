@@ -537,7 +537,7 @@ class F2Tests {
         Testing.Assert.IsTrue(w.debugger.profileRows.Count >= 5, "rows: " + w.debugger.profileRows.Count)
         Testing.Assert.AreEqual("prof.fire", w.debugger.profileRows[0].File)
         Testing.Assert.IsTrue(w.debugger.profileRows[0].Micros >= w.debugger.profileRows[1].Micros)
-        var loop = undefined
+        SparkApp.ProfileRow loop = undefined
         foreach (r in w.debugger.profileRows) { if (r.Line == 18) { loop = r } }
         Testing.Assert.IsTrue(loop != undefined, "line 18")
         Testing.Assert.AreEqual(3, loop.Hits)

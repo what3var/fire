@@ -110,7 +110,7 @@ namespace SparkApp {
             var start = at
             while (start > 0 && line[start - 1].IsDigit()) { start = start - 1 }
             if (start == at) { return -1 }
-            var n = line.Substring(start, at - start).TryToInt()
+            int n = line.Substring(start, at - start).TryToInt()
             if (n == undefined || n > 100) { return -1 }
             return n
         }

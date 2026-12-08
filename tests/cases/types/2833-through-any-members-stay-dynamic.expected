@@ -1,0 +1,4 @@
+write: Field 'y' does not exist on an instance of 'Point' (and there is no 'set_y' property either).
+call: Method 'Nope' not found on 'Point'.
+5
+c => c.orders.Any(o => (o.total > 10))

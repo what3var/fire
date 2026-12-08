@@ -2777,7 +2777,7 @@ namespace UI.Code {
 
         // The right click: Undo, Redo, Cut, Copy, Paste, Select all in the culture (UI.Texts.EditMenu).
         // In the gutter: the rows OnGutterMenu adds for the line (the breakpoints of a debugger; none: no menu).
-        public override List BuiltInMenu(UI.Root root) {
+        public override List<UI.MenuItem> BuiltInMenu(UI.Root root) {
             var gutter = Handler.Live(this.OnGutterMenu)
             if (gutter != undefined && this.InGutter(root.mouseX, root.mouseY)) {
                 var holder = new UI.MenuItem("")

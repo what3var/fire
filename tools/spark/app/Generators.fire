@@ -178,9 +178,11 @@ namespace SparkApp {
                 var items = root.Get("items")
                 for (var i = 0; items != undefined && i < items.Count; i = i + 1) {
                     var x = items.At(i)
-                    var line = x.Get("line") != undefined ? x.Get("line").AsInt() : 0
-                    var column = x.Get("column") != undefined ? x.Get("column").AsInt() : 0
-                    var d = new Spark.Diagnostic(this.path, line > 0 ? line : 1, column > 0 ? column : 1, x.Get("message").AsString(),
+                    int line = x.Get("line") != undefined ? x.Get("line").AsInt() : 0
+                    int column = x.Get("column") != undefined ? x.Get("column").AsInt() : 0
+                    defined int at = line != undefined && line > 0 ? trust line : 1
+                    defined int col = column != undefined && column > 0 ? trust column : 1
+                    var d = new Spark.Diagnostic(this.path, at, col, x.Get("message").AsString(),
                         x.Get("severity") != undefined && x.Get("severity").AsString() == "warning" ? Spark.Severity.Warning : Spark.Severity.Error)
                     d.Code = "GEN"
                     this.problems.Add(x.Get("message").AsString())

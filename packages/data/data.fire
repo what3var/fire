@@ -237,7 +237,7 @@ namespace Data {
         int At(any column) {
             if (column is of int) {
                 int i = column
-                if (i < 0 || i >= this.values.length) { throw new IndexOutOfBoundsException("The row has " + this.values.length + " column(s), not " + (i + 1) + ".") }
+                if (i < 0 || i >= this.values.length) { throw new IndexOutOfBoundsException("The row has " + this.values.length + " column(s), not " + (i + 1) + ".", i, this.values.length) }
                 return i
             }
             string name = "" + column
