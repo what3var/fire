@@ -193,6 +193,23 @@ print(a.n + " " + b.n)          // 1 2
 
 The value before `on` must be a lambda (otherwise an `ArgumentException`).
 
+`on` is a keyword, and an `on` at the start of a line continues the expression of the line before (as `.` and the binary operators do). A long
+lambda can therefore get its binding on the next line - after a lambda literal or after a variable that holds one:
+
+```fire
+class Dog {
+    public string Name = "Rex"
+}
+var dog = new Dog()
+var h = func () => { print(this.Name) }
+    on dog
+h()                             // Rex
+var other = new Dog()
+var again = h
+    on other
+again()                         // Rex (the Name of other)
+```
+
 ## Lambdas as fields: callbacks
 
 ```fire

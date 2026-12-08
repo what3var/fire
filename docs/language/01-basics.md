@@ -167,7 +167,7 @@ These words are keywords: they cannot be the name of a variable, a parameter, a 
 "'in' is a keyword and cannot be a name").
 
 ```
-var func class construct destruct return if else while do for foreach in new base this try catch finally throw
+var func class construct destruct return if else while do for foreach in on new base this try catch finally throw
 extern unsafe interface readonly override static public private protected namespace enum with extends
 switch case default break continue fire taking handover operator sync flat copy take replace leave terminate actor
 process true false undefined bool int float char string byte and or
@@ -188,21 +188,24 @@ bool is = where is of string        // a variable `is`, and the test `is of`
 type `x`); `of`, `from`, `under` and `alive` are words only after `is`, `where` only after the head of a generic class or method. Methods of the standard library
 are written with a capital letter (`s.Replace(a, b)`), so they never meet a keyword.
 
-`on` and `word` are contextual as well. `on` binds a lambda where it follows an operand on the same line (`f on obj`, `func () on obj => ...`,
-`fire on`, `await on`); `Dog on = d` and `Dog on` alone on a line declare a variable `on`, and an `on` at the start of a line begins a new statement
-(a binding is written on the line of the lambda). `word` is the type where a type can stand: `word x`, `word* p` (at the start of a statement a
+`word` is contextual as well: it is the type where a type can stand: `word x`, `word* p` (at the start of a statement a
 pointer declaration, not a product), `new word[n]`, `x!word`, `word.Bits` (the type, even where a variable `word` is visible) and `word[16] w` (the error
 that a buffer has no width); everywhere else it is a name:
 
 ```fire
-var on = 3
 var word = 4
 class Switch {
-    public bool on = false
     public int word = 7
 }
-class Counter { public int n = 0 }
-var inc = (() => n++) on new Counter()     // still the binding
+word w = 5                                  // still the type
+```
+
+`on` is a keyword (it binds a lambda: `f on obj`, `func () on obj => ...`, `fire on`, `await on`). Like `.` and the binary operators, an `on` at
+the start of a line continues the expression of the line before, so the binding may stand on the next line:
+
+```fire
+var h = func () => { print(this.Name) }
+    on dog
 ```
 
 Some words stay keywords although they look contextual, because a name there would be ambiguous: `in` (`foreach (x in xs)`: a loop variable

@@ -43,8 +43,9 @@ print(new Square(1.0) is of IShape)     // True
   catches an exception whose class implements it.
 - Interfaces can be generic: `interface ICommand<T> { undefined Execute(T context) }`.
 - Through a value of an interface type only what the interface declares (with the interfaces it extends) is reachable: `s.radius` or `s.Grow()`
-  with `IShape s` is `TC008` (a warning in lax mode, an error in strict mode) even when the class of the object has the member, and a call with a
-  number of arguments no declared method takes is `TC002`. A cast reaches the rest: `(s!Circle).radius`. The ownership methods every object has
+  with `IShape s` is the error `TC008` (in lax mode too) even when the class of the object has the member, and a call with a
+  number of arguments no declared method takes is the error `TC002`. A cast to the class reaches the rest: `(s!Circle).radius`; `(s!any).radius` is
+  looked up only at run time. The ownership methods every object has
   (`TakeTo`, `TakeLocal`, `TakeUpwards`, `TakeGlobal`) are always allowed.
 
 ### Properties in an interface

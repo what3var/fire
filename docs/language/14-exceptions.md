@@ -118,7 +118,9 @@ try {
 ```
 
 `e.resume()` without a value gives `undefined`. For a `throw` statement the value is ignored and the program goes on with the next statement.
-Exceptions are objects: a handler can store `e` or pass it to another method that calls `resume` later.
+Exceptions are objects: a handler can store `e` or pass it to another method that calls `resume` later. `resume` is a method of `Exception`:
+calling it on a value whose type is known and is no exception (`new Dog().resume()`, `"text".resume()`) is the error `TC008`; through `any` -
+also `catch (e)` without a type - it is looked up at run time.
 
 ## Errors of the runtime
 

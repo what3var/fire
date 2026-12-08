@@ -1,0 +1,7 @@
+error TC002: 'Add' of 'Calc' takes 1 to 2 argument(s), not 0 (line 10)
+error TC002: 'Mul' of 'Calc' takes 1 or 3 argument(s), not 2 (line 10)
+error TC002: 'Twice' of 'Calc' takes 1 argument(s), not 0 (line 10)
+error TC002: 'Add' of 'Calc' takes 1 to 2 argument(s), not 3 (line 14)
+error TC002: 'Mul' of 'Calc' takes 1 or 3 argument(s), not 2 (line 15)
+error TC002: 'Twice' of 'Calc' takes 1 argument(s), not 0 (line 16)
+error TC002: 'Id' of 'Calc' takes 1 argument(s), not 0 (line 17)

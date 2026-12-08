@@ -11,11 +11,11 @@ const char* fcTokenTypeName(FcTokenType t) { return t >= 0 && t < TT__COUNT ? fc
 typedef struct FcKeyword { const char* word; FcTokenType type; } FcKeyword;
 static const FcKeyword fcKeywords[] = {
     {"var", TT_Var}, {"func", TT_Func}, {"class", TT_Class}, {"construct", TT_Construct}, {"destruct", TT_Destruct}, {"return", TT_Return},
-    {"if", TT_If}, {"else", TT_Else}, {"while", TT_While}, {"do", TT_Do}, {"for", TT_For}, {"foreach", TT_Foreach}, {"in", TT_In},
+    {"if", TT_If}, {"else", TT_Else}, {"while", TT_While}, {"do", TT_Do}, {"for", TT_For}, {"foreach", TT_Foreach}, {"in", TT_In}, {"on", TT_On},
     {"new", TT_New}, {"base", TT_Base}, {"this", TT_This}, {"try", TT_Try}, {"catch", TT_Catch}, {"finally", TT_Finally}, {"throw", TT_Throw},
-    /* (`is`, `of`, `from`, `under`, `where`, `on` and `word` are contextual: identifiers the parser reads as words where they mean something, names
-     * elsewhere - `on` after the parameters of a lambda, after an operand on the same line (`f on obj`) and after `fire`/`await`; `word` where a type
-     * stands. The token types TT_On and TT_KwWord stay for the nodes that name them.) */
+    /* (`is`, `of`, `from`, `under`, `where` and `word` are contextual: identifiers the parser reads as words where they mean something, names
+     * elsewhere - `word` where a type stands; the token type TT_KwWord stays for the nodes that name it. `on` is reserved: the binding of a lambda
+     * (`func () on c`, `f on c`, also at the start of the next line, SPEC 0) and `fire on`/`await on`.) */
     {"extern", TT_Extern}, {"unsafe", TT_Unsafe}, {"interface", TT_Interface},
     {"readonly", TT_Readonly}, {"override", TT_Override}, {"static", TT_Static}, {"public", TT_Public}, {"private", TT_Private},
     {"protected", TT_Protected}, {"namespace", TT_Namespace}, {"enum", TT_Enum}, {"with", TT_With}, {"extends", TT_Extends},

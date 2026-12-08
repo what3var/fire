@@ -1,5 +1,5 @@
 // The fields of a class are fixed: assigning a member that a known class (and its bases) does not declare is a compile error in lax mode too -
-// directly, with ++, in `copy x with { ... }` and on an element of a typed list. Reading one stays TC008 as before (a warning in lax mode).
+// directly, with ++, in `copy x with { ... }` and on an element of a typed list. Reading one is an error too (2834).
 class Point {
     public int x
     public int y

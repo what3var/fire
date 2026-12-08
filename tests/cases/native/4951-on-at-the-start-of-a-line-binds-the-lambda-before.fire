@@ -1,0 +1,29 @@
+// `on` is a reserved word, and at the start of a line it continues the expression of the line before (like `.` and the binary operators):
+// the binding of a lambda may be written on the next line - after a lambda literal with a block, after a variable that holds a lambda
+// (rebinding), after a parenthesised lambda, and in an argument list.
+class Dog {
+    public string Name
+    construct(string name) { this.Name = name }
+}
+var dog = new Dog("Rex")
+var cat = new Dog("Tom")
+var h = func () => { print(this.Name) }
+    on dog
+h()
+var f = func () on dog => { print(Name + "!") }
+var g = f
+    on cat
+g()
+f()
+var k = (() => Name + "?")
+    on dog
+print(k())
+class Runner { public static undefined Call(lambda l) { l() } }
+Runner.Call(func () => { print("in " + Name) }
+    on cat)
+var bound = f on cat
+bound()
+var n = 1
+    + 2
+print(n)
+//# name: on at the start of a line binds the lambda of the line before (VM and native)

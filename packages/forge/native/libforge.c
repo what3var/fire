@@ -2077,11 +2077,11 @@ const char* fcTokenTypeName(FcTokenType t) { return t >= 0 && t < TT__COUNT ? fc
 typedef struct FcKeyword { const char* word; FcTokenType type; } FcKeyword;
 static const FcKeyword fcKeywords[] = {
     {"var", TT_Var}, {"func", TT_Func}, {"class", TT_Class}, {"construct", TT_Construct}, {"destruct", TT_Destruct}, {"return", TT_Return},
-    {"if", TT_If}, {"else", TT_Else}, {"while", TT_While}, {"do", TT_Do}, {"for", TT_For}, {"foreach", TT_Foreach}, {"in", TT_In},
+    {"if", TT_If}, {"else", TT_Else}, {"while", TT_While}, {"do", TT_Do}, {"for", TT_For}, {"foreach", TT_Foreach}, {"in", TT_In}, {"on", TT_On},
     {"new", TT_New}, {"base", TT_Base}, {"this", TT_This}, {"try", TT_Try}, {"catch", TT_Catch}, {"finally", TT_Finally}, {"throw", TT_Throw},
-    /* (`is`, `of`, `from`, `under`, `where`, `on` and `word` are contextual: identifiers the parser reads as words where they mean something, names
-     * elsewhere - `on` after the parameters of a lambda, after an operand on the same line (`f on obj`) and after `fire`/`await`; `word` where a type
-     * stands. The token types TT_On and TT_KwWord stay for the nodes that name them.) */
+    /* (`is`, `of`, `from`, `under`, `where` and `word` are contextual: identifiers the parser reads as words where they mean something, names
+     * elsewhere - `word` where a type stands; the token type TT_KwWord stays for the nodes that name it. `on` is reserved: the binding of a lambda
+     * (`func () on c`, `f on c`, also at the start of the next line, SPEC 0) and `fire on`/`await on`.) */
     {"extern", TT_Extern}, {"unsafe", TT_Unsafe}, {"interface", TT_Interface},
     {"readonly", TT_Readonly}, {"override", TT_Override}, {"static", TT_Static}, {"public", TT_Public}, {"private", TT_Private},
     {"protected", TT_Protected}, {"namespace", TT_Namespace}, {"enum", TT_Enum}, {"with", TT_With}, {"extends", TT_Extends},
@@ -5049,8 +5049,9 @@ static FcToken* Expect(FcParser* p, FcTokenType type, const char* message) {
     Error(p, message, Peek(p));
 }
 
+/* (`on` continues too: the binding of a lambda may stand on the next line - `var h = func () => { ... }` / `    on dog`, SPEC 0) */
 static bool ContinuesAtLineStart(FcParser* p, FcTokenType type) {
-    return (type == TT_Dot && p->withVarStack->count == 0) || type == TT_QuestionDot || type == TT_QuestionQuestionDot
+    return type == TT_On || (type == TT_Dot && p->withVarStack->count == 0) || type == TT_QuestionDot || type == TT_QuestionQuestionDot
         || type == TT_And || type == TT_Or || type == TT_Plus || type == TT_Minus || type == TT_Slash || type == TT_Percent || type == TT_Caret || type == TT_Pipe
         || type == TT_Eq || type == TT_NotEq || type == TT_Lt || type == TT_LtEq || type == TT_Gt || type == TT_GtEq || type == TT_Question || type == TT_QuestionQuestion;
 }
@@ -7009,7 +7010,7 @@ static FcList* ParseUntilLimits(FcParser* p) {
 }
 
 static bool IsOnClause(FcParser* p) {
-    return CheckWord(p, "on", 0) && !PeekAt(p, 1)->newlineBefore && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This);
+    return Check(p, TT_On) && (PeekAt(p, 1)->type == TT_Identifier || PeekAt(p, 1)->type == TT_This);
 }
 
 static void ParseFireTakingWithClauses(FcParser* p, FcList** takingOut, FcList** withOut);
@@ -7254,7 +7255,7 @@ static FcStmt* ParseFireCallForm(FcParser* p, int line, bool dedicated) {
 static bool IsAwaitStart(FcParser* p) {
     FcTokenType t = PeekAt(p, 1)->type;
     return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "await") && !PeekAt(p, 1)->newlineBefore
-        && (t == TT_Identifier || t == TT_This || t == TT_LBracket || t == TT_Taking || t == TT_Handover || t == TT_LBrace || t == TT_New);
+        && (t == TT_Identifier || t == TT_This || t == TT_LBracket || t == TT_Taking || t == TT_Handover || t == TT_LBrace || t == TT_New || t == TT_On);
 }
 
 static FcExpr* ParseAwaitAll(FcParser* p, FcToken* awaitTok);
@@ -8808,7 +8809,7 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int line = Advance(p)->line;
             const char* unitName = LineContinues(p) && (Check(p, TT_Identifier) || IsCustomUnitWordAt(p, 0)) ? Advance(p)->lexeme : NULL;
             expr = (FcExpr*)FC_NEW(C_, FcUnitCoerceExpr, .h = {EK_UnitCoerceExpr, line}, .operand = expr, .targetUnitName = unitName);
-        } else if (CheckWord(p, "on", 0) && !Peek(p)->newlineBefore) {
+        } else if (Check(p, TT_On)) {
             int line = Advance(p)->line;
             FcExpr* target = ParsePostfix(p);
             expr = (FcExpr*)FC_NEW(C_, FcRebindExpr, .h = {EK_RebindExpr, line}, .lambda = expr, .target = target);
@@ -9108,7 +9109,7 @@ static FcExpr* ParseLambda(FcParser* p) {
     FcExpr* onTarget = NULL;
     Expect(p, TT_Func, "Expected 'func'");
     parms = ParseParamList(p, false);
-    if (MatchWord(p, "on")) {
+    if (Match(p, TT_On)) {
         p->suppressShortLambda = true;
         onTarget = ParsePostfix(p);
         p->suppressShortLambda = false;
@@ -15961,10 +15962,11 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
     if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
-        /* (assigning a member that a fully known class does not have is always an error: an object has exactly the fields its class declares) */
-        if (FullyKnown(t, target) && use == MU_Write && t->treeTypes == NULL) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
-        else if (FullyKnown(t, target)) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
-        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) Report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
+        /* (a member that a fully known class or interface does not have is always an error, read or assigned - an object has exactly the members its class
+         * declares, and an interface type reaches only what the interface declares; only through 'any' is a member looked up at run time) */
+        if (FullyKnown(t, target) && use == MU_Write) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
+        else if (FullyKnown(t, target)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
+        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) ReportError(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
     if (target->kind == STK_Array && streq0(m->name, "length")) return ST_INT;
@@ -16006,54 +16008,66 @@ static const char* fcJoinDistinct(FcTC* t, FcList* texts, const char* sep) {
     for (i = 0; i < d->count; i++) { if (i) fcBufStr(&b, sep); fcBufStr(&b, (const char*)d->items[i]); }
     return fcBufDone(TC_, &b);
 }
-static void ReportMissingMethod(FcTC* t, FcMemberExpr* callee, const FcST* target, int argc) {
+/* `resume` on a value whose static type is known and no Exception (SPEC 7.5): an error - only an Exception (or a class derived from it) has it, and a
+ * receiver typed 'any' is looked up at run time as for every other member */
+static bool ResumeOnNonException(FcTC* t, const char* name, const FcST* target) {
+    if (!streq0(name, "resume") || target == NULL || stIsDynamic(target)) return false;
+    switch (target->kind) {
+        case STK_Class: return FullyKnown(t, target) ? !DerivesFrom(t, target->cls, "Exception") && !HasMethodNamed(t, target, "resume") : InterfaceFullyKnown(t, target);
+        case STK_String: case STK_Char: case STK_Int: case STK_Float: case STK_Bool: case STK_Word: case STK_Enum: case STK_Array: case STK_Lambda: return true;
+        default: return false;
+    }
+}
+/* A call of a method that the receiver does not have, or with a number of arguments that no overload of it takes (arguments with a default value may be
+ * left out). On a fully known class or interface both are errors, in lax mode too (since December 2026) - except in an expression tree, which is data
+ * that a provider translates (`orders.Any(...)` for SQL): there they stay TC008/TC002 of the mode. */
+static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST* target, int argc) {
     FcList* chain;
     FcList* named;
     bool anyFits = false;
+    bool tree = t->treeTypes != NULL;
+    void (*report)(FcTC*, const char*, const char*, int) = tree ? Report : ReportError;
     int i, k;
-    if (target->kind != STK_Class || IsUniversalMember(callee->name) || (streq0(callee->name, "ToString") && argc == 0)) return;
+    if (ResumeOnNonException(t, name, target)) {
+        ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method 'resume' - only an Exception (or a class derived from it) can be resumed", S_(t, target)), line);
+        return;
+    }
+    if (target->kind != STK_Class || IsUniversalMember(name) || (streq0(name, "ToString") && argc == 0)) return;
     if (!FullyKnown(t, target)) {
         FcList* ic;
         FcList* sigs = fcListNew(TC_);
-        if (!InterfaceFullyKnown(t, target) || FindMember(t, target, callee->name) != NULL) return;
+        if (!InterfaceFullyKnown(t, target) || FindMember(t, target, name) != NULL) return;
         ic = InterfaceChain(t, target);
         for (i = 0; i < ic->count; i++) {
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
-            for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, callee->name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
+            for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
         }
-        if (sigs->count == 0) { Report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, callee->name, "method"), callee->h.line); return; }
+        if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); return; }
         for (i = 0; i < sigs->count; i++) if (Fits(((FcInterfaceMethodSig*)sigs->items[i])->params, argc)) anyFits = true;
         if (!anyFits) {
             FcList* texts = fcListNew(TC_);
             for (i = 0; i < sigs->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcInterfaceMethodSig*)sigs->items[i])->params));
-            Report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", callee->name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), callee->h.line);
+            report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
         }
         return;
     }
-    if (streq0(callee->name, "resume") && DerivesFrom(t, target->cls, "Exception")) return;
-    if (FindMember(t, target, callee->name) != NULL) return;
+    if (streq0(name, "resume") && DerivesFrom(t, target->cls, "Exception")) return;
+    if (FindMember(t, target, name) != NULL) return;
     chain = Chain(t, target);
     named = fcListNew(TC_);
     for (i = 0; i < chain->count; i++) {
         FcClassDecl* decl = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
-            if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, callee->name)) fcListAdd(TC_, named, m);
+            if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)) fcListAdd(TC_, named, m);
         }
     }
-    /* (a method that a fully known class does not have is always an error - only a call through 'any' is looked up at run time) */
-    if (named->count == 0) {
-        /* (`resume` of an object thrown that is no Exception stays what it was: a warning in lax mode - the run time resumes any thrown object; so does
-         * a call in an expression tree, which is data that a provider translates - `orders.Any(...)` for SQL) */
-        if (streq0(callee->name, "resume") || t->treeTypes != NULL) Report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), callee->name), callee->h.line);
-        else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), callee->name), callee->h.line);
-        return;
-    }
+    if (named->count == 0) { report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), name), line); return; }
     for (i = 0; i < named->count; i++) if (Fits(((FcMethodDecl*)named->items[i])->params, argc)) anyFits = true;
     if (!anyFits) {
         FcList* texts = fcListNew(TC_);
         for (i = 0; i < named->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcMethodDecl*)named->items[i])->params));
-        Report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", callee->name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), callee->h.line);
+        report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
     }
 }
 
@@ -17012,6 +17026,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     const FcST* lambda = NULL;
     const char* name = "the lambda";
     const FcST* calleeTarget = NULL;
+    const FcST* implicitClass = NULL;
     FcList* candidates = NULL;
     FcList* argParams;
     FcDict* open = NULL;
@@ -17073,8 +17088,14 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             candidates = FindMethods(t, ThisClass(t), id->name, c->args->count);
             receiverClass = ThisClass(t)->cls;
             if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+            /* (`Run(1, 2)` in a class, of a method of this class (or of the class of the static method the resolver found): checked as `this.Run(1, 2)` for
+             * its number of arguments - not in a lambda, where a name without `this.` may be a member of the object it is bound to (`func () on d => Run()`) */
+            if (bare != NULL && bare->kind == RR_StaticMember && bare->className != NULL && HasMethodNamed(t, stClassOf(TC_, bare->className, NULL), id->name))
+                implicitClass = stClassOf(TC_, bare->className, NULL);
+            else if (bare != NULL && bare->kind == RR_ImplicitThisMember && !t->inLambda && t->thisType == NULL && HasMethodNamed(t, ThisClass(t), id->name))
+                implicitClass = ThisClass(t);
         }
-        if (!(candidates && candidates->count > 0) && (variable = Lookup(t, id->name))->kind == STK_Lambda) { lambda = variable; name = id->name; }
+        if (!(candidates && candidates->count > 0) && (variable = Lookup(t, id->name))->kind == STK_Lambda) { lambda = variable; name = id->name; implicitClass = NULL; }
     } else {
         const FcST* callee = Infer(t, c->callee);
         if (callee->kind == STK_Lambda) lambda = callee;
@@ -17167,7 +17188,8 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     }
     if (lambda) return CallLambda(t, lambda, args, c, name);
     if (method == NULL) {
-        if (c->callee->kind == EK_MemberExpr && calleeTarget) ReportMissingMethod(t, (FcMemberExpr*)c->callee, calleeTarget, c->args->count);
+        if (c->callee->kind == EK_MemberExpr && calleeTarget) ReportMissingMethod(t, ((FcMemberExpr*)c->callee)->name, ((FcMemberExpr*)c->callee)->h.line, calleeTarget, c->args->count);
+        else if (implicitClass) ReportMissingMethod(t, ((FcIdentifierExpr*)c->callee)->name, ((FcIdentifierExpr*)c->callee)->h.line, implicitClass, c->args->count);
         return ST_DYNAMIC;
     }
     CheckArguments(t, argParams, args, c->args, method->name, map);
@@ -54140,7 +54162,7 @@ static const char* const nbPchProbes[][2] = {
     { "hello", "print(\"Hello, World!\")\n" },
     /* (classes, a list, an exception: FIRE_EXCEPTIONS) */
     { "classes", "class Item {\n    public string Name\n    construct(string name) { this.Name = name }\n}\nvar items = new List<Item>()\nitems.Add(new Item(\"a\"))\n"
-        "try {\n    if (items.Count > 1) { throw new Exception(\"many\") }\n} catch (Exception e) { print(e.Message) }\nforeach (i in items) { print(i.Name) }\n" },
+        "try {\n    if (items.Count > 1) { throw new Exception(\"many\") }\n} catch (Exception e) { print(e.message) }\nforeach (i in items) { print(i.Name) }\n" },
 };
 static int nbPrepareHeadersMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
@@ -84032,8 +84054,6 @@ static const char* svAfterLastDot(const char* s) { const char* d = strrchr(s, '.
 /* ---- the token stream ---- */
 #define SVT(x, i) (&(x)->tok[i])
 #define SVTY(x, i) ((x)->tok[i].type)
-/* `on` is contextual (lexer.c): an identifier with that text */
-#define SVON(x, i) ((x)->tok[i].type == TT_Identifier && strcmp((x)->tok[i].lexeme, "on") == 0)
 static bool svIsTypeKeyword(FcTokenType t) { return t == TT_KwBool || t == TT_KwInt || t == TT_KwFloat || t == TT_KwChar || t == TT_KwString || t == TT_KwByte || t == TT_KwWord; }
 static bool svLex(const SvIndex* x, int i, const char* s) { return strcmp(x->tok[i].lexeme, s) == 0; }
 
@@ -88909,7 +88929,7 @@ static int svExpressionLambdaParam(SvIndex* x, const char* name, int offset) {
                 if (level == 0 && !sibling) {
                     int start, p;
                     FcList* ps = svLambdaParamsBefore(x, j, &start);
-                    if (ps && !(start > 0 && SVON(x, start - 1)) && (p = svParamTokIn(x, start, name)) >= 0) return p;   /* (`on c =>`: c is no parameter) */
+                    if (ps && !(start > 0 && SVTY(x, start - 1) == TT_On) && (p = svParamTokIn(x, start, name)) >= 0) return p;   /* (`on c =>`: c is no parameter) */
                 }
                 continue;
             default: continue;
@@ -88926,7 +88946,7 @@ static int svLocalAt(SvIndex* x, int k, const char* name, int* kind) {
     if (k < 0 || SVTY(x, k) != TT_Identifier) return -1;
     if (k > 0 && (SVTY(x, k - 1) == TT_Dot || SVTY(x, k - 1) == TT_New)) return -1;
     /* the parameter of a lambda with an expression body: the declaration itself (`x =>`, `(int x, y) =>`) or a use in the body */
-    if (k + 1 < x->ntok && SVTY(x, k + 1) == TT_Arrow && (k == 0 || (SVTY(x, k - 1) != TT_RParen && !SVON(x, k - 1)))) { *kind = SV_LOCAL_LAMBDA; return k; }
+    if (k + 1 < x->ntok && SVTY(x, k + 1) == TT_Arrow && (k == 0 || (SVTY(x, k - 1) != TT_RParen && SVTY(x, k - 1) != TT_On))) { *kind = SV_LOCAL_LAMBDA; return k; }
     {
         int j, depth = 0;
         for (j = k + 1; j < x->ntok && j < k + 64; j++) {

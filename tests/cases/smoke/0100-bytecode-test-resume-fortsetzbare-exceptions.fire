@@ -1,6 +1,5 @@
-class MyError {
-    public string message
-    construct(msg) { this.message = msg }
+class MyError : Exception {
+    construct(string msg) : base(msg) { }
 }
 
 var doWork = func () => {

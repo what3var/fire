@@ -44,6 +44,7 @@ print(text + "| " + tree.Invoke(anna))
 var count = new Counter()
 tree.Accept(count)
 print("members " + count.members + " captured " + count.captured + " kind " + tree.Body.Kind + " " + tree.Body.Type + " " + tree.Parameters[0].Type)
-var b = tree.Body
-print(b.Left.Left.Kind + " " + b.Left.Left.Name + " " + b.Left.Left.IsField + " " + b.Left.Left.Target.Kind)
+var b = tree.Body!BinaryExpression
+var age = (b.Left!BinaryExpression).Left!MemberExpression
+print(age.Kind + " " + age.Name + " " + age.IsField + " " + age.Target.Kind)
 //# name: Expression trees: jede Knotenart (Member, Call statisch und am Ziel, Index, Conditional, New, IsType, Convert, Unary), Captures() mit den Werten beim Bauen, ExpressionVisitor
