@@ -21,6 +21,8 @@ namespace SparkApp {
         public UI.TextBox field
         public UI.TextArea area
         public UI.RadioButtons choice
+        // the text of the empty choice (project.<EmptyText>: forge's default - "default", or what that default does)
+        public string EmptyText = "default"
         construct(string key, string page, string kind, string choices = "", string member = undefined, string file = "project") {
             this.Key = key
             this.Page = page
@@ -61,6 +63,10 @@ namespace SparkApp {
         public static List<ProjectSetting> Table(bool solution) {
             var t = new List<ProjectSetting>(Owns.Values)
             t.Add(new ProjectSetting("version", "general", "text"))
+            // publish and pack raise the version by themselves (docs/tools/projects.md "The version"); empty: none
+            var increment = new ProjectSetting("versionAutoIncrement", "general", "choice", "|build|patch")
+            increment.EmptyText = "noIncrement"
+            t.Add(increment)
             t.Add(new ProjectSetting("author", "general", "text"))
             t.Add(new ProjectSetting("description", "general", "text"))
             t.Add(new ProjectSetting("license", "general", "text"))
@@ -145,7 +151,7 @@ namespace SparkApp {
                 string now = values.ContainsKey(s.Key) ? values[s.Key] : ""
                 if (s.Kind == "choice") {
                     var shown = new List<string>()
-                    foreach (c in s.Choices) { shown.Add(c == "" ? I18n.Text("spark", "project.default") : c) }
+                    foreach (c in s.Choices) { shown.Add(c == "" ? I18n.Text("spark", "project." + s.EmptyText) : c) }
                     s.choice = SparkDialog.Choice(shown, UI.M.Max(0, s.Choices.IndexOf(now)))
                     view.Add(s.choice)
                 } else if (s.Kind == "lines" || s.Kind == "json") {

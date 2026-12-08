@@ -158,9 +158,17 @@ The build copies the folder next to the programs as **`Source/`** (`src/Standard
 machine into `Prebuilt/` (`forge prebuild-standard Source Prebuilt`). When **spark** or **forge** start (ember asks forge: `forge install-standard`), every project of `Source/Packages.firesln` that
 is not installed yet, or whose folder changed since it was installed, is packed (without its tests) and installed - the ones it imports first. A fingerprint of every project folder in
 `Packages/.source-stamps.json` keeps the check quick. A prebuilt library goes along when it was built from the same C++, so that the virtual machine needs no C++ compiler for the libraries
-as shipped; after a change of the C++ the library is built on first use like that of any package. The VM also takes a library from `Prebuilt/` directly when the one next to the installed
-package is missing or outdated (a package that did not change is not installed again after a new build of fire). The library of `graphics` and `windows` for the VM (`fire_gfx`) is
-prebuilt the same way (`Prebuilt/fire-gfx/`).
+as shipped; after a change of the C++ the library is built on first use like that of any package. The VM also takes a library from `Prebuilt/` directly when there is none next to the installed
+package (a package that did not change is not installed again after a new build of fire). The library of `graphics` and `windows` for the VM (`fire_gfx`) is prebuilt the same way
+(`Prebuilt/fire-gfx/`).
+
+**After an update of fire** the store must not keep a library that an earlier forge built: the VM looks for a library by its file name, `Packages/<package>/lib/<rid>/` before
+`Prebuilt/`, and would load an old one that lacks the natives that came since (`... does not export the native function '__GRPHWinClass'`). So the store remembers the runtime it
+was checked with (`Packages/.runtime-stamp`: the fingerprint of `fire_rt.h`, the ABI and the platform package for this machine). When forge brings another runtime, or
+`install-standard` installed a package, forge checks every library in `Packages/*/lib/<rid>/` the way it checks a library before it uses one: not older than the C of its package
+(for `fire_gfx`: of `graphics` and `windows`) and built for this runtime (its `.runtime`). One that does not fit is removed - `Removed the outdated library ...` - and replaced by
+the one of `Prebuilt/` when that one fits; the others are built again when a program needs them. A store of an older forge has no stamp: the first start of the new forge checks it.
+The identity is the content (the C and the runtime), not the version number: the standard packages all say `1.0.0`, and a version that nobody raised must not keep an old library.
 
 A library is built against the runtime (`fire_rt.h`, the ABI, the platform package) and a generated wrapper: a hash of both is kept next to it (`<library>.runtime`). Only when that
 changes is the library built again - not with every new build of fire whose runtime stayed the same (before, the time stamp of the fire.Native assembly decided, and every change of

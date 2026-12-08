@@ -284,9 +284,10 @@ static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visit
     fcListAdd(c, out, (void*)importKey);
 }
 
-/* AssemblyInfo.FileVersion/ProductVersion = text: four numbers (int.TryParse: blanks around them, a sign), else the version stays */
+/* AssemblyInfo.FileVersion/ProductVersion = text: one to four numbers (int.TryParse: blanks around them, a sign), the missing ones 0 (the version
+ * info of Windows has four: 1.2.3 -> 1.2.3.0, as `settings.version` "1.2.3" of a package), else the version stays */
 static void fcVersionSet(int* v, const char* text) {
-    int n[4], k;
+    int n[4] = { 0, 0, 0, 0 }, k;
     const char* p = text;
     for (k = 0; k < 4; k++) {
         char* end;
@@ -297,9 +298,10 @@ static void fcVersionSet(int* v, const char* text) {
         if (x > 2147483647L || x < -2147483647L - 1) return;
         p = end;
         while (*p == ' ' || (*p >= 9 && *p <= 13)) p++;
-        if (k < 3 ? *p != '.' : *p != 0) return;
-        if (k < 3) p++;
         n[k] = (int)x;
+        if (*p == 0) break;
+        if (k == 3 || *p != '.') return;
+        p++;
     }
     for (k = 0; k < 4; k++) v[k] = n[k];
 }

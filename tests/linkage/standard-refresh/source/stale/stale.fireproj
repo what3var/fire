@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "name": "fire-stale",
+  "type": "library",
+  "import": "stale",
+  "standard": true,
+  "settings": {
+    "version": "1.0.0",
+    "description": "A standard package of a test distribution: one native in C (tests/linkage/standard-refresh)."
+  },
+  "native": {
+    "sources": [
+      "native/fire_bridge_stale.h"
+    ],
+    "discover": false,
+    "functions": [
+      {
+        "name": "__StaleVersion",
+        "returns": "int",
+        "arguments": 0,
+        "c": "fire_stale_Version"
+      }
+    ],
+    "threadSafe": true,
+    "language": "c"
+  }
+}

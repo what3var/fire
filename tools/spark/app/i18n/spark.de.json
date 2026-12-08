@@ -639,6 +639,7 @@
   "project": {
     "title": "Eigenschaften von {project}",
     "default": "Standard",
+    "noIncrement": "keine",
     "notNumber": "{name}: bitte eine ganze Zahl.",
     "saved": "{file} gespeichert.",
     "needsProject": "Projekteigenschaften brauchen ein geöffnetes Projekt oder eine Solution.",
@@ -647,6 +648,7 @@
     "page.native": "Nativ & Toolchain",
     "page.run": "Ausführen",
     "key.version": "Version",
+    "key.versionAutoIncrement": "Version bei Veröffentlichen und Packen erhöhen (build: 1.2.3.4 -> 1.2.3.5, patch: 1.2.3 -> 1.2.4)",
     "key.author": "Autor",
     "key.description": "Beschreibung",
     "key.license": "Lizenz (eine gepackte Bibliothek)",

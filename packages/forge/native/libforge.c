@@ -9552,6 +9552,7 @@ typedef struct FcResolveResult {
     FcDict* staticInitDeps;        /* "Class\x01Field" -> FcList* of "Class\x01Field" */
     FcDict* provenMembers;         /* AstNames.ProveMember: ConditionalAccessExpr* */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
+    FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
 } FcResolveResult;
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
@@ -9841,6 +9842,8 @@ typedef struct FcResolverScope {
     FcDict refNames;
     FcDict captureNames;
     FcDict knownClasses;     /* name -> fc8 */
+    FcDict declTypes;        /* name -> FcTypeRef*: the type written for a local or parameter (no array, not 'var'): the rule of "Color Color" */
+    FcDict varTypes;         /* name -> fc8: the type of a 'var' local as its initializer shows it (InitializerTypeName), resolved: "Color Color" */
 } FcResolverScope;
 typedef struct FcArrayDecl { FcTypeRef* type; int rank; } FcArrayDecl;
 
@@ -9889,6 +9892,9 @@ typedef struct FcResolver {
     FcDict staticInitDeps;       /* "C\x01F" -> FcList* of "C\x01F" */
     FcDict codeUnits;            /* member -> FcCodeUnit* */
     FcDict unitFacts;            /* FcCodeUnit* -> FcUnitFacts* */
+    /* the rule of "Color Color" (SPEC 4.1.1): the root of `E.I` that is a variable/field/property of the type named E and is read as that type */
+    FcDict colorColor;           /* IdentifierExpr* (set) */
+    bool colorColorHit;          /* InNamespaces read the root of the chain as the type although it is a variable or member (ColorColorRoot) */
 } FcResolver;
 
 #define R_ (r->c)
@@ -9905,6 +9911,8 @@ static FcResolverScope* fcScopeNew(FcResolver* r, FcResolverScope* parent, bool 
     fcDictInit(R_, &s->refNames, FC_KEY_STR);
     fcDictInit(R_, &s->captureNames, FC_KEY_STR);
     fcDictInit(R_, &s->knownClasses, FC_KEY_STR);
+    fcDictInit(R_, &s->declTypes, FC_KEY_STR);
+    fcDictInit(R_, &s->varTypes, FC_KEY_STR);
     return s;
 }
 
@@ -10011,6 +10019,7 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, FcDict* tryable,
     fcDictInit(c, &r->staticInitDeps, FC_KEY_STR);
     fcDictInit(c, &r->codeUnits, FC_KEY_PTR);
     fcDictInit(c, &r->unitFacts, FC_KEY_PTR);
+    fcDictInit(c, &r->colorColor, FC_KEY_PTR);
     return r;
 }
 
@@ -10055,6 +10064,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
+    res->colorColor = fcDictCopy(c, &r->colorColor);
     res->unitChecks = fcDictNew(c, FC_KEY_PTR);
     res->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     res->treeLambdas = fcDictNew(c, FC_KEY_PTR);
@@ -10838,14 +10848,36 @@ static const char* TryResolveStaticMemberAccess(FcResolver* r, FcMemberExpr* me)
 
 static bool IsChainRoot(FcResolver* r, const char* name);
 static bool IsVariableName(FcResolver* r, const char* name);
+static bool ColorColorRoot(FcResolver* r, const char* root, int line);
+/* a type as it is written, resolved to its full name - NULL: none to compare in "Color Color" (`var`, an array, a generic, a pointer, a lambda) */
+static const char* PlainTypeName(FcResolver* r, FcTypeRef* tr) {
+    if (tr == NULL || tr->baseName == NULL || streq0(tr->baseName, FC_INFERRED_MARKER) || tr->arrayRank > 0 || tr->pointerDepth > 0 || tr->lambdaSignature != NULL
+        || tr->typeArgCount > 0 || (tr->typeArgs && tr->typeArgs->count > 0)) return NULL;
+    return fcTrResolveBaseName(R_, tr, K(r, kKnownTypeName));
+}
+static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown known, int line);
 static const char* InNamespaces(FcResolver* r, const char* dotted, FcKnown known, int line) {
     const char* dot;
     const char* root;
-    const char* ns;
     if (fcStartsWith(dotted, "global.") && !IsVariableName(r, "global")) return fcKnows(known, dotted + 7) ? dotted + 7 : NULL;
     dot = strchr(dotted, '.');
     root = dot ? fcStrN(R_, dotted, (size_t)(dot - dotted)) : dotted;
-    if (IsChainRoot(r, root)) return NULL;
+    if (IsChainRoot(r, root)) {
+        const char* found;
+        /* "Color Color" (SPEC 4.1.1): a variable, field or property E of the type named E leaves the chain to the type - the caller keeps it only
+         * when what follows is a member of the type (ColorColorKeeps) */
+        if (!ColorColorRoot(r, root, line) || (found = InNamespacesFrom(r, dotted, known, line)) == NULL) return NULL;
+        r->colorColorHit = true;
+        return found;
+    }
+    return InNamespacesFrom(r, dotted, known, line);
+}
+static const char* InNamespacesFrom(FcResolver* r, const char* dotted, FcKnown known, int line) {
+    const char* dot;
+    const char* root;
+    const char* ns;
+    dot = strchr(dotted, '.');
+    root = dot ? fcStrN(R_, dotted, (size_t)(dot - dotted)) : dotted;
     for (ns = NamespaceOf(r, r->currentClass ? r->currentClass->name : NULL); ns && ns[0]; ns = NamespaceOf(r, ns)) {
         const char* cand = fcFmt(R_, "%s.%s", ns, dotted);
         if (fcKnows(known, cand)) return cand;
@@ -10885,6 +10917,139 @@ static bool IsChainRoot(FcResolver* r, const char* name) {
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) return ((FcPropertyDecl*)m)->isStatic || !r->inStaticMethod;
         }
     return false;
+}
+/* The type a chain root has (IsChainRoot: the local or parameter - a 'var' one as its initializer showed it -, else the field or property of the class), resolved to its full
+ * name - NULL: none to compare (a `var` of an unknown type, an array, a generic, a pointer, a lambda, no type written). */
+static const char* ChainRootTypeName(FcResolver* r, const char* name) {
+    FcResolverScope* s;
+    FcDict* visited = fcDictNew(R_, FC_KEY_PTR);
+    FcClassDecl* cd;
+    FcTypeRef* tr = NULL;
+    bool found = false;
+    int i;
+    for (s = r->current; s != NULL && !found; s = s->parent)
+        if (!s->isGlobal && fcDictHas(&s->slots, name)) {
+            if (fcDictHas(&s->varTypes, name)) return (const char*)fcDictGet(&s->varTypes, name);
+            tr = (FcTypeRef*)fcDictGet(&s->declTypes, name);
+            found = true;
+        }
+    for (cd = r->currentClass; cd != NULL && !found && fcSetAdd(visited, cd); cd = GetBaseClassDecl(r, cd))
+        for (i = 0; i < cd->members->count && !found; i++) {
+            FcStmt* m = (FcStmt*)cd->members->items[i];
+            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) {
+                FcFieldDecl* fd = (FcFieldDecl*)m;
+                tr = fd->arrayRanks && fd->arrayRanks->count > 0 ? NULL : fd->type;
+                found = true;
+            }
+            if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) { tr = ((FcPropertyDecl*)m)->type; found = true; }
+        }
+    return PlainTypeName(r, tr);
+}
+/* a member (field, property or method) of a class or its bases as it is declared, NULL: none - and not of a generic class (its types may be the
+ * class's own type parameters) */
+static FcStmt* MemberDeclInClassChain(FcResolver* r, const char* className, const char* name) {
+    FcDict* visited = fcDictNew(R_, FC_KEY_PTR);
+    FcClassDecl* cd;
+    int i;
+    for (cd = (FcClassDecl*)fcDictGet(&r->classes, className); cd != NULL && fcSetAdd(visited, cd); cd = GetBaseClassDecl(r, cd)) {
+        if (cd->typeParams && cd->typeParams->count > 0) return NULL;
+        for (i = 0; i < cd->members->count; i++) {
+            FcStmt* m = (FcStmt*)cd->members->items[i];
+            if ((m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) || (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name))
+                || (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)))
+                return m;
+        }
+    }
+    return NULL;
+}
+/* the type of a member's value (a field or property; `call`: the return type of a method), NULL: none to tell */
+static const char* MemberTypeName(FcResolver* r, FcStmt* m, bool call) {
+    if (m == NULL) return NULL;
+    if (call) return m->kind == SK_MethodDecl && !(((FcMethodDecl*)m)->typeParams && ((FcMethodDecl*)m)->typeParams->count > 0) ? PlainTypeName(r, ((FcMethodDecl*)m)->returnType) : NULL;
+    if (m->kind == SK_FieldDecl) return ((FcFieldDecl*)m)->arrayRanks && ((FcFieldDecl*)m)->arrayRanks->count > 0 ? NULL : PlainTypeName(r, ((FcFieldDecl*)m)->type);
+    if (m->kind == SK_PropertyDecl) return PlainTypeName(r, ((FcPropertyDecl*)m)->type);
+    return NULL;
+}
+/* "Color Color" for a 'var' local (SPEC 4.1.1): the type of its initializer where it is known without the type checker - `new T(...)`, a cast
+ * `x!T`, a value of an enum, a variable, field or property with a written type (or a 'var' local known so), a call of a method with a written
+ * return type, a member of those (a field, property or method of a class with a written type). The initializer is resolved already (its refs tell
+ * a static member and a value of an enum). NULL: not known here - the local stays a variable in `E.I`. */
+static const char* InitializerTypeName(FcResolver* r, FcExpr* e, int depth) {
+    if (e == NULL || depth > 8) return NULL;
+    switch (e->kind) {
+        case EK_NewExpr: {
+            FcNewExpr* ne = (FcNewExpr*)e;
+            return ne->typeArgs && ne->typeArgs->count > 0 ? NULL : PlainTypeName(r, ne->classRef);
+        }
+        case EK_TypeCoerceExpr: return PlainTypeName(r, ((FcTypeCoerceExpr*)e)->targetClass);
+        case EK_IdentifierExpr: {
+            FcResolvedRef* ref = (FcResolvedRef*)fcDictGet(&r->refs, e);
+            const char* name = ((FcIdentifierExpr*)e)->name;
+            if (ref && ref->kind != RR_Local && ref->kind != RR_ImplicitThisMember && ref->kind != RR_StaticMember) return NULL;
+            return IsChainRoot(r, name) ? ChainRootTypeName(r, name) : NULL;
+        }
+        case EK_MemberExpr: case EK_CallExpr: {
+            bool call = e->kind == EK_CallExpr;
+            FcExpr* callee = call ? ((FcCallExpr*)e)->callee : e;
+            FcResolvedRef* ref;
+            FcMemberExpr* me;
+            const char* owner;
+            if (call && callee->kind == EK_IdentifierExpr) {   /* a method of this class: M(...) */
+                FcStmt* m;
+                if (r->currentClass == NULL || IsVariableName(r, ((FcIdentifierExpr*)callee)->name)) return NULL;
+                m = MemberDeclInClassChain(r, r->currentClass->name, ((FcIdentifierExpr*)callee)->name);
+                return m && m->kind == SK_MethodDecl && (((FcMethodDecl*)m)->isStatic || !r->inStaticMethod) ? MemberTypeName(r, m, true) : NULL;
+            }
+            if (callee->kind != EK_MemberExpr) return NULL;
+            me = (FcMemberExpr*)callee;
+            ref = (FcResolvedRef*)fcDictGet(&r->refs, me);
+            if (ref && ref->kind == RR_EnumMember && !call) {
+                const char* dotted = DottedName(r, me->target);
+                return dotted ? InNamespacesFrom(r, dotted, K(r, kIsEnum), me->h.line) : NULL;
+            }
+            if (ref && ref->kind == RR_StaticMember) owner = ref->className;
+            else if (ref) return NULL;
+            else owner = InitializerTypeName(r, me->target, depth + 1);
+            if (owner == NULL || !fcDictHas(&r->classes, owner)) return NULL;
+            return MemberTypeName(r, MemberDeclInClassChain(r, owner, me->name), call);
+        }
+        default: return NULL;
+    }
+}
+/* The rule of "Color Color" (C# 12.8.7.2, SPEC 4.1.1): `E.I` where E is a variable, parameter, field or property AND the name of a type, and E's type IS
+ * that type - then both meanings stand, and what follows decides (ColorColorKeeps): a member of the type (a static member, a value of the enum, a type
+ * inside) reads E as the type, anything else as the variable. */
+static bool ColorColorRoot(FcResolver* r, const char* root, int line) {
+    const char* declared = ChainRootTypeName(r, root);
+    const char* type;
+    if (declared == NULL) return false;
+    type = InNamespacesFrom(r, root, K(r, kKnownTypeName), line);
+    return type != NULL && streq0(type, declared);
+}
+static FcIdentifierExpr* ChainRootIdentifier(FcExpr* target) {
+    while (target->kind == EK_MemberExpr) target = ((FcMemberExpr*)target)->target;
+    return target->kind == EK_IdentifierExpr ? (FcIdentifierExpr*)target : NULL;
+}
+/* `E.I` read as the type E (r->colorColorHit): kept when I is a member of the type - else NULL, E is the variable. A longer chain `E.T.I` found a type
+ * `E.T` (a type inside E's): kept. The kept root is noted for the type checker (FcResolveResult.colorColor). */
+static const char* ColorColorKeeps(FcResolver* r, FcMemberExpr* me, const char* typeName, bool isEnum) {
+    FcIdentifierExpr* root;
+    if (typeName == NULL || !r->colorColorHit) return typeName;
+    r->colorColorHit = false;
+    if (me->target->kind == EK_IdentifierExpr) {
+        if (isEnum) {
+            FcDict* members = (FcDict*)fcDictGet(&r->enums, typeName);
+            if (!(members && fcDictHas(members, me->name)) && !streq0(me->name, "Name") && !streq0(me->name, "Parse") && !streq0(me->name, "IsDefined")
+                && !streq0(me->name, "Values")) return NULL;
+        } else {
+            FcClassDecl* cd = (FcClassDecl*)fcDictGet(&r->classes, typeName);
+            const char* cls;
+            bool st = false;
+            if (cd == NULL || !FindMemberInClassChain(r, cd, me->name, &cls, &st) || !st) return NULL;
+        }
+    }
+    if ((root = ChainRootIdentifier(me->target)) != NULL) fcSetAdd(&r->colorColor, root);
+    return typeName;
 }
 static bool IsVariableName(FcResolver* r, const char* name) {
     FcResolverScope* s;
@@ -11105,8 +11270,11 @@ static void Define(FcResolver* r, const char* name, int line, bool isReadonly, c
         fcDictRemove(&cur->refNames, name);
         fcDictRemove(&cur->widths, name);
         fcDictRemove(&cur->arrayDecls, name);
+        fcDictRemove(&cur->declTypes, name);
+        fcDictRemove(&cur->varTypes, name);
     }
     fcDictPut(&cur->slots, name, FC_IVAL(fcDictCount(&cur->slots)));
+    if (arrayElem != NULL && arrayRank == 0) fcDictPut(&cur->declTypes, name, arrayElem);
     if (isRef) fcSetAdd(&cur->refNames, name);
     if (isReadonly) fcSetAdd(&cur->readonlySlots, name);
     if (requiredUnit != NULL) fcDictPut(&cur->requiredUnits, name, (void*)requiredUnit);
@@ -11295,6 +11463,7 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
         case SK_VarDeclStmt: {
             FcVarDeclStmt* vd = (FcVarDeclStmt*)stmt;
             const char* declaredClass;
+            const char* varType;
             if (vd->initializer) ResolveExprAllowTake(r, vd->initializer);
             if (vd->type) ValidateTypeRef(r, vd->type, vd->h.line);
             ValidateNonNull(r, vd->type, vd->arrayRanks->count, vd->h.line);
@@ -11311,9 +11480,12 @@ static void ResolveStmtCore(FcResolver* r, FcStmt* stmt) {
                 int64_t size = ((FcLiteralExpr*)vd->arrayRanks->items[0])->value.i;
                 RERR(vd->h.line, "'%s[%" PRId64 "]' expects %" PRId64 " elements, but the array literal initializer has %d", vd->name, size, size, ((FcArrayLiteralExpr*)vd->initializer)->elements->count);
             }
+            /* (a 'var' local: the type of its initializer where it is known - "Color Color", SPEC 4.1.1; told before the local exists) */
+            varType = vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type)) ? InitializerTypeName(r, vd->initializer, 0) : NULL;
             Define(r, vd->name, vd->h.line, vd->isReadonly, vd->type ? fcUnitDemandOf(R_, vd->type) : NULL, false,
                 vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
                 vd->type, vd->arrayRanks->count);
+            if (varType != NULL) fcDictPut(&r->current->varTypes, vd->name, (void*)varType);
             if ((declaredClass = KnownClassOf(r, vd->type, vd->initializer, vd->arrayRanks->count > 0)) != NULL) fcDictPut(&r->current->knownClasses, vd->name, (void*)declaredClass);
             break;
         }
@@ -11756,10 +11928,13 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
         case EK_MemberExpr: {
             FcMemberExpr* me = (FcMemberExpr*)expr;
             const char* enumWritten = DottedName(r, me->target);
-            const char* enumName = enumWritten ? InNamespaces(r, enumWritten, K(r, kIsEnum), me->h.line) : NULL;
+            const char* enumName;
             FcDict* enumMembers;
             const char* staticClassName;
             const char* receiverClass;
+            r->colorColorHit = false;
+            enumName = enumWritten ? InNamespaces(r, enumWritten, K(r, kIsEnum), me->h.line) : NULL;
+            enumName = ColorColorKeeps(r, me, enumName, true);
             if (enumName != NULL && (enumMembers = (FcDict*)fcDictGet(&r->enums, enumName)) != NULL) {
                 int64_t* enumValue;
                 FcResolvedRef* ref;
@@ -11780,7 +11955,8 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
                 fcDictPut(&r->refs, me, ref);
                 break;
             }
-            staticClassName = TryResolveStaticMemberAccess(r, me);
+            r->colorColorHit = false;
+            staticClassName = ColorColorKeeps(r, me, TryResolveStaticMemberAccess(r, me), false);
             if (staticClassName != NULL) {
                 FcResolvedRef* ref;
                 CheckStaticMemberExists(r, staticClassName, me);
@@ -11927,7 +12103,8 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
             const char* staticAssignClassName;
             if (me->target->kind == EK_ThisExpr && r->currentClass != NULL && IsReadonlyField(r->currentClass, me->name) && !r->inConstructor)
                 RERR(me->h.line, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", r->currentClass->name, me->name);
-            staticAssignClassName = TryResolveStaticMemberAccess(r, me);
+            r->colorColorHit = false;
+            staticAssignClassName = ColorColorKeeps(r, me, TryResolveStaticMemberAccess(r, me), false);
             if (staticAssignClassName != NULL) {
                 FcResolvedRef* ref;
                 CheckStaticMemberExists(r, staticAssignClassName, me);
@@ -12234,6 +12411,7 @@ static void ResolveLambdaCore(FcResolver* r, FcLambdaExpr* lambda) {
         ValidateNonNull(r, p->type, p->arrayRanks->count, lambda->h.line);
         ResolveArrayRanks(r, p->arrayRanks);
         Define(r, p->name, lambda->h.line, false, p->type ? fcUnitDemandOf(R_, p->type) : NULL, false, 0, NULL, 0);
+        if (p->type && p->arrayRanks->count == 0) fcDictPut(&r->current->declTypes, p->name, p->type);
     }
     if (lambda->autoCapture) DefineCaptures(r, lambda, enclosing);
     savedLoopDepth = r->loopDepth; savedTryDepth = r->tryDepth;
@@ -15574,6 +15752,12 @@ static const char* InterfaceMissingText(FcTC* t, const FcST* receiver, const cha
     return TF(t, "'%s' has no %s '%s' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName')", S_(t, receiver), what, name);
 }
 
+/* The root of `E.I` that the resolver read as the type E although a variable or member E of that type is in scope (the rule of "Color Color",
+ * SPEC 4.1.1): no value is read - the access is static, as for a type name */
+static bool IsColorColorRoot(FcTC* t, FcExpr* e) {
+    return e->kind == EK_IdentifierExpr && t->rr != NULL && t->rr->colorColor != NULL && fcDictHas(t->rr->colorColor, e);
+}
+
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     FcResolvedRef* resolvedRef = (FcResolvedRef*)fcDictGet(t->refs, m);
     const FcST* target;
@@ -15587,7 +15771,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         const char* qualified = StaticClassRef(t, (FcExpr*)m);
         if (qualified != NULL && strchr(qualified, '.') != NULL && !streq0(qualified, m->name)) return ST_DYNAMIC;
     }
-    target = Infer(t, m->target);
+    target = IsColorColorRoot(t, m->target) ? ST_DYNAMIC : Infer(t, m->target);
     if (streq0(m->name, "Bits") && use == MU_Read && stIsValueKind(target) && target->kind != STK_Array) {
         const char* baseName = target->kind == STK_Int ? (target->raw ? "byte" : "int") : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Char ? "char" : "word";
         int declaredBits = target->bits != 0 ? target->bits : target->wide != 0 ? target->wide : FC_NULL_INT;
@@ -16445,7 +16629,7 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
     while (root->kind == EK_MemberExpr) root = ((FcMemberExpr*)root)->target;
     if (root->kind != EK_IdentifierExpr) return NULL;
     first = (FcIdentifierExpr*)root;
-    if (IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) return NULL;
+    if ((IsLocal(t, first->name) || (t->cls != NULL && FindMember(t, ThisClass(t), first->name) != NULL)) && !IsColorColorRoot(t, (FcExpr*)first)) return NULL;
     name = target->kind == EK_MemberExpr ? ((FcMemberExpr*)target)->name : ((FcIdentifierExpr*)target)->name;
     dotted = fcDottedName(t, target);
     if (dotted && !streq0(dotted, name) && fcDictHas(t->classes, dotted)) return dotted;
@@ -16649,7 +16833,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     }
     if (c->callee->kind == EK_MemberExpr) {
         FcMemberExpr* m = (FcMemberExpr*)c->callee;
-        const FcST* target = Infer(t, m->target);
+        const FcST* target = IsColorColorRoot(t, m->target) ? ST_DYNAMIC : Infer(t, m->target);
         bool staticCall = false;
         const char* staticClass;
         const char* baseClass;
@@ -25336,9 +25520,10 @@ static void fcWithDependencies(FcLinker* L, const char* importKey, FcDict* visit
     fcListAdd(c, out, (void*)importKey);
 }
 
-/* AssemblyInfo.FileVersion/ProductVersion = text: four numbers (int.TryParse: blanks around them, a sign), else the version stays */
+/* AssemblyInfo.FileVersion/ProductVersion = text: one to four numbers (int.TryParse: blanks around them, a sign), the missing ones 0 (the version
+ * info of Windows has four: 1.2.3 -> 1.2.3.0, as `settings.version` "1.2.3" of a package), else the version stays */
 static void fcVersionSet(int* v, const char* text) {
-    int n[4], k;
+    int n[4] = { 0, 0, 0, 0 }, k;
     const char* p = text;
     for (k = 0; k < 4; k++) {
         char* end;
@@ -25349,9 +25534,10 @@ static void fcVersionSet(int* v, const char* text) {
         if (x > 2147483647L || x < -2147483647L - 1) return;
         p = end;
         while (*p == ' ' || (*p >= 9 && *p <= 13)) p++;
-        if (k < 3 ? *p != '.' : *p != 0) return;
-        if (k < 3) p++;
         n[k] = (int)x;
+        if (*p == 0) break;
+        if (k == 3 || *p != '.') return;
+        p++;
     }
     for (k = 0; k < 4; k++) v[k] = n[k];
 }
@@ -64740,6 +64926,7 @@ typedef struct PjSettings {
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
     const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
+    const char* versionAutoIncrement;   /* "build" or "patch": publish and pack raise that number of `version` and write it back (pjAutoVersion) */
 } PjSettings;
 
 typedef struct PjReference { const char* project; const char* package; const char* version; } PjReference;
@@ -65107,12 +65294,14 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->port = pjStr(j, v, "port", path);
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
     s->windowClass = pjStr(j, v, "windowClass", path);
+    s->versionAutoIncrement = pjStr(j, v, "versionAutoIncrement", path);
     return s;
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass;
+        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass
+        && !s->versionAutoIncrement;
 }
 
 /* ProjectSettings.Merge(high, low) */
@@ -65125,7 +65314,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
-    PJ_PICK(windowClass);
+    PJ_PICK(windowClass); PJ_PICK(versionAutoIncrement);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
@@ -65169,6 +65358,8 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->optimize && !pjIn(pjOptimizations, 2, pjLower(c, s->optimize))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.optimize '%s' is not one of: %s.", s->optimize, pjNames(c, pjOptimizations, 2)));
     if (s->windowClass && !streq0(pjLower(c, s->windowClass), "shared") && !streq0(pjLower(c, s->windowClass), "instance"))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.windowClass '%s' is not one of: shared, instance.", s->windowClass));
+    if (s->versionAutoIncrement && !streq0(pjLower(c, s->versionAutoIncrement), "build") && !streq0(pjLower(c, s->versionAutoIncrement), "patch"))
+        fcListAdd(c, problems, (void*)fcFmt(c, "settings.versionAutoIncrement '%s' is not one of: build, patch.", s->versionAutoIncrement));
     if (s->baud != FC_NULL_INT && s->baud <= 0) fcListAdd(c, problems, (void*)"settings.baud must be a positive number (e.g. 115200).");
     if (s->defines)
         for (i = 0; i < s->defines->count; i++) {
@@ -67312,6 +67503,71 @@ static const char* pjPackageVersion(FcCtx* c, const char* version) {
     if (parts->count == 2 && pjAllDigits((const char*)parts->items[0]) && pjAllDigits((const char*)parts->items[1])) return fcFmt(c, "%s.0", version);
     if (parts->count == 1 && pjAllDigits((const char*)parts->items[0])) return fcFmt(c, "%s.0.0", version);
     return "1.0.0";
+}
+/* ---- versionAutoIncrement: the number after a publish or a pack (docs/tools/projects.md "The version") ----
+ * "build" raises the fourth number of `version` (major.minor.patch.build: 1.2.3 -> 1.2.3.1 -> 1.2.3.2 - the version of the package stays 1.2.3, the
+ * version info of a program for Windows shows all four), "patch" the third (1.2.3 -> 1.2.4, a build number goes back to 0: 1.2.3.5 -> 1.2.4.0 - the
+ * package gets a new version). The number lives in the project file: forge writes the new one into `settings.version` in place (the rest of the file
+ * stays as it is) once the build has succeeded - a release is reproducible from the committed project, and a failed build takes no number. */
+static const char* pjNextVersion(FcCtx* c, const char* version, const char* kind) {
+    FcList* parts = fgSplit(c, version, '.');
+    long n[4] = { 0, 0, 0, 0 };
+    int count = parts->count, i;
+    if (count < 1 || count > 4) return NULL;
+    for (i = 0; i < count; i++) {
+        const char* p = (const char*)parts->items[i];
+        if (!pjAllDigits(p) || strlen(p) > 9) return NULL;
+        n[i] = strtol(p, NULL, 10);
+    }
+    if (fcAsciiIEq(kind, "patch")) {
+        n[2]++;
+        if (count == 4) n[3] = 0;
+        return count == 4 ? fcFmt(c, "%ld.%ld.%ld.%ld", n[0], n[1], n[2], n[3]) : fcFmt(c, "%ld.%ld.%ld", n[0], n[1], n[2]);
+    }
+    n[3] = count == 4 ? n[3] + 1 : 1;
+    return fcFmt(c, "%ld.%ld.%ld.%ld", n[0], n[1], n[2], n[3]);
+}
+/* the new version for this build when the project asks for one (else NULL): set into the plan's settings, so that the package and the program carry
+ * it; the project must write its own `settings.version` (forge writes the number back there) */
+static const char* pjAutoVersion(FcCtx* c, PjPlan* plan) {
+    const PjSettings* own = plan->project->project->settings;
+    const char* next;
+    if (!plan->settings->versionAutoIncrement) return NULL;
+    if (!own || !own->version)
+        pjThrow(c, fcFmt(c, "%s: settings.versionAutoIncrement needs the project's own settings.version (\"version\": \"1.0.0\") - forge raises it there.", plan->project->project->name));
+    if (!(next = pjNextVersion(c, own->version, plan->settings->versionAutoIncrement)))
+        pjThrow(c, fcFmt(c, "%s: settings.version '%s' is not one to raise - versionAutoIncrement needs numbers: major.minor.patch or major.minor.patch.build.", plan->project->project->name, own->version));
+    plan->settings->version = next;
+    return next;
+}
+/* `settings.version` of the project file replaced by `version`, in place (comments, order, spaces and line ends stay); false: not written */
+static bool pjWriteProjectVersion(FcCtx* c, const char* path, const char* version) {
+    const char* text = pjReadAllText(c, path);
+    FjError error;
+    FjValue* root;
+    FjValue* v;
+    const unsigned char* bytes;
+    size_t n = 0, end, rawN = 0;
+    uint8_t* raw;
+    bool bom;
+    FcBuf b = {0};
+    bool ok;
+    if (!text || !(root = fjParse(c, text, &error, NULL)) || !(v = fjProp(fjProp(root, "settings"), "version")) || v->kind != FJK_STRING) return false;
+    raw = fbReadFile(path, &rawN);
+    bom = raw && rawN >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
+    free(raw);
+    bytes = fjBytes(c, text, &n);
+    if (v->start >= n || bytes[v->start] != '"') return false;
+    for (end = v->start + 1; end < n && bytes[end] != '"'; end++) if (bytes[end] == '\\') end++;
+    if (end >= n) return false;
+    if (bom && !(n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)) fcBufStr(&b, "\xEF\xBB\xBF");
+    else fcBufStr(&b, "");
+    fcBufPut(&b, (const char*)bytes, v->start);
+    fcBufFmt(&b, "\"%s\"", version);
+    fcBufPut(&b, (const char*)bytes + end + 1, n - end - 1);
+    ok = nbWriteBytes(c, path, b.p, b.len);
+    fcBufFree(&b);
+    return ok;
 }
 static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* outputDirectory) {
     const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "bin"), ".");
@@ -70363,8 +70619,13 @@ static int pjBuildMain(PjBuildArgs* a, const char* prelude, const char* storeRoo
                 } else if (plan->project->project->type == PJ_LIBRARY && !fcAsciiIEq(a->linkage ? a->linkage : (plan->settings->linkage ? plan->settings->linkage : ""), "plugin")) {
                     /* (a library with linkage "plugin" - `--linkage plugin` or its settings - is built as a plugin: its classes for a program to load, as spark
                      * builds an extension from its sources; without it a library is packed) */
+                    const char* bumped = pjAutoVersion(c, plan);   /* (versionAutoIncrement: a pack takes the next number - written back once it is packed) */
                     const char* package = pjPackLibrary(c, &po, plan, a->output, prelude, storeRoot, false);
                     fcBufFmt(&out, "%s (package, import \"%s\")\n", package, pjImportName(c, plan->project->project));
+                    if (bumped) {
+                        if (pjWriteProjectVersion(c, plan->project->project->filePath, bumped)) fcBufFmt(&out, "%s: version %s (versionAutoIncrement)\n", plan->project->project->name, bumped);
+                        else fcBufFmt(&err, "warning: the version %s could not be written into %s\n", bumped, plan->project->project->filePath);
+                    }
                 } else {
                     const char* error = NULL;
                     result = pjBuildProgram(c, &po, a, plan, prelude, storeRoot, &out, &err, false, &error);
@@ -70987,6 +71248,9 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     const char* volatile output = NULL;
     volatile bool upToDate = false;
     const char* volatile key = NULL;
+    const char* volatile bumped = NULL;   /* versionAutoIncrement: the new version (written back once the build succeeded) */
+    const NbToolchain* volatile keyToolchain = NULL;   /* (what the key of the stamp was made of: made again after the version is written) */
+    volatile int keyQuick = -1;
     NbConfig* volatile config = NULL;
     const FgTarget* volatile target = NULL;
     FcList* diagnostics = fcListNew(c);
@@ -71023,6 +71287,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             key = pjStampKey(c, plan, "package", modeName, NULL, NULL, output, NULL, -1);
             upToDate = !options->rebuild && pjIsUpToDate(c, project, "package", key, output);
             if (!upToDate) {
+                bumped = pjAutoVersion(c, plan);
                 pjLog(fcFmt(c, "%s: packing the library (a library is published as its package)", project->project->name));
                 output = pjPackLibrary(c, po, plan, NULL, prelude, storeRoot, true);
             }
@@ -71046,6 +71311,8 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
             key = pjStampKey(c, plan, engine, modeName, target, toolchain, output, config, options->quick);
             upToDate = !options->rebuild && pjIsUpToDate(c, project, pjStampName(c, engine, target->name, modeName), key, output);
             if (!upToDate) {
+                bumped = pjAutoVersion(c, plan);
+                keyToolchain = toolchain; keyQuick = options->quick;
                 pjLog(fcFmt(c, "%s: building natively for %s (%s, %s%s)", project->project->name, target->name, modeName, nbKind(toolchain),
                     options->quick >= 0 ? fcFmt(c, ", %s", nbQuickLabel(c, options->quick, nbKind(toolchain))) : ""));
                 nbMkdirs(c, files ? pjFull(c, output, ".") : fcDirectoryName(c, pjFull(c, output, ".")));
@@ -71097,6 +71364,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
                 PjLinkIn in;
                 const char* volatile vmError = NULL;
                 volatile bool broken = false;
+                bumped = pjAutoVersion(c, plan);
                 nvRefuseDotnet(c);
                 nvStoreRoot = storeRoot;
                 pjLog(fcFmt(c, "%s: building a program with the virtual machine (%s)", project->project->name, modeName));
@@ -71141,6 +71409,14 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjLoad
     if (failed) return failed;
     if (upToDate) pjLog(fcFmt(c, "%s: %s is up to date (not built again)", project->project->name, pjRelative(c, project->project->directory, pjFull(c, output, "."))));
     else {
+        if (bumped) {
+            if (pjWriteProjectVersion(c, project->project->filePath, bumped)) {
+                pjLog(fcFmt(c, "%s: version %s (versionAutoIncrement, written into %s)", project->project->name, bumped, nbFileName(project->project->filePath)));
+                /* (the key of the stamp holds the settings and the project file: made again of both as they are now - the next publish without a change is
+                 * up to date and takes no number) */
+                key = pjStampKey(c, plan, project->project->type == PJ_LIBRARY ? "package" : engine, modeName, target, keyToolchain, output, config, keyQuick);
+            } else pjLog(fcFmt(c, "%s: warning: the version %s could not be written into %s", project->project->name, bumped, project->project->filePath));
+        }
         pjWriteStamp(c, project, project->project->type == PJ_LIBRARY ? "package" : pjStampName(c, engine, target ? target->name : "vm", modeName), key, output);
         pjLog(fcFmt(c, "%s: built %s", project->project->name, output));
     }
@@ -71425,7 +71701,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
-    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
+    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
     PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
@@ -71726,7 +72002,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
-    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("stripping", s->stripping);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
     PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard);
@@ -72208,6 +72484,73 @@ static void nsUsePrebuilt(FcCtx* c, const char* root, const char* packageName) {
     }
 }
 
+/* ---- the libraries the store keeps (Packages/<package>/lib/<rid>/): never older than the sources and the runtime of this forge ----
+ * forge itself takes a library only when it fits (nlLocate: not older than the C of its package, built for this runtime - the key in `.runtime`), but the
+ * VM looks for a library by its file name, Packages/ before Prebuilt/ (native/vm/vm_pkg.c). A library left in the store by an earlier forge - built for
+ * an older runtime, or for the older C of another package (the library of graphics and windows lies in fire-graphics and holds the C of fire-windows
+ * too) - would then be loaded instead of the fitting one of Prebuilt/, without the natives that came since ("does not export the native function").
+ * So the store remembers the runtime it was checked with (`.runtime-stamp`: the fingerprint of the runtime for this machine, nlFingerprint); when forge
+ * brings another one, or a package was installed, every library of the store is checked like nlLocate checks it, and one that does not fit is removed
+ * (with its `.runtime`) and replaced from Prebuilt/ where that one fits; the others are built again when a program needs them (pkglib, forge run). */
+static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8);
+static const char* nsStampFile(FcCtx* c, const char* root) { return nbCombine(c, root, ".runtime-stamp"); }
+/* the library at `path` fits: not older than `newest` (the sources) and built for `key` */
+static bool nsFits(FcCtx* c, const char* path, long long newest, const char* key) { return nlWriteTicks(path) >= newest && nlSameRuntime(c, path, key); }
+static void nsDropLibrary(FcCtx* c, const char* path, const char* package, FILE* log, void (*logHook)(const char*)) {
+    remove(path);
+    remove(nlKeyFile(c, path));
+    nsLog(log, logHook, fcFmt(c, "Removed the outdated library %s of %s: it was built for other sources or another runtime than this forge's.", nbFileName(path), package));
+}
+/* the check of every library of the store; the number removed */
+static int nsDropStaleLibraries(FcCtx* c, const char* root, bool usePrebuilt, FILE* log, void (*logHook)(const char*)) {
+    FcStore store;
+    FcDict* cache = fcDictNew(c, FC_KEY_PTR);
+    FgInstImport* graphics = NULL;
+    FgInstImport* windows = NULL;
+    FcList* refill = fcListNew(c);
+    int i, dropped = 0;
+    memset(&store, 0, sizeof store);
+    store.root = root;
+    fcStoreLoad(c, &store);
+    for (i = 0; i < store.imports->count; i++) {
+        FcPkgImport* pi = (FcPkgImport*)store.imports->items[i];
+        FgInstImport* imp = fgInstalledImport(c, cache, pi);
+        const char* path;
+        const char* brought;
+        if (streq0(imp->name, "graphics")) graphics = imp;
+        if (streq0(imp->name, "windows")) windows = imp;
+        if (!imp->native || imp->buildDirectory) continue;
+        path = nbCombine(c, nbCombine(c, nbCombine(c, imp->dir, "lib"), nlRid()), nlFileNameFor(c, imp));
+        if (!nbFileExists(path)) continue;
+        if ((brought = nlPrebuilt(c, imp)) != NULL && streq0(fcFullPath(c, ".", brought), fcFullPath(c, ".", path))) continue;   /* (the package's own) */
+        if (nsFits(c, path, nlNewestSource(c, imp), nlRuntimeKeyOf(c, nlWrapperOf(c, cache, &store, imp)))) continue;
+        nsDropLibrary(c, path, imp->pkgName, log, logHook);
+        dropped++;
+        if (pi->packageName && !fcListHasStr(refill, pi->packageName)) fcListAdd(c, refill, (void*)pi->packageName);
+    }
+    /* the library of graphics and windows (EnsureGraphics) */
+    if (graphics && windows) {
+        const char* path = nbCombine(c, nbCombine(c, nbCombine(c, graphics->dir, "lib"), nlRid()), NL_GRAPHICS_FILE);
+        if (nbFileExists(path)) {
+            long long newest = nlNewestSource(c, graphics), w = nlNewestSource(c, windows);
+            const char* key = nlRuntimeKeyOf(c, nlGenerateGraphicsWrapper(c, cache, &store, graphics, windows, fgHostTarget()));
+            if (w > newest) newest = w;
+            if (!nsFits(c, path, newest, key)) {
+                const char* prebuilt = nbCombine(c, nbCombine(c, nbCombine(c, nlPrebuiltFolder(c), "fire-gfx"), nlRid()), NL_GRAPHICS_FILE);
+                const char* hash;
+                nsDropLibrary(c, path, graphics->pkgName, log, logHook);
+                dropped++;
+                /* (the one of Prebuilt/ in its place when it fits - the VM finds it there anyway; forge takes it where it is) */
+                if (usePrebuilt && nbFileExists(prebuilt) && (hash = nlReadTrimmed(c, fcFmt(c, "%s.hash", prebuilt))) != NULL
+                    && streq0(hash, nlGraphicsSourceHash(c, cache, &store, graphics, windows)) && nlSameRuntime(c, prebuilt, key)
+                    && nbCopyFile(c, prebuilt, path)) nbWriteText(c, nlKeyFile(c, path), key);
+            }
+        }
+    }
+    if (usePrebuilt) for (i = 0; i < refill->count; i++) nsUsePrebuilt(c, root, (const char*)refill->items[i]);
+    return dropped;
+}
+
 /* CompileErrors.Describe: every error of a resolver, compiler or type check with " (line)" (a type check: when it has one), else the Message of the exception - of a lexer and a
  * parser error with its position "(line:column)", of a parser error behind the file */
 static const char* nsDescribe(FcCtx* c) {
@@ -72315,6 +72658,15 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
             installed++;
             nsSaveStamps(c, storeRoot, &stamps);
             fcBgEnd(background);
+        }
+        {
+            /* the libraries of the store, when this forge brings another runtime than the one they were checked with, or a package came (above) */
+            const char* runtime = nlFingerprint(c, fgHostTarget()->platform);
+            const char* had = nlReadTrimmed(c, nsStampFile(c, storeRoot));
+            if (installed > 0 || !had || !streq0(had, runtime)) {
+                nsDropStaleLibraries(c, storeRoot, usePrebuilt, log, logHook);
+                nbWriteText(c, nsStampFile(c, storeRoot), runtime);
+            }
         }
     } FC_CATCH(c) {
         nsLog(log, logHook, fcFmt(c, "The standard packages could not be checked: %s", c->err.message ? c->err.message : "?"));
@@ -84818,6 +85170,13 @@ static SvType svFindGlobal(SvIndex* x, const char* name, int offset, int depth, 
     return svScanDeclarations(x, name, 0, INT32_MAX, offset, depth, x->usings, found, svUnknown, false, true);
 }
 
+/* "Color Color" (SPEC 4.1.1): a variable or member E of the class named E reaches the static members of the class as well (the compiler reads `E.I` as the
+ * type when I is one of them) - the completion lists both, as after `this.` */
+static SvType svColorColor(SvIndex* x, const char* name, SvType t) {
+    const char* k;
+    if (t.kind == TK_INSTANCE && t.name && (k = svDictKey(&x->classes, name)) != NULL && strcmp(k, t.name) == 0) t.viaThis = true;
+    return t;
+}
 static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth) {
     bool found;
     SvType local, global;
@@ -84825,11 +85184,11 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     const char* k;
     if (depth > SV_MAX_DEPTH) return svUnknown;
     local = svFindLocal(x, name, offset, depth, &found);
-    if (found) return local;
+    if (found) return svColorColor(x, name, local);
     enclosing = svEnclosingClassAt(x, offset);
     if (enclosing) {
         SvMember* m = svFindMember(x, enclosing, name, 1);
-        if (m) return svTypeOfMember(x, m, depth);
+        if (m) return svColorColor(x, name, svTypeOfMember(x, m, depth));
     }
     global = svFindGlobal(x, name, offset, depth, &found);
     if (found) return global;

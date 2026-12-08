@@ -1,0 +1,5 @@
+namespace VLib {
+    class Hello {
+        public static string Say() { return "hi" }
+    }
+}

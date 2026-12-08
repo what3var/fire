@@ -518,6 +518,71 @@ static const char* pjPackageVersion(FcCtx* c, const char* version) {
     if (parts->count == 1 && pjAllDigits((const char*)parts->items[0])) return fcFmt(c, "%s.0.0", version);
     return "1.0.0";
 }
+/* ---- versionAutoIncrement: the number after a publish or a pack (docs/tools/projects.md "The version") ----
+ * "build" raises the fourth number of `version` (major.minor.patch.build: 1.2.3 -> 1.2.3.1 -> 1.2.3.2 - the version of the package stays 1.2.3, the
+ * version info of a program for Windows shows all four), "patch" the third (1.2.3 -> 1.2.4, a build number goes back to 0: 1.2.3.5 -> 1.2.4.0 - the
+ * package gets a new version). The number lives in the project file: forge writes the new one into `settings.version` in place (the rest of the file
+ * stays as it is) once the build has succeeded - a release is reproducible from the committed project, and a failed build takes no number. */
+static const char* pjNextVersion(FcCtx* c, const char* version, const char* kind) {
+    FcList* parts = fgSplit(c, version, '.');
+    long n[4] = { 0, 0, 0, 0 };
+    int count = parts->count, i;
+    if (count < 1 || count > 4) return NULL;
+    for (i = 0; i < count; i++) {
+        const char* p = (const char*)parts->items[i];
+        if (!pjAllDigits(p) || strlen(p) > 9) return NULL;
+        n[i] = strtol(p, NULL, 10);
+    }
+    if (fcAsciiIEq(kind, "patch")) {
+        n[2]++;
+        if (count == 4) n[3] = 0;
+        return count == 4 ? fcFmt(c, "%ld.%ld.%ld.%ld", n[0], n[1], n[2], n[3]) : fcFmt(c, "%ld.%ld.%ld", n[0], n[1], n[2]);
+    }
+    n[3] = count == 4 ? n[3] + 1 : 1;
+    return fcFmt(c, "%ld.%ld.%ld.%ld", n[0], n[1], n[2], n[3]);
+}
+/* the new version for this build when the project asks for one (else NULL): set into the plan's settings, so that the package and the program carry
+ * it; the project must write its own `settings.version` (forge writes the number back there) */
+static const char* pjAutoVersion(FcCtx* c, PjPlan* plan) {
+    const PjSettings* own = plan->project->project->settings;
+    const char* next;
+    if (!plan->settings->versionAutoIncrement) return NULL;
+    if (!own || !own->version)
+        pjThrow(c, fcFmt(c, "%s: settings.versionAutoIncrement needs the project's own settings.version (\"version\": \"1.0.0\") - forge raises it there.", plan->project->project->name));
+    if (!(next = pjNextVersion(c, own->version, plan->settings->versionAutoIncrement)))
+        pjThrow(c, fcFmt(c, "%s: settings.version '%s' is not one to raise - versionAutoIncrement needs numbers: major.minor.patch or major.minor.patch.build.", plan->project->project->name, own->version));
+    plan->settings->version = next;
+    return next;
+}
+/* `settings.version` of the project file replaced by `version`, in place (comments, order, spaces and line ends stay); false: not written */
+static bool pjWriteProjectVersion(FcCtx* c, const char* path, const char* version) {
+    const char* text = pjReadAllText(c, path);
+    FjError error;
+    FjValue* root;
+    FjValue* v;
+    const unsigned char* bytes;
+    size_t n = 0, end, rawN = 0;
+    uint8_t* raw;
+    bool bom;
+    FcBuf b = {0};
+    bool ok;
+    if (!text || !(root = fjParse(c, text, &error, NULL)) || !(v = fjProp(fjProp(root, "settings"), "version")) || v->kind != FJK_STRING) return false;
+    raw = fbReadFile(path, &rawN);
+    bom = raw && rawN >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
+    free(raw);
+    bytes = fjBytes(c, text, &n);
+    if (v->start >= n || bytes[v->start] != '"') return false;
+    for (end = v->start + 1; end < n && bytes[end] != '"'; end++) if (bytes[end] == '\\') end++;
+    if (end >= n) return false;
+    if (bom && !(n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)) fcBufStr(&b, "\xEF\xBB\xBF");
+    else fcBufStr(&b, "");
+    fcBufPut(&b, (const char*)bytes, v->start);
+    fcBufFmt(&b, "\"%s\"", version);
+    fcBufPut(&b, (const char*)bytes + end + 1, n - end - 1);
+    ok = nbWriteBytes(c, path, b.p, b.len);
+    fcBufFree(&b);
+    return ok;
+}
 static const char* pjPackagePathFor(FcCtx* c, const PjPlan* plan, const char* outputDirectory) {
     const char* dir = pjFull(c, outputDirectory ? outputDirectory : plan->settings->output ? plan->settings->output : nbCombine(c, plan->project->project->directory, "bin"), ".");
     return nbCombine(c, dir, fcFmt(c, "%s-%s.fpk", plan->project->project->name, pjPackageVersion(c, plan->settings->version)));

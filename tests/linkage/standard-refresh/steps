@@ -1,0 +1,40 @@
+title: Standardpakete nach einem Update: eine Bibliothek im Store (Packages/<Paket>/lib/<rid>/), die ein frueherer forge fuer eine andere Laufzeit oder andere Quellen gebaut hat, wird entfernt - die VM, die Packages/ vor Prebuilt/ nimmt, laedt sie nie
+# (docs/tools/forge.md "install-standard", native/forge/project/standard.c nsDropStaleLibraries: der Store merkt sich die Laufzeit in .runtime-stamp)
+# Eine Verteilung im Kleinen: dieser forge (aus einer Verteilung, package-dist: native/ neben ihm) mit native/ und Source/ (ein Paket fire-stale mit einem Native in C) in $OUT/dist, der Store $OUT/dist/Packages.
+needs: gcc
+sh mkdir -p $OUT/dist/Source && cp $FORGE $OUT/dist/forge && cp -r $(dirname $FORGE)/native $OUT/dist/native && cp -r $CASE/source/. $OUT/dist/Source/
+unenv FIRE_TABLES
+unenv FIRE_NATIVE_ROOT
+unenv FIRE_PACKAGES
+env FIRE_PKG_PATH=$OUT/dist
+run $OUT/dist/forge install-standard
+contains "Installing the standard package fire-stale 1.0.0"
+run $OUT/dist/forge pkglib stale
+sh test -f $OUT/dist/Packages/.runtime-stamp && ls $OUT/dist/Packages/fire-stale/lib/*/libfire_pkg_* | grep -v '\.runtime$' | grep -q .
+run $OUT/dist/forge bytecode $CASE/main.fire -o $OUT/main.fbc
+vm $OUT/main.fbc
+expect-text "1\n"
+# nichts geaendert: nichts installiert, nichts entfernt
+run $OUT/dist/forge install-standard
+lacks "Installing"
+lacks "Removed"
+# das Update bringt eine andere Laufzeit (fire_rt.h), die Quellen des Pakets bleiben: die Bibliothek im Store ist veraltet und geht
+sh printf '\n/* an update of the runtime */\n' >> $OUT/dist/native/runtime/fire_rt.h
+run $OUT/dist/forge install-standard
+lacks "Installing"
+contains "Removed the outdated library libfire_pkg_"
+contains "of fire-stale"
+sh ! ls $OUT/dist/Packages/fire-stale/lib/*/libfire_pkg_* 2>/dev/null | grep -q .
+# die VM findet keine alte mehr; forge baut sie fuer die neue Laufzeit
+vm! $OUT/main.fbc
+run $OUT/dist/forge pkglib stale
+vm $OUT/main.fbc
+expect-text "1\n"
+# das Update bringt neue Quellen des Pakets (sein C gibt 2): es wird neu installiert, ohne die alte Bibliothek
+sh sed -i 's/Int(1)/Int(2)/' $OUT/dist/Source/stale/native/fire_bridge_stale.h
+run $OUT/dist/forge install-standard
+contains "Installing the standard package fire-stale 1.0.0"
+sh ! ls $OUT/dist/Packages/fire-stale/lib/*/libfire_pkg_* 2>/dev/null | grep -q .
+run $OUT/dist/forge pkglib stale
+vm $OUT/main.fbc
+expect-text "2\n"

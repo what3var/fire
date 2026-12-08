@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "Packages",
+  "projects": [
+    "stale/stale.fireproj"
+  ]
+}

@@ -624,6 +624,53 @@ float:m Width() { ... }         // returns meters (a value in cm is converted)
 - Every block (`{}`), every loop iteration and every function creates its own scope node in a tree with a parent pointer, up to the global scope.
 - Name resolution for **normal code** walks up the scope chain in the classic (lexical) way.
 
+### 4.1.1 A name that is a variable and a type ("Color Color")
+
+A simple name `E` at the start of a member access `E.I` is looked up in this order: the locals and parameters (innermost scope first), the fields
+and properties of the class and its bases (in a static method only the static ones) - and when none of them has the name, the types (classes, enums,
+namespaces; a global variable does not hide a type here). A variable or member therefore hides a type of the same name - with one exception, the
+rule C# calls "Color Color" (C# spec 12.8.7.2, "Identical simple names and type names"):
+
+- When `E` is a local, a parameter, a field or a property **whose declared type is the type named `E`** (the same type, after the namespaces are
+  resolved), both meanings stand. `I` decides: when `I` is a **member of the type** - a value of the enum, `Name`/`Parse`/`IsDefined`/`Values` of an
+  enum, a static field, property or method of the class (or of a base), or a type inside it (`E.T.I`, a class or enum `E.T`) - `E` is the type;
+  otherwise `E` is the variable or member and `I` a member of its value.
+- The type is the one **written** in the declaration. A `var` local takes part when the type of its initializer is known where it is declared
+  (as in C#, which takes the inferred type): `new T(...)`, a cast `x!T`, a value of an enum (`var Mode = Mode.Off`), a variable, field or property
+  with a known type, a call of a method with a written return type (`T.Make()`, `box.Make()`, `Make()`), and a field, property or method of such a
+  value. Where it is not known there - a conditional, an operator, an index, a generic method, a lambda call - the `var` local is the variable.
+  An array, a generic type (`List<int> List`), a pointer or a lambda type does not take part. A member whose type is another type (`Shade Color` next to a class `Color`) is the member only: `Color.Count()` looks in `Shade`, not in
+  `Color` (as in C#: no fallback to the type).
+- fire forbids a static and an instance member of the same name in one class, so the choice by `I` is never ambiguous.
+
+```fire
+enum StartupPosition { Default, ParentCenter, ScreenCenter }
+class Window {
+    public StartupPosition StartupPosition { get; set; }  // a property of the enum's type, with the enum's name
+    public undefined Place() { StartupPosition = StartupPosition.ScreenCenter }   // the property = the value of the enum
+    public bool Centred() { return StartupPosition == StartupPosition.ScreenCenter }
+}
+class Color {
+    public static Color Red = new Color()
+    public int value = 1
+}
+class Brush {
+    public Color Color = new Color()
+    public int Show() { return Color.value + Color.Red.value }   // Color.value: the field's object; Color.Red: the static member of the type
+}
+class Use {
+    public static string Start() {
+        var StartupPosition = StartupPosition.ParentCenter          // a 'var' of a value of the enum: the enum's type
+        return StartupPosition.Name(StartupPosition)                // "ParentCenter"
+    }
+}
+```
+
+The resolver makes the choice (forge `native/forge/resolver.c`, `ColorColorKeeps`): the bytecode - and with it the VM and the native backend, which is
+generated from the bytecode - and the type checker read the same `E.I`. Changed in December 2026 (DECISIONS.md D17); before, a variable or member
+always hid the type, and instance code wrote `0!StartupPosition` for the first value of the enum. `var` locals take part since December 2026 too
+(`InitializerTypeName`).
+
 ### 4.2 Lambdas
 
 - During name lookup a lambda sees **its own scope, the global scope and copies of the outer local values that its body uses** (captures, see 4.2.1) – no closure over scopes in between.

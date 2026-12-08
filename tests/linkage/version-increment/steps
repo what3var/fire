@@ -1,0 +1,31 @@
+title: versionAutoIncrement: ein Pack (forge build einer Bibliothek) und ein Publish nehmen die naechste Nummer von settings.version und schreiben sie an Ort und Stelle in das Projekt (Kommentare und Form bleiben); ein Publish ohne Aenderung ist aktuell und nimmt keine; falsche Werte sind Fehler
+# (docs/tools/projects.md "The version", native/forge/project/workspace.c pjAutoVersion/pjWriteProjectVersion)
+sh cp -r $CASE/lib $CASE/app $OUT/
+cd $OUT/lib
+# build: die vierte Zahl (major.minor.patch.build) - das Paket behaelt die Version 1.2.3
+forge build vlib.fireproj
+contains "VLib-1.2.3.fpk"
+contains "VLib: version 1.2.3.1 (versionAutoIncrement)"
+sh grep -q '"version": "1.2.3.1",' vlib.fireproj && grep -q '// the build number goes up with every pack' vlib.fireproj
+forge build vlib.fireproj
+contains "VLib: version 1.2.3.2 (versionAutoIncrement)"
+sh grep -q '"version": "1.2.3.2",' vlib.fireproj
+# patch beim Publish eines Programms: 2.0 -> 2.0.1; ohne Aenderung danach aktuell, keine neue Nummer
+cd $OUT/app
+forge publish vapp.fireproj
+contains "VApp: version 2.0.1 (versionAutoIncrement, written into vapp.fireproj)"
+forge publish vapp.fireproj
+contains "is up to date"
+lacks "versionAutoIncrement"
+sh grep -q '"version": "2.0.1"' vapp.fireproj
+# eine Aenderung der Quellen: die naechste
+sh printf 'print("app 2")\n' > main.fire
+forge publish vapp.fireproj
+contains "VApp: version 2.0.2"
+# ein Wert, den es nicht gibt; ohne eigene Version im Projekt
+sh sed 's/"versionAutoIncrement": "build"/"versionAutoIncrement": "minor"/' $OUT/lib/vlib.fireproj > $OUT/lib/bad.fireproj && sed '/"version": /d' $OUT/lib/vlib.fireproj > $OUT/lib/noversion.fireproj
+cd $OUT/lib
+forge! build bad.fireproj
+contains "settings.versionAutoIncrement 'minor' is not one of: build, patch."
+forge! build noversion.fireproj
+contains "settings.versionAutoIncrement needs the project's own settings.version"
