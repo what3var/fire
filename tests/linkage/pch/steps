@@ -14,8 +14,8 @@ count "-include \"" >=4
 contains "/pch/"
 run $OUT/p/cli
 expect ../cli/cli.expected
-# (die Koepfe aller Plattformen im Ordner: das #if um FIRE_PLATFORM_HEADER wird nicht ausgewertet - msvc fand platform/windows/... sonst nicht)
-sh ls $OUT/cache/linux/pch/*/fire_pch.h.gch $OUT/cache/linux/pch/*/fire_rt.h $OUT/cache/linux/pch/*/platform/windows/fire_platform.h $OUT/cache/linux/pch/*/platform/posix/fire_platform.h
+# (jeder Wert von FIRE_PLATFORM_HEADER, der im Bau-Ordner liegt: das #if darum wird nicht ausgewertet - unter Windows fehlte sonst platform/windows/...)
+sh ls $OUT/cache/linux/pch/*/fire_pch.h.gch $OUT/cache/linux/pch/*/fire_rt.h $OUT/cache/linux/pch/*/platform/posix/fire_platform.h
 # der zweite Bau nimmt ihn wieder (kein Bau des Kopfs)
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
 contains "Precompiled header of the runtime: reused for "
