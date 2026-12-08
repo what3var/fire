@@ -407,7 +407,7 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
         si.dwFlags |= STARTF_USESHOWWINDOW;
         si.wShowWindow = SW_HIDE;
     } else if (flags & FIRE_PROC_NEW_CONSOLE) creation |= CREATE_NEW_CONSOLE;
-    if (flags & (FIRE_PROC_REDIRECT_INPUT | FIRE_PROC_REDIRECT_OUTPUT | FIRE_PROC_REDIRECT_ERROR | FIRE_PROC_HIDDEN)) {
+    if (flags & ((int)FIRE_PROC_REDIRECT_INPUT | (int)FIRE_PROC_REDIRECT_OUTPUT | (int)FIRE_PROC_REDIRECT_ERROR | (int)FIRE_PROC_HIDDEN)) {
         /* (hidden: the streams that are not redirected are this program's - named, so that they are not those of the console it gets) */
         si.dwFlags |= STARTF_USESTDHANDLES;
         si.hStdInput = ends[0] ? ends[0] : GetStdHandle(STD_INPUT_HANDLE);

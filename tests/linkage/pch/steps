@@ -14,7 +14,8 @@ count "-include \"" >=4
 contains "/pch/"
 run $OUT/p/cli
 expect ../cli/cli.expected
-sh ls $OUT/cache/linux/pch/*/fire_pch.h.gch $OUT/cache/linux/pch/*/fire_rt.h
+# (die Koepfe aller Plattformen im Ordner: das #if um FIRE_PLATFORM_HEADER wird nicht ausgewertet - msvc fand platform/windows/... sonst nicht)
+sh ls $OUT/cache/linux/pch/*/fire_pch.h.gch $OUT/cache/linux/pch/*/fire_rt.h $OUT/cache/linux/pch/*/platform/windows/fire_platform.h $OUT/cache/linux/pch/*/platform/posix/fire_platform.h
 # der zweite Bau nimmt ihn wieder (kein Bau des Kopfs)
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
 contains "Precompiled header of the runtime: reused for "
@@ -41,6 +42,8 @@ sh for pchdir in $OUT/cache/linux/pch/*; do echo garbage > "$pchdir/fire_pch.h.g
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
 contains "Precompiled header of the runtime: reused for "
 contains "(the unit did not compile with the precompiled header of the runtime: compiled again without it"
+# (die Meldungen des gescheiterten Versuchs nur in broken.txt: ein "error" im Log liesse MSBuild den gelungenen Bau verwerfen)
+lacks "#error broken"
 run $OUT/p/cli
 expect ../cli/cli.expected
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
@@ -53,13 +56,15 @@ expect ../cli/cli.expected
 sh mkdir -p $OUT/bin && printf '#!/bin/sh\ncase "$*" in *c-header*) echo "no precompiled headers here" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v gcc)" > $OUT/bin/gcc && chmod +x $OUT/bin/gcc && ln -sf "$(command -v g++)" $OUT/bin/g++
 env PATH=$OUT/bin:$PATH
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
-contains "no precompiled headers here"
+# (die Meldungen des Compilers nur in failed.txt, nicht im Log)
+lacks "no precompiled headers here"
 contains "Precompiled header: building it failed - the units include the runtime as text"
 lacks "-include \""
 run $OUT/p/cli
 expect ../cli/cli.expected
 forge build $OUT/p/cli.fire --engine native --toolchain gcc -o $OUT/p/cli
 contains "Precompiled header: not used - building it failed before"
+sh grep -l "no precompiled headers here" $OUT/cache/linux/pch/*/failed.txt
 lacks "-x c-header"
 run $OUT/p/cli
 expect ../cli/cli.expected

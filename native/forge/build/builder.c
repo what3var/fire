@@ -1303,12 +1303,12 @@ static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
             snprintf(note, sizeof note, "%s/broken.txt", k->pchDir);
             if ((f = fopen(note, "wb")) != NULL) { if (r.text) fwrite(r.text, 1, r.len, f); fclose(f); }
             snprintf(note, sizeof note, "(the unit did not compile with the precompiled header of the runtime: compiled again without it - the header is not used again, %s/broken.txt)\n", k->pchDir);
-            text = (char*)malloc(r.len + strlen(note) + again.len + 1);
+            /* (the messages of the failed try only in broken.txt: an "error" in the log would fail a build that went right - MSBuild reads them) */
+            text = (char*)malloc(strlen(note) + again.len + 1);
             if (!text) fbOutOfMemory();
-            memcpy(text, r.text ? r.text : "", r.len);
-            memcpy(text + r.len, note, strlen(note));
-            memcpy(text + r.len + strlen(note), again.text ? again.text : "", again.len);
-            again.len += r.len + strlen(note);
+            memcpy(text, note, strlen(note));
+            memcpy(text + strlen(note), again.text ? again.text : "", again.len);
+            again.len += strlen(note);
             text[again.len] = 0;
             free(again.text);
             again.text = text;

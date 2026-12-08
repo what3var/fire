@@ -51227,12 +51227,12 @@ static NbRunResult nbRunCached(const NbCommand* k, const char* workDir) {
             snprintf(note, sizeof note, "%s/broken.txt", k->pchDir);
             if ((f = fopen(note, "wb")) != NULL) { if (r.text) fwrite(r.text, 1, r.len, f); fclose(f); }
             snprintf(note, sizeof note, "(the unit did not compile with the precompiled header of the runtime: compiled again without it - the header is not used again, %s/broken.txt)\n", k->pchDir);
-            text = (char*)malloc(r.len + strlen(note) + again.len + 1);
+            /* (the messages of the failed try only in broken.txt: an "error" in the log would fail a build that went right - MSBuild reads them) */
+            text = (char*)malloc(strlen(note) + again.len + 1);
             if (!text) fbOutOfMemory();
-            memcpy(text, r.text ? r.text : "", r.len);
-            memcpy(text + r.len, note, strlen(note));
-            memcpy(text + r.len + strlen(note), again.text ? again.text : "", again.len);
-            again.len += r.len + strlen(note);
+            memcpy(text, note, strlen(note));
+            memcpy(text + strlen(note), again.text ? again.text : "", again.len);
+            again.len += strlen(note);
             text[again.len] = 0;
             free(again.text);
             again.text = text;
@@ -53837,6 +53837,34 @@ static const char* nbPchNormal(FcCtx* c, const char* path) {
 /* What the prefix includes from the build folder, file by file (rel: below the folder; text: its content), in the order they are reached. */
 typedef struct NbPchFile { const char* rel; const char* text; size_t len; } NbPchFile;
 typedef struct NbPchScan { FcCtx* c; const char* root; FcDict* seen; FcDict* macros; FcList* files; bool outside; } NbPchScan;
+static void nbPchScan(NbPchScan* s, const char* fromDir, const char* text, size_t n);
+/* one file an include names: below the folder of the one that includes it or below the build folder; copied with what it includes */
+static void nbPchScanFile(NbPchScan* s, const char* fromDir, const char* name) {
+    FcCtx* c = s->c;
+    const char* candidates[2];
+    int k;
+    candidates[0] = nbPchNormal(c, nbCombine(c, fromDir, name));
+    candidates[1] = nbPchNormal(c, nbCombine(c, s->root, name));
+    for (k = 0; k < 2; k++) {
+        const char* path = candidates[k];
+        size_t rl = strlen(s->root);
+        uint8_t* data;
+        size_t len = 0;
+        NbPchFile* f;
+        if (!nbFileExists(path)) continue;
+        if (strncmp(path, s->root, rl) != 0 || path[rl] != '/') { s->outside = true; return; }
+        if (!fcSetAdd(s->seen, path)) return;
+        if (!(data = fbReadFile(path, &len))) return;
+        f = (NbPchFile*)fcAlloc(c, sizeof *f);
+        f->rel = fcStr(c, path + rl + 1);
+        f->text = fcStrN(c, (const char*)data, len);
+        f->len = len;
+        free(data);
+        fcListAdd(c, s->files, f);
+        nbPchScan(s, nbDirName(c, path), f->text, f->len);
+        return;
+    }
+}
 static void nbPchScan(NbPchScan* s, const char* fromDir, const char* text, size_t n) {
     FcCtx* c = s->c;
     const char* p = text;
@@ -53845,7 +53873,6 @@ static void nbPchScan(NbPchScan* s, const char* fromDir, const char* text, size_
         const char* e = memchr(p, '\n', (size_t)(end - p));
         const char* t;
         const char* rest;
-        const char* name = NULL;
         if (!e) e = end;
         t = nbPchSkipSpace(p, e);
         p = e + 1;
@@ -53854,42 +53881,28 @@ static void nbPchScan(NbPchScan* s, const char* fromDir, const char* text, size_
             const char* id = nbPchIdent(c, rest, e);
             const char* v = id ? nbPchSkipSpace(rest + strlen(id), e) : NULL;
             const char* q = v && v < e && *v == '"' ? memchr(v + 1, '"', (size_t)(e - v - 1)) : NULL;
-            if (q) fcDictPut(s->macros, id, (void*)fcStrN(c, v + 1, (size_t)(q - v - 1)));
+            if (q) {
+                /* (every value: the #if around is not evaluated - `platform/windows/...` and `platform/posix/...` are both copied) */
+                FcList* values = (FcList*)fcDictGet(s->macros, id);
+                if (!values) { values = fcListNew(c); fcDictPut(s->macros, id, values); }
+                fcListAdd(c, values, (void*)fcStrN(c, v + 1, (size_t)(q - v - 1)));
+            }
             continue;
         }
         if (!nbPchDirective(t, e, "include", &rest) || rest >= e) continue;
-        if (*rest == '"') {
-            const char* q = memchr(rest + 1, '"', (size_t)(e - rest - 1));
-            if (q) name = fcStrN(c, rest + 1, (size_t)(q - rest - 1));
-        } else if (*rest != '<') {
-            const char* id = nbPchIdent(c, rest, e);
-            if (id) name = (const char*)fcDictGet(s->macros, id);
-        }
-        if (!name) continue;   /* (a system header: the compiler's stamp stands for it) */
         {
-            const char* candidates[2];
-            int k;
-            candidates[0] = nbPchNormal(c, nbCombine(c, fromDir, name));
-            candidates[1] = nbPchNormal(c, nbCombine(c, s->root, name));
-            for (k = 0; k < 2; k++) {
-                const char* path = candidates[k];
-                size_t rl = strlen(s->root);
-                uint8_t* data;
-                size_t len = 0;
-                NbPchFile* f;
-                if (!nbFileExists(path)) continue;
-                if (strncmp(path, s->root, rl) != 0 || path[rl] != '/') { s->outside = true; break; }
-                if (!fcSetAdd(s->seen, path)) break;
-                if (!(data = fbReadFile(path, &len))) break;
-                f = (NbPchFile*)fcAlloc(c, sizeof *f);
-                f->rel = fcStr(c, path + rl + 1);
-                f->text = fcStrN(c, (const char*)data, len);
-                f->len = len;
-                free(data);
-                fcListAdd(c, s->files, f);
-                nbPchScan(s, nbDirName(c, path), f->text, f->len);
-                break;
+            FcList* names = fcListNew(c);
+            int m;
+            if (*rest == '"') {
+                const char* q = memchr(rest + 1, '"', (size_t)(e - rest - 1));
+                if (q) fcListAdd(c, names, (void*)fcStrN(c, rest + 1, (size_t)(q - rest - 1)));
+            } else if (*rest != '<') {
+                const char* id = nbPchIdent(c, rest, e);
+                FcList* values = id ? (FcList*)fcDictGet(s->macros, id) : NULL;
+                if (values) names = values;
             }
+            /* (none: a system header - the compiler's stamp stands for it) */
+            for (m = 0; m < names->count; m++) nbPchScanFile(s, fromDir, (const char*)names->items[m]);
         }
     }
 }
@@ -54091,7 +54104,9 @@ static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const
                 fcBufFmt(log, "%s %s\n", build->exe, build->args);
                 run = nbRun(build->exe, build->args, workDir);
                 nbTimeLine("precompiled header: %lld ms (cpu %lld ms)", run.ms, run.cpuMs);
-                if (run.text && run.len) fcBufPut(log, run.text, run.len);
+                /* (the messages only when it was built: those of a failed build go to failed.txt - an "error" in the log would fail a build that
+                 * went right without the header, MSBuild reads them) */
+                if (run.ok && run.text && run.len) fcBufPut(log, run.text, run.len);
                 /* (the file the command wrote under its temporary name: in place) */
                 if (run.ok && (!nbFileExists(tempPch) || rename(tempPch, pch) != 0)) run.ok = false;
                 remove(tempPch);
