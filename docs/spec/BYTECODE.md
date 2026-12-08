@@ -50,6 +50,7 @@ Umwege in eine kurze Sequenz nativer Instruktionen übersetzen lassen
 | `CallNative` | u16 nativeIdx, u8 argCount | ruft eine registrierte native Funktion auf |
 | `CallExtern` | u16 nameIdx, u8 argCount | ruft eine per Host verlinkte extern-Funktion auf (siehe Abschnitt 12) |
 | `MakeLambda` | u16 protoIdx, u8 hasOnTarget | erzeugt einen LambdaValue aus Functions[protoIdx] (pop On-Target-Wert falls hasOnTarget≠0) |
+| `MethodRef` | u16 originIdx | (170) der Lambda-Wert oben auf dem Stack, eben von `MakeLambda` gemacht, ist eine Methodenreferenz (SPEC 4.2.2): Constants[originIdx] ist die Methode, nach der zwei Referenzen verglichen werden (`Lam.origin`; mit dem `on`-Ziel) |
 | `Call` | u8 argCount | ruft den Lambda-Wert unterhalb der Argumente auf (siehe Abschnitt 5) |
 | `Return` | – | pop Rückgabewert; Scope/Chunk/ip des Aufrufers wiederherstellen |
 | `CallProtoWithThis` | u16 protoIdx, u8 argCount | ruft Functions[protoIdx] mit 'this' = TOS-unterhalb-der-Args auf (Feld-Initialisierer) |

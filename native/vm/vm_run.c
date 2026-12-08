@@ -1097,6 +1097,12 @@ static void vmRun(Vm* vm, int32_t base) {
             PUSH(LamV(l));
             break;
         }
+        case OP_MethodRef: {   /* (the lambda MakeLambda just made is a method reference: what it compares by - SPEC 4.2.2) */
+            const char* origin = KNAME(U16(ip));
+            ip += 2;
+            if (sp[-1].kind == K_Lambda && origin) lamOf(sp[-1])->origin = origin;
+            break;
+        }
         case OP_RebindLambda: { Value on = POP(); SYNC(); sp[-1] = rebindLam(sp[-1], on, &fr->scope->temp); CHECK(); break; }
         case OP_CheckLambdaSignature: { uint32_t n = *ip++; SYNC(); checkLambda(sp[-1], (int)n); CHECK(); break; }
         case OP_Call: {

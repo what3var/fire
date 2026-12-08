@@ -1,0 +1,31 @@
+// A method reference does not keep its object alive (it is bound like `func (...) on obj`, SPEC 4.2): calling it once the object is destroyed is the
+// catchable DestroyedException, before the method runs; two references to a destroyed object still compare by it, and Handler.Live/Prune drop them.
+class Window {
+    public string title
+    construct(string title) { this.title = title }
+    public undefined OnClick(string who) { print(this.title + " got " + who) }
+}
+lambda<string> later = undefined
+lambda<string> again = undefined
+var handlers = new List<lambda<string>>()
+{
+    var temp = new Window("temp")
+    later = temp.OnClick
+    again = temp.OnClick
+    handlers.Add(temp.OnClick)
+    later("a")
+}
+try {
+    later("b")
+    print("not reached")
+} catch (DestroyedException e) {
+    print("DestroyedException: " + e.message)
+}
+print(later == again)
+print(Handler.Alive(later))
+print(Handler.Prune(handlers) + " " + handlers.Count)
+var gone = new Window("gone")
+lambda<string> bound = gone.OnClick
+delete gone
+try { bound("c") } catch (DestroyedException e) { print("deleted: " + e.message) }
+//# name: method references: a destroyed target is a DestroyedException

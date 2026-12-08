@@ -1,0 +1,17 @@
+// A method used as a value needs a lambda type to go to (TC038, SPEC 4.2.2): `var`, `any`, an argument of `print` or of an `any` parameter, an
+// operand of `==` give it none - the target type is what chooses the overload. A call (`c.Add(1)`) is no reference.
+class Calc {
+    public int Add(int a) { return a + 1 }
+    public static int Twice(int a) { return a * 2 }
+}
+class Keep { public static undefined Store(any value) { } }
+var c = new Calc()
+var f = c.Add
+any g = Calc.Twice
+print(c.Add)
+Keep.Store(c.Add)
+int lambda<int> typed = c.Add
+print(typed == c.Add)
+print(c.Add(1))
+//# modes: Release
+//# name: types: a method reference without a lambda type to go to is an error (TC038)

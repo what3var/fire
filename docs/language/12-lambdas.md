@@ -216,6 +216,42 @@ b.onClick()
 Lambdas work well with lists and queries (see [Arrays and lists](07-arrays-and-lists.md#queries-import-linq)) and are the bodies of threads
 (see [Threads and actors](15-threads-and-actors.md)).
 
+## Methods as values
+
+A method named without a call is a function value too: `obj.Method` calls the method on `obj`, `Class.StaticMethod` the static method.
+
+```fire
+class Window {
+    public string title
+    construct(string title) { this.title = title }
+    public undefined OnClick(string who) { print(this.title + " got " + who) }
+    public static int Twice(int x) { return x * 2 }
+}
+class Button {
+    List<lambda<string>> handlers = new List<lambda<string>>()
+    public undefined Subscribe(lambda<string> h) { this.handlers.Add(take h) }
+    public bool Unsubscribe(lambda<string> h) { return this.handlers.Remove(h) }
+    public undefined Click() { foreach (var h in this.handlers) { h("ok") } }
+}
+var main = new Window("main")
+var button = new Button()
+button.Subscribe(main.OnClick)
+button.Click()                                  // main got ok
+print(button.Unsubscribe(main.OnClick))         // True - an equal reference
+int lambda<int> twice = Window.Twice
+print(twice(21))                                // 42
+```
+
+- **It needs a lambda type to go to** - a variable, field, parameter or return value declared with one. That type chooses the overload: the method
+  with as many parameters as the type, whose parameter types take the type's (an exact match first) and whose result fits. `var f = obj.M`,
+  `any f = obj.M`, `print(obj.M)` or a type that fits no overload or several of them are the error `TC038`.
+- `obj.M` is bound to the object like a lambda with `on` (`func (string who) on main => this.OnClick(who)`): the object is not kept alive - a call
+  after it is destroyed is a `DestroyedException` - and an override of its class is called.
+- Two references are equal (`==`, `List.Remove`, a `Dictionary` key) when they refer to the same method on the same object - so a handler is
+  unsubscribed with the same expression it was subscribed with. A lambda written by hand is equal only to itself.
+- When a field or property of the name exists, `obj.name` is the field. `Class.InstanceMethod` is an error (`E4057`): an instance method needs its
+  object. A private method can be referenced only where it could be called (`TC012`).
+
 ## Expression trees: `lambda expression<T>`
 
 A parameter of the type `lambda expression<T>` does not get the lambda alone: it gets a **tree** of what the body does - what it reads, compares and

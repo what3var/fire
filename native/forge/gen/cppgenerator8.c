@@ -841,6 +841,7 @@ static FgStep StepCore4(FgSC* x) {
             g->kindsKept = true;
             return Next();
         }
+        case OP_MethodRef: Need(1); E("lamOf(%s)->origin = %s;", S(d - 1), CString(g, fgConstStr(x->chunk, ins->a[0]))); return Next();   /* (a method reference: SPEC 4.2.2) */
         case OP_CheckLambdaSignature: Need(1); E("checkLambda(%s, %d);", S(d - 1), ins->a[0]); Check(); return Next();
         case OP_CheckUnit: return xCheckUnit(x);
         case OP_FormatValue: {

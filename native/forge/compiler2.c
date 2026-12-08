@@ -5,6 +5,7 @@
 #define FC_HANDOVER_NATIVE "__lambda_handover"
 
 static FcExpr* TreeCall(FcComp* cm, FcLambdaExpr* lam);
+static void CompileMethodRef(FcComp* cm, FcMemberExpr* me, const FcMethodRef* ref);
 
 static void NoteReceiverTypeArgs(FcComp* cm, FcExpr* at) {
     void* text;
@@ -413,6 +414,8 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
             FcMemberExpr* me = (FcMemberExpr*)expr;
             FcResolvedRef* memberRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, expr);
             void* bits;
+            void* methodRef;
+            if (cm->sh->rr->methodRefs && fcDictTry(cm->sh->rr->methodRefs, expr, &methodRef)) { CompileMethodRef(cm, me, (const FcMethodRef*)methodRef); break; }
             if (streq0(me->name, "Bits") && cm->sh->bitsOf && fcDictTry(cm->sh->bitsOf, expr, &bits)) {
                 CompileExpr(cm, me->target);
                 E_op(cm, OP_Pop);
@@ -655,6 +658,62 @@ static void CompileLambda(FcComp* cm, FcLambdaExpr* lambda) {
         E_u16(cm, protoIdx);
         E_u8(cm, hasOnTarget ? 1 : 0);
     }
+}
+
+/* A method reference (SPEC 4.2.2, the type checker chose it: FcMethodRef): the lambda `(params) => target.name(params)` bound with `on` to the target
+ * (an instance method - a destroyed target is the DestroyedException of its calls, as for every lambda with `on`), or `(params) => Class.name(params)`;
+ * its parameters are typed by the target type like those of a lambda written there. `MethodRef` gives it what two references compare by. */
+static void CompileMethodRef(FcComp* cm, FcMemberExpr* me, const FcMethodRef* ref) {
+    FcCtx* c = CC_;
+    FcComp* inner = fcCompInner(cm, cm->enclosingClass);
+    FcResolvedRef* memberRef = (FcResolvedRef*)fcDictGet(cm->sh->refs, me);
+    FcList* params = fcListNew(c);
+    FcProto* proto;
+    int i, n = ref->paramTypes->count, protoIdx;
+    inner->chunk->ownerClass = cm->enclosingClass;
+    inner->topLevelSourceIndex = CurrentSourceIndex(cm);
+    inner->methodTypeParams = cm->methodTypeParams;
+    if (me->h.line > 0) fcChunkMarkLine(c, inner->chunk, CurrentSourceIndex(inner), me->h.line);
+    for (i = 0; i < n; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)fcAlloc(c, sizeof *p);
+        FcTypeRef* type = (FcTypeRef*)ref->paramTypes->items[i];
+        memset(p, 0, sizeof *p);
+        p->name = fcFmt(c, "arg%d", i);
+        p->arrayRanks = fcListNew(c);
+        if (type != NULL && type->arrayRank > 0) {   /* (an array, `lambda<int[]>`: the ranks after the name, as for `(int a[])`) */
+            int k;
+            FcTypeRef* element = fcTrCopy(c, type);
+            element->arrayRank = 0;
+            for (k = 0; k < type->arrayRank; k++) fcListAdd(c, p->arrayRanks, NULL);
+            type = element;
+        }
+        p->type = type;
+        fcListAdd(c, params, p);
+        fcChunkMarkLocalName(c, inner->chunk, 0, i, p->name);
+    }
+    EmitLambdaParamChecks(cm, inner, params);
+    if (!ref->isStatic) E_op(inner, OP_LoadThis);
+    for (i = 0; i < n; i++) { E_op(inner, OP_LoadLocal); E_u16(inner, 0); E_u16(inner, i); }
+    if (ref->isStatic) {
+        E_op(inner, OP_CallStaticMethod);
+        E_u16(inner, E_str(inner, memberRef && memberRef->kind == RR_StaticMember && memberRef->className ? memberRef->className : ref->className));
+        E_u16(inner, E_str(inner, ref->name));
+    } else {
+        E_op(inner, OP_CallMethod);
+        E_u16(inner, E_str(inner, ref->name));
+    }
+    E_u8(inner, n);
+    E_op(inner, OP_Return);
+    proto = fcProtoNew(c, inner->chunk, n, ACC_Public, NULL, false);
+    proto->paramNames = fcListNew(c);
+    for (i = 0; i < n; i++) fcListAdd(c, proto->paramNames, (void*)((FcLambdaParam*)params->items[i])->name);
+    protoIdx = fcChunkAddProto(c, CH_, proto);
+    if (!ref->isStatic) CompileExpr(cm, me->target);
+    E_op(cm, OP_MakeLambda);
+    E_u16(cm, protoIdx);
+    E_u8(cm, ref->isStatic ? 0 : 1);
+    E_op(cm, OP_MethodRef);
+    E_u16(cm, E_str(cm, ref->origin));
 }
 
 static bool IsAddressable(FcComp* cm, FcExpr* arg);

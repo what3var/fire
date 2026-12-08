@@ -14,6 +14,25 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### D18. Methodenreferenzen: `obj.Method` und `Class.StaticMethod` als Wert
+
+Entscheidung des Benutzers (Dezember 2026), vor allem für Ereignisse (Handler an- und wieder abmelden):
+
+* `obj.Method` und `Class.StaticMethod` ohne Aufruf sind ein Funktionswert wie ein Lambda (speichern, übergeben, aufrufen).
+* **Überladungen** wählt der Zieltyp (der deklarierte Lambda-Typ der Variable/des Parameters, an die die Referenz geht); mehrdeutig oder ohne Zieltyp:
+  Übersetzungsfehler (`TC038`).
+* **Ein Feld (eine Property) des Namens gewinnt**: dann ist es keine Methodenreferenz.
+* **Keine ungebundenen Instanzmethoden**: `Class.InstanceMethod` als Wert ist ein Übersetzungsfehler (`E4057`).
+* **Gleichheit**: dieselbe Methode + dasselbe Zielobjekt + dieselben Captures.
+* **Zerstörtes Ziel** beim Aufruf: `DestroyedException` (wie ein Lambda mit `on`, SPEC 4.2).
+* **Sichtbarkeit** wird an der Stelle der Referenz geprüft (eine private Methode nur dort, wo sie aufgerufen werden könnte).
+* **Umgesetzt:** die Typprüfung erkennt die Referenz in `InferMember` (`InferMethodRef`, der Zieltyp kommt über `InferExpected`, auch an überladenen
+  Aufrufen und als Index von `operator[]`) und legt sie in `FcResolveResult.methodRefs` ab; der Compiler macht daraus ein Lambda
+  (`CompileMethodRef`: `(params) => this.M(params)` mit `on` = Ziel, bzw. `Class.M(params)`, Parameter getypt wie ein Lambda am Ziel) und den neuen
+  Opcode `MethodRef` (170), der `Lam.origin` setzt (`fire_rt.h`: `eq`/`keyHash` vergleichen zwei Referenzen danach und nach dem Ziel; die VM und der
+  native Generator setzen es gleich). SPEC 4.2.2, [Lambdas](language/12-lambdas.md#methods-as-values); Tests `tests/cases/native/4960`-`5010`,
+  `tests/cases/types/2840`-`2844`.
+
 ### D17. „Color Color“: ein Name, der Variable und Typ ist, wie in C#
 
 Gefunden an `UI.Root`/`Window`: eine Property `StartupPosition` vom Enum `StartupPosition` verdeckte im Instanzcode den Typ - `StartupPosition.Default`

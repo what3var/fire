@@ -1,0 +1,32 @@
+// The overload a method reference refers to is chosen by its target type - the lambda type of the variable, field, parameter or return value it goes to
+// (SPEC 4.2.2): the parameter types (an exact match first), their number and the result. The reference's parameters are typed by the target as those
+// of a lambda written there: an int given to a `lambda<float>` reaches Show(float) as a float.
+class Printer {
+    public string prefix = "> "
+    public string Show(int x) { return this.prefix + "int " + x }
+    public string Show(float x) { return this.prefix + "float " + x }
+    public string Show(string s) { return this.prefix + "string " + s }
+    public string Show(int a, int b) { return this.prefix + "two " + (a + b) }
+    public static int Parse(string s) { return s.length }
+    public static int Parse(int a, int b) { return a * b }
+}
+class Use {
+    public static string Call(string lambda<string> f) { return f("text") }
+    public static string Call(int x) { return "an int" }
+}
+var p = new Printer()
+string lambda<int> ints = p.Show
+string lambda<float> floats = p.Show
+string lambda<string> strings = p.Show
+string lambda<int, int> pairs = p.Show
+print(ints(1))
+print(floats(2))
+print(floats(2.5))
+print(strings("s"))
+print(pairs(3, 4))
+int lambda<string> parse = Printer.Parse
+int lambda<int, int> times = Printer.Parse
+print(parse("four") + " " + times(6, 7))
+print(Use.Call(p.Show))
+print(Use.Call(5))
+//# name: method references: the overload is chosen by the target type

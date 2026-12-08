@@ -62,12 +62,139 @@ static bool IsColorColorRoot(FcTC* t, FcExpr* e) {
     return e->kind == EK_IdentifierExpr && t->rr != NULL && t->rr->colorColor != NULL && fcDictHas(t->rr->colorColor, e);
 }
 
+/* ---- method references (SPEC 4.2.2): `obj.Method` and `Class.StaticMethod` used as a value ---- */
+static FcTypeRef* ContextParamType(FcTC* t, const FcST* type);
+static const FcST* ResultOf(FcTC* t, FcMethodDecl* method, FcDict* map);
+/* the same parameter type for the choice of an overload: the kind, the class, the element (not the unit, the width or undefined) */
+static bool SameParamType(const FcST* a, const FcST* b) {
+    if (a == b) return true;
+    if (a == NULL || b == NULL || a->kind != b->kind) return false;
+    if (a->kind == STK_Dynamic) return a->typeParam == NULL && b->typeParam == NULL;
+    if ((a->kind == STK_Class || a->kind == STK_Enum) && !streq0(a->cls, b->cls)) return false;
+    if (a->kind == STK_Array) return SameParamType(a->element, b->element);
+    if (a->kind == STK_Lambda) {
+        int i;
+        if (a->paramCount != b->paramCount) return false;
+        if (a->params && b->params) for (i = 0; i < a->params->count && i < b->params->count; i++) if (!SameParamType((const FcST*)a->params->items[i], (const FcST*)b->params->items[i])) return false;
+    }
+    return true;
+}
+static const char* MethodRefText(FcTC* t, FcMemberExpr* m, const FcST* target, bool isStatic) {
+    return isStatic ? TF(t, "%s.%s", PlainName(t, target->cls), m->name) : TF(t, "%s.%s", S_(t, target), m->name);
+}
+/* The signature part of the origin of a reference: two references to one method compare equal (with the same target) */
+static const char* MethodRefKey(FcTC* t, FcMethodDecl* method) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, method->name);
+    fcBufChar(&b, '(');
+    for (i = 0; i < method->params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)method->params->items[i];
+        if (i) fcBufChar(&b, ',');
+        fcBufStr(&b, OverloadKey(p, method));
+        if (p->arrayRanks->count > 0 || (p->type && p->type->arrayRank > 0)) fcBufStr(&b, "[]");
+    }
+    fcBufChar(&b, ')');
+    return fcBufDone(TC_, &b);
+}
+/* `m` names a method of `target` and no field or property: a method reference - the overload is the one the target type (`expected`) chooses.
+ * The result is the type of the reference; the reference itself goes to the compiler (rr->methodRefs). */
+static const FcST* InferMethodRef(FcTC* t, FcMemberExpr* m, const FcST* target, bool isStatic, const FcST* expected) {
+    const char* text = MethodRefText(t, m, target, isStatic);
+    FcList* chain;
+    FcList* cands;
+    FcList* fitting;
+    FcList* exact;
+    FcCand* chosen = NULL;
+    FcMethodRef* ref;
+    bool anyStatic = false, anyInstance = false;
+    int i, k, n;
+    if (m->target->kind == EK_BaseExpr) {
+        ReportError(t, TC_MethodRefCode, TF(t, "'base.%s' cannot be used as a value: a method reference calls the method of the object ('this.%s')", m->name, m->name), m->h.line);
+        return ST_DYNAMIC;
+    }
+    chain = Chain(t, target);
+    for (i = 0; i < chain->count; i++) {
+        FcClassDecl* d = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
+        for (k = 0; k < d->members->count; k++) {
+            FcStmt* s = (FcStmt*)d->members->items[k];
+            if (s->kind != SK_MethodDecl || !streq0(((FcMethodDecl*)s)->name, m->name)) continue;
+            if (((FcMethodDecl*)s)->isStatic) anyStatic = true; else anyInstance = true;
+        }
+    }
+    if (!anyStatic && !anyInstance) anyInstance = true;   /* (a method of an interface) */
+    if (isStatic && !anyStatic) {
+        ReportError(t, TC_MethodRefCode, TF(t, "'%s' is an instance method: a reference to it needs the object it is called on ('obj.%s') - an instance method without an object cannot be used as a value", text, m->name), m->h.line);
+        return ST_DYNAMIC;
+    }
+    if (!isStatic && !anyInstance) return NULL;   /* (a static method through an object: not a reference - SPEC 4.2.2) */
+    if (expected == NULL || expected->kind != STK_Lambda || expected->paramCount < 0 || expected->selector) {
+        ReportError(t, TC_MethodRefCode, TF(t, "'%s' is a method: used as a value it needs a lambda type to go to (a variable, a field, a parameter or a return value declared e.g. 'int lambda<int>'), which chooses the overload - call it with '%s(...)'", text, m->name), m->h.line);
+        return ST_DYNAMIC;
+    }
+    n = expected->paramCount;
+    cands = FindMethods(t, target, m->name, n);
+    fitting = fcListNew(TC_);
+    exact = fcListNew(TC_);
+    for (i = 0; i < cands->count; i++) {
+        FcCand* cand = (FcCand*)cands->items[i];
+        FcMethodDecl* md = cand->method;
+        bool fits = true, same = true;
+        const FcST* ret;
+        if (md->isStatic != isStatic || md->params->count != n || (md->typeParams && md->typeParams->count > 0)) continue;
+        for (k = 0; k < n; k++) {
+            FcLambdaParam* p = (FcLambdaParam*)md->params->items[k];
+            const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
+            const FcST* have = p->byRef ? NULL : DeclaredOrDynamic(t, p->type, p->arrayRanks->count, cand->map);
+            if (have == NULL) { fits = false; break; }
+            if (!Assignable(t, want, have)) fits = false;
+            if (!SameParamType(want, have)) same = false;
+        }
+        if (!fits) continue;
+        ret = ResultOf(t, md, cand->map);
+        if (expected->ret && expected->ret->kind != STK_Undefined && !stIsDynamic(expected->ret)) {
+            if (ret->kind == STK_Undefined) continue;   /* (a method that gives nothing does not fit a target with a result) */
+            if (!Assignable(t, ret, expected->ret)) continue;
+            if (!SameParamType(stWithNull(TC_, ret, NUL_Unknown), stWithNull(TC_, expected->ret, NUL_Unknown))) same = false;
+        }
+        fcListAdd(TC_, fitting, cand);
+        if (same) fcListAdd(TC_, exact, cand);
+    }
+    if (exact->count == 1) chosen = (FcCand*)exact->items[0];
+    else if (exact->count == 0 && fitting->count == 1) chosen = (FcCand*)fitting->items[0];
+    if (chosen == NULL) {
+        if (fitting->count == 0)
+            ReportError(t, TC_MethodRefCode, TF(t, "No overload of '%s' fits '%s': the target type chooses the method a reference refers to (its parameters, their types and the result)", text, S_(t, expected)), m->h.line);
+        else
+            ReportError(t, TC_MethodRefCode, TF(t, "'%s' is ambiguous for '%s': %d overloads fit - declare the target with the parameter types of the one that is meant", text, S_(t, expected), exact->count > 1 ? exact->count : fitting->count), m->h.line);
+        return ST_DYNAMIC;
+    }
+    CheckAccess(t, target, m->name, MU_Call, n, m->h.line, isStatic, false);
+    ref = (FcMethodRef*)fcAlloc(TC_, sizeof *ref);
+    ref->className = isStatic ? target->cls : NULL;
+    ref->name = m->name;
+    ref->isStatic = isStatic;
+    ref->paramTypes = fcListNew(TC_);
+    for (k = 0; k < n; k++) {
+        FcLambdaParam* p = (FcLambdaParam*)chosen->method->params->items[k];
+        const FcST* have = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, chosen->map);
+        const FcST* want = expected->params && k < expected->params->count ? (const FcST*)expected->params->items[k] : ST_DYNAMIC;
+        /* (the parameter of the reference is typed like the one of a lambda that goes to the target: its value is converted and checked as for `(int x)`) */
+        fcListAdd(TC_, ref->paramTypes, stIsDynamic(want) || stIsDynamic(have) ? NULL : ContextParamType(t, want));
+    }
+    ref->origin = isStatic ? TF(t, "%s.%s", target->cls, MethodRefKey(t, chosen->method)) : MethodRefKey(t, chosen->method);
+    fcDictPut(t->rr->methodRefs, m, ref);
+    return expected;
+}
+
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     FcResolvedRef* resolvedRef = (FcResolvedRef*)fcDictGet(t->refs, m);
+    const FcST* expected = t->methodRefFor == (FcExpr*)m ? t->methodRefTarget : NULL;   /* (the target type of a method reference: InferExpected) */
     const FcST* target;
     bool isStatic = false;
     const char* staticClass;
     const FcST* member;
+    t->methodRefFor = NULL;
     if (resolvedRef && resolvedRef->kind == RR_EnumMember && resolvedRef->enumType) return stEnumOf(TC_, resolvedRef->enumType);
     /* `I18n.CultureInfo` names the class CultureInfo of the namespace I18n, also when there is a class I18n as well: the resolver and the compiler read
      * a chain that is a class name as that class first (TryResolveStaticMemberAccess) - it is no member of the class I18n (as `Geo.Shape` is none of `Geo`) */
@@ -84,6 +211,12 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     }
     if (stIsDynamic(target) && (staticClass = StaticClassRef(t, m->target)) != NULL) { target = stClassOf(TC_, staticClass, NULL); isStatic = true; }
     t->memberReceiver = target;
+    fcDictRemove(t->rr->methodRefs, m);
+    if (use == MU_Read && !t->inSelector && t->treeTypes == NULL && target->kind == STK_Class && target->cls != NULL && FindMember(t, target, m->name) == NULL
+        && HasMethodNamed(t, target, m->name)) {
+        const FcST* reference = InferMethodRef(t, m, target, isStatic, expected);
+        if (reference != NULL) return reference;
+    }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
     if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
@@ -746,7 +879,12 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
                     name, name, deep, name, name), lam->h.line);
             }
     }
-    for (i = 0; i < lam->body->statements->count; i++) Check(t, (FcStmt*)lam->body->statements->items[i]);
+    {
+        bool outerSelector = t->inSelector;
+        t->inSelector = expected != NULL && expected->kind == STK_Lambda && expected->selector;
+        for (i = 0; i < lam->body->statements->count; i++) Check(t, (FcStmt*)lam->body->statements->items[i]);
+        t->inSelector = outerSelector;
+    }
     t->implicitCopies = outerCopies;
     Pop(t);
     t->returnType = previousReturn;
@@ -1090,7 +1228,7 @@ static const FcST* OverloadLambdaTarget(FcTC* t, FcList* candidates, int index) 
 }
 static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argNames, FcExpr* arg, int index) {
     const FcST* target;
-    if (arg->kind != EK_LambdaExpr || argNames != NULL || (target = OverloadLambdaTarget(t, candidates, index)) == NULL) return Infer(t, arg);
+    if ((arg->kind != EK_LambdaExpr && arg->kind != EK_MemberExpr) || argNames != NULL || (target = OverloadLambdaTarget(t, candidates, index)) == NULL) return Infer(t, arg);
     return InferExpected(t, arg, target);
 }
 

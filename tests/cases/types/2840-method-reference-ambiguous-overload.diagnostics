@@ -1,0 +1,2 @@
+error TC038: 'Printer.Show' is ambiguous for 'string lambda<any>': 2 overloads fit - declare the target with the parameter types of the one that is meant (line 10)
+error TC038: 'Printer.Put' is ambiguous for 'string lambda<int>': 2 overloads fit - declare the target with the parameter types of the one that is meant (line 11)

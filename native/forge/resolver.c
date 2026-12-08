@@ -54,7 +54,11 @@ typedef struct FcResolveResult {
     FcDict* provenMembers;         /* AstNames.ProveMember: ConditionalAccessExpr* */
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
+    FcDict* methodRefs;            /* MemberExpr* -> FcMethodRef*: a method used as a value (`obj.Method`, `Class.StaticMethod`; the type checker, SPEC 4.2.2) */
 } FcResolveResult;
+/* A method reference (SPEC 4.2.2): the lambda `(params of the target) => target.name(params)` bound with `on` to the target (an instance method), or
+ * `(params) => className.name(params)` (a static one); `origin` is what two references compare by (with the target). */
+typedef struct FcMethodRef { const char* className; const char* name; bool isStatic; FcList* paramTypes; const char* origin; } FcMethodRef;   /* paramTypes: FcTypeRef* or NULL each */
 /* aliveOnly: the static type proves the class - only a destroyed object is checked (SPEC 2.5; GuardTopType with the spec FC_ALIVE_SPEC) */
 typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly; } FcLocalGuard;
 #define FC_ALIVE_SPEC "\x07"
@@ -578,6 +582,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->derivedDefined = fcDictNew(c, FC_KEY_PTR);
     res->derivedStrings = fcDictNew(c, FC_KEY_PTR);
     res->contextParamTypes = fcDictNew(c, FC_KEY_PTR);
+    res->methodRefs = fcDictNew(c, FC_KEY_PTR);
     res->derivedReturns = fcDictNew(c, FC_KEY_PTR);
     res->derivedDefinedFields = fcDictNew(c, FC_KEY_PTR);
     return res;

@@ -1610,6 +1610,7 @@ typedef struct Lam {
     Value (*fn)(Value lam, const Value* args);
     Value (*dflt)(Value lam, uint32_t index);   /* the default value of parameter `index` (null: the lambda has none) */
     TArgs targs;      /* the type arguments of the generic code it was made in that its body uses (null: none) */
+    const char* origin;   /* a method reference (`obj.Method`, `Class.Method` as a value - SPEC 4.2.2): the method it calls (null: a lambda written as one) */
 #ifdef FIRE_REFLECTION
     const char* const* sel;   /* a selector lambda (`c => c.radius`): the member chain (SPEC 8.13), else null */
     uint32_t nsel;
@@ -3012,6 +3013,16 @@ FIRE_FN bool ge(Value a, Value b) {
     c = compare(a, b);
     return c >= 0 && c != 2;
 }
+/* Two method references (SPEC 4.2.2) are equal when they call the same method (their origin) on the same target - also when it is destroyed; a lambda
+ * written as one is equal only to itself. (A method reference captures nothing - the VM keeps the code of its site as a hidden capture, which is not
+ * compared: two sites that refer to one method are equal.) */
+FIRE_FN bool lamSameRef(Value a, Value b) {
+    const Lam* x = (const Lam*)a.p;
+    const Lam* y = (const Lam*)b.p;
+    if (!x || !y || !x->origin || !y->origin || (x->origin != y->origin && strcmp(x->origin, y->origin) != 0)) return false;
+    if (x->on.kind != y->on.kind) return false;
+    return x->on.kind == K_Class ? sameLeaf(x->on, y->on) : x->on.kind == K_Undefined || x->on.p == y->on.p;
+}
 /* Value.Equals: different kinds are never equal (1 != 1.0), units and widths are ignored. */
 FIRE_FN bool eq(Value a, Value b) {
     if (a.kind != b.kind) return false;
@@ -3029,6 +3040,7 @@ FIRE_FN bool eq(Value a, Value b) {
         case K_PtrField: return a.p == b.p && a.reserved == b.reserved;
         case K_PtrByte: case K_PtrElem: return ptrAddr(a) == ptrAddr(b);
         case K_Class: case K_Array: case K_Buffer: return sameLeaf(a, b);
+        case K_Lambda: return a.p == b.p || lamSameRef(a, b);
         default: return a.p == b.p;
     }
 }
@@ -4119,6 +4131,7 @@ FIRE_FN Lam* allocLamBare(uint32_t nparams, uint32_t ncaps, Value (*fn)(Value, c
     l->fn = fn;
     l->dflt = NULL;
     l->targs = NULL;
+    l->origin = NULL;
 #ifdef FIRE_REFLECTION
     l->sel = NULL;
     l->nsel = 0;
@@ -4152,6 +4165,7 @@ FIRE_FN Value lamCopy(Value lam, bool deep, OwnList* owner) {
     l->nreq = a->nreq;
     l->dflt = a->dflt;
     l->targs = a->targs;
+    l->origin = a->origin;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;
@@ -5670,6 +5684,15 @@ FIRE_FN int64_t keyHash(Value x) {
             /* fall through */
         case K_Array: case K_Buffer: return (int64_t)fire_mixHash((uint64_t)leafKey(x));
         case K_PtrByte: case K_PtrElem: case K_PtrField: return (int64_t)fire_mixHash((uint64_t)(uintptr_t)ptrAddr(x));
+        case K_Lambda:
+            if (x.p && ((const Lam*)x.p)->origin) {   /* (a method reference: by its method and target, as `==` compares it) */
+                const char* o = ((const Lam*)x.p)->origin;
+                Value on = ((const Lam*)x.p)->on;
+                uint64_t h = 1469598103934665603ULL;
+                for (; *o; o++) { h ^= (uint64_t)(unsigned char)*o; h *= 1099511628211ULL; }
+                return (int64_t)fire_mixHash(h ^ (on.kind == K_Class ? (uint64_t)leafKey(on) : 0));
+            }
+            return (int64_t)fire_mixHash((uint64_t)(uintptr_t)x.p);
         default: return (int64_t)fire_mixHash((uint64_t)(uintptr_t)x.p);
     }
 }
@@ -13427,6 +13450,7 @@ FIRE_FN Value lamTakeCopy(Value v, OwnList* travel, uint32_t rc) {
     l->nreq = a->nreq;
     l->dflt = a->dflt;
     l->targs = a->targs;
+    l->origin = a->origin;
 #ifdef FIRE_REFLECTION
     l->sel = a->sel;
     l->nsel = a->nsel;

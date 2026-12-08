@@ -1,0 +1,3 @@
+error TC012: Method 'Tick' of 'Clock' is private and cannot be called from here. (line 10)
+error TC012: Method 'Tock' of 'Clock' is protected and cannot be called from here. (line 11)
+error TC012: Static method 'Secret' of 'Clock' is private and cannot be called from here. (line 12)

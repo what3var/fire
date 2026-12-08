@@ -1,0 +1,68 @@
+// A method used as a value is a function value (SPEC 4.2.2): `obj.Method` (bound to obj), `Class.StaticMethod`, `this.Method` - stored in a variable,
+// a field, a list, passed as an argument, returned, called; virtual methods dispatch on the object, an interface type and a generic class work as well.
+interface IShape { float Area() }
+class Square : IShape {
+    public float side = 2.0
+    public float Area() { return this.side * this.side }
+}
+class Animal {
+    public string Sound() { return "..." }
+}
+class Dog : Animal {
+    public override string Sound() { return "woof" }
+}
+class Box<T> {
+    public T item
+    public undefined Put(T x) { this.item = x }
+    public T Get() { return this.item }
+}
+class Counter {
+    public int n = 0
+    public string name
+    construct(string name) { this.name = name }
+    public int Add(int by) { this.n = this.n + by; return this.n }
+    public static int Twice(int x) { return x * 2 }
+    public static string Join(string a, string b) { return a + "+" + b }
+    public lambda<int> onTick = this.Tick
+    public undefined Tick(int k) { print(this.name + " tick " + k) }
+    public int lambda<int> Adder() { return this.Add }
+}
+class Apply {
+    public static int Run(int lambda<int> f, int x) { return f(x) }
+    public static int Each(int values[], int lambda<int> f) {
+        int sum = 0
+        foreach (var v in values) { sum = sum + f(v) }
+        return sum
+    }
+}
+var c = new Counter("c")
+int lambda<int> add = c.Add
+print(add(2))
+print(add(3))
+print(c.n)
+int lambda<int> twice = Counter.Twice
+print(twice(21))
+string lambda<string, string> join = Counter.Join
+print(join("a", "b"))
+print(Apply.Run(c.Add, 10))
+print(Apply.Run(Counter.Twice, 10))
+print(Apply.Each([1, 2, 3], Counter.Twice))
+var fromMethod = c.Adder()
+print(fromMethod(100))
+c.onTick(1)
+var ticks = new List<lambda<int>>()
+ticks.Add(c.Tick)
+ticks.Add(new Counter("d").Tick)
+ticks[0](2)
+IShape shape = new Square()
+float lambda area = shape.Area
+print(area())
+Animal pet = new Dog()
+string lambda sound = pet.Sound
+print(sound())
+var box = new Box<string>()
+lambda<string> put = box.Put
+string lambda get = box.Get
+put("kept")
+print(get())
+//# name: method references: instance and static methods as values (stored, passed, returned, called)

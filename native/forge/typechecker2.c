@@ -587,6 +587,7 @@ static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected) {
     FcExpr* asking = expr;
     if (expected && expected->kind == STK_Float) MarkFloatTarget(expr);
     if (expr->kind == EK_LambdaExpr) { t->lambdaToTarget = true; return InferLambda(t, (FcLambdaExpr*)expr, expected); }
+    if (expr->kind == EK_MemberExpr) { t->methodRefFor = expr; t->methodRefTarget = expected; }
     while (asking->kind == EK_UnaryExpr && ((FcUnaryExpr*)asking)->op == UOP_Negate) asking = ((FcUnaryExpr*)asking)->operand;
     if (expected && (asking->kind == EK_UnitCoerceExpr || asking->kind == EK_TypeCoerceExpr)) {
         FcExpr* previousExpr = t->declaredFor;
@@ -776,6 +777,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b);
 static const FcST* InferAssign(FcTC* t, FcAssignExpr* a);
 static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use);
 static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix);
+static const FcST* IndexKeyType(FcTC* t, const FcST* target, FcExpr* index, const char* accessor, int argc);
 static const FcST* InferCall(FcTC* t, FcCallExpr* c);
 static const FcST* InferNew(FcTC* t, FcNewExpr* n);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
@@ -1140,7 +1142,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
         case EK_IndexExpr: {
             FcIndexExpr* ix = (FcIndexExpr*)a->target;
             const FcST* tt = Infer(t, ix->target);
-            const FcST* index = Infer(t, ix->index);
+            const FcST* index = InferExpected(t, ix->index, IndexKeyType(t, tt, ix->index, "SetIndex", 2));
             FcMethodDecl* setter;
             FcDict* map;
             CheckIndexKind(t, tt, index, ix->h.line);
@@ -1190,6 +1192,15 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
     return stIsDynamic(target) ? value : target;
 }
 
+/* The type of the index of `operator[]` of a class, for a method reference as the index (`handlers[this.OnClick]`, SPEC 4.2.2: its target type); NULL else */
+static const FcST* IndexKeyType(FcTC* t, const FcST* target, FcExpr* index, const char* accessor, int argc) {
+    FcMethodDecl* m;
+    FcDict* map;
+    FcLambdaParam* p;
+    if (index->kind != EK_MemberExpr || target->kind != STK_Class || (m = FindMethod(t, target, accessor, argc, &map)) == NULL || m->params->count < 1) return NULL;
+    p = (FcLambdaParam*)m->params->items[0];
+    return p->byRef ? NULL : Declared(t, p->type, p->arrayRanks->count, map);
+}
 static void CheckIndexKind(FcTC* t, const FcST* target, const FcST* index, int line) {
     if ((target->kind == STK_Array || target->kind == STK_String) && NeverKind(index, false))
         ReportError(t, TC_KindCode, TF(t, "An index must be an int, not a value of type '%s': the access always fails at run time", S_(t, index)), line);
@@ -1200,7 +1211,7 @@ static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line)
 }
 static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix) {
     const FcST* target = Infer(t, ix->target);
-    const FcST* index = Infer(t, ix->index);
+    const FcST* index = InferExpected(t, ix->index, IndexKeyType(t, target, ix->index, "GetIndex", 1));
     FcMethodDecl* getter;
     FcDict* map;
     CheckIndexKind(t, target, index, ix->h.line);

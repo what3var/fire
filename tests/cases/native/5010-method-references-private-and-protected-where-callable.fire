@@ -1,0 +1,29 @@
+// The access of a referenced method is checked where the reference is written (SPEC 4.2.2): a private method can be referenced inside its class, a
+// protected one in a derived class - and the reference can then be called from anywhere (outside, the reference is the compile error TC012).
+class Timer {
+    List<lambda<int>> listeners = new List<lambda<int>>()
+    public undefined Listen(lambda<int> h) { this.listeners.Add(take h) }
+    public undefined Fire(int t) { foreach (var h in this.listeners) { h(t) } }
+}
+class Clock {
+    public string name
+    construct(string name) { this.name = name }
+    private undefined Tick(int t) { print(this.name + " private tick " + t) }
+    protected undefined Tock(int t) { print(this.name + " protected tock " + t) }
+    private static int Secret(int x) { return x * 100 }
+    public undefined Attach(Timer timer) { timer.Listen(this.Tick) }
+    public int lambda<int> SecretRef() { return Clock.Secret }
+}
+class Alarm : Clock {
+    construct(string name) : base(name) { }
+    public undefined AttachTock(Timer timer) { timer.Listen(this.Tock) }
+}
+var timer = new Timer()
+var clock = new Clock("clock")
+clock.Attach(timer)
+var alarm = new Alarm("alarm")
+alarm.AttachTock(timer)
+timer.Fire(1)
+var secret = clock.SecretRef()
+print(secret(3))
+//# name: method references: private and protected methods where they can be called

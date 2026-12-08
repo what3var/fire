@@ -1,0 +1,57 @@
+// Two method references are equal when they refer to the same method on the same object (SPEC 4.2.2) - also when they are made at different places,
+// through a base class or an interface: so a handler subscribed as `w.OnClick` is unsubscribed with `w.OnClick` (List.Remove, IndexOf, `==`, a key
+// of a Dictionary). Another object, another method or a lambda written with the same body is another handler; a lambda is equal only to itself.
+interface IListener { undefined OnClick(string who) }
+class Button {
+    public string name
+    List<lambda<string>> handlers = new List<lambda<string>>()
+    construct(string name) { this.name = name }
+    public undefined Subscribe(lambda<string> h) { this.handlers.Add(take h) }
+    public bool Unsubscribe(lambda<string> h) { return this.handlers.Remove(h) }
+    public undefined Click() { foreach (var h in this.handlers) { h(this.name) } }
+    public int Count() { return this.handlers.Count }
+}
+class Window : IListener {
+    public string title
+    construct(string title) { this.title = title }
+    public undefined OnClick(string who) { print(this.title + " got " + who) }
+    public undefined OnOther(string who) { print(this.title + " other " + who) }
+    public static undefined Log(string who) { print("log " + who) }
+}
+var ok = new Button("ok")
+var main = new Window("main")
+var side = new Window("side")
+ok.Subscribe(main.OnClick)
+ok.Subscribe(side.OnClick)
+ok.Subscribe(main.OnOther)
+ok.Subscribe(Window.Log)
+ok.Click()
+print(ok.Unsubscribe(main.OnClick))
+print(ok.Unsubscribe(main.OnClick))
+IListener asListener = side
+print(ok.Unsubscribe(asListener.OnClick))
+print(ok.Unsubscribe(Window.Log))
+ok.Click()
+print(ok.Count())
+lambda<string> a = main.OnClick
+lambda<string> b = main.OnClick
+lambda<string> c = side.OnClick
+lambda<string> d = main.OnOther
+lambda<string> e = Window.Log
+lambda<string> f = Window.Log
+print(a == b)
+print(a != b)
+print(a == c)
+print(a == d)
+print(e == f)
+lambda<string> written = (string who) => print(who)
+lambda<string> same = written
+print(written == same)
+print(written == a)
+var counts = new Dictionary<lambda<string>, int>()
+counts[main.OnClick] = 1
+counts[side.OnClick] = 2
+print(counts[main.OnClick] + " " + counts[a] + " " + counts.ContainsKey(c))
+var rebound = a on side
+print(rebound == c)
+//# name: method references: equal by method and target - subscribe and unsubscribe

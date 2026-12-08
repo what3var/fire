@@ -1,0 +1,15 @@
+// The target type of a method reference must fit an overload: the number of parameters, their types (the target's parameter type goes to the
+// method's) and the result (a method that gives nothing fits no target with a result) - otherwise TC038 (SPEC 4.2.2).
+class Calc {
+    public int Add(int a) { return a + 1 }
+    public undefined Run() { }
+    public string Name(string s) { return s }
+}
+var c = new Calc()
+int lambda<int, int> two = c.Add
+int lambda run = c.Run
+int lambda<string> name = c.Name
+lambda<Calc> wrong = c.Add
+lambda fine = c.Run
+//# modes: Release
+//# name: types: a method reference whose target type fits no overload is an error (TC038)

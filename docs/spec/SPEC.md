@@ -730,6 +730,51 @@ class T {
 - `this` is not captured (use `on this` for that; without `on` a use of `this` or of an instance member is a compile error, 4.2). `fire global { }` captures nothing - only `taking` applies there.
 - Names that are not a local of the enclosing code (class members, natives, classes) are not captured: they resolve as before.
 
+### 4.2.2 Method references
+
+A method named without a call - `obj.Method` or `Class.StaticMethod` - is a function value, like a lambda: it can be stored, passed, returned and
+called (December 2026, DECISIONS D18):
+
+```
+class Window {
+    public string title = "main"
+    public undefined OnClick(string who) { print(this.title + " got " + who) }
+    public static int Twice(int x) { return x * 2 }
+}
+var w = new Window()
+lambda<string> h = w.OnClick          // bound to w
+h("ok")                               // main got ok
+int lambda<int> t = Window.Twice
+print(t(21))                          // 42
+handlers.Add(w.OnClick)               // a List<lambda<string>>: subscribe ...
+handlers.Remove(w.OnClick)            // ... and unsubscribe - an equal reference
+```
+
+- **What it is:** `obj.M` is the lambda `func (params) on obj => this.M(params)` - bound with `on` to the object the expression gives when the reference
+  is made (evaluated once); `Class.M` is `(params) => Class.M(params)`. The call dispatches as a call written there would (an override of the object's
+  class is called). Its parameters are typed by the target type (below) like those of a lambda written at that place (4.3, `int lambda<string> g =
+  s => ...`): a value is converted and checked as for `(string s)`.
+- **Target type, overloads:** the reference needs a lambda type to go to - the declared type of the variable, field, property, parameter, return value,
+  element (`List<lambda<string>>.Add`, the index of `Dictionary<lambda<string>, int>`) it is assigned or passed to; at an overloaded call the one
+  overload with a lambda parameter at that position. That type chooses the overload: of the methods `M` (static for `Class.M`, instance for
+  `obj.M`) with exactly as many parameters, no `ref` parameter and no type parameters of their own, those whose parameter types take the target's
+  parameter types and whose result fits the target's result (a method that gives nothing fits no target with a result). One whose parameter types
+  are exactly the target's wins; else exactly one must fit. No target type (`var f = obj.M`, `any`, `print(obj.M)`, an operand of `==`), no fitting
+  overload or more than one: the compile error `TC038`.
+- **A field wins:** when a field or property `name` exists (in the class or a base class), `obj.name` reads it, as before - no reference.
+- **No unbound instance methods:** `Class.InstanceMethod` as a value is a compile error (`E4057`, as for every instance member named through the class).
+- **Access** is checked where the reference is written, as for a call there (`TC012`): a private method can be referenced in its class, a protected
+  one in the class and its derived classes; the reference can then be called anywhere.
+- **Equality:** two references are equal (`==`, `!=`, `List.Remove`/`IndexOf`/`Contains`, the key of a `Dictionary`/`HashSet`) when they refer to the
+  same method - the same name and parameter types, for a static one the same class - on the same target object (the same object, also seen through a
+  base class or an interface, also when it is destroyed), with the same captures (a reference captures nothing). Two references made at different
+  places are equal; a lambda written with the same body is not (a lambda is equal only to itself). `r on other` (4.2) keeps the method: it equals
+  `other.M`.
+- **Lifetime:** a reference does not keep its object alive (like `on`). Calling it after the object is destroyed is the catchable `DestroyedException`
+  ("Access to a destroyed object.") before the method runs; `Handler.Live`/`Alive`/`Prune` (4.2) treat it as dead. The reference itself is a lambda
+  value with an owner (2.1) - a callee that keeps it takes it (`this.handlers.Add(take h)`).
+- VM and native the same: the compiler makes the lambda (`MakeLambda`, then `MethodRef` with what it compares by: the runtime's `Lam.origin`).
+
 ### 4.3 Lambda types with a signature
 
 (`lambda member<T> name` & co. - a selector that picks a member of an object - are described in 8.13.)

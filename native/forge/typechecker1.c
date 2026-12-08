@@ -38,6 +38,7 @@
 #define TC_BlockTakeLocalCode "TC035"
 #define TC_StoredLocalCode "TC036"
 #define TC_NumberTextCode "TC037"
+#define TC_MethodRefCode "TC038"
 #define TC_ReadonlyWriteCode "E4052"
 
 static bool fcBufferMethodsHas(const char* name) {
@@ -81,6 +82,9 @@ typedef struct FcTC {
     FcList* bodyTypeParams;
     bool inLambda, inBoundLambda;
     bool lambdaToTarget;          /* the lambda InferLambda gets next goes to a typed target (InferExpected): its untyped parameters take their types from it */
+    FcExpr* methodRefFor;         /* the member expression InferExpected gives InferMember next, with the target type it goes to (a method reference, SPEC 4.2.2) */
+    const FcST* methodRefTarget;
+    bool inSelector;              /* the body of a selector lambda (`c => c.Twice`, SPEC 8.13): a method named there is no method reference */
     const FcST* thisType;
     const FcST* returnType;
     FcTypeRef* returnTypeRef;
@@ -601,12 +605,14 @@ static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, F
     if (signature == NULL) return stLambdaOf(TC_, 0, NULL, NULL);
     if (signature->isExpression) return FromName(t, "LambdaExpression", NULL);
     if (signature->isSelector) {
+        FcST* r;
         if (signature->paramTypeNames->count == 1) {
             ps = fcListNew(TC_);
             fcListAdd(TC_, ps, (void*)SignatureName(t, (const char*)signature->paramTypeNames->items[0], signature, map));
-            return stLambdaOf(TC_, 1, NULL, ps);
-        }
-        return stLambdaOf(TC_, -1, NULL, NULL);
+            r = stCopy(TC_, stLambdaOf(TC_, 1, NULL, ps));
+        } else r = stCopy(TC_, stLambdaOf(TC_, -1, NULL, NULL));
+        r->selector = true;
+        return r;
     }
     ps = fcListNew(TC_);
     for (i = 0; i < signature->paramTypeNames->count; i++) {

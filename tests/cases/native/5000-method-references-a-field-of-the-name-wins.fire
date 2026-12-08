@@ -1,0 +1,19 @@
+// `obj.name` where a field or property `name` exists reads the field - also when a method of that name exists in the class chain - and makes no method
+// reference (SPEC 4.2.2): the lambda in the field is the value.
+class Base {
+    public undefined Run() { print("the method Run") }
+    public string Label() { return "the method Label" }
+}
+class Job : Base {
+    public lambda Run = () => print("the lambda in the field Run")
+    public string lambda Label { get { return () => "the lambda of the property Label" } }
+}
+var job = new Job()
+var r = job.Run
+r()
+var l = job.Label
+print(l())
+job.Run()
+lambda direct = job.Run
+direct()
+//# name: method references: a field or property of the name wins
