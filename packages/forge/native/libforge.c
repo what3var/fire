@@ -51577,7 +51577,8 @@ static const char* nbToolchainStamp(FcCtx* c, const NbToolchain* t) {
     const char* file = "";
     struct stat st;
     if (nbFileExists(compiler) && lstat(compiler, &st) == 0) file = fcFmt(c, "%lld@%lld", (long long)st.st_size, nbTicks(&st));
-    return fcFmt(c, "sections|%s|%s|%s|%s|%s|%s|%s", nbKind(t), compiler, file, t->cstd ? t->cstd : "", t->optimization ? t->optimization : "",
+    /* (msvc "yl": its objects and libraries since /Yl- - before, the units of /Yu referred to the object of /Yc, which no program links: LNK2011) */
+    return fcFmt(c, "sections|%s%s|%s|%s|%s|%s|%s|%s", nbKind(t), streq0(nbKind(t), "msvc") ? " yl" : "", compiler, file, t->cstd ? t->cstd : "", t->optimization ? t->optimization : "",
         t->args ? fgJoin(c, t->args, " ") : "", t->includeDirs ? fgJoin(c, t->includeDirs, " ") : "");
 }
 /* The command that puts an object file into a static library: `ar rcs` next to the compiler, `tcc -ar`, `lib` of msvc. */
@@ -51896,8 +51897,7 @@ static void nbObjectKeyFor(FcCtx* c, const NbToolchain* t, const FgTarget* targe
     header = fbReadFile(nbCombine(c, dir, "fire_program.h"), &hn);
     if (nbIsDebugProgram(text, n) || (header && nbIsDebugProgram(header, hn))) { free(text); free(header); return; }
     fcShaInit(&h);
-    /* (msvc 2: the objects of /Yu without /Yl- referred to the object of /Yc, which no program links - LNK2011) */
-    nbHashStr(c, &h, streq0(nbKind(t), "msvc") ? "fire object cache 2" : "fire object cache 1");
+    nbHashStr(c, &h, "fire object cache 1");
     nbHashStr(c, &h, target->name);
     nbHashStr(c, &h, nbToolchainStamp(c, t));
     nbHashStr(c, &h, nbProgramStamp(c, cmd->exe));
