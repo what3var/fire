@@ -11,7 +11,7 @@ class Quick : Api.Device {
     public override int Speed() { return 3 }
 }
 any lib = undefined
-try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.message); terminate(3) }
+try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.Message); terminate(3) }
 var names = lib.Classes()
 var listed = ""
 foreach (var n in names) { listed = listed + " " + n }
@@ -19,7 +19,7 @@ print("classes" + listed + " " + lib.IsPlugin)
 Api.IDriver d = Reflect.New("Kit.MyDriver", [])
 print(d.Name())
 print(d.Run(21) + " " + d.Run(0))
-try { d.Run(-3) } catch (Api.DriverError e) { print("driver error " + e.message + " " + e.code) }
+try { d.Run(-3) } catch (Api.DriverError e) { print("driver error " + e.Message + " " + e.code) }
 print(d is of Api.IDriver)
 any again = Reflect.New("Kit.MyDriver", [])
 print(again.Name())
@@ -30,7 +30,7 @@ devices.Add(dev)
 foreach (var one in devices) { print(one.Describe() + " " + one.Speed() + " " + (one is of Api.Device)) }
 print(Reflect.Get(dev, "id") + " " + Reflect.Call(d, "Run", [5]) + " " + Type.Of(dev).Name)
 print("again " + Library.Load(Environment.Get("FIRE_TEST_PLUGIN")).Classes().Length)
-try { Reflect.New("Kit.Nope", []) } catch (ReflectionException e) { print("nope: " + e.message) }
+try { Reflect.New("Kit.Nope", []) } catch (ReflectionException e) { print("nope: " + e.Message) }
 // (Kit does not import reflection: its classes still carry their metadata - fields by name, Type.Of(x).Fields())
 any kitSettings = Reflect.New("Kit.Settings", [])
 Reflect.Set(kitSettings, "level", 7)
@@ -62,7 +62,7 @@ if (up != undefined) {
     print(c + " " + (c * 4apples) + " " + (c * 1m / 1s) + " " + (4apples * 1s) + " " + "3mm".ToFloat() + " " + "2ft".ToFloat() + " " + (1.0ft + 1.0m) + " " + (m * c))
 }
 any dupPlugin = Environment.Get("FIRE_TEST_DUP")
-if (dupPlugin != undefined) { try { Library.Load(dupPlugin) } catch (LibraryException e) { print("dup: " + e.message) } }
+if (dupPlugin != undefined) { try { Library.Load(dupPlugin) } catch (LibraryException e) { print("dup: " + e.Message) } }
 if (Environment.Get("FIRE_TEST_JSON") != undefined) {
     any st = Reflect.New("Kit.Settings", [])
     string text = Json.Serialize(st)

@@ -5,7 +5,7 @@ Audio.Output out = undefined
 try {
     out = new Audio.Output("default")
 } catch (Audio.AudioException e) {
-    print("no sound output (" + e.message + ") - using the simulated device")
+    print("no sound output (" + e.Message + ") - using the simulated device")
     out = new Audio.Output("sim")
 }
 var devices = Audio.Board.Devices()

@@ -29,13 +29,13 @@ namespace Lib {
         }
         static undefined Deliver(Pending p, Reply r) {
             if (p.Done == undefined) { return }
-            try { p.Done(r) } catch (Exception e) { print("threw " + e.message) }
+            try { p.Done(r) } catch (Exception e) { print("threw " + e.Message) }
         }
     }
     // the field of a class of the program, called by the library
     class Caller {
         public static undefined Ring(any x) {
-            try { x.Ping(3) } catch (Exception e) { print("threw " + e.message) }
+            try { x.Ping(3) } catch (Exception e) { print("threw " + e.Message) }
         }
     }
 }

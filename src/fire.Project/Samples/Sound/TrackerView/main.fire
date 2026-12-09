@@ -8,7 +8,7 @@ Tracker.Player player = undefined
 try {
     player = Tracker.Player.Open(song, "default")
 } catch (Audio.AudioException e) {
-    print("no sound output (" + e.message + ") - using the simulated device")
+    print("no sound output (" + e.Message + ") - using the simulated device")
     player = Tracker.Player.Open(song, "sim")
 }
 song.Loop = true
