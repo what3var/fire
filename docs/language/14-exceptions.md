@@ -308,6 +308,16 @@ code, but without the line `Fatal error:`. **The line `Fatal error:` on the erro
 a tool (spark, a test runner, a script) recognises a crash - neither alone. The environment variable `FIRE_NO_CRASH_HANDLER=1` leaves the faults to the system (for a debugger of C or a
 core dump). Details: docs/spec/STACKTRACE.md ("Die Wächter").
 
+**A program with a window** (`#noconsole`) has no console where the error output could be read. When it ends with an unhandled exception, an error
+of the runtime or a crash, the error output is written as always, and then a message shows what happened (the first line, e.g.
+`Unhandled exception of type 'DestroyedException': ...`) and asks whether to save the crash report. The report is the file
+`crash-2026-12-09_14-03-22.txt` - the program's name and path, the time, the build of Fire, then the same text as on the error output (with the stack
+trace) - in the program's folder if it can be written there, else in Documents, on the Desktop or in the temporary folder; the message (and the error
+output) says where. On Windows it is a message box; on Linux `zenity` or `kdialog` (when the error output is no terminal and there is a display - else
+the file is written and the error output says where); on macOS `osascript`. The environment variable `FIRE_CRASH_DIALOG` changes it: `0` - no message
+and no file (as a console program), `save` - the file without asking; `FIRE_CRASH_DIR` is the folder to try first. `forge test`, `forge conformance` and
+spark turn the message off for the programs they run. Details: docs/spec/STACKTRACE.md section 15.
+
 ## Exceptions and ownership
 
 When an exception leaves a block or a method, the objects of that scope are destroyed as usual (destructors run) before the exception is caught.

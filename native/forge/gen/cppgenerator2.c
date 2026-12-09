@@ -585,6 +585,15 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "static void fire_init(void) {\n");
     fcBufStr(&sb, SharedLibraryCheckCalls(g));   /* (linkage "shared": the libraries first) */
     if (!LibraryRole) fcBufStr(&sb, "    fire_guardInit();   // the stack limit, the memory reserve, the crash handler (docs/spec/STACKTRACE.md section 14)\n");
+    if (!LibraryRole && g->program->asmInfo && g->program->asmInfo->gui) {
+        /* a program with a window (#noconsole): its end by an unhandled exception or a crash shows a message and offers to save the report (section 15) */
+        const FcAsmInfo* ai = g->program->asmInfo;
+        const int* v = ai->productVersion;
+        const char* about = fcFmt(g->c, "native, target %s", g->target->name ? g->target->name : "?");
+        if (v[0] || v[1] || v[2] || v[3]) about = fcFmt(g->c, "%s, version %d.%d.%d.%d", about, v[0], v[1], v[2], v[3]);
+        fcBufFmt(&sb, "    fire_crashWindowed(%s, %s);   // a program with a window: the crash report as a message (docs/spec/STACKTRACE.md section 15)\n",
+            ai->productName && *ai->productName ? CString(g, ai->productName) : "NULL", CString(g, about));
+    }
     if (g->usesThreads) fcBufStr(&sb, "    fire_threadsInit();   // the locks of the threads, before anything else\n");
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");

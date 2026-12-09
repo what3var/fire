@@ -1,0 +1,5 @@
+class Store {
+    public static int Find(int items[], int at) { return items[at] }
+}
+print("before the end")
+print(Store.Find(new int[2], 5))

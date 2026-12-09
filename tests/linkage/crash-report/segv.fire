@@ -1,0 +1,12 @@
+#noconsole
+#extern "libc.so.6"
+extern int memset(int p, int c, int n)
+
+class Crash {
+    public static undefined Now(int at) {
+        print("before the crash")
+        memset(at, 0, 8)
+        print("not reached")
+    }
+}
+Crash.Now(16)

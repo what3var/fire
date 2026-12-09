@@ -759,6 +759,7 @@ namespace SparkApp {
             this.program = new Spark.Services.Job(exe, this.ArgumentsFor(this.nativeTarget))
             this.program.KeepOutput = false
             this.program.Variables["FIRE_STDOUT_LINES"] = "1"
+            this.program.Variables["FIRE_CRASH_DIALOG"] = "0"   // (spark reports the end of the program itself: no message of a program with a window, docs/spec/STACKTRACE.md section 15)
             // (the user's program: a console window of its own - on Windows with the pause at its end - or none for a program with a window)
             this.program.ConsoleProgram(Spark.Services.Tools.Subsystem(exe) == "gui", this.consoleWindows && !this.InPanelFor(this.nativeTarget), Environment.Platform,
                                         Spark.Services.Tools.Vm(this.bench.services.forgePath), IO.Path.GetFileNameWithoutExtension(exe))
