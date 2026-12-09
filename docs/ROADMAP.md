@@ -36,6 +36,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude und die Exceptions sind umgestellt, der Rest (~1 730 Member) folgt Paket für Paket |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
 
@@ -1265,3 +1266,17 @@ Offen:
   verworfen: `Find` mit den Arrays in Variablen - die drei Variablen bringen Besitzlisten und `leave` mit, bei Ketten der Länge 1 teurer
   (121 → 195 Mio.). Offen: dasselbe für Arrays aus Feldern von `self` und für Parameter (ihr Typ ist dem Generator oft unbekannt: ein Vergleich
   mit einem unbekannten Wert könnte einen Operator aufrufen).
+
+## 22. Öffentliche Member in PascalCase, paketweise
+
+**Entscheidung des Benutzers:** öffentliche Member (Felder, Properties, Methoden, Konstanten) werden in PascalCase geschrieben. Das ist eine Konvention
+für den Stil, ein „ungeschriebenes Gesetz“: der Compiler setzt sie nicht durch, es gibt keine Warnung. Umgestellt sind die Prelude
+(`Index`, `Length`, `ExpectedUnit`, `ActualUnit`, `StackFrame.Function/File/Line`) und die Exceptions (`Exception.Message`, das Feld `message`
+ist `protected`).
+
+Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 730 (Stand 9.12.2026), **paketweise** umbenennen - je Paket ein
+Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
+packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97), packages/ui.docking (85),
+tools/ember (69), packages/data (65), packages/http (50); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
+fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
+nennt die Änderung ausdrücklich.
