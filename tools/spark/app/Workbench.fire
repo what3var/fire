@@ -456,6 +456,10 @@ namespace SparkApp {
             if (!dark) { root.Dark = false }
             var material = Workbench.BackdropOf(this.backdropChoice)
             UI.SparkTheme.ApplyMaterial(root, dark, material)
+            // the open, save and message dialogs follow: the same material, light or dark and spark's colours
+            Dialogs.DialogWindow.DefaultBackdrop = material
+            Dialogs.DialogWindow.DarkMode = dark ? 1 : 0
+            Dialogs.DialogWindow.SparkLook = true
             if (this.dock != undefined) {
                 foreach (h in this.dock.hosts) {
                     UI.Docking.FloatHost hosted = h
@@ -919,7 +923,9 @@ namespace SparkApp {
             if (d == undefined || !d.doc.IsDirty) { return true }
             any r = this.answer
             if (r == undefined || r is of string) {
-                r = Dialogs.MessageBox.Show(I18n.Format("spark", "dialog.save.text", "file", d.doc.Title), I18n.Text("spark", "dialog.save.title"), Dialogs.MessageBoxButtons.YesNoCancel)
+                // (the message box over the main window, with the warning's symbol - UI.Root.ShowMessage)
+                var shown = this.UIRoot.ShowMessage(I18n.Format("spark", "dialog.save.text", "file", d.doc.Title), I18n.Text("spark", "dialog.save.title"), UI.MessageButtons.YesNoCancel, UI.MessageIcon.Warning)
+                r = shown == UI.MessageResult.Yes ? Dialogs.DialogResult.Yes : (shown == UI.MessageResult.No ? Dialogs.DialogResult.No : Dialogs.DialogResult.Cancel)
             }
             if (r == Dialogs.DialogResult.Cancel) { return false }
             if (r == Dialogs.DialogResult.Yes) { return this.SaveDocument(d, false) }

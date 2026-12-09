@@ -1,0 +1,51 @@
+namespace UI {
+    // ---- messages: one way for every program and library to ask the user something (docs/ui/dialogs.md, "Messages from anywhere") ----
+
+    // The buttons of a message (as Dialogs.MessageBoxButtons).
+    enum MessageButtons { OK, OKCancel, YesNo, YesNoCancel }
+    // The symbol of a message (as MessageBoxIcon of .NET): Automatic - a question for Yes/No, else information.
+    enum MessageIcon { Automatic, None, Information, Warning, Error, Question }
+    // The answer (as Dialogs.DialogResult): None only where nobody could be asked.
+    enum MessageResult { None, OK, Cancel, Yes, No }
+
+    // Shows messages: the message box of the library `dialogs` (Dialogs.MessageBox - centred over its owner, a symbol of its kind) when the program imports
+    // it, otherwise the text on the console and the answer that cancels. `ui` does not depend on `dialogs`: it finds the box by its name
+    // (Dialogs.MessageService, reflection). A program can put a handler of its own in front (Handler: the tests answer so, without a window).
+    class Messages {
+        // func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) => UI.MessageResult; undefined: the message box.
+        public static lambda<Window, string, string, UI.MessageButtons, UI.MessageIcon> Handler
+
+        // The symbol a message gets: Automatic becomes Question for Yes/No and YesNoCancel, Information for the others.
+        public static UI.MessageIcon IconFor(UI.MessageButtons buttons, UI.MessageIcon icon) {
+            if (icon != UI.MessageIcon.Automatic) { return icon }
+            if (buttons == UI.MessageButtons.YesNo || buttons == UI.MessageButtons.YesNoCancel) { return UI.MessageIcon.Question }
+            return UI.MessageIcon.Information
+        }
+
+        // The answer of a message nobody saw: what Escape gives (OK alone: OK, Yes/No: No, else Cancel).
+        public static UI.MessageResult CancelOf(UI.MessageButtons buttons) {
+            if (buttons == UI.MessageButtons.OK) { return UI.MessageResult.OK }
+            if (buttons == UI.MessageButtons.YesNo) { return UI.MessageResult.No }
+            return UI.MessageResult.Cancel
+        }
+
+        // Shows the message over `owner` (undefined: centred on the screen) and gives the answer.
+        public static UI.MessageResult Show(Window owner, string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) {
+            if (text == undefined) { text = "" }
+            if (caption == undefined) { caption = "" }
+            var kind = UI.Messages.IconFor(buttons, icon)
+            var handler = UI.Messages.Handler
+            if (handler != undefined) {
+                any given = handler(owner, text, caption, buttons, kind)
+                return given!UI.MessageResult
+            }
+            if (Type.Named("Dialogs.MessageService") != undefined) {
+                any service = Reflect.New("Dialogs.MessageService", [])
+                any answer = Reflect.Call(service, "Show", [owner, text, caption, buttons!int, kind!int])
+                return answer!int!UI.MessageResult
+            }
+            print((caption != "" ? caption + ": " : "") + text)
+            return UI.Messages.CancelOf(buttons)
+        }
+    }
+}

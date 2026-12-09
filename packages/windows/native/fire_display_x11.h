@@ -337,7 +337,8 @@ typedef struct FireDx11Atoms {
     FireXId wmProtocols, wmDelete, netWmName, netWmPid, utf8, clipboard, targets, incr, textPlainUtf8, textPlain, string, text, png, bmp, uriList, gnomeFiles, property,
         xdndAware, xdndEnter, xdndPosition, xdndStatus, xdndLeave, xdndDrop, xdndFinished, xdndSelection, xdndTypeList, xdndActionCopy, cm, kdeBlur, netSupported, atom, cardinal,
         motifHints, netWmState, netWmStateAbove, netWmMoveResize, netWorkArea, netCurrentDesktop,
-        netWmStateSkipTaskbar, netWmStateSkipPager, netWmIcon, netWmStateFullscreen, netWmStateMaxVert, netWmStateMaxHorz, netWmStateHidden, wmChangeState;
+        netWmStateSkipTaskbar, netWmStateSkipPager, netWmIcon, netWmStateFullscreen, netWmStateMaxVert, netWmStateMaxHorz, netWmStateHidden, wmChangeState,
+        netWmStateModal, netWmWindowType, netWmWindowTypeDialog, netWmWindowTypeNormal;
 } FireDx11Atoms;
 static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->wmProtocols = x->InternAtom(d, "WM_PROTOCOLS", 0);
@@ -383,6 +384,10 @@ static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->netWmStateMaxVert = x->InternAtom(d, "_NET_WM_STATE_MAXIMIZED_VERT", 0);
     a->netWmStateMaxHorz = x->InternAtom(d, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
     a->netWmStateHidden = x->InternAtom(d, "_NET_WM_STATE_HIDDEN", 0);
+    a->netWmStateModal = x->InternAtom(d, "_NET_WM_STATE_MODAL", 0);
+    a->netWmWindowType = x->InternAtom(d, "_NET_WM_WINDOW_TYPE", 0);
+    a->netWmWindowTypeDialog = x->InternAtom(d, "_NET_WM_WINDOW_TYPE_DIALOG", 0);
+    a->netWmWindowTypeNormal = x->InternAtom(d, "_NET_WM_WINDOW_TYPE_NORMAL", 0);
     a->wmChangeState = x->InternAtom(d, "WM_CHANGE_STATE", 0);
     a->atom = 4;       /* XA_ATOM */
     a->cardinal = 6;   /* XA_CARDINAL */
@@ -838,6 +843,8 @@ typedef struct FireDx11Window {
      * where the window was and its size before (without a window manager), a size the program asked for meanwhile (0: none) */
     int fullscreen, fsNoWm, fsX, fsY, fsW, fsH, fsSizeW, fsSizeH;
     int winState;                 /* from _NET_WM_STATE: 1 maximized (both ways), 2 hidden (minimized) - Window.IsMaximized */
+    FireXId owner;                /* Window.Owner: WM_TRANSIENT_FOR (0: none); ownerModal: _NET_WM_STATE_MODAL (Show(true)) */
+    int ownerModal;
     /* Maximize of a frameless window, over the whole monitor (FIRE_DX11_MAX_*): through the window manager's full screen (asked, given, being left) or moved
      * there by the window itself (GEOMETRY: maxX, maxY, maxW, maxH is where it was) */
     int maxFull, maxX, maxY, maxW, maxH;
@@ -1082,11 +1089,12 @@ static void fire_dx11_applyStyle(FireDx11Window* w, int mapped) {
     }
     x->ChangeProperty(w->d, w->win, w->a.motifHints, w->a.motifHints, 32, 0 /* PropModeReplace */, (const unsigned char*)hints, 5);
     if (!mapped) {
-        long states[4];
+        long states[5];
         int n = 0;
         if (w->style & FIRE_STYLE_TOPMOST) states[n++] = (long)w->a.netWmStateAbove;
         if (w->style & FIRE_STYLE_NOTASKBAR) { states[n++] = (long)w->a.netWmStateSkipTaskbar; states[n++] = (long)w->a.netWmStateSkipPager; }
         if (w->fullscreen && !w->fsNoWm) states[n++] = (long)w->a.netWmStateFullscreen;   /* (a window made anew in full screen) */
+        if (w->ownerModal && w->owner != 0) states[n++] = (long)w->a.netWmStateModal;
         if (n > 0) x->ChangeProperty(w->d, w->win, w->a.netWmState, w->a.atom, 32, 0, (const unsigned char*)states, n);
         else x->DeleteProperty(w->d, w->win, w->a.netWmState);
     } else {
@@ -1106,6 +1114,23 @@ static void fire_dx11_applyStyle(FireDx11Window* w, int mapped) {
         e.xclient.data.l[1] = (long)w->a.netWmStateSkipTaskbar;
         e.xclient.data.l[2] = (long)w->a.netWmStateSkipPager;
         x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000, &e);
+    }
+}
+
+/* Window.Owner on the X window: WM_TRANSIENT_FOR (ICCCM - the window manager keeps it above its owner, in its group, without an entry of its own in the task bar)
+ * and the type of a dialog (EWMH); without an owner both go. The modal state is part of _NET_WM_STATE (fire_dx11_applyStyle, fire_dx11_setOwner). */
+static void fire_dx11_applyOwner(FireDx11Window* w) {
+    FireXlib* x = w->x;
+    if (w->d == NULL || w->win == 0) return;
+    if (w->owner != 0) {
+        long owner = (long)w->owner;
+        long type[2];
+        type[0] = (long)w->a.netWmWindowTypeDialog; type[1] = (long)w->a.netWmWindowTypeNormal;
+        x->ChangeProperty(w->d, w->win, 68 /* XA_WM_TRANSIENT_FOR */, 33 /* XA_WINDOW */, 32, 0, (const unsigned char*)&owner, 1);
+        x->ChangeProperty(w->d, w->win, w->a.netWmWindowType, w->a.atom, 32, 0, (const unsigned char*)type, 2);
+    } else {
+        x->DeleteProperty(w->d, w->win, 68 /* XA_WM_TRANSIENT_FOR */);
+        x->DeleteProperty(w->d, w->win, w->a.netWmWindowType);
     }
 }
 
@@ -1211,6 +1236,7 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
             w->touch = x->XISelectEvents(w->d, w->win, &m, 1) == 0;
         }
     }
+    fire_dx11_applyOwner(w);
     fire_dx11_applyStyle(w, 0);
     fire_dx11_applyIcon(w);
     if (w->inputShape != NULL) fire_dx11_applyInputShape(w);
@@ -1293,6 +1319,30 @@ static void fire_dx11_setClass(FireDx11Window* w, const char* cls) {
 /* Window.WindowHandle: the Window (XID) of the X server; 0 before it is made. */
 static long long fire_dx11_handle(FireDx11Window* w) { return w->win != 0 ? (long long)w->win : 0; }
 
+/* Window.Owner: the XID of the owner (0: none) and whether the window is modal to it. Before the window is made: kept (it is made with them); afterwards the
+ * properties change and the modal state is asked of the window manager (_NET_WM_STATE add/remove). */
+static void fire_dx11_setOwner(FireDx11Window* w, long long owner, int modal) {
+    FireXlib* x = w->x;
+    int wasModal = w->ownerModal && w->owner != 0;
+    w->owner = (FireXId)owner;
+    w->ownerModal = owner != 0 && modal;
+    if (x == NULL || w->d == NULL || w->win == 0) return;
+    fire_dx11_applyOwner(w);
+    if (wasModal != w->ownerModal) {
+        FireXEv e;
+        memset(&e, 0, sizeof e);
+        e.xclient.type = FIRE_X_CLIENT_MESSAGE;
+        e.xclient.display = w->d;
+        e.xclient.window = w->win;
+        e.xclient.message_type = w->a.netWmState;
+        e.xclient.format = 32;
+        e.xclient.data.l[0] = w->ownerModal ? 1 : 0;   /* _NET_WM_STATE_ADD / REMOVE */
+        e.xclient.data.l[1] = (long)w->a.netWmStateModal;
+        e.xclient.data.l[3] = 1;
+        x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000, &e);
+    }
+    x->Flush(w->d);
+}
 static void fire_dx11_setTitle(FireDx11Window* w, const char* title) {
     size_t n = strlen(title ? title : "");
     char* copy = (char*)malloc(n + 1);

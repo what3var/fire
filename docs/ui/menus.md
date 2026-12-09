@@ -8,8 +8,8 @@
   <DockPanel Width="480" Height="260">
     <MenuBar Name="menu" DockPanel.Dock="Top">
       <Menu Header="File">
-        <MenuItem Header="New" Shortcut="Ctrl+N" OnClick="NewFile"/>
-        <MenuItem Header="Open..." Shortcut="Ctrl+O" OnClick="OpenFile"/>
+        <MenuItem Header="New" Icon="File" Shortcut="Ctrl+N" OnClick="NewFile"/>
+        <MenuItem Header="Open..." Icon="Folder" Shortcut="Ctrl+O" OnClick="OpenFile"/>
         <MenuItem Header="Recent">
           <MenuItem Header="notes.txt"/>
           <MenuItem Header="todo.md"/>
@@ -18,7 +18,7 @@
         <MenuItem Header="Word wrap" Checkable="true" IsChecked="true" OnClick="ToggleWrap"/>
         <MenuItem Header="Print" Enabled="false"/>
         <MenuSeparator/>
-        <MenuItem Header="Exit" OnClick="Quit"/>
+        <MenuItem Header="Exit" Icon="Close" OnClick="Quit"/>
       </Menu>
       <Menu Header="Edit">
         <MenuItem Header="Undo" Shortcut="Ctrl+Z"/>
@@ -65,6 +65,12 @@ window.Run()
 | `Shortcut="Ctrl+O"` | `item.Shortcut = "Ctrl+O"` | the short key: shown on the right, and the key runs the row of a `MenuBar` of the window (below) |
 | `Checkable`, `IsChecked` | the same | a check mark; a click toggles it before the action runs |
 | `Enabled="false"` | `item.Enabled = false` | greyed, cannot be chosen |
+| `Icon="Folder"` | `item.Icon = UI.Icons.Folder()` | a symbol in a column on the left (16 px, in the colour of the text): a name of `UI.Icons`, path data or `{Expr ...}` giving a `UI.Geometry` |
+
+**Symbols.** As soon as one row of a menu has an `Icon`, the menu gets a column for the symbols on its left (36 instead of 28 pixels); rows without
+one keep their text in line with the others. A checked row with a symbol shows the symbol framed in the accent instead of the check mark. Any
+`UI.Geometry` does: the shapes of `UI.Icons` (`UI.Icons.Folder()`, `UI.Icons.Home()`, ...), a glyph of the icon font (`UI.Icons.Glyph("FileCode")`,
+undefined where the font is missing) or one of an application (spark gives its menus the symbols of its tool bars: `SparkApp.Icons.Save()`).
 
 **Short keys.** A row of a menu bar with a `Shortcut` runs (as if chosen) when its key is pressed anywhere in the window: `Ctrl+S`, `Ctrl+Shift+N`,
 `Alt+F4`, `F5`, `Del`, `Ctrl++` (`UI.Shortcut.Matches(text, key, mod)`; Ctrl means Cmd on a Mac as well; letters, digits, F1-F12, Del, Ins, Home, End, PgUp,

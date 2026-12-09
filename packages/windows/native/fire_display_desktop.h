@@ -67,6 +67,7 @@
 #define FIRE_DISPLAY_CAN_START_DRAG 1
 #define FIRE_DISPLAY_CAPTION 1
 #define FIRE_DISPLAY_CLASS 1
+#define FIRE_DISPLAY_OWNER 1
 
 enum { FIRE_DD_NONE = 0, FIRE_DD_HEADLESS = 1, FIRE_DD_KIND_X11 = 2, FIRE_DD_KIND_WAYLAND = 3, FIRE_DD_KIND_WIN32 = 4, FIRE_DD_KIND_COCOA = 5, FIRE_DD_KIND_WEB = 6 };
 
@@ -354,6 +355,18 @@ static void fire_display_setClass(FireDisplayWindow* w, const char* cls) {
         FIRE_DD_IF_WL(case FIRE_DD_KIND_WAYLAND: fire_dwl_setClass(&w->u.wl, cls); return;)
         FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setClass(&w->u.w32, cls); return;)
         default: (void)cls; return;
+    }
+}
+/* Window.Owner: the window stays above the window with the handle `owner` (fire_display_handle of it; 0: none) - Windows: an owned window (GWLP_HWNDPARENT)
+ * and, `modal`, the owner disabled while it is open (clicking it brings this one forward and flashes it, as with the dialogs of Windows); X11: WM_TRANSIENT_FOR,
+ * _NET_WM_WINDOW_TYPE_DIALOG and, `modal`, _NET_WM_STATE_MODAL. Before the window opens it is kept and the window is made with it. Wayland (each window has a
+ * connection of its own: xdg_toplevel.set_parent cannot name a window of another one) and macOS keep nothing - the program's own blocking still holds. */
+static void fire_display_setOwner(FireDisplayWindow* w, long long owner, int modal) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_setOwner(&w->u.hl, owner, modal); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_setOwner(&w->u.x11, owner, modal); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_setOwner(&w->u.w32, owner, modal); return;)
+        default: (void)owner; (void)modal; return;
     }
 }
 /* Window.WindowHandle: the system's handle of the window - HWND, the XID of X11, the NSWindow, Wayland's wl_surface (opaque), headless its number; 0 before it

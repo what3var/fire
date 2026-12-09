@@ -195,6 +195,13 @@ namespace UI {
         // itself (outside the elements) switches it off - then every frame goes whole.
         bool PartialPresent = true
         Backdrop givenBackdrop = Backdrop.None
+        // the likeness of the material (BackdropEmulation): its picture in pixels and what it was made for
+        bool emulateBackdrop = false
+        Framebuffer emulated
+        Renderer emulatedRenderer
+        defined int emulatedKind = -1
+        defined int emulatedBack = -1
+        defined int emulatedAccent = -1
 
         // Glass and acrylic behind menus and popups. Starts with UI.Effects.Glass and the system (off where it switched transparency off, and on a board);
         // setting it overrides that. Off: their plain background.
@@ -221,6 +228,31 @@ namespace UI {
                 }
                 this.Invalidate()
             }
+        }
+
+        // Where the desktop draws no material although WindowBackdrop asks for Mica, Acrylic or Blur - Linux and the BSDs (except the blur of KWin), a
+        // desktop that only gives transparency, macOS for Mica, a root without a window - the root paints a likeness of it itself (true; false, the default:
+        // the background of the theme, as before): the background of the theme with soft fields of the accent and a hue next to it, blurred as the desktop
+        // behind a window would be - over Mica faint, over acrylic stronger and with its fine grain. It is opaque and painted once per size (kept as a
+        // picture), and everything that lies open on a material (BackdropShown, the bars of the theme) lies open on it. Where the desktop gives the material,
+        // that is shown; without transparency (Root.Transparency, the system's setting) neither. The dialogs of `dialogs` switch it on.
+        public bool BackdropEmulation {
+            get { return this.emulateBackdrop }
+            set {
+                this.emulateBackdrop = value
+                this.fullRedraw = true
+                this.Invalidate()
+            }
+        }
+
+        // Does the root paint the material itself now (BackdropEmulation, and the desktop gives none of the kind asked for)?
+        public bool BackdropEmulated() {
+            if (!this.emulateBackdrop || !this.theme.transparency) { return false }
+            var m = this.windowBackdrop
+            if (m != Backdrop.Mica && m != Backdrop.Acrylic && m != Backdrop.Blur) { return false }
+            if (this.window == undefined) { return true }
+            var given = this.window.Backdrop
+            return given != Backdrop.Mica && given != Backdrop.Acrylic && given != Backdrop.Blur
         }
 
         StartupPosition startupPosition = StartupPosition.Default
@@ -258,6 +290,7 @@ namespace UI {
         // Does the desktop draw a material behind the window now (the background of the interface is translucent)? A container that only fills the
         // background of the theme (a dock manager, the band of tabs) leaves it out then, so that the material shows.
         public bool BackdropShown() {
+            if (this.BackdropEmulated()) { return true }
             if (!this.BackdropWanted() || this.window == undefined) { return false }
             return this.window.Backdrop != Backdrop.None
         }
@@ -648,6 +681,10 @@ namespace UI {
                 this.renderer.AlphaBlending = was
                 return
             }
+            if (this.BackdropEmulated()) {
+                this.FillEmulated(x, y, w, h)
+                return
+            }
             var given = Backdrop.None
             if (this.BackdropWanted() && this.window != undefined) { given = this.window.Backdrop }
             if (given == Backdrop.None) {
@@ -663,6 +700,84 @@ namespace UI {
             this.renderer.AlphaBlending = false
             this.renderer.FillRect(x, y, w, h, new SolidBrush(color))
             this.renderer.AlphaBlending = blending
+        }
+
+        // The likeness of the material (BackdropEmulation) in the area: copied from its picture, which is made anew when the size, the material, the
+        // background of the theme or the accent changed.
+        undefined FillEmulated(defined int x, defined int y, defined int w, defined int h) {
+            var r = this.renderer
+            var fw = this.framebuffer.Width()
+            var fh = this.framebuffer.Height()
+            defined int back = UI.Theme.RgbOf(UI.Theme.ColorOf(this.theme.back, 0xF0F0F0))
+            defined int kind = this.windowBackdrop!int
+            if (this.emulated == undefined || this.emulated.Width() != fw || this.emulated.Height() != fh || kind != this.emulatedKind || back != this.emulatedBack || this.accent != this.emulatedAccent) {
+                this.MakeEmulated(fw, fh, back)
+                this.emulatedKind = kind
+                this.emulatedBack = back
+                this.emulatedAccent = this.accent
+            }
+            var px = r.Px(x)
+            var py = r.Px(y)
+            var pw = UI.M.Min(r.Px(x + w), fw) - px
+            var ph = UI.M.Min(r.Px(y + h), fh) - py
+            if (pw <= 0 || ph <= 0) { return }
+            var scale = r.scale
+            var blending = r.AlphaBlending
+            r.scale = 1.0
+            r.AlphaBlending = false
+            r.BlitRegion(this.emulated, px, py, pw, ph, px, py)
+            r.scale = scale
+            r.AlphaBlending = blending
+        }
+
+        // Paints the likeness (fw x fh pixels) on the background `back` (0xRRGGBB): fields of the accent (top left, a little in the middle) and of a hue
+        // next to it (bottom right) as large soft circles, blurred to a wash - Mica faint (it is dense, only tinted by the wallpaper), acrylic stronger and
+        // grained.
+        undefined MakeEmulated(defined int fw, defined int fh, defined int back) {
+            if (this.emulated == undefined || this.emulated.Width() != fw || this.emulated.Height() != fh) {
+                if (this.emulated != undefined) { delete this.emulated }
+                this.emulated = new Framebuffer(fw, fh)
+                this.emulated.TakeTo(this)
+                this.emulatedRenderer = new Renderer(this.emulated)
+                this.emulatedRenderer.TakeTo(this)
+            }
+            var rr = this.emulatedRenderer
+            rr.ResetClip()
+            rr.AlphaBlending = false
+            rr.ClearTo(UI.Theme.FromRgb(back))
+            bool acrylic = this.windowBackdrop != Backdrop.Mica
+            defined float strength = this.dark ? 0.16 : 0.11
+            if (acrylic) { strength = this.dark ? 0.32 : 0.24 }
+            defined int a = this.accent & 0xFFFFFF
+            // (the hue next to it: the channels of the accent turned once, halfway)
+            defined int turned = ((a & 255) << 16) | ((a >> 16) & 255) << 8 | ((a >> 8) & 255)
+            defined int second = UI.Theme.RgbOf(UI.Theme.Mix(a, turned, 0.5))
+            var big = UI.M.Max(fw, fh)
+            rr.FillCircle(fw * 15 / 100, fh * 5 / 100, big * 55 / 100, new SolidBrush(UI.Theme.Mix(back, a, strength)))
+            rr.FillCircle(fw * 95 / 100, fh * 100 / 100, big * 50 / 100, new SolidBrush(UI.Theme.Mix(back, second, strength * 0.8)))
+            rr.FillCircle(fw * 60 / 100, fh * 40 / 100, big * 22 / 100, new SolidBrush(UI.Theme.Mix(back, a, strength * 0.45)))
+            rr.Blur(0, 0, fw, fh, UI.M.Max(8, big / 5))
+            if (!acrylic) { return }
+            // the grain of acrylic: a tile of faint light and dark dots, laid over it
+            var tile = new Framebuffer(64, 64)
+            var tr = new Renderer(tile)
+            tr.AlphaBlending = false
+            tr.ClearTo(0x00FFFFFF)   // (clear; a plain 0 would be the palette index 0, opaque black)
+            defined int seed = 12345
+            defined int light = this.dark ? 0x0CFFFFFF : 0x12FFFFFF
+            defined int shade = this.dark ? 0x14000000 : 0x0A000000
+            for (var ty = 0; ty < 64; ty = ty + 1) {
+                for (var tx = 0; tx < 64; tx = tx + 1) {
+                    seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+                    defined int pick = (seed >> 16) & 7
+                    if (pick == 0) { tr.SetPixel(tx, ty, light) }
+                    else if (pick == 1) { tr.SetPixel(tx, ty, shade) }
+                }
+            }
+            rr.AlphaBlending = true
+            for (var y = 0; y < fh; y = y + 64) {
+                for (var x = 0; x < fw; x = x + 64) { rr.Blit(tile, x, y, 2) }
+            }
         }
 
         // ---- the style: boxes with the corners of the theme, the surfaces of floating elements ----
@@ -1032,6 +1147,12 @@ namespace UI {
         // points. `modal`: returns when the window is closed, the other windows of the manager take no input meanwhile.
         public undefined Show(bool modal = false) {
             if (this.window != undefined) { this.window.Show(modal) }
+        }
+
+        // A message box over this root's window (UI.Messages.Show: with `dialogs` imported its message box - centred over the window, a symbol of its kind,
+        // modal; without it the console); the answer. A markup window has it too (window.ShowMessage: the same on its UIRoot).
+        public UI.MessageResult ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) {
+            return UI.Messages.Show(this.window, text, caption, buttons, icon)
         }
 
         // ---- tooltips ----

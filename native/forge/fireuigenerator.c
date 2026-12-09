@@ -1109,6 +1109,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "// shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile");
         fmLine(g, "public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
         fmLine(g, "");
+        fmLine(g, "// a message box over the window (UI.Root.ShowMessage: with `dialogs` imported its message box, centred over the window, with a symbol of its kind); the answer");
+        fmLine(g, "public UI.MessageResult ShowMessage(string text, string caption = \"\", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) { return this.UIRoot.ShowMessage(text, caption, buttons, icon) }");
+        fmLine(g, "");
         fmLine(g, "// opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed");
         fmLine(g, "public undefined Open(any other) {");
         fmLine(g, "    any root = other");

@@ -7,7 +7,7 @@
   "file.typeLabel": "Type\u202f:",
   "column.name": "Nom",
   "column.size": "Taille",
-  "column.modified": "Modifié",
+  "column.modified": "Modifié le",
   "filter.all": "Tous les fichiers (*.*)",
   "place.home": "Dossier personnel",
   "place.desktop": "Bureau",
@@ -28,5 +28,15 @@
   "file.notFound": "Le fichier «\u202f{file}\u202f» n’existe pas.",
   "folder.notFound": "Le dossier «\u202f{folder}\u202f» n’existe pas.",
   "file.replace": "{file} existe déjà.\nVoulez-vous le remplacer\u202f?",
-  "file.replaceTitle": "Confirmer l’enregistrement"
+  "file.replaceTitle": "Confirmer l’enregistrement",
+  "file.back": "Précédent",
+  "file.forward": "Suivant",
+  "file.refresh": "Actualiser",
+  "file.search": "Rechercher dans {folder}",
+  "column.type": "Type",
+  "file.typeFolder": "Dossier de fichiers",
+  "file.typeFile": "Fichier",
+  "file.typeExt": "Fichier {ext}",
+  "file.empty": "Ce dossier est vide.",
+  "file.noMatch": "Aucun élément ne correspond à votre recherche."
 }

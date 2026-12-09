@@ -37,13 +37,40 @@ class Window {
     // thread of its own (Start): it shows the windows, and the program handles their events at its safe points (a loop, a Sleep, ... - and at its end it
     // waits until the windows are closed). `modal`: waits until this window is closed (or Close is called); meanwhile the other windows of the manager
     // take no input (they go on being shown) and the cycles run here - also when Show(true) is called from an event of another window.
+    // A modal window without an Owner gets the window whose event (or cycle) opened it as its owner: the desktop keeps it above that one (see Owner).
     public undefined Show(bool modal = false) {
+        if (modal && this.Owner == undefined) {
+            var opener = Window.Running
+            if (opener != undefined && opener != this && opener is alive && !opener.IsClosed) { this.Owner = opener }
+        }
+        this.TellOwner(modal)
         if (!this.placed) { this.Place() }
         if (this.Manager == undefined) { WindowManager.Default.Attach(this) }
         var manager = this.Manager
         if (!manager.IsRunning) { manager.Start() }
-        if (modal) { manager.RunModal(this) }
+        if (modal) {
+            try { manager.RunModal(this) }
+            finally {
+                // (a window that stays open - its loop ended by an exception: no longer modal, its owner takes input again)
+                if (!this.IsClosed) { this.TellOwner(false) }
+            }
+        }
     }
+
+    // The window whose events or onCycle run now on the manager's loop (undefined: none) - the owner of a modal window it opens.
+    static Window running
+    public static Window Running { get { return Window.running } }
+
+    // (Owner for the display: kept above it; `modal` - the owner takes no input meanwhile)
+    undefined TellOwner(bool modal) {
+        var o = this.Owner
+        defined int id = 0
+        if (o != undefined && o is alive && !o.IsClosed) { id = o.id }
+        if (id == 0 && !this.ownerTold) { return }
+        this.ownerTold = id != 0
+        __GRPHWinClass(this.id, 3, id + "," + (modal ? 1 : 0))
+    }
+    bool ownerTold = false
 
     // The start of a program with windows (like the main loop of an STA thread): shows the window on its manager (as Show) and - if nobody runs that
     // manager yet - runs it on this thread until its windows are closed (blocking). Does the manager already run (its thread, a Run further up, an
@@ -81,11 +108,14 @@ class Window {
         if (this.IsClosed) { return false }
         if (!this.placed) { this.Place() }
         any open = true
+        var outer = Window.running
+        Window.running = this
         try {
             open = __GRPHWinPump(this.id)
             var hook = Handler.Live(this.onCycle)
             if (hook != undefined) { hook() }
         } finally {
+            Window.running = outer
             __GRPHWinPresent(this.id)
             if (!open) { this.IsClosed = true }
         }
@@ -130,8 +160,11 @@ class Window {
         set { this.startupPosition = value }
     }
 
-    /// <summary>The window this one belongs to - the main window of a dialog: StartupPosition.ParentCenter centres on it (the window is only looked at,
-    /// it is not kept open or closed by this one).</summary>
+    /// <summary>The window this one belongs to - the main window of a dialog: StartupPosition.ParentCenter centres on it, and the desktop keeps this window
+    /// above it (Windows: an owned window; X11: WM_TRANSIENT_FOR). Shown modal (Show(true)), the owner also takes no input meanwhile - Windows disables it, so
+    /// that a click on it, the task bar or Alt+Tab bring the dialog forward and flash it; X11 says _NET_WM_STATE_MODAL. Show(true) takes the window whose
+    /// event opened it when no owner is set. Set it before the window is shown (the owner is only looked at, it is not kept open or closed by this one).
+    /// Wayland and macOS keep no owner (the program still blocks the owner's input).</summary>
     public Window Owner
 
     // ---- the window for the system (WindowHandle, WindowClass) ----

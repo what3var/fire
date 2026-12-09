@@ -849,7 +849,7 @@ class Renderer {
         __GRPHRndDrawShadow(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), this.Len(softness), color, this.Len(offsetY))
     }
     // Blurs what is drawn in the rounded rectangle by `radius` pixels (the cost does not grow with the radius)
-    undefined Blur(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int cornerRadius = 0) {
+    public undefined Blur(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int cornerRadius = 0) {
         this.Note("[\"u\"]")
         if (this.scale == 1.0) { __GRPHRndBlur(this.id, x, y, w, h, radius, cornerRadius); return }
         __GRPHRndBlur(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), this.Len(cornerRadius))

@@ -7,7 +7,7 @@
   "file.typeLabel": "Typ:",
   "column.name": "Name",
   "column.size": "Größe",
-  "column.modified": "Geändert",
+  "column.modified": "Änderungsdatum",
   "filter.all": "Alle Dateien (*.*)",
   "place.home": "Persönlicher Ordner",
   "place.desktop": "Schreibtisch",
@@ -28,5 +28,15 @@
   "file.notFound": "Die Datei „{file}“ gibt es nicht.",
   "folder.notFound": "Den Ordner „{folder}“ gibt es nicht.",
   "file.replace": "{file} gibt es schon.\nMöchten Sie die Datei ersetzen?",
-  "file.replaceTitle": "Speichern unter bestätigen"
+  "file.replaceTitle": "Speichern unter bestätigen",
+  "file.back": "Zurück",
+  "file.forward": "Vorwärts",
+  "file.refresh": "Aktualisieren",
+  "file.search": "{folder} durchsuchen",
+  "column.type": "Typ",
+  "file.typeFolder": "Dateiordner",
+  "file.typeFile": "Datei",
+  "file.typeExt": "{ext}-Datei",
+  "file.empty": "Dieser Ordner ist leer.",
+  "file.noMatch": "Keine Elemente entsprechen der Suche."
 }

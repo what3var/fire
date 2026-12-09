@@ -1,4 +1,5 @@
 // Screenshot of the open file dialog (docs/ui/dialogs.md) - hand-written: the dialog is modal, so a subclass saves the picture from the dialog's cycle and closes it.
+// Light, on Mica: where the desktop draws none (xvfb, headless) the dialog paints its likeness.
 #import "dialogs"
 #include "shot.fire"
 
@@ -8,7 +9,7 @@ class ShotDialog : Dialogs.OpenFileDialog {
         base.Build()
         this.dialog.root.onTick = func () on this => {
             this.cycles++
-            if (this.cycles == 8) {
+            if (this.cycles == 12) {
                 Shot.SaveFramebuffer(this.dialog.root.framebuffer, "dialog-open.png")
                 this.dialog.Close(Dialogs.DialogResult.Cancel)
             }
@@ -16,8 +17,10 @@ class ShotDialog : Dialogs.OpenFileDialog {
     }
 }
 
+Dialogs.DialogWindow.DarkMode = 0
 var d = new ShotDialog()
 d.Title = "Open a page"
 d.Filter = "Markdown|*.md|All files|*.*"
 d.InitialDirectory = IO.Path.GetFullPath("../ui")
+d.FileName = IO.Path.Combine(d.InitialDirectory, "dialogs.md")
 d.ShowDialog()

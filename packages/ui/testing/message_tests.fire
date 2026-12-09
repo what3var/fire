@@ -1,0 +1,80 @@
+// Messages from anywhere (UI.Messages, UI.Root.ShowMessage, a markup window's ShowMessage) and the owner of a modal window (Window.Owner, Window.Running):
+// without `dialogs` the console answers; a handler of the program comes first; Show(true) takes the window whose cycle opened it as its owner.
+#import "testing"
+
+class MessageTests {
+    public List said
+    public Window seenOwner
+    public Window seenRunning
+    public bool opened = false
+    public Window first
+    public Window second
+
+    [Test]
+    undefined SymbolsAndAnswersByTheButtons() {
+        Testing.Assert.IsTrue(UI.Messages.IconFor(UI.MessageButtons.YesNo, UI.MessageIcon.Automatic) == UI.MessageIcon.Question)
+        Testing.Assert.IsTrue(UI.Messages.IconFor(UI.MessageButtons.YesNoCancel, UI.MessageIcon.Automatic) == UI.MessageIcon.Question)
+        Testing.Assert.IsTrue(UI.Messages.IconFor(UI.MessageButtons.OK, UI.MessageIcon.Automatic) == UI.MessageIcon.Information)
+        Testing.Assert.IsTrue(UI.Messages.IconFor(UI.MessageButtons.OKCancel, UI.MessageIcon.Error) == UI.MessageIcon.Error)
+        Testing.Assert.IsTrue(UI.Messages.CancelOf(UI.MessageButtons.OK) == UI.MessageResult.OK)
+        Testing.Assert.IsTrue(UI.Messages.CancelOf(UI.MessageButtons.YesNo) == UI.MessageResult.No)
+        Testing.Assert.IsTrue(UI.Messages.CancelOf(UI.MessageButtons.YesNoCancel) == UI.MessageResult.Cancel)
+    }
+
+    // (the tests of ui do not import dialogs: the message goes to the console, the answer is the one that cancels)
+    [Test]
+    undefined WithoutDialogsTheConsole() {
+        UI.Messages.Handler = undefined
+        var answer = UI.Messages.Show(undefined, "Nothing to see", "Test", UI.MessageButtons.YesNo)
+        Testing.Assert.IsTrue(answer == UI.MessageResult.No)
+    }
+
+    [Test]
+    undefined TheRootPassesItsWindow() {
+        this.said = new List()
+        UI.Messages.Handler = func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) on this => {
+            this.seenOwner = owner
+            this.said.Add(caption + "|" + text + "|" + (icon!int))
+            return UI.MessageResult.Yes
+        }
+        try {
+            var fb = new Framebuffer(200, 100)
+            var w = new Window(fb, "main")
+            var root = new UI.Root(fb, w, false)
+            var answer = root.ShowMessage("Save the changes?", "Editor", UI.MessageButtons.YesNoCancel)
+            Testing.Assert.IsTrue(answer == UI.MessageResult.Yes)
+            Testing.Assert.IsTrue(this.seenOwner == w)
+            // (Automatic became Question: the number of UI.MessageIcon.Question)
+            Testing.Assert.AreEqual("Editor|Save the changes?|" + (UI.MessageIcon.Question!int), this.said[0])
+            root.ShowMessage("Disk full", "Copy", UI.MessageButtons.OK, UI.MessageIcon.Error)
+            Testing.Assert.AreEqual("Copy|Disk full|" + (UI.MessageIcon.Error!int), this.said[1])
+        } finally {
+            UI.Messages.Handler = undefined
+        }
+    }
+
+    // A modal window opened from the cycle of another one belongs to it: Show(true) sets Owner (the display keeps it above that window - Windows: owned
+    // and the owner disabled, X11: WM_TRANSIENT_FOR and _NET_WM_STATE_MODAL).
+    [Test]
+    undefined ModalWindowsBelongToTheirOpener() {
+        this.first = new Window(new Framebuffer(120, 80), "first")
+        this.second = new Window(new Framebuffer(60, 40), "second")
+        this.second.onCycle = func () on this => {
+            this.seenOwner = this.second.Owner
+            this.seenRunning = Window.Running
+            this.second.Close()
+        }
+        this.first.onCycle = func () on this => {
+            if (this.opened) { return }
+            this.opened = true
+            this.second.Show(true)
+            this.first.Close()
+        }
+        Testing.Assert.IsTrue(Window.Running == undefined)
+        this.first.Run()
+        Testing.Assert.IsTrue(this.opened)
+        Testing.Assert.IsTrue(this.seenOwner == this.first)
+        Testing.Assert.IsTrue(this.seenRunning == this.second)
+        Testing.Assert.IsTrue(Window.Running == undefined)
+    }
+}

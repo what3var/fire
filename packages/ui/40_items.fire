@@ -151,6 +151,8 @@ namespace UI {
         defined int hotIndex = -1
         public lambda OnSelect
         public lambda OnActivate
+        // The frame while the list has the keyboard (undefined: the theme's borderFocus; a transparent pen: none - a list that marks its rows itself)
+        public Pen FocusPen
         bool changed = false
         public bool activated = false
         // the built row elements of the template (by index)
@@ -476,7 +478,7 @@ namespace UI {
             if (this.scroller.Needed()) { this.scroller.Draw(root, ax + this.actualWidth - 1 - this.scroller.size, top, this.viewH) }
             var border = theme.border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = theme.borderFocus }
+            if (this.Focused) { border = this.FocusPen != undefined ? this.FocusPen : theme.borderFocus }
             root.Frame(ax, ay, this.actualWidth, this.actualHeight, border)
         }
 

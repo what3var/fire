@@ -2,7 +2,7 @@
   <StackPanel Width="200" Height="120">
     <Button Name="save" Text="Save" ToolTip="Saves the file" OnClick="Save">
       <ContextMenu>
-        <MenuItem Header="Save as..." OnClick="SaveAs"/>
+        <MenuItem Header="Save as..." Icon="{Expr UI.Icons.Folder()}" OnClick="SaveAs"/>
         <MenuSeparator/>
         <MenuItem Header="More">
           <MenuItem Header="Deep" OnClick="Deep"/>
