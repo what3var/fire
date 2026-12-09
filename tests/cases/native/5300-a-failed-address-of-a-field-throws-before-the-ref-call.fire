@@ -37,7 +37,7 @@ try {
     it.SetValue()
     print("no exception")
 } catch (DestroyedException e) {
-    print("caught " + e.message)
+    print("caught " + e.Message)
 }
 g.item = new Item()
 g.item.Count = 1
@@ -49,13 +49,13 @@ try {
     other.Bump()
     print("no exception")
 } catch (DestroyedException e) {
-    print("caught " + e.message)
+    print("caught " + e.Message)
 }
 try {
     Util.Add10(5)
     print("no exception")
 } catch (ArgumentException e) {
-    print("caught " + e.message)
+    print("caught " + e.Message)
 }
 int n = 1
 Util.Add10(n)
