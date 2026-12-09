@@ -303,4 +303,55 @@ class ExtTests {
         Testing.Assert.AreEqual(0xFF3F48CC, rd.GetPixel(1, 1) & 0xFFFFFFFF)
         Testing.Assert.AreEqual(0xFF22B14C, rd.GetPixel(2, 0) & 0xFFFFFFFF)
     }
+
+    // The symbols of a toolbar: every tool that names one has it in spark's icon font (Assets/spark-icons.ttf) - none falls back to drawn lines
+    // or to its text.
+    static undefined AllGlyphs(Spark.Toolbar bar, string what) {
+        Testing.Assert.IsTrue(bar != undefined, what)
+        var n = 0
+        foreach (item in bar.Items) {
+            Spark.ToolItem t = item
+            if (t.Kind == Spark.ToolKind.Separator || t.Icon == "") { continue }
+            Testing.Assert.IsTrue(SparkApp.Icons.Glyph(t.Icon) != undefined, what + ": " + t.Id + " " + t.Icon)
+            n = n + 1
+        }
+        Testing.Assert.IsTrue(n > 0, what)
+    }
+
+    [Test "the symbols of the tools: the commands of the editors (a script, markdown, a circuit, blocks, a mesh, a data model, markup) and of spark's panels are the Material Design Icons of spark's font (as the C# spark has them), not drawn lines; path data still draws for an extension of someone else, an unknown name shows the text"]
+    undefined ToolSymbols() {
+        var w = Ext.Window("symbols")
+        var dir = F4Blocks.Folder("symbols")
+        var files = new List<string>()
+        files.Add(SparkShots.Sample("symbols.fire", "print(1)\n"))
+        files.Add(SparkShots.Sample("symbols.md", "# Symbols\n"))
+        files.Add(SparkShots.Sample("symbols.biscuit", F4Circuit.Rc()))
+        files.Add(SparkShots.Sample("symbols.fdata", F4Data.Shop()))
+        files.Add(SparkShots.Sample("symbols.fxml", F4.Demo()))
+        foreach (name in ["figure.fblocks", "house.fmesh"]) {
+            var path = IO.Path.Combine(dir, name)
+            IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample(name)))
+            files.Add(path)
+        }
+        foreach (f in files) {
+            Testing.Assert.IsTrue(w.OpenPath(f), f)
+            ExtTests.AllGlyphs(w.ActiveDocument.editor.Tools(), f + " (" + w.ActiveDocument.extension + ")")
+        }
+        foreach (owner in ["errors", "tests", "exceptions", "watch", "breakpoints", "build", "extensions"]) { ExtTests.AllGlyphs(w.ToolsOf(owner), owner) }
+        // (the plugins: hex and image)
+        foreach (name in ["Find", "GoTo", "ActualSize"]) { Testing.Assert.IsTrue(SparkApp.Icons.Glyph(name) != undefined, name) }
+        // the circuit's Run shows what a click does: Pause while it runs
+        SparkCircuit.CircuitEditor c = F4Circuit.Open(w, files[2])
+        c.SetRunning(true)
+        Testing.Assert.AreEqual("Pause", c.Tools().Find("circuit.run").Icon)
+        c.SetRunning(false)
+        Testing.Assert.AreEqual("Play", c.Tools().Find("circuit.run").Icon)
+        Testing.Assert.AreEqual("PlaySpeed", c.Tools().Find("circuit.speed").Icon)
+        // path data of an extension (an arc as well), a name spark does not know
+        var drawn = SparkApp.Icons.Named("M 2 8 A 6 6 0 0 1 14 8 L 14 14")
+        Testing.Assert.IsTrue(drawn != undefined && drawn.glyph == undefined && drawn.figures.Count == 1)
+        Testing.Assert.IsTrue(drawn.figures[0].Count() > 5)
+        Testing.Assert.IsTrue(SparkApp.Icons.Named("NoSuchSymbol") == undefined)
+        Testing.Assert.IsTrue(SparkApp.Icons.Named("") == undefined)
+    }
 }

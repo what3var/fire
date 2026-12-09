@@ -17,7 +17,7 @@ namespace UI {
     }
 
     // A shape made of polylines: MoveTo/LineTo/QuadTo/CubicTo/Close as with a path (curves are broken into segments), AddEllipse/AddArc/AddRect, or
-    // `Geometry.Parse("M 10 10 L 50 10 L 50 40 Z")` with the notation of SVG paths (M L H V C Q Z, lower case = relative; numbers are integers, decimal places are dropped).
+    // `Geometry.Parse("M 10 10 L 50 10 L 50 40 Z")` with the notation of SVG paths (M L H V C Q A Z, lower case = relative; numbers are integers, decimal places are dropped).
     class Geometry {
         public List figures
         // the current point (start of the next segment) and the start of the current figure
@@ -178,7 +178,7 @@ namespace UI {
             return h
         }
 
-        // Reads path data (commands M L H V C Q Z, lower case relative to the current point).
+        // Reads path data (commands M L H V C Q A Z, lower case relative to the current point; the numbers of a command it does not know are skipped).
         public static UI.Geometry Parse(string data) {
             var g = new Geometry()
             var pos = 0
@@ -194,6 +194,7 @@ namespace UI {
                 var isLetter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
                 if (isLetter) {
                     command = c
+                    args.Clear()
                     pos = pos + 1
                     if (c == 90 || c == 122) { g.Close() }
                     continue
@@ -236,7 +237,9 @@ namespace UI {
             if (c == 72 || c == 86) { return 1 }
             if (c == 81) { return 4 }
             if (c == 67) { return 6 }
-            return 0
+            if (c == 65) { return 7 }
+            // a command this reader does not know: its numbers are taken one by one and dropped
+            return 1
         }
 
         undefined Apply(defined int command, any args) {
@@ -255,6 +258,45 @@ namespace UI {
             else if (c == 86) { this.LineTo(this.cx, oy + args[0]) }
             else if (c == 81) { this.QuadTo(ox + args[0], oy + args[1], ox + args[2], oy + args[3]) }
             else if (c == 67) { this.CubicTo(ox + args[0], oy + args[1], ox + args[2], oy + args[3], ox + args[4], oy + args[5]) }
+            else if (c == 65) { this.ArcTo(args[0], args[1], args[3] != 0, args[4] != 0, ox + args[5], oy + args[6]) }
+        }
+
+        // An arc of an ellipse (the radii rx, ry; its axes those of the grid) from the current point to (x, y), as SVG's A: `large` the longer of the two
+        // arcs, `sweep` clockwise (y grows downwards). Radii too small to reach are enlarged; a radius 0 is a line.
+        undefined ArcTo(defined int radiusX, defined int radiusY, bool large, bool sweep, defined int x, defined int y) {
+            defined float x1 = this.cx
+            defined float y1 = this.cy
+            defined float rx = UI.M.Abs(radiusX)
+            defined float ry = UI.M.Abs(radiusY)
+            if (rx < 0.5 || ry < 0.5 || (this.cx == x && this.cy == y)) {
+                this.LineTo(x, y)
+                return
+            }
+            defined float dx = (x1 - x) / 2.0
+            defined float dy = (y1 - y) / 2.0
+            defined float l = dx * dx / (rx * rx) + dy * dy / (ry * ry)
+            if (l > 1.0) {
+                rx = rx * Math.Sqrt(l)
+                ry = ry * Math.Sqrt(l)
+            }
+            defined float num = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx
+            defined float den = rx * rx * dy * dy + ry * ry * dx * dx
+            defined float coef = 0.0
+            if (den > 0.0 && num > 0.0) { coef = Math.Sqrt(num / den) }
+            if (large == sweep) { coef = -coef }
+            defined float mx = coef * rx * dy / ry + (x1 + x) / 2.0
+            defined float my = -coef * ry * dx / rx + (y1 + y) / 2.0
+            defined float a1 = Math.Atan2((y1 - my) / ry, (x1 - mx) / rx)
+            defined float a2 = Math.Atan2((y - my) / ry, (x - mx) / rx)
+            defined float delta = a2 - a1
+            if (sweep && delta < 0.0) { delta = delta + 2.0 * Math.PI }
+            if (!sweep && delta > 0.0) { delta = delta - 2.0 * Math.PI }
+            var steps = UI.M.Max(2, (Math.Abs(delta) * this.segments / Math.PI)!int)
+            for (var i = 1; i < steps; i = i + 1) {
+                defined float t = a1 + delta * i / steps
+                this.LineTo(Math.Round(mx + rx * Math.Cos(t))!int, Math.Round(my + ry * Math.Sin(t))!int)
+            }
+            this.LineTo(x, y)
         }
     }
 

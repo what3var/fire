@@ -118,7 +118,9 @@ its tools as data and spark places them:
 steps of the debugger; ids in `Spark.CommandIds`: `Start`, `Restart`, `Stop`, `StepOver`, `StepInto`, `StepOut`, `Breakpoint`, `Continue`,
 `Build`, `Find`, `Save` - all public since F2), `AddSelector(id, toolTip, choices, selected, onSelect)` (`"Debug|Release"` or a list), `AddSeparator`,
 `Find(id)`, `SetEnabled`, `SetChecked`, `Commands()`, `Selectors()`, and `Version` - call `Changed()` after changing an item; spark shows it anew in its
-next cycle. A `ToolItem` has `Kind`, `Id`, `Text`, `ToolTip`, `Icon` (a name - `Save`, `Play`, `Folder`, ... - or path data), `IconColor` (Start is
+next cycle. A `ToolItem` has `Kind`, `Id`, `Text`, `ToolTip`, `Icon` (the name of one of spark's symbols - the Material Design Icons of
+`tools/spark/app/Assets/spark-icons.ttf`, `SparkApp.Icons.Order`: `Save`, `Play`, `Folder`, `FlipHorizontal`, `Fit`, `Export`, ... -, or path data
+with M L H V C Q A Z on a box of 16 x 16; a name spark does not know shows the text; a selector's symbol stands before its value), `IconColor` (Start is
 green), `ShowText`, `Enabled`, `Checkable`/`IsChecked`, `Priority`, `OnRun` or `Command`, and for a selector `Choices`, `Selected`, `OnSelect(index)`.
 
 ### The Properties panel

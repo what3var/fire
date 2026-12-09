@@ -31,7 +31,9 @@
       <!-- the pill: the selectors of the document (Debug, VM; the speed of a circuit, the zoom of an image) and the file name -->
       <Border Name="pill" CornerRadius="15" Thickness="1" Height="30" Margin="40,5,40,5" Padding="10,0,14,0" VerticalAlign="Center">
         <StackPanel Name="pillContent" Orientation="Horizontal" Spacing="4" VerticalAlign="Center">
-          <Path Data="M 0 3 L 14 3 M 0 11 L 14 11 M 3 0 L 3 6 M 10 8 L 10 14" Stroke="#A094A8,2" Width="14" Height="14" Margin="0,0,4,0" VerticalAlign="Center"/>
+          <!-- the symbol of the selectors: mdiTuneVariant of spark's icons (pillSymbol, its text set from the code), the lines without the font -->
+          <Label Name="pillSymbol" Margin="0,0,4,0" VerticalAlign="Center" Visible="false"/>
+          <Path Name="pillLines" Data="M 0 3 L 14 3 M 0 11 L 14 11 M 3 0 L 3 6 M 10 8 L 10 14" Stroke="#A094A8,2" Width="14" Height="14" Margin="0,0,4,0" VerticalAlign="Center"/>
           <StackPanel Name="pillSelectors" Orientation="Horizontal" Spacing="2" VerticalAlign="Center"/>
           <Label Name="titleFile" Text="spark" Margin="8,0,0,0" VerticalAlign="Center"/>
         </StackPanel>

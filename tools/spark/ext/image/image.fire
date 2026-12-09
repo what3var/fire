@@ -33,7 +33,7 @@ namespace SparkImage {
             this.canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("image.zoom", SparkImage.ImageViewer.T("tool.zoom"), SparkImage.ImageViewer.T("zoom.fit") + "|25 %|50 %|100 %|200 %|400 %|800 %", 0, func (int i) on this => { this.SetZoom(SparkImage.ImageViewer.Zooms()[i]) })
-            this.tools.AddCommand("image.actual", SparkImage.ImageViewer.T("tool.actual"), "M 2 2 L 14 2 L 14 14 L 2 14 Z M 6 6 L 10 6 L 10 10 L 6 10 Z", SparkImage.ImageViewer.T("tool.actual.tip"), func () on this => { this.SetZoom(100) })
+            this.tools.AddCommand("image.actual", SparkImage.ImageViewer.T("tool.actual"), "ActualSize", SparkImage.ImageViewer.T("tool.actual.tip"), func () on this => { this.SetZoom(100) })
         }
 
         undefined Load(byte data[]) {

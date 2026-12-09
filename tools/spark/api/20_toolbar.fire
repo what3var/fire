@@ -13,7 +13,8 @@ namespace Spark {
         public string Text = ""
         // the hint when the pointer rests on it ("Start (F5)"); the key is part of the text
         public string ToolTip = ""
-        // a symbol of UI.Icons by name ("Forward", "Folder"), or path data ("M 0 0 L 8 4 L 0 8 Z")
+        // a symbol of spark by name (SparkApp.Icons: the Material Design Icons of spark's icon font - "Forward", "Folder", "FlipHorizontal"), or path
+        // data ("M 0 0 L 8 4 L 0 8 Z"); a name spark does not know shows the text. A selector's symbol stands before its value.
         public string Icon = ""
         // a colour for the icon (0xRRGGBB; -1: the text colour) - Start is green
         public defined int IconColor = -1

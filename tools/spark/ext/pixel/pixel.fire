@@ -89,7 +89,7 @@ namespace SparkPixel {
             foreach (c in SparkPixel.PixelEditor.Palette()) { names.Add(SparkPixel.PixelEditor.Hex(c)) }
             this.tools.AddSelector("pixel.color", SparkPixel.PixelEditor.T("tool.color"), names, 0, func (int i) on this => { this.color = SparkPixel.PixelEditor.Palette()[i] })
             this.tools.AddSelector("pixel.zoom", SparkPixel.PixelEditor.T("tool.zoom"), "1×|2×|4×|8×|16×|32×", UI.M.Max(0, SparkPixel.PixelEditor.Zooms().IndexOf(this.zoom)), func (int i) on this => { this.SetZoom(SparkPixel.PixelEditor.Zooms()[i]) })
-            var g = this.tools.AddCommand("pixel.grid", SparkPixel.PixelEditor.T("tool.grid"), "M 0 5 L 16 5 M 0 11 L 16 11 M 5 0 L 5 16 M 11 0 L 11 16", SparkPixel.PixelEditor.T("tool.grid.tip"), func () on this => { this.ToggleGrid() })
+            var g = this.tools.AddCommand("pixel.grid", SparkPixel.PixelEditor.T("tool.grid"), "Grid", SparkPixel.PixelEditor.T("tool.grid.tip"), func () on this => { this.ToggleGrid() })
             g.Checkable = true
             g.IsChecked = this.grid
         }

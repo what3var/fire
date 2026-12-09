@@ -108,9 +108,9 @@ namespace SparkMarkdown {
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("markdown.mode", SparkMarkdown.MarkdownEditor.T("tool.mode"), SparkMarkdown.MarkdownEditor.T("mode.edit") + "|" + SparkMarkdown.MarkdownEditor.T("mode.split") + "|" + SparkMarkdown.MarkdownEditor.T("mode.preview"), m, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSeparator()
-            this.tools.AddCommand("markdown.back", SparkMarkdown.MarkdownEditor.T("tool.back"), "M 10 2 L 4 8 L 10 14", SparkMarkdown.MarkdownEditor.T("tool.back.tip"), func () on this => { this.Back() })
-            this.tools.AddCommand("markdown.forward", SparkMarkdown.MarkdownEditor.T("tool.forward"), "M 6 2 L 12 8 L 6 14", SparkMarkdown.MarkdownEditor.T("tool.forward.tip"), func () on this => { this.Forward() })
-            this.tools.AddCommand("markdown.help", SparkMarkdown.MarkdownEditor.T("tool.help"), "M 5 5 L 6 2 L 10 2 L 11 5 L 8 8 L 8 10 M 8 13 L 8 14", SparkMarkdown.MarkdownEditor.T("tool.help.tip"), func () on this => { new SparkMarkdown.HelpCommand().Run(this.host) })
+            this.tools.AddCommand("markdown.back", SparkMarkdown.MarkdownEditor.T("tool.back"), "Back", SparkMarkdown.MarkdownEditor.T("tool.back.tip"), func () on this => { this.Back() })
+            this.tools.AddCommand("markdown.forward", SparkMarkdown.MarkdownEditor.T("tool.forward"), "Forward", SparkMarkdown.MarkdownEditor.T("tool.forward.tip"), func () on this => { this.Forward() })
+            this.tools.AddCommand("markdown.help", SparkMarkdown.MarkdownEditor.T("tool.help"), "Help", SparkMarkdown.MarkdownEditor.T("tool.help.tip"), func () on this => { new SparkMarkdown.HelpCommand().Run(this.host) })
             this.SetMode(m)
         }
 

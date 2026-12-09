@@ -520,11 +520,11 @@ namespace SparkMarkup {
             this.tools.AddSelector("markup.mode", SparkMarkup.MarkupEditor.T("tool.mode"), SparkMarkup.MarkupEditor.T("mode.text") + "|" + SparkMarkup.MarkupEditor.T("mode.split") + "|" + SparkMarkup.MarkupEditor.T("mode.design"), m, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSelector("markup.insert", SparkMarkup.MarkupEditor.T("tool.insert"), SparkMarkup.MarkupEditor.SnippetTitles(), 0, func (int i) on this => { this.InsertSnippet(i) })
             this.tools.AddSeparator()
-            var fits = this.tools.AddCommand("markup.fit", SparkMarkup.MarkupEditor.T("tool.fit"), "M 2 6 L 2 2 L 6 2 M 10 2 L 14 2 L 14 6 M 14 10 L 14 14 L 10 14 M 6 14 L 2 14 L 2 10", SparkMarkup.MarkupEditor.T("tool.fit.tip"), func () on this => { this.SetFit(!this.fit) })
+            var fits = this.tools.AddCommand("markup.fit", SparkMarkup.MarkupEditor.T("tool.fit"), "Fit", SparkMarkup.MarkupEditor.T("tool.fit.tip"), func () on this => { this.SetFit(!this.fit) })
             fits.Checkable = true
             fits.IsChecked = this.fit
-            this.tools.AddCommand("markup.refresh", SparkMarkup.MarkupEditor.T("tool.refresh"), "M 13 8 A 5 5 0 1 1 11 4 M 11 1 L 11 4 L 14 4", SparkMarkup.MarkupEditor.T("tool.refresh.tip"), func () on this => { this.Refresh() })
-            this.tools.AddCommand("markup.script", SparkMarkup.MarkupEditor.T("tool.script"), "M 5 3 L 1 8 L 5 13 M 11 3 L 15 8 L 11 13", SparkMarkup.MarkupEditor.T("tool.script.tip"), func () on this => { this.ShowScript() })
+            this.tools.AddCommand("markup.refresh", SparkMarkup.MarkupEditor.T("tool.refresh"), "Refresh", SparkMarkup.MarkupEditor.T("tool.refresh.tip"), func () on this => { this.Refresh() })
+            this.tools.AddCommand("markup.script", SparkMarkup.MarkupEditor.T("tool.script"), "Code", SparkMarkup.MarkupEditor.T("tool.script.tip"), func () on this => { this.ShowScript() })
             this.SetMode(m)
             this.Refresh()
         }

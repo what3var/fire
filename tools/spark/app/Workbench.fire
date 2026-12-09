@@ -189,6 +189,16 @@ namespace SparkApp {
             var smallFlame = SparkApp.MainWindow.Icon()
             smallFlame.TakeTo(this.appIcon)
             this.appIcon.Source = smallFlame
+            // (the symbol of the pill: the glyph of the font, the drawn lines without it)
+            var tune = SparkApp.Icons.Char("Tune")
+            if (tune != "") {
+                this.pillSymbol.Text = tune
+                this.pillSymbol.Font = "spark icons"
+                this.pillSymbol.FontSize = 16
+                this.pillSymbol.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+                this.pillSymbol.Visible = true
+                this.pillLines.Visible = false
+            }
             this.Resized(root.width, root.height)
             this.errors.ItemsSource = this.errorRows
             this.errorTools = this.MakeErrorTools()
@@ -1210,9 +1220,11 @@ namespace SparkApp {
                 } else if (t.Kind == Spark.ToolKind.Selector) {
                     this.AddSelector(strip, t, owner)
                 } else {
+                    // (the symbol made in the call: the button keeps it)
                     var b = strip.AddButton(t.Text, func () on this => { this.ToolClickedId((taking owner), (taking id)) }, SparkApp.Icons.Named(t.Icon))
                     b.ToolTip = t.ToolTip
-                    b.showText = t.ShowText || t.Icon == ""
+                    // (no symbol - none given, or a name spark does not know: the text)
+                    b.showText = t.ShowText || b.Icon == undefined
                     b.Enabled = t.Enabled
                     b.Checkable = t.Checkable
                     b.IsChecked = t.IsChecked
@@ -1223,7 +1235,8 @@ namespace SparkApp {
 
         undefined AddSelector(UI.Docking.ToolStrip strip, Spark.ToolItem t, string owner) {
             string id = t.Id
-            var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector((taking id)) }, SparkApp.Icons.Named(""))
+            // (a selector may have a symbol before its value: the speed of a circuit)
+            var s = strip.AddSplitButton(t.SelectedText(), func () on this => { this.OpenSelector((taking id)) }, SparkApp.Icons.Named(t.Icon))
             s.ToolTip = t.ToolTip
             s.Enabled = t.Enabled
             for (var i = 0; i < t.Choices.Count; i = i + 1) {
@@ -1235,7 +1248,7 @@ namespace SparkApp {
         undefined OpenSelector(string id) { this.said.Add("selector " + id) }
 
         // The toolbar a strip shows: of the active editor, or of one of spark's panels ("errors").
-        Spark.Toolbar ToolsOf(string owner) {
+        public Spark.Toolbar ToolsOf(string owner) {
             if (owner == "errors") { return this.errorTools }
             if (owner == "tests") { return this.testTools }
             if (owner == "exceptions") { return this.debugger.exceptionTools }

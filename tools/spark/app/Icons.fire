@@ -7,7 +7,7 @@ namespace SparkApp {
     // {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").
     class Icons {
         // the names of the glyphs in the order of the font: U+E000 + index (make-icons.py, ICONS)
-        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console"
+        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune"
         static bool fontTried = false
         static bool fontThere = false
 
@@ -25,16 +25,35 @@ namespace SparkApp {
 
         // The symbol `name` of the font (undefined: it has none of that name).
         public static UI.Geometry Glyph(string name) {
-            if (!SparkApp.Icons.FontReady()) { return undefined }
+            var c = SparkApp.Icons.Char(name)
+            if (c == "") { return undefined }
+            return UI.Geometry.Glyph("spark icons", c)
+        }
+
+        // The character of the symbol `name` in the font "spark icons" ("": no font, or none of that name) - for a Label in that font.
+        public static string Char(string name) {
+            if (!SparkApp.Icons.FontReady()) { return "" }
             var index = 0
             foreach (n in SparkApp.Icons.Order.Split(",")) {
                 if (n == name) {
                     char c = (0xE000 + index)!char
-                    return UI.Geometry.Glyph("spark icons", c.ToString())
+                    return c.ToString()
                 }
                 index = index + 1
             }
-            return undefined
+            return ""
+        }
+
+        // true when `text` is a name (letters and digits, a letter first), not path data
+        static bool IsName(string text) {
+            if (text.Length == 0) { return false }
+            for (var i = 0; i < text.Length; i = i + 1) {
+                defined int c = text.CharAt(i).ToInt()
+                var letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+                var digit = c >= 48 && c <= 57
+                if (!letter && !(digit && i > 0)) { return false }
+            }
+            return true
         }
 
         // The glyph `name`, or the line drawing `lines` (path data on 16 x 16) without the font.
@@ -95,7 +114,8 @@ namespace SparkApp {
         public static UI.Geometry NewFolder() { return SparkApp.Icons.Or("NewFolder", UI.Icons.Folder()) }
         public static UI.Geometry Refresh() { return SparkApp.Icons.Material("Refresh", "M 13 9 L 12 12 L 9 14 L 6 14 L 3 12 L 2 9 L 3 6 L 6 4 L 9 4 L 12 5 M 9 1 L 15 3 L 11 7 Z") }
 
-        // A symbol by its name (the names above and those of the font, make-icons.py), or path data; undefined for "".
+        // A symbol by its name (the names above and those of the font, make-icons.py), or path data (an extension of someone else may still draw its
+        // symbols so: "M 2 2 L 14 8 L 2 14 Z"); undefined for "" and for a name it does not know (the button then shows its text).
         public static UI.Geometry Named(string name) {
             if (name == "" || name == undefined) { return undefined }
             var g = SparkApp.Icons.Glyph(name)
@@ -137,6 +157,7 @@ namespace SparkApp {
             if (name == "Close") { return UI.Icons.Close() }
             if (name == "Check") { return UI.Icons.Check() }
             if (name == "Add") { return UI.Icons.Add() }
+            if (SparkApp.Icons.IsName(name)) { return undefined }
             return UI.Geometry.Parse(name)
         }
     }

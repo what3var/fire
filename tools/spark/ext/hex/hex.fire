@@ -163,7 +163,7 @@ namespace SparkHex {
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("hex.columns", SparkHex.HexEditor.T("tool.columns"), "8|16|32", this.columns == 8 ? 0 : (this.columns == 16 ? 1 : 2), func (int i) on this => { this.SetColumns(i == 0 ? 8 : (i == 1 ? 16 : 32)) })
             this.tools.AddCommand("hex.find", SparkHex.HexEditor.T("tool.find"), "Find", SparkHex.HexEditor.T("tool.find.tip"), func () on this => { this.FindNext() })
-            this.tools.AddCommand("hex.goto", SparkHex.HexEditor.T("tool.goto"), "M 2 8 L 14 8 M 10 4 L 14 8 L 10 12", SparkHex.HexEditor.T("tool.goto.tip"), func () on this => { this.GoToAsked() })
+            this.tools.AddCommand("hex.goto", SparkHex.HexEditor.T("tool.goto"), "GoTo", SparkHex.HexEditor.T("tool.goto.tip"), func () on this => { this.GoToAsked() })
         }
 
         static string T(string key) { return I18n.Text("spark.hex", key) }

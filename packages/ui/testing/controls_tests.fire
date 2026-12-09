@@ -101,6 +101,37 @@ class ProgressTests {
     }
 }
 
+class GeometryTests {
+    // An arc (A) of path data: a half circle from (2, 8) to (14, 8) through the top, and what follows it is read as well.
+    [Test]
+    undefined ParseArc() {
+        var g = UI.Geometry.Parse("M 2 8 A 6 6 0 0 1 14 8 L 14 14")
+        Testing.Assert.AreEqual(1, g.figures.Count)
+        any p = g.figures[0].points
+        Testing.Assert.IsTrue(p.Count > 10, "" + p.Count)
+        Testing.Assert.AreEqual(14, p[p.Count - 2])
+        Testing.Assert.AreEqual(14, p[p.Count - 1])
+        var top = 8
+        for (var k = 1; k < p.Count; k = k + 2) { top = UI.M.Min(top, p[k]) }
+        Testing.Assert.AreEqual(2, top)
+        // relative, the other way round (through the bottom)
+        var r = UI.Geometry.Parse("M 2 8 a 6 6 0 0 0 12 0")
+        any q = r.figures[0].points
+        var bottom = 8
+        for (var k = 1; k < q.Count; k = k + 2) { bottom = UI.M.Max(bottom, q[k]) }
+        Testing.Assert.AreEqual(14, bottom)
+        Testing.Assert.AreEqual(14, q[q.Count - 2])
+    }
+
+    // The numbers of a command the reader does not know do not spill into the next one.
+    [Test]
+    undefined ParseUnknownCommand() {
+        var g = UI.Geometry.Parse("M 1 1 S 4 4 5 5 L 9 9")
+        Testing.Assert.AreEqual(4, g.figures[0].points.Count)
+        Testing.Assert.AreEqual(9, g.figures[0].points[2])
+    }
+}
+
 class SplitTests {
     [Test]
     undefined DragWithMinimum() {

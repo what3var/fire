@@ -223,23 +223,24 @@ namespace SparkCircuit {
             this.Load(doc.Text())
             // the toolbar
             this.tools = new Spark.Toolbar()
-            var run = this.tools.AddCommand("circuit.run", SparkCircuit.CircuitEditor.T("tool.run"), "M 4 3 L 13 8 L 4 13 Z", SparkCircuit.CircuitEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.schematic.running) })
+            var run = this.tools.AddCommand("circuit.run", SparkCircuit.CircuitEditor.T("tool.run"), "Play", SparkCircuit.CircuitEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.schematic.running) })
             run.Checkable = true
             run.IsChecked = this.schematic.running
-            this.tools.AddCommand("circuit.reset", SparkCircuit.CircuitEditor.T("tool.reset"), "M 13 8 A 5 5 0 1 1 8 3 L 11 3 M 9 1 L 11 3 L 9 5", SparkCircuit.CircuitEditor.T("tool.reset.tip"), func () on this => { this.schematic.MenuAction("reset") })
-            this.tools.AddSelector("circuit.speed", SparkCircuit.CircuitEditor.T("tool.speed"), SparkCircuit.CircuitEditor.SpeedNames(), this.SpeedIndex(), func (int i) on this => { this.SetSpeed(i) })
+            run.Icon = this.schematic.running ? "Pause" : "Play"
+            this.tools.AddCommand("circuit.reset", SparkCircuit.CircuitEditor.T("tool.reset"), "Restart", SparkCircuit.CircuitEditor.T("tool.reset.tip"), func () on this => { this.schematic.MenuAction("reset") })
+            this.tools.AddSelector("circuit.speed", SparkCircuit.CircuitEditor.T("tool.speed"), SparkCircuit.CircuitEditor.SpeedNames(), this.SpeedIndex(), func (int i) on this => { this.SetSpeed(i) }).Icon = "PlaySpeed"
             this.tools.AddSeparator()
-            this.tools.AddCommand("circuit.rotate", SparkCircuit.CircuitEditor.T("tool.rotate"), "M 3 8 A 5 5 0 1 1 8 13 M 8 13 L 6 11 M 8 13 L 6 15", SparkCircuit.CircuitEditor.T("tool.rotate"), func () on this => { this.schematic.RotateSelection(false) })
-            this.tools.AddCommand("circuit.rotateBack", SparkCircuit.CircuitEditor.T("tool.rotateBack"), "M 13 8 A 5 5 0 1 0 8 13 M 8 13 L 10 11 M 8 13 L 10 15", SparkCircuit.CircuitEditor.T("tool.rotateBack"), func () on this => { this.schematic.RotateSelection(true) })
-            this.tools.AddCommand("circuit.mirrorH", SparkCircuit.CircuitEditor.T("tool.mirrorH"), "M 8 2 L 8 14 M 6 4 L 2 8 L 6 12 M 10 4 L 14 8 L 10 12", SparkCircuit.CircuitEditor.T("tool.mirrorH"), func () on this => { this.schematic.MirrorSelection(true) })
-            this.tools.AddCommand("circuit.mirrorV", SparkCircuit.CircuitEditor.T("tool.mirrorV"), "M 2 8 L 14 8 M 4 6 L 8 2 L 12 6 M 4 10 L 8 14 L 12 10", SparkCircuit.CircuitEditor.T("tool.mirrorV"), func () on this => { this.schematic.MirrorSelection(false) })
-            this.tools.AddCommand("circuit.fit", SparkCircuit.CircuitEditor.T("tool.fit"), "M 2 6 L 2 2 L 6 2 M 10 2 L 14 2 L 14 6 M 14 10 L 14 14 L 10 14 M 6 14 L 2 14 L 2 10", SparkCircuit.CircuitEditor.T("tool.fit"), func () on this => { this.schematic.FitToView() })
-            var ports = this.tools.AddCommand("circuit.ports", SparkCircuit.CircuitEditor.T("port.choose"), "M 2 5 L 6 5 M 2 11 L 6 11 M 6 2 L 12 2 L 12 14 L 6 14 Z M 12 8 L 15 8", SparkCircuit.CircuitEditor.T("tool.port"), func () on this => { this.ShowPorts(!this.portsBar.Visible) })
+            this.tools.AddCommand("circuit.rotate", SparkCircuit.CircuitEditor.T("tool.rotate"), "RotateRight", SparkCircuit.CircuitEditor.T("tool.rotate"), func () on this => { this.schematic.RotateSelection(false) })
+            this.tools.AddCommand("circuit.rotateBack", SparkCircuit.CircuitEditor.T("tool.rotateBack"), "RotateLeft", SparkCircuit.CircuitEditor.T("tool.rotateBack"), func () on this => { this.schematic.RotateSelection(true) })
+            this.tools.AddCommand("circuit.mirrorH", SparkCircuit.CircuitEditor.T("tool.mirrorH"), "FlipHorizontal", SparkCircuit.CircuitEditor.T("tool.mirrorH"), func () on this => { this.schematic.MirrorSelection(true) })
+            this.tools.AddCommand("circuit.mirrorV", SparkCircuit.CircuitEditor.T("tool.mirrorV"), "FlipVertical", SparkCircuit.CircuitEditor.T("tool.mirrorV"), func () on this => { this.schematic.MirrorSelection(false) })
+            this.tools.AddCommand("circuit.fit", SparkCircuit.CircuitEditor.T("tool.fit"), "Fit", SparkCircuit.CircuitEditor.T("tool.fit"), func () on this => { this.schematic.FitToView() })
+            var ports = this.tools.AddCommand("circuit.ports", SparkCircuit.CircuitEditor.T("port.choose"), "CircuitProperties", SparkCircuit.CircuitEditor.T("tool.port"), func () on this => { this.ShowPorts(!this.portsBar.Visible) })
             ports.Checkable = true
             this.tools.AddSeparator()
-            this.tools.AddSelector("circuit.samples", SparkCircuit.CircuitEditor.T("tool.samples"), SparkCircuit.CircuitEditor.SampleNames(), 0, func (int i) on this => { this.ChooseSample(i) })
-            this.tools.AddCommand("circuit.import", SparkCircuit.CircuitEditor.T("tool.import"), "M 8 2 L 8 11 M 4 7 L 8 11 L 12 7 M 2 14 L 14 14", SparkCircuit.CircuitEditor.T("tool.import.tip"), func () on this => { this.AskImport(true) })
-            var shown = this.tools.AddCommand("circuit.script", SparkCircuit.CircuitEditor.T("tool.script"), "M 4 3 L 2 8 L 4 13 M 12 3 L 14 8 L 12 13", SparkCircuit.CircuitEditor.T("tool.script.tip"), func () on this => { this.ShowScript(!this.bottom.Visible) })
+            this.tools.AddSelector("circuit.samples", SparkCircuit.CircuitEditor.T("tool.samples"), SparkCircuit.CircuitEditor.SampleNames(), 0, func (int i) on this => { this.ChooseSample(i) }).Icon = "Samples"
+            this.tools.AddCommand("circuit.import", SparkCircuit.CircuitEditor.T("tool.import"), "Import", SparkCircuit.CircuitEditor.T("tool.import.tip"), func () on this => { this.AskImport(true) })
+            var shown = this.tools.AddCommand("circuit.script", SparkCircuit.CircuitEditor.T("tool.script"), "Script", SparkCircuit.CircuitEditor.T("tool.script.tip"), func () on this => { this.ShowScript(!this.bottom.Visible) })
             shown.Checkable = true
             this.Refresh()
         }
@@ -380,7 +381,19 @@ namespace SparkCircuit {
         public undefined SetRunning(bool run) {
             this.schematic.running = run
             if (!run) { this.circuit.RestartRealTime() }
-            this.tools.SetChecked("circuit.run", run)
+            this.ShowRunning(run)
+        }
+
+        // The Run tool shows what a click does (as the C# spark): Pause while the simulation runs, Play while it stands.
+        undefined ShowRunning(bool run) {
+            var item = this.tools.Find("circuit.run")
+            if (item == undefined) { return }
+            var icon = run ? "Pause" : "Play"
+            if (item.IsChecked != run || item.Icon != icon) {
+                item.IsChecked = run
+                item.Icon = icon
+                this.tools.Changed()
+            }
         }
 
         // the speeds of the tool (simulated seconds per second) and their names
@@ -923,7 +936,7 @@ namespace SparkCircuit {
             this.active = true
             this.toolbox.Attach(this)
             this.schematic.running = this.wasRunning
-            if (this.tools != undefined) { this.tools.SetChecked("circuit.run", this.wasRunning) }
+            if (this.tools != undefined) { this.ShowRunning(this.wasRunning) }
             if (this.host != undefined) {
                 if (this.shown == undefined) { this.UpdateProperties() }
                 else { this.host.ShowProperties(this.shown) }
