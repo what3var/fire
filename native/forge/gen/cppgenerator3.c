@@ -286,6 +286,234 @@ static const char* fgLastLine(FgGen* g, const char* text) {
 
 static const char* PointerFunction(FgGen* g, const char* name, const char* code, const char* signature);
 
+/* ---- Parts of a large function (Teilfunktionen) ---- */
+/* A function whose code is large and has no loop (no jump back) gets its body cut into parts: each part a function of its own (`fN_part3(FR)`) that the
+ * function calls in its place; the variables live in the frame (a struct, as in a function with catch blocks), each part returns 0 or the unwind label it
+ * leaves to (k + 1 for `Uk`), the function jumps there. The code is the same code - only where it is. A C compiler optimizes many small functions much
+ * faster than one huge one (gcc -O2: the constructor of an fxml form of spark, 316 KB of C, took 56 s alone; MSVC /O2 worse). Cut only between two
+ * statements at the outermost level of the body, before a `#line`, where no label is jumped over (a jump stays in its part); a statement with `return`
+ * stays in the function. NATIVE_BACKEND.md "Teilfunktionen". */
+#define PartMinBytes (32 * 1024)   /* (a body this large or larger: in parts; FIRE_PART_KB) */
+#define PartBytes (12 * 1024)      /* (the size of a part) */
+typedef struct FgPart { const char* code; int exits[32]; int exitCount; } FgPart;
+static int fgPartsMinBytes(void) {
+    static int v = -1;
+    if (v < 0) { const char* e = getenv("FIRE_PART_KB"); v = e && *e ? atoi(e) * 1024 : PartMinBytes; }
+    return v;
+}
+/* (one line of the body: its depth of braces at its end; `in` the state of a block comment) */
+static int fgPartDepth(const char* p, const char* end, int depth, bool* in) {
+    const char* q = p;
+    while (q < end && (*q == ' ' || *q == '\t')) q++;
+    if (!*in && q < end && *q == '#') return depth;
+    for (; q < end; q++) {
+        if (*in) { if (q[0] == '*' && q + 1 < end && q[1] == '/') { *in = false; q++; } continue; }
+        if (*q == '"' || *q == '\'') { char c = *q; for (q++; q < end && *q != c; q++) if (*q == '\\') q++; continue; }
+        if (q[0] == '/' && q + 1 < end && q[1] == '/') break;
+        if (q[0] == '/' && q + 1 < end && q[1] == '*') { *in = true; q++; continue; }
+        if (*q == '{') depth++;
+        else if (*q == '}') depth--;
+    }
+    return depth;
+}
+static bool fgPartIdAt(const char* s, const char* p, const char* word) {
+    size_t n = strlen(word);
+    if (strncmp(p, word, n) != 0) return false;
+    if (p > s && (isalnum((unsigned char)p[-1]) || p[-1] == '_')) return false;
+    return !(isalnum((unsigned char)p[n]) || p[n] == '_');
+}
+/* (a line that starts with a declaration: two names in a row, `T x` or `T* x`, the first no keyword) */
+static bool fgPartDeclares(const char* s, const char* e) {
+    static const char* const words[] = { "return", "goto", "if", "else", "case", "default", "switch", "do", "while", "for", "break", "continue" };
+    const char* a = s;
+    const char* b;
+    size_t k;
+    if (s >= e || !(isalpha((unsigned char)*s) || *s == '_')) return false;
+    while (a < e && (isalnum((unsigned char)*a) || *a == '_')) a++;
+    for (k = 0; k < sizeof words / sizeof words[0]; k++) if (strlen(words[k]) == (size_t)(a - s) && strncmp(words[k], s, (size_t)(a - s)) == 0) return false;
+    b = a;
+    while (b < e && (*b == ' ' || *b == '*')) b++;
+    return b > a && b < e && (isalpha((unsigned char)*b) || *b == '_');
+}
+/* The parts of the body of f (NULL: it stays whole); the body gets the calls in their place. */
+static FcList* SplitParts(FgGen* g, FgFunc* f) {
+    const char* code;
+    const char* p;
+    int n = 0, i, k, cap = 0, depth = 0;
+    const char** ls = NULL;   /* (the lines: start, and the end at ls[i + 1]) */
+    int* labelDef;            /* (per label number: the line it is on, -1) */
+    int* labelLo;
+    int* labelHi;
+    int maxLabel = -1;
+    bool in = false, ok = true;
+    bool* cut;                /* (a cut is allowed before line i) */
+    bool* barrier;            /* (line i stays in the function) */
+    FcList* parts;
+    FcBuf out = {0};
+    /* (FIRE_PART_KB smaller than the default - the tests: smaller parts as well) */
+    size_t partBytes = (size_t)fgPartsMinBytes() / 2 < PartBytes ? (size_t)fgPartsMinBytes() / 2 + 64 : PartBytes;
+    if (f->root->code.len < (size_t)fgPartsMinBytes() || !f->root->code.p) return NULL;
+    code = f->root->code.p;
+    for (p = code; *p; ) {
+        const char* e = strchr(p, '\n');
+        if (n + 2 > cap) { cap = cap ? cap * 2 : 1024; ls = (const char**)realloc(ls, sizeof(char*) * (size_t)cap); }
+        ls[n++] = p;
+        p = e ? e + 1 : p + strlen(p);
+    }
+    ls[n] = p;
+    {
+        /* (the size: of the code, without the `#line`s) */
+        size_t codeBytes = 0;
+        for (i = 0; i < n; i++) if (strncmp(ls[i], "#line ", 6) != 0) codeBytes += (size_t)(ls[i + 1] - ls[i]);
+        if (codeBytes < (size_t)fgPartsMinBytes()) { free(ls); return NULL; }
+    }
+    /* the labels: where each is, the lines between it and its jumps */
+    for (i = 0; i < n && ok; i++) {
+        const char* s = ls[i];
+        const char* e = ls[i + 1];
+        const char* q;
+        while (s < e && (*s == ' ' || *s == '\t')) s++;
+        if (*s == 'L' && isdigit((unsigned char)s[1])) { int l = atoi(s + 1); if (l > maxLabel) maxLabel = l; }
+        else if ((isalpha((unsigned char)*s) || *s == '_') && *s != '#') {
+            /* (another label at the start of a line: not cut) */
+            for (q = s; q < e && (isalnum((unsigned char)*q) || *q == '_'); q++) {}
+            if (q < e && *q == ':' && (q + 1 >= e || q[1] != ':')) ok = false;
+        }
+        for (q = ls[i]; q < e; q++)
+            if (q[0] == 'g' && fgPartIdAt(code, q, "goto")) {
+                const char* t = q + 4;
+                while (*t == ' ') t++;
+                if (*t == 'L' && isdigit((unsigned char)t[1])) { int l = atoi(t + 1); if (l > maxLabel) maxLabel = l; }
+                else if (!(*t == 'U' && isdigit((unsigned char)t[1]))) ok = false;
+            }
+    }
+    if (!ok) { free(ls); return NULL; }
+    labelDef = (int*)malloc(sizeof(int) * (size_t)(maxLabel + 2));
+    labelLo = (int*)malloc(sizeof(int) * (size_t)(maxLabel + 2));
+    labelHi = (int*)malloc(sizeof(int) * (size_t)(maxLabel + 2));
+    for (k = 0; k <= maxLabel; k++) { labelDef[k] = -1; labelLo[k] = n; labelHi[k] = -1; }
+    cut = (bool*)calloc((size_t)n + 1, sizeof(bool));
+    barrier = (bool*)calloc((size_t)n + 1, sizeof(bool));
+    for (i = 0; i < n && ok; i++) {
+        const char* s = ls[i];
+        const char* e = ls[i + 1];
+        const char* q;
+        while (s < e && (*s == ' ' || *s == '\t')) s++;
+        if (*s == 'L' && isdigit((unsigned char)s[1])) {
+            int l = atoi(s + 1);
+            labelDef[l] = i;
+            if (i < labelLo[l]) labelLo[l] = i;
+            if (i > labelHi[l]) labelHi[l] = i;
+        }
+        for (q = ls[i]; q < e; q++) {
+            if (q[0] == 'g' && fgPartIdAt(code, q, "goto")) {
+                const char* t = q + 4;
+                while (*t == ' ') t++;
+                if (*t == 'L') {
+                    int l = atoi(t + 1);
+                    if (i < labelLo[l]) labelLo[l] = i;
+                    if (i > labelHi[l]) labelHi[l] = i;
+                    if (labelDef[l] >= 0) ok = false;   /* (a jump back to a label above it: a loop) */
+                }
+            }
+            if (q[0] == 'r' && fgPartIdAt(code, q, "return")) barrier[i] = true;
+        }
+        cut[i] = !in && depth == 0 && strncmp(s, "#line ", 6) == 0;
+        if (!in && depth == 0 && fgPartDeclares(s, e)) ok = false;   /* (a variable of the body itself - `TArgs ctargs = ...`: the parts would not see it) */
+        depth = fgPartDepth(ls[i], e, depth, &in);
+    }
+    /* a jump back: a loop - the function stays whole (its variables stay in registers); a jump over a cut: no cut there */
+    for (k = 0; k <= maxLabel && ok; k++) {
+        if (labelDef[k] < 0) { if (labelHi[k] >= 0) ok = false; continue; }
+        for (i = labelLo[k] + 1; i <= labelHi[k]; i++) cut[i] = false;
+    }
+    /* a statement with a return (over several lines: up to the cut after it) stays in the function */
+    for (i = 0; i < n && ok; i++)
+        if (barrier[i]) {
+            int a = i, b = i;
+            while (a > 0 && !cut[a]) a--;
+            while (b + 1 < n && !cut[b + 1]) b++;
+            for (k = a; k <= b; k++) barrier[k] = true;
+        }
+    parts = fcListNew(g->c);
+    if (ok) {
+        int start = -1;
+        size_t size = 0;
+        fcBufStr(&out, "");
+        for (i = 0; i <= n; i++) {
+            bool boundary = i == n || cut[i] || barrier[i];
+            if (start >= 0 && boundary && (size >= partBytes || i == n || barrier[i])) {
+                if (size >= partBytes / 4) {
+                    /* the lines [start, i) as a part */
+                    FgPart* part = (FgPart*)fcAlloc(g->c, sizeof(FgPart));
+                    FcBuf pb = {0};
+                    const char* q;
+                    const char* firstLine = ls[start];
+                    const char* firstEnd = ls[start + 1];
+                    memset(part, 0, sizeof *part);
+                    fcBufPut(&pb, ls[start], (size_t)(ls[i] - ls[start]));
+                    for (q = ls[start]; q < ls[i] && ok; q++) {
+                        const char* t = NULL;
+                        if (q[0] == 'g' && fgPartIdAt(code, q, "goto")) { t = q + 4; while (*t == ' ') t++; if (*t != 'U') t = NULL; }
+                        else if (q[0] == 'F' && strncmp(q, "FIRE_UW(U", 9) == 0 && fgPartIdAt(code, q, "FIRE_UW")) t = q + 8;
+                        if (t) {
+                            int u = atoi(t + 1), m;
+                            bool have = false;
+                            for (m = 0; m < part->exitCount; m++) if (part->exits[m] == u) have = true;
+                            if (!have) { if (part->exitCount == 32) ok = false; else part->exits[part->exitCount++] = u; }
+                        }
+                    }
+                    if (!ok) { fcBufFree(&pb); break; }
+                    part->code = fcBufDone(g->c, &pb);
+                    fcListAdd(g->c, parts, part);
+                    /* the call in its place, on the fire line of its first line */
+                    fcBufPut(&out, firstLine, (size_t)(firstEnd - firstLine));
+                    if (part->exitCount == 0) fcBufFmt(&out, "    (void)%s_part%d(FR);\n", f->name, parts->count - 1);
+                    else if (part->exitCount == 1) fcBufFmt(&out, "    if (%s_part%d(FR)) goto U%d;\n", f->name, parts->count - 1, part->exits[0]);
+                    else {
+                        fcBufFmt(&out, "    switch (%s_part%d(FR)) {", f->name, parts->count - 1);
+                        for (k = 0; k < part->exitCount; k++) fcBufFmt(&out, " case %d: goto U%d;", part->exits[k] + 1, part->exits[k]);
+                        fcBufStr(&out, " default: break; }\n");
+                    }
+                }
+                else fcBufPut(&out, ls[start], (size_t)(ls[i] - ls[start]));
+                start = -1; size = 0;
+            }
+            if (i == n) break;
+            if (barrier[i]) { fcBufPut(&out, ls[i], (size_t)(ls[i + 1] - ls[i])); continue; }
+            if (start < 0) {
+                if (!cut[i]) { fcBufPut(&out, ls[i], (size_t)(ls[i + 1] - ls[i])); continue; }
+                start = i;
+            }
+            if (strncmp(ls[i], "#line ", 6) != 0) size += (size_t)(ls[i + 1] - ls[i]);   /* (the size of its code) */
+        }
+    }
+    free(ls); free(labelDef); free(labelLo); free(labelHi); free(cut); free(barrier);
+    if (!ok || parts->count == 0) { fcBufFree(&out); return NULL; }
+    fcBufFree(&f->root->code);
+    f->root->code = out;
+    return parts;
+}
+/* The text of the parts (after the function; the frame's macros name the variables) */
+static void PartsText(FgGen* g, FgFunc* f, FcList* parts, const char* frame, FcBuf* sb) {
+    int i, k;
+    for (i = 0; i < parts->count; i++) {
+        FgPart* part = (FgPart*)parts->items[i];
+        fcBufFmt(sb, "static FIRE_NOINLINE int %s_part%d(%s* FR)\n{\n    (void)FR;\n", f->name, i, frame);
+        fcBufStr(sb, part->code);
+        fcBufStr(sb, "    return 0;\n");
+        for (k = 0; k < part->exitCount; k++) fcBufFmt(sb, "U%d:;\n    return %d;\n", part->exits[k], part->exits[k] + 1);
+        fcBufStr(sb, "}\n");
+        if (g->target->lineDirectives) fcBufStr(sb, LineResetMarker "\n");
+    }
+}
+
+/* Each instruction as a comment in the C (`// 41: Add`): in a debug build, and with FIRE_C_COMMENTS=1 */
+static bool InstructionComments(FgGen* g) {
+    static int env = -1;
+    if (env < 0) { const char* v = getenv("FIRE_C_COMMENTS"); env = v && streq0(v, "1") ? 1 : 0; }
+    return env == 1 || DebugBuild;
+}
 static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcChunk* chunk = f->chunk;
     FgCode code;
@@ -305,6 +533,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcBuf post = {0};
     FcBuf sb = {0};
     FcBuf catchCode = {0};
+    FcBuf partsCode = {0};
+    FcList* parts;
+    FcDict* bodyIds;
     FcList* listMacros;
     FcList* plain;
     FcDict* inFrame;
@@ -435,9 +666,13 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (fgISetHas(g->c, targets, ins->addr)) fcBufFmt(&o->code, "L%d:;\n", ins->addr);
         if (dbg) DebugBeforeInstruction(g, f, dbg, chunk, ins, i, entry[i], o, fgISetHas(g->c, targets, ins->addr), locals);
         if (traceFiles) TraceBeforeInstruction(g, f, chunk, ins, i, o, fgISetHas(g->c, targets, ins->addr), traceFiles);
-        fcBufFmt(&cb, "// %d: %s", ins->addr, fgOpName(ins->op));
-        for (k = 0; k < ins->n; k++) fcBufFmt(&cb, "%s%d", k ? "," : " ", ins->a[k]);
-        comment = fcBufDone(FG_TMP, &cb);   /* (the comment and the #line go into the code at once) */
+        /* (the instruction as a comment: a debug build, or FIRE_C_COMMENTS=1 - in the others it only made the C longer) */
+        if (InstructionComments(g)) {
+            fcBufFmt(&cb, "// %d: %s", ins->addr, fgOpName(ins->op));
+            for (k = 0; k < ins->n; k++) fcBufFmt(&cb, "%s%d", k ? "," : " ", ins->a[k]);
+            comment = fcBufDone(FG_TMP, &cb);   /* (the comment and the #line go into the code at once) */
+        }
+        else comment = NULL;
         g->lineDir = NULL;
         if (g->target->lineDirectives) {
             int src, line;
@@ -445,8 +680,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             if (line > 0) o->lineDir = fcFmt(FG_TMP, "#line %d %s", line, LineFileLiteral(g, src));
             g->lineDir = o->lineDir;
         }
-        if (g->lineDir) { fcBufFmt(&o->code, "%s %s\n", g->lineDir, comment); g->lineFresh = true; }
-        else fcBufFmt(&o->code, "    %s\n", comment);
+        if (g->lineDir) { fcBufFmt(&o->code, comment ? "%s %s\n" : "%s\n", g->lineDir, comment); g->lineFresh = true; }
+        else if (comment) fcBufFmt(&o->code, "    %s\n", comment);
         state = fgFlowClone(g, entry[i]);
         StepFn(g, f, chunk, ins, state, &o->code, locals);
         if (dbg) DebugAfterInstruction(g, f, ins, entry[i], o);
@@ -455,10 +690,20 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     regionsSorted = fgRegionsSorted(g, f);
     for (i = 0; i < regionsSorted->count; i++) Landing(g, f, (FgRegion*)regionsSorted->items[i], locals);
 
+    /* (the names the code uses: a variable it names needs no `(void)x`) */
+    {
+        FcBuf all = {0};
+        fcBufStr(&all, "");
+        fcBufPut(&all, f->root->code.p, f->root->code.len); fcBufPut(&all, f->root->tail.p, f->root->tail.len);
+        bodyIds = fgIdentifiers(g, all.p);
+        fcBufFree(&all);
+    }
     /* A function with catch blocks keeps its variables in a frame (a struct) */
     catchRegions = fcListNew(g->c);
     for (i = 0; i < regionsSorted->count; i++) if (((FgRegion*)regionsSorted->items[i])->catchCount > 0) fcListAdd(g->c, catchRegions, regionsSorted->items[i]);
-    framed = catchRegions->count > 0;
+    /* a large function without loops: its body in parts (SplitParts) - with its variables in a frame as well */
+    parts = !dbg && regionsSorted->count == 0 && !fgIsTop(f) && !f->cabi ? SplitParts(g, f) : NULL;
+    framed = catchRegions->count > 0 || parts != NULL;
     members = fcListNew(g->c);
     defName = Wrapped && (f->kind != FK_Main || DebugBuild) ? fcFmt(g->c, "%s_b", f->name) : f->name;
     if (framed) { FcList* pn = fgParamNames(g, f); for (i = 0; i < pn->count; i++) fgMemberAdd(g, members, "Value", (const char*)pn->items[i], fcFmt(g->c, "%s_in", (const char*)pn->items[i])); }
@@ -479,9 +724,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (f->kind == FK_FireBody) fcBufStr(&pre, "    (void)args;\n");
     /* the guards at the entry (docs/spec/STACKTRACE.md section 14): the stack in its reserve (StackOverflowException) or an OutOfMemoryException pending -
      * not without the stack guard (`--stack-guard off`, Performance: FcLinked.noStackGuard - a pending OutOfMemoryException waits for a safe point then) */
-    if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    if (FIRE_STACK_LOW()) { fire_guardTrip(); return %s; }\n", UndefReturnOf(f->cabi));
-    if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    if (FIRE_UNLIKELY(pollSignals())) return %s;\n", UndefReturnOf(f->cabi));
-    if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    if (FIRE_SELF_LOST(self)) { destroyedError(self); return %s; }\n", UndefReturnOf(f->cabi));
+    if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
+    if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    FIRE_POLL_GUARD(%s);\n", UndefReturnOf(f->cabi));
+    if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    FIRE_SELF_GUARD(self, %s);\n", UndefReturnOf(f->cabi));
     if (f->kind == FK_Lambda) {
         uint64_t copyMask = f->proto ? f->proto->captureCopyMask : 0, movedMask = f->proto ? f->proto->captureMovedMask : 0;
         if (framed) fgMemberAdd(g, members, "Value", "self", "lamOn(lam)"); else fcBufStr(&decl, "    Value self = lamOn(lam); (void)self;\n");
@@ -512,9 +757,11 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             fcBufStr(&decl, "    Value ");
             for (i = 0; i < f->root->maxDepth; i++) fcBufFmt(&decl, "%ss%d", i ? ", " : "", i);
             fcBufStr(&decl, ";\n");
-            fcBufStr(&post, "    ");
-            for (i = 0; i < f->root->maxDepth; i++) fcBufFmt(&post, "(void)s%d; ", i);
-            fcBufStr(&post, "\n");
+            /* ((void)x: only for a variable the code does not name - against the warning of a variable never used) */
+            FcBuf voids = {0};
+            for (i = 0; i < f->root->maxDepth; i++) if (!fcDictHas(bodyIds, fcFmt(FG_TMP, "s%d", i))) fcBufFmt(&voids, "(void)s%d; ", i);
+            if (voids.len > 0) { fcBufStr(&post, "    "); fcBufPut(&post, voids.p, voids.len); fcBufStr(&post, "\n"); }
+            fcBufFree(&voids);
         }
     }
     {
@@ -547,7 +794,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             const char* stype = (const char*)scalarTypes->items[i];
             const char* zero = streq0(stype, "bool") ? "false" : "0";
             if (framed) fgMemberAdd(g, members, stype, sn, zero);
-            else { fcBufFmt(&decl, "    %s %s = %s;\n", stype, sn, zero); fcBufFmt(&post, "    (void)%s;\n", sn); }
+            else { fcBufFmt(&decl, "    %s %s = %s;\n", stype, sn, zero); if (!fcDictHas(bodyIds, sn)) fcBufFmt(&post, "    (void)%s;\n", sn); }
         }
     }
     listMacros = fcListNew(g->c);
@@ -578,7 +825,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         }
     }
     if (f->needsArgList) {
-        if (framed) fgMemberAdd(g, members, "OwnList", "AL", "scopeList(0)"); else fcBufStr(&decl, "    OwnList AL = {NULL, NULL, 0, 0, NULL, NULL, NULL}; (void)AL;\n");
+        if (framed) fgMemberAdd(g, members, "OwnList", "AL", "scopeList(0)"); else fcBufStr(&decl, fcDictHas(bodyIds, "AL") ? "    OwnList AL = {NULL, NULL, 0, 0, NULL, NULL, NULL};\n" : "    OwnList AL = {NULL, NULL, 0, 0, NULL, NULL, NULL}; (void)AL;\n");
     }
     for (i = 0; i < regionsSorted->count; i++) {
         FgRegion* region = (FgRegion*)regionsSorted->items[i];
@@ -644,6 +891,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         fcBufFmt(&sb, "static const HandlerInfo HI_%s_%d = {%d, HT_%s_%d, %d, %s};\n", name, region->template_, region->catchCount, name, region->template_, region->hasFinally ? 1 : 0, LibraryRole ? fcFmt(g->c, "fire_exct_%s", g->self->id) : "NULL");
     }
     frame = fcFmt(g->c, "FR_%s", f->name);
+    fcBufStr(&partsCode, "");
+    if (parts) PartsText(g, f, parts, frame, &partsCode);
     fcBufStr(&catchCode, "");
     for (i = 0; i < catchRegions->count; i++) {
         FgRegion* region = (FgRegion*)catchRegions->items[i];
@@ -678,7 +927,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     }
     plain = fcListNew(g->c);
     if (framed && !dbg) {   /* (a debug build keeps them all in the frame: the debugger reads them from the catch blocks too) */
-        FcDict* used = fgIdentifiers(g, catchCode.p ? catchCode.p : "");
+        FcDict* used = fgIdentifiers(g, fcFmt(g->c, "%s%s", catchCode.p ? catchCode.p : "", partsCode.p));
         FcList* kept = fcListNew(g->c);
         for (i = 0; i < members->count; i++) {
             FgMember* m = (FgMember*)members->items[i];
@@ -703,6 +952,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "static void %s(void* ctx_, uint32_t ci, Value e);\n", CatchName(g, f, (FgRegion*)catchRegions->items[i]));
         if (dbg) for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "static void %s_b(void* ctx_, uint32_t ci, Value e);\n", CatchName(g, f, (FgRegion*)catchRegions->items[i]));
         for (i = 0; i < members->count; i++) { const char* mn = ((FgMember*)members->items[i])->name; fcBufFmt(&sb, "#define %s (FR->%s)\n", mn, mn); }
+        if (parts) for (i = 0; i < parts->count; i++) fcBufFmt(&sb, "static FIRE_NOINLINE int %s_part%d(%s* FR);\n", f->name, i, frame);
     }
     fcBufFmt(&sb, "%s\n", defSignature);
     fcBufStr(&sb, "{\n");
@@ -745,6 +995,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (g->target->lineDirectives) fcBufStr(&sb, LineResetMarker "\n");
     fcBufPut(&sb, catchCode.p, catchCode.len);
     if (g->target->lineDirectives && catchCode.len > 0) fcBufStr(&sb, LineResetMarker "\n");
+    fcBufPut(&sb, partsCode.p, partsCode.len);
     if (framed) for (i = 0; i < members->count; i++) fcBufFmt(&sb, "#undef %s\n", ((FgMember*)members->items[i])->name);
     for (i = 0; i < listMacros->count; i++) fcBufFmt(&sb, "#undef %s\n", (const char*)listMacros->items[i]);
     if (dbg) for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "%s\n", DebugCatchWrapper(g, f, CatchName(g, f, (FgRegion*)catchRegions->items[i])));
@@ -773,7 +1024,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         f->codeArgs = f->codeOwned;
         f->code = f->codeArgs;
     }
-    fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode);
+    fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode); fcBufFree(&partsCode);
     fcBufFree(&f->root->code); fcBufFree(&f->root->tail);
     for (i = 0; i < regionsSorted->count; i++) { FgRegion* r = (FgRegion*)regionsSorted->items[i]; fcBufFree(&r->out->code); fcBufFree(&r->out->tail); }
     if (PointerCallsOn && !framed && !dbg && streq0(defName, f->name) && !f->exportName && !f->external && !(f->kind == FK_Main || f->kind == FK_FireBody)) {
@@ -883,41 +1134,128 @@ static bool fgLineFileForgets(const char* p) {
     while (*p == ' ' || *p == '\t') p++;
     return strncmp(p, "if", 2) == 0 || strncmp(p, "el", 2) == 0 || strncmp(p, "endif", 5) == 0 || strncmp(p, "include", 7) == 0;
 }
+/* Whether the next line of C may join this one (the last pass, fgResolveLineResetsTo): not a directive or an empty line, not with a line comment, not
+ * continued with a backslash, not starting or ending inside a block comment. `inComment`: inside a block comment at its start, and then at its end; the
+ * scan knows string and character literals. */
+static bool fgLineJoinable(const char* p, const char* end, bool* inComment) {
+    bool in = *inComment, ok = !in;
+    const char* q = p;
+    while (q < end && (*q == ' ' || *q == '\t')) q++;
+    if (q == end || *q == '#') ok = false;
+    for (; q < end; q++) {
+        if (in) { if (q[0] == '*' && q + 1 < end && q[1] == '/') { in = false; q++; } continue; }
+        if (*q == '"' || *q == '\'') {
+            char quote = *q;
+            for (q++; q < end && *q != quote; q++) if (*q == '\\' && q + 1 < end) q++;
+            if (q >= end) { ok = false; break; }
+            continue;
+        }
+        if (q[0] == '/' && q + 1 < end && q[1] == '/') { ok = false; break; }
+        if (q[0] == '/' && q + 1 < end && q[1] == '*') { in = true; q++; }
+    }
+    if (in || (end > p && end[-1] == '\\')) ok = false;
+    *inComment = in;
+    return ok;
+}
+#define LineJoinMax 4000   /* (the longest line the pass makes by joining: far below the limits of the compilers) */
 /* The last pass on the text of a file: each reset marker becomes `#line` with the file's own name and line again, and a `#line` that names the file the one
  * before it named keeps only its number (C: `#line n` keeps the presumed file) - the lines of a function are in one file, its name once. The file of a `#line`
- * is known only up to a conditional or an #include (fgLineFileForgets): the next one names it again. */
+ * is known only up to a conditional or an #include (fgLineFileForgets): the next one names it again.
+ * The generator writes a `#line` before each line of C of an instruction (all of them on its fire line). Here a `#line n` that only repeats the line the
+ * line of C before it is on goes, and the next line of C joins that one (after a space): each statement keeps its fire line, the lines after them keep
+ * theirs (gdb, the messages of the compiler). Not joined: a directive, a line in or with a comment, a continued line, past LineJoinMax. A `#line` right
+ * before another one (an instruction without code) goes as well - it names no line (the file it names passes to the next one). */
 static void fgResolveLineResetsTo(const char* text, const char* fileName, FcBuf* result) {
     size_t ml = strlen(LineResetMarker);
-    int lineNo = 1;
+    int outNo = 0;              /* (the lines written so far) */
     const char* p = text;
     const char* known = NULL;   /* (the quoted name the last `#line` gave, NULL: not known) */
     size_t knownLen = 0;
     FcBuf self = {0};           /* (the quoted name of the file itself: what a reset names) */
+    bool inComment = false;
+    /* the `#line` not written yet (pendNo > 0): its number, and the quoted name it gives (NULL: none) */
+    int pendNo = 0;
+    const char* pendFile = NULL;
+    size_t pendLen = 0;
+    /* the line written last: its presumed line (lastKnown: the number is known - not after a conditional), whether the next one may join it, where it starts */
+    int lastLine = 0;
+    bool lastKnown = true, lastJoinable = false;
+    size_t lastStart = 0;
     fcBufFmt(&self, "\"%s\"", fileName);
     while (*p) {
         const char* end = strchr(p, '\n');
         const char* next = end ? end + 1 : p + strlen(p);
+        const char* lineEnd = end ? end : next;
         const char* file;
-        size_t n;
+        size_t n = 0;
         if (strncmp(p, LineResetMarker, ml) == 0) {
-            if (known && knownLen == self.len && memcmp(known, self.p, knownLen) == 0) fcBufFmt(result, "#line %d\n", lineNo + 1);
-            else fcBufFmt(result, "#line %d %s\n", lineNo + 1, self.p);
+            pendNo = 0;   /* (a `#line` right before it names no line) */
+            if (known && knownLen == self.len && memcmp(known, self.p, knownLen) == 0) fcBufFmt(result, "#line %d\n", outNo + 2);
+            else fcBufFmt(result, "#line %d %s\n", outNo + 2, self.p);
             known = self.p; knownLen = self.len;
+            outNo++; lastLine = outNo; lastKnown = true; lastJoinable = false;
         }
-        else if ((file = fgLineFileOf(p, next, &n)) != NULL) {
-            if (known && knownLen == n && memcmp(known, file, n) == 0) {
-                fcBufPut(result, p, (size_t)(file - 1 - p));   /* (`#line N`) */
-                fcBufPut(result, file + n, (size_t)(next - (file + n)));
+        else if ((file = fgLineFileOf(p, next, &n)) != NULL || (strncmp(p, "#line ", 6) == 0 && p[6] >= '0' && p[6] <= '9')) {
+            const char* rest = file ? file + n : p + 6;   /* (what follows the number or the name: a comment) */
+            int no = atoi(p + 6);
+            if (!file) {
+                while (rest < lineEnd && *rest >= '0' && *rest <= '9') rest++;
+                if (pendNo > 0) { file = pendFile; n = pendLen; }   /* (the name of the one before it, not written) */
             }
-            else fcBufPut(result, p, (size_t)(next - p));
-            known = file; knownLen = n;
+            while (rest < lineEnd && (*rest == ' ' || *rest == '\t')) rest++;
+            pendNo = no; pendFile = file; pendLen = n;
+            if (rest < lineEnd) {
+                /* with a comment (a debug build): written now, the name only when it changes */
+                if (file && !(known && knownLen == n && memcmp(known, file, n) == 0)) {
+                    fcBufFmt(result, "#line %d ", no); fcBufPut(result, file, n); fcBufChar(result, ' ');
+                    known = file; knownLen = n;
+                }
+                else fcBufFmt(result, "#line %d ", no);
+                fcBufPut(result, rest, (size_t)(lineEnd - rest));
+                if (end) fcBufChar(result, '\n');
+                outNo++; lastLine = no - 1; lastKnown = true; lastJoinable = false;
+                pendNo = 0;
+            }
         }
         else {
-            if (fgLineFileForgets(p)) known = NULL;
-            fcBufPut(result, p, (size_t)(next - p));
+            bool wasIn = inComment;
+            bool joinable = fgLineJoinable(p, lineEnd, &inComment);
+            bool sameFile = pendFile == NULL || (known && knownLen == pendLen && memcmp(known, pendFile, pendLen) == 0);
+            const char* t = p;
+            while (t < lineEnd && (*t == ' ' || *t == '\t')) t++;
+            if (pendNo > 0 && lastJoinable && lastKnown && lastLine == pendNo && sameFile && !wasIn && t < lineEnd && *t != '#'
+                && result->len > lastStart && result->p[result->len - 1] == '\n' && (size_t)(lineEnd - t) + (result->len - lastStart) < LineJoinMax) {
+                /* the same fire line as the line before it: joins it */
+                result->len--;
+                fcBufChar(result, ' ');
+                fcBufPut(result, t, (size_t)(lineEnd - t));
+                if (end) fcBufChar(result, '\n');
+                lastJoinable = joinable;
+            }
+            else {
+                if (pendNo > 0) {
+                    if (pendFile && !sameFile) {
+                        fcBufFmt(result, "#line %d ", pendNo); fcBufPut(result, pendFile, pendLen); fcBufChar(result, '\n');
+                        known = pendFile; knownLen = pendLen;
+                    }
+                    else fcBufFmt(result, "#line %d\n", pendNo);
+                    outNo++; lastLine = pendNo - 1; lastKnown = true;
+                }
+                lastStart = result->len;
+                fcBufPut(result, p, (size_t)(lineEnd - p));
+                if (end) fcBufChar(result, '\n');
+                outNo++; lastLine++;
+                lastJoinable = joinable;
+            }
+            pendNo = 0;
+            if (fgLineFileForgets(p)) { known = NULL; lastKnown = false; lastJoinable = false; }
         }
-        lineNo++;
         p = next;
+    }
+    if (pendNo > 0) {   /* (a `#line` at the very end: kept as it was) */
+        if (pendFile && !(known && knownLen == pendLen && memcmp(known, pendFile, pendLen) == 0)) { fcBufFmt(result, "#line %d ", pendNo); fcBufPut(result, pendFile, pendLen); }
+        else fcBufFmt(result, "#line %d", pendNo);
+        if (text[0] && text[strlen(text) - 1] == '\n') fcBufChar(result, '\n');
     }
     fcBufFree(&self);
 }

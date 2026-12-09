@@ -3,6 +3,7 @@
  *
  * Each file defines:
  *   FIRE_COLD                 a function that is rarely called (not inlined)
+ *   FIRE_NOINLINE             a function that is not inlined (the parts of a large generated function, NATIVE_BACKEND.md "Teilfunktionen"; may be empty)
  *   FIRE_LIKELY(x) / FIRE_UNLIKELY(x)
  *   FIRE_UNUSED_LABEL         a label that may be unused
  *   FIRE_MAYBE_UNUSED         a function or variable that may be unused

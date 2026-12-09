@@ -381,7 +381,8 @@ Funktionen mit `try`) wird von oben durchsucht:
   C++-Lambda (`C{n}`), das die Variablen der Funktion per Referenz sieht. Seine eigenen Operanden-Slots heißen `c{n}_{k}`, damit sie die der
   Wurfstelle nicht überschreiben.
 * **Kein passender `catch`** (oder nur ein `finally`): die Frames oberhalb werden über ein Statusflag abgerollt (`g_unwind`): jede erzeugte
-  Funktion prüft es nach einem Aufruf, der werfen kann (`if (g_unwind.active) goto U..`), verlässt ihre Scopes (Destruktoren laufen) und kehrt zurück.
+  Funktion prüft es nach einem Aufruf, der werfen kann (`FIRE_UW(U..)`, fire_rt.h: `if (FIRE_UNLIKELY(g_unwind.active)) goto U..`), verlässt ihre Scopes
+  (Destruktoren laufen) und kehrt zurück.
   In der Funktion des `try` führt der Weg zur **Landestelle** (`LAND{n}`), die das `finally` ausführt und weiterwirft.
 * **Ein `catch`-Block endet** mit `exitJump` (Sprung hinter den `try`, `break`/`continue` aus dem Block, Sprung ins `finally`) oder `exitReturn`
   (`return` im `catch`): das Lambda kehrt zurück, die Frames der Wurfstelle rollen sich ab (erst jetzt laufen ihre Destruktoren, wie in der VM
@@ -450,11 +451,36 @@ STACKTRACE.md Abschnitt 15.
 
 ## Zeilen des Programms im C (`#line`)
 
-Jede Instruktion steht im erzeugten C hinter einer `#line`-Direktive mit ihrer fire-Zeile (`#line 12 "/pfad/main.fire" // 41: Add`; eine Quelle ohne Datei heißt
-`fire:source/N`, der Prelude und die Preludes der Imports `fire:prelude/N`). Nach jeder Funktion nennt sich die C-Datei wieder selbst (`#line <eigene Zeile>
+Jede Instruktion steht im erzeugten C hinter einer `#line`-Direktive mit ihrer fire-Zeile (`#line 12 "/pfad/main.fire"`; eine Quelle ohne Datei heißt
+`fire:source/N`, der Prelude und die Preludes der Imports `fire:prelude/N`). Die Instruktion als Kommentar dahinter (`#line 12 // 41: Add`) nur im
+Debug-Build und mit `FIRE_C_COMMENTS=1`. Der Generator schreibt ein `#line` vor jede Zeile C einer Instruktion; der letzte Durchlauf jeder Datei
+(`fgResolveLineResetsTo`, derselbe, der die Rücksprünge in die C-Datei schreibt) lässt ein `#line n` weg, das nur die Zeile wiederholt, auf der die Zeile C davor schon
+steht, und hängt die nächste Zeile C an diese an (nach einem Leerzeichen) - der Code einer fire-Zeile steht so meist auf einer Zeile C, jede Anweisung
+behält ihre fire-Zeile und die Zeilen danach ihre (geprüft mit `gcc -E`: jedes Token in derselben Datei und Zeile wie vorher). Nicht angehängt wird an
+eine Direktive, eine Zeile mit oder in einem Kommentar, eine fortgesetzte Zeile und über 4 000 Zeichen; ein `#line` direkt vor einem anderen (eine
+Instruktion ohne Code) fällt weg. spark: das C 75,5 → 56,3 MB, 2,20 → 0,87 Mio. Zeilen. Nach jeder Funktion nennt sich die C-Datei wieder selbst (`#line <eigene Zeile>
 "fire_program.c"`), damit die Hilfsfunktionen, Tabellen und Wrapper ihre echten Zeilen behalten. So zeigen gdb/lldb, die Meldungen des C-Compilers und
 Absturzberichte fire-Zeilen: `gdb -ex "break main.fire:7"` hält an der Zeile, `bt` zeigt die Aufrufer mit ihren fire-Zeilen. Das gilt in jedem Modus;
 `"lineDirectives": false` im Ziel von `fire.native.json` schaltet es ab (das C liest sich dann als C).
+
+## Teilfunktionen großer Funktionen
+
+Ein C-Compiler optimiert viele kleine Funktionen viel schneller als eine riesige: der aus `MainWindow.fxml` erzeugte Konstruktor von spark (316 KB C, ohne
+Schleife) brauchte mit gcc `-O2` allein 56 s, die übrigen 1,7 MB seiner Einheit 24 s; MSVC `/O2` ist bei riesigen Funktionen noch empfindlicher. Eine
+Funktion, deren Rumpf mindestens 32 KB C hat (ohne die `#line`-Zeilen; `FIRE_PART_KB`, zum Testen `0`: jede Funktion, Stücke ab 16 Bytes) und **keinen Sprung zurück** (keine Schleife), bekommt ihren Rumpf in
+**Teilfunktionen** zerlegt (`SplitParts`, cppgenerator3.c; nicht im Debug-Build, nicht `<main>`, nicht mit `try` oder C-ABI):
+
+* Die Variablen liegen im Frame (`FR_fN`, wie bei einer Funktion mit `catch`-Blöcken: `#define s0 (FR->s0)`); jede Teilfunktion
+  (`static FIRE_NOINLINE int fN_part3(FR_fN* FR)`) ist ein Stück des Rumpfs, wörtlich, und gibt 0 zurück oder `k + 1` für das Abwickeln nach `Uk` (ihre
+  eigenen Marken `Uk:; return k + 1;`); an ihrer Stelle steht im Rumpf der Aufruf (`if (fN_part3(FR)) goto U1;`, mehrere Ziele: ein `switch`) hinter dem
+  `#line` ihrer ersten Zeile.
+* Geschnitten wird nur auf der äußersten Ebene des Rumpfs (keine offene Klammer), vor einem `#line`, an keiner Stelle zwischen einer Marke `L..` und
+  einem Sprung dorthin (ein Sprung bleibt in seinem Stück); eine Anweisung mit `return` bleibt in der Funktion; eine Deklaration auf der äußersten
+  Ebene (`TArgs ctargs = ...`) lässt die Funktion ganz. Ein Stück hat etwa 12 KB Code.
+* `FIRE_NOINLINE` (fire_cc_*.h: gcc/clang `noinline`, MSVC `__declspec(noinline)`), sonst setzte gcc die einmal aufgerufenen Stücke wieder ein.
+
+Das Verhalten ist dasselbe (derselbe Code in derselben Reihenfolge, Stack-Traces über `TF` im Frame, Zeilen über `#line`); nur die Variablen des Rumpfs
+stehen im Speicher statt in Registern - deshalb nur ohne Schleifen. In spark trifft es den fxml-Konstruktor (28 Teile), `SparkCircuit.CircuitEditor.construct` und `Circuits.Models.Fill`.
 
 ## Debug-Builds
 
@@ -735,6 +761,32 @@ geprüft mit `FORGE_ARENA_POISON`. Schritt 3 selbst (das Frontend nach dem Compi
 Kontexts, `decl` durch die zwei Felder ersetzen, die der Generator liest); −~200 MB im Generator. Im Generator: der Split ohne die Mengen je Element
 und ohne den ganzen Text (die Einheiten aus den Funktionstexten), die Helfer des Kopfs auf der Scratch-Arena, der erste Durchgang eines Chunks
 ohne formatierte Zeilen.
+
+### Größe des erzeugten C und Übersetzungszeit (09.12.2026)
+
+Der native Build von spark dauerte unter Windows mit MSVC `/O2` 30-90 Minuten; das C (75,5 MB, 2,20 Mio. Zeilen) bestand zu zwei Dritteln aus den
+übersetzten fire-Funktionen, und einzelne waren riesig. Ohne Änderung des Verhaltens (dieselben Anweisungen in derselben Reihenfolge):
+
+1. **`#line` nur, wo sich die fire-Zeile ändert**, die Instruktion als Kommentar nur im Debug-Build ("Zeilen des Programms im C").
+2. **`FIRE_UW(U1)`** statt `if (FIRE_UNLIKELY(g_unwind.active)) goto U1;` ("Ausnahmen").
+3. **Teilfunktionen** großer Funktionen ohne Schleife (eigener Abschnitt).
+4. **Kürzerer Prolog**: `FIRE_STACK_GUARD(r)`, `FIRE_POLL_GUARD(r)`, `FIRE_SELF_GUARD(self, r)` (fire_rt.h) für die Wächter am Eingang; `(void)x` für
+   die Stack-Slots, die skalaren Schatten und `AL` nur, wenn der Code die Variable nicht nennt.
+
+| spark (`--toolchain files`, nur das C) | vorher | nachher |
+|---|---:|---:|
+| `fire_program.c` | 75,5 MB, 2 204 126 Zeilen | 51,5 MB, 852 186 Zeilen |
+| die fire-Funktionen (mit ihren Teilen) | 48,6 MB | 24,8 MB |
+| nach Schritt 1 / 2 / 3+4 | | 29,5 / 25,9 / 24,8 MB |
+| größte C-Funktion | 849 KB (fxml-Konstruktor) | 260 KB (`Circuits.Symbols.Create`; der Konstruktor: 28 Teile zu ~12 KB) |
+| `--split on`, alle Einheiten | 104,4 MB | 85,5 MB |
+| gcc 13 `-O2`, alle Einheiten mit fire-Funktionen (CPU-Zeit, nacheinander) | 1 354 s (56 Einheiten) | 1 225 s (50 Einheiten) |
+| gcc `-O2`, die Einheit mit dem fxml-Konstruktor (dieselben 289 Funktionen) | 74,6 s | 34,7 s |
+
+Für gcc zählt die Menge der Anweisungen, nicht die der Zeichen: Schritt 1 allein (75 → 56 MB) machte gcc nur um ~7 % schneller. Was gcc und MSVC
+überproportional kostet, sind riesige Funktionen - dort helfen die Teilfunktionen (die Einheit des Konstruktors: 75 → 35 s). Die größten
+verbliebenen Funktionen haben Schleifen (`Circuits.Symbols.Create` 260 KB, `UI.CircuitView.DrawElement` 112 KB, `SparkApp.Player.Step` 82 KB) und
+bleiben ganz, damit ihre Variablen in Registern bleiben.
 
 ## Stand
 

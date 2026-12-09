@@ -70,7 +70,7 @@ static FgStep xJumpIfNot(FgSC* x, const char* fnName, bool negate, const char* o
         const char* a = S(d - 2);
         const char* b = S(d - 1);
         E("{ Value t = %s(%s, %s, &%s);", OperatorWrapper(g, opMethod), a, b, OwnerList());
-        if (g->usesExceptions && sb) E("  if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals));
+        if (g->usesExceptions && sb) E("  FIRE_UW(%s);", ExitLabel(g, f, st, locals));
         E("  if (!truthy(t)) goto L%d; }", ins->a[0]);
         d -= 2; st->depth = d;
         return fgStepJump(ins->a[0], true);
@@ -79,7 +79,7 @@ static FgStep xJumpIfNot(FgSC* x, const char* fnName, bool negate, const char* o
         const char* a = S(d - 2);
         const char* b = S(d - 1);
         if (g->usesExceptions && sb && !negate)
-            E("if (!(%s(%s, %s))) { if (FIRE_UNLIKELY(g_unwind.active)) goto %s; goto L%d; }", fnName, a, b, ExitLabel(g, f, st, locals), ins->a[0]);
+            E("if (!(%s(%s, %s))) { FIRE_UW(%s); goto L%d; }", fnName, a, b, ExitLabel(g, f, st, locals), ins->a[0]);
         else E("if (!(%s%s(%s, %s))) goto L%d;", negate ? "!" : "", fnName, a, b, ins->a[0]);
     }
     d -= 2; st->depth = d;
@@ -442,7 +442,7 @@ static bool xTypedJumpIfNot(FgSC* x, const char* op, FgStep* result) {
     if (SlotScalars()) cond = xScalarIntCondition(x, op, d - 2, d - 1, &mayThrow);
     if (!cond) cond = xTypedCondition(x, op, d - 2, d - 1, &mayThrow);
     if (!cond) return false;
-    if (mayThrow && g->usesExceptions && sb) E("if (!(%s)) { if (FIRE_UNLIKELY(g_unwind.active)) goto %s; goto L%d; }", cond, ExitLabel(g, f, st, locals), ins->a[0]);
+    if (mayThrow && g->usesExceptions && sb) E("if (!(%s)) { FIRE_UW(%s); goto L%d; }", cond, ExitLabel(g, f, st, locals), ins->a[0]);
     else E("if (!(%s)) goto L%d;", cond, ins->a[0]);
     d -= 2; st->depth = d; g->kindsKept = true;
     *result = fgStepJump(ins->a[0], true);
