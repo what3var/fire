@@ -292,7 +292,7 @@ class F3Tests {
         Testing.Assert.AreEqual(1, w.loader.builds)
     }
 
-    [Test "Open With...: the text editor and the plugin's editors of both priorities for the type; a choice for one opening, a remembered one for every file of the type"]
+    [Test "Open With...: the text editor, the plugin's editors of both priorities for the type and the built-in hex editor (any file); a choice for one opening, a remembered one for every file of the type"]
     undefined OpenWith() {
         var folder = F3.Plugin("f3-with", "F3With", "f3g")
         var w = F3.With("f3with", folder)
@@ -302,11 +302,14 @@ class F3Tests {
         Testing.Assert.AreEqual("F3With view", F3.Editor(w))
         w.AskOpenWith("")
         SparkApp.OpenWithDialog d = w.OpenDialog!SparkApp.OpenWithDialog
-        Testing.Assert.AreEqual(3, d.choices.Count)
+        // (the text editor, the hex editor - built in, an option for any file -, the plugin's two editors)
+        Testing.Assert.AreEqual(4, d.choices.Count)
         Testing.Assert.AreEqual("spark:text", d.choices[0].choice)
-        Testing.Assert.AreEqual(1, d.list.SelectedIndex)
-        Testing.Assert.AreEqual(2, d.IndexOf("f3-with:F3With.other"))
-        d.list.SelectedIndex = 2
+        Testing.Assert.IsTrue(d.IndexOf("spark.hex:hex.any") > 0)
+        Testing.Assert.AreEqual(d.IndexOf("f3-with:F3With.view"), d.list.SelectedIndex)
+        var other = d.IndexOf("f3-with:F3With.other")
+        Testing.Assert.IsTrue(other > 0)
+        d.list.SelectedIndex = other
         d.Press("ok")
         Testing.Assert.AreEqual("F3With other", F3.Editor(w))
         // not remembered: another file of the type opens with the default
@@ -315,7 +318,7 @@ class F3Tests {
         // remembered: every file of the type, also after a new start; the text editor as a choice
         w.AskOpenWith("")
         SparkApp.OpenWithDialog d2 = w.OpenDialog!SparkApp.OpenWithDialog
-        d2.list.SelectedIndex = 2
+        d2.list.SelectedIndex = other
         d2.remember.IsChecked = true
         d2.Press("ok")
         Testing.Assert.AreEqual("F3With other", F3.Editor(w))

@@ -44,3 +44,13 @@ contains "lib.exe /nologo /OUT:"
 contains "/Fo:\"<build>/fire_program_program_Item.obj\""
 contains "fire_mcore.lib\" /I\"<build>\" /Fe:\"<program>\" /link"
 lacks ".o\""
+# linkage shared und plugin gibt es mit msvc nicht (docs/spec/NATIVE_BACKEND.md "Plugins"): shared baut static - ohne DLLs der Module und ohne .firehost -,
+# ein Plugin lehnt der Bau ab; darum sind spark.hex und spark.image in spark eingebaut (docs/spark/API.md "Built in or a plugin")
+forge buildplan t:windows+tc:msvc+shared cli.fire
+contains "Linkage \"shared\" is only available on Linux and macOS with gcc or clang and on Windows with MinGW (not for the target 'windows' with 'msvc'): built with linkage \"static\"."
+contains "lib.exe /nologo /OUT:"
+lacks ".dll"
+lacks "firehost"
+forge buildplan t:windows+tc:msvc+plugin cli.fire
+contains "failed A fire plugin is a shared library: Linux and macOS with gcc or clang, Windows with MinGW (not the target 'windows' with 'msvc')."
+lacks "command "

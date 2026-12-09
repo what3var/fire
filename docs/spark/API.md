@@ -243,9 +243,15 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
   panel lists every extension with its kind, version, state and message.
 * **When.** An extension is loaded when one of its file types opens (or *Open With...* chooses one of its editors), one of its commands runs, a
   language of it is asked for, or the settings dialog shows one of its pages.
-* **Built in (static).** `markdown`, `stats`, `profile`, `packets`, `pixel` (`tools/spark/ext/*`) are library projects that spark references:
-  one program, no `Library.Load`, the same `Register`. Their texts are embedded and added at the start.
-* **Plugins.** `hex`, `image` (`tools/spark/ext`) and every extension of a folder spark does not have built in. spark builds the folder's project
+* **Built in (static).** Every extension of `tools/spark/ext` - `markdown`, `stats`, `profile`, `packets`, `pixel`, `markup`, `datamodel`,
+  `circuit`, `blocks`, `mesh`, `hex`, `image` - is a library project that spark references (`tools/spark/app/spark.fireproj`, `BuiltIns.All()`):
+  one program, no `Library.Load`, the same `Register`. Their texts are embedded and added at the start. Their folder, found again under
+  `tools/spark/ext`, adds nothing (the name comes once).
+* **Built in or a plugin.** `hex` and `image` were plugins (`"linkage": "plugin"`); they are built in since a spark built on Windows with MSVC
+  cannot build or load a plugin: linkage `"shared"` is only made by gcc/clang (Linux, macOS) and MinGW, with MSVC spark is linked `"static"`
+  (no DLLs of its modules, no `spark.firehost`), and `--linkage plugin` refuses MSVC (`A fire plugin is a shared library: ... Windows with
+  MinGW`) - docs/spec/NATIVE_BACKEND.md "Plugins". On such a spark the plugins of others fail to build with that message in the Extensions panel.
+* **Plugins.** Every extension of a folder spark does not have built in. spark builds the folder's project
   with `forge build <project> --engine native --linkage plugin [--host <spark>] -o <cache>/<name>/<name>` (a library with linkage `plugin` is built
   as a plugin, not packed): the shared library for a native spark - built for the running spark with `--host` when `<spark>.firehost` lies next to
   it (spark is linked `"shared"`) - and the bytecode (`.fireplugin`) for the VM, from one build. spark loads `<name>.fireplugin`: the VM takes the
@@ -285,8 +291,8 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
 | `spark.profile` | built in | `*.fireprofile` | a profiled run: the lines that cost the most, every file's lines with code (never ran marked), a line opens its file; *Run > Save Profile* writes one from the Profile panel |
 | `spark.packets` | built in | `*.fplog` | a packet recording: time, direction, device, length, hex, text; filtered by direction, copied |
 | `spark.pixel` | built in | `*.png`, `*.bmp`, `*.gif` (option) | pencil, eraser, fill, picker, palette, zoom, grid, its own undo; saved as PNG |
-| `spark.hex` | plugin | binaries (`*.bin`, `*.fbc`, `*.so`, ...); any file (option) | offset, hex, text; a hex digit types over a nibble, undo, find bytes or `"text"`, go to an offset (Go to Line), 8/16/32 a row |
-| `spark.image` | plugin | `*.png`, `*.bmp`, `*.gif` | fitted or zoomed over a checkerboard, its size |
+| `spark.hex` | built in | binaries (`*.bin`, `*.fbc`, `*.so`, ...); any file (option) | offset, hex, text; a hex digit types over a nibble, undo, find bytes or `"text"`, go to an offset (Go to Line), 8/16/32 a row |
+| `spark.image` | built in | `*.png`, `*.bmp`, `*.gif` | fitted or zoomed over a checkerboard, its size |
 | `spark.markup` | built in (F4) | `*.fxml` | the markup designer: the text (colours, completion and problems from `forge serve`), next to it or alone the design view - the interface drawn by `ui` in a program of its own through the host display; a click in it puts the caret into the element's tag -, the attributes of the element at the caret as a `PropertySet`; the generated script ([docs/ui/markup.md](../ui/markup.md)) |
 | `spark.datamodel` | built in (F4) | `*.fdata` | the data model designer: the diagram (entities, enums, types, relations; drag, two-click relations, diagrams), the properties of the selection as a `PropertySet`, the problems and the generated code or the DDL of a database from forge, import, create and migration through `forge data`; a text view ([docs/data/designer.md](../data/designer.md)) |
 | `spark.blocks` | built in (F4) | `*.fblocks` | the block editor: the model in 3D (pencil, paint, fill, erase; right click erases, right drag turns) and a layer from above, mirror x, the size, parts (parent, pivot) and animations with their keys in the Properties panel, the colour palette under the editor; the preview - the model file forge makes of the unsaved text (`IForge.Generate`) drawn by `scene3d` in spark's process, an animation playing -, the export of the `.f3d`, the problems of forge in the error list ([docs/graphics/models.md](../graphics/models.md)) |

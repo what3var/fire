@@ -1967,6 +1967,11 @@ einmal laufen; ein zweites `Load`, während ein anderer Thread `init` laufen lä
 * **Windows** (MinGW): die DLL des Plugins importiert aus der DLL der Runtime und den DLLs der Module des Programms (ihre Namen aus `.firehost`, `--host` ist dort nötig);
   was es vom Programm braucht, sind Zeiger, die seine `fire_link_<p>` beim Registrieren aus der Tabelle des Programms füllt (`fire_hostFind`; die Tabelle eines
   Programms, das Plugins laden kann, nennt auch die Basen aller Module und seine Reflection-Funktionen).
+* **MSVC** baut keine Plugins: `--linkage plugin` lehnt die Toolchain ab („A fire plugin is a shared library: Linux and macOS with gcc or clang, Windows with
+  MinGW …“), und ein Programm mit `"shared"` wird mit msvc `static` gebaut (keine DLLs der Module, keine Runtime-DLL, kein `.firehost`) - es kann also auch keine
+  laden. Dafür bräuchte es DLLs der Module mit `__declspec(dllexport)`/Import-Libraries (`/LD`, `/IMPLIB`), dieselbe Laufzeit (`/MD`) für Programm, Module und
+  Plugin und den vorkompilierten Kopf je DLL. Darum sind die Editoren von spark, die Plugins waren (`spark.hex`, `spark.image`), eingebaut (docs/spark/API.md
+  „Built in or a plugin“); `tests/linkage/msvc-plan` prüft beide Meldungen.
 * **VM** (`VM.Plugins.cs`): `Library.Load` einer `.fireplugin`-Datei (oder einer Bibliothek, neben der eine liegt) liest den Bytecode; beim Registrieren werden die
   Schnittstellen der Module verglichen (`ModuleInterface`, die Module des laufenden Programms - ein gepacktes Programm kennt sie nicht und prüft nicht), die Klassen
   in die des Programms gehängt (ihre Basisklassen sind die des Programms), die Nummern der Natives im Code nach Namen umgeschrieben, die statischen Initialisierer

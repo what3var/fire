@@ -1021,7 +1021,9 @@ Ende-zu-Ende `tests/spark/debugger`):
   statisch, dieselbe Registrierung; **`spark.hex`** (Binärdateien, jede Datei über *Öffnen mit*; ein Hex-Zeichen überschreibt ein Halbbyte, Undo,
   Suchen nach Bytes oder `"Text"`, Gehe zu Offset, 8/16/32 je Zeile) und **`spark.image`** (eingepasst oder gezoomt, Größe) als **echte Plugins**,
   gebaut und geladen in den Tests (VM) und im Fall `spark/extensions`. Portiert aus `src/fire.Editor` (die Berichte von Statistik und Profil als
-  Markdown, die Kodierer von BMP/GIF des Pixel-Editors nicht).
+  Markdown, die Kodierer von BMP/GIF des Pixel-Editors nicht). Seit dem 9.12.2026 sind auch `spark.hex` und `spark.image` **eingebaut** (Referenzen von
+  `spark.fireproj`, `BuiltIns`): unter Windows mit MSVC wird spark `static` gebunden und `--linkage plugin` lehnt msvc ab - sie ließen sich dort nicht
+  bauen; Plugins sind jetzt nur noch die Erweiterungen Dritter (docs/spark/API.md „Built in or a plugin“).
 * **Vorlage eines Dritten**: `ember create --template spark-extension <Ordner> [--api ...]` - eine Solution mit der Erweiterung (ein Editor von
   `.fsm` als Plugin, Leiste, Befehl, Einstellung, Texte in vier Sprachen), ihrem Generator (`generators`, forge läuft ihn im Build) und einer Demo;
   `tests/spark/extensions` baut sie, lässt den Generator laufen und lädt den Editor in spark.
@@ -1045,7 +1047,7 @@ Ende-zu-Ende `tests/spark/debugger`):
 * **Nativ** ist das Laden einmal von Hand geprüft, nicht als Fall: der native spark (`forge build tools/spark/app/spark.fireproj --engine native`,
   Linkage `shared` mit `.firehost`; anfangs 21 Minuten und forge-c bis 1,8 GB, seit dem 2.12.2026 mit `--quick` 2,5 Minuten mit leerem Cache und unter einer
   Minute mit allen Modulen im Cache, Release 9 bzw. 2,5 Minuten, forge-c um 0,6-0,7 GB - `--quick` gilt für die Module, das Programm und große Bibliotheken
-  sind geteilt, alles wird nebeneinander übersetzt, jede Bibliothek in einer eigenen Region erzeugt: NATIVE_BACKEND.md "Der Bau der Module") spielt `tests/spark/extensions/play.txt` mit derselben Ausgabe wie die VM: er baut `traffic` (die Vorlage) und `spark.hex` mit `--host`
+  sind geteilt, alles wird nebeneinander übersetzt, jede Bibliothek in einer eigenen Region erzeugt: NATIVE_BACKEND.md "Der Bau der Module") spielt `tests/spark/extensions/play.txt` mit derselben Ausgabe wie die VM: er baut `traffic` (die Vorlage; bis zum 9.12.2026 auch `spark.hex`) mit `--host`
   sich selbst und lädt ihre `.so`. `tests/spark` läuft in der VM; `forge test --engine native` der F3-Tests ist nicht gelaufen (die Plugins bräuchten
   das `.firehost` des Testprogramms - ob `forge test` es bei `"linkage": "shared"` schreibt, ist ungeprüft).
 * Panels von Erweiterungen werden beim Laden Werkzeugfenster, stehen aber nicht im gespeicherten Layout; `languages` mit Klasse werden für

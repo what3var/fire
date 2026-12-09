@@ -10,7 +10,8 @@
     { "project": "../ext/datamodel/spark.datamodel.fireproj" },
     { "project": "../ext/circuit/spark.circuit.fireproj" },
     { "project": "../ext/blocks/spark.blocks.fireproj" },
-    { "project": "../ext/mesh/spark.mesh.fireproj" } ],
+    { "project": "../ext/mesh/spark.mesh.fireproj" },
+    { "project": "../ext/hex/spark.hex.fireproj" }, { "project": "../ext/image/spark.image.fireproj" } ],
   // the icons 101 and 102 of the C# spark's spark.exe that no file type has (fire.ico, fireapp.ico): Windows only - the icons of the file types are their
   // `icon`s below (forge writes them as the icon groups `iconId`)
   "buildActions": { "Assets/filetypes/fileicons.rc": "win32Resource" },

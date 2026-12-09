@@ -224,14 +224,19 @@ class ExtTests {
         return path
     }
 
-    [Test "the plugins of tools/spark/ext: the hex editor and the image viewer are built into the cache and loaded with Library.Load when their files open; the hex editor types over a byte (undo, find, save), the image viewer shows the size; Open With the pixel editor (built in) paints, undoes, saves a PNG"]
+    [Test "the hex editor and the image viewer of tools/spark/ext are built in (no plugins: a spark of MSVC cannot load those) and registered when their files open; their folder found again adds nothing; the hex editor types over a byte (undo, find, save), the image viewer shows the size; Open With the pixel editor (built in) paints, undoes, saves a PNG"]
     undefined PluginsAndPixel() {
         var w = Ext.Window("extplugins")
         w.AddExtensions(new List<string>([Ext.Folder()]))
         var hex = w.loader.Named("spark.hex")
         var image = w.loader.Named("spark.image")
-        Testing.Assert.AreEqual("plugin", hex.kind)
-        Testing.Assert.AreEqual("plugin", image.kind)
+        Testing.Assert.AreEqual("static", hex.kind)
+        Testing.Assert.AreEqual("static", image.kind)
+        var count = 0
+        foreach (x in w.loader.all) {
+            if (x.Name == "spark.hex" || x.Name == "spark.image") { count = count + 1 }
+        }
+        Testing.Assert.AreEqual(2, count)
         Testing.Assert.AreEqual("Hex Editor", hex.Title)
         // bytes
         var bin = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-files", "data.bin")
@@ -241,9 +246,8 @@ class ExtTests {
         bytes[21] = 66
         IO.File.WriteAllBytes(bin, bytes)
         Testing.Assert.IsTrue(w.OpenPath(bin))
-        Testing.Assert.IsTrue(F3.Built(w))
         Testing.Assert.AreEqual("loaded", hex.state, hex.message + hex.log)
-        Testing.Assert.IsTrue(hex.library.IsPlugin)
+        Testing.Assert.IsTrue(hex.library == undefined)
         var e = w.ActiveDocument.editor
         Testing.Assert.AreEqual("spark.hex", w.ActiveDocument.extension)
         Testing.Assert.AreEqual("0x00000000 of 40 bytes", e.Position())
@@ -263,11 +267,11 @@ class ExtTests {
         var back = IO.File.ReadAllBytes(bin)
         Testing.Assert.AreEqual(255, back[0])
         Testing.Assert.AreEqual(65, back[20])
-        // a picture: the image viewer (a plugin, built now)
+        // a picture: the image viewer (built in too)
         var png = ExtTests.Picture("small.png")
         Testing.Assert.IsTrue(w.OpenPath(png))
-        Testing.Assert.IsTrue(F3.Built(w))
         Testing.Assert.AreEqual("loaded", image.state, image.message + image.log)
+        Testing.Assert.AreEqual(0, w.loader.builds)
         Testing.Assert.AreEqual("spark.image", w.ActiveDocument.extension)
         Testing.Assert.IsTrue(w.ActiveDocument.editor.Position().StartsWith("3 × 2 pixels"), w.ActiveDocument.editor.Position())
         SparkShots.Settle(w)

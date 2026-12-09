@@ -9,12 +9,15 @@
 #import "spark.circuit"
 #import "spark.blocks"
 #import "spark.mesh"
+#import "spark.hex"
+#import "spark.image"
 
 namespace SparkApp {
     // The extensions linked into spark (statically: one program, no Library.Load - ROADMAP_IDE "Die eingebauten Editoren sind Erweiterungen"). Each
     // is a library project under tools/spark/ext with the same description and the same Spark.IExtension as a plugin; spark reads the description
-    // from the project file the library embeds (and adds its texts at once: they are part of spark) and calls the same Register. Hex and Image are plugins (tools/spark/ext/hex, ext/image): they are not
-    // here, spark finds their folders and builds them.
+    // from the project file the library embeds (and adds its texts at once: they are part of spark) and calls the same Register. Hex and Image were
+    // plugins (`--linkage plugin`): a spark built with MSVC links statically and cannot build or load plugins, so they are built in too (docs/spark/API.md
+    // "Built in or a plugin"); the plugins of others (F3) still take the plugin way.
     class BuiltIns {
         public static List<BuiltIn> All() {
             var out = new List<BuiltIn>(Owns.Values)
@@ -28,6 +31,8 @@ namespace SparkApp {
             out.Add(new BuiltIn(SparkCircuit.Extension.Manifest(), func () => { return new SparkCircuit.Extension() }, func () => { SparkCircuit.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkBlocks.Extension.Manifest(), func () => { return new SparkBlocks.Extension() }, func () => { SparkBlocks.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkMesh.Extension.Manifest(), func () => { return new SparkMesh.Extension() }, func () => { SparkMesh.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkHex.Extension.Manifest(), func () => { return new SparkHex.Extension() }, func () => { SparkHex.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkImage.Extension.Manifest(), func () => { return new SparkImage.Extension() }, func () => { SparkImage.Extension.AddTexts() }))
             return out
         }
     }

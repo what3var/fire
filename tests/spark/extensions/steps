@@ -1,4 +1,4 @@
-title: spark (headless in der VM): Erweiterungen (F3) - die Vorlage eines Dritten (ember create --template spark-extension: Editor als Plugin, Generator, Demo), ihr Generator im Build, ihr Editor als Plugin gebaut und geladen, seine Leiste; der Hex-Editor aus tools/spark/ext als Plugin, Oeffnen mit..., das Panel Erweiterungen, Abschalten; Markdown statisch
+title: spark (headless in der VM): Erweiterungen (F3) - die Vorlage eines Dritten (ember create --template spark-extension: Editor als Plugin, Generator, Demo), ihr Generator im Build, ihr Editor als Plugin gebaut und geladen, seine Leiste; der Hex-Editor aus tools/spark/ext (eingebaut wie Markdown - sein Ordner fuegt nichts hinzu), Oeffnen mit..., das Panel Erweiterungen, Abschalten; Markdown statisch
 # spark --play: tools/spark/app/Play.fire; forge und die VM sind die des Laufs (FIRE_FORGE, FIRE_VM); die Plugins baut spark mit diesem forge in seinen Cache
 # (FIRE_SPARK_HOME/extensions-cache) - gcc wird gebraucht
 needs: gcc
@@ -21,7 +21,8 @@ cd $OUT
 # (`spark`: the bytecode in the VM - with `conformance --spark <program>` a native spark instead)
 spark $OUT/spark.fbc --play $CASE/play.txt
 contains "spark: extension traffic plugin described 0.1.0"
-contains "spark: extension spark.hex plugin described 1.0.0"
+contains "spark: extension spark.hex static described 1.0.0"
+lacks "spark.hex plugin"
 contains "spark: extension spark.markdown static described 1.0.0"
 contains "spark: extension traffic loaded"
 contains "spark: editor lights.fsm traffic:traffic.fsm Traffic 1:1"

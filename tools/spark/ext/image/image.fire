@@ -3,12 +3,24 @@
 #import "graphics"
 #import "i18n"
 
-// spark.image (ROADMAP_IDE F3): the image viewer - a port of src/fire.Editor/Editors/ImageViewerControl.cs, and the second extension that is a real
-// plugin (built into spark's cache, Library.Load when a picture is first opened). The picture is a framebuffer of the document's bytes
-// (Framebuffer.FromImage: PNG, BMP, GIF), drawn on a canvas fitted or zoomed (the selector of its toolbar) over a checkerboard. Read only.
+// spark.image (ROADMAP_IDE F3): the image viewer - a port of src/fire.Editor/Editors/ImageViewerControl.cs, built into spark like the other
+// extensions of tools/spark/ext (it was a plugin, as spark.hex: docs/spark/API.md "Built in or a plugin"). The picture is a framebuffer of the
+// document's bytes (Framebuffer.FromImage: PNG, BMP, GIF), drawn on a canvas fitted or zoomed (the selector of its toolbar) over a checkerboard. Read only.
 namespace SparkImage {
     class Extension : Spark.IExtension {
         construct() { }
+        public static string Manifest() { return new Resource("spark.image.fireproj").Text() }
+
+        // The texts (built in: embedded, added when spark starts).
+        public static undefined AddTexts() {
+            I18n.Add("spark.image", "en", new Resource("i18n/spark.image.en.json").Text())
+            I18n.Add("spark.image", "de", new Resource("i18n/spark.image.de.json").Text())
+            I18n.Add("spark.image", "fr", new Resource("i18n/spark.image.fr.json").Text())
+            I18n.Add("spark.image", "es", new Resource("i18n/spark.image.es.json").Text())
+            I18n.Add("spark.image", "pl", new Resource("i18n/spark.image.pl.json").Text())
+            I18n.Add("spark.image", "ru", new Resource("i18n/spark.image.ru.json").Text())
+        }
+
         public undefined Register(Spark.IRegistry registry) { registry.Editor("image", new SparkImage.Factory()) }
     }
 

@@ -2,13 +2,24 @@
 #import "ui"
 #import "i18n"
 
-// spark.hex (ROADMAP_IDE F3): the hex editor - a port of src/fire.Editor/Editors/HexEditorControl.cs, and one of the two extensions that are real
-// plugins: spark builds this folder into its cache (`forge build --engine native --linkage plugin`) and loads it with Library.Load when a file of
-// its types is opened first (or Open With... chooses it). Its texts are i18n/spark.hex.<culture>.json, read by spark from the folder (a plugin
-// carries no resources).
+// spark.hex (ROADMAP_IDE F3): the hex editor - a port of src/fire.Editor/Editors/HexEditorControl.cs. Built into spark like the other extensions
+// of tools/spark/ext (a reference of spark.fireproj, SparkApp.BuiltIns): it was a plugin (`--linkage plugin`), which a spark built with MSVC cannot
+// build or load (docs/spark/API.md "Built in or a plugin"). Its texts are i18n/spark.hex.<culture>.json, embedded and added when spark starts.
 namespace SparkHex {
     class Extension : Spark.IExtension {
         construct() { }
+        public static string Manifest() { return new Resource("spark.hex.fireproj").Text() }
+
+        // The texts (built in: embedded, added when spark starts - the titles of the description need them before the extension is loaded).
+        public static undefined AddTexts() {
+            I18n.Add("spark.hex", "en", new Resource("i18n/spark.hex.en.json").Text())
+            I18n.Add("spark.hex", "de", new Resource("i18n/spark.hex.de.json").Text())
+            I18n.Add("spark.hex", "fr", new Resource("i18n/spark.hex.fr.json").Text())
+            I18n.Add("spark.hex", "es", new Resource("i18n/spark.hex.es.json").Text())
+            I18n.Add("spark.hex", "pl", new Resource("i18n/spark.hex.pl.json").Text())
+            I18n.Add("spark.hex", "ru", new Resource("i18n/spark.hex.ru.json").Text())
+        }
+
         public undefined Register(Spark.IRegistry registry) {
             registry.Editor("hex", new SparkHex.Factory())
             registry.Editor("hex.any", new SparkHex.Factory())

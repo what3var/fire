@@ -5,11 +5,10 @@
   "import": "spark.image",
   "references": [ { "project": "../../api/spark.api.fireproj" } ],
   "settings": {
-    "linkage": "plugin",
     "version": "1.0.0",
     "author": "fire",
     "license": "fire",
-    "description": "The image viewer of spark - a plugin (built from these sources into spark's cache and loaded when it is first needed): PNG, BMP and GIF fitted to the tab or zoomed, over a checkerboard, with their size; Open With... the pixel editor to change one."
+    "description": "The image viewer of spark (built into spark like the other extensions of tools/spark/ext): PNG, BMP and GIF fitted to the tab or zoomed, over a checkerboard, with their size; Open With... the pixel editor to change one."
   },
   "spark": {
     "api": "1",
