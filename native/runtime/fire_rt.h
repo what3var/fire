@@ -2757,7 +2757,8 @@ FIRE_FN const char* coerceKindName(uint8_t kind) {
         default: return "Undefined";
     }
 }
-/* `value!type` - int and float into each other, `undefined` into a number (Value.CoerceType); anything else is an ArgumentException. */
+/* `value!type` - int and float into each other (Value.CoerceType); `undefined` stays `undefined` (into every value type - a `defined` target is the
+ * ArgumentException of its store); anything else is an ArgumentException. */
 FIRE_COLD FIRE_FN Value coerceWrong(uint8_t kind, uint8_t target) {
     char text[160];
     if (target == K_String) snprintf(text, sizeof text, "Cannot coerce type %s to String: '!' does not make the text of a value (write \"\" + x or x.ToString()).", coerceKindName(kind));
@@ -2776,20 +2777,18 @@ FIRE_FN int64_t fire_realToInt(double r) {
 }
 FIRE_FN Value coerceType(Value v, uint8_t target) {
     if (v.kind == target) { if (target == K_Int) v.reserved = 0; return v; }   /* (`c!int`: the number of an enum value) */
+    if (v.kind == K_Undefined) return v;   /* (`undefined!int` is undefined, its unit kept) */
     /* a word as an int: the same bits as a signed number (like a cast in C); as a float its unsigned value. Into a word: wordOf */
     if (v.kind == K_Word && target == K_Int) return Int((int64_t)(uint64_t)v.w);
     if (v.kind == K_Word && target == K_Float) return Float(wordReal(v));
     if (v.kind == K_Word && target == K_Char) return Char((uint16_t)v.w);
     if (v.kind == K_Int && target == K_Float) return Float((Real)v.i, v.unit);
     if (v.kind == K_Float && target == K_Int) return Int(fire_realToInt((double)v.f), v.unit);
-    if (v.kind == K_Undefined && target == K_Int) return Int(0, v.unit);
-    if (v.kind == K_Undefined && target == K_Float) return Float(0, v.unit);
     /* characters: the number of the 16-bit code unit; a number outside 0..65535 wraps like a 16-bit cast */
     if (v.kind == K_Int && target == K_Char) return Char((uint16_t)v.i);
     if (v.kind == K_Float && target == K_Char) return Char((uint16_t)(int64_t)nearbyint((double)v.f));
     if (v.kind == K_Char && target == K_Int) return Int(v.i);
     if (v.kind == K_Char && target == K_Float) return Float((Real)v.i);
-    if (v.kind == K_Undefined && target == K_Char) return Char(0);
     return coerceWrong(v.kind, target);
 }
 
@@ -2866,7 +2865,7 @@ FIRE_FN Value convertWidth(Value v, int bits, bool toFloat, bool isUnsigned) {
 }
 
 /* `x!word` and a store into a `word` (OpCode.ConvertWidth with the word flag, Value.ToWord): an int cut to the width (two's complement), a float rounded
- * (wordOfReal), a char its code, `undefined` 0, a unit dropped (raw data); anything else is an ArgumentException. `implicit` (a store): an int is
+ * (wordOfReal), a char its code, `undefined` stays `undefined`, a unit dropped (raw data); anything else is an ArgumentException. `implicit` (a store): an int is
  * converted, `undefined` stays, anything else (a float, a text, ...) is the ArgumentException - a float goes into a word only with `!word`. */
 FIRE_FN Value wordOf(Value v, bool implicit) {
     char text[96];
@@ -2875,15 +2874,14 @@ FIRE_FN Value wordOf(Value v, bool implicit) {
         case K_Int: return WordV((uint64_t)(int64_t)v.i);
         default: break;
     }
+    if (v.kind == K_Undefined) return v;
     if (implicit) {
-        if (v.kind == K_Undefined) return v;
         snprintf(text, sizeof text, "A word takes an int or a word, not %s (convert with '!word').", coerceKindName(v.kind));
         return fireError("ArgumentException", text);
     }
     switch (v.kind) {
         case K_Char: return WordV((uint64_t)v.i);
         case K_Float: return WordV(wordOfReal((double)v.f));
-        case K_Undefined: return WordV(0);
         default: break;
     }
     snprintf(text, sizeof text, "Cannot coerce type %s to Word.", coerceKindName(v.kind));

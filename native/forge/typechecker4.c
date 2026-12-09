@@ -1116,6 +1116,7 @@ static const char* FieldNeed(FcTC* t, FcExpr* access, const char* name);
 static bool IsFieldRef(FcTC* t, FcIdentifierExpr* id);
 static const char* NeedsOf(FcTC* t, FcExpr* e) {
     void* v;
+    if (e->kind == EK_TypeCoerceExpr) return NeedsOf(t, ((FcTypeCoerceExpr*)e)->operand);   /* (`x!int` is undefined where x is) */
     if (e->kind == EK_CallExpr && fcDictTry(&t->callTargets, e, &v) && ((FcMethodDecl*)v)->h.source >= t->firstUserSource)
         return TF(t, "ret:%s", MethodKey(t, ((FcMethodDecl*)v)->name, ((FcMethodDecl*)v)->params->count));
     if (e->kind == EK_IdentifierExpr && t->plainParams && fcDictTry(t->plainParams, ((FcIdentifierExpr*)e)->name, &v)) return ParamId(t, (FcLambdaParam*)v);
@@ -1487,7 +1488,12 @@ static FcList* FieldValueNeeds(FcTC* t, FcExpr* value, const FcST* type) {
         for (i = 0; i < b->count; i++) fcListAdd(TC_, a, b->items[i]);
         return a;
     }
-    if (value->kind == EK_TypeCoerceExpr) return fcListNew(TC_);
+    if (value->kind == EK_TypeCoerceExpr) {
+        /* (`x!int` is undefined where x is: what the operand needs; a literal - `"42"!int` - is a number or the exception) */
+        FcExpr* operand = ((FcTypeCoerceExpr*)value)->operand;
+        if (operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)operand)->value.kind != VK_Undefined) return fcListNew(TC_);
+        return FieldValueNeeds(t, operand, NULL);
+    }
     if ((single = NeedsOf(t, value)) != NULL) { FcList* l = fcListNew(TC_); fcListAdd(TC_, l, (void*)single); return l; }
     return NULL;
 }

@@ -1,0 +1,74 @@
+// `undefined!T` (SPEC 3.1) stays undefined for every value type - int, float, char, bool, string, a width, byte, word, a unit, the type of the
+// context (`x!`); a `defined` target (a variable, a parameter, a field, a return value, an element) makes it the ArgumentException of a store of
+// undefined. Other values convert as before.
+class K {
+    public static any Get(any v) { return v }
+    public static int Plain(int x) { return x }
+    public static int Strict(defined int x) { return x }
+    public static defined int Back(any v) { return v!int }
+}
+class Box { public defined float f }
+class Held {
+    public int n
+    public float g
+    construct(any v, float w) { this.n = v!int; this.g = w!int }
+}
+any u = K.Get(undefined)
+int i = u!int
+print(i == undefined)
+print(u!float == undefined)
+print(u!char == undefined)
+print(u!bool == undefined)
+print(u!string == undefined)
+print(u!int[8] == undefined)
+print(u!byte == undefined)
+print(u!float[32] == undefined)
+print(u!word == undefined)
+print(u!int:km == undefined)
+print(u!float:m == undefined)
+int ctx = u!
+print(ctx == undefined)
+float fctx = 1.5
+print(u! == fctx)
+try { print(u! + fctx) } catch (ArgumentException e) { print(e.Message) }
+print(undefined!int == undefined)
+var typed = undefined!int
+print(typed == undefined)
+print(K.Plain(u!int) == undefined)
+int n
+print(n!float == undefined)
+float fu
+print(fu!int == undefined)
+print(fu!int[16] == undefined)
+print(fu!char == undefined)
+char cu
+print(cu!int == undefined)
+Held h = new Held(undefined, fu)
+print(h.n == undefined)
+print(h.g == undefined)
+Held h2 = new Held(3.4, 2.6)
+print(h2.n + h2.g)
+for (int k = 0; k < 2; k++) { float lf; if (k == 1) { lf = 1.6 } print(lf!int) }
+try { defined int d = u!int; print(d) } catch (ArgumentException e) { print(e.Message) }
+try { defined int d2 = u!; print(d2) } catch (ArgumentException e) { print(e.Message) }
+try { print(K.Strict(u!int)) } catch (ArgumentException e) { print(e.Message) }
+try { print(K.Back(u)) } catch (ArgumentException e) { print(e.Message) }
+Box box = new Box()
+try { box.f = u!float } catch (ArgumentException e) { print(e.Message) }
+print(box.f)
+defined int arr[] = new int[2]
+try { arr[0] = u!int } catch (ArgumentException e) { print(e.Message) }
+print(arr[0])
+print(K.Get(2.6)!int)
+print(K.Get(2.5)!int)
+print(K.Get('b')!int)
+print(K.Get(65)!char)
+print(K.Get(300)!int[8])
+print(K.Get(2km)!int:m)
+print(K.Get(true)!bool)
+print(K.Get("s")!string)
+try { print(K.Get("42")!int) } catch (ArgumentException e) { print(e.Message) }
+try { print(K.Get(5)!string) } catch (ArgumentException e) { print(e.Message) }
+defined int ok = K.Get(7)!int
+print(ok)
+//# name: undefined converted by '!' stays undefined; a defined target throws (VM and native)

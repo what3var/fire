@@ -14,6 +14,20 @@ was dem Aufrufer gehört, oder jedes Objekt wie `delete`.
 
 ## Entschieden
 
+### D19. `undefined!int` bleibt `undefined`
+
+Entscheidung des Benutzers (Dezember 2026): „undefined soll weitergereicht werden, solang das Ziel kein defined Werttyp ist.“ Vorher war
+`undefined!int` 0, `undefined!float` 0, `undefined!char` `'\0'`, `undefined!word` 0 und `undefined!string`/`!bool` eine `ArgumentException`.
+
+* `undefined!T` ist für jeden Werttyp `undefined` (`int`, `float`, `char`, `bool`, `string`, `word`, eine Breite, `byte`, mit Einheit, `x!` aus dem
+  Kontext) - wie eine Deklaration des Typs `undefined` hält.
+* Ein `defined`-Ziel (Variable, Parameter, Feld, Rückgabewert, Element) wirft die `ArgumentException` jeder Zuweisung von `undefined` dorthin.
+* Andere Werte werden wie bisher umgewandelt. Für den Typprüfer ist das Ergebnis nur dann nie `undefined`, wenn der Operand es nicht ist
+  (TC022 sonst); wo eine Zahl gebraucht wird, sagt `(x ?? 0)!int` welche.
+
+Umgesetzt in fire_rt.h (`coerceType`, `wordOf`; VM und nativ teilen sie), im Typprüfer (`CoercedNull`, die Ableitung von `defined`: `NeedsOf`,
+`FieldValueNeeds`), beschrieben in SPEC 3.1 und [Typen](language/02-types.md#converting-).
+
 ### D18. Methodenreferenzen: `obj.Method` und `Class.StaticMethod` als Wert
 
 Entscheidung des Benutzers (Dezember 2026), vor allem für Ereignisse (Handler an- und wieder abmelden):

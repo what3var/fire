@@ -1,0 +1,46 @@
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+False
+Type Undefined is not numeric.
+True
+True
+True
+True
+True
+True
+True
+True
+True
+True
+6
+undefined
+2
+Variable 'd' is an int and never undefined.
+Variable 'd2' is an int and never undefined.
+Parameter 'x' is an int and never undefined.
+The return value of 'Back' is an int and never undefined.
+Field 'f' is a float and never undefined.
+0
+An element of a defined array of int cannot be undefined.
+0
+3
+2
+98
+A
+44
+2000m
+True
+s
+Cannot coerce type String to Int.
+Cannot coerce type Int to String: '!' does not make the text of a value (write "" + x or x.ToString()).
+7

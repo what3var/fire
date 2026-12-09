@@ -1,0 +1,17 @@
+class K {
+    public static defined int T(defined int x) { return x }
+    public static defined int R(float y) { return y!int }
+    public static defined int Q(defined float y) { return y!int }
+}
+int u
+float f
+defined float df = 2.6
+try { K.T(u!int) } catch (ArgumentException e) { print(e.Message) }
+try { defined int a = f!int; print(a) } catch (ArgumentException e) { print(e.Message) }
+try { defined int b = undefined!int; print(b) } catch (ArgumentException e) { print(e.Message) }
+defined int c = df!int
+defined int d = 2.6!int
+print(c + d + K.Q(1.5) + K.T((f ?? 0)!int))
+print(K.R(3.5))
+//# modes: Release
+//# name: a conversion by '!' of a value that may be undefined may be undefined (TC022); of a defined value or a literal it is defined

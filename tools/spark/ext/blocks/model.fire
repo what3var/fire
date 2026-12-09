@@ -127,7 +127,7 @@ namespace SparkBlocks {
 
         public static defined int Int(JsonNode n) {
             if (n == undefined || !n.IsNumber) { throw new Exception("A number is expected.") }
-            return n.AsFloat()!int
+            return trust n.AsFloat()!int
         }
 
         public static defined float Num(JsonNode n) {

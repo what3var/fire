@@ -1,0 +1,4 @@
+warning TC022: The value may be undefined, but the return value is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 3)
+warning TC022: The value may be undefined, but parameter 'x' of 'T' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 9)
+warning TC022: The value may be undefined, but 'a' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 10)
+warning TC022: The value may be undefined, but 'b' is 'defined int': it is checked at run time - give it a value that is defined, or write 'trust x' if it certainly is (line 11)

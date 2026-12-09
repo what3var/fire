@@ -1602,9 +1602,9 @@ namespace Data {
             // limit and offset
             if (n.c != undefined) {
                 Data.MemNode limit = n.c
-                int count = Data.MemRun.Num(this.Eval(limit.a, t, undefined))!int
+                int count = (Data.MemRun.Num(this.Eval(limit.a, t, undefined)) ?? 0)!int
                 int skip = 0
-                if (limit.b != undefined) { skip = Data.MemRun.Num(this.Eval(limit.b, t, undefined))!int }
+                if (limit.b != undefined) { skip = (Data.MemRun.Num(this.Eval(limit.b, t, undefined)) ?? 0)!int }
                 List cut = new List()
                 for (var i = skip; i < out.Count && (count < 0 || cut.Count < count); i++) {
                     any line = out[i]
@@ -1706,7 +1706,7 @@ namespace Data {
                     else if (n.name == "sum" || n.name == "avg" || n.name == "total") {
                         any x = Data.MemRun.Num(v)
                         if (x is of float) { real = true }
-                        total = total + x!float
+                        total = total + (x ?? 0)!float
                     }
                 }
                 if (n.name == "count") { return count }
@@ -1963,12 +1963,12 @@ namespace Data {
                         int q = xi / yi
                         return q
                     }
-                    return x!float / y!float
+                    return (x ?? 0)!float / (y ?? 0)!float
                 }
                 if (op == "%") {
                     if (y == 0) { return undefined }
-                    int xi = x!int
-                    int yi = y!int
+                    int xi = (x ?? 0)!int
+                    int yi = (y ?? 0)!int
                     return xi % yi
                 }
                 Data.MemoryDriver.Fail("unknown operator " + op)
@@ -2004,9 +2004,9 @@ namespace Data {
                 }
                 if (f == "substr" || f == "substring") {
                     string s = "" + v
-                    int start = Data.MemRun.Num(args[1])!int
+                    int start = (Data.MemRun.Num(args[1]) ?? 0)!int
                     int len = s.Length
-                    if (args.Count > 2) { len = Data.MemRun.Num(args[2])!int }
+                    if (args.Count > 2) { len = (Data.MemRun.Num(args[2]) ?? 0)!int }
                     int first = start - 1
                     if (first < 0) { first = 0 }
                     if (first > s.Length) { return "" }

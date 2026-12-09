@@ -54,9 +54,10 @@ char ch = 'A'
 print(ch! + i)
 print(ch! + f)
 int u
-print(u! + i)
-print(u! + f)
-print(undefined:! + 2km)
+print(u! == i)
+try { print(u! + i) } catch (ArgumentException ex) { print(ex.Message) }
+try { print(u! + f) } catch (ArgumentException ex) { print(ex.Message) }
+print(undefined:! == 2km)
 float e = (b + a:!) * i
 print(e)
 print(-(a:! + b))

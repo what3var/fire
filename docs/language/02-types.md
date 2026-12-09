@@ -358,10 +358,15 @@ print(Calc.Twice(21))
 (`a! + b`: the type of `b`) or the declaration the value goes to (`int i = 2.6!` is 3, like `2.6!int`). Without a context (`var c = a!`) the value
 stays as it is. See [Units](05-units.md#the-target-unit-of-an-operation-advanced).
 
+**`undefined` stays `undefined`** - into every value type (`int`, `float`, `char`, `bool`, `string`, `word`, a width, `byte`, a unit):
+`undefined!int` is `undefined`, like an `int` that was never set. Only a `defined` target refuses it: `defined int d = x!int` with an undefined
+`x` is the `ArgumentException` of every store of `undefined` there ("Variable 'd' is an int and never undefined."). Where a number is wanted
+whatever comes, say which one: `(x ?? 0)!int`.
+
 ```fire
 print(3.7!int)          // 4 (rounded)
 print(5!float / 2)      // 2.5
-print(undefined!int)    // 0
+print(undefined!int)    // undefined
 print(65!char)          // A
 print('b'!int)          // 98
 print(66.4!char)        // B (rounded)
@@ -369,8 +374,8 @@ print(66.4!char)        // B (rounded)
 
 | Target | Converts from |
 |---|---|
-| `int`, `float` | `int`, `float`, `char` (its code), `bool`, `undefined` (`0`) |
-| `char` | `int` (the code), `float` (rounded), `undefined` (`'\0'`) |
+| `int`, `float` | `int`, `float`, `char` (its code), `bool` |
+| `char` | `int` (the code), `float` (rounded) |
 | `int[8]`, `int[16]`, `int[32]`, `int[64]`, `byte` | like `int`, then cut to the width (see [Bit widths](#bit-widths)) |
 | `float[8]`, `float[16]`, `float[32]`, `float[64]` | like `float`, then rounded to the width (see [Bit widths](#bit-widths)) |
 | a class or interface | an object of that class or of a derived class, `undefined` - see below |

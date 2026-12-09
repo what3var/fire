@@ -15855,8 +15855,17 @@ static void NoConversion(FcTC* t, const FcST* operand, const char* to, int line)
     ReportError(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' is never converted to '%s' by '!': the conversion always fails at run time%s", S_(t, operand), to,
         streq0(to, "string") ? " - the text of a value is '\"\" + x' or 'x.ToString()'" : ""), line);
 }
-static const FcST* InferCoercionOperand(FcTC* t, const FcCoercionInfo* info, int line) {
+/* `x!int` of a value that may be undefined is undefined too (it stays undefined into every value type): the result is never undefined only where
+ * the operand is not - a value that is defined, a literal (not `undefined`) */
+static const FcST* CoercedNull(FcTC* t, FcExpr* operandExpr, FcNull operandNull, const FcST* result) {
+    if (!stIsValueKind(result) && result->kind != STK_String) return result;
+    if (operandExpr->kind == EK_LiteralExpr && ((FcLiteralExpr*)operandExpr)->value.kind != VK_Undefined) return stWithNull(TC_, result, NUL_Defined);
+    if (operandNull == NUL_Defined || operandNull == NUL_Inferred || operandNull == NUL_MayBeUndefined) return stWithNull(TC_, result, operandNull);
+    return result;
+}
+static const FcST* InferCoercionOperand(FcTC* t, const FcCoercionInfo* info, int line, FcNull* innerNull) {
     const FcST* type = Infer(t, info->inner);
+    *innerNull = type->nul;
     if (info->explicitType >= 0) type = ExplicitTypeResult(t, type, info->explicitType, false);
     if (info->explicitUnit) type = ExplicitUnitResult(t, type, info->explicitUnit, false, line);
     return type;
@@ -15944,14 +15953,15 @@ static const FcST* AutoCoercionResult(FcTC* t, FcExpr* expr, const FcCoercionInf
     return type;
 }
 static const FcST* InferAutoCoercion(FcTC* t, FcExpr* expr, const FcCoercionInfo* info) {
-    const FcST* operand = InferCoercionOperand(t, info, expr->line);
+    FcNull innerNull;
+    const FcST* operand = InferCoercionOperand(t, info, expr->line, &innerNull);
     if (expr == t->declaredFor && t->declaredTarget) {
         const FcST* target = t->declaredTarget;
         bool typeContext = ciTypeIsAuto(info) && (target->kind == STK_Int || target->kind == STK_Float || target->kind == STK_Char || target->kind == STK_Word);
         bool unitContext = ciUnitIsAuto(info) && stIsNumber(target) && target->unit != NULL && !target->unitIsDimension;
-        if (typeContext || unitContext) return AutoCoercionResult(t, expr, info, operand, target, true, true);
+        if (typeContext || unitContext) return CoercedNull(t, info->inner, innerNull, AutoCoercionResult(t, expr, info, operand, target, true, true));
     }
-    return AutoCoercionResult(t, expr, info, operand, NULL, false, false);
+    return CoercedNull(t, info->inner, innerNull, AutoCoercionResult(t, expr, info, operand, NULL, false, false));
 }
 
 static const FcST* InferCore(FcTC* t, FcExpr* expr);
@@ -16131,7 +16141,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
                 }
                 if (tc->targetTypeKeyword == TT_KwString && !stIsDynamic(operand) && operand->kind != STK_String) NoConversion(t, operand, "string", tc->h.line);
                 if (tc->targetTypeKeyword == TT_KwBool && !stIsDynamic(operand) && operand->kind != STK_Bool) NoConversion(t, operand, "bool", tc->h.line);
-                return tc->targetTypeKeyword < 0 ? operand : ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned);
+                return tc->targetTypeKeyword < 0 ? operand : CoercedNull(t, tc->operand, operand->nul, ExplicitTypeResult(t, operand, tc->targetTypeKeyword, tc->isUnsigned));
             }
         }
         case EK_ArrayLiteralExpr: {
@@ -16205,6 +16215,7 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
 static const FcU* BinaryUnit(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right);
 static void InferOperands(FcTC* t, FcBinaryExpr* b, const FcST** left, const FcST** right) {
     FcCoercionInfo leftInfo, rightInfo;
+    FcNull ignoredNull;
     if (b->op == BOP_And || b->op == BOP_Or) {
         /* (the right side of `&&` where the left one is true, of `||` where it is false: what it proves narrows there) */
         FcList* facts = fcListNew(TC_);
@@ -16222,19 +16233,19 @@ static void InferOperands(FcTC* t, FcBinaryExpr* b, const FcST** left, const FcS
     rightInfo = fcAnalyzeCoercion(b->right);
     if (!ciRequestsAnyAuto(&leftInfo) && !ciRequestsAnyAuto(&rightInfo)) { *left = Infer(t, b->left); *right = Infer(t, b->right); return; }
     if (ciRequestsAnyAuto(&leftInfo) && ciRequestsAnyAuto(&rightInfo)) {
-        const FcST* bothLeft = InferCoercionOperand(t, &leftInfo, b->left->line);
-        const FcST* bothRight = InferCoercionOperand(t, &rightInfo, b->right->line);
+        const FcST* bothLeft = InferCoercionOperand(t, &leftInfo, b->left->line, &ignoredNull);
+        const FcST* bothRight = InferCoercionOperand(t, &rightInfo, b->right->line, &ignoredNull);
         *left = AutoCoercionResult(t, b->left, &leftInfo, bothLeft, NULL, false, false);
         *right = AutoCoercionResult(t, b->right, &rightInfo, bothRight, NULL, false, false);
         return;
     }
     if (ciRequestsAnyAuto(&rightInfo)) {
         const FcST* anchor = Infer(t, b->left);
-        const FcST* operand = InferCoercionOperand(t, &rightInfo, b->right->line);
+        const FcST* operand = InferCoercionOperand(t, &rightInfo, b->right->line, &ignoredNull);
         *left = anchor;
         *right = AutoCoercionResult(t, b->right, &rightInfo, operand, anchor, false, (b->op != BOP_Eq && b->op != BOP_NotEq) || anchor->nul == NUL_Defined);
     } else {
-        const FcST* operand = InferCoercionOperand(t, &leftInfo, b->left->line);
+        const FcST* operand = InferCoercionOperand(t, &leftInfo, b->left->line, &ignoredNull);
         const FcST* anchor = Infer(t, b->right);
         *left = AutoCoercionResult(t, b->left, &leftInfo, operand, anchor, false, (b->op != BOP_Eq && b->op != BOP_NotEq) || anchor->nul == NUL_Defined);
         *right = anchor;
@@ -20040,6 +20051,7 @@ static const char* FieldNeed(FcTC* t, FcExpr* access, const char* name);
 static bool IsFieldRef(FcTC* t, FcIdentifierExpr* id);
 static const char* NeedsOf(FcTC* t, FcExpr* e) {
     void* v;
+    if (e->kind == EK_TypeCoerceExpr) return NeedsOf(t, ((FcTypeCoerceExpr*)e)->operand);   /* (`x!int` is undefined where x is) */
     if (e->kind == EK_CallExpr && fcDictTry(&t->callTargets, e, &v) && ((FcMethodDecl*)v)->h.source >= t->firstUserSource)
         return TF(t, "ret:%s", MethodKey(t, ((FcMethodDecl*)v)->name, ((FcMethodDecl*)v)->params->count));
     if (e->kind == EK_IdentifierExpr && t->plainParams && fcDictTry(t->plainParams, ((FcIdentifierExpr*)e)->name, &v)) return ParamId(t, (FcLambdaParam*)v);
@@ -20411,7 +20423,12 @@ static FcList* FieldValueNeeds(FcTC* t, FcExpr* value, const FcST* type) {
         for (i = 0; i < b->count; i++) fcListAdd(TC_, a, b->items[i]);
         return a;
     }
-    if (value->kind == EK_TypeCoerceExpr) return fcListNew(TC_);
+    if (value->kind == EK_TypeCoerceExpr) {
+        /* (`x!int` is undefined where x is: what the operand needs; a literal - `"42"!int` - is a number or the exception) */
+        FcExpr* operand = ((FcTypeCoerceExpr*)value)->operand;
+        if (operand->kind == EK_LiteralExpr && ((FcLiteralExpr*)operand)->value.kind != VK_Undefined) return fcListNew(TC_);
+        return FieldValueNeeds(t, operand, NULL);
+    }
     if ((single = NeedsOf(t, value)) != NULL) { FcList* l = fcListNew(TC_); fcListAdd(TC_, l, (void*)single); return l; }
     return NULL;
 }
