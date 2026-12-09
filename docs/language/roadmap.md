@@ -10,7 +10,9 @@ Roadmap: fire in fire (`docs/ROADMAP.md`) of the repository.
 
 ## 1. Standard library
 
-Nothing open at the moment.
+| # | Task | Why |
+|---|---|---|
+| 1.1 | `int.Parse(text)`, `int.TryParse(text)` - and the same for `word` and `float` (decided by the user): `Parse` returns a `defined int` and throws an `ArgumentException` for a text that is no number; `TryParse` returns an `int` that is `undefined` for such a text - no `ref`/`out` parameter. | `!int` converts numbers and does not parse (`"42"!int` throws); a text from a file, a form or the command line needs a way to become a number, with and without an exception |
 
 ## 2. Language
 
