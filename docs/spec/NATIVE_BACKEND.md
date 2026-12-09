@@ -762,6 +762,32 @@ Kontexts, `decl` durch die zwei Felder ersetzen, die der Generator liest); −~2
 und ohne den ganzen Text (die Einheiten aus den Funktionstexten), die Helfer des Kopfs auf der Scratch-Arena, der erste Durchgang eines Chunks
 ohne formatierte Zeilen.
 
+### Größe des erzeugten C und Übersetzungszeit (09.12.2026)
+
+Der native Build von spark dauerte unter Windows mit MSVC `/O2` 30-90 Minuten; das C (75,5 MB, 2,20 Mio. Zeilen) bestand zu zwei Dritteln aus den
+übersetzten fire-Funktionen, und einzelne waren riesig. Ohne Änderung des Verhaltens (dieselben Anweisungen in derselben Reihenfolge):
+
+1. **`#line` nur, wo sich die fire-Zeile ändert**, die Instruktion als Kommentar nur im Debug-Build ("Zeilen des Programms im C").
+2. **`FIRE_UW(U1)`** statt `if (FIRE_UNLIKELY(g_unwind.active)) goto U1;` ("Ausnahmen").
+3. **Teilfunktionen** großer Funktionen ohne Schleife (eigener Abschnitt).
+4. **Kürzerer Prolog**: `FIRE_STACK_GUARD(r)`, `FIRE_POLL_GUARD(r)`, `FIRE_SELF_GUARD(self, r)` (fire_rt.h) für die Wächter am Eingang; `(void)x` für
+   die Stack-Slots, die skalaren Schatten und `AL` nur, wenn der Code die Variable nicht nennt.
+
+| spark (`--toolchain files`, nur das C) | vorher | nachher |
+|---|---:|---:|
+| `fire_program.c` | 75,5 MB, 2 204 126 Zeilen | 51,5 MB, 852 186 Zeilen |
+| die fire-Funktionen (mit ihren Teilen) | 48,6 MB | 24,8 MB |
+| nach Schritt 1 / 2 / 3+4 | | 29,5 / 25,9 / 24,8 MB |
+| größte C-Funktion | 849 KB (fxml-Konstruktor) | 260 KB (`Circuits.Symbols.Create`; der Konstruktor: 28 Teile zu ~12 KB) |
+| `--split on`, alle Einheiten | 104,4 MB | 85,5 MB |
+| gcc 13 `-O2`, alle Einheiten mit fire-Funktionen (CPU-Zeit, nacheinander) | 1 354 s (56 Einheiten) | 1 225 s (50 Einheiten) |
+| gcc `-O2`, die Einheit mit dem fxml-Konstruktor (dieselben 289 Funktionen) | 74,6 s | 34,7 s |
+
+Für gcc zählt die Menge der Anweisungen, nicht die der Zeichen: Schritt 1 allein (75 → 56 MB) machte gcc nur um ~7 % schneller. Was gcc und MSVC
+überproportional kostet, sind riesige Funktionen - dort helfen die Teilfunktionen (die Einheit des Konstruktors: 75 → 35 s). Die größten
+verbliebenen Funktionen haben Schleifen (`Circuits.Symbols.Create` 260 KB, `UI.CircuitView.DrawElement` 112 KB, `SparkApp.Player.Step` 82 KB) und
+bleiben ganz, damit ihre Variablen in Registern bleiben.
+
 ## Stand
 
 Übersetzt wird eine Teilmenge der ISA:
