@@ -800,6 +800,20 @@ ohne formatierte Zeilen.
   Schreiben, typisierte C-Felder, direkt aufgerufene Setter) prüfen das Flag und nehmen dann `sf_`, s. "Schmale Felder": `changing`-Handler (ein `false` bricht ab), Schreiben, `changed`-Handler
   bei geändertem Wert, ohne Wiederholung für dasselbe Mitglied. Die Bibliotheks-Prelude hält ihre Objekte selbst (`TakeTo`, `flat`): eine Liste besitzt ihre Elemente nicht, und die Arrays
   nativer Aufrufe sterben mit dem Scope, der sie bekam.
+  **Reflection in Tabellen** (forge-c, `gen/reflection.c`, 12/2026): `Reflect.Get/Set/Call/New` und die Proben suchen nicht mehr in je einer Funktion mit einem
+  Test je Name oder Klasse (bei spark war `rf_call` eine Funktion von 20 500 Zeilen, `rf_new` 5 300, `rf_get`/`rf_set` je 3 000 - der C-Compiler, besonders msvc
+  `/O2`, zahlt für eine solche Funktion weit mehr als für ihre Stücke, und der Split kann eine Funktion nicht auf Einheiten verteilen), sondern in Tabellen mit
+  kleinen Funktionen: `kRfAccess` (nach dem Namen sortiert; je Feld- oder Property-Name `rfa_<Name>`, das mit `set` 0 über `gf_` liest und mit 1 über `sf_` schreibt,
+  mit der Umwandlung in einen Puffer bei `byte data[]`), `kRfCalls` (nach Name und Zahl der Argumente sortiert; je Eintrag der Verteiler `call_<Name>_<n>` mit
+  seiner Form - Argumente, `list`, `caller` - für `rf_invoke` und die Listen der Klassen, für die er eine Instanzmethode bzw. eine statische ist: `kRfCL<i>`,
+  gleiche Listen einmal), für `Reflect.New` je Klasse `rfw_<Klasse>` (ein Konstruktor je Zahl der Argumente) im Feld `make` ihrer Zeile `RfClass` (das Feld,
+  über das schon die Klassen der Plugins gemacht werden), für die Proben `kRfProbeNames`/`kRfComputed` nach der Nummer der Klasse (Daten statt eines `switch`).
+  Gesucht wird binär (`rf_lookup`, `rf_nameCmp`: dieselbe Gleichheit wie `strIs`, die Tabellen sind in derselben Ordnung der UTF-16-Einheiten sortiert);
+  Bedeutung, Reihenfolge der Prüfungen und Fehlermeldungen sind dieselben. Ein Programm für sich (eine Datei, keine Module, keine Plugins) erzeugt `rf_get`/`rf_set`,
+  `rf_call` und `rf_new` mit ihren Tabellen nur, wenn eine seiner Funktionen sie aufruft (die Stufen oben); mit Modulen und Plugins rufen sie die Libraries und
+  Plugins, dort bleiben sie immer. Kleiner wurden auch die Tabellen: gleiche Feldtabellen von JSON (`kJsonF`) stehen einmal, der Name der deklarierenden Klasse
+  in den Zeilen `RfMember` einmal je Klasse (`kRfN<i>`). spark (`--toolchain files`): `fire_program.c` 75,5 MB -> 74,8 MB, Reflection und JSON 4,45 MB -> 3,72 MB,
+  die größte dieser Funktionen 930 KB (`rf_call`) -> 8,5 KB (`rf_invoke`).
 
 * **Zugriffsmodifikatoren** (SPEC 5.7): `private`/`protected` bei Feldern, Methoden, statischen Mitgliedern, Properties und Konstruktoren werden wie in der VM geprüft
   (Debug und Release, nicht `#performance`), der Fehler ist die fangbare `AccessDeniedException` mit derselben Meldung. Was der Generator beim Übersetzen entscheiden

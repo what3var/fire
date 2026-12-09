@@ -603,7 +603,22 @@ für Byte, wie sie war**):
    der Hash von Modul und Klasse es sagt (oder die vollen Kosten erreicht sind); ein neues Modul beginnt eine Einheit, sobald die laufende die halben Kosten hat.
    Die Helfer ebenso, in ihrer Reihenfolge, geschnitten nach dem Hash ihres Namens (ab den Kosten einer Einheit, höchstens das Dreifache), benannt nach dem
    ersten (`fire_program_h_<name>.c`). Eine neue Funktion verschiebt so nur die Grenzen ihrer Einheit. Ein Name, der zweimal vorkäme, bekommt `_2`; ein sehr
-   langer wird mit einem Hash gekürzt.
+   langer wird mit einem Hash gekürzt. Zu den Kosten eines Helfers zählen die `static inline` Helfer, die er (und die wiederum) benutzt und die seine Einheit
+   noch nicht übersetzt (`psInlineCost`): ein kleiner Helfer, der nur `gf_`/`sf_` ruft (die Reflection, `rfa_<Name>`), kostet fast nur das, was er einbettet -
+   ohne das kamen bei spark 2 000 solche Helfer in eine Einheit.
+
+**Reflection in Stücken** (NATIVE_BACKEND.md "Reflection in Tabellen"): `Reflect.Get/Set/Call/New` waren je eine Funktion (bei spark `rf_call` 20 500 Zeilen,
+`rf_new` 5 300, `rf_get`/`rf_set` je 3 000), die der Split nicht teilen konnte; jetzt sind es Tabellen in Einheit 0 und kleine Helfer mit Namen aus dem
+Inhalt (`rfa_<Name>`, `rfw_<Klasse>`), die er wie alle Helfer verteilt. Gemessen an spark (`--split on`, `--toolchain files`, gcc 13 `-O2 -c`, jede Einheit für
+sich, ein Kern, CPU-Zeit; ein geteilter Rechner, ±10 %), Einheit 0 und die Einheiten der Helfer:
+
+| | Einheiten | CPU zusammen | die längste |
+|---|---:|---:|---:|
+| vorher | 24 | 494 s | 185 s (`fire_program_h_call_ViewOutline_1.c` mit `rf_get`/`rf_set`, 9,4 MB) |
+| Reflection in Tabellen | 24 | 470 s | 127 s (`fire_program_h_rfa_Package.c`: 2 000 `rfa_`) |
+| dazu die Kosten der eingebetteten Helfer | 51 | 489 s | 13 s |
+
+Die Einheiten der fire-Funktionen bleiben, wie sie waren.
 
 Was bleibt: die Klassen-Ids (Zahlen in den Verteilern und Deskriptoren) hängen von der Reihenfolge der Klassen ab - eine neue Klasse ändert die Helfer-Einheiten
 und Einheit 0; die `#line` hinter einer eingefügten Zeile ändern sich (richtig so) - in den Einheiten derselben Quelle; Einheit 0 (alle Daten, alle Strings)
