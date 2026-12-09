@@ -1,0 +1,64 @@
+// The address of a field of an object that is destroyed by now (`Handler.Live(this.OnChanged)` after a setter that cleared the object's owner, the
+// Properties panel of spark's circuit editor): the DestroyedException goes on from the access - natively too, not on into the callee, whose `ref`
+// parameter got undefined and ended the program. A value for a `ref` parameter is the catchable ArgumentException in both engines.
+class Item {
+    public lambda<Item> OnChanged
+    public lambda Setter
+    public int Count
+    public undefined SetValue() {
+        var s = this.Setter
+        if (s != undefined) { s() }
+        var callback = Handler.Live(this.OnChanged)
+        if (callback != undefined) { callback(this) }
+    }
+    public undefined Bump() {
+        var s = this.Setter
+        if (s != undefined) { s() }
+        Util.Add10(this.Count)
+    }
+}
+class Grid {
+    public Item item
+    public undefined Clear() {
+        any i = this.item
+        delete i
+    }
+}
+class Util {
+    public static undefined Add10(ref int x) { x = x + 10 }
+}
+var g = new Grid()
+g.item = new Item()
+g.item.OnChanged = func (Item it) on g => { print("changed") }
+var it = g.item
+it.SetValue()
+g.item.Setter = func () on g => { this.Clear() }
+try {
+    it.SetValue()
+    print("no exception")
+} catch (DestroyedException e) {
+    print("caught " + e.message)
+}
+g.item = new Item()
+g.item.Count = 1
+var other = g.item
+other.Bump()
+print(other.Count)
+g.item.Setter = func () on g => { this.Clear() }
+try {
+    other.Bump()
+    print("no exception")
+} catch (DestroyedException e) {
+    print("caught " + e.message)
+}
+try {
+    Util.Add10(5)
+    print("no exception")
+} catch (ArgumentException e) {
+    print("caught " + e.message)
+}
+int n = 1
+Util.Add10(n)
+print(n)
+print("end")
+//# name: a failed address of a field throws before the ref call; a value for a ref parameter is an ArgumentException (VM and native)

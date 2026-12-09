@@ -55,7 +55,8 @@ namespace UI {
             return false
         }
 
-        // Sets the value in every object (or calls Setter); OnChanged.
+        // Sets the value in every object (or calls Setter); OnChanged. (What the value sets off may clear the grid - the items of a selection shown
+        // anew -: then the item is gone, and nothing more is done with it.)
         public undefined SetValue(any value) {
             if (this.ReadOnly) { return }
             var setter = this.Setter
@@ -65,6 +66,7 @@ namespace UI {
                     if (UI.M.PathHas(this.targets[i], this.Member)) { UI.M.PathSet(this.targets[i], this.Member, value) }
                 }
             }
+            if (!(this is alive)) { return }
             var callback = Handler.Live(this.OnChanged)
             if (callback != undefined) { callback(this) }
         }
@@ -285,12 +287,16 @@ namespace UI {
                 any value = this.item.Parse(e.Text)
                 if (value != undefined) { this.item.SetValue(value) }
             }
+            // (the edit cleared the grid: this row goes at the next layout)
+            if (!(this.item is alive)) { return }
             this.Sync(true)
             this.grid.Changed(this.item)
         }
 
         public override undefined Poll(Root root) {
             base.Poll(root)
+            // (the grid was cleared - by the edit of a row before: the rows go at the next layout)
+            if (!(this.item is alive)) { return }
             any e = this.editor
             e.Poll(root)
             if (e is of UI.TextBox) {
@@ -298,9 +304,11 @@ namespace UI {
                 if (e.TakeChanged() || e.Focused) { this.editing = true }
                 if (e.TakeEntered()) { this.Commit() }
                 else if (!e.Focused && this.editing) { this.Commit() }
+                if (!(this.item is alive)) { return }
             } else if (e is of UI.CheckBox) {
                 if (e.TakeChanged()) {
                     this.item.SetValue(e.IsChecked)
+                    if (!(this.item is alive)) { return }
                     this.grid.Changed(this.item)
                 }
             } else if (e is of UI.ComboBox) {
@@ -308,6 +316,7 @@ namespace UI {
                     var choices = this.item.ChoiceList()
                     if (e.SelectedIndex < choices.Count) {
                         this.item.SetValue(choices[e.SelectedIndex])
+                        if (!(this.item is alive)) { return }
                         this.grid.Changed(this.item)
                     }
                 }
@@ -339,6 +348,8 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             this.ax = ax
             this.ay = ay
+            // (its item is gone - the grid was cleared while it polled: the row goes at the grid's next poll)
+            if (!(this.item is alive)) { return }
             var theme = root.theme
             var nw = this.NameWidth()
             if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {

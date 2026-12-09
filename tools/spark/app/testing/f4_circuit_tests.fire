@@ -532,4 +532,46 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(F4Circuit.Answered(w), "forge did not answer")
         Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
     }
+
+    [Test "the circuit editor: a choice of the selected element chosen in its row of the Properties panel (a scope from the time to the spectrum) - the change shows the element anew, which clears the rows while the row is still at work: no fault, the editor stays"]
+    undefined ChoiceInThePropertiesPanel() {
+        var w = Ext.Window("f4circuit6")
+        var c = new Circuits.Circuit("scoped")
+        var s = c.Schematic
+        s.Add("Source", 0, 8, 0, 0, "voltage=5V", "v1")
+        s.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "r1")
+        s.Add("Capacitor", 8, 0, 8, 8, "capacitance=1uF", "c1")
+        s.Add("Wire", 0, 8, 8, 8)
+        s.Add("Ground", 0, 8, 0, 12)
+        s.Add("Scope", 28, -4, 68, 8, "probe=c1", "sc1")
+        var path = IO.Path.Combine(F4Circuit.Folder(), "Scoped.biscuit")
+        IO.File.WriteAllText(path, s.ToText())
+        var m = F4Circuit.Open(w, path)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(m.schematic.FindNext("sc1", false))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Scope sc1", w.shownSet.Title)
+        var item = w.properties.Find("display")
+        Testing.Assert.IsTrue(item != undefined, "no row for display")
+        var set = w.shownSet
+        // the combo box of the row, as a click on a row of its list chooses: the row takes it at its next poll
+        any combo = w.properties.RowOf(item).editor
+        Testing.Assert.IsTrue(combo is of UI.ComboBox)
+        var choices = item.ChoiceList()
+        var spectrum = choices.IndexOf("spectrum")
+        Testing.Assert.IsTrue(spectrum > 0)
+        combo.Choose(spectrum)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.editor == m, "the editor was closed: " + w.output.Text)
+        Testing.Assert.AreEqual("spectrum", m.schematic.Schematic.Find("sc1").Get("display"))
+        Testing.Assert.IsTrue(w.shownSet != set, "the element is shown anew")
+        Testing.Assert.AreEqual("spectrum", w.shownSet.Find("display").Value)
+        Testing.Assert.IsTrue(w.ActiveDocument.editor == m, "the editor was closed")
+        Testing.Assert.IsFalse(w.failures.ContainsKey("spark.circuit"), "a failure of the extension")
+        // and back, with undo
+        m.Undo()
+        Testing.Assert.AreEqual("time", m.schematic.Schematic.Find("sc1").Get("display"))
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.ActiveDocument.editor == m)
+    }
 }

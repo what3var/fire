@@ -8045,11 +8045,12 @@ FIRE_FN void ptrWrite(Value p, Value v) {
 /* A call site that passes an address to a method of which not every implementation takes a `ref`: the others get the value. */
 FIRE_FN Value derefArg(Value v) { return isPtr(v) ? ptrRead(v) : v; }
 
+/* A `ref` parameter that got a value instead of an address: the catchable ArgumentException (the code checks the unwinding after it, as the VM does). */
 FIRE_FN void requireRef(Value v, const char* name) {
     if (FIRE_UNLIKELY(!isPtr(v))) {
-        fflush(stdout);
-        fprintf(stderr, "fire runtime error: Parameter '%s' is declared 'ref': pass a variable, a field or an array element, not a value.\n", name);
-        exitNow(1);
+        char text[200];
+        snprintf(text, sizeof text, "Parameter '%s' is declared 'ref': pass a variable, a field or an array element, not a value.", name);
+        fireError("ArgumentException", text);
     }
 }
 

@@ -1144,6 +1144,9 @@ static FgStep StepCore4(FgSC* x) {
             if (fcSetAdd(g->fieldAddressTaken, field)) g->version++;
             s = S(d - 1);
             E("%s = %s(%s);", s, FieldFn(g, "fp", field), s);
+            /* (a destroyed object, not an object, a missing field: the exception goes on as with every other access - not on into the callee, whose
+             * `ref` parameter would get the undefined of the failed access instead of an address) */
+            Check();
             SetR(d - 1, false);
             return Next();
         }
@@ -1167,6 +1170,7 @@ static FgStep StepCore4(FgSC* x) {
         case OP_RequireRefParam: {
             const char* v = Var(g, st, 0, ins->a[0], locals);
             E("requireRef(%s, %s);", v, CString(g, fgConstStr(x->chunk, ins->a[1])));
+            Check();
             return Next();
         }
         case OP_RegisterHandler: return xRegisterHandler(x);
