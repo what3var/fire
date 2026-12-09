@@ -1,5 +1,5 @@
 // Messages from anywhere (UI.Messages, UI.Root.ShowMessage, a markup window's ShowMessage) and the owner of a modal window (Window.Owner, Window.Running):
-// without `dialogs` the console answers; a handler of the program comes first; Show(true) takes the window whose cycle opened it as its owner.
+// the message box of ui (UI.MessageBox) answers; a handler of the program comes first; Show(true) takes the window whose cycle opened it as its owner.
 #import "testing"
 
 class MessageTests {
@@ -9,6 +9,9 @@ class MessageTests {
     public bool opened = false
     public Window first
     public Window second
+    public UI.DialogWindow box
+    public bool closed = false
+    public bool symbolShown = false
 
     [Test]
     undefined SymbolsAndAnswersByTheButtons() {
@@ -21,12 +24,53 @@ class MessageTests {
         Testing.Assert.IsTrue(UI.Messages.CancelOf(UI.MessageButtons.YesNoCancel) == UI.MessageResult.Cancel)
     }
 
-    // (the tests of ui do not import dialogs: the message goes to the console, the answer is the one that cancels)
+    // The message box: the symbol of its kind on the left, the text, the buttons (the first one the accent); Escape gives the answer that cancels.
     [Test]
-    undefined WithoutDialogsTheConsole() {
+    undefined TheMessageBox() {
+        UI.DialogWindow.DarkMode = 0
+        var box = UI.MessageBox.Build("The file is gone.\nTry again?", "Editor", UI.MessageButtons.YesNoCancel, UI.MessageIcon.Error)
+        UI.DialogWindow.DarkMode = -1
+        UI.DialogSymbol symbol = box.body.FindName("messageIcon")!UI.DialogSymbol
+        Testing.Assert.AreEqual(0xC42B1C, symbol.Color)
+        UI.StackPanel text = box.body.FindName("messageText")!UI.StackPanel
+        Testing.Assert.AreEqual(2, text.children.Count)
+        Testing.Assert.IsTrue(box.cancelAnswer == UI.MessageResult.Cancel)
+        Testing.Assert.IsTrue(box.HostWindow.StartupPosition == StartupPosition.ParentCenter)
+        Testing.Assert.AreEqual("Editor", box.HostWindow.Title)
+        // without a caption: "Message"; Automatic with OK: information, no symbol for None
+        var plain = UI.MessageBox.Build("Done.", "", UI.MessageButtons.OK, UI.MessageIcon.None)
+        Testing.Assert.AreEqual(UI.Texts.Get("message.caption"), plain.HostWindow.Title)
+        Testing.Assert.IsTrue(plain.body.FindName("messageIcon") == undefined)
+        Testing.Assert.IsTrue(plain.cancelAnswer == UI.MessageResult.OK)
+    }
+
+    // Without a handler the root shows the message box over its window (modal; it is gone when ShowMessage returns); here its cycle presses Yes.
+    [Test]
+    undefined TheRootShowsTheBox() {
         UI.Messages.Handler = undefined
-        var answer = UI.Messages.Show(undefined, "Nothing to see", "Test", UI.MessageButtons.YesNo)
-        Testing.Assert.IsTrue(answer == UI.MessageResult.No)
+        UI.MessageBox.OnShow = func (UI.DialogWindow box) on this => {
+            this.box = box
+            this.seenOwner = box.Owner
+            this.symbolShown = box.body.FindName("messageIcon") != undefined
+            box.root.onTick = func () on this => {
+                if (this.closed) { return }
+                this.closed = true
+                this.box.Finish(UI.MessageResult.Yes)
+            }
+        }
+        try {
+            var fb = new Framebuffer(200, 100)
+            var w = new Window(fb, "main")
+            var root = new UI.Root(fb, w, false)
+            var answer = root.ShowMessage("Save the changes?", "Editor", UI.MessageButtons.YesNoCancel)
+            Testing.Assert.IsTrue(this.closed)
+            Testing.Assert.IsTrue(answer == UI.MessageResult.Yes)
+            // (the box is gone with its window: what it was is noted while it shows)
+            Testing.Assert.IsTrue(this.seenOwner == w)
+            Testing.Assert.IsTrue(this.symbolShown)
+        } finally {
+            UI.MessageBox.OnShow = undefined
+        }
     }
 
     [Test]

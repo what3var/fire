@@ -47,43 +47,22 @@ namespace Dialogs {
     // surfaces of a little of the text colour over the material (as Fluent's "subtle" fills), a layer for the content, the symbols of the places and files.
     class Look {
         // A colour of the renderer with the alpha `alpha` (0..255).
-        public static defined int Alpha(defined int color, defined int alpha) { return (color & 0xFFFFFF) + alpha * 0x1000000 }
+        public static defined int Alpha(defined int color, defined int alpha) { return UI.Fluent.Alpha(color, alpha) }
 
         // The colour of the text with alpha: the subtle fills (1 under the pointer, 2 pressed or selected, 3 a little more).
-        public static defined int Subtle(UI.Root root, defined int level) {
-            defined int text = UI.Theme.ColorOf(root.theme.text, 0)
-            defined int alpha = 0x0A
-            if (level == 2) { alpha = 0x10 }
-            if (level >= 3) { alpha = 0x18 }
-            if (root.Dark) { alpha = alpha + 0x06 }
-            return Dialogs.Look.Alpha(text, alpha)
-        }
+        public static defined int Subtle(UI.Root root, defined int level) { return UI.Fluent.Subtle(root, level) }
 
         // The fill of a control (a text field, a button): the input background of the theme a little transparent (light), or a little of the text (dark).
-        public static defined int Control(UI.Root root, bool hover) {
-            if (root.Dark) { return Dialogs.Look.Alpha(UI.Theme.ColorOf(root.theme.text, 0), hover ? 0x15 : 0x0F) }
-            if (!root.BackdropShown()) { return UI.Theme.ColorOf(hover ? root.theme.panel : root.theme.inputBack, 0xFFFFFF) }
-            return Dialogs.Look.Alpha(UI.Theme.ColorOf(root.theme.inputBack, 0xFFFFFF), hover ? 0x80 : 0xB3)
-        }
+        public static defined int Control(UI.Root root, bool hover) { return UI.Fluent.Control(root, hover) }
 
         // The hairline of a control.
-        public static defined int Stroke(UI.Root root) { return Dialogs.Look.Alpha(UI.Theme.ColorOf(root.theme.text, 0), root.Dark ? 0x14 : 0x18) }
+        public static defined int Stroke(UI.Root root) { return UI.Fluent.Stroke(root) }
 
         // The layer the content lies on: over the material a light veil (WinUI: LayerFillColorDefault), on an opaque window the panel of the theme.
-        public static defined int Layer(UI.Root root) {
-            if (root.BackdropShown()) {
-                if (root.Dark) { return Dialogs.Look.Alpha(UI.Theme.FromRgb(0x3A3A3A), 0x4C) }
-                return Dialogs.Look.Alpha(UI.Theme.FromRgb(0xFFFFFF), 0x80)
-            }
-            return UI.Theme.ColorOf(root.theme.panel, UI.Theme.FromRgb(0xFAFAFA))
-        }
+        public static defined int Layer(UI.Root root) { return UI.Fluent.Layer(root) }
 
         // Secondary text (column values, hints): the text colour, a little toward the background.
-        public static defined int Secondary(UI.Root root) {
-            defined int text = UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.text, 0))
-            defined int back = UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.back, 0xF0F0F0))
-            return UI.Theme.Mix(text, back, 0.32)
-        }
+        public static defined int Secondary(UI.Root root) { return UI.Fluent.Secondary(root) }
 
         // A symbol of the font "ui icons", or the shape `fallback` without it.
         public static UI.Geometry Icon(string name) {
@@ -171,7 +150,7 @@ namespace Dialogs {
     }
 
     // The places of the navigation pane: the folders of the user (on Linux as ~/.config/user-dirs.dirs names them, "Schreibtisch", "Bilder", ...) and the
-    // drives - on Linux and the BSDs the mount points of disks (/proc/mounts: /media, /run/media, /mnt and other disks).
+    // drives - on Linux and the BSDs the root and, as file managers show them, the disks and network shares mounted under /media, /run/media, /mnt or home.
     class Places {
         // The folder that user-dirs.dirs (its text) gives for `key` ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS"); "" without it.
         public static string UserDir(string text, string home, string key) {
@@ -189,19 +168,27 @@ namespace Dialogs {
             return ""
         }
 
-        // The mount points of disks in the text of /proc/mounts (the device a /dev/... file, not the system's own folders), "/" first; "\040" is a space.
-        public static List<string> Mounts(string text) {
+        // The drives of the navigation pane from the text of /proc/mounts, as the file managers show them: "/" first, then what is mounted under
+        // /media, /run/media and /mnt (removable media, other disks, network shares) and under the home folder `home` ("": none) - not the system's own
+        // mounts nor those of containers and packages (/opt, /var, /snap, /boot, binds, overlays, squashfs images, loop devices). A disk is a /dev/...
+        // device; a network share (nfs, cifs, smb3, sshfs, davfs) counts under the same folders. "\040" is a space.
+        public static List<string> Mounts(string text, string home = "") {
             var list = new List<string>()
             list.Add("/")
+            if (home.EndsWith("/")) { home = home.Substring(0, home.length - 1) }
             foreach (raw in text.Replace("\r", "").Split("\n")) {
                 var parts = raw.Trim().Split(" ")
                 if (parts.length < 3) { continue }
                 string device = parts[0]
                 string point = parts[1].Replace("\\040", " ")
                 string type = parts[2]
-                if (!device.StartsWith("/dev/") || device.StartsWith("/dev/loop")) { continue }
-                if (point == "/" || point.StartsWith("/boot") || point.StartsWith("/snap") || point.StartsWith("/var") || point.StartsWith("/sys") || point.StartsWith("/proc")) { continue }
-                if (type == "squashfs" || type == "swap" || type == "tmpfs") { continue }
+                bool disk = device.StartsWith("/dev/") && !device.StartsWith("/dev/loop") && !device.StartsWith("/dev/mapper/docker")
+                bool network = type == "nfs" || type == "nfs4" || type == "cifs" || type == "smb3" || type == "smbfs" || type == "fuse.sshfs" || type == "davfs" || type == "fuse.rclone"
+                if (!disk && !network) { continue }
+                if (type == "squashfs" || type == "swap" || type == "tmpfs" || type == "overlay") { continue }
+                bool place = point.StartsWith("/media/") || point.StartsWith("/run/media/") || point.StartsWith("/mnt/") || point == "/mnt"
+                if (home != "" && home != "/" && point.StartsWith(home + "/")) { place = true }
+                if (!place) { continue }
                 if (list.IndexOf(point) < 0) { list.Add(point) }
             }
             return list
@@ -237,166 +224,30 @@ namespace Dialogs {
         }
     }
 
-    // A modal window: its own framebuffer, window and UI.Root on WindowManager.Default, shown with Window.Show(true) until Close() (closing the window with its
-    // frame or Escape cancels).
-    class DialogWindow {
-        Framebuffer framebuffer
-        Window window
-        public UI.Root root
-        public UI.DockPanel body
-        Dialogs.DialogResult result = Dialogs.DialogResult.None
-        bool done = false
+    // A modal window (UI.DialogWindow): its own framebuffer, window and UI.Root on WindowManager.Default, shown with Window.Show(true) until Close() (closing
+    // the window with its frame or Escape cancels). Its look - OwnTitleBar, TitleBarHeight, TitleBarColor, DefaultBackdrop, DarkMode, AccentColor,
+    // SparkLook - are the statics of UI.DialogWindow (Dialogs.DialogWindow.DarkMode = 1 sets them as well): message boxes of `ui` look the same.
+    class DialogWindow : UI.DialogWindow {
+        construct(string title, defined int width, defined int contentHeight) : base(title, width, contentHeight) { }
+
         // what Escape and closing the window give
-        public Dialogs.DialogResult cancelResult = Dialogs.DialogResult.Cancel
-        // The dialogs draw their title bar themselves (true; from now on, for every dialog the program opens): a UI.TitleBar with the title and close -
-        // minimize and maximize off - as high as TitleBarHeight, in TitleBarColor (0xRRGGBB; -1: the surface of a menu bar in the theme). The window keeps
-        // the rest of the desktop's frame (Window.CustomTitleBar) and stays modal (Window.Show(true)). A program with its own title bar (spark) sets it, so
-        // that its dialogs look like its main window.
-        public static bool OwnTitleBar = false
-        public static defined int TitleBarHeight = 32
-        public static defined int TitleBarColor = -1
-        // The look of every dialog opened from now on (a program sets them once - spark from its settings; docs/ui/dialogs.md):
-        // DefaultBackdrop - the material behind the window: Mica (the default, as the dialogs of Windows 11), Acrylic, or None (opaque). Where the desktop
-        // does not draw it (Linux, macOS for Mica, a desktop without transparency) the dialog paints a likeness of it (UI.Root.BackdropEmulation).
-        public static Backdrop DefaultBackdrop = Backdrop.Mica
-        // DarkMode - -1: as the system (the default), 0: light, 1: dark.
-        public static defined int DarkMode = -1
-        // AccentColor - 0xRRGGBB, -1: the accent of the system.
-        public static defined int AccentColor = -1
-        // SparkLook - the colours of spark (UI.SparkTheme: its shell, panels and accent) instead of those of the system.
-        public static bool SparkLook = false
-        // the title bar (OwnTitleBar) or undefined
-        public UI.TitleBar titleBar
+        public Dialogs.DialogResult cancelResult {
+            get { return this.cancelAnswer!int!Dialogs.DialogResult }
+            set { this.cancelAnswer = value!int!UI.MessageResult }
+        }
         // the result so far (None while it is open)
-        public Dialogs.DialogResult Result { get { return this.result } }
-        // the window of the dialog
-        public Window HostWindow { get { return this.window } }
-        // The window the dialog belongs to (undefined: the window whose event opens it): it is centred over it and stays above it (Window.Owner).
-        public Window Owner {
-            get { return this.window.Owner }
-            set { this.window.Owner = value }
-        }
-
-        construct(string title, defined int width, defined int contentHeight) {
-            // (the own title bar comes on top of the content's height)
-            defined int height = contentHeight + (Dialogs.DialogWindow.OwnTitleBar ? Dialogs.DialogWindow.TitleBarHeight : 0)
-            this.framebuffer = new Framebuffer(width, height)
-            this.window = new Window(this.framebuffer, title)
-            // (centred over its owner - the window whose event opened it, Window.Show(true), or Owner -, without one on the screen)
-            this.window.StartupPosition = StartupPosition.ParentCenter
-            this.root = new UI.Root(this.framebuffer, this.window)
-            this.ApplyLook(Dialogs.DialogWindow.DefaultBackdrop)
-            this.body = new UI.DockPanel(0, 0, width, height)
-            this.root.Add(this.body)
-            if (Dialogs.DialogWindow.OwnTitleBar) {
-                this.titleBar = new UI.TitleBar(0, 0, -1, -1)
-                this.titleBar.KeepDesktopFrame = true
-                this.titleBar.CanMinimize = false
-                this.titleBar.CanMaximize = false
-                this.titleBar.BarHeight = Dialogs.DialogWindow.TitleBarHeight
-                if (Dialogs.DialogWindow.TitleBarColor >= 0) { this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(Dialogs.DialogWindow.TitleBarColor)) }
-                var caption = new UI.Label(title)
-                caption.Margin = new UI.Thickness(12, 0, 0, 0)
-                caption.VerticalAlign = UI.VAlign.Center
-                this.titleBar.Add(caption)
-                this.titleBar.OnClose = func () on this => { this.Close(this.cancelResult) }
-                this.body.AddDocked(this.titleBar, UI.Dock.Top)
-            }
-            this.root.onResize = func (int w, int h) on this => {
-                this.body.Width = w
-                this.body.Height = h
-            }
-            this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => {
-                if (key == UI.Keys.Escape) {
-                    this.Close(this.cancelResult)
-                    return true
-                }
-                return false
-            }
-        }
-
-        // Light or dark, the accent and the material as the statics above say; `material` the backdrop of this dialog.
-        public undefined ApplyLook(Backdrop material) {
-            var dark = this.root.Dark
-            if (Dialogs.DialogWindow.DarkMode == 0) { dark = false }
-            if (Dialogs.DialogWindow.DarkMode == 1) { dark = true }
-            if (Dialogs.DialogWindow.SparkLook) {
-                UI.SparkTheme.ApplyMaterial(this.root, dark, material)
-            } else {
-                if (Dialogs.DialogWindow.AccentColor >= 0) { this.root.Accent = Dialogs.DialogWindow.AccentColor }
-                if (dark != this.root.Dark) { this.root.Dark = dark }
-                this.root.WindowBackdrop = material
-            }
-            this.root.BackdropEmulation = true
-        }
-
-        // The material behind this dialog's window (Backdrop.Mica, Acrylic, None): as DefaultBackdrop at first.
-        public Backdrop Backdrop {
-            get { return this.root.WindowBackdrop }
-            set { this.root.WindowBackdrop = value }
-        }
+        public Dialogs.DialogResult Result { get { return this.Answer!int!Dialogs.DialogResult } }
 
         // Shows the window modal (Window.Show(true)) until the dialog is closed; its result. Closing the window with its frame cancels.
-        public Dialogs.DialogResult Run() {
-            this.window.Show(true)
-            if (!this.done) {
-                this.result = this.cancelResult
-                this.done = true
-            }
-            return this.result
-        }
+        public Dialogs.DialogResult Run() { return this.RunModal()!int!Dialogs.DialogResult }
 
-        public undefined Close(Dialogs.DialogResult result) {
-            this.result = result
-            this.done = true
-            this.window.Close()
-        }
+        public undefined Close(Dialogs.DialogResult result) { this.Finish(result!int!UI.MessageResult) }
     }
 
-    // A button of the Fluent look: a control fill with a hairline - or, `Accent` true, the accent with the text on it (the primary button of a dialog:
-    // Open, Save, the first one of a message box). Rounded, as high as given; a ring of the accent while it has the keyboard.
-    class FluentButton : UI.Button {
-        public bool Accent = false
-
-        construct(string text, defined int width = -1, defined int height = 32) : base(text, 0, 0, width, height) { }
-
-        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            defined int radius = UI.M.Min(theme.radius, 4)
-            Brush text = theme.text
-            if (this.Accent && this.Enabled) {
-                defined int accent = UI.Theme.ColorOf(theme.accent, 0)
-                defined int rgb = UI.Theme.RgbOf(accent)
-                defined int toward = root.Dark ? 0x000000 : 0xFFFFFF
-                if (this.Pressed) { accent = UI.Theme.Mix(rgb, toward, 0.22) }
-                else if (this.Hover) { accent = UI.Theme.Mix(rgb, toward, 0.12) }
-                root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(accent), undefined, radius)
-                text = theme.accentText
-            } else {
-                defined int fill = Dialogs.Look.Control(root, this.Hover && this.Enabled)
-                if (this.Pressed && this.Hover) { fill = Dialogs.Look.Subtle(root, 2) }
-                root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
-                if (!this.Enabled) { text = theme.textDisabled }
-            }
-            if (this.Focused) { root.Box(ax - 2, ay - 2, this.actualWidth + 4, this.actualHeight + 4, undefined, new Pen(UI.Theme.ColorOf(theme.text, 0), 1), radius + 2) }
-            this.DrawContent(root, ax, ay, text)
-        }
-
-        // The symbol and the text in the middle.
-        public undefined DrawContent(UI.Root root, defined int ax, defined int ay, Brush text) {
-            var label = this.Text
-            if (label == undefined) { label = "" }
-            defined int tw = this.TextWidth(root, label)
-            defined int content = tw
-            if (this.Icon != undefined) { content = label == "" ? this.IconSize : this.IconSize + 8 + tw }
-            var x = ax + (this.actualWidth - content) / 2
-            if (this.Icon != undefined) {
-                this.Icon.DrawSymbol(root, x, ay + (this.actualHeight - this.IconSize) / 2, this.IconSize, text)
-                x = x + this.IconSize + 8
-            }
-            if (label != "") { this.DrawString(root, x, ay + (this.actualHeight - this.TextHeight(root)) / 2, label, text) }
-        }
+    // A button of the Fluent look (UI.FluentButton): a control fill with a hairline - or, `Accent` true, the accent with the text on it (the primary
+    // button of a dialog: Open, Save, the first one of a message box).
+    class FluentButton : UI.FluentButton {
+        construct(string text, defined int width = -1, defined int height = 32) : base(text, width, height) { }
     }
 
     // A button that closes its dialog with a result.
@@ -453,7 +304,6 @@ namespace Dialogs {
         }
     }
 
-    // A symbol of a given size in a colour (the magnifier of the search box, the symbol of a message box).
     // A text box in the look of Windows 11: the filling of a control with a faint outline and a darker line along the bottom, which turns into a
     // line of the accent while it has the focus.
     class FluentTextBox : UI.TextBox {
@@ -480,41 +330,19 @@ namespace Dialogs {
         }
     }
 
-    class Symbol : UI.Element {
-        public UI.Geometry Shape
-        public defined int Size = 16
-        public defined int Color = -1
-
-        construct(UI.Geometry shape, defined int size, defined int color = -1) : base(0, 0, size, size) {
-            this.Shape = try take shape
-            this.Size = size
-            this.Color = color
-        }
-
-        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            if (!this.NeedsDraw(root, ax, ay) || this.Shape == undefined) { return }
-            Brush brush = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root) & 0xFFFFFF))
-            if (this.Color >= 0) { brush = new SolidBrush(UI.Theme.FromRgb(this.Color)) }
-            this.Shape.DrawSymbol(root, ax + (this.actualWidth - this.Size) / 2, ay + (this.actualHeight - this.Size) / 2, this.Size, brush)
-        }
+    // A symbol of a given size in a colour (0xRRGGBB; -1: the secondary text): the magnifier of the search box (UI.DialogSymbol).
+    class Symbol : UI.DialogSymbol {
+        construct(UI.Geometry shape, defined int size, defined int color = -1) : base(shape, size, color) { }
     }
 
-    // A surface of the dialog: the layer the content lies on (Look.Layer), rounded, with a hairline.
-    class LayerPanel : UI.DockPanel {
-        public defined int Radius = 8
-
-        construct() : base(0, 0, -1, -1) { }
-
-        public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
-                root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(Dialogs.Look.Layer(root)), new Pen(Dialogs.Look.Stroke(root), 1), this.Radius)
-            }
-            base.Draw(root, ax, ay)
-        }
+    // A surface of the dialog: the layer the content lies on (UI.Fluent.Layer), rounded, with a hairline.
+    class LayerPanel : UI.LayerPanel {
+        construct() : base() { }
     }
 
     // A message with buttons: MessageBox.Show("Text", "Caption", Dialogs.MessageBoxButtons.YesNo) gives the DialogResult of the button (Escape: Cancel, No or OK).
-    // The text lies on the layer of the dialog, the buttons below it on the material; the first button is the primary one (the accent).
+    // The box is UI.MessageBox of `ui` (the same as UI.Root.ShowMessage shows); this is its form with the enums of `dialogs` (the same order as
+    // UI.MessageButtons, UI.MessageIcon and UI.MessageResult).
     class MessageBox {
         // Shows the message modal, centred over `owner` (undefined: the window whose event opens it; none - on the screen), with the symbol `icon` (Automatic:
         // a question for YesNo and YesNoCancel, information else); the button pressed (Escape and the frame: Cancel - OK alone: OK, YesNo: No).
@@ -526,95 +354,23 @@ namespace Dialogs {
 
         // The symbol a message box shows: Automatic as above.
         public static Dialogs.MessageBoxIcon KindOf(Dialogs.MessageBoxButtons buttons, Dialogs.MessageBoxIcon icon) {
-            if (icon != Dialogs.MessageBoxIcon.Automatic) { return icon }
-            if (buttons == Dialogs.MessageBoxButtons.YesNo || buttons == Dialogs.MessageBoxButtons.YesNoCancel) { return Dialogs.MessageBoxIcon.Question }
-            return Dialogs.MessageBoxIcon.Information
+            return UI.Messages.IconFor(buttons!int!UI.MessageButtons, icon!int!UI.MessageIcon)!int!Dialogs.MessageBoxIcon
         }
 
         // The glyph of the symbol (UI.Icons.Glyph: filled, as in Windows 11) - "" for None.
-        public static string GlyphOf(Dialogs.MessageBoxIcon kind) {
-            if (kind == Dialogs.MessageBoxIcon.Information) { return "MessageInformation" }
-            if (kind == Dialogs.MessageBoxIcon.Warning) { return "MessageWarning" }
-            if (kind == Dialogs.MessageBoxIcon.Error) { return "MessageError" }
-            if (kind == Dialogs.MessageBoxIcon.Question) { return "MessageQuestion" }
-            return ""
-        }
+        public static string GlyphOf(Dialogs.MessageBoxIcon kind) { return UI.MessageBox.GlyphOf(kind!int!UI.MessageIcon) }
 
-        // The colour of the symbol (0xRRGGBB) in the look of Fluent: information and question the accent, the warning its amber, the error its red - darker
-        // on a light surface, lighter on a dark one.
-        public static defined int ColorOf(UI.Root root, Dialogs.MessageBoxIcon kind) {
-            if (kind == Dialogs.MessageBoxIcon.Warning) { return root.Dark ? 0xFCE100 : 0x9D5D00 }
-            if (kind == Dialogs.MessageBoxIcon.Error) { return root.Dark ? 0xFF99A4 : 0xC42B1C }
-            return UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.accent, UI.Theme.FromRgb(0x0078D4)))
-        }
+        // The colour of the symbol (0xRRGGBB): information and question the accent, the warning amber, the error red.
+        public static defined int ColorOf(UI.Root root, Dialogs.MessageBoxIcon kind) { return UI.MessageBox.ColorOf(root, kind!int!UI.MessageIcon) }
 
         // The dialog of the message, not yet shown (Show runs it; the tests look at it).
         public static Dialogs.DialogWindow Build(string text, string caption, Dialogs.MessageBoxButtons buttons, Dialogs.MessageBoxIcon icon) {
             if (text == undefined) { text = "" }
-            if (caption == undefined) { caption = "" }
+            if (caption == undefined || caption == "") { caption = UI.MessageBox.DefaultCaption() }
             var kind = Dialogs.MessageBox.KindOf(buttons, icon)
-            var glyph = Dialogs.MessageBox.GlyphOf(kind)
-            var lines = text.Replace("\r", "").Split("\n")
-            var longest = 0
-            for (var i = 0; i < lines.length; i++) { if (lines[i].length > longest) { longest = lines[i].length } }
-            defined int iconRoom = glyph != "" ? 48 : 0
-            var width = UI.M.Clamp(longest * 8 + 80 + iconRoom, 360, 960)
-            var height = UI.M.Clamp(lines.length * 18 + 136, 170, 720)
-            var dialog = new Dialogs.DialogWindow(caption == "" ? Dialogs.Texts.Get("message.caption") : caption, width, height)
-
-            var row = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
-            row.HorizontalAlign = UI.HAlign.Right
-            row.Margin = new UI.Thickness(24, 16, 24, 20)
-            if (buttons == Dialogs.MessageBoxButtons.OK) {
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.ok"), dialog, Dialogs.DialogResult.OK))
-                dialog.cancelResult = Dialogs.DialogResult.OK
-            } else if (buttons == Dialogs.MessageBoxButtons.OKCancel) {
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.ok"), dialog, Dialogs.DialogResult.OK))
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), dialog, Dialogs.DialogResult.Cancel))
-            } else if (buttons == Dialogs.MessageBoxButtons.YesNo) {
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.yes"), dialog, Dialogs.DialogResult.Yes))
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.no"), dialog, Dialogs.DialogResult.No))
-                dialog.cancelResult = Dialogs.DialogResult.No
-            } else {
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.yes"), dialog, Dialogs.DialogResult.Yes))
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.no"), dialog, Dialogs.DialogResult.No))
-                row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), dialog, Dialogs.DialogResult.Cancel))
-            }
-            Dialogs.FluentButton first = row.children[0]!Dialogs.FluentButton
-            first.Accent = true
-            dialog.body.AddDocked(row, UI.Dock.Bottom)
-
-            var layer = new Dialogs.LayerPanel()
-            layer.Radius = 0
-            if (glyph != "") {
-                // the symbol on the left of the text, at the height of its first line (as the message boxes of Windows)
-                var symbol = new Dialogs.Symbol(Dialogs.Look.Icon(glyph), 32, Dialogs.MessageBox.ColorOf(dialog.root, kind))
-                symbol.Name = "messageIcon"
-                symbol.Width = 32
-                symbol.Height = 32
-                symbol.Margin = new UI.Thickness(24, 22, 0, 0)
-                symbol.VerticalAlign = UI.VAlign.Top
-                layer.AddDocked(symbol, UI.Dock.Left)
-            }
-            var message = new UI.StackPanel(0, 0, -1, -1, false, 4, 24)
-            message.Name = "messageText"
-            for (var i = 0; i < lines.length; i++) { message.Add(new UI.Label(lines[i])) }
-            layer.Add(message)
-            dialog.body.Add(layer)
-            dialog.root.SetFocus(first)
+            var dialog = new Dialogs.DialogWindow(caption, UI.MessageBox.WidthFor(text, Dialogs.MessageBox.GlyphOf(kind) != ""), UI.MessageBox.HeightFor(text))
+            UI.MessageBox.Fill(dialog, text, buttons!int!UI.MessageButtons, kind!int!UI.MessageIcon)
             return dialog
-        }
-    }
-
-    // The message box for UI.Messages (UI.Root.ShowMessage, a markup window's ShowMessage): `ui` finds this class by its name when the program imports
-    // `dialogs` - the buttons, the symbol and the answer as the numbers of UI.MessageButtons, UI.MessageIcon and UI.MessageResult (the same order as
-    // Dialogs.MessageBoxButtons, MessageBoxIcon and DialogResult).
-    class MessageService {
-        construct() { }
-
-        public int Show(Window owner, string text, string caption, int buttons, int icon) {
-            Dialogs.DialogResult answer = Dialogs.MessageBox.Show(text, caption, buttons!Dialogs.MessageBoxButtons, icon!Dialogs.MessageBoxIcon, owner)
-            return answer!int
         }
     }
 
@@ -1262,7 +1018,7 @@ namespace Dialogs {
                 try {
                     if (IO.File.Exists("/proc/mounts")) { mounts = IO.File.ReadAllText("/proc/mounts") }
                 } catch (IO.IOException e) { mounts = "" }
-                foreach (point in Dialogs.Places.Mounts(mounts)) {
+                foreach (point in Dialogs.Places.Mounts(mounts, IO.Directory.GetHomeDirectory())) {
                     string p = point
                     this.AddPlace(p == "/" ? Dialogs.Texts.Get("place.root") : IO.Path.GetFileName(p), p, Dialogs.Places.DriveIcon(p))
                 }

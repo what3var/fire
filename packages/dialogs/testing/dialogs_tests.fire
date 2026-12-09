@@ -167,6 +167,38 @@ class FluentLookTests {
         Testing.Assert.AreEqual(1, Dialogs.Places.Mounts("").Count)
     }
 
+    // Only the drives a file manager shows: "/", /media, /run/media, /mnt and the home folder - no mounts of the system, of containers or of packages.
+    [Test]
+    undefined MountsAsFileManagersShowThem() {
+        var mounts = "/dev/vda / ext4 rw 0 0\n" +
+            "/dev/vdb /opt/rclone squashfs ro 0 0\n" +
+            "/dev/vdc /opt/claude-code ext4 ro 0 0\n" +
+            "/dev/vdd /opt/env-runner ext4 ro 0 0\n" +
+            "/dev/vde /mnt/skills/public squashfs ro 0 0\n" +
+            "overlay /var/lib/docker/overlay2/abc/merged overlay rw 0 0\n" +
+            "/dev/sda2 /var/lib/containers ext4 rw 0 0\n" +
+            "/dev/sda3 /etc/hosts ext4 rw 0 0\n" +
+            "sysfs /sys sysfs rw 0 0\n" +
+            "/dev/loop7 /snap/firefox/1 squashfs ro 0 0\n" +
+            "/dev/sdc1 /run/media/ann/Backup ext4 rw 0 0\n" +
+            "/dev/sdd1 /media/USB vfat rw 0 0\n" +
+            "server:/export /mnt/nas nfs4 rw 0 0\n" +
+            "//pc/share /mnt/share cifs rw 0 0\n" +
+            "tmpfs /mnt/ram tmpfs rw 0 0\n" +
+            "/dev/sde1 /home/ann/Data ext4 rw 0 0\n" +
+            "/dev/sdf1 /home/bob/Data ext4 rw 0 0\n"
+        var points = Dialogs.Places.Mounts(mounts, "/home/ann/")
+        Testing.Assert.AreEqual(6, points.Count)
+        Testing.Assert.AreEqual("/", points[0])
+        Testing.Assert.AreEqual("/run/media/ann/Backup", points[1])
+        Testing.Assert.AreEqual("/media/USB", points[2])
+        Testing.Assert.AreEqual("/mnt/nas", points[3])
+        Testing.Assert.AreEqual("/mnt/share", points[4])
+        Testing.Assert.AreEqual("/home/ann/Data", points[5])
+        // without a home folder: not the one under /home
+        Testing.Assert.AreEqual(5, Dialogs.Places.Mounts(mounts).Count)
+    }
+
     [Test]
     undefined AddressParts() {
         var parts = Dialogs.Crumbs.Of("/home/ann/Pictures")
@@ -251,8 +283,8 @@ class BackdropTests {
     }
 }
 
-// Message boxes: a symbol of their kind (Automatic: a question for Yes/No), in the colours of Fluent, centred over their owner; the service that
-// UI.Root.ShowMessage finds by its name.
+// Message boxes: a symbol of their kind (Automatic: a question for Yes/No), in the colours of Fluent, centred over their owner; the box of ui
+// (UI.MessageBox, which UI.Root.ShowMessage shows) with the enums of dialogs.
 class MessageBoxTests {
     [Test]
     undefined SymbolOfTheKind() {
@@ -263,7 +295,7 @@ class MessageBoxTests {
         Testing.Assert.AreEqual("", Dialogs.MessageBox.GlyphOf(Dialogs.MessageBoxIcon.None))
         // the glyphs are in the font of ui
         Testing.Assert.IsTrue(UI.Icons.Names().IndexOf("MessageQuestion") >= 0)
-        // (the same numbers as UI.MessageIcon and UI.MessageResult - the service passes them on)
+        // (the same numbers as UI.MessageIcon and UI.MessageResult - Dialogs.MessageBox passes them on)
         Testing.Assert.AreEqual(UI.MessageIcon.Warning!int, Dialogs.MessageBoxIcon.Warning!int)
         Testing.Assert.AreEqual(UI.MessageResult.No!int, Dialogs.DialogResult.No!int)
     }
@@ -275,7 +307,7 @@ class MessageBoxTests {
         Dialogs.DialogWindow.DarkMode = -1
         UI.Element symbol = box.body.FindName("messageIcon")
         Testing.Assert.IsTrue(symbol != undefined)
-        Dialogs.Symbol s = symbol!Dialogs.Symbol
+        UI.DialogSymbol s = symbol!UI.DialogSymbol
         Testing.Assert.AreEqual(0xC42B1C, s.Color)
         Testing.Assert.AreEqual(32, s.Size)
         Testing.Assert.IsTrue(box.body.FindName("messageText") != undefined)
@@ -293,8 +325,19 @@ class MessageBoxTests {
         Testing.Assert.IsTrue(box.HostWindow.Owner == main)
     }
 
+    // Dialogs.DialogWindow is UI.DialogWindow with the results of dialogs: the statics are the same, Escape gives cancelResult, Close the result.
     [Test]
-    undefined FoundByUi() {
-        Testing.Assert.IsTrue(Type.Named("Dialogs.MessageService") != undefined)
+    undefined TheBoxOfUi() {
+        Dialogs.DialogWindow.DarkMode = 1
+        Testing.Assert.AreEqual(1, UI.DialogWindow.DarkMode)
+        var box = Dialogs.MessageBox.Build("Save?", "Editor", Dialogs.MessageBoxButtons.YesNo, Dialogs.MessageBoxIcon.Automatic)
+        Dialogs.DialogWindow.DarkMode = -1
+        Testing.Assert.IsTrue(box.root.Dark)
+        Testing.Assert.IsTrue(box.cancelResult == Dialogs.DialogResult.No)
+        Testing.Assert.IsTrue(box.cancelAnswer == UI.MessageResult.No)
+        Testing.Assert.IsTrue(box.Result == Dialogs.DialogResult.None)
+        box.Close(Dialogs.DialogResult.Yes)
+        Testing.Assert.IsTrue(box.Result == Dialogs.DialogResult.Yes)
+        Testing.Assert.IsTrue(box.Answer == UI.MessageResult.Yes)
     }
 }

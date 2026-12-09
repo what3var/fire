@@ -1149,8 +1149,7 @@ namespace UI {
             if (this.window != undefined) { this.window.Show(modal) }
         }
 
-        // A message box over this root's window (UI.Messages.Show: with `dialogs` imported its message box - centred over the window, a symbol of its kind,
-        // modal; without it the console); the answer. A markup window has it too (window.ShowMessage: the same on its UIRoot).
+        // A message box over this root's window (UI.Messages.Show: UI.MessageBox - centred over the window, a symbol of its kind, modal); the answer. A markup window has it too (window.ShowMessage: the same on its UIRoot).
         public UI.MessageResult ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) {
             return UI.Messages.Show(this.window, text, caption, buttons, icon)
         }

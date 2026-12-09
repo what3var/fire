@@ -46,7 +46,7 @@ They have the layout of the Explorer dialogs of Windows 11: on top the buttons B
 button; a click beside the parts, `Ctrl+L` or `Alt+D` turns it into a text box - type a path and press Enter, Escape or leaving it goes back) and a
 **search box** that filters the open folder as you type; on the left the **navigation pane** (Home and its Desktop, Documents, Downloads, Pictures, Music
 and Videos - under Linux where `~/.config/user-dirs.dirs` puts them -, the current and the temporary folder, then the drives: under Windows the drive
-letters, elsewhere the root and the mount points of `/proc/mounts` that are no system file systems); in the middle the folders and files with a symbol for
+letters, elsewhere the root and, like file managers, the drives and network shares mounted under `/media`, `/run/media`, `/mnt` or the home folder); in the middle the folders and files with a symbol for
 their kind, **Name**, **Date modified**, **Type** and **Size** (folders first; a click on a column title sorts by it, a second click the other way round);
 below the name, the file type as a drop-down button, the accent button (Open, Save, Select folder) and Cancel.
 
@@ -72,7 +72,8 @@ Rounded, light or dark, on a **material** like the dialogs of Windows 11: the wi
 material (Linux, macOS, Windows 10, the headless display), the dialog paints a **likeness** of it (`Root.BackdropEmulation`, [windows](windows.md#corners-shadows-glass-and-acrylic)):
 the background of the theme with a soft wash of the accent - faint for Mica, stronger and finely grained for Acrylic.
 
-The statics of `Dialogs.DialogWindow` set it for the dialogs opened afterwards:
+The statics of `Dialogs.DialogWindow` set it for the dialogs opened afterwards (they are those of `UI.DialogWindow`, the modal window of `ui` that the
+dialogs build on - so the message boxes of `ui` look the same):
 
 | Static | Default | Meaning |
 | --- | --- | --- |
@@ -107,14 +108,14 @@ The first button is the accent button and has the focus (Enter), Tab moves to th
 
 A program (or a library) that has a `UI.Root` asks with `root.ShowMessage(text, caption = "", buttons = UI.MessageButtons.OK, icon = UI.MessageIcon.Automatic)`
 - a window of the markup has the same as `window.ShowMessage(...)` (it hands it to its `UIRoot`). The answer is a `UI.MessageResult` (`None`, `OK`, `Cancel`,
-`Yes`, `No`). `UI.Messages.Show(owner, text, ...)` does it without a root. `ui` does not depend on `dialogs`: when the program imports `dialogs`, the message
-box above shows it (over the root's window); without it the text goes to the console and the answer is the one that cancels. `UI.Messages.Handler`
-(`func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) => UI.MessageResult`) comes first - the tests answer so,
-without a window.
+`Yes`, `No`). `UI.Messages.Show(owner, text, ...)` does it without a root. The box is the one above: it lives in `ui` (`UI.MessageBox` on
+`UI.DialogWindow`, with `UI.MessageButtons`, `UI.MessageIcon` and `UI.MessageResult` - `Dialogs.MessageBox` is the same box with the enums of `dialogs`,
+which have the same order), so a program shows it without importing `dialogs`, and nothing is looked up by name (it is in every native build, whatever the
+stripping). `UI.Messages.Handler` (`func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) => UI.MessageResult`)
+comes first - the tests answer so, without a window; `UI.MessageBox.OnShow` (`func (UI.DialogWindow box)`) sees each box right before it shows.
 
 ```fire
 #import "ui"
-#import "dialogs"
 
 if (window.ShowMessage("Save the changes to notes.txt?", "Editor", UI.MessageButtons.YesNoCancel, UI.MessageIcon.Warning) == UI.MessageResult.Yes) { ... }
 ```

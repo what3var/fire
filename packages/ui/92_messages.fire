@@ -1,16 +1,15 @@
 namespace UI {
     // ---- messages: one way for every program and library to ask the user something (docs/ui/dialogs.md, "Messages from anywhere") ----
 
-    // The buttons of a message (as Dialogs.MessageBoxButtons).
+    // The buttons of a message (the same order as Dialogs.MessageBoxButtons).
     enum MessageButtons { OK, OKCancel, YesNo, YesNoCancel }
     // The symbol of a message (as MessageBoxIcon of .NET): Automatic - a question for Yes/No, else information.
     enum MessageIcon { Automatic, None, Information, Warning, Error, Question }
-    // The answer (as Dialogs.DialogResult): None only where nobody could be asked.
+    // The answer (the same order as Dialogs.DialogResult): None while a dialog is open.
     enum MessageResult { None, OK, Cancel, Yes, No }
 
-    // Shows messages: the message box of the library `dialogs` (Dialogs.MessageBox - centred over its owner, a symbol of its kind) when the program imports
-    // it, otherwise the text on the console and the answer that cancels. `ui` does not depend on `dialogs`: it finds the box by its name
-    // (Dialogs.MessageService, reflection). A program can put a handler of its own in front (Handler: the tests answer so, without a window).
+    // Shows messages in the message box (UI.MessageBox - a modal window centred over its owner, a symbol of its kind, in the look of the dialogs; the
+    // library `dialogs` shows the same as Dialogs.MessageBox). A program can put a handler of its own in front (Handler: the tests answer so, without a window).
     class Messages {
         // func (Window owner, string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) => UI.MessageResult; undefined: the message box.
         public static lambda<Window, string, string, UI.MessageButtons, UI.MessageIcon> Handler
@@ -22,7 +21,7 @@ namespace UI {
             return UI.MessageIcon.Information
         }
 
-        // The answer of a message nobody saw: what Escape gives (OK alone: OK, Yes/No: No, else Cancel).
+        // The answer of a message that was cancelled: what Escape and the frame give (OK alone: OK, Yes/No: No, else Cancel).
         public static UI.MessageResult CancelOf(UI.MessageButtons buttons) {
             if (buttons == UI.MessageButtons.OK) { return UI.MessageResult.OK }
             if (buttons == UI.MessageButtons.YesNo) { return UI.MessageResult.No }
@@ -39,13 +38,7 @@ namespace UI {
                 any given = handler(owner, text, caption, buttons, kind)
                 return given!UI.MessageResult
             }
-            if (Type.Named("Dialogs.MessageService") != undefined) {
-                any service = Reflect.New("Dialogs.MessageService", [])
-                any answer = Reflect.Call(service, "Show", [owner, text, caption, buttons!int, kind!int])
-                return answer!int!UI.MessageResult
-            }
-            print((caption != "" ? caption + ": " : "") + text)
-            return UI.Messages.CancelOf(buttons)
+            return UI.MessageBox.Show(text, caption, buttons, kind, owner)
         }
     }
 }
