@@ -690,6 +690,8 @@ FIRE_RT_FN void fire_guardInit(void);
 /* A guard tripped (FIRE_STACK_LOW at a function's entry, a safe point): throws the pending OutOfMemoryException or the StackOverflowException (the result
  * of the throw: what a `resume` gave, else undefined with the unwinding started), or ends the program at the hard limit. */
 FIRE_RT_FN Value fire_guardTrip(void);
+/* (the entry of a generated function: the guard above - `r` its result then; a function returning nothing gives no `r`) */
+#define FIRE_STACK_GUARD(r) do { if (FIRE_STACK_LOW()) { fire_guardTrip(); return r; } } while (0)
 /* A catch block ended (throwValueR): the stack limit is the soft one again, the reserve is taken again. */
 FIRE_RT_FN void fire_guardCaught(void);
 /* The end of the program after a crash the runtime noticed itself (the hard limit of the stack, memory that is gone with the reserve): `Fatal error: what`,
@@ -14596,6 +14598,9 @@ FIRE_FN bool pollSignals(void) {
 #else
 #define FIRE_SELF_LOST(s) (FIRE_UNLIKELY(g_isThread) && (s).kind == K_Class && !leafAlive(s))
 #endif
+/* (the entry of a generated function with threads: a pending signal - pollSignals - and a lost `this`) */
+#define FIRE_POLL_GUARD(r) do { if (FIRE_UNLIKELY(pollSignals())) return r; } while (0)
+#define FIRE_SELF_GUARD(s, r) do { if (FIRE_SELF_LOST(s)) { destroyedErrorP(&(s)); return r; } } while (0)
 
 /* A loop's jump back: like pollSignals, and the main program serves its queue there (ATTN_SECT is in its mask only in the mode `safepoints`). */
 FIRE_FN bool pollLoop(void) {

@@ -34811,6 +34811,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcBuf catchCode = {0};
     FcBuf partsCode = {0};
     FcList* parts;
+    FcDict* bodyIds;
     FcList* listMacros;
     FcList* plain;
     FcDict* inFrame;
@@ -34965,6 +34966,14 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     regionsSorted = fgRegionsSorted(g, f);
     for (i = 0; i < regionsSorted->count; i++) Landing(g, f, (FgRegion*)regionsSorted->items[i], locals);
 
+    /* (the names the code uses: a variable it names needs no `(void)x`) */
+    {
+        FcBuf all = {0};
+        fcBufStr(&all, "");
+        fcBufPut(&all, f->root->code.p, f->root->code.len); fcBufPut(&all, f->root->tail.p, f->root->tail.len);
+        bodyIds = fgIdentifiers(g, all.p);
+        fcBufFree(&all);
+    }
     /* A function with catch blocks keeps its variables in a frame (a struct) */
     catchRegions = fcListNew(g->c);
     for (i = 0; i < regionsSorted->count; i++) if (((FgRegion*)regionsSorted->items[i])->catchCount > 0) fcListAdd(g->c, catchRegions, regionsSorted->items[i]);
@@ -34991,9 +35000,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (f->kind == FK_FireBody) fcBufStr(&pre, "    (void)args;\n");
     /* the guards at the entry (docs/spec/STACKTRACE.md section 14): the stack in its reserve (StackOverflowException) or an OutOfMemoryException pending -
      * not without the stack guard (`--stack-guard off`, Performance: FcLinked.noStackGuard - a pending OutOfMemoryException waits for a safe point then) */
-    if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    if (FIRE_STACK_LOW()) { fire_guardTrip(); return %s; }\n", UndefReturnOf(f->cabi));
-    if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    if (FIRE_UNLIKELY(pollSignals())) return %s;\n", UndefReturnOf(f->cabi));
-    if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    if (FIRE_SELF_LOST(self)) { destroyedError(self); return %s; }\n", UndefReturnOf(f->cabi));
+    if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
+    if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    FIRE_POLL_GUARD(%s);\n", UndefReturnOf(f->cabi));
+    if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    FIRE_SELF_GUARD(self, %s);\n", UndefReturnOf(f->cabi));
     if (f->kind == FK_Lambda) {
         uint64_t copyMask = f->proto ? f->proto->captureCopyMask : 0, movedMask = f->proto ? f->proto->captureMovedMask : 0;
         if (framed) fgMemberAdd(g, members, "Value", "self", "lamOn(lam)"); else fcBufStr(&decl, "    Value self = lamOn(lam); (void)self;\n");
@@ -35024,9 +35033,11 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             fcBufStr(&decl, "    Value ");
             for (i = 0; i < f->root->maxDepth; i++) fcBufFmt(&decl, "%ss%d", i ? ", " : "", i);
             fcBufStr(&decl, ";\n");
-            fcBufStr(&post, "    ");
-            for (i = 0; i < f->root->maxDepth; i++) fcBufFmt(&post, "(void)s%d; ", i);
-            fcBufStr(&post, "\n");
+            /* ((void)x: only for a variable the code does not name - against the warning of a variable never used) */
+            FcBuf voids = {0};
+            for (i = 0; i < f->root->maxDepth; i++) if (!fcDictHas(bodyIds, fcFmt(FG_TMP, "s%d", i))) fcBufFmt(&voids, "(void)s%d; ", i);
+            if (voids.len > 0) { fcBufStr(&post, "    "); fcBufPut(&post, voids.p, voids.len); fcBufStr(&post, "\n"); }
+            fcBufFree(&voids);
         }
     }
     {
@@ -35059,7 +35070,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             const char* stype = (const char*)scalarTypes->items[i];
             const char* zero = streq0(stype, "bool") ? "false" : "0";
             if (framed) fgMemberAdd(g, members, stype, sn, zero);
-            else { fcBufFmt(&decl, "    %s %s = %s;\n", stype, sn, zero); fcBufFmt(&post, "    (void)%s;\n", sn); }
+            else { fcBufFmt(&decl, "    %s %s = %s;\n", stype, sn, zero); if (!fcDictHas(bodyIds, sn)) fcBufFmt(&post, "    (void)%s;\n", sn); }
         }
     }
     listMacros = fcListNew(g->c);
@@ -35090,7 +35101,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         }
     }
     if (f->needsArgList) {
-        if (framed) fgMemberAdd(g, members, "OwnList", "AL", "scopeList(0)"); else fcBufStr(&decl, "    OwnList AL = {NULL, NULL, 0, 0, NULL, NULL, NULL}; (void)AL;\n");
+        if (framed) fgMemberAdd(g, members, "OwnList", "AL", "scopeList(0)"); else fcBufStr(&decl, fcDictHas(bodyIds, "AL") ? "    OwnList AL = {NULL, NULL, 0, 0, NULL, NULL, NULL};\n" : "    OwnList AL = {NULL, NULL, 0, 0, NULL, NULL, NULL}; (void)AL;\n");
     }
     for (i = 0; i < regionsSorted->count; i++) {
         FgRegion* region = (FgRegion*)regionsSorted->items[i];
@@ -39576,7 +39587,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
     /* (the guard at the entry - FIRE_STACK_LOW, fire_guardTrip - throws before the frame would be pushed: the function that trips is not in the trace,
      * as in the VM (vm->traceSkip); it does not make a frame) */
     static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY",
-        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW" };
+        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_STACK_GUARD" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
         /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
