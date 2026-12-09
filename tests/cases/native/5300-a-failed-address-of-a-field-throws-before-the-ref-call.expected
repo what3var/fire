@@ -1,0 +1,7 @@
+changed
+caught Access to a destroyed object.
+11
+caught Access to a destroyed object.
+caught Parameter 'x' is declared 'ref': pass a variable, a field or an array element, not a value.
+11
+end
