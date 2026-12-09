@@ -450,8 +450,14 @@ STACKTRACE.md Abschnitt 15.
 
 ## Zeilen des Programms im C (`#line`)
 
-Jede Instruktion steht im erzeugten C hinter einer `#line`-Direktive mit ihrer fire-Zeile (`#line 12 "/pfad/main.fire" // 41: Add`; eine Quelle ohne Datei heißt
-`fire:source/N`, der Prelude und die Preludes der Imports `fire:prelude/N`). Nach jeder Funktion nennt sich die C-Datei wieder selbst (`#line <eigene Zeile>
+Jede Instruktion steht im erzeugten C hinter einer `#line`-Direktive mit ihrer fire-Zeile (`#line 12 "/pfad/main.fire"`; eine Quelle ohne Datei heißt
+`fire:source/N`, der Prelude und die Preludes der Imports `fire:prelude/N`). Die Instruktion als Kommentar dahinter (`#line 12 // 41: Add`) nur im
+Debug-Build und mit `FIRE_C_COMMENTS=1`. Der Generator schreibt ein `#line` vor jede Zeile C einer Instruktion; der letzte Durchlauf jeder Datei
+(`fgResolveLineResetsTo`, derselbe, der die Rücksprünge in die C-Datei schreibt) lässt ein `#line n` weg, das nur die Zeile wiederholt, auf der die Zeile C davor schon
+steht, und hängt die nächste Zeile C an diese an (nach einem Leerzeichen) - der Code einer fire-Zeile steht so meist auf einer Zeile C, jede Anweisung
+behält ihre fire-Zeile und die Zeilen danach ihre (geprüft mit `gcc -E`: jedes Token in derselben Datei und Zeile wie vorher). Nicht angehängt wird an
+eine Direktive, eine Zeile mit oder in einem Kommentar, eine fortgesetzte Zeile und über 4 000 Zeichen; ein `#line` direkt vor einem anderen (eine
+Instruktion ohne Code) fällt weg. spark: das C 75,5 → 56,3 MB, 2,20 → 0,87 Mio. Zeilen. Nach jeder Funktion nennt sich die C-Datei wieder selbst (`#line <eigene Zeile>
 "fire_program.c"`), damit die Hilfsfunktionen, Tabellen und Wrapper ihre echten Zeilen behalten. So zeigen gdb/lldb, die Meldungen des C-Compilers und
 Absturzberichte fire-Zeilen: `gdb -ex "break main.fire:7"` hält an der Zeile, `bt` zeigt die Aufrufer mit ihren fire-Zeilen. Das gilt in jedem Modus;
 `"lineDirectives": false` im Ziel von `fire.native.json` schaltet es ab (das C liest sich dann als C).

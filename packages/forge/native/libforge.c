@@ -34562,6 +34562,12 @@ static const char* fgLastLine(FgGen* g, const char* text) {
 
 static const char* PointerFunction(FgGen* g, const char* name, const char* code, const char* signature);
 
+/* Each instruction as a comment in the C (`// 41: Add`): in a debug build, and with FIRE_C_COMMENTS=1 */
+static bool InstructionComments(FgGen* g) {
+    static int env = -1;
+    if (env < 0) { const char* v = getenv("FIRE_C_COMMENTS"); env = v && streq0(v, "1") ? 1 : 0; }
+    return env == 1 || DebugBuild;
+}
 static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcChunk* chunk = f->chunk;
     FgCode code;
@@ -34711,9 +34717,13 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         if (fgISetHas(g->c, targets, ins->addr)) fcBufFmt(&o->code, "L%d:;\n", ins->addr);
         if (dbg) DebugBeforeInstruction(g, f, dbg, chunk, ins, i, entry[i], o, fgISetHas(g->c, targets, ins->addr), locals);
         if (traceFiles) TraceBeforeInstruction(g, f, chunk, ins, i, o, fgISetHas(g->c, targets, ins->addr), traceFiles);
-        fcBufFmt(&cb, "// %d: %s", ins->addr, fgOpName(ins->op));
-        for (k = 0; k < ins->n; k++) fcBufFmt(&cb, "%s%d", k ? "," : " ", ins->a[k]);
-        comment = fcBufDone(FG_TMP, &cb);   /* (the comment and the #line go into the code at once) */
+        /* (the instruction as a comment: a debug build, or FIRE_C_COMMENTS=1 - in the others it only made the C longer) */
+        if (InstructionComments(g)) {
+            fcBufFmt(&cb, "// %d: %s", ins->addr, fgOpName(ins->op));
+            for (k = 0; k < ins->n; k++) fcBufFmt(&cb, "%s%d", k ? "," : " ", ins->a[k]);
+            comment = fcBufDone(FG_TMP, &cb);   /* (the comment and the #line go into the code at once) */
+        }
+        else comment = NULL;
         g->lineDir = NULL;
         if (g->target->lineDirectives) {
             int src, line;
@@ -34721,8 +34731,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             if (line > 0) o->lineDir = fcFmt(FG_TMP, "#line %d %s", line, LineFileLiteral(g, src));
             g->lineDir = o->lineDir;
         }
-        if (g->lineDir) { fcBufFmt(&o->code, "%s %s\n", g->lineDir, comment); g->lineFresh = true; }
-        else fcBufFmt(&o->code, "    %s\n", comment);
+        if (g->lineDir) { fcBufFmt(&o->code, comment ? "%s %s\n" : "%s\n", g->lineDir, comment); g->lineFresh = true; }
+        else if (comment) fcBufFmt(&o->code, "    %s\n", comment);
         state = fgFlowClone(g, entry[i]);
         StepFn(g, f, chunk, ins, state, &o->code, locals);
         if (dbg) DebugAfterInstruction(g, f, ins, entry[i], o);
@@ -35159,41 +35169,128 @@ static bool fgLineFileForgets(const char* p) {
     while (*p == ' ' || *p == '\t') p++;
     return strncmp(p, "if", 2) == 0 || strncmp(p, "el", 2) == 0 || strncmp(p, "endif", 5) == 0 || strncmp(p, "include", 7) == 0;
 }
+/* Whether the next line of C may join this one (the last pass, fgResolveLineResetsTo): not a directive or an empty line, not with a line comment, not
+ * continued with a backslash, not starting or ending inside a block comment. `inComment`: inside a block comment at its start, and then at its end; the
+ * scan knows string and character literals. */
+static bool fgLineJoinable(const char* p, const char* end, bool* inComment) {
+    bool in = *inComment, ok = !in;
+    const char* q = p;
+    while (q < end && (*q == ' ' || *q == '\t')) q++;
+    if (q == end || *q == '#') ok = false;
+    for (; q < end; q++) {
+        if (in) { if (q[0] == '*' && q + 1 < end && q[1] == '/') { in = false; q++; } continue; }
+        if (*q == '"' || *q == '\'') {
+            char quote = *q;
+            for (q++; q < end && *q != quote; q++) if (*q == '\\' && q + 1 < end) q++;
+            if (q >= end) { ok = false; break; }
+            continue;
+        }
+        if (q[0] == '/' && q + 1 < end && q[1] == '/') { ok = false; break; }
+        if (q[0] == '/' && q + 1 < end && q[1] == '*') { in = true; q++; }
+    }
+    if (in || (end > p && end[-1] == '\\')) ok = false;
+    *inComment = in;
+    return ok;
+}
+#define LineJoinMax 4000   /* (the longest line the pass makes by joining: far below the limits of the compilers) */
 /* The last pass on the text of a file: each reset marker becomes `#line` with the file's own name and line again, and a `#line` that names the file the one
  * before it named keeps only its number (C: `#line n` keeps the presumed file) - the lines of a function are in one file, its name once. The file of a `#line`
- * is known only up to a conditional or an #include (fgLineFileForgets): the next one names it again. */
+ * is known only up to a conditional or an #include (fgLineFileForgets): the next one names it again.
+ * The generator writes a `#line` before each line of C of an instruction (all of them on its fire line). Here a `#line n` that only repeats the line the
+ * line of C before it is on goes, and the next line of C joins that one (after a space): each statement keeps its fire line, the lines after them keep
+ * theirs (gdb, the messages of the compiler). Not joined: a directive, a line in or with a comment, a continued line, past LineJoinMax. A `#line` right
+ * before another one (an instruction without code) goes as well - it names no line (the file it names passes to the next one). */
 static void fgResolveLineResetsTo(const char* text, const char* fileName, FcBuf* result) {
     size_t ml = strlen(LineResetMarker);
-    int lineNo = 1;
+    int outNo = 0;              /* (the lines written so far) */
     const char* p = text;
     const char* known = NULL;   /* (the quoted name the last `#line` gave, NULL: not known) */
     size_t knownLen = 0;
     FcBuf self = {0};           /* (the quoted name of the file itself: what a reset names) */
+    bool inComment = false;
+    /* the `#line` not written yet (pendNo > 0): its number, and the quoted name it gives (NULL: none) */
+    int pendNo = 0;
+    const char* pendFile = NULL;
+    size_t pendLen = 0;
+    /* the line written last: its presumed line (lastKnown: the number is known - not after a conditional), whether the next one may join it, where it starts */
+    int lastLine = 0;
+    bool lastKnown = true, lastJoinable = false;
+    size_t lastStart = 0;
     fcBufFmt(&self, "\"%s\"", fileName);
     while (*p) {
         const char* end = strchr(p, '\n');
         const char* next = end ? end + 1 : p + strlen(p);
+        const char* lineEnd = end ? end : next;
         const char* file;
-        size_t n;
+        size_t n = 0;
         if (strncmp(p, LineResetMarker, ml) == 0) {
-            if (known && knownLen == self.len && memcmp(known, self.p, knownLen) == 0) fcBufFmt(result, "#line %d\n", lineNo + 1);
-            else fcBufFmt(result, "#line %d %s\n", lineNo + 1, self.p);
+            pendNo = 0;   /* (a `#line` right before it names no line) */
+            if (known && knownLen == self.len && memcmp(known, self.p, knownLen) == 0) fcBufFmt(result, "#line %d\n", outNo + 2);
+            else fcBufFmt(result, "#line %d %s\n", outNo + 2, self.p);
             known = self.p; knownLen = self.len;
+            outNo++; lastLine = outNo; lastKnown = true; lastJoinable = false;
         }
-        else if ((file = fgLineFileOf(p, next, &n)) != NULL) {
-            if (known && knownLen == n && memcmp(known, file, n) == 0) {
-                fcBufPut(result, p, (size_t)(file - 1 - p));   /* (`#line N`) */
-                fcBufPut(result, file + n, (size_t)(next - (file + n)));
+        else if ((file = fgLineFileOf(p, next, &n)) != NULL || (strncmp(p, "#line ", 6) == 0 && p[6] >= '0' && p[6] <= '9')) {
+            const char* rest = file ? file + n : p + 6;   /* (what follows the number or the name: a comment) */
+            int no = atoi(p + 6);
+            if (!file) {
+                while (rest < lineEnd && *rest >= '0' && *rest <= '9') rest++;
+                if (pendNo > 0) { file = pendFile; n = pendLen; }   /* (the name of the one before it, not written) */
             }
-            else fcBufPut(result, p, (size_t)(next - p));
-            known = file; knownLen = n;
+            while (rest < lineEnd && (*rest == ' ' || *rest == '\t')) rest++;
+            pendNo = no; pendFile = file; pendLen = n;
+            if (rest < lineEnd) {
+                /* with a comment (a debug build): written now, the name only when it changes */
+                if (file && !(known && knownLen == n && memcmp(known, file, n) == 0)) {
+                    fcBufFmt(result, "#line %d ", no); fcBufPut(result, file, n); fcBufChar(result, ' ');
+                    known = file; knownLen = n;
+                }
+                else fcBufFmt(result, "#line %d ", no);
+                fcBufPut(result, rest, (size_t)(lineEnd - rest));
+                if (end) fcBufChar(result, '\n');
+                outNo++; lastLine = no - 1; lastKnown = true; lastJoinable = false;
+                pendNo = 0;
+            }
         }
         else {
-            if (fgLineFileForgets(p)) known = NULL;
-            fcBufPut(result, p, (size_t)(next - p));
+            bool wasIn = inComment;
+            bool joinable = fgLineJoinable(p, lineEnd, &inComment);
+            bool sameFile = pendFile == NULL || (known && knownLen == pendLen && memcmp(known, pendFile, pendLen) == 0);
+            const char* t = p;
+            while (t < lineEnd && (*t == ' ' || *t == '\t')) t++;
+            if (pendNo > 0 && lastJoinable && lastKnown && lastLine == pendNo && sameFile && !wasIn && t < lineEnd && *t != '#'
+                && result->len > lastStart && result->p[result->len - 1] == '\n' && (size_t)(lineEnd - t) + (result->len - lastStart) < LineJoinMax) {
+                /* the same fire line as the line before it: joins it */
+                result->len--;
+                fcBufChar(result, ' ');
+                fcBufPut(result, t, (size_t)(lineEnd - t));
+                if (end) fcBufChar(result, '\n');
+                lastJoinable = joinable;
+            }
+            else {
+                if (pendNo > 0) {
+                    if (pendFile && !sameFile) {
+                        fcBufFmt(result, "#line %d ", pendNo); fcBufPut(result, pendFile, pendLen); fcBufChar(result, '\n');
+                        known = pendFile; knownLen = pendLen;
+                    }
+                    else fcBufFmt(result, "#line %d\n", pendNo);
+                    outNo++; lastLine = pendNo - 1; lastKnown = true;
+                }
+                lastStart = result->len;
+                fcBufPut(result, p, (size_t)(lineEnd - p));
+                if (end) fcBufChar(result, '\n');
+                outNo++; lastLine++;
+                lastJoinable = joinable;
+            }
+            pendNo = 0;
+            if (fgLineFileForgets(p)) { known = NULL; lastKnown = false; lastJoinable = false; }
         }
-        lineNo++;
         p = next;
+    }
+    if (pendNo > 0) {   /* (a `#line` at the very end: kept as it was) */
+        if (pendFile && !(known && knownLen == pendLen && memcmp(known, pendFile, pendLen) == 0)) { fcBufFmt(result, "#line %d ", pendNo); fcBufPut(result, pendFile, pendLen); }
+        else fcBufFmt(result, "#line %d", pendNo);
+        if (text[0] && text[strlen(text) - 1] == '\n') fcBufChar(result, '\n');
     }
     fcBufFree(&self);
 }
