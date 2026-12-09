@@ -75102,7 +75102,7 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     fcBufStr(&sb, "    }\n");
     /* (the stack trace behind the message, docs/spec/STACKTRACE.md) */
     fcBufStr(&sb, "    public static string Trace(any e) {\n");
-    fcBufStr(&sb, "        string t = __EnvCall(9, e)\n");
+    fcBufStr(&sb, "        string t = \"\" + __EnvCall(9, e)\n");
     fcBufStr(&sb, "        if (t == \"\") { return \"\" }\n");
     fcBufStr(&sb, "        return \"\\n\" + t\n");
     fcBufStr(&sb, "    }\n");
