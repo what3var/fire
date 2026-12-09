@@ -327,7 +327,7 @@ static const char* PluginJson(FgGen* g, FcBuf* sb, FcList* fixups) {
     int i, n;
     if (!g->usesJson) return "NULL, NULL, NULL, NULL";
     rows = fcListNew(g->c);
-    for (i = 0; i < g->self->classes->count; i++) fcListAdd(g->c, rows, (void*)JsonRow(g, RegisterClass(g, (const char*)g->self->classes->items[i]), fcFmt(g->c, "kPlJsonF%d", i), 0, sb, fixups));
+    for (i = 0; i < g->self->classes->count; i++) fcListAdd(g->c, rows, (void*)JsonRow(g, RegisterClass(g, (const char*)g->self->classes->items[i]), fcFmt(g->c, "kPlJsonF%d", i), 0, sb, fixups, NULL));
     fcBufFmt(sb, "static const JsonClassInfo kPlJson[] = {\n    %s\n};\n", fgJoin(g->c, rows, ",\n    "));
     fcBufStr(sb, "static const void* fire_pl_jsonAt(uint32_t k) { return &kPlJson[k]; }\n");
     fcBufStr(sb, "static int32_t fire_pl_jsonNamed(const char* name) {\n");

@@ -907,6 +907,22 @@ static const char* psUnitName(FcCtx* c, FcDict* taken, const char* prefix, const
     return result;
 }
 
+/* The cost of the static inline helpers an item uses (and they use) that `in` does not have yet; they go into `in`. */
+static int64_t psInlineCost(FcCtx* c, const PsItem* item, FcDict* inlineByName, FcDict* in) {
+    FcList* pending = fcListNew(c);
+    int64_t cost = 0;
+    int head = 0;
+    fcListAdd(c, pending, (void*)item);
+    while (head < pending->count) {
+        const PsItem* it = (const PsItem*)pending->items[head++];
+        FC_DICT_EACH(it->uses, e) {
+            PsItem* used = (PsItem*)fcDictGet(inlineByName, (const char*)e->key);
+            if (used && fcSetAdd(in, used)) { cost += used->cost; fcListAdd(c, pending, used); }
+        }
+    }
+    return cost;
+}
+
 /* ProgramSplit.Split: the units of the text (the marks in it). funcs: the key of each `func N` mark (FgFuncKey*); natives: the natives in C the code may
  * call (FgNativeFn*); the last step on each file is ResolveLineResets with its name. */
 /* (`text` is the program's own buffer: its parts are cut out of it in place - a 0 where a mark begins - instead of copied; it lives until the units are made) */
@@ -1059,13 +1075,20 @@ static FcList* fgProgramSplit(FgGen* g, char* text, FcList* funcs, FcList* nativ
     unitNames = fcDictNew(c, FC_KEY_STR);
     {
         PsPlace* current = NULL;
+        FcDict* inlineByName = fcDictNew(c, FC_KEY_STR);   /* the static inline helpers by name (PsItem*) */
+        FcDict* inlineIn = NULL;                            /* those the current unit compiles already (a set) */
+        for (i = 0; i < headerItems->count; i++) {
+            const PsHeaderItem* hi = (const PsHeaderItem*)headerItems->items[i];
+            if (hi->mode == 1) for (k = 0; k < hi->item->names->count; k++) fcDictPut(inlineByName, hi->item->names->items[k], hi->item);
+        }
         for (i = 0; i < helperFuncs->count; i++) {
             PsItem* item = (PsItem*)helperFuncs->items[i];
             const char* first = item->names->count > 0 ? (const char*)item->names->items[0] : "";
-            if (!current) { current = psPlaceNew(c, psUnitName(c, unitNames, "fire_program_h_", first, ""), SUK_Helpers); fcListAdd(c, helperUnits, current); }
+            if (!current) { current = psPlaceNew(c, psUnitName(c, unitNames, "fire_program_h_", first, ""), SUK_Helpers); fcListAdd(c, helperUnits, current); inlineIn = fcDictNew(c, FC_KEY_PTR); }
             fcListAdd(c, current->items, item);
-            /* (a helper costs about twice what a fire function of the same size costs) */
-            current->cost += item->cost * PS_HelperWeight;
+            /* (a helper costs about twice what a fire function of the same size costs - with the static inline helpers it uses that its unit does not
+             * compile yet: a small function that reads a field by name - `rfa_`, reflection.c - is mostly the `gf_`/`sf_` it inlines) */
+            current->cost += (item->cost + psInlineCost(c, item, inlineByName, inlineIn)) * PS_HelperWeight;
             if (current->cost >= 3 * unitCost || (current->cost >= unitCost && psFnv(first, strlen(first), 1469598103934665603ULL) % 8 == 0)) current = NULL;
         }
         if (atomicItem) {

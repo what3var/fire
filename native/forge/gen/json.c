@@ -294,7 +294,8 @@ static const char* fgRawPlaceOf(FgGen* g, const FcRtClass* rc, int index) {
     type = RawTypeAt(g, rc, index);
     return fcFmt(g->c, "%s, %d", KindOfType(type) == KindFloat ? "FIRE_RAW_REAL" : KindOfType(type) == KindBool ? "FIRE_RAW_BOOL" : KindOfType(type) == KindWord ? "FIRE_RAW_WORD" : "FIRE_RAW_INT", l->off[index]);
 }
-static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, int flags, FcBuf* sb, FcList* unitFixups) {
+/* (`shared`: the text of the rows of a table -> its name - classes with the same rows share one table; not with unitFixups, they write into theirs) */
+static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, int flags, FcBuf* sb, FcList* unitFixups, FcDict* shared) {
     const FcRtClass* rc = ci->rc;
     FcDict* index = FG_INDEX(rc);
     FcList* all = JsonFieldsOf(g, rc);
@@ -322,7 +323,10 @@ static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, in
     }
     if (rows->count > 0) {
         FcDict* derivedNames = DerivedFieldNames(g);
-        fcBufFmt(sb, "static %sJsonFieldInfo %s[] = {", unitFixups ? "" : "const ", fieldTable);
+        FcBuf own = {0};
+        FcBuf* out = sb;
+        if (shared && !unitFixups) { fcBufStr(&own, ""); out = &own; }
+        else fcBufFmt(sb, "static %sJsonFieldInfo %s[] = {", unitFixups ? "" : "const ", fieldTable);
         for (i = 0; i < rows->count; i++) {
             FgJsonField* f = (FgJsonField*)rows->items[i];
             int fi = FC_VALI(fcDictGet(index, f->name)) - 1, slot, half, slot2, unit, arrClass = 0;
@@ -340,9 +344,15 @@ static const char* JsonRow(FgGen* g, FgClassInfo* ci, const char* fieldTable, in
             raw = fgRawPlaceOf(g, rc, fi);
             FieldPlace(g, rc, fi, &slot2, &half);
             if (!fgFieldRequiredUnit(rc, f->name) && fgFieldRequiredArrayType(rc, f->name)) arrClass = ArrClassId(g, fgFieldRequiredArrayType(rc, f->name));
-            fcBufFmt(sb, "%s{%s, %d, %s, %d, %d, %s, %s, %d, %d%s}", i ? ", " : "", jn, slot > 0 ? slot : 0, tn, unit, reqArray, defined, raw, half, arrClass, ArrClassMap(g, arrClass));
+            fcBufFmt(out, "%s{%s, %d, %s, %d, %d, %s, %s, %d, %d%s}", i ? ", " : "", jn, slot > 0 ? slot : 0, tn, unit, reqArray, defined, raw, half, arrClass, ArrClassMap(g, arrClass));
         }
-        fcBufStr(sb, ", {NULL, 0, NULL, 0, 0, 0, 0, 0, -1, 0, NULL}};\n");
+        if (out == &own) {
+            const char* text = fcBufDone(g->c, &own);
+            const char* known = (const char*)fcDictGet(shared, text);
+            if (known) fieldTable = known;
+            else { fcDictPut(shared, text, (void*)fieldTable); fcBufFmt(sb, "static const JsonFieldInfo %s[] = {%s, {NULL, 0, NULL, 0, 0, 0, 0, 0, -1, 0, NULL}};\n", fieldTable, text); }
+        }
+        else fcBufStr(sb, ", {NULL, 0, NULL, 0, 0, 0, 0, 0, -1, 0, NULL}};\n");
         if (unitFixups)
             for (i = 0; i < rows->count; i++) {
                 int u = UnitId(g, ((FgJsonField*)rows->items[i])->unit);
@@ -368,6 +378,7 @@ static const char* JsonCode(FgGen* g) {
     int jsonIds = 0, jsonId, i, half;
     FcList* targs;
     FcList* excluded;
+    FcDict* sharedRows = fcDictNew(g->c, FC_KEY_STR);
     /* (with library modules in one file it is included before their code; linkage "static": the engine is in the file of the module that calls it) */
     {
         bool inLibrary = false;
@@ -411,7 +422,7 @@ static const char* JsonCode(FgGen* g) {
             FieldPlace(g, rc, FC_VALI(v2) - 1, &objValues, &half);
             JsonCountPlace(g, rc, FC_VALI(v3) - 1, &objCount, &objCountHalf);
         }
-        fcListAdd(g->c, rows, (void*)JsonRow(g, ci, fcFmt(g->c, "kJsonF%d", ci->id), flags, &sb, NULL));
+        fcListAdd(g->c, rows, (void*)JsonRow(g, ci, fcFmt(g->c, "kJsonF%d", ci->id), flags, &sb, NULL, sharedRows));
     }
     fcBufFmt(&sb, "static const JsonClassInfo kJsonClasses[] = {%s};\n", rows->count == 0 ? "{\"\", \"\", 0, NULL, 0, 0, 0, 0}" : fgJoin(g->c, rows, ",\n    "));
     fcBufFmt(&sb, "static const uint32_t kJsonClassCount = %d;\n", rows->count);

@@ -366,11 +366,19 @@ static FcList* ReflectionRows(FgGen* g, FcBuf* sb, const FcList* classes) {
             flags = (m->isStatic ? 1 : 0) | (m->isReadonly ? 2 : 0) | (m->canRead ? 4 : 0) | (m->canWrite ? 8 : 0);
             attrs = RfAttributes(&r, m->attributes);
             fcListAdd(g->c, memberRows, (void*)fcFmt(g->c, "{%s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %s}", CString(g, m->name), CString(g, m->kind), CString(g, m->typeName),
-                CString(g, m->access), flags, CString(g, m->unit), CString(g, rc->name), pnames, ptypes, m->paramNames->count, attrs));
+                CString(g, m->access), flags, CString(g, m->unit), "\x01", pnames, ptypes, m->paramNames->count, attrs));
         }
         if (memberRows->count > 0) {
+            /* (the class that declares the members: its name once - a constant of its own when that is shorter than the name in every row) */
+            const char* className = CString(g, rc->name);
+            const char* rows = fgJoin(g->c, memberRows, ", ");
+            if ((size_t)(memberRows->count - 1) * strlen(className) > 64) {
+                const char* constant = fcFmt(g->c, "%skRfN%d", Px, r.listIndex++);
+                fcBufFmt(sb, "static const char %s[] = %s;\n", constant, className);
+                className = constant;
+            }
             membersName = fcFmt(g->c, "%skRfM%d", Px, r.listIndex++);
-            fcBufFmt(sb, "static const RfMember %s[] = {%s};\n", membersName, fgJoin(g->c, memberRows, ", "));
+            fcBufFmt(sb, "static const RfMember %s[] = {%s};\n", membersName, fgReplace(g->c, rows, "\x01", className));
         }
         /* (as the VM: every interface the class reaches - also over its base classes - and the ones it names itself) */
         interfaces = fgReflectedInterfaces(g->c, rc, false);
@@ -469,6 +477,92 @@ static const char* LibraryReflectionRows(FgGen* g) {
     return fcBufDone(g->c, &sb);
 }
 
+/* ---- the lookups by name: sorted tables of small functions instead of one function with a test per name (docs/spec/NATIVE_BACKEND.md "Reflection
+ * in Tabellen") - a C compiler (msvc /O2) pays for a function of 20 000 lines far more than for its pieces, and the split spreads the pieces over its units ---- */
+/* A name as the runtime's strIs sees it (UTF-8, then utf8ToUtf16 into 160 units): the key the tables are sorted by, in the order of rf_nameCmp. */
+typedef struct FgRfKey { uint16_t u[160]; uint32_t n; } FgRfKey;
+typedef struct FgRfSorted { FgRfKey key; int argc; const void* item; } FgRfSorted;
+static void fgRfKeyOf(const char* name, FgRfKey* k) {
+    FcBuf b = {0};
+    const unsigned char* s;
+    const unsigned char* e;
+    fcOut8(&b, name);
+    s = (const unsigned char*)b.p; e = s + b.len;
+    k->n = 0;
+    while (s && s < e && *s && k->n + 2 < 160) {   /* (fire_rt.h utf8ToUtf16) */
+        unsigned c = *s++;
+        uint32_t cp;
+        if (c < 0x80) cp = c;
+        else if ((c >> 5) == 6 && s < e && *s) cp = ((c & 0x1F) << 6) | (*s++ & 0x3F);
+        else if ((c >> 4) == 14 && s + 1 < e && s[0] && s[1]) { cp = ((c & 0x0F) << 12) | ((s[0] & 0x3Fu) << 6) | (s[1] & 0x3Fu); s += 2; }
+        else if ((c >> 3) == 30 && s + 2 < e && s[0] && s[1] && s[2]) { cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(s[0] & 0x3F) << 12) | ((uint32_t)(s[1] & 0x3F) << 6) | (s[2] & 0x3Fu); s += 3; }
+        else cp = 0xFFFD;
+        if (cp >= 0x10000) { cp -= 0x10000; k->u[k->n++] = (uint16_t)(0xD800 + (cp >> 10)); k->u[k->n++] = (uint16_t)(0xDC00 + (cp & 0x3FF)); }
+        else k->u[k->n++] = (uint16_t)cp;
+    }
+    fcBufFree(&b);
+}
+static int fgRfSortedCmp(const void* pa, const void* pb) {
+    const FgRfSorted* a = *(const FgRfSorted* const*)pa;
+    const FgRfSorted* b = *(const FgRfSorted* const*)pb;
+    uint32_t m = a->key.n < b->key.n ? a->key.n : b->key.n, i;
+    for (i = 0; i < m; i++) if (a->key.u[i] != b->key.u[i]) return a->key.u[i] < b->key.u[i] ? -1 : 1;
+    if (a->key.n != b->key.n) return a->key.n < b->key.n ? -1 : 1;
+    return a->argc < b->argc ? -1 : a->argc > b->argc ? 1 : 0;
+}
+static FgRfSorted* fgRfSortedNew(FgGen* g, const char* name, int argc, const void* item) {
+    FgRfSorted* s = (FgRfSorted*)fcAlloc(g->c, sizeof *s);
+    fgRfKeyOf(name, &s->key); s->argc = argc; s->item = item;
+    return s;
+}
+static void fgRfSort(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgRfSortedCmp); }
+/* the comparison of the runtime (a string value against a text of a table: as strIs, in UTF-16 units) and the search in a sorted table of rows whose first
+ * member is the name (`stride` bytes apart) */
+static const char* const fgRfLookupCode =
+    "FIRE_MAYBE_UNUSED static int rf_nameCmp(Value name, const char* utf8) {\n"
+    "    const Str* s = strOf(name);\n"
+    "    fire_char16 buf[160];\n"
+    "    uint32_t n = utf8ToUtf16(utf8, buf, 160), m = s->length < n ? s->length : n;\n"
+    "    for (uint32_t i = 0; i < m; i++) if (s->data[i] != buf[i]) return s->data[i] < buf[i] ? -1 : 1;\n"
+    "    return s->length < n ? -1 : s->length > n ? 1 : 0;\n"
+    "}\n"
+    "/* the row of `name` (and `argc` when the rows have one, at `argcAt`: argc -1 does not compare it) in a table sorted by both; NULL: none */\n"
+    "FIRE_MAYBE_UNUSED static const void* rf_lookup(Value name, int argc, const void* rows, uint32_t count, size_t stride, size_t argcAt) {\n"
+    "    if (name.kind != K_String) return NULL;\n"
+    "    uint32_t lo = 0, hi = count;\n"
+    "    while (lo < hi) {\n"
+    "        uint32_t mid = lo + (hi - lo) / 2;\n"
+    "        const char* row = (const char*)rows + (size_t)mid * stride;\n"
+    "        int c = rf_nameCmp(name, *(const char* const*)row);\n"
+    "        if (c == 0 && argc >= 0) { uint32_t a = *(const uint32_t*)(row + argcAt); c = (uint32_t)argc < a ? -1 : (uint32_t)argc > a ? 1 : 0; }\n"
+    "        if (c == 0) return row;\n"
+    "        if (c < 0) hi = mid; else lo = mid + 1;\n"
+    "    }\n"
+    "    return NULL;\n"
+    "}\n"
+    "FIRE_MAYBE_UNUSED static bool rf_hasId(const uint32_t* ids, uint32_t n, uint32_t id) { for (uint32_t i = 0; i < n; i++) if (ids[i] == id) return true; return false; }\n";
+
+/* the row of a class with the function that makes its objects (the row ends with `make`, NULL) */
+static const char* fgRfRowMake(FgGen* g, const char* row, FcDict* makers, const FcRtClass* rc) {
+    if (!fcDictHas(makers, rc)) return row;
+    return fcFmt(g->c, "%srfw_%s}", fcStrN(g->c, row, strlen(row) - strlen("NULL}")), Mangle(g, rc->name));
+}
+
+/* the items of a table by the number of the class: the name in an arm (FgArm: id, name) or NULL */
+static const char* fgRfById(FgGen* g, const FcList* arms, int* count) {
+    FcBuf b = {0};
+    const char** byId;
+    int max = -1, i;
+    for (i = 0; i < arms->count; i++) if (((const FgArm*)arms->items[i])->id > max) max = ((const FgArm*)arms->items[i])->id;
+    *count = max + 1;
+    if (max < 0) return "NULL";
+    byId = (const char**)fcAlloc(g->c, sizeof(const char*) * (size_t)(max + 1));
+    for (i = 0; i <= max; i++) byId[i] = NULL;
+    for (i = 0; i < arms->count; i++) byId[((const FgArm*)arms->items[i])->id] = ((const FgArm*)arms->items[i])->code;
+    for (i = 0; i <= max; i++) { if (i) fcBufStr(&b, i % 16 == 0 ? ",\n    " : ", "); fcBufStr(&b, byId[i] ? byId[i] : "NULL"); }
+    return fcBufDone(g->c, &b);
+}
+
 /* ---- the code ---- */
 static const char* ProbeCode(FgGen* g, FcList* fieldNames);
 static const char* ReflectionCode(FgGen* g) {
@@ -479,10 +573,31 @@ static const char* ReflectionCode(FgGen* g) {
     FcList* fieldNames;
     FcBuf get = {0}, set = {0}, callSb = {0}, newSb = {0};
     FcList* dispatchers;
+    FcDict* makers = fcDictNew(g->c, FC_KEY_PTR);   /* RuntimeClass -> its arms for Reflect.New (FcList*) */
+    /* (a program alone - no modules, no plugins: only what one of its functions calls; with modules the libraries and plugins call the functions of the program) */
+    bool alone = !Modular && !g->openWorld;
     int i, k;
     const char* text;
 
     fcBufStr(&sb, "");
+    /* Reflect.New: a function per class of the program that makes its objects (`rfw_<Klasse>`: a constructor per number of arguments), named in the row of
+     * the class (`make`; a plugin's class has its own); the classes of a library make theirs in their file (fire_new_<modul>_<Klasse>, see rf_new) */
+    fcBufStr(&sb, "FIRE_MAYBE_UNUSED static Value accessDeniedNew(const char* message) { return rfFail(message); }\n");
+    if (g->reflNew)
+        fcBufStr(&sb, "FIRE_MAYBE_UNUSED static Value rf_noCtor(const char* cname, int argc) { char t[300]; snprintf(t, sizeof t, \"'%s' has no constructor with %d parameter(s).\", cname, argc); return rfFail(t); }\n");
+    for (i = 0; g->reflNew && i < classes->count; i++) {
+        const FcRtClass* rc = (const FcRtClass*)classes->items[i];
+        FgClassInfo* info = (FgClassInfo*)fcDictGet(g->classes, rc->name);
+        FcList* byArgc;
+        /* (without Reflect.New the constructors are not kept: rf_new is not called) */
+        if (!info || (Modular && !IsOwnClass(g, rc))) continue;
+        byArgc = NewCases(g, rc, info);
+        if (byArgc->count == 0) continue;
+        fcDictPut(makers, rc, byArgc);
+        fcBufFmt(&sb, "static Value rfw_%s(int argc, const Value* items, OwnList* list, uint32_t caller) {\n    (void)items; (void)caller;\n    switch (argc) {\n", Mangle(g, rc->name));
+        for (k = 0; k < byArgc->count; k++) fcBufFmt(&sb, "%s\n", (const char*)byArgc->items[k]);
+        fcBufFmt(&sb, "    }\n    return rf_noCtor(%s, argc);\n}\n", CString(g, rc->name));
+    }
     /* ---- tables ---- */
     /* (modules: the rows of the classes of a library are in its file, the program lists them) */
     if (Modular) {
@@ -491,6 +606,7 @@ static const char* ReflectionCode(FgGen* g) {
         FcList* refs = fcListNew(g->c);
         for (i = 0; i < classes->count; i++) if (IsOwnClass(g, (const FcRtClass*)classes->items[i])) fcListAdd(g->c, own, classes->items[i]);
         ownRows = ReflectionRows(g, &sb, own);
+        for (i = 0; i < own->count; i++) ownRows->items[i] = (void*)fgRfRowMake(g, (const char*)ownRows->items[i], makers, (const FcRtClass*)own->items[i]);
         for (i = 0; i < own->count; i++) fcBufFmt(&sb, "static const RfClass %s = %s;\n", RfRowName(g, "prog", (const FcRtClass*)own->items[i]), (const char*)ownRows->items[i]);
         for (i = 0; i < classes->count; i++) {
             const FcRtClass* rc = (const FcRtClass*)classes->items[i];
@@ -501,6 +617,7 @@ static const char* ReflectionCode(FgGen* g) {
         fcBufFmt(&sb, "static const RfClass* const kRfClassList[] = {%s};\n", fgJoin(g->c, refs, ", "));
     } else {
         FcList* classRows = ReflectionRows(g, &sb, classes);
+        for (i = 0; i < classes->count; i++) classRows->items[i] = (void*)fgRfRowMake(g, (const char*)classRows->items[i], makers, (const FcRtClass*)classes->items[i]);
         fcBufFmt(&sb, "static const RfClass kRfClasses[] = {%s};\n", fgJoin(g->c, classRows, ",\n    "));
     }
     fcBufFmt(&sb, "static const uint32_t kRfClassCount = %d;\n", classes->count);
@@ -685,166 +802,224 @@ static const char* ReflectionCode(FgGen* g) {
     /* ---- get / set / call / new ---- */
     fieldNames = fgSortedKeys(g->c, g->fieldNames, true);
     fcBufStr(&get, ""); fcBufStr(&set, ""); fcBufStr(&callSb, ""); fcBufStr(&newSb, "");
+    if (!Modular) fcBufStr(&sb, fgRfLookupCode);
     if (Modular) {
         fcBufStr(&get, "    { char n_[200]; strToUtf8(name, n_, sizeof n_); return fireGetField(obj, n_, list, caller); }\n");
     }
-    for (i = 0; i < fieldNames->count; i++) {
-        const char* name = (const char*)fieldNames->items[i];
-        const char* tail = fcFmt(g->c, "%s%s", FieldHasList(g, name) ? ", list" : "", FieldHasCaller(g, name) ? ", caller" : "");
-        FcBuf arms = {0};
-        int bytesFirst = -1, wordsFirst = -1, nArms = 0, pass;
-        const char* toBuffer = "";
-        if (!Modular) fcBufFmt(&get, "    if (strIs(name, %s)) return gf_%s(obj%s);\n", CString(g, name), Mangle(g, name), tail);
-        /* (`byte data[]`/`word w[]`: a store by name gets the buffer a compiled store converts to; the groups in the order of their first class) */
-        for (k = 0; k < g->classList->count; k++) {
-            FgClassInfo* c = (FgClassInfo*)g->classList->items[k];
-            int kind;
-            if (!fgHasField(g, c->rc, name) || (kind = BufferFieldOf(c->rc, name)) == 0) continue;
-            if (kind == BufWords) { if (wordsFirst < 0) wordsFirst = k; }
-            else if (bytesFirst < 0) bytesFirst = k;
-        }
-        fcBufStr(&arms, "");
-        for (pass = 0; pass < 2; pass++) {
-            bool words = (pass == 0) == (wordsFirst >= 0 && (bytesFirst < 0 || wordsFirst < bytesFirst));
-            if ((words ? wordsFirst : bytesFirst) < 0) continue;
+    /* (one file: Get and Set by name through a sorted table, a function per name - `rfa_<name>` reads with set 0 and writes with set 1) */
+    {
+        FcList* access = fcListNew(g->c);
+        for (i = 0; i < fieldNames->count; i++) {
+            const char* name = (const char*)fieldNames->items[i];
+            const char* tail = fcFmt(g->c, "%s%s", FieldHasList(g, name) ? ", list" : "", FieldHasCaller(g, name) ? ", caller" : "");
+            FcBuf arms = {0};
+            int bytesFirst = -1, wordsFirst = -1, nArms = 0, pass;
+            const char* toBuffer = "";
+            /* (`byte data[]`/`word w[]`: a store by name gets the buffer a compiled store converts to; the groups in the order of their first class) */
             for (k = 0; k < g->classList->count; k++) {
                 FgClassInfo* c = (FgClassInfo*)g->classList->items[k];
                 int kind;
-                if (!fgHasField(g, c->rc, name) || (kind = BufferFieldOf(c->rc, name)) == 0 || (kind == BufWords) != words) continue;
-                fcBufFmt(&arms, "case %d: ", c->id);
+                if (!fgHasField(g, c->rc, name) || (kind = BufferFieldOf(c->rc, name)) == 0) continue;
+                if (kind == BufWords) { if (wordsFirst < 0) wordsFirst = k; }
+                else if (bytesFirst < 0) bytesFirst = k;
             }
-            fcBufFmt(&arms, "{ Value nb_ = %s(value, 1, list); if (nb_.kind == K_Buffer && value.kind == K_Array && ownedOf(nb_) && scopeListOf(ownedOf(nb_))) claimToHolder(obj, nb_, scopeListOf(ownedOf(nb_))); value = nb_; } break; ",
-                words ? "typeWordBuffer" : "typeBuffer");
-            nArms++;
+            fcBufStr(&arms, "");
+            for (pass = 0; pass < 2; pass++) {
+                bool words = (pass == 0) == (wordsFirst >= 0 && (bytesFirst < 0 || wordsFirst < bytesFirst));
+                if ((words ? wordsFirst : bytesFirst) < 0) continue;
+                for (k = 0; k < g->classList->count; k++) {
+                    FgClassInfo* c = (FgClassInfo*)g->classList->items[k];
+                    int kind;
+                    if (!fgHasField(g, c->rc, name) || (kind = BufferFieldOf(c->rc, name)) == 0 || (kind == BufWords) != words) continue;
+                    fcBufFmt(&arms, "case %d: ", c->id);
+                }
+                fcBufFmt(&arms, "{ Value nb_ = %s(value, 1, list); if (nb_.kind == K_Buffer && value.kind == K_Array && ownedOf(nb_) && scopeListOf(ownedOf(nb_))) claimToHolder(obj, nb_, scopeListOf(ownedOf(nb_))); value = nb_; } break; ",
+                    words ? "typeWordBuffer" : "typeBuffer");
+                nArms++;
+            }
+            if (nArms > 0) toBuffer = fcFmt(g->c, "switch (asObj(obj)->cls) { %sdefault: break; } %s", fcBufDone(g->c, &arms), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return Undef(); " : "");
+            /* (modules: the buffer first, then the store by the name - fireSetField does not convert) */
+            if (Modular) { if (toBuffer[0]) fcBufFmt(&set, "    if (strIs(name, %s)) { %s}\n", CString(g, name), toBuffer); }
+            else if (g->reflMembers || !alone) {
+                const char* m = Mangle(g, name);
+                if (toBuffer[0])
+                    fcBufFmt(&sb, "static Value rfa_%s(Value obj, Value value, int set, OwnList* list, uint32_t caller) { (void)value; (void)list; (void)caller; if (!set) return gf_%s(obj%s); %ssf_%s(obj, value%s); return Undef(); }\n",
+                        m, m, tail, toBuffer, m, tail);
+                else {
+                    const char* t = fcFmt(g->c, "%s%s", FieldHasList(g, name) ? ", l" : "", FieldHasCaller(g, name) ? ", c" : "");
+                    fcBufFmt(&sb, "static Value rfa_%s(Value o, Value v, int s, OwnList* l, uint32_t c) { (void)v; (void)l; (void)c; if (!s) return gf_%s(o%s); sf_%s(o, v%s); return Undef(); }\n", m, m, t, m, t);
+                }
+                fcListAdd(g->c, access, fgRfSortedNew(g, name, 0, name));
+            }
         }
-        if (nArms > 0) toBuffer = fcFmt(g->c, "switch (asObj(obj)->cls) { %sdefault: break; } %s", fcBufDone(g->c, &arms), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return Undef(); " : "");
-        /* (modules: the buffer first, then the store by the name - fireSetField does not convert) */
-        if (Modular) { if (toBuffer[0]) fcBufFmt(&set, "    if (strIs(name, %s)) { %s}\n", CString(g, name), toBuffer); }
-        else fcBufFmt(&set, "    if (strIs(name, %s)) { %ssf_%s(obj, value%s); return Undef(); }\n", CString(g, name), toBuffer, Mangle(g, name), tail);
+        if (!Modular && (g->reflMembers || !alone)) {
+            FcList* rows = fcListNew(g->c);
+            fgRfSort(access);
+            for (i = 0; i < access->count; i++) {
+                const char* name = (const char*)((FgRfSorted*)access->items[i])->item;
+                fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%s, rfa_%s}", CString(g, name), Mangle(g, name)));
+            }
+            fcBufStr(&sb, "typedef struct RfAccess { const char* name; Value (*fn)(Value obj, Value value, int set, OwnList* list, uint32_t caller); } RfAccess;\n");
+            fcBufFmt(&sb, "static const RfAccess kRfAccess[] = {%s};\n", rows->count ? fgJoin(g->c, rows, ", ") : "{NULL, NULL}");
+            fcBufFmt(&sb, "static const uint32_t kRfAccessCount = %d;\n", rows->count);
+            fcBufStr(&get, "    { const RfAccess* a_ = (const RfAccess*)rf_lookup(name, -1, kRfAccess, kRfAccessCount, sizeof(RfAccess), 0); if (a_) return a_->fn(obj, Undef(), 0, list, caller); }\n");
+            fcBufStr(&set, "    { const RfAccess* a_ = (const RfAccess*)rf_lookup(name, -1, kRfAccess, kRfAccessCount, sizeof(RfAccess), 0); if (a_) return a_->fn(obj, value, 1, list, caller); }\n");
+        }
     }
     /* (an object with probes: they hear of it - the member is written by its name) */
     if (Modular)
         fcBufFmt(&set, "    { char n_[200]; strToUtf8(name, n_, sizeof n_);%s fireSetField(obj, value, n_, list, caller); return Undef(); }\n",
             g->usesProbes ? " if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) { probedSet(obj, n_, value, NULL, NULL, caller); return Undef(); }" : "");
-    fcBufFmt(&sb,
-        "FIRE_MAYBE_UNUSED static Value rf_get(Value obj, Value name, OwnList* list, uint32_t caller) {\n"
-        "    (void)list; (void)caller;\n"
-        "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Get: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
-        "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);   /* (before its memory is touched, like the VM) */\n"
-        "    const RfClass* c = rf_classOf(asObj(obj)->cls);\n"
-        "    int kind = rf_kind(c, name);\n"
-        "    const RfMember* getter = rf_member(c, name, \"property\");\n"
-        "    if (kind != 1 && !(getter && (getter->flags & 4))) { char n[200], t[500]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"'%%s' has no readable member '%%s'.\", c->name, n); return rfFail(t); }\n"
-        "    if (kind != 1 && getter && (getter->flags & 1)) { char n[200], t[500]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"'%%s' is a static property - Reflect.Get only reads members of objects.\", n); return rfFail(t); }\n"
-        "%s    { const RfClass* in = NULL; const char* s = rf_stripped(c, name, &in); if (s) return rf_strippedMember(in, s); }\n"
-        "    { char n[200], t[700]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"Member '%%s.%%s' was left out of the build (stripping %%d): it cannot be read by name. Add [Keep] to it or use stripping 0.\", c->name, n, kRfStripping); return rfFail(t); }\n"
-        "}\n", fcBufDone(g->c, &get));
-    fcBufFmt(&sb,
-        "FIRE_MAYBE_UNUSED static Value rf_set(Value obj, Value name, Value value, OwnList* list, uint32_t caller) {\n"
-        "    (void)list; (void)caller;\n"
-        "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Set: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
-        "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
-        "    const RfClass* c = rf_classOf(asObj(obj)->cls);\n"
-        "    int kind = rf_kind(c, name);\n"
-        "    const RfMember* prop = rf_member(c, name, \"property\");\n"
-        "    if (kind != 1 && !(prop && (prop->flags & 8))) {\n"
-        "        char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
-        "        if (prop && (prop->flags & 4)) snprintf(t, sizeof t, \"The property '%%s' of '%%s' has no setter (only 'get').\", n, c->name);\n"
-        "        else snprintf(t, sizeof t, \"'%%s' has no writable member '%%s'.\", c->name, n);\n"
-        "        return rfFail(t);\n"
-        "    }\n"
-        "    if (kind != 1 && prop && (prop->flags & 1)) { char n[200], t[500]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"'%%s' is a static property - Reflect.Set only sets members of objects.\", n); return rfFail(t); }\n"
-        "    { const RfMember* field = rf_member(c, name, \"field\"); if (field && !(field->flags & 1) && (field->flags & 2)) {\n"
-        "        char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
-        "        snprintf(t, sizeof t, \"The field '%%s' of '%%s' is 'readonly' and cannot be assigned.\", n, field->declared);\n"
-        "        return rfFail(t);\n"
-        "    } }\n"
-        "%s    { char n[200], t[700]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"Member '%%s.%%s' was left out of the build (stripping %%d): it cannot be written by name. Add [Keep] to it or use stripping 0.\", c->name, n, kRfStripping); return rfFail(t); }\n"
-        "}\n", fcBufDone(g->c, &set));
+    /* (a program alone has no Get/Set by name when none of its functions calls them; so Call and New) */
+    if (g->reflMembers || !alone) {
+        fcBufFmt(&sb,
+            "FIRE_MAYBE_UNUSED static Value rf_get(Value obj, Value name, OwnList* list, uint32_t caller) {\n"
+            "    (void)list; (void)caller;\n"
+            "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Get: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
+            "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);   /* (before its memory is touched, like the VM) */\n"
+            "    const RfClass* c = rf_classOf(asObj(obj)->cls);\n"
+            "    int kind = rf_kind(c, name);\n"
+            "    const RfMember* getter = rf_member(c, name, \"property\");\n"
+            "    if (kind != 1 && !(getter && (getter->flags & 4))) { char n[200], t[500]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"'%%s' has no readable member '%%s'.\", c->name, n); return rfFail(t); }\n"
+            "    if (kind != 1 && getter && (getter->flags & 1)) { char n[200], t[500]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"'%%s' is a static property - Reflect.Get only reads members of objects.\", n); return rfFail(t); }\n"
+            "%s    { const RfClass* in = NULL; const char* s = rf_stripped(c, name, &in); if (s) return rf_strippedMember(in, s); }\n"
+            "    { char n[200], t[700]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"Member '%%s.%%s' was left out of the build (stripping %%d): it cannot be read by name. Add [Keep] to it or use stripping 0.\", c->name, n, kRfStripping); return rfFail(t); }\n"
+            "}\n", fcBufDone(g->c, &get));
+        fcBufFmt(&sb,
+            "FIRE_MAYBE_UNUSED static Value rf_set(Value obj, Value name, Value value, OwnList* list, uint32_t caller) {\n"
+            "    (void)list; (void)caller;\n"
+            "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Set: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
+            "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
+            "    const RfClass* c = rf_classOf(asObj(obj)->cls);\n"
+            "    int kind = rf_kind(c, name);\n"
+            "    const RfMember* prop = rf_member(c, name, \"property\");\n"
+            "    if (kind != 1 && !(prop && (prop->flags & 8))) {\n"
+            "        char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
+            "        if (prop && (prop->flags & 4)) snprintf(t, sizeof t, \"The property '%%s' of '%%s' has no setter (only 'get').\", n, c->name);\n"
+            "        else snprintf(t, sizeof t, \"'%%s' has no writable member '%%s'.\", c->name, n);\n"
+            "        return rfFail(t);\n"
+            "    }\n"
+            "    if (kind != 1 && prop && (prop->flags & 1)) { char n[200], t[500]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"'%%s' is a static property - Reflect.Set only sets members of objects.\", n); return rfFail(t); }\n"
+            "    { const RfMember* field = rf_member(c, name, \"field\"); if (field && !(field->flags & 1) && (field->flags & 2)) {\n"
+            "        char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
+            "        snprintf(t, sizeof t, \"The field '%%s' of '%%s' is 'readonly' and cannot be assigned.\", n, field->declared);\n"
+            "        return rfFail(t);\n"
+            "    } }\n"
+            "%s    { char n[200], t[700]; strToUtf8(name, n, sizeof n); snprintf(t, sizeof t, \"Member '%%s.%%s' was left out of the build (stripping %%d): it cannot be written by name. Add [Keep] to it or use stripping 0.\", c->name, n, kRfStripping); return rfFail(t); }\n"
+            "}\n", fcBufDone(g->c, &set));
+    }
 
-    /* calls: one entry per (name, number of arguments) that some class has */
+    /* calls: one entry per (name, number of arguments) that some class has - a row of the sorted table kRfCalls with the dispatcher (`call_<name>_<n>`,
+     * its parameters as `shape`: 4 * n, + 1 with the list, + 2 with the caller) and the classes it is for (an instance method) or that say "static method" */
     if (Modular)
         fcBufStr(&callSb, "    { char n_[200]; uint32_t k_; const FireMethod* m_; const RfMember* sm_; strToUtf8(name, n_, sizeof n_);\n"
             "      m_ = fireFindMethod(asObj(obj)->cls, n_, argc, &k_);\n"
             "      if (m_) return m_->fn(k_, obj, items, list, caller);\n"
             "      sm_ = rf_member(rf_classOf(asObj(obj)->cls), name, \"method\");\n"
             "      if (sm_ && (sm_->flags & 1) && sm_->pcount == (uint32_t)argc) { char u[400]; snprintf(u, sizeof u, \"'%s' is a static method - Reflect.Call only calls instance methods.\", n_); return rfFail(u); } }\n");
-    dispatchers = Modular ? fcListNew(g->c) : fgSortedNameArgc(g, g->dispatchers);
-    for (i = 0; i < dispatchers->count; i++) {
-        const FgNameArgc* na = (const FgNameArgc*)dispatchers->items[i];
-        FcBuf inst = {0}, stat = {0}, items = {0};
-        int nInst = 0, nStat = 0;
-        if (fcStartsWith(na->name, "operator")) continue;
-        fcBufStr(&inst, ""); fcBufStr(&stat, ""); fcBufStr(&items, "");
-        for (k = 0; k < g->classList->count; k++) {
-            FgClassInfo* cls = (FgClassInfo*)g->classList->items[k];
-            FcProto* p = FG_FIND(cls->rc, na->name, na->argc).proto;
-            if (!p) continue;
-            if (p->isStatic) { fcBufFmt(&stat, "case %d: ", cls->id); nStat++; }
-            else { fcBufFmt(&inst, "case %d: ", cls->id); nInst++; }
+    dispatchers = Modular || (alone && !g->reflCall) ? fcListNew(g->c) : fgSortedNameArgc(g, g->dispatchers);
+    if (!Modular && (g->reflCall || !alone)) {
+        FcList* calls = fcListNew(g->c);
+        FcDict* idLists = fcDictNew(g->c, FC_KEY_STR);   /* the text of a list of class ids -> its name */
+        FcDict* shapes = fcDictNew(g->c, FC_KEY_STR);    /* the shapes of the dispatchers (a set) */
+        FcList* rows = fcListNew(g->c);
+        FcBuf invoke = {0};
+        for (i = 0; i < dispatchers->count; i++) {
+            const FgNameArgc* na = (const FgNameArgc*)dispatchers->items[i];
+            FcBuf inst = {0}, stat = {0};
+            int nInst = 0, nStat = 0, half, shape = 0;
+            const char* lists[2];
+            if (fcStartsWith(na->name, "operator")) continue;
+            fcBufStr(&inst, ""); fcBufStr(&stat, "");
+            for (k = 0; k < g->classList->count; k++) {
+                FgClassInfo* cls = (FgClassInfo*)g->classList->items[k];
+                FcProto* p = FG_FIND(cls->rc, na->name, na->argc).proto;
+                if (!p) continue;
+                if (p->isStatic) fcBufFmt(&stat, "%s%d", nStat++ ? ", " : "", cls->id);
+                else fcBufFmt(&inst, "%s%d", nInst++ ? ", " : "", cls->id);
+            }
+            if (nInst == 0 && nStat == 0) { fcBufFree(&inst); fcBufFree(&stat); continue; }
+            for (half = 0; half < 2; half++) {
+                const char* ids = fcBufDone(g->c, half ? &stat : &inst);
+                const char* known;
+                if ((half ? nStat : nInst) == 0) { lists[half] = "NULL, 0"; continue; }
+                if ((known = (const char*)fcDictGet(idLists, ids)) == NULL) {
+                    known = fcFmt(g->c, "kRfCL%d", fcDictCount(idLists));
+                    fcDictPut(idLists, ids, (void*)known);
+                    fcBufFmt(&sb, "static const uint32_t %s[] = {%s};\n", known, ids);
+                }
+                lists[half] = fcFmt(g->c, "%s, %d", known, half ? nStat : nInst);
+            }
+            if (nInst > 0) {
+                const char* tail = DispatchTail(g, na->name, na->argc, "list", "caller");
+                shape = na->argc * 4 + (strstr(tail, "list") ? 1 : 0) + (strstr(tail, "caller") ? 2 : 0);
+                if (fcSetAdd(shapes, fcFmt(g->c, "%d", shape))) {
+                    FcBuf types = {0}, args = {0};
+                    fcBufStr(&types, "Value"); fcBufStr(&args, "obj");
+                    for (k = 0; k < na->argc; k++) { fcBufStr(&types, ", Value"); fcBufFmt(&args, ", items[%d]", k); }
+                    if (shape & 1) { fcBufStr(&types, ", OwnList*"); fcBufStr(&args, ", list"); }
+                    if (shape & 2) { fcBufStr(&types, ", uint32_t"); fcBufStr(&args, ", caller"); }
+                    fcBufFmt(&invoke, "        case %d: r = ((Value (*)(%s))e->fn)(%s); break;\n", shape, fcBufDone(g->c, &types), fcBufDone(g->c, &args));
+                }
+            }
+            fcListAdd(g->c, calls, fgRfSortedNew(g, na->name, na->argc, fcFmt(g->c, "{%s, %d, %d, %s, %s, %s}", CString(g, na->name), na->argc, shape,
+                nInst > 0 ? fcFmt(g->c, "(RfFn)%s", CallFn(g, na->name, na->argc, "call_")) : "NULL", lists[0], lists[1])));
         }
-        if (nInst == 0 && nStat == 0) continue;
-        for (k = 0; k < na->argc; k++) fcBufFmt(&items, ", items[%d]", k);
-        fcBufFmt(&callSb, "    if (argc == %d && strIs(name, %s)) {\n", na->argc, CString(g, na->name));
-        fcBufStr(&callSb, "        switch (asObj(obj)->cls) {\n");
-        if (nInst > 0) fcBufFmt(&callSb, "            %s{ Value r = call_%s_%d(obj%s%s); adopt(r, list); return r; }\n", fcBufDone(g->c, &inst), Mangle(g, na->name), na->argc, fcBufDone(g->c, &items),
-            DispatchTail(g, na->name, na->argc, "list", "caller"));
-        if (nStat > 0) fcBufFmt(&callSb, "            %s{ char t[300]; strToUtf8(name, t, sizeof t); char u[400]; snprintf(u, sizeof u, \"'%%s' is a static method - Reflect.Call only calls instance methods.\", t); return rfFail(u); }\n",
-            fcBufDone(g->c, &stat));
-        fcBufStr(&callSb, "            default: break;\n");
-        fcBufStr(&callSb, "        }\n");
-        fcBufStr(&callSb, "    }\n");
+        fgRfSort(calls);
+        for (i = 0; i < calls->count; i++) fcListAdd(g->c, rows, (void*)((FgRfSorted*)calls->items[i])->item);
+        fcBufStr(&sb, "typedef Value (*RfFn)(void);   /* (a dispatcher, called as its shape says) */\n");
+        fcBufStr(&sb, "typedef struct RfCall { const char* name; uint32_t argc; uint32_t shape; RfFn fn; const uint32_t* inst; uint32_t nInst; const uint32_t* stat; uint32_t nStat; } RfCall;\n");
+        fcBufFmt(&sb, "static const RfCall kRfCalls[] = {%s};\n", rows->count ? fgJoin(g->c, rows, ",\n    ") : "{NULL, 0, 0, NULL, NULL, 0, NULL, 0}");
+        fcBufFmt(&sb, "static const uint32_t kRfCallCount = %d;\n", rows->count);
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static Value rf_invoke(const RfCall* e, Value obj, const Value* items, OwnList* list, uint32_t caller) {\n"
+            "    Value r = Undef(); (void)obj; (void)items; (void)list; (void)caller;\n"
+            "    switch (e->shape) {\n%s        default: break;\n    }\n"
+            "    adopt(r, list);\n"
+            "    return r;\n}\n", invoke.len ? fcBufDone(g->c, &invoke) : "");
+        fcBufStr(&callSb,
+            "    { const RfCall* e_ = (const RfCall*)rf_lookup(name, argc, kRfCalls, kRfCallCount, sizeof(RfCall), offsetof(RfCall, argc));\n"
+            "      if (e_) {\n"
+            "        if (rf_hasId(e_->inst, e_->nInst, asObj(obj)->cls)) return rf_invoke(e_, obj, items, list, caller);\n"
+            "        if (rf_hasId(e_->stat, e_->nStat, asObj(obj)->cls)) { char t[300]; strToUtf8(name, t, sizeof t); char u[400]; snprintf(u, sizeof u, \"'%s' is a static method - Reflect.Call only calls instance methods.\", t); return rfFail(u); }\n"
+            "      } }\n");
     }
-    fcBufFmt(&sb,
-        "FIRE_MAYBE_UNUSED static Value rf_call(Value obj, Value name, Value args, OwnList* list, uint32_t caller) {\n"
-        "    (void)list; (void)caller;\n"
-        "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Call: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
-        "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
-        "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
-        "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
-        "%s    { const RfClass* in = NULL; const char* s = rf_stripped(rf_classOf(asObj(obj)->cls), name, &in); if (s) return rf_strippedMember(in, s); }\n"
-        "    char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
-        "    snprintf(t, sizeof t, \"'%%s' has no method '%%s' with %%d parameter(s).\", className(asObj(obj)->cls), n, argc);\n"
-        "    return rfFail(t);\n"
-        "}\n", fcBufDone(g->c, &callSb));
+    if (g->reflCall || !alone)
+        fcBufFmt(&sb,
+            "FIRE_MAYBE_UNUSED static Value rf_call(Value obj, Value name, Value args, OwnList* list, uint32_t caller) {\n"
+            "    (void)list; (void)caller;\n"
+            "    if (obj.kind != K_Class) { char t[120]; snprintf(t, sizeof t, \"Reflect.Call: expects an object, got: %%s.\", kindName(obj)); return rfFail(t); }\n"
+            "    if (FIRE_UNLIKELY(!leafAlive(obj))) return destroyedError(obj);\n"
+            "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
+            "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
+            "%s    { const RfClass* in = NULL; const char* s = rf_stripped(rf_classOf(asObj(obj)->cls), name, &in); if (s) return rf_strippedMember(in, s); }\n"
+            "    char n[200], t[500]; strToUtf8(name, n, sizeof n);\n"
+            "    snprintf(t, sizeof t, \"'%%s' has no method '%%s' with %%d parameter(s).\", className(asObj(obj)->cls), n, argc);\n"
+            "    return rfFail(t);\n"
+            "}\n", fcBufDone(g->c, &callSb));
 
-    /* new: a constructor per class and number of arguments */
-    for (i = 0; i < classes->count; i++) {
+    /* new: the classes of the program through the function in their row (see above); modules: the class of a library makes its objects in its own file */
+    for (i = 0; Modular && g->reflNew && i < classes->count; i++) {
         const FcRtClass* rc = (const FcRtClass*)classes->items[i];
-        FgClassInfo* info;
-        FcList* byArgc;
-        /* (without Reflect.New the constructors are not kept: rf_new is not called) */
-        if (!g->reflNew || !(info = (FgClassInfo*)fcDictGet(g->classes, rc->name))) continue;
-        /* (modules: the class of a library makes its objects in its own file) */
-        if (Modular && !IsOwnClass(g, rc)) {
-            const char* fn = NewFunctionName(g, ModIdOf(g, rc), rc);
-            fgBufInsert0(&sb, fcFmt(g->c, "Value %s(int argc, const Value* items, OwnList* list, uint32_t caller);\n", fn));
-            fcBufFmt(&newSb, "    if (strIs(cname, %s)) return %s(argc, items, list, caller);\n", CString(g, rc->name), fn);
-            continue;
-        }
-        byArgc = NewCases(g, rc, info);
-        if (byArgc->count == 0) continue;
-        fcBufFmt(&newSb, "    if (strIs(cname, %s)) {\n", CString(g, rc->name));
-        fcBufStr(&newSb, "        switch (argc) {\n");
-        for (k = 0; k < byArgc->count; k++) fcBufFmt(&newSb, "%s\n", (const char*)byArgc->items[k]);
-        fcBufStr(&newSb, "            default: break;\n");
-        fcBufStr(&newSb, "        }\n");
-        fcBufFmt(&newSb, "        { char t[300]; snprintf(t, sizeof t, \"'%%s' has no constructor with %%d parameter(s).\", %s, argc); return rfFail(t); }\n", CString(g, rc->name));
-        fcBufStr(&newSb, "    }\n");
+        const char* fn;
+        if (!fcDictHas(g->classes, rc->name) || IsOwnClass(g, rc)) continue;
+        fn = NewFunctionName(g, ModIdOf(g, rc), rc);
+        fgBufInsert0(&sb, fcFmt(g->c, "Value %s(int argc, const Value* items, OwnList* list, uint32_t caller);\n", fn));
+        fcBufFmt(&newSb, "    if (strIs(cname, %s)) return %s(argc, items, list, caller);\n", CString(g, rc->name), fn);
     }
-    fcBufStr(&sb, "FIRE_MAYBE_UNUSED static Value accessDeniedNew(const char* message) { return rfFail(message); }\n");
-    fcBufFmt(&sb,
-        "FIRE_MAYBE_UNUSED static Value rf_new(Value cname, Value args, OwnList* list, uint32_t caller) {\n"
-        "    (void)caller; (void)list;\n"
-        "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
-        "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
-        "%s%s    if (rf_isStripped(cname)) return rf_strippedClass(cname);\n"
-        "    char n[200], t[500]; strToUtf8(cname, n, sizeof n);\n"
-        "    if (!rf_find(cname)) snprintf(t, sizeof t, \"Unknown class '%%s'.\", n);\n"
-        "    else snprintf(t, sizeof t, \"'%%s' has no constructor with %%d parameter(s).\", n, argc);\n"
-        "    return rfFail(t);\n"
-        "}\n", fcBufDone(g->c, &newSb),
-        g->openWorld ? "    { const RfClass* pc = rf_find(cname); if (pc && pc->make) return pc->make(argc, items, list, caller); }   // (a class of a plugin)\n" : "");
+    /* (a class of the program or of a plugin: the function in its row) */
+    if (g->reflNew || g->openWorld) fcBufStr(&newSb, "    { const RfClass* mc = rf_find(cname); if (mc && mc->make) return mc->make(argc, items, list, caller); }\n");
+    if (g->reflNew || !alone)
+        fcBufFmt(&sb,
+            "FIRE_MAYBE_UNUSED static Value rf_new(Value cname, Value args, OwnList* list, uint32_t caller) {\n"
+            "    (void)caller; (void)list;\n"
+            "    int argc = args.kind == K_Array ? (int)arrOf(args)->length : 0;\n"
+            "    const Value* items = args.kind == K_Array ? arrItems(arrOf(args)) : NULL; (void)items;\n"
+            "%s    if (rf_isStripped(cname)) return rf_strippedClass(cname);\n"
+            "    char n[200], t[500]; strToUtf8(cname, n, sizeof n);\n"
+            "    if (!rf_find(cname)) snprintf(t, sizeof t, \"Unknown class '%%s'.\", n);\n"
+            "    else snprintf(t, sizeof t, \"'%%s' has no constructor with %%d parameter(s).\", n, argc);\n"
+            "    return rfFail(t);\n"
+            "}\n", fcBufDone(g->c, &newSb));
     if (g->usesProbes) fcBufStr(&sb, ProbeCode(g, fieldNames));
     text = fcBufDone(g->c, &sb);
     if (!g->openWorld) {
@@ -891,9 +1066,12 @@ static const char* ProbeCode(FgGen* g, FcList* fieldNames) {
     FcDict* computedIds = fcDictNew(g->c, FC_KEY_STR);
     FcList* memberArms = fcListNew(g->c);
     FcDict* ownNames = fcDictNew(g->c, FC_KEY_PTR);   /* RuntimeClass -> list name ("" for none) */
+    FcDict* computedTables = fcDictNew(g->c, FC_KEY_STR);   /* the rows of a class -> the name of their table (the same rows once) */
+    FcDict* chainTables = fcDictNew(g->c, FC_KEY_STR);
     int i, k;
     (void)fieldNames;
     fcBufStr(&sb, "");
+    fcBufStr(&sb, "typedef struct RfComputed { const char* member; ProbeRawGet getter; const char* const* deps; } RfComputed;\n");
     /* the computed properties (a getter without a setter) of the classes: what their getter reads and the getter itself */
     for (i = 0; i < g->classList->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)g->classList->items[i];
@@ -925,10 +1103,20 @@ static const char* ProbeCode(FgGen* g, FcList* fieldNames) {
                 fcBufFmt(&sb, "static const char* const rfc_%d[] = {%sNULL};\n", id, key + strlen(getterFunc->name) + 1);
                 fcBufFmt(&sb, "static Value rfg_%d(Value v, OwnList* list) { Value r = %s(v); adopt(r, list); return r; }\n", id, getterFunc->name);
             }
-            fcBufFmt(&rows, " if (strcmp(member, %s) == 0) { *getter = rfg_%d; return rfc_%d; }", CString(g, name), id, id);
+            fcBufFmt(&rows, "{%s, rfg_%d, rfc_%d}, ", CString(g, name), id, id);
             anyRow = true;
         }
-        if (anyRow) fgArmAdd(g, computedArms, cls->id, fcFmt(g->c, "{%s break; }", fcBufDone(g->c, &rows)));
+        if (anyRow) {
+            const char* text = fcBufDone(g->c, &rows);
+            const char* table = (const char*)fcDictGet(computedTables, text);
+            if (!table) {
+                table = fcFmt(g->c, "kRfCP%d", fcDictCount(computedTables));
+                fcDictPut(computedTables, text, (void*)table);
+                fcBufFmt(&sb, "static const RfComputed %s[] = {%s{NULL, NULL, NULL}};\n", table, text);
+            }
+            fgArmAdd(g, computedArms, cls->id, table);
+        }
+        else fcBufFree(&rows);
     }
     /* the members a probe can be put on (fields, properties, methods); per class the names it declares itself, written once */
     for (i = 0; i < g->classList->count; i++) {
@@ -962,12 +1150,33 @@ static const char* ProbeCode(FgGen* g, FcList* fieldNames) {
             }
             if (*list) { fcBufFmt(&chain, "%s, ", list); any = true; }
         }
-        if (any) fgArmAdd(g, memberArms, cls->id, fcFmt(g->c, "{ static const char* const* const chain[] = {%sNULL}; return rf_inNames(chain, member); }", fcBufDone(g->c, &chain)));
+        if (any) {
+            const char* text = fcBufDone(g->c, &chain);
+            const char* table = (const char*)fcDictGet(chainTables, text);
+            if (!table) {
+                table = fcFmt(g->c, "kRfPN%d", fcDictCount(chainTables));
+                fcDictPut(chainTables, text, (void*)table);
+                fcBufFmt(&sb, "static const char* const* const %s[] = {%sNULL};\n", table, text);
+            }
+            fgArmAdd(g, memberArms, cls->id, table);
+        }
+        else fcBufFree(&chain);
+    }
+    /* (tables by the number of the class - data, no function with a case per class) */
+    {
+        int n;
+        const char* items = fgRfById(g, memberArms, &n);
+        fcBufFmt(&sb, "static const char* const* const* const kRfProbeNames[] = {%s};\nstatic const uint32_t kRfProbeNamesCount = %d;\n", items, n);
+        items = fgRfById(g, computedArms, &n);
+        fcBufFmt(&sb, "static const RfComputed* const kRfComputed[] = {%s};\nstatic const uint32_t kRfComputedCount = %d;\n", items, n);
     }
     fcBufStr(&sb, "FIRE_MAYBE_UNUSED static bool rf_inNames(const char* const* const* chain, const char* member) {\n    for (; *chain; chain++) for (const char* const* p = *chain; *p; p++) if (strcmp(*p, member) == 0) return true;\n    return false;\n}\n");
-    fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static bool rf_probeHas(uint32_t cls, const char* member) {\n    switch (cls) {\n%s        default: return false;\n    }\n}\n", MergedCases(g, memberArms, NULL));
-    fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const char* const* rf_computed(uint32_t cls, const char* member, ProbeRawGet* getter) {\n    (void)member; (void)getter;\n    switch (cls) {\n%s        default: break;\n    }\n    return NULL;\n}\n",
-        MergedCases(g, computedArms, NULL));
+    fcBufStr(&sb, "FIRE_MAYBE_UNUSED static bool rf_probeHas(uint32_t cls, const char* member) {\n"
+        "    return cls < kRfProbeNamesCount && kRfProbeNames[cls] && rf_inNames(kRfProbeNames[cls], member);\n}\n");
+    fcBufStr(&sb, "FIRE_MAYBE_UNUSED static const char* const* rf_computed(uint32_t cls, const char* member, ProbeRawGet* getter) {\n"
+        "    if (cls < kRfComputedCount && kRfComputed[cls])\n"
+        "        for (const RfComputed* e = kRfComputed[cls]; e->member; e++) if (strcmp(member, e->member) == 0) { *getter = e->getter; return e->deps; }\n"
+        "    return NULL;\n}\n");
     fcBufStr(&sb,
         "FIRE_MAYBE_UNUSED static int64_t rf_probeAdd(Value target, const char* member, bool changing, Value handler, char* err, size_t cap) {\n"
         "    if (target.kind != K_Class) { snprintf(err, cap, \"'probe' expects an object, got: %s.\", kindName(target)); return -1; }\n"
