@@ -32653,6 +32653,15 @@ static const char* Run(FgGen* g) {
     fcBufStr(&sb, "static void fire_init(void) {\n");
     fcBufStr(&sb, SharedLibraryCheckCalls(g));   /* (linkage "shared": the libraries first) */
     if (!LibraryRole) fcBufStr(&sb, "    fire_guardInit();   // the stack limit, the memory reserve, the crash handler (docs/spec/STACKTRACE.md section 14)\n");
+    if (!LibraryRole && g->program->asmInfo && g->program->asmInfo->gui) {
+        /* a program with a window (#noconsole): its end by an unhandled exception or a crash shows a message and offers to save the report (section 15) */
+        const FcAsmInfo* ai = g->program->asmInfo;
+        const int* v = ai->productVersion;
+        const char* about = fcFmt(g->c, "native, target %s", g->target->name ? g->target->name : "?");
+        if (v[0] || v[1] || v[2] || v[3]) about = fcFmt(g->c, "%s, version %d.%d.%d.%d", about, v[0], v[1], v[2], v[3]);
+        fcBufFmt(&sb, "    fire_crashWindowed(%s, %s);   // a program with a window: the crash report as a message (docs/spec/STACKTRACE.md section 15)\n",
+            ai->productName && *ai->productName ? CString(g, ai->productName) : "NULL", CString(g, about));
+    }
     if (g->usesThreads) fcBufStr(&sb, "    fire_threadsInit();   // the locks of the threads, before anything else\n");
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");
@@ -75754,6 +75763,8 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     volatile int i;
     fcCtxInit(c);
     trLocateTools(NULL);
+    /* the tests of a program with a window: a crash shows no message (docs/spec/STACKTRACE.md section 15) - the processes of the run inherit it */
+    if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
     if (!a.files) a.files = fcListNew(c);
     if (a.files->count > 0) a.file = (const char*)a.files->items[0];
     if (!a.file) {
@@ -82402,6 +82413,8 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     setenv("FIRE_NATIVE_ROOT", fcFullPath(c, ".", nbNativeRoot), 1);
     /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the test program and the scripts); the libraries of the packages' natives next to forge-c */
     setenv("FIRE_SYSTEM_THEME", "off", 1);
+    /* a program with a window that crashes shows no message here (docs/spec/STACKTRACE.md section 15): a suite's case sets FIRE_CRASH_DIALOG itself */
+    if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
     /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf, as the test program had them), not the machine's */
     if (!getenv("FIRE_FONT_DIRS") || !*getenv("FIRE_FONT_DIRS")) {
         const char* fonts = nbCombine(c, casesRoot, "native/resources/fonts");

@@ -23,7 +23,9 @@ forge build hello.fire --engine native -o hello.exe
 hello.exe
 ```
 
-`#noconsole` (or the project setting) makes a program without a console window - for a program with windows only.
+`#noconsole` (or the project setting) makes a program without a console window - for a program with windows only. Such a program that ends with
+an unhandled exception or a crash shows a message box with the error and offers to save the crash report (`crash-<date>_<time>.txt`, see
+docs/language/14-exceptions.md "Crashes"; `FIRE_CRASH_DIALOG=0` turns it off).
 
 ## Specifics
 

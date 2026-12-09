@@ -439,6 +439,15 @@ Generator die Zeile nicht (`FcLinked.noStackGuard`); ein Stack, der ausgeht, ist
 deeply (SIGSEGV on the stack)", Exit-Code 70 - der Handler läuft auf seinem `sigaltstack`, unter Windows im VEH dank `SetThreadStackGuarantee`). Kosten
 des Wächters: `fib(38)` 158 statt 141 ms (+12 %, gcc -O2).
 
+### Der Absturzbericht eines Programms mit Fenster
+
+Ein Programm mit `#noconsole` (`FcAsmInfo.gui`) bekommt in `fire_init` nach `fire_guardInit()` den Aufruf `fire_crashWindowed(<#name oder NULL>,
+"native, target <Ziel>[, version a.b.c.d]")` (cppgenerator2.c); unter Windows erkennt die Runtime es auch am Subsystem der eigenen .exe. Endet es mit
+einer unbehandelten Ausnahme, einem `fatal` oder einem Absturz, folgt dem Bericht auf stderr eine Meldung (Windows `MessageBoxW` über ein zur Laufzeit
+geladenes user32, Linux `zenity`/`kdialog`, macOS `osascript`), die ihn als `crash-<Datum>_<Zeit>.txt` speichern lässt; `FIRE_CRASH_DIALOG=0` schaltet
+sie ab, `save` speichert ohne Frage (`FIRE_CRASH_DIR`). Die Link-Zeile ändert sich nicht. Einzelheiten, und was im Signal-Handler und im VEH sicher ist:
+STACKTRACE.md Abschnitt 15.
+
 ## Zeilen des Programms im C (`#line`)
 
 Jede Instruktion steht im erzeugten C hinter einer `#line`-Direktive mit ihrer fire-Zeile (`#line 12 "/pfad/main.fire" // 41: Add`; eine Quelle ohne Datei heißt

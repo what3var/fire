@@ -1305,6 +1305,8 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     setenv("FIRE_NATIVE_ROOT", fcFullPath(c, ".", nbNativeRoot), 1);
     /* the look of the desktop stays out (FIRE_SYSTEM_THEME=off, as the test program and the scripts); the libraries of the packages' natives next to forge-c */
     setenv("FIRE_SYSTEM_THEME", "off", 1);
+    /* a program with a window that crashes shows no message here (docs/spec/STACKTRACE.md section 15): a suite's case sets FIRE_CRASH_DIALOG itself */
+    if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
     /* the fonts of "the system" are the ones of the cases (tests/cases/native/resources/fonts: FireSans.ttf, as the test program had them), not the machine's */
     if (!getenv("FIRE_FONT_DIRS") || !*getenv("FIRE_FONT_DIRS")) {
         const char* fonts = nbCombine(c, casesRoot, "native/resources/fonts");

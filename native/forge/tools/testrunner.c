@@ -656,6 +656,8 @@ static int trTestRun(TrArgs* args, const char* prelude, const char* storeRoot) {
     volatile int i;
     fcCtxInit(c);
     trLocateTools(NULL);
+    /* the tests of a program with a window: a crash shows no message (docs/spec/STACKTRACE.md section 15) - the processes of the run inherit it */
+    if (!getenv("FIRE_CRASH_DIALOG")) setenv("FIRE_CRASH_DIALOG", "0", 1);
     if (!a.files) a.files = fcListNew(c);
     if (a.files->count > 0) a.file = (const char*)a.files->items[0];
     if (!a.file) {

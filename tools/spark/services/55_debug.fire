@@ -1227,6 +1227,7 @@ namespace Spark.Services {
             if (wd == undefined) { wd = IO.Path.GetDirectoryName(this.target) }
             this.program.WorkingDirectory = wd
             this.program.Variables["FIRE_STDOUT_LINES"] = "1"
+            this.program.Variables["FIRE_CRASH_DIALOG"] = "0"   // (spark reports the end of the program itself: no message of a program with a window, docs/spec/STACKTRACE.md section 15)
             var folders = new List<string>()
             foreach (l in libraries) {
                 var d = IO.Path.GetDirectoryName(IO.Path.GetFullPath(l))

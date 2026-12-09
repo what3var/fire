@@ -1,0 +1,10 @@
+#noconsole
+#name "Crash App"
+#version "1.2.3.4"
+class Store {
+    public static int Find(int items[], int at) { return items[at] }
+    public static int Look(int at) { return Store.Find(new int[2], at) }
+}
+print("before the end")
+print(Store.Look(5))
+print("not reached")

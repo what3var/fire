@@ -695,6 +695,13 @@ FIRE_RT_FN void fire_guardCaught(void);
 /* The end of the program after a crash the runtime noticed itself (the hard limit of the stack, memory that is gone with the reserve): `Fatal error: what`,
  * the fire stack trace, FIRE_CRASH_EXIT. */
 FIRE_NORETURN FIRE_RT_FN void fire_crash(const char* what);
+/* The crash report of a program with a window (docs/spec/STACKTRACE.md section 15): it has no console, so the end of an unhandled exception or a crash also
+ * shows a message that lets the user save the report (`crash-<date>_<time>.txt`). fire_crashWindowed: generated into fire_init of a `#noconsole` program
+ * (`name`: its #name, NULL: the file's; `about`: "native, target linux, version 1.2.0.0"), and on Windows taken from the subsystem of the executable itself
+ * (the C VM bundled with a program). FIRE_CRASH_DIALOG=0 turns it off, `save` writes the file without asking (FIRE_CRASH_DIR: the folder to try first).
+ * fire_crashOffer: the report is on stderr - `first` (its first line, or the whole text) and `rest` (the trace, NULL: none) go to the message and the file. */
+FIRE_RT_FN void fire_crashWindowed(const char* name, const char* about);
+FIRE_RT_FN void fire_crashOffer(const char* first, const char* rest);
 /* The OutOfMemoryException where the program asked for a block that cannot be had (an array, a buffer, a string of that size): thrown, the result is that
  * of the throw. */
 FIRE_RT_FN Value fire_oomThrow(void);
@@ -796,24 +803,40 @@ FIRE_NORETURN FIRE_COLD FIRE_FN void fatal(const char* message) {
 #ifdef FIRE_VM
     fire_vmNoteError(message);
 #endif
+    char first[600];
     fflush(stdout);
-    fprintf(stderr, "fire runtime error: %s\n", message);
+    snprintf(first, sizeof first, "fire runtime error: %s", message);
+    fprintf(stderr, "%s\n", first);
+    fflush(stderr);
+    fire_crashOffer(first, NULL);   /* (a program with a window: the message, docs/spec/STACKTRACE.md section 15) */
     exitNow(1);
 }
 
 FIRE_FN void fire_tracePrintHere(void);
+FIRE_FN char* fire_traceTextHere(void);
 /* An exception of the language that nothing catches (a program without exceptions ends at the first one): the text and the exit code of the VM's command line
  * runner (UncaughtScriptException: "Unhandled exception of type 'Class': message", exit code 1). */
 FIRE_NORETURN FIRE_COLD FIRE_FN void fatalException(const char* cls, const char* message) {
+    char first[1200];
+    char* trace;
     fflush(stdout);
-    fprintf(stderr, "Unhandled exception of type '%s': %s\n", cls, message);
-    fire_tracePrintHere();   /* (the stack trace of the place where it ends, docs/spec/STACKTRACE.md) */
+    snprintf(first, sizeof first, "Unhandled exception of type '%s': %s", cls, message);
+    fprintf(stderr, "%s\n", first);
+    trace = fire_traceTextHere();   /* (the stack trace of the place where it ends, docs/spec/STACKTRACE.md) */
+    if (trace) fputs(trace, stderr);
+    fflush(stderr);
+    fire_crashOffer(first, trace);
+    free(trace);
     exitNow(1);
 }
 
 FIRE_NORETURN FIRE_COLD FIRE_FN void unsupported(const char* what) {
+    char first[600];
     fflush(stdout);
-    fprintf(stderr, "fire runtime error: '%s' is not supported by the native backend yet\n", what);
+    snprintf(first, sizeof first, "fire runtime error: '%s' is not supported by the native backend yet", what);
+    fprintf(stderr, "%s\n", first);
+    fflush(stderr);
+    fire_crashOffer(first, NULL);
     exitNow(1);
 }
 /* An exception of the program that a native of a package throws (`fireError("TimeException", "text")`): thrown, or - when the program has no exceptions - the
@@ -6208,6 +6231,7 @@ void fire_vmTraceThrow(Obj* o);
 void fire_vmTraceAwaited(Obj* o);
 #define fire_traceAwaitedHere(o) fire_vmTraceAwaited(o)
 FIRE_FN void fire_tracePrintHere(void) { }
+FIRE_FN char* fire_traceTextHere(void) { return NULL; }
 #else
 /* The native build: the frames of this strand as a trace (innermost first; the thread's line at its end). */
 FIRE_COLD FIRE_FN FireTrace* fire_traceCapture(void) {
@@ -6229,15 +6253,20 @@ FIRE_COLD FIRE_FN FireTrace* fire_traceCapture(void) {
     }
     return t;
 }
-/* A program without exceptions ends at a run-time error (fatalException): its frames to stderr. */
-FIRE_COLD FIRE_FN void fire_tracePrintHere(void) {
+/* A program without exceptions ends at a run-time error (fatalException): the text of its frames (malloc'd; NULL: none). */
+FIRE_COLD FIRE_FN char* fire_traceTextHere(void) {
     FireTrace* t;
     char* text;
-    if (!g_traceTop) return;
+    if (!g_traceTop) return NULL;
     t = fire_traceCapture();
     text = fire_traceFormat(t, g_stackTrace);
-    if (text) { fputs(text, stderr); free(text); }
     fire_traceRelease(t);
+    return text;
+}
+/* ... and to stderr. */
+FIRE_COLD FIRE_FN void fire_tracePrintHere(void) {
+    char* text = fire_traceTextHere();
+    if (text) { fputs(text, stderr); free(text); }
 }
 /* The first throw of `o`: the frames as its trace (without frames - `#stacktrace off`, code built without them - none). */
 FIRE_FN void fire_traceThrowHere(Obj* o) {
@@ -6267,7 +6296,16 @@ FIRE_COLD FIRE_FN void reportUnhandledIn(Value exception, const char* before, co
     fprintf(stderr, "%sUnhandled exception of type '%s': %s%s\n", before, className(o->cls), text, after);
     if (!*before) {   /* (an exception that ends the program or a thread: its trace below the line; a callback's report is one line) */
         char* trace = fire_traceFormat(fire_traceOf(o), g_stackTrace);
-        if (trace) { fputs(trace, stderr); free(trace); }
+        if (trace) fputs(trace, stderr);
+#if !defined(FIRE_LIBRARY)
+        {   /* (the program ends: a program with a window shows it and offers to save it - docs/spec/STACKTRACE.md section 15) */
+            char first[1200];
+            snprintf(first, sizeof first, "Unhandled exception of type '%s': %s", className(o->cls), text);
+            fflush(stderr);
+            fire_crashOffer(first, trace);
+        }
+#endif
+        free(trace);
     }
 }
 FIRE_COLD FIRE_FN void reportUnhandled(Value exception) { reportUnhandledIn(exception, "", ""); }
@@ -15566,6 +15604,545 @@ FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result,
 FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { claimToList(*v, from, to); }
 
 /* ---------------------------------------------------------------------------------------------------------------------
+ * The crash report of a program with a window (docs/spec/STACKTRACE.md section 15; fire_crashWindowed, fire_crashOffer above). A program with a window has
+ * no console: when it ends with an unhandled exception, a run-time error or a crash, the report still goes to stderr as before, and then
+ *  * Windows: a message box (MessageBoxW, user32 loaded at that moment - no library on the link line) says what happened (the first line of the report) and
+ *    asks "Save the crash report?"; Yes writes `crash-<date>_<time>.txt` and a second box says where. The boxes run on a thread of their own (a stack of
+ *    their own after a stack overflow; the crashing thread waits). When no box appears within 15 s (the crash holds the loader lock or the heap's lock), the
+ *    crashing thread writes the file itself and ends the process.
+ *  * Linux and the BSDs (zenity or kdialog, when stderr is no terminal and there is a display) and macOS (osascript): the file is written first, then
+ *    /bin/sh runs the dialog in a process of its own (posix_spawn, without waiting for it): "Don't save" removes the file again, "Save" says where it is.
+ *    The program ends at once - the dialog lives on. Without a dialog the file stays, and stderr says where.
+ * FIRE_CRASH_DIALOG: 0/off - nothing of this; save - the file without asking (all systems). The folder: FIRE_CRASH_DIR, the program's own (not inside a
+ * bundle of macOS), Documents, Desktop (the home folder), the temporary folder - the first where the file can be created.
+ * What is safe where: everything the crash path does uses static buffers - no allocator, no stdio (both may be what crashed); the paths, the name, the tool,
+ * the offset of the local time are found when the program starts (fire_crashWindowed). POSIX: open/write/close/isatty/time are async-signal-safe;
+ * posix_spawn (no attributes, no file actions: no allocation; glibc uses clone(CLONE_VFORK), no atfork handlers) is not listed as safe but takes no lock
+ * of the process. Windows: CreateFileW/WriteFile/CreateThread from the vectored handler; the thread loads user32 and shows the boxes. A fault inside all
+ * this ends the process at once (g_crashStage 4).
+ * --------------------------------------------------------------------------------------------------------------------- */
+#if defined(FIRE_RT_IMPLEMENTATION) && !defined(FIRE_LIBRARY) && !defined(__cplusplus)
+#if (defined(_WIN32) || defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)) \
+    && !defined(__EMSCRIPTEN__) && !defined(ESP_PLATFORM) && !defined(FIRE_NO_CRASH_DIALOG)
+#define FIRE_CRASH_UI 1
+#endif
+#ifdef FIRE_CRASH_UI
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
+#endif
+#define FIRE_CRASH_DIRS 6
+static volatile int g_crashUi = 0;            /* 0: no message (a console program, FIRE_CRASH_DIALOG=0), 1: ask, 2: save without asking */
+static char g_crashName[256];                 /* the program's name: the title of the message */
+static char g_crashAbout[256];                /* "native, target linux, version 1.2.0.0" ("": not known) */
+static char g_crashExe[2048];                 /* the path of the executable (UTF-8) */
+static char g_crashKept[32768];               /* the report of a crash of the guards as it went to stderr (fire_crashKeep) */
+static volatile size_t g_crashKeptLen = 0;
+static char g_crashHead[3072];                /* the head of the file: program, time, Fire */
+static char g_crashFirst[700];                /* the first line of the report */
+static char g_crashTitle[400];                /* the title of the message */
+static char g_crashText[2400];                /* the text of the message, then what goes to stderr after the report */
+static char g_crashPath[2400];                /* the file that was written (UTF-8) */
+static int g_crashTime[6];                    /* the local time of the end: year, month, day, hour, minute, second */
+/* (text into a buffer of `cap` bytes from `at`: what fits, always ended by 0) */
+static size_t fire_cuCat(char* out, size_t at, size_t cap, const char* s) {
+    while (s && *s && at + 1 < cap) out[at++] = *s++;
+    out[at] = 0;
+    return at;
+}
+static size_t fire_cuNum(char* out, size_t at, size_t cap, long v, int width) {
+    char tmp[24];
+    int n = 0;
+    unsigned long u = v < 0 ? 0ul : (unsigned long)v;
+    do { tmp[n++] = (char)('0' + u % 10); u /= 10; } while (u != 0 || n < width);
+    while (n > 0 && at + 1 < cap) out[at++] = tmp[--n];
+    out[at] = 0;
+    return at;
+}
+static void fire_cuErr(const char* s) {
+    size_t n = strlen(s);
+#if defined(_WIN32)
+    DWORD written;
+    WriteFile(GetStdHandle(STD_ERROR_HANDLE), s, (DWORD)n, &written, NULL);
+#else
+    while (n > 0) {
+        ssize_t w = write(2, s, n);
+        if (w <= 0) break;
+        s += w;
+        n -= (size_t)w;
+    }
+#endif
+}
+/* (the report of a crash of the guards, kept as it is written: fire_crashPut) */
+static inline void fire_crashKeep(const char* text, size_t n) {
+    size_t at = g_crashKeptLen;
+    if (!g_crashUi) return;
+    if (n > sizeof g_crashKept - 1 - at) n = sizeof g_crashKept - 1 - at;
+    memcpy(g_crashKept + at, text, n);
+    g_crashKept[at + n] = 0;
+    g_crashKeptLen = at + n;
+}
+/* `crash-2026-12-09_14-03-22` (k > 1: `-k` after it) */
+static size_t fire_crashStem(char* out, size_t at, size_t cap, int k) {
+    at = fire_cuCat(out, at, cap, "crash-");
+    at = fire_cuNum(out, at, cap, g_crashTime[0], 4); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[1], 2); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[2], 2); at = fire_cuCat(out, at, cap, "_");
+    at = fire_cuNum(out, at, cap, g_crashTime[3], 2); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[4], 2); at = fire_cuCat(out, at, cap, "-");
+    at = fire_cuNum(out, at, cap, g_crashTime[5], 2);
+    if (k > 1) { at = fire_cuCat(out, at, cap, "-"); at = fire_cuNum(out, at, cap, k, 1); }
+    return fire_cuCat(out, at, cap, ".txt");
+}
+/* The head of the file: "Crash report of spark\nProgram: /opt/spark/spark\nTime: 2026-12-09 14:03:22\nFire: native, target linux\n\n" */
+static void fire_crashMakeHead(void) {
+    size_t at = 0, cap = sizeof g_crashHead;
+    at = fire_cuCat(g_crashHead, at, cap, "Crash report of ");
+    at = fire_cuCat(g_crashHead, at, cap, g_crashName);
+    at = fire_cuCat(g_crashHead, at, cap, "\nProgram: ");
+    at = fire_cuCat(g_crashHead, at, cap, g_crashExe[0] ? g_crashExe : "(not known)");
+    at = fire_cuCat(g_crashHead, at, cap, "\nTime: ");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[0], 4); at = fire_cuCat(g_crashHead, at, cap, "-");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[1], 2); at = fire_cuCat(g_crashHead, at, cap, "-");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[2], 2); at = fire_cuCat(g_crashHead, at, cap, " ");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[3], 2); at = fire_cuCat(g_crashHead, at, cap, ":");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[4], 2); at = fire_cuCat(g_crashHead, at, cap, ":");
+    at = fire_cuNum(g_crashHead, at, cap, g_crashTime[5], 2);
+    if (g_crashAbout[0]) { at = fire_cuCat(g_crashHead, at, cap, "\nFire: "); at = fire_cuCat(g_crashHead, at, cap, g_crashAbout); }
+    fire_cuCat(g_crashHead, at, cap, "\n\n");
+}
+/* The title and the text of the message: "spark - error", "spark stopped because of an error:\n\n<first line>\n\nSave the crash report?" */
+static void fire_crashMakeMessage(void) {
+    size_t at;
+    at = fire_cuCat(g_crashTitle, 0, sizeof g_crashTitle, g_crashName);
+    fire_cuCat(g_crashTitle, at, sizeof g_crashTitle, " - error");
+    at = fire_cuCat(g_crashText, 0, sizeof g_crashText, g_crashName);
+    at = fire_cuCat(g_crashText, at, sizeof g_crashText, " stopped because of an error:\n\n");
+    at = fire_cuCat(g_crashText, at, sizeof g_crashText, g_crashFirst);
+    fire_cuCat(g_crashText, at, sizeof g_crashText, "\n\nSave the crash report?");
+}
+/* The name of the program from its path: the last part, without .exe */
+static void fire_crashNameOf(const char* path) {
+    const char* base = path;
+    const char* c;
+    size_t n;
+    for (c = path; *c; c++) if (*c == '/' || *c == '\\') base = c + 1;
+    n = fire_cuCat(g_crashName, 0, sizeof g_crashName, *base ? base : "The program");
+    if (n > 4 && (strcmp(g_crashName + n - 4, ".exe") == 0 || strcmp(g_crashName + n - 4, ".EXE") == 0)) g_crashName[n - 4] = 0;
+}
+static int fire_crashMode(void) {
+    const char* mode = getenv("FIRE_CRASH_DIALOG");
+    if (!mode || !*mode) return 1;
+    if (strcmp(mode, "0") == 0 || strcmp(mode, "off") == 0 || strcmp(mode, "no") == 0 || strcmp(mode, "false") == 0) return 0;
+    if (strcmp(mode, "save") == 0) return 2;
+    return 1;
+}
+#if defined(_WIN32)
+/* ---- Windows: the folders and the file in UTF-16, the message boxes on a thread of their own ---- */
+static wchar_t g_crashDirsW[FIRE_CRASH_DIRS][1024];
+static int g_crashDirCount = 0;
+static wchar_t g_crashPathW[1200];
+static wchar_t g_crashTitleW[400], g_crashTextW[2400];
+static const char* g_crashFirstArg;
+static const char* g_crashRestArg;
+static volatile LONG g_crashOwner;    /* who writes the file: 0 not decided, 1 the thread of the message (the user said yes), 2 the crashing thread (it gave up) */
+static volatile LONG g_crashLoaded;   /* the thread of the message has user32 */
+static volatile LONG g_crashResult;   /* 1 saved, 2 the user did not want it, 3 it could not be saved */
+typedef int (WINAPI* FireCrashBox)(HWND, LPCWSTR, LPCWSTR, UINT);
+typedef BOOL (WINAPI* FireCrashEnum)(DWORD, WNDENUMPROC, LPARAM);
+static FireCrashEnum g_crashEnum;
+static void fire_crashAddDirW(const wchar_t* a, const wchar_t* b) {
+    size_t n, m;
+    if (!a || !*a || g_crashDirCount >= FIRE_CRASH_DIRS) return;
+    n = wcslen(a);
+    m = b ? wcslen(b) : 0;
+    if (n + m + 2 >= 1024) return;
+    memcpy(g_crashDirsW[g_crashDirCount], a, n * sizeof(wchar_t));
+    while (n > 0 && (a[n - 1] == L'\\' || a[n - 1] == L'/')) n--;
+    if (b) { g_crashDirsW[g_crashDirCount][n++] = L'\\'; memcpy(g_crashDirsW[g_crashDirCount] + n, b, m * sizeof(wchar_t)); n += m; }
+    g_crashDirsW[g_crashDirCount][n] = 0;
+    g_crashDirCount++;
+}
+static void fire_crashSetupDirs(void) {
+    wchar_t buf[1024];
+    DWORD n;
+    g_crashDirCount = 0;
+    n = GetEnvironmentVariableW(L"FIRE_CRASH_DIR", buf, 1024);
+    if (n > 0 && n < 1024) fire_crashAddDirW(buf, NULL);
+    n = GetModuleFileNameW(NULL, buf, 1024);
+    if (n > 0 && n < 1024) {
+        wchar_t* slash = NULL;
+        wchar_t* c;
+        WideCharToMultiByte(CP_UTF8, 0, buf, -1, g_crashExe, (int)sizeof g_crashExe, NULL, NULL);
+        for (c = buf; *c; c++) if (*c == L'\\' || *c == L'/') slash = c;
+        if (slash) { *slash = 0; fire_crashAddDirW(buf, NULL); }
+    }
+    n = GetEnvironmentVariableW(L"USERPROFILE", buf, 1024);
+    if (n > 0 && n < 1024) { fire_crashAddDirW(buf, L"Documents"); fire_crashAddDirW(buf, L"Desktop"); }
+    n = GetTempPathW(1024, buf);
+    if (n > 0 && n < 1024) fire_crashAddDirW(buf, NULL);
+}
+static void fire_crashLocalTime(void) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    g_crashTime[0] = st.wYear; g_crashTime[1] = st.wMonth; g_crashTime[2] = st.wDay;
+    g_crashTime[3] = st.wHour; g_crashTime[4] = st.wMinute; g_crashTime[5] = st.wSecond;
+}
+static void fire_crashWriteW(HANDLE h, const char* s, size_t n) {
+    DWORD written;
+    while (n > 0) {
+        DWORD part = n > 65536 ? 65536 : (DWORD)n;
+        if (!WriteFile(h, s, part, &written, NULL) || written == 0) return;
+        s += written;
+        n -= written;
+    }
+}
+/* The file: in the first folder where it can be created (true: written, g_crashPath says where). */
+static bool fire_crashSave(void) {
+    int d, k;
+    const char* first = g_crashFirstArg ? g_crashFirstArg : "";
+    for (d = 0; d < g_crashDirCount; d++)
+        for (k = 1; k < 100; k++) {
+            char stem[64];
+            size_t n = wcslen(g_crashDirsW[d]), i, sn;
+            HANDLE h;
+            fire_crashStem(stem, 0, sizeof stem, k);
+            sn = strlen(stem);
+            if (n + sn + 2 >= sizeof g_crashPathW / sizeof g_crashPathW[0]) break;
+            memcpy(g_crashPathW, g_crashDirsW[d], n * sizeof(wchar_t));
+            g_crashPathW[n++] = L'\\';
+            for (i = 0; i < sn; i++) g_crashPathW[n++] = (wchar_t)(unsigned char)stem[i];
+            g_crashPathW[n] = 0;
+            h = CreateFileW(g_crashPathW, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (h == INVALID_HANDLE_VALUE) {
+                DWORD e = GetLastError();
+                if (e == ERROR_FILE_EXISTS || e == ERROR_ALREADY_EXISTS) continue;
+                break;
+            }
+            fire_crashWriteW(h, g_crashHead, strlen(g_crashHead));
+            fire_crashWriteW(h, first, strlen(first));
+            if (!*first || first[strlen(first) - 1] != '\n') fire_crashWriteW(h, "\n", 1);
+            if (g_crashRestArg) fire_crashWriteW(h, g_crashRestArg, strlen(g_crashRestArg));
+            CloseHandle(h);
+            if (!WideCharToMultiByte(CP_UTF8, 0, g_crashPathW, -1, g_crashPath, (int)sizeof g_crashPath, NULL, NULL)) g_crashPath[0] = 0;
+            return true;
+        }
+    g_crashPath[0] = 0;
+    return false;
+}
+static BOOL CALLBACK fire_crashSeen(HWND w, LPARAM seen) { (void)w; *(volatile int*)seen = 1; return FALSE; }
+/* The thread of the message: "Save the crash report?" - Yes writes it and says where. */
+static DWORD WINAPI fire_crashDialog(LPVOID arg) {
+    HMODULE user32 = LoadLibraryW(L"user32.dll");
+    FireCrashBox box = user32 ? (FireCrashBox)(void*)GetProcAddress(user32, "MessageBoxW") : NULL;
+    (void)arg;
+    if (!box) return 1;
+    g_crashEnum = (FireCrashEnum)(void*)GetProcAddress(user32, "EnumThreadWindows");
+    InterlockedExchange(&g_crashLoaded, 1);
+    if (box(NULL, g_crashTextW, g_crashTitleW, MB_YESNO | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST) != IDYES) { InterlockedExchange(&g_crashResult, 2); return 0; }
+    if (InterlockedCompareExchange(&g_crashOwner, 1, 0) != 0) return 0;   /* (the crashing thread gave up waiting: it writes the file) */
+    if (fire_crashSave()) {
+        static wchar_t done[1400];
+        size_t n;
+        static const wchar_t lead[] = L"The crash report was saved to:\n\n";
+        n = wcslen(lead);
+        memcpy(done, lead, n * sizeof(wchar_t));
+        if (n + wcslen(g_crashPathW) + 1 < sizeof done / sizeof done[0]) memcpy(done + n, g_crashPathW, (wcslen(g_crashPathW) + 1) * sizeof(wchar_t));
+        else done[n] = 0;
+        InterlockedExchange(&g_crashResult, 1);
+        box(NULL, done, g_crashTitleW, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST);
+    } else {
+        InterlockedExchange(&g_crashResult, 3);
+        box(NULL, L"The crash report could not be saved: no folder could be written (the program's, Documents, Desktop, the temporary folder).",
+            g_crashTitleW, MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+    }
+    return 0;
+}
+/* Asks (true: the user answered - g_crashResult says what came of it; false: no message could be shown). */
+static bool fire_crashAsk(void) {
+    DWORD tid = 0;
+    HANDLE th;
+    volatile int seen = 0;
+    int waited = 0;
+    fire_crashMakeMessage();
+    if (!MultiByteToWideChar(CP_UTF8, 0, g_crashTitle, -1, g_crashTitleW, (int)(sizeof g_crashTitleW / sizeof g_crashTitleW[0]))) g_crashTitleW[0] = 0;
+    if (!MultiByteToWideChar(CP_UTF8, 0, g_crashText, -1, g_crashTextW, (int)(sizeof g_crashTextW / sizeof g_crashTextW[0]))) return false;
+    g_crashOwner = 0; g_crashLoaded = 0; g_crashResult = 0;
+    th = CreateThread(NULL, 256 * 1024, fire_crashDialog, NULL, 0, &tid);
+    if (!th) return false;
+    for (;;) {
+        if (WaitForSingleObject(th, 100) == WAIT_OBJECT_0) break;
+        waited += 100;
+        if (!seen && g_crashLoaded && g_crashEnum) g_crashEnum(tid, fire_crashSeen, (LPARAM)&seen);
+        if (!seen && waited >= 15000) {   /* (no message after 15 s: a lock the crash holds - written without asking) */
+            if (InterlockedCompareExchange(&g_crashOwner, 2, 0) == 0) { CloseHandle(th); return false; }
+            WaitForSingleObject(th, 5000);   /* (the user said yes just now: the thread writes it) */
+            break;
+        }
+    }
+    CloseHandle(th);
+    return g_crashResult != 0;
+}
+void fire_crashWindowed(const char* name, const char* about) {
+    int mode = fire_crashMode();
+    g_crashUi = 0;
+    if (!mode) return;
+    fire_crashSetupDirs();
+    if (name && *name) fire_cuCat(g_crashName, 0, sizeof g_crashName, name);
+    else fire_crashNameOf(g_crashExe);
+    if (about) fire_cuCat(g_crashAbout, 0, sizeof g_crashAbout, about);
+    g_crashUi = mode;
+}
+/* A program for Windows with the subsystem gui (the PE header of the executable says it: a native program, the C VM bundled with a program). */
+static inline void fire_crashAuto(void) {
+#if !defined(FIRE_VM_LIBRARY)
+    const unsigned char* base = (const unsigned char*)GetModuleHandleW(NULL);
+    const IMAGE_DOS_HEADER* dos = (const IMAGE_DOS_HEADER*)base;
+    if (base && dos->e_magic == IMAGE_DOS_SIGNATURE) {
+        const IMAGE_NT_HEADERS* nt = (const IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+        if (nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.Subsystem == IMAGE_SUBSYSTEM_WINDOWS_GUI)
+#ifdef FIRE_VM
+            fire_crashWindowed(NULL, "the C VM, Windows");
+#else
+            fire_crashWindowed(NULL, "native, Windows");
+#endif
+    }
+#endif
+}
+void fire_crashOffer(const char* first, const char* rest) {
+    int mode = g_crashUi;
+    size_t n = 0;
+    const char* c;
+    bool asked = false;
+    if (!mode) return;
+    g_crashUi = 0;   /* (once; nothing more is kept) */
+    if (!first) first = "";
+    for (c = first; *c && *c != '\n' && n + 1 < sizeof g_crashFirst; c++) g_crashFirst[n++] = *c;
+    g_crashFirst[n] = 0;
+    g_crashFirstArg = first;
+    g_crashRestArg = rest;
+    fire_crashLocalTime();
+    fire_crashMakeHead();
+    if (mode == 1) asked = fire_crashAsk();
+    if (!asked) g_crashResult = fire_crashSave() ? 1 : 3;
+    if (g_crashResult == 1) { fire_cuErr("The crash report was saved to "); fire_cuErr(g_crashPath); fire_cuErr("\n"); }
+    else if (g_crashResult == 3) fire_cuErr("The crash report could not be saved (no folder could be written).\n");
+}
+#else
+/* ---- Linux, the BSDs, macOS ---- */
+static char g_crashDirs[FIRE_CRASH_DIRS][1024];
+static int g_crashDirCount = 0;
+static char g_crashTool[1024];       /* zenity, kdialog, osascript ("": none) */
+static const char* g_crashToolKind = "";
+static bool g_crashDisplay = false;  /* a display to show a dialog on */
+static long g_crashTzOff = 0;        /* the local time minus UTC, in seconds (when the program started) */
+static void fire_crashAddDir(const char* a, const char* b) {
+    size_t n;
+    if (!a || !*a || g_crashDirCount >= FIRE_CRASH_DIRS) return;
+    if (strlen(a) + (b ? strlen(b) : 0) + 2 >= sizeof g_crashDirs[0]) return;
+    n = fire_cuCat(g_crashDirs[g_crashDirCount], 0, sizeof g_crashDirs[0], a);
+    while (n > 1 && g_crashDirs[g_crashDirCount][n - 1] == '/') g_crashDirs[g_crashDirCount][--n] = 0;
+    if (b) { n = fire_cuCat(g_crashDirs[g_crashDirCount], n, sizeof g_crashDirs[0], "/"); fire_cuCat(g_crashDirs[g_crashDirCount], n, sizeof g_crashDirs[0], b); }
+    g_crashDirCount++;
+}
+/* (days since 1970-01-01 of a date, and back - H. Hinnant's algorithms) */
+static long fire_cuDays(long y, long m, long d) {
+    long era, yoe, doy, doe;
+    y -= m <= 2;
+    era = (y >= 0 ? y : y - 399) / 400;
+    yoe = y - era * 400;
+    doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+    doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+static void fire_cuCivil(long long t, int* out) {
+    long long days = t / 86400, secs = t % 86400, era, doe, yoe, y, doy, mp, d, m;
+    if (secs < 0) { secs += 86400; days--; }
+    days += 719468;
+    era = (days >= 0 ? days : days - 146096) / 146097;
+    doe = days - era * 146097;
+    yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    y = yoe + era * 400;
+    doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    mp = (5 * doy + 2) / 153;
+    d = doy - (153 * mp + 2) / 5 + 1;
+    m = mp < 10 ? mp + 3 : mp - 9;
+    out[0] = (int)(y + (m <= 2)); out[1] = (int)m; out[2] = (int)d;
+    out[3] = (int)(secs / 3600); out[4] = (int)(secs / 60 % 60); out[5] = (int)(secs % 60);
+}
+/* (the local time from time() and the offset found at the start: localtime_r takes a lock and reads files - not in a signal handler) */
+static void fire_crashLocalTime(void) { fire_cuCivil((long long)time(NULL) + g_crashTzOff, g_crashTime); }
+static void fire_crashSetupTime(void) {
+    time_t now = time(NULL);
+    struct tm l, g;
+    if (!localtime_r(&now, &l) || !gmtime_r(&now, &g)) { g_crashTzOff = 0; return; }
+    g_crashTzOff = (fire_cuDays(l.tm_year + 1900L, l.tm_mon + 1L, l.tm_mday) - fire_cuDays(g.tm_year + 1900L, g.tm_mon + 1L, g.tm_mday)) * 86400L
+        + (l.tm_hour - g.tm_hour) * 3600L + (l.tm_min - g.tm_min) * 60L + (l.tm_sec - g.tm_sec);
+}
+/* (a program of the PATH: its full path into g_crashTool) */
+static bool fire_crashFindTool(const char* name) {
+    const char* path = getenv("PATH");
+    while (path && *path) {
+        const char* end = strchr(path, ':');
+        size_t n = end ? (size_t)(end - path) : strlen(path);
+        if (n > 0 && n + strlen(name) + 2 < sizeof g_crashTool) {
+            memcpy(g_crashTool, path, n);
+            g_crashTool[n] = '/';
+            strcpy(g_crashTool + n + 1, name);
+            if (access(g_crashTool, X_OK) == 0) return true;
+        }
+        if (!end) break;
+        path = end + 1;
+    }
+    g_crashTool[0] = 0;
+    return false;
+}
+static void fire_crashSetupTool(void) {
+    g_crashToolKind = "";
+#if defined(__APPLE__)
+    g_crashDisplay = true;
+    if (access("/usr/bin/osascript", X_OK) == 0) { strcpy(g_crashTool, "/usr/bin/osascript"); g_crashToolKind = "osascript"; }
+#else
+    {
+        const char* x = getenv("DISPLAY");
+        const char* w = getenv("WAYLAND_DISPLAY");
+        const char* desk = getenv("XDG_CURRENT_DESKTOP");
+        bool kde = desk && strstr(desk, "KDE") != NULL;
+        g_crashDisplay = (x && *x) || (w && *w);
+        if (kde && fire_crashFindTool("kdialog")) g_crashToolKind = "kdialog";
+        else if (fire_crashFindTool("zenity")) g_crashToolKind = "zenity";
+        else if (fire_crashFindTool("kdialog")) g_crashToolKind = "kdialog";
+    }
+#endif
+}
+static void fire_crashSetupDirs(void) {
+    const char* dir = getenv("FIRE_CRASH_DIR");
+    const char* home = getenv("HOME");
+    const char* tmp = getenv("TMPDIR");
+    g_crashDirCount = 0;
+    fire_crashAddDir(dir, NULL);
+    if (g_crashExe[0]) {
+        char own[1024];
+        char* slash;
+        fire_cuCat(own, 0, sizeof own, g_crashExe);
+        slash = strrchr(own, '/');
+        /* (not into the bundle of an application of macOS: it is signed) */
+        if (slash && slash != own && !strstr(own, ".app/Contents/")) { *slash = 0; fire_crashAddDir(own, NULL); }
+    }
+    if (home && *home) { fire_crashAddDir(home, "Documents"); fire_crashAddDir(home, "Desktop"); fire_crashAddDir(home, NULL); }
+    fire_crashAddDir(tmp && *tmp ? tmp : "/tmp", NULL);
+}
+static void fire_crashWriteAll(int fd, const char* s, size_t n) {
+    while (n > 0) {
+        ssize_t w = write(fd, s, n);
+        if (w <= 0) return;
+        s += w;
+        n -= (size_t)w;
+    }
+}
+/* The file: in the first folder where it can be created (true: written, g_crashPath says where). */
+static bool fire_crashSave(const char* first, const char* rest) {
+    int d, k;
+    for (d = 0; d < g_crashDirCount; d++)
+        for (k = 1; k < 100; k++) {
+            size_t at = fire_cuCat(g_crashPath, 0, sizeof g_crashPath, g_crashDirs[d]);
+            int fd;
+            if (at == 0 || g_crashPath[at - 1] != '/') at = fire_cuCat(g_crashPath, at, sizeof g_crashPath, "/");
+            fire_crashStem(g_crashPath, at, sizeof g_crashPath, k);
+            fd = open(g_crashPath, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+            if (fd < 0) {
+                if (errno == EEXIST) continue;
+                break;
+            }
+            fire_crashWriteAll(fd, g_crashHead, strlen(g_crashHead));
+            fire_crashWriteAll(fd, first, strlen(first));
+            if (!*first || first[strlen(first) - 1] != '\n') fire_crashWriteAll(fd, "\n", 1);
+            if (rest) fire_crashWriteAll(fd, rest, strlen(rest));
+            close(fd);
+            return true;
+        }
+    g_crashPath[0] = 0;
+    return false;
+}
+/* The dialog: /bin/sh runs it in a process of its own and the program does not wait for it (it ends now). Its arguments: the tool, its kind, the title, the
+ * text, the file. "Don't save" removes the file; an error of the tool (an option it does not know, no display after all) keeps it. */
+static const char kFireCrashScript[] =
+    "exec </dev/null >/dev/null 2>&1\n"
+    "t=$1 k=$2 title=$3 msg=$4 f=$5\n"
+    "case $k in\n"
+    "zenity) \"$t\" --question --no-markup --title=\"$title\" --text=\"$msg\" --ok-label=Save --cancel-label=\"Don't save\"; r=$?\n"
+    "  if [ $r -eq 0 ]; then \"$t\" --info --no-markup --title=\"$title\" --text=\"The crash report was saved to $f\"; elif [ $r -eq 1 ]; then rm -f \"$f\"; fi;;\n"
+    "kdialog) \"$t\" --title \"$title\" --warningyesno \"$msg\" --yes-label Save --no-label \"Don't save\"; r=$?\n"
+    "  if [ $r -eq 0 ]; then \"$t\" --title \"$title\" --msgbox \"The crash report was saved to $f\"; elif [ $r -eq 1 ]; then rm -f \"$f\"; fi;;\n"
+    "osascript) r=$(\"$t\" -e 'on run argv' -e 'display alert (item 1 of argv) message (item 2 of argv) as critical buttons {\"Close\", \"Save\"} default button \"Save\"' -e 'end run' \"$title\" \"$msg\")\n"
+    "  case $r in *:Save*) \"$t\" -e 'on run argv' -e 'display alert (item 1 of argv) message (item 2 of argv)' -e 'end run' \"$title\" \"The crash report was saved to $f\";; *:Close*) rm -f \"$f\";; esac;;\n"
+    "esac\n";
+static bool fire_crashAsk(void) {
+    char* argv[10];
+    pid_t pid;
+#if defined(__APPLE__)
+    char** env = *_NSGetEnviron();
+#else
+    extern char** environ;
+    char** env = environ;
+#endif
+    if (!g_crashToolKind[0] || !g_crashDisplay || isatty(2)) return false;
+    fire_crashMakeMessage();
+    argv[0] = (char*)"/bin/sh"; argv[1] = (char*)"-c"; argv[2] = (char*)kFireCrashScript; argv[3] = (char*)"sh";
+    argv[4] = g_crashTool; argv[5] = (char*)g_crashToolKind; argv[6] = g_crashTitle; argv[7] = g_crashText; argv[8] = g_crashPath; argv[9] = NULL;
+    return posix_spawn(&pid, "/bin/sh", NULL, NULL, argv, env) == 0;
+}
+void fire_crashWindowed(const char* name, const char* about) {
+    int mode = fire_crashMode();
+    g_crashUi = 0;
+    if (!mode) return;
+    if (fire_plat_programPath(g_crashExe, sizeof g_crashExe) <= 0) g_crashExe[0] = 0;
+    if (name && *name) fire_cuCat(g_crashName, 0, sizeof g_crashName, name);
+    else fire_crashNameOf(g_crashExe);
+    if (about) fire_cuCat(g_crashAbout, 0, sizeof g_crashAbout, about);
+    fire_crashSetupDirs();
+    fire_crashSetupTool();
+    fire_crashSetupTime();
+    g_crashUi = mode;
+}
+static inline void fire_crashAuto(void) { }
+void fire_crashOffer(const char* first, const char* rest) {
+    int mode = g_crashUi;
+    size_t n = 0;
+    const char* c;
+    if (!mode) return;
+    g_crashUi = 0;   /* (once; nothing more is kept) */
+    if (!first) first = "";
+    for (c = first; *c && *c != '\n' && n + 1 < sizeof g_crashFirst; c++) g_crashFirst[n++] = *c;
+    g_crashFirst[n] = 0;
+    fire_crashLocalTime();
+    fire_crashMakeHead();
+    if (!fire_crashSave(first, rest)) { fire_cuErr("The crash report could not be saved (no folder could be written).\n"); return; }
+    if (mode == 1 && fire_crashAsk()) { fire_cuErr("A dialog asks whether to keep the crash report "); fire_cuErr(g_crashPath); fire_cuErr("\n"); }
+    else { fire_cuErr("The crash report was saved to "); fire_cuErr(g_crashPath); fire_cuErr("\n"); }
+}
+#endif
+/* (the report a crash of the guards kept: offered when the process ends) */
+static inline void fire_crashOfferKept(void) { if (g_crashUi && g_crashKeptLen > 0) fire_crashOffer(g_crashKept, NULL); }
+#else
+/* (no message on this system: what was written to stderr is all) */
+void fire_crashWindowed(const char* name, const char* about) { (void)name; (void)about; }
+void fire_crashOffer(const char* first, const char* rest) { (void)first; (void)rest; }
+static inline void fire_crashKeep(const char* text, size_t n) { (void)text; (void)n; }
+static inline void fire_crashAuto(void) { }
+static inline void fire_crashOfferKept(void) { }
+#endif
+#endif
+
+/* ---------------------------------------------------------------------------------------------------------------------
  * The guards (see "The guards" near the top): the stack limit, the memory reserve, the crash handler. In the one translation unit with the runtime's state.
  * --------------------------------------------------------------------------------------------------------------------- */
 #if defined(FIRE_RT_IMPLEMENTATION) && !defined(FIRE_LIBRARY) && !defined(__cplusplus)
@@ -15674,6 +16251,7 @@ void* fire_reallocSlow(void* q, size_t n) {
 /* ---- The crash report: written without the allocator and without stdio (the state of either may be what crashed) ---- */
 static void fire_crashPut(const char* text) {
     size_t n = strlen(text);
+    fire_crashKeep(text, n);   /* (a program with a window: the text for its message and its file, section 15) */
 #if defined(_WIN32)
     DWORD written;
     WriteFile(GetStdHandle(STD_ERROR_HANDLE), text, (DWORD)n, &written, NULL);
@@ -15739,6 +16317,16 @@ static void fire_crashRaw(void) {
     int n = backtrace(frames, 64);
     fire_crashPut("   (no fire stack trace; the native frames:)\n");
     backtrace_symbols_fd(frames, n, 2);
+    {   /* (they go to stderr only: the report of a program with a window keeps their addresses) */
+        char num[24];
+        int i;
+        for (i = 0; i < n; i++) {
+            fire_crashKeep("   at 0x", 8);
+            fire_crashNum(num, (uint64_t)(uintptr_t)frames[i], 16, 1);
+            fire_crashKeep(num, strlen(num));
+            fire_crashKeep("\n", 1);
+        }
+    }
 #elif defined(_WIN32)
     void* frames[64];
     USHORT n = CaptureStackBackTrace(0, 64, frames, NULL), i;
@@ -15796,6 +16384,8 @@ FIRE_NORETURN static void fire_crashEnd(bool tell) {
 #else
     (void)tell;
 #endif
+    /* (a program with a window: the message and the file of section 15 - once; a fault in there ends the process at once, fire_crashEnter) */
+    if (g_crashStage != 4) { g_crashStage = 4; fire_crashOfferKept(); }
 #if defined(_WIN32)
     TerminateProcess(GetCurrentProcess(), FIRE_CRASH_EXIT);
 #endif
@@ -15813,6 +16403,7 @@ void fire_crash(const char* what) {
 /* (a second fault inside the report: what was written stays, the process ends) */
 static bool fire_crashEnter(void) {
     if (g_crashStage == 0) { g_crashStage = 1; return true; }
+    if (g_crashStage == 4) { fire_crashEnd(false); return false; }   /* (a fault while the message or the file of a program with a window is made) */
     if (g_crashStage == 2 && !g_crashFrames) { g_crashStage = 3; fire_crashPut("   (the fire stack trace could not be read)\n"); fire_crashRaw(); }
     else fire_crashPut("   (the rest of the stack trace could not be read)\n");
     fire_crashEnd(false);
@@ -15996,6 +16587,7 @@ void fire_guardInit(void) {
 #endif
     if (fire_stackOfThread(&low, &size, true)) fire_stackGuardBounds(low, size);
     fire_reserveTake();
+    fire_crashAuto();   /* (Windows: an executable of the subsystem gui has the message of section 15) */
     {
         const char* off = getenv("FIRE_NO_CRASH_HANDLER");   /* (a debugger or a sanitizer that wants the signals itself) */
         if (off && *off && *off != '0') return;
@@ -16060,7 +16652,7 @@ void fire_guardCaught(void) {
 #else
 /* (no guards on this platform: the checks are constants, the program ends as before) */
 void fire_stackGuardSet(const void* low, size_t size) { (void)low; (void)size; }
-void fire_guardInit(void) { }
+void fire_guardInit(void) { fire_crashAuto(); }
 Value fire_oomThrow(void) { return fireError("OutOfMemoryException", "Out of memory."); }
 Value fire_guardTrip(void) { return Undef(); }
 void fire_guardCaught(void) {
@@ -16069,10 +16661,16 @@ void fire_guardCaught(void) {
 #endif
 }
 void fire_crash(const char* what) {
+    char first[600];
+    char* trace;
     fflush(stdout);
-    fprintf(stderr, "Fatal error: %s\n", what);
-    fire_tracePrintHere();
+    snprintf(first, sizeof first, "Fatal error: %s", what);
+    fprintf(stderr, "%s\n", first);
+    trace = fire_traceTextHere();
+    if (trace) fputs(trace, stderr);
     fflush(stderr);
+    fire_crashOffer(first, trace);
+    free(trace);
     fire_plat_exit(FIRE_CRASH_EXIT);
 }
 #endif

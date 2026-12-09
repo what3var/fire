@@ -664,3 +664,46 @@ Coroutine), `native/4927` (Linux: SIGSEGV in einem `fire`-Thread, `<fire>` als �
 `StackOverflowException`). Ein Fall, dessen `.unhandled` mit `Fatal error:` beginnt, erwartet den
 Exit-Code 70 und vergleicht stderr ohne die Zeile `   ... N more frames ...` (`conformance.c` `cfIsCrash`); `//# needs: nosanitize` lässt einen Fall
 unter `--sanitize` aus. spark: `RunTests.Crash` (services).
+
+## 15. Der Absturzbericht eines Programms mit Fenster
+
+Stand 09.12.2026. Ein Programm mit Fenster (`#noconsole`, Subsystem gui unter Windows, z. B. spark.exe) hat keine Konsole: endete es mit einer
+unbehandelten Ausnahme oder einem Absturz, sah der Benutzer nur, dass es zuging - der Bericht stand auf stderr, das niemand las. Jetzt (fire_rt.h,
+"The crash report of a program with a window"):
+
+* **Wann**: am Ende des Programms durch eine unbehandelte Ausnahme (`reportUnhandledIn` ohne Präfix: das Hauptprogramm, die Ausnahme eines Threads, die
+  dort ankommt; `fatalException` eines Programms ohne Ausnahmen), einen `fatal`/`unsupported` der Runtime ("fire runtime error: ...") und einen Absturz
+  (`fire_crash`, die Signale, der VEH - der Text, den `fire_crashPut` schreibt, wird dafür in einem statischen Puffer mitgeschrieben, `fire_crashKeep`;
+  die rohen Adressen von `backtrace_symbols_fd` als `   at 0x...`). stderr bleibt genau wie bisher; danach eine Zeile, wohin der Bericht ging.
+* **Wer**: der Generator schreibt in `fire_init` eines Programms mit `asmInfo->gui` nach `fire_guardInit()` den Aufruf
+  `fire_crashWindowed("<#name>", "native, target linux, version 1.2.3.4")` (cppgenerator2.c; ohne `#name` heißt das Programm wie seine Datei). Unter
+  Windows erkennt `fire_guardInit` es zusätzlich am PE-Kopf der eigenen .exe (`IMAGE_SUBSYSTEM_WINDOWS_GUI`) - so hat auch die C-VM, die mit einem
+  Programm als gui-.exe gebündelt ist (cvm.c), den Bericht (nicht libfirevm). Ein Konsolenprogramm bleibt, wie es war.
+* **Die Datei** `crash-2026-12-09_14-03-22.txt` (Ortszeit; gibt es sie schon, `-2`, `-3`, ...): der Kopf `Crash report of <Name>`, `Program: <Pfad>`,
+  `Time: 2026-12-09 14:03:22`, `Fire: <wie oben>`, eine Leerzeile, dann derselbe Text wie auf stderr (die erste Zeile und der Trace). Der Ordner: der
+  erste, in dem die Datei angelegt werden kann - `FIRE_CRASH_DIR`, der Ordner des Programms (unter macOS nicht in einem `.app`-Bündel: es ist
+  signiert), `Documents`, `Desktop` (und unter POSIX das Home-Verzeichnis), der temporäre Ordner (`%TEMP%`, `$TMPDIR`, `/tmp`).
+* **Windows**: `MessageBoxW` ("<Name> stopped because of an error:" / die erste Zeile / "Save the crash report?", Ja/Nein); Ja schreibt die Datei, ein
+  zweites Fenster sagt, wohin. user32 wird erst dann mit `LoadLibraryW` geladen - die Link-Zeile bleibt, wie sie ist. Die Fenster laufen auf einem Thread
+  mit eigenem Stack (256 KB; nach einem Stack-Überlauf hat der VEH nur die 64 KB von `SetThreadStackGuarantee`), der abstürzende Thread wartet. Ist nach
+  15 s kein Fenster des Threads da (`EnumThreadWindows`; der Absturz hält die Loader-Sperre oder die des Heaps), schreibt er die Datei selbst ohne
+  Frage und beendet den Prozess.
+* **Linux, BSD**: ist stderr kein Terminal und eine Anzeige da (`DISPLAY`/`WAYLAND_DISPLAY`) und `zenity` oder `kdialog` im PATH (bei KDE
+  `kdialog` zuerst), wird die Datei **zuerst** geschrieben und dann `/bin/sh` mit dem Dialog gestartet (`posix_spawn`, ohne Attribute und
+  Dateiaktionen; das Skript lenkt seine Ein- und Ausgaben sofort nach `/dev/null`, damit es die Pipes des Aufrufers nicht offen hält). Das Programm
+  wartet **nicht** - es endet, der Dialog bleibt stehen. "Don't save" löscht die Datei wieder, "Save" sagt, wo sie liegt; ein Fehler des Werkzeugs (eine
+  Option, die ein altes zenity nicht kennt) lässt sie liegen. Sonst bleibt die Datei, und stderr sagt, wo. **macOS**: ebenso mit `osascript`
+  (`display alert ... buttons {"Close", "Save"}`; ungetestet).
+* **Was im Absturz sicher ist**: alles Nötige wird beim Start bestimmt (Pfade, Name, Werkzeug, der Abstand der Ortszeit zu UTC - `localtime_r` nimmt
+  eine Sperre); der Absturzpfad benutzt nur statische Puffer, keinen Allokator, kein stdio. POSIX: `open`/`write`/`close`/`isatty`/`time` sind
+  async-signal-safe, `posix_spawn` ist es nicht dem Standard nach, nimmt aber keine Sperre des Prozesses (glibc: `clone(CLONE_VM|CLONE_VFORK)`, keine
+  atfork-Handler, keine Allokation). Windows: `CreateFileW`, `WriteFile`, `CreateThread` aus dem VEH - hält der Absturz die Sperre des Heaps, kann schon
+  das hängen (dagegen hilft nur, dass der Bericht auf stderr vorher steht). Ein Fehler innerhalb des Berichts (Stufe 4 von `fire_crashEnter`) beendet den
+  Prozess sofort. Ohne die Wächter (`FIRE_NO_GUARDS`, `FIRE_NO_CRASH_HANDLER`) gilt der Bericht für Ausnahmen und `fire_crash` weiter.
+* **Abschalten, Testen**: `FIRE_CRASH_DIALOG=0` (`off`, `no`, `false`) - nichts davon; `save` - die Datei ohne Frage (alle Systeme); `ask`/`1`/nicht
+  gesetzt - wie oben. `forge conformance` und `forge test` setzen `FIRE_CRASH_DIALOG=0`, wenn es nicht gesetzt ist; spark setzt es für die Programme,
+  die es startet (es berichtet das Ende selbst). `FIRE_NO_CRASH_DIALOG` beim Übersetzen lässt den Code weg.
+* **Tests**: `tests/linkage/crash-report` (Linux): `save` mit Kopf und Trace (der Text nach dem Kopf ist der von stderr), zwei Läufe zwei Dateien, `0`
+  nichts, ein Konsolenprogramm nichts, SIGSEGV (Exit-Code 70) mit Datei, ein Ordner, den es nicht gibt (der des Programms), Linkage static, und der
+  Dialog mit einem zenity des Tests (`fakebin/zenity`): "Save" behält die Datei und zeigt den Pfad, "Don't save" löscht sie, ohne Anzeige bleibt sie.
+  Nicht hier getestet: die Fenster von Windows (nur übersetzt mit MinGW, `-Wall -Wextra` ohne Warnung) und macOS.
