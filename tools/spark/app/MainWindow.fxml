@@ -7,7 +7,7 @@
          the document and the buttons of the window -->
     <TitleBar Name="titleBar" DockPanel.Dock="Top" BarHeight="40" Visible="false" MakeFrameless="false" OnClose="CloseRequested">
       <StackPanel Name="titleLeft" DockPanel.Dock="Left" Orientation="Horizontal" Spacing="2" Margin="8,0,0,0" VerticalAlign="Center">
-        <Path Name="appIcon" Data="M 8 0 L 12 5 L 14 10 L 12 14 L 8 16 L 4 14 L 2 10 L 4 6 L 6 8 Z" Fill="#B70052" Width="18" Height="18" Margin="0,0,8,0" ToolTip="spark"/>
+        <Image Name="appIcon" Width="20" Height="20" Margin="0,0,8,0" VerticalAlign="Center" ToolTip="spark"/>
         <Button Name="hamburger" Icon="{Expr SparkApp.Icons.Menu()}" Width="34" Height="30" ToolTip="{I18n spark:hamburger.tip}" OnClick="OpenHamburger">
           <ContextMenu>
             <MenuItem Header="{I18n spark:hamburger.new}" Shortcut="Ctrl+N" OnClick="NewScript"/>

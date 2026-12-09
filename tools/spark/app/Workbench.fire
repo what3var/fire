@@ -185,6 +185,10 @@ namespace SparkApp {
             var flame = SparkApp.MainWindow.Icon()
             flame.TakeTo(this.captionIcon)
             this.captionIcon.Source = flame
+            // (the small mode's title bar: the same flame)
+            var smallFlame = SparkApp.MainWindow.Icon()
+            smallFlame.TakeTo(this.appIcon)
+            this.appIcon.Source = smallFlame
             this.Resized(root.width, root.height)
             this.errors.ItemsSource = this.errorRows
             this.errorTools = this.MakeErrorTools()
