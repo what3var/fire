@@ -21,11 +21,11 @@ class Thing : Base {
     destruct() { print("~Thing " + this.n) }
 }
 print("a")
-try { new Thing(2) } catch (ArgumentException e) { print("caught: " + e.message) }
+try { new Thing(2) } catch (ArgumentException e) { print("caught: " + e.Message) }
 print("b")
-try { new Thing(3) } catch (ArgumentException e) { print("caught: " + e.message) }
+try { new Thing(3) } catch (ArgumentException e) { print("caught: " + e.Message) }
 print("c")
-try { new Thing(3) } catch (ArgumentException e) { print("resume: " + e.message); e.resume() }
+try { new Thing(3) } catch (ArgumentException e) { print("resume: " + e.Message); e.resume() }
 print("d")
 var ok = new Thing(1)
 print("e")

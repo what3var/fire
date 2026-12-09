@@ -35,9 +35,9 @@ print(Report.Describe(new BigSquare(3)))
 print(Report.Describe(new Disc()))
 print(new Vault().Open())
 any v = new Vault()
-try { print(v.Name()) } catch (AccessDeniedException e) { print("denied: " + e.message) }
-try { print(Report.Describe(undefined)) } catch (Exception e) { print("undefined: " + e.message) }
+try { print(v.Name()) } catch (AccessDeniedException e) { print("denied: " + e.Message) }
+try { print(Report.Describe(undefined)) } catch (Exception e) { print("undefined: " + e.Message) }
 var gone = new Square(1)
 delete gone
-try { print(Report.Describe(gone)) } catch (Exception e) { print("destroyed: " + e.message) }
+try { print(Report.Describe(gone)) } catch (Exception e) { print("destroyed: " + e.Message) }
 //# name: Interface-Aufrufe: oeffentlich per Definition - ohne Zugriffspruefung, auch wenn eine fremde Klasse den Namen privat hat

@@ -764,7 +764,7 @@ namespace Mcp {
         // The answer to one message (JSON text), "" for a notification.
         public string Handle(string text) {
             any parsed = undefined
-            try { parsed = Json.Parse(text) } catch (Exception e) { return Mcp.Rpc.Error("null", -32700, "The message is no JSON: " + e.message) }
+            try { parsed = Json.Parse(text) } catch (Exception e) { return Mcp.Rpc.Error("null", -32700, "The message is no JSON: " + e.Message) }
             if (!(parsed is of JsonObject)) { return Mcp.Rpc.Error("null", -32600, "A message is a JSON object (batches are not part of MCP " + Mcp.Protocol.Version() + ").") }
             JsonObject m = parsed
             if (!m.Has("method")) { return "" }   // (an answer of the client)
@@ -777,8 +777,8 @@ namespace Mcp {
             any p = undefined
             if (m.Has("params")) { p = m.Get("params") }
             try { return Mcp.Rpc.Result(id, this.Answer(method, p)) }
-            catch (Mcp.McpException e) { return Mcp.Rpc.Error(id, e.code, e.message) }
-            catch (Exception e) { return Mcp.Rpc.Error(id, -32603, e.message) }
+            catch (Mcp.McpException e) { return Mcp.Rpc.Error(id, e.code, e.Message) }
+            catch (Exception e) { return Mcp.Rpc.Error(id, -32603, e.Message) }
             return ""
         }
 
@@ -819,7 +819,7 @@ namespace Mcp {
                             Mcp.Result r = t.handler(args)
                             return r.Json()
                         }
-                        catch (Exception e) { return Mcp.Result.Error(e.message).Json() }
+                        catch (Exception e) { return Mcp.Result.Error(e.Message).Json() }
                     }
                 }
                 throw new Mcp.McpException("There is no tool '" + name + "'.", -32602)

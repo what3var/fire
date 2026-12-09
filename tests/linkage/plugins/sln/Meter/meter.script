@@ -22,7 +22,7 @@ namespace Meter {
         public string Native(int x) {
             var thrown = ""
             int before = __mt_calls()
-            try { __mt_check(-1) } catch (ArgumentException e) { thrown = e.message }
+            try { __mt_check(-1) } catch (ArgumentException e) { thrown = e.Message }
             return __mt_twice(x) + " " + __mt_label(x) + " " + __mt_twice(1) + " " + (__mt_calls() - before) + " " + __mt_check(5) + " " + thrown
         }
     }

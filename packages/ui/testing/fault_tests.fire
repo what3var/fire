@@ -28,7 +28,7 @@ class FaultTests {
         root.Add(panel)
         root.Draw()
         var faults = new List<string>()
-        root.OnFault = func (Exception e) on faults => { this.Add(e.message) }
+        root.OnFault = func (Exception e) on faults => { this.Add(e.Message) }
         root.Dispatch([9, 20, 10])
         root.Dispatch([8, 1, 20, 10])
         root.Dispatch([11, 1, 20, 10])

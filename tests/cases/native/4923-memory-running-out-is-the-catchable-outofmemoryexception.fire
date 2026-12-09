@@ -16,7 +16,7 @@ try {
     }
     print("all there")
 } catch (OutOfMemoryException e) {
-    print("caught: " + e.message + " " + (items.Count > 1000))
+    print("caught: " + e.Message + " " + (items.Count > 1000))
 }
 items = new List<string>()
 for (int i = 0; i < 1000; i++) { items.Add(s + i) }
@@ -26,7 +26,7 @@ try {
         items.Add(s + i)
     }
 } catch (OutOfMemoryException e) {
-    print("again: " + e.message)
+    print("again: " + e.Message)
 }
 items = new List<string>()
 print("end")

@@ -22,7 +22,7 @@ var r = await [Work.Slow(a), Work.Slow(b), Work.Slow(c), Work.Slow(d)]
 print(r[0] + " " + r[1] + " " + r[2] + " " + r[3] + " / " + a.v + " " + d.v + " len " + r.Length)
 var s = await [Work.Spin(a), Work.Spin(b), Work.Spin(c)]
 print(s[0].v + " " + s[1].name + " " + s[2].v)
-try { var x = await [Work.Slow(a), Work.Fail(b), Work.Fail(c)] } catch (ArgumentException e) { print("caught " + e.message + " a " + a.v) }
+try { var x = await [Work.Slow(a), Work.Fail(b), Work.Fail(c)] } catch (ArgumentException e) { print("caught " + e.Message + " a " + a.v) }
 print("shared " + Work.Shared())
 var blocks = await [taking a { a.v = 100; return a.v }, { return 7 }]
 print("blocks " + blocks[0] + " " + blocks[1] + " a " + a.v)

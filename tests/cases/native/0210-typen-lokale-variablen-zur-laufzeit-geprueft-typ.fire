@@ -2,7 +2,7 @@ class Animal { public string name = "animal" }
 class Dog : Animal { }
 class Box<T> {
     public T value
-    public undefined Put(T v) { T kept = v; any other = "x"; try { T w = other } catch (ArgumentException e) { print(e.message) } value = kept }
+    public undefined Put(T v) { T kept = v; any other = "x"; try { T w = other } catch (ArgumentException e) { print(e.Message) } value = kept }
     public T Twice(T v) { return v + v }
 }
 class IntBox : Box<int> { }
@@ -18,14 +18,14 @@ class H<T> {
 }
 any s = "a"
 any five = 5
-try { int x = s; print(x) } catch (ArgumentException e) { print(e.message) }
+try { int x = s; print(x) } catch (ArgumentException e) { print(e.Message) }
 int y = 1
-try { y = s } catch (ArgumentException e) { print(e.message) }
+try { y = s } catch (ArgumentException e) { print(e.Message) }
 float f = five
 print(f is of float)
 Animal a = new Animal()
 any anyAnimal = a
-try { Dog d = anyAnimal } catch (ArgumentException e) { print(e.message) }
+try { Dog d = anyAnimal } catch (ArgumentException e) { print(e.Message) }
 Animal a2 = new Dog()
 Dog d2 = a2!Dog
 print(d2.name)
@@ -34,11 +34,11 @@ withUnit = 3cm
 print(withUnit)
 var bi = new Box<int>()
 bi.Put(3)
-try { U.Outer(2.5).Put(s) } catch (ArgumentException e) { print(e.message) }
+try { U.Outer(2.5).Put(s) } catch (ArgumentException e) { print(e.Message) }
 var h = new H<string>()
 h.item = "z"
-try { h.Wrap().Put(five) } catch (ArgumentException e) { print(e.message) }
-try { h.WrapImplicit().Put(five) } catch (ArgumentException e) { print(e.message) }
+try { h.Wrap().Put(five) } catch (ArgumentException e) { print(e.Message) }
+try { h.WrapImplicit().Put(five) } catch (ArgumentException e) { print(e.Message) }
 var ib = new IntBox()
 var fb = new Box<float>()
 any viaAny = bi
@@ -47,5 +47,5 @@ float ft = 0.0
 for (int i = 0; i < 1000; i++) { total = total + bi.Twice(i % 10) + ib.Twice(3) + viaAny.Twice(1); ft = ft + fb.Twice(0.5) }
 print(total + " " + ft)
 print(new Box<string>().Twice("ab") + " " + U.Max(2, 3.5) + " " + U.Max(4, 3.5))
-try { viaAny.Twice(s) } catch (ArgumentException e) { print(e.message) }
+try { viaAny.Twice(s) } catch (ArgumentException e) { print(e.Message) }
 //# name: Typen: lokale Variablen zur Laufzeit geprueft, Typparameter durchgereicht (auch this.feld), Spezialisierung von Klassenmethoden und ueber den Dispatcher

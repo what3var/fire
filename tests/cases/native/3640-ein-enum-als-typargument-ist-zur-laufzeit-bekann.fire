@@ -17,15 +17,15 @@ any m = Size.M
 var b = new Bag<Color>()
 b.Put(Color.Green)
 print(b.At(0) + " " + b.At(1) + " " + b.IsColor())
-try { b.Put(five) } catch (ArgumentException e) { print("E1 " + e.message) }
-try { b.Put(m) } catch (ArgumentException e) { print("E2 " + e.message) }
-try { b.Raw(five) } catch (ArgumentException e) { print("E3 " + e.message) }
-try { b.Raw(m) } catch (ArgumentException e) { print("E4 " + e.message) }
+try { b.Put(five) } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { b.Put(m) } catch (ArgumentException e) { print("E2 " + e.Message) }
+try { b.Raw(five) } catch (ArgumentException e) { print("E3 " + e.Message) }
+try { b.Raw(m) } catch (ArgumentException e) { print("E4 " + e.Message) }
 Color cs[] = [Color.Blue, undefined]
 b.Take(cs)
 print(b.At(0))
 Size ss[] = [Size.S]
-try { b.Take(ss) } catch (ArgumentException e) { print("E5 " + e.message) }
+try { b.Take(ss) } catch (ArgumentException e) { print("E5 " + e.Message) }
 var l = new List<Color>()
 l.Add(Color.Red); l.Add(Color.Blue)
 print(l[1] + " " + l.Count + " " + l.Contains(Color.Blue))

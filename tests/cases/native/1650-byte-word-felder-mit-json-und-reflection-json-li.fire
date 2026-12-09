@@ -8,6 +8,6 @@ print(c.data.length + " " + c.data[2])
 var r = new Bx()
 Reflect.Set(r, "data", [7, 8, 9])
 print(r.data[1] + " " + r.data.length)
-try { Reflect.Set(r, "data", "text"); print(r.data) } catch (Exception e) { print("E " + e.message) }
+try { Reflect.Set(r, "data", "text"); print(r.data) } catch (Exception e) { print("E " + e.Message) }
 print(Json.Serialize(a))
 //# name: byte/word-Felder mit JSON und Reflection: JSON liest Puffer (Bytes geprueft), Reflect.Set macht aus einem Array einen Puffer des Objekts und meldet anderes - das Typwissen ueber das Feld bleibt

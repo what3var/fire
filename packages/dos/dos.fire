@@ -3,7 +3,6 @@
 // every call is a DosException. For the hardware itself (ports, memory, IRQs): #import "machine".
 
 class DosException : Exception {
-    public string message
     construct(string message) { this.message = message }
 }
 

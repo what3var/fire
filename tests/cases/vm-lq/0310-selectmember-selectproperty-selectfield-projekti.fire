@@ -7,10 +7,10 @@ class T {
         print(items.SelectMember(p => p.name).Join(",") + " " + items.SelectMember(p => p.Double).Join(",") + " " + items.SelectField(p => p.price).Join(",") + " " + items.SelectProperty(p => p.Double).Join(","))
         var l = new List(items)
         print(l.SelectField(p => p.name).Join("") + " " + l.OrderBy(p => p.price).SelectMember(p => p.name).Join(""))
-        try { items.SelectField(p => p.Double).ToList() } catch (e) { print("1 " + e.message) }
-        try { items.SelectProperty(p => p.price).ToList() } catch (e) { print("2 " + e.message) }
-        try { items.SelectMember(p => p.nope).ToList() } catch (e) { print("3 " + e.message) }
-        try { items.SelectMember(p => p.price + 1) } catch (e) { print("4 " + e.message) }
+        try { items.SelectField(p => p.Double).ToList() } catch (e) { print("1 " + e.Message) }
+        try { items.SelectProperty(p => p.price).ToList() } catch (e) { print("2 " + e.Message) }
+        try { items.SelectMember(p => p.nope).ToList() } catch (e) { print("3 " + e.Message) }
+        try { items.SelectMember(p => p.price + 1) } catch (e) { print("4 " + e.Message) }
     }
 }
 T.Run()

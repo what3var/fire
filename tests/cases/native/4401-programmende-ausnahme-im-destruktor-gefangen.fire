@@ -15,8 +15,8 @@ class Holder {
     construct() { }
     destruct() {
         try { any first = Reg.items[0]; print("first " + first) } catch (DestroyedException e) { print("caught destroyed") }
-        try { throw new Exception("late") } catch (Exception e) { print("caught " + e.message) }
-        try { print(gone[0]) } catch (DestroyedException e) { print("caught destroyed: " + e.message) }
+        try { throw new Exception("late") } catch (Exception e) { print("caught " + e.Message) }
+        try { print(gone[0]) } catch (DestroyedException e) { print("caught destroyed: " + e.Message) }
         try { int n = Reg.nums[5] } catch (IndexOutOfBoundsException e) { print("caught index") }
         later = new Other()
     }

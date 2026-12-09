@@ -71,7 +71,7 @@ platform       fire_net_*            connect/listen/accept/send/recv/poll/resolv
   program with fire threads a **poller thread** of the runtime (poll()/WSAPoll) wakes the task when the socket is ready - nobody polls, an idle connection costs nothing (docs/ROADMAP_HTTP.md step 0);
   the wait follows the task's token (`until`, cancelling) and gives the worker to other tasks. Without fire threads, with TinyCC and on the boards it sleeps 1 to 10 ms between the attempts as before.
   Either way `terminate`, threads and the main queue keep working (THREADING_DESIGN.md section 7). No hidden background threads on small targets.
-* **Errors:** `NetException` with a `code` (`Refused`, `TimedOut`, `Unreachable`, `AddressInUse`, `Closed`, `Unsupported`, ...), never a crash; an error text from the OS goes into `message`.
+* **Errors:** `NetException` with a `code` (`Refused`, `TimedOut`, `Unreachable`, `AddressInUse`, `Closed`, `Unsupported`, ...), never a crash; an error text from the OS goes into `Message`.
 * **Addresses:** `NetAddress` (IPv4 and IPv6, `Parse("10.0.0.5:80")`, `Dns.Resolve("example.org")` returns a list), and `"host:port"` strings accepted where an address is expected.
 * **Policy:** like `IoPolicy` for files, the host can restrict the network (allow nothing, allow loopback only, an allow list of hosts/ports); the editor and `forge` pass it. Default for a
   program started by hand: everything allowed; `DenyAll` for scripts that are only run from a package source.
@@ -95,7 +95,7 @@ Everything is in `namespace Net`. The package needs `io` and `time` (they come w
 listener works either way, `Host` says which. Only a port that is taken or not allowed is an error of the IPv6 attempt itself; then IPv4 is not tried. The environment variable
 `FIRE_NET_NO_IPV6=1` makes the IPv6 attempt fail as on such a machine (to test the fallback).
 
-Errors: `Net.NetException` (`message`, `code`) and its subclasses `RefusedException` (`Refused`), `TimeoutException` (`TimedOut`), `ClosedException` (`InvalidHandle` handle closed, `Closed` reset or ended, `NotConnected`), `PermissionException` (`Denied` the host's policy, `Permission` the operating system), `ResolveException` (`ResolveFailed`);
+Errors: `Net.NetException` (`Message`, `code`) and its subclasses `RefusedException` (`Refused`), `TimeoutException` (`TimedOut`), `ClosedException` (`InvalidHandle` handle closed, `Closed` reset or ended, `NotConnected`), `PermissionException` (`Denied` the host's policy, `Permission` the operating system), `ResolveException` (`ResolveFailed`);
 the other codes (`InvalidArgument`, `Unreachable`, `AddressInUse`, `Unsupported`, `Other`) come as a plain `NetException`. `code` is a value of the enum `Net.NetCodes` (`e.code == Net.NetCodes.TimedOut`; printed it shows its name, `e.code!int` is the number of the bridge: 1 `InvalidArgument` to 15 `Certificate`, `Tls` 14 and `Certificate` 15 are those of `Tls.TlsException`). A destructor closes what is left open, and so does the end of the program.
 
 The host decides: the library asks through `fire_host.net_allow` (native/abi/fire_pkg_abi.h); `fire`, the VM in C, allows everything (the C# VM's `NetPolicy` - `AllowAll`, `DenyAll`, `LoopbackOnly`, `Hosts(rules, allowListen)` - went with it at M1). A native build is

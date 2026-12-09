@@ -157,9 +157,9 @@ class GitHubSource {
             try {
                 response = Web.Send(current, headers, false, 120000)
             } catch (Http.HttpException e) {
-                throw new PackageException("GitHub cannot be reached (" + u.host + "): " + e.message)
+                throw new PackageException("GitHub cannot be reached (" + u.host + "): " + e.Message)
             } catch (PackageException e) { throw e }
-            catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + u.host + "): " + e.message) }
+            catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + u.host + "): " + e.Message) }
             int status = response.status
             string location = response.Header("Location")
             if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && location != undefined) {
@@ -220,10 +220,10 @@ class GitHubSource {
         }
         try {
             response.ReadBody()
-        } catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + this.api.host + "): " + e.message) }
+        } catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + this.api.host + "): " + e.Message) }
         try {
             return JsonReader.Parse(response.Text())
-        } catch (JsonException e) { throw new PackageException("The answer of GitHub for " + what + " is not valid JSON: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The answer of GitHub for " + what + " is not valid JSON: " + e.Message) }
     }
 
     undefined Download(string url, string target, int limit, string accept, string what) {
@@ -570,7 +570,7 @@ class GitHubSource {
         JsonNode root = undefined
         try {
             root = JsonReader.Parse(IO.File.ReadAllText(file))
-        } catch (JsonException e) { throw new PackageException(IO.Path.GetFileName(file) + " of the source is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException(IO.Path.GetFileName(file) + " of the source is not valid: " + e.Message) }
         if (root.kind != JsonKind.Object) { return false }
         var t = root.Get("type")
         return t != undefined && t.kind == JsonKind.String && t.text.ToLower() == "library"
@@ -594,7 +594,7 @@ class GitHubSource {
         JsonNode root = undefined
         try {
             root = JsonReader.Parse(json)
-        } catch (JsonException e) { throw new PackageException("The project of the source is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException("The project of the source is not valid: " + e.Message) }
         GitHubSource.Walk(root, result)
         return result
     }
@@ -627,8 +627,8 @@ class SourceTar {
         Tar.Archive archive = undefined
         try {
             archive = Tar.Archive.Open(tarGz)
-        } catch (Compression.InvalidDataException e) { throw new PackageException("The source snapshot is not a valid .tar.gz: " + e.message) }
-        catch (Tar.TarException e) { throw new PackageException("The source snapshot is not a valid .tar.gz: " + e.message.Substring(0, 1).ToLower() + e.message.Substring(1)) }
+        } catch (Compression.InvalidDataException e) { throw new PackageException("The source snapshot is not a valid .tar.gz: " + e.Message) }
+        catch (Tar.TarException e) { throw new PackageException("The source snapshot is not a valid .tar.gz: " + e.Message.Substring(0, 1).ToLower() + e.Message.Substring(1)) }
         int total = 0
         int count = 0
         foreach (entry in archive.Entries) {

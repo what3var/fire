@@ -108,7 +108,7 @@ namespace SparkPixel {
         undefined Load(byte data[]) {
             Framebuffer fb = undefined
             if (data != undefined && data.length > 0) {
-                try { fb = Framebuffer.FromImage(data, 0) } catch (Exception e) { this.problem = e.message }
+                try { fb = Framebuffer.FromImage(data, 0) } catch (Exception e) { this.problem = e.Message }
             }
             if (fb == undefined) { fb = new Framebuffer(32, 32) }
             replace this.image = take fb

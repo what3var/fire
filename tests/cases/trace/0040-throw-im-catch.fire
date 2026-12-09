@@ -4,7 +4,7 @@ class B {
         try {
             B.Deep()
         } catch (e) {
-            throw new Exception("second: " + e.message)
+            throw new Exception("second: " + e.Message)
         }
     }
 }

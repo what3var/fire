@@ -1,7 +1,6 @@
 #import "reflection"
 
 class LinqEmptyException : Exception {
-    public string message
     construct(string message) { this.message = message }
 }
 

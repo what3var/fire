@@ -92,6 +92,6 @@ class HashTests {
     undefined Errors() {
         var e = Testing.Assert.Throws(() => new Hash.Sha256().Update(new byte[4], 2, 5))
         Testing.Assert.IsTrue(e is of ArgumentException)
-        Testing.Assert.Contains("outside of the buffer", e.message)
+        Testing.Assert.Contains("outside of the buffer", e.Message)
     }
 }

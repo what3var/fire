@@ -1,0 +1,1 @@
+error E4065: 'Code' of class 'Coded' is a field - interface 'ICoded' wants a property 'Code' with 'get;' (line 5)

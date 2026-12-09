@@ -279,7 +279,7 @@ namespace Data {
                 tcp.ReadTimeout = this.timeout
                 this.tcp = take tcp
             } catch (Net.NetException e) {
-                throw new Data.ConnectionException("data.mysql: cannot connect to " + host + ":" + port + " (" + e.message + ").", 2003)
+                throw new Data.ConnectionException("data.mysql: cannot connect to " + host + ":" + port + " (" + e.Message + ").", 2003)
             }
             this.closed = false
             this.Login(host, user, password, database, tlsMode, ca)
@@ -424,7 +424,7 @@ namespace Data {
                     this.tls = take stream
                 } catch (Net.NetException e) {
                     this.closed = true
-                    throw new Data.ConnectionException("data.mysql: the TLS handshake with " + host + " failed (" + e.message + ").", 2026)
+                    throw new Data.ConnectionException("data.mysql: the TLS handshake with " + host + " failed (" + e.Message + ").", 2026)
                 }
                 secure = true
             } else if (tlsMode == "require" || tlsMode == "verify") {

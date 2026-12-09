@@ -78,7 +78,7 @@ class App {
         List<Purchase> ordered = db.From<Purchase>().OrderBy(x => x.customer.name).ToList()
         print("ordered " + ordered[0].total + " " + ordered[1].total + " none " + db.From<Purchase>().Where(x => x.customer == undefined).Count())
         print("in any " + db.From<Customer>().Where(c => c.purchases.Any(p => p.customer.country.code == "de")).Count())
-        try { db.From<Customer>().Where(c => c.purchases.Any(p => p.customer.purchases == undefined)).Count() } catch (Data.NotTranslatableException e) { print("list: " + e.message) }
+        try { db.From<Customer>().Where(c => c.purchases.Any(p => p.customer.purchases == undefined)).Count() } catch (Data.NotTranslatableException e) { print("list: " + e.Message) }
         db.Close()
     }
 }

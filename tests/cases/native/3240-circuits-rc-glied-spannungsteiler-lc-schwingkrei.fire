@@ -89,5 +89,5 @@ vs.A.Connect(inner.PortAt("in"))
 vs.B.Connect(outer.Ground)
 outer.Step()
 print(H.R(inner.PortAt("out").Raw()) + " " + inner.Parts().Count + " " + outer.Parts().Count)
-try { new Circuits.Resistor(3V) } catch (ArgumentException e) { print(e.message) }
+try { new Circuits.Resistor(3V) } catch (ArgumentException e) { print(e.Message) }
 //# name: Circuits: RC-Glied, Spannungsteiler, LC-Schwingkreis mit FFT, Sinus und RMS, Schalter, Stromquelle, geschachtelte Schaltung

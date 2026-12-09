@@ -15,36 +15,36 @@ class U {
 }
 // TakeUpwards: the global scope has nothing above it; an object as owner is no scope
 var g = new C(1)
-try { g.TakeUpwards() } catch (ArgumentException e) { print("A " + e.message) }
-try { U.Up(g) } catch (ArgumentException e) { print("B " + e.message) }
+try { g.TakeUpwards() } catch (ArgumentException e) { print("A " + e.Message) }
+try { U.Up(g) } catch (ArgumentException e) { print("B " + e.Message) }
 print(g is from global)
 var parent = new C(2)
 var kid = new C(3)
 kid.TakeTo(parent)
-try { kid.TakeUpwards() } catch (ArgumentException e) { print("C " + e.message) }
+try { kid.TakeUpwards() } catch (ArgumentException e) { print("C " + e.Message) }
 print(kid is from parent)
 U.Fine()
 // TakeTo: an object never becomes an owner of itself or of its owners - also with a mode
 var a = new C(4)
 var b = new C(5)
 b.TakeTo(a)
-try { a.TakeTo(b) } catch (ArgumentException e) { print("D " + e.message) }
-try { a.TakeTo(b, Takes.All) } catch (ArgumentException e) { print("E " + e.message) }
-try { a.TakeTo(a) } catch (ArgumentException e) { print("F " + e.message) }
+try { a.TakeTo(b) } catch (ArgumentException e) { print("D " + e.Message) }
+try { a.TakeTo(b, Takes.All) } catch (ArgumentException e) { print("E " + e.Message) }
+try { a.TakeTo(a) } catch (ArgumentException e) { print("F " + e.Message) }
 print((b is from a) + " " + (a is from b) + " " + (a is from global))
 // ... nor an array of what it owns
 var arr = [new C(6)]
 var inner = arr[0]
-try { arr.TakeTo(inner) } catch (ArgumentException e) { print("G " + e.message) }
+try { arr.TakeTo(inner) } catch (ArgumentException e) { print("G " + e.Message) }
 print(inner.v)
 // `take` into a holder that the value owns
-try { b.child = take a } catch (ArgumentException e) { print("H " + e.message) }
+try { b.child = take a } catch (ArgumentException e) { print("H " + e.Message) }
 print((b.child == undefined) + " " + (b is from a))
 // a mode that is no Takes value - nothing moves
 any mode = 7
 var c = new C(7)
-try { c.TakeTo(a, mode) } catch (ArgumentException e) { print("I " + e.message) }
+try { c.TakeTo(a, mode) } catch (ArgumentException e) { print("I " + e.Message) }
 print(c is from a)
 any text = "all"
-try { print(try c.TakeLocal(text)) } catch (ArgumentException e) { print("J " + e.message) }
+try { print(try c.TakeLocal(text)) } catch (ArgumentException e) { print("J " + e.Message) }
 //# name: Besitz: Verstoesse gegen die Besitzregeln (TakeUpwards ganz oben, Zyklus bei TakeTo und take, Modus ohne Takes) sind fangbare ArgumentExceptions

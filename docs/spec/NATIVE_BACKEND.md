@@ -598,7 +598,8 @@ einzigen Maschine, keine Garantie.
 ### Klassen-Deskriptoren statt `switch` in den Hooks der Runtime (ROADMAP 9, A0)
 
 Was die Runtime über eine Klasse wissen muss - ihr Name (`className`), die Destruktoren ihrer Kette (`runDestructors`), `ToString()` (`userToString`), das Feld
-`message` einer Ausnahme, die nichts fängt (`excMessageIndex`), das ganzzahlige Feld `ticks` eines TimeSpan (`timeObjTicks`) und welche `catch`-Typen ein Objekt ist
+der Nachricht einer Ausnahme, die nichts fängt (`excMessageIndex`: das geschützte (protected) Feld `message` hinter der Property `Message` von Exception; eine eigene Klasse
+Exception des Programms darf sie auch in einer Auto-Property oder einem Feld `Message` halten), das ganzzahlige Feld `ticks` eines TimeSpan (`timeObjTicks`) und welche `catch`-Typen ein Objekt ist
 (`excMatches`) -, steht in einer Tabelle `FireClassDesc kClassDescs[]` (eine Zeile je Klassen-Id, `fire_init` setzt `g_classDescs`), nicht mehr in je einer generierten
 Funktion mit einem `switch` über die Klassen-Ids. Die Funktionen sind jetzt Teil der Runtime (`fire_rt.h`, am Ende). Der `catch`-Typ `Exception` hat immer die Id 0
 (`FIRE_EXC_ANY`), jede Klasse listet die Ids der übrigen `catch`-Typen, die sie ist. Das ist die Voraussetzung dafür, dass Module ihre Klassen selbst beschreiben

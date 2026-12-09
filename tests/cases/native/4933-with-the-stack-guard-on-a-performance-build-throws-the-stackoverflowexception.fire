@@ -7,7 +7,7 @@ for (int round = 0; round < 2; round++) {
     try {
         print(R.Deep(0))
     } catch (StackOverflowException e) {
-        print("round " + round + ": " + e.message)
+        print("round " + round + ": " + e.Message)
     }
 }
 print("end")

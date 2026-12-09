@@ -879,7 +879,7 @@ namespace SparkApp {
                     p.page = page
                     UI.Element shown = undefined
                     try { shown = page.View(new ExtensionSettings(this.bench.settings, x.Name)) } catch (Exception e) {
-                        this.bench.Failed(x.Name, title, e.message)
+                        this.bench.Failed(x.Name, title, e.Message)
                     }
                     if (shown != undefined) { view.Add(shown) }
                 }
@@ -927,7 +927,7 @@ namespace SparkApp {
                 if (p.page == undefined) { continue }
                 var ok = false
                 try { ok = p.page.Apply(new ExtensionSettings(this.bench.settings, p.extension)) } catch (Exception e) {
-                    this.bench.Failed(p.extension, p.title, e.message)
+                    this.bench.Failed(p.extension, p.title, e.Message)
                     ok = true
                 }
                 if (!ok) {
@@ -1396,7 +1396,7 @@ namespace SparkApp {
                 var r = Setup.Tools.Install(this.plan)
                 this.gitState.Text = I18n.Format("spark", "first.installed", "code", r.ExitCode)
             } catch (Exception e) {
-                this.gitState.Text = I18n.Format("spark", "first.installFailed", "reason", e.message)
+                this.gitState.Text = I18n.Format("spark", "first.installFailed", "reason", e.Message)
             }
         }
 
@@ -1426,7 +1426,7 @@ namespace SparkApp {
                 var dir = IO.Path.GetDirectoryName(file)
                 if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
                 IO.File.WriteAllText(file, t.Text)
-            } catch (Exception e) { return e.message }
+            } catch (Exception e) { return e.Message }
             return ""
         }
 

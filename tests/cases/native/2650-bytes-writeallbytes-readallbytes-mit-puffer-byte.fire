@@ -14,14 +14,14 @@ var back = IO.File.ReadAllBytes(p)
 print(back.length + " " + back[0] + " " + back[3])
 IO.File.AppendAllBytes(p, [])
 print(IO.File.Size(p))
-try { IO.File.WriteAllBytes(p, [1, 256]) } catch (ArgumentException e) { print("A: " + e.message) }
-try { IO.File.WriteAllBytes(p, [1, -1]) } catch (ArgumentException e) { print("A: " + e.message) }
-try { IO.File.WriteAllBytes(p, [1, undefined]) } catch (ArgumentException e) { print("A: " + e.message) }
-try { IO.File.WriteAllBytes(p, [1, 2.5]) } catch (ArgumentException e) { print("A: " + e.message) }
-try { IO.File.WriteAllBytes(p, "abc") } catch (ArgumentException e) { print("A: " + e.message) }
+try { IO.File.WriteAllBytes(p, [1, 256]) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { IO.File.WriteAllBytes(p, [1, -1]) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { IO.File.WriteAllBytes(p, [1, undefined]) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { IO.File.WriteAllBytes(p, [1, 2.5]) } catch (ArgumentException e) { print("A: " + e.Message) }
+try { IO.File.WriteAllBytes(p, "abc") } catch (ArgumentException e) { print("A: " + e.Message) }
 var m = new IO.MemoryStream([1, 2, 3])
 print(m.Length)
-try { m.Read([0, 0], 0, 2) } catch (ArgumentException e) { print("A: " + e.message) }
+try { m.Read([0, 0], 0, 2) } catch (ArgumentException e) { print("A: " + e.Message) }
 var into = new byte[3]
 print(m.Read(into, 0, 3) + " " + into[2])
 print(IO.Utf8.GetString([72, 105]))

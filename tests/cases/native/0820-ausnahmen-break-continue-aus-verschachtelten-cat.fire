@@ -1,4 +1,4 @@
-class A : Exception { public string message; construct(string m) { this.message = m } }
+class A : Exception { construct(string m) { this.Message = m } }
 class B : Exception { construct() { } }
 var items = [1, 2, 3, 4, 5, 6]
 // break/continue from catch and try bodies inside a foreach
@@ -9,7 +9,7 @@ foreach (v in items) {
         if (v == 5) { throw new B() }
         print("v" + v)
     } catch (A a) {
-        print("A " + a.message)
+        print("A " + a.Message)
         continue
     } catch (B b) {
         print("B stops")

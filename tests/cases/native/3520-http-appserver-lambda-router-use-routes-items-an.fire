@@ -1,6 +1,6 @@
 #import "http"
 #import "time"
-class Boom : Exception { construct(string m) { this.message = m } }
+class Boom : Exception { construct(string m) { this.Message = m } }
 var server = new Http.AppServer("127.0.0.1", 0)
 server.Use(func (Http.Context ctx, Http.Next next) => {
     ctx.SetItem("user", "anna")

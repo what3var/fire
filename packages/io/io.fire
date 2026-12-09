@@ -2,7 +2,6 @@ namespace IO {
     enum SeekOrigin { Begin, Current, End }
 
     class IOException : Exception {
-        public string message
         public defined int code
 
         construct(string message, defined int code = 9) {

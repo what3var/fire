@@ -44,13 +44,13 @@ b.Close()
 print(IO.File.Size(IO.Path.Combine(dir, "aus/bin/data.bin")) + " " + IO.Directory.Exists(IO.Path.Combine(dir, "aus/leer")))
 var bytes = IO.File.ReadAllBytes(zipPath)
 bytes[bytes.length - 22] = 0   // the signature of the end record
-try { Zip.Archive.FromBytes(bytes).GetEntry("a.txt") } catch (IO.IOException e) { print("kaputt: " + e.message) }
+try { Zip.Archive.FromBytes(bytes).GetEntry("a.txt") } catch (IO.IOException e) { print("kaputt: " + e.Message) }
 var evil = new IO.MemoryStream()
 var x = Zip.Archive.Write(evil, true)
 x.Add("../raus.txt", "boese")
 x.Close()
-try { Zip.Archive.FromBytes(evil.ToBuffer()).ExtractTo(IO.Path.Combine(dir, "evil")) } catch (Zip.ZipException e) { print(e.message) }
-try { Compression.GZip.Decompress(IO.Utf8.GetBytes("kein gzip")) } catch (Compression.InvalidDataException e) { print(e.message) }
+try { Zip.Archive.FromBytes(evil.ToBuffer()).ExtractTo(IO.Path.Combine(dir, "evil")) } catch (Zip.ZipException e) { print(e.Message) }
+try { Compression.GZip.Decompress(IO.Utf8.GetBytes("kein gzip")) } catch (Compression.InvalidDataException e) { print(e.Message) }
 IO.Directory.Delete(dir, true)
 print("end")
 //# name: Compression: Deflate/zlib/gzip in einem Rutsch und als Streams, Zip schreiben/lesen/entpacken, kaputte Daten, Zip-Slip

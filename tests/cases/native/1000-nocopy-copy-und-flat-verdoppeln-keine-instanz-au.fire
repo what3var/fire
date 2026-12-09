@@ -9,22 +9,22 @@ class Plain { public int v }
 class Eat { public static int Id(Res x) { return x.id } }
 class Keeper { public Res kept }
 var r = new Res(1)
-try { var c = copy r } catch (ArgumentException e) { print("copy: " + e.message) }
-try { var f = flat r } catch (ArgumentException e) { print("flat: " + e.message) }
+try { var c = copy r } catch (ArgumentException e) { print("copy: " + e.Message) }
+try { var f = flat r } catch (ArgumentException e) { print("flat: " + e.Message) }
 var s = new SubRes(2)
-try { var c = copy s } catch (ArgumentException e) { print("sub: " + e.message) }
+try { var c = copy s } catch (ArgumentException e) { print("sub: " + e.Message) }
 var h = new Holder("h")
 var hf = flat h
 print("flat holder shares: " + (hf.res == h.res))
-try { var hc = copy h } catch (ArgumentException e) { print("deep: " + e.message) }
+try { var hc = copy h } catch (ArgumentException e) { print("deep: " + e.Message) }
 var arr = [new Plain(), r]
 var af = flat arr
 print("flat array shares: " + (af[1] == r))
-try { var ac = copy arr } catch (ArgumentException e) { print("array: " + e.message) }
-try { print(Eat.Id(copy r)) } catch (ArgumentException e) { print("arg: " + e.message) }
-try { print(Eat.Id(flat s)) } catch (ArgumentException e) { print("flat arg: " + e.message) }
+try { var ac = copy arr } catch (ArgumentException e) { print("array: " + e.Message) }
+try { print(Eat.Id(copy r)) } catch (ArgumentException e) { print("arg: " + e.Message) }
+try { print(Eat.Id(flat s)) } catch (ArgumentException e) { print("flat arg: " + e.Message) }
 var k = new Keeper()
-try { k.kept = copy r } catch (ArgumentException e) { print("field: " + e.message) }
+try { k.kept = copy r } catch (ArgumentException e) { print("field: " + e.Message) }
 print(k.kept == undefined)
 var p = new Plain()
 p.v = 5

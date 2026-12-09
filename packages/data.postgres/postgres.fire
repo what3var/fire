@@ -449,7 +449,7 @@ namespace Data {
                 tcp.ReadTimeout = this.timeout
                 this.tcp = take tcp
             } catch (Net.NetException e) {
-                throw new Data.ConnectionException("data.postgres: cannot connect to " + host + ":" + port + " (" + e.message + ").", 8001)
+                throw new Data.ConnectionException("data.postgres: cannot connect to " + host + ":" + port + " (" + e.Message + ").", 8001)
             }
             this.closed = false
             try {
@@ -611,7 +611,7 @@ namespace Data {
                         this.tls = take stream
                     } catch (Net.NetException e) {
                         this.closed = true
-                        throw new Data.ConnectionException("data.postgres: the TLS handshake with " + host + " failed (" + e.message + ").", 8001)
+                        throw new Data.ConnectionException("data.postgres: the TLS handshake with " + host + " failed (" + e.Message + ").", 8001)
                     }
                     this.secure = true
                 } else if (tlsMode == "require" || tlsMode == "verify") {

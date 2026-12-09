@@ -16,7 +16,7 @@ class Locked { private construct() { } public static Locked Make() { return new 
 class Guarded2 { protected construct() { } }
 class Sub2 : Guarded2 { }
 any b = new Base()
-try { print(b.secret) } catch (AccessDeniedException e) { print(e.message) }
-try { b.Hidden() } catch (AccessDeniedException e) { print(e.message) }
+try { print(b.secret) } catch (AccessDeniedException e) { print(e.Message) }
+try { b.Hidden() } catch (AccessDeniedException e) { print(e.Message) }
 //# modes: Release
 //# name: types 145: class Base {

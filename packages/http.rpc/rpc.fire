@@ -44,9 +44,9 @@ namespace Http {
                 }
                 return Http.RpcCall.Fail(404, "'" + memberName + "' cannot be called.", "")
             } catch (JsonException e) {
-                return Http.RpcCall.Fail(400, e.message, "JsonException")
+                return Http.RpcCall.Fail(400, e.Message, "JsonException")
             } catch (e) {
-                return Http.RpcCall.Fail(500, e.message, Type.Of(e).Name)
+                return Http.RpcCall.Fail(500, e.Message, Type.Of(e).Name)
             }
         }
 

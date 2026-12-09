@@ -15,7 +15,7 @@
         var n = notes.Receive()
         var c = copy n
         back.Send("got " + n.Describe() + " " + (n == c))
-        try { var mine = take n } catch (AccessDeniedException e) { back.Send("take: " + e.message) }
+        try { var mine = take n } catch (AccessDeniedException e) { back.Send("take: " + e.Message) }
         go.Receive()
         try { back.Send("after " + n.text) } catch (DestroyedException e) { back.Send("dead after its owner") }
         back.Send("copy " + c.Describe())

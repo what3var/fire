@@ -62,8 +62,8 @@ foreach (url in ["sqlite::memory:", "memory:"]) {
     print(q.ToSql())
     print("with toys " + q.First().name)
     print("adults " + db.From<Adult>().Count() + " " + db.From<Adult>().First().name)
-    try { db.Execute("insert into users(name, age) values ('Neg', -1)") } catch (Data.ConstraintException e) { print("check " + e.message) }
-    try { db.Execute("insert into profiles(userId, bio) values (99, ?)", ["x".PadRight(120, 'y')]) } catch (Data.ConstraintException e) { print("table check " + e.message) }
+    try { db.Execute("insert into users(name, age) values ('Neg', -1)") } catch (Data.ConstraintException e) { print("check " + e.Message) }
+    try { db.Execute("insert into profiles(userId, bio) values (99, ?)", ["x".PadRight(120, 'y')]) } catch (Data.ConstraintException e) { print("table check " + e.Message) }
     db.Close()
 }
 //# note: One-to-one ([HasOne] and [BelongsTo] on a unique foreign key: Include, the session, a condition over it), a view ([View] - Ensure makes it, queries

@@ -6,7 +6,6 @@
 namespace Usb {
     // The codes of UsbException.code (the same numbers as in the bridge).
     class UsbException : Exception {
-        public string message
         defined int code
 
         construct(string message, defined int code = 7) {

@@ -598,7 +598,7 @@ namespace Circuits {
                         try {
                             st.RecordFrom(a.device, a.amplitude)
                             a.stream = take st
-                        } catch (Exception e) { a.deviceError = e.message }
+                        } catch (Exception e) { a.deviceError = e.Message }
                     }
                     if (a.stream != undefined) { s.AddFeed(a.stream.handle, a.index) }
                 } else if (p is of Circuits.AudioOutput) {
@@ -609,7 +609,7 @@ namespace Circuits {
                         try {
                             st.PlayTo(o.device, o.fullScale)
                             o.stream = take st
-                        } catch (Exception e) { o.deviceError = e.message }
+                        } catch (Exception e) { o.deviceError = e.Message }
                     }
                     if (o.stream != undefined) { s.AddTap(o.stream.handle, o.A.Root().node, o.B.Root().node) }
                 }

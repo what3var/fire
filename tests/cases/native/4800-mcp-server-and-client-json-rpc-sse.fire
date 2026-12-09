@@ -22,7 +22,7 @@ var r = client.CallTool("fail")
 print("fail " + r.IsError + " " + r.Text)
 var b = client.CallTool("boom")
 print("boom " + b.IsError + " " + b.Text)
-try { client.CallTool("nope") } catch (Mcp.McpException e) { print("nope " + e.code + " " + e.message) }
+try { client.CallTool("nope") } catch (Mcp.McpException e) { print("nope " + e.code + " " + e.Message) }
 foreach (x in client.Resources()) { Mcp.Resource res = x; print("res " + res.Uri + " " + res.Name + " " + res.MimeType) }
 print("read " + client.ReadResource("file:///notes.txt"))
 try { client.ReadResource("file:///x") } catch (Mcp.McpException e) { print("noread " + e.code) }

@@ -12,7 +12,7 @@ IO.File.Copy("C:\\FIRE\\SUB\\HELLO.TXT", "C:\\FIRE\\COPY.TXT")
 print(IO.File.Size("c:\\fire\\copy.txt"))
 IO.Directory.SetCurrentDirectory("C:\\FIRE")
 print(IO.Directory.GetCurrentDirectory())
-try { IO.File.ReadAllText("C:\\NOPE\\X.TXT") } catch (e) { print("error: " + e.message) }
+try { IO.File.ReadAllText("C:\\NOPE\\X.TXT") } catch (e) { print("error: " + e.Message) }
 IO.Directory.SetCurrentDirectory("C:\\")
 IO.Directory.Delete("C:\\FIRE", true)
 print(IO.Directory.Exists("C:\\FIRE"))

@@ -9,12 +9,12 @@ delete d
 print(d is of class)
 print(d is of int)
 print(d is of string)
-try { print(d is of Dog) } catch (DestroyedException e) { print("isof: " + e.message) }
-try { print(d is of Animal) } catch (DestroyedException e) { print("base: " + e.message) }
-try { print(d is of IAnimal) } catch (DestroyedException e) { print("iface: " + e.message) }
-try { print(d is of Color) } catch (DestroyedException e) { print("enum: " + e.message) }
-try { var x = d!Animal; print("cast ok") } catch (DestroyedException e) { print("cast: " + e.message) }
-try { var x = d!IAnimal; print("cast ok") } catch (DestroyedException e) { print("cast iface: " + e.message) }
+try { print(d is of Dog) } catch (DestroyedException e) { print("isof: " + e.Message) }
+try { print(d is of Animal) } catch (DestroyedException e) { print("base: " + e.Message) }
+try { print(d is of IAnimal) } catch (DestroyedException e) { print("iface: " + e.Message) }
+try { print(d is of Color) } catch (DestroyedException e) { print("enum: " + e.Message) }
+try { var x = d!Animal; print("cast ok") } catch (DestroyedException e) { print("cast: " + e.Message) }
+try { var x = d!IAnimal; print("cast ok") } catch (DestroyedException e) { print("cast iface: " + e.Message) }
 any a = d
 if (a is of class) { print("still class") }
 var u = undefined
@@ -22,7 +22,7 @@ print(u is of Dog)
 print(u is of IAnimal)
 var ex = new ArgumentException("boom")
 delete ex
-try { throw ex } catch (ArgumentException e) { print("wrong") } catch (DestroyedException e) { print("throw: " + e.message) }
+try { throw ex } catch (ArgumentException e) { print("wrong") } catch (DestroyedException e) { print("throw: " + e.Message) }
 var b = new Box()
 b.item = new Dog()
 var inner = b.item
@@ -31,8 +31,8 @@ var c = copy b
 print(c.item == inner)
 var fb = flat b
 print(fb.item == inner)
-try { var z = copy inner } catch (DestroyedException e) { print("copy dead: " + e.message) }
-try { var z = flat inner } catch (DestroyedException e) { print("flat dead: " + e.message) }
+try { var z = copy inner } catch (DestroyedException e) { print("copy dead: " + e.Message) }
+try { var z = flat inner } catch (DestroyedException e) { print("flat dead: " + e.Message) }
 var owner = new Box()
 owner.item = new Dog()
 var child = owner.item

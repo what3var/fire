@@ -2,7 +2,6 @@
 // program in real mode cannot address itself. Only under DOS with an XMS driver (HIMEM.SYS; DOSBox has one); elsewhere an XmsException.
 
 class XmsException : Exception {
-    public string message
     defined int code
     construct(string message, defined int code = 0) {
         this.message = message

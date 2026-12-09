@@ -20,10 +20,10 @@ class Setup {
     public static undefined One() { Setup.holder.B((int x) => print("direct " + x)) }
 }
 Setup.Two()
-try { Setup.holder.h(1) } catch (e) { print("A(f) -> B(f): " + e.message) }
+try { Setup.holder.h(1) } catch (e) { print("A(f) -> B(f): " + e.Message) }
 Setup.TwoTake()
-try { Setup.holder.h(2) } catch (e) { print("A(f) -> B(take f): " + e.message) }
+try { Setup.holder.h(2) } catch (e) { print("A(f) -> B(take f): " + e.Message) }
 Setup.TwoTry()
-try { Setup.holder.h(3) } catch (e) { print("A(f) -> B(try take f): " + e.message) }
+try { Setup.holder.h(3) } catch (e) { print("A(f) -> B(try take f): " + e.Message) }
 Setup.One()
-try { Setup.holder.h(4) } catch (e) { print("B(f): " + e.message) }
+try { Setup.holder.h(4) } catch (e) { print("B(f): " + e.Message) }

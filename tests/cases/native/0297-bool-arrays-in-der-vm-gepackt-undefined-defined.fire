@@ -12,14 +12,14 @@ a[1] = true
 a[2] = false
 print(T.All(a))
 any wrong = 5
-try { a[3] = wrong } catch (ArgumentException e) { print(e.message) }
+try { a[3] = wrong } catch (ArgumentException e) { print(e.Message) }
 a[1] = undefined
 print(a[1] == undefined)
 defined bool d[] = new bool[3]
 d[1] = true
 print(T.All(d))
 any nothing = undefined
-try { d[2] = nothing } catch (ArgumentException e) { print(e.message) }
+try { d[2] = nothing } catch (ArgumentException e) { print(e.Message) }
 bool lit[] = [true, false, true]
 lit[0] = !lit[0]
 print(T.All(lit) + (lit[1] || lit[2]) + " " + (lit[0] && lit[2]))
@@ -33,7 +33,7 @@ var c = copy lit
 c[0] = true
 print(lit[0] + " " + c[0] + " " + c.length)
 any text = "no"
-try { c[1] = text } catch (ArgumentException e) { print(e.message) }
+try { c[1] = text } catch (ArgumentException e) { print(e.Message) }
 var b = new Box()
 b.flags[2] = true
 var b2 = copy b

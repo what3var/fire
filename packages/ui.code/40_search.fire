@@ -50,7 +50,7 @@ namespace UI.Code {
                     this.regex = take re
                     if (previous != undefined) { delete previous }
                 } catch (RegexException e) {
-                    this.Error = e.message
+                    this.Error = e.Message
                     return
                 }
                 var text = buffer.Text()

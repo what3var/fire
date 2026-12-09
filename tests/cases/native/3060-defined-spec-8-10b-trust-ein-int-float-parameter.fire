@@ -9,7 +9,7 @@ class K {
 }
 print(K.G(5) + " " + K.H(1.5) + " " + new K().P())
 any a = "s"
-try { print(K.T(trust a)) } catch (ArgumentException e) { print(e.message) }
+try { print(K.T(trust a)) } catch (ArgumentException e) { print(e.Message) }
 int total = 0
 for (int i = 0; i < 1000; i++) { total = total + K.G(i) }
 print(total)

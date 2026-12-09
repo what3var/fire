@@ -57,10 +57,10 @@ fire taking port {
     lines.Add("chunked " + c.Length + " " + c.trailers.Count)
     // too large: the announced length
     client.maxBodyBytes = 1000
-    try { client.Get(root + "/big") } catch (Http.HttpException e) { lines.Add("get " + e.code + " " + e.length + " " + e.message) }
+    try { client.Get(root + "/big") } catch (Http.HttpException e) { lines.Add("get " + e.code + " " + e.length + " " + e.Message) }
     try { client.Send("GET", root + "/big") } catch (Http.HttpException e) { lines.Add("send " + e.code + " " + e.length) }
     var big = client.Send("GET", root + "/chunked")
-    try { big.SaveTo(file) } catch (Http.HttpException e) { lines.Add("chunked " + e.code + " " + e.length + " " + e.message + " " + IO.File.Exists(file)) }
+    try { big.SaveTo(file) } catch (Http.HttpException e) { lines.Add("chunked " + e.code + " " + e.length + " " + e.Message + " " + IO.File.Exists(file)) }
     sync global {
         log = "|".Join(lines)
         done = true

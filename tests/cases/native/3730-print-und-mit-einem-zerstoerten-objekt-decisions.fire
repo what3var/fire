@@ -7,7 +7,7 @@ class Q {
 }
 var q = new Q()
 q.Keep(new P(1))
-try { print(q.loose[0]) } catch (Exception e) { print("E0 " + e.message) }
-try { print(q.kept[0]) } catch (Exception e) { print("E1 " + e.message) }
-try { print("" + q.kept[0]) } catch (Exception e) { print("E2 " + e.message) }
+try { print(q.loose[0]) } catch (Exception e) { print("E0 " + e.Message) }
+try { print(q.kept[0]) } catch (Exception e) { print("E1 " + e.Message) }
+try { print("" + q.kept[0]) } catch (Exception e) { print("E2 " + e.Message) }
 //# name: print, + und $"..." mit einem zerstoerten Objekt (DECISIONS D9): die DestroyedException, mit und ohne ToString()

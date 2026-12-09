@@ -115,7 +115,7 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     fcBufStr(&sb, "class __Tests {\n");
     fcBufStr(&sb, "    public static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
     fcBufStr(&sb, "    public static string Describe(any e) {\n");
-    fcBufStr(&sb, "        if (e is of Exception) { if (e.message == undefined) { return \"\" } return \"\" + e.message }\n");
+    fcBufStr(&sb, "        if (e is of Exception) { if (e.Message == undefined) { return \"\" } return \"\" + e.Message }\n");
     fcBufStr(&sb, "        return \"\" + e\n");
     fcBufStr(&sb, "    }\n");
     /* (the stack trace behind the message, docs/spec/STACKTRACE.md) */

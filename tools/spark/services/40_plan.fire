@@ -437,7 +437,7 @@ namespace Spark.Services {
                 this.lastError = ""
                 return plan
             } catch (Exception e) {
-                this.lastError = "forge plan wrote no plan: " + e.message
+                this.lastError = "forge plan wrote no plan: " + e.Message
                 return undefined
             }
         }

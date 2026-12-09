@@ -51,7 +51,7 @@ v4.B.Connect(c4.Ground)
 sq.B.Connect(c4.Ground)
 c4.Step()
 print("square-law " + H.R(sq.CurrentRaw() * 1000) + " mA")
-try { new Circuits.Formula("Is*(exp(V/(n*Vt)-1", "Is=1e-14 n=1") } catch (ArgumentException e) { print(e.message) }
-try { new Circuits.Formula("foo(V)") } catch (ArgumentException e) { print(e.message) }
-try { new Circuits.Formula("V/R2", "R=1k") } catch (ArgumentException e) { print(e.message) }
+try { new Circuits.Formula("Is*(exp(V/(n*Vt)-1", "Is=1e-14 n=1") } catch (ArgumentException e) { print(e.Message) }
+try { new Circuits.Formula("foo(V)") } catch (ArgumentException e) { print(e.Message) }
+try { new Circuits.Formula("V/R2", "R=1k") } catch (ArgumentException e) { print(e.Message) }
 //# name: Circuits: Formel-Bauteile (Diode als Formel, Widerstand, Set, VCCS mit drei Anschluessen, Formel-Modelle, Fehlertexte)

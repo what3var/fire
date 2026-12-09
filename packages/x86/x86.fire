@@ -3,7 +3,6 @@
 // (the processor is in the mode of its operating system).
 
 class X86Exception : Exception {
-    public string message
     construct(string message) { this.message = message }
 }
 

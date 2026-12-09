@@ -23,7 +23,7 @@ print(Reflect.Get(p, "b") + " " + Reflect.Get(p, "y") + " " + Reflect.Get(p, "li
 Reflect.Set(p, "b", 77)
 Reflect.Set(p, "x", 6)
 Reflect.Set(p, "lit", false)
-try { Reflect.Set(p, "a", "no") } catch (Exception e) { print("E " + e.message) }
+try { Reflect.Set(p, "a", "no") } catch (Exception e) { print("E " + e.Message) }
 print(p.a + " " + p.b + " " + p.x + " " + p.lit + " " + p.y)
 var o = Json.Parse("{\"k\": 1, \"m\": [1, 2], \"s\": \"t\"}")
 print(o.Count + " " + o.Get("k") + " " + Json.Serialize(o))

@@ -10,16 +10,16 @@ class M {
 var m = new M()
 int u
 any text = "x"
-try { print(M.Twice(u)) } catch (ArgumentException e) { print(e.message) }
-try { print(M.Twice(trust u)) } catch (ArgumentException e) { print(e.message) }
-try { print(M.Twice(text)) } catch (ArgumentException e) { print(e.message) }
-try { print(M.Fail(5)) } catch (ArgumentException e) { print("caught " + e.message) }
+try { print(M.Twice(u)) } catch (ArgumentException e) { print(e.Message) }
+try { print(M.Twice(trust u)) } catch (ArgumentException e) { print(e.Message) }
+try { print(M.Twice(text)) } catch (ArgumentException e) { print(e.Message) }
+try { print(M.Fail(5)) } catch (ArgumentException e) { print("caught " + e.Message) }
 print(M.Fail(2) + " " + M.NoReturn(4))
-try { print(M.NoReturn(-1)) } catch (ArgumentException e) { print(e.message) }
-try { print(M.Store(1, u)) } catch (ArgumentException e) { print(e.message) }
-try { m.count = u } catch (ArgumentException e) { print(e.message) }
-try { m.Count = u } catch (ArgumentException e) { print(e.message) }
-try { print(M.Twice(m.plain)) } catch (ArgumentException e) { print(e.message) }
+try { print(M.NoReturn(-1)) } catch (ArgumentException e) { print(e.Message) }
+try { print(M.Store(1, u)) } catch (ArgumentException e) { print(e.Message) }
+try { m.count = u } catch (ArgumentException e) { print(e.Message) }
+try { m.Count = u } catch (ArgumentException e) { print(e.Message) }
+try { print(M.Twice(m.plain)) } catch (ArgumentException e) { print(e.Message) }
 m.Count = 21
 print(M.Twice(m.Count) + " " + m.count)
 //# name: defined (SPEC 8.10b): undefined, ein falscher Typ und Exceptions - an der Aufrufstelle, im Rumpf, bei Rueckgabe, Feld und Property wie in der VM

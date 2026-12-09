@@ -7643,8 +7643,10 @@ static FcStmt* ParseGlobalHandlerDecl(FcParser* p) {
     Expect(p, TT_Identifier, "Expected 'threads' or 'terminate' after 'catch'");
     Expect(p, TT_LParen, "Expected '(' after 'catch threads'");
     if (!Check(p, TT_RParen)) {
-        const char* typeName = Expect(p, TT_Identifier, "Expected a type name in 'catch threads(...)'")->lexeme;
-        if (Check(p, TT_RParen)) varName = typeName;   /* (`catch threads(e)`: untyped, catches every exception - `e` is an Exception, SPEC 7.3) */
+        /* (the type as in `catch (T e)`: a name, also qualified - `Net.TimeoutException e` (no type arguments, as there); without a type, `catch threads(e)`
+         * is untyped and catches every exception - `e` is an Exception, SPEC 7.3) */
+        const char* typeName = ParseDottedName(p, "a type name in 'catch threads(...)'");
+        if (Check(p, TT_RParen) && strchr(typeName, '.') == NULL) varName = typeName;
         else {
             typeRef = newTypeRef(p, typeName, FC_NULL_INT, 0);
             typeRef->namespaces = CurrentNamespaces(p);
@@ -10755,9 +10757,6 @@ static void ValidateImplementsInterface(FcResolver* r, FcClassDecl* cd, FcInterf
             }
             wanted = p->hasGet && p->hasSet ? "get; set;" : p->hasGet ? "get;" : "set;";
             if (own == NULL) {
-                /* (the one field that implements an interface property: `message` of IException is the field of Exception - SPEC 7.1; a class that
-                 * implements IException derives from Exception, TC039) */
-                if (streq0(iface->name, "IException") && streq0(p->name, "message") && FieldInClassChain(r, cd, p->name)) continue;
                 if (FieldInClassChain(r, cd, p->name))
                     RERR(cd->h.line, "'%s' of class '%s' is a field - interface '%s' wants a property '%s' with '%s'", p->name, cd->name, iface->name, p->name, wanted);
                 RERR(cd->h.line, "Class '%s' does not implement interface '%s' completely (missing property '%s' with '%s')", cd->name, iface->name, p->name, wanted);
@@ -13333,8 +13332,10 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_NumberTextCode "TC037"
 #define TC_MethodRefCode "TC038"
 #define TC_ThrowCode "TC039"
+#define TC_CatchCode "TC040"
 #define TC_ImplementationCode "TC041"
 #define TC_PatternVarCode "TC042"
+#define TC_ExceptionInterfaceCode "TC049"
 #define TC_ReadonlyWriteCode "E4052"
 
 static bool fcBufferMethodsHas(const char* name) {
@@ -17031,10 +17032,16 @@ static bool NeverAnException(FcTC* t, const FcST* type) {
         default: return true;
     }
 }
+/* the name a declaration writes: without its namespace (`class Fake`, `interface IReport` inside `namespace Shop { ... }`) */
+static const char* DeclaredName(FcTC* t, const char* name) {
+    const char* plain = PlainName(t, name);
+    const char* dot = strrchr(plain, '.');
+    return dot ? dot + 1 : plain;
+}
 /* the hint for an interface that is no IException */
 static const char* NoExceptionInterfaceHint(FcTC* t, const FcST* type, const char* otherwise) {
     if (type->kind != STK_Class || FullyKnown(t, type)) return "";
-    return TF(t, " - interface '%s' does not derive from IException: declare it 'interface %s : IException', or %s", S_(t, type), PlainName(t, type->cls), otherwise);
+    return TF(t, " - interface '%s' does not derive from IException: declare it 'interface %s : IException', or %s", S_(t, type), DeclaredName(t, type->cls), otherwise);
 }
 /* `throw x` (SPEC 7.2): only an Exception (a class derived from it, IException or an interface derived from it) can be thrown - a value whose static type
  * is known and is none (another class, another interface, a string, a number, an array, a lambda, `undefined`) is an error, in lax mode too (since
@@ -17052,7 +17059,7 @@ static const FcST* CatchVariableType(FcTC* t, FcTypeRef* typeRef, int line) {
     if (typeRef == NULL) return fcDictHas(t->classes, "Exception") ? stClassOf(TC_, "Exception", NULL) : ST_DYNAMIC;
     type = DeclaredOrDynamic(t, typeRef, 0, NULL);
     if (NeverAnException(t, type))
-        ReportError(t, TC_ThrowCode, TF(t, "A catch of '%s' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown%s",
+        ReportError(t, TC_CatchCode, TF(t, "A catch of '%s' never catches anything: only an Exception (a class derived from it, or an interface derived from IException) can be thrown%s",
             S_(t, type), NoExceptionInterfaceHint(t, type, "catch its exception class")), line);
     return type;
 }
@@ -17065,8 +17072,8 @@ static void CheckExceptionInterfaceImplementation(FcTC* t, FcClassDecl* decl) {
     for (k = 0; k < decl->baseRefs->count; k++) {
         const char* n = NameOf(t, (FcTypeRef*)decl->baseRefs->items[k]);
         if (!IsExceptionInterface(t, n)) continue;
-        ReportError(t, TC_ThrowCode, TF(t, "Class '%s' implements %s but does not derive from Exception - only an Exception can be thrown: derive it from Exception ('class %s : Exception, %s')",
-            PlainName(t, decl->name), streq0(n, "IException") ? "IException" : TF(t, "'%s' (an IException)", PlainName(t, n)), PlainName(t, decl->name), PlainName(t, n)), decl->h.line);
+        ReportError(t, TC_ExceptionInterfaceCode, TF(t, "Class '%s' implements %s but does not derive from Exception - only an Exception can be thrown: derive it from Exception ('class %s : Exception, %s')",
+            PlainName(t, decl->name), streq0(n, "IException") ? "IException" : TF(t, "'%s' (an IException)", PlainName(t, n)), DeclaredName(t, decl->name), PlainName(t, n)), decl->h.line);
         return;
     }
 }
@@ -34138,7 +34145,13 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
     }
     m = FG_FIND(cls->rc, "ToString", 0).proto;
     toString = m && m->paramCount == 0 ? ((FgFunc*)fcDictGet(g->funcByProto, m))->name : "NULL";
-    if ((g->usesExceptions || fgIsExceptionClass(cls->rc)) && (i = fgFieldIndexOf(g, cls->rc, "message")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); message = slot; }
+    /* (the slot of the message: the protected field `message` behind the property `Message` of Exception - SPEC 7.1 -; a program's own class
+     * Exception may hold it in an auto-property `Message` or a field `Message` instead - as vmDescribeClass) */
+    if ((g->usesExceptions || fgIsExceptionClass(cls->rc))
+        && ((i = fgFieldIndexOf(g, cls->rc, "message")) >= 0 || (i = fgFieldIndexOf(g, cls->rc, "_AutoMessage")) >= 0 || (i = fgFieldIndexOf(g, cls->rc, "Message")) >= 0)) {
+        FieldPlace(g, cls->rc, i, &slot, &half);
+        message = slot;
+    }
     if (g->needsTimeObj && (i = fgFieldIndexOf(g, cls->rc, "ticks")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); ticks = slot; }
     if (g->usesExceptions && excTypes) {
         FcList* ids = fcListNew(g->c);
@@ -55575,7 +55588,7 @@ static const char* const nbPchProbes[][2] = {
     { "hello", "print(\"Hello, World!\")\n" },
     /* (classes, a list, an exception: FIRE_EXCEPTIONS) */
     { "classes", "class Item {\n    public string Name\n    construct(string name) { this.Name = name }\n}\nvar items = new List<Item>()\nitems.Add(new Item(\"a\"))\n"
-        "try {\n    if (items.Count > 1) { throw new Exception(\"many\") }\n} catch (Exception e) { print(e.message) }\nforeach (i in items) { print(i.Name) }\n" },
+        "try {\n    if (items.Count > 1) { throw new Exception(\"many\") }\n} catch (Exception e) { print(e.Message) }\nforeach (i in items) { print(i.Name) }\n" },
 };
 static int nbPrepareHeadersMain(int argc, char** argv, const char* prelude, const char* storeRoot) {
     FcCtx ctx;
@@ -75097,7 +75110,7 @@ static const char* tdGenerate(FcCtx* c, FcList* program, int firstUserSource, Td
     fcBufStr(&sb, "class __Tests {\n");
     fcBufStr(&sb, "    public static undefined Say(string text) { print(\"" TD_MARKER "\" + text.Replace(\"\\r\", \"\").Replace(\"\\n\", \"\\\\n\")) }\n");
     fcBufStr(&sb, "    public static string Describe(any e) {\n");
-    fcBufStr(&sb, "        if (e is of Exception) { if (e.message == undefined) { return \"\" } return \"\" + e.message }\n");
+    fcBufStr(&sb, "        if (e is of Exception) { if (e.Message == undefined) { return \"\" } return \"\" + e.Message }\n");
     fcBufStr(&sb, "        return \"\" + e\n");
     fcBufStr(&sb, "    }\n");
     /* (the stack trace behind the message, docs/spec/STACKTRACE.md) */

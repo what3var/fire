@@ -345,7 +345,7 @@ namespace Spark.Services {
                         IO.File.WriteAllText(this.reportBase + ".command", "\n".Join(script) + "\n")
                         Process.Run("chmod", ["+x", this.reportBase + ".command"])
                     } catch (Exception e) {
-                        this.startError = e.message
+                        this.startError = e.Message
                         this.finished = true
                         return false
                     }
@@ -355,7 +355,7 @@ namespace Spark.Services {
             try {
                 this.child = Process.Start(file, args, options)
             } catch (ProcessException e) {
-                this.startError = e.message
+                this.startError = e.Message
                 this.finished = true
                 return false
             }

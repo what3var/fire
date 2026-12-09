@@ -5,7 +5,6 @@ namespace WiFi {
     enum State { Idle, Connecting, Connected }
 
     class WiFiException : Exception {
-        public string message
         public defined int code
 
         construct(string message, defined int code = 7) {

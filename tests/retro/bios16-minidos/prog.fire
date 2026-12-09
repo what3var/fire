@@ -11,7 +11,7 @@ print("dirs " + IO.Directory.GetDirectories("\\").Count)
 IO.Directory.SetCurrentDirectory("DATA")
 print("cwd " + IO.Directory.GetCurrentDirectory() + " " + IO.File.Exists("ZAHLEN.TXT"))
 IO.Directory.SetCurrentDirectory("..")
-try { IO.File.WriteAllText("x.txt", "a") } catch (e) { print("write: " + e.message) }
+try { IO.File.WriteAllText("x.txt", "a") } catch (e) { print("write: " + e.Message) }
 var v = Dos.Version()
 print("dos " + v[0] + "." + v[1])
 var seg = Dos.Alloc(100)

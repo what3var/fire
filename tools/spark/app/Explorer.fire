@@ -308,7 +308,7 @@ namespace SparkApp {
                     }
                 }
             } catch (Exception e) {
-                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
                 return
             }
             this.Refresh()
@@ -322,7 +322,7 @@ namespace SparkApp {
                 // (the documents of what was deleted here close - the question is for files another program deletes)
                 this.bench.CloseDeleted(path)
             } catch (Exception e) {
-                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
                 return
             }
             this.bench.Status(I18n.Format("spark", "status.deleted", "file", IO.Path.GetFileName(path)))
@@ -419,7 +419,7 @@ namespace SparkApp {
                     if (t.ReplaceInArray("projects", old, now) > 0) { SparkApp.Explorer.Save(plan.SolutionPath, t) }
                 }
             } catch (Exception e) {
-                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
             }
         }
 
@@ -437,7 +437,7 @@ namespace SparkApp {
                 if (!sln.SetMember("startup", Spark.Services.JsonWriter.Quote(name))) { throw new Exception(plan.SolutionPath) }
                 SparkApp.Explorer.Save(plan.SolutionPath, sln)
             } catch (Exception e) {
-                var why = I18n.Format("spark", "status.fileFailed", "reason", e.message)
+                var why = I18n.Format("spark", "status.fileFailed", "reason", e.Message)
                 this.bench.Status(why)
                 return why
             }
@@ -488,7 +488,7 @@ namespace SparkApp {
                 if (!node.AppendTo("references", one)) { throw new Exception(project) }
                 SparkApp.Explorer.Save(project, node)
             } catch (Exception e) {
-                return I18n.Format("spark", "status.fileFailed", "reason", e.message)
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
             }
             this.bench.Status(I18n.Format("spark", "explorer.referenceAdded", "name", IO.Path.GetFileNameWithoutExtension(target), "project", IO.Path.GetFileNameWithoutExtension(project)))
             this.Refresh()
@@ -558,7 +558,7 @@ namespace SparkApp {
                     }
                 }
             } catch (Exception e) {
-                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
                 return UI.DropEffect.None
             }
             this.Refresh()

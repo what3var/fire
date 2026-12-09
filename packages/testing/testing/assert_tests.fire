@@ -4,7 +4,7 @@
 class AssertTests {
     // the message of the Assertion that `action` throws ("" when it throws none)
     static string FailureOf(lambda action) {
-        try { action() } catch (Assertion e) { return e.message }
+        try { action() } catch (Assertion e) { return e.Message }
         return ""
     }
 
@@ -53,7 +53,7 @@ class AssertTests {
     undefined Throws() {
         var e = Testing.Assert.Throws(() => { throw new ArgumentException("bad") })
         Testing.Assert.IsTrue(e is of ArgumentException)
-        Testing.Assert.AreEqual("bad", e.message)
+        Testing.Assert.AreEqual("bad", e.Message)
         Testing.Assert.AreEqual("expected an exception", AssertTests.FailureOf(() => { Testing.Assert.Throws(() => { }) }))
         Testing.Assert.AreEqual("inner", AssertTests.FailureOf(() => { Testing.Assert.Throws(() => { Testing.Assert.Fail("inner") }) }))
         Testing.Assert.DoesNotThrow(() => { })

@@ -51,5 +51,5 @@ try {
     var badFb = new Framebuffer(0, 0)
     print("FEHLER: haette werfen sollen")
 } catch (HandleUnavailableException e) {
-    print("Erwarteter Fehler gefangen: " + e.message)
+    print("Erwarteter Fehler gefangen: " + e.Message)
 }

@@ -1,5 +1,4 @@
 class HandleUnavailableException : Exception {
-    public string message
 
     construct(string message) {
         this.message = message
@@ -23,7 +22,6 @@ enum BlitMode {
 
 // A graphics call with unsuitable data (e.g. a buffer of the wrong size, a palette index outside 0-255).
 class GraphicsException : Exception {
-    public string message
 
     construct(string message) {
         this.message = message

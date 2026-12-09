@@ -9,7 +9,6 @@ namespace Net {
     }
 
     class NetException : Exception {
-        public string message
         public Net.NetCodes code
 
         construct(string message, Net.NetCodes code = Net.NetCodes.Other) {

@@ -39,12 +39,12 @@ print(Type.Of(r).Name + " " + r.hole)
 print(Type.Of(r).Base.Name)
 print(Type.Of(r).IsSubclassOf(Type.Of(c)))
 print(Type.Named("Nope") == undefined)
-try { Reflect.Get(c, "zzz") } catch (e) { print(e.message) }
-try { Reflect.Set(c, "Area", 1.0) } catch (e) { print(e.message) }
-try { Reflect.Call(c, "Nope", []) } catch (e) { print(e.message) }
-try { Reflect.New("Circle", []) } catch (e) { print(e.message) }
-try { Reflect.Get(5, "x") } catch (e) { print(e.message) }
-try { print(Reflect.Get(c, "secret")) } catch (e) { print("private: " + e.message) }
+try { Reflect.Get(c, "zzz") } catch (e) { print(e.Message) }
+try { Reflect.Set(c, "Area", 1.0) } catch (e) { print(e.Message) }
+try { Reflect.Call(c, "Nope", []) } catch (e) { print(e.Message) }
+try { Reflect.New("Circle", []) } catch (e) { print(e.Message) }
+try { Reflect.Get(5, "x") } catch (e) { print(e.Message) }
+try { print(Reflect.Get(c, "secret")) } catch (e) { print("private: " + e.Message) }
 var cl = Type.Names()
 print(cl.length > 3)
 class W {
@@ -92,8 +92,8 @@ var h3 = Reflect.Probe(cfg, "volume", "changed", func (o, n) => print("reflect "
 cfg.volume = 10
 Reflect.SilenceHandle(h3)
 cfg.volume = 11
-try { Reflect.Probe(cfg, "nope", "changed", func () => 1) } catch (e) { print(e.message) }
-try { Reflect.Probe(cfg, "volume", "weird", func () => 1) } catch (e) { print(e.message) }
+try { Reflect.Probe(cfg, "nope", "changed", func () => 1) } catch (e) { print(e.Message) }
+try { Reflect.Probe(cfg, "volume", "weird", func () => 1) } catch (e) { print(e.Message) }
 var c2 = new Cfg()
 probe c2.volume changed { print("c2 " + value) }
 c2.volume = 4

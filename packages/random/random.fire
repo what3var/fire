@@ -1,7 +1,6 @@
 #import "time"
 
 class RandomException : Exception {
-    public string message
     construct(string message) { this.message = message }
 }
 

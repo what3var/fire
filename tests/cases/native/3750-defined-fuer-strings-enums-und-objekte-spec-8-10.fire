@@ -27,26 +27,26 @@ defined Color c
 print("[" + s + "] " + c)
 var o = new Owner(new Dog("Rex"))
 print("[" + o.title + "] " + o.fav + " " + o.pet.name + " " + o.shape.Area() + " " + o.Pet().name + " " + new Owner().pet.name)
-try { o.pet = none } catch (ArgumentException e) { print("E1 " + e.message) }
-try { o.title = none } catch (ArgumentException e) { print("E2 " + e.message) }
-try { o.pet = cat } catch (ArgumentException e) { print("E3 " + e.message) }
-try { Owner.Greet(none) } catch (ArgumentException e) { print("E4 " + e.message) }
-try { Owner.Name(none) } catch (ArgumentException e) { print("E5 " + e.message) }
-try { o.Bad() } catch (ArgumentException e) { print("E6 " + e.message) }
-try { s = none } catch (ArgumentException e) { print("E7 " + e.message) }
-try { defined Dog d = none } catch (ArgumentException e) { print("E8 " + e.message) }
-try { c = none } catch (ArgumentException e) { print("E9 " + e.message) }
-try { new Owner(none) } catch (ArgumentException e) { print("E10 " + e.message) }
-try { Reflect.Set(o, "pet", none) } catch (ArgumentException e) { print("E11 " + e.message) }
+try { o.pet = none } catch (ArgumentException e) { print("E1 " + e.Message) }
+try { o.title = none } catch (ArgumentException e) { print("E2 " + e.Message) }
+try { o.pet = cat } catch (ArgumentException e) { print("E3 " + e.Message) }
+try { Owner.Greet(none) } catch (ArgumentException e) { print("E4 " + e.Message) }
+try { Owner.Name(none) } catch (ArgumentException e) { print("E5 " + e.Message) }
+try { o.Bad() } catch (ArgumentException e) { print("E6 " + e.Message) }
+try { s = none } catch (ArgumentException e) { print("E7 " + e.Message) }
+try { defined Dog d = none } catch (ArgumentException e) { print("E8 " + e.Message) }
+try { c = none } catch (ArgumentException e) { print("E9 " + e.Message) }
+try { new Owner(none) } catch (ArgumentException e) { print("E10 " + e.Message) }
+try { Reflect.Set(o, "pet", none) } catch (ArgumentException e) { print("E11 " + e.Message) }
 defined Dog d2 = new Dog("Bello")
 print(Owner.Greet("Welt") + " " + Owner.Name(d2) + " " + s.length)
 string text = Json.Serialize(o)
 print(text)
 var back = Json.Deserialize<Owner>(text)
 print(back.pet.name + "[" + back.title + "]")
-try { var b2 = Json.Deserialize<Owner>("{\"title\":\"t\"}"); print("ohne pet: " + b2.pet) } catch (ArgumentException e) { print("J1 " + e.message) }
-try { var b3 = Json.Deserialize<Owner>("{\"pet\":null}"); print("pet null: " + b3.pet) } catch (ArgumentException e) { print("J2 " + e.message) }
-try { var b4 = Json.Deserialize<Owner>("{\"title\":null,\"pet\":{\"name\":\"a\"}}"); print("title null: [" + b4.title + "]") } catch (ArgumentException e) { print("J3 " + e.message) }
+try { var b2 = Json.Deserialize<Owner>("{\"title\":\"t\"}"); print("ohne pet: " + b2.pet) } catch (ArgumentException e) { print("J1 " + e.Message) }
+try { var b3 = Json.Deserialize<Owner>("{\"pet\":null}"); print("pet null: " + b3.pet) } catch (ArgumentException e) { print("J2 " + e.Message) }
+try { var b4 = Json.Deserialize<Owner>("{\"title\":null,\"pet\":{\"name\":\"a\"}}"); print("title null: [" + b4.title + "]") } catch (ArgumentException e) { print("J3 " + e.Message) }
 var p = Json.Deserialize<Pal>("{\"k\":1}")
 print(p.c + "[" + p.n + "]" + p.k)
 //# name: defined fuer strings, Enums und Objekte (SPEC 8.10b): ein string beginnt bei "", ein Enum beim ersten Wert, ein Objekt braucht seinen Wert (Feld: jeder Konstruktor setzt es); undefined ist eine ArgumentException an Feld, Parameter, Rueckgabe, Variable, Reflection und in JSON (fehlend oder null)

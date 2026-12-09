@@ -29,12 +29,12 @@
     c.items.Add(2)
     print(b.v + " " + b.label + " " + b.items.Count + " | " + c.v + " " + c.label + " " + c.items.Count + " " + c.part.n + " " + (c.part is from c) + " | " + f.v + " " + f.label + " " + (f.items == b.items))
     any ab = b
-    try { any z = ab with { .v = 1 } } catch (ArgumentException e) { print("word: " + e.message) }
+    try { any z = ab with { .v = 1 } } catch (ArgumentException e) { print("word: " + e.Message) }
     var h = new Holder()
-    try { var z = copy h with { .v = new Box() } } catch (ArgumentException e) { print("kind: " + e.message) }
+    try { var z = copy h with { .v = new Box() } } catch (ArgumentException e) { print("kind: " + e.Message) }
     print((h with { .v = "text" }).v)
     any ah = h
-    try { any z = ah with { .v = [1, 2] } } catch (ArgumentException e) { print("held: " + e.message) }
+    try { any z = ah with { .v = [1, 2] } } catch (ArgumentException e) { print("held: " + e.Message) }
     var nested = copy l2 with { .b = l2.a with { .y = 9 } }
     print(nested.b.y + " " + nested.a.y + " " + (nested.a == l2.a))
     try { ah.v = 2 } catch (AccessDeniedException e) { print("the original stays: " + h.v) }

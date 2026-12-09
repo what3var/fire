@@ -980,7 +980,7 @@ namespace Http {
                 report(new Http.PageError(page, path, circuit, session, phase, type, message))
             } catch (e) {
                 // (the handler itself threw: its home goes on - the error it was called for and its own, on standard error)
-                IO.Stdio.ErrorLine(Http.PageErrors.Line(page, path, circuit, phase, type, message) + " - and the OnError handler threw " + Type.Of(e).Name + ": " + e.message)
+                IO.Stdio.ErrorLine(Http.PageErrors.Line(page, path, circuit, phase, type, message) + " - and the OnError handler threw " + Type.Of(e).Name + ": " + e.Message)
             }
         }
 
@@ -1235,7 +1235,7 @@ namespace Http {
                     // was being made the request still waits: it gets the exception)
                     var phase = "event"
                     if (!started) { phase = "start" }
-                    directory.Failed(start.id, start.typeName, start.path, start.session, phase, Type.Of(e).Name, "" + e.message)
+                    directory.Failed(start.id, start.typeName, start.path, start.session, phase, Type.Of(e).Name, "" + e.Message)
                     if (!started) { back.Fail(e) }
                     else { Http.PageCircuit.End(c) }
                 }
@@ -1263,7 +1263,7 @@ namespace Http {
                 body = await c.Html()
             } catch (e) {
                 // (the first HTML could not be made - a binding, a template threw: the circuit ends, the request gets the exception)
-                d.Failed(id, typeName, request.path, session.Id, "html", Type.Of(e).Name, "" + e.message)
+                d.Failed(id, typeName, request.path, session.Id, "html", Type.Of(e).Name, "" + e.Message)
                 d.Remove(id)
                 throw e
             }

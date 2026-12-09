@@ -9,7 +9,7 @@ int a : mm = 2m
 print(a)
 a = 3cm
 print(a)
-try { a = 2kg } catch (UnitMismatchException e) { print("mismatch: " + e.message) }
+try { a = 2kg } catch (UnitMismatchException e) { print("mismatch: " + e.Message) }
 float b : km = 1500m
 print(b)
 class Box { public float w : mm
@@ -27,7 +27,7 @@ bx.Len = 3cm
 print(bx.w)
 float len : any m = 3km
 print(len)
-try { float bad : any m = 3s } catch (UnitMismatchException e) { print("dim: " + e.message) }
+try { float bad : any m = 3s } catch (UnitMismatchException e) { print("dim: " + e.Message) }
 try { int big : nm = 900000000000km } catch (OverflowException e) { print("overflow") }
 int g : cm = 2cm
 print(g)
@@ -42,6 +42,6 @@ print(ok)
 int n = p.v
 print(n)
 int u = 5
-try { u = p.v } catch (UnitMismatchException e) { print("caught: " + e.message) }
-try { int g2 = p.Get() } catch (UnitMismatchException e) { print("caught2: " + e.message) }
+try { u = p.v } catch (UnitMismatchException e) { print("caught: " + e.Message) }
+try { int g2 = p.Get() } catch (UnitMismatchException e) { print("caught2: " + e.Message) }
 //# name: Einheiten: Deklarationen rechnen in ihre Einheit um (Variablen, Felder, Parameter, any m, Rueckgabe am Typ, Einheit aus der Initialisierung), Overflow, unitless-Pruefung zur Laufzeit

@@ -21,10 +21,10 @@
         store.Put(copy mine)
         store.Put(take mine)
         store.Put(shared)
-        try { print(mine.v) } catch (DestroyedException e) { print("moved: " + e.message) }
-        try { var other = new Box(3); store.Put(other) } catch (ArgumentException e) { print("word: " + e.message) }
+        try { print(mine.v) } catch (DestroyedException e) { print("moved: " + e.Message) }
+        try { var other = new Box(3); store.Put(other) } catch (ArgumentException e) { print("word: " + e.Message) }
         print("in thread " + store.Count() + " " + store.Sum() + " first " + store.First().v + " slow " + store.Slow(21))
-        try { store.Fail() } catch (ArgumentException e) { print("caught " + e.message) }
+        try { store.Fail() } catch (ArgumentException e) { print("caught " + e.Message) }
         store.SetCb(() => 8)
         print("cb " + store.cb())
         store.SetCb(g0)

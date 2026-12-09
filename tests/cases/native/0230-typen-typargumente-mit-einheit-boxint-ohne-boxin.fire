@@ -3,7 +3,7 @@ class Box<T> {
     public undefined Put(T v) { value = v }
     public undefined PutAll(any items[]) {
         undefined lambda<any> put = (any x) => { T kept = x; print(kept) }
-        foreach (x in items) { try { put(x) } catch (ArgumentException e) { print(e.message) } }
+        foreach (x in items) { try { put(x) } catch (ArgumentException e) { print(e.Message) } }
     }
 }
 class Acc<T> {
@@ -25,27 +25,27 @@ var b = new Box<int : cm>()
 b.Put(5mm)
 b.Put(2m)
 print(b.value)
-try { b.Put(3kg) } catch (UnitMismatchException e) { print(e.message) }
+try { b.Put(3kg) } catch (UnitMismatchException e) { print(e.Message) }
 var u = new Box<int>()
 u.Put(4)
-try { u.Put(4cm) } catch (UnitMismatchException e) { print(e.message) }
+try { u.Put(4cm) } catch (UnitMismatchException e) { print(e.Message) }
 var a = new Box<int : any>()
 a.Put(7kg)
 print(a.value)
 var l = new Box<float : any m>()
 l.Put(3cm)
-try { l.Put(3s) } catch (UnitMismatchException e) { print(e.message) }
+try { l.Put(3s) } catch (UnitMismatchException e) { print(e.Message) }
 var fc = new Box<float : km>()
 fc.Put(1500m)
 print(l.value + " " + fc.value)
-try { b.Put(s) } catch (ArgumentException e) { print(e.message) }
+try { b.Put(s) } catch (ArgumentException e) { print(e.Message) }
 print(U.Max(5cm, 3cm) + " " + U.Max(2, 3))
 var list = new List<int : cm>()
 list.Add(3m)
 print(list[0])
 new Box<int>().PutAll([1, "two", 3])
 any boxed = U.Via(2.5)
-try { boxed.Put(s) } catch (ArgumentException e) { print(e.message) }
+try { boxed.Put(s) } catch (ArgumentException e) { print(e.Message) }
 var acc = new Acc<int>(0)
 int t = 0
 for (int i = 0; i < 1000; i++) { acc.Add(i % 13); t = t + acc.Scaled(2) % 7 }

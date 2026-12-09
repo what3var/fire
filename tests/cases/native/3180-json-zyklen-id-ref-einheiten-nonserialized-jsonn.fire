@@ -39,5 +39,5 @@ print(c.extra[1] + " " + c.extra[3] + " " + c.extra[6])
 var tree = Json.Parse("{\"a\": [1, {\"b\": null}], \"c\": \"d\"}")
 print(tree.Get("c") + " " + tree.Get("a")[0] + " " + tree.Get("a")[1].Has("b"))
 print(Json.Serialize(tree))
-try { Json.Parse("{\"a\": }") } catch (JsonException e) { print(e.message) }
+try { Json.Parse("{\"a\": }") } catch (JsonException e) { print(e.Message) }
 //# name: Json: Zyklen ($id/$ref), Einheiten, NonSerialized/JsonName, List, any-Werte, eingerueckt, Lesen, Parse, Fehler

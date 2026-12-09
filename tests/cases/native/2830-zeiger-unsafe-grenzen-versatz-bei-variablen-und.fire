@@ -15,7 +15,7 @@ class F {
       int* q = p + 2
       print(q - p)
       print(p == q - 2)
-      try { p = p - 1; print(*p) } catch (e) { print("before: " + e.message) }
+      try { p = p - 1; print(*p) } catch (e) { print("before: " + e.Message) }
     }
     return t
   }
@@ -31,27 +31,27 @@ class F {
 }
 var a = [1, 2, 3]
 print(F.Read(a[1], 2))
-try { print(F.Read(a[1], 3)) } catch (e) { print("oob: " + e.message) }
+try { print(F.Read(a[1], 3)) } catch (e) { print("oob: " + e.Message) }
 print(F.Back(a[0]))
 var buf = new byte[3]
 buf[0] = 5; buf[1] = 6; buf[2] = 7
 print(F.Bytes(buf[1], 2))
-try { print(F.Bytes(buf[1], 3)) } catch (e) { print("oob buf: " + e.message) }
+try { print(F.Bytes(buf[1], 3)) } catch (e) { print("oob buf: " + e.Message) }
 print(buf[1] + " " + buf[2])
 var x = 10
 var y = 20
 unsafe {
   int* p = &x
-  try { print(*(p + 1)) } catch (e) { print("var: " + e.message) }
+  try { print(*(p + 1)) } catch (e) { print("var: " + e.Message) }
   int* q = p + 1
-  try { *q = 99 } catch (e) { print("var write: " + e.message) }
+  try { *q = 99 } catch (e) { print("var write: " + e.Message) }
   print(y)
   print(q == p)
   print(q - 1 == p)
   print(*(q - 1))
   var b = new Box()
   int* pf = &b.v
-  try { int* pg = pf + 1; print(*pg) } catch (e) { print("field: " + e.message) }
+  try { int* pg = pf + 1; print(*pg) } catch (e) { print("field: " + e.Message) }
   print(pf == pf + 0)
 }
 print("end")

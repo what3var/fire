@@ -35,17 +35,17 @@ Koi allKoi[] = new Koi[2]
 allKoi[0] = new Koi()
 Lynx allLynx[] = new Lynx[2]
 allLynx[0] = new Lynx()
-try { any x = new Bee(); allAnt[1] = x; print("Ant[] took a Bee") } catch (Exception ex) { print(ex.message) }
-try { any x = new Cat(); allBee[1] = x; print("Bee[] took a Cat") } catch (Exception ex) { print(ex.message) }
-try { any x = new Dog(); allCat[1] = x; print("Cat[] took a Dog") } catch (Exception ex) { print(ex.message) }
-try { any x = new Eel(); allDog[1] = x; print("Dog[] took a Eel") } catch (Exception ex) { print(ex.message) }
-try { any x = new Fox(); allEel[1] = x; print("Eel[] took a Fox") } catch (Exception ex) { print(ex.message) }
-try { any x = new Gnu(); allFox[1] = x; print("Fox[] took a Gnu") } catch (Exception ex) { print(ex.message) }
-try { any x = new Hen(); allGnu[1] = x; print("Gnu[] took a Hen") } catch (Exception ex) { print(ex.message) }
-try { any x = new Ibis(); allHen[1] = x; print("Hen[] took a Ibis") } catch (Exception ex) { print(ex.message) }
-try { any x = new Jay(); allIbis[1] = x; print("Ibis[] took a Jay") } catch (Exception ex) { print(ex.message) }
-try { any x = new Koi(); allJay[1] = x; print("Jay[] took a Koi") } catch (Exception ex) { print(ex.message) }
-try { any x = new Lynx(); allKoi[1] = x; print("Koi[] took a Lynx") } catch (Exception ex) { print(ex.message) }
-try { any x = new Ant(); allLynx[1] = x; print("Lynx[] took a Ant") } catch (Exception ex) { print(ex.message) }
+try { any x = new Bee(); allAnt[1] = x; print("Ant[] took a Bee") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Cat(); allBee[1] = x; print("Bee[] took a Cat") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Dog(); allCat[1] = x; print("Cat[] took a Dog") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Eel(); allDog[1] = x; print("Dog[] took a Eel") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Fox(); allEel[1] = x; print("Eel[] took a Fox") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Gnu(); allFox[1] = x; print("Fox[] took a Gnu") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Hen(); allGnu[1] = x; print("Gnu[] took a Hen") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Ibis(); allHen[1] = x; print("Hen[] took a Ibis") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Jay(); allIbis[1] = x; print("Ibis[] took a Jay") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Koi(); allJay[1] = x; print("Jay[] took a Koi") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Lynx(); allKoi[1] = x; print("Koi[] took a Lynx") } catch (Exception ex) { print(ex.Message) }
+try { any x = new Ant(); allLynx[1] = x; print("Lynx[] took a Ant") } catch (Exception ex) { print(ex.Message) }
 print(allAnt[0].v + allKoi[0].v + allLynx[0].v)
 //# name: Arrays einer Klasse: mehr als acht Eintraege der Tabelle der Runtime - jedes prueft seine Elemente gegen seine Klasse

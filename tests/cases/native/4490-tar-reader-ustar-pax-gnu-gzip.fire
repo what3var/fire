@@ -17,7 +17,7 @@ print(IO.File.Exists(IO.Path.Combine(dir, "repo-abc/link")))
 IO.Directory.Delete(dir, true)
 var bad = Compression.GZip.Decompress(gz)
 bad[148] = 49
-try { Tar.Archive.FromBytes(bad) } catch (Tar.TarException e) { print(e.message) }
-try { Tar.Archive.FromBytes(Compression.GZip.Decompress(gz).Slice(0, 512 + 515)) } catch (Tar.TarException e) { print(e.message) }
-try { Tar.Archive.FromBytes(gz.Slice(0, 100)) } catch (Compression.InvalidDataException e) { print("gzip: " + e.message) }
+try { Tar.Archive.FromBytes(bad) } catch (Tar.TarException e) { print(e.Message) }
+try { Tar.Archive.FromBytes(Compression.GZip.Decompress(gz).Slice(0, 512 + 515)) } catch (Tar.TarException e) { print(e.Message) }
+try { Tar.Archive.FromBytes(gz.Slice(0, 100)) } catch (Compression.InvalidDataException e) { print("gzip: " + e.Message) }
 //# name: compression: Tar.Archive reads ustar (prefix), pax (path), GNU long names, folders and symbolic links, plain or gzipped; ExtractTo writes files and folders (not links); a wrong check sum, an archive cut off, broken gzip

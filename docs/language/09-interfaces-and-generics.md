@@ -167,9 +167,9 @@ print(s is of IWriter)           // True
 - `Type.Of(x).Interfaces` (reflection) lists every interface the class reaches - the ones it names, the ones they extend and those of its base
   classes; `Type.Of(x).DeclaredInterfaces` only the ones it names itself (see [Probes and reflection](16-probes-and-reflection.md#reflection-import-reflection)).
 - An interface of exceptions derives from the prelude's `IException` (`interface INotFound : IException { string key { get; } }`): a value of it can be
-  thrown and caught (`catch (INotFound e)`), and its members include `message`, `StackTrace`, `Frames` and `resume`. A class that implements it must derive
-  from `Exception` (`class NotFound : Exception, INotFound`) - `TC039` otherwise. An interface that does not derive from `IException` cannot be thrown or
-  caught (`TC039`). See [Exceptions](14-exceptions.md#exception-interfaces-iexception).
+  thrown and caught (`catch (INotFound e)`), and its members include `Message`, `StackTrace`, `Frames` and `resume`. A class that implements it must derive
+  from `Exception` (`class NotFound : Exception, INotFound`) - `TC049` otherwise. An interface that does not derive from `IException` cannot be thrown (`TC039`) or
+  caught (`TC040`). See [Exceptions](14-exceptions.md#exception-interfaces-iexception).
 
 ## IEnumerable
 
@@ -286,7 +286,7 @@ class Box<T> {
 }
 var b = new Box<int>()
 any text = "x"
-try { b.Put(text) } catch (ArgumentException e) { print(e.message) }   // Parameter 'item' is a T (int), not String.
+try { b.Put(text) } catch (ArgumentException e) { print(e.Message) }   // Parameter 'item' is a T (int), not String.
 var f = new Box<float>()
 f.Put(3)                                                                // stored as 3.0
 ```

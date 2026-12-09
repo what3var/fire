@@ -1,6 +1,6 @@
 #import "time"
 catch threads(Exception e) {
-    print("thread failed: " + e.message)
+    print("thread failed: " + e.Message)
     print(e.StackTrace)
 }
 class Job {

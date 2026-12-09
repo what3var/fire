@@ -98,7 +98,7 @@ namespace Testing {
                 action()
             } catch (e) {
                 if (e is of Assertion) { throw e }
-                throw new Assertion(Testing.Assert.With("unexpected exception: " + e.message, message))
+                throw new Assertion(Testing.Assert.With("unexpected exception: " + e.Message, message))
             }
         }
     }

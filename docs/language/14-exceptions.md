@@ -23,22 +23,22 @@ try {
     print(Store.Find("b"))
     print("not reached")
 } catch (NotFound e) {
-    print("caught " + e.message + " / " + e.key)
+    print("caught " + e.Message + " / " + e.key)
 } catch (e) {
-    print("something else: " + e.message)
+    print("something else: " + e.Message)
 } finally {
     print("finally")
 }
 ```
 
-- `throw value` needs an object of a class derived from `Exception`. Its constructor takes the message (`message`, default `""`). Only an exception
+- `throw value` needs an object of a class derived from `Exception`. Its constructor takes the message (the parameter `message`, default `""`), which the property `Message` holds. Only an exception
   can be thrown: `throw x` where the type of `x` is known and is no exception (`throw new Dog()`, `throw "text"`, `throw 5`, a value of an interface that
   does not derive from `IException` - see [Exception interfaces](#exception-interfaces-iexception)) is the error `TC039`, also in lax mode. Through `any` the run time checks it: the `throw` then throws an `ArgumentException` instead ("throw on an
   object of class 'Dog', which is no Exception - ..."), which can be caught like any other.
 - The `catch` blocks are checked in order. `catch (Type name)` catches that class and the classes derived from it (or, for an interface derived from
   `IException`, the classes that implement it); `catch (name)` catches everything. A `catch` of a known type that is no exception (`catch (Dog e)`, an
-  interface that does not derive from `IException`) would never catch anything: the error `TC039`.
-  Since only exceptions are thrown, the `e` of `catch (e)` is an `Exception`: `e.message` is checked, `e.Mesage` is the error `TC008`. A member of a
+  interface that does not derive from `IException`) would never catch anything: the error `TC040`.
+  Since only exceptions are thrown, the `e` of `catch (e)` is an `Exception`: `e.Message` is checked, `e.Mesage` is the error `TC008`. A member of a
   derived class needs a typed `catch` (`catch (NotFound e) { e.key }`) or a cast (`(e!NotFound).key`).
 - `finally` runs **always** when the `try` is left: normally, after a `catch`, when an exception passes on, on `return`, `break`, `continue`, `leave`
   and `terminate`.
@@ -48,9 +48,33 @@ try {
   `IndexOutOfBoundsException`, `ArgumentException`, `DestroyedException`, `DivideByZeroException`, ...), for own classes and for an exception of a
   thread that no `catch threads` handles. (A native build writes the first line; its traces follow, docs/spec/STACKTRACE.md.)
 
+## The message: the property `Message`
+
+`Message` is a property of `Exception` (`public string Message { get; set; }` - over a protected field `message`), not a field: it implements the
+property `Message` of `IException` - only a property implements an interface property, a field does not (`E4065`). A class derived from `Exception` sets it in its
+constructor, or passes it to the base constructor:
+
+```fire
+class Timeout : Exception {
+    public int seconds
+    construct(int seconds) { this.Message = "no answer after " + seconds + "s"; this.seconds = seconds }
+}
+class Refused : Exception {
+    construct(string host) : base("refused by " + host) { }
+}
+try { throw new Timeout(5) } catch (e) { print(e.Message) }   // no answer after 5s
+```
+
+`print(e)` and the text of an exception nobody catches show `Class: Message`. Before December 2026 the message was the public field `message`:
+`e.message` is now the error `TC012` (the field is protected) - write `e.Message`. A derived class may still write `this.message = ...` in its
+constructor, and needs no field `message` of its own (several declared one, to "redeclare" the field of `Exception`); one that still does shares the
+field of `Exception`, so nothing changes for it at run time. The other public members of the exceptions of
+the prelude are PascalCase as well: `IndexOutOfBoundsException.Index` and `.Length`, `UnitMismatchException.ExpectedUnit` and `.ActualUnit`, and
+`StackFrame.Function`, `.File`, `.Line` (the [style of public members](08-classes.md#naming)).
+
 ## Exception interfaces: `IException`
 
-`Exception` implements the interface `IException` of the prelude: `message`, `StackTrace`, `Frames` - and `resume`, built in as on `Exception`. An
+`Exception` implements the interface `IException` of the prelude: `Message`, `StackTrace`, `Frames` - and `resume`, built in as on `Exception`. An
 interface of exceptions derives from it; such an interface can be thrown and caught like an exception class:
 
 ```fire
@@ -69,13 +93,13 @@ class Files {
 try {
     throw Files.Missing("a.txt")
 } catch (INotFound e) {
-    print(e.message + " / " + e.key)     // missing: a.txt / a.txt
+    print(e.Message + " / " + e.key)     // missing: a.txt / a.txt
 }
 ```
 
-- A class that implements `IException` - directly or through an interface derived from it - must derive from `Exception` (`TC039` otherwise). So
+- A class that implements `IException` - directly or through an interface derived from it - must derive from `Exception` (`TC049` otherwise). So
   everything that is thrown is an `Exception`, and the `e` of an untyped `catch (e)` stays an `Exception` with all of its members.
-- An interface that does not derive from `IException` cannot be thrown or caught, whatever object it holds (`TC039`): derive it from `IException`, or
+- An interface that does not derive from `IException` cannot be thrown (`TC039`) or caught (`TC040`), whatever object it holds: derive it from `IException`, or
   cast the value to its exception class (`throw x!MyError`).
 - `catch (IException e)` catches every exception, like `catch (Exception e)`; the VM and a native build match a `catch` - also `catch threads(...)` -
   by the interface.
@@ -129,7 +153,7 @@ A `catch` can stand alone in a block: it protects everything that follows it **u
 {
     print("start")
     catch (e) {
-        print("block catch: " + e.message)
+        print("block catch: " + e.Message)
     }
     throw new Exception("boom")     // caught by the catch above
     print("not reached")
@@ -186,13 +210,13 @@ All derive from `Exception` and can be caught:
 try {
     print(1 / 0)
 } catch (DivideByZeroException e) {
-    print("div: " + e.message)
+    print("div: " + e.Message)
 }
 try {
     var a = [1]
     print(a[3])
 } catch (IndexOutOfBoundsException e) {
-    print("index: " + e.message)
+    print("index: " + e.Message)
 }
 ```
 
@@ -212,8 +236,8 @@ try {
     print(e.StackTrace)            //    at Store.Find (main.fire:2)
                                    //    at Store.Lookup (main.fire:3)
                                    //    at <main> (main.fire:6)
-    foreach (f in e.Frames) {      // StackFrame: function, file, line
-        print(f.function + " " + f.file + ":" + f.line)
+    foreach (f in e.Frames) {      // StackFrame: Function, File, Line
+        print(f.Function + " " + f.File + ":" + f.Line)
     }
 }
 ```
@@ -263,12 +287,12 @@ class R {
 try {
     R.Deep(0)
 } catch (StackOverflowException e) {
-    print(e.message)               // Stack overflow: the calls are nested too deeply.
+    print(e.Message)               // Stack overflow: the calls are nested too deeply.
 }
 try {
     var big = new int[3000000000]
 } catch (OutOfMemoryException e) {
-    print(e.message)               // An array of 3000000000 elements is larger than one can be (at most 2147483647).
+    print(e.Message)               // An array of 3000000000 elements is larger than one can be (at most 2147483647).
 }
 ```
 
@@ -326,7 +350,8 @@ With `resume` nothing is left, so nothing is destroyed. See [Ownership](13-owner
 ## Exceptions in threads
 
 An exception that is not caught in a `fire` thread ends that thread and is delivered to the main program. There, `catch threads(Type e) { ... }`
-catches it (by its class, or an interface derived from `IException`), `catch threads(e) { ... }` - a name without a type, `e` is an `Exception` as in
+catches it (by its class, or an interface derived from `IException`; the type is written as in `catch (Type e)`, also qualified:
+`catch threads(Net.TimeoutException e)`, `catch threads(Shop.Orders.Refused e)`), `catch threads(e) { ... }` - a name without a type, `e` is an `Exception` as in
 `catch (e)` - and `catch threads() { ... }` catch every one; without such a handler the program stops - its trace ends with the line of the thread (`in thread 'Fire #1', started at main.fire:2`). See
 [Threads and actors](15-threads-and-actors.md#errors-in-threads).
 

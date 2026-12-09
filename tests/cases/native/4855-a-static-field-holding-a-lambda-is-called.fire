@@ -36,4 +36,4 @@ print(h.RunBare(3))
 print(h.Prop(4))
 print(h.RunProp(5))
 I18n.Loader = undefined
-try { print(I18n.Loader("d", "c")) } catch (ArgumentException e) { print(e.message) }
+try { print(I18n.Loader("d", "c")) } catch (ArgumentException e) { print(e.Message) }

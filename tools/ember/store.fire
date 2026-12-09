@@ -250,7 +250,7 @@ class PackageLock {
                 if (list.kind != JsonKind.Array) { throw Json2.Mismatch(list, "System.Collections.Generic.List`1[fire.Package.Manager.GitHubLockEntry]", "$.github") }
                 for (int i = 0; i < list.items.Count; i++) { result.github.Add(GitHubLockEntry.Read(list.items[i], "$.github[" + i + "]")) }
             }
-        } catch (JsonException e) { throw new PackageException(path + " is not valid: " + e.message) }
+        } catch (JsonException e) { throw new PackageException(path + " is not valid: " + e.Message) }
         if (result.format > 1) { throw new PackageException(path + " has format " + result.format + "; this version of ember reads format 1 - a newer ember is needed.") }
         return result
     }

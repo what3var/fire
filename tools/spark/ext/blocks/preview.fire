@@ -42,7 +42,7 @@ namespace SparkBlocks {
                 foreach (name in model.Animations) { this.Clips.Add(name) }
                 this.Build(model)
             } catch (Exception e) {
-                this.Problem = e.message
+                this.Problem = e.Message
                 this.shown = undefined
             }
             this.dirty = true

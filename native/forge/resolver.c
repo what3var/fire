@@ -1039,9 +1039,6 @@ static void ValidateImplementsInterface(FcResolver* r, FcClassDecl* cd, FcInterf
             }
             wanted = p->hasGet && p->hasSet ? "get; set;" : p->hasGet ? "get;" : "set;";
             if (own == NULL) {
-                /* (the one field that implements an interface property: `message` of IException is the field of Exception - SPEC 7.1; a class that
-                 * implements IException derives from Exception, TC039) */
-                if (streq0(iface->name, "IException") && streq0(p->name, "message") && FieldInClassChain(r, cd, p->name)) continue;
                 if (FieldInClassChain(r, cd, p->name))
                     RERR(cd->h.line, "'%s' of class '%s' is a field - interface '%s' wants a property '%s' with '%s'", p->name, cd->name, iface->name, p->name, wanted);
                 RERR(cd->h.line, "Class '%s' does not implement interface '%s' completely (missing property '%s' with '%s')", cd->name, iface->name, p->name, wanted);

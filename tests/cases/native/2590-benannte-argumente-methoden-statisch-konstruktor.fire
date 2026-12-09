@@ -35,7 +35,7 @@ print(Log.Seen)
 class Holder { public Shape kept
   construct() { this.kept = new Shape("held", height: 1) } }
 print(new Holder().kept.name)
-try { dyn.Describe(nope: 1) } catch (ArgumentException e) { print("err " + e.message) }
+try { dyn.Describe(nope: 1) } catch (ArgumentException e) { print("err " + e.Message) }
 print("abcdef".Substring(count: 2, start: 1))
-try { print('a'.ToUnicode(x: 1)) } catch (ArgumentException e) { print("err " + e.message) }
+try { print('a'.ToUnicode(x: 1)) } catch (ArgumentException e) { print("err " + e.Message) }
 //# name: Benannte Argumente: Methoden, statisch, Konstruktoren, base, Standardwerte in der Mitte, Reihenfolge der Auswertung

@@ -39,7 +39,7 @@ namespace SparkImage {
         undefined Load(byte data[]) {
             this.problem = ""
             Framebuffer fb = undefined
-            try { fb = Framebuffer.FromImage(data, 0) } catch (Exception e) { this.problem = e.message }
+            try { fb = Framebuffer.FromImage(data, 0) } catch (Exception e) { this.problem = e.Message }
             replace this.image = take fb
         }
 

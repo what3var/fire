@@ -27,11 +27,11 @@ print("second set: " + second)
 var t = new Completion()
 print(t.IsDone + " " + t.Set("text " + 5) + " " + t.Wait())
 var never = new Completion()
-try { never.Wait(30ms); print("no") } catch (TimeoutException e) { print("timeout: " + e.message) }
+try { never.Wait(30ms); print("no") } catch (TimeoutException e) { print("timeout: " + e.Message) }
 var f = new Completion()
 var fs = f.Share()
 fire handover fs { fs.Fail(new Exception("broken")) }
-try { f.Wait(2s); print("no") } catch (Exception e) { print("failed: " + e.message) }
+try { f.Wait(2s); print("no") } catch (Exception e) { print("failed: " + e.Message) }
 var src = new CancellationSource()
 src.CancelAfter(30ms)
 try { int r = await W.Never() until src.Token; print("no") } catch (CancelledException e) { print("cancelled") }

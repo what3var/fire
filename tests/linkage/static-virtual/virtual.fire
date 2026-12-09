@@ -41,4 +41,4 @@ foreach (t in things) {
 }
 any when = DateTime.FromUnixSeconds(0)
 print("kind " + when.Kind + ", year " + when.Year)
-try { throw new Box("boxed") } catch (Exception e) { print("caught " + e.message) }
+try { throw new Box("boxed") } catch (Exception e) { print("caught " + e.Message) }

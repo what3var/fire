@@ -14,17 +14,17 @@ var h = make(7)
 print(get(h) + " " + live())
 delete h
 print("delete " + live())
-try { print(get(h)) } catch (DestroyedException e) { print("use: " + e.message) }
-try { print(h.Address) } catch (DestroyedException e) { print("address: " + e.message) }
-try { delete h; print("delete again: " + live()) } catch (DestroyedException e) { print("delete again: " + e.message) }
-try { print(h is of NativeHandle) } catch (DestroyedException e) { print("is of: " + e.message) }
+try { print(get(h)) } catch (DestroyedException e) { print("use: " + e.Message) }
+try { print(h.Address) } catch (DestroyedException e) { print("address: " + e.Message) }
+try { delete h; print("delete again: " + live()) } catch (DestroyedException e) { print("delete again: " + e.Message) }
+try { print(h is of NativeHandle) } catch (DestroyedException e) { print("is of: " + e.Message) }
 var one = make(3)
-try { var two = copy one } catch (ArgumentException e) { print("copy: " + e.message) }
-try { var two = flat one } catch (ArgumentException e) { print("flat: " + e.message) }
+try { var two = copy one } catch (ArgumentException e) { print("copy: " + e.Message) }
+try { var two = flat one } catch (ArgumentException e) { print("flat: " + e.Message) }
 {
     var hb = new Holder()
     hb.h = make(4)
-    try { var hc = copy hb } catch (ArgumentException e) { print("deep: " + e.message) }
+    try { var hc = copy hb } catch (ArgumentException e) { print("deep: " + e.Message) }
     var hf = flat hb
     print("flat shares " + (hf.h == hb.h) + " " + live())
 }
@@ -43,7 +43,7 @@ print(lib.Get("obj_none", "void*()", release: "obj_free")() == undefined)
 var raw = lib.Get("obj_new", "void*(int)")(1)
 print((raw is of int) + " " + live())
 lib.Get("obj_free", "void(void*)")(raw)
-try { lib.Get("obj_new", "void*(int)", release: "nope") } catch (LibraryException e) { print("rel: " + e.message.Replace(lib.Path, "LIB")) }
-try { lib.Get("add", "int(int, int)", release: "obj_free") } catch (LibraryException e) { print("kind: " + e.message) }
+try { lib.Get("obj_new", "void*(int)", release: "nope") } catch (LibraryException e) { print("rel: " + e.Message.Replace(lib.Path, "LIB")) }
+try { lib.Get("add", "int(int, int)", release: "obj_free") } catch (LibraryException e) { print("kind: " + e.Message) }
 var g = make(11)
 print("end " + live())

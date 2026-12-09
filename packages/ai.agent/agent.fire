@@ -578,7 +578,7 @@ namespace AI {
                 else {
                     this.callKeys.Add(key)
                     try { result = tool.handler(call.Arguments) }
-                    catch (Exception e) { result = "Error: " + e.message }
+                    catch (Exception e) { result = "Error: " + e.Message }
                 }
             }
             if (this.MaxResultLength > 0 && result.Length > this.MaxResultLength) {

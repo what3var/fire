@@ -1,12 +1,12 @@
 class MyError : Exception {
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 
 var result = 0
 try {
     throw new MyError("boom")
 } catch (MyError e) {
-    print(e.message)
+    print(e.Message)
     result = 1
 } finally {
     print(999)

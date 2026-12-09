@@ -19,12 +19,12 @@
         h.last = new Box(9)
         arr[0] = new Box(1)
         arr[1] = take mine
-        try { print(mine.v) } catch (DestroyedException e) { print("moved: " + e.message) }
+        try { print(mine.v) } catch (DestroyedException e) { print("moved: " + e.Message) }
         var k = new Box(4)
-        try { a = k } catch (ArgumentException e) { print("global: " + e.message) }
-        try { h.last = k } catch (ArgumentException e) { print("field: " + e.message) }
-        try { arr[0] = k } catch (ArgumentException e) { print("element: " + e.message) }
-        try { h.list.Add(k) } catch (ArgumentException e) { print("add: " + e.message) }
+        try { a = k } catch (ArgumentException e) { print("global: " + e.Message) }
+        try { h.last = k } catch (ArgumentException e) { print("field: " + e.Message) }
+        try { arr[0] = k } catch (ArgumentException e) { print("element: " + e.Message) }
+        try { h.list.Add(k) } catch (ArgumentException e) { print("add: " + e.Message) }
         h.list.Add(copy k)
         k.v = 44
         print("thread " + a.v + " " + b.v + " " + c.v + " " + h.last.v + " " + arr[0].v + " " + arr[1].v + " " + h.list[0].v + " " + k.v)

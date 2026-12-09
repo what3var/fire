@@ -54,5 +54,5 @@ print(f(5))
     U.Inc(loc)
     print(loc)
 }
-try { U.Inc(arr[9]) } catch (e) { print("oob " + e.message) }
+try { U.Inc(arr[9]) } catch (e) { print("oob " + e.Message) }
 //# name: ref-Parameter: Variablen, Felder, Array-Elemente, Puffer, Konstruktor, Weitergabe

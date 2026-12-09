@@ -537,7 +537,7 @@ namespace Data {
                 tcp.ReadTimeout = this.timeout
                 this.tcp = take tcp
             } catch (Net.NetException e) {
-                throw new Data.ConnectionException("data.sqlserver: cannot connect to " + host + ":" + port + " (" + e.message + ").", 2)
+                throw new Data.ConnectionException("data.sqlserver: cannot connect to " + host + ":" + port + " (" + e.Message + ").", 2)
             }
             this.closed = false
             if (encrypt == "strict") {
@@ -547,7 +547,7 @@ namespace Data {
                     this.tls = take stream
                 } catch (Net.NetException e) {
                     this.closed = true
-                    throw new Data.ConnectionException("data.sqlserver: the TLS handshake with " + host + " failed (" + e.message + "; strict needs SQL Server 2022 with a certificate for it - else encrypt=mandatory).", 20)
+                    throw new Data.ConnectionException("data.sqlserver: the TLS handshake with " + host + " failed (" + e.Message + "; strict needs SQL Server 2022 with a certificate for it - else encrypt=mandatory).", 20)
                 }
             }
             int server = this.Prelogin(encrypt)
@@ -557,7 +557,7 @@ namespace Data {
                 loginOnly = encrypt == "optional" && server == 0
                 try { this.Handshake(host, o) } catch (Net.NetException e) {
                     this.closed = true
-                    throw new Data.ConnectionException("data.sqlserver: the TLS handshake with " + host + " failed (" + e.message + "; a server with a certificate of its own: trust=true or ca=file).", 20)
+                    throw new Data.ConnectionException("data.sqlserver: the TLS handshake with " + host + " failed (" + e.Message + "; a server with a certificate of its own: trust=true or ca=file).", 20)
                 }
                 this.wrapped = true
             }

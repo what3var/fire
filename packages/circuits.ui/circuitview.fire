@@ -796,7 +796,7 @@ namespace UI {
                     c.AdvanceRealTime(0.018)
                 } catch (Exception ex) {
                     this.running = false
-                    this.status = "Simulation stopped: " + ex.message
+                    this.status = "Simulation stopped: " + ex.Message
                 }
                 this.pendingCycles = this.pendingCycles + 1
                 root.painting = false

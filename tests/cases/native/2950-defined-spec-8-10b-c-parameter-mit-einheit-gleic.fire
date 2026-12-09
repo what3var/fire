@@ -15,9 +15,9 @@ print(acc)
 IArea a = new G()
 print(a.Side(30cm) + " " + new G().Side(2m))
 any k = 3kg
-try { print(G.Twice(k)) } catch (UnitMismatchException e) { print("mismatch " + e.message) }
+try { print(G.Twice(k)) } catch (UnitMismatchException e) { print("mismatch " + e.Message) }
 float : m u
-try { print(G.Twice(u)) } catch (ArgumentException e) { print(e.message) }
+try { print(G.Twice(u)) } catch (ArgumentException e) { print(e.Message) }
 any s = "x"
-try { print(G.Twice(s)) } catch (Exception e) { print(e.message) }
+try { print(G.Twice(s)) } catch (Exception e) { print(e.Message) }
 //# name: defined (SPEC 8.10b): C-Parameter mit Einheit - gleiche Einheit direkt, cm in m und int in float umgerechnet, falsche Dimension, undefined, ueber ein Interface

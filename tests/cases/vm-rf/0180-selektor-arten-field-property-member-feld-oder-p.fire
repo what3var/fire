@@ -13,14 +13,14 @@ class W {
 var c = new C()
 print(W.F(x => x.v, c) + " " + W.P(x => x.P, c) + " " + W.M(x => x.v, c) + " " + W.M(x => x.P, c))
 print(W.S(x => x.v, c) + " " + W.S(x => x.P, c) + " " + W.S(x => x.Twice, c) + " " + W.Call(x => x.Twice, c))
-try { W.F(x => x.P, c) } catch (e) { print("1 " + e.message) }
-try { W.P(x => x.v, c) } catch (e) { print("2 " + e.message) }
-try { W.M(x => x.Twice, c) } catch (e) { print("3 " + e.message) }
-try { W.FA(x => x.nope, c) } catch (e) { print("4 " + e.message) }
-try { W.GetOnly(x => x.Twice, c) } catch (e) { print("5 " + e.message) }
-try { W.Call(x => x.v, c) } catch (e) { print("6 " + e.message) }
+try { W.F(x => x.P, c) } catch (e) { print("1 " + e.Message) }
+try { W.P(x => x.v, c) } catch (e) { print("2 " + e.Message) }
+try { W.M(x => x.Twice, c) } catch (e) { print("3 " + e.Message) }
+try { W.FA(x => x.nope, c) } catch (e) { print("4 " + e.Message) }
+try { W.GetOnly(x => x.Twice, c) } catch (e) { print("5 " + e.Message) }
+try { W.Call(x => x.v, c) } catch (e) { print("6 " + e.Message) }
 print(W.Meth(x => x.Twice, c))
-try { W.Meth(x => x.v, c) } catch (e) { print("7 " + e.message) }
-try { W.Meth(x => x.P, c) } catch (e) { print("8 " + e.message) }
+try { W.Meth(x => x.v, c) } catch (e) { print("7 " + e.Message) }
+try { W.Meth(x => x.P, c) } catch (e) { print("8 " + e.Message) }
 //# note: the reflection library was added by the test program; now the case imports it itself, so it is a program for forge run too
 //# name: Selektor-Arten: field, property, member (Feld oder Property), method (nur Methode), selector (alles)

@@ -1,0 +1,14 @@
+// `catch threads(Type e)` takes the type as `catch (Type e)` does: also a qualified name (`Net.Refused e`, a class of a namespace); a qualified name
+// that names no class or interface is "Unknown exception type" as for `catch`. (Without a type, `catch threads(e)` - a single name - catches
+// every exception.)
+namespace Net2 {
+    class Refused : Exception { construct() : base("refused") { } }
+}
+var caught = 0
+catch threads(Net2.Refused e) { print("refused: " + e.Message); caught = 1 }
+catch threads(Net2.Missing e) { print(e) }
+fire { throw new Net2.Refused() }
+while (caught == 0) { sync globals }
+print("end")
+//# modes: Release
+//# name: syntax: catch threads takes a qualified type name; an unknown one is an unknown exception type

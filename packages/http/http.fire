@@ -9,7 +9,6 @@
 namespace Http {
     // 1 bad URL, 2 bad message (a malformed request or response), 3 too many redirects, 4 too large, 5 not supported
     class HttpException : Exception {
-        public string message
         public defined int code
         // A message that is too large (code 4): the length its Content-Length announced, -1 when it did not say (chunked, up to the end of the connection).
         public defined int length
@@ -1252,7 +1251,7 @@ namespace Http {
             try {
                 this.Connect(this.url)
             } catch (Exception e) {
-                this.Fail(e.message)
+                this.Fail(e.Message)
             }
         }
 
@@ -1470,7 +1469,7 @@ namespace Http {
                 if (got > 0 && !this.Done) { this.Report() }
             } catch (Exception e) {
                 this.stepping = false
-                this.Fail(e.message + " (Retry continues the download from the part.)")
+                this.Fail(e.Message + " (Retry continues the download from the part.)")
                 return false
             }
             this.stepping = false
@@ -1670,7 +1669,7 @@ namespace Http {
                 } catch (Http.HttpException e) {
                     var status = 400
                     if (e.code == 4) { status = 413 }
-                    response = Http.Response.Error(status, e.message)
+                    response = Http.Response.Error(status, e.Message)
                 } catch (Net.TimeoutException e) {
                     response = Http.Response.Error(408)
                 }
@@ -1972,7 +1971,7 @@ namespace Http {
                     } catch (Http.HttpException e) {
                         var status = 400
                         if (e.code == 4) { status = 413 }
-                        response = Http.Response.Error(status, e.message)
+                        response = Http.Response.Error(status, e.Message)
                     }
                     if (response.upgrade != undefined) {
                         // (a WebSocket: the 101 goes out, then the handler has the connection until it ends)
@@ -2027,7 +2026,7 @@ namespace Http {
                 var first = new Http.Next(chain, 0)
                 return first.Invoke(ctx)
             } catch (e) {
-                if (settings.showErrors) { return Http.Response.Error(500, "" + e.message) }
+                if (settings.showErrors) { return Http.Response.Error(500, "" + e.Message) }
                 return Http.Response.Error(500)
             }
         }

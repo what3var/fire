@@ -1,6 +1,5 @@
 class Base : Exception {
-    public string message
-    construct(string m) { this.message = m }
+    construct(string m) { this.Message = m }
 }
 class Derived : Base {
     construct(string m) : base(m) { }
@@ -28,7 +27,7 @@ for (var i = 1; i <= 8; i = i + 1) {
         if (i == 7) { continue }
         print("ok " + i)
     } catch (Base e) {
-        print("caught " + e.message)
+        print("caught " + e.Message)
         if (i == 6) { break }
         continue
     } finally {
@@ -45,13 +44,13 @@ try {
         try {
             throw new Derived("second")
         } catch (Derived d) {
-            print("inner " + d.message)
+            print("inner " + d.Message)
         }
         print("after inner")
         throw e
     }
 } catch (e) {
-    print("outer " + e.message)
+    print("outer " + e.Message)
 }
 // return in catch with finally, finally return replaces
 class R {

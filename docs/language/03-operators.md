@@ -69,7 +69,7 @@ print(7 / 2)         // 3
 print(7.0 / 2)       // 3.5
 print(7 % 3)         // 1
 print("n = " + 3)
-try { print(1 / 0) } catch (DivideByZeroException e) { print("caught: " + e.message) }
+try { print(1 / 0) } catch (DivideByZeroException e) { print("caught: " + e.Message) }
 ```
 
 ## Assignment

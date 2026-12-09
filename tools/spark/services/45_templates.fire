@@ -135,7 +135,7 @@ namespace Spark.Services {
                 return TemplateList.Parse(j.Output)
             } catch (Exception e) {
                 var bad = new TemplateList()
-                bad.Fail("parse", e.message)
+                bad.Fail("parse", e.Message)
                 return bad
             }
         }
@@ -169,7 +169,7 @@ namespace Spark.Services {
                 r.Solution = J.Str(o, "solution")
                 r.Made = J.Strings(o, "made")
                 r.OpenFiles = J.Strings(o, "open")
-            } catch (Exception e) { r.Fail("parse", e.message) }
+            } catch (Exception e) { r.Fail("parse", e.Message) }
             return r
         }
 

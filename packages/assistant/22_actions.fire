@@ -91,7 +91,7 @@ namespace Assistant {
                 ProcessResult r = windows ? Process.Run("cmd", ["/c", line], options, 60000) : Process.Run("sh", ["-c", line], options, 60000)
                 return Assistant.Actions.Cut("exit code " + r.ExitCode + "\n" + r.Output + r.Error)
             }
-            catch (Exception e) { return "Error: " + e.message }
+            catch (Exception e) { return "Error: " + e.Message }
         }
 
         // git with `args` in the folder; its output.
@@ -106,7 +106,7 @@ namespace Assistant {
                 if (r.ExitCode != 0) { text = "git ended with " + r.ExitCode + "\n" + text }
                 return Assistant.Actions.Cut(text.Trim() == "" ? "(no output)" : text.Trim())
             }
-            catch (Exception e) { return "Error: " + e.message }
+            catch (Exception e) { return "Error: " + e.Message }
         }
 
         static string Cut(string text) {

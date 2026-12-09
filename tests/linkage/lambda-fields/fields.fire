@@ -14,7 +14,7 @@ class Saver {
 }
 class Client {
     public static undefined Deliver(Pending p, Reply r) {
-        try { p.Done(r) } catch (Exception e) { print("threw " + e.message) }
+        try { p.Done(r) } catch (Exception e) { print("threw " + e.Message) }
     }
 }
 var p = new Pending()

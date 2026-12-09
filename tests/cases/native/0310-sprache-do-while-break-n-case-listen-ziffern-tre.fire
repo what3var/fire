@@ -21,10 +21,10 @@ inc()
 var inc2 = inc on c2
 inc2()
 inc()
-try { var bad = 5 on c1 } catch (ArgumentException e) { print(e.message) }
+try { var bad = 5 on c1 } catch (ArgumentException e) { print(e.Message) }
 enum Color { Red, Green = 5, Blue }
 print(Color.Name(Color.Green) + " " + Color.Name(6) + " " + Color.Name(42) + " " + Color.Parse("Blue") + " " + Color.IsDefined(1))
-try { print(Color.Parse("Pink")) } catch (ArgumentException e) { print(e.message) }
+try { print(Color.Parse("Pink")) } catch (ArgumentException e) { print(e.Message) }
 float speed : m/s = 36km / 1h
 print(speed)
 float acc : m/s^2 = 9.81m / 1s / 1s

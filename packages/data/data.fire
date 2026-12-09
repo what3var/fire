@@ -3438,7 +3438,7 @@ namespace Data {
                 string what = "Up"
                 if (!up) { what = "Down" }
                 string why = "" + e
-                if (e is of Exception) { Exception x = e; why = x.message }
+                if (e is of Exception) { Exception x = e; why = x.Message }
                 throw new Data.DataException("Data: the migration " + info.version + " '" + info.title + "' (" + info.typeName + "." + what + ") failed: " + why)
             }
         }

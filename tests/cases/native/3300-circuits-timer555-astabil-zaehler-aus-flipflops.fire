@@ -77,5 +77,5 @@ lp.Parameter("R", 2kOhm)
 print("cutoff " + Math.Round(lp.Cutoff()) + " Hz " + lp.Value("R*2") + " " + lp.HasParameter("C") + " " + top.HasParameter("R"))
 top.Parameter("scale", 3)
 print(lp.Value("scale*R") + " " + lp.Get("scale"))
-try { lp.Get("nope") } catch (ArgumentException e) { print(e.message) }
+try { lp.Get("nope") } catch (ArgumentException e) { print(e.Message) }
 //# name: Circuits: Timer555 astabil, Zaehler aus Flipflops, Parameter und Bindungen einer Teilschaltung (Value, Get, Vererbung)

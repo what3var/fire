@@ -41,5 +41,5 @@ try {
     print(Maths.Divide(10, 2))
     print(Maths.Divide(1, 0))
 } catch (BadInput e) {
-    print("caught: " + e.message)
+    print("caught: " + e.Message)
 }

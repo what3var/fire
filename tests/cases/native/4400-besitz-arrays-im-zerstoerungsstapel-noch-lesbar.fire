@@ -58,7 +58,7 @@ var ref = new Ref()
 }
 // after the block: dead
 try { print(ref.list.Count) } catch (DestroyedException e) { print("list dead") }
-try { print(ref.nums[0]) } catch (DestroyedException e) { print("array dead: " + e.message) }
+try { print(ref.nums[0]) } catch (DestroyedException e) { print("array dead: " + e.Message) }
 {
     var b = new Box()
     var p = new Peek(b)

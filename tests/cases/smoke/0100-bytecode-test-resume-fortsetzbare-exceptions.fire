@@ -13,7 +13,7 @@ var r = 0
 try {
     r = doWork()
 } catch (MyError e) {
-    print("gefangen: " + e.message)
+    print("gefangen: " + e.Message)
     e.resume(42)
     print("SOLLTE NIE LAUFEN")
 }

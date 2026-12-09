@@ -1,6 +1,6 @@
 List<int> xs = new List<int>()
 xs.Add(1)
-try { xs.Add("zwei") } catch (ArgumentException ex) { print(ex.message) }
+try { xs.Add("zwei") } catch (ArgumentException ex) { print(ex.Message) }
 try { bool wrong = xs[0] } catch (ArgumentException e) { }
 foreach (x in xs) { try { bool b = x } catch (ArgumentException e) { } }
 List<string> names = new List<string>()
@@ -14,7 +14,7 @@ class Box<T> { public T item
 }
 var bi = new Box<int>(4)
 try { bool bb = bi.Get() } catch (ArgumentException e) { }
-try { var bad = new Box<int>("x") } catch (ArgumentException ex) { print(ex.message) }
+try { var bad = new Box<int>("x") } catch (ArgumentException ex) { print(ex.Message) }
 List<List<int>> nested = new List<List<int>>()
 nested.Add(xs)
 try { bool deep = nested[0][0] } catch (ArgumentException e) { }

@@ -14,5 +14,5 @@ print(text)
 var q = Json.Deserialize<P>(text)
 q.Bump()
 print(q.id + " " + q.len + " " + q.ok + " " + q.hidden + " " + q.name + " " + q.tag)
-try { Json.Deserialize<P>("{\"id\": null}") } catch (ArgumentException e) { print(e.message) }
+try { Json.Deserialize<P>("{\"id\": null}") } catch (ArgumentException e) { print(e.Message) }
 //# name: Gepackte Objekte mit JSON: Serialize/Deserialize ueber die Plaetze, [NonSerialized], null ist die ArgumentException

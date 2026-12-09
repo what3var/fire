@@ -7,7 +7,7 @@ class Demo {
             var f = func () on o => { n = n + 1; return n }
             fire taking f {
                 Sleep(100ms)
-                try { print(f()) } catch (ArgumentException e) { print("ended: " + e.message) }
+                try { print(f()) } catch (ArgumentException e) { print("ended: " + e.Message) }
             }
         }
     }

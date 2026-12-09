@@ -1,7 +1,7 @@
 // `resume` is a method of Exception (SPEC 7.5) and may be called from nested code the exception was passed to. On a value whose static type is
 // known and is no Exception (nor derived from one) it is a compile error (TC008) - a class, an interface, a string, a number, an array. A value
 // typed `any` stays dynamic as for every other member; the variable of `catch (e)` is an Exception (SPEC 7.3); a class with its own method `resume`
-// has that one. (`catch (Oops e)` of a class that is no Exception is TC039 itself: it never catches anything, SPEC 7.3.)
+// has that one. (`catch (Oops e)` of a class that is no Exception is TC040 itself: it never catches anything, SPEC 7.3.)
 class Retry : Exception { construct() : base("retry") { } }
 class Oops { public string why = "oops" }
 class Tape { public int resume(int n) { return n } }

@@ -7,7 +7,7 @@ print("ticks " + (r.cx * 65536 + r.dx > 0))
 var seg = Dos.Alloc(256)
 print("alloc " + (seg > 0) + " largest " + (Dos.LargestFree() > 1000))
 Dos.Free(seg)
-try { Dos.Free(1) } catch (DosException e) { print("free: " + (e.message.Length > 0)) }
+try { Dos.Free(1) } catch (DosException e) { print("free: " + (e.Message.Length > 0)) }
 print("vector " + (Dos.GetVector(0x21) != 0))
 var name = new byte[64]
 var rr = new DosRegisters(0x4700)

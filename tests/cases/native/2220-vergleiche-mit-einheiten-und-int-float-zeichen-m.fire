@@ -9,6 +9,6 @@ if (a == b) { print("same length") }
 print('a' < 'b')
 print('z' <= 'a')
 print("abc" == "abc")
-try { print("a" < "b") } catch (ArgumentException e) { print("caught: " + e.message) }
-try { print("42"!int) } catch (ArgumentException e) { print("caught: " + e.message) }
+try { print("a" < "b") } catch (ArgumentException e) { print("caught: " + e.Message) }
+try { print("42"!int) } catch (ArgumentException e) { print("caught: " + e.Message) }
 //# name: Vergleiche: == mit Einheiten und int/float, Zeichen mit <, Fehler als ArgumentException

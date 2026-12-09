@@ -13,16 +13,16 @@ fire taking p {
     p.v = 7
     p.next = new Plain()
     p.next.thing = new Res(10)
-    try { sync p } catch (ArgumentException e) { print("sync A: " + e.message) }
+    try { sync p } catch (ArgumentException e) { print("sync A: " + e.Message) }
     print("original after refused: " + orig.v + " " + (orig.next == undefined))
-    try { sync flat p } catch (ArgumentException e) { print("sync flat A: " + e.message) }
+    try { sync flat p } catch (ArgumentException e) { print("sync flat A: " + e.Message) }
     p.next = undefined
     p.list = [new Thing(3), new Res(12)]
-    try { sync p } catch (ArgumentException e) { print("sync array: " + e.message) }
+    try { sync p } catch (ArgumentException e) { print("sync array: " + e.Message) }
     print("original list: " + (orig.list == undefined))
     p.list = [new Thing(4)]
     p.thing = new Res(11)
-    try { sync p } catch (ArgumentException e) { print("sync C: " + e.message) }
+    try { sync p } catch (ArgumentException e) { print("sync C: " + e.Message) }
     print("original after C: " + orig.v + " " + orig.thing.id)
     print("sync flat C: " + (sync flat p))
     print("original after flat: " + orig.v + " " + orig.thing.id + " " + (orig.thing is of Res) + " " + (orig.list == undefined))

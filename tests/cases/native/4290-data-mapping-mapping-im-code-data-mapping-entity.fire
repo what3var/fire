@@ -37,7 +37,7 @@ foreach (url in ["sqlite::memory:", "memory:"]) {
     print("reload " + a.Reload(db) + " " + a.fullName)
     List<Author> all = db.From<Author>().Include(x => x.books).Where(x => x.books.Any(k => k.title.StartsWith("Earth"))).ToList()
     print("found " + all[0].fullName + " " + all[0].books.Count + " " + all[0].books[0].title)
-    try { db.Execute("insert into books(authorId, title) values (1, '')") } catch (Data.ConstraintException e) { print("check " + e.message) }
+    try { db.Execute("insert into books(authorId, title) values (1, '')") } catch (Data.ConstraintException e) { print("check " + e.Message) }
     print("deleted " + b.Delete(db) + " left " + db.From<Book>().Count())
     db.Close()
 }
@@ -67,7 +67,7 @@ b.Execute("insert into t(v) values (?)", ["six"])
 Data.MemoryDriver.Forget("shop")
 var c = new Data.Connection("memory:shop")
 print("forgotten: c " + c.Scalar("select count(*) from _columns where table_name = 't'") + " b still " + b.Scalar("select count(*) from t"))
-try { new Data.Connection("memory:no space") } catch (ArgumentException e) { print(e.message) }
+try { new Data.Connection("memory:no space") } catch (ArgumentException e) { print(e.Message) }
 var own = new Data.Connection("memory:")
 own.Execute("create table t(x int)")
 print("own " + own.Scalar("select count(*) from t"))

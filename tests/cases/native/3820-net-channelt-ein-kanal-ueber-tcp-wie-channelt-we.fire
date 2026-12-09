@@ -34,7 +34,7 @@ if (true) {
     ch.Send(5)
     ch.Send(new Job(21))
     var j = new Job(3)
-    try { ch.Send(j) } catch (ArgumentException e) { print("word: " + e.message) }
+    try { ch.Send(j) } catch (ArgumentException e) { print("word: " + e.Message) }
     if (true) {
         var note = new Note("hello")
         ch.Send(note)

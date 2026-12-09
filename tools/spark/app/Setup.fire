@@ -426,7 +426,7 @@ namespace SparkApp {
                     if (exists && text == before) { continue }
                     IO.File.WriteAllText(file, text)
                 }
-            } catch (Exception e) { return e.message }
+            } catch (Exception e) { return e.Message }
             return ""
         }
     }
@@ -662,7 +662,7 @@ namespace SparkApp {
                 var dir = IO.Path.GetDirectoryName(file)
                 if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
                 IO.File.WriteAllText(file, t.Text)
-            } catch (Exception e) { return e.message }
+            } catch (Exception e) { return e.Message }
             return ""
         }
     }

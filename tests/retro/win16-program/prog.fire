@@ -9,7 +9,7 @@ var list = [3, 1, 2]
 var sum = 0
 foreach (x in list) { sum += x }
 print(sum + " " + list.length)
-try { throw new Exception("boom") } catch (e) { print("caught " + e.message) }
+try { throw new Exception("boom") } catch (e) { print("caught " + e.Message) }
 word w = 65535
 print(w + 1)
 var done = 0

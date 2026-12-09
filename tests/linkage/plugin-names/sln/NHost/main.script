@@ -6,7 +6,7 @@ class Side : NApi.ISide {
     public string Command(string what) { return "side " + what }
 }
 any lib = undefined
-try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.message); terminate(3) }
+try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.Message); terminate(3) }
 print("loaded " + lib.Classes()[0])
 NApi.IPainter p = Reflect.New("Kit.Painter", [])
 print(p.Paint(new NApi.Look(), new Side()) + " " + ("" + NExtra.Style.Bold).ToLower())

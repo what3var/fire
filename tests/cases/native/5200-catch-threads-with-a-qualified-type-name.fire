@@ -1,0 +1,33 @@
+// `catch threads(Type e)` takes the type as `catch (Type e)` does (SPEC 7.3, since December 2026): also a qualified name - a class of a namespace
+// (`Shop.Refused`, `Shop.Orders.Late`), an interface of a namespace derived from IException (`Shop.IRetry`), a prelude class. The handlers are tried
+// in their order (the first that fits takes it); the VM and the native build match the same.
+namespace Shop {
+    interface IRetry : IException { int Attempts { get; } }
+    class Refused : Exception {
+        construct(string host) : base("refused by " + host) { }
+    }
+    class Busy : Exception, IRetry {
+        construct() : base("busy") { }
+        public int Attempts { get { return 3 } }
+    }
+}
+namespace Shop.Orders {
+    class Late : Shop.Refused {
+        construct() : base("the clock") { }
+    }
+}
+var caught = 0
+catch threads(Shop.Orders.Late e) { print("late: " + e.Message); caught++ }
+catch threads(Shop.Refused e) { print("refused: " + e.Message); caught++ }
+catch threads(Shop.IRetry e) { print("retry: " + e.Message + " x" + e.Attempts); caught++ }
+catch threads(e) { print("other: " + e); caught++ }
+fire { throw new Shop.Refused("db") }
+while (caught < 1) { sync globals }
+fire { throw new Shop.Orders.Late() }
+while (caught < 2) { sync globals }
+fire { throw new Shop.Busy() }
+while (caught < 3) { sync globals }
+fire { throw new ArgumentException("plain") }
+while (caught < 4) { sync globals }
+print("done")
+//# name: catch threads with a qualified type name: a class or an interface of a namespace (VM and native)

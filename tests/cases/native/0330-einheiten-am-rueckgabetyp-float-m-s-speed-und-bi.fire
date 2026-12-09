@@ -10,7 +10,7 @@ class Runner {
 }
 var r = new Runner(10km, 48min)
 print(r.Speed() + " " + r.SpeedKmh() + " " + r.Acc(36km / 1h, 2s) + " " + r.Fast)
-try { r.Bad() } catch (UnitMismatchException e) { print(e.message) }
+try { r.Bad() } catch (UnitMismatchException e) { print(e.Message) }
 float[16] h = 0.1
 print(h)
 h = 65519.0

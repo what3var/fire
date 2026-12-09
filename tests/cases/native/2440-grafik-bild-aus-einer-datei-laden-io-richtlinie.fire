@@ -15,7 +15,7 @@ var raw = fb.ReadBytes()
 var line = ""
 for (var i = 0; i < raw.length; i++) { line = line + raw[i] + " " }
 print(line)
-try { Framebuffer.FromFile(IO.Path.Combine(dir, "missing.png")) } catch (ImageException e) { print("missing " + (e.message.Length > 0)) }
+try { Framebuffer.FromFile(IO.Path.Combine(dir, "missing.png")) } catch (ImageException e) { print("missing " + (e.Message.Length > 0)) }
 IO.File.Delete(path)
 IO.Directory.Delete(dir)
 //# name: Grafik: Bild aus einer Datei laden (IO-Richtlinie)

@@ -1,5 +1,5 @@
 var x = 0
-try { x += 0.5 } catch (ArgumentException e) { print(e.message) }
+try { x += 0.5 } catch (ArgumentException e) { print(e.Message) }
 print(x)
 var f = 0.
 f += 0.5

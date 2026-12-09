@@ -149,9 +149,9 @@ print("one " + one.name + " active " + one.active + " equal " + (one == db.Query
 db.Execute("insert into item(title, price, blob) values (?, ?, ?)", ["Box", 9.5, [1, 2, 255]])
 Item it = db.QueryOne("Item", "select * from item")
 print("item " + it.title + " " + it.price + " blob " + it.blob.length + " " + it.blob[2])
-try { db.Execute("insert into person(id, name) values (?, ?)", [1, "Dup"]) } catch (Data.ConstraintException e) { print("constraint " + e.Code + " " + e.message) }
-try { db.Execute("select * from nothing", []) } catch (Data.DataException e) { print("error " + e.Code + " " + e.message) }
-try { db.Execute("insert into person(name) values (?)", []) } catch (ArgumentException e) { print("args " + e.message) }
+try { db.Execute("insert into person(id, name) values (?, ?)", [1, "Dup"]) } catch (Data.ConstraintException e) { print("constraint " + e.Code + " " + e.Message) }
+try { db.Execute("select * from nothing", []) } catch (Data.DataException e) { print("error " + e.Code + " " + e.Message) }
+try { db.Execute("insert into person(name) values (?)", []) } catch (ArgumentException e) { print("args " + e.Message) }
 db.Transaction(t => { t.Execute("update person set age = age + 1 where id = ?", [1]) })
 print("after commit " + db.Scalar("select age from person where id = 1"))
 try {
@@ -159,7 +159,7 @@ try {
         t.Execute("update person set age = 0 where id = ?", [1])
         throw new Exception("stop")
     })
-} catch (e) { print("rolled back: " + e.message) }
+} catch (e) { print("rolled back: " + e.Message) }
 print("after rollback " + db.Scalar("select age from person where id = 1"))
 db.Begin()
 db.Execute("delete from person where id = ?", [3])
@@ -172,7 +172,7 @@ var mem = new Data.Connection("sqlite::memory:")
 mem.Execute("create table t(x)")
 print("memory " + mem.Execute("insert into t values (?), (?)", [1, 2]) + " open " + Data.SqliteDriver.OpenCount())
 mem.Close()
-try { new Data.Connection("nosuch:x") } catch (Data.ConnectionException e) { print("driver " + e.message) }
+try { new Data.Connection("nosuch:x") } catch (Data.ConnectionException e) { print("driver " + e.Message) }
 try { new Data.Connection("sqlite:/nonexistent/dir/x.db") } catch (Data.ConnectionException e) { print("open " + e.Code) }
 db.Close()
 print("open after " + Data.SqliteDriver.OpenCount())
@@ -226,8 +226,8 @@ print("save again " + cdb.Save(cgrace) + " rows " + cdb.Scalar("select count(*) 
 Customer found = cdb.Find("Customer", 1)
 print("found " + found.name + " " + found.age + " " + found.active + " " + found.height + " " + found.born + " " + found.level + " " + found.address.city + " shown " + found.shown)
 print("raw " + cdb.Rows("select full_name, born, level, address from people where id = 1")[0])
-try { cdb.Insert(new Customer("Dup", 1, "cada@x.org")) } catch (Data.ConstraintException e) { print("unique " + e.message) }
-try { cdb.Insert(new Customer(undefined, 1, "n@x.org")) } catch (Data.ConstraintException e) { print("required " + e.message) }
+try { cdb.Insert(new Customer("Dup", 1, "cada@x.org")) } catch (Data.ConstraintException e) { print("unique " + e.Message) }
+try { cdb.Insert(new Customer(undefined, 1, "n@x.org")) } catch (Data.ConstraintException e) { print("required " + e.Message) }
 found.age = 37
 print("update " + cdb.Update(found) + " -> " + cdb.Scalar("select age from people where id = 1"))
 print("all " + cdb.All("Customer").Count)
@@ -241,7 +241,7 @@ var rv = new Revision()
 rv.number = 3
 rv.note = "x"
 print("no key insert " + cdb.Insert(rv) + " rows " + cdb.Scalar("select count(*) from Revision"))
-try { cdb.Update(rv) } catch (ArgumentException e) { print("no key: " + e.message) }
+try { cdb.Update(rv) } catch (ArgumentException e) { print("no key: " + e.Message) }
 cdb.Execute("alter table people drop column height")
 cdb.Ensure("Customer")
 print("column found " + cdb.Rows("select name from pragma_table_info('people') where name = 'height'").Count)
@@ -276,7 +276,7 @@ print("not " + qdb.From<Resident>().Where(p => !(p.age < 40)).Where(p => p.city 
 print("math " + qdb.From<Resident>().Where(p => p.age * 2 + 1 > 100 - 20).Count())
 print("then " + qdb.From<Resident>().OrderBy(p => p.city).ThenByDescending(p => p.age).First().name)
 print("method " + Lookup.Adults(qdb, 40))
-try { qdb.From<Resident>().Where(p => p.name.Trim() == "x").Count() } catch (Data.NotTranslatableException e) { print("not translatable: " + e.message) }
+try { qdb.From<Resident>().Where(p => p.name.Trim() == "x").Count() } catch (Data.NotTranslatableException e) { print("not translatable: " + e.Message) }
 print("deleted " + qdb.From<Resident>().Where(p => p.age < 30).Delete() + " left " + qdb.From<Resident>().Count())
 List<Resident> fetched = await qdb.From<Resident>().Where(p => p.city == "London").ToList()
 print("fetched " + fetched.Count)
@@ -307,7 +307,7 @@ sg2.balance = 1
 sother.Save()
 sgrace.balance = 70
 sada.balance = 80
-try { ss.Save() } catch (Data.ConcurrencyException e) { print("conflict: " + e.message) }
+try { ss.Save() } catch (Data.ConcurrencyException e) { print("conflict: " + e.Message) }
 print("rolled sback " + sdb.Scalar("select balance from ledgers where id = 1") + " " + sdb.Scalar("select balance from ledgers where id = 2") + " sada version " + sada.version)
 // fresh session: remove and add in one save
 var st = sdb.Session()
@@ -321,7 +321,7 @@ Memo sn1 = su.Add(new Memo("one"))
 su.Add(new Memo(undefined))
 sdb.Execute("create unique index ix_memo_text on Memo (text)")
 Memo sdup = su.Add(new Memo("hello"))
-try { su.Save() } catch (Data.ConstraintException e) { print("failed: " + e.message + " key reset " + sn1.id + " notes " + sdb.Scalar("select count(*) from Memo")) }
+try { su.Save() } catch (Data.ConstraintException e) { print("failed: " + e.Message + " key reset " + sn1.id + " notes " + sdb.Scalar("select count(*) from Memo")) }
 su.Remove(sdup)
 print("retry " + su.Save() + " key " + (sn1.id > 0) + " notes " + sdb.Scalar("select count(*) from Memo"))
 // detach and attach
@@ -333,7 +333,7 @@ sw.Attach(take skept)
 Memo sback = sw.Find<Memo>(sn1.id)
 sback.text = "attached"
 print("attached " + sw.Save() + " " + sdb.Scalar("select text from Memo where id = ?", [sback.id]))
-try { ss.Remove(new Memo("x")) } catch (ArgumentException e) { print("not mine: " + e.message) }
+try { ss.Remove(new Memo("x")) } catch (ArgumentException e) { print("not mine: " + e.Message) }
 var rdb = new Data.Connection("sqlite::memory:")
 rdb.Ensure<Client>()
 rdb.Ensure<Purchase>()

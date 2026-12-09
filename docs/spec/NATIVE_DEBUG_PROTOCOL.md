@@ -97,8 +97,8 @@ einem Board 0, `token` dort leer.
 `reason`: `entry` (Start), `breakpoint` (mit `conditionError`, wenn sich die Bedingung des Haltepunkts nicht auswerten ließ - der Thread hält dann an, siehe
 "Bedingte Haltepunkte"), `step` (Ende eines `step`), `pause` (auf `pause` hin), `unhandled` (eine Ausnahme, die nichts fängt; angehalten an der
 Stelle des `throw`, bevor etwas abgerollt wird), `thrown` (nur nach `exceptions` mit `thrown`: ein `throw`, den ein `catch` des Threads nimmt - auch er mit
-`exception`; weiter geht es mit `continue`/`step`, die Ausnahme geht dann zu ihrem `catch`, `resume` gilt nicht). `depth` wie `VM.DebugCallDepth` (0 = oberste Ebene des Programms oder des Threads). `message` ist der Text des
-Felds `message` (kein `ToString()`), fehlt, wenn die Klasse keins hat.
+`exception`; weiter geht es mit `continue`/`step`, die Ausnahme geht dann zu ihrem `catch`, `resume` gilt nicht). `depth` wie `VM.DebugCallDepth` (0 = oberste Ebene des Programms oder des Threads). `message` ist der Text der
+Nachricht (`e.Message`: das geschützte Feld `message` hinter der Property, kein `ToString()`), fehlt, wenn die Klasse keine hat.
 
 **`log`** - ein Thread hat einen Ablaufverfolgungspunkt passiert (ein Haltepunkt mit `log`, siehe "Bedingte Haltepunkte"); er hält nicht an:
 

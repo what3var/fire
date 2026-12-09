@@ -28,15 +28,15 @@
     var l2 = new Line(new Point(1, 2), new Point(2, 1))
     print((l1 == l2) + " " + l1.name + " " + (l1 == new Line(new Point(1, 2), new Point(9, 9))))
     any anyP = p
-    try { anyP.x = 5 } catch (AccessDeniedException e) { print("write: " + e.message) }
-    try { Reflect.Set(p, "y", 9) } catch (AccessDeniedException e) { print("reflect: " + e.message) }
+    try { anyP.x = 5 } catch (AccessDeniedException e) { print("write: " + e.Message) }
+    try { Reflect.Set(p, "y", 9) } catch (AccessDeniedException e) { print("reflect: " + e.Message) }
     print(p.x + " " + p.y)
     var d = new Dictionary<Point, string>()
     d[p] = "first"
     print(d[new Point(1, 2)] + " " + d.Count)
     d[q] = "second"
     print(d[p] + " " + d.Count + " " + d.ContainsKey(r))
-    try { var b = new Bad(new Box()) } catch (ArgumentException e) { print("bad: " + e.message) }
+    try { var b = new Bad(new Box()) } catch (ArgumentException e) { print("bad: " + e.Message) }
     print(new Bad("text").held + " " + new Bad(new Point(5, 5)).held.x)
     var c = copy p
     print((c == p) + " " + c.x)

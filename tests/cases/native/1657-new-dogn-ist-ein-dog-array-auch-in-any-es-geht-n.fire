@@ -8,32 +8,32 @@ class Box { Cat cats[]
     public undefined Set(any a) { this.cats = a } }
 class U { public static undefined TakeCats(Cat c[]) { print("took " + c.length) } }
 any d = new Dog[2]
-try { Cat c[] = d; print("1 accepted") } catch (ArgumentException e) { print("1 " + e.message) }
-try { Stone s[] = d; print("2 accepted") } catch (ArgumentException e) { print("2 " + e.message) }
-try { Animal a[] = d; print("3 accepted") } catch (ArgumentException e) { print("3 " + e.message) }
-try { Animal a[] = d; a[0] = new Cat(); print("4 accepted") } catch (ArgumentException e) { print("4 " + e.message) }
-try { Animal a[] = d; a[0] = new Dog(); print("5 accepted") } catch (ArgumentException e) { print("5 " + e.message) }
-try { Cat c[]; c = d; print("6 accepted") } catch (ArgumentException e) { print("6 " + e.message) }
-try { var b = new Box(); b.Set(d); print("7 accepted") } catch (ArgumentException e) { print("7 " + e.message) }
-try { U.TakeCats(d); print("8 accepted") } catch (ArgumentException e) { print("8 " + e.message) }
+try { Cat c[] = d; print("1 accepted") } catch (ArgumentException e) { print("1 " + e.Message) }
+try { Stone s[] = d; print("2 accepted") } catch (ArgumentException e) { print("2 " + e.Message) }
+try { Animal a[] = d; print("3 accepted") } catch (ArgumentException e) { print("3 " + e.Message) }
+try { Animal a[] = d; a[0] = new Cat(); print("4 accepted") } catch (ArgumentException e) { print("4 " + e.Message) }
+try { Animal a[] = d; a[0] = new Dog(); print("5 accepted") } catch (ArgumentException e) { print("5 " + e.Message) }
+try { Cat c[]; c = d; print("6 accepted") } catch (ArgumentException e) { print("6 " + e.Message) }
+try { var b = new Box(); b.Set(d); print("7 accepted") } catch (ArgumentException e) { print("7 " + e.Message) }
+try { U.TakeCats(d); print("8 accepted") } catch (ArgumentException e) { print("8 " + e.Message) }
 any an = new Animal[2]
-try { Dog dd[] = an; print("9 accepted") } catch (ArgumentException e) { print("9 " + e.message) }
-try { int n[] = d; print("10 accepted") } catch (ArgumentException e) { print("10 " + e.message) }
+try { Dog dd[] = an; print("9 accepted") } catch (ArgumentException e) { print("9 " + e.Message) }
+try { int n[] = d; print("10 accepted") } catch (ArgumentException e) { print("10 " + e.Message) }
 any birds = new Bird[1]
-try { INamed n[] = birds; print("11 accepted") } catch (ArgumentException e) { print("11 " + e.message) }
-try { INamed n[] = d; print("12 accepted") } catch (ArgumentException e) { print("12 " + e.message) }
+try { INamed n[] = birds; print("11 accepted") } catch (ArgumentException e) { print("11 " + e.Message) }
+try { INamed n[] = d; print("12 accepted") } catch (ArgumentException e) { print("12 " + e.Message) }
 any nested = new Dog[2][2]
-try { Cat c[][] = nested; print("13 accepted") } catch (ArgumentException e) { print("13 " + e.message) }
+try { Cat c[][] = nested; print("13 accepted") } catch (ArgumentException e) { print("13 " + e.Message) }
 any strs = new string[2]
-try { Cat c[] = strs; print("14 accepted") } catch (ArgumentException e) { print("14 " + e.message) }
-try { strs[0] = 5; print("15 accepted") } catch (ArgumentException e) { print("15 " + e.message) }
+try { Cat c[] = strs; print("14 accepted") } catch (ArgumentException e) { print("14 " + e.Message) }
+try { strs[0] = 5; print("15 accepted") } catch (ArgumentException e) { print("15 " + e.Message) }
 var x = new Dog[2]
 any viaVar = x
-try { Cat c[] = viaVar; print("16 accepted") } catch (ArgumentException e) { print("16 " + e.message) }
+try { Cat c[] = viaVar; print("16 accepted") } catch (ArgumentException e) { print("16 " + e.Message) }
 any empty = []
-try { Cat c[] = empty; print("17 accepted") } catch (ArgumentException e) { print("17 " + e.message) }
+try { Cat c[] = empty; print("17 accepted") } catch (ArgumentException e) { print("17 " + e.Message) }
 Animal fresh[] = new Dog[2]
-try { fresh[1] = new Cat(); print("18 accepted") } catch (ArgumentException e) { print("18 " + e.message) }
+try { fresh[1] = new Cat(); print("18 accepted") } catch (ArgumentException e) { print("18 " + e.Message) }
 int[8] small[] = new int[4]
 small[0] = 300
 float:m lens[] = new float[2]

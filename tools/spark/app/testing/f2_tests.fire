@@ -253,7 +253,7 @@ class F2Tests {
         // Break on throw (the strip): a caught exception stops at its throw, F5 takes it to its catch
         w.ToolClickedId("exceptions", "exceptions.thrown")
         Testing.Assert.IsTrue(w.debugger.run.Client.BreakOnThrown)
-        var caught = SparkShots.Sample("caught.fire", "try {\n    throw new ArgumentException(\"inside\")\n} catch (ArgumentException e) {\n    print(\"caught \" + e.message)\n}\n")
+        var caught = SparkShots.Sample("caught.fire", "try {\n    throw new ArgumentException(\"inside\")\n} catch (ArgumentException e) {\n    print(\"caught \" + e.Message)\n}\n")
         w.OpenPath(caught)
         w.Start(w)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "thrown: " + w.runner.state + " " + w.output.Text)

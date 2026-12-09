@@ -24,34 +24,34 @@ any s = "text"
 any n = 7
 var bi = new Box<int>()
 bi.Put(5)
-try { bi.Put(s) } catch (ArgumentException e) { print(e.message) }
+try { bi.Put(s) } catch (ArgumentException e) { print(e.Message) }
 var bf = new Box<float>()
 bf.Put(3)
 any got = bf.Get()
 print(got is of float)
 var ib = new IntBox()
-try { ib.Put(s) } catch (ArgumentException e) { print(e.message) }
+try { ib.Put(s) } catch (ArgumentException e) { print(e.Message) }
 var p = new Pair<int, string>()
 p.second.Put("two")
-try { p.second.Put(n) } catch (ArgumentException e) { print(e.message) }
+try { p.second.Put(n) } catch (ArgumentException e) { print(e.Message) }
 var raw = new Box()
 raw.Put("anything")
 raw.Put(1)
 print(raw.Get())
 var cd = new Cage<Dog>()
 any animal = new Animal()
-try { cd.Put(animal) } catch (ArgumentException e) { print(e.message) }
+try { cd.Put(animal) } catch (ArgumentException e) { print(e.Message) }
 var copied = copy bi
-try { copied.Put(s) } catch (ArgumentException e) { print(e.message) }
+try { copied.Put(s) } catch (ArgumentException e) { print(e.Message) }
 var b = M.Of(5)
-try { b.Put(s) } catch (ArgumentException e) { print(e.message) }
+try { b.Put(s) } catch (ArgumentException e) { print(e.Message) }
 var c = M.Of("hi")
-try { c.Put(n) } catch (ArgumentException e) { print(e.message) }
+try { c.Put(n) } catch (ArgumentException e) { print(e.Message) }
 int total = 0
 for (int i = 0; i < 1000; i++) { total = total + M.Max(i % 7, 3) + M.Sum3(i % 3, 1, 2) }
 print(total)
 print(M.Max(0.5, 0.25) + " " + M.Max("a", "b") + " " + M.Max(2, 3.5))
 any cm5 = 5cm
 print(M.Max(cm5, 3cm))
-try { print(M.Max(1, s)) } catch (ArgumentException e) { print(e.message) }
+try { print(M.Max(1, s)) } catch (ArgumentException e) { print(e.Message) }
 //# name: Typargumente reifiziert: pro Objekt (new Box<int>, Basisklasse, Box<T> im generischen Code) und pro Aufruf einer generischen Methode, int/float-Spezialisierung

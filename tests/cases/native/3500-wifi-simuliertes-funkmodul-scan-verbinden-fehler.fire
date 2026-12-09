@@ -18,7 +18,7 @@ print("connected " + sta.IsConnected + " ssid " + sta.Ssid + " ip " + sta.Ip + "
 print("scan while connected " + sta.Scan().Count)
 sta.Disconnect()
 print("after disconnect " + sta.State + " [" + sta.Ssid + "]")
-try { sta.Connect("home", "wrong-password", 2s) } catch (WiFi.AuthException e) { print("auth " + e.code + " " + e.message) }
+try { sta.Connect("home", "wrong-password", 2s) } catch (WiFi.AuthException e) { print("auth " + e.code + " " + e.Message) }
 try { sta.Connect("nowhere", "", 2s) } catch (WiFi.NotFoundException e) { print("notfound " + e.code) }
 sta.Connect("cafe")
 print("open " + sta.Ssid + " " + sta.Rssi)

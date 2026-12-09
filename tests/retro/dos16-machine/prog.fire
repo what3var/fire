@@ -9,8 +9,8 @@ print("year ok " + (c[0] >= 2020) + " month ok " + (c[1] >= 1 && c[1] <= 12))
 var irq = new Machine.Irq(0, true)
 print("irq0 " + (irq.Wait(1000) > 0))
 irq.Close()
-try { new Machine.Irq(16) } catch (ArgumentException e) { print("arg: " + e.message) }
-try { Machine.Memory.Peek8(0x200000) } catch (Machine.MachineException e) { print("far: " + e.message) }
+try { new Machine.Irq(16) } catch (ArgumentException e) { print("arg: " + e.Message) }
+try { Machine.Memory.Peek8(0x200000) } catch (Machine.MachineException e) { print("far: " + e.Message) }
 Machine.Speaker.Tone(440)
 Machine.Speaker.Off()
 print("done")

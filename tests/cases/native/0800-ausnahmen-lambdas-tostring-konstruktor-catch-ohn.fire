@@ -1,6 +1,5 @@
 class Boom : Exception {
-    public string message
-    construct(string m) { this.message = m }
+    construct(string m) { this.Message = m }
 }
 class Bad {
     string ToString() { throw new Boom("tostring") }
@@ -13,29 +12,29 @@ for (var i = 1; i < 5; i = i + 1) {
     try {
         print(f(i))
     } catch (Boom b) {
-        print("lambda threw: " + b.message)
+        print("lambda threw: " + b.Message)
     }
 }
 try {
     var b = new Bad()
     print("v: " + b)
 } catch (Boom e) {
-    print("ts: " + e.message)
+    print("ts: " + e.Message)
 }
 try {
     print(new Bad())
 } catch (Boom e) {
-    print("print: " + e.message)
+    print("print: " + e.Message)
 }
 class C {
     construct(int x) {
         if (x < 0) { throw new Boom("ctor") }
     }
 }
-try { var c = new C(-1) } catch (e) { print("ctor failed " + e.message) }
+try { var c = new C(-1) } catch (e) { print("ctor failed " + e.Message) }
 var u = 3
 {
-    catch (e) { print("implicit " + e.message) }
+    catch (e) { print("implicit " + e.Message) }
     throw new Boom("blocky")
 }
 print("end " + u)

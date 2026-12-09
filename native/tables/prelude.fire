@@ -1,4 +1,4 @@
-/// The base class of all exceptions (SPEC 7.1): it carries a `message`. Own exception classes derive from it (`class NotFound : Exception { }`);
+/// The base class of all exceptions (SPEC 7.1): it carries a `Message`. Own exception classes derive from it (`class NotFound : Exception { }`);
 /// `catch (Exception e)` catches every thrown value. A program that declares a class `Exception` itself replaces this one.
 /// `from..to` (RangeExpr): the whole numbers from `from` to `to`, both included, counting down when `to` is smaller; in the unit of `from`.
 /// (`any[]`: a return type `int[]` would be checked like `int a[]`, which takes no element with a unit - `1cm..3cm` would throw)
@@ -31,11 +31,12 @@ class __Await {
 
 /// What every exception offers (SPEC 7.1): `Exception` implements it, and interfaces of exceptions derive from it (`interface INotFound : IException`)
 /// - such an interface can be thrown (`throw x` with `x` of type INotFound) and caught (`catch (INotFound e)`). A class that implements it (directly or
-/// through such an interface) must derive from `Exception` (TC039): so every thrown object is an Exception. Like on `Exception`, `resume(value)` is a
-/// built-in method of every IException (SPEC 7.5); `message` is the field of `Exception` (the one field that implements an interface property).
+/// through such an interface) must derive from `Exception` (TC049): so every thrown object is an Exception. Like on `Exception`, `resume(value)` is a
+/// built-in method of every IException (SPEC 7.5). Only a property implements a property: `Message` of `Exception` is one (over its protected
+/// field `message`).
 interface IException {
     /// The message of the exception (`Exception`'s constructor takes it).
-    string message { get; set; }
+    string Message { get; set; }
     /// The stack of its first `throw`, a line per frame ("" when it was never thrown or the program shows no traces).
     string StackTrace { get; }
     /// The frames of StackTrace as records.
@@ -43,7 +44,13 @@ interface IException {
 }
 
 class Exception : IException {
-    public string message
+    // (the field of the message, protected: `Message` is the member. Its name stays `message`, so the runtime, the serializer and the reflection see
+    // the field they saw before December 2026, when it was public, and a derived class - the exceptions below too, which also derive from a
+    // program's own class Exception that has a field `message` - writes it as before: `this.message = message`)
+    protected string message
+
+    /// The message (the constructor's `message`): `print(e)` shows `Class: Message`.
+    public string Message { get { return this.message } set { this.message = value } }
 
     construct(string message = "") {
         this.message = message
@@ -51,7 +58,7 @@ class Exception : IException {
 
     /// (`__EnvCall` 9 and 10: EnvironmentMethod.ExceptionTrace / ExceptionFrames)
     /// The stack of its first `throw` (docs/language/14-exceptions.md "Stack traces"): a line `   at Function (file:line)` per frame, the innermost
-    /// first; "" when it was never thrown or the program shows no traces (`#stacktrace off`). As text `e` is only `Class: message`.
+    /// first; "" when it was never thrown or the program shows no traces (`#stacktrace off`). As text `e` is only `Class: Message`.
     public string StackTrace { get { return __EnvCall(9, this) } }
 
     /// The frames of StackTrace as records (function, file - "" for the prelude -, line - 0 without lines).
@@ -68,10 +75,10 @@ class Exception : IException {
 /// A frame of the stack trace of an exception (`e.Frames`): the function (`Store.Find`, `<main>`, `<lambda>`), its file as the trace shows it
 /// (relative to the folder of the program's first source; "" for the prelude) and its line (0: not known, or `#stacktrace calls`).
 record StackFrame {
-    public string function
-    public string file
-    public int line
-    construct(string function, string file, int line) { this.function = function; this.file = file; this.line = line }
+    public string Function
+    public string File
+    public int Line
+    construct(string function, string file, int line) { this.Function = function; this.File = file; this.Line = line }
 }
 
 // Cancellation (docs/ROADMAP_TASKS.md section 6): what a wait throws when the token of the task is cancelled - or its time limit (`until 5s`) ran out.
@@ -662,13 +669,13 @@ class Assertion : Exception {
 }
 
 class IndexOutOfBoundsException : Exception {
-    public int index
-    public int length
+    public int Index
+    public int Length
 
     construct(string message, int index, int length) {
         this.message = message
-        this.index = index
-        this.length = length
+        this.Index = index
+        this.Length = length
     }
 }
 
@@ -734,13 +741,13 @@ class OverflowException : Exception {
 }
 
 class UnitMismatchException : Exception {
-    public string expectedUnit
-    public string actualUnit
+    public string ExpectedUnit
+    public string ActualUnit
 
     construct(string message, string expectedUnit, string actualUnit) {
         this.message = message
-        this.expectedUnit = expectedUnit
-        this.actualUnit = actualUnit
+        this.ExpectedUnit = expectedUnit
+        this.ActualUnit = actualUnit
     }
 }
 

@@ -306,7 +306,7 @@ b.TakeTo(a)                 // a owns b
 try {
     a.TakeTo(b)             // a would own itself through b
 } catch (ArgumentException e) {
-    print(e.message)        // TakeTo: cycle detected - ...
+    print(e.Message)        // TakeTo: cycle detected - ...
 }
 print(b is from a)          // True - nothing moved
 ```
@@ -470,7 +470,7 @@ delete x                            // destroy deleted
 try {
     print(x.n)
 } catch (DestroyedException e) {
-    print("caught: " + e.message)
+    print("caught: " + e.Message)
 }
 ```
 
@@ -495,8 +495,8 @@ class Fill {
 Fill.Run()
 var s = new Shelf()
 var stale = Shelf.last              // fine: an untyped variable
-try { s.top = stale } catch (DestroyedException e) { print("field: " + e.message) }
-try { Item it = Shelf.last } catch (DestroyedException e) { print("variable: " + e.message) }
+try { s.top = stale } catch (DestroyedException e) { print("field: " + e.Message) }
+try { Item it = Shelf.last } catch (DestroyedException e) { print("variable: " + e.Message) }
 ```
 
 ### Destroyed objects in containers
@@ -655,7 +655,7 @@ var same = flat client              // fine: same.conn == client.conn
 try {
     var twin = copy client
 } catch (ArgumentException e) {
-    print(e.message)                // 'Connection' cannot be copied ([NoCopy]) - 'copy' reaches an instance of it ...
+    print(e.Message)                // 'Connection' cannot be copied ([NoCopy]) - 'copy' reaches an instance of it ...
 }
 ```
 

@@ -26,5 +26,5 @@ print(rex.Same())
 string lambda<string> outside = rex.Sound
 print(outside == own)
 delete rex
-try { plain("again") } catch (DestroyedException e) { print("destroyed: " + e.message) }
+try { plain("again") } catch (DestroyedException e) { print("destroyed: " + e.Message) }
 //# name: method references: base.M is bound to this and calls the base implementation

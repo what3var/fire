@@ -52,7 +52,7 @@ print("peer: " + h.PeerProp + " " + (h.peer.kept is from h.peer) + " " + h.peer.
 print("auto: " + h.PeerAuto + " " + (h.peer.AutoSlot is from h.peer) + " " + h.peer.AutoSlot.n)
 print("nested: " + h.Nested)
 try { print(h.node.child.n) } catch (DestroyedException e) { print("nested destroyed") }
-try { print(h.Throws) } catch (ArgumentException e) { print("caught " + e.message + " " + (h.cache is from h) + " " + h.cache.n) }
+try { print(h.Throws) } catch (ArgumentException e) { print("caught " + e.Message + " " + (h.cache is from h) + " " + h.cache.n) }
 print("array: " + h.Array + " " + h.arr[0])
 h.Make = 7
 print("make: " + (h.cache is from h) + " " + h.cache.n)

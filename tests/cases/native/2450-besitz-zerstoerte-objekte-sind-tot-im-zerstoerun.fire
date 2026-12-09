@@ -48,7 +48,7 @@ class T {
 }
 var x = new D("x")
 delete x
-try { print(x.n) } catch (DestroyedException e) { print("dead: " + e.message) }
+try { print(x.n) } catch (DestroyedException e) { print("dead: " + e.Message) }
 try { x.next = x } catch (DestroyedException e) { print("dead set") }
 T.Batch()
 print("batch done")

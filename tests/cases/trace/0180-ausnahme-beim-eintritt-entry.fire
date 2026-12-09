@@ -8,7 +8,7 @@ try {
     Runner.Twice(func (int a) => a)
 } catch (ArgumentException e) {
     print(e.StackTrace)
-    foreach (f in e.Frames) { print(f.function + " | " + f.file + " | " + f.line) }
+    foreach (f in e.Frames) { print(f.Function + " | " + f.File + " | " + f.Line) }
 }
 var r = new Runner()
 r.Execute(func (int a) => a + 1)

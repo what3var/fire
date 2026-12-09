@@ -1,8 +1,7 @@
 #import "http"
 #import "time"
 class Boom : Exception {
-    public string message
-    construct(string message) { this.message = message }
+    construct(string message) { this.Message = message }
 }
 // ---- pure helpers
 var u = Http.Url.Parse("HTTP://User@Example.org:8080/a/b?x=1#frag")
@@ -35,7 +34,7 @@ fire {
     server.Route("GET", "/big", func (r) => Http.Response.FromText("0123456789".Replace("0", "ab").Replace("1", "cd") + "x"))
     server.Route("POST", "/size", func (r) => "" + r.body.length)
     server.Route("GET", "/none", func (r) => undefined)
-    server.OnError(func (e) => print("server error: " + e.message))
+    server.OnError(func (e) => print("server error: " + e.Message))
     var served = 0
     while (served < 18) {
         if (server.ServeOne(10000)) { served = served + 1 }

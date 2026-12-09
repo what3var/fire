@@ -10,7 +10,7 @@ for (var i = 0; i < tries.Length; i++) {
         tries[i]()
         print(i + ": no exception")
     } catch (ArgumentException e) {
-        print(i + ": " + e.message)
+        print(i + ": " + e.Message)
     }
 }
 print("end")

@@ -5,7 +5,7 @@ class Local : Api.Counter {
     public string Extra() { this.hits = this.hits + this.mine; return "local " + this.mine }
 }
 any lib = undefined
-try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.message); terminate(3) }
+try { lib = Library.Load(Environment.Get("FIRE_TEST_PLUGIN")) } catch (LibraryException e) { print("load: " + e.Message); terminate(3) }
 Api.Counter f = Reflect.New("Kit.Fast", [])
 f.Hit(); f.Hit()
 print(f.Extra())

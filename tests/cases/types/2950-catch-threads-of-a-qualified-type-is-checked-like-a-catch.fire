@@ -1,0 +1,21 @@
+// `catch threads(Ns.Type e)` (since December 2026) is checked like `catch (Ns.Type e)`: a qualified class that is no Exception, or an interface of a
+// namespace that does not derive from IException, never catches anything - TC040 (SPEC 7.3), in lax mode too; the variable has the qualified type
+// (its members are checked, TC008). A class of a namespace that implements an IException interface without deriving from Exception is TC049.
+namespace Shop {
+    interface IRetry : IException { int Attempts { get; } }
+    interface IReport { string Text() }
+    class Plain { public int n }
+    class Refused : Exception { construct() : base("refused") { } }
+    class Fake : IRetry {
+        public string Message { get { return "" } set { } }
+        public string StackTrace { get { return "" } }
+        public StackFrame[] Frames { get { return new StackFrame[0] } }
+        public int Attempts { get { return 0 } }
+    }
+}
+catch threads(Shop.Plain e) { print(e.n) }
+catch threads(Shop.IReport e) { print(e.Text()) }
+catch threads(Shop.Refused e) { print(e.Message + e.Mesage) }
+catch threads(Shop.IRetry e) { print(e.Message + e.Attempts) }
+//# modes: Release
+//# name: types: catch threads of a qualified type is checked like a catch (TC040, TC049, TC008)

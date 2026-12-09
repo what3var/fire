@@ -38,7 +38,7 @@ Spi.Sim.Loopback()
 print("spi " + spi.Transfer("ab".ToBytes())[1])
 spi.WriteString("xyz")
 print("thermo " + DeviceManager.Get("thermo:thermo0").Read() + " " + DeviceManager.Has("thermo0") + " " + DeviceManager.Has("nope"))
-try { DeviceManager.Get("nope") } catch (DeviceNotFoundException e) { print(e.message) }
-try { DeviceManager.Get("i2c:sim").Read() } catch (NotSupportedException e) { print(e.message) }
+try { DeviceManager.Get("nope") } catch (DeviceNotFoundException e) { print(e.Message) }
+try { DeviceManager.Get("i2c:sim").Read() } catch (NotSupportedException e) { print(e.Message) }
 print("default " + DeviceManager.HasDefault)
 //# name: Devices: DeviceManager.AddDriver/Get, GPIO-Port (ganzer Port, PinAt), I2C-Bus und Geraet an Adresse, SPI, NotSupportedException, eigener Treiber

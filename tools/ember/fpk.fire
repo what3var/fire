@@ -49,7 +49,7 @@ class Fpk {
             zip = Zip.Archive.Open(fpkPath)
         } catch (Zip.ZipException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
         catch (Compression.InvalidDataException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
-        catch (IO.IOException e) { throw new PackageException("Cannot read '" + fpkPath + "': " + e.message) }
+        catch (IO.IOException e) { throw new PackageException("Cannot read '" + fpkPath + "': " + e.Message) }
         try {
             return Fpk.ReadManifestOf(zip, fpkPath)
         } finally { zip.Close() }
@@ -63,7 +63,7 @@ class Fpk {
             text = entry.ReadAllText()
         } catch (Zip.ZipException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
         catch (Compression.InvalidDataException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
-        catch (IO.IOException e) { throw new PackageException("Cannot read '" + fpkPath + "': " + e.message) }
+        catch (IO.IOException e) { throw new PackageException("Cannot read '" + fpkPath + "': " + e.Message) }
         var manifest = PackageManifest.Parse(text)
         var problems = manifest.Validate(new ZipFiles(zip))
         if (problems.Count > 0) { throw new PackageException("The package '" + fpkPath + "' has problems:\n  " + "\n  ".Join(problems)) }
@@ -77,7 +77,7 @@ class Fpk {
             zip = Zip.Archive.Open(fpkPath)
         } catch (Zip.ZipException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
         catch (Compression.InvalidDataException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
-        catch (IO.IOException e) { throw new PackageException("Cannot unpack '" + fpkPath + "': " + e.message) }
+        catch (IO.IOException e) { throw new PackageException("Cannot unpack '" + fpkPath + "': " + e.Message) }
         try {
             var manifest = Fpk.ReadManifestOf(zip, fpkPath)
             string root = IO.Path.GetFullPath(directory) + IO.Path.DirectorySeparatorChar
@@ -91,7 +91,7 @@ class Fpk {
             return manifest
         } catch (Zip.ZipException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
         catch (Compression.InvalidDataException e) { throw new PackageException("'" + fpkPath + "' is not a package file (.fpk).") }
-        catch (IO.IOException e) { throw new PackageException("Cannot unpack '" + fpkPath + "': " + e.message) }
+        catch (IO.IOException e) { throw new PackageException("Cannot unpack '" + fpkPath + "': " + e.Message) }
         finally { zip.Close() }
     }
 

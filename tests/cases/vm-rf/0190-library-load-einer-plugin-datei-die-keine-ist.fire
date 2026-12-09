@@ -4,7 +4,7 @@ var dir = IO.Path.Combine(IO.Path.GetTempPath(), "fire-plugfile-" + DateTime.Utc
 IO.Directory.CreateDirectory(dir)
 class Probe {
     public static string Load(string dir, string name) {
-        try { Library.Load(IO.Path.Combine(dir, name)); return "loaded" } catch (LibraryException e) { return e.message.Replace(dir, "<dir>").Replace("\\", "/") }
+        try { Library.Load(IO.Path.Combine(dir, name)); return "loaded" } catch (LibraryException e) { return e.Message.Replace(dir, "<dir>").Replace("\\", "/") }
     }
 }
 IO.File.WriteAllText(IO.Path.Combine(dir, "text.fireplugin"), "no plugin at all")

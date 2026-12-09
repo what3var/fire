@@ -166,7 +166,7 @@ namespace SparkApp {
                         IO.File.WriteAllText(f, this.Applied(f, IO.File.ReadAllText(f)))
                         changed = changed + 1
                     } catch (Exception e) {
-                        this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.message))
+                        this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
                     }
                 }
             }

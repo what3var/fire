@@ -5,7 +5,7 @@ class Demo {
         var c = new Counter()
         var boom = func () on c => { n = 99; throw new ArgumentException("from home") }
         var r1 = await taking boom {
-            try { boom() } catch (ArgumentException e) { return "caught " + e.message }
+            try { boom() } catch (ArgumentException e) { return "caught " + e.Message }
             return "none"
         }
         print(r1 + " n " + c.n)

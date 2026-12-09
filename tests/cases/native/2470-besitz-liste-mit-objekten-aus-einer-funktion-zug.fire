@@ -15,7 +15,7 @@ class G { public static Gone() { var i = new Item(9); return i }
 var kept = G.Gone()
 print(kept.n)
 delete kept
-try { print(kept.n) } catch (DestroyedException e) { print("caught " + e.message) }
+try { print(kept.n) } catch (DestroyedException e) { print("caught " + e.Message) }
 class P { public Item it
   construct() { this.it = new Item(5) } }
 var p = new P()

@@ -34,7 +34,7 @@ print("wr " + viaWr[0] + " " + viaWr[1])
 bus.Speed = 400000
 print("speed " + bus.Speed)
 bus.WriteByte(0x50, 0x20)
-try { bus.Write(0x60, raw) } catch (I2c.NoAckException e) { print("noack " + e.code + " " + e.message) }
+try { bus.Write(0x60, raw) } catch (I2c.NoAckException e) { print("noack " + e.code + " " + e.Message) }
 try { bus.Read(0x60, 1) } catch (I2c.I2cException e) { print("noack2 " + e.code) }
 try { bus.Probe(200) } catch (I2c.I2cException e) { print("addr " + e.code) }
 try { bus.Write(0x50, raw, 2, 5) } catch (I2c.I2cException e) { print("range " + e.code) }

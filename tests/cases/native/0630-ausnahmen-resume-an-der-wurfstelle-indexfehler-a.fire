@@ -25,12 +25,12 @@ try {
     arr[9] = 1
     print("after write")
 } catch (IndexOutOfBoundsException e) {
-    print("index " + e.index + " of " + e.length)
+    print("index " + e.Index + " of " + e.Length)
     e.resume(0)
 }
 try {
     print("abc".Substring(5))
 } catch (e) {
-    print("sub: " + e.message)
+    print("sub: " + e.Message)
 }
 //# name: Ausnahmen: resume an der Wurfstelle, Indexfehler als Ausnahme

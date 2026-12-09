@@ -44,7 +44,7 @@ class PackageManagerService {
             try {
                 var listed = source.List()
                 while (listed.Count > 0) { all.Add(listed.TakeAt(0)) }
-            } catch (PackageException e) { warnings.Add(e.message) }
+            } catch (PackageException e) { warnings.Add(e.Message) }
         }
         // the same package from several sources: the versions are put together
         var merged = new List<PackageListing>(Owns.Values)

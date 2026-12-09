@@ -220,7 +220,7 @@ connection); the services of `new Http.Rpc(prefix, services)` come first.
 | `Data.DataException` | every other error of the database (a syntax error, no such table, ...) - the base of the others |
 | `ArgumentException` | a wrong number of parameters, a value that cannot be a parameter, several statements with parameters |
 
-`Code` is the driver's code of the error (for SQLite the extended result code: 1555 is a broken primary key, 2067 a broken UNIQUE), `message` its text.
+`Code` is the driver's code of the error (for SQLite the extended result code: 1555 is a broken primary key, 2067 a broken UNIQUE), `Message` its text.
 
 ## Queries with expression trees
 

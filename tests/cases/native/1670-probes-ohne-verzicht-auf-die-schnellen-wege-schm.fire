@@ -38,8 +38,8 @@ for (int i = 0; i < 3; i++) { b.volume = b.volume + i; b.gain = b.gain * 2 }
 print(b.volume + " " + b.gain)
 var c = new Cfg()
 probe c.volume changing (int old, int nv) => nv < 50 ? true : throw new ArgumentException("zu gross " + nv)
-try { c.Set(5); c.Set(60); print("nicht hier") } catch (ArgumentException e) { print("E " + e.message) }
-try { c.volume = 99 } catch (ArgumentException e) { print("E2 " + e.message) }
+try { c.Set(5); c.Set(60); print("nicht hier") } catch (ArgumentException e) { print("E " + e.Message) }
+try { c.volume = 99 } catch (ArgumentException e) { print("E2 " + e.Message) }
 print(c.volume)
 class Calc {
     public defined int v = 1

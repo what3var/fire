@@ -26,11 +26,11 @@ print(cnt)
 try {
     int zero = 0
     print(5 / zero)
-} catch (Exception e) { print(e.message) }
+} catch (Exception e) { print(e.Message) }
 try {
     int zero2 = 0
     print(5 % zero2)
-} catch (Exception e) { print(e.message) }
+} catch (Exception e) { print(e.Message) }
 float sum = 0
 for (int j = 1; j <= 4; j++) { sum = sum + 1.0 / j }
 print(sum)

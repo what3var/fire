@@ -1,7 +1,7 @@
 #import "json"
 var text = "{\n  // the name\n  \"name\": \"kit\", /* a block\n comment */ \"tags\": [ \"a\", \"b\", ],\n  \"n\": 1.50, \"ok\": true, \"none\": null,\n}"
-try { JsonNode.Parse(text) } catch (JsonException e) { print("strict: " + e.message) }
-try { JsonNode.Parse("[1, 2,]") } catch (JsonException e) { print("strict: " + e.message) }
+try { JsonNode.Parse(text) } catch (JsonException e) { print("strict: " + e.Message) }
+try { JsonNode.Parse("[1, 2,]") } catch (JsonException e) { print("strict: " + e.Message) }
 var node = JsonNode.Parse(text, new JsonReadOptions(true))
 print(node.Get("name").AsString() + " " + node.Get("tags").Count + " " + node.Get("n").text + " " + node.Get("ok").AsBool() + " " + node.Get("none").IsNull)
 print(node.ToJson())
@@ -21,6 +21,6 @@ try { Json.Parse(text) } catch (JsonException e) { print("runtime strict fails")
 class Pkg { public string name; public string tags[]; public float n }
 Pkg p = Json.Deserialize<Pkg>(text, new JsonReadOptions(true))
 print(p.name + " " + p.tags[1] + " " + p.n)
-try { JsonNode.Parse("{\"a\": 1 /* x */}") } catch (JsonException e) { print("strict: " + e.message) }
-try { JsonNode.Parse("[1, 2") } catch (JsonException e) { print(e.message) }
+try { JsonNode.Parse("{\"a\": 1 /* x */}") } catch (JsonException e) { print("strict: " + e.Message) }
+try { JsonNode.Parse("[1, 2") } catch (JsonException e) { print(e.Message) }
 //# name: json: JsonNode.Parse strict by default (comments, trailing commas are errors in the words of System.Text.Json), JsonReadOptions(true) reads them, also for Json.Parse and Json.Deserialize; ToJson compact and indented, both escapers, a raw value
