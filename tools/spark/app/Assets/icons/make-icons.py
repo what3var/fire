@@ -4,9 +4,14 @@ LICENSE-MaterialDesignIcons.txt), as the C# spark took them (src/fire.Editor: Ma
 The font has one glyph per name of ICONS, at U+E000 on in that order (SparkApp.Icons.Glyph knows them by the same order: keep both in step).
 The glyphs fill the em square (24 x 24 units of an icon = 1 em; ascent 1 em, descent 0), so a glyph drawn at size s is the icon at s x s pixels.
 
+The same Material set gives the font of the standard library `ui` (packages/ui/Assets/ui-icons.ttf, family "ui icons": UI_ICONS below, UI.Icons.Order
+in packages/ui/65_shapes.fire) - the symbols of the dialogs of `dialogs` (places, kinds of files, the navigation bar) and of any program with `ui`, which
+must not depend on spark. Same rules: one glyph per name at U+E000 on, new names only at the end.
+
 usage (needs Python with fontTools and the npm package @mdi/js 7.x unpacked somewhere):
     npm pack @mdi/js@7.4.47 && tar xzf mdi-js-7.4.47.tgz
     python3 make-icons.py package/mdi.js spark-icons.ttf
+    python3 make-icons.py package/mdi.js ../../../../../packages/ui/Assets/ui-icons.ttf ui
 """
 import re
 import sys
@@ -121,6 +126,67 @@ ICONS = [
     ("Grid", "mdiGrid"),
     # the selectors of the small mode's pill
     ("Tune", "mdiTuneVariant"),
+    # the menus (the rows that have no symbol of a tool strip)
+    ("SaveAs", "mdiContentSaveEditOutline"),
+    ("Replace", "mdiFindReplace"),
+    ("Debug", "mdiBugOutline"),
+    ("Exit", "mdiExitToApp"),
+    ("SelectAll", "mdiSelectAll"),
+    ("Test", "mdiFlaskOutline"),
+    ("Clean", "mdiBroom"),
+    ("Cancel", "mdiCancel"),
+    ("Package", "mdiPackageVariant"),
+]
+
+# the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes
+UI_ICONS = [
+    ("Back", "mdiArrowLeft"),
+    ("Forward", "mdiArrowRight"),
+    ("Up", "mdiArrowUp"),
+    ("Refresh", "mdiRefresh"),
+    ("Search", "mdiMagnify"),
+    ("ChevronRight", "mdiChevronRight"),
+    ("ChevronDown", "mdiChevronDown"),
+    ("Home", "mdiHomeOutline"),
+    ("Desktop", "mdiMonitor"),
+    ("Documents", "mdiFileDocumentOutline"),
+    ("Downloads", "mdiDownload"),
+    ("Pictures", "mdiImageOutline"),
+    ("Music", "mdiMusicNote"),
+    ("Videos", "mdiMovieOpenOutline"),
+    ("Drive", "mdiHarddisk"),
+    ("Removable", "mdiUsbFlashDriveOutline"),
+    ("Network", "mdiFolderNetworkOutline"),
+    ("Recent", "mdiClockOutline"),
+    ("Temporary", "mdiTimerSandEmpty"),
+    ("Current", "mdiFolderMarkerOutline"),
+    ("Folder", "mdiFolder"),
+    ("FolderOpen", "mdiFolderOpen"),
+    ("FolderOutline", "mdiFolderOutline"),
+    ("NewFolder", "mdiFolderPlusOutline"),
+    ("File", "mdiFileOutline"),
+    ("FileText", "mdiFileDocumentOutline"),
+    ("FileImage", "mdiFileImageOutline"),
+    ("FileMusic", "mdiFileMusicOutline"),
+    ("FileVideo", "mdiFileVideoOutline"),
+    ("FileCode", "mdiFileCodeOutline"),
+    ("FileArchive", "mdiFolderZipOutline"),
+    ("FilePdf", "mdiFilePdfBox"),
+    ("FileTable", "mdiFileTableOutline"),
+    ("FileCog", "mdiFileCogOutline"),
+    ("FileMarkdown", "mdiLanguageMarkdownOutline"),
+    ("Fire", "mdiFire"),
+    ("Close", "mdiClose"),
+    ("Check", "mdiCheck"),
+    ("Info", "mdiInformationOutline"),
+    ("Warning", "mdiAlertOutline"),
+    ("Error", "mdiCloseCircleOutline"),
+    ("Question", "mdiHelpCircleOutline"),
+    # (the symbols of message boxes, filled as in Windows 11: the disc or the triangle in colour, the sign cut out)
+    ("MessageInformation", "mdiInformation"),
+    ("MessageWarning", "mdiAlert"),
+    ("MessageError", "mdiCloseCircle"),
+    ("MessageQuestion", "mdiHelpCircle"),
 ]
 
 UPM = 1200          # units per em; an icon's 24 units are one em
@@ -129,13 +195,16 @@ SCALE = UPM / 24.0
 
 def main():
     js, out = sys.argv[1], sys.argv[2]
+    ui = len(sys.argv) > 3 and sys.argv[3] == "ui"
+    icons = UI_ICONS if ui else ICONS
+    family = "ui icons" if ui else "spark icons"
     paths = dict(re.findall(r'export var (\w+) = "([^"]+)";', open(js, encoding="utf-8").read()))
-    names = [".notdef"] + ["icon" + n for n, _ in ICONS]
+    names = [".notdef"] + ["icon" + n for n, _ in icons]
     fb = FontBuilder(UPM, isTTF=True)
     fb.setupGlyphOrder(names)
-    fb.setupCharacterMap({0xE000 + i: "icon" + n for i, (n, _) in enumerate(ICONS)})
+    fb.setupCharacterMap({0xE000 + i: "icon" + n for i, (n, _) in enumerate(icons)})
     glyphs = {".notdef": TTGlyphPen(None).glyph()}
-    for spark, mdi in ICONS:
+    for spark, mdi in icons:
         pen = TTGlyphPen(None)
         # SVG: y down from the top of the 24 x 24 box; the font: y up from the base line, which is the bottom of the box
         parse_path(paths[mdi], Cu2QuPen(TransformPen(pen, (SCALE, 0, 0, -SCALE, 0, UPM)), max_err=1.0, reverse_direction=True))
@@ -143,12 +212,12 @@ def main():
     fb.setupGlyf(glyphs)
     fb.setupHorizontalMetrics({n: (UPM, 0) for n in names})
     fb.setupHorizontalHeader(ascent=UPM, descent=0)
-    fb.setupNameTable({"familyName": "spark icons", "styleName": "Regular",
+    fb.setupNameTable({"familyName": family, "styleName": "Regular",
                        "copyright": "Material Design Icons by Pictogrammers (Apache License 2.0)"})
     fb.setupOS2(sTypoAscender=UPM, sTypoDescender=0, usWinAscent=UPM, usWinDescent=0)
     fb.setupPost()
     fb.save(out)
-    print("%s: %d icons" % (out, len(ICONS)))
+    print("%s: %d icons" % (out, len(icons)))
 
 
 if __name__ == "__main__":

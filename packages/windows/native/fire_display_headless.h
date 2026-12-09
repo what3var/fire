@@ -60,11 +60,14 @@ typedef struct FireDhlWindow {
     int fullscreen, savedW, savedH;   /* Window.Fullscreen: on, and the size to go back to */
     int winState, minFrom;        /* Window.Maximize/Minimize: 1 maximized, 2 minimized (only the state: there is no screen), and the state a Restore of a minimized window gives */
     char* title;                  /* Window.Title (kept: there is no title bar) */
+    long long owner; int ownerModal;   /* Window.Owner (kept) */
     int posSet, posX, posY;       /* Window.SetPosition: noted (Position says it back once it was set) */
     char cls[256];                /* Window.WindowClass (kept: there is no desktop) */
 } FireDhlWindow;
 static void fire_dhl_setClass(FireDhlWindow* w, const char* cls) { snprintf(w->cls, sizeof w->cls, "%s", cls ? cls : ""); }
 /* Window.WindowHandle: the window's number in this process (from 1), while it is open */
+/* Window.Owner: only kept - no desktop to keep the window above it. */
+static void fire_dhl_setOwner(FireDhlWindow* w, long long owner, int modal) { w->owner = owner; w->ownerModal = modal; }
 static long long fire_dhl_handle(FireDhlWindow* w) { return w->open ? (long long)w->id : 0; }
 
 static void fire_dhl_threadDone(void) {}

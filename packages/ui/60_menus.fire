@@ -11,6 +11,10 @@ namespace UI {
         public bool Enabled = true
         // Only a text on the right of the row (for example "Ctrl+S"), the key assignment itself is the program's business
         public string Shortcut = ""
+        // A symbol in front of the header (a UI.Geometry: UI.Icons.Folder(), a glyph of a font of icons), drawn 16 px big in the colour of the text in the
+        // column on the left of the menu - the column of the check mark. When a row of the menu has one, the column is wider for all rows, so that the
+        // headers stay in line with and without a symbol. A checked row with a symbol shows the symbol in a frame instead of the check mark.
+        public UI.Geometry Icon
 
         construct(string header = "", any onClick = undefined) {
             this.Header = header
@@ -206,14 +210,23 @@ namespace UI {
             return this.RowHeight(root)
         }
 
+        // Where the headers begin: after the column of the check marks - wider when a row has a symbol (UI.MenuItem.Icon), the same for every row.
+        public defined int Gutter() {
+            for (var i = 0; i < this.entries.Count; i = i + 1) {
+                if (this.entries[i].Icon != undefined && !this.entries[i].separator) { return 36 }
+            }
+            return 28
+        }
+
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             var h = 4
+            var gutter = this.Gutter()
             for (var i = 0; i < this.entries.Count; i = i + 1) {
                 var item = this.entries[i]
                 h = h + this.HeightOf(root, item)
                 if (item.separator) { continue }
-                var line = 28 + this.TextWidth(root, item.Label()) + 12
+                var line = gutter + this.TextWidth(root, item.Label()) + 12
                 if (item.Shortcut != "") { line = line + 24 + this.TextWidth(root, item.Shortcut) }
                 if (item.HasSubmenu()) { line = line + 12 }
                 w = UI.M.Max(w, line)
@@ -248,6 +261,7 @@ namespace UI {
             if (this.Pen != undefined) { root.Box(ax, ay, this.actualWidth, this.actualHeight, back, this.Pen, theme.popupRadius) }
             else { root.PopupSurface(this, ax, ay, this.actualWidth, this.actualHeight, back) }
             var y = ay + 2
+            var gutter = this.Gutter()
             for (var i = 0; i < this.entries.Count; i = i + 1) {
                 var item = this.entries[i]
                 var h = this.HeightOf(root, item)
@@ -263,16 +277,24 @@ namespace UI {
                     root.Box(ax + 3, y, this.actualWidth - 6, h, theme.selection, undefined, UI.M.Min(theme.radius, 4))
                     text = theme.selectionText
                 }
-                if (item.IsChecked) {
+                var icon = item.Icon
+                if (icon != undefined) {
+                    // the symbol in the middle of the column; checked: in a frame of the accent (the way Windows marks a checked row with a picture)
+                    var size = 16
+                    var ix = ax + (gutter - size) / 2 + 1
+                    var iy = y + (h - size) / 2
+                    if (item.IsChecked) { root.Box(ix - 4, iy - 3, size + 8, size + 6, undefined, theme.borderFocus, UI.M.Min(theme.radius, 4)) }
+                    icon.DrawSymbol(root, ix, iy, size, text)
+                } else if (item.IsChecked) {
                     // a check mark
-                    var cx = ax + 8
+                    var cx = ax + 8 + (gutter - 28) / 2
                     var cy = y + h / 2
                     var tick = new Pen(UI.Theme.ColorOf(text, 0), 2)
                     r.DrawLine(cx, cy, cx + 3, cy + 4, tick)
                     r.DrawLine(cx + 3, cy + 4, cx + 10, cy - 4, tick)
                 }
                 var ty = y + (h - this.TextHeight(root)) / 2
-                item.DrawLabel(this, root, ax + 28, ty, text, this.keyboard || UI.Keyboard.Alt(root.modifiers))
+                item.DrawLabel(this, root, ax + gutter, ty, text, this.keyboard || UI.Keyboard.Alt(root.modifiers))
                 var right = ax + this.actualWidth - 12
                 if (item.HasSubmenu()) {
                     // an arrow to the right

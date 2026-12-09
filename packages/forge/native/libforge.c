@@ -59454,7 +59454,7 @@ static const FmPropDef fmItemOwn[] = { FM_PD("Text", PK_Text, "\"\"") };
 static const FmPropDef fmColumnOwn[] = { FM_PD("Header", PK_Text, "\"\""), FM_PD("Member", PK_Text, "\"\""), FM_PD("Width", PK_Int, "100") };
 static const FmPropDef fmTreeNodeOwn[] = { FM_P("Text", PK_Text), FM_P("Expanded", PK_Bool) };
 static const FmPropDef fmMenuOwn[] = { FM_P("Header", PK_Text), FM_P("Enabled", PK_Bool) };
-static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
+static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
 /* the workbench (docs/ui/workbench.md) */
 static const FmPropDef fmProgressOwn[] = {
     FM_P("Minimum", PK_Number), FM_P("Maximum", PK_Number), FM_P("Value", PK_Number), FM_P("IsIndeterminate", PK_Bool), FM_P("ShowText", PK_Bool),
@@ -59795,7 +59795,7 @@ static const FmPropDef* fmRootProperty(const char* attribute) {
 }
 
 /* ReservedNames (ordinal) */
-static const char* const fmReservedNames[] = { "framebuffer", "window", "UIRoot", "view", "dataContext", "SetDataContext", "Run", "Show", "OnTick", "Attach", "Open", NULL };
+static const char* const fmReservedNames[] = { "framebuffer", "window", "UIRoot", "view", "dataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
 static bool fmIsReserved(const char* name) { int i; for (i = 0; fmReservedNames[i]; i++) if (strcmp(fmReservedNames[i], name) == 0) return true; return false; }
 
 static bool fmAsciiLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; }
@@ -63327,6 +63327,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "");
         fmLine(g, "// shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile");
         fmLine(g, "public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
+        fmLine(g, "");
+        fmLine(g, "// a message box over the window (UI.Root.ShowMessage: with `dialogs` imported its message box, centred over the window, with a symbol of its kind); the answer");
+        fmLine(g, "public UI.MessageResult ShowMessage(string text, string caption = \"\", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) { return this.UIRoot.ShowMessage(text, caption, buttons, icon) }");
         fmLine(g, "");
         fmLine(g, "// opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed");
         fmLine(g, "public undefined Open(any other) {");

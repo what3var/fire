@@ -240,7 +240,8 @@ A `ResourceDictionary` owns its values and styles; `Merge(other)` takes over the
 `theme.SetColors(dark, accent)` sets all colours at once for a light or dark look with an accent (`0xRRGGBB`); brushes of your own that are not a
 `SolidBrush` stay. `accentText` and `selectionText` get the text colour that reads best on the accent: `UI.Theme.ForegroundOn(rgb)` takes white, or black
 where the accent is light (yellow, orange, light green) - by the WCAG contrast ratio (`UI.Theme.Contrast(a, b)`, `UI.Theme.Luminance(rgb)`); a third argument
-`theme.SetColors(dark, accent, 0x202020)` gives it yourself. A change of the theme repaints everything. Usually you do not touch it: the root follows the system
+`theme.SetColors(dark, accent, 0x202020)` gives it yourself. A list (`ItemsControl.FocusPen`) and a text box (`TextBox.FocusPen`) can have a focus frame of their own instead of
+`borderFocus` (a transparent pen: none). A change of the theme repaints everything. Usually you do not touch it: the root follows the system
 ([dark mode, accent, font](windows.md#the-look-of-the-system)).
 
 ### The look of spark
@@ -258,7 +259,8 @@ the programs of Windows 11) and the panel of the tool strips and the status bar 
 `#1E1A22` (the frame colour `#3C3544` halved, for contrast) at `0x4C` (30 %), `MicaLayerLight` white at `0x80` (50 %). What the desktop gave counts: Mica asked on Windows 10 gives acrylic and the bars of
 acrylic; where it gives nothing (Linux, macOS, transparency off) every bar is opaque in the colours above. spark lets the user choose the material of its
 main window (*Tools > Options > General*, *Window background*: Mica - the default -, Acrylic or None, the setting `spark.backdrop`); it calls
-`ApplyMaterial` with that choice at once, so the bars follow it (`Backdrop.None`: opaque bars). Its dialogs keep acrylic; its panels in windows of their
-own take the main window's choice. The other colours of
+`ApplyMaterial` with that choice at once, so the bars follow it (`Backdrop.None`: opaque bars). Its own dialogs (welcome, assistant) keep acrylic; the
+open, save and message dialogs of `dialogs` follow the choice and the theme (`Dialogs.DialogWindow.DefaultBackdrop`, `DarkMode`, `SparkLook`,
+[dialogs](dialogs.md#the-look)); its panels in windows of their own take the main window's choice. The other colours of
 spark are there for programs: `UI.SparkTheme.AccentText()` (`#FF479A`), `TextDim()`, `LineNumber()`, `HeaderText()`, `RowHover()`, `RowPressed()`, `Separator()`,
 the fire colours `Magenta()`, `Purple()`, `WineRed()`, `Orange()`, `Yellow()`, `Comment()`, and `Error()`, `Warning()`, `AcrylicTint()`.

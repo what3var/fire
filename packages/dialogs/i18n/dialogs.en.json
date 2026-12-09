@@ -1,5 +1,4 @@
 {
-  "message.caption": "Message",
   "file.up": "Up",
   "file.home": "Home",
   "file.nameLabel": "File name:",
@@ -7,7 +6,7 @@
   "file.typeLabel": "Type:",
   "column.name": "Name",
   "column.size": "Size",
-  "column.modified": "Modified",
+  "column.modified": "Date modified",
   "filter.all": "All files (*.*)",
   "place.home": "Home",
   "place.desktop": "Desktop",
@@ -28,5 +27,15 @@
   "file.notFound": "The file '{file}' does not exist.",
   "folder.notFound": "The folder '{folder}' does not exist.",
   "file.replace": "{file} already exists.\nDo you want to replace it?",
-  "file.replaceTitle": "Confirm Save As"
+  "file.replaceTitle": "Confirm Save As",
+  "file.back": "Back",
+  "file.forward": "Forward",
+  "file.refresh": "Refresh",
+  "file.search": "Search {folder}",
+  "column.type": "Type",
+  "file.typeFolder": "File folder",
+  "file.typeFile": "File",
+  "file.typeExt": "{ext} File",
+  "file.empty": "This folder is empty.",
+  "file.noMatch": "No items match your search."
 }

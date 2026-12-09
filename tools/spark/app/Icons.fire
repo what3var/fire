@@ -7,7 +7,7 @@ namespace SparkApp {
     // {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").
     class Icons {
         // the names of the glyphs in the order of the font: U+E000 + index (make-icons.py, ICONS)
-        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune"
+        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune,SaveAs,Replace,Debug,Exit,SelectAll,Test,Clean,Cancel,Package"
         static bool fontTried = false
         static bool fontThere = false
 
@@ -113,6 +113,36 @@ namespace SparkApp {
         public static UI.Geometry NewFile() { return SparkApp.Icons.Or("NewFile", UI.Icons.File()) }
         public static UI.Geometry NewFolder() { return SparkApp.Icons.Or("NewFolder", UI.Icons.Folder()) }
         public static UI.Geometry Refresh() { return SparkApp.Icons.Material("Refresh", "M 13 9 L 12 12 L 9 14 L 6 14 L 3 12 L 2 9 L 3 6 L 6 4 L 9 4 L 12 5 M 9 1 L 15 3 L 11 7 Z") }
+        // the symbols of the menu rows that no tool strip has (MainWindow.fxml: MenuItem Icon) - only the glyph: without the font the row has none
+        public static UI.Geometry SaveAs() { return SparkApp.Icons.Glyph("SaveAs") }
+        public static UI.Geometry Replace() { return SparkApp.Icons.Glyph("Replace") }
+        public static UI.Geometry Debug() { return SparkApp.Icons.Glyph("Debug") }
+        public static UI.Geometry Exit() { return SparkApp.Icons.Glyph("Exit") }
+        public static UI.Geometry SelectAll() { return SparkApp.Icons.Glyph("SelectAll") }
+        public static UI.Geometry Test() { return SparkApp.Icons.Glyph("Test") }
+        public static UI.Geometry Clean() { return SparkApp.Icons.Glyph("Clean") }
+        public static UI.Geometry Cancel() { return SparkApp.Icons.Glyph("Cancel") }
+        public static UI.Geometry Package() { return SparkApp.Icons.Glyph("Package") }
+        public static UI.Geometry Open() { return SparkApp.Icons.Or("Open", UI.Icons.Folder()) }
+        public static UI.Geometry Recent() { return SparkApp.Icons.Glyph("Recent") }
+        public static UI.Geometry Help() { return SparkApp.Icons.Glyph("Help") }
+        public static UI.Geometry Translate() { return SparkApp.Icons.Glyph("Translate") }
+        public static UI.Geometry Tools() { return SparkApp.Icons.Glyph("Tools") }
+        public static UI.Geometry Extension() { return SparkApp.Icons.Glyph("Extension") }
+        public static UI.Geometry Download() { return SparkApp.Icons.Glyph("Download") }
+        public static UI.Geometry Git() { return SparkApp.Icons.Glyph("Git") }
+        public static UI.Geometry NewProject() { return SparkApp.Icons.Glyph("NewProject") }
+        public static UI.Geometry NewScript() { return SparkApp.Icons.Glyph("NewScript") }
+        public static UI.Geometry GoTo() { return SparkApp.Icons.Glyph("GoTo") }
+        public static UI.Geometry Code() { return SparkApp.Icons.Glyph("Code") }
+        public static UI.Geometry Import() { return SparkApp.Icons.Glyph("Import") }
+        public static UI.Geometry Pause() { return SparkApp.Icons.Material("Pause", "M 3 2 L 6 2 L 6 14 L 3 14 Z M 10 2 L 13 2 L 13 14 L 10 14 Z") }
+        public static UI.Geometry ThemeSystem() { return SparkApp.Icons.Glyph("ThemeSystem") }
+        public static UI.Geometry Flame() { return SparkApp.Icons.Glyph("Flame") }
+        public static UI.Geometry Samples() { return SparkApp.Icons.Glyph("Samples") }
+        public static UI.Geometry Summary() { return SparkApp.Icons.Glyph("Summary") }
+        public static UI.Geometry Preview() { return SparkApp.Icons.Glyph("Preview") }
+        public static UI.Geometry Robot() { return SparkApp.Icons.Glyph("Robot") }
 
         // A symbol by its name (the names above and those of the font, make-icons.py), or path data (an extension of someone else may still draw its
         // symbols so: "M 2 2 L 14 8 L 2 14 Z"); undefined for "" and for a name it does not know (the button then shows its text).

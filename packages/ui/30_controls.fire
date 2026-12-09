@@ -518,6 +518,8 @@ namespace UI {
         defined int MaxLength = 0
         // the user can select and copy, but not change the text (the program still can)
         public bool ReadOnly = false
+        // The outline while the box has the focus (undefined: theme.borderFocus) - a style of its own, e.g. a transparent pen with a line of its own.
+        public Pen FocusPen
         public lambda OnChange
         public lambda OnEnter
         bool changed = false
@@ -745,7 +747,7 @@ namespace UI {
             else if (this.Background != undefined) { back = this.Background }
             var border = theme.border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = theme.borderFocus }
+            if (this.Focused) { border = this.FocusPen != undefined ? this.FocusPen : theme.borderFocus }
             root.Box(ax, ay, this.actualWidth, this.actualHeight, back, border)
 
             // the caret stays visible: the visible section moves along

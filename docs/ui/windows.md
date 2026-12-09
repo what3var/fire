@@ -170,6 +170,14 @@ configure, `Minimized` is asked of the compositor (which may ignore it before th
 
 spark's dialogs in windows of their own (the welcome dialog, the assistant of the first start) open `ParentCenter` over the main window.
 
+
+**The owner.** `window.Owner = main` makes `main` the window this one belongs to: `ParentCenter` centres on it, and the desktop keeps the window above it
+(Windows: an owned window, without a button of its own in the task bar; X11: `WM_TRANSIENT_FOR` and the type of a dialog). Shown modal (`Show(true)`), the
+owner also takes no input from the desktop meanwhile: Windows disables it - a click on it, its button in the task bar or Alt+Tab bring the modal window
+forward and flash it, as with the dialogs of Windows -, X11 gets `_NET_WM_STATE_MODAL`. `Show(true)` takes the window whose event (or cycle) opens it as
+the owner when none is set (`Window.Running`: the window whose events or `onCycle` run now). Wayland (each window of fire has a connection of its own:
+`xdg_toplevel.set_parent` cannot name it) and macOS keep no owner; the program's own blocking of the other windows still holds there.
+
 ## A title bar of your own
 
 `window.Frameless = true` takes away the frame and title bar of the desktop; the program draws its own. `UI.TitleBar` is such a bar (in markup
@@ -421,6 +429,12 @@ while panels and controls stay as they are: over Mica - dense, only tinted by th
 covers it at alpha `0x40`, over blur at `0x80`. Bars that should be translucent over the material take `theme.bar` and `theme.barTray` (`root.BarBack`;
 spark's values: [the look of spark](styling.md#the-look-of-spark)). A window from markup sets it on its root element:
 `<Window ... UIRoot.WindowBackdrop="Acrylic">` (in code `window.UIRoot.WindowBackdrop = Backdrop.Acrylic`).
+
+**A likeness where the desktop draws none.** `ui.BackdropEmulation = true` (off by default) makes the root paint a likeness of the material when it asks
+for Mica, Acrylic or Blur and the desktop gives none of them (Linux without KWin, macOS for Mica, Windows 10 for Mica, the headless display): the
+background of the theme with a soft, blurred wash of the accent and a hue next to it - faint for Mica, stronger and finely grained for Acrylic and Blur.
+It is opaque, painted once per size (and again when the material, the theme's background or the accent change) and copied from then on; panels and bars
+lie over it as over the real material. `ui.BackdropEmulated()` tells whether the likeness is shown. The [dialogs](dialogs.md#the-look) switch it on.
 
 The effects are drawn by the C library of `graphics` (`Renderer.FillRoundRect`, `DrawRoundRect`, `DrawShadow`, `Blur`, `DrawMaterial` - usable by
 any program, see [graphics](../graphics/README.md#rounded-shapes-shadows-and-materials)); with a GPU they run there.

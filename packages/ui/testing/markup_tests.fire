@@ -31,9 +31,31 @@ class MarkupTests {
         root.Dispatch([11, 3, b.ax + 4, b.ay + 4])
         Testing.Assert.AreEqual(1, root.popups.Count)
         Testing.Assert.IsTrue(root.popups[0] is of UI.MenuPopup)
+        // (a row with a symbol: the menu has the wider column for the symbols, the rows without one line up with it)
+        Testing.Assert.IsTrue(w.save.contextMenu[0].Icon != undefined)
+        Testing.Assert.IsTrue(w.save.contextMenu[2].Icon == undefined)
+        UI.MenuPopup popup = root.popups[0]!UI.MenuPopup
+        Testing.Assert.AreEqual(36, popup.Gutter())
         w.save.contextMenu[0].Activate()
         w.save.contextMenu[2].items[0].Activate()
         Testing.Assert.AreEqual(2, w.said.Count)
         Testing.Assert.AreEqual("deep", w.said[1])
+    }
+
+    // MenuItem.Icon from code: the column of the symbols is there only when a row has one; separators do not count.
+    [Test]
+    undefined ColumnOfTheSymbols() {
+        var plain = new List<UI.MenuItem>()
+        plain.Add(new UI.MenuItem("One"))
+        plain.Add(UI.MenuItem.Separator())
+        var without = new UI.MenuPopup(plain)
+        Testing.Assert.AreEqual(28, without.Gutter())
+        var rows = new List<UI.MenuItem>()
+        rows.Add(new UI.MenuItem("One"))
+        var two = new UI.MenuItem("Two")
+        two.Icon = UI.Icons.Home()
+        rows.Add(two)
+        var shown = new UI.MenuPopup(rows)
+        Testing.Assert.AreEqual(36, shown.Gutter())
     }
 }

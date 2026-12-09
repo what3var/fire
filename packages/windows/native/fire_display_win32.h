@@ -147,6 +147,8 @@ typedef struct FireDw32Window {
     int fbW, fbH;          /* the size of the last frame (the framebuffer: the areas of the title bar are in its pixels) */
     int startPos, startX, startY, startState;   /* before it opens (Window.StartupPosition): where its frame goes (startPos 0: where Windows puts it) and how it shows */
     WCHAR* cls;            /* Window.WindowClass as the AppUserModelID of the window (NULL: none - the program's own identity); given again to a window made anew */
+    HWND owner;            /* Window.Owner: the window it is owned by (NULL: none) - it stays above it, has no button of its own in the task bar */
+    int ownerModal, ownerDisabled;   /* modal (Show(true)): the owner is disabled while the window is open (ownerDisabled: by us, enabled again on close) */
 } FireDw32Window;
 
 /* The window style for w->style: a popup without frame and title bar, or the usual window - also for a title bar of the program's own (CUSTOMCAPTION: the
@@ -756,6 +758,30 @@ static void fire_dw32_setClass(FireDw32Window* w, const char* cls) {
     w->cls = cls != NULL && cls[0] ? fire_dw32_wide(cls) : NULL;
     if (w->hwnd != NULL) fire_dw32_applyClass(w);
 }
+/* The owner takes input again (before the window goes: Windows then activates the owner, not another program). */
+static void fire_dw32_releaseOwner(FireDw32Window* w) {
+    if (w->ownerDisabled && w->owner != NULL && IsWindow(w->owner)) EnableWindow(w->owner, TRUE);
+    w->ownerDisabled = 0;
+}
+/* A modal window that shows: its owner is disabled - a click on it, the task bar or Alt+Tab bring this window forward (and flash it), as with the dialogs of
+ * Windows; it stays above its owner. */
+static void fire_dw32_disableOwner(FireDw32Window* w) {
+    if (!w->ownerModal || w->ownerDisabled || w->owner == NULL || w->hwnd == NULL || !IsWindow(w->owner)) return;
+    EnableWindow(w->owner, FALSE);
+    w->ownerDisabled = 1;
+}
+/* Window.Owner: an owned window (GWLP_HWNDPARENT - before it is made: CreateWindowEx gets it); `modal` disables the owner while the window is open. */
+static void fire_dw32_setOwner(FireDw32Window* w, long long handle, int modal) {
+    HWND owner = (HWND)(intptr_t)handle;
+    if (owner != NULL && (owner == w->hwnd || !IsWindow(owner))) owner = NULL;
+    if (w->ownerDisabled && (owner != w->owner || !modal)) fire_dw32_releaseOwner(w);
+    w->owner = owner;
+    w->ownerModal = owner != NULL && modal;
+    if (w->hwnd != NULL) {
+        SetWindowLongPtrW(w->hwnd, GWLP_HWNDPARENT, (LONG_PTR)owner);
+        fire_dw32_disableOwner(w);
+    }
+}
 /* Window.WindowHandle: the HWND; 0 before it is made (a window made anew - DirectComposition gone - gets another one). */
 static long long fire_dw32_handle(FireDw32Window* w) { return (long long)(intptr_t)w->hwnd; }
 
@@ -766,7 +792,8 @@ static int fire_dw32_create(FireDw32Window* w, DWORD ex, int x, int y, int ow, i
     FireW32* lib = fire_dw32_lib();
     if (w->style & FIRE_STYLE_TOPMOST) ex |= WS_EX_TOPMOST;
     if (w->style & FIRE_STYLE_NOTASKBAR) ex |= WS_EX_TOOLWINDOW;   /* (a tool window has no button in the task bar, and none in Alt+Tab) */
-    w->hwnd = CreateWindowExW(ex, fire_dw32_class(), w->title ? w->title : L"", fire_dw32_styleBits(w), x, y, ow, oh, NULL, NULL, GetModuleHandleW(NULL), w);
+    if (w->owner != NULL && !IsWindow(w->owner)) w->owner = NULL;
+    w->hwnd = CreateWindowExW(ex, fire_dw32_class(), w->title ? w->title : L"", fire_dw32_styleBits(w), x, y, ow, oh, w->owner, NULL, GetModuleHandleW(NULL), w);
     if (w->hwnd == NULL) return 0;
     if (w->icon != NULL) { SendMessageW(w->hwnd, WM_SETICON, ICON_BIG, (LPARAM)w->icon); SendMessageW(w->hwnd, WM_SETICON, ICON_SMALL, (LPARAM)w->icon); }
     if (w->inputRects != NULL) fire_dw32_applyInputShape(w);
@@ -842,6 +869,7 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
     w->winW = width; w->winH = height;
     ShowWindow(w->hwnd, w->startState == FIRE_WINOP_MAXIMIZE ? SW_SHOWMAXIMIZED : w->startState == FIRE_WINOP_MINIMIZE ? SW_SHOWMINIMIZED : SW_SHOW);
     UpdateWindow(w->hwnd);
+    fire_dw32_disableOwner(w);   /* (after it shows: it has the activation, the owner does not lose it to another program) */
 #ifdef FIRE_DISPLAY_HAS_SELFTEST
     fire_display_selftest(&w->queue, width, height);
 #endif
@@ -849,7 +877,9 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
 }
 
 static void fire_dw32_close(FireDw32Window* w) {
+    fire_dw32_releaseOwner(w);
     fire_dw32_destroy(w);
+    w->owner = NULL; w->ownerModal = 0;
     if (w->icon != NULL) { DestroyIcon(w->icon); w->icon = NULL; }
     free(w->inputRects); w->inputRects = NULL; w->inputCount = -1;
     free(w->title); w->title = NULL;

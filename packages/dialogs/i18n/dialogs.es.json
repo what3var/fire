@@ -1,5 +1,4 @@
 {
-  "message.caption": "Mensaje",
   "file.up": "Subir",
   "file.home": "Carpeta personal",
   "file.nameLabel": "Nombre de archivo:",
@@ -7,7 +6,7 @@
   "file.typeLabel": "Tipo:",
   "column.name": "Nombre",
   "column.size": "Tamaño",
-  "column.modified": "Modificado",
+  "column.modified": "Fecha de modificación",
   "filter.all": "Todos los archivos (*.*)",
   "place.home": "Carpeta personal",
   "place.desktop": "Escritorio",
@@ -28,5 +27,15 @@
   "file.notFound": "El archivo «{file}» no existe.",
   "folder.notFound": "La carpeta «{folder}» no existe.",
   "file.replace": "{file} ya existe.\n¿Desea reemplazarlo?",
-  "file.replaceTitle": "Confirmar Guardar como"
+  "file.replaceTitle": "Confirmar Guardar como",
+  "file.back": "Atrás",
+  "file.forward": "Adelante",
+  "file.refresh": "Actualizar",
+  "file.search": "Buscar en {folder}",
+  "column.type": "Tipo",
+  "file.typeFolder": "Carpeta de archivos",
+  "file.typeFile": "Archivo",
+  "file.typeExt": "Archivo {ext}",
+  "file.empty": "Esta carpeta está vacía.",
+  "file.noMatch": "Ningún elemento coincide con la búsqueda."
 }

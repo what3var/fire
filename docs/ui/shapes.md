@@ -85,6 +85,13 @@ print(g.Width() + " x " + g.Height())
 `UI.Icons` has ready-made 16 x 16 symbols: `Up`, `Down`, `Back`, `Forward`, `Home`, `Folder`, `File`, `Close`, `Check`, `Add` - a button shows
 them with `Icon` ([controls](controls.md#button)).
 
+More symbols come from the icon font of `ui` (`Assets/ui-icons.ttf`, from Material Design Icons; `tools/spark/app/Assets/icons/make-icons.py` makes
+it): `UI.Icons.Glyph("Search")` gives the glyph as a `UI.Geometry` - `undefined` for an unknown name or when the font cannot be read -,
+`UI.Icons.Material("Folder", UI.Icons.Folder())` the glyph or else the drawn shape, `UI.Icons.Names()` the names: Back, Forward, Up, Refresh, Search,
+ChevronRight, ChevronDown, Home, Desktop, Documents, Downloads, Pictures, Music, Videos, Drive, Removable, Network, Recent, Temporary, Current, Folder,
+FolderOpen, FolderOutline, NewFolder, File, FileText, FileImage, FileMusic, FileVideo, FileCode, FileArchive, FilePdf, FileTable, FileCog,
+FileMarkdown, Fire, Close, Check, Info, Warning, Error, Question, MessageInformation, MessageWarning, MessageError, MessageQuestion (the last four filled, for message boxes).
+
 ## Image
 
 See [controls](controls.md#image): a picture from a file or a framebuffer, with `Stretch`.

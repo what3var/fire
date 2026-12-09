@@ -413,7 +413,7 @@ namespace fire.UI.Markup
             },
             new ElementDef("MenuItem", "UI.MenuItem", ChildMode.Parts, "new UI.MenuItem(\"\")", new PropertyDef[]
             {
-                new("Header", PropertyKind.Text), new("Shortcut", PropertyKind.Text), new("Checkable", PropertyKind.Bool), new("IsChecked", PropertyKind.Bool), new("Enabled", PropertyKind.Bool),
+                new("Header", PropertyKind.Text), new("Shortcut", PropertyKind.Text), new("Icon", PropertyKind.Geometry), new("Checkable", PropertyKind.Bool), new("IsChecked", PropertyKind.Bool), new("Enabled", PropertyKind.Bool),
             }, new[] { new EventDef("OnClick") })
             {
                 PartOf = new[] { "Menu", "MenuItem", "ContextMenu" }, PartTags = new[] { "MenuItem", "MenuSeparator" },
@@ -558,7 +558,7 @@ namespace fire.UI.Markup
         /// <summary>The names the generated class uses itself; a named element must not take them.</summary>
         public static readonly IReadOnlySet<string> ReservedNames = new HashSet<string>
         {
-            "framebuffer", "window", "UIRoot", "view", "dataContext", "SetDataContext", "Run", "Show", "OnTick", "Attach", "Open",
+            "framebuffer", "window", "UIRoot", "view", "dataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open",
         };
 
         private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);

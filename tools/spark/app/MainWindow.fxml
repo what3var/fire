@@ -10,14 +10,14 @@
         <Image Name="appIcon" Width="20" Height="20" Margin="0,0,8,0" VerticalAlign="Center" ToolTip="spark"/>
         <Button Name="hamburger" Icon="{Expr SparkApp.Icons.Menu()}" Width="34" Height="30" ToolTip="{I18n spark:hamburger.tip}" OnClick="OpenHamburger">
           <ContextMenu>
-            <MenuItem Header="{I18n spark:hamburger.new}" Shortcut="Ctrl+N" OnClick="NewScript"/>
-            <MenuItem Header="{I18n spark:hamburger.open}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
-            <MenuItem Header="{I18n spark:hamburger.build}" OnClick="Build"/>
+            <MenuItem Header="{I18n spark:hamburger.new}" Icon="{Expr SparkApp.Icons.NewScript()}" Shortcut="Ctrl+N" OnClick="NewScript"/>
+            <MenuItem Header="{I18n spark:hamburger.open}" Icon="{Expr SparkApp.Icons.Open()}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
+            <MenuItem Header="{I18n spark:hamburger.build}" Icon="{Expr SparkApp.Icons.Build()}" OnClick="Build"/>
             <MenuSeparator/>
-            <MenuItem Header="{I18n spark:hamburger.settings}" OnClick="Options"/>
+            <MenuItem Header="{I18n spark:hamburger.settings}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="Options"/>
             <MenuItem Header="{I18n spark:hamburger.fullMode}" OnClick="FullMode"/>
             <MenuSeparator/>
-            <MenuItem Header="{I18n spark:hamburger.exit}" Shortcut="Alt+F4" OnClick="Exit"/>
+            <MenuItem Header="{I18n spark:hamburger.exit}" Icon="{Expr SparkApp.Icons.Exit()}" Shortcut="Alt+F4" OnClick="Exit"/>
           </ContextMenu>
         </Button>
         <Button Name="titleSave" Icon="{Expr SparkApp.Icons.Save()}" Width="34" Height="30" ToolTip="{I18n spark:tool.save}" OnClick="Save"/>
@@ -48,11 +48,11 @@
     <!-- the full mode: the menus of the C# spark (same structure and keys; the new order is still to be decided) -->
     <MenuBar Name="menu" DockPanel.Dock="Top">
       <Menu Name="menuFile" Header="{I18n spark:menu.file}">
-        <MenuItem Header="{I18n spark:menu.file.new}">
+        <MenuItem Header="{I18n spark:menu.file.new}" Icon="{Expr SparkApp.Icons.NewFile()}">
           <MenuItem Header="{I18n spark:menu.file.new.solution}" OnClick="NewSolution"/>
-          <MenuItem Header="{I18n spark:menu.file.new.project}" OnClick="NewProject"/>
+          <MenuItem Header="{I18n spark:menu.file.new.project}" Icon="{Expr SparkApp.Icons.NewProject()}" OnClick="NewProject"/>
           <MenuSeparator/>
-          <MenuItem Header="{I18n spark:menu.file.new.script}" Shortcut="Ctrl+N" OnClick="NewScript"/>
+          <MenuItem Header="{I18n spark:menu.file.new.script}" Icon="{Expr SparkApp.Icons.NewScript()}" Shortcut="Ctrl+N" OnClick="NewScript"/>
           <MenuSeparator/>
           <MenuItem Header="{I18n spark:menu.file.new.markdown}" Shortcut="Ctrl+Shift+N" OnClick="NewMarkdown"/>
           <MenuItem Header="{I18n spark:menu.file.new.image}" OnClick="NotYet"/>
@@ -61,51 +61,51 @@
           <MenuItem Header="{I18n spark:menu.file.new.mesh}" OnClick="NewMesh"/>
           <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NotYet"/>
         </MenuItem>
-        <MenuItem Header="{I18n spark:menu.file.open}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
+        <MenuItem Header="{I18n spark:menu.file.open}" Icon="{Expr SparkApp.Icons.Open()}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
         <MenuItem Header="{I18n spark:menu.file.openWith}" OnClick="OpenWithMenu"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.file.openWorkspace}" Shortcut="Ctrl+Shift+O" OnClick="OpenWorkspace"/>
-        <MenuItem Name="menuRecent" Header="{I18n spark:menu.file.recent}">
+        <MenuItem Header="{I18n spark:menu.file.openWorkspace}" Icon="{Expr SparkApp.Icons.Folder()}" Shortcut="Ctrl+Shift+O" OnClick="OpenWorkspace"/>
+        <MenuItem Name="menuRecent" Header="{I18n spark:menu.file.recent}" Icon="{Expr SparkApp.Icons.Recent()}">
           <MenuItem Header="{I18n spark:menu.file.recent.none}" Enabled="false"/>
         </MenuItem>
-        <MenuItem Header="{I18n spark:menu.file.templates}">
+        <MenuItem Header="{I18n spark:menu.file.templates}" Icon="{Expr SparkApp.Icons.File()}">
           <MenuItem Header="{I18n spark:menu.file.templates.open}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.file.templates.copy}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.file.templates.folder}" OnClick="NotYet"/>
         </MenuItem>
-        <MenuItem Name="menuCloseWorkspace" Header="{I18n spark:menu.file.closeWorkspace}" OnClick="CloseWorkspace"/>
+        <MenuItem Name="menuCloseWorkspace" Header="{I18n spark:menu.file.closeWorkspace}" Icon="{Expr SparkApp.Icons.Close()}" OnClick="CloseWorkspace"/>
         <MenuSeparator/>
-        <MenuItem Name="menuSave" Header="{I18n spark:menu.file.save}" Shortcut="Ctrl+S" OnClick="Save"/>
-        <MenuItem Name="menuSaveAs" Header="{I18n spark:menu.file.saveAs}" OnClick="SaveAs"/>
-        <MenuItem Name="menuSaveAll" Header="{I18n spark:menu.file.saveAll}" Shortcut="Ctrl+Shift+S" OnClick="SaveAll"/>
-        <MenuItem Header="{I18n spark:menu.file.close}" Shortcut="Ctrl+W" OnClick="CloseDocument"/>
+        <MenuItem Name="menuSave" Header="{I18n spark:menu.file.save}" Icon="{Expr SparkApp.Icons.Save()}" Shortcut="Ctrl+S" OnClick="Save"/>
+        <MenuItem Name="menuSaveAs" Header="{I18n spark:menu.file.saveAs}" Icon="{Expr SparkApp.Icons.SaveAs()}" OnClick="SaveAs"/>
+        <MenuItem Name="menuSaveAll" Header="{I18n spark:menu.file.saveAll}" Icon="{Expr SparkApp.Icons.SaveAll()}" Shortcut="Ctrl+Shift+S" OnClick="SaveAll"/>
+        <MenuItem Header="{I18n spark:menu.file.close}" Icon="{Expr SparkApp.Icons.Close()}" Shortcut="Ctrl+W" OnClick="CloseDocument"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.file.exit}" OnClick="Exit"/>
+        <MenuItem Header="{I18n spark:menu.file.exit}" Icon="{Expr SparkApp.Icons.Exit()}" OnClick="Exit"/>
       </Menu>
       <Menu Name="menuEdit" Header="{I18n spark:menu.edit}">
-        <MenuItem Name="menuUndo" Header="{I18n spark:menu.edit.undo}" Shortcut="Ctrl+Z" OnClick="Undo"/>
-        <MenuItem Name="menuRedo" Header="{I18n spark:menu.edit.redo}" Shortcut="Ctrl+Y" OnClick="Redo"/>
+        <MenuItem Name="menuUndo" Header="{I18n spark:menu.edit.undo}" Icon="{Expr SparkApp.Icons.Undo()}" Shortcut="Ctrl+Z" OnClick="Undo"/>
+        <MenuItem Name="menuRedo" Header="{I18n spark:menu.edit.redo}" Icon="{Expr SparkApp.Icons.Redo()}" Shortcut="Ctrl+Y" OnClick="Redo"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.edit.cut}" Shortcut="Ctrl+X" OnClick="Cut"/>
-        <MenuItem Header="{I18n spark:menu.edit.copy}" Shortcut="Ctrl+C" OnClick="Copy"/>
-        <MenuItem Header="{I18n spark:menu.edit.paste}" Shortcut="Ctrl+V" OnClick="Paste"/>
-        <MenuItem Header="{I18n spark:menu.edit.delete}" Shortcut="Delete" OnClick="Delete"/>
+        <MenuItem Header="{I18n spark:menu.edit.cut}" Icon="{Expr SparkApp.Icons.Cut()}" Shortcut="Ctrl+X" OnClick="Cut"/>
+        <MenuItem Header="{I18n spark:menu.edit.copy}" Icon="{Expr SparkApp.Icons.Copy()}" Shortcut="Ctrl+C" OnClick="Copy"/>
+        <MenuItem Header="{I18n spark:menu.edit.paste}" Icon="{Expr SparkApp.Icons.Paste()}" Shortcut="Ctrl+V" OnClick="Paste"/>
+        <MenuItem Header="{I18n spark:menu.edit.delete}" Icon="{Expr SparkApp.Icons.Delete()}" Shortcut="Delete" OnClick="Delete"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.edit.selectAll}" Shortcut="Ctrl+A" OnClick="SelectAll"/>
+        <MenuItem Header="{I18n spark:menu.edit.selectAll}" Icon="{Expr SparkApp.Icons.SelectAll()}" Shortcut="Ctrl+A" OnClick="SelectAll"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.edit.find}" Shortcut="Ctrl+F" OnClick="Find"/>
+        <MenuItem Header="{I18n spark:menu.edit.find}" Icon="{Expr SparkApp.Icons.Find()}" Shortcut="Ctrl+F" OnClick="Find"/>
         <MenuItem Header="{I18n spark:menu.edit.findNext}" Shortcut="F3" OnClick="FindNext"/>
         <MenuItem Header="{I18n spark:menu.edit.findPrevious}" Shortcut="Shift+F3" OnClick="FindPrevious"/>
-        <MenuItem Header="{I18n spark:menu.edit.goToLine}" Shortcut="Ctrl+G" OnClick="GoToLine"/>
+        <MenuItem Header="{I18n spark:menu.edit.goToLine}" Icon="{Expr SparkApp.Icons.GoTo()}" Shortcut="Ctrl+G" OnClick="GoToLine"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.edit.goToDefinition}" Shortcut="F12" OnClick="GoToDefinition"/>
+        <MenuItem Header="{I18n spark:menu.edit.goToDefinition}" Icon="{Expr SparkApp.Icons.Code()}" Shortcut="F12" OnClick="GoToDefinition"/>
         <MenuItem Header="{I18n spark:menu.edit.findReferences}" Shortcut="Shift+F12" OnClick="FindReferences"/>
-        <MenuItem Header="{I18n spark:menu.edit.rename}" Shortcut="F2" OnClick="RenameSymbol"/>
-        <MenuItem Header="{I18n spark:menu.edit.toggleComment}" Shortcut="Ctrl+Shift+C" OnClick="ToggleComment"/>
+        <MenuItem Header="{I18n spark:menu.edit.rename}" Icon="{Expr SparkApp.Icons.Rename()}" Shortcut="F2" OnClick="RenameSymbol"/>
+        <MenuItem Header="{I18n spark:menu.edit.toggleComment}" Icon="{Expr SparkApp.Icons.Comment()}" Shortcut="Ctrl+Shift+C" OnClick="ToggleComment"/>
       </Menu>
       <Menu Name="menuProject" Header="{I18n spark:menu.project}">
-        <MenuItem Header="{I18n spark:menu.project.addNew}">
-          <MenuItem Header="{I18n spark:menu.project.addNew.script}" OnClick="NewProjectFile"/>
+        <MenuItem Header="{I18n spark:menu.project.addNew}" Icon="{Expr SparkApp.Icons.Add()}">
+          <MenuItem Header="{I18n spark:menu.project.addNew.script}" Icon="{Expr SparkApp.Icons.NewFile()}" OnClick="NewProjectFile"/>
           <MenuSeparator/>
           <MenuItem Header="{I18n spark:menu.project.addNew.class}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.project.addNew.window}" OnClick="NotYet"/>
@@ -113,26 +113,26 @@
           <MenuSeparator/>
           <MenuItem Header="{I18n spark:menu.project.addNew.markdown}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.project.addNew.image}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.other}" OnClick="NewProjectFile"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.other}" Icon="{Expr SparkApp.Icons.NewFile()}" OnClick="NewProjectFile"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.project.addExisting}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.project.addReference}" OnClick="NotYet"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.project.newProject}" OnClick="NewProject"/>
+        <MenuItem Header="{I18n spark:menu.project.newProject}" Icon="{Expr SparkApp.Icons.NewProject()}" OnClick="NewProject"/>
         <MenuItem Header="{I18n spark:menu.project.addProject}" OnClick="NotYet"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.setStartup}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.pack}" OnClick="Pack"/>
+        <MenuItem Header="{I18n spark:menu.project.pack}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="Pack"/>
         <MenuItem Header="{I18n spark:menu.project.install}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.reload}" OnClick="ReloadProject"/>
+        <MenuItem Header="{I18n spark:menu.project.reload}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="ReloadProject"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.todo}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.project.overview}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.properties}" OnClick="ProjectProperties"/>
+        <MenuItem Header="{I18n spark:menu.project.properties}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="ProjectProperties"/>
       </Menu>
       <Menu Name="menuGit" Header="{I18n spark:menu.git}">
-        <MenuItem Header="{I18n spark:menu.git.init}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.clone}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.git.init}" Icon="{Expr SparkApp.Icons.Git()}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.git.clone}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="NotYet"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.git.commit}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.git.pull}" OnClick="NotYet"/>
@@ -148,31 +148,31 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.git.branches}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.git.panel}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.refresh}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.git.refresh}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="NotYet"/>
       </Menu>
       <Menu Name="menuRun" Header="{I18n spark:menu.run}">
-        <MenuItem Header="{I18n spark:menu.run.start}" Shortcut="F5" OnClick="Start"/>
-        <MenuItem Header="{I18n spark:menu.run.startWithout}" Shortcut="Ctrl+F5" OnClick="StartWithoutDebugging"/>
-        <MenuItem Header="{I18n spark:menu.run.restart}" Shortcut="Ctrl+Shift+F5" OnClick="Restart"/>
+        <MenuItem Header="{I18n spark:menu.run.start}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="F5" OnClick="Start"/>
+        <MenuItem Header="{I18n spark:menu.run.startWithout}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="Ctrl+F5" OnClick="StartWithoutDebugging"/>
+        <MenuItem Header="{I18n spark:menu.run.restart}" Icon="{Expr SparkApp.Icons.Restart()}" Shortcut="Ctrl+Shift+F5" OnClick="Restart"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.run.build}" OnClick="Build"/>
-        <MenuItem Header="{I18n spark:menu.run.buildSolution}" Shortcut="Ctrl+Shift+B" OnClick="BuildSolution"/>
+        <MenuItem Header="{I18n spark:menu.run.build}" Icon="{Expr SparkApp.Icons.Build()}" OnClick="Build"/>
+        <MenuItem Header="{I18n spark:menu.run.buildSolution}" Icon="{Expr SparkApp.Icons.Build()}" Shortcut="Ctrl+Shift+B" OnClick="BuildSolution"/>
         <MenuItem Header="{I18n spark:menu.run.buildVirtual}" OnClick="BuildVirtual"/>
-        <MenuItem Header="{I18n spark:menu.run.clean}" OnClick="Clean"/>
-        <MenuItem Header="{I18n spark:menu.run.cleanSolution}" OnClick="CleanSolution"/>
-        <MenuItem Header="{I18n spark:menu.run.publish}" OnClick="Publish"/>
-        <MenuItem Header="{I18n spark:menu.run.publishSolution}" OnClick="PublishSolution"/>
-        <MenuItem Header="{I18n spark:menu.run.cancelBuild}" Shortcut="Ctrl+Pause" OnClick="CancelBuild"/>
+        <MenuItem Header="{I18n spark:menu.run.clean}" Icon="{Expr SparkApp.Icons.Clean()}" OnClick="Clean"/>
+        <MenuItem Header="{I18n spark:menu.run.cleanSolution}" Icon="{Expr SparkApp.Icons.Clean()}" OnClick="CleanSolution"/>
+        <MenuItem Header="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" OnClick="Publish"/>
+        <MenuItem Header="{I18n spark:menu.run.publishSolution}" Icon="{Expr SparkApp.Icons.Publish()}" OnClick="PublishSolution"/>
+        <MenuItem Header="{I18n spark:menu.run.cancelBuild}" Icon="{Expr SparkApp.Icons.Cancel()}" Shortcut="Ctrl+Pause" OnClick="CancelBuild"/>
         <MenuItem Name="menuQuickBuild" Header="{I18n spark:menu.run.quickBuild}" Checkable="true" OnClick="QuickBuild"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.run.stepOver}" Shortcut="F10" OnClick="StepOver"/>
-        <MenuItem Header="{I18n spark:menu.run.stepInto}" Shortcut="F11" OnClick="StepInto"/>
-        <MenuItem Header="{I18n spark:menu.run.stepOut}" Shortcut="Shift+F11" OnClick="StepOut"/>
-        <MenuItem Header="{I18n spark:menu.run.continue}" Shortcut="F8" OnClick="Continue"/>
-        <MenuItem Header="{I18n spark:menu.run.pause}" OnClick="PauseDebugging"/>
+        <MenuItem Header="{I18n spark:menu.run.stepOver}" Icon="{Expr SparkApp.Icons.StepOver()}" Shortcut="F10" OnClick="StepOver"/>
+        <MenuItem Header="{I18n spark:menu.run.stepInto}" Icon="{Expr SparkApp.Icons.StepInto()}" Shortcut="F11" OnClick="StepInto"/>
+        <MenuItem Header="{I18n spark:menu.run.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" Shortcut="Shift+F11" OnClick="StepOut"/>
+        <MenuItem Header="{I18n spark:menu.run.continue}" Icon="{Expr SparkApp.Icons.Play()}" Shortcut="F8" OnClick="Continue"/>
+        <MenuItem Header="{I18n spark:menu.run.pause}" Icon="{Expr SparkApp.Icons.Pause()}" OnClick="PauseDebugging"/>
         <MenuItem Header="{I18n spark:menu.run.runToEnd}" OnClick="RunToEnd"/>
         <MenuItem Header="{I18n spark:menu.run.ignoreError}" Shortcut="Shift+F8" OnClick="IgnoreException"/>
-        <MenuItem Header="{I18n spark:menu.run.stop}" Shortcut="Shift+F5" OnClick="Stop"/>
+        <MenuItem Header="{I18n spark:menu.run.stop}" Icon="{Expr SparkApp.Icons.Stop()}" Shortcut="Shift+F5" OnClick="Stop"/>
         <MenuSeparator/>
         <MenuItem Name="menuModeDebug" Header="{I18n spark:menu.run.debug}" Checkable="true" IsChecked="true" OnClick="ModeDebug"/>
         <MenuItem Name="menuModeRelease" Header="{I18n spark:menu.run.release}" Checkable="true" OnClick="ModeRelease"/>
@@ -183,19 +183,19 @@
           <MenuItem Name="menuEngineNative" Header="{I18n spark:menu.run.engine.native}" Checkable="true" OnClick="EngineNative"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.run.arguments}" OnClick="RunSettings"/>
-        <MenuItem Header="{I18n spark:menu.run.profile}" OnClick="Profile"/>
+        <MenuItem Header="{I18n spark:menu.run.profile}" Icon="{Expr SparkApp.Icons.Flame()}" OnClick="Profile"/>
         <MenuItem Header="{I18n spark:menu.run.saveProfile}" OnClick="SaveProfile"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.run.breakpoint}" Shortcut="F9" OnClick="ToggleBreakpoint"/>
+        <MenuItem Header="{I18n spark:menu.run.breakpoint}" Icon="{Expr SparkApp.Icons.Breakpoint()}" Shortcut="F9" OnClick="ToggleBreakpoint"/>
       </Menu>
       <Menu Name="menuTest" Header="{I18n spark:menu.test}">
-        <MenuItem Header="{I18n spark:menu.test.explorer}" OnClick="ViewTests"/>
+        <MenuItem Header="{I18n spark:menu.test.explorer}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="ViewTests"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.test.runAll}" Shortcut="Ctrl+R" OnClick="RunTests"/>
-        <MenuItem Header="{I18n spark:menu.test.debug}" OnClick="DebugTest"/>
+        <MenuItem Header="{I18n spark:menu.test.runAll}" Icon="{Expr SparkApp.Icons.Test()}" Shortcut="Ctrl+R" OnClick="RunTests"/>
+        <MenuItem Header="{I18n spark:menu.test.debug}" Icon="{Expr SparkApp.Icons.Debug()}" OnClick="DebugTest"/>
         <MenuItem Header="{I18n spark:menu.test.runFile}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.test.runFailed}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.test.stop}" OnClick="StopTests"/>
+        <MenuItem Header="{I18n spark:menu.test.stop}" Icon="{Expr SparkApp.Icons.Stop()}" OnClick="StopTests"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.test.scopeSolution}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.test.scopeProject}" OnClick="NotYet"/>
@@ -216,12 +216,12 @@
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
         <MenuItem Header="{I18n spark:menu.tools.packages}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.tools.installPackage}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.tools.standardSources}" OnClick="InstallStandard"/>
+        <MenuItem Header="{I18n spark:menu.tools.standardSources}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallStandard"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.tools.toolchains}" OnClick="Toolchains"/>
-        <MenuItem Header="{I18n spark:menu.tools.extensions}" OnClick="ViewExtensions"/>
+        <MenuItem Header="{I18n spark:menu.tools.toolchains}" Icon="{Expr SparkApp.Icons.Tools()}" OnClick="Toolchains"/>
+        <MenuItem Header="{I18n spark:menu.tools.extensions}" Icon="{Expr SparkApp.Icons.Extension()}" OnClick="ViewExtensions"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.tools.language}">
+        <MenuItem Header="{I18n spark:menu.tools.language}" Icon="{Expr SparkApp.Icons.Translate()}">
           <MenuItem Name="menuCultureSystem" Header="{I18n spark:menu.view.theme.system}" Checkable="true" OnClick="CultureSystem"/>
           <MenuSeparator/>
           <MenuItem Name="menuCultureEn" Header="English" Checkable="true" OnClick="CultureEn"/>
@@ -231,7 +231,7 @@
           <MenuItem Name="menuCulturePl" Header="Polski" Checkable="true" OnClick="CulturePl"/>
           <MenuItem Name="menuCultureRu" Header="Русский" Checkable="true" OnClick="CultureRu"/>
         </MenuItem>
-        <MenuItem Header="{I18n spark:menu.tools.options}" OnClick="Options"/>
+        <MenuItem Header="{I18n spark:menu.tools.options}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="Options"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.assistant}" Checkable="true" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.tools.mcp}" Checkable="true" OnClick="NotYet"/>
@@ -246,39 +246,39 @@
         <MenuItem Header="{I18n spark:menu.view.watch}" OnClick="ViewWatch"/>
         <MenuItem Header="{I18n spark:menu.view.exceptions}" OnClick="ViewExceptions"/>
         <MenuItem Header="{I18n spark:menu.view.breakpoints}" OnClick="ViewBreakpoints"/>
-        <MenuItem Header="{I18n spark:menu.view.profile}" OnClick="ViewProfile"/>
-        <MenuItem Header="{I18n spark:menu.view.extensions}" OnClick="ViewExtensions"/>
+        <MenuItem Header="{I18n spark:menu.view.profile}" Icon="{Expr SparkApp.Icons.Flame()}" OnClick="ViewProfile"/>
+        <MenuItem Header="{I18n spark:menu.view.extensions}" Icon="{Expr SparkApp.Icons.Extension()}" OnClick="ViewExtensions"/>
         <MenuItem Name="menuViewDevices" Header="{I18n spark:menu.view.devices}" Checkable="true" IsChecked="true" OnClick="ViewDevices"/>
         <MenuItem Name="menuViewSolution" Header="{I18n spark:menu.view.solution}" Checkable="true" IsChecked="true" OnClick="ViewSolution"/>
         <MenuItem Header="{I18n spark:menu.view.git}" Checkable="true" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.view.tests}" OnClick="ViewTests"/>
+        <MenuItem Header="{I18n spark:menu.view.tests}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="ViewTests"/>
         <MenuItem Header="{I18n spark:menu.view.references}" OnClick="ViewReferences"/>
-        <MenuItem Header="{I18n spark:menu.view.outline}" OnClick="ViewOutline"/>
+        <MenuItem Header="{I18n spark:menu.view.outline}" Icon="{Expr SparkApp.Icons.Summary()}" OnClick="ViewOutline"/>
         <MenuItem Header="{I18n spark:menu.view.generated}" OnClick="ViewGenerated"/>
         <MenuItem Header="{I18n spark:menu.view.todo}" Checkable="true" OnClick="NotYet"/>
         <MenuItem Name="menuViewProperties" Header="{I18n spark:menu.view.properties}" Checkable="true" IsChecked="true" OnClick="ViewProperties"/>
         <MenuItem Name="menuViewRuntime" Header="{I18n spark:menu.view.runtime}" Checkable="true" IsChecked="true" OnClick="ViewRuntime"/>
         <MenuSeparator/>
         <MenuItem Name="menuViewToolbars" Header="{I18n spark:menu.view.toolbars}" Checkable="true" IsChecked="true" OnClick="ViewToolbars"/>
-        <MenuItem Header="{I18n spark:menu.view.preview}" Shortcut="Ctrl+Shift+V" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.view.preview}" Icon="{Expr SparkApp.Icons.Preview()}" Shortcut="Ctrl+Shift+V" OnClick="NotYet"/>
         <MenuSeparator/>
         <MenuItem Name="menuSmallMode" Header="{I18n spark:menu.view.smallMode}" OnClick="SmallMode"/>
-        <MenuItem Header="{I18n spark:menu.view.theme}">
+        <MenuItem Header="{I18n spark:menu.view.theme}" Icon="{Expr SparkApp.Icons.ThemeSystem()}">
           <MenuItem Name="menuThemeSystem" Header="{I18n spark:menu.view.theme.system}" Checkable="true" IsChecked="true" OnClick="ThemeSystem"/>
           <MenuItem Name="menuThemeDark" Header="{I18n spark:menu.view.theme.dark}" Checkable="true" OnClick="ThemeDark"/>
           <MenuItem Name="menuThemeLight" Header="{I18n spark:menu.view.theme.light}" Checkable="true" OnClick="ThemeLight"/>
         </MenuItem>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.view.resetLayout}" OnClick="ResetLayout"/>
+        <MenuItem Header="{I18n spark:menu.view.resetLayout}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="ResetLayout"/>
       </Menu>
       <Menu Name="menuHelp" Header="{I18n spark:menu.help}">
-        <MenuItem Header="{I18n spark:menu.help.welcome}" Shortcut="Ctrl+F1" OnClick="ShowWelcome"/>
-        <MenuItem Header="{I18n spark:menu.help.setup}" OnClick="FirstStartAssistant"/>
+        <MenuItem Header="{I18n spark:menu.help.welcome}" Icon="{Expr SparkApp.Icons.Home()}" Shortcut="Ctrl+F1" OnClick="ShowWelcome"/>
+        <MenuItem Header="{I18n spark:menu.help.setup}" Icon="{Expr SparkApp.Icons.Robot()}" OnClick="FirstStartAssistant"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.help.firstSteps}" Shortcut="F1" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.firstSteps}" Icon="{Expr SparkApp.Icons.Help()}" Shortcut="F1" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.help.language}" OnClick="NotYet"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.help.samples}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="NotYet"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.about}" OnClick="NotYet"/>
       </Menu>

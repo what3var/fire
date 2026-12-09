@@ -380,6 +380,43 @@ namespace UI {
         public static UI.Geometry Close() { return UI.Geometry.Parse("M 3 3 L 13 13 M 13 3 L 3 13") }
         public static UI.Geometry Check() { return UI.Geometry.Parse("M 2 8 L 6 12 L 14 3") }
         public static UI.Geometry Add() { return UI.Geometry.Parse("M 7 2 L 9 2 L 9 7 L 14 7 L 14 9 L 9 9 L 9 14 L 7 14 L 7 9 L 2 9 L 2 7 L 7 7 Z") }
+
+        // The symbols of the font "ui icons" (Assets/ui-icons.ttf: Material Design Icons by Pictogrammers, Apache 2.0, made by
+        // tools/spark/app/Assets/icons/make-icons.py with `ui` - UI_ICONS there, in this order from U+E000 on): the navigation, the places and the kinds of
+        // files of the dialogs of `dialogs`, the symbols of message boxes. UI.Icons.Glyph("Folder") - drawn like the shapes above, in any colour and size.
+        static string Order = "Back,Forward,Up,Refresh,Search,ChevronRight,ChevronDown,Home,Desktop,Documents,Downloads,Pictures,Music,Videos,Drive,Removable,Network,Recent,Temporary,Current,Folder,FolderOpen,FolderOutline,NewFolder,File,FileText,FileImage,FileMusic,FileVideo,FileCode,FileArchive,FilePdf,FileTable,FileCog,FileMarkdown,Fire,Close,Check,Info,Warning,Error,Question,MessageInformation,MessageWarning,MessageError,MessageQuestion"
+        static bool fontTried = false
+        static bool fontThere = false
+
+        // The font of the symbols, added once (Fonts.Add) when a symbol is first asked for; false when it cannot be read.
+        public static bool FontReady() {
+            if (!UI.Icons.fontTried) {
+                UI.Icons.fontTried = true
+                try {
+                    Fonts.Add(new Resource("Assets/ui-icons.ttf"), "ui icons")
+                    UI.Icons.fontThere = true
+                } catch (Exception e) { UI.Icons.fontThere = false }
+            }
+            return UI.Icons.fontThere
+        }
+
+        // The names of the symbols of the font (UI.Icons.Glyph).
+        public static List<string> Names() { return new List<string>(UI.Icons.Order.Split(",")) }
+
+        // The symbol `name` of the font "ui icons" (undefined: no such name, or the font could not be read).
+        public static UI.Geometry Glyph(string name) {
+            var index = UI.Icons.Names().IndexOf(name)
+            if (index < 0 || !UI.Icons.FontReady()) { return undefined }
+            char c = (0xE000 + index)!char
+            return UI.Geometry.Glyph("ui icons", c.ToString())
+        }
+
+        // The symbol `name` of the font, or `fallback` without it (a shape above: UI.Icons.Material("Folder", UI.Icons.Folder())).
+        public static UI.Geometry Material(string name, UI.Geometry fallback) {
+            var g = UI.Icons.Glyph(name)
+            if (g != undefined) { return g }
+            return fallback
+        }
     }
 
     // A shape from a Geometry (see above): closed figures are filled (even-odd) and outlined, open ones only drawn. The points are
