@@ -18,7 +18,7 @@ static const char* fgProbedCField(FgSC* x, FgCField cfield, const char* name, co
     const char* number;
     if (!MayBeProbed(g, cfield.rc, name)) return "";
     exit = xCheckExit(x);
-    leave = exit ? fcFmt(g->c, " if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", exit) : "";
+    leave = exit ? fcFmt(g->c, " FIRE_UW(%s);", exit) : "";
     number = KindOfType(ct) == KindFloat ? SF(d - 1) : KindOfType(ct) == KindBool ? SB(d - 1) : KindOfType(ct) == KindWord ? SW(d - 1) : SN(d - 1);
     return fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) { %s(%s, %s%s);%s } else ", o, FieldFn(g, "sf", name), o, ScalarValueOf(g, KindOfType(ct), UnitOfType(ct), number), FieldTail(g, name, f, "NULL"), leave);
 }

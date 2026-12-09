@@ -381,7 +381,8 @@ Funktionen mit `try`) wird von oben durchsucht:
   C++-Lambda (`C{n}`), das die Variablen der Funktion per Referenz sieht. Seine eigenen Operanden-Slots heißen `c{n}_{k}`, damit sie die der
   Wurfstelle nicht überschreiben.
 * **Kein passender `catch`** (oder nur ein `finally`): die Frames oberhalb werden über ein Statusflag abgerollt (`g_unwind`): jede erzeugte
-  Funktion prüft es nach einem Aufruf, der werfen kann (`if (g_unwind.active) goto U..`), verlässt ihre Scopes (Destruktoren laufen) und kehrt zurück.
+  Funktion prüft es nach einem Aufruf, der werfen kann (`FIRE_UW(U..)`, fire_rt.h: `if (FIRE_UNLIKELY(g_unwind.active)) goto U..`), verlässt ihre Scopes
+  (Destruktoren laufen) und kehrt zurück.
   In der Funktion des `try` führt der Weg zur **Landestelle** (`LAND{n}`), die das `finally` ausführt und weiterwirft.
 * **Ein `catch`-Block endet** mit `exitJump` (Sprung hinter den `try`, `break`/`continue` aus dem Block, Sprung ins `finally`) oder `exitReturn`
   (`return` im `catch`): das Lambda kehrt zurück, die Frames der Wurfstelle rollen sich ab (erst jetzt laufen ihre Destruktoren, wie in der VM

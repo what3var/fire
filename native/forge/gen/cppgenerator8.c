@@ -110,7 +110,7 @@ static FgStep xGuardLocal(FgSC* x) {
     int kind;
     if (!cParam && fgDkIsString(declared)) {
         const char* guardExit = xCheckExit(x);
-        const char* exitText = guardExit ? fcFmt(g->c, " if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", guardExit) : "";
+        const char* exitText = guardExit ? fcFmt(g->c, " FIRE_UW(%s);", guardExit) : "";
         E("if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined)) { Value o_ = %s; %s = guardStr(%s); retain(%s); release(o_);%s }", v, v, v, v, v, v, exitText);
     }
     else if (!cParam) ES(GuardStmt(g, v, declared, Str(ins->a[2]), xCheckExit(x)));
@@ -1067,7 +1067,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* guard;
             Need(2);
             list = fcFmt(g->c, "&%s", OwnerList());
-            guard = g->usesExceptions ? fcFmt(g->c, "if (FIRE_UNLIKELY(g_unwind.active)) goto %s; ", !sb ? "X" : ExitLabel(g, f, st, locals)) : "";
+            guard = g->usesExceptions ? fcFmt(g->c, "FIRE_UW(%s); ", !sb ? "X" : ExitLabel(g, f, st, locals)) : "";
             {
                 const char* a = S(d - 2);
                 const char* i = S(d - 1);

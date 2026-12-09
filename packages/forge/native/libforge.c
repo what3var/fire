@@ -39346,7 +39346,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
     /* (the guard at the entry - FIRE_STACK_LOW, fire_guardTrip - throws before the frame would be pushed: the function that trips is not in the trace,
      * as in the VM (vm->traceSkip); it does not make a frame) */
     static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY",
-        "FIRE_STACK_LOW", "fire_guardTrip" };
+        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
         /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
@@ -41398,7 +41398,7 @@ static void xAssignValue(FgSC* x, int target, int source) {
     from = SR(source);
     E("%s = %s;", T(target), from);
 }
-static void xCheck(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals)); }
+static void xCheck(FgSC* x) { if (!g->usesExceptions || !sb) return; E("FIRE_UW(%s);", ExitLabel(g, f, st, locals)); }
 static void xCheckNative(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(g_unwind.active)) { fire_cbRethrow(); goto %s; }", ExitLabel(g, f, st, locals)); }
 #define Check() xCheck(x)
 #define CheckNative() xCheckNative(x)
@@ -41410,7 +41410,7 @@ static void xForgetArray(FgSC* x, const char* v) {
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
-static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals)) : ""; }
+static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
 static void xCheckIf(FgSC* x, const char* failed) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(%s) && FIRE_UNLIKELY(g_unwind.active)) goto %s;", failed, ExitLabel(g, f, st, locals)); }
@@ -41418,8 +41418,8 @@ static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, int ta
     const char* exit;
     if (!g->usesExceptions || !sb) { E("if (%struthy(%s)) goto L%d;", jumpIfTrue ? "" : "!", value, target); return; }
     exit = ExitLabel(g, f, st, locals);
-    if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", value, target, exit);
-    else E("if (!truthy(%s)) { if (FIRE_UNLIKELY(g_unwind.active)) goto %s; goto L%d; }", value, exit, target);
+    if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } FIRE_UW(%s);", value, target, exit);
+    else E("if (!truthy(%s)) { FIRE_UW(%s); goto L%d; }", value, exit, target);
 }
 static void xNeed(FgSC* x, int n) { if (d < n) FG_NOTSUP("stack underflow at %d in %s", ins->addr, x->fn); }
 #define Need(n) xNeed(x, (n))
@@ -41871,7 +41871,7 @@ static const char* fgProbedCField(FgSC* x, FgCField cfield, const char* name, co
     const char* number;
     if (!MayBeProbed(g, cfield.rc, name)) return "";
     exit = xCheckExit(x);
-    leave = exit ? fcFmt(g->c, " if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", exit) : "";
+    leave = exit ? fcFmt(g->c, " FIRE_UW(%s);", exit) : "";
     number = KindOfType(ct) == KindFloat ? SF(d - 1) : KindOfType(ct) == KindBool ? SB(d - 1) : KindOfType(ct) == KindWord ? SW(d - 1) : SN(d - 1);
     return fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) { %s(%s, %s%s);%s } else ", o, FieldFn(g, "sf", name), o, ScalarValueOf(g, KindOfType(ct), UnitOfType(ct), number), FieldTail(g, name, f, "NULL"), leave);
 }
@@ -42727,7 +42727,7 @@ static FgStep xJumpIfNot(FgSC* x, const char* fnName, bool negate, const char* o
         const char* a = S(d - 2);
         const char* b = S(d - 1);
         E("{ Value t = %s(%s, %s, &%s);", OperatorWrapper(g, opMethod), a, b, OwnerList());
-        if (g->usesExceptions && sb) E("  if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals));
+        if (g->usesExceptions && sb) E("  FIRE_UW(%s);", ExitLabel(g, f, st, locals));
         E("  if (!truthy(t)) goto L%d; }", ins->a[0]);
         d -= 2; st->depth = d;
         return fgStepJump(ins->a[0], true);
@@ -42736,7 +42736,7 @@ static FgStep xJumpIfNot(FgSC* x, const char* fnName, bool negate, const char* o
         const char* a = S(d - 2);
         const char* b = S(d - 1);
         if (g->usesExceptions && sb && !negate)
-            E("if (!(%s(%s, %s))) { if (FIRE_UNLIKELY(g_unwind.active)) goto %s; goto L%d; }", fnName, a, b, ExitLabel(g, f, st, locals), ins->a[0]);
+            E("if (!(%s(%s, %s))) { FIRE_UW(%s); goto L%d; }", fnName, a, b, ExitLabel(g, f, st, locals), ins->a[0]);
         else E("if (!(%s%s(%s, %s))) goto L%d;", negate ? "!" : "", fnName, a, b, ins->a[0]);
     }
     d -= 2; st->depth = d;
@@ -43099,7 +43099,7 @@ static bool xTypedJumpIfNot(FgSC* x, const char* op, FgStep* result) {
     if (SlotScalars()) cond = xScalarIntCondition(x, op, d - 2, d - 1, &mayThrow);
     if (!cond) cond = xTypedCondition(x, op, d - 2, d - 1, &mayThrow);
     if (!cond) return false;
-    if (mayThrow && g->usesExceptions && sb) E("if (!(%s)) { if (FIRE_UNLIKELY(g_unwind.active)) goto %s; goto L%d; }", cond, ExitLabel(g, f, st, locals), ins->a[0]);
+    if (mayThrow && g->usesExceptions && sb) E("if (!(%s)) { FIRE_UW(%s); goto L%d; }", cond, ExitLabel(g, f, st, locals), ins->a[0]);
     else E("if (!(%s)) goto L%d;", cond, ins->a[0]);
     d -= 2; st->depth = d; g->kindsKept = true;
     *result = fgStepJump(ins->a[0], true);
@@ -44731,7 +44731,7 @@ static FgStep xGuardLocal(FgSC* x) {
     int kind;
     if (!cParam && fgDkIsString(declared)) {
         const char* guardExit = xCheckExit(x);
-        const char* exitText = guardExit ? fcFmt(g->c, " if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", guardExit) : "";
+        const char* exitText = guardExit ? fcFmt(g->c, " FIRE_UW(%s);", guardExit) : "";
         E("if (FIRE_UNLIKELY(%s.kind != K_String && %s.kind != K_Undefined)) { Value o_ = %s; %s = guardStr(%s); retain(%s); release(o_);%s }", v, v, v, v, v, v, exitText);
     }
     else if (!cParam) ES(GuardStmt(g, v, declared, Str(ins->a[2]), xCheckExit(x)));
@@ -45688,7 +45688,7 @@ static FgStep StepCore4(FgSC* x) {
             const char* guard;
             Need(2);
             list = fcFmt(g->c, "&%s", OwnerList());
-            guard = g->usesExceptions ? fcFmt(g->c, "if (FIRE_UNLIKELY(g_unwind.active)) goto %s; ", !sb ? "X" : ExitLabel(g, f, st, locals)) : "";
+            guard = g->usesExceptions ? fcFmt(g->c, "FIRE_UW(%s); ", !sb ? "X" : ExitLabel(g, f, st, locals)) : "";
             {
                 const char* a = S(d - 2);
                 const char* i = S(d - 1);

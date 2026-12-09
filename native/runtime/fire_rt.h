@@ -6009,6 +6009,8 @@ FIRE_FN TArgs internTArgsV(uint32_t n, ...) {
  *    every generated function cleans up its scopes and returns), and its function then rethrows (after running its `finally`).
  * When a catch block ends it leaves through `g_unwind` as well: jump to the code after the `try`, `return`, or resume.
  * --------------------------------------------------------------------------------------------------------------------- */
+/* The test of the generated code after each call that can throw: an exception unwinds - to the label `l` (the cleanup of the scopes, NATIVE_BACKEND.md) */
+#define FIRE_UW(l) do { if (FIRE_UNLIKELY(g_unwind.active)) goto l; } while (0)
 typedef struct HandlerInfo {
     uint32_t ncatch;
     const int32_t* types;   /* per catch clause: the type id for excMatches, -1 = catches everything */

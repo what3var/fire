@@ -147,7 +147,7 @@ static void xAssignValue(FgSC* x, int target, int source) {
     from = SR(source);
     E("%s = %s;", T(target), from);
 }
-static void xCheck(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals)); }
+static void xCheck(FgSC* x) { if (!g->usesExceptions || !sb) return; E("FIRE_UW(%s);", ExitLabel(g, f, st, locals)); }
 static void xCheckNative(FgSC* x) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(g_unwind.active)) { fire_cbRethrow(); goto %s; }", ExitLabel(g, f, st, locals)); }
 #define Check() xCheck(x)
 #define CheckNative() xCheckNative(x)
@@ -159,7 +159,7 @@ static void xForgetArray(FgSC* x, const char* v) {
     for (i = 0; i < st->arrayCount; i++) if (!streq0(st->arrays[i], v)) kept[n++] = st->arrays[i];
     st->arrays = kept; st->arrayCount = n;
 }
-static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", ExitLabel(g, f, st, locals)) : ""; }
+static const char* xCheckIn(FgSC* x) { return g->usesExceptions && sb ? fcFmt(g->c, " FIRE_UW(%s);", ExitLabel(g, f, st, locals)) : ""; }
 static const char* xCheckExit(FgSC* x) { return g->usesExceptions && sb ? ExitLabel(g, f, st, locals) : NULL; }
 static const char* xThrower(FgSC* x, const char* stmt) { return g->usesExceptions && sb ? fcFmt(g->c, "{ %s goto %s; }", stmt, ExitLabel(g, f, st, locals)) : stmt; }
 static void xCheckIf(FgSC* x, const char* failed) { if (!g->usesExceptions || !sb) return; E("if (FIRE_UNLIKELY(%s) && FIRE_UNLIKELY(g_unwind.active)) goto %s;", failed, ExitLabel(g, f, st, locals)); }
@@ -167,8 +167,8 @@ static void xJumpOnCondition(FgSC* x, const char* value, bool jumpIfTrue, int ta
     const char* exit;
     if (!g->usesExceptions || !sb) { E("if (%struthy(%s)) goto L%d;", jumpIfTrue ? "" : "!", value, target); return; }
     exit = ExitLabel(g, f, st, locals);
-    if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } if (FIRE_UNLIKELY(g_unwind.active)) goto %s;", value, target, exit);
-    else E("if (!truthy(%s)) { if (FIRE_UNLIKELY(g_unwind.active)) goto %s; goto L%d; }", value, exit, target);
+    if (jumpIfTrue) E("if (truthy(%s)) { goto L%d; } FIRE_UW(%s);", value, target, exit);
+    else E("if (!truthy(%s)) { FIRE_UW(%s); goto L%d; }", value, exit, target);
 }
 static void xNeed(FgSC* x, int n) { if (d < n) FG_NOTSUP("stack underflow at %d in %s", ins->addr, x->fn); }
 #define Need(n) xNeed(x, (n))
