@@ -5,6 +5,7 @@
 #define FIRE_CC_NAME "gcc"
 #endif
 #define FIRE_COLD __attribute__((noinline, cold))
+#define FIRE_NOINLINE __attribute__((noinline))
 /* (a small function the hot paths call everywhere: embedded even where the compiler would not) */
 #ifdef FIRE_OPTIMIZE_SIZE
 #define FIRE_ALWAYS_INLINE

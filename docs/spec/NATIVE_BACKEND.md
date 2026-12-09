@@ -463,6 +463,25 @@ Instruktion ohne Code) fällt weg. spark: das C 75,5 → 56,3 MB, 2,20 → 0,87 
 Absturzberichte fire-Zeilen: `gdb -ex "break main.fire:7"` hält an der Zeile, `bt` zeigt die Aufrufer mit ihren fire-Zeilen. Das gilt in jedem Modus;
 `"lineDirectives": false` im Ziel von `fire.native.json` schaltet es ab (das C liest sich dann als C).
 
+## Teilfunktionen großer Funktionen
+
+Ein C-Compiler optimiert viele kleine Funktionen viel schneller als eine riesige: der aus `MainWindow.fxml` erzeugte Konstruktor von spark (316 KB C, ohne
+Schleife) brauchte mit gcc `-O2` allein 56 s, die übrigen 1,7 MB seiner Einheit 24 s; MSVC `/O2` ist bei riesigen Funktionen noch empfindlicher. Eine
+Funktion, deren Rumpf mindestens 32 KB C hat (ohne die `#line`-Zeilen; `FIRE_PART_KB`, zum Testen `0`: jede Funktion, Stücke ab 16 Bytes) und **keinen Sprung zurück** (keine Schleife), bekommt ihren Rumpf in
+**Teilfunktionen** zerlegt (`SplitParts`, cppgenerator3.c; nicht im Debug-Build, nicht `<main>`, nicht mit `try` oder C-ABI):
+
+* Die Variablen liegen im Frame (`FR_fN`, wie bei einer Funktion mit `catch`-Blöcken: `#define s0 (FR->s0)`); jede Teilfunktion
+  (`static FIRE_NOINLINE int fN_part3(FR_fN* FR)`) ist ein Stück des Rumpfs, wörtlich, und gibt 0 zurück oder `k + 1` für das Abwickeln nach `Uk` (ihre
+  eigenen Marken `Uk:; return k + 1;`); an ihrer Stelle steht im Rumpf der Aufruf (`if (fN_part3(FR)) goto U1;`, mehrere Ziele: ein `switch`) hinter dem
+  `#line` ihrer ersten Zeile.
+* Geschnitten wird nur auf der äußersten Ebene des Rumpfs (keine offene Klammer), vor einem `#line`, an keiner Stelle zwischen einer Marke `L..` und
+  einem Sprung dorthin (ein Sprung bleibt in seinem Stück); eine Anweisung mit `return` bleibt in der Funktion; eine Deklaration auf der äußersten
+  Ebene (`TArgs ctargs = ...`) lässt die Funktion ganz. Ein Stück hat etwa 12 KB Code.
+* `FIRE_NOINLINE` (fire_cc_*.h: gcc/clang `noinline`, MSVC `__declspec(noinline)`), sonst setzte gcc die einmal aufgerufenen Stücke wieder ein.
+
+Das Verhalten ist dasselbe (derselbe Code in derselben Reihenfolge, Stack-Traces über `TF` im Frame, Zeilen über `#line`); nur die Variablen des Rumpfs
+stehen im Speicher statt in Registern - deshalb nur ohne Schleifen. In spark trifft es den fxml-Konstruktor (28 Teile), `SparkCircuit.CircuitEditor.construct` und `Circuits.Models.Fill`.
+
 ## Debug-Builds
 
 Im Modus `debug` (`#debug`, `-m DEBUG`) wird das Programm für den Debugger von spark gebaut (ROADMAP §8, Protokoll: [NATIVE_DEBUG_PROTOCOL.md](NATIVE_DEBUG_PROTOCOL.md)):

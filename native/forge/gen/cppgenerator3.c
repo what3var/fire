@@ -286,6 +286,228 @@ static const char* fgLastLine(FgGen* g, const char* text) {
 
 static const char* PointerFunction(FgGen* g, const char* name, const char* code, const char* signature);
 
+/* ---- Parts of a large function (Teilfunktionen) ---- */
+/* A function whose code is large and has no loop (no jump back) gets its body cut into parts: each part a function of its own (`fN_part3(FR)`) that the
+ * function calls in its place; the variables live in the frame (a struct, as in a function with catch blocks), each part returns 0 or the unwind label it
+ * leaves to (k + 1 for `Uk`), the function jumps there. The code is the same code - only where it is. A C compiler optimizes many small functions much
+ * faster than one huge one (gcc -O2: the constructor of an fxml form of spark, 316 KB of C, took 56 s alone; MSVC /O2 worse). Cut only between two
+ * statements at the outermost level of the body, before a `#line`, where no label is jumped over (a jump stays in its part); a statement with `return`
+ * stays in the function. NATIVE_BACKEND.md "Teilfunktionen". */
+#define PartMinBytes (32 * 1024)   /* (a body this large or larger: in parts; FIRE_PART_KB) */
+#define PartBytes (12 * 1024)      /* (the size of a part) */
+typedef struct FgPart { const char* code; int exits[32]; int exitCount; } FgPart;
+static int fgPartsMinBytes(void) {
+    static int v = -1;
+    if (v < 0) { const char* e = getenv("FIRE_PART_KB"); v = e && *e ? atoi(e) * 1024 : PartMinBytes; }
+    return v;
+}
+/* (one line of the body: its depth of braces at its end; `in` the state of a block comment) */
+static int fgPartDepth(const char* p, const char* end, int depth, bool* in) {
+    const char* q = p;
+    while (q < end && (*q == ' ' || *q == '\t')) q++;
+    if (!*in && q < end && *q == '#') return depth;
+    for (; q < end; q++) {
+        if (*in) { if (q[0] == '*' && q + 1 < end && q[1] == '/') { *in = false; q++; } continue; }
+        if (*q == '"' || *q == '\'') { char c = *q; for (q++; q < end && *q != c; q++) if (*q == '\\') q++; continue; }
+        if (q[0] == '/' && q + 1 < end && q[1] == '/') break;
+        if (q[0] == '/' && q + 1 < end && q[1] == '*') { *in = true; q++; continue; }
+        if (*q == '{') depth++;
+        else if (*q == '}') depth--;
+    }
+    return depth;
+}
+static bool fgPartIdAt(const char* s, const char* p, const char* word) {
+    size_t n = strlen(word);
+    if (strncmp(p, word, n) != 0) return false;
+    if (p > s && (isalnum((unsigned char)p[-1]) || p[-1] == '_')) return false;
+    return !(isalnum((unsigned char)p[n]) || p[n] == '_');
+}
+/* (a line that starts with a declaration: two names in a row, `T x` or `T* x`, the first no keyword) */
+static bool fgPartDeclares(const char* s, const char* e) {
+    static const char* const words[] = { "return", "goto", "if", "else", "case", "default", "switch", "do", "while", "for", "break", "continue" };
+    const char* a = s;
+    const char* b;
+    size_t k;
+    if (s >= e || !(isalpha((unsigned char)*s) || *s == '_')) return false;
+    while (a < e && (isalnum((unsigned char)*a) || *a == '_')) a++;
+    for (k = 0; k < sizeof words / sizeof words[0]; k++) if (strlen(words[k]) == (size_t)(a - s) && strncmp(words[k], s, (size_t)(a - s)) == 0) return false;
+    b = a;
+    while (b < e && (*b == ' ' || *b == '*')) b++;
+    return b > a && b < e && (isalpha((unsigned char)*b) || *b == '_');
+}
+/* The parts of the body of f (NULL: it stays whole); the body gets the calls in their place. */
+static FcList* SplitParts(FgGen* g, FgFunc* f) {
+    const char* code;
+    const char* p;
+    int n = 0, i, k, cap = 0, depth = 0;
+    const char** ls = NULL;   /* (the lines: start, and the end at ls[i + 1]) */
+    int* labelDef;            /* (per label number: the line it is on, -1) */
+    int* labelLo;
+    int* labelHi;
+    int maxLabel = -1;
+    bool in = false, ok = true;
+    bool* cut;                /* (a cut is allowed before line i) */
+    bool* barrier;            /* (line i stays in the function) */
+    FcList* parts;
+    FcBuf out = {0};
+    /* (FIRE_PART_KB smaller than the default - the tests: smaller parts as well) */
+    size_t partBytes = (size_t)fgPartsMinBytes() / 2 < PartBytes ? (size_t)fgPartsMinBytes() / 2 + 64 : PartBytes;
+    if (f->root->code.len < (size_t)fgPartsMinBytes() || !f->root->code.p) return NULL;
+    code = f->root->code.p;
+    for (p = code; *p; ) {
+        const char* e = strchr(p, '\n');
+        if (n + 2 > cap) { cap = cap ? cap * 2 : 1024; ls = (const char**)realloc(ls, sizeof(char*) * (size_t)cap); }
+        ls[n++] = p;
+        p = e ? e + 1 : p + strlen(p);
+    }
+    ls[n] = p;
+    {
+        /* (the size: of the code, without the `#line`s) */
+        size_t codeBytes = 0;
+        for (i = 0; i < n; i++) if (strncmp(ls[i], "#line ", 6) != 0) codeBytes += (size_t)(ls[i + 1] - ls[i]);
+        if (codeBytes < (size_t)fgPartsMinBytes()) { free(ls); return NULL; }
+    }
+    /* the labels: where each is, the lines between it and its jumps */
+    for (i = 0; i < n && ok; i++) {
+        const char* s = ls[i];
+        const char* e = ls[i + 1];
+        const char* q;
+        while (s < e && (*s == ' ' || *s == '\t')) s++;
+        if (*s == 'L' && isdigit((unsigned char)s[1])) { int l = atoi(s + 1); if (l > maxLabel) maxLabel = l; }
+        else if ((isalpha((unsigned char)*s) || *s == '_') && *s != '#') {
+            /* (another label at the start of a line: not cut) */
+            for (q = s; q < e && (isalnum((unsigned char)*q) || *q == '_'); q++) {}
+            if (q < e && *q == ':' && (q + 1 >= e || q[1] != ':')) ok = false;
+        }
+        for (q = ls[i]; q < e; q++)
+            if (q[0] == 'g' && fgPartIdAt(code, q, "goto")) {
+                const char* t = q + 4;
+                while (*t == ' ') t++;
+                if (*t == 'L' && isdigit((unsigned char)t[1])) { int l = atoi(t + 1); if (l > maxLabel) maxLabel = l; }
+                else if (!(*t == 'U' && isdigit((unsigned char)t[1]))) ok = false;
+            }
+    }
+    if (!ok) { free(ls); return NULL; }
+    labelDef = (int*)malloc(sizeof(int) * (size_t)(maxLabel + 2));
+    labelLo = (int*)malloc(sizeof(int) * (size_t)(maxLabel + 2));
+    labelHi = (int*)malloc(sizeof(int) * (size_t)(maxLabel + 2));
+    for (k = 0; k <= maxLabel; k++) { labelDef[k] = -1; labelLo[k] = n; labelHi[k] = -1; }
+    cut = (bool*)calloc((size_t)n + 1, sizeof(bool));
+    barrier = (bool*)calloc((size_t)n + 1, sizeof(bool));
+    for (i = 0; i < n && ok; i++) {
+        const char* s = ls[i];
+        const char* e = ls[i + 1];
+        const char* q;
+        while (s < e && (*s == ' ' || *s == '\t')) s++;
+        if (*s == 'L' && isdigit((unsigned char)s[1])) {
+            int l = atoi(s + 1);
+            labelDef[l] = i;
+            if (i < labelLo[l]) labelLo[l] = i;
+            if (i > labelHi[l]) labelHi[l] = i;
+        }
+        for (q = ls[i]; q < e; q++) {
+            if (q[0] == 'g' && fgPartIdAt(code, q, "goto")) {
+                const char* t = q + 4;
+                while (*t == ' ') t++;
+                if (*t == 'L') {
+                    int l = atoi(t + 1);
+                    if (i < labelLo[l]) labelLo[l] = i;
+                    if (i > labelHi[l]) labelHi[l] = i;
+                    if (labelDef[l] >= 0) ok = false;   /* (a jump back to a label above it: a loop) */
+                }
+            }
+            if (q[0] == 'r' && fgPartIdAt(code, q, "return")) barrier[i] = true;
+        }
+        cut[i] = !in && depth == 0 && strncmp(s, "#line ", 6) == 0;
+        if (!in && depth == 0 && fgPartDeclares(s, e)) ok = false;   /* (a variable of the body itself - `TArgs ctargs = ...`: the parts would not see it) */
+        depth = fgPartDepth(ls[i], e, depth, &in);
+    }
+    /* a jump back: a loop - the function stays whole (its variables stay in registers); a jump over a cut: no cut there */
+    for (k = 0; k <= maxLabel && ok; k++) {
+        if (labelDef[k] < 0) { if (labelHi[k] >= 0) ok = false; continue; }
+        for (i = labelLo[k] + 1; i <= labelHi[k]; i++) cut[i] = false;
+    }
+    /* a statement with a return (over several lines: up to the cut after it) stays in the function */
+    for (i = 0; i < n && ok; i++)
+        if (barrier[i]) {
+            int a = i, b = i;
+            while (a > 0 && !cut[a]) a--;
+            while (b + 1 < n && !cut[b + 1]) b++;
+            for (k = a; k <= b; k++) barrier[k] = true;
+        }
+    parts = fcListNew(g->c);
+    if (ok) {
+        int start = -1;
+        size_t size = 0;
+        fcBufStr(&out, "");
+        for (i = 0; i <= n; i++) {
+            bool boundary = i == n || cut[i] || barrier[i];
+            if (start >= 0 && boundary && (size >= partBytes || i == n || barrier[i])) {
+                if (size >= partBytes / 4) {
+                    /* the lines [start, i) as a part */
+                    FgPart* part = (FgPart*)fcAlloc(g->c, sizeof(FgPart));
+                    FcBuf pb = {0};
+                    const char* q;
+                    const char* firstLine = ls[start];
+                    const char* firstEnd = ls[start + 1];
+                    memset(part, 0, sizeof *part);
+                    fcBufPut(&pb, ls[start], (size_t)(ls[i] - ls[start]));
+                    for (q = ls[start]; q < ls[i] && ok; q++) {
+                        const char* t = NULL;
+                        if (q[0] == 'g' && fgPartIdAt(code, q, "goto")) { t = q + 4; while (*t == ' ') t++; if (*t != 'U') t = NULL; }
+                        else if (q[0] == 'F' && strncmp(q, "FIRE_UW(U", 9) == 0 && fgPartIdAt(code, q, "FIRE_UW")) t = q + 8;
+                        if (t) {
+                            int u = atoi(t + 1), m;
+                            bool have = false;
+                            for (m = 0; m < part->exitCount; m++) if (part->exits[m] == u) have = true;
+                            if (!have) { if (part->exitCount == 32) ok = false; else part->exits[part->exitCount++] = u; }
+                        }
+                    }
+                    if (!ok) { fcBufFree(&pb); break; }
+                    part->code = fcBufDone(g->c, &pb);
+                    fcListAdd(g->c, parts, part);
+                    /* the call in its place, on the fire line of its first line */
+                    fcBufPut(&out, firstLine, (size_t)(firstEnd - firstLine));
+                    if (part->exitCount == 0) fcBufFmt(&out, "    (void)%s_part%d(FR);\n", f->name, parts->count - 1);
+                    else if (part->exitCount == 1) fcBufFmt(&out, "    if (%s_part%d(FR)) goto U%d;\n", f->name, parts->count - 1, part->exits[0]);
+                    else {
+                        fcBufFmt(&out, "    switch (%s_part%d(FR)) {", f->name, parts->count - 1);
+                        for (k = 0; k < part->exitCount; k++) fcBufFmt(&out, " case %d: goto U%d;", part->exits[k] + 1, part->exits[k]);
+                        fcBufStr(&out, " default: break; }\n");
+                    }
+                }
+                else fcBufPut(&out, ls[start], (size_t)(ls[i] - ls[start]));
+                start = -1; size = 0;
+            }
+            if (i == n) break;
+            if (barrier[i]) { fcBufPut(&out, ls[i], (size_t)(ls[i + 1] - ls[i])); continue; }
+            if (start < 0) {
+                if (!cut[i]) { fcBufPut(&out, ls[i], (size_t)(ls[i + 1] - ls[i])); continue; }
+                start = i;
+            }
+            if (strncmp(ls[i], "#line ", 6) != 0) size += (size_t)(ls[i + 1] - ls[i]);   /* (the size of its code) */
+        }
+    }
+    free(ls); free(labelDef); free(labelLo); free(labelHi); free(cut); free(barrier);
+    if (!ok || parts->count == 0) { fcBufFree(&out); return NULL; }
+    fcBufFree(&f->root->code);
+    f->root->code = out;
+    return parts;
+}
+/* The text of the parts (after the function; the frame's macros name the variables) */
+static void PartsText(FgGen* g, FgFunc* f, FcList* parts, const char* frame, FcBuf* sb) {
+    int i, k;
+    for (i = 0; i < parts->count; i++) {
+        FgPart* part = (FgPart*)parts->items[i];
+        fcBufFmt(sb, "static FIRE_NOINLINE int %s_part%d(%s* FR)\n{\n    (void)FR;\n", f->name, i, frame);
+        fcBufStr(sb, part->code);
+        fcBufStr(sb, "    return 0;\n");
+        for (k = 0; k < part->exitCount; k++) fcBufFmt(sb, "U%d:;\n    return %d;\n", part->exits[k], part->exits[k] + 1);
+        fcBufStr(sb, "}\n");
+        if (g->target->lineDirectives) fcBufStr(sb, LineResetMarker "\n");
+    }
+}
+
 /* Each instruction as a comment in the C (`// 41: Add`): in a debug build, and with FIRE_C_COMMENTS=1 */
 static bool InstructionComments(FgGen* g) {
     static int env = -1;
@@ -311,6 +533,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcBuf post = {0};
     FcBuf sb = {0};
     FcBuf catchCode = {0};
+    FcBuf partsCode = {0};
+    FcList* parts;
     FcList* listMacros;
     FcList* plain;
     FcDict* inFrame;
@@ -468,7 +692,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     /* A function with catch blocks keeps its variables in a frame (a struct) */
     catchRegions = fcListNew(g->c);
     for (i = 0; i < regionsSorted->count; i++) if (((FgRegion*)regionsSorted->items[i])->catchCount > 0) fcListAdd(g->c, catchRegions, regionsSorted->items[i]);
-    framed = catchRegions->count > 0;
+    /* a large function without loops: its body in parts (SplitParts) - with its variables in a frame as well */
+    parts = !dbg && regionsSorted->count == 0 && !fgIsTop(f) && !f->cabi ? SplitParts(g, f) : NULL;
+    framed = catchRegions->count > 0 || parts != NULL;
     members = fcListNew(g->c);
     defName = Wrapped && (f->kind != FK_Main || DebugBuild) ? fcFmt(g->c, "%s_b", f->name) : f->name;
     if (framed) { FcList* pn = fgParamNames(g, f); for (i = 0; i < pn->count; i++) fgMemberAdd(g, members, "Value", (const char*)pn->items[i], fcFmt(g->c, "%s_in", (const char*)pn->items[i])); }
@@ -654,6 +880,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         fcBufFmt(&sb, "static const HandlerInfo HI_%s_%d = {%d, HT_%s_%d, %d, %s};\n", name, region->template_, region->catchCount, name, region->template_, region->hasFinally ? 1 : 0, LibraryRole ? fcFmt(g->c, "fire_exct_%s", g->self->id) : "NULL");
     }
     frame = fcFmt(g->c, "FR_%s", f->name);
+    fcBufStr(&partsCode, "");
+    if (parts) PartsText(g, f, parts, frame, &partsCode);
     fcBufStr(&catchCode, "");
     for (i = 0; i < catchRegions->count; i++) {
         FgRegion* region = (FgRegion*)catchRegions->items[i];
@@ -688,7 +916,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     }
     plain = fcListNew(g->c);
     if (framed && !dbg) {   /* (a debug build keeps them all in the frame: the debugger reads them from the catch blocks too) */
-        FcDict* used = fgIdentifiers(g, catchCode.p ? catchCode.p : "");
+        FcDict* used = fgIdentifiers(g, fcFmt(g->c, "%s%s", catchCode.p ? catchCode.p : "", partsCode.p));
         FcList* kept = fcListNew(g->c);
         for (i = 0; i < members->count; i++) {
             FgMember* m = (FgMember*)members->items[i];
@@ -713,6 +941,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "static void %s(void* ctx_, uint32_t ci, Value e);\n", CatchName(g, f, (FgRegion*)catchRegions->items[i]));
         if (dbg) for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "static void %s_b(void* ctx_, uint32_t ci, Value e);\n", CatchName(g, f, (FgRegion*)catchRegions->items[i]));
         for (i = 0; i < members->count; i++) { const char* mn = ((FgMember*)members->items[i])->name; fcBufFmt(&sb, "#define %s (FR->%s)\n", mn, mn); }
+        if (parts) for (i = 0; i < parts->count; i++) fcBufFmt(&sb, "static FIRE_NOINLINE int %s_part%d(%s* FR);\n", f->name, i, frame);
     }
     fcBufFmt(&sb, "%s\n", defSignature);
     fcBufStr(&sb, "{\n");
@@ -755,6 +984,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (g->target->lineDirectives) fcBufStr(&sb, LineResetMarker "\n");
     fcBufPut(&sb, catchCode.p, catchCode.len);
     if (g->target->lineDirectives && catchCode.len > 0) fcBufStr(&sb, LineResetMarker "\n");
+    fcBufPut(&sb, partsCode.p, partsCode.len);
     if (framed) for (i = 0; i < members->count; i++) fcBufFmt(&sb, "#undef %s\n", ((FgMember*)members->items[i])->name);
     for (i = 0; i < listMacros->count; i++) fcBufFmt(&sb, "#undef %s\n", (const char*)listMacros->items[i]);
     if (dbg) for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "%s\n", DebugCatchWrapper(g, f, CatchName(g, f, (FgRegion*)catchRegions->items[i])));
@@ -783,7 +1013,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         f->codeArgs = f->codeOwned;
         f->code = f->codeArgs;
     }
-    fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode);
+    fcBufFree(&pre); fcBufFree(&decl); fcBufFree(&post); fcBufFree(&catchCode); fcBufFree(&partsCode);
     fcBufFree(&f->root->code); fcBufFree(&f->root->tail);
     for (i = 0; i < regionsSorted->count; i++) { FgRegion* r = (FgRegion*)regionsSorted->items[i]; fcBufFree(&r->out->code); fcBufFree(&r->out->tail); }
     if (PointerCallsOn && !framed && !dbg && streq0(defName, f->name) && !f->exportName && !f->external && !(f->kind == FK_Main || f->kind == FK_FireBody)) {
