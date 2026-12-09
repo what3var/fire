@@ -103,7 +103,7 @@ namespace Assistant {
             // double clicks, tooltips and the caret count real milliseconds (the cycles are fewer while the view rests)
             this.startMs = Assistant.Brain.Clock()
             this.UIRoot.clock = func () => { return Assistant.Brain.Clock() }
-            any fps = Environment.Get("FIRE_ASSISTANT_FPS")
+            var fps = Environment.Get("FIRE_ASSISTANT_FPS")
             this.fpsLog = fps != undefined && fps != "" && fps != "0"
             this.Build()
         }
@@ -565,7 +565,7 @@ namespace Assistant {
                 string id = x
                 any s = Assistant.Session.Load(id)
                 if (s == undefined) { continue }
-                Assistant.Session session = s
+                Assistant.Session session = s!Assistant.Session
                 string title = session.Title
                 if (title.Length > 26) { title = title.Substring(0, 23) + "..." }
                 var item = new UI.MenuItem(title, func () on this => ChooseSession((taking id)))
@@ -610,7 +610,7 @@ namespace Assistant {
             items.Add(take git)
             var who = new UI.MenuItem("Assistant")
             foreach (c in Assistant.Character.All()) {
-                Assistant.Character ch = c
+                Assistant.Character ch = c!Assistant.Character
                 string id = ch.Id
                 var row = new UI.MenuItem(ch.Name, func () on this => ChooseMenu("character:" + (taking id)))
                 row.IsChecked = id == this.Brain.Character.Id
@@ -636,7 +636,7 @@ namespace Assistant {
                 this.shown = ""
             }
             else if (what == "folder") {
-                any chosen = Dialogs.FolderBrowserDialog.Show("The folder the assistant works in", this.Brain.Folder)
+                var chosen = Dialogs.FolderBrowserDialog.Show("The folder the assistant works in", this.Brain.Folder)
                 if (chosen != undefined) {
                     this.Brain.SetFolder(chosen)
                     this.Brain.Say("Now working in " + chosen + ".")

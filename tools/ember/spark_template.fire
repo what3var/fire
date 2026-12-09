@@ -34,10 +34,10 @@ class SparkTemplate {
 
     /// <summary>spark.api: FIRE_SPARK_API, tools/spark/api above ember's own folder (a checkout), spark/api next to forge (an installation).</summary>
     public static string FindApi() {
-        any env = Environment.Get("FIRE_SPARK_API")
+        var env = Environment.Get("FIRE_SPARK_API")
         if (env != undefined && env != "" && IO.File.Exists(env)) { return IO.Path.GetFullPath(env) }
         var starts = new List<string>()
-        any program = Environment.ProgramPath
+        var program = Environment.ProgramPath
         if (program != undefined && program != "") { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))) }
         starts.Add(IO.Directory.GetCurrentDirectory())
         foreach (start in starts) {

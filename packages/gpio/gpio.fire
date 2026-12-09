@@ -310,7 +310,7 @@ namespace Gpio {
                 this.pins[line] = made
                 pin = made
             }
-            return pin
+            return pin!Gpio.Pin
         }
 
         /// <summary>The levels of all lines (bit n = line n). Throws NotSupportedException if the port cannot be read as a whole.</summary>

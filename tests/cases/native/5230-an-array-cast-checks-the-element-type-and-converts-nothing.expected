@@ -1,0 +1,23 @@
+3
+3
+ArgumentException: Cannot convert an array of int to 'float[]'.
+ArgumentException: Cannot convert an array to 'float[]': its element 0 is of type 'Int', not 'float'.
+3
+1
+1
+ArgumentException: Cannot convert an array of Circle to 'Rock[]'.
+2
+b
+ArgumentException: Cannot convert an array to 'string[]': its element 0 is of type 'Int', not 'string'.
+Green
+True
+ArgumentException: Cannot convert a value of type 'Int' to 'int[]'.
+ArgumentException: Cannot convert a value of type 'String' to 'int[]'.
+2
+ArgumentException: An array of int[8] cannot be stored where an array of int is declared.
+2.5
+ArgumentException: Cannot convert an array of float to 'int[]'.
+ArgumentException: Cannot convert an array of Shape to 'Circle[]'.
+ArgumentException: Cannot convert an array to 'int[][]': an element is no array of the type.
+True
+b

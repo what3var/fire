@@ -1588,8 +1588,8 @@ namespace UI.Code {
             for (var pass = 0; pass < 2; pass = pass + 1) {
                 for (var i = 0; i < this.completionItems.Count; i = i + 1) {
                     var item = this.completionItems[i]
-                    any label = item.Label.ToLower()
-                    any at = label.IndexOf(prefix)
+                    var label = item.Label.ToLower()
+                    var at = label.IndexOf(prefix)
                     if ((pass == 0 && at == 0) || (pass == 1 && at > 0)) { list.shown.Add(item) }
                 }
             }

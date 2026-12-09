@@ -31,7 +31,7 @@ namespace Data {
                 if (c < '0' || c > '9') { digits = false }
             }
             if (digits) {
-                any n = state.ToInt()
+                var n = state.ToInt()
                 if (n == undefined) { return 0 }
                 return trust n
             }
@@ -228,7 +228,7 @@ namespace Data {
     /// <summary>The rest of the messages of a result that a command interrupted.</summary>
     class PostgresParked {
         public int token
-        public List messages
+        public List<Data.PostgresIn> messages
         construct(int token, List messages) {
             this.token = token
             this.messages = take messages
@@ -319,13 +319,13 @@ namespace Data {
             string nonce = undefined
             string saltText = undefined
             int iterations = 0
-            any parts = serverFirst.Split(",")
+            var parts = serverFirst.Split(",")
             for (var i = 0; i < parts.length; i++) {
                 string p = parts[i]
                 if (p.StartsWith("r=")) { nonce = p.Substring(2) }
                 else if (p.StartsWith("s=")) { saltText = p.Substring(2) }
                 else if (p.StartsWith("i=")) {
-                    any n = p.Substring(2).ToInt()
+                    var n = p.Substring(2).ToInt()
                     if (n != undefined) { iterations = trust n }
                 }
             }
@@ -339,7 +339,7 @@ namespace Data {
             byte proof[] = Data.PostgresAuth.Xor(clientKey, signature)
             byte serverKey[] = Data.PostgresAuth.Hmac(salted, IO.Utf8.GetBytes("Server Key"))
             byte serverSignature[] = Data.PostgresAuth.Hmac(serverKey, IO.Utf8.GetBytes(authMessage))
-            any result = new any[2]
+            var result = new any[2]
             result[0] = withoutProof + ",p=" + Data.PostgresAuth.Base64(proof)
             result[1] = Data.PostgresAuth.Base64(serverSignature)
             return result
@@ -361,9 +361,9 @@ namespace Data {
         // the result whose rows are being read from the socket (0: none), the numbers of the results, the rest of results interrupted by a command
         public int streamToken
         int tokens
-        List parked
+        List<Data.PostgresParked> parked
         // the statements to close with the next command, the ReadyForQuery messages still to come of commands no one waits for
-        public List closing
+        public List<string> closing
         int unanswered
         int statements
         string serverVersion
@@ -373,8 +373,8 @@ namespace Data {
             this.closed = true
             this.streamToken = 0
             this.tokens = 0
-            this.parked = new List()
-            this.closing = new List()
+            this.parked = new List<Data.PostgresParked>()
+            this.closing = new List<string>()
             this.unanswered = 0
             this.statements = 0
             this.state = 73
@@ -411,7 +411,7 @@ namespace Data {
             int colon = rest.LastIndexOf(":")
             if (colon >= 0) {
                 host = rest.Substring(0, colon)
-                any parsed = rest.Substring(colon + 1).ToInt()
+                var parsed = rest.Substring(colon + 1).ToInt()
                 if (parsed == undefined) { throw new ArgumentException("data.postgres: the port '" + rest.Substring(colon + 1) + "' is not a number.") }
                 port = trust parsed
             }
@@ -421,7 +421,7 @@ namespace Data {
             string searchPath = undefined
             this.timeout = 10000
             if (options != "") {
-                any parts = options.Split("&")
+                var parts = options.Split("&")
                 for (var i = 0; i < parts.length; i++) {
                     string option = parts[i]
                     int eq = option.IndexOf("=")
@@ -430,7 +430,7 @@ namespace Data {
                     string value = option.Substring(eq + 1)
                     if (key == "sslmode" || key == "tls" || key == "ssl") { tlsMode = value.ToLower() }
                     else if (key == "timeout" || key == "connect_timeout") {
-                        any ms = value.ToInt()
+                        var ms = value.ToInt()
                         if (ms == undefined) { throw new ArgumentException("data.postgres: the timeout '" + value + "' is not a number.") }
                         this.timeout = trust ms
                     }
@@ -587,7 +587,7 @@ namespace Data {
             if (space < 0) { return }
             string verb = tag.Substring(0, tag.IndexOf(" "))
             if (verb == "INSERT" || verb == "UPDATE" || verb == "DELETE" || verb == "MERGE" || verb == "COPY") {
-                any n = tag.Substring(space + 1).ToInt()
+                var n = tag.Substring(space + 1).ToInt()
                 if (n != undefined) { this.changes = trust n }
             }
         }
@@ -786,7 +786,7 @@ namespace Data {
                 i++
             }
             t = t + sql.Substring(start)
-            any result = new any[2]
+            var result = new any[2]
             result[0] = t
             result[1] = n
             return result
@@ -904,7 +904,7 @@ namespace Data {
         undefined Park() {
             int token = this.streamToken
             this.streamToken = 0
-            var messages = new List()
+            var messages = new List<Data.PostgresIn>()
             while (true) {
                 var m = this.Read()
                 bool ready = m.type == 90
@@ -970,7 +970,7 @@ namespace Data {
         Data.PostgresConnection connection
         string name
         defined int params
-        List columns
+        List<Data.PostgresColumn> columns
         List types
         any args
         any current
@@ -1072,7 +1072,7 @@ namespace Data {
         // (a DataRow: the values by the types of the columns)
         any RowOf(Data.PostgresIn m) {
             int n = m.Int16()
-            any values = new any[n]
+            var values = new any[n]
             for (var i = 0; i < n; i++) {
                 int len = m.Int32()
                 if (len < 0) { values[i] = undefined; continue }
@@ -1106,7 +1106,7 @@ namespace Data {
             if (oid == 1700) {
                 // (numeric: an int when it has no fraction)
                 if (text.IndexOf(".") < 0 && text != "NaN") {
-                    any n = text.ToInt()
+                    var n = text.ToInt()
                     if (n != undefined) { return n }
                 }
                 return text.ToFloat()
@@ -1162,7 +1162,7 @@ namespace Data {
             return copy row
         }
         public any Names() {
-            any names = new any[this.columns.Count]
+            var names = new any[this.columns.Count]
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.PostgresColumn c = this.columns[i]
                 names[i] = c.name

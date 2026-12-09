@@ -517,14 +517,14 @@ namespace SparkCircuit {
             var sel = this.schematic.Selection()
             var els = this.schematic.Schematic.Elements()
             if (sel.Count == 1) {
-                Circuits.Element e = sel[0]
+                Circuits.Element e = sel[0]!Circuits.Element
                 var what = "el:" + els.IndexOf(e)
                 set = new Spark.PropertySet(e.name != "" ? e.type + " " + e.name : e.type)
                 set.Error = e.error
                 var element = SparkCircuit.CircuitEditor.T("category.element")
                 this.Row(set, "name", "text", e.name, element, what, "name")
                 var entry = Circuits.Symbols.Entry(e.type)
-                any props = entry.Split("|")[2]
+                var props = entry.Split("|")[2]
                 if (props != "") {
                     foreach (p in props.Split(";")) {
                         string prop = p

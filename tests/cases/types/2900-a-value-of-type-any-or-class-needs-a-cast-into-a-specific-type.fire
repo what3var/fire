@@ -1,7 +1,8 @@
 // A value whose static type is 'any' (declared so) or 'class' goes into a specific type only with a cast (`a!Circle`) or after a test that
 // narrows it (`if (a is of Circle)`, `if (a is of Circle c)`): in lax mode a warning, wherever a value is assigned - a variable's initializer,
 // an assignment, an argument, a return value, a field, an element. What the value holds is still checked at run time. Calls and member
-// reads on 'any' stay dynamic, an untyped value (a raw List's element) is no 'any', and a string, an array or a lambda takes 'any' as before.
+// reads on 'any' stay dynamic. A value whose type is not known here (a raw List's element) counts as 'any', a string and an array
+// need the cast too ('x!string', 'x!int[]'); only a lambda takes 'any' as before.
 class Shape { public string name = "shape" }
 class Circle : Shape { public float radius = 2.0 }
 class K {

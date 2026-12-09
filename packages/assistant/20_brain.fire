@@ -42,7 +42,7 @@ namespace Assistant {
         // While the model thinks: what it did so far (the tools it called, a line each) - the thought bubble shows it.
         List Activity = new List()
         defined int thinkingTicks = 0
-        List actions = new List()
+        List<string> actions = new List<string>()
         public bool Visible = true
         // The question line is shown (after a poke: a click on the character, or Ctrl+^ in spark).
         public bool Asking = false
@@ -58,7 +58,7 @@ namespace Assistant {
         string sparkFile = ""
         defined int sparkRetry = 0
         // every open spark (one assistant serves all of them); `spark` is the client of the current one, `SparkId` its id
-        List links = new List()
+        List<Assistant.SparkLink> links = new List<Assistant.SparkLink>()
         public string SparkId = ""
         bool sparkToolsAdded = false
         // when the open sparks are looked at again (Clock)
@@ -246,7 +246,7 @@ namespace Assistant {
             this.Offer("Download (" + m.SizeText() + ")", "download:" + m.Id)
             any strong = AI.Models.Stronger()
             if (strong != undefined) {
-                AI.ModelInfo s = strong
+                AI.ModelInfo s = strong!AI.ModelInfo
                 this.Offer("Larger: " + s.Name + " (" + s.SizeText() + ")", "license:" + s.Id)
             }
             this.Offer("Not now", "later")
@@ -271,7 +271,7 @@ namespace Assistant {
             }
             if (verb == "download") { this.Download(arg) }
             else if (verb == "license") {
-                AI.ModelInfo m = AI.Models.Find(arg)
+                AI.ModelInfo m = AI.Models.Find(arg)!AI.ModelInfo
                 this.Say(m.Name + " is under the " + m.License + ". Details: " + m.LicenseUrl)
                 this.Offer("Agree, download", "download:" + m.Id)
                 this.Offer("Back", "offer")
@@ -303,7 +303,7 @@ namespace Assistant {
         }
 
         undefined Download(string id) {
-            AI.ModelInfo m = AI.Models.Find(id)
+            AI.ModelInfo m = AI.Models.Find(id)!AI.ModelInfo
             this.installer = new AI.ModelInstaller(m)
             this.Phase = Assistant.Phase.Downloading
             this.Say("Downloading " + m.Name + "...")
@@ -754,7 +754,7 @@ namespace Assistant {
                     any known = this.LinkOf(id)
                     if (known != undefined) {
                         // (the project of a spark changes: its file is written again)
-                        Assistant.SparkLink k = known
+                        Assistant.SparkLink k = known!Assistant.SparkLink
                         try {
                             any j = Json.Parse(IO.File.ReadAllText(file))
                             k.Project = "" + j.Get("project")
@@ -809,7 +809,7 @@ namespace Assistant {
         public undefined UseSpark(string id, bool folder) {
             any found = this.LinkOf(id)
             if (found == undefined) { return }
-            Assistant.SparkLink l = found
+            Assistant.SparkLink l = found!Assistant.SparkLink
             this.spark = l.Client
             this.SparkId = id
             this.SparkTools()
@@ -851,7 +851,7 @@ namespace Assistant {
         public string SparkTitle(string id) {
             any found = this.LinkOf(id)
             if (found == undefined) { return id }
-            Assistant.SparkLink l = found
+            Assistant.SparkLink l = found!Assistant.SparkLink
             return l.Project
         }
 
@@ -874,7 +874,7 @@ namespace Assistant {
                     continue
                 }
                 foreach (n in notes) {
-                    Mcp.Notification note = n
+                    Mcp.Notification note = n!Mcp.Notification
                     if (note.Method == "notifications/message") {
                         any p = Json.Parse(note.Params)
                         any data = p.Get("data")

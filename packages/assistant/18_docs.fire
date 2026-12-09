@@ -16,7 +16,7 @@ namespace Assistant {
 
     class Docs {
         public string Root = ""
-        List sections = new List()
+        List<Assistant.DocSection> sections = new List<Assistant.DocSection>()
         defined float average = 1.0
         bool loaded = false
 
@@ -25,7 +25,7 @@ namespace Assistant {
         // The folder of the documentation: FIRE_DOCS, else "Help/Docs" beside the program (spark's folder: forge runs the assistant from there), else a
         // "docs" folder above the current one (a checkout of fire). "" when there is none.
         public static string Find() {
-            any env = Environment.Get("FIRE_DOCS")
+            var env = Environment.Get("FIRE_DOCS")
             if (env != undefined && env != "" && IO.Directory.Exists(env)) { return env }
             List starts = new List()
             starts.Add(IO.Path.GetDirectoryName(Environment.ProgramPath))
@@ -47,7 +47,7 @@ namespace Assistant {
 
         // The words of a text: letters, digits, _ and dots, lower case, at least two; a dotted name also gives its parts, a camelCase name its parts.
         static List Words(string text) {
-            var words = new List()
+            var words = new List<string>()
             defined int n = text.Length
             defined int i = 0
             while (i < n) {
@@ -141,7 +141,7 @@ namespace Assistant {
         // The sections that fit the words of `query` best: "path: ... heading: ... - the start of the text" per line.
         public string Search(string query, defined int max = 3) {
             this.Load()
-            List words = new List()
+            List<string> words = new List<string>()
             foreach (x in Assistant.Docs.Words(query)) {
                 string w = x
                 if (!Assistant.Docs.Stop(w) && !words.Contains(w)) { words.Add(w) }
@@ -149,7 +149,7 @@ namespace Assistant {
             if (words.Count == 0 || this.sections.Count == 0) { return "Nothing found for: " + query }
             defined int n = this.sections.Count
             // how many sections have each word
-            List dfs = new List()
+            List<int> dfs = new List<int>()
             foreach (x in words) {
                 string w = x
                 defined int df = 0
@@ -211,7 +211,7 @@ namespace Assistant {
                 headings += "- " + s.Heading + "\n"
             }
             if (near != undefined) {
-                Assistant.DocSection s = near
+                Assistant.DocSection s = near!Assistant.DocSection
                 return Assistant.Docs.Cap("## " + s.Heading + "\n" + s.Text)
             }
             if (headings == "") { return "There is no page " + path + " (search_docs names the pages)." }

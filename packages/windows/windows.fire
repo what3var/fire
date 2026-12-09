@@ -697,7 +697,7 @@ class SystemTheme {
         if (info.length > 6) { t.transparency = info[6] }
         string candidates = info[4]
         if (candidates != "") {
-            any names = candidates.Split(";")
+            var names = candidates.Split(";")
             for (int i = 0; i < names.length; i++) {
                 if (names[i] != "" && Fonts.Has(names[i])) {
                     t.font = names[i]
@@ -717,7 +717,7 @@ class SystemTheme {
 // default manager (`WindowManager.Default`) that Window.Show and Window.Run use; a program may make more (`new WindowManager()`), each with its windows.
 class WindowManager {
     defined int id
-    List windows
+    List<Window> windows
     bool started = false
     bool ticking = false
     // the loops of Run on the calling thread (this manager's)
@@ -730,7 +730,7 @@ class WindowManager {
 
     construct() {
         this.id = __GRPHWinMgrCreate()
-        this.windows = new List()
+        this.windows = new List<Window>()
     }
 
     // The manager of the windows that nobody attached to another one
@@ -800,7 +800,7 @@ class WindowManager {
             while (i < this.windows.Count) {
                 any window = this.windows[i]
                 if (!window.Cycle()) {
-                    this.Detach(window)
+                    this.Detach(window!Window)
                     continue
                 }
                 i = i + 1
@@ -855,7 +855,7 @@ class WindowManager {
                     any window = this.windows[i]
                     any open = window.IsBlocked ? window.Idle() : window.Cycle()
                     if (!open) {
-                        this.Detach(window)
+                        this.Detach(window!Window)
                         continue
                     }
                     i = i + 1
@@ -963,7 +963,7 @@ class Clipboard {
     public static bool HasImage { get { return __GRPHWinClipboardHasImage() } }
 
     // The paths of the files on the clipboard (what a file manager copies), an empty array when there are none.
-    public static string[] GetFiles() { return __GRPHWinClipboardGetFiles() }
+    public static string[] GetFiles() { return __GRPHWinClipboardGetFiles()!string[] }
 
     // Puts paths there (a string[] or a List of them) - for a file manager to paste; false when the desktop refuses.
     public static bool SetFiles(any paths) {

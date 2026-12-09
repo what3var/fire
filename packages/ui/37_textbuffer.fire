@@ -305,7 +305,7 @@ namespace UI {
             if (limit < 0 || limit > this.length) { limit = this.length }
             if (what == "" || from < 0) { return -1 }
             if (this.wholeValid) {
-                any at = this.whole.IndexOf(what, from)
+                var at = this.whole.IndexOf(what, from)
                 if (at < 0 || at + what.Length > limit) { return -1 }
                 return at
             }
@@ -315,7 +315,7 @@ namespace UI {
             while (pos < limit) {
                 var count = UI.M.Min(step + what.Length - 1, limit - pos)
                 if (count < what.Length) { return -1 }
-                any found = this.Sub(pos, count).IndexOf(what)
+                var found = this.Sub(pos, count).IndexOf(what)
                 if (found >= 0) { return pos + found }
                 pos = pos + step
             }

@@ -1467,6 +1467,12 @@ static bool DefinedAhead(FcParser* p, int offset) {
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName);
 static int ParseArrayTypeSuffix(FcParser* p, bool allowArray);
 static bool NextIsEmptyBrackets(FcParser* p) { return Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket; }
+/* `x!int[]`, `x!Circle[][]` (SPEC 6): the empty brackets after the type of a cast on its line - the rank of an array cast (0: none) */
+static int CastArrayRank(FcParser* p) {
+    int rank = 0;
+    while (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) { Advance(p); Advance(p); rank++; }
+    return rank;
+}
 static bool CanBeNonNull(const char* b) { return streq(b, "int") || streq(b, "float") || streq(b, "bool") || streq(b, "word") || streq(b, "char"); }
 
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
@@ -4117,6 +4123,8 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int typeKw = -1;
             if (LineContinues(p) && IsWordTypeAt(p, 0)) {
                 Advance(p);
+                if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket)
+                    Error(p, "There is no cast to an array of 'word': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')", Peek(p));
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord);
                 continue;
             }
@@ -4129,10 +4137,22 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 }
                 t = newTypeRef(p, className, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
+                t->arrayRank = CastArrayRank(p);
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
                 continue;
             }
             if (LineContinues(p) && IsTypeKeyword(Peek(p)->type)) typeKw = (int)Advance(p)->type;
+            if (typeKw >= 0 && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                /* `x!int[]`, `x!string[][]` (SPEC 6): an array cast - it checks the element type at run time and converts nothing */
+                FcTypeRef* t;
+                if (!(typeKw == TT_KwInt || typeKw == TT_KwFloat || typeKw == TT_KwBool || typeKw == TT_KwChar || typeKw == TT_KwString))
+                    Error(p, S(p, "There is no cast to an array of '%s': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')", Previous(p)->lexeme), Peek(p));
+                t = newTypeRef(p, Previous(p)->lexeme, FC_NULL_INT, 0);
+                t->namespaces = CurrentNamespaces(p);
+                t->arrayRank = CastArrayRank(p);
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                continue;
+            }
             if (typeKw == TT_KwByte) {
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwInt, .width = 8, .isUnsigned = true);
                 continue;

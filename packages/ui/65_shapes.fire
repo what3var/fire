@@ -184,7 +184,7 @@ namespace UI {
             var pos = 0
             var command = 32
             var n = data.Length
-            var args = new List()
+            var args = new List<int>()
             while (pos < n) {
                 defined int c = data.CharAt(pos).ToInt()
                 if (c == 32 || c == 44 || c == 9 || c == 10 || c == 13) {
@@ -215,7 +215,7 @@ namespace UI {
                 if (pos < n && data.CharAt(pos).ToInt() == 46) {
                     pos = pos + 1
                     while (pos < n) {
-                        any d2 = data.CharAt(pos).ToInt() - 48
+                        var d2 = data.CharAt(pos).ToInt() - 48
                         if (d2 < 0 || d2 > 9) { break }
                         pos = pos + 1
                     }
@@ -473,7 +473,7 @@ namespace UI {
         // Shows `source` (a framebuffer that you own yourself) instead of the own surface.
         undefined SetSource(any source) {
             this.DropOwn()
-            this.framebuffer = source
+            this.framebuffer = source!Framebuffer
             this.external = true
         }
 

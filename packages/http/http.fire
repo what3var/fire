@@ -131,10 +131,10 @@ namespace Http {
 
         // Reads an absolute http:// or https:// URL; Http.HttpException (code 1) for anything else.
         public static Http.Url Parse(string text) {
-            any t = text.Trim()
+            var t = text.Trim()
             any sep = t.IndexOf("://")
             if (sep <= 0) { throw new Http.HttpException("Not an absolute URL: '" + text + "'.", 1) }
-            any scheme = t.Substring(0, sep).ToLower()
+            var scheme = t.Substring(0, sep).ToLower()
             if (scheme != "http" && scheme != "https") { throw new Http.HttpException("Unsupported URL scheme '" + scheme + "'.", 1) }
             any rest = t.Substring(sep + 3)
             any hash = rest.IndexOf("#")
@@ -188,14 +188,14 @@ namespace Http {
             // (the scheme and the authority of the result, and the reference's path with what follows it)
             string front = undefined
             string rest = undefined
-            any sep = r.IndexOf("://")
-            any colon = r.IndexOf(":")
-            any slash = r.IndexOf("/")
+            var sep = r.IndexOf("://")
+            var colon = r.IndexOf(":")
+            var slash = r.IndexOf("/")
             if (colon > 0 && (slash < 0 || colon < slash) && Http.Url.IsScheme(r.Substring(0, colon))) {
                 // an absolute reference: its own scheme (and authority)
                 if (sep == colon) {
-                    any start = colon + 3
-                    any end = Http.Url.PathStart(r, start)
+                    var start = colon + 3
+                    var end = Http.Url.PathStart(r, start)
                     front = r.Substring(0, end)
                     rest = r.Substring(end)
                 } else {
@@ -206,7 +206,7 @@ namespace Http {
             }
             string origin = this.scheme + "://" + this.HostHeader()
             if (r.StartsWith("//")) {
-                any end = Http.Url.PathStart(r, 2)
+                var end = Http.Url.PathStart(r, 2)
                 return this.scheme + ":" + r.Substring(0, end) + Http.Url.DotFree(r.Substring(end))
             }
             // the base: its path without the query
@@ -222,7 +222,7 @@ namespace Http {
             if (r.StartsWith("?")) { return origin + basePath + r }
             if (r.StartsWith("/")) { return origin + Http.Url.DotFree(r) }
             // merge (5.2.3): the base path up to its last "/", then the reference
-            any last = basePath.LastIndexOf("/")
+            var last = basePath.LastIndexOf("/")
             string dir = "/"
             if (last >= 0) { dir = basePath.Substring(0, last + 1) }
             return origin + Http.Url.DotFree(dir + r)
@@ -252,8 +252,8 @@ namespace Http {
         // A path with its query and fragment: the dot segments of the path removed, the rest as it is.
         static string DotFree(string pathAndRest) {
             any cut = pathAndRest.Length
-            any q = pathAndRest.IndexOf("?")
-            any h = pathAndRest.IndexOf("#")
+            var q = pathAndRest.IndexOf("?")
+            var h = pathAndRest.IndexOf("#")
             if (q >= 0) { cut = q }
             if (h >= 0 && h < cut) { cut = h }
             string path = Http.Url.RemoveDotSegments(pathAndRest.Substring(0, cut))
@@ -271,7 +271,7 @@ namespace Http {
                 else if (input == "/.") { input = "/" }
                 else if (input.StartsWith("/../") || input == "/..") {
                     if (input == "/..") { input = "/" } else { input = input.Substring(3) }
-                    any drop = output.LastIndexOf("/")
+                    var drop = output.LastIndexOf("/")
                     if (drop >= 0) { output = output.Substring(0, drop) } else { output = "" }
                 }
                 else if (input == "." || input == "..") { input = "" }
@@ -338,7 +338,7 @@ namespace Http {
         }
 
         public undefined Remove(string name) {
-            any lower = name.ToLower()
+            var lower = name.ToLower()
             var i = this.names.Count - 1
             while (i >= 0) {
                 if (this.names[i].ToLower() == lower) {
@@ -556,7 +556,7 @@ namespace Http {
             this.headers = new Http.Headers()
             this.body = new byte[0]
             this.remoteHost = ""
-            any q = target.IndexOf("?")
+            var q = target.IndexOf("?")
             if (q < 0) {
                 this.path = Http.Uri.Decode(target)
                 this.queryText = ""
@@ -569,10 +569,10 @@ namespace Http {
         // The value of a query parameter (`?name=value&...`, percent decoded), `fallback` if it is not there.
         public any Query(string name, any fallback = undefined) {
             if (this.queryText.Length == 0) { return fallback }
-            any pairs = this.queryText.Split("&")
+            var pairs = this.queryText.Split("&")
             for (var i = 0; i < pairs.length; i++) {
-                any pair = pairs[i]
-                any eq = pair.IndexOf("=")
+                var pair = pairs[i]
+                var eq = pair.IndexOf("=")
                 any key = pair
                 var value = ""
                 if (eq >= 0) {
@@ -640,7 +640,7 @@ namespace Http {
                         text = IO.Utf8.GetString(this.chunk, this.pos, count)
                     } else {
                         pending.Write(this.chunk, this.pos, nl - this.pos)
-                        any bytes = pending.ToBuffer()
+                        var bytes = pending.ToBuffer()
                         any count2 = bytes.length
                         if (count2 > 0 && bytes[count2 - 1] == 13) { count2 = count2 - 1 }
                         text = IO.Utf8.GetString(bytes, 0, count2)
@@ -745,7 +745,7 @@ namespace Http {
                 if (line == undefined || line.Length == 0) { return }
                 count = count + 1
                 if (count > 100) { throw new Http.HttpException("Too many trailer fields.", 4) }
-                any colon = line.IndexOf(":")
+                var colon = line.IndexOf(":")
                 if (colon <= 0) { throw new Http.HttpException("A trailer field without a name: '" + line + "'.", 2) }
                 trailers.Add(line.Substring(0, colon).Trim(), line.Substring(colon + 1).Trim())
             }
@@ -763,7 +763,7 @@ namespace Http {
                 if (line.Length == 0) { return }
                 count = count + 1
                 if (count > 100) { throw new Http.HttpException("Too many header fields.", 4) }
-                any colon = line.IndexOf(":")
+                var colon = line.IndexOf(":")
                 if (colon <= 0) { throw new Http.HttpException("A header field without a name: '" + line + "'.", 2) }
                 headers.Add(line.Substring(0, colon).Trim(), line.Substring(colon + 1).Trim())
             }
@@ -1121,7 +1121,7 @@ namespace Http {
                 var line = reader.ReadLine(8192)
                 while (line != undefined && line.Length == 0) { line = reader.ReadLine(8192) }
                 if (line == undefined) { throw new Http.HttpException("The server closed the connection without an answer.", 2) }
-                any parts = line.Split(" ")
+                var parts = line.Split(" ")
                 if (parts.length < 2 || !parts[0].StartsWith("HTTP/")) { throw new Http.HttpException("Not an HTTP answer: '" + line + "'.", 2) }
                 var status = Http.Num.Parse(parts[1])
                 if (status < 100 || status > 599) { throw new Http.HttpException("A bad status code: '" + parts[1] + "'.", 2) }
@@ -1289,13 +1289,13 @@ namespace Http {
                 var line = this.reader.ReadLine(8192)
                 while (line != undefined && line.Length == 0) { line = this.reader.ReadLine(8192) }
                 if (line == undefined) { throw new Http.HttpException("The server closed the connection without an answer.", 2) }
-                any parts = line.Split(" ")
+                var parts = line.Split(" ")
                 if (parts.length < 2 || !parts[0].StartsWith("HTTP/")) { throw new Http.HttpException("Not an HTTP answer: '" + line + "'.", 2) }
                 var status = Http.Num.Parse(parts[1])
                 this.ResponseHeaders = new Http.Headers()
                 var headers = this.ResponseHeaders
                 Http.Wire.ReadHeaders(this.reader, headers)
-                any location = headers.Get("Location")
+                var location = headers.Get("Location")
                 if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && location != undefined) {
                     redirects++
                     if (redirects > this.maxRedirects) { throw new Http.HttpException("More than " + this.maxRedirects + " redirects.", 3) }
@@ -1321,12 +1321,12 @@ namespace Http {
                     return
                 }
                 if (status != 200 && status != 206) { throw new Http.HttpException("The server answered " + status + " for " + current + ".", 2) }
-                any etag = headers.Get("ETag")
-                any modified = headers.Get("Last-Modified")
+                var etag = headers.Get("ETag")
+                var modified = headers.Get("Last-Modified")
                 string fresh = ""
                 if (etag != undefined && !etag.StartsWith("W/")) { fresh = etag }
                 else if (modified != undefined) { fresh = modified }
-                any length = headers.Get("Content-Length")
+                var length = headers.Get("Content-Length")
                 defined int contentLength = -1
                 if (length != undefined) {
                     contentLength = Http.Num.Parse(length)
@@ -1334,7 +1334,7 @@ namespace Http {
                 }
                 if (status == 206) {
                     // (only the piece that was asked for, of the same file)
-                    any cr = headers.Get("Content-Range")
+                    var cr = headers.Get("Content-Range")
                     defined int firstByte = Http.Download.FirstOf(cr)
                     bool changed = have > 0 && validator.StartsWith("\"") && etag != undefined && etag != validator
                     if (firstByte != have || changed) {
@@ -1371,7 +1371,7 @@ namespace Http {
                 }
                 this.Received = have
                 this.pieceStart = have
-                any te = headers.Get("Transfer-Encoding")
+                var te = headers.Get("Transfer-Encoding")
                 this.Chunked = te != undefined && te.ToLower().IndexOf("chunked") >= 0
                 this.chunkLeft = -1
                 this.contentLeft = contentLength
@@ -1687,7 +1687,7 @@ namespace Http {
             var line = reader.ReadLine(8192)
             while (line != undefined && line.Length == 0) { line = reader.ReadLine(8192) }
             if (line == undefined) { return undefined }
-            any parts = line.Split(" ")
+            var parts = line.Split(" ")
             if (parts.length != 3 || !parts[2].StartsWith("HTTP/")) { throw new Http.HttpException("A bad request line: '" + line + "'.", 2) }
             var request = new Http.Request(parts[0], parts[1])
             request.version = parts[2]
@@ -1702,7 +1702,7 @@ namespace Http {
             try {
                 var handler = Handler.Live(this.fallback)
                 for (var i = 0; i < this.routes.Count; i++) {
-                    any route = this.routes[i]
+                    var route = this.routes[i]
                     if (route.Matches(request.method, request.path)) {
                         handler = route.handler
                         break
@@ -1717,7 +1717,7 @@ namespace Http {
             }
             if (result == undefined) { return new Http.Response(204) }
             if (result is of string) { return Http.Response.FromText(result) }
-            return result
+            return result!Http.Response
         }
 
         undefined Send(IO.IStream connection, Http.Response response, bool head) {
@@ -2001,7 +2001,7 @@ namespace Http {
             while (line != undefined && line.Length == 0) { line = reader.ReadLine(8192) }
             if (line == undefined) { return undefined }
             connection.ReadTimeout = settings.readTimeout
-            any parts = line.Split(" ")
+            var parts = line.Split(" ")
             if (parts.length != 3 || !parts[2].StartsWith("HTTP/")) { throw new Http.HttpException("A bad request line: '" + line + "'.", 2) }
             var request = new Http.Request(parts[0], parts[1])
             request.version = parts[2]
@@ -2036,7 +2036,7 @@ namespace Http {
         public static Http.Response AsResponse(any result) {
             if (result == undefined) { return new Http.Response(204) }
             if (result is of string) { return Http.Response.FromText(result) }
-            return result
+            return result!Http.Response
         }
 
         static undefined Send(IO.IStream connection, Http.Response response, bool head, bool keep, Http.ServerSettings settings) {
@@ -2186,7 +2186,7 @@ namespace Http {
         List<string> defaults
         bool omitExtensions
         defined int maxAge
-        List maps            // Http.FileMap: a pattern and the lambda that names the file of a request
+        List<Http.FileMap> maps            // Http.FileMap: a pattern and the lambda that names the file of a request
 
         // `root` the folder, `prefix` the part of the path that maps to it ("/" or e.g. "/static"); `omitExtensions`: "/about" also finds about.html.
         construct(string root, string prefix = "/", bool omitExtensions = false) {
@@ -2198,7 +2198,7 @@ namespace Http {
             this.defaults.Add("index.htm")
             this.omitExtensions = omitExtensions
             this.maxAge = -1
-            this.maps = new List()
+            this.maps = new List<Http.FileMap>()
         }
 
         // A file named by a lambda for the paths of a pattern ("/docs/*", "/logo"): it gets the request and returns the path of the file under the folder
@@ -2272,7 +2272,7 @@ namespace Http {
             string r = rel.Replace("\\", "/")
             while (r.StartsWith("/")) { r = r.Substring(1) }
             if (r.IndexOf(":") >= 0 || r.IndexOf("\0") >= 0) { return undefined }
-            any parts = r.Split("/")
+            var parts = r.Split("/")
             for (var i = 0; i < parts.length; i++) {
                 string part = parts[i]
                 if (part == ".." || part.StartsWith(".")) { return undefined }
@@ -2305,13 +2305,13 @@ namespace Http {
                 return nm
             }
             // (the ranges asked for: none - the whole file -, one - 206 with its part -, several - 206 multipart/byteranges; none of them in the file: 416)
-            List firsts = new List()
-            List uptos = new List()
+            List<int> firsts = new List<int>()
+            List<int> uptos = new List<int>()
             bool asked = false
             var range = request.headers.Get("Range")
             var ifRange = request.headers.Get("If-Range")
             if (range != undefined && range.StartsWith("bytes=") && (ifRange == undefined || ifRange == tag || ifRange == lastModified)) {
-                any specs = range.Substring(6).Split(",")
+                var specs = range.Substring(6).Split(",")
                 // (more than 16 ranges: answered with the whole file, as RFC 9110 allows)
                 if (specs.length <= 16) {
                     asked = true
@@ -2473,10 +2473,10 @@ namespace Http {
 
         public undefined Decode(string data) {
             if (data == undefined || data.Length == 0) { return }
-            any pairs = data.Split("&")
+            var pairs = data.Split("&")
             for (var i = 0; i < pairs.length; i++) {
                 string pair = pairs[i]
-                any eq = pair.IndexOf("=")
+                var eq = pair.IndexOf("=")
                 if (eq > 0) { this.values[Http.Uri.Decode(pair.Substring(0, eq))] = Http.Uri.Decode(pair.Substring(eq + 1)) }
             }
         }
@@ -2566,7 +2566,7 @@ namespace Http {
             var now = DateTime.UtcNow.Ticks
             if (now - this.lastSweep < 10000000) { return }
             this.lastSweep = now
-            var gone = new List()
+            var gone = new List<string>()
             foreach (var pair in this.entries) {
                 Http.SessionEntry e = pair.Value
                 if (now - e.touched > this.timeoutTicks) { gone.Add(pair.Key) }
@@ -2674,7 +2674,7 @@ namespace Http {
             var ready = new Completion()
             var back = ready.Share()
             Http.Sessions.StartHome(take store, timeoutMs, take back)
-            this.home = ready.Wait(10s)
+            this.home = ready.Wait(10s)!Http.SessionHome
         }
 
         // (the thread of the home: makes the actor, hands its reference back, then serves its messages until Stop)
@@ -2726,10 +2726,10 @@ namespace Http {
         // The value of a cookie in a Cookie header, undefined when it is not there.
         public static string CookieOf(string header, string name) {
             if (header == undefined) { return undefined }
-            any parts = header.Split(";")
+            var parts = header.Split(";")
             for (var i = 0; i < parts.length; i++) {
                 string part = parts[i].Trim()
-                any eq = part.IndexOf("=")
+                var eq = part.IndexOf("=")
                 if (eq > 0 && part.Substring(0, eq).Trim() == name) { return part.Substring(eq + 1).Trim() }
             }
             return undefined

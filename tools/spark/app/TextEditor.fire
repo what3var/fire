@@ -125,7 +125,7 @@ namespace SparkApp {
             c.ClearSymbolHighlights()
             FireLanguage fl = this.language!FireLanguage
             defined int start = a
-            fl.Occurrences(this.document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets, lengths, (taking start)) })
+            fl.Occurrences(this.document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets!int[], lengths!int[], (taking start)) })
         }
 
         undefined Highlighted(int offsets[], int lengths[], defined int start) {
@@ -228,7 +228,7 @@ namespace SparkApp {
             var c = this.code
             c.ClearDiagnostics()
             foreach (x in items) {
-                Spark.Diagnostic d = x
+                Spark.Diagnostic d = x!Spark.Diagnostic
                 var line = UI.M.Max(0, d.Line - 1)
                 if (line >= c.LineCount) { line = c.LineCount - 1 }
                 if (line < 0) { continue }
@@ -252,8 +252,8 @@ namespace SparkApp {
 
         undefined RefreshRegions() {
             if (this.language == undefined || !this.isScript) { return }
-            this.language.Folding(this.document, func (any starts, any ends) on this => { this.code.SetFolding(starts, ends) })
-            this.language.Inactive(this.document, func (any starts, any ends) on this => { this.code.SetInactiveRegions(starts, ends) })
+            this.language.Folding(this.document, func (any starts, any ends) on this => { this.code.SetFolding(starts!int[], ends!int[]) })
+            this.language.Inactive(this.document, func (any starts, any ends) on this => { this.code.SetInactiveRegions(starts!int[], ends!int[]) })
         }
 
         undefined HoverAt(defined int offset) {

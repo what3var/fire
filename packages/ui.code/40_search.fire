@@ -167,7 +167,7 @@ namespace UI.Code {
                     else { sb.Append(replacement.Substring(i, j - i)) }
                     i = j
                 } else if (d == 123) {
-                    any close = replacement.IndexOf("}", i + 2)
+                    var close = replacement.IndexOf("}", i + 2)
                     if (close < 0) {
                         sb.Append("$")
                         i = i + 1

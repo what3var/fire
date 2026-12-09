@@ -96,7 +96,7 @@ namespace SparkApp {
             return t == undefined ? "" : t.ExtensionText()
         }
         public static string MimeOf(string key) {
-            any t = FileTypes.Of(key)
+            var t = FileTypes.Of(key)
             return t == undefined ? "" : t.MimeType
         }
         // the choice as the settings keep it ("script,fxml"; "-": none) and back (undefined: none saved)
@@ -121,7 +121,7 @@ namespace SparkApp {
         // spark's program that runs (undefined: spark does not run as its own program here - as a script of the VM, a test -, the file types could not point
         // at it): spark.exe on Windows, spark (no extension) on Linux.
         public static string Program() {
-            any p = Environment.ProgramPath
+            var p = Environment.ProgramPath
             if (p == undefined || p == "") { return undefined }
             var name = IO.Path.GetFileName(p).ToLower()
             if (!name.StartsWith("spark")) { return undefined }
@@ -174,7 +174,7 @@ namespace SparkApp {
                         ok = UserRegistry.SetValue(ext + "\\OpenWithProgids", t.ProgId, "") && ok
                         if (!t.OpenWithOnly) {
                             // (the default only where no other program has the type: spark does not take it over)
-                            any now = UserRegistry.GetValue(ext, "")
+                            var now = UserRegistry.GetValue(ext, "")
                             if (now == undefined || now == "" || now == t.ProgId) { ok = UserRegistry.SetValue(ext, "", t.ProgId) && ok }
                         }
                     }
@@ -211,7 +211,7 @@ namespace SparkApp {
         // $XDG_CONFIG_HOME, else ~/.config (mimeapps.list)
         static string ConfigHome() {
             if (FileTypes.ConfigHomeOverride != "") { return FileTypes.ConfigHomeOverride }
-            any xdg = Environment.Get("XDG_CONFIG_HOME")
+            var xdg = Environment.Get("XDG_CONFIG_HOME")
             if (xdg != undefined && xdg != "") { return xdg }
             return IO.Path.Combine(IO.Directory.GetHomeDirectory(), ".config")
         }

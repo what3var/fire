@@ -241,7 +241,7 @@ namespace UI {
         defined int LineOf(defined int offset) { return this.buffer.LineOf(offset) }
         // An entry of an index (the starts of the rows): the index is complete up to its count - a missing entry is a fault of the index.
         static defined int At(int index[], defined int i) {
-            any v = index[i]
+            var v = index[i]
             if (v == undefined) { throw new IndexOutOfBoundsException("The text index has no entry " + i + ".", i, index.length) }
             return trust v
         }
@@ -462,7 +462,7 @@ namespace UI {
                     // the row is full at a space: the spaces stay at its end
                     while (end < le && this.buffer.CodeAt(end) == 32) { end = end + 1 }
                 } else {
-                    any space = this.buffer.Sub(pos, end - pos).LastIndexOf(" ")
+                    var space = this.buffer.Sub(pos, end - pos).LastIndexOf(" ")
                     if (space > 0) { end = pos + space + 1 }
                 }
                 if (end >= le) { return }
@@ -1188,7 +1188,7 @@ namespace UI {
         // ---- dragging the selection (as in the TextBox): to another field a copy, within the area moved (with Ctrl copied), out of the window into another
         // program, which may move it (then it is deleted here). OnDragStart of the program decides first. ----
         public override UI.DragData DragStart(Root root, defined int px, defined int py) {
-            if (this.OnDragStart != undefined) { return base.DragStart(root, px, py) }
+            if (this.OnDragStart != undefined) { return base.DragStart(root, px, py)!UI.DragData }
             if (!this.pressInSelection || !this.HasSelection()) { return undefined }
             this.pressInSelection = false
             this.dragOwn = true
@@ -1218,7 +1218,7 @@ namespace UI {
         // ---- a drop target for text and files (the paths, one per line); OnDragOver/OnDrop of the program decide first. While something is dragged over the
         // area, a second caret shows where it would go. ----
         public override UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
-            if (this.OnDragOver != undefined) { return base.DragOver(root, data, px, py) }
+            if (this.OnDragOver != undefined) { return base.DragOver(root, data, px, py)!UI.DropEffect }
             var effect = this.DropEffectAt(root, data, px, py)
             var at = -1
             if (effect != UI.DropEffect.None) { at = this.OffsetAt(root, px, py) }
@@ -1254,7 +1254,7 @@ namespace UI {
         public override UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
             this.dropPos = -1
             this.Invalidate()
-            if (this.OnDrop != undefined) { return base.Drop(root, data, px, py) }
+            if (this.OnDrop != undefined) { return base.Drop(root, data, px, py)!UI.DropEffect }
             var effect = this.DropEffectAt(root, data, px, py)
             if (effect == UI.DropEffect.None) { return effect }
             var at = this.OffsetAt(root, px, py)

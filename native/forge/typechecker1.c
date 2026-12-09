@@ -311,39 +311,68 @@ static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target,
     return true;
 }
 
-/* SPEC 5.1 "A value of type any goes into a type with a cast": a value whose static type is declared 'any' (a variable, a parameter, a field, a
- * property, a method's result, an element of 'any[]' or of 'List<any>') or 'class' goes into a declaration of a class, an interface, an enum, an int,
- * a float, a bool, a char or a word only with a cast (`a!Circle`, `a!int`) - TC001/TC002/TC003, a warning in lax mode and an error in strict mode. A
- * value whose type the checker does not know (untyped, a native, the element of a raw `List`, a member of 'any') stays unchecked, as before; members
- * of 'any' are still looked up at run time. A string, an array and a lambda are not asked for (no cast makes them: `a!string` does not convert, an
- * array or a lambda has no cast). true: reported. */
+/* SPEC 5.1 "A value of type any goes into a type with a cast": a value whose static type is 'any' - declared so (a variable, a parameter, a field, a
+ * property, a method's result, an element of 'any[]' or of 'List<any>') or not known to the checker (an untyped parameter, the result of a method without
+ * a return type, an element of a raw 'List', a 'var' of such a value, a member or a call of 'any', ...) - or 'class' goes into a declaration of a class,
+ * an interface, an enum, an int, a float, a bool, a char, a word, a string or an array of one of them only with a cast (`a!Circle`, `a!int`, `a!string`,
+ * `a!Circle[]`) or after a test that narrows it - TC001/TC002/TC003, a warning in lax mode and an error in strict mode. One rule for both: members of
+ * 'any' are still looked up at run time. Not asked for: a lambda (there is no cast to a lambda type), 'any' and an array of 'any' or of a lambda, a value
+ * of a type parameter, a number whose kind alone is open (int or float). true: reported. */
+static bool CastWantedElement(const FcST* target) {
+    switch (target->kind) {
+        case STK_Class: case STK_Enum: return target->cls != NULL;
+        case STK_Int: return !target->raw;
+        case STK_Float: case STK_Bool: case STK_Char: case STK_String: return true;
+        case STK_Array: return target->element != NULL && CastWantedElement(target->element);
+        default: return false;
+    }
+}
 static bool CastWanted(FcTC* t, const FcST* target) {
+    if (target->typeParam != NULL) return false;
     switch (target->kind) {
         case STK_Class: return target->cls != NULL;
-        case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_Word: case STK_Enum: return true;
+        case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_Word: case STK_Enum: case STK_String: return true;
+        case STK_Array: return target->element != NULL && CastWantedElement(target->element);
         default: return false;
     }
 }
 static const char* CastText(FcTC* t, const FcST* target) {
+    if (target->kind == STK_Array) return TF(t, "%s[]", CastText(t, target->element));
     if (target->kind == STK_Class || target->kind == STK_Enum) return PlainName(t, target->cls);
     if (target->kind == STK_Int && target->raw) return "byte";
     return fcSKindLower[target->kind];
 }
+/* a value of type any for the rule: declared 'any' or not known (not a type parameter's, not a number of an open kind) */
+static bool IsDynamicValue(const FcST* value) { return value->kind == STK_Dynamic && value->typeParam == NULL && !value->eitherNumber && !value->silent; }
 static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     const char* name;
     const char* cast;
-    if (!((value->kind == STK_Dynamic && value->declaredAny && value->typeParam == NULL) || (value->kind == STK_Object && target->kind == STK_Class))) return false;
+    const char* of;
+    if (!(IsDynamicValue(value) || (value->kind == STK_Object && target->kind == STK_Class))) return false;
     if (!CastWanted(t, target)) return false;
     name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
     cast = CastText(t, target);
+    of = value->kind == STK_Dynamic && !value->declaredAny ? "a value whose type is not known here ('any')" : TF(t, "a value of type '%s'", S_(t, value));
+    if (target->kind == STK_Array) {
+        Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (the cast checks at run time that it is an array of '%s')",
+            of, what, S_(t, target), name, cast, CastText(t, target->element)), line);
+        return true;
+    }
     {
         /* (the name the pattern of the hint binds: the first letter of the type, another one than the value's) */
         const char* last = strrchr(cast, '.');
         char bound[3] = { 0, 0, 0 };
         bound[0] = (char)tolower((unsigned char)(last ? last[1] : cast[0]));
         if (streq0(bound, name)) bound[1] = '2';
-        Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
-            S_(t, value), what, S_(t, target), name, cast, name, cast, bound), line);
+        if (target->kind == STK_Int || target->kind == STK_Float || target->kind == STK_Char || target->kind == STK_Word)
+            /* (a cast to a number or a char converts - 2.6!int is 3 -, it does not check: the test is the check) */
+            Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - '%s!%s' converts it (%s), or test that it is one: 'if (%s is of %s %s)'",
+                of, what, S_(t, target), name, cast,
+                target->kind == STK_Int ? (streq0(cast, "int") ? "2.6!int is 3" : "a float is rounded") : target->kind == STK_Float ? "an int becomes a float" : target->kind == STK_Char ? "65!char is 'A'" : "a number becomes its bits",
+                name, cast, bound), line);
+        else
+            Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
+                of, what, S_(t, target), name, cast, name, cast, bound), line);
     }
     return true;
 }

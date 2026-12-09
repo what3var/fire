@@ -135,7 +135,7 @@ namespace UI {
             this.Flatten()
             var widest = 0
             for (var i = 0; i < this.visibleNodes.Count; i = i + 1) {
-                any n = this.visibleNodes[i]
+                var n = this.visibleNodes[i]
                 widest = UI.M.Max(widest, n.Depth() * this.Indent + 20 + this.TextWidth(root, n.Text))
             }
             this.cw = widest + 4
@@ -170,7 +170,7 @@ namespace UI {
             var first = this.scroller.offset / rh
             var last = UI.M.Min(this.visibleNodes.Count - 1, (this.scroller.offset + this.viewH) / rh)
             for (var i = first; i <= last; i = i + 1) {
-                any node = this.visibleNodes[i]
+                var node = this.visibleNodes[i]
                 var y = top + i * rh - this.scroller.offset
                 var text = theme.text
                 if (this.Foreground != undefined) { text = this.Foreground }
@@ -182,7 +182,7 @@ namespace UI {
                 } else if (i == this.hotIndex && this.Enabled) {
                     r.FillRect(ax + 1, y, this.viewW, rh, theme.faceHover)
                 }
-                any x = ax + 3 + node.Depth() * this.Indent
+                var x = ax + 3 + node.Depth() * this.Indent
                 if (node.HasChildren()) { this.DrawBox(root, x, y + (rh - 9) / 2, node.Expanded, text) }
                 this.DrawString(root, x + 14, y + (rh - this.TextHeight(root)) / 2, node.Text, text)
             }
@@ -287,7 +287,7 @@ namespace UI {
                 this.lastClickNode = undefined
                 return
             }
-            this.SelectNode(node)
+            this.SelectNode(node!UI.TreeNode)
             if (node == this.lastClickNode && root.clickCount == 2) {
                 // a double click: open or close it, and report it
                 this.lastClickNode = undefined
@@ -295,7 +295,7 @@ namespace UI {
                 this.Activate()
                 return
             }
-            this.lastClickNode = node
+            this.lastClickNode = node!UI.TreeNode
         }
 
         public override undefined MouseMove(Root root, defined int px, defined int py) {
@@ -345,7 +345,7 @@ namespace UI {
             else if (key == UI.Keys.Right) {
                 if (index < 0) { index = 0 }
                 else {
-                    any n = this.visibleNodes[index]
+                    var n = this.visibleNodes[index]
                     if (n.HasChildren()) {
                         if (!n.Expanded) { n.Expanded = true }
                         else { index = index + 1 }
@@ -359,14 +359,14 @@ namespace UI {
                 }
             } else if (key == UI.Keys.Enter) {
                 if (index >= 0) {
-                    any n = this.visibleNodes[index]
+                    var n = this.visibleNodes[index]
                     if (n.HasChildren()) { n.Expanded = !n.Expanded }
                     this.Activate()
                 }
                 return
             } else { return }
             if (index < 0 || index >= this.visibleNodes.Count) { return }
-            any node = this.visibleNodes[index]
+            var node = this.visibleNodes[index]
             this.SelectNode(node)
             this.EnsureVisible(root, node)
         }

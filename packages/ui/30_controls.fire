@@ -413,7 +413,7 @@ namespace UI {
         }
 
         static bool IsSpace(string s, defined int index) {
-            any code = s.CharAt(index).ToInt()
+            var code = s.CharAt(index).ToInt()
             return code == 32 || code == 9 || code == 10
         }
 
@@ -479,7 +479,7 @@ namespace UI {
         // The caret and selection after the last step (a drop selects what it inserted).
         public undefined SetAfter(defined int caret, defined int anchor) {
             if (this.done == 0) { return }
-            any step = this.steps[this.done - 1]
+            var step = this.steps[this.done - 1]
             step.caretAfter = caret
             step.anchorAfter = anchor
         }
@@ -619,7 +619,7 @@ namespace UI {
         undefined EditText(defined int start, defined int count, string value, defined int kind) {
             this.history.Check(this.Text)
             var before = this.Text
-            any removed = before.Substring(start, count)
+            var removed = before.Substring(start, count)
             var caretBefore = this.caret
             var anchorBefore = this.anchor
             if (anchorBefore == caretBefore) { anchorBefore = -1 }
@@ -981,7 +981,7 @@ namespace UI {
         // ---- dragging the selection: a press on it and a move drag its text (to another field: a copy; within the field: moved, with Ctrl copied; out of the
         // window into another program, which may move it: then it is deleted here). OnDragStart of the program decides first. ----
         public override UI.DragData DragStart(Root root, defined int px, defined int py) {
-            if (this.OnDragStart != undefined) { return base.DragStart(root, px, py) }
+            if (this.OnDragStart != undefined) { return base.DragStart(root, px, py)!UI.DragData }
             if (!this.pressInSelection || !this.HasSelection() || this.PasswordChar != "") { return undefined }
             this.pressInSelection = false
             this.selectMode = 1
@@ -1014,7 +1014,7 @@ namespace UI {
         // ---- a drop target for text and files (the paths, separated by spaces); OnDragOver/OnDrop of the program decide first. While something is dragged
         // over the field, a second caret shows where it would go. ----
         public override UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
-            if (this.OnDragOver != undefined) { return base.DragOver(root, data, px, py) }
+            if (this.OnDragOver != undefined) { return base.DragOver(root, data, px, py)!UI.DropEffect }
             var effect = this.DropEffectAt(root, data, px)
             var at = -1
             if (effect != UI.DropEffect.None) { at = this.ColumnAt(root, px) }
@@ -1051,7 +1051,7 @@ namespace UI {
         public override UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
             this.dropPos = -1
             this.Invalidate()
-            if (this.OnDrop != undefined) { return base.Drop(root, data, px, py) }
+            if (this.OnDrop != undefined) { return base.Drop(root, data, px, py)!UI.DropEffect }
             var effect = this.DropEffectAt(root, data, px)
             if (effect == UI.DropEffect.None) { return effect }
             var at = this.ColumnAt(root, px)

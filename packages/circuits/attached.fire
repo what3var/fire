@@ -12,15 +12,15 @@ namespace Circuits {
     class Attached : Part {
         defined float supply
         defined float rout
-        List levels
-        List driven
+        List<float> levels
+        List<bool> driven
 
         construct(string name, defined float supply : any = 5, defined float outputResistance : any = 10) : base(name) {
             this.supply = Circuits.Units.Volts(supply)
             this.rout = Circuits.Units.Ohms(outputResistance)
             if (this.rout <= 0.0) { throw new ArgumentException("The output resistance must be more than 0.") }
-            this.levels = new List()
-            this.driven = new List()
+            this.levels = new List<float>()
+            this.driven = new List<bool>()
         }
 
         /// <summary>Adds a pin (an input until it is driven).</summary>

@@ -1614,8 +1614,8 @@ class extends string {
     public string PadRight(int width, any fill) { return __StringCall(16, this, width, fill) }
     public int : any ToInt() { return __StringCall(17, this) }
     public float : any ToFloat() { return __StringCall(18, this) }
-    public any TryToInt() { return __StringCall(19, this) }
-    public any TryToFloat() { return __StringCall(20, this) }
+    public int : any TryToInt() { return __StringCall(19, this) }
+    public float : any TryToFloat() { return __StringCall(20, this) }
     public int CompareTo(any other) { return __StringCall(21, this, other) }
     public int CompareIgnoreCase(any other) { return __StringCall(23, this, other) }
     public bool EqualsIgnoreCase(any other) { return __StringCall(24, this, other) }

@@ -563,7 +563,7 @@ namespace Spark.Services {
                 var d = IO.Path.GetDirectoryName(IO.Path.GetFullPath(l))
                 if (d != "" && !folders.Contains(d)) { folders.Add(d) }
             }
-            any before = Environment.Get("FIRE_PKG_PATH")
+            var before = Environment.Get("FIRE_PKG_PATH")
             if (before != undefined && before != "") { folders.Add(before) }
             var separator = ":"
             if (Environment.Platform == "windows") { separator = ";" }

@@ -239,7 +239,7 @@ namespace Zip {
         // The last part of the path ("readme.txt"; "" for a folder).
         public string Name {
             get {
-                any cut = this.fullName.LastIndexOf("/")
+                var cut = this.fullName.LastIndexOf("/")
                 if (cut < 0) { return this.fullName }
                 return this.fullName.Substring(cut + 1)
             }
@@ -546,7 +546,7 @@ namespace Zip {
 
         // Where an entry goes inside `root` (a full path); a ZipException for a name that leaves it.
         static string TargetOf(string root, string name) {
-            any relative = name.Replace("\\", "/")
+            var relative = name.Replace("\\", "/")
             if (relative.StartsWith("/") || (relative.Length >= 2 && relative[1] == ':')) { throw new Zip.ZipException("The entry '" + name + "' has an absolute path: it is not extracted.") }
             foreach (part in relative.Split("/")) {
                 if (part == "..") { throw new Zip.ZipException("The entry '" + name + "' would land outside of the target folder: it is not extracted.") }
@@ -861,7 +861,7 @@ namespace Tar {
         // The last part of the path ("readme.txt").
         public string Name {
             get {
-                any cut = this.fullName.LastIndexOf("/")
+                var cut = this.fullName.LastIndexOf("/")
                 if (cut < 0) { return this.fullName }
                 return this.fullName.Substring(cut + 1)
             }
@@ -976,7 +976,7 @@ namespace Tar {
                 int space = pos
                 while (space < stop && data[space] != 32) { space++ }
                 if (space >= stop) { break }
-                any len = IO.Utf8.GetString(data, pos, space - pos).TryToInt()
+                var len = IO.Utf8.GetString(data, pos, space - pos).TryToInt()
                 if (len == undefined || len <= space - pos + 1 || pos + len > stop) { break }
                 // (the length counts the bytes of the whole record, with its own digits and the line break)
                 string record = IO.Utf8.GetString(data, space + 1, pos + len - space - 1)
@@ -1072,7 +1072,7 @@ namespace Tar {
 
         // Where an entry goes inside `root` (a full path); a TarException for a name that leaves it.
         static string TargetOf(string root, string name) {
-            any relative = name.Replace("\\", "/")
+            var relative = name.Replace("\\", "/")
             if (relative.StartsWith("/") || (relative.Length >= 2 && relative[1] == ':')) { throw new Tar.TarException("The entry '" + name + "' has an absolute path: it is not extracted.") }
             foreach (part in relative.Split("/")) {
                 if (part == "..") { throw new Tar.TarException("The entry '" + name + "' would land outside of the target folder: it is not extracted.") }

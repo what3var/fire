@@ -594,6 +594,22 @@ static FgStep StepCore2(FgSC* x) {
             const char* s;
             Need(1);
             castName = Str(ins->a[0]);
+            if (fcEndsWith(castName, "[]")) {
+                /* `x!int[]`, `x!Circle[][]` (SPEC 6): arrCastFits of the runtime - the element's `is of` function for a class, an interface or an enum */
+                size_t n = strlen(castName);
+                int rank = 0;
+                const char* elem;
+                const char* fn;
+                while (n >= 2 && castName[n - 1] == ']' && castName[n - 2] == '[') { n -= 2; rank++; }
+                elem = fcStrN(g->c, castName, n);
+                if (streq0(elem, "int") || streq0(elem, "float") || streq0(elem, "bool") || streq0(elem, "char") || streq0(elem, "string")) fn = "NULL";
+                else { fn = IsOfFn(g, elem); fcSetAdd(g->isOfTypes, elem); }
+                s = S(d - 1);
+                E("if (FIRE_UNLIKELY(!arrCastFits(%s, %s, %s, %d, %s, 1))) arrCastFailed(%s, %s, %s, %d, %s);", s, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank, fn,
+                    s, CString(g, elem), CString(g, castName), rank, fn);
+                Check();
+                return Next();
+            }
             castTest = streq0(castName, "bool") ? "K_Bool" : streq0(castName, "int") ? "K_Int" : streq0(castName, "float") ? "K_Float" : streq0(castName, "char") ? "K_Char"
                 : streq0(castName, "word") ? "K_Word" : streq0(castName, "string") ? "K_String" : streq0(castName, "undefined") ? "K_Undefined" : streq0(castName, "class") ? "K_Class"
                 : streq0(castName, "lambda") ? "K_Lambda" : "";

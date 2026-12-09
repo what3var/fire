@@ -16,7 +16,7 @@ namespace AI {
     class AgentTool {
         public string Name
         public string Description
-        public List parameters = new List()
+        public List<string> parameters = new List<string>()
         public List descriptions = new List()
         public string schema = ""
         public string lambda<JsonObject> handler
@@ -80,11 +80,11 @@ namespace AI {
         int ThinkingBudget = 384
         // A tool's answer longer than this (characters) is cut (a long file must not fill the context: the question would go, or the prompt not fit).
         int MaxResultLength = 3000
-        List tools = new List()
+        List<AI.AgentTool> tools = new List<AI.AgentTool>()
         // the conversation: the turns as the model read them, and as messages
         List turns = new List()
-        List roles = new List()
-        List texts = new List()
+        List<string> roles = new List<string>()
+        List<string> texts = new List<string>()
         int contextTokens
         // the job: what the model wrote of the turn so far, what of it was shown
         string raw = ""
@@ -479,7 +479,7 @@ namespace AI {
                     call.Name = o.Get("name")
                     any args = o.Get("arguments")
                     if (args is of string) { args = Json.Parse(args) }
-                    if (args != undefined) { call.Arguments = args }
+                    if (args != undefined) { call.Arguments = args!JsonObject }
                     return call
                 } catch (Exception e) { return undefined }
             }
@@ -520,7 +520,7 @@ namespace AI {
             any parsed = undefined
             try { parsed = Json.Parse(schema) } catch (Exception e) { return }
             if (!(parsed is of JsonObject) || !parsed.Has("properties")) { return }
-            JsonObject props = parsed.Get("properties")
+            JsonObject props = parsed.Get("properties")!JsonObject
             foreach (k in args.Keys()) {
                 string key = k
                 if (!props.Has(key)) { continue }

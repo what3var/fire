@@ -5,5 +5,5 @@ error TC001: Cannot assign a value of type 'any' to 'c' of type 'Circle' without
 error TC002: Cannot assign a value of type 'any' to parameter 'c' of 'Take' of type 'Circle' without a cast - write 'a!Circle' where the value certainly is one (or test it: 'if (a is of Circle c)') (line 15)
 error TC001: Cannot assign a value of type 'any' to 'kept' of type 'Circle' without a cast - write 'a!Circle' where the value certainly is one (or test it: 'if (a is of Circle c)') (line 17)
 error TC001: Cannot assign a value of type 'any' to an element of type 'Circle' without a cast - write 'a!Circle' where the value certainly is one (or test it: 'if (a is of Circle c)') (line 19)
-error TC001: Cannot assign a value of type 'any' to 'i' of type 'int' without a cast - write 'five!int' where the value certainly is one (or test it: 'if (five is of int i)') (line 21)
-error TC001: Cannot assign a value of type 'any' to 'f' of type 'float' without a cast - write 'five!float' where the value certainly is one (or test it: 'if (five is of float f)') (line 22)
+error TC001: Cannot assign a value of type 'any' to 'i' of type 'int' without a cast - 'five!int' converts it (2.6!int is 3), or test that it is one: 'if (five is of int i)' (line 21)
+error TC001: Cannot assign a value of type 'any' to 'f' of type 'float' without a cast - 'five!float' converts it (an int becomes a float), or test that it is one: 'if (five is of float f)' (line 22)

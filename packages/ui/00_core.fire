@@ -164,7 +164,7 @@ namespace UI {
             for (var i = 0; i <= path.Length; i = i + 1) {
                 if (i == path.Length || path.CharAt(i).ToInt() == 46) {
                     if (current == undefined || UI.M.IsPlain(current)) { return false }
-                    any name = path.Substring(start, i - start)
+                    var name = path.Substring(start, i - start)
                     if (!Reflect.Has(current, name)) { return false }
                     if (i < path.Length) { current = Reflect.Get(current, name) }
                     start = i + 1
@@ -179,7 +179,7 @@ namespace UI {
             var start = 0
             for (var i = 0; i <= path.Length; i = i + 1) {
                 if (i == path.Length || path.CharAt(i).ToInt() == 46) {
-                    any name = path.Substring(start, i - start)
+                    var name = path.Substring(start, i - start)
                     if (i == path.Length) { Reflect.Set(current, name, value) }
                     else { current = Reflect.Get(current, name) }
                     start = i + 1
@@ -197,7 +197,7 @@ namespace UI {
         public static defined int CompareText(string a, string b) {
             var n = UI.M.Min(a.Length, b.Length)
             for (var i = 0; i < n; i = i + 1) {
-                any d = a.CharAt(i).ToInt() - b.CharAt(i).ToInt()
+                var d = a.CharAt(i).ToInt() - b.CharAt(i).ToInt()
                 if (d != 0) { return d }
             }
             return a.Length - b.Length
@@ -268,7 +268,7 @@ namespace UI {
     class Words {
         // 0 a line break, 1 a character of a word, 2 a space or tab, 3 anything else
         static defined int Kind(char c) {
-            any code = c.ToInt()
+            var code = c.ToInt()
             if (code == 10 || code == 13) { return 0 }
             if (code == 95 || c.IsLetterOrDigit()) { return 1 }
             if (code == 32 || code == 9 || c.IsWhiteSpace()) { return 2 }

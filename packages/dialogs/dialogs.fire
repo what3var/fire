@@ -134,7 +134,7 @@ namespace Dialogs {
     // A message with buttons: MessageBox.Show("Text", "Caption", Dialogs.MessageBoxButtons.YesNo) gives the DialogResult of the button (Escape: Cancel, No or OK).
     class MessageBox {
         public static Dialogs.DialogResult Show(string text, string caption = "", Dialogs.MessageBoxButtons buttons = Dialogs.MessageBoxButtons.OK) {
-            any lines = text.Replace("\r", "").Split("\n")
+            var lines = text.Replace("\r", "").Split("\n")
             var longest = 0
             for (var i = 0; i < lines.length; i++) { if (lines[i].length > longest) { longest = lines[i].length } }
             var width = UI.M.Clamp(longest * 8 + 64, 340, 960)
@@ -158,7 +158,7 @@ namespace Dialogs {
                 row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.no"), dialog, Dialogs.DialogResult.No))
                 row.Add(new Dialogs.DialogButton(UI.Texts.Get("button.cancel"), dialog, Dialogs.DialogResult.Cancel))
             }
-            any first = row.children[0]
+            var first = row.children[0]
             dialog.body.AddDocked(row, UI.Dock.Bottom)
 
             var message = new UI.StackPanel(0, 0, -1, -1, false, 2, 16)
@@ -189,8 +189,8 @@ namespace Dialogs {
     // Patterns like "*.txt" (`*` any text, `?` one character), without case.
     class Glob {
         public static bool Match(string pattern, string name) {
-            any p = pattern.Trim().ToLower()
-            any n = name.ToLower()
+            var p = pattern.Trim().ToLower()
+            var n = name.ToLower()
             if (p == "" || p == "*" || p == "*.*") { return true }
             var pi = 0
             var ni = 0
@@ -251,10 +251,10 @@ namespace Dialogs {
         public UI.Label status
         UI.Button typeButton
         UI.ListBox places
-        List placePaths
+        List<string> placePaths
         // the rows of the file type menu while it is open (the menu does not own them)
         List typeRows
-        public List filterNames
+        public List<string> filterNames
         public List filterPatterns
         public defined int filterAt = 0
         public bool foldersOnly = false
@@ -369,10 +369,10 @@ namespace Dialogs {
         }
 
         public undefined ParseFilter() {
-            this.filterNames = new List()
+            this.filterNames = new List<string>()
             this.filterPatterns = new List()
             if (this.Filter != "") {
-                any parts = this.Filter.Split("|")
+                var parts = this.Filter.Split("|")
                 for (var i = 0; i + 1 < parts.length; i = i + 2) {
                     this.filterNames.Add(parts[i])
                     this.filterPatterns.Add(parts[i + 1])
@@ -393,7 +393,7 @@ namespace Dialogs {
         }
 
         undefined FillPlaces() {
-            this.placePaths = new List()
+            this.placePaths = new List<string>()
             var home = IO.Directory.GetHomeDirectory()
             if (home != "") {
                 this.AddPlace(Dialogs.Texts.Get("place.home"), home)
@@ -486,12 +486,12 @@ namespace Dialogs {
 
         // The name box: a folder opens, a pattern ("*.log") filters, anything else is the file.
         undefined AcceptName() {
-            any text = this.nameBox.Text.Trim()
+            var text = this.nameBox.Text.Trim()
             if (text == "") {
                 if (this.foldersOnly) { this.Choose(this.current) }
                 return
             }
-            any path = IO.Path.IsPathRooted(text) ? text : IO.Path.Combine(this.current, text)
+            var path = IO.Path.IsPathRooted(text) ? text : IO.Path.Combine(this.current, text)
             if (text.Contains("*") || text.Contains("?")) {
                 this.filterNames.Add(text)
                 this.filterPatterns.Add(text)
@@ -646,7 +646,7 @@ namespace Dialogs {
             if (this.InitialDirectory == "" && this.SelectedPath != "") { this.InitialDirectory = this.SelectedPath }
             any result = base.ShowDialog()
             if (result == Dialogs.DialogResult.OK) { this.SelectedPath = this.FileName }
-            return result
+            return result!Dialogs.DialogResult
         }
 
         // The name box names a folder in the open one; empty: the open folder.

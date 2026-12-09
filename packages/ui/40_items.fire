@@ -286,14 +286,14 @@ namespace UI {
                 this.Invalidate()
             }
             for (var i = 0; i < this.rowElements.Count; i = i + 1) {
-                any row = this.rowElements[i]
+                var row = this.rowElements[i]
                 if (row != undefined) { row.Poll(root) }
             }
         }
 
         public undefined DropRows() {
             for (var i = 0; i < this.rowElements.Count; i = i + 1) {
-                any row = this.rowElements[i]
+                var row = this.rowElements[i]
                 if (row != undefined) {
                     if (this.host != undefined) { this.host.Forget(row) }
                     delete row
@@ -424,7 +424,7 @@ namespace UI {
                     row = tpl.Build(rows[i])
                     row.TakeTo(this)
                     row.parent = this
-                    this.rowElements[i] = row
+                    this.rowElements[i] = row!UI.Element
                     row.Poll(root)
                 }
                 row.Measure(root, this.viewW, rh)
@@ -435,7 +435,7 @@ namespace UI {
         // Draw a row: (x, y) is its top left corner, w x h the size; `textColor` the colour of the text.
         public undefined DrawRow(Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
             if (this.ItemTemplate != undefined) {
-                any row = this.rowElements[index]
+                var row = this.rowElements[index]
                 if (row != undefined && row.Visible) { root.DrawChild(row, x + row.rx, y + row.ry) }
                 return
             }
@@ -634,7 +634,7 @@ namespace UI {
             r.FillRect(x, y, w, h, theme.face)
             var cx = x
             for (var i = 0; i < this.columns.Count; i = i + 1) {
-                any column = this.columns[i]
+                var column = this.columns[i]
                 var cwid = this.ColumnWidth(i, w)
                 root.PushClip(cx, y, cwid, h)
                 var tcolor = theme.text
@@ -660,7 +660,7 @@ namespace UI {
             }
             var cx = x
             for (var i = 0; i < this.columns.Count; i = i + 1) {
-                any column = this.columns[i]
+                var column = this.columns[i]
                 var cwid = this.ColumnWidth(i, w)
                 root.PushClip(cx, y, cwid, h)
                 this.DrawString(root, cx + 4, y + (h - this.TextHeight(root)) / 2, UI.M.Text(UI.M.Member(item, column.member)), textColor)

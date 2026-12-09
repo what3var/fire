@@ -68,7 +68,7 @@ class Member {
 
     // The first attribute of this name, or undefined
     public Attribute FindAttribute(string name) {
-        foreach (a in this.Attributes) { if (a.Name == name) { return a } }
+        foreach (a in this.Attributes) { if (a.Name == name) { return a!Attribute } }
         return undefined
     }
     public bool HasAttribute(string name) { return this.FindAttribute(name) != undefined }
@@ -153,7 +153,7 @@ class Type {
 
     // The first member of this name (field, property or method) or undefined
     public Member Find(string name) {
-        foreach (m in this.All) { if (m.Kind != "constructor" && m.Name == name) { return m } }
+        foreach (m in this.All) { if (m.Kind != "constructor" && m.Name == name) { return m!Member } }
         return undefined
     }
     public bool Has(string name) { return this.Find(name) != undefined }
@@ -162,7 +162,7 @@ class Type {
 
     // The attributes before the class (`[Name ...]`): the first of this name, whether there is one, and the flags of a flag enum (see Member.HasFlag)
     public Attribute FindAttribute(string name) {
-        foreach (a in this.Attributes) { if (a.Name == name) { return a } }
+        foreach (a in this.Attributes) { if (a.Name == name) { return a!Attribute } }
         return undefined
     }
     public bool HasAttribute(string name) { return this.FindAttribute(name) != undefined }

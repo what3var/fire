@@ -276,8 +276,10 @@ List<Shape> ls = new List<Circle>()   // fine; ls.Add(new Shape()) is an Argumen
 
 ### `any` needs a cast
 
-A value whose type is `any` (declared so) or `class` goes into a class, an interface, an enum, `int`, `float`, `bool`, `char` or `word` only with a cast
-or after a test - otherwise a warning in lax mode, an error in strict mode:
+A value whose type is not known goes into a class, an interface, an enum, `int`, `float`, `bool`, `char`, `word`, `string` or an array of
+these only with a cast or after a test - otherwise a warning in lax mode, an error in strict mode. "Not known" is one rule: a value declared
+`any`, a value of type `class`, and a value the compiler has no type for (an element of a raw `List`, a member read or a call on `any`, a
+native without a declared type):
 
 ```
 any a = new Circle()
@@ -285,10 +287,30 @@ Circle c = a                  // warning TC001 (strict: error) - write 'a!Circle
 Circle c2 = a!Circle          // fine: checked at run time
 if (a is of Circle c3) { print(c3.radius) }   // fine: a pattern (see below)
 print(a.radius)               // fine: calls and member reads on any stay dynamic
+List raw = new List()
+raw.Add("x")
+string s = raw[0]             // warning TC001: the element of a raw List has no known type - write 'raw[0]!string', or use a List<string>
+any nums = [1, 2, 3]
+int n[] = nums                // warning TC001 - write 'nums!int[]'
 ```
 
-The value is still checked at run time where it is assigned. A `string`, an array, a lambda and `any` take an `any` without a cast. Mind that `!int`,
-`!float` and `!char` convert (`2.6!int` is 3) while `!Circle`, `!string` and `!bool` only check.
+The value is still checked at run time where it is assigned. A lambda and `any` take such a value without a cast. The better fix is
+usually a type: `List<string>` instead of a raw `List`, a return type instead of `any`.
+
+**What the cast does.** `!Circle`, `!string`, `!bool` and the array casts (`!int[]`, `!Circle[]`, `!int[][]`) only check - an
+`ArgumentException` when the value is something else. `!int`, `!float`, `!char` and `!word` **convert**: `2.6!int` is 3, `65!char`
+is `'A'`. So where the value must already be a number, test it rather than cast it:
+
+```
+any x = 2.6
+int a = x!int                 // 3 - converted
+if (x is of int i) { ... }    // not taken: x is a float
+if (x is of float f) { ... }  // taken
+```
+
+The array cast converts nothing either - neither the array nor its elements: `[1, 2]!float[]` throws (its elements are ints), an `int[]`
+is no `float[]`. It checks that the value is an array made for that element type (or for a class derived from it), or an untyped array
+whose elements all are of that type; arrays of arrays level by level. `undefined` passes.
 
 ### `is of` narrows
 
@@ -350,6 +372,12 @@ print(66.4!char)        // B (rounded)
 | `int[8]`, `int[16]`, `int[32]`, `int[64]`, `byte` | like `int`, then cut to the width (see [Bit widths](#bit-widths)) |
 | `float[8]`, `float[16]`, `float[32]`, `float[64]` | like `float`, then rounded to the width (see [Bit widths](#bit-widths)) |
 | a class or interface | an object of that class or of a derived class, `undefined` - see below |
+| an array: `int[]`, `string[]`, `Circle[]`, `int[][]` | only an array of that element type, `undefined` - it converts nothing (see [`any` needs a cast](#any-needs-a-cast)) |
+
+**Coming from C#?** `!int` is not C#'s `(int)`. In C#, `(int)2.6` truncates to 2, and `(int)(object)2.6` throws an `InvalidCastException`
+(an unboxing cast checks, it does not convert). Fire's `!int` always converts and **rounds** the way `Convert.ToInt32` does - to the nearest
+whole number, a tie to the even one: `2.6!int` is 3, `2.5!int` is 2, `3.5!int` is 4, `-9.5!int` is -10. It is the same whether the static
+type of the value is `float` or `any`. For the C# unboxing behaviour - "it must already be an int" - use a test: `if (x is of int i)`.
 
 ### Casting objects
 

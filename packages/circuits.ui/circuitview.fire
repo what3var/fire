@@ -53,10 +53,10 @@ namespace UI {
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
         public string status = ""
 
-        List selection
+        List<Circuits.Element> selection
         // the info box: the element it was made for and the properties with a unit of its kind ("resistance", "Ω", ...)
         string infoType = ""
-        List infoProps
+        List<string> infoProps
         // what the mouse does: 0 nothing, 1 move the selection, 2 select with a rectangle, 3 place a new element, 4 draw a wire, 5 pan, 6 stretch one end, 7 hold a momentary switch
         defined int mode = 0
         string placeType = ""
@@ -75,8 +75,8 @@ namespace UI {
         defined int lastClickCycle = -100
         Circuits.Element lastClickElement
         // the selection before a move (to undo it if nothing moved)
-        List undo
-        List redo
+        List<string> undo
+        List<string> redo
         bool changed = false
         bool selectionChanged = false
         // the drawing: pens and brushes whose colour changes per line
@@ -91,7 +91,7 @@ namespace UI {
         Renderer gridRenderer = undefined
         string gridKey = ""
         // the current through the wires (worked out per cycle) and the phases of the dots per element
-        List phases
+        List<float> phases
         List wireCurrents
         defined int graphVersion = -1
         List junctions
@@ -108,10 +108,10 @@ namespace UI {
 
         construct(Circuits.Circuit circuit, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.circuit = circuit
-            this.selection = new List()
-            this.undo = new List()
-            this.redo = new List()
-            this.phases = new List()
+            this.selection = new List<Circuits.Element>()
+            this.undo = new List<string>()
+            this.redo = new List<string>()
+            this.phases = new List<float>()
             this.wireCurrents = new List()
             this.junctions = new List()
             this.openPins = new List()
@@ -460,14 +460,14 @@ namespace UI {
                 if (e.name.Contains(find)) {
                     any name = e.name.Replace(find, replacement)
                     if (Circuits.Schematic.IsName(name) && s.Find(name) == undefined) {
-                        s.Rename(e, name)
+                        s.Rename(e!Circuits.Element, name)
                         any = true
                     }
                 }
                 for (int i = 0; i < e.keys.Count; i++) {
                     string value = e.values[i]
                     if (value.Contains(find)) {
-                        s.Set(e, e.keys[i], value.Replace(find, replacement))
+                        s.Set(e!Circuits.Element, e.keys[i], value.Replace(find, replacement))
                         any = true
                     }
                 }
@@ -509,7 +509,7 @@ namespace UI {
                 copies.Add(s.Add(e.type, e.x1 + 4, e.y1 + 4, e.x2 + 4, e.y2 + 4, props))
             }
             this.selection.Clear()
-            foreach (c in copies) { this.selection.Add(c) }
+            foreach (c in copies) { this.selection.Add(c!Circuits.Element) }
             this.SelectionChanged()
             this.Changed()
         }
@@ -527,7 +527,7 @@ namespace UI {
         /// value is not valid.</summary>
         public bool SetCircuitProperty(string key, string value) {
             var s = this.Schematic
-            any v = value.Trim()
+            var v = value.Trim()
             if (key == "class") {
                 if (s.className == v) { return true }
                 this.Remember()
@@ -548,7 +548,7 @@ namespace UI {
             } else if (key == "timeStep") {
                 any text = v
                 if (text.EndsWith("s")) { text = text.Substring(0, text.Length - 1) }
-                any dt = Circuits.Symbols.Number(text)
+                var dt = Circuits.Symbols.Number(text)
                 if (dt == undefined || dt <= 0.0 || dt > 1.0) { return false }
                 if (Math.Abs(this.circuit.StepRaw() - dt) <= dt * 0.000001) { return true }
                 this.Remember()
@@ -853,8 +853,8 @@ namespace UI {
         defined int ty1 = 0
         bool tracked = false
         // the areas of the elements of the last picture: the elements and four numbers each
-        List areaElements
-        List areaValues
+        List<Circuits.Element> areaElements
+        List<int> areaValues
 
         undefined Grow(defined int x, defined int y, defined int r) {
             if (!this.tracking) { return }
@@ -991,8 +991,8 @@ namespace UI {
             var s = this.Schematic
             if (this.graphVersion != s.Version) { this.Analyse() }
             if (this.areaElements == undefined) {
-                this.areaElements = new List()
-                this.areaValues = new List()
+                this.areaElements = new List<Circuits.Element>()
+                this.areaValues = new List<int>()
             }
             this.areaElements.Clear()
             this.areaValues.Clear()
@@ -1112,14 +1112,14 @@ namespace UI {
             // the values of the kind that have a unit
             if (this.infoType != t) {
                 this.infoType = t
-                this.infoProps = new List()
+                this.infoProps = new List<string>()
                 var entry = Circuits.Symbols.Entry(t)
-                any parts = entry.Split("|")
+                var parts = entry.Split("|")
                 if (parts.length > 2 && parts[2] != "") {
                     foreach (prop in parts[2].Split(";")) {
                         string ps = prop
-                        any colon = ps.IndexOf(":")
-                        any eq = ps.IndexOf("=")
+                        var colon = ps.IndexOf(":")
+                        var eq = ps.IndexOf("=")
                         if (colon < 0 || eq < colon) { continue }
                         any kind = ps.Substring(colon + 1, eq - colon - 1)
                         if (kind == "bool" || kind == "int" || kind == "text" || kind == "" || kind.StartsWith("choice") || kind.StartsWith("model")) { continue }
@@ -1152,7 +1152,7 @@ namespace UI {
                 for (int k = 0; k < n; k++) {
                     var label = "V" + (k + 1)
                     if (k < e.nets.Count && e.nets[k] != undefined) {
-                        any p = e.nets[k]
+                        var p = e.nets[k]
                         if (p.name != "" && e.part != undefined) { label = "V(" + p.name + ")" }
                     }
                     lines.Add(label + " = " + UI.CircuitView.Show(e.PinVoltage(k), "V"))
@@ -1186,10 +1186,10 @@ namespace UI {
             this.StatLines(stats, unit, lines)
             if (e.Get("display") == "spectrum") {
                 var size = 512
-                any sizeText = Circuits.Symbols.Number(e.Get("fftSize"))
+                var sizeText = Circuits.Symbols.Number(e.Get("fftSize"))
                 if (sizeText != undefined && sizeText >= 16.0) { size = trust Math.Round(sizeText)!int }
                 var fmax = 0.0
-                any fmaxText = Circuits.Symbols.Number(e.Get("maxFrequency"))
+                var fmaxText = Circuits.Symbols.Number(e.Get("maxFrequency"))
                 if (fmaxText != undefined && fmaxText > 0.0) { fmax = trust fmaxText }
                 var mags = scope.Spectrum("y", size, fmax)
                 if (mags.length >= 9) {
@@ -1274,8 +1274,8 @@ namespace UI {
         public static string Short(defined float v) {
             if (v == 0.0) { return "0" }
             any a = Math.Abs(v)
-            any digits = Math.Floor(Math.Log(a) / Math.Log(10.0))
-            any unit = 10.0 ^ (digits - 2.0)
+            var digits = Math.Floor(Math.Log(a) / Math.Log(10.0))
+            var unit = 10.0 ^ (digits - 2.0)
             return Circuits.Schematic.Format(Math.Round(v / unit) * unit)
         }
 
@@ -1287,7 +1287,7 @@ namespace UI {
             if (t.Length != 6) { return UI.Color.Rgb(160, 160, 160) }
             var v = 0
             for (int i = 0; i < 6; i++) {
-                any d = "0123456789abcdef".IndexOf(t.Substring(i, 1).ToLower())
+                var d = "0123456789abcdef".IndexOf(t.Substring(i, 1).ToLower())
                 if (d < 0) { return UI.Color.Rgb(160, 160, 160) }
                 v = v * 16 + d
             }
@@ -1437,8 +1437,8 @@ namespace UI {
                 for (int i = 0; i < steps; i++) {
                     var a = i * 4.0 / steps
                     var b = (i + 1) * 4.0 / steps
-                    any ya = -Math.Abs(Math.Sin(a * Math.PI)) * 0.9
-                    any yb = -Math.Abs(Math.Sin(b * Math.PI)) * 0.9
+                    var ya = -Math.Abs(Math.Sin(a * Math.PI)) * 0.9
+                    var yb = -Math.Abs(Math.Sin(b * Math.PI)) * 0.9
                     this.Seg(root, m - 2.0 + a, ya, m - 2.0 + b, yb, this.VoltageColor(v0 + (v1 - v0) * i / (steps - 1.0)))
                 }
                 this.Value(root, e, "inductance", "H", m, -1.2)
@@ -2148,8 +2148,8 @@ namespace UI {
 
         // a chip in Falstad's layout: the box between the pins of all four sides
         undefined DrawFalstadChip(Root root, Circuits.Element e) {
-            any parts = Circuits.Symbols.FalstadLayout(e).Split("|")
-            any size = parts[0].Split(",")
+            var parts = Circuits.Symbols.FalstadLayout(e).Split("|")
+            var size = parts[0].Split(",")
             var sx = Circuits.Symbols.Int(size[0])
             var sy = Circuits.Symbols.Int(size[1])
             float cs = Circuits.Symbols.FalstadCell(e)
@@ -2163,7 +2163,7 @@ namespace UI {
             var i = 0
             foreach (p in parts[1].Split(";")) {
                 string pin = p
-                any f = pin.Split(":")
+                var f = pin.Split(":")
                 float px = e.PinX(i)
                 float py = e.PinY(i)
                 this.pen.Color = this.VoltageColor(e.PinVoltage(i))
@@ -2172,7 +2172,7 @@ namespace UI {
                 if (f[0] == "W") { ex = left } else if (f[0] == "E") { ex = right } else if (f[0] == "N") { ey = top } else { ey = bottom }
                 root.renderer.DrawLine(this.SX(px), this.SY(py), this.SX(ex), this.SY(ey), this.pen)
                 this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
-                any name = f[2]
+                var name = f[2]
                 var tw = this.TextWidth(root, name)
                 var th = this.TextHeight(root)
                 if (f[0] == "W") { this.DrawString(root, this.SX(ex) + this.Dp(3), this.SY(ey) - th / 2, name, this.textBrush) }
@@ -2244,9 +2244,9 @@ namespace UI {
                 this.DrawFalstadChip(root, e)
                 return
             }
-            any sides = Circuits.Symbols.ChipPins(e).Split("|")
-            any left = Circuits.Symbols.Names(sides[0])
-            any right = Circuits.Symbols.Names(sides[1])
+            var sides = Circuits.Symbols.ChipPins(e).Split("|")
+            var left = Circuits.Symbols.Names(sides[0])
+            var right = Circuits.Symbols.Names(sides[1])
             var width = Circuits.Symbols.ChipWidth(e)
             var rows = UI.M.Max(left.length, right.length)
             var sp = Circuits.Symbols.ChipSpacing(e)
@@ -2304,8 +2304,8 @@ namespace UI {
             for (int i = 0; i < steps; i++) {
                 var a = i * 1.0 / steps
                 var b = (i + 1) * 1.0 / steps
-                any ha = Math.Abs(Math.Sin(a * bumps * Math.PI)) * 0.8
-                any hb = Math.Abs(Math.Sin(b * bumps * Math.PI)) * 0.8
+                var ha = Math.Abs(Math.Sin(a * bumps * Math.PI)) * 0.8
+                var hb = Math.Abs(Math.Sin(b * bumps * Math.PI)) * 0.8
                 this.Seg(root, s + ds * a + ns * ha, t + dt * a + nt * ha, s + ds * b + ns * hb, t + dt * b + nt * hb, this.VoltageColor(va + (vb - va) * a))
             }
         }
@@ -2378,8 +2378,8 @@ namespace UI {
             var inward = 1.0
             if (g < 0.0) { inward = -1.0 }
             // leads, windings (the bulges face the core), the core
-            any s1 = Math.Min(1.5, L / 4)
-            any s2 = L - s1
+            var s1 = Math.Min(1.5, L / 4)
+            var s2 = L - s1
             this.Seg(root, 0.0, 0.0, s1, 0.0, this.VoltageColor(vp1))
             this.Seg(root, 0.0, g, s1, g, this.VoltageColor(vp2))
             this.Seg(root, s2, 0.0, L, 0.0, this.VoltageColor(top))
@@ -2669,12 +2669,12 @@ namespace UI {
             }
             // over time: the time base (10 divisions across), the trigger, the power as v * i
             var perDiv = 0.0
-            any perDivText = Circuits.Symbols.Number(e.Get("timePerDiv").Replace("s", ""))
+            var perDivText = Circuits.Symbols.Number(e.Get("timePerDiv").Replace("s", ""))
             if (perDivText != undefined && perDivText > 0.0) { perDiv = trust perDivText }
             var trigger = 0
             if (e.Get("trigger") == "rising") { trigger = 1 } else if (e.Get("trigger") == "falling") { trigger = 2 }
             var level = 0.0
-            any levelText = Circuits.Symbols.Number(e.Get("triggerLevel"))
+            var levelText = Circuits.Symbols.Number(e.Get("triggerLevel"))
             if (levelText != undefined) { level = trust levelText }
             var other = ""
             if (quantity == "power") { other = "x" }
@@ -2774,10 +2774,10 @@ namespace UI {
         // strongest line, from 0 Hz to maxFrequency (0: at the rate of the simulation, up to a little above the highest line that is not 60 dB down)
         undefined DrawSpectrum(Root root, Circuits.Element e, Circuits.Scope scope, defined int x0, defined int y0, defined int w, defined int h, string label) {
             var size = 512
-            any sizeText = Circuits.Symbols.Number(e.Get("fftSize"))
+            var sizeText = Circuits.Symbols.Number(e.Get("fftSize"))
             if (sizeText != undefined && sizeText >= 16.0) { size = trust Math.Round(sizeText)!int }
             var fmax = 0.0
-            any fmaxText = Circuits.Symbols.Number(e.Get("maxFrequency"))
+            var fmaxText = Circuits.Symbols.Number(e.Get("maxFrequency"))
             if (fmaxText != undefined && fmaxText > 0.0) { fmax = trust fmaxText }
             var spectrum = scope.Spectrum("y", size, fmax)
             this.textBrush.Color = UI.Color.Rgb(140, 200, 140)
@@ -2904,7 +2904,7 @@ namespace UI {
             var i = 0
             foreach (e in els) {
                 var cur = 0.0
-                any t = e.type
+                var t = e.type
                 if (t == "Wire") { cur = wires[i] } else { cur = this.CurrentOf(e) }
                 if (Math.Abs(cur) > 0.000000001 && i < this.phases.Count) {
                     // the speed grows with the logarithm of the current
@@ -2950,8 +2950,8 @@ namespace UI {
         defined int wcSignature = -1
         defined int wcCount = -1
         defined int wcPoints = 0
-        List wcPinStart = undefined
-        List wcPinPoint = undefined
+        List<int> wcPinStart = undefined
+        List<int> wcPinPoint = undefined
         List wcWa = undefined
         List wcWb = undefined
         List wcWi = undefined
@@ -2962,8 +2962,8 @@ namespace UI {
             if (sig == this.wcSignature && els.Count == this.wcCount && this.wcPinPoint != undefined) { return }
             var xs = new List()
             var ys = new List()
-            this.wcPinStart = new List()
-            this.wcPinPoint = new List()
+            this.wcPinStart = new List<int>()
+            this.wcPinPoint = new List<int>()
             foreach (e in els) {
                 this.wcPinStart.Add(this.wcPinPoint.Count)
                 for (int i = 0; i < e.pins.Count / 2; i++) { this.wcPinPoint.Add(this.PointIndex(xs, ys, e.pins[i * 2], e.pins[i * 2 + 1])) }
@@ -3005,7 +3005,7 @@ namespace UI {
                     continue
                 }
                 int start = this.wcPinStart[idx]
-                var c = this.CurrentOf(e)
+                var c = this.CurrentOf(e!Circuits.Element)
                 var unknown = (c == 0.0 && t != "Resistor" && t != "Capacitor" && t != "Inductor" && t != "Switch" && t != "Diode" && t != "Led" && t != "Zener"
                     && t != "Source" && t != "Rail" && t != "CurrentSource" && t != "AudioInput" && t != "LogicInput" && t != "Formula")
                 for (int i = 0; i < e.pins.Count / 2; i++) {
@@ -3089,7 +3089,7 @@ namespace UI {
                 var y0 = UI.M.Min(e.y1, e.y2) + 0.0
                 var y1 = UI.M.Max(e.y1, e.y2) + 0.0
                 if (Circuits.Symbols.IsFalstadChip(e)) {
-                    any size = Circuits.Symbols.FalstadLayout(e).Split("|")[0].Split(",")
+                    var size = Circuits.Symbols.FalstadLayout(e).Split("|")[0].Split(",")
                     float cs = Circuits.Symbols.FalstadCell(e)
                     x0 = e.x1 + cs / 2.0
                     y0 = e.y1 - cs / 2.0
@@ -3450,10 +3450,10 @@ namespace UI {
                     this.Changed()
                 } else { this.undo.RemoveAt(this.undo.Count - 1) }
             } else if (mode == 2) {
-                any x0 = Math.Min(this.downX, this.mouseUX)
-                any x1 = Math.Max(this.downX, this.mouseUX)
-                any y0 = Math.Min(this.downY, this.mouseUY)
-                any y1 = Math.Max(this.downY, this.mouseUY)
+                var x0 = Math.Min(this.downX, this.mouseUX)
+                var x1 = Math.Max(this.downX, this.mouseUX)
+                var y0 = Math.Min(this.downY, this.mouseUY)
+                var y1 = Math.Max(this.downY, this.mouseUY)
                 this.selection.Clear()
                 foreach (e in s.Elements()) {
                     if (UI.M.Min(e.x1, e.x2) >= x0 && UI.M.Max(e.x1, e.x2) <= x1 && UI.M.Min(e.y1, e.y2) >= y0 && UI.M.Max(e.y1, e.y2) <= y1) { this.selection.Add(e) }
@@ -3673,8 +3673,8 @@ namespace UI {
         /// <summary>What a row of the context menu does (see ShowContextMenu): "scope <quantity> <display>", "display <how>", "edit", "rotate", ...</summary>
         public undefined MenuAction(string action) {
             var e = this.contextElement
-            any p = action.Split(" ")
-            any a = p[0]
+            var p = action.Split(" ")
+            var a = p[0]
             if (a == "scope") { this.AttachScope(e, p[1], p[2]) }
             else if (a == "pinscope") { this.AttachScope(e, "voltage", p[1], this.contextPin) }
             else if (a == "bind") {
@@ -3800,14 +3800,14 @@ namespace UI {
             this.nameBox = new UI.TextBox(element.name, 0, 0, 200)
             stack.Add(this.Row("name", this.nameBox))
             var entry = Circuits.Symbols.Entry(element.type)
-            any props = entry.Split("|")[2]
+            var props = entry.Split("|")[2]
             if (props != "") {
                 foreach (p in props.Split(";")) {
                     string prop = p
-                    any colon = prop.IndexOf(":")
-                    any eq = prop.LastIndexOf("=")
-                    any key = prop.Substring(0, colon)
-                    any kind = prop.Substring(colon + 1, eq - colon - 1)
+                    var colon = prop.IndexOf(":")
+                    var eq = prop.LastIndexOf("=")
+                    var key = prop.Substring(0, colon)
+                    var kind = prop.Substring(colon + 1, eq - colon - 1)
                     var value = element.Get(key)
                     any field = undefined
                     if (kind == "bool") {
@@ -3857,7 +3857,7 @@ namespace UI {
             l.Color = new SolidBrush(UI.Color.Rgb(190, 190, 200))
             l.Width = 90
             row.Add(l)
-            row.Add(field)
+            row.Add(field!UI.Element)
             return row
         }
 

@@ -133,7 +133,7 @@ namespace Http {
         static string Row(UI.ItemsControl ic, int index) {
             var rows = ic.Rows()
             if (ic.ItemTemplate != undefined && index < ic.rowElements.Count) {
-                any built = ic.rowElements[index]
+                var built = ic.rowElements[index]
                 if (built != undefined) { return Http.PageHtml.Render(built, new List()) }
             }
             if (ic.ItemTemplate == undefined && ic is of UI.ListView) {
@@ -214,7 +214,7 @@ namespace Http {
         public static string MenuRows(List items, string path) {
             var t = ""
             for (var i = 0; i < items.Count; i++) {
-                UI.MenuItem item = items[i]
+                UI.MenuItem item = items[i]!UI.MenuItem
                 if (item.separator) {
                     t = t + "<div class=\"f-sep\"></div>"
                     continue
@@ -253,7 +253,7 @@ namespace Http {
                         row = tpl.Build(rows[i])
                         row.TakeTo(ic)
                         row.parent = ic
-                        ic.rowElements[i] = row
+                        ic.rowElements[i] = row!UI.Element
                         row.Poll(root)
                         row.Measure(root, -1, -1)
                     }
@@ -265,7 +265,7 @@ namespace Http {
                 for (var i = 0; i < p.children.Count; i++) { Http.PageHtml.BuildRows(p.children[i], root) }
             } else if (e is of UI.Border) {
                 UI.Border b = e
-                any child = b.child
+                var child = b.child
                 if (child != undefined) { Http.PageHtml.BuildRows(child, root) }
             }
         }
@@ -287,7 +287,7 @@ namespace Http {
         // one of them cannot be replayed (an image, a blur - then the PNG goes).
         static string Ops(UI.DrawingCanvas dc) {
             if (dc.renderer == undefined || dc.renderer.Recording == undefined) { return undefined }
-            List ops = dc.renderer.Recording
+            List<string> ops = dc.renderer.Recording
             if (ops.Count > 20000) { return undefined }
             var t = "["
             for (var i = 0; i < ops.Count; i++) {
@@ -312,7 +312,7 @@ namespace Http {
                 for (var i = 0; i < p.children.Count; i++) { Http.PageHtml.Collect(p.children[i], into) }
             } else if (e is of UI.Border) {
                 UI.Border b = e
-                any child = b.child
+                var child = b.child
                 if (child != undefined) { Http.PageHtml.Collect(child, into) }
             }
         }
@@ -454,7 +454,7 @@ namespace Http {
             if (e is of UI.Border) {
                 UI.Border bo = e
                 var inner = ""
-                any child = bo.child
+                var child = bo.child
                 if (child != undefined) { inner = Http.PageHtml.Render(child, elements) }
                 return "<div" + Http.PageHtml.Attrs(e, elements, "f-border", "") + ">" + inner + "</div>"
             }
@@ -533,7 +533,7 @@ namespace Http {
             if (tracks == undefined || tracks.Count == 0) { return "1fr" }
             var t = ""
             for (var i = 0; i < tracks.Count; i++) {
-                UI.Track tr = tracks[i]
+                UI.Track tr = tracks[i]!UI.Track
                 if (i > 0) { t = t + " " }
                 if (tr.mode == 0) { t = t + "auto" }
                 else if (tr.mode == 1) { t = t + tr.value + "px" }
@@ -600,7 +600,7 @@ namespace Http {
         Window window
         public UI.Root root
         any page
-        List elements
+        List<UI.Element> elements
         List props
         // what goes to the browser with the next answer (JS calls) and the callbacks of the calls by their number
         public List outbox
@@ -615,7 +615,7 @@ namespace Http {
         string contextMenu = undefined
         defined int menuOwner = -1
         // the canvases that go as their drawing calls (browser.Vector)
-        public List vectors = new List()
+        public List<UI.DrawingCanvas> vectors = new List<UI.DrawingCanvas>()
 
         construct(string typeName, string id, string session) {
             this.id = id
@@ -625,9 +625,9 @@ namespace Http {
             this.root = new UI.Root(this.framebuffer, this.window)
             Type t = Type.Named(typeName)
             this.page = t.New(new any[0])
-            UI.Element view = this.page.view
+            UI.Element view = this.page.view!UI.Element
             this.root.content.Add(view)
-            this.elements = new List()
+            this.elements = new List<UI.Element>()
             this.props = new List()
             this.outbox = new List()
             this.callbacks = new List()
@@ -637,7 +637,7 @@ namespace Http {
                 Reflect.Set(this.page, "browser", this.browser)
             }
             // (the canvases of fields with [Vector]: as their drawing calls from the first frame on - browser.Vector does it later)
-            List fields = Type.Of(this.page).Fields()
+            List<Member> fields = Type.Of(this.page).Fields()
             for (var i = 0; i < fields.Count; i++) {
                 Member m = fields[i]
                 if (m.IsStatic || !m.HasAttribute("Vector")) { continue }
@@ -666,8 +666,8 @@ namespace Http {
         // The HTML of the page (its view; the sizes of the panels with places from the layout of the UI library).
         public string Html() {
             this.Layout()
-            UI.Element view = this.page.view
-            this.elements = new List()
+            UI.Element view = this.page.view!UI.Element
+            this.elements = new List<UI.Element>()
             Http.PageHtml.Collect(view, this.elements)
             this.props = new List()
             for (var i = 0; i < this.elements.Count; i++) { this.props.Add(Http.PageHtml.Props(this.elements[i])) }
@@ -754,11 +754,11 @@ namespace Http {
                     } else if (kind == "cmenu" && e.contextMenu != undefined && id == this.menuOwner) {
                         string path = o.Get("v")
                         any steps = path.Split("/")
-                        List level = e.contextMenu
+                        List<UI.MenuItem> level = e.contextMenu
                         UI.MenuItem item = undefined
                         for (var i = 1; i < steps.length; i++) {
                             string step = steps[i]
-                            any at = step.TryToInt()
+                            var at = step.TryToInt()
                             if (at == undefined || level == undefined || at < 0 || at >= level.Count) { item = undefined; break }
                             item = level[at]
                             level = item.items
@@ -768,12 +768,12 @@ namespace Http {
                     } else if (kind == "menu" && e is of UI.MenuBar) {
                         UI.MenuBar mb = e
                         string path = o.Get("v")
-                        any steps = path.Split("/")
-                        List level = mb.menus
+                        var steps = path.Split("/")
+                        List<UI.MenuItem> level = mb.menus
                         UI.MenuItem item = undefined
                         for (var i = 0; i < steps.length; i++) {
                             string step = steps[i]
-                            any at = step.TryToInt()
+                            var at = step.TryToInt()
                             if (at == undefined || level == undefined || at < 0 || at >= level.Count) { item = undefined; break }
                             item = level[at]
                             level = item.items
@@ -811,8 +811,8 @@ namespace Http {
         // What changed since the browser got the last state.
         string Changes() {
             this.Layout()
-            UI.Element view = this.page.view
-            var now = new List()
+            UI.Element view = this.page.view!UI.Element
+            var now = new List<UI.Element>()
             Http.PageHtml.Collect(view, now)
             var same = now.Count == this.elements.Count
             for (var i = 0; same && i < now.Count; i++) { if (now[i] != this.elements[i]) { same = false } }
@@ -1092,7 +1092,7 @@ namespace Http {
         // (circuits whose browser never connected within a minute end)
         static undefined Sweep(Dictionary<string, Http.PageCircuit> circuits) {
             var now = DateTime.UtcNow.Ticks
-            var gone = new List()
+            var gone = new List<string>()
             foreach (var pair in circuits) {
                 Http.PageCircuit c = pair.Value
                 if (!c.connected && now - c.created > 600000000) { gone.Add(pair.Key) }
@@ -1204,7 +1204,7 @@ namespace Http {
             var ready = new Completion()
             var back = ready.Share()
             Http.Pages.StartDirectory(take back)
-            this.directory = ready.Wait(10s)
+            this.directory = ready.Wait(10s)!Http.PageDirectory
             this.socket = new Http.WebSockets("/_fire/ws", new Http.PageSocket(this.directory, cookie))
         }
 
@@ -1248,14 +1248,14 @@ namespace Http {
             if (request.method != "GET" || !this.paths.ContainsKey(request.path)) { return next.Invoke(ctx) }
             any current = ctx.Item("session")
             if (current == undefined) { return Http.Response.Error(500, "A page needs a session: put Http.Sessions before Http.Pages.") }
-            Http.Session session = current
+            Http.Session session = current!Http.Session
             var id = Net.SecureRandom.Hex(16)
             var ready = new Completion()
             var back = ready.Share()
             var typeName = this.paths[request.path]
             Http.Pages.StartCircuit(typeName, request.path, id, session.Id, this.directory, take back)
             // (the page could not be made - its constructor threw: the exception of the wait is the request's, a 500; OnError has it from the circuit)
-            Http.PageCircuit c = ready.Wait(30s)
+            Http.PageCircuit c = ready.Wait(30s)!Http.PageCircuit
             var d = this.directory
             d.Add(id, c)
             string body = ""
@@ -1354,7 +1354,7 @@ namespace Http {
             var ready = new Completion()
             var back = ready.Share()
             Http.Pages.StartErrors(take handler, take back)
-            Http.PageErrors errors = ready.Wait(10s)
+            Http.PageErrors errors = ready.Wait(10s)!Http.PageErrors
             var d = this.directory
             d.Reporter(errors)
         }

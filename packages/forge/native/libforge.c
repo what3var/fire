@@ -6340,6 +6340,12 @@ static bool DefinedAhead(FcParser* p, int offset) {
 static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTypeName);
 static int ParseArrayTypeSuffix(FcParser* p, bool allowArray);
 static bool NextIsEmptyBrackets(FcParser* p) { return Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_RBracket; }
+/* `x!int[]`, `x!Circle[][]` (SPEC 6): the empty brackets after the type of a cast on its line - the rank of an array cast (0: none) */
+static int CastArrayRank(FcParser* p) {
+    int rank = 0;
+    while (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) { Advance(p); Advance(p); rank++; }
+    return rank;
+}
 static bool CanBeNonNull(const char* b) { return streq(b, "int") || streq(b, "float") || streq(b, "bool") || streq(b, "word") || streq(b, "char"); }
 
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray) {
@@ -8990,6 +8996,8 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             int typeKw = -1;
             if (LineContinues(p) && IsWordTypeAt(p, 0)) {
                 Advance(p);
+                if (Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket)
+                    Error(p, "There is no cast to an array of 'word': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')", Peek(p));
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwWord);
                 continue;
             }
@@ -9002,10 +9010,22 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
                 }
                 t = newTypeRef(p, className, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
+                t->arrayRank = CastArrayRank(p);
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
                 continue;
             }
             if (LineContinues(p) && IsTypeKeyword(Peek(p)->type)) typeKw = (int)Advance(p)->type;
+            if (typeKw >= 0 && Check(p, TT_LBracket) && !Peek(p)->newlineBefore && PeekAt(p, 1)->type == TT_RBracket) {
+                /* `x!int[]`, `x!string[][]` (SPEC 6): an array cast - it checks the element type at run time and converts nothing */
+                FcTypeRef* t;
+                if (!(typeKw == TT_KwInt || typeKw == TT_KwFloat || typeKw == TT_KwBool || typeKw == TT_KwChar || typeKw == TT_KwString))
+                    Error(p, S(p, "There is no cast to an array of '%s': an array cast names int, float, bool, char, string, a class, an interface or an enum ('x!int[]', 'x!Circle[]')", Previous(p)->lexeme), Peek(p));
+                t = newTypeRef(p, Previous(p)->lexeme, FC_NULL_INT, 0);
+                t->namespaces = CurrentNamespaces(p);
+                t->arrayRank = CastArrayRank(p);
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = t);
+                continue;
+            }
             if (typeKw == TT_KwByte) {
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = TT_KwInt, .width = 8, .isUnsigned = true);
                 continue;
@@ -13124,6 +13144,7 @@ struct FcST {
     bool lambdaShape;   /* a lambda type of a declaration (DeclaredLambda), not a selector or a name alone: its number of parameters is the one `(lambda<int> g)` checks */
     bool selector;      /* a selector type (`lambda member<T>`, SPEC 8.13): its lambda's body names a member, it calls no method and refers to none */
     int required;       /* a lambda with default values (paramCount -1, params: all of them): the number of arguments it needs at least, + 1 (0: not known) */
+    bool silent;        /* a dynamic value that comes from an error already reported, or from a `throw` (it has no value): it needs no cast (CheckDynamicAssignable) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, NULL, NULL, false, NULL, false, false, 0, NUL_Unknown, 0, false }
 static const FcST fcSTDynamic = ST_INIT(STK_Dynamic);
@@ -13583,39 +13604,68 @@ static bool CheckClassAssignable(FcTC* t, const FcST* value, const FcST* target,
     return true;
 }
 
-/* SPEC 5.1 "A value of type any goes into a type with a cast": a value whose static type is declared 'any' (a variable, a parameter, a field, a
- * property, a method's result, an element of 'any[]' or of 'List<any>') or 'class' goes into a declaration of a class, an interface, an enum, an int,
- * a float, a bool, a char or a word only with a cast (`a!Circle`, `a!int`) - TC001/TC002/TC003, a warning in lax mode and an error in strict mode. A
- * value whose type the checker does not know (untyped, a native, the element of a raw `List`, a member of 'any') stays unchecked, as before; members
- * of 'any' are still looked up at run time. A string, an array and a lambda are not asked for (no cast makes them: `a!string` does not convert, an
- * array or a lambda has no cast). true: reported. */
+/* SPEC 5.1 "A value of type any goes into a type with a cast": a value whose static type is 'any' - declared so (a variable, a parameter, a field, a
+ * property, a method's result, an element of 'any[]' or of 'List<any>') or not known to the checker (an untyped parameter, the result of a method without
+ * a return type, an element of a raw 'List', a 'var' of such a value, a member or a call of 'any', ...) - or 'class' goes into a declaration of a class,
+ * an interface, an enum, an int, a float, a bool, a char, a word, a string or an array of one of them only with a cast (`a!Circle`, `a!int`, `a!string`,
+ * `a!Circle[]`) or after a test that narrows it - TC001/TC002/TC003, a warning in lax mode and an error in strict mode. One rule for both: members of
+ * 'any' are still looked up at run time. Not asked for: a lambda (there is no cast to a lambda type), 'any' and an array of 'any' or of a lambda, a value
+ * of a type parameter, a number whose kind alone is open (int or float). true: reported. */
+static bool CastWantedElement(const FcST* target) {
+    switch (target->kind) {
+        case STK_Class: case STK_Enum: return target->cls != NULL;
+        case STK_Int: return !target->raw;
+        case STK_Float: case STK_Bool: case STK_Char: case STK_String: return true;
+        case STK_Array: return target->element != NULL && CastWantedElement(target->element);
+        default: return false;
+    }
+}
 static bool CastWanted(FcTC* t, const FcST* target) {
+    if (target->typeParam != NULL) return false;
     switch (target->kind) {
         case STK_Class: return target->cls != NULL;
-        case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_Word: case STK_Enum: return true;
+        case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_Word: case STK_Enum: case STK_String: return true;
+        case STK_Array: return target->element != NULL && CastWantedElement(target->element);
         default: return false;
     }
 }
 static const char* CastText(FcTC* t, const FcST* target) {
+    if (target->kind == STK_Array) return TF(t, "%s[]", CastText(t, target->element));
     if (target->kind == STK_Class || target->kind == STK_Enum) return PlainName(t, target->cls);
     if (target->kind == STK_Int && target->raw) return "byte";
     return fcSKindLower[target->kind];
 }
+/* a value of type any for the rule: declared 'any' or not known (not a type parameter's, not a number of an open kind) */
+static bool IsDynamicValue(const FcST* value) { return value->kind == STK_Dynamic && value->typeParam == NULL && !value->eitherNumber && !value->silent; }
 static bool CheckDynamicAssignable(FcTC* t, const FcST* value, const FcST* target, int line, const char* what, const char* code, FcExpr* valueExpr) {
     const char* name;
     const char* cast;
-    if (!((value->kind == STK_Dynamic && value->declaredAny && value->typeParam == NULL) || (value->kind == STK_Object && target->kind == STK_Class))) return false;
+    const char* of;
+    if (!(IsDynamicValue(value) || (value->kind == STK_Object && target->kind == STK_Class))) return false;
     if (!CastWanted(t, target)) return false;
     name = valueExpr && valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : "x";
     cast = CastText(t, target);
+    of = value->kind == STK_Dynamic && !value->declaredAny ? "a value whose type is not known here ('any')" : TF(t, "a value of type '%s'", S_(t, value));
+    if (target->kind == STK_Array) {
+        Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (the cast checks at run time that it is an array of '%s')",
+            of, what, S_(t, target), name, cast, CastText(t, target->element)), line);
+        return true;
+    }
     {
         /* (the name the pattern of the hint binds: the first letter of the type, another one than the value's) */
         const char* last = strrchr(cast, '.');
         char bound[3] = { 0, 0, 0 };
         bound[0] = (char)tolower((unsigned char)(last ? last[1] : cast[0]));
         if (streq0(bound, name)) bound[1] = '2';
-        Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
-            S_(t, value), what, S_(t, target), name, cast, name, cast, bound), line);
+        if (target->kind == STK_Int || target->kind == STK_Float || target->kind == STK_Char || target->kind == STK_Word)
+            /* (a cast to a number or a char converts - 2.6!int is 3 -, it does not check: the test is the check) */
+            Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - '%s!%s' converts it (%s), or test that it is one: 'if (%s is of %s %s)'",
+                of, what, S_(t, target), name, cast,
+                target->kind == STK_Int ? (streq0(cast, "int") ? "2.6!int is 3" : "a float is rounded") : target->kind == STK_Float ? "an int becomes a float" : target->kind == STK_Char ? "65!char is 'A'" : "a number becomes its bits",
+                name, cast, bound), line);
+        else
+            Report(t, code, TF(t, "Cannot assign %s to %s of type '%s' without a cast - write '%s!%s' where the value certainly is one (or test it: 'if (%s is of %s %s)')",
+                of, what, S_(t, target), name, cast, name, cast, bound), line);
     }
     return true;
 }
@@ -15915,8 +15965,16 @@ static int BitsOfType(FcTC* t, const char* baseName, int width) {
 }
 static const FcST* InferWithNull(FcTC* t, FcExpr* expr);
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type);
+/* (a value whose inference reported an error - an unknown member, a wrong call - is not reported once more for having no type: CheckDynamicAssignable) */
+static bool ErrorSince(FcTC* t, int from) {
+    for (int i = from; i < t->diagnostics->count; i++) if (((FcDiagnostic*)t->diagnostics->items[i])->severity == FC_SEV_ERROR) return true;
+    return false;
+}
+static const FcST* stSilent(FcTC* t, const FcST* type) { FcST* r; if (type->silent) return type; r = stCopy(TC_, type); r->silent = true; return r; }
 static const FcST* Infer(FcTC* t, FcExpr* expr) {
+    int before = t->diagnostics->count;
     const FcST* result = InferWithNull(t, expr);
+    if (result->kind == STK_Dynamic && !result->silent && ErrorSince(t, before)) result = stSilent(t, result);
     fcNoteExprType(t, expr, result);
     return result;
 }
@@ -16098,7 +16156,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             byteT = stCopy(TC_, ST_INT); byteT->unit = FC_UNITLESS; byteT->raw = true;
             return stArrayOf(TC_, byteT);
         }
-        case EK_ThrowExpr: CheckThrown(t, Infer(t, ((FcThrowExpr*)expr)->value), expr->line); return ST_DYNAMIC;
+        case EK_ThrowExpr: CheckThrown(t, Infer(t, ((FcThrowExpr*)expr)->value), expr->line); return stSilent(t, ST_DYNAMIC);
         case EK_SyncExpr: Infer(t, ((FcSyncExpr*)expr)->target); return ST_BOOL;
         case EK_SyncGlobalsExpr: return ST_INT;
         case EK_ProbeExpr: {
@@ -16245,6 +16303,17 @@ static const FcU* BinaryUnit(FcTC* t, FcBinaryExpr* b, const FcST* left, const F
     }
 }
 static bool fcIsComparison(FcBinaryOp op) { return op == BOP_Eq || op == BOP_NotEq || op == BOP_Lt || op == BOP_LtEq || op == BOP_Gt || op == BOP_GtEq; }
+static bool HasMethodNamed(FcTC* t, const FcST* receiver, const char* name);
+static bool FullyKnown(FcTC* t, const FcST* receiver);
+/* A comparison with an object is a 'bool' unless an operator of a class may decide it (the left operand's class, or one derived from it, declares
+ * 'operator==' ...): the left operand is no object and not 'any', or a class the checker fully knows of which no class declares the operator. */
+static bool PlainComparison(FcTC* t, FcBinaryOp op, const FcST* left) {
+    const char* name = TF(t, "operator%s", OverloadableSymbol(op));
+    if (left->kind != STK_Class) return !stIsDynamic(left) && left->kind != STK_Object;
+    if (left->cls == NULL || !FullyKnown(t, left)) return false;
+    FC_DICT_EACH(t->classes, e) if (DerivesFrom(t, (const char*)e->key, left->cls) && HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) return false;
+    return true;
+}
 static bool fcIsBitOp(FcBinaryOp op) { return op == BOP_BitAnd || op == BOP_BitOr || op == BOP_BitXor; }
 static bool fcIsShift(FcBinaryOp op) { return op == BOP_ShiftLeft || op == BOP_ShiftRight || op == BOP_ShiftRightLogical; }
 static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
@@ -16262,14 +16331,21 @@ static const FcST* InferBinaryType(FcTC* t, FcBinaryExpr* b, const FcST* left, c
     switch (op) {
         case BOP_And: case BOP_Or: return ST_BOOL;
         case BOP_Eq: case BOP_NotEq: case BOP_Lt: case BOP_LtEq: case BOP_Gt: case BOP_GtEq:
-            return left->kind == STK_Class || right->kind == STK_Class ? ST_DYNAMIC : ST_BOOL;
+            return left->kind == STK_Class || right->kind == STK_Class ? (PlainComparison(t, op, left) ? ST_BOOL : ST_DYNAMIC) : ST_BOOL;
         case BOP_BitAnd: case BOP_BitOr: case BOP_BitXor: case BOP_ShiftLeft: case BOP_ShiftRight: case BOP_ShiftRightLogical:
             return left->kind == STK_Int && right->kind == STK_Int ? ST_INT : ST_DYNAMIC;
         default: break;
     }
     if (op == BOP_Add && (left->kind == STK_String || right->kind == STK_String)) {
         if (left->kind == STK_String) return ST_STRING;
-        return stIsDynamic(left) || left->kind == STK_Class ? ST_DYNAMIC : ST_STRING;
+        /* (a value of no known type, an object: text, unless a class could take the text with its own `operator+`) */
+        if (left->kind == STK_Class) return PlainComparison(t, op, left) ? ST_STRING : ST_DYNAMIC;
+        if (stIsDynamic(left) || left->kind == STK_Object) {
+            const char* name = TF(t, "operator%s", OverloadableSymbol(op));
+            FC_DICT_EACH(t->classes, e) if (HasMethodNamed(t, stClassOf(TC_, (const char*)e->key, NULL), name)) return ST_DYNAMIC;
+            return ST_STRING;
+        }
+        return ST_STRING;
     }
     if ((op == BOP_Add || op == BOP_Sub || op == BOP_Mul || op == BOP_Mod || op == BOP_Div || op == BOP_Power)
         && ((left->kind == STK_Float && right->eitherNumber) || (right->kind == STK_Float && left->eitherNumber))) return ST_FLOAT;
@@ -16891,8 +16967,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) return member;
-    if (target->kind == STK_Array && streq0(m->name, "length")) return ST_INT;
-    if (target->kind == STK_String && streq0(m->name, "Length")) return ST_INT;
+    if ((target->kind == STK_Array || target->kind == STK_String) && (streq0(m->name, "length") || streq0(m->name, "Length"))) return ST_INT;
     return ST_DYNAMIC;
 }
 
@@ -17465,6 +17540,26 @@ static bool CastPossible(FcTC* t, const char* from, const char* to) {
     return false;
 }
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line) {
+    if (target->kind == STK_Array) {
+        /* (an array cast `x!int[]`: a value that is certainly no array, or an array whose element type can never be the cast's) */
+        const FcST* have = operand;
+        const FcST* want = target;
+        bool never = false;
+        switch (operand->kind) {
+            case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_String: case STK_Lambda: case STK_Enum: case STK_Word: case STK_Object: never = true; break;
+            case STK_Array:
+                while (have->kind == STK_Array && want->kind == STK_Array && have->element && want->element) { have = have->element; want = want->element; }
+                if (stIsDynamic(have) || stIsDynamic(want) || have->typeParam || want->typeParam) break;
+                if (have->kind == STK_Array || want->kind == STK_Array) never = have->kind != want->kind;
+                else if (have->kind == STK_Class && want->kind == STK_Class) never = ElementRelation(t, have, want) == 2;
+                else if (have->kind != STK_Class && want->kind != STK_Class) never = have->kind != want->kind || ((have->kind == STK_Enum) && !streq0(have->cls, want->cls));
+                break;
+            default: break;
+        }
+        if (never)
+            Report(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' can never be a '%s': the cast '!%s' always fails at run time (only undefined passes)", S_(t, operand), S_(t, target), S_(t, target)), line);
+        return;
+    }
     if (operand->kind != STK_Class || target->kind != STK_Class || CastPossible(t, operand->cls, target->cls)) return;
     Report(t, TC_ImpossibleCastCode, TF(t, "A value of type '%s' can never be a '%s': the cast '!%s' always fails at run time (only undefined passes)", S_(t, operand), S_(t, target), S_(t, target)), line);
 }
@@ -17882,8 +17977,57 @@ static const FcST* ExtensionCallType(FcTC* t, const FcST* target, const char* na
 }
 
 static const FcST* InferCallCore(FcTC* t, FcCallExpr* c);
+/* Math.Abs/Min/Max/Clamp of values of one number type (the same unit), Math.Round/Floor/Ceiling of one: a value of that type - the prelude declares them
+   `any` (they keep int, float and the unit of what they get), and the value they give needs no cast where its arguments say what it is (SPEC 5.1) */
+static const FcST* MathResult(FcTC* t, FcCallExpr* c, const FcST* type) {
+    static const char* const same[] = { "Abs", "Min", "Max", "Clamp", "Round", "Floor", "Ceiling" };
+    FcMemberExpr* m;
+    const FcST* first = NULL;
+    const char* text = NULL;
+    bool known = false, defined = true;
+    int i, before;
+    if (type->kind != STK_Dynamic || !type->declaredAny || c->callee->kind != EK_MemberExpr || !c->args || c->args->count < 1 || c->args->count > 3) return type;
+    m = (FcMemberExpr*)c->callee;
+    if (m->target->kind != EK_IdentifierExpr || !streq0(((FcIdentifierExpr*)m->target)->name, "Math")) return type;
+    for (i = 0; i < (int)(sizeof same / sizeof same[0]); i++) if (streq0(m->name, same[i])) known = true;
+    if (!known || c->args->count != (streq0(m->name, "Min") || streq0(m->name, "Max") ? 2 : streq0(m->name, "Clamp") ? 3 : 1)) return type;
+    /* (the arguments were checked by the call: their types again, without reporting anything twice) */
+    before = t->diagnostics->count;
+    for (i = 0; i < c->args->count; i++) {
+        const FcST* a = Infer(t, (FcExpr*)c->args->items[i]);
+        const char* at;
+        if (a->kind != STK_Int && a->kind != STK_Float) { first = NULL; break; }
+        if (a->nul != NUL_Defined) defined = false;
+        at = S_(t, stWithNull(TC_, a, NUL_Defined));
+        if (!first) { first = a; text = at; }
+        else if (!streq0(text, at)) { first = NULL; break; }
+    }
+    t->diagnostics->count = before;
+    if (!first) return type;
+    return stWithNull(TC_, first, defined ? NUL_Defined : NUL_Unknown);
+}
+
+/* `Mode.Name(v)` of an enum `Mode`: a text (the prelude gives no type to it) */
+static const FcST* EnumNameResult(FcTC* t, FcCallExpr* c, const FcST* type) {
+    const char* id;
+    int i;
+    if (type->kind != STK_Dynamic || type->declaredAny || c->callee->kind != EK_MemberExpr || !streq0(((FcMemberExpr*)c->callee)->name, "Name") || !c->args || c->args->count != 1
+        || ((FcMemberExpr*)c->callee)->target->kind != EK_IdentifierExpr || t->program == NULL) return type;
+    id = ((FcIdentifierExpr*)((FcMemberExpr*)c->callee)->target)->name;
+    for (i = 0; i < t->program->count; i++) {
+        FcStmt* s = (FcStmt*)t->program->items[i];
+        const char* n;
+        size_t a, b;
+        if (s->kind != SK_EnumDecl) continue;
+        n = ((FcEnumDecl*)s)->name;
+        a = strlen(n); b = strlen(id);
+        if (streq0(n, id) || (a > b && n[a - b - 1] == '.' && streq0(n + a - b, id))) return stWithNull(TC_, ST_STRING, NUL_Defined);
+    }
+    return type;
+}
+
 static const FcST* InferCall(FcTC* t, FcCallExpr* c) {
-    const FcST* type = InferCallCore(t, c);
+    const FcST* type = EnumNameResult(t, c, MathResult(t, c, InferCallCore(t, c)));
     const char* name = c->callee->kind == EK_MemberExpr ? ((FcMemberExpr*)c->callee)->name : c->callee->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)c->callee)->name : NULL;
     if (!fcDictHas(&t->notedCalls, c) && name) fcSetAdd(&t->unseenNames, name);
     return type;
@@ -23918,7 +24062,19 @@ static void CompileExprCore(FcComp* cm, FcExpr* expr) {
         case EK_TypeCoerceExpr: {
             FcTypeCoerceExpr* tc = (FcTypeCoerceExpr*)expr;
             FcEnumType* enumType;
-            if (tc->targetClass != NULL && ((enumType = EnumOfTypeRef(cm, tc->targetClass)) != NULL
+            if (tc->targetClass != NULL && tc->targetClass->arrayRank > 0) {
+                /* `x!int[]`, `x!Circle[][]` (SPEC 6): CastTo of the element's name (as `is of` names it) with a "[]" per rank - the run time checks that the
+                 * value is such an array (its element type the same or one below; an untyped one: each element is one) and converts nothing */
+                FcTypeRef* element = fcTrCopy(c, tc->targetClass);
+                FcBuf name = {0};
+                int k;
+                element->arrayRank = 0;
+                fcBufStr(&name, ResolveTypeRef(cm, element));
+                for (k = 0; k < tc->targetClass->arrayRank; k++) fcBufStr(&name, "[]");
+                CompileExpr(cm, tc->operand);
+                E_op(cm, OP_CastTo);
+                E_u16(cm, E_str(cm, fcBufDone(c, &name)));
+            } else if (tc->targetClass != NULL && ((enumType = EnumOfTypeRef(cm, tc->targetClass)) != NULL
                     || (!fcKnownAnyType(cm, ResolveTypeRef(cm, tc->targetClass)) && (enumType = EnumTypeNamed(cm, tc->targetClass->baseName)) != NULL))) {
                 CompileExpr(cm, tc->operand);
                 E_op(cm, OP_ToEnum);
@@ -42985,6 +43141,22 @@ static FgStep StepCore2(FgSC* x) {
             const char* s;
             Need(1);
             castName = Str(ins->a[0]);
+            if (fcEndsWith(castName, "[]")) {
+                /* `x!int[]`, `x!Circle[][]` (SPEC 6): arrCastFits of the runtime - the element's `is of` function for a class, an interface or an enum */
+                size_t n = strlen(castName);
+                int rank = 0;
+                const char* elem;
+                const char* fn;
+                while (n >= 2 && castName[n - 1] == ']' && castName[n - 2] == '[') { n -= 2; rank++; }
+                elem = fcStrN(g->c, castName, n);
+                if (streq0(elem, "int") || streq0(elem, "float") || streq0(elem, "bool") || streq0(elem, "char") || streq0(elem, "string")) fn = "NULL";
+                else { fn = IsOfFn(g, elem); fcSetAdd(g->isOfTypes, elem); }
+                s = S(d - 1);
+                E("if (FIRE_UNLIKELY(!arrCastFits(%s, %s, %s, %d, %s, 1))) arrCastFailed(%s, %s, %s, %d, %s);", s, CString(g, elem), CString(g, fcPlainName(g->c, elem)), rank, fn,
+                    s, CString(g, elem), CString(g, castName), rank, fn);
+                Check();
+                return Next();
+            }
             castTest = streq0(castName, "bool") ? "K_Bool" : streq0(castName, "int") ? "K_Int" : streq0(castName, "float") ? "K_Float" : streq0(castName, "char") ? "K_Char"
                 : streq0(castName, "word") ? "K_Word" : streq0(castName, "string") ? "K_String" : streq0(castName, "undefined") ? "K_Undefined" : streq0(castName, "class") ? "K_Class"
                 : streq0(castName, "lambda") ? "K_Lambda" : "";

@@ -210,7 +210,7 @@ namespace UI.Docking {
                 return
             }
             if (this.items.Count == 0) { return }
-            any strip = this.parent
+            var strip = this.parent
             var below = !this.inOverflow && (strip == undefined || !(strip is of UI.Docking.ToolStrip) || strip.Horizontal)
             if (below) { this.menu = root.ShowMenu(this.items, this.ax, this.ay + this.actualHeight, this) }
             else { this.menu = root.ShowMenu(this.items, this.ax + this.actualWidth, this.ay, this) }
@@ -310,7 +310,7 @@ namespace UI.Docking {
 
         // Is the line vertical (in a horizontal strip)?
         bool Upright() {
-            any strip = this.parent
+            var strip = this.parent
             return !this.inOverflow && strip != undefined && strip is of UI.Docking.ToolStrip && strip.Horizontal
         }
 
@@ -408,7 +408,7 @@ namespace UI.Docking {
             var items = this.strip.overflowItems
             var y = 2
             for (var i = 0; i < items.Count; i = i + 1) {
-                any item = items[i]
+                var item = items[i]
                 item.Arrange(root, 2, y, w - 4, item.dh)
                 y = y + item.dh
             }
@@ -424,7 +424,7 @@ namespace UI.Docking {
             if (this.strip == undefined) { return }
             var items = this.strip.overflowItems
             for (var i = 0; i < items.Count; i = i + 1) {
-                any item = items[i]
+                var item = items[i]
                 if (item.Visible) { root.DrawChild(item, ax + item.rx, ay + item.ry) }
             }
         }
@@ -435,7 +435,7 @@ namespace UI.Docking {
                 var items = this.strip.overflowItems
                 var i = items.Count - 1
                 while (i >= 0) {
-                    any hit = items[i].HitTest(px, py)
+                    var hit = items[i].HitTest(px, py)
                     if (hit != undefined) { return hit }
                     i = i - 1
                 }
@@ -541,7 +541,7 @@ namespace UI.Docking {
         // ---- layout ----
 
         public static UI.Docking.Overflow ModeOf(any item) {
-            if (Reflect.Has(item, "overflow")) { return item.overflow }
+            if (Reflect.Has(item, "overflow")) { return item.overflow!UI.Docking.Overflow }
             return UI.Docking.Overflow.AsNeeded
         }
 
@@ -553,7 +553,7 @@ namespace UI.Docking {
 
         // An item has done its work (a click): the overflow menu of its strip closes.
         public static undefined ItemDone(UI.Element item) {
-            any strip = item.parent
+            var strip = item.parent
             if (strip != undefined && strip is of UI.Docking.ToolStrip) { strip.CloseOverflow() }
         }
 
@@ -581,7 +581,7 @@ namespace UI.Docking {
             var length = this.GripSize() + 2 * this.Pad
             if (this.CanOverflowNow()) { length = length + this.OverflowSize() }
             for (var i = 0; i < this.children.Count; i = i + 1) {
-                any c = this.children[i]
+                var c = this.children[i]
                 if (c.Visible && (UI.Docking.ToolStrip.ModeOf(c) == UI.Docking.Overflow.Never || !this.CanOverflowNow())) { length = length + this.Along(c) + this.Spacing }
             }
             return length
@@ -592,7 +592,7 @@ namespace UI.Docking {
             var across = 16
             var always = false
             for (var i = 0; i < this.children.Count; i = i + 1) {
-                any c = this.children[i]
+                var c = this.children[i]
                 c.Measure(root, -1, -1)
                 if (!c.Visible) { continue }
                 across = UI.M.Max(across, this.Across(c))
@@ -639,8 +639,8 @@ namespace UI.Docking {
                     always = true
                     continue
                 }
-                total = total + this.Along(c) + this.Spacing
-                if (mode == UI.Docking.Overflow.Never) { fixedLength = fixedLength + this.Along(c) + this.Spacing }
+                total = total + this.Along(c!UI.Element) + this.Spacing
+                if (mode == UI.Docking.Overflow.Never) { fixedLength = fixedLength + this.Along(c!UI.Element) + this.Spacing }
             }
             var overflow = this.CanOverflowNow() && (always || total > avail)
             var room = avail
@@ -654,10 +654,10 @@ namespace UI.Docking {
                 var keep = true
                 if (mode == UI.Docking.Overflow.Always) { keep = !this.CanOverflowNow() }
                 else if (mode == UI.Docking.Overflow.AsNeeded && overflow) {
-                    if (full || used + this.Along(c) + this.Spacing > room) {
+                    if (full || used + this.Along(c!UI.Element) + this.Spacing > room) {
                         keep = false
                         full = true
-                    } else { used = used + this.Along(c) + this.Spacing }
+                    } else { used = used + this.Along(c!UI.Element) + this.Spacing }
                 }
                 if (keep) { shown.Add(c) } else { spill.Add(c) }
                 UI.Docking.ToolStrip.Flag(c, !keep)
@@ -673,7 +673,7 @@ namespace UI.Docking {
             var pos = start
             var given = 0
             for (var i = 0; i < shown.Count; i = i + 1) {
-                any c = shown[i]
+                var c = shown[i]
                 var len = this.Along(c)
                 if (springs > 0 && UI.Docking.ToolStrip.SpringOf(c)) {
                     var share = extra / springs
@@ -798,7 +798,7 @@ namespace UI.Docking {
                 }
             }
             for (var i = 0; i < this.shown.Count; i = i + 1) {
-                any c = this.shown[i]
+                var c = this.shown[i]
                 if (c.Visible) { root.DrawChild(c, ax + c.rx, ay + c.ry) }
             }
         }
@@ -807,7 +807,7 @@ namespace UI.Docking {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             var i = this.shown.Count - 1
             while (i >= 0) {
-                any hit = this.shown[i].HitTest(px, py)
+                var hit = this.shown[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
@@ -927,7 +927,7 @@ namespace UI.Docking {
         defined int RowEnd(defined int row) {
             var end = 0
             for (var i = 0; i < this.strips.Count; i = i + 1) {
-                any s = this.strips[i]
+                var s = this.strips[i]
                 if (s.row == row) { end = UI.M.Max(end, s.offset + this.Along(s)) }
             }
             return end
@@ -950,7 +950,7 @@ namespace UI.Docking {
             for (var r = 0; r < max; r = r + 1) {
                 var found = false
                 for (var i = 0; i < this.strips.Count; i = i + 1) {
-                    any s = this.strips[i]
+                    var s = this.strips[i]
                     if (s.row == r) {
                         s.row = -1 - next
                         found = true
@@ -959,7 +959,7 @@ namespace UI.Docking {
                 if (found) { next = next + 1 }
             }
             for (var i = 0; i < this.strips.Count; i = i + 1) {
-                any s = this.strips[i]
+                var s = this.strips[i]
                 if (s.row < 0) { s.row = -1 - s.row }
             }
         }
@@ -967,7 +967,7 @@ namespace UI.Docking {
         // Makes room for a new row before `row` (the rows from there on move one further).
         public undefined InsertRow(defined int row) {
             for (var i = 0; i < this.strips.Count; i = i + 1) {
-                any s = this.strips[i]
+                var s = this.strips[i]
                 if (s.row >= row) { s.row = s.row + 1 }
             }
         }
@@ -976,7 +976,7 @@ namespace UI.Docking {
         public List RowStrips(defined int row) {
             var list = new List()
             for (var i = 0; i < this.strips.Count; i = i + 1) {
-                any s = this.strips[i]
+                var s = this.strips[i]
                 if (s.row != row || !s.Visible) { continue }
                 var at = list.Count
                 while (at > 0 && list[at - 1].offset > s.offset) { at = at - 1 }
@@ -988,7 +988,7 @@ namespace UI.Docking {
         defined int RowThickness(defined int row) {
             var t = 0
             for (var i = 0; i < this.strips.Count; i = i + 1) {
-                any s = this.strips[i]
+                var s = this.strips[i]
                 if (s.row == row && s.Visible) { t = UI.M.Max(t, this.Across(s)) }
             }
             return t
@@ -1093,7 +1093,7 @@ namespace UI.Docking {
                 root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
             }
             for (var i = 0; i < this.strips.Count; i = i + 1) {
-                any s = this.strips[i]
+                var s = this.strips[i]
                 if (s.Visible) { root.DrawChild(s, ax + s.rx, ay + s.ry) }
             }
         }
@@ -1102,7 +1102,7 @@ namespace UI.Docking {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
             var i = this.strips.Count - 1
             while (i >= 0) {
-                any hit = this.strips[i].HitTest(px, py)
+                var hit = this.strips[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
@@ -1116,7 +1116,7 @@ namespace UI.Docking {
         public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             for (var i = 0; i < this.strips.Count; i = i + 1) {
-                any found = this.strips[i].FindName(name)
+                var found = this.strips[i].FindName(name)
                 if (found != undefined) { return found }
             }
             return undefined

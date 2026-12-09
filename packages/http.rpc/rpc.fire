@@ -89,18 +89,18 @@ namespace Http {
 
         // The answer of a "<status>\n<json>".
         public static Http.Response Answer(string out) {
-            any nl = out.IndexOf("\n")
+            var nl = out.IndexOf("\n")
             var r = Http.Response.FromJson(out.Substring(nl + 1), Http.Num.Parse(out.Substring(0, nl)))
             return r
         }
 
         // A new instance of `t`: the first constructor whose parameters all come from the services (by their type); undefined when none fits.
         public static any Make(Type t, List services, Http.Context ctx = undefined) {
-            List ctors = t.Constructors()
+            List<Member> ctors = t.Constructors()
             if (ctors.Count == 0) { return t.New(new any[0]) }
             for (var c = 0; c < ctors.Count; c++) {
                 Member ctor = ctors[c]
-                any types = ctor.ParamTypes
+                var types = ctor.ParamTypes
                 var args = new any[types.length]
                 var ok = true
                 for (var i = 0; i < types.length && ok; i++) {
@@ -120,8 +120,8 @@ namespace Http {
             for (var i = 0; i < services.Count; i++) {
                 any s = services[i]
                 Type st = Type.Of(s)
-                if (st.Name == typeName || wanted != undefined && st.IsSubclassOf(wanted)) { return s }
-                any ifaces = st.Interfaces
+                if (st.Name == typeName || wanted != undefined && st.IsSubclassOf(wanted!Type)) { return s }
+                var ifaces = st.Interfaces
                 for (var k = 0; k < ifaces.length; k++) { if (ifaces[k] == typeName) { return s } }
             }
             return undefined
@@ -131,7 +131,7 @@ namespace Http {
         // method `Provide(typeName)` gives for it (Http.Database: the connection of the request).
         static any FromItems(Http.Context ctx, string typeName) {
             List values = ctx.ItemValues()
-            any wanted = Type.Named(typeName)
+            var wanted = Type.Named(typeName)
             for (var i = 0; i < values.Count; i++) {
                 any v = values[i]
                 if (v == undefined || !(v is of class)) { continue }
@@ -160,7 +160,7 @@ namespace Http {
         // (the instances that were not called for their timeout end)
         public static undefined Sweep(Dictionary<string, Http.RpcSlot> slots) {
             var now = DateTime.UtcNow.Ticks
-            var gone = new List()
+            var gone = new List<string>()
             foreach (var pair in slots) {
                 Http.RpcSlot s = pair.Value
                 if (now - s.touched > s.timeoutTicks) { gone.Add(pair.Key) }
@@ -241,7 +241,7 @@ namespace Http {
             var ready = new Completion()
             var back = ready.Share()
             Http.Rpc.StartHome(take homeServices, take back)
-            this.home = ready.Wait(10s)
+            this.home = ready.Wait(10s)!Http.RpcHome
         }
 
         // The [Remote] classes by their public name: `[Nickname "cart"]` gives a class the name it has over HTTP (the class name is not reachable then),
@@ -274,14 +274,14 @@ namespace Http {
             var request = ctx.Request
             if (!request.path.StartsWith(this.prefix + "/")) { return next.Invoke(ctx) }
             string rest = request.path.Substring(this.prefix.Length + 1)
-            any slash = rest.LastIndexOf("/")
+            var slash = rest.LastIndexOf("/")
             if (slash <= 0) { return Http.RpcCall.Answer(Http.RpcCall.Fail(404, "Expected " + this.prefix + "/<Class>/<Member>.", "")) }
             string publicName = rest.Substring(0, slash)
             string memberName = rest.Substring(slash + 1)
             // (only a client with a session it already had: no cookie of a living session - or no Http.Sessions before - is a 401)
             any current = ctx.Item("session")
             if (current == undefined) { return Http.RpcCall.Answer(Http.RpcCall.Fail(401, "A call needs a session: put Http.Sessions before Http.Rpc.", "")) }
-            Http.Session session = current
+            Http.Session session = current!Http.Session
             if (session.IsNew) { return Http.RpcCall.Answer(Http.RpcCall.Fail(401, "A call needs a session that the client already has.", "")) }
             if (!this.names.ContainsKey(publicName)) { return Http.RpcCall.Answer(Http.RpcCall.Fail(404, "No remote class '" + publicName + "'.", "")) }
             var typeName = this.names[publicName]

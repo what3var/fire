@@ -82,10 +82,16 @@ interface goes only into its class or interface, a base class or an interface it
 `shape!Circle`, and types without a relation are refused (typechecker1.c CheckClassAssignable, SPEC 5.1). Only classes and interfaces the checker knows count.
 Arrays of classes and the type arguments of generic types follow the rule element by element (typechecker1.c CheckElementAssignable): `Circle[]` into `Shape[]`
 and `List<Circle>` into `List<Shape>` go (the run time checks what is stored through them), a downcast (`Circle[]` from `Shape[]`, `List<Circle>` from
-`List<Shape>`) and unrelated element types are errors in lax mode too - there is no cast for them, the element type stays at run time. A value of a declared
-`any` or of the type `class` into a class, an interface, an enum, `int`, `float`, `bool`, `char` or `word` needs a cast (`a!Circle`) or a test that narrows
-it: a warning in lax mode, an error in strict mode (typechecker1.c CheckDynamicAssignable; a string, an array, a lambda and untyped values that are no declared
-`any` are not reported). **Flow narrowing** (typechecker2.c, "flow narrowing"): where `x is of T` succeeded (the `then` of an `if`, a `while` body, the
+`List<Shape>`) and unrelated element types are errors in lax mode too - there is no conversion for them, the element type stays at run time (the array
+cast `x!Circle[]` only checks it). A value whose type is not known - a declared `any`, the type `class`, or a value the checker has no type for (an element
+of a raw List, a member or a call on `any`, a native without a declared type) - into a class, an interface, an enum, `int`, `float`, `bool`, `char`, `word`,
+`string` or an array of these needs a cast (`a!Circle`, `a!string`, `a!int[]`) or a test that narrows it: a warning in lax mode, an error in strict mode
+(typechecker1.c CheckDynamicAssignable, one rule since December 2026; not reported: a lambda, a value of a type parameter, a number of either kind, a value
+whose expression already has an error or is a `throw` - FcST.silent, typechecker2.c Infer). The checker types a few results the prelude declares `any`
+(typechecker3.c MathResult, EnumNameResult): `Math.Abs/Min/Max/Clamp/Round/Floor/Ceiling` of values of one number type, `Mode.Name(v)`; `x + "text"` with
+an `x` of no known type is a string unless a class declares `operator+` (typechecker2.c InferBinaryType). The array cast is parsed as a type reference
+with `arrayRank` (parser.c CastArrayRank), compiled to `OP_CastTo "int[]"` and checked by `arrCastFits` (runtime/fire_rt.h: the VM in vm_run.c
+vmArrayCast, the C backend in cppgenerator6.c) - no element is converted. **Flow narrowing** (typechecker2.c, "flow narrowing"): where `x is of T` succeeded (the `then` of an `if`, a `while` body, the
 rest of an `&&`, the `else` of a negated test, after an `if` that leaves when the test fails, a conditional expression) a local variable or parameter `x`
 has the static type `T` until a statement assigns it; a pattern `x is of T y` declares `y` there (the parser lowers it to `x is of T && ((y = x!T) is alive)`
 with `T y` declared before the `if`/`while`, so the walkers and backends see nothing new; reading `y` where it is not bound is `TC042`). Fields, elements,

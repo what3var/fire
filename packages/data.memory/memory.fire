@@ -21,7 +21,7 @@ namespace Data {
         static int connections = 0
         // (the shared databases that were forgotten while connections still had them open - Remove would destroy them at once, D3: kept until the
         // next Open or Forget finds none of them open any more; Close only counts, it also runs at the end of the program, when these lists are gone)
-        static List forgotten = new List()
+        static List<Data.MemStore> forgotten = new List<Data.MemStore>()
         public Data.IDriverConnection Open(string target, Data.Credentials credentials) {
             Data.MemoryDriver.DropForgotten()
             var c = new Data.MemoryConnection()
@@ -103,16 +103,16 @@ namespace Data {
 
     class MemTable {
         public string name
-        public List columns         // Data.MemColumn
+        public List<Data.MemColumn> columns         // Data.MemColumn
         public List rows            // any[] per row
-        public List checks          // Data.MemNode: the CHECK conditions of the columns and the table
+        public List<Data.MemNode> checks          // Data.MemNode: the CHECK conditions of the columns and the table
         public List checkTexts      // their text (for the message)
         public int nextId
         construct(string name) {
             this.name = name
-            this.columns = new List()
+            this.columns = new List<Data.MemColumn>()
             this.rows = new List()
-            this.checks = new List()
+            this.checks = new List<Data.MemNode>()
             this.checkTexts = new List()
             this.nextId = 1
         }
@@ -182,15 +182,15 @@ namespace Data {
     }
 
     class MemStore {
-        public List tables          // Data.MemTable
-        public List indexes         // Data.MemIndex
-        public List views           // Data.MemView
+        public List<Data.MemTable> tables          // Data.MemTable
+        public List<Data.MemIndex> indexes         // Data.MemIndex
+        public List<Data.MemView> views           // Data.MemView
         public int lockedBy         // the connection whose transaction is open (0: none) - the others wait for nobody: they are busy
         public int users            // the open connections of a shared database
         construct() {
-            this.tables = new List()
-            this.indexes = new List()
-            this.views = new List()
+            this.tables = new List<Data.MemTable>()
+            this.indexes = new List<Data.MemIndex>()
+            this.views = new List<Data.MemView>()
             this.lockedBy = 0
             this.users = 0
         }
@@ -246,7 +246,7 @@ namespace Data {
         public Data.MemStore store
         public int id
         public string shared        // the name of a shared database (undefined: its own)
-        List saved           // Data.MemStore per open transaction or savepoint (the state before it)
+        List<Data.MemStore> saved           // Data.MemStore per open transaction or savepoint (the state before it)
         List savedNames      // its name ("" for BEGIN)
         public int changes
         public int lastId
@@ -254,7 +254,7 @@ namespace Data {
 
         construct() {
             this.store = new Data.MemStore()
-            this.saved = new List()
+            this.saved = new List<Data.MemStore>()
             this.savedNames = new List()
             this.changes = 0
             this.lastId = 0
@@ -315,7 +315,7 @@ namespace Data {
         }
         public undefined Commit() {
             if (this.saved.Count == 0) { Data.MemoryDriver.Fail("cannot commit - no transaction is active") }
-            this.saved = new List()
+            this.saved = new List<Data.MemStore>()
             this.savedNames = new List()
             this.store.lockedBy = 0
         }
@@ -323,7 +323,7 @@ namespace Data {
             if (this.saved.Count == 0) { Data.MemoryDriver.Fail("cannot rollback - no transaction is active") }
             Data.MemStore first = this.saved[0]
             this.store.Restore(first)
-            this.saved = new List()
+            this.saved = new List<Data.MemStore>()
             this.savedNames = new List()
             this.store.lockedBy = 0
         }
@@ -433,14 +433,14 @@ namespace Data {
         public Data.MemNode a
         public Data.MemNode b
         public Data.MemNode c
-        public List items           // the children: columns, values, rows, SET pairs, ORDER BY, arguments
-        public List names           // names: columns of INSERT, aliases of SELECT
+        public List<Data.MemNode> items           // the children: columns, values, rows, SET pairs, ORDER BY, arguments
+        public List<string> names           // names: columns of INSERT, aliases of SELECT
         construct(string kind) {
             this.kind = kind
             this.number = 0
             this.flag = false
-            this.items = new List()
-            this.names = new List()
+            this.items = new List<Data.MemNode>()
+            this.names = new List<string>()
         }
         public static Data.MemNode Lit(any value) {
             var n = new Data.MemNode("lit")
@@ -458,7 +458,7 @@ namespace Data {
     }
 
     class MemParser {
-        List tokens
+        List<Data.MemToken> tokens
         int at
         int parameters
         string sql
@@ -575,7 +575,7 @@ namespace Data {
         // (the tokens from `count` on were read from `begin` up to `at`)
         static undefined Place(List list, int count, int begin, int at) {
             for (var k = count; k < list.Count; k++) {
-                Data.MemToken t = list[k]
+                Data.MemToken t = list[k]!Data.MemToken
                 t.start = begin
                 t.stop = at
             }
@@ -1108,17 +1108,17 @@ namespace Data {
         any args
         public any names
         string alias             // the name of the table of the SELECT that runs (its alias, else its name)
-        List outerTables         // the SELECTs around a subquery (EXISTS): their tables, current rows and aliases
+        List<Data.MemTable> outerTables         // the SELECTs around a subquery (EXISTS): their tables, current rows and aliases
         List outerRows
-        List outerAliases
+        List<string> outerAliases
         construct(Data.MemoryConnection connection, any args) {
             this.connection = connection
             this.args = try take args
             this.names = new any[0]
             this.alias = ""
-            this.outerTables = new List()
+            this.outerTables = new List<Data.MemTable>()
             this.outerRows = new List()
-            this.outerAliases = new List()
+            this.outerAliases = new List<string>()
         }
 
         // The rows of a SELECT (an empty list for the others).
@@ -1163,7 +1163,7 @@ namespace Data {
                 t.columns.RemoveAt(k)
                 for (var i = 0; i < t.rows.Count; i++) {
                     any old = t.rows[i]
-                    any less = new any[old.length - 1]
+                    var less = new any[old.length - 1]
                     int w = 0
                     for (var j = 0; j < old.length; j++) {
                         if (j == k) { continue }
@@ -1203,7 +1203,7 @@ namespace Data {
                 t.columns.Add(take c)
                 for (var i = 0; i < t.rows.Count; i++) {
                     any old = t.rows[i]
-                    any grown = new any[old.length + 1]
+                    var grown = new any[old.length + 1]
                     for (var k = 0; k < old.length; k++) { grown[k] = old[k] }
                     grown[old.length] = fill
                     t.rows[i] = take grown
@@ -1342,7 +1342,7 @@ namespace Data {
             var t = this.connection.store.Table(n.name)
             for (var r = 0; r < n.items.Count; r++) {
                 Data.MemNode values = n.items[r]
-                any row = new any[t.columns.Count]
+                var row = new any[t.columns.Count]
                 bool given[] = new bool[t.columns.Count]
                 for (var c = 0; c < t.columns.Count; c++) {
                     Data.MemColumn col = t.columns[c]
@@ -1444,7 +1444,7 @@ namespace Data {
                     list.Add(n.names[i])
                 }
             }
-            any a = new any[list.Count]
+            var a = new any[list.Count]
             for (var i = 0; i < list.Count; i++) { a[i] = list[i] }
             return a
         }
@@ -1473,7 +1473,7 @@ namespace Data {
                 Data.MemTable table = store.tables[i]
                 for (var c = 0; c < table.columns.Count; c++) {
                     Data.MemColumn col = table.columns[c]
-                    any row = new any[5]
+                    var row = new any[5]
                     row[0] = table.name
                     row[1] = col.name
                     row[2] = col.type
@@ -1487,7 +1487,7 @@ namespace Data {
                 Data.MemView v = store.views[i]
                 any names = Data.MemRun.ViewNames(v, store)
                 for (var c = 0; c < names.length; c++) {
-                    any row = new any[5]
+                    var row = new any[5]
                     row[0] = v.name
                     row[1] = names[c]
                     row[2] = ""
@@ -1506,7 +1506,7 @@ namespace Data {
             var store = this.connection.store
             for (var i = 0; i < store.indexes.Count; i++) {
                 Data.MemIndex x = store.indexes[i]
-                any row = new any[4]
+                var row = new any[4]
                 row[0] = x.name
                 row[1] = x.table
                 row[2] = x.column
@@ -1555,7 +1555,7 @@ namespace Data {
             for (var i = 0; i < n.items.Count; i++) { if (Data.MemRun.HasAggregate(n.items[i])) { aggregate = true } }
             List out = new List()
             if (aggregate) {
-                any one = new any[n.items.Count]
+                var one = new any[n.items.Count]
                 for (var i = 0; i < n.items.Count; i++) { one[i] = this.Aggregate(n.items[i], t, matching) }
                 out.Add(take one)
                 return out
@@ -1633,7 +1633,7 @@ namespace Data {
             for (var m = 0; m < matching.Count; m++) {
                 int r = matching[m]
                 any row = t.rows[r]
-                any keys = new any[order.items.Count]
+                var keys = new any[order.items.Count]
                 for (var k = 0; k < order.items.Count; k++) {
                     Data.MemNode o = order.items[k]
                     keys[k] = this.Eval(o.a, t, row)

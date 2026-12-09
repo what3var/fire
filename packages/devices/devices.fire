@@ -241,7 +241,7 @@ class Driver {
     /// <summary>The device of this name (undefined if there is none). A driver may make one on demand (I2C: `i2c-1/0x48`).</summary>
     public Device Find(string name) {
         foreach (d in this.devices) {
-            if (d.Name == name) { return d }
+            if (d.Name == name) { return d!Device }
         }
         return undefined
     }
@@ -385,18 +385,18 @@ class DeviceManager {
         DeviceManager.EnsureDrivers()
         foreach (d in DeviceManager.drivers) {
             foreach (device in d.Devices()) {
-                if (device.Identifier() == identifier) { return device }
+                if (device.Identifier() == identifier) { return device!Device }
             }
         }
         // `driver:name`: the driver may make it (an I2C device at an address)
-        any colon = identifier.IndexOf(":")
+        var colon = identifier.IndexOf(":")
         if (colon > 0) {
-            any driverName = identifier.Substring(0, colon)
-            any rest = identifier.Substring(colon + 1)
+            var driverName = identifier.Substring(0, colon)
+            var rest = identifier.Substring(colon + 1)
             foreach (d in DeviceManager.drivers) {
                 if (d.Name() == driverName) {
                     any made = d.Find(rest)
-                    if (made != undefined) { return made }
+                    if (made != undefined) { return made!Device }
                 }
             }
             return undefined
@@ -407,7 +407,7 @@ class DeviceManager {
             foreach (device in d.Devices()) {
                 if (device.Name == identifier) {
                     if (single != undefined) { return undefined }
-                    single = device
+                    single = device!Device
                 }
             }
         }
@@ -507,7 +507,7 @@ class SerialDriver : Driver {
 
     public override Device Find(string name) {
         foreach (d in this.devices) {
-            if (d.Name == name || d.Identifier() == "serial:" + name) { return d }
+            if (d.Name == name || d.Identifier() == "serial:" + name) { return d!Device }
         }
         return undefined
     }

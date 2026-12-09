@@ -274,7 +274,7 @@ namespace I2c {
             var owner = this.owner
             if (owner != undefined) {
                 foreach (d in owner.Devices()) {
-                    if (d.Name == name) { return d }
+                    if (d.Name == name) { return d!I2c.Target }
                 }
             }
             var target = new I2c.Target(owner, this, address)
@@ -352,16 +352,16 @@ class I2cDriver : Driver {
 
     /// <summary>A bus by its name, or a device `bus/0x48` (also `bus/72`).</summary>
     public override Device Find(string name) {
-        any slash = name.IndexOf("/")
+        var slash = name.IndexOf("/")
         if (slash < 0) {
             foreach (d in this.devices) {
-                if (d.Name == name) { return d }
+                if (d.Name == name) { return d!Device }
             }
             return undefined
         }
         var bus = this.Find(name.Substring(0, slash))
         if (bus == undefined || !(bus is of I2c.BusDevice)) { return undefined }
-        any text = name.Substring(slash + 1)
+        var text = name.Substring(slash + 1)
         var address = 0
         var start = 0
         var radix = 10

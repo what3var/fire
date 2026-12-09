@@ -1,0 +1,19 @@
+#strict
+// The same in strict mode: a value whose type is not known into a specific type without a cast is an error; an array cast that can never
+// succeed (the value is certainly no array, or an array of another element type) is TC013.
+class Circle { public float radius = 2.0 }
+class Rock { }
+List raw = new List()
+raw.Add("text")
+any a = 2.6
+string s = raw[0]
+int i = a
+string names[] = a
+int ok = a!int
+int n = 5
+int bad[] = n!int[]
+Circle circles[] = [new Circle()]
+Rock rocks[] = circles!Rock[]
+string t[] = "abc"!string[]
+//# modes: Release
+//# name: types: a value whose type is not known needs a cast in strict mode; an array cast that can never succeed is TC013

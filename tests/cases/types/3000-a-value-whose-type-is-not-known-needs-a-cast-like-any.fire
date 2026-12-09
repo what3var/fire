@@ -1,0 +1,45 @@
+// One rule for every value whose type is not known (SPEC 5.1): a declared 'any', 'class', and a value the checker has no type for - an element of a
+// raw List, a member read or a call on 'any' - go into a class, an enum, a number, a bool, a char, a string or an array only with a cast or a test.
+// A string and an array need it too; the array cast is 'x!int[]'. The hint for a number says that '!int' converts and how to test instead.
+class Circle { public float radius = 2.0 }
+enum Mode { Off, On }
+class K {
+    public static any Make() { return new Circle() }
+    public static T Same<T>(T v) { return v }
+}
+List raw = new List()
+raw.Add("text")
+raw.Add(new Circle())
+raw.Add(7)
+raw.Add(() => 1)
+string s = raw[0]
+Circle c = raw[1]
+int i = raw[2]
+any a = K.Make()
+float r = a.radius
+any texts = ["a", "b"]
+string words[] = texts
+any numbers = [[1], [2, 3]]
+int grid[][] = numbers
+char ch = raw[2]
+// with a cast or a test: nothing to report
+string s2 = raw[0]!string
+Circle c2 = raw[1]!Circle
+string w2[] = texts!string[]
+int g2[][] = numbers!int[][]
+if (raw[2] is of int n) { print("n " + n) }
+// not reported: a lambda, 'any', a type parameter's value, the result of a call that is no 'any'
+lambda f = raw[3]
+any keep = raw[0]
+string same = K.Same<string>("same")
+// results the checker knows: Math of one number type, TryToInt, Name of an enum, text + a value, Length
+int big = Math.Max(3, 4)
+float half = Math.Abs(-0.5)
+int parsed = "12".TryToInt()
+string name = Mode.Name(Mode.On)
+string joined = a.radius + " cm"
+int len = s2.length
+print(s + " " + c.radius + " " + i + " " + r + " " + words[1] + " " + grid[1][1] + " " + ch)
+print(s2 + " " + c2.radius + " " + w2[0] + " " + g2[0][0] + " " + same + " " + big + " " + half + " " + parsed + " " + name + " " + joined + " " + len)
+//# modes: Release
+//# name: types: a value whose type is not known (a raw List's element, a member of any) needs a cast like a declared any - strings and arrays too

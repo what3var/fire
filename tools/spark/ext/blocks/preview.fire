@@ -77,7 +77,7 @@ namespace SparkBlocks {
             var obj = new Object(model)
             obj.AnchorY = 0.0
             // (the scene keeps the object; the view refers to it)
-            this.shown = this.scene.Add(take obj)
+            this.shown = this.scene.Add(take obj)!Object
             this.scene.Add(Light.Directional(-0.5, -1.0, -0.35))
             this.camera = undefined
             this.lastW = 0
@@ -100,7 +100,7 @@ namespace SparkBlocks {
             this.frame = new Framebuffer(UI.M.Max(16, w), UI.M.Max(16, h))
             var cam = new Camera(this.frame)
             cam.Background = S3D.Rgb(30, 27, 34)
-            this.camera = this.scene.Add(take cam)
+            this.camera = this.scene.Add(take cam)!Camera
             this.Place()
         }
 

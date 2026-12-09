@@ -1,0 +1,1 @@
+warning TC003: Cannot assign a value whose type is not known here ('any') to the return value of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 41)

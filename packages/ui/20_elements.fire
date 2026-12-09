@@ -238,7 +238,7 @@ namespace UI {
             any tree = make(this)
             tree.TakeTo(this)
             tree.parent = this
-            this.templateRoot = tree
+            this.templateRoot = tree!UI.Element
             this.templateParts = new List<Element>()
             for (var i = 0; i < this.Template.bindings.Count; i = i + 1) {
                 this.templateParts.Add(tree.FindName(this.Template.bindings[i].part))
@@ -296,9 +296,9 @@ namespace UI {
             }
             if (this.templateRoot != undefined) {
                 for (var i = 0; i < this.Template.bindings.Count; i = i + 1) {
-                    any part = this.templateParts[i]
+                    var part = this.templateParts[i]
                     if (part == undefined) { continue }
-                    any binding = this.Template.bindings[i]
+                    var binding = this.Template.bindings[i]
                     if (!Reflect.Has(this, binding.ownerProperty) || !Reflect.Has(part, binding.partProperty)) { continue }
                     any value = Reflect.Get(this, binding.ownerProperty)
                     if (Reflect.Get(part, binding.partProperty) != value) { Reflect.Set(part, binding.partProperty, value) }
@@ -540,7 +540,7 @@ namespace UI {
         public UI.DragData DragStart(Root root, defined int px, defined int py) {
             var callback = Handler.Live(this.OnDragStart)
             if (callback == undefined) { return undefined }
-            return callback(px, py)
+            return callback(px, py)!UI.DragData
         }
         public bool AcceptsDrops() { return this.AllowDrop }
         public UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
@@ -548,14 +548,14 @@ namespace UI {
             if (callback == undefined) { return UI.DropEffect.Copy }
             any effect = callback(data, px, py)
             if (effect == undefined) { return UI.DropEffect.Copy }
-            return effect
+            return effect!UI.DropEffect
         }
         public UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
             var callback = Handler.Live(this.OnDrop)
             if (callback == undefined) { return UI.DropEffect.None }
             any effect = callback(data, px, py)
             if (effect == undefined) { return UI.DropEffect.Copy }
-            return effect
+            return effect!UI.DropEffect
         }
         public undefined DragLeave(Root root) {
             var callback = Handler.Live(this.OnDragLeave)
@@ -675,7 +675,7 @@ namespace UI {
             if (!this.Contains(px, py)) { return undefined }
             var i = this.children.Count - 1
             while (i >= 0) {
-                any hit = this.children[i].HitTest(px, py)
+                var hit = this.children[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
@@ -694,7 +694,7 @@ namespace UI {
         public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
             for (var i = 0; i < this.children.Count; i = i + 1) {
-                any found = this.children[i].FindName(name)
+                var found = this.children[i].FindName(name)
                 if (found != undefined) { return found }
             }
             return undefined
@@ -997,7 +997,7 @@ namespace UI {
 
         // "auto", "*", "2*" or a number (pixels)
         public static Track Parse(string text) {
-            any t = text.Trim().ToLower()
+            var t = text.Trim().ToLower()
             if (t == "auto" || t == "") { return new Track(0, 0) }
             if (t.EndsWith("*")) {
                 var w = 1
@@ -1027,7 +1027,7 @@ namespace UI {
 
         undefined Fill(List<Track> list, string spec) {
             list.Clear()
-            any parts = spec.Split(",")
+            var parts = spec.Split(",")
             for (var i = 0; i < parts.length; i = i + 1) {
                 var track = UI.Track.Parse(parts[i])
                 track.TakeTo(this)
@@ -1085,7 +1085,7 @@ namespace UI {
             var given = 0
             var seen = 0
             for (var i = 0; i < list.Count; i = i + 1) {
-                any t = list[i]
+                var t = list[i]
                 if (t.mode != 2) { continue }
                 seen = seen + t.value
                 // the remainder is used up: the sum of the shares so far, rounded, minus what has already been given out
@@ -1187,7 +1187,7 @@ namespace UI {
                 }
             }
             for (var i = 0; i < along.Count; i = i + 1) {
-                Track t = along[i]
+                Track t = along[i]!UI.Track
                 if (t.mode == 0) { t.size = UI.M.Clamp(t.size, t.min, t.max) }
                 if (t.mode == 2 && starsByContent) { t.size = UI.M.Clamp(t.size, t.min, t.max) }
                 if (t.mode != 2 || starsByContent) { used = used + t.size }

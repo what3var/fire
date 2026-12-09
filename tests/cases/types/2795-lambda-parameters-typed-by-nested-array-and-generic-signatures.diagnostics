@@ -1,4 +1,6 @@
+warning TC003: Cannot assign a value whose type is not known here ('any') to the return value of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 11)
 warning TC002: Parameter 'g' of the lambda is of type 'lambda<int, int>', but the lambda is called with 'lambda<int>' (line 13)
+warning TC003: Cannot assign a value whose type is not known here ('any') to the return value of type 'int' without a cast - 'x!int' converts it (2.6!int is 3), or test that it is one: 'if (x is of int i)' (line 13)
 warning TC001: Cannot assign a value of type 'int lambda<lambda<int, int>>' to 'n3' of type 'int lambda<lambda<int>>' (line 13)
 warning TC004: Parameter 'p' of the lambda has no type and is assumed to be 'any'. Please add a type (use 'any' if every type is allowed). (line 23)
 error TC002: 'g' (lambda<int>) takes 1 argument(s), not 0 (line 12)

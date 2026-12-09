@@ -270,7 +270,7 @@ namespace SparkCircuit {
         static bool IsCommand(string t) { return t.Length == 1 && "MmLlQqTtAaZz".IndexOf(t) >= 0 }
 
         static defined float Number(string t) {
-            any v = t.TryToFloat()
+            var v = t.TryToFloat()
             if (v == undefined) { return 0.0 }
             return v
         }

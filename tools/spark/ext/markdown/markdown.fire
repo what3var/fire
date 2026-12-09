@@ -41,10 +41,10 @@ namespace SparkMarkdown {
         construct() { }
 
         public static string DocsFolder() {
-            any env = Environment.Get("FIRE_DOCS")
+            var env = Environment.Get("FIRE_DOCS")
             if (env != undefined && env != "" && IO.Directory.Exists(env)) { return env }
             var starts = new List<string>()
-            any program = Environment.ProgramPath
+            var program = Environment.ProgramPath
             if (program != undefined && program != "") { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))) }
             starts.Add(IO.Directory.GetCurrentDirectory())
             foreach (start in starts) {

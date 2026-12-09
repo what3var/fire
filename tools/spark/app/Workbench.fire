@@ -707,7 +707,7 @@ namespace SparkApp {
         public Spark.ISettingsPage SettingsPageOf(string extension, string id) {
             var key = extension + ":" + id
             if (!this.settingsPages.ContainsKey(key)) { return undefined }
-            return this.settingsPages.Get(key)
+            return this.settingsPages.Get(key)!Spark.ISettingsPage
         }
 
         // All descriptions of extensions: the ones spark found (Extensions) and the ones added to `extensions` (the tests).
@@ -734,7 +734,7 @@ namespace SparkApp {
             if (chosen == "spark:text") {
                 into.extension = "spark"
                 into.editorId = "text"
-                return this.factories.Get("text")
+                return this.factories.Get("text")!Spark.IEditorFactory
             }
             if (chosen != "") {
                 var colon = chosen.IndexOf(":")
@@ -757,7 +757,7 @@ namespace SparkApp {
             }
             into.extension = "spark"
             into.editorId = "text"
-            return this.factories.Get("text")
+            return this.factories.Get("text")!Spark.IEditorFactory
         }
 
         // The factory of one editor of an extension (loaded now if need be); undefined: it cannot be had (the next editor is tried).
@@ -767,7 +767,7 @@ namespace SparkApp {
                 if (!this.factories.ContainsKey(e.Id)) { return undefined }
                 into.extension = d.Name
                 into.editorId = e.Id
-                return this.factories.Get(e.Id)
+                return this.factories.Get(e.Id)!Spark.IEditorFactory
             }
             if (!this.loader.Ensure(x)) {
                 if (x.state != "building") { return undefined }
@@ -792,7 +792,7 @@ namespace SparkApp {
             } catch (Exception e) {
                 this.Failed(o.extension, o.doc.Title, e.message)
                 if (o.extension == "spark") { return undefined }
-                o.editor = this.factories.Get("text").Create(o.doc, this.host)
+                o.editor = this.factories.Get("text").Create(o.doc, this.host)!Spark.IEditor
                 o.extension = "spark"
                 o.editorId = "text"
                 o.pending = ""
@@ -1213,7 +1213,7 @@ namespace SparkApp {
         // of spark's panel `owner` - so the click changes the toolbar itself, not a copy of the item).
         undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors, string owner = "editor") {
             foreach (item in items) {
-                Spark.ToolItem t = item
+                Spark.ToolItem t = item!Spark.ToolItem
                 string id = t.Id
                 if (t.Kind == Spark.ToolKind.Separator) {
                     strip.AddSeparator()
@@ -1379,7 +1379,7 @@ namespace SparkApp {
                 foreach (info in x.description.Languages) {
                     if (!info.Matches(path)) { continue }
                     if (info.Class == "" && info.Lexer != "") { return new Spark.LexerLanguage(info.Id, info.Lexer) }
-                    if (this.loader.Ensure(x) && this.languages.ContainsKey(info.Id)) { return this.languages.Get(info.Id) }
+                    if (this.loader.Ensure(x) && this.languages.ContainsKey(info.Id)) { return this.languages.Get(info.Id)!Spark.ILanguage }
                 }
             }
             var ext = IO.Path.GetExtension(path).ToLower()
@@ -1634,7 +1634,7 @@ namespace SparkApp {
         public undefined ShowReferences(List places, string name) {
             this.referenceRows.Clear()
             foreach (x in places) {
-                Spark.Location l = x
+                Spark.Location l = x!Spark.Location
                 var text = ""
                 try {
                     var lines = this.TextOfPath(l.Path).Split("\n")
@@ -1695,7 +1695,7 @@ namespace SparkApp {
         undefined FillOutline(List symbols) {
             var tree = this.outline
             tree.Clear()
-            foreach (s in symbols) { tree.AddNode(SparkApp.Workbench.NodeOf(s)) }
+            foreach (s in symbols) { tree.AddNode(SparkApp.Workbench.NodeOf(s!Spark.Symbol)) }
             tree.Invalidate()
         }
 
@@ -2216,7 +2216,7 @@ namespace SparkApp {
             Spark.IEditor made = undefined
             try { made = factory.Create(d.doc, this.host) } catch (Exception e) {
                 this.Failed(d.extension, d.doc.Title, e.message)
-                made = this.factories.Get("text").Create(d.doc, this.host)
+                made = this.factories.Get("text").Create(d.doc, this.host)!Spark.IEditor
                 d.extension = "spark"
                 d.editorId = "text"
                 d.pending = ""
@@ -2286,7 +2286,7 @@ namespace SparkApp {
                     } catch (Exception e) { this.Output(I18n.Format("spark", "ext.loadFailed", "name", x.Title, "reason", e.message)) }
                 }
                 if (!this.panels.ContainsKey(info.Id) || this.panelWindows.ContainsKey(info.Id)) { continue }
-                Spark.IPanel panel = this.panels.Get(info.Id)
+                Spark.IPanel panel = this.panels.Get(info.Id)!Spark.IPanel
                 var w = new UI.Docking.ToolWindow(SettingsDialog.TitleOf(info.Title, x.Name))
                 w.SetContent(panel.View())
                 w.Group = info.Group
@@ -2308,7 +2308,7 @@ namespace SparkApp {
             var editor = this.active != undefined ? this.active.editorId : ""
             foreach (pair in this.panelWindows) {
                 string id = pair.Key
-                UI.Docking.ToolWindow w = pair.Value
+                UI.Docking.ToolWindow w = pair.Value!UI.Docking.ToolWindow
                 string when = this.panelWhen.ContainsKey(id) ? this.panelWhen[id] : ""
                 if (when != "") {
                     var holds = Spark.Description.WhenHolds(when, editor)
@@ -2325,7 +2325,7 @@ namespace SparkApp {
                 if (visible == was) { continue }
                 this.panelVisible[id] = visible
                 if (!this.panels.ContainsKey(id)) { continue }
-                Spark.IPanel panel = this.panels.Get(id)
+                Spark.IPanel panel = this.panels.Get(id)!Spark.IPanel
                 try {
                     if (visible) { panel.Shown() } else { panel.Hidden() }
                 } catch (Exception e) { this.HandlerFailed(new Spark.Services.HandlerFault(id, e)) }
@@ -2334,7 +2334,7 @@ namespace SparkApp {
 
         public undefined RemovePanel(string id) {
             if (this.panelWindows.ContainsKey(id)) {
-                UI.Docking.ToolWindow w = this.panelWindows.Get(id)
+                UI.Docking.ToolWindow w = this.panelWindows.Get(id)!UI.Docking.ToolWindow
                 this.dock.HideTool(w)
                 this.panelWindows.Remove(id)
             }
@@ -2342,7 +2342,7 @@ namespace SparkApp {
             this.panelHolds.Remove(id)
             this.panelVisible.Remove(id)
             if (this.panels.ContainsKey(id)) {
-                Spark.IPanel p = this.panels.Get(id)
+                Spark.IPanel p = this.panels.Get(id)!Spark.IPanel
                 try { p.Dispose() } catch (Exception e) { }
                 this.panels.Remove(id)
             }
@@ -2387,7 +2387,7 @@ namespace SparkApp {
                         return false
                     }
                     if (!this.loader.EnsureNow(x) || !this.panelWindows.ContainsKey(id)) { return false }
-                    UI.Docking.ToolWindow w = this.panelWindows.Get(id)
+                    UI.Docking.ToolWindow w = this.panelWindows.Get(id)!UI.Docking.ToolWindow
                     if (w.isHidden) { w.Show() }
                     w.Activate()
                     return true
@@ -2425,7 +2425,7 @@ namespace SparkApp {
                         }
                     }
                     if (!this.commands.ContainsKey(id)) { return false }
-                    Spark.ICommand cmd = this.commands.Get(id)
+                    Spark.ICommand cmd = this.commands.Get(id)!Spark.ICommand
                     var editor = this.active != undefined ? this.active.editorId : ""
                     try {
                         if (!cmd.CanRun(this.host, editor)) { return false }
