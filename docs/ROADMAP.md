@@ -37,6 +37,7 @@ Leitlinien:
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
 | 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude und die Exceptions sind umgestellt, der Rest (~1 730 Member) folgt Paket für Paket |
+| 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
 
@@ -1280,3 +1281,16 @@ packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.c
 tools/ember (69), packages/data (65), packages/http (50); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
 nennt die Änderung ausdrücklich.
+
+## 23. Reflection: lange Namen, JSON-Tabellen
+
+Seit die Reflection des nativen Backends in Tabellen steht (docs/spec/NATIVE_BACKEND.md, „Reflection in Tabellen“):
+
+* **Offen (Entscheidung des Benutzers: angehen, zuerst auf der Roadmap):** der Sortierschlüssel der Namenssuche (`rf_lookup`) vergleicht wie
+  vorher `strIs` nur die ersten rund 158 UTF-16-Einheiten. Zwei Member-Namen, die erst danach verschieden sind, würden verwechselt. Eine echte
+  Längenprüfung (Länge mit im Schlüssel, Vergleich über den ganzen Namen) - VM und nativ gleich, mit einem Fall in den Tests.
+* **Später, vielleicht (Entscheidung des Benutzers):** jede Klasse bekommt heute eine JSON-Feldtabelle, weil `Serialize` jedes Objekt nimmt und ein
+  JSON-Slot ohne deklarierte Klasse jede Klasse erreicht. Eine Einschränkung wäre eine Änderung der Semantik und käme, wenn überhaupt, als
+  **global** einstellbare Option (für das ganze Programm), nicht als Annotation je Klasse.
+* **Entschieden, nicht machen:** `rf_call` nicht auf Namen beschränken, die als Literal im Programm stehen (fxml-Handler über `Member.Call`
+  bilden Namen zur Laufzeit); die Attribut- und Parameterlisten von `RfMember` nicht weglassen (spark fragt sie ab, kein Gewinn).
