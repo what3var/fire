@@ -226,13 +226,15 @@ namespace UI {
         public defined int Color = -1
 
         construct(UI.Geometry shape, defined int size, defined int color = -1) : base(0, 0, size, size) {
-            this.Shape = try take shape
+            // (take, not try take: through a derived constructor - Dialogs.Symbol - the shape is a parameter that try take leaves with the caller, who
+            // destroys it when its scope ends: a DestroyedException in Draw; the shapes given here are made for the symbol)
+            this.Shape = take shape
             this.Size = size
             this.Color = color
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            if (!this.NeedsDraw(root, ax, ay) || this.Shape == undefined) { return }
+            if (!this.NeedsDraw(root, ax, ay) || !(this.Shape is alive)) { return }
             Brush brush = new SolidBrush(UI.Theme.FromRgb(UI.Fluent.Secondary(root) & 0xFFFFFF))
             if (this.Color >= 0) { brush = new SolidBrush(UI.Theme.FromRgb(this.Color)) }
             this.Shape.DrawSymbol(root, ax + (this.actualWidth - this.Size) / 2, ay + (this.actualHeight - this.Size) / 2, this.Size, brush)
