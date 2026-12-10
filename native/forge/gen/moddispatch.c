@@ -124,6 +124,11 @@ static bool TableWants(FgGen* g, const char* name, int argc) {
 
 /* a row of a table of methods: (name, argc, params) */
 typedef struct FgTableMethod { const char* name; int argc; int params; } FgTableMethod;
+/* A private accessor (get_X/set_X) that the module's own code reaches as the field X (`this.X` in a method of its class): on an object of a class derived from
+ * it in another module, that access goes through the table like a call by name. */
+static bool fgPrivateAccessorUsed(FcDict* fields, const char* name) {
+    return fields && (fcStartsWith(name, "get_") || fcStartsWith(name, "set_")) && fcDictHas(fields, name + 4);
+}
 static bool fgAnyDispatcherNamed(FgGen* g, FcDict* set, const char* name) {
     FC_DICT_EACH(set, e) if (streq0(((FgNameArgc*)e->value)->name, name)) return true;
     (void)g;
@@ -159,7 +164,7 @@ static FcList* TableMethodsOf(FgGen* g, const FgClassInfo* cls) {
         /* (a private method only when the module's own code calls it by that name: on an object of a class derived from its class in another module) */
         for (i = 0; i < protos->count; i++) {
             FcProto* p = (FcProto*)protos->items[i];
-            if (!p->isStatic && OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name))
+            if (!p->isStatic && OwnsProto(g, p) && (p->access != ACC_Private || !LibraryRole || KeepsPrivate(g, rc, name) || fgAnyDispatcherNamed(g, g->dispatchers, name) || fgPrivateAccessorUsed(g->fieldNames, name))
                 && fgDemandsProto(g, p)) fcListAdd(g->c, mine, p);
         }
         if (mine->count == 0) continue;
@@ -953,7 +958,7 @@ static const char* LibraryClassTable(FgGen* g, FgModuleSpec* m, const FcRtClass*
             FcProto* p = (FcProto*)protos->items[j];
             FgModuleSpec* o;
             if (!p->isStatic && ProtoKey(g, p, &o, NULL) && o == m
-                && (p->access != ACC_Private || KeepsPrivate(g, c, name) || (libNeeds && fgAnyDispatcherNamed(g, libNeeds->dispatchers, name)))
+                && (p->access != ACC_Private || KeepsPrivate(g, c, name) || (libNeeds && (fgAnyDispatcherNamed(g, libNeeds->dispatchers, name) || fgPrivateAccessorUsed(libNeeds->fields, name))))
                 && (!fgLibraryDemand || fcDictHas(fgLibraryDemand->protos, p))) fcListAdd(g->c, mine, p);   /* (a library built for this program: what it keeps) */
         }
         if (mine->count == 0) continue;

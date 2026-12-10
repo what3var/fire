@@ -1,0 +1,12 @@
+namespace Base {
+    // A class of a library reads and writes its own private properties as fields (`this.Length`, `this.Length = n`) and calls a private method.
+    class Field {
+        defined int count = 3
+        defined int Length { get { return this.count * 2 } set { this.count = value } }
+        string Twice(string s) { return s + s }
+        public string Describe() {
+            this.Length = this.Length + 1
+            return "length " + this.Length + " " + this.Twice("ab")
+        }
+    }
+}

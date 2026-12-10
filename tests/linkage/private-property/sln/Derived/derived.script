@@ -1,0 +1,7 @@
+#import "Base"
+namespace Derived {
+    // A class of another library derives from it.
+    class FancyField : Base.Field {
+        public override string Describe() { return "fancy " + base.Describe() }
+    }
+}
