@@ -1,0 +1,28 @@
+#import "filesystem"
+
+namespace Dialogs
+{
+    
+    // The folders from the root down to `path` (inclusive) - the parts of the address bar: "/home/ann/x" gives "/", "/home", "/home/ann", "/home/ann/x".
+    class Crumbs {
+        public static List<string> Of(string path) {
+            var list = new List<string>()
+            string at = path
+            var guard = 0
+            while (at != undefined && at != "" && guard < 256) {
+                list.Insert(0, at)
+                at = IO.Directory.GetParent(at)
+                guard = guard + 1
+            }
+            return list
+        }
+
+        // The text of a part: the name of the folder, or the root itself ("/", "C:").
+        public static string Label(string path) {
+            var name = IO.Path.GetFileName(path)
+            if (name != undefined && name != "") { return name }
+            if (path.EndsWith("\\") && path.Length > 1) { return path.Substring(0, path.Length - 1) }
+            return path
+        }
+    }
+}

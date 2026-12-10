@@ -1,0 +1,67 @@
+#import "ui"
+// Look
+namespace Dialogs
+{
+    // The colours of the look of Windows 11 (Fluent), taken from the theme of the dialog's root - so they follow light and dark, the accent and spark's look:
+    // surfaces of a little of the text colour over the material (as Fluent's "subtle" fills), a layer for the content, the symbols of the places and files.
+    class Look {
+        // A colour of the renderer with the alpha `alpha` (0..255).
+        public static defined int Alpha(defined int color, defined int alpha) { return UI.Fluent.Alpha(color, alpha) }
+
+        // The colour of the text with alpha: the subtle fills (1 under the pointer, 2 pressed or selected, 3 a little more).
+        public static defined int Subtle(UI.Root root, defined int level) { return UI.Fluent.Subtle(root, level) }
+
+        // The fill of a control (a text field, a button): the input background of the theme a little transparent (light), or a little of the text (dark).
+        public static defined int Control(UI.Root root, bool hover) { return UI.Fluent.Control(root, hover) }
+
+        // The hairline of a control.
+        public static defined int Stroke(UI.Root root) { return UI.Fluent.Stroke(root) }
+
+        // The layer the content lies on: over the material a light veil (WinUI: LayerFillColorDefault), on an opaque window the panel of the theme.
+        public static defined int Layer(UI.Root root) { return UI.Fluent.Layer(root) }
+
+        // Secondary text (column values, hints): the text colour, a little toward the background.
+        public static defined int Secondary(UI.Root root) { return UI.Fluent.Secondary(root) }
+
+        // A symbol of the font "ui icons", or the shape `fallback` without it.
+        public static UI.Geometry Icon(string name) {
+            var g = UI.Icons.Glyph(name)
+            if (g != undefined) { return g }
+            if (name == "Back") { return UI.Icons.Back() }
+            if (name == "Forward") { return UI.Icons.Forward() }
+            if (name == "Up") { return UI.Icons.Up() }
+            if (name == "Home") { return UI.Icons.Home() }
+            if (name == "Close") { return UI.Icons.Close() }
+            if (name == "Check") { return UI.Icons.Check() }
+            if (name.StartsWith("Folder") || name == "Desktop" || name == "Downloads" || name == "Drive" || name == "Removable") { return UI.Icons.Folder() }
+            return UI.Icons.File()
+        }
+
+        // The colour (0xRRGGBB) of a symbol of a place or a kind of file (as Explorer paints them): folders yellow, pictures blue, music red, ...; -1: the text.
+        public static defined int IconColor(string name) {
+            if (name == "Folder" || name == "FolderOpen" || name == "FolderOutline" || name == "Current") { return 0xE8B33A }
+            if (name == "Desktop") { return 0x3A8EE0 }
+            if (name == "Documents" || name == "FileText") { return 0x5B8DD6 }
+            if (name == "Downloads") { return 0x2EA05A }
+            if (name == "Pictures" || name == "FileImage") { return 0x2D9BD8 }
+            if (name == "Music" || name == "FileMusic") { return 0xE0533A }
+            if (name == "Videos" || name == "FileVideo") { return 0x8B5CF0 }
+            if (name == "Home") { return 0xD9822B }
+            if (name == "FileCode") { return 0x3E7FD6 }
+            if (name == "FileArchive") { return 0xC89530 }
+            if (name == "FilePdf") { return 0xD9413B }
+            if (name == "FileTable") { return 0x23955A }
+            if (name == "FileMarkdown") { return 0x6E7781 }
+            if (name == "Fire") { return 0xF2602B }
+            if (name == "Temporary" || name == "Recent") { return 0x7A8699 }
+            return -1
+        }
+
+        // The brush of the symbol `name` in the root.
+        public static Brush IconBrush(UI.Root root, string name) {
+            defined int c = Dialogs.Look.IconColor(name)
+            if (c < 0) { return new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root) & 0xFFFFFF)) }
+            return new SolidBrush(UI.Theme.FromRgb(c))
+        }
+    }
+}

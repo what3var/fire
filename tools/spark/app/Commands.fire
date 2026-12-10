@@ -18,7 +18,7 @@ namespace SparkApp {
         public override undefined NewMesh(any sender) { this.NewDocument(".fmesh") }
 
         public override undefined OpenFile(any sender) {
-            string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show("fire|*.fire;*.fi;*.fxml|Markdown|*.md|*|*.*")
+            string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show(take "fire|*.fire;*.fi;*.fxml|Markdown|*.md|*|*.*")
             if (path != undefined) { this.OpenPath(path) }
         }
 
