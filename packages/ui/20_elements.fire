@@ -6,7 +6,7 @@ namespace UI {
     //   Arrange(root, px, py, pw, ph)   gives it the space (px, py, pw, ph) in the container (with margin); afterwards rx/ry (position in the container) and
     //                           actualWidth/actualHeight (size) are fixed.
     // width/height are the REQUESTED size (-1: by the content or the space), minWidth/maxWidth/minHeight/maxHeight limit it, margin is the distance
-    // to the outside, halign/valign say where the element sits in its space (Stretch: it fills it, unless it has a fixed size - then it sits at the left/top).
+    // to the outside, HorizontalAlign/VerticalAlign (Start, Center, End, Fill) say where the element sits in its space (Fill: it fills it, unless it has a fixed size - then it sits at the start).
     // x/y only apply in a Canvas (and in the Panel, which arranges like a Canvas). ax/ay is the position on the screen at the last drawing
     // (so that hit testing and drawing always mean the same).
     class Element {
@@ -19,8 +19,8 @@ namespace UI {
         public defined int MaxWidth = -1
         public defined int MaxHeight = -1
         public Thickness Margin
-        public UI.HAlign HorizontalAlign = UI.HAlign.Stretch
-        public UI.VAlign VerticalAlign = UI.VAlign.Stretch
+        public UI.HAlign HorizontalAlign = UI.HAlign.Auto
+        public UI.VAlign VerticalAlign = UI.VAlign.Auto
         // Attached properties of the containers: DockPanel (Dock), Grid (GridRow, GridColumn, GridRowSpan, GridColumnSpan)
         public UI.Dock Dock = UI.Dock.Left
         public defined int GridRow = 0
@@ -385,6 +385,10 @@ namespace UI {
         // Arranges the children (their space is w x h). An element without children does nothing.
         public undefined ArrangeCore(Root root, defined int w, defined int h) { }
 
+        // Does the element fill the width (height) of its space? (Fill, and Auto: the default) A fixed Width (Height) wins: then it sits at the start.
+        public bool FillsWidth() { return this.HorizontalAlign == UI.HAlign.Fill || this.HorizontalAlign == UI.HAlign.Auto }
+        public bool FillsHeight() { return this.VerticalAlign == UI.VAlign.Fill || this.VerticalAlign == UI.VAlign.Auto }
+
         // The space in the container is (px, py, pw, ph), margin included.
         public undefined Arrange(Root root, defined int px, defined int py, defined int pw, defined int ph) {
             if (!this.Visible) {
@@ -399,16 +403,16 @@ namespace UI {
             var eh = UI.M.Max(0, ph - this.Margin.top - this.Margin.bottom)
             var w = this.dw - this.Margin.left - this.Margin.right
             var h = this.dh - this.Margin.top - this.Margin.bottom
-            if (this.HorizontalAlign == UI.HAlign.Stretch && this.Width < 0) { w = ew }
-            if (this.VerticalAlign == UI.VAlign.Stretch && this.Height < 0) { h = eh }
+            if (this.FillsWidth() && this.Width < 0) { w = ew }
+            if (this.FillsHeight() && this.Height < 0) { h = eh }
             w = UI.M.Clamp(w, this.MinWidth, this.MaxWidth)
             h = UI.M.Clamp(h, this.MinHeight, this.MaxHeight)
             var ox = 0
             var oy = 0
             if (this.HorizontalAlign == UI.HAlign.Center) { ox = (ew - w) / 2 }
-            else if (this.HorizontalAlign == UI.HAlign.Right) { ox = ew - w }
+            else if (this.HorizontalAlign == UI.HAlign.End) { ox = ew - w }
             if (this.VerticalAlign == UI.VAlign.Center) { oy = (eh - h) / 2 }
-            else if (this.VerticalAlign == UI.VAlign.Bottom) { oy = eh - h }
+            else if (this.VerticalAlign == UI.VAlign.End) { oy = eh - h }
             var nx = px + ml + ox
             var ny = py + mt + oy
             // if the position or size has changed (or it is the first time), everything must be repainted: what lies next to it may have moved along
@@ -623,7 +627,7 @@ namespace UI {
             for (var i = 0; i < this.children.Count; i = i + 1) { this.children[i].Poll(root) }
         }
 
-        // Canvas arrangement: every child wants to be as big as it is; the size of the panel is that of the children, as far as it has no fixed one.
+        // Canvas arrangement: every child wants to be as big as it is (unless it says Fill, Center or End: see ArrangeCore); the size of the panel is that of the children, as far as it has no fixed one.
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             var h = 0
@@ -641,7 +645,24 @@ namespace UI {
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             for (var i = 0; i < this.children.Count; i = i + 1) {
                 Element child = this.children[i]
-                child.Arrange(root, child.Left, child.Top, child.dw, child.dh)
+                // Auto and Start: at Left/Top with the size it asks for. Fill: from Left/Top to the edge. Center and End: in the whole panel.
+                var px = child.Left
+                var py = child.Top
+                var pw = child.dw
+                var ph = child.dh
+                var ha = child.HorizontalAlign
+                var va = child.VerticalAlign
+                if (ha == UI.HAlign.Fill) { pw = UI.M.Max(child.dw, w - child.Left) }
+                else if (ha == UI.HAlign.Center || ha == UI.HAlign.End) {
+                    px = 0
+                    pw = UI.M.Max(child.dw, w)
+                }
+                if (va == UI.VAlign.Fill) { ph = UI.M.Max(child.dh, h - child.Top) }
+                else if (va == UI.VAlign.Center || va == UI.VAlign.End) {
+                    py = 0
+                    ph = UI.M.Max(child.dh, h)
+                }
+                child.Arrange(root, px, py, pw, ph)
             }
         }
 
@@ -711,7 +732,7 @@ namespace UI {
     }
 
     // Arranges the children one after the other (below one another or, with horizontal, side by side): each gets its
-    // desired size in the running direction, the whole space across it (halign/valign act there). `spacing` is the distance between the children, `padding` the
+    // desired size in the running direction, the whole space across it (HorizontalAlign/VerticalAlign act there; a child with Fill in the running direction takes its share of the space the others leave, see docs/ui/containers.md). `spacing` is the distance between the children, `padding` the
     // inner margin.
     class StackPanel : Panel {
         public override string StyleKey() { return "StackPanel" }
@@ -759,20 +780,123 @@ namespace UI {
             }
         }
 
+        // Fill in the running direction (HorizontalAlign of a horizontal stack, VerticalAlign of a vertical one): the child takes a share of the space the
+        // others leave. Not with a fixed Width (Height), and not with Auto (the default).
+        bool Flexible(Element child) {
+            if (this.Horizontal) { return child.HorizontalAlign == UI.HAlign.Fill && child.Width < 0 }
+            return child.VerticalAlign == UI.VAlign.Fill && child.Height < 0
+        }
+
+        // The largest slot (with margin) the child may have in the running direction; -1: no limit.
+        defined int MaxSlot(Element child) {
+            if (this.Horizontal) {
+                if (child.MaxWidth < 0) { return -1 }
+                return child.MaxWidth + child.Margin.left + child.Margin.right
+            }
+            if (child.MaxHeight < 0) { return -1 }
+            return child.MaxHeight + child.Margin.top + child.Margin.bottom
+        }
+
+        // 1: at the start (Start, Fill, Auto), 2: Center, 3: End - in the running direction.
+        defined int AlongKind(Element child) {
+            var a = child.VerticalAlign!int
+            if (this.Horizontal) { a = child.HorizontalAlign!int }
+            if (a == 3) { return 3 }
+            if (a == 2) { return 2 }
+            return 1
+        }
+
+        // Shares `free` pixels equally among the children with Fill (added to their size in `size`), none beyond its MaxWidth/MaxHeight (the others take
+        // what it leaves). Returns what could not be given away.
+        defined int Distribute(defined int size[], defined int free) {
+            defined int state[] = new int[this.children.Count]
+            var left = free
+            var open = 0
+            for (var i = 0; i < this.children.Count; i = i + 1) {
+                Element child = this.children[i]
+                if (child.Visible && this.Flexible(child)) { open = open + 1 } else { state[i] = 1 }
+            }
+            while (open > 0 && left > 0) {
+                var share = left / open
+                var rest = left - share * open
+                var capped = false
+                var index = 0
+                for (var i = 0; i < this.children.Count; i = i + 1) {
+                    if (state[i] != 0) { continue }
+                    var add = share
+                    if (index < rest) { add = add + 1 }
+                    index = index + 1
+                    var max = this.MaxSlot(this.children[i])
+                    if (max >= 0 && size[i] + add > max) {
+                        // it takes what it can; the others share the rest in the next round
+                        var given = UI.M.Max(0, max - size[i])
+                        size[i] = size[i] + given
+                        left = left - given
+                        state[i] = 1
+                        open = open - 1
+                        capped = true
+                        break
+                    }
+                }
+                if (capped) { continue }
+                index = 0
+                for (var i = 0; i < this.children.Count; i = i + 1) {
+                    if (state[i] != 0) { continue }
+                    var add = share
+                    if (index < rest) { add = add + 1 }
+                    index = index + 1
+                    size[i] = size[i] + add
+                    left = left - add
+                }
+                open = 0
+            }
+            return left
+        }
+
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
-            var pos = this.Padding
-            var iw = w - this.Padding * 2
+            var inner = w - this.Padding * 2
+            var iw = inner
             var ih = h - this.Padding * 2
+            if (!this.Horizontal) { inner = ih }
+            // the size of every child in the running direction: what it asks for ...
+            defined int size[] = new int[this.children.Count]
+            var total = 0
+            var count = 0
+            var flex = 0
             for (var i = 0; i < this.children.Count; i = i + 1) {
                 Element child = this.children[i]
                 if (!child.Visible) { continue }
-                if (this.Horizontal) {
-                    child.Arrange(root, pos, this.Padding, child.dw, ih)
-                    pos = pos + child.dw + this.Spacing
-                } else {
-                    child.Arrange(root, this.Padding, pos, iw, child.dh)
-                    pos = pos + child.dh + this.Spacing
+                if (this.Horizontal) { size[i] = child.dw } else { size[i] = child.dh }
+                total = total + size[i]
+                count = count + 1
+                if (this.Flexible(child)) { flex = flex + 1 }
+            }
+            if (count > 1) { total = total + this.Spacing * (count - 1) }
+            // ... plus a share of the free space for those with Fill; what is still left goes before the children with Center and End
+            var free = UI.M.Max(0, inner - total)
+            if (flex > 0 && free > 0) { free = this.Distribute(size, free) }
+            var pos = this.Padding
+            var kind = 0
+            for (var i = 0; i < this.children.Count; i = i + 1) {
+                Element child = this.children[i]
+                if (!child.Visible) { continue }
+                var k = this.AlongKind(child)
+                if (k != kind) {
+                    if (k == 3) {
+                        pos = pos + free
+                        free = 0
+                    } else if (k == 2) {
+                        pos = pos + free / 2
+                        free = free - free / 2
+                    }
                 }
+                kind = k
+                if (this.Horizontal) {
+                    child.Arrange(root, pos, this.Padding, size[i], ih)
+                } else {
+                    child.Arrange(root, this.Padding, pos, iw, size[i])
+                }
+                pos = pos + size[i] + this.Spacing
             }
         }
     }

@@ -355,7 +355,7 @@ class Shape {
     [Browsable false]
     int Secret = 7
     public int Color = 0x336699
-    public UI.HAlign Align = UI.HAlign.Left
+    public UI.HAlign Align = UI.HAlign.Start
 }
 
 class PropertyBag {

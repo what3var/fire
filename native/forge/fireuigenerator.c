@@ -310,8 +310,10 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
             return NULL;
         }
         case PK_Enum:
-            for (i = 0; property->choices && property->choices[i]; i++)
-                if (fmIEq(property->choices[i], trimmed)) return fcFmt(c, "%s.%s", property->enumType, property->choices[i]);
+            {
+                const char* member = fmEnumChoice(property, trimmed);
+                if (member) return fcFmt(c, "%s.%s", property->enumType, member);
+            }
             fmError(g, line, fcFmt(c, "'%s' needs one of %s, not '%s'.", property->name, fmJoinChoices(c, property->choices), text));
             return NULL;
         case PK_Image:

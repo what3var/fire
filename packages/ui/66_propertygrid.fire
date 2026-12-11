@@ -341,7 +341,7 @@ namespace UI {
             }
             // (the editor fills the value column; one with a height of its own sits in the middle)
             var eh = h - 2
-            if (e.Height >= 0 || e.VerticalAlign != UI.VAlign.Stretch) { eh = UI.M.Min(h - 2, e.dh) }
+            if (e.Height >= 0 || !e.FillsHeight()) { eh = UI.M.Min(h - 2, e.dh) }
             e.Arrange(root, nw + 1, 1 + (h - 2 - eh) / 2, UI.M.Max(0, w - nw - 2), eh)
         }
 

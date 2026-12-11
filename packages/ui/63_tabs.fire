@@ -110,8 +110,8 @@ namespace UI {
                     // (the page fills the control: no fixed size, stretched - as the content of a tool window)
                     tab.Content.Width = -1
                     tab.Content.Height = -1
-                    tab.Content.HorizontalAlign = UI.HAlign.Stretch
-                    tab.Content.VerticalAlign = UI.VAlign.Stretch
+                    tab.Content.HorizontalAlign = UI.HAlign.Fill
+                    tab.Content.VerticalAlign = UI.VAlign.Fill
                 }
             }
             if (at < 0 || at > this.tabs.Count) { at = this.tabs.Count }

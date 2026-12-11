@@ -687,8 +687,8 @@ namespace UI.Docking {
                 var off = this.Pad
                 var size = room2
                 if (!this.stretchItems && !(c is of UI.Docking.ToolStripSeparator)) {
-                    if (this.Horizontal && c.VerticalAlign == UI.VAlign.Stretch) { size = UI.M.Min(room2, c.dh) }
-                    if (!this.Horizontal && c.HorizontalAlign == UI.HAlign.Stretch) { size = UI.M.Min(room2, c.dw) }
+                    if (this.Horizontal && c.FillsHeight()) { size = UI.M.Min(room2, c.dh) }
+                    if (!this.Horizontal && c.FillsWidth()) { size = UI.M.Min(room2, c.dw) }
                     off = this.Pad + (room2 - size) / 2
                 }
                 if (this.Horizontal) { c.Arrange(root, pos, off, len, size) }

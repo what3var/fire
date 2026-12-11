@@ -833,7 +833,7 @@ Markups (`src/fire.UI.Markup/MarkupSchema.cs`, `Common`) noch nicht - sie gehen 
 Dazu jeweils: Properties-Fenster und Completion in spark, die Entwurfsansicht (ToolTip/Cursor zeigen dort nichts), Tests im Generator.
 
 Ebenfalls hier, weil es vor allem Markup-Fenster trifft: **der oberste Container füllt das Fenster nicht.** `Root.content` ist ein `Panel` mit
-Canvas-Anordnung - ein Kind bekommt nur seine Wunschgröße, `HorizontalAlign`/`VerticalAlign = Stretch` wirken dort nicht. Ein `<DockPanel>` oder
+Canvas-Anordnung - ein Kind bekommt nur seine Wunschgröße, nur ein ausdrückliches `HorizontalAlign`/`VerticalAlign = Fill` (früher `Stretch`) füllt dort das Fenster, der Standard nicht. Ein `<DockPanel>` oder
 `<Grid>` direkt im `<Window>` braucht deshalb `Width`/`Height` (gleich der Fenstergröße) und wächst beim Vergrößern des Fensters nicht mit; nur der
 `DockManager` von `ui.docking` rechnet selbst mit `root.width`/`root.height`. Vorschlag: `Root.content` ordnet Kinder ohne feste Größe (und ohne
 `Left`/`Top`) wie ein Grid mit einer Zelle an - gestreckt auf die Fenstergröße, mit `Margin` und Ausrichtung; Kinder mit Position bleiben wie heute.

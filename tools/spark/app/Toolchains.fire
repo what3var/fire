@@ -615,7 +615,7 @@ namespace SparkApp {
             var line = new UI.Border(0, 0, -1, 1)
             line.Thickness = 0
             line.Background = new SolidBrush(UI.Theme.FromRgb(this.Tone("line")))
-            line.VerticalAlign = UI.VAlign.Top
+            line.VerticalAlign = UI.VAlign.Start
             if (at > 1) { this.table.AddAt(line, at, 0, 1, 4) }
             var cell = new UI.DockPanel(0, 0, -1, -1)
             cell.Margin = new UI.Thickness(0, 7, 8, 7)
@@ -623,7 +623,7 @@ namespace SparkApp {
             var mark = new UI.Button("", 0, 0, 26, 26)
             SparkDialog.Paint(mark, -1, -1)
             mark.Dock = UI.Dock.Left
-            mark.VerticalAlign = UI.VAlign.Top
+            mark.VerticalAlign = UI.VAlign.Start
             mark.Margin = new UI.Thickness(0, 0, 8, 0)
             mark.IconSize = 18
             cell.Add(mark)
@@ -682,7 +682,7 @@ namespace SparkApp {
             if (r != undefined) {
                 var b = new UI.Button("", 0, 0, 92, 26)
                 b.VerticalAlign = UI.VAlign.Center
-                b.HorizontalAlign = UI.HAlign.Right
+                b.HorizontalAlign = UI.HAlign.End
                 string kk = r.Kind
                 if (r.Installed) {
                     b.Text = I18n.Text("spark", "toolchains.test")

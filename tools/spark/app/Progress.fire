@@ -28,7 +28,7 @@ namespace SparkApp {
             this.hide = new UI.Button(I18n.Text("spark", "progress.hide"), 0, 0, -1, 26)
             this.hide.MinWidth = 80
             this.hide.Dock = UI.Dock.Bottom
-            this.hide.HorizontalAlign = UI.HAlign.Right
+            this.hide.HorizontalAlign = UI.HAlign.End
             this.hide.Margin = new UI.Thickness(0, 8, 0, 0)
             this.hide.OnClick = func () on this => { this.bench.ProgressHide() }
             body.Add(this.hide)

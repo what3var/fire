@@ -1,0 +1,585 @@
+// HorizontalAlign / VerticalAlign (Start, Center, End, Fill; the earlier names Left, Right, Top, Bottom, Stretch are the same values) in every container
+// that arranges children, and in the markup (MarkupAlign.fxml). The boxes are canvases: with a Width/Height they are that big, without they ask for nothing.
+#import "testing"
+#include "MarkupAlign.fxml"
+
+class AlignWindow : MarkupAlignBase {
+    construct() : base() { }
+}
+
+class LayoutAlignTests {
+    // a box of a fixed size
+    static UI.Canvas Box(defined int w, defined int h) {
+        var b = new UI.Canvas(0, 0, w, h)
+        return b
+    }
+
+    // a box without a size: it asks for nothing, so what it gets is what is left over
+    static UI.Canvas Flex() { return new UI.Canvas() }
+
+    // Puts the container into the root (once) and lays it out again.
+    static undefined Lay(UI.Root root, UI.Element container) {
+        if (container.parent == undefined) { root.Add(container) }
+        container.Invalidate()
+        root.Draw()
+    }
+
+    [Test]
+    undefined NamesAreAliases() {
+        Testing.Assert.AreEqual(UI.HAlign.Fill, UI.HAlign.Stretch)
+        Testing.Assert.AreEqual(UI.HAlign.Start, UI.HAlign.Left)
+        Testing.Assert.AreEqual(UI.HAlign.End, UI.HAlign.Right)
+        Testing.Assert.AreEqual(UI.VAlign.Fill, UI.VAlign.Stretch)
+        Testing.Assert.AreEqual(UI.VAlign.Start, UI.VAlign.Top)
+        Testing.Assert.AreEqual(UI.VAlign.End, UI.VAlign.Bottom)
+        Testing.Assert.AreEqual("Start", UI.HAlign.Name(UI.HAlign.Left))
+        Testing.Assert.AreEqual("End", UI.VAlign.Name(UI.VAlign.Bottom))
+        Testing.Assert.AreEqual(UI.HAlign.Fill, UI.HAlign.Parse("Fill"))
+        // the default: the same as Fill, except in the running direction of a stack
+        var e = LayoutAlignTests.Box(10, 10)
+        Testing.Assert.AreEqual(UI.HAlign.Auto, e.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Auto, e.VerticalAlign)
+        Testing.Assert.IsTrue(e.FillsWidth())
+        Testing.Assert.IsTrue(e.FillsHeight())
+        e.HorizontalAlign = UI.HAlign.End
+        Testing.Assert.IsFalse(e.FillsWidth())
+    }
+
+    // ---- Element: the space it gets, in a Border (one child)
+
+    [Test]
+    undefined InABorder() {
+        var root = Shots.Root(300, 300)
+        var border = new UI.Border()
+        border.Thickness = 0
+        border.Width = 100
+        border.Height = 60
+        var box = LayoutAlignTests.Box(20, 10)
+        border.SetChild(box)
+        var cases = [UI.HAlign.Start, UI.HAlign.Center, UI.HAlign.End, UI.HAlign.Fill, UI.HAlign.Auto]
+        var wantX = [0, 40, 80, 0, 0]
+        var rows = [UI.VAlign.Start, UI.VAlign.Center, UI.VAlign.End, UI.VAlign.Fill, UI.VAlign.Auto]
+        var wantY = [0, 25, 50, 0, 0]
+        for (var i = 0; i < 5; i = i + 1) {
+            box.HorizontalAlign = cases[i]
+            box.VerticalAlign = rows[i]
+            LayoutAlignTests.Lay(root, border)
+            Testing.Assert.AreEqual(wantX[i], box.rx, "x " + i)
+            Testing.Assert.AreEqual(wantY[i], box.ry, "y " + i)
+            Testing.Assert.AreEqual(20, box.actualWidth, "w " + i)
+            Testing.Assert.AreEqual(10, box.actualHeight, "h " + i)
+        }
+        // an element without a fixed size and Fill takes all
+        var flex = LayoutAlignTests.Flex()
+        var other = new UI.Border()
+        other.Thickness = 0
+        other.Width = 100
+        other.Height = 60
+        other.SetChild(flex)
+        flex.HorizontalAlign = UI.HAlign.Fill
+        LayoutAlignTests.Lay(root, other)
+        Testing.Assert.AreEqual(100, flex.actualWidth)
+        Testing.Assert.AreEqual(60, flex.actualHeight)
+        flex.HorizontalAlign = UI.HAlign.Center
+        LayoutAlignTests.Lay(root, other)
+        Testing.Assert.AreEqual(0, flex.actualWidth)
+        Testing.Assert.AreEqual(50, flex.rx)
+    }
+
+    // ---- StackPanel: across the running direction
+
+    [Test]
+    undefined StackAcross() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 100, 200)
+        var start = LayoutAlignTests.Box(20, 10)
+        var center = LayoutAlignTests.Box(20, 10)
+        var end = LayoutAlignTests.Box(20, 10)
+        var fill = LayoutAlignTests.Flex()
+        fill.Height = 10
+        var fixedFill = LayoutAlignTests.Box(20, 10)
+        start.HorizontalAlign = UI.HAlign.Start
+        center.HorizontalAlign = UI.HAlign.Center
+        end.HorizontalAlign = UI.HAlign.End
+        fill.HorizontalAlign = UI.HAlign.Fill
+        fixedFill.HorizontalAlign = UI.HAlign.Fill
+        stack.Add(start)
+        stack.Add(center)
+        stack.Add(end)
+        stack.Add(fill)
+        stack.Add(fixedFill)
+        LayoutAlignTests.Lay(root, stack)
+        Testing.Assert.AreEqual(0, start.rx)
+        Testing.Assert.AreEqual(40, center.rx)
+        Testing.Assert.AreEqual(80, end.rx)
+        Testing.Assert.AreEqual(0, fill.rx)
+        Testing.Assert.AreEqual(100, fill.actualWidth)
+        // (a fixed width wins: at the start)
+        Testing.Assert.AreEqual(0, fixedFill.rx)
+        Testing.Assert.AreEqual(20, fixedFill.actualWidth)
+        // the running direction is not touched by Start, Center and End of the other axis: below one another
+        Testing.Assert.AreEqual(10, center.ry)
+        Testing.Assert.AreEqual(30, fill.ry)
+    }
+
+    [Test]
+    undefined HorizontalStackAcross() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 200, 100, true)
+        var a = LayoutAlignTests.Box(20, 10)
+        var b = LayoutAlignTests.Box(20, 10)
+        var c = LayoutAlignTests.Box(20, 10)
+        var d = LayoutAlignTests.Flex()
+        d.Width = 20
+        a.VerticalAlign = UI.VAlign.Start
+        b.VerticalAlign = UI.VAlign.Center
+        c.VerticalAlign = UI.VAlign.End
+        d.VerticalAlign = UI.VAlign.Fill
+        stack.Add(a)
+        stack.Add(b)
+        stack.Add(c)
+        stack.Add(d)
+        LayoutAlignTests.Lay(root, stack)
+        Testing.Assert.AreEqual(0, a.ry)
+        Testing.Assert.AreEqual(45, b.ry)
+        Testing.Assert.AreEqual(90, c.ry)
+        Testing.Assert.AreEqual(0, d.ry)
+        Testing.Assert.AreEqual(100, d.actualHeight)
+        Testing.Assert.AreEqual(60, d.rx)
+    }
+
+    // ---- StackPanel: Fill in the running direction
+
+    [Test]
+    undefined StackFillTakesTheRest() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 200, 30, true)
+        var left = LayoutAlignTests.Box(40, 10)
+        var rest = LayoutAlignTests.Flex()
+        var right = LayoutAlignTests.Box(20, 10)
+        rest.HorizontalAlign = UI.HAlign.Fill
+        stack.Add(left)
+        stack.Add(rest)
+        stack.Add(right)
+        LayoutAlignTests.Lay(root, stack)
+        Testing.Assert.AreEqual(40, rest.rx)
+        Testing.Assert.AreEqual(140, rest.actualWidth)
+        Testing.Assert.AreEqual(180, right.rx)
+        Testing.Assert.AreEqual(30, rest.actualHeight)
+        // the same with the old name, and with spacing and padding: 200 - 2 * 5 padding - 2 * 4 spacing - 60 = 122
+        var spaced = new UI.StackPanel(0, 0, 200, 30, true, 4, 5)
+        var l2 = LayoutAlignTests.Box(40, 10)
+        var r2 = LayoutAlignTests.Flex()
+        var e2 = LayoutAlignTests.Box(20, 10)
+        r2.HorizontalAlign = UI.HAlign.Stretch
+        spaced.Add(l2)
+        spaced.Add(r2)
+        spaced.Add(e2)
+        LayoutAlignTests.Lay(root, spaced)
+        Testing.Assert.AreEqual(122, r2.actualWidth)
+        Testing.Assert.AreEqual(5 + 40 + 4, r2.rx)
+        Testing.Assert.AreEqual(5 + 40 + 4 + 122 + 4, e2.rx)
+        Testing.Assert.AreEqual(195, e2.rx + e2.actualWidth)
+    }
+
+    [Test]
+    undefined VerticalStackFill() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 80, 100)
+        var top = LayoutAlignTests.Box(20, 10)
+        var rest = LayoutAlignTests.Flex()
+        var bottom = LayoutAlignTests.Box(20, 30)
+        rest.VerticalAlign = UI.VAlign.Fill
+        stack.Add(top)
+        stack.Add(rest)
+        stack.Add(bottom)
+        LayoutAlignTests.Lay(root, stack)
+        Testing.Assert.AreEqual(10, rest.ry)
+        Testing.Assert.AreEqual(60, rest.actualHeight)
+        Testing.Assert.AreEqual(70, bottom.ry)
+        Testing.Assert.AreEqual(80, rest.actualWidth)
+    }
+
+    [Test]
+    undefined SeveralFillShareEqually() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 201, 30, true)
+        var a = LayoutAlignTests.Flex()
+        var b = LayoutAlignTests.Flex()
+        var c = LayoutAlignTests.Box(30, 10)
+        a.HorizontalAlign = UI.HAlign.Fill
+        b.HorizontalAlign = UI.HAlign.Fill
+        stack.Add(a)
+        stack.Add(c)
+        stack.Add(b)
+        LayoutAlignTests.Lay(root, stack)
+        // 171 left: 86 and 85 (the first one gets the odd pixel)
+        Testing.Assert.AreEqual(86, a.actualWidth)
+        Testing.Assert.AreEqual(85, b.actualWidth)
+        Testing.Assert.AreEqual(86, c.rx)
+        Testing.Assert.AreEqual(116, b.rx)
+        Testing.Assert.AreEqual(201, b.rx + b.actualWidth)
+    }
+
+    [Test]
+    undefined FillKeepsMinAndMax() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 200, 30, true)
+        var capped = LayoutAlignTests.Flex()
+        var open = LayoutAlignTests.Flex()
+        capped.MaxWidth = 50
+        capped.HorizontalAlign = UI.HAlign.Fill
+        open.HorizontalAlign = UI.HAlign.Fill
+        stack.Add(capped)
+        stack.Add(open)
+        LayoutAlignTests.Lay(root, stack)
+        // the capped one takes 50, the other the rest
+        Testing.Assert.AreEqual(50, capped.actualWidth)
+        Testing.Assert.AreEqual(150, open.actualWidth)
+        Testing.Assert.AreEqual(50, open.rx)
+        // a minimum asks for space beforehand, the free space is shared on top of it: 200 - 80 = 120, 60 each
+        var minStack = new UI.StackPanel(0, 0, 200, 30, true)
+        var wide = LayoutAlignTests.Flex()
+        var normal = LayoutAlignTests.Flex()
+        wide.MinWidth = 80
+        wide.HorizontalAlign = UI.HAlign.Fill
+        normal.HorizontalAlign = UI.HAlign.Fill
+        minStack.Add(wide)
+        minStack.Add(normal)
+        LayoutAlignTests.Lay(root, minStack)
+        Testing.Assert.AreEqual(140, wide.actualWidth)
+        Testing.Assert.AreEqual(60, normal.actualWidth)
+        // too little room: nothing shrinks below what it asks for
+        var tight = new UI.StackPanel(0, 0, 50, 30, true)
+        var big = LayoutAlignTests.Box(40, 10)
+        var small = LayoutAlignTests.Flex()
+        small.MinWidth = 30
+        small.HorizontalAlign = UI.HAlign.Fill
+        tight.Add(big)
+        tight.Add(small)
+        LayoutAlignTests.Lay(root, tight)
+        Testing.Assert.AreEqual(30, small.actualWidth)
+        Testing.Assert.AreEqual(40, small.rx)
+    }
+
+    [Test]
+    undefined FillWithFixedSizeOrDefaultStaysNatural() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 200, 30, true)
+        var fixedFill = LayoutAlignTests.Box(40, 10)
+        var plain = LayoutAlignTests.Flex()
+        var after = LayoutAlignTests.Box(20, 10)
+        fixedFill.HorizontalAlign = UI.HAlign.Fill
+        stack.Add(fixedFill)
+        stack.Add(plain)
+        stack.Add(after)
+        LayoutAlignTests.Lay(root, stack)
+        // a fixed width wins over Fill, and the default (Auto) keeps the size it asks for: the stack is as before
+        Testing.Assert.AreEqual(40, fixedFill.actualWidth)
+        Testing.Assert.AreEqual(0, plain.actualWidth)
+        Testing.Assert.AreEqual(40, after.rx)
+    }
+
+    [Test]
+    undefined StackWithoutFillPlacesInTheRest() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 200, 30, true)
+        var a = LayoutAlignTests.Box(40, 10)
+        var b = LayoutAlignTests.Box(40, 10)
+        var c = LayoutAlignTests.Box(40, 10)
+        a.HorizontalAlign = UI.HAlign.Start
+        b.HorizontalAlign = UI.HAlign.Center
+        c.HorizontalAlign = UI.HAlign.End
+        stack.Add(a)
+        stack.Add(b)
+        stack.Add(c)
+        LayoutAlignTests.Lay(root, stack)
+        // 80 free: half before the centred one, the rest before the one at the end
+        Testing.Assert.AreEqual(0, a.rx)
+        Testing.Assert.AreEqual(80, b.rx)
+        Testing.Assert.AreEqual(160, c.rx)
+        // one at the end, one at the start (in the order of the children)
+        var two = new UI.StackPanel(0, 0, 100, 100)
+        var up = LayoutAlignTests.Box(20, 10)
+        var down = LayoutAlignTests.Box(20, 10)
+        up.VerticalAlign = UI.VAlign.Start
+        down.VerticalAlign = UI.VAlign.End
+        two.Add(up)
+        two.Add(down)
+        LayoutAlignTests.Lay(root, two)
+        Testing.Assert.AreEqual(0, up.ry)
+        Testing.Assert.AreEqual(90, down.ry)
+        // only End: it sits at the end
+        var one = new UI.StackPanel(0, 0, 100, 100)
+        var last = LayoutAlignTests.Box(20, 10)
+        last.VerticalAlign = UI.VAlign.End
+        one.Add(last)
+        LayoutAlignTests.Lay(root, one)
+        Testing.Assert.AreEqual(90, last.ry)
+        // and with Fill, which takes all the free space, Center and End have nothing to move
+        var full = new UI.StackPanel(0, 0, 100, 100)
+        var f = LayoutAlignTests.Flex()
+        var e = LayoutAlignTests.Box(20, 10)
+        f.VerticalAlign = UI.VAlign.Fill
+        e.VerticalAlign = UI.VAlign.End
+        full.Add(f)
+        full.Add(e)
+        LayoutAlignTests.Lay(root, full)
+        Testing.Assert.AreEqual(90, f.actualHeight)
+        Testing.Assert.AreEqual(90, e.ry)
+    }
+
+    [Test]
+    undefined InvisibleChildrenTakeNoShare() {
+        var root = Shots.Root(300, 300)
+        var stack = new UI.StackPanel(0, 0, 100, 30, true)
+        var gone = LayoutAlignTests.Flex()
+        var rest = LayoutAlignTests.Flex()
+        gone.HorizontalAlign = UI.HAlign.Fill
+        gone.Visible = false
+        rest.HorizontalAlign = UI.HAlign.Fill
+        stack.Add(gone)
+        stack.Add(rest)
+        LayoutAlignTests.Lay(root, stack)
+        Testing.Assert.AreEqual(100, rest.actualWidth)
+    }
+
+    // ---- Panel and Canvas
+
+    [Test]
+    undefined PanelAndCanvas() {
+        var root = Shots.Root(300, 300)
+        var kinds = [new UI.Panel(0, 0, 200, 100), new UI.Canvas(0, 0, 200, 100)]
+        for (var k = 0; k < 2; k = k + 1) {
+            UI.Panel panel = kinds[k]
+            var auto = LayoutAlignTests.Box(20, 10)
+            var start = LayoutAlignTests.Box(20, 10)
+            var center = LayoutAlignTests.Box(20, 10)
+            var end = LayoutAlignTests.Box(20, 10)
+            var fill = LayoutAlignTests.Flex()
+            auto.Left = 30
+            auto.Top = 5
+            start.Left = 30
+            start.Top = 5
+            start.HorizontalAlign = UI.HAlign.Start
+            start.VerticalAlign = UI.VAlign.Start
+            center.HorizontalAlign = UI.HAlign.Center
+            center.VerticalAlign = UI.VAlign.Center
+            end.HorizontalAlign = UI.HAlign.End
+            end.VerticalAlign = UI.VAlign.End
+            fill.Left = 10
+            fill.Top = 20
+            fill.HorizontalAlign = UI.HAlign.Fill
+            fill.VerticalAlign = UI.VAlign.Fill
+            panel.Add(auto)
+            panel.Add(start)
+            panel.Add(center)
+            panel.Add(end)
+            panel.Add(fill)
+            LayoutAlignTests.Lay(root, panel)
+            // Auto and Start: at Left/Top, as big as it asks for (as it always was)
+            Testing.Assert.AreEqual(30, auto.rx)
+            Testing.Assert.AreEqual(5, auto.ry)
+            Testing.Assert.AreEqual(20, auto.actualWidth)
+            Testing.Assert.AreEqual(30, start.rx)
+            Testing.Assert.AreEqual(5, start.ry)
+            // Center and End: in the whole panel
+            Testing.Assert.AreEqual(90, center.rx)
+            Testing.Assert.AreEqual(45, center.ry)
+            Testing.Assert.AreEqual(180, end.rx)
+            Testing.Assert.AreEqual(90, end.ry)
+            // Fill: from Left/Top to the edge
+            Testing.Assert.AreEqual(10, fill.rx)
+            Testing.Assert.AreEqual(190, fill.actualWidth)
+            Testing.Assert.AreEqual(20, fill.ry)
+            Testing.Assert.AreEqual(80, fill.actualHeight)
+        }
+    }
+
+    // the top element of a window sits in the root's panel: Fill takes the window
+    [Test]
+    undefined TopElementOfTheRoot() {
+        var root = Shots.Root(300, 200)
+        var fill = LayoutAlignTests.Flex()
+        fill.HorizontalAlign = UI.HAlign.Fill
+        fill.VerticalAlign = UI.VAlign.Fill
+        var plain = LayoutAlignTests.Flex()
+        plain.Width = 50
+        plain.Height = 20
+        root.Add(fill)
+        root.Add(plain)
+        root.Draw()
+        Testing.Assert.AreEqual(300, fill.actualWidth)
+        Testing.Assert.AreEqual(200, fill.actualHeight)
+        Testing.Assert.AreEqual(50, plain.actualWidth)
+    }
+
+    // ---- DockPanel
+
+    [Test]
+    undefined DockPanelPlacesDockedAndLast() {
+        var root = Shots.Root(300, 300)
+        var dock = new UI.DockPanel(0, 0, 200, 100)
+        var top = LayoutAlignTests.Box(30, 20)
+        var left = LayoutAlignTests.Box(40, 10)
+        var last = LayoutAlignTests.Box(20, 10)
+        dock.AddDocked(top, UI.Dock.Top)
+        dock.AddDocked(left, UI.Dock.Left)
+        dock.Add(last)
+        // top: the whole width is its space across
+        top.HorizontalAlign = UI.HAlign.End
+        // left: the height that is left is its space across
+        left.VerticalAlign = UI.VAlign.End
+        // the last child: all that is left
+        last.HorizontalAlign = UI.HAlign.Center
+        last.VerticalAlign = UI.VAlign.Center
+        LayoutAlignTests.Lay(root, dock)
+        Testing.Assert.AreEqual(170, top.rx)
+        Testing.Assert.AreEqual(0, top.ry)
+        Testing.Assert.AreEqual(0, left.rx)
+        Testing.Assert.AreEqual(90, left.ry)
+        // 160 x 80 left (from 40, 20): 20 x 10 in the middle
+        Testing.Assert.AreEqual(40 + 70, last.rx)
+        Testing.Assert.AreEqual(20 + 35, last.ry)
+        Testing.Assert.AreEqual(20, last.actualWidth)
+        // Start and Fill in the dock direction change nothing: a docked child asks for its size there
+        top.HorizontalAlign = UI.HAlign.Fill
+        top.Width = -1
+        left.HorizontalAlign = UI.HAlign.Fill
+        left.VerticalAlign = UI.VAlign.Fill
+        left.Height = -1
+        last.Width = -1
+        last.Height = -1
+        last.HorizontalAlign = UI.HAlign.Fill
+        last.VerticalAlign = UI.VAlign.Fill
+        LayoutAlignTests.Lay(root, dock)
+        Testing.Assert.AreEqual(200, top.actualWidth)
+        Testing.Assert.AreEqual(40, left.actualWidth)
+        Testing.Assert.AreEqual(80, left.actualHeight)
+        Testing.Assert.AreEqual(160, last.actualWidth)
+        Testing.Assert.AreEqual(80, last.actualHeight)
+    }
+
+    // ---- Grid
+
+    [Test]
+    undefined GridCells() {
+        var root = Shots.Root(300, 300)
+        var grid = new UI.Grid(0, 0, 200, 100)
+        grid.SetColumns("100, 100")
+        grid.SetRows("60, 40")
+        var hs = [UI.HAlign.Start, UI.HAlign.Center, UI.HAlign.End, UI.HAlign.Fill]
+        var vs = [UI.VAlign.End, UI.VAlign.Center, UI.VAlign.Start, UI.VAlign.Fill]
+        var boxes = new List<UI.Canvas>()
+        for (var i = 0; i < 4; i = i + 1) {
+            var b = LayoutAlignTests.Box(20, 10)
+            if (i == 3) { b.Width = -1 }
+            if (i == 3) { b.Height = -1 }
+            b.GridColumn = i % 2
+            b.GridRow = i / 2
+            b.HorizontalAlign = hs[i]
+            b.VerticalAlign = vs[i]
+            grid.Add(b)
+            boxes.Add(b)
+        }
+        LayoutAlignTests.Lay(root, grid)
+        // cell (0, 0): 100 x 60, Start / End
+        Testing.Assert.AreEqual(0, boxes[0].rx)
+        Testing.Assert.AreEqual(50, boxes[0].ry)
+        // cell (1, 0): at x 100, Center / Center
+        Testing.Assert.AreEqual(140, boxes[1].rx)
+        Testing.Assert.AreEqual(25, boxes[1].ry)
+        // cell (0, 1): at y 60, End / Start
+        Testing.Assert.AreEqual(80, boxes[2].rx)
+        Testing.Assert.AreEqual(60, boxes[2].ry)
+        // cell (1, 1): Fill / Fill
+        Testing.Assert.AreEqual(100, boxes[3].rx)
+        Testing.Assert.AreEqual(60, boxes[3].ry)
+        Testing.Assert.AreEqual(100, boxes[3].actualWidth)
+        Testing.Assert.AreEqual(40, boxes[3].actualHeight)
+    }
+
+    // ---- WrapPanel: across the row
+
+    [Test]
+    undefined WrapRows() {
+        var root = Shots.Root(300, 300)
+        var wrap = new UI.WrapPanel(0, 0, 200, 100)
+        var small = LayoutAlignTests.Box(20, 10)
+        var tall = LayoutAlignTests.Box(20, 30)
+        var mid = LayoutAlignTests.Box(20, 10)
+        var low = LayoutAlignTests.Box(20, 10)
+        small.VerticalAlign = UI.VAlign.Start
+        mid.VerticalAlign = UI.VAlign.Center
+        low.VerticalAlign = UI.VAlign.End
+        wrap.Add(small)
+        wrap.Add(tall)
+        wrap.Add(mid)
+        wrap.Add(low)
+        LayoutAlignTests.Lay(root, wrap)
+        // one row 30 high
+        Testing.Assert.AreEqual(0, small.ry)
+        Testing.Assert.AreEqual(10, mid.ry)
+        Testing.Assert.AreEqual(20, low.ry)
+    }
+
+    // ---- SplitPanel and ScrollViewer: a pane / the content in the space it gets
+
+    [Test]
+    undefined SplitPanes() {
+        var root = Shots.Root(300, 300)
+        var split = new UI.SplitPanel(true, 0, 0, 200, 100)
+        var first = LayoutAlignTests.Box(20, 10)
+        var second = LayoutAlignTests.Box(20, 10)
+        first.HorizontalAlign = UI.HAlign.End
+        first.VerticalAlign = UI.VAlign.Center
+        second.HorizontalAlign = UI.HAlign.Start
+        second.VerticalAlign = UI.VAlign.End
+        split.SetFirst(first)
+        split.SetSecond(second)
+        LayoutAlignTests.Lay(root, split)
+        Testing.Assert.AreEqual(45, first.ry)
+        Testing.Assert.AreEqual(90, second.ry)
+        Testing.Assert.IsTrue(first.rx > 0)
+        Testing.Assert.IsTrue(second.rx > first.rx)
+    }
+
+    [Test]
+    undefined ScrollContent() {
+        var root = Shots.Root(300, 300)
+        var scroll = new UI.ScrollViewer(0, 0, 100, 100)
+        var box = LayoutAlignTests.Box(20, 10)
+        box.HorizontalAlign = UI.HAlign.Center
+        box.VerticalAlign = UI.VAlign.End
+        scroll.SetContent(box)
+        LayoutAlignTests.Lay(root, scroll)
+        Testing.Assert.IsTrue(box.rx > 0)
+        Testing.Assert.IsTrue(box.ry > 50)
+    }
+
+    // ---- Markup: the new and the earlier names
+
+    [Test]
+    undefined MarkupNames() {
+        var w = new AlignWindow()
+        Testing.Assert.AreEqual(UI.HAlign.Start, w.newStart.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Start, w.newStart.VerticalAlign)
+        Testing.Assert.AreEqual(UI.HAlign.Center, w.newCenter.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.End, w.newEnd.VerticalAlign)
+        Testing.Assert.AreEqual(UI.HAlign.Fill, w.newFill.HorizontalAlign)
+        // earlier names (in any case) are the same values
+        Testing.Assert.AreEqual(UI.HAlign.Start, w.oldLeft.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Start, w.oldLeft.VerticalAlign)
+        Testing.Assert.AreEqual(UI.HAlign.End, w.oldRight.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.End, w.oldRight.VerticalAlign)
+        Testing.Assert.AreEqual(UI.HAlign.Fill, w.oldStretch.HorizontalAlign)
+        Testing.Assert.AreEqual(UI.VAlign.Fill, w.oldStretch.VerticalAlign)
+        var root = w.UIRoot
+        root.Draw()
+        Testing.Assert.AreEqual(180, w.newEnd.rx)
+        Testing.Assert.AreEqual(110, w.newEnd.ry)
+        Testing.Assert.AreEqual(180, w.oldRight.rx)
+        Testing.Assert.AreEqual(90, w.newCenter.rx)
+        Testing.Assert.AreEqual(55, w.newCenter.ry)
+    }
+}
