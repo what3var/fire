@@ -1,0 +1,346 @@
+// The logic of the Solution Explorer (42_explorer.fire) against the real forge and a real folder: what the tree holds (symbols, pale folders, nothing
+// of what is excluded), Include/Exclude into the project file and the .gitignore, the context menus as data, the folders that are watched.
+#import "testing"
+#import "filesystem"
+
+class ExplorerTests {
+    // the solution of PlanTests plus: App/src (code), App/assets (a picture: undecided), App/out and App/gen (excluded by the project file), App/node_modules (hidden)
+    static string Make() {
+        var dir = PlanTests.MakeSolution()
+        var app = IO.Path.Combine(dir, "App")
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "src", "deep"))
+        IO.File.WriteAllText(IO.Path.Combine(app, "src", "util.fire"), "var util = 1\n")
+        IO.File.WriteAllText(IO.Path.Combine(app, "src", "deep", "more.fire"), "var more = 1\n")
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "assets", "icons"))
+        IO.File.WriteAllText(IO.Path.Combine(app, "assets", "logo.png"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(app, "assets", "icons", "a.svg"), "x")
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "out"))
+        IO.File.WriteAllText(IO.Path.Combine(app, "out", "result.txt"), "x")
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "gen", "x"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "node_modules", "pkg"))
+        IO.File.WriteAllText(IO.Path.Combine(app, "node_modules", "pkg", "i.js"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(app, "README.md"), "# App\n")
+        IO.File.WriteAllText(IO.Path.Combine(app, "App.fireproj"), "{\n  \"format\": 1,\n  // the program\n  \"name\": \"App\", \"type\": \"exe\",\n  \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ],\n  \"excludedDirectories\": [ \"out\", \"gen\" ]\n}\n")
+        return dir
+    }
+
+    static Spark.Services.SolutionPlan Plan(string dir) {
+        var client = new Spark.Services.PlanClient()
+        var plan = client.LoadNow(IO.Path.Combine(dir, "App.firesln"))
+        Testing.Assert.IsNotUndefined(plan, client.LastError)
+        return plan
+    }
+
+    static Spark.Services.ExplorerRow Top(Spark.Services.SolutionPlan plan, bool showExcluded) {
+        var rows = Spark.Services.ExplorerModel.Build(plan, showExcluded, "Solution App", "References")
+        Testing.Assert.AreEqual(1, rows.Count)
+        return rows[0]
+    }
+
+    [Test "the explorer's rows: symbols, pale folders without code, excluded ones gone, folders before files"]
+    undefined Rows() {
+        var dir = ExplorerTests.Make()
+        var plan = ExplorerTests.Plan(dir)
+        var top = ExplorerTests.Top(plan, false)
+        Testing.Assert.AreEqual("solution", top.Kind)
+        Testing.Assert.AreEqual("Solution", top.Icon)
+        Testing.Assert.AreEqual(2, top.Children.Count)
+        var lib = top.Children[0]
+        var app = top.Children[1]
+        Testing.Assert.AreEqual("Lib", lib.Text)
+        Testing.Assert.AreEqual("ProjectLibrary", lib.Icon)
+        // the startup project: a rocket, heavy letters
+        Testing.Assert.AreEqual("App", app.Text)
+        Testing.Assert.IsTrue(app.Strong)
+        Testing.Assert.AreEqual("Startup", app.Icon)
+        Testing.Assert.IsFalse(lib.Strong)
+        // the project file first, then the references, then the folders, then the files
+        var names = new List<string>()
+        foreach (c in app.Children) { names.Add(c.Text) }
+        Testing.Assert.AreEqual("App.fireproj|References|assets|src|main.fire|README.md", "|".Join(names))
+        Testing.Assert.AreEqual("FileConfig", app.Children[0].Icon)
+        Testing.Assert.AreEqual("References", app.Children[1].Icon)
+        Testing.Assert.AreEqual("Lib", app.Children[1].Children[0].Text)
+        var assets = app.Children[2]
+        Testing.Assert.AreEqual("undecided", assets.State)
+        Testing.Assert.IsTrue(assets.Faded)
+        Testing.Assert.AreEqual("FolderClosed", assets.Icon)
+        Testing.Assert.AreEqual("Folder", assets.IconOpen)
+        // what is in a pale folder is pale as well (and is there, though it is no file of the project)
+        var logo = assets.Children[1]
+        Testing.Assert.AreEqual("logo.png", logo.Text)
+        Testing.Assert.AreEqual("FileImage", logo.Icon)
+        Testing.Assert.IsTrue(logo.Faded)
+        Testing.Assert.AreEqual("icons", assets.Children[0].Text)
+        Testing.Assert.IsTrue(assets.Children[0].Children[0].Faded)
+        var src = app.Children[3]
+        Testing.Assert.AreEqual("included", src.State)
+        Testing.Assert.IsFalse(src.Faded)
+        Testing.Assert.AreEqual("deep|util.fire", src.Children[0].Text + "|" + src.Children[1].Text)
+        Testing.Assert.AreEqual("Flame", src.Children[1].Icon)
+        Testing.Assert.IsFalse(src.Children[1].Faded)
+        // excluded: out, gen (the project file), node_modules (hidden) - none is in the tree
+        Testing.Assert.IsFalse(top.Dump().Contains("node_modules"))
+        Testing.Assert.IsFalse(top.Dump().Contains("out ["))
+        Testing.Assert.IsFalse(top.Dump().Contains("gen ["))
+        Testing.Assert.IsFalse(top.Dump().Contains("result.txt"))
+        Testing.Assert.IsNotUndefined(top.Find("file:" + IO.Path.Combine(dir, "App", "src", "util.fire")))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "with excluded folders shown: pale, with the symbol of an excluded folder, no files of it"]
+    undefined ShowExcluded() {
+        var dir = ExplorerTests.Make()
+        var plan = ExplorerTests.Plan(dir)
+        var top = ExplorerTests.Top(plan, true)
+        var dump = top.Dump()
+        var out = top.Find("dir:" + IO.Path.Combine(dir, "App", "out"))
+        Testing.Assert.IsNotUndefined(out, dump)
+        Testing.Assert.AreEqual("excluded", out.State)
+        Testing.Assert.AreEqual("FolderOff", out.Icon)
+        Testing.Assert.IsTrue(out.Faded)
+        Testing.Assert.AreEqual(0, out.Children.Count)
+        Testing.Assert.IsFalse(dump.Contains("result.txt"))
+        // what forge never enters (node_modules, bin, .git) is not shown either
+        Testing.Assert.IsFalse(dump.Contains("node_modules"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the symbols of the kinds of files"]
+    undefined Icons() {
+        Testing.Assert.AreEqual("Flame", Spark.Services.ExplorerIcons.OfFile("/a/b.fire"))
+        Testing.Assert.AreEqual("FileXml", Spark.Services.ExplorerIcons.OfFile("/a/View.FXML"))
+        Testing.Assert.AreEqual("Biscuit", Spark.Services.ExplorerIcons.OfFile("c.biscuit"))
+        Testing.Assert.AreEqual("Markdown", Spark.Services.ExplorerIcons.OfFile("README.md"))
+        Testing.Assert.AreEqual("FileJson", Spark.Services.ExplorerIcons.OfFile("a.json"))
+        Testing.Assert.AreEqual("FileConfig", Spark.Services.ExplorerIcons.OfFile("a.fireproj"))
+        Testing.Assert.AreEqual("Solution", Spark.Services.ExplorerIcons.OfFile("a.firesln"))
+        Testing.Assert.AreEqual("FileImage", Spark.Services.ExplorerIcons.OfFile("a.png"))
+        Testing.Assert.AreEqual("FileData", Spark.Services.ExplorerIcons.OfFile("a.fdata"))
+        Testing.Assert.AreEqual("File", Spark.Services.ExplorerIcons.OfFile("a.xyz"))
+        Testing.Assert.AreEqual("File", Spark.Services.ExplorerIcons.OfFile("noext"))
+    }
+
+    [Test "Include in Project / Remove from Include List: includedDirectories in the project file, its comments stay"]
+    undefined Include() {
+        var dir = ExplorerTests.Make()
+        var project = IO.Path.Combine(dir, "App", "App.fireproj")
+        var assets = IO.Path.Combine(dir, "App", "assets")
+        var r = Spark.Services.FolderEditor.Include(project, assets)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        Testing.Assert.IsTrue(r.Changed)
+        var text = IO.File.ReadAllText(project)
+        Testing.Assert.IsTrue(text.Contains("// the program"), text)
+        Testing.Assert.IsTrue(text.Contains("\"includedDirectories\": [\"assets\"]") || text.Contains("\"includedDirectories\": [ \"assets\" ]"), text)
+        Testing.Assert.AreEqual(1, Spark.Services.ProjectFolderLists.Read(project).Included.Count)
+        // the plan follows: the folder is part of the project now (it is no longer pale)
+        var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
+        var folder = top.Find("dir:" + assets)
+        Testing.Assert.AreEqual("included", folder.State)
+        Testing.Assert.IsFalse(folder.Faded)
+        Testing.Assert.IsFalse(folder.Children[1].Faded)
+        // the same again changes nothing
+        Testing.Assert.IsFalse(Spark.Services.FolderEditor.Include(project, assets).Changed)
+        var back = Spark.Services.FolderEditor.RemoveFromIncludeList(project, assets)
+        Testing.Assert.IsTrue(back.Changed)
+        Testing.Assert.AreEqual(0, Spark.Services.ProjectFolderLists.Read(project).Included.Count)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(project).Contains("// the program"))
+        Testing.Assert.AreEqual("undecided", ExplorerTests.Top(ExplorerTests.Plan(dir), false).Find("dir:" + assets).State)
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Exclude from Project / Remove Exclusion: excludedDirectories, and the .gitignore beside the project (only spark's own lines go again)"]
+    undefined Exclude() {
+        var dir = ExplorerTests.Make()
+        var project = IO.Path.Combine(dir, "App", "App.fireproj")
+        var assets = IO.Path.Combine(dir, "App", "assets")
+        // a repository (its top is the folder of the solution) with a .gitignore of someone else
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, ".git"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, ".gitignore"), "bin/\nobj/")
+        var r = Spark.Services.FolderEditor.Exclude(project, assets)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, ".gitignore"), r.Gitignore)
+        Testing.Assert.AreEqual("bin/\nobj/\n# spark: excluded from App.fireproj\n/App/assets/\n", IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")))
+        var lists = Spark.Services.ProjectFolderLists.Read(project)
+        Testing.Assert.AreEqual("out,gen,assets", ",".Join(lists.Excluded))
+        // the plan: the folder is gone (shown with the switch, pale)
+        Testing.Assert.IsFalse(ExplorerTests.Top(ExplorerTests.Plan(dir), false).Dump().Contains("assets"))
+        Testing.Assert.AreEqual("excluded", ExplorerTests.Top(ExplorerTests.Plan(dir), true).Find("dir:" + assets).State)
+        // the same again: no second line
+        var again = Spark.Services.FolderEditor.Exclude(project, assets)
+        Testing.Assert.IsFalse(again.Changed)
+        Testing.Assert.IsUndefined(again.Gitignore)
+        // Remove Exclusion: the entry and the line of spark (with its comment) go, the lines of someone else stay
+        var undo = Spark.Services.FolderEditor.RemoveExclusion(project, assets)
+        Testing.Assert.IsTrue(undo.Ok, undo.Error)
+        Testing.Assert.IsTrue(undo.Changed)
+        Testing.Assert.AreEqual("bin/\nobj/\n", IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")))
+        Testing.Assert.AreEqual("out,gen", ",".Join(Spark.Services.ProjectFolderLists.Read(project).Excluded))
+        // a line somebody else wrote stays (and is told)
+        IO.File.WriteAllText(IO.Path.Combine(dir, ".gitignore"), "/App/assets/\n")
+        Spark.Services.FolderEditor.Exclude(project, assets)
+        IO.File.WriteAllText(IO.Path.Combine(dir, ".gitignore"), "/App/assets/\n")
+        var kept = Spark.Services.FolderEditor.RemoveExclusion(project, assets)
+        Testing.Assert.AreEqual("/App/assets/", kept.KeptLine)
+        Testing.Assert.AreEqual("/App/assets/\n", IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "syncGitignore false: only the project file changes; without a repository the .gitignore is the project folder's"]
+    undefined NoSync() {
+        var dir = ExplorerTests.Make()
+        var project = IO.Path.Combine(dir, "App", "App.fireproj")
+        var assets = IO.Path.Combine(dir, "App", "assets")
+        // no repository: the project folder's .gitignore (a new one)
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "App", ".gitignore"), Spark.Services.FolderEditor.GitignoreOf(project))
+        var r = Spark.Services.FolderEditor.Exclude(project, assets)
+        Testing.Assert.AreEqual("# spark: excluded from App.fireproj\n/assets/\n", IO.File.ReadAllText(IO.Path.Combine(dir, "App", ".gitignore")))
+        Spark.Services.FolderEditor.RemoveExclusion(project, assets)
+        Testing.Assert.AreEqual("", IO.File.ReadAllText(IO.Path.Combine(dir, "App", ".gitignore")))
+        IO.File.Delete(IO.Path.Combine(dir, "App", ".gitignore"))
+        var text = IO.File.ReadAllText(project)
+        IO.File.WriteAllText(project, text.Replace("\"type\": \"exe\",", "\"type\": \"exe\", \"syncGitignore\": false,"))
+        Testing.Assert.IsFalse(Spark.Services.ProjectFolderLists.Read(project).SyncGitignore)
+        var quiet = Spark.Services.FolderEditor.Exclude(project, assets)
+        Testing.Assert.IsTrue(quiet.Changed)
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", ".gitignore")))
+        IO.Directory.Delete(dir, true)
+    }
+
+    static string Menu(Spark.Services.ExplorerContext c) {
+        var parts = new List<string>()
+        foreach (e in Spark.Services.ExplorerMenus.For(c)) { parts.Add(e.Describe()) }
+        return " ".Join(parts)
+    }
+
+    static Spark.Services.ExplorerContext Context(string kind) {
+        var c = new Spark.Services.ExplorerContext()
+        c.Kind = kind
+        c.HasSolution = true
+        c.ProjectNames = new List<string>(["Lib", "App"])
+        c.StartupName = "App"
+        return c
+    }
+
+    [Test "the context menus: the entries, their order, what is enabled"]
+    undefined Menus() {
+        var add = "add(addNewFile addExisting - addClass addView - addBiscuit - addMarkdown)"
+        // the solution
+        var s = ExplorerTests.Context("solution")
+        Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) startupMenu(setStartupTo setStartupTo*) - openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))
+        s.CanBuild = false
+        Testing.Assert.IsTrue(ExplorerTests.Menu(s).StartsWith("buildSolution! rebuildSolution! cleanSolution! -"))
+        // a project: Build, Rebuild, Clean, Build Options, Run..., Set as Startup Project, Add (then Add folder, outside of it), Add Reference
+        var p = ExplorerTests.Context("project")
+        Testing.Assert.AreEqual("build rebuild clean buildOptions - run runWithout debug - setStartup - " + add + " addFolder addReference - removeFromSolution - openFolder properties - showExcluded refresh", ExplorerTests.Menu(p))
+        p.IsStartup = true
+        Testing.Assert.IsTrue(ExplorerTests.Menu(p).Contains("setStartup!*"))
+        var lib = ExplorerTests.Context("project")
+        lib.IsLibrary = true
+        Testing.Assert.IsTrue(ExplorerTests.Menu(lib).Contains("run! runWithout! debug!"))
+        var single = ExplorerTests.Context("project")
+        single.HasSolution = false
+        Testing.Assert.IsTrue(ExplorerTests.Menu(single).Contains("setStartup! "))
+        Testing.Assert.IsTrue(ExplorerTests.Menu(single).Contains("removeFromSolution!"))
+        // folders by state: included by code, undecided (pale), included by the list, excluded
+        var f = ExplorerTests.Context("folder")
+        f.FolderState = "included"
+        Testing.Assert.AreEqual(add + " addFolder - exclude - rename delete - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
+        f.FolderState = "undecided"
+        Testing.Assert.AreEqual(add + " addFolder - include exclude - rename delete - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
+        f.FolderState = "included"
+        f.ListedExactly = true
+        Testing.Assert.AreEqual(add + " addFolder - removeInclude exclude - rename delete - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
+        f.FolderState = "excluded"
+        f.ExcludedExactly = true
+        Testing.Assert.AreEqual("removeExclusion - copyPath openFolder - showExcluded refresh", ExplorerTests.Menu(f))
+        // (excluded by a pattern or by .gitignore: not undone here)
+        f.ExcludedExactly = false
+        Testing.Assert.IsTrue(ExplorerTests.Menu(f).StartsWith("removeExclusion! -"))
+        // a file
+        var file = ExplorerTests.Context("file")
+        Testing.Assert.AreEqual("open openWith - rename delete - copyPath openContaining - refresh", ExplorerTests.Menu(file))
+        // next to the rows: like the solution
+        Testing.Assert.IsTrue(ExplorerTests.Menu(ExplorerTests.Context("none")).StartsWith("buildSolution"))
+        // the set of the checked entry: the "show excluded" switch
+        var shown = ExplorerTests.Context("solution")
+        shown.ShowExcluded = true
+        Testing.Assert.IsTrue(ExplorerTests.Menu(shown).Contains("showExcluded*"))
+    }
+
+    [Test "the folders that are watched: a tree without exclusions as a whole, a folder with bin, obj or node_modules only by itself"]
+    undefined Watched() {
+        var dir = ExplorerTests.Make()
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "bin", "x"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "obj"))
+        var plan = ExplorerTests.Plan(dir)
+        var w = Spark.Services.WatchPlan.Of(plan, IO.Path.Combine(dir, "App.firesln"))
+        var single = new List<string>()
+        foreach (s in w.Single) { single.Add(IO.Path.GetFileName(s)) }
+        single.Sort((string a, string b) => a.CompareTo(b))
+        // the solution folder (the projects are folders of their own), App (bin, obj, out, gen, node_modules inside), Lib (obj)
+        Testing.Assert.AreEqual("App,Lib," + IO.Path.GetFileName(dir), ",".Join(single))
+        var trees = new List<string>()
+        foreach (t in w.Trees) { trees.Add(t.Replace(dir, "")) }
+        trees.Sort((string a, string b) => a.CompareTo(b))
+        // src and assets as a whole; nothing below bin, obj, out, gen or node_modules
+        Testing.Assert.AreEqual("/App/assets,/App/src", ",".Join(trees))
+        Testing.Assert.IsTrue(w.Count <= Spark.Services.WatchPlan.Max)
+        Testing.Assert.IsFalse(Spark.Services.WatchPlan.Differs(w, Spark.Services.WatchPlan.Of(plan, IO.Path.Combine(dir, "App.firesln"))))
+        IO.Directory.Delete(dir, true)
+    }
+
+    // pumps the client until the plan has `count` files for App (false after 20 s)
+    static bool WaitFiles(Spark.Services.PlanClient client, int count) {
+        var end = Spark.Services.Clock.Ticks() + 20000
+        while (Spark.Services.Clock.Ticks() < end) {
+            if (client.Current != undefined && client.Current.Project("App").Files.Count == count && !client.IsBusy) { return true }
+            if (!client.Pump()) { Sleep(5) }
+        }
+        return false
+    }
+
+    [Test "changes on the disk: a file that comes, goes or is renamed in a folder of the project makes the plan again - one in excluded folders does not"]
+    undefined Changes() {
+        var dir = ExplorerTests.Make()
+        var client = new Spark.Services.PlanClient()
+        client.RefreshDelay = 100
+        var got = new Got()
+        client.OnPlan = func (Spark.Services.SolutionPlan p) on got => { log.Add("" + p.Project("App").Files.Count) }
+        client.OnError = func (string why) on got => { log.Add("error " + why) }
+        client.Open(IO.Path.Combine(dir, "App.firesln"))
+        Testing.Assert.IsTrue(client.WaitIdle(), "first load")
+        Testing.Assert.AreEqual("3", "|".Join(got.log))
+        // (the watchers follow the first plan)
+        Testing.Assert.IsTrue(client.Watched > 0)
+        var app = IO.Path.Combine(dir, "App")
+        // a file in an excluded folder (out, node_modules) and in bin: nothing happens
+        IO.File.WriteAllText(IO.Path.Combine(app, "out", "late.fire"), "var x = 1\n")
+        IO.File.WriteAllText(IO.Path.Combine(app, "node_modules", "pkg", "late.js"), "x")
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "bin"))
+        IO.File.WriteAllText(IO.Path.Combine(app, "bin", "late.fire"), "var x = 1\n")
+        var quiet = Spark.Services.Clock.Ticks() + 1500
+        while (Spark.Services.Clock.Ticks() < quiet) { if (!client.Pump()) { Sleep(5) } }
+        Testing.Assert.AreEqual("3", "|".Join(got.log))
+        // a file in a folder of the project: the plan again
+        IO.File.WriteAllText(IO.Path.Combine(app, "src", "deep", "extra.fire"), "var extra = 1\n")
+        Testing.Assert.IsTrue(ExplorerTests.WaitFiles(client, 4), "created")
+        // renamed
+        IO.File.Move(IO.Path.Combine(app, "src", "deep", "extra.fire"), IO.Path.Combine(app, "src", "deep", "renamed.fire"))
+        var named = Spark.Services.Clock.Ticks() + 15000
+        while (!client.Current.Project("App").Files.Contains(IO.Path.Combine(app, "src", "deep", "renamed.fire")) && Spark.Services.Clock.Ticks() < named) { if (!client.Pump()) { Sleep(5) } }
+        Testing.Assert.IsTrue(client.Current.Project("App").Files.Contains(IO.Path.Combine(app, "src", "deep", "renamed.fire")), "renamed")
+        Testing.Assert.AreEqual(4, client.Current.Project("App").Files.Count)
+        // deleted
+        IO.File.Delete(IO.Path.Combine(app, "src", "deep", "renamed.fire"))
+        Testing.Assert.IsTrue(ExplorerTests.WaitFiles(client, 3), "deleted")
+        // a folder that is new (the watchers are made again for it), and a file in it
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "src", "fresh"))
+        IO.File.WriteAllText(IO.Path.Combine(app, "src", "fresh", "n.fire"), "var n = 1\n")
+        Testing.Assert.IsTrue(ExplorerTests.WaitFiles(client, 4), "new folder")
+        IO.File.WriteAllText(IO.Path.Combine(app, "src", "fresh", "m.fire"), "var m = 1\n")
+        Testing.Assert.IsTrue(ExplorerTests.WaitFiles(client, 5), "a file in the new folder")
+        client.Close()
+        IO.Directory.Delete(dir, true)
+    }
+}

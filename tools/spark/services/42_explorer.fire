@@ -1,0 +1,747 @@
+#import "json"
+#import "filesystem"
+
+// The logic of spark's Solution Explorer without a user interface (tools/spark/app/Explorer.fire shows it): what the tree holds and how it looks
+// (ExplorerModel: symbols, pale folders that are not part of the project, the startup project), how a folder goes into or out of a project
+// (FolderEditor: includedDirectories, excludedDirectories and the .gitignore beside them, docs/tools/projects.md "Folders: included, undecided,
+// excluded"), what the context menu of a node holds (ExplorerMenus: entries, order, which are enabled) and which folders have to be watched for
+// changes (WatchPlan: not those that are excluded). All of it is data in, data out - the tests run it without a window.
+namespace Spark.Services {
+    /// <summary>The symbols of the explorer: the name of the glyph of spark-icons.ttf (SparkApp.Icons.Named) for a file by its type.</summary>
+    class ExplorerIcons {
+        /// The symbol of a file: fire code, markup, circuits, Markdown, JSON, project and solution files, pictures, data, text, else a plain file.
+        public static string OfFile(string path) {
+            var name = path.Replace("\\", "/")
+            var slash = name.LastIndexOf("/")
+            if (slash >= 0) { name = name.Substring(slash + 1) }
+            var lower = name.ToLower()
+            var dot = lower.LastIndexOf(".")
+            var ext = dot >= 0 ? lower.Substring(dot) : ""
+            if (ext == ".fire" || ext == ".script" || ext == ".fi" || ext == ".fic") { return "Flame" }
+            if (ext == ".fxml" || ext == ".xml" || ext == ".xaml" || ext == ".html") { return "FileXml" }
+            if (ext == ".biscuit") { return "Biscuit" }
+            if (ext == ".md" || ext == ".markdown") { return "Markdown" }
+            if (ext == ".json" || ext == ".jsonc") { return "FileJson" }
+            if (ext == ".fireproj") { return "FileConfig" }
+            if (ext == ".firesln") { return "Solution" }
+            if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".ico" || ext == ".svg" || ext == ".webp") { return "FileImage" }
+            if (ext == ".fdata" || ext == ".csv" || ext == ".tsv" || ext == ".db" || ext == ".sqlite" || ext == ".xlsx") { return "FileData" }
+            if (ext == ".c" || ext == ".h" || ext == ".cpp" || ext == ".hpp" || ext == ".cc" || ext == ".cs" || ext == ".js" || ext == ".py") { return "Code" }
+            if (ext == ".txt" || ext == ".log" || ext == ".ini" || ext == ".cfg" || ext == ".yml" || ext == ".yaml" || ext == ".toml" || name == ".gitignore") { return "FileText" }
+            return "File"
+        }
+
+        /// The symbol of a project: the startup project a rocket, a library a book, a project with tests only a flask, else an application.
+        public static string OfProject(PlanProject p, bool startup) {
+            if (startup) { return "Startup" }
+            if (p.IsLibrary) { return "ProjectLibrary" }
+            if (p.Files.Count == 0 && p.TestFiles.Count > 0) { return "Test" }
+            return "ProjectProgram"
+        }
+    }
+
+    /// <summary>A row of the explorer: its kind, text, value (what the tree keeps in UI.TreeNode.value: "file:/p/a.fire"), symbol, state and children.</summary>
+    class ExplorerRow {
+        /// "solution", "project", "folder", "file", "references", "reference".
+        public string Kind = ""
+        public string Text = ""
+        /// "solution:<path>", "project:<path>", "dir:<path>", "file:<path>", "references:<project path>", "reference:<project path>", "package:<name>".
+        public string Value = ""
+        public string Icon = ""
+        /// The symbol of an expanded folder ("" - the same one).
+        public string IconOpen = ""
+        /// Shown pale: a folder that is not part of the project, what is in it.
+        public bool Faded = false
+        /// The startup project: heavy letters.
+        public bool Strong = false
+        /// A folder: "included", "undecided", "excluded"; the reason forge gave ("Code", "Listed", "None", "Gitignore", ...).
+        public string State = ""
+        public string Reason = ""
+        /// Where it goes among its brothers: the project file, the references, the folders, the files.
+        public int Rank = 3
+        public List<ExplorerRow> Children
+
+        construct(string kind = "", string text = "", string value = "", string icon = "") {
+            this.Kind = kind
+            this.Rank = kind == "references" ? 1 : (kind == "folder" ? 2 : 3)
+            this.Text = text
+            this.Value = value
+            this.Icon = icon
+            this.Children = new List<ExplorerRow>(Owns.Values)
+        }
+
+        /// The row with that value in this one or below (undefined: none).
+        public ExplorerRow Find(string value) {
+            if (this.Value == value) { return this }
+            foreach (c in this.Children) {
+                var found = c.Find(value)
+                if (found != undefined) { return found }
+            }
+            return undefined
+        }
+
+        /// The values of this row and everything below it, one per line, indented by depth (the tests read the tree so).
+        public string Dump(int depth = 0) {
+            var line = ""
+            for (var i = 0; i < depth; i = i + 1) { line = line + "  " }
+            line = line + this.Text + " [" + this.Icon + (this.Faded ? ", pale" : "") + (this.Strong ? ", strong" : "") + "]"
+            foreach (c in this.Children) { line = line + "\n" + c.Dump(depth + 1) }
+            return line
+        }
+
+        /// The project file, the references, folders before files, then by name without regard to case.
+        public static int Compare(ExplorerRow a, ExplorerRow b) {
+            if (a.Rank != b.Rank) { return a.Rank - b.Rank }
+            var x = a.Text.ToLower()
+            var y = b.Text.ToLower()
+            var c = x.CompareTo(y)
+            if (c != 0) { return c }
+            return a.Text.CompareTo(b.Text)
+        }
+
+        public undefined SortChildren() {
+            this.Children.Sort((ExplorerRow a, ExplorerRow b) => ExplorerRow.Compare(a, b))
+            foreach (c in this.Children) { if (c.Kind == "folder" || c.Kind == "project" || c.Kind == "solution") { c.SortChildren() } }
+        }
+    }
+
+    /// <summary>What the explorer shows of a plan. The folders come from the plan (`folders`: forge decided which hold code - "included" - which do not -
+    /// "undecided", shown pale - and which are "excluded" - not shown, or pale with "Show excluded folders"); the files of a folder are those the plan
+    /// knows and those that are in it on the disk (a file of a pale folder is no part of the project, but it is there and opens).</summary>
+    class ExplorerModel {
+        /// The rows of a plan. `solutionText` is the text of the solution row, `referencesText` that of the references of a project.
+        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText) {
+            var rows = new List<ExplorerRow>(Owns.Values)
+            ExplorerRow top = undefined
+            if (plan.SolutionPath != undefined) {
+                top = new ExplorerRow("solution", solutionText, "solution:" + plan.SolutionPath, "Solution")
+            }
+            foreach (p in plan.Projects) {
+                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText)
+                if (top != undefined) { top.Children.Add(row) } else { rows.Add(row) }
+            }
+            if (top != undefined) { rows.Add(top) }
+            return rows
+        }
+
+        /// One project: its project file, its references, its folders and files.
+        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText) {
+            var row = new ExplorerRow("project", p.Name, "project:" + p.Path, ExplorerIcons.OfProject(p, startup))
+            row.Strong = startup
+            var dir = p.Directory.Replace("\\", "/")
+            while (dir.Length > 1 && dir.EndsWith("/")) { dir = dir.Substring(0, dir.Length - 1) }
+            var projectFile = new ExplorerRow("file", IO.Path.GetFileName(p.Path), "file:" + p.Path, "FileConfig")
+            projectFile.Rank = 0
+            row.Children.Add(projectFile)
+            if (p.References.Count > 0) {
+                var refs = new ExplorerRow("references", referencesText, "references:" + p.Path, "References")
+                foreach (r in p.References) { refs.Children.Add(ExplorerModel.Reference(r)) }
+                row.Children.Add(refs)
+            }
+            // the folders (the plan lists a folder after the one it is in)
+            var folders = new Dictionary<string, ExplorerRow>()
+            var live = new List<string>()
+            foreach (f in p.Folders) {
+                var path = f.Path.Replace("\\", "/")
+                var full = dir + "/" + path
+                var cut = path.LastIndexOf("/")
+                var parent = row
+                if (cut >= 0) {
+                    var up = dir + "/" + path.Substring(0, cut)
+                    if (!folders.ContainsKey(up)) { continue }
+                    parent = folders[up]
+                }
+                if (f.State == "excluded" && !showExcluded) { continue }
+                var name = cut >= 0 ? path.Substring(cut + 1) : path
+                var fr = new ExplorerRow("folder", name, "dir:" + full, f.State == "excluded" ? "FolderOff" : "FolderClosed")
+                fr.IconOpen = f.State == "excluded" ? "" : "Folder"
+                fr.State = f.State
+                fr.Reason = f.Reason
+                fr.Faded = f.State != "included"
+                parent.Children.Add(fr)
+                folders[full] = fr
+                if (f.State != "excluded") { live.Add(full) }
+            }
+            // the files: those the plan knows, those on the disk in the folders that are shown
+            var seen = new Dictionary<string, bool>()
+            seen[p.Path.Replace("\\", "/")] = true
+            var files = new List<string>()
+            foreach (f in p.Files) { files.Add(f) }
+            foreach (f in p.TestFiles) { files.Add(f) }
+            foreach (f in p.ContentFiles) { files.Add(f) }
+            live.Add(dir)
+            foreach (d in live) {
+                try {
+                    foreach (f in IO.Directory.GetFiles(d)) {
+                        string name = IO.Path.GetFileName(f)
+                        if (name.StartsWith(".") && name != ".gitignore") { continue }
+                        files.Add(f)
+                    }
+                } catch (Exception e) { }
+            }
+            foreach (f in files) {
+                var path = f.Replace("\\", "/")
+                if (seen.ContainsKey(path)) { continue }
+                seen[path] = true
+                var cut = path.LastIndexOf("/")
+                var folder = cut >= 0 ? path.Substring(0, cut) : ""
+                ExplorerRow parent = row
+                var faded = false
+                if (path.StartsWith(dir + "/")) {
+                    if (folder != dir) {
+                        if (!folders.ContainsKey(folder)) { continue }
+                        parent = folders[folder]
+                        if (parent.State == "excluded") { continue }
+                        faded = parent.Faded
+                    }
+                }
+                var leaf = new ExplorerRow("file", IO.Path.GetFileName(f), "file:" + f, ExplorerIcons.OfFile(f))
+                leaf.Faded = faded
+                parent.Children.Add(leaf)
+            }
+            row.SortChildren()
+            return row
+        }
+
+        static ExplorerRow Reference(PlanReference r) {
+            if (r.IsPackage) {
+                var text = r.Package + (r.Version != undefined && r.Version != "" ? " " + r.Version : "")
+                return new ExplorerRow("reference", text, "package:" + r.Package, "Package")
+            }
+            var name = r.Name != undefined ? r.Name : IO.Path.GetFileNameWithoutExtension(r.Project != undefined ? r.Project : "?")
+            var row = new ExplorerRow("reference", name, "reference:" + (r.Path != undefined ? r.Path : ""), "ProjectLibrary")
+            if (!r.Exists) {
+                row.Faded = true
+                row.Icon = "Warning"
+            }
+            return row
+        }
+    }
+
+    /// <summary>The folder lists of a project file as written (`includedDirectories`, `excludedDirectories`) and whether `.gitignore` is synchronised.</summary>
+    class ProjectFolderLists {
+        public List<string> Included
+        public List<string> Excluded
+        /// "syncGitignore" (on unless the file says false).
+        public bool SyncGitignore = true
+
+        construct() {
+            this.Included = new List<string>()
+            this.Excluded = new List<string>()
+        }
+
+        /// A folder as the lists write it: relative to the project file, with `/`, no `./`, no `/` at the start or the end ("" for the project folder).
+        public static string Normalize(string entry) {
+            var p = entry.Trim().Replace("\\", "/")
+            while (p.StartsWith("./")) { p = p.Substring(2) }
+            while (p.StartsWith("/")) { p = p.Substring(1) }
+            while (p.EndsWith("/")) { p = p.Substring(0, p.Length - 1) }
+            if (p == ".") { return "" }
+            return p
+        }
+
+        public static ProjectFolderLists Read(string projectFile) {
+            var lists = new ProjectFolderLists()
+            try {
+                var t = new JsonText(IO.File.ReadAllText(projectFile))
+                lists.Included = ProjectFolderLists.Strings(t.Member("includedDirectories"))
+                lists.Excluded = ProjectFolderLists.Strings(t.Member("excludedDirectories"))
+                var sync = t.Member("syncGitignore")
+                if (sync != undefined) {
+                    any v = Json.Parse(sync)
+                    if (v is of bool && v == false) { lists.SyncGitignore = false }
+                }
+            } catch (Exception e) { }
+            return lists
+        }
+
+        static List<string> Strings(string json) {
+            var list = new List<string>()
+            if (json == undefined) { return list }
+            any v = Json.Parse(json)
+            if (!J.IsArray(v)) { return list }
+            foreach (x in v) { if (x is of string) { list.Add(x) } }
+            return list
+        }
+
+        /// Whether the list names exactly this folder (a pattern that covers it does not count).
+        static bool Names(List<string> list, string rel) {
+            foreach (e in list) { if (ProjectFolderLists.Normalize(e) == rel) { return true } }
+            return false
+        }
+
+        public bool IncludesExactly(string rel) { return ProjectFolderLists.Names(this.Included, rel) }
+        public bool ExcludesExactly(string rel) { return ProjectFolderLists.Names(this.Excluded, rel) }
+    }
+
+    /// <summary>What a change of the folder lists did.</summary>
+    class FolderEdit {
+        public bool Ok = true
+        /// Why it failed.
+        public string Error = ""
+        /// Whether the project file changed.
+        public bool Changed = false
+        /// The .gitignore that was changed (undefined: none).
+        public string Gitignore = undefined
+        /// A line of the .gitignore that is somebody else's: it stays (the folder stays ignored).
+        public string KeptLine = undefined
+        construct() { }
+    }
+
+    /// <summary>Takes a folder into a project, out of it, excludes it, takes the exclusion back: the project file is changed in place (its comments, order
+    /// and spaces stay: JsonText), and - unless "syncGitignore" is false - the .gitignore beside the project (docs/tools/projects.md "Sync .gitignore").</summary>
+    class FolderEditor {
+        public static string Comment(string project) { return "# spark: excluded from " + IO.Path.GetFileName(project) }
+
+        /// The folder as the lists write it (relative to the project file).
+        public static string Relative(string project, string folder) {
+            return ProjectFolderLists.Normalize(IO.Path.GetRelativePath(IO.Path.GetDirectoryName(project), folder))
+        }
+
+        /// "Include in Project": the folder goes into includedDirectories (and an exact entry in excludedDirectories goes out).
+        public static FolderEdit Include(string project, string folder) {
+            return FolderEditor.Change(project, folder, true, false)
+        }
+
+        /// "Remove from Include List": its exact entry in includedDirectories goes out (a folder with code stays included by its code).
+        public static FolderEdit RemoveFromIncludeList(string project, string folder) {
+            return FolderEditor.Change(project, folder, false, false)
+        }
+
+        /// "Exclude from Project": the folder goes into excludedDirectories (and an exact entry in includedDirectories goes out); its line into .gitignore.
+        public static FolderEdit Exclude(string project, string folder) {
+            return FolderEditor.Change(project, folder, false, true)
+        }
+
+        /// "Remove Exclusion": its exact entry in excludedDirectories goes out, the line spark wrote into .gitignore with it.
+        public static FolderEdit RemoveExclusion(string project, string folder) {
+            var r = new FolderEdit()
+            try {
+                var rel = FolderEditor.Relative(project, folder)
+                var lists = ProjectFolderLists.Read(project)
+                var t = new JsonText(IO.File.ReadAllText(project))
+                if (t.RemoveFromArray("excludedDirectories", rel) > 0) { r.Changed = true }
+                // (an entry written with a slash at the end is the same folder)
+                if (t.RemoveFromArray("excludedDirectories", rel + "/") > 0) { r.Changed = true }
+                if (r.Changed) { IO.File.WriteAllText(project, t.Text) }
+                if (lists.SyncGitignore) { FolderEditor.Unignore(project, folder, r) }
+            } catch (Exception e) {
+                r.Ok = false
+                r.Error = e.Message
+            }
+            return r
+        }
+
+        static FolderEdit Change(string project, string folder, bool include, bool exclude) {
+            var r = new FolderEdit()
+            try {
+                var rel = FolderEditor.Relative(project, folder)
+                if (rel == "" || rel.StartsWith("..")) { throw new Exception(folder) }
+                var lists = ProjectFolderLists.Read(project)
+                var t = new JsonText(IO.File.ReadAllText(project))
+                if (include) {
+                    if (!lists.IncludesExactly(rel)) {
+                        if (!t.AppendTo("includedDirectories", JsonWriter.Quote(rel))) { throw new Exception(project) }
+                        r.Changed = true
+                    }
+                    if (t.RemoveFromArray("excludedDirectories", rel) > 0) { r.Changed = true }
+                } else if (exclude) {
+                    if (!lists.ExcludesExactly(rel)) {
+                        if (!t.AppendTo("excludedDirectories", JsonWriter.Quote(rel))) { throw new Exception(project) }
+                        r.Changed = true
+                    }
+                    if (t.RemoveFromArray("includedDirectories", rel) > 0) { r.Changed = true }
+                } else {
+                    if (t.RemoveFromArray("includedDirectories", rel) > 0) { r.Changed = true }
+                    if (t.RemoveFromArray("includedDirectories", rel + "/") > 0) { r.Changed = true }
+                }
+                if (r.Changed) { IO.File.WriteAllText(project, t.Text) }
+                if (lists.SyncGitignore) {
+                    if (exclude) { FolderEditor.Ignore(project, folder, r) } else if (include) { FolderEditor.Unignore(project, folder, r) }
+                }
+            } catch (Exception e) {
+                r.Ok = false
+                r.Error = e.Message
+            }
+            return r
+        }
+
+        // ---- .gitignore ----
+
+        /// The top of the repository the folder is in (the first folder from it up that has a .git; undefined: none).
+        public static string RepositoryTop(string folder) {
+            var d = IO.Path.GetFullPath(folder)
+            while (d != undefined && d != "") {
+                if (IO.Directory.Exists(IO.Path.Combine(d, ".git")) || IO.File.Exists(IO.Path.Combine(d, ".git"))) { return d }
+                var up = IO.Path.GetDirectoryName(d)
+                if (up == undefined || up == "" || up == d) { return undefined }
+                d = up
+            }
+            return undefined
+        }
+
+        /// The .gitignore spark writes into: the project folder's, else the first one on the way up to the top of the repository; none there: a new one at
+        /// the top of the repository (without a repository: in the project folder).
+        public static string GitignoreOf(string project) {
+            var dir = IO.Path.GetFullPath(IO.Path.GetDirectoryName(project))
+            var top = FolderEditor.RepositoryTop(dir)
+            var d = dir
+            while (true) {
+                var file = IO.Path.Combine(d, ".gitignore")
+                if (IO.File.Exists(file)) { return file }
+                if (top == undefined || d == top) { break }
+                var up = IO.Path.GetDirectoryName(d)
+                if (up == undefined || up == "" || up == d) { break }
+                d = up
+            }
+            return IO.Path.Combine(top != undefined ? top : dir, ".gitignore")
+        }
+
+        /// The line for a folder: relative to the .gitignore, with `/` at the start and the end ("/App/assets/raw/").
+        public static string LineOf(string gitignore, string folder) {
+            var rel = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(gitignore), IO.Path.GetFullPath(folder)).Replace("\\", "/")
+            return "/" + ProjectFolderLists.Normalize(rel) + "/"
+        }
+
+        static undefined Ignore(string project, string folder, FolderEdit r) {
+            var file = FolderEditor.GitignoreOf(project)
+            var line = FolderEditor.LineOf(file, folder)
+            var text = IO.File.Exists(file) ? IO.File.ReadAllText(file) : ""
+            foreach (l in text.Replace("\r\n", "\n").Split("\n")) {
+                if (l.Trim() == line) { return }
+            }
+            var eol = text.Contains("\r\n") ? "\r\n" : "\n"
+            if (text != "" && !text.EndsWith("\n")) { text = text + eol }
+            text = text + FolderEditor.Comment(project) + eol + line + eol
+            IO.File.WriteAllText(file, text)
+            r.Gitignore = file
+        }
+
+        static undefined Unignore(string project, string folder, FolderEdit r) {
+            var file = FolderEditor.GitignoreOf(project)
+            if (!IO.File.Exists(file)) { return }
+            var line = FolderEditor.LineOf(file, folder)
+            var text = IO.File.ReadAllText(file)
+            var eol = text.Contains("\r\n") ? "\r\n" : "\n"
+            var lines = text.Replace("\r\n", "\n").Split("\n")
+            var out = new List<string>()
+            var removed = false
+            var kept = false
+            for (var i = 0; i < lines.length; i = i + 1) {
+                string l = lines[i]
+                if (l.Trim() == line) {
+                    if (out.Count > 0 && out[out.Count - 1].StartsWith("# spark: excluded from ")) {
+                        out.RemoveAt(out.Count - 1)
+                        removed = true
+                        continue
+                    }
+                    kept = true
+                }
+                out.Add(l)
+            }
+            if (removed) {
+                IO.File.WriteAllText(file, eol.Join(out))
+                r.Gitignore = file
+            }
+            if (kept) { r.KeptLine = line }
+        }
+    }
+
+    /// <summary>One entry of a context menu: what it does (its id), its symbol, the shortcut shown, whether it can be used, a check mark, a submenu.</summary>
+    class MenuEntry {
+        /// The id ("build", "include", ...): "" for a separator. The text of an entry is the i18n text "explorer.menu.<id>" unless Text says another.
+        public string Id = ""
+        public string Text = undefined
+        public string Icon = ""
+        public string Shortcut = ""
+        public bool Enabled = true
+        public bool Checkable = false
+        public bool Checked = false
+        public bool Separator = false
+        /// What the action gets (the name of a project of "Set Startup Project").
+        public string Argument = undefined
+        public List<MenuEntry> Items
+
+        construct(string id = "", string icon = "", string shortcut = "") {
+            this.Id = id
+            this.Icon = icon
+            this.Shortcut = shortcut
+            this.Items = new List<MenuEntry>(Owns.Values)
+        }
+
+        public static MenuEntry Line() {
+            var e = new MenuEntry()
+            e.Separator = true
+            return e
+        }
+
+        /// The ids of the entries in order, a separator as "-", a submenu as "id(...)" - the tests compare menus so.
+        public string Describe() {
+            if (this.Separator) { return "-" }
+            var s = this.Id + (this.Enabled ? "" : "!") + (this.Checked ? "*" : "")
+            if (this.Items.Count > 0) {
+                var parts = new List<string>()
+                foreach (i in this.Items) { parts.Add(i.Describe()) }
+                s = s + "(" + " ".Join(parts) + ")"
+            }
+            return s
+        }
+    }
+
+    /// <summary>What the menu needs to know about the node it opens on and about the state of spark.</summary>
+    class ExplorerContext {
+        /// "solution", "project", "folder", "file", "references", "reference", "none" (next to the rows).
+        public string Kind = "none"
+        public string Path = ""
+        /// A folder: its state and the reason.
+        public string FolderState = ""
+        public string FolderReason = ""
+        /// A folder: its exact entry is in includedDirectories / in excludedDirectories (a pattern is not).
+        public bool ListedExactly = false
+        public bool ExcludedExactly = false
+        /// A project: it is the startup project / a library / in a solution.
+        public bool IsStartup = false
+        public bool IsLibrary = false
+        public bool HasSolution = false
+        /// The projects of the solution, the startup project's name.
+        public List<string> ProjectNames
+        public string StartupName = ""
+        /// A file: it is a project or solution file.
+        public bool IsProjectFile = false
+        /// Whether a build or a run can start now (forge is there, nothing else runs).
+        public bool CanBuild = true
+        public bool CanRun = true
+        public bool ShowExcluded = false
+        /// The plan is there (the projects are known).
+        public bool HasProjects = true
+
+        construct() { this.ProjectNames = new List<string>() }
+    }
+
+    /// <summary>The context menus of the explorer, as data (Explorer.fire turns the entries into UI.MenuItem and runs their actions).</summary>
+    class ExplorerMenus {
+        static MenuEntry Item(string id, string icon = "", string shortcut = "", bool enabled = true) {
+            var e = new MenuEntry(id, icon, shortcut)
+            e.Enabled = enabled
+            return e
+        }
+
+        /// The entries for a node.
+        public static List<MenuEntry> For(ExplorerContext c) {
+            var list = new List<MenuEntry>(Owns.Values)
+            if (c.Kind == "solution" || c.Kind == "none") { ExplorerMenus.Solution(c, list) }
+            else if (c.Kind == "project") { ExplorerMenus.Project(c, list) }
+            else if (c.Kind == "folder") { ExplorerMenus.Folder(c, list) }
+            else if (c.Kind == "file") { ExplorerMenus.File(c, list) }
+            else if (c.Kind == "reference") { ExplorerMenus.Reference(c, list) }
+            return list
+        }
+
+        // Build, Rebuild, Clean (of the solution or of a project)
+        static undefined Builds(ExplorerContext c, List<MenuEntry> list, string suffix) {
+            list.Add(ExplorerMenus.Item("build" + suffix, "Build", suffix == "Solution" ? "Ctrl+Shift+B" : "", c.CanBuild))
+            list.Add(ExplorerMenus.Item("rebuild" + suffix, "Restart", "", c.CanBuild))
+            list.Add(ExplorerMenus.Item("clean" + suffix, "Clean", "", c.CanBuild))
+        }
+
+        /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add biscuit, Add markdown - and "Add folder"
+        /// as the entry after it (not in it).
+        public static MenuEntry Add() {
+            var add = ExplorerMenus.Item("add", "Add")
+            add.Items.Add(ExplorerMenus.Item("addNewFile", "NewFile"))
+            add.Items.Add(ExplorerMenus.Item("addExisting", "Import"))
+            add.Items.Add(MenuEntry.Line())
+            add.Items.Add(ExplorerMenus.Item("addClass", "Type"))
+            add.Items.Add(ExplorerMenus.Item("addView", "View"))
+            add.Items.Add(MenuEntry.Line())
+            add.Items.Add(ExplorerMenus.Item("addBiscuit", "Biscuit"))
+            add.Items.Add(MenuEntry.Line())
+            add.Items.Add(ExplorerMenus.Item("addMarkdown", "Markdown"))
+            return add
+        }
+
+        static undefined ShowExcluded(ExplorerContext c, List<MenuEntry> list) {
+            var e = ExplorerMenus.Item("showExcluded", "Hide")
+            e.Checkable = true
+            e.Checked = c.ShowExcluded
+            list.Add(e)
+        }
+
+        static undefined Solution(ExplorerContext c, List<MenuEntry> list) {
+            ExplorerMenus.Builds(c, list, "Solution")
+            list.Add(MenuEntry.Line())
+            var add = ExplorerMenus.Item("addProject", "Add")
+            add.Items.Add(ExplorerMenus.Item("newProject", "NewProject"))
+            add.Items.Add(ExplorerMenus.Item("existingProject", "Open", "", c.HasSolution))
+            list.Add(add)
+            var startup = ExplorerMenus.Item("startupMenu", "Startup", "", c.HasSolution && c.ProjectNames.Count > 0)
+            foreach (n in c.ProjectNames) {
+                var e = ExplorerMenus.Item("setStartupTo", n == c.StartupName ? "Check" : "")
+                e.Text = n
+                e.Argument = n
+                e.Checked = n == c.StartupName
+                startup.Items.Add(e)
+            }
+            list.Add(startup)
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("openFolder", "Open"))
+            list.Add(ExplorerMenus.Item("properties", "Settings", "", c.HasProjects))
+            list.Add(MenuEntry.Line())
+            ExplorerMenus.ShowExcluded(c, list)
+            list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+        }
+
+        static undefined Project(ExplorerContext c, List<MenuEntry> list) {
+            ExplorerMenus.Builds(c, list, "")
+            list.Add(ExplorerMenus.Item("buildOptions", "Tune"))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("run", "Play", "F5", c.CanRun && !c.IsLibrary))
+            list.Add(ExplorerMenus.Item("runWithout", "Play", "Ctrl+F5", c.CanRun && !c.IsLibrary))
+            list.Add(ExplorerMenus.Item("debug", "Debug", "", c.CanRun && !c.IsLibrary))
+            list.Add(MenuEntry.Line())
+            var startup = ExplorerMenus.Item("setStartup", "Startup", "", c.HasSolution && !c.IsStartup && !c.IsLibrary)
+            startup.Checkable = true
+            startup.Checked = c.IsStartup
+            list.Add(startup)
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Add())
+            list.Add(ExplorerMenus.Item("addFolder", "NewFolder"))
+            list.Add(ExplorerMenus.Item("addReference", "References"))
+            // (the entry "Split into class files" comes here: after the entries that add, before the ones that take away - added by its own change)
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("removeFromSolution", "Close", "", c.HasSolution))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("openFolder", "Open"))
+            list.Add(ExplorerMenus.Item("properties", "Settings"))
+            list.Add(MenuEntry.Line())
+            ExplorerMenus.ShowExcluded(c, list)
+            list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+        }
+
+        static undefined Folder(ExplorerContext c, List<MenuEntry> list) {
+            var excluded = c.FolderState == "excluded"
+            var undecided = c.FolderState == "undecided"
+            if (!excluded) {
+                list.Add(ExplorerMenus.Add())
+                list.Add(ExplorerMenus.Item("addFolder", "NewFolder"))
+                list.Add(MenuEntry.Line())
+            }
+            if (excluded) {
+                // (an exclusion by a pattern or by .gitignore is not undone here)
+                list.Add(ExplorerMenus.Item("removeExclusion", "Hide", "", c.ExcludedExactly))
+            } else {
+                if (undecided) { list.Add(ExplorerMenus.Item("include", "Add")) }
+                if (!undecided && c.ListedExactly) { list.Add(ExplorerMenus.Item("removeInclude", "Close")) }
+                list.Add(ExplorerMenus.Item("exclude", "Hide"))
+            }
+            list.Add(MenuEntry.Line())
+            if (!excluded) {
+                list.Add(ExplorerMenus.Item("rename", "Rename"))
+                list.Add(ExplorerMenus.Item("delete", "Delete"))
+                list.Add(MenuEntry.Line())
+            }
+            list.Add(ExplorerMenus.Item("copyPath", "Copy"))
+            list.Add(ExplorerMenus.Item("openFolder", "Open"))
+            list.Add(MenuEntry.Line())
+            ExplorerMenus.ShowExcluded(c, list)
+            list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+        }
+
+        static undefined File(ExplorerContext c, List<MenuEntry> list) {
+            list.Add(ExplorerMenus.Item("open", "Open"))
+            list.Add(ExplorerMenus.Item("openWith"))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("rename", "Rename"))
+            list.Add(ExplorerMenus.Item("delete", "Delete"))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("copyPath", "Copy"))
+            list.Add(ExplorerMenus.Item("openContaining", "Open"))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+        }
+
+        static undefined Reference(ExplorerContext c, List<MenuEntry> list) {
+            list.Add(ExplorerMenus.Item("open", "Open", "", c.Path != ""))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+        }
+    }
+
+    /// <summary>The folders a change of which has to be seen: forge decided which folders are excluded (never entered), so those are not watched. A
+    /// tree that holds nothing excluded is watched as a whole (one watcher), a folder with something excluded in it (bin, obj, .git, node_modules, an
+    /// excludedDirectory) only by itself, and its clean subfolders each as a whole.</summary>
+    class WatchPlan {
+        /// The most watchers that are made; with more the whole folder of the workspace is watched as one tree (what it did before).
+        public static int Max = 48
+        /// Folders watched with everything below them.
+        public List<string> Trees
+        /// Folders watched without their subfolders.
+        public List<string> Single
+
+        construct() {
+            this.Trees = new List<string>()
+            this.Single = new List<string>()
+        }
+
+        public int Count { get { return this.Trees.Count + this.Single.Count } }
+
+        /// What identifies the set (to see that a new plan watches the same).
+        public string Key() {
+            var a = new List<string>()
+            foreach (t in this.Trees) { a.Add("T" + t) }
+            foreach (s in this.Single) { a.Add("S" + s) }
+            a.Sort((string x, string y) => x.CompareTo(y))
+            return "|".Join(a)
+        }
+
+        /// The folders to watch for a plan of the workspace file `workspace`.
+        public static WatchPlan Of(SolutionPlan plan, string workspace) {
+            var w = new WatchPlan()
+            var known = new Dictionary<string, bool>()
+            var roots = new List<string>()
+            var projects = new Dictionary<string, bool>()
+            string wdir = IO.Path.GetFullPath(IO.Path.GetDirectoryName(workspace))
+            if (plan.SolutionPath != undefined) { roots.Add(wdir) }
+            foreach (p in plan.Projects) {
+                var d = p.Directory.Replace("\\", "/")
+                while (d.Length > 1 && d.EndsWith("/")) { d = d.Substring(0, d.Length - 1) }
+                projects[d] = true
+                if (!roots.Contains(d)) { roots.Add(d) }
+                known[d] = true
+                foreach (f in p.Folders) {
+                    if (f.State != "excluded") { known[d + "/" + f.Path.Replace("\\", "/")] = true }
+                }
+            }
+            if (roots.Count == 0) { roots.Add(wdir) }
+            foreach (r in roots) {
+                var clean = WatchPlan.Visit(w, r, known, projects, true)
+                if (clean) { w.Trees.Add(r) }
+            }
+            return w
+        }
+
+        // true: the folder and everything in it is to be watched; false: it was split up (its parts are in the plan already)
+        static bool Visit(WatchPlan w, string dir, Dictionary<string, bool> known, Dictionary<string, bool> projects, bool root) {
+            var clean = true
+            var cleanSubs = new List<string>()
+            List subs = undefined
+            try { subs = IO.Directory.GetDirectories(dir) } catch (Exception e) { return false }
+            foreach (s in subs) {
+                var sub = s.Replace("\\", "/")
+                while (sub.Length > 1 && sub.EndsWith("/")) { sub = sub.Substring(0, sub.Length - 1) }
+                if (!known.ContainsKey(sub) || (projects.ContainsKey(sub))) {
+                    clean = false
+                    continue
+                }
+                if (WatchPlan.Visit(w, sub, known, projects, false)) { cleanSubs.Add(sub) } else { clean = false }
+            }
+            if (clean) { return true }
+            w.Single.Add(dir)
+            foreach (c in cleanSubs) { w.Trees.Add(c) }
+            return false
+        }
+
+        /// The folders with a change that counts for the plan: the folder list changed.
+        public static bool Differs(WatchPlan a, WatchPlan b) { return a.Key() != b.Key() }
+    }
+}

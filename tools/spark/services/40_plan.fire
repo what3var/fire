@@ -317,8 +317,10 @@ namespace Spark.Services {
     ///     plans.Open("/work/Raser/Raser.firesln")         // loads, then watches its folder
     ///     ... Pump() (or a Dispatcher)
     ///
-    /// A change of a .fireproj/.firesln, or a file that is created, deleted or renamed in the folder (not below bin/ or obj/), loads the plan again after
-    /// RefreshDelay ms (one load at a time; changes during a load bring one more). `Current` is the last plan (it belongs to the client).</summary>
+    /// A change of a .fireproj/.firesln, or a file that is created, deleted or renamed in a folder of the project (not below bin/ or obj/), loads the plan
+    /// again after RefreshDelay ms (one load at a time; changes during a load bring one more). Which folders are watched follows the plan (WatchPlan: not
+    /// the folders that are excluded - bin, obj, .git, node_modules, excludedDirectories -, so that a folder with a hundred thousand files costs nothing).
+    /// `Current` is the last plan (it belongs to the client).</summary>
     class PlanClient : IPumped {
         /// The program forge (undefined: Tools.Forge()).
         public string ForgePath = undefined
@@ -339,10 +341,14 @@ namespace Spark.Services {
         private bool again = false
         private int due = 0
         private int loads = 0
-        private IO.FileWatcher watcher = undefined
+        private List<IO.FileWatcher> watchers
+        private string watchKey = ""
         private string lastError = ""
 
-        construct() { this.Time = new Clock() }
+        construct() {
+            this.Time = new Clock()
+            this.watchers = new List<IO.FileWatcher>(Owns.Values)
+        }
 
         destruct() { this.Close() }
 
@@ -357,28 +363,59 @@ namespace Spark.Services {
         /// Why the last load failed ("" when it worked).
         public string LastError { get { return this.lastError } }
 
-        /// Opens a solution or project: loads its plan and (Watch) watches its folder.
+        /// How many folders are watched now.
+        public int Watched { get { return this.watchers.Count } }
+
+        /// Opens a solution or project: loads its plan and (Watch) watches the folders of its projects once the plan is there.
         public undefined Open(string file) {
             this.Close()
             this.path = IO.Path.GetFullPath(file)
             this.Refresh()
-            if (this.Watch) {
-                try {
-                    this.watcher = new IO.FileWatcher(IO.Path.GetDirectoryName(this.path), "*", true)
-                    this.watcher.OnEvent = func (IO.FileSystemEvent e) on this => { Noticed(e) }
-                    this.watcher.Start()
-                } catch (Exception e) {
-                    this.watcher = undefined
+        }
+
+        // One watcher of a folder (with its subfolders or without).
+        private undefined StartWatcher(string folder, bool tree) {
+            try {
+                var w = new IO.FileWatcher(folder, "*", tree)
+                w.OnEvent = func (IO.FileSystemEvent e) on this => { Noticed(e) }
+                w.Start()
+                this.watchers.Add(w)
+            } catch (Exception e) { }
+        }
+
+        private undefined StopWatchers() {
+            foreach (w in this.watchers) { w.Stop() }
+            this.watchers.Clear()
+            this.watchKey = ""
+        }
+
+        // The folders of the plan that count are watched, those that are excluded are not. Without a plan (it failed): the whole folder.
+        private undefined WatchFor(SolutionPlan plan) {
+            if (!this.Watch || this.path == undefined) { return }
+            if (plan == undefined) {
+                if (this.watchers.Count == 0) {
+                    this.StartWatcher(IO.Path.GetDirectoryName(this.path), true)
+                    this.watchKey = "all"
                 }
+                return
             }
+            var set = WatchPlan.Of(plan, this.path)
+            var all = set.Count > WatchPlan.Max || set.Count == 0
+            var key = all ? "all" : set.Key()
+            if (key == this.watchKey && this.watchers.Count > 0) { return }
+            this.StopWatchers()
+            this.watchKey = key
+            if (all) {
+                this.StartWatcher(IO.Path.GetDirectoryName(this.path), true)
+                return
+            }
+            foreach (t in set.Trees) { this.StartWatcher(t, true) }
+            foreach (s in set.Single) { this.StartWatcher(s, false) }
         }
 
         /// Stops watching and forgets the plan.
         public undefined Close() {
-            if (this.watcher != undefined) {
-                this.watcher.Stop()
-                this.watcher = undefined
-            }
+            this.StopWatchers()
             if (this.job != undefined) {
                 this.job.Kill()
                 this.job = undefined
@@ -459,15 +496,18 @@ namespace Spark.Services {
             var name = e.Name.Replace("\\", "/")
             if (name.StartsWith("bin/") || name.StartsWith("obj/") || name.StartsWith(".git/") || name.Contains("/bin/") || name.Contains("/obj/") || name.Contains("/.git/")) { return false }
             if (name == "bin" || name == "obj" || name == ".git" || name.EndsWith("~") || name.EndsWith(".swp")) { return false }
-            if (name.EndsWith(".fireproj") || name.EndsWith(".firesln")) { return true }
+            // (a .gitignore decides which folders are excluded)
+            if (name.EndsWith(".fireproj") || name.EndsWith(".firesln") || name.EndsWith(".gitignore")) { return true }
             return e.Change != IO.WatcherChange.Changed
         }
 
         /// Takes the end of a load, starts a due one, asks the watcher. true when something happened.
         public bool Pump() {
             var busy = false
-            if (this.watcher != undefined && !this.watcher.Listening) {
-                if (this.watcher.Poll().Count > 0) { busy = true }
+            foreach (w in this.watchers) {
+                if (!w.Listening) {
+                    if (w.Poll().Count > 0) { busy = true }
+                }
             }
             if (this.job != undefined) {
                 if (this.job.Pump()) { busy = true }
@@ -475,10 +515,12 @@ namespace Spark.Services {
                     var plan = this.ParseOf(this.job)
                     this.job = undefined
                     if (plan == undefined) {
+                        this.WatchFor(undefined)
                         if (this.OnError != undefined) { this.OnError(this.lastError) }
                     } else {
                         this.current = take plan
                         this.loads = this.loads + 1
+                        this.WatchFor(this.current)
                         if (this.OnPlan != undefined) { this.OnPlan(this.current) }
                     }
                     if (this.again) {

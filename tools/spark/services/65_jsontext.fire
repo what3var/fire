@@ -352,6 +352,64 @@ namespace Spark.Services {
             return n
         }
 
+        /// Removes every string `value` from the array member `name` (the strings compared as they read, not as written) with its comma; a line that
+        /// held only it goes too. The array stays, empty when it was the last one. The number removed.
+        public int RemoveFromArray(string name, string value) {
+            var n = 0
+            // (the positions change with each removal: look again after each, the last match first)
+            while (this.RemoveOneFromArray(name, value)) { n = n + 1 }
+            return n
+        }
+
+        private bool RemoveOneFromArray(string name, string value) {
+            var members = new List<JsonTextMember>(Owns.Values)
+            var close = new List<int>()
+            if (!this.Top(members, close)) { return false }
+            var m = this.Find(members, name)
+            if (m == undefined || this.Text[m.ValueStart] != '[') { return false }
+            var spans = new List<int>()
+            var end = new List<int>()
+            if (!this.Items(m.ValueStart, spans, new List<JsonTextMember>(Owns.Values), end)) { return false }
+            var k = -1
+            var i = 0
+            while (i + 1 < spans.Count) {
+                if (this.Text[spans[i]] == '"') {
+                    any v = Json.Parse(this.Text.Substring(spans[i], spans[i + 1] - spans[i]))
+                    if (v == value) { k = i }
+                }
+                i = i + 2
+            }
+            if (k < 0) { return false }
+            var s = this.Text
+            var start = spans[k]
+            var stop = spans[k + 1]
+            var after = this.Skip(stop)
+            if (after < s.Length && s[after] == ',') {
+                stop = after + 1
+                if (start > 0 && s[start - 1] == ' ') {
+                    while (stop < s.Length && s[stop] == ' ') { stop = stop + 1 }
+                }
+            } else if (k > 0) {
+                // the last one: the comma of the element before it goes
+                var comma = this.Skip(spans[k - 1])
+                if (comma < start && s[comma] == ',') {
+                    s = s.Substring(0, comma) + s.Substring(comma + 1)
+                    start = start - 1
+                    stop = stop - 1
+                }
+            }
+            var ls = start
+            while (ls > 0 && (s[ls - 1] == ' ' || s[ls - 1] == '\t')) { ls = ls - 1 }
+            var le = stop
+            while (le < s.Length && (s[le] == ' ' || s[le] == '\t' || s[le] == '\r')) { le = le + 1 }
+            if ((ls == 0 || s[ls - 1] == '\n') && le < s.Length && s[le] == '\n') {
+                start = ls
+                stop = le + 1
+            }
+            this.Text = s.Substring(0, start) + s.Substring(stop)
+            return true
+        }
+
         /// Replaces every string `oldValue` of the array member `name` by `newValue` (the strings compared as they read, not as written). The number replaced.
         public int ReplaceInArray(string name, string oldValue, string newValue) {
             var members = new List<JsonTextMember>(Owns.Values)

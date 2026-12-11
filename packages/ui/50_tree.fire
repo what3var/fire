@@ -7,6 +7,14 @@ namespace UI {
         public bool Expanded = false
         // the colour of its text (undefined: the tree's) - a value that changed, a warning
         public Brush Color = undefined
+        // A symbol before the text (a UI.Geometry: a glyph of a font of icons), drawn 16 px big in the colour of the text; IconOpen instead of it while the
+        // node is expanded (a folder). Without one the text begins where it always did.
+        public UI.Geometry Icon
+        public UI.Geometry IconOpen
+        // Shown pale (symbol and text in the colour of a disabled control) - what is there but not part of something (a folder the project did not take)
+        public bool Faded = false
+        // The text in heavy letters (drawn twice, one pixel apart) - the one that counts (the startup project)
+        public bool Bold = false
         TreeNode parent
 
         construct(string text = "", any value = undefined) {
@@ -100,6 +108,9 @@ namespace UI {
                 sig = (sig * 31 + n.Text.Length * 7 + n.Depth()) % 1000000007
                 if (n.Expanded) { sig = (sig * 31 + 1) % 1000000007 }
                 if (n.Color != undefined) { sig = (sig * 31 + 2) % 1000000007 }
+                if (n.Faded) { sig = (sig * 31 + 3) % 1000000007 }
+                if (n.Bold) { sig = (sig * 31 + 4) % 1000000007 }
+                if (n.Icon != undefined) { sig = (sig * 31 + 5) % 1000000007 }
             }
             return sig
         }
@@ -136,7 +147,7 @@ namespace UI {
             var widest = 0
             for (var i = 0; i < this.visibleNodes.Count; i = i + 1) {
                 var n = this.visibleNodes[i]
-                widest = UI.M.Max(widest, n.Depth() * this.Indent + 20 + this.TextWidth(root, n.Text))
+                widest = UI.M.Max(widest, n.Depth() * this.Indent + 20 + (n.Icon != undefined ? 20 : 0) + this.TextWidth(root, n.Text))
             }
             this.cw = widest + 4
             this.ch = this.visibleNodes.Count * this.RowHeight(root) + 2
@@ -175,6 +186,7 @@ namespace UI {
                 var text = theme.text
                 if (this.Foreground != undefined) { text = this.Foreground }
                 if (node.Color != undefined) { text = node.Color }
+                if (node.Faded) { text = theme.textDisabled }
                 if (!this.Enabled) { text = theme.textDisabled }
                 if (node == this.selected) {
                     r.FillRect(ax + 1, y, this.viewW, rh, theme.selection)
@@ -184,7 +196,16 @@ namespace UI {
                 }
                 var x = ax + 3 + node.Depth() * this.Indent
                 if (node.HasChildren()) { this.DrawBox(root, x, y + (rh - 9) / 2, node.Expanded, text) }
-                this.DrawString(root, x + 14, y + (rh - this.TextHeight(root)) / 2, node.Text, text)
+                var tx = x + 14
+                var symbol = node.Icon
+                if (node.Expanded && node.IconOpen != undefined) { symbol = node.IconOpen }
+                if (symbol != undefined) {
+                    symbol.DrawSymbol(root, tx, y + (rh - 16) / 2, 16, text)
+                    tx = tx + 20
+                }
+                var ty = y + (rh - this.TextHeight(root)) / 2
+                this.DrawString(root, tx, ty, node.Text, text)
+                if (node.Bold) { this.DrawString(root, tx + 1, ty, node.Text, text) }
             }
             root.PopClip()
             if (this.scroller.Needed()) { this.scroller.Draw(root, ax + this.actualWidth - 1 - this.scroller.size, top, this.viewH) }
