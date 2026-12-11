@@ -181,6 +181,8 @@ namespace SparkApp {
             else if (id == "copyPath") { this.CopyPath(path) }
             else if (id == "openFolder") { this.OpenFolder(this.FolderFor(value, plan)) }
             else if (id == "openContaining") { this.OpenFolder(IO.Path.GetDirectoryName(path)) }
+            else if (id == "openProjectFile" && project != undefined) { this.bench.OpenPath(project.Path) }
+            else if (id == "openSolutionFile" && plan != undefined && plan.SolutionPath != undefined) { this.bench.OpenPath(plan.SolutionPath) }
             else if (id == "refresh") { this.explorer.Refresh() }
         }
 

@@ -116,8 +116,12 @@ namespace Spark.Services {
             if (plan.SolutionPath != undefined) {
                 top = new ExplorerRow("solution", solutionText, "solution:" + plan.SolutionPath, "Solution")
             }
+            // (the files of the solution and of its projects are not rows: the solution and the project rows open them - "Open Solution File")
+            var hidden = new Dictionary<string, bool>()
+            if (plan.SolutionPath != undefined) { hidden[plan.SolutionPath.Replace("\\", "/")] = true }
+            foreach (p in plan.Projects) { hidden[p.Path.Replace("\\", "/")] = true }
             foreach (p in plan.Projects) {
-                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText)
+                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden)
                 if (top != undefined) { top.Children.Add(row) } else { rows.Add(row) }
             }
             if (top != undefined) { rows.Add(top) }
@@ -125,14 +129,11 @@ namespace Spark.Services {
         }
 
         /// One project: its project file, its references, its folders and files.
-        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText) {
+        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText, Dictionary<string, bool> hidden = undefined) {
             var row = new ExplorerRow("project", p.Name, "project:" + p.Path, ExplorerIcons.OfProject(p, startup))
             row.Strong = startup
             var dir = p.Directory.Replace("\\", "/")
             while (dir.Length > 1 && dir.EndsWith("/")) { dir = dir.Substring(0, dir.Length - 1) }
-            var projectFile = new ExplorerRow("file", IO.Path.GetFileName(p.Path), "file:" + p.Path, "FileConfig")
-            projectFile.Rank = 0
-            row.Children.Add(projectFile)
             if (p.References.Count > 0) {
                 var refs = new ExplorerRow("references", referencesText, "references:" + p.Path, "References")
                 foreach (r in p.References) { refs.Children.Add(ExplorerModel.Reference(r)) }
@@ -165,6 +166,7 @@ namespace Spark.Services {
             // the files: those the plan knows, those on the disk in the folders that are shown
             var seen = new Dictionary<string, bool>()
             seen[p.Path.Replace("\\", "/")] = true
+            if (hidden != undefined) { foreach (pair in hidden) { seen[pair.Key] = true } }
             var files = new List<string>()
             foreach (f in p.Files) { files.Add(f) }
             foreach (f in p.TestFiles) { files.Add(f) }
@@ -585,6 +587,7 @@ namespace Spark.Services {
             }
             list.Add(startup)
             list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("openSolutionFile", "FileConfig"))
             list.Add(ExplorerMenus.Item("openFolder", "Open"))
             list.Add(ExplorerMenus.Item("properties", "Settings", "", c.HasProjects))
             list.Add(MenuEntry.Line())
@@ -612,6 +615,7 @@ namespace Spark.Services {
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("removeFromSolution", "Close", "", c.HasSolution))
             list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("openProjectFile", "FileConfig"))
             list.Add(ExplorerMenus.Item("openFolder", "Open"))
             list.Add(ExplorerMenus.Item("properties", "Settings"))
             list.Add(MenuEntry.Line())

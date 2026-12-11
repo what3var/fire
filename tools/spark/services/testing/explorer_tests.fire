@@ -57,11 +57,13 @@ class ExplorerTests {
         // the project file first, then the references, then the folders, then the files
         var names = new List<string>()
         foreach (c in app.Children) { names.Add(c.Text) }
-        Testing.Assert.AreEqual("App.fireproj|References|assets|src|main.fire|README.md", "|".Join(names))
-        Testing.Assert.AreEqual("FileConfig", app.Children[0].Icon)
-        Testing.Assert.AreEqual("References", app.Children[1].Icon)
-        Testing.Assert.AreEqual("Lib", app.Children[1].Children[0].Text)
-        var assets = app.Children[2]
+        Testing.Assert.AreEqual("References|assets|src|main.fire|README.md", "|".Join(names))
+        Testing.Assert.AreEqual("References", app.Children[0].Icon)
+        Testing.Assert.AreEqual("Lib", app.Children[0].Children[0].Text)
+        // the project files and the solution file are no rows (the project row and the solution row open them)
+        Testing.Assert.IsFalse(top.Dump().Contains(".fireproj"))
+        Testing.Assert.IsFalse(top.Dump().Contains(".firesln"))
+        var assets = app.Children[1]
         Testing.Assert.AreEqual("undecided", assets.State)
         Testing.Assert.IsTrue(assets.Faded)
         Testing.Assert.AreEqual("FolderClosed", assets.Icon)
@@ -73,7 +75,7 @@ class ExplorerTests {
         Testing.Assert.IsTrue(logo.Faded)
         Testing.Assert.AreEqual("icons", assets.Children[0].Text)
         Testing.Assert.IsTrue(assets.Children[0].Children[0].Faded)
-        var src = app.Children[3]
+        var src = app.Children[2]
         Testing.Assert.AreEqual("included", src.State)
         Testing.Assert.IsFalse(src.Faded)
         Testing.Assert.AreEqual("deep|util.fire", src.Children[0].Text + "|" + src.Children[1].Text)
@@ -103,6 +105,20 @@ class ExplorerTests {
         Testing.Assert.IsFalse(dump.Contains("result.txt"))
         // what forge never enters (node_modules, bin, .git) is not shown either
         Testing.Assert.IsFalse(dump.Contains("node_modules"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "a project file that is not part of the solution stays a file of its folder"]
+    undefined StrayProject() {
+        var dir = ExplorerTests.Make()
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "tools"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "tools", "Other.fireproj"), "{ \"format\": 1, \"name\": \"Other\", \"type\": \"exe\" }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "old.firesln"), "{ \"format\": 1, \"projects\": [] }")
+        var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
+        var dump = top.Dump()
+        Testing.Assert.IsTrue(dump.Contains("old.firesln"), dump)
+        Testing.Assert.IsFalse(dump.Contains("App.fireproj"), dump)
+        Testing.Assert.IsFalse(dump.Contains("App.firesln"), dump)
         IO.Directory.Delete(dir, true)
     }
 
@@ -227,12 +243,12 @@ class ExplorerTests {
         var add = "add(addNewFile addExisting - addClass addView - addBiscuit - addMarkdown)"
         // the solution
         var s = ExplorerTests.Context("solution")
-        Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) startupMenu(setStartupTo setStartupTo*) - openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))
+        Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) startupMenu(setStartupTo setStartupTo*) - openSolutionFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))
         s.CanBuild = false
         Testing.Assert.IsTrue(ExplorerTests.Menu(s).StartsWith("buildSolution! rebuildSolution! cleanSolution! -"))
         // a project: Build, Rebuild, Clean, Build Options, Run..., Set as Startup Project, Add (then Add folder, outside of it), Add Reference
         var p = ExplorerTests.Context("project")
-        Testing.Assert.AreEqual("build rebuild clean buildOptions - start startWithout - setStartup - " + add + " addFolder addReference - removeFromSolution - openFolder properties - showExcluded refresh", ExplorerTests.Menu(p))
+        Testing.Assert.AreEqual("build rebuild clean buildOptions - start startWithout - setStartup - " + add + " addFolder addReference - removeFromSolution - openProjectFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(p))
         p.IsStartup = true
         Testing.Assert.IsTrue(ExplorerTests.Menu(p).Contains("setStartup!*"))
         var lib = ExplorerTests.Context("project")
