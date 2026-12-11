@@ -88,7 +88,7 @@ forge test All.firesln --filter MathTests
 | --- | --- |
 | `-m DEBUG\|RELEASE\|PERFORMANCE` | execution mode (default: what the source says with `#debug`/`#performance`, else release) |
 | `--engine vm\|native` | what `build` makes (default: `fire.native.json`, the project, else `vm`) |
-| `-t <target>` | target of a native build: `windows`, `linux`, `macos`, `esp32`, `freertos`, `wasm` or one of `fire.native.json` ([targets](../targets/README.md)) |
+| `-t <target>` | target of a native build: `windows`, `linux`, `macos`, `esp32`, `esp8266`, `freertos`, `wasm` or one of `fire.native.json` ([targets](../targets/README.md)) |
 | `--toolchain <name>` | the C compiler (`gcc`, `clang`, `msvc`, `tcc`, ...); also for `publish`. Without it: the project's, else the machine's Build compiler (`build`, `test`) or Publish compiler (`publish`) - spark's *Tools > Options > Compilers*, the user's `toolchain.json` |
 | `--config <file>` | the native configuration (default: the nearest `fire.native.json`) |
 | `-f 32\|64`, `-i 32\|64` | width of `float` / `int` (default: `#floatwidth` / `#intwidth` in the source, else 64) |
@@ -193,4 +193,4 @@ file or configuration that is not there) or 3 (cancelled, with `--report json`).
 | `FIRE_GENERATORS=off` | forge runs no generators of packages (the built-in ones still run) |
 | `FIRE_TEMPLATES` | the folder of the templates that ship with fire (default: `Templates/` next to forge, else `templates/` of the repository) |
 | `FIRE_STATS=1` | a native program built with `--stats` (linkage `source`) reports its heap when the main program ends, before its globals go: the objects (their Value slots: numbers, undefined, references; packed bytes), the arrays (Value elements, packed), the buffers, the lambdas, the strings, the C library's heap (glibc) - on the error output |
-| `IDF_PATH` | the ESP-IDF folder for the target `esp32` |
+| `IDF_PATH` | the ESP-IDF folder for the target `esp32`, the ESP8266_RTOS_SDK folder for `esp8266` |

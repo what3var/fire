@@ -29,7 +29,7 @@
     "-m      Execution mode (default: whatever the script sets with #debug/#performance, otherwise RELEASE).\n"
     "native  translates the files into C (written next to fire_rt.h, the runtime it includes; default: out.c - and fire_natives.cpp with natives in C++)\n"
     "        - an experimental ahead-of-time backend, see docs/spec/NATIVE_BACKEND.md.\n"
-    "-t      Target of a native build: windows, linux, macos, esp32, freertos, wasm (a page for the browser, needs Emscripten) or one that fire.native.json defines (default: this machine). The target decides the\n"
+    "-t      Target of a native build: windows, linux, macos, esp32, esp8266, freertos, wasm (a page for the browser, needs Emscripten) or one that fire.native.json defines (default: this machine). The target decides the\n"
     "        default precision of float, which libraries can be imported, which platform package of the runtime is used and how the program starts.\n"
     "--config  The native build configuration (default: the nearest fire.native.json next to the first file, else built-in defaults): engine, target,\n"
     "        toolchain (which C++ compiler), own targets. The editor edits the same file.\n"

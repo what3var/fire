@@ -150,6 +150,9 @@
       "esp32": [
         "native/fire_gpio_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_gpio_esp8266.h"
+      ],
       "freertos": [
         "native/fire_gpio_none.h"
       ],
@@ -161,6 +164,7 @@
       "native/fire_gpio_c.h",
       "native/fire_gpio_desktop.h",
       "native/fire_gpio_esp32.h",
+      "native/fire_gpio_esp8266.h",
       "native/fire_gpio_linux.h",
       "native/fire_gpio_none.h"
     ]

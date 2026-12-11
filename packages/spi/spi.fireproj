@@ -150,6 +150,9 @@
       "esp32": [
         "native/fire_spi_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_spi_esp8266.h"
+      ],
       "freertos": [
         "native/fire_spi_none.h"
       ],
@@ -161,6 +164,7 @@
       "native/fire_spi_c.h",
       "native/fire_spi_desktop.h",
       "native/fire_spi_esp32.h",
+      "native/fire_spi_esp8266.h",
       "native/fire_spi_linux.h",
       "native/fire_spi_none.h"
     ]

@@ -1830,7 +1830,7 @@ class Environment {
     public static undefined Exit(int code = 0) { terminate(code) }
     /// The line break of the platform: "\r\n" on Windows, "\n" elsewhere.
     public static string NewLine { get { return __EnvCall(6) } }
-    /// The platform the program runs on: "windows", "linux", "macos", "wasm", "esp32", "freertos", ...
+    /// The platform the program runs on: "windows", "linux", "macos", "wasm", "esp32", "esp8266", "freertos", ...
     public static string Platform { get { return __EnvCall(7) } }
     /// The memory of the machine in bytes (the physical memory; on a board the heap); undefined where the system does not tell.
     public static int TotalMemory { get { return __EnvCall(8, 1) } }

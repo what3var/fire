@@ -157,7 +157,7 @@ class Process {
 
     destruct() { try { this.Close() } catch (ProcessException e) { } }
 
-    /// Whether this platform can start processes (false on FreeRTOS, ESP32, in the browser).
+    /// Whether this platform can start processes (false on FreeRTOS, ESP32, ESP8266, in the browser).
     public static bool IsSupported { get { return __ProcSupported() } }
 
     /// The CPU time (user and system, milliseconds) the process with the id `pid` has used so far - any process this program may look at, not only
@@ -317,7 +317,7 @@ class Process {
         if (elevated) { return "elevated" }
         if (platform == "windows") { return "runas" }
         if (platform == "macos") { return "osascript" }
-        if (platform == "wasm" || platform == "esp32" || platform == "freertos" || platform == "dos") { return undefined }
+        if (platform == "wasm" || platform == "esp32" || platform == "esp8266" || platform == "freertos" || platform == "dos") { return undefined }
         if (Process.Which("pkexec", path) != undefined) { return "pkexec" }
         if (askpass != undefined && askpass != "" && Process.Which("sudo", path) != undefined) { return "sudo" }
         return undefined

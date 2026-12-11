@@ -1,0 +1,19 @@
+title: Target esp8266 (ESP8266_RTOS_SDK): forge build schreibt ein idf.py-Projekt - main-Komponente, CMakeLists.txt, sdkconfig.defaults und die Partitionstabellen (1, 2, 4 MB), vorhandene Dateien des Projekts bleiben; ohne SDK und Compiler (kein Bau, nur die Dateien)
+sh mkdir -p $OUT/a $OUT/b
+# -o <Projekt>: die Komponente ist <Projekt>/main
+forge build hello.fire -t esp8266 -o $OUT/a
+contains "target esp8266"
+sh test -f $OUT/a/CMakeLists.txt && test -f $OUT/a/sdkconfig.defaults && test -f $OUT/a/partitions.4MB.csv && test -f $OUT/a/partitions.2MB.csv && test -f $OUT/a/partitions.1MB.csv && test -f $OUT/a/main/CMakeLists.txt && test -f $OUT/a/main/fire_program.c
+sh grep -q 'tools/cmake/project.cmake' $OUT/a/CMakeLists.txt
+sh grep -q 'CONFIG_PARTITION_TABLE_CUSTOM=y' $OUT/a/sdkconfig.defaults
+sh grep -q 'ota_0\|factory' $OUT/a/partitions.4MB.csv
+# FIRE_TARGET_ESP8266 und die Atom-Ersatzfunktionen des lx106 gehen mit in die Komponente
+sh grep -rq 'FIRE_TARGET_ESP8266' $OUT/a/main
+sh test -f $OUT/a/main/platform/esp8266/fire_atomic_esp8266.h || find $OUT/a/main -name 'fire_atomic_esp8266.h' | grep -q .
+# eine Datei des Projekts, die der Benutzer geaendert hat, bleibt (forge schreibt nur, was fehlt)
+sh echo "CONFIG_USER_KEPT=y" >> $OUT/a/sdkconfig.defaults
+forge build hello.fire -t esp8266 -o $OUT/a
+sh grep -q 'CONFIG_USER_KEPT=y' $OUT/a/sdkconfig.defaults
+# -o <Projekt>/main (wie spark es fuer esp32 ruft): das Projekt ist der Ordner darueber
+forge build hello.fire -t esp8266 -o $OUT/b/main
+sh test -f $OUT/b/CMakeLists.txt && test -f $OUT/b/main/fire_program.c

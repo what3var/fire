@@ -17,6 +17,7 @@ must, `#if vm` / `#if native` choose code ([directives](../language/17-preproces
 | macOS | `macos` | clang | `main` | [macOS](macos.md) |
 | Browser | `wasm` | Emscripten | the page | [Browser (WebAssembly)](wasm.md) |
 | ESP32 | `esp32` | ESP-IDF | `app_main` | [ESP32](esp32.md) |
+| ESP8266 | `esp8266` | ESP8266_RTOS_SDK | `app_main` | [ESP8266](esp8266.md) |
 | FreeRTOS (any board) | `freertos` | your board's (fire writes the C files) | `fire_start`, called by the board | [FreeRTOS](freertos.md) |
 
 New targets for small and old machines (DOS, BIOS/UEFI, Win 3.x/9x, generic Cortex-M/RISC-V) are being built - see the [roadmap](../ROADMAP.md#13-kleine-und-alte-ziele).
@@ -42,19 +43,19 @@ works with native programs too (on the ESP32 over the serial port). *Run > Build
 
 ## What a target has
 
-| | Windows | Linux | macOS | Browser | ESP32 | FreeRTOS |
-| --- | --- | --- | --- | --- | --- | --- |
-| fire threads (`fire`, actors) | yes | yes | yes | **no** (an error when built) | yes (tasks) | yes (tasks) |
-| `float` | 64 bit | 64 bit | 64 bit | 64 bit | **32 bit** | **32 bit** |
-| files | yes | yes | yes | in memory | if a partition is mounted | if the board has them |
-| windows, `graphics`, `ui`, `scene3d` | yes | X11 / Wayland | Cocoa | the page's canvas | not available | not available |
-| sound (`audio`) | winmm | PulseAudio / ALSA | Audio Queue | Web Audio | PWM on a pin | - |
-| network (`net`, `http`) | yes | yes | yes | no | yes (lwIP, after WiFi) | with a board package |
-| TLS | SChannel | OpenSSL | OpenSSL | no | mbedTLS | with a board package |
-| GPIO, I2C, SPI | simulated | the kernel's devices + simulated | simulated | no | the drivers of ESP-IDF + simulated | simulated |
-| USB | yes | yes | yes | no | no | no |
-| `process` | yes | yes | yes | no | no | no |
-| `Library.Load`, plugins | yes (MinGW) | yes | yes | no | no | no |
+| | Windows | Linux | macOS | Browser | ESP32 | ESP8266 | FreeRTOS |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fire threads (`fire`, actors) | yes | yes | yes | **no** (an error when built) | yes (tasks) | yes (tasks) | yes (tasks) |
+| `float` | 64 bit | 64 bit | 64 bit | 64 bit | **32 bit** | **32 bit** | **32 bit** |
+| files | yes | yes | yes | in memory | if a partition is mounted | if a partition is mounted | if the board has them |
+| windows, `graphics`, `ui`, `scene3d` | yes | X11 / Wayland | Cocoa | the page's canvas | not available | not available | not available |
+| sound (`audio`) | winmm | PulseAudio / ALSA | Audio Queue | Web Audio | PWM on a pin | - | - |
+| network (`net`, `http`) | yes | yes | yes | no | yes (lwIP, after WiFi) | yes (lwIP, no IPv6, after WiFi) | with a board package |
+| TLS | SChannel | OpenSSL | OpenSSL | no | mbedTLS | mbedTLS | with a board package |
+| GPIO, I2C, SPI | simulated | the kernel's devices + simulated | simulated | no | the drivers of ESP-IDF + simulated | the drivers of the SDK (I2C in software) + simulated | simulated |
+| USB | yes | yes | yes | no | no | no | no |
+| `process` | yes | yes | yes | no | no | no | no |
+| `Library.Load`, plugins | yes (MinGW) | yes | yes | no | no | no | no |
 
 What a target does not have fails clearly: a library the target cannot have is an error when the program is built (`E6001`), a feature its platform
 layer lacks throws "not supported" when it is used.
@@ -86,7 +87,7 @@ The native build reads its settings from the nearest `fire.native.json` (in the 
 }
 ```
 
-- **Target fields:** `extends`, `platform` (the platform layer: `windows`, `posix`, `esp32`, `freertos`, `wasm`), `platformPath` (your own), `includes`,
+- **Target fields:** `extends`, `platform` (the platform layer: `windows`, `posix`, `esp32`, `esp8266`, `freertos`, `wasm`), `platformPath` (your own), `includes`,
   `defines`, `entry` (`name`, `kind` = `process`|`function`, `externC`), `compileArgs`, `linkLibs`, `supportsThreads`, `floatWidth`, `intWidth`,
   `stackBytes`, `symbols` (for `#if`), `imports`, `embedded`, `toolchain`, `port`/`baud` (a board's serial port), `optimize` (`speed` or `size`: the
   direction a build for the target takes by default; the PC targets of Open Watcom - `dos16`, `dos32`, `win16`, `bios16` - are `size`, the others `speed`).

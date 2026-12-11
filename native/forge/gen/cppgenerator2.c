@@ -50,7 +50,7 @@ static const char* SplitNativesGroup(FgGen* g, const char* import);
 /* a unit of a split program: its text, or (text NULL) its bytes - UTF-8, as the file has them - in a temporary file (`spill`: the units of a big program are
  * its whole C; the build copies them where they belong, fgSplitUnitWrite) */
 typedef struct FgSplitUnit { const char* name; const char* text; int kind; int64_t cost; FILE* spill; } FgSplitUnit;
-#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "freertos"))
+#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") || streq0(g->target->platform, "freertos"))
 
 /* the units a text may name */
 typedef struct FgTextUnit { const char* symbol; int unit; bool prefixable; } FgTextUnit;
@@ -597,8 +597,9 @@ static const char* Run(FgGen* g) {
     if (g->usesThreads) fcBufStr(&sb, "    fire_threadsInit();   // the locks of the threads, before anything else\n");
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");
-    if (g->target->entryKind == 1 && streq0(g->target->platform, "esp32")) {
-        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", DebugBuild ? 32768 : 16384);
+    if (g->target->entryKind == 1 && (streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266"))) {
+        /* (the main task of ESP-IDF has 3.5 KB; the program runs on a task of its own: 16 KB, a debug build 32 KB; on the ESP8266 - 80 KB of RAM - 8 KB) */
+        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? 8192 : DebugBuild ? 32768 : 16384);
         if (DebugBuild)
             fcBufFmt(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_dbgStart(&kDbgProgram);   // the debugger on the console UART: hello, then at most 3 s for its first command\n    fire_main();\n    fflush(stdout);\n%s    vTaskDelete(NULL);\n}\n",
                 g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_unwind.active ? 1 : 0);\n");
@@ -696,7 +697,7 @@ static const char* HeadDefines(FgGen* g) {
     if (DebugBuild) fcBufStr(&sb, "#define FIRE_DEBUG 1   // a debug build: the shadow stack and the hooks of the debugger (fire_debug.h)\n");
     if (DebugBuild && DebugAgent) fcBufStr(&sb, "#define FIRE_DEBUG_AGENT 1   // the debug agent (docs/spec/NATIVE_DEBUG_PROTOCOL.md; the desktop: FIRE_DEBUG=tcp:127.0.0.1:PORT;token=T)\n");
     if (DebugBuild && DebugAgent) {
-        const char* transport = streq0(g->target->platform, "esp32") ? "FIRE_DEBUG_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_STDIO" : NULL;
+        const char* transport = streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") ? "FIRE_DEBUG_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_STDIO" : NULL;
         if (transport) fcBufFmt(&sb, "#define %s 1   // the agent talks framed over %s (docs/spec/NATIVE_DEBUG_PROTOCOL.md, Transport)\n", transport, fcEndsWith(transport, "UART") ? "the console UART" : "stdio");
     }
     if (g->usesThreads) fcBufStr(&sb, "#define FIRE_THREADS 1\n");

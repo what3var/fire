@@ -509,7 +509,7 @@ Im Modus `debug` (`#debug`, `-m DEBUG`) wird das Programm für den Debugger von 
   Quellen mit Datei und SHA-256 (`LinkedProgram.SourceHashes`) und ein Setter je Feld für `set` (`fire_dbgSetField`).
 * Ein Debug-Build hat immer Ausnahmen (`FIRE_EXCEPTIONS`): jeder Laufzeitfehler ist eine Ausnahme, an der der Debugger anhalten kann. Eine Ausnahme, die kein
   `catch` des Threads nehmen würde (`wouldBeCaught`), hält vor dem Abrollen an; `resume` lässt den `throw` `undefined` ergeben.
-* **Der Agent** (`fire_debug.h`, `FIRE_DEBUG_AGENT`: posix, windows, freertos, esp32) ist ein eigener Thread (auf FreeRTOS eine Task mit
+* **Der Agent** (`fire_debug.h`, `FIRE_DEBUG_AGENT`: posix, windows, freertos, esp32, esp8266) ist ein eigener Thread (auf FreeRTOS eine Task mit
   `FIRE_DEBUG_STACK_BYTES`, Standard 8192, Priorität `FIRE_DEBUG_PRIORITY`). Mit `FIRE_DEBUG=tcp:127.0.0.1:PORT;token=T` verbindet sich das Programm beim Start
   mit spark und wartet vor der ersten Instruktion; ohne die Variable läuft es ohne Debugger. Weitere Transporte (Protokoll, "Transport"): `FIRE_DEBUG=stdio`
   (gerahmt über stdout/stdin), auf dem ESP32 fest die Konsolen-UART (`FIRE_DEBUG_TRANSPORT_UART`), auf FreeRTOS fest stdio (`FIRE_DEBUG_TRANSPORT_STDIO`) -

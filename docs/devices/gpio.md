@@ -50,3 +50,5 @@ var button = new Gpio.Pin("sim", 7).Input(Gpio.Pull.Up, Gpio.Edge.Falling)
 Gpio.Sim.Drive(7, false)                                // someone presses the button
 print(button.WaitEdge(1s) == Gpio.Edge.Falling)         // True
 ```
+
+* **ESP8266** ([target](../targets/esp8266.md)): `"gpio"` as on the ESP32; GPIO 6-11 (flash) are refused, GPIO 16 has only the pull-down and no edges. The interrupt only stores the time of the edge. Compiles with the ESP8266_RTOS_SDK, not tried on a chip.

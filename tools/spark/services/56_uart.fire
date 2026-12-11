@@ -156,7 +156,7 @@ namespace Spark.Services {
         }
     }
 
-    /// A program on an ESP32 under the debugger: `forge build <target> -t esp32 -m DEBUG --debug-info -o <IdfProject>/main` (the main component of an
+    /// A program on an ESP32 (Target "esp8266": an ESP8266) under the debugger: `forge build <target> -t esp32 -m DEBUG --debug-info -o <IdfProject>/main` (the main component of an
     /// ESP-IDF project, forge's toolchain esp-idf runs `idf.py build`), then the flash as a build action of its own (`idf.py -p <Port> flash` in
     /// IdfProject, its log to OnBuildLine), then DebugUart on the port. State: building, flashing, connecting, debugging, ended, failed.
     class DebugEsp32 : IPumped {
@@ -164,6 +164,8 @@ namespace Spark.Services {
         /// the folder of the ESP-IDF project the program goes into (its main/ is forge's output)
         public string IdfProject = ""
         public string Port = ""
+        /// the target of the build: "esp32" or "esp8266" (ESP8266_RTOS_SDK: the same idf.py project, flash and console)
+        public string Target = "esp32"
         /// `idf.py` (undefined: from the PATH - an ESP-IDF that was exported)
         public string IdfPy = undefined
         public List<string> BuildArguments
@@ -202,7 +204,7 @@ namespace Spark.Services {
             var b = new List<string>()
             b.Add(IO.Path.GetFullPath(target))
             b.Add("-t")
-            b.Add("esp32")
+            b.Add(this.Target)
             b.Add("-m")
             b.Add("DEBUG")
             b.Add("--debug-info")

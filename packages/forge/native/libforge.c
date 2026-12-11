@@ -32298,7 +32298,7 @@ static const char* SplitNativesGroup(FgGen* g, const char* import);
 /* a unit of a split program: its text, or (text NULL) its bytes - UTF-8, as the file has them - in a temporary file (`spill`: the units of a big program are
  * its whole C; the build copies them where they belong, fgSplitUnitWrite) */
 typedef struct FgSplitUnit { const char* name; const char* text; int kind; int64_t cost; FILE* spill; } FgSplitUnit;
-#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "freertos"))
+#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") || streq0(g->target->platform, "freertos"))
 
 /* the units a text may name */
 typedef struct FgTextUnit { const char* symbol; int unit; bool prefixable; } FgTextUnit;
@@ -32845,8 +32845,9 @@ static const char* Run(FgGen* g) {
     if (g->usesThreads) fcBufStr(&sb, "    fire_threadsInit();   // the locks of the threads, before anything else\n");
     fcBufPut(&sb, g->initCode.p ? g->initCode.p : "", g->initCode.len);
     fcBufStr(&sb, "}\n");
-    if (g->target->entryKind == 1 && streq0(g->target->platform, "esp32")) {
-        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", DebugBuild ? 32768 : 16384);
+    if (g->target->entryKind == 1 && (streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266"))) {
+        /* (the main task of ESP-IDF has 3.5 KB; the program runs on a task of its own: 16 KB, a debug build 32 KB; on the ESP8266 - 80 KB of RAM - 8 KB) */
+        fcBufFmt(&sb, "#ifndef FIRE_MAIN_STACK_BYTES\n#define FIRE_MAIN_STACK_BYTES %d\n#endif\n", streq0(g->target->platform, "esp8266") ? 8192 : DebugBuild ? 32768 : 16384);
         if (DebugBuild)
             fcBufFmt(&sb, "static void fire_mainTask(void* arg) {\n    (void)arg;\n    fire_init();\n    fire_dbgStart(&kDbgProgram);   // the debugger on the console UART: hello, then at most 3 s for its first command\n    fire_main();\n    fflush(stdout);\n%s    vTaskDelete(NULL);\n}\n",
                 g->usesThreads ? "    fire_dbgExited(mainExitCode());\n" : "    fire_dbgExited(g_unwind.active ? 1 : 0);\n");
@@ -32944,7 +32945,7 @@ static const char* HeadDefines(FgGen* g) {
     if (DebugBuild) fcBufStr(&sb, "#define FIRE_DEBUG 1   // a debug build: the shadow stack and the hooks of the debugger (fire_debug.h)\n");
     if (DebugBuild && DebugAgent) fcBufStr(&sb, "#define FIRE_DEBUG_AGENT 1   // the debug agent (docs/spec/NATIVE_DEBUG_PROTOCOL.md; the desktop: FIRE_DEBUG=tcp:127.0.0.1:PORT;token=T)\n");
     if (DebugBuild && DebugAgent) {
-        const char* transport = streq0(g->target->platform, "esp32") ? "FIRE_DEBUG_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_STDIO" : NULL;
+        const char* transport = streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") ? "FIRE_DEBUG_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_STDIO" : NULL;
         if (transport) fcBufFmt(&sb, "#define %s 1   // the agent talks framed over %s (docs/spec/NATIVE_DEBUG_PROTOCOL.md, Transport)\n", transport, fcEndsWith(transport, "UART") ? "the console UART" : "stdio");
     }
     if (g->usesThreads) fcBufStr(&sb, "#define FIRE_THREADS 1\n");
@@ -50525,6 +50526,9 @@ static const char* const fgImportsWin16[] = { "print", "io", "filesystem", "time
 static const char* const fgImportsBios16[] = { "print", "time", "console", "machine", "graphics", "windows", "devices", "reflection", "linq" };
 static const char* const fgImportsBios16Dos[] = { "print", "time", "console", "machine", "graphics", "windows", "devices", "reflection", "linq", "io", "filesystem", "dos" };
 static const char* const fgIncludesEsp32[] = { "freertos/FreeRTOS.h", "freertos/task.h", "freertos/semphr.h" };
+/* the ESP8266_RTOS_SDK has the headers of ESP-IDF's FreeRTOS under the same names; its RAM is 80 KB: the stacks of the fire threads are 4 KB and the program's own
+ * task 8 KB (FIRE_MAIN_STACK_BYTES, platform/esp8266), the runtime leaves out what the program does not reach (`FIRE_OPTIMIZE_SIZE`: the direction "size") */
+static const char* const fgDefinesEsp8266[] = { "FIRE_THREAD_STACK_BYTES=4096", "FIRE_DEBUG_STACK_BYTES=4096" };
 static const char* const fgIncludesFreeRtos[] = { "FreeRTOS.h", "task.h", "semphr.h" };
 static const char* const fgDefinesBios16Dos[] = { "FIRE_BIOS_MINIDOS=1" };
 #define FG_N(a) (int)(sizeof(a) / sizeof((a)[0]))
@@ -50547,6 +50551,7 @@ static const FgTarget fgTargets[] = {
     { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
     { "macos", { "macos", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "macOS", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
     { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
+    { "esp8266", { "esp8266", "freertos" }, 2, 32, 64, 32, 1, 4096, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp8266", true, "", "ESP8266", "esp8266", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, fgDefinesEsp8266, FG_N(fgDefinesEsp8266), "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
     { "freertos", { "freertos" }, 1, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "freertos", true, "", "FreeRTOS (sources)", "freertos", fgIncludesFreeRtos, FG_N(fgIncludesFreeRtos), NULL, NULL, 0, "fire_start", 1, true, NULL, 0, "files", true, true, false, NULL, NULL, 0, NULL, 0 },
     { "wasm", { "wasm", "browser" }, 2, 64, 64, 32, 0, 64 * 1024, NULL, -1, "wasm", false, ".html", "WebAssembly (browser)", "wasm", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, "emscripten", true, true, false, NULL, NULL, 0, fgToolchainsWasm, FG_N(fgToolchainsWasm) },
     { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },
@@ -53777,6 +53782,88 @@ static const char* nbLinkArgsWithResources(FcCtx* c, const char* kind, const cha
     return fcFmt(c, "%s%s", args, fcBufDone(c, &b));
 }
 
+/* ---- the project of the ESP8266_RTOS_SDK (docs/targets/esp8266.md) ----
+ * The toolchain esp-idf writes the program as a component. For the target esp8266 it writes the project around it as well: `-o <folder>` is the project (the
+ * component is <folder>/main), `-o <project>/main` a project that is there (the component only, the project's files are written when they are missing). What is
+ * written is the minimum that `idf.py build flash` needs: CMakeLists.txt, sdkconfig.defaults and the partition tables of 1, 2 and 4 MB of flash. Files that exist
+ * are never overwritten (they are the user's: the flash size, the pins' defines, the SPIFFS partition). */
+static bool nbIsEsp8266Project(const FgTarget* target, const NbToolchain* toolchain) {
+    return target && streq0(target->platform, "esp8266") && toolchain->layout && streq0(toolchain->layout, "idf-component");
+}
+/* the folder of the component for `-o output`, and the project's folder in *project */
+static const char* nbEsp8266Component(FcCtx* c, const char* output, const char** project) {
+    const char* directory = fcFullPath(c, ".", output);
+    size_t n = strlen(directory);
+    while (n > 1 && (directory[n - 1] == '/' || directory[n - 1] == '\\')) n--;
+    directory = fcStrN(c, directory, n);
+    if (streq0(nbFileName(directory), "main")) { *project = nbDirName(c, directory); return directory; }
+    *project = directory;
+    return nbCombine(c, directory, "main");
+}
+static void nbWriteIfMissing(FcCtx* c, const char* path, const char* text, FcBuf* log, const char* project) {
+    if (nbFileExists(path)) return;
+    nbWriteText(c, path, text);
+    fcBufFmt(log, "%s: written (%s)\n", nbFileName(path), project);
+}
+static void nbWriteEsp8266Project(FcCtx* c, const char* project, const FgTarget* target, FcBuf* log) {
+    char name[64];
+    const char* base = nbFileName(project);
+    size_t i, n = 0;
+    for (i = 0; base[i] && n < sizeof name - 1; i++) {
+        char ch = base[i];
+        name[n++] = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' ? ch : '_';
+    }
+    name[n] = 0;
+    if (!n || streq0(name, "main")) strcpy(name, "fire_program");
+    nbMkdirs(c, project);
+    nbWriteIfMissing(c, nbCombine(c, project, "CMakeLists.txt"), fcFmt(c,
+        "# Generated by fire.Native for target '%s': an ESP8266_RTOS_SDK project (IDF_PATH: the folder of the SDK). The program is the component main/.\n"
+        "#   idf.py build flash monitor          (idf.py -p /dev/ttyUSB0 flash)\n"
+        "cmake_minimum_required(VERSION 3.5)\n"
+        "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
+        "project(%s)\n", target->name, name), log, "the project");
+    nbWriteIfMissing(c, nbCombine(c, project, "sdkconfig.defaults"), fcFmt(c,
+        "# Generated by fire.Native for target '%s': what a fire program on an ESP8266 wants differently from the defaults of the SDK.\n"
+        "# Flash: 4 MB with partitions.4MB.csv. A module with 1 or 2 MB: CONFIG_ESPTOOLPY_FLASHSIZE_1MB=y (2MB) and the partition table of that size.\n"
+        "CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y\n"
+        "CONFIG_ESPTOOLPY_FLASHMODE_DIO=y\n"
+        "CONFIG_ESPTOOLPY_FLASHFREQ_40M=y\n"
+        "CONFIG_PARTITION_TABLE_CUSTOM=y\n"
+        "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions.4MB.csv\"\n"
+        "CONFIG_PARTITION_TABLE_FILENAME=\"partitions.4MB.csv\"\n"
+        "# 80 MHz is the default of the chip; 160 MHz makes a program about twice as fast at a higher current (and a hotter chip)\n"
+        "CONFIG_ESP8266_DEFAULT_CPU_FREQ_80=y\n"
+        "# the console: 115200 baud like the ESP32 (the ROM of the chip says its first lines at 74880 baud, they look garbled at this speed)\n"
+        "CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200\n"
+        "# -Os: the flash and the RAM are small\n"
+        "CONFIG_COMPILER_OPTIMIZATION_LEVEL_RELEASE=y\n"
+        "# The 80 KB of RAM: fewer sockets (a fire program with `net` needs a few), smaller TLS records (a server that sends 16 KB records does not work with them)\n"
+        "CONFIG_LWIP_MAX_SOCKETS=6\n"
+        "CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y\n"
+        "CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096\n"
+        "CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=2048\n", target->name), log, "the SDK's settings");
+    nbWriteIfMissing(c, nbCombine(c, project, "partitions.4MB.csv"),
+        "# Name,   Type, SubType, Offset,   Size,     Flags\n"
+        "# The application must lie in the first MB of the flash (the chip maps 1 MB of it): 0x10000 .. 0x100000. `storage` is for a file system (SPIFFS: mount it\n"
+        "# with esp_vfs_spiffs_register, then the io package reads and writes there - docs/targets/esp8266.md); the last 64 KB stay free.\n"
+        "nvs,      data, nvs,     0x9000,   0x6000,\n"
+        "phy_init, data, phy,     0xf000,   0x1000,\n"
+        "factory,  app,  factory, 0x10000,  0xF0000,\n"
+        "storage,  data, spiffs,  0x100000, 0x2F0000,\n", log, "4 MB of flash");
+    nbWriteIfMissing(c, nbCombine(c, project, "partitions.2MB.csv"),
+        "# Name,   Type, SubType, Offset,   Size,     Flags\n"
+        "nvs,      data, nvs,     0x9000,   0x6000,\n"
+        "phy_init, data, phy,     0xf000,   0x1000,\n"
+        "factory,  app,  factory, 0x10000,  0xF0000,\n"
+        "storage,  data, spiffs,  0x100000, 0xF0000,\n", log, "2 MB of flash");
+    nbWriteIfMissing(c, nbCombine(c, project, "partitions.1MB.csv"),
+        "# Name,   Type, SubType, Offset,   Size,     Flags\n"
+        "# 1 MB of flash (ESP-01S, ESP-12 with a small chip): no room for a file system.\n"
+        "nvs,      data, nvs,     0x9000,   0x6000,\n"
+        "phy_init, data, phy,     0xf000,   0x1000,\n"
+        "factory,  app,  factory, 0x10000,  0xF0000,\n", log, "1 MB of flash");
+}
+
 /* (build/pch.c: the precompiled header of the runtime for the units of a split build) */
 static void nbPchApply(FcCtx* c, const NbConfig* config, const char* kind, const FgTarget* target, const char* workDir, FcList* commands, bool dryRun, bool prepare,
     FcList* planned, FcBuf* log);
@@ -53828,7 +53915,8 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
     }
     fcBufStr(&log, "");
     if (streq0(kind, "files")) {
-        const char* directory = fcFullPath(c, ".", output);
+        const char* project = NULL;
+        const char* directory = nbIsEsp8266Project(target, toolchain) ? nbEsp8266Component(c, output, &project) : fcFullPath(c, ".", output);
         FcBuf more = {0};
         int i;
         nbWriteFiles(c, &store, instImports, directory, program.program, target, "fire_program.c", configDirectory, program.natives, program.units);
@@ -53847,18 +53935,19 @@ static NbResult nbBuild(FcCtx* c, const NbBuild* b, NbConfig* config, const FgTa
                 target->name, target->entryName, fcBufDone(c, &more), program.natives ? " \"fire_natives.cpp\"" : ""));
         else fcBufFree(&more);
         fcBufFmt(&log, "%s: fire_program.c%s, fire_rt.h and platform/%s/ for %s; the entry point is %s\n", directory, program.natives ? ", fire_natives.cpp" : "", target->platform, target->name, target->entryName);
+        if (project) nbWriteEsp8266Project(c, project, target, &log);
         if (b->dryRun) {
             FcList* none = fcListNew(c);
             nbWritePlan(c, b->plan, toolchain, fcBufDone(c, &log), none, NULL, directory, "\x01");
-            r.ok = true; r.output = directory; r.log = "";
+            r.ok = true; r.output = project ? project : directory; r.log = "";
             return r;
         }
         if (toolchain->buildCommand && *fgTrim(c, toolchain->buildCommand)) {
-            NbRunResult run = nbRunCommand(c, toolchain->buildCommand, directory);
+            NbRunResult run = nbRunCommand(c, toolchain->buildCommand, project ? project : directory);
             r.ok = run.ok;
             nbAppendRun(&log, &run);
         } else r.ok = true;
-        r.output = directory;
+        r.output = project ? project : directory;
         r.log = fcBufDone(c, &log);
         return r;
     }
@@ -54733,7 +54822,8 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
     FcDict* instImports = fcDictNew(c, FC_KEY_PTR);
     FgStaticPlan* plan;
     const char* why;
-    const char* directory = fcFullPath(c, ".", output);
+    const char* project = NULL;
+    const char* directory = nbIsEsp8266Project(target, toolchain) ? nbEsp8266Component(c, output, &project) : fcFullPath(c, ".", output);
     const char* configDirectory = config->path ? fcDirectoryName(c, config->path) : NULL;
     FcList* files = fcListNew(c);
     FcList* existing;
@@ -54777,12 +54867,13 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
             "target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>)\n",
             target->name, target->entryName, fcBufDone(c, &srcs)));
     fcBufFmt(&log, "%s: %s, fire_rt.h and platform/%s/ for %s; the entry point is %s\n", directory, fgJoin(c, files, ", "), target->platform, target->name, target->entryName);
+    if (project) nbWriteEsp8266Project(c, project, target, &log);
     if (toolchain->buildCommand && *fgTrim(c, toolchain->buildCommand)) {
-        NbRunResult run = nbRunCommand(c, toolchain->buildCommand, directory);
+        NbRunResult run = nbRunCommand(c, toolchain->buildCommand, project ? project : directory);
         r.ok = run.ok;
         nbAppendRun(&log, &run);
     } else r.ok = true;
-    r.output = directory;
+    r.output = project ? project : directory;
     r.log = fcBufDone(c, &log);
     return r;
 }
@@ -77457,7 +77548,7 @@ static const char* const tcUsage =
     "-m      Execution mode (default: whatever the script sets with #debug/#performance, otherwise RELEASE).\n"
     "native  translates the files into C (written next to fire_rt.h, the runtime it includes; default: out.c - and fire_natives.cpp with natives in C++)\n"
     "        - an experimental ahead-of-time backend, see docs/spec/NATIVE_BACKEND.md.\n"
-    "-t      Target of a native build: windows, linux, macos, esp32, freertos, wasm (a page for the browser, needs Emscripten) or one that fire.native.json defines (default: this machine). The target decides the\n"
+    "-t      Target of a native build: windows, linux, macos, esp32, esp8266, freertos, wasm (a page for the browser, needs Emscripten) or one that fire.native.json defines (default: this machine). The target decides the\n"
     "        default precision of float, which libraries can be imported, which platform package of the runtime is used and how the program starts.\n"
     "--config  The native build configuration (default: the nearest fire.native.json next to the first file, else built-in defaults): engine, target,\n"
     "        toolchain (which C++ compiler), own targets. The editor edits the same file.\n"

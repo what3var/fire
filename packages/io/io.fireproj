@@ -414,6 +414,9 @@
       "esp32": [
         "native/fire_fs_board.h"
       ],
+      "esp8266": [
+        "native/fire_fs_board.h"
+      ],
       "freertos": [
         "native/fire_fs_board.h"
       ],
