@@ -1,0 +1,46 @@
+// FileKinds
+namespace Dialogs
+{
+    // The kind of a file by its name: the symbol (a name of UI.Icons.Glyph) and the text of the column "Type" ("PNG File", "File folder").
+    class FileKinds {
+        public static string Icon(string name, bool folder) {
+            if (folder) { return "Folder" }
+            var ext = Dialogs.FileKinds.Extension(name)
+            if (ext == "") { return "File" }
+            if (Dialogs.FileKinds.In(ext, "png,jpg,jpeg,gif,bmp,webp,svg,ico,tif,tiff,heic,psd,qoi")) { return "FileImage" }
+            if (Dialogs.FileKinds.In(ext, "mp3,wav,ogg,flac,m4a,aac,mid,midi,opus,wma")) { return "FileMusic" }
+            if (Dialogs.FileKinds.In(ext, "mp4,mkv,avi,mov,webm,wmv,m4v,mpg,mpeg")) { return "FileVideo" }
+            if (Dialogs.FileKinds.In(ext, "zip,7z,rar,tar,gz,tgz,xz,bz2,zst,fpk,cab,iso")) { return "FileArchive" }
+            if (ext == "pdf") { return "FilePdf" }
+            if (Dialogs.FileKinds.In(ext, "csv,tsv,xls,xlsx,ods")) { return "FileTable" }
+            if (Dialogs.FileKinds.In(ext, "md,markdown")) { return "FileMarkdown" }
+            if (Dialogs.FileKinds.In(ext, "fire,fi,fireproj,firesln")) { return "Fire" }
+            if (Dialogs.FileKinds.In(ext, "c,h,cpp,hpp,cc,cs,js,ts,py,rs,go,java,kt,swift,html,css,xml,fxml,json,yaml,yml,toml,sh,ps1,bat,cmd,lua,sql,asm")) { return "FileCode" }
+            if (Dialogs.FileKinds.In(ext, "txt,log,rtf,doc,docx,odt,ini,cfg,conf")) { return "FileText" }
+            if (Dialogs.FileKinds.In(ext, "exe,dll,so,dylib,app,msi,deb,rpm,bin")) { return "FileCog" }
+            return "File"
+        }
+
+        // The extension without the dot, in lower case ("" without one; ".bashrc" has none).
+        public static string Extension(string name) {
+            var dot = name.LastIndexOf(".")
+            if (dot <= 0 || dot == name.Length - 1) { return "" }
+            return name.Substring(dot + 1, name.Length - dot - 1).ToLower()
+        }
+
+        static bool In(string ext, string list) {
+            foreach (e in list.Split(",")) {
+                if (e == ext) { return true }
+            }
+            return false
+        }
+
+        // The text of the column "Type".
+        public static string TypeText(string name, bool folder) {
+            if (folder) { return Dialogs.Texts.Get("file.typeFolder") }
+            var ext = Dialogs.FileKinds.Extension(name)
+            if (ext == "") { return Dialogs.Texts.Get("file.typeFile") }
+            return Dialogs.Texts.Format("file.typeExt", "ext", ext.ToUpper())
+        }
+    }
+}

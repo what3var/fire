@@ -1,0 +1,23 @@
+// Enums
+namespace Dialogs
+{
+    enum DialogResult 
+    { 
+        None, 
+        OK, 
+        Cancel, 
+        Yes, 
+        No 
+    }
+    
+    enum MessageBoxButtons 
+    { 
+        OK, 
+        OKCancel, 
+        YesNo, 
+        YesNoCancel 
+    }
+    
+    // The symbol of a message box (as in .NET; the same order as UI.MessageIcon): Automatic - Question for YesNo and YesNoCancel, else Information.
+    enum MessageBoxIcon { Automatic, None, Information, Warning, Error, Question }
+}

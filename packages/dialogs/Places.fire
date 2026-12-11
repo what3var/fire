@@ -1,0 +1,54 @@
+namespace Dialogs
+{
+    // The places of the navigation pane: the folders of the user (on Linux as ~/.config/user-dirs.dirs names them, "Schreibtisch", "Bilder", ...) and the
+    // drives - on Linux and the BSDs the root and, as file managers show them, the disks and network shares mounted under /media, /run/media, /mnt or home.
+    class Places {
+        // The folder that user-dirs.dirs (its text) gives for `key` ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS"); "" without it.
+        public static string UserDir(string text, string home, string key) {
+            foreach (raw in text.Replace("\r", "").Split("\n")) {
+                var line = raw.Trim()
+                var prefix = "XDG_" + key + "_DIR="
+                if (!line.StartsWith(prefix)) { continue }
+                var value = line.Substring(prefix.Length, line.Length - prefix.Length).Trim()
+                if (value.StartsWith("\"") && value.EndsWith("\"") && value.Length >= 2) { value = value.Substring(1, value.Length - 2) }
+                value = value.Replace("$HOME", home)
+                // (a folder that is the home itself means "none", as xdg-user-dirs has it)
+                if (value == "" || value == home || value == home + "/") { return "" }
+                return value
+            }
+            return ""
+        }
+
+        // The drives of the navigation pane from the text of /proc/mounts, as the file managers show them: "/" first, then what is mounted under
+        // /media, /run/media and /mnt (removable media, other disks, network shares) and under the home folder `home` ("": none) - not the system's own
+        // mounts nor those of containers and packages (/opt, /var, /snap, /boot, binds, overlays, squashfs images, loop devices). A disk is a /dev/...
+        // device; a network share (nfs, cifs, smb3, sshfs, davfs) counts under the same folders. "\040" is a space.
+        public static List<string> Mounts(string text, string home = "") {
+            var list = new List<string>()
+            list.Add("/")
+            if (home.EndsWith("/")) { home = home.Substring(0, home.length - 1) }
+            foreach (raw in text.Replace("\r", "").Split("\n")) {
+                var parts = raw.Trim().Split(" ")
+                if (parts.length < 3) { continue }
+                string device = parts[0]
+                string point = parts[1].Replace("\\040", " ")
+                string type = parts[2]
+                bool disk = device.StartsWith("/dev/") && !device.StartsWith("/dev/loop") && !device.StartsWith("/dev/mapper/docker")
+                bool network = type == "nfs" || type == "nfs4" || type == "cifs" || type == "smb3" || type == "smbfs" || type == "fuse.sshfs" || type == "davfs" || type == "fuse.rclone"
+                if (!disk && !network) { continue }
+                if (type == "squashfs" || type == "swap" || type == "tmpfs" || type == "overlay") { continue }
+                bool place = point.StartsWith("/media/") || point.StartsWith("/run/media/") || point.StartsWith("/mnt/") || point == "/mnt"
+                if (home != "" && home != "/" && point.StartsWith(home + "/")) { place = true }
+                if (!place) { continue }
+                if (list.IndexOf(point) < 0) { list.Add(point) }
+            }
+            return list
+        }
+
+        // The symbol of a mount point or drive: removable media under /media and /run/media, else a disk.
+        public static string DriveIcon(string point) {
+            if (point.StartsWith("/media/") || point.StartsWith("/run/media/")) { return "Removable" }
+            return "Drive"
+        }
+    }
+}

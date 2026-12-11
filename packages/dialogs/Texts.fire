@@ -1,0 +1,34 @@
+#import "i18n"
+
+// Texts
+namespace Dialogs
+{
+    // The texts of the dialogs (docs/i18n/README.md): the domain "dialogs" of I18n (i18n/dialogs.<culture>.json, embedded); the buttons come from "ui".
+    class Texts {
+        // (added when the program starts: a program that imports the package has the texts of "dialogs", also for {I18n dialogs:...} in the markup)
+        static bool added = Dialogs.Texts.Register()
+
+        static bool Register() {
+            I18n.Add("dialogs", "en", new Resource("i18n/dialogs.en.json").Text())
+            I18n.Add("dialogs", "de", new Resource("i18n/dialogs.de.json").Text())
+            I18n.Add("dialogs", "fr", new Resource("i18n/dialogs.fr.json").Text())
+            I18n.Add("dialogs", "es", new Resource("i18n/dialogs.es.json").Text())
+            return true
+        }
+
+        public static undefined Ensure() {
+            if (Dialogs.Texts.added) { return }
+            Dialogs.Texts.added = Dialogs.Texts.Register()
+        }
+
+        public static string Get(string key) {
+            Dialogs.Texts.Ensure()
+            return I18n.Text("dialogs", key)
+        }
+
+        public static string Format(string key, string name, any value) {
+            Dialogs.Texts.Ensure()
+            return I18n.Format("dialogs", key, name, value)
+        }
+    }
+}
