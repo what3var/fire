@@ -136,6 +136,24 @@ ICONS = [
     ("Clean", "mdiBroom"),
     ("Cancel", "mdiCancel"),
     ("Package", "mdiPackageVariant"),
+    # the Solution Explorer: solution, projects, folders, the kinds of files, references, the startup project, the folders that are not part of the project
+    ("Solution", "mdiLayersTripleOutline"),
+    ("ProjectProgram", "mdiApplicationOutline"),
+    ("ProjectLibrary", "mdiBookOpenPageVariantOutline"),
+    ("FolderClosed", "mdiFolderOutline"),
+    ("FileXml", "mdiXml"),
+    ("Biscuit", "mdiCookieOutline"),
+    ("Markdown", "mdiLanguageMarkdownOutline"),
+    ("FileJson", "mdiCodeJson"),
+    ("FileConfig", "mdiFileCogOutline"),
+    ("FileImage", "mdiFileImageOutline"),
+    ("FileData", "mdiFileTableOutline"),
+    ("FileText", "mdiFileDocumentOutline"),
+    ("Startup", "mdiRocketLaunchOutline"),
+    ("References", "mdiLinkVariant"),
+    ("View", "mdiViewDashboardOutline"),
+    ("FolderHidden", "mdiFolderEyeOutline"),
+    ("FolderOff", "mdiFolderOffOutline"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes
