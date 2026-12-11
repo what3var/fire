@@ -306,11 +306,11 @@ class F1Tests {
         Testing.Assert.IsTrue(tree.selected == lib)
         var headers = new List<string>()
         foreach (r in rows) { headers.Add(r.Header) }
-        Testing.Assert.IsTrue(headers.Contains("Set as startup project"), ",".Join(headers))
-        Testing.Assert.IsTrue(headers.Contains("Add reference..."), ",".Join(headers))
+        Testing.Assert.IsTrue(headers.Contains("Set as Startup Project"), ",".Join(headers))
+        Testing.Assert.IsTrue(headers.Contains("Add Reference..."), ",".Join(headers))
         Testing.Assert.IsFalse(headers.Contains("Delete"), ",".Join(headers))
         foreach (r in rows) {
-            if (r.Header == "Set as startup project") { r.OnClick() }
+            if (r.Header == "Set as Startup Project") { r.OnClick() }
         }
         Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"startup\": \"Lib\""), IO.File.ReadAllText(sln))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Startup == "Lib" }, 30000), "the plan did not follow")
@@ -324,7 +324,7 @@ class F1Tests {
         var fileRows = new List<string>()
         foreach (r in menu.items) { fileRows.Add(r.Header) }
         Testing.Assert.IsTrue(fileRows.Contains("Open") && fileRows.Contains("Rename") && fileRows.Contains("Delete"), ",".Join(fileRows))
-        Testing.Assert.IsFalse(fileRows.Contains("Set as startup project"))
+        Testing.Assert.IsFalse(fileRows.Contains("Set as Startup Project"))
         // Add reference on App: the dialog offers Lib (a library, not referenced yet)
         foreach (n in w.solutionTree.nodes[0].children) {
             if (n.Text.StartsWith("App")) { w.solutionTree.SelectNode(n) }

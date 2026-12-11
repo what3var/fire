@@ -603,7 +603,7 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("start", "Play", "F5", c.CanRun && !c.IsLibrary))
             list.Add(ExplorerMenus.Item("startWithout", "Play", "Ctrl+F5", c.CanRun && !c.IsLibrary))
             list.Add(MenuEntry.Line())
-            var startup = ExplorerMenus.Item("setStartup", "Startup", "", c.HasSolution && !c.IsStartup && !c.IsLibrary)
+            var startup = ExplorerMenus.Item("setStartup", "Startup", "", c.HasSolution && !c.IsStartup)
             startup.Checkable = true
             startup.Checked = c.IsStartup
             list.Add(startup)

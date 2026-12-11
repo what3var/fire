@@ -203,8 +203,8 @@ namespace SparkApp {
         // Whether folders that are excluded are shown (pale, without their files): "Show Excluded Folders" in the menu, kept in the settings.
         public bool ShowExcluded { get { return this.bench.settings.Get("spark", "explorerShowExcluded", false) == true } }
 
-        public undefined SetShowExcluded(bool on) {
-            this.bench.settings.Set("spark", "explorerShowExcluded", on)
+        public undefined SetShowExcluded(bool show) {
+            this.bench.settings.Set("spark", "explorerShowExcluded", show)
             if (this.Plan != undefined) { this.Fill(this.Plan) }
         }
 

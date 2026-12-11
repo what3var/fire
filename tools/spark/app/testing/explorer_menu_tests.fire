@@ -1,0 +1,239 @@
+// The Solution Explorer of F1 with symbols, pale folders, a context menu and changes on the disk (Explorer.fire, ExplorerMenu.fire; the logic is tested
+// in spark.services: ExplorerTests). Headless, against the real forge.
+#import "testing"
+#import "filesystem"
+
+class ExplorerMenuTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // S.firesln with App (src: code; assets: a picture, no code; out: excluded) and Lib
+    static string Make(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-expl-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "src"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "assets"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "out"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\", \"excludedDirectories\": [ \"out\" ] }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "util.fire"), "class Util { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "assets", "logo.png"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "out", "r.txt"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class L { }\n")
+        return IO.Path.Combine(dir, "S.firesln")
+    }
+
+    static UI.TreeNode Find(List nodes, string text) {
+        foreach (n in nodes) {
+            if (n.Text == text) { return n }
+            var inner = ExplorerMenuTests.Find(n.children, text)
+            if (inner != undefined) { return inner }
+        }
+        return undefined
+    }
+
+    // the rows of the menu of a node as text: "Header" or "Header(sub1|sub2)", separators as "-"
+    static string Rows(SparkApp.MainWindow w, UI.TreeNode node) {
+        w.solutionTree.SelectNode(node)
+        var holder = new UI.MenuItem("")
+        w.explorer.MenuFor(node, holder)
+        return ExplorerMenuTests.Join(holder.items)
+    }
+
+    static string Join(List items) {
+        var parts = new List<string>()
+        foreach (r in items) {
+            if (r.separator) { parts.Add("-") }
+            else if (r.items.Count > 0) { parts.Add(r.Header + "(" + ExplorerMenuTests.Join(r.items) + ")") }
+            else { parts.Add(r.Header) }
+        }
+        return "|".Join(parts)
+    }
+
+    static UI.MenuItem Row(SparkApp.MainWindow w, UI.TreeNode node, string header) {
+        w.solutionTree.SelectNode(node)
+        var holder = new UI.MenuItem("")
+        w.explorer.MenuFor(node, holder)
+        foreach (r in holder.items) {
+            if (r.Header == header) { return r }
+            foreach (s in r.items) { if (s.Header == header) { return s } }
+        }
+        return undefined
+    }
+
+    [Test "the explorer tree: symbols, the startup project in heavy letters, a pale folder without code and its files, no excluded folder, no project or solution file"]
+    undefined Tree() {
+        var sln = ExplorerMenuTests.Make("tree")
+        var w = Fixture.Opened("expl-tree", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        UI.TreeNode top = tree.nodes[0]
+        UI.TreeNode app = ExplorerMenuTests.Find(top.children, "App")
+        UI.TreeNode lib = ExplorerMenuTests.Find(top.children, "Lib")
+        Testing.Assert.IsTrue(app.Bold)
+        Testing.Assert.IsFalse(lib.Bold)
+        UI.TreeNode assets = ExplorerMenuTests.Find(app.children, "assets")
+        UI.TreeNode logo = ExplorerMenuTests.Find(assets.children, "logo.png")
+        UI.TreeNode src = ExplorerMenuTests.Find(app.children, "src")
+        Testing.Assert.IsTrue(assets.Faded)
+        Testing.Assert.IsTrue(logo.Faded)
+        Testing.Assert.IsFalse(src.Faded)
+        Testing.Assert.IsFalse(ExplorerMenuTests.Find(src.children, "util.fire").Faded)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(app.children, "out") == undefined, "an excluded folder is not in the tree")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.nodes, "App.fireproj") == undefined)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.nodes, "S.firesln") == undefined)
+        if (SparkApp.Icons.FontReady()) {
+            Testing.Assert.IsTrue(app.Icon != undefined && assets.Icon != undefined && assets.IconOpen != undefined && logo.Icon != undefined)
+        }
+        // a file of a pale folder opens all the same
+        w.solutionTree.SelectNode(logo)
+        w.explorer.Activated()
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "assets", "logo.png")))
+    }
+
+    [Test "the context menus: the solution, a project (Build Options, Add with Add folder below it), a folder by its state, a file"]
+    undefined Menus() {
+        var sln = ExplorerMenuTests.Make("menus")
+        var w = Fixture.Opened("expl-menus", sln)
+        SparkShots.Settle(w)
+        UI.TreeNode top = w.solutionTree.nodes[0]
+        UI.TreeNode app = ExplorerMenuTests.Find(top.children, "App")
+        var solution = ExplorerMenuTests.Rows(w, top)
+        Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
+        var project = ExplorerMenuTests.Rows(w, app)
+        Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class|Add view|-|Add biscuit|-|Add markdown)|Add folder|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties|"), project)
+        Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, app, "Set as Startup Project").Enabled)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, app, "Build").Enabled)
+        UI.TreeNode lib = ExplorerMenuTests.Find(top.children, "Lib")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, lib, "Set as Startup Project").Enabled)
+        Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, lib, "Start").Enabled)
+        var assets = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.children, "assets"))
+        Testing.Assert.IsTrue(assets.Contains("Include in Project|Exclude from Project"), assets)
+        Testing.Assert.IsTrue(assets.StartsWith("Add("), assets)
+        var src = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.children, "src"))
+        Testing.Assert.IsFalse(src.Contains("Include in Project"), src)
+        Testing.Assert.IsTrue(src.Contains("Exclude from Project"), src)
+        var file = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.children, "main.fire"))
+        Testing.Assert.AreEqual("Open|Open With...|-|Rename|Delete|-|Copy Path|Open Containing Folder|-|Refresh", file)
+        // Build Options... opens the settings of the project
+        ExplorerMenuTests.Row(w, app, "Build Options...").OnClick()
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        Testing.Assert.IsTrue(d != undefined)
+        d.Press("cancel")
+        // Open Project File: the JSON file in the editor
+        ExplorerMenuTests.Row(w, app, "Open Project File").OnClick()
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "App.fireproj")))
+    }
+
+    [Test "Include in Project, Exclude from Project, Show Excluded Folders, Remove Exclusion: the project file changes, the tree follows (selection and open folders stay)"]
+    undefined Folders() {
+        var sln = ExplorerMenuTests.Make("folders")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-folders", sln)
+        SparkShots.Settle(w)
+        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
+        UI.TreeNode assets = ExplorerMenuTests.Find(app.children, "assets")
+        assets.Expanded = true
+        var before = w.explorer.plans
+        ExplorerMenuTests.Row(w, assets, "Include in Project").OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"includedDirectories\": [\"assets\"]"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
+        assets = ExplorerMenuTests.Find(w.solutionTree.nodes, "assets")
+        Testing.Assert.IsFalse(assets.Faded)
+        Testing.Assert.IsTrue(assets.Expanded)
+        Testing.Assert.IsTrue(w.solutionTree.selected == assets)
+        // (included by the list, no code: it can leave the list again)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Rows(w, assets).Contains("Remove from Include List|Exclude from Project"))
+        before = w.explorer.plans
+        ExplorerMenuTests.Row(w, assets, "Exclude from Project").OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"excludedDirectories\": [ \"out\", \"assets\" ]"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", ".gitignore")), "the .gitignore beside the project")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.nodes, "assets") == undefined)
+        // shown again with the switch: pale, with its own menu
+        w.explorer.SetShowExcluded(true)
+        assets = ExplorerMenuTests.Find(w.solutionTree.nodes, "assets")
+        Testing.Assert.IsTrue(assets != undefined && assets.Faded)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Rows(w, assets).StartsWith("Remove Exclusion|-|Copy Path"), ExplorerMenuTests.Rows(w, assets))
+        before = w.explorer.plans
+        ExplorerMenuTests.Row(w, assets, "Remove Exclusion").OnClick()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
+        Testing.Assert.AreEqual("", IO.File.ReadAllText(IO.Path.Combine(dir, "App", ".gitignore")))
+        assets = ExplorerMenuTests.Find(w.solutionTree.nodes, "assets")
+        Testing.Assert.IsTrue(assets != undefined && assets.Faded)
+        w.explorer.SetShowExcluded(false)
+    }
+
+    [Test "Add: a class, a view, a biscuit and a Markdown file from the templates of forge in the chosen folder; Import existing copies (asking when it is there); Add Existing Project and Remove from Solution"]
+    undefined Adding() {
+        var sln = ExplorerMenuTests.Make("adding")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-add", sln)
+        SparkShots.Settle(w)
+        UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.nodes, "src")
+        foreach (pair in [["Add class", "Foo", "Foo.fire"], ["Add view", "Panel", "Panel.fxml"], ["Add biscuit", "Amp", "Amp.biscuit"], ["Add markdown", "notes", "notes.md"]]) {
+            ExplorerMenuTests.Row(w, src, pair[0]).OnClick()
+            SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
+            Testing.Assert.IsTrue(d != undefined, pair[0])
+            d.field.Text = pair[1]
+            d.Press("ok")
+            Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", pair[2])), pair[2])
+        }
+        // import: a copy; again: asks, yes replaces
+        var outside = IO.Path.Combine(dir, "Lib", "lib.fire")
+        w.answer = outside
+        ExplorerMenuTests.Row(w, src, "Import existing...").OnClick()
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "lib.fire")))
+        IO.File.WriteAllText(outside, "class L2 { }\n")
+        ExplorerMenuTests.Row(w, src, "Import existing...").OnClick()
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("cancel")
+        Testing.Assert.AreEqual("class L { }\n", IO.File.ReadAllText(IO.Path.Combine(dir, "App", "src", "lib.fire")))
+        ExplorerMenuTests.Row(w, src, "Import existing...").OnClick()
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.AreEqual("class L2 { }\n", IO.File.ReadAllText(IO.Path.Combine(dir, "App", "src", "lib.fire")))
+        w.answer = undefined
+        // a project that is not in the solution yet
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Extra"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Extra", "Extra.fireproj"), "{ \"format\": 1, \"name\": \"Extra\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Extra", "e.fire"), "class E { }\n")
+        Testing.Assert.AreEqual("", w.explorer.menu.AddProjectToSolution(IO.Path.Combine(dir, "Extra", "Extra.fireproj")))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects.Count == 3 && !services.plans.IsBusy }, 60000), "the project is in the plan")
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"Extra/Extra.fireproj\""), IO.File.ReadAllText(sln))
+        Testing.Assert.AreEqual("", w.explorer.menu.RemoveFromSolution(w.explorer.Plan.Project("Extra")))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Projects.Count == 2 && !services.plans.IsBusy }, 60000), "the project left the plan")
+        Testing.Assert.IsFalse(Fixture.Has(IO.File.ReadAllText(sln), "Extra"), IO.File.ReadAllText(sln))
+    }
+
+    [Test "changes on the disk (a file comes, is renamed, goes - also a folder) show in the tree without a command; open folders and the selection stay"]
+    undefined Changes() {
+        var sln = ExplorerMenuTests.Make("changes")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-changes", sln)
+        SparkShots.Settle(w)
+        UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.nodes, "src")
+        src.Expanded = true
+        w.solutionTree.SelectNode(ExplorerMenuTests.Find(src.children, "util.fire"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "late.fire"), "class Late { }\n")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "late.fire") != undefined }, 30000), "the file came")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.nodes, "src").Expanded)
+        Testing.Assert.IsTrue(w.explorer.Selected.EndsWith("util.fire"), w.explorer.Selected)
+        IO.File.Move(IO.Path.Combine(dir, "App", "src", "late.fire"), IO.Path.Combine(dir, "App", "src", "later.fire"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "later.fire") != undefined && ExplorerMenuTests.Find(solutionTree.nodes, "late.fire") == undefined }, 30000), "renamed")
+        IO.File.Delete(IO.Path.Combine(dir, "App", "src", "later.fire"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "later.fire") == undefined }, 30000), "gone")
+        // a folder with a file (the pale one: no code), and one in the excluded folder out (nothing happens)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "docs"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "docs", "a.txt"), "x")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "a.txt") != undefined }, 30000), "the folder came")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.nodes, "docs").Faded)
+        var plans = w.explorer.plans
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "out", "more.txt"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "bin-x.log"), "x")
+        Testing.Assert.IsFalse(F1.Until(w, func () on w => { return explorer.plans > plans + 1 }, 2500), "nothing was planned for out/")
+    }
+}
