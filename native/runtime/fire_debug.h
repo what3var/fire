@@ -255,23 +255,37 @@ static bool dbgSpawn(void (*fn)(void)) {
     return xTaskCreate(dbgTaskBody, "fire_dbg", depth, arg, FIRE_DEBUG_PRIORITY, NULL) == pdPASS;
 }
 static int dbgPid(void) { return 0; }
+#ifdef FIRE_TARGET_ESP8266
+#define dbgLockStdout() ((void)0)   /* (the ESP8266 RTOS SDK newlib has no flockfile: the frame is still one write) */
+#define dbgUnlockStdout() ((void)0)
+#else
+#define dbgLockStdout() flockfile(stdout)
+#define dbgUnlockStdout() funlockfile(stdout)
+#endif
 static int dbgStdinRaw(char* p, size_t n) { return (int)read(fileno(stdin), p, n); }
 static int dbgStdoutWrite(const char* p, size_t n) {
     size_t off = 0;
-    flockfile(stdout);
+    dbgLockStdout();
     fflush(stdout);   /* (what the program printed before; then the frame in one write: a write of the console is not split) */
     while (off < n) {
         ssize_t w = write(fileno(stdout), p + off, n - off);
         if (w <= 0) break;
         off += (size_t)w;
     }
-    funlockfile(stdout);
+    dbgUnlockStdout();
     return off == n;
 }
 #ifdef FIRE_DEBUG_TRANSPORT_UART
 /* ESP-IDF: the console UART. The agent installs its driver (the console then writes through it as well) and reads it; nobody else reads the console. */
 #include "driver/uart.h"
+#ifdef FIRE_TARGET_ESP8266
+#include "esp_vfs_dev.h"   /* (the ESP8266 RTOS SDK: the older vfs name; its RAM is small, so a smaller receive buffer) */
+#define FIRE_DEBUG_RX_BYTES 1024
+#define uart_vfs_dev_use_driver esp_vfs_dev_uart_use_driver
+#else
 #include "driver/uart_vfs.h"
+#define FIRE_DEBUG_RX_BYTES 2048
+#endif
 #include "esp_system.h"
 #ifndef FIRE_DEBUG_UART
 #ifdef CONFIG_ESP_CONSOLE_UART_NUM
@@ -282,7 +296,7 @@ static int dbgStdoutWrite(const char* p, size_t n) {
 #endif
 static bool dbgUartOpen(void) {
     fflush(stdout);
-    if (!uart_is_driver_installed(FIRE_DEBUG_UART) && uart_driver_install(FIRE_DEBUG_UART, 2048, 0, 0, NULL, 0) != ESP_OK) return false;
+    if (!uart_is_driver_installed(FIRE_DEBUG_UART) && uart_driver_install(FIRE_DEBUG_UART, FIRE_DEBUG_RX_BYTES, 0, 0, NULL, 0) != ESP_OK) return false;
     uart_vfs_dev_use_driver(FIRE_DEBUG_UART);
     return true;
 }

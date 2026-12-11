@@ -47,3 +47,5 @@ wifi.Connect("home", "secret123", 5s)
 print(wifi.Ip + " " + wifi.Ssid)                        // 192.168.1.50 home
 wifi.Disconnect()
 ```
+
+* **ESP8266** ([target](../targets/esp8266.md)): `tcpip_adapter` of the ESP8266_RTOS_SDK instead of `esp_netif`; no WPA3 and no protected management frames; lwIP has no IPv6. Compiles with the SDK, not tried on a chip.

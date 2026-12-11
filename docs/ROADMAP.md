@@ -814,7 +814,7 @@ Tests ohne Fenster über den seriellen Port bzw. die Konsole: DOSBox-X / dosemu2
 * **Editor:** die Breite von `int` auch im Dialog des nativen Builds (die Projekteigenschaften haben sie schon).
 * **Mikrocontroller, schnelle Gewinne:** der GPIO-Simulator (8,4 KB RAM) nicht in die Firmware; kein `double`/`strtod` bei `#floatwidth 32` (~10 KB Flash, auch der
   Faktor der Einheitentabelle als `Real`); AVR: `nearbyint`, `localtime_r` ohne Rückgabe.
-* **Ziele:** ESP32-C3/C6 als Varianten von `esp32`; ein generisches Ziel Cortex-M/RISC-V mit FreeRTOS (Vorgaben für STM32F4/H7, RP2040, SAMD51, PIC32);
+* **Ziele:** ESP32-C3/C6 als Varianten von `esp32`; `esp8266` (ESP8266_RTOS_SDK) ist da, ungetestet auf einem Chip; ein generisches Ziel Cortex-M/RISC-V mit FreeRTOS (Vorgaben für STM32F4/H7, RP2040, SAMD51, PIC32);
   AVR und PIC24 später mit einem eigenen kleinen Profil (Konstanten im Flash).
 * ~~**Strikte Arrays für Strings und Klassen**~~ (`string a[]`, `Dog a[]`): umgesetzt mit [Arrays mit jedem Typ](#19-arrays-mit-jedem-typ).
 

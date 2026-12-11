@@ -134,3 +134,5 @@ it sound, which an `Audio.Input("sim", ...)` then reads (in the channels of that
 and for inputs `inputDevices`, `openInput`, `read` (takes what was recorded, never blocks), `available`, `closeInput`. The package `circuits` uses the same layer for its fast way to a device. The bridge keeps the handle table, applies
 the volume and generates the waves. macOS: the ring and the buffers on their way are `queued`; the browser: the planned time not played yet. Linux: ALSA runs non-blocking (`snd_pcm_writei`, `-EAGAIN` means full, an underrun is recovered); PulseAudio's simple API only blocks, so each output has a thread that plays a ring buffer
 (all calls into PulseAudio are made by that thread, with a 200 ms buffer on the server and playback starting at once). Windows: blocks of 50 ms handed to `waveOutWrite`, free again when the driver sets the DONE flag.
+
+**ESP8266:** no sound output (`fire_audio_none.h`; the chip has no PWM controller like the ESP32): the [target](../targets/esp8266.md) throws "not supported".

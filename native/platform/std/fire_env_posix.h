@@ -63,6 +63,8 @@ static inline int fire_plat_programPath(char* out, size_t cap) {
 #elif defined(__EMSCRIPTEN__)
 #include <emscripten/heap.h>
 #include <malloc.h>
+#elif defined(ESP_PLATFORM) && defined(FIRE_TARGET_ESP8266)
+#include <esp_system.h>
 #elif defined(ESP_PLATFORM)
 #include <esp_heap_caps.h>
 #endif
@@ -101,6 +103,12 @@ static inline int64_t fire_plat_memory(int which) {
     if (which == 1) return (int64_t)emscripten_get_heap_max();
     if (which == 2) return (int64_t)emscripten_get_heap_max() - (int64_t)mallinfo().uordblks;
     if (which == 3) return (int64_t)emscripten_get_heap_size();
+    return -1;
+#elif defined(ESP_PLATFORM) && defined(FIRE_TARGET_ESP8266)
+    /* (the ESP8266_RTOS_SDK has no heap_caps_get_total_size: the chip has 80 KB of data RAM, which the SDK, the stacks and the heap share) */
+    if (which == 1) return 80 * 1024;
+    if (which == 2) return (int64_t)esp_get_free_heap_size();
+    if (which == 3) return 80 * 1024 - (int64_t)esp_get_free_heap_size();
     return -1;
 #elif defined(ESP_PLATFORM)
     if (which == 1) return (int64_t)heap_caps_get_total_size(MALLOC_CAP_DEFAULT);

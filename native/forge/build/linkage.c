@@ -710,7 +710,8 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
     FcDict* instImports = fcDictNew(c, FC_KEY_PTR);
     FgStaticPlan* plan;
     const char* why;
-    const char* directory = fcFullPath(c, ".", output);
+    const char* project = NULL;
+    const char* directory = nbIsEsp8266Project(target, toolchain) ? nbEsp8266Component(c, output, &project) : fcFullPath(c, ".", output);
     const char* configDirectory = config->path ? fcDirectoryName(c, config->path) : NULL;
     FcList* files = fcListNew(c);
     FcList* existing;
@@ -754,12 +755,13 @@ static NbResult nbWriteStaticFiles(FcCtx* c, const NbBuild* b, NbConfig* config,
             "target_compile_options(${COMPONENT_LIB} PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>)\n",
             target->name, target->entryName, fcBufDone(c, &srcs)));
     fcBufFmt(&log, "%s: %s, fire_rt.h and platform/%s/ for %s; the entry point is %s\n", directory, fgJoin(c, files, ", "), target->platform, target->name, target->entryName);
+    if (project) nbWriteEsp8266Project(c, project, target, &log);
     if (toolchain->buildCommand && *fgTrim(c, toolchain->buildCommand)) {
-        NbRunResult run = nbRunCommand(c, toolchain->buildCommand, directory);
+        NbRunResult run = nbRunCommand(c, toolchain->buildCommand, project ? project : directory);
         r.ok = run.ok;
         nbAppendRun(&log, &run);
     } else r.ok = true;
-    r.output = directory;
+    r.output = project ? project : directory;
     r.log = fcBufDone(c, &log);
     return r;
 }

@@ -38,10 +38,15 @@
 #define NI_MAXHOST 1025
 #endif
 
+/* A lwIP without IPv6 (the one of the ESP8266_RTOS_SDK: LWIP_IPV6 is 0): there is no sockaddr_in6, and an empty host is IPv4 (0.0.0.0) alone. */
+#if defined(FIRE_NET_LWIP) && defined(LWIP_IPV6) && !LWIP_IPV6
+#define FIRE_NET_NO_V6_STACK 1
+#endif
+
 static int fire_net_supported(void) { return 1; }
 
 /* Random bytes of the operating system, for keys and tokens (session ids): getrandom/urandom (Linux and the other Unixes), arc4random_buf (macOS),
- * RtlGenRandom (Windows), esp_fill_random (ESP32). 1 = filled, 0 = no source. */
+ * RtlGenRandom (Windows), esp_fill_random (ESP32, ESP8266). 1 = filled, 0 = no source. */
 #if defined(_WIN32)
 typedef unsigned char (__stdcall* fire_net_RtlGenRandomFn)(void*, unsigned long);
 static int fire_net_randomBytes(uint8_t* p, size_t n) {
@@ -60,7 +65,11 @@ static int fire_net_randomBytes(uint8_t* p, size_t n) {
     return 1;
 }
 #elif defined(FIRE_NET_LWIP)
+#ifdef FIRE_TARGET_ESP8266
+#include <esp_system.h>   /* (the ESP8266_RTOS_SDK has esp_fill_random there) */
+#else
 #include <esp_random.h>
+#endif
 static int fire_net_randomBytes(uint8_t* p, size_t n) { esp_fill_random(p, n); return 1; }
 #elif defined(__APPLE__)
 static int fire_net_randomBytes(uint8_t* p, size_t n) { arc4random_buf(p, n); return 1; }
@@ -216,12 +225,14 @@ static void fire_net_describe(const struct sockaddr* sa, char* host, size_t size
         const struct sockaddr_in* in = (const struct sockaddr_in*)sa;
         inet_ntop(AF_INET, (void*)&in->sin_addr, buf, sizeof buf);
         *port = ntohs(in->sin_port);
+#ifndef FIRE_NET_NO_V6_STACK
     } else if (sa->sa_family == AF_INET6) {
         const struct sockaddr_in6* in6 = (const struct sockaddr_in6*)sa;
         inet_ntop(AF_INET6, (void*)&in6->sin6_addr, buf, sizeof buf);
         *port = ntohs(in6->sin6_port);
         /* an IPv4 client of a dual-stack socket: ::ffff:a.b.c.d -> a.b.c.d */
         if (strncmp(buf, "::ffff:", 7) == 0 && strchr(buf, '.') != NULL) { fire_net_copy(host, size, buf + 7); return; }
+#endif
     }
     fire_net_copy(host, size, buf);
 }
@@ -392,7 +403,9 @@ static void fire_net_where(char* out, size_t size, const char* verb, const char*
 
 /* FIRE_NET_NO_IPV6=1 (not 0, not empty): the IPv6 attempt of an empty host fails as on a machine without IPv6 (tests of the fallback to IPv4). */
 static int fire_net_noIPv6(void) {
-#if defined(FIRE_NET_LWIP)
+#if defined(FIRE_NET_NO_V6_STACK)
+    return 1;
+#elif defined(FIRE_NET_LWIP)
     return 0;
 #else
     const char* v = getenv("FIRE_NET_NO_IPV6");
@@ -403,6 +416,11 @@ static int fire_net_noIPv6(void) {
 /* Every interface, IPv6 with IPv4 mapped (dual stack) if the system has it: the socket, or FIRE_NET_INVALID (then `*fatal` says whether trying IPv4 makes no sense - the port
  * is taken or not allowed; any other failure - no IPv6 at all (EAFNOSUPPORT), no IPv6 address (EADDRNOTAVAIL), IPv6 switched off - is not fatal: IPv4 is tried). */
 static FireNetSock fire_net_dualStack(int type, int port, int listenBacklog, int* fatal, FireNetStatus* st) {
+#ifdef FIRE_NET_NO_V6_STACK
+    (void)type; (void)port; (void)listenBacklog; (void)st;
+    *fatal = 0;
+    return FIRE_NET_INVALID;
+#else
     FireNetSock s;
     struct sockaddr_in6 a6;
     int off = 0, e;
@@ -428,6 +446,7 @@ static FireNetSock fire_net_dualStack(int type, int port, int listenBacklog, int
         *fatal = 1;
     }
     return FIRE_NET_INVALID;
+#endif
 }
 
 /* Every interface over IPv4 (0.0.0.0): the fallback of an empty host when there is no IPv6. 1 with the socket in `*out`, else 0 (the error of IPv4: the one that counts). */
@@ -607,6 +626,7 @@ static int fire_net_sendDatagram(FireNetSock s, const uint8_t* data, int count, 
         socklen_t tlen;
         int n;
         if (ai->ai_family == family) { memcpy(&to, ai->ai_addr, ai->ai_addrlen); tlen = (socklen_t)ai->ai_addrlen; }
+#ifndef FIRE_NET_NO_V6_STACK
         else if (family == AF_INET6 && ai->ai_family == AF_INET) {
             struct sockaddr_in6 m;
             uint8_t* b = (uint8_t*)&m.sin6_addr;
@@ -617,7 +637,9 @@ static int fire_net_sendDatagram(FireNetSock s, const uint8_t* data, int count, 
             memcpy(b + 12, &((struct sockaddr_in*)ai->ai_addr)->sin_addr, 4);
             memcpy(&to, &m, sizeof m);
             tlen = sizeof m;
-        } else continue;
+        }
+#endif
+        else continue;
         n = (int)sendto(FIRE_NET_FD(s), (const char*)data, count, FIRE_NET_SEND_FLAGS, (struct sockaddr*)&to, (int)tlen);
         if (n >= 0) { freeaddrinfo(head); *sent = n; return 1; }
         {

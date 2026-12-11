@@ -32,6 +32,9 @@
       "esp32": [
         "native/fire_display_none.h"
       ],
+      "esp8266": [
+        "native/fire_display_none.h"
+      ],
       "freertos": [
         "native/fire_display_none.h"
       ],

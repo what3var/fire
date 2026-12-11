@@ -193,6 +193,9 @@
       "esp32": [
         "native/fire_audio_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_audio_none.h"
+      ],
       "freertos": [
         "native/fire_audio_none.h"
       ],

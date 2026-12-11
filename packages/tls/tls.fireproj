@@ -161,6 +161,9 @@
       "esp32": [
         "native/fire_tls_mbedtls.h"
       ],
+      "esp8266": [
+        "native/fire_tls_mbedtls.h"
+      ],
       "freertos": [
         "native/fire_tls_none.h"
       ],

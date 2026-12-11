@@ -144,6 +144,9 @@
       "esp32": [
         "native/fire_i2c_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_i2c_esp8266.h"
+      ],
       "freertos": [
         "native/fire_i2c_none.h"
       ],
@@ -155,6 +158,7 @@
       "native/fire_i2c_c.h",
       "native/fire_i2c_desktop.h",
       "native/fire_i2c_esp32.h",
+      "native/fire_i2c_esp8266.h",
       "native/fire_i2c_linux.h",
       "native/fire_i2c_none.h"
     ]

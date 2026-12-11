@@ -9,6 +9,9 @@ static const char* const fgImportsWin16[] = { "print", "io", "filesystem", "time
 static const char* const fgImportsBios16[] = { "print", "time", "console", "machine", "graphics", "windows", "devices", "reflection", "linq" };
 static const char* const fgImportsBios16Dos[] = { "print", "time", "console", "machine", "graphics", "windows", "devices", "reflection", "linq", "io", "filesystem", "dos" };
 static const char* const fgIncludesEsp32[] = { "freertos/FreeRTOS.h", "freertos/task.h", "freertos/semphr.h" };
+/* the ESP8266_RTOS_SDK has the headers of ESP-IDF's FreeRTOS under the same names; its RAM is 80 KB: the stacks of the fire threads are 4 KB and the program's own
+ * task 8 KB (FIRE_MAIN_STACK_BYTES, platform/esp8266), the runtime leaves out what the program does not reach (`FIRE_OPTIMIZE_SIZE`: the direction "size") */
+static const char* const fgDefinesEsp8266[] = { "FIRE_THREAD_STACK_BYTES=4096", "FIRE_DEBUG_STACK_BYTES=4096" };
 static const char* const fgIncludesFreeRtos[] = { "FreeRTOS.h", "task.h", "semphr.h" };
 static const char* const fgDefinesBios16Dos[] = { "FIRE_BIOS_MINIDOS=1" };
 #define FG_N(a) (int)(sizeof(a) / sizeof((a)[0]))
@@ -31,6 +34,7 @@ static const FgTarget fgTargets[] = {
     { "linux", { "linux", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "Linux", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
     { "macos", { "macos", "posix" }, 2, 64, 64, 64, 0, 64 * 1024, NULL, -1, "posix", false, "", "macOS", "posix", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsPosix, FG_N(fgArgsPosix), NULL, true, true, false, NULL, NULL, 0, NULL, 0 },
     { "esp32", { "esp32", "freertos" }, 2, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp32", true, "", "ESP32", "esp32", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, NULL, 0, "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
+    { "esp8266", { "esp8266", "freertos" }, 2, 32, 64, 32, 1, 4096, fgImportsEmbedded, FG_N(fgImportsEmbedded), "esp8266", true, "", "ESP8266", "esp8266", fgIncludesEsp32, FG_N(fgIncludesEsp32), NULL, fgDefinesEsp8266, FG_N(fgDefinesEsp8266), "app_main", 1, true, NULL, 0, "esp-idf", true, true, false, NULL, NULL, 0, fgToolchainsEsp32, FG_N(fgToolchainsEsp32) },
     { "freertos", { "freertos" }, 1, 32, 64, 32, 0, 8192, fgImportsEmbedded, FG_N(fgImportsEmbedded), "freertos", true, "", "FreeRTOS (sources)", "freertos", fgIncludesFreeRtos, FG_N(fgIncludesFreeRtos), NULL, NULL, 0, "fire_start", 1, true, NULL, 0, "files", true, true, false, NULL, NULL, 0, NULL, 0 },
     { "wasm", { "wasm", "browser" }, 2, 64, 64, 32, 0, 64 * 1024, NULL, -1, "wasm", false, ".html", "WebAssembly (browser)", "wasm", NULL, 0, NULL, NULL, 0, "main", 0, false, NULL, 0, "emscripten", true, true, false, NULL, NULL, 0, fgToolchainsWasm, FG_N(fgToolchainsWasm) },
     { "dos16", { "dos16", "dos" }, 2, 32, 32, 16, 1, 16384, fgImportsDos, FG_N(fgImportsDos), "dos16", false, ".exe", "DOS (16 bit, real mode)", "dos16", NULL, 0, NULL, NULL, 0, "main", 0, false, fgArgsDos16, FG_N(fgArgsDos16), "watcom", true, true, true, NULL, NULL, 0, fgToolchainsWatcom, FG_N(fgToolchainsWatcom) },

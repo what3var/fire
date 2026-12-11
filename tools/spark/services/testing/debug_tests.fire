@@ -788,6 +788,8 @@ class DebugTests {
         esp.Port = "/dev/ttyUSB0"
         Testing.Assert.AreEqual(file + " -t esp32 -m DEBUG --debug-info -o " + IO.Path.Combine(dir, "main"), " ".Join(esp.BuildCommand(file)))
         Testing.Assert.AreEqual("idf.py -p /dev/ttyUSB0 flash", " ".Join(esp.FlashCommand()))
+        esp.Target = "esp8266"
+        Testing.Assert.AreEqual(file + " -t esp8266 -m DEBUG --debug-info -o " + IO.Path.Combine(dir, "main"), " ".Join(esp.BuildCommand(file)))
         // SerialLink is Devices.SerialPort (no hardware here: a port that is not there does not open; no RTS - Reset is false)
         var serial = new Spark.Services.SerialLink("/dev/ttyUSB-none")
         Testing.Assert.IsFalse(serial.Open())

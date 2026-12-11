@@ -319,7 +319,11 @@ static char* fire_fs_currentDir(void) {
     if (getcwd(buffer, sizeof buffer)) return fire_fs_dup(buffer);
     return fire_fs_dup("");
 #else
+#ifdef FIRE_TARGET_ESP8266
+    (void)buffer; /* the ESP8266 RTOS SDK newlib has no getcwd: a board has no working directory, only the root */
+#else
     if (getcwd(buffer, sizeof buffer) && buffer[0] == '/' && buffer[1]) return fire_fs_dup(buffer);
+#endif
     return fire_fs_dup(FIRE_FS_ROOT);
 #endif
 }

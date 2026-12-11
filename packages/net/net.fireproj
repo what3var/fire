@@ -198,6 +198,9 @@
       "esp32": [
         "native/fire_net_esp32.h"
       ],
+      "esp8266": [
+        "native/fire_net_esp8266.h"
+      ],
       "freertos": [
         "native/fire_net_none.h"
       ],
@@ -209,7 +212,8 @@
       "native/fire_net_c.h",
       "native/fire_net_none.h",
       "native/fire_net_sockets.h",
-      "native/fire_net_esp32.h"
+      "native/fire_net_esp32.h",
+      "native/fire_net_esp8266.h"
     ]
   }
 }
