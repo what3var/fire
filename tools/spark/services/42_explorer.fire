@@ -5,7 +5,7 @@
 // (ExplorerModel: symbols, pale folders that are not part of the project, the startup project), how a folder goes into or out of a project
 // (FolderEditor: includedDirectories, excludedDirectories and the .gitignore beside them, docs/tools/projects.md "Folders: included, undecided,
 // excluded"), what the context menu of a node holds (ExplorerMenus: entries, order, which are enabled) and which folders have to be watched for
-// changes (WatchPlan: not those that are excluded). All of it is data in, data out - the tests run it without a window.
+// changes (WatchPlan: one tree, the excluded folders skipped). All of it is data in, data out - the tests run it without a window.
 namespace Spark.Services {
     /// <summary>The symbols of the explorer: the name of the glyph of spark-icons.ttf (SparkApp.Icons.Named) for a file by its type.</summary>
     class ExplorerIcons {
@@ -57,6 +57,9 @@ namespace Spark.Services {
         /// A folder: "included", "undecided", "excluded"; the reason forge gave ("Code", "Listed", "None", "Gitignore", ...).
         public string State = ""
         public string Reason = ""
+        /// A folder: the entry of the folder lists (or the line of .gitignore) that decides it, as forge says (undefined: none); EntryKnown: forge said it.
+        public string Entry = undefined
+        public bool EntryKnown = false
         /// Where it goes among its brothers: the project file, the references, the folders, the files.
         public int Rank = 3
         public List<ExplorerRow> Children
@@ -158,6 +161,8 @@ namespace Spark.Services {
                 fr.IconOpen = f.State == "excluded" ? "" : "Folder"
                 fr.State = f.State
                 fr.Reason = f.Reason
+                fr.Entry = f.Entry
+                fr.EntryKnown = f.HasEntry
                 fr.Faded = f.State != "included"
                 parent.Children.Add(fr)
                 folders[full] = fr
@@ -301,22 +306,22 @@ namespace Spark.Services {
         }
 
         /// "Include in Project": the folder goes into includedDirectories (and an exact entry in excludedDirectories goes out).
-        public static FolderEdit Include(string project, string folder) {
-            return FolderEditor.Change(project, folder, true, false)
+        public static FolderEdit Include(string project, string folder, PlanProject plan = undefined) {
+            return FolderEditor.Change(project, folder, true, false, plan)
         }
 
         /// "Remove from Include List": its exact entry in includedDirectories goes out (a folder with code stays included by its code).
-        public static FolderEdit RemoveFromIncludeList(string project, string folder) {
-            return FolderEditor.Change(project, folder, false, false)
+        public static FolderEdit RemoveFromIncludeList(string project, string folder, PlanProject plan = undefined) {
+            return FolderEditor.Change(project, folder, false, false, plan)
         }
 
         /// "Exclude from Project": the folder goes into excludedDirectories (and an exact entry in includedDirectories goes out); its line into .gitignore.
-        public static FolderEdit Exclude(string project, string folder) {
-            return FolderEditor.Change(project, folder, false, true)
+        public static FolderEdit Exclude(string project, string folder, PlanProject plan = undefined) {
+            return FolderEditor.Change(project, folder, false, true, plan)
         }
 
         /// "Remove Exclusion": its exact entry in excludedDirectories goes out, the line spark wrote into .gitignore with it.
-        public static FolderEdit RemoveExclusion(string project, string folder) {
+        public static FolderEdit RemoveExclusion(string project, string folder, PlanProject plan = undefined) {
             var r = new FolderEdit()
             try {
                 var rel = FolderEditor.Relative(project, folder)
@@ -326,7 +331,7 @@ namespace Spark.Services {
                 // (an entry written with a slash at the end is the same folder)
                 if (t.RemoveFromArray("excludedDirectories", rel + "/") > 0) { r.Changed = true }
                 if (r.Changed) { IO.File.WriteAllText(project, t.Text) }
-                if (lists.SyncGitignore) { FolderEditor.Unignore(project, folder, r) }
+                if (FolderEditor.Syncs(lists, plan)) { FolderEditor.Unignore(project, folder, r) }
             } catch (Exception e) {
                 r.Ok = false
                 r.Error = e.Message
@@ -334,7 +339,13 @@ namespace Spark.Services {
             return r
         }
 
-        static FolderEdit Change(string project, string folder, bool include, bool exclude) {
+        /// Whether the .gitignore is synchronised: what forge said in the plan of the project (`plan`), else what the project file says.
+        public static bool Syncs(ProjectFolderLists lists, PlanProject plan) {
+            if (plan != undefined && plan.SyncGitignoreKnown) { return plan.SyncGitignore }
+            return lists == undefined || lists.SyncGitignore
+        }
+
+        static FolderEdit Change(string project, string folder, bool include, bool exclude, PlanProject plan) {
             var r = new FolderEdit()
             try {
                 var rel = FolderEditor.Relative(project, folder)
@@ -358,7 +369,7 @@ namespace Spark.Services {
                     if (t.RemoveFromArray("includedDirectories", rel + "/") > 0) { r.Changed = true }
                 }
                 if (r.Changed) { IO.File.WriteAllText(project, t.Text) }
-                if (lists.SyncGitignore) {
+                if (FolderEditor.Syncs(lists, plan)) {
                     if (exclude) { FolderEditor.Ignore(project, folder, r) } else if (include) { FolderEditor.Unignore(project, folder, r) }
                 }
             } catch (Exception e) {
@@ -501,6 +512,8 @@ namespace Spark.Services {
         /// A folder: its exact entry is in includedDirectories / in excludedDirectories (a pattern is not).
         public bool ListedExactly = false
         public bool ExcludedExactly = false
+        /// A folder: whether the .gitignore beside its project is synchronised (the project's "syncGitignore"; forge says it in the plan).
+        public bool SyncGitignore = true
         /// A project: it is the startup project / a library / in a solution.
         public bool IsStartup = false
         public bool IsLibrary = false
@@ -522,6 +535,16 @@ namespace Spark.Services {
 
     /// <summary>The context menus of the explorer, as data (Explorer.fire turns the entries into UI.MenuItem and runs their actions).</summary>
     class ExplorerMenus {
+        /// The short keys of Rename and Delete while the tree has the focus (shown in the entries, run by the workbench: Workbench.SmallKeys).
+        public static string RenameKey = "F2"
+        public static string DeleteKey = "Del"
+
+        /// Whether the menu of the node has the entry `id` and it is enabled - what F2 (rename) and Del (delete) ask: the same rules as the entries.
+        public static bool Allows(ExplorerContext c, string id) {
+            foreach (e in ExplorerMenus.For(c)) { if (e.Id == id && e.Enabled && !e.Separator) { return true } }
+            return false
+        }
+
         static MenuEntry Item(string id, string icon = "", string shortcut = "", bool enabled = true) {
             var e = new MenuEntry(id, icon, shortcut)
             e.Enabled = enabled
@@ -640,8 +663,8 @@ namespace Spark.Services {
             }
             list.Add(MenuEntry.Line())
             if (!excluded) {
-                list.Add(ExplorerMenus.Item("rename", "Rename"))
-                list.Add(ExplorerMenus.Item("delete", "Delete"))
+                list.Add(ExplorerMenus.Item("rename", "Rename", ExplorerMenus.RenameKey))
+                list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey))
                 list.Add(MenuEntry.Line())
             }
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))
@@ -657,8 +680,8 @@ namespace Spark.Services {
             list.Add(MenuEntry.Line())
             var lower = c.Path.ToLower()
             list.Add(ExplorerMenus.Item("split", "Type", "", lower.EndsWith(".fire") || lower.EndsWith(".script")))
-            list.Add(ExplorerMenus.Item("rename", "Rename"))
-            list.Add(ExplorerMenus.Item("delete", "Delete"))
+            list.Add(ExplorerMenus.Item("rename", "Rename", ExplorerMenus.RenameKey))
+            list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey))
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))
             list.Add(ExplorerMenus.Item("openContaining", "Open"))
@@ -679,78 +702,99 @@ namespace Spark.Services {
         }
     }
 
-    /// <summary>The folders a change of which has to be seen: forge decided which folders are excluded (never entered), so those are not watched. A
-    /// tree that holds nothing excluded is watched as a whole (one watcher), a folder with something excluded in it (bin, obj, .git, node_modules, an
-    /// excludedDirectory) only by itself, and its clean subfolders each as a whole.</summary>
+    /// <summary>The folders a change of which has to be seen: forge decided which folders are excluded (never entered), so what is in those is not watched.
+    /// One watcher per tree - the folder of the workspace, and a project folder that is not below it - with a skip list for the file watcher
+    /// (IO.FileWatcher.Skip): the folders the plan excludes, those it does not know at all (hidden ones, .git), and the names bin, obj, .git and
+    /// node_modules at any depth. A folder with a hundred thousand files in it costs nothing: it is not listed, gets no watch (inotify) and its changes are not told.</summary>
     class WatchPlan {
-        /// The most watchers that are made; with more the whole folder of the workspace is watched as one tree (what it did before).
-        public static int Max = 48
-        /// Folders watched with everything below them.
+        /// The trees that are watched (each with everything below it, but for the skip list).
         public List<string> Trees
-        /// Folders watched without their subfolders.
-        public List<string> Single
+        /// What is skipped in them: folder names (any depth) and absolute paths.
+        public List<string> Skip
 
         construct() {
             this.Trees = new List<string>()
-            this.Single = new List<string>()
+            this.Skip = new List<string>()
         }
 
-        public int Count { get { return this.Trees.Count + this.Single.Count } }
+        /// How many watchers.
+        public int Count { get { return this.Trees.Count } }
 
         /// What identifies the set (to see that a new plan watches the same).
         public string Key() {
             var a = new List<string>()
             foreach (t in this.Trees) { a.Add("T" + t) }
-            foreach (s in this.Single) { a.Add("S" + s) }
+            foreach (s in this.Skip) { a.Add("S" + s) }
             a.Sort((string x, string y) => x.CompareTo(y))
             return "|".Join(a)
         }
+
+        static string Slashes(string path) {
+            var d = path.Replace("\\", "/")
+            while (d.Length > 1 && d.EndsWith("/")) { d = d.Substring(0, d.Length - 1) }
+            return d
+        }
+
+        static bool Below(string dir, string root) { return dir == root || dir.StartsWith(root + "/") }
 
         /// The folders to watch for a plan of the workspace file `workspace`.
         public static WatchPlan Of(SolutionPlan plan, string workspace) {
             var w = new WatchPlan()
             var known = new Dictionary<string, bool>()
             var roots = new List<string>()
-            var projects = new Dictionary<string, bool>()
-            string wdir = IO.Path.GetFullPath(IO.Path.GetDirectoryName(workspace))
+            var dirs = new List<string>()
+            string wdir = WatchPlan.Slashes(IO.Path.GetFullPath(IO.Path.GetDirectoryName(workspace)))
             if (plan.SolutionPath != undefined) { roots.Add(wdir) }
             foreach (p in plan.Projects) {
-                var d = p.Directory.Replace("\\", "/")
-                while (d.Length > 1 && d.EndsWith("/")) { d = d.Substring(0, d.Length - 1) }
-                projects[d] = true
-                if (!roots.Contains(d)) { roots.Add(d) }
+                var d = WatchPlan.Slashes(p.Directory)
+                dirs.Add(d)
                 known[d] = true
+                if (!WatchPlan.BelowAny(d, roots)) { roots.Add(d) }
                 foreach (f in p.Folders) {
                     if (f.State != "excluded") { known[d + "/" + f.Path.Replace("\\", "/")] = true }
                 }
             }
             if (roots.Count == 0) { roots.Add(wdir) }
-            foreach (r in roots) {
-                var clean = WatchPlan.Visit(w, r, known, projects, true)
-                if (clean) { w.Trees.Add(r) }
+            // (the folders between a root and a project in it are walked, whatever else is in them is not)
+            foreach (d in dirs) {
+                foreach (r in roots) {
+                    if (d != r && WatchPlan.Below(d, r)) {
+                        var up = d
+                        while (up != r && up.Length > r.Length) {
+                            known[up] = true
+                            up = WatchPlan.Slashes(IO.Path.GetDirectoryName(up))
+                        }
+                    }
+                }
             }
+            // (a root that a later one lies below is no root of its own)
+            foreach (r in roots) {
+                var inner = false
+                foreach (o in roots) { if (o != r && WatchPlan.Below(r, o)) { inner = true } }
+                if (!inner) { w.Trees.Add(r) }
+                WatchPlan.Visit(w, r, known)
+            }
+            w.Skip.Add("bin")
+            w.Skip.Add("obj")
+            w.Skip.Add(".git")
+            w.Skip.Add("node_modules")
             return w
         }
 
-        // true: the folder and everything in it is to be watched; false: it was split up (its parts are in the plan already)
-        static bool Visit(WatchPlan w, string dir, Dictionary<string, bool> known, Dictionary<string, bool> projects, bool root) {
-            var clean = true
-            var cleanSubs = new List<string>()
-            List subs = undefined
-            try { subs = IO.Directory.GetDirectories(dir) } catch (Exception e) { return false }
-            foreach (s in subs) {
-                string sub = s.Replace("\\", "/")
-                while (sub.Length > 1 && sub.EndsWith("/")) { sub = sub.Substring(0, sub.Length - 1) }
-                if (!known.ContainsKey(sub) || (projects.ContainsKey(sub))) {
-                    clean = false
-                    continue
-                }
-                if (WatchPlan.Visit(w, sub, known, projects, false)) { cleanSubs.Add(sub) } else { clean = false }
-            }
-            if (clean) { return true }
-            w.Single.Add(dir)
-            foreach (c in cleanSubs) { w.Trees.Add(c) }
+        static bool BelowAny(string dir, List<string> roots) {
+            foreach (r in roots) { if (WatchPlan.Below(dir, r)) { return true } }
             return false
+        }
+
+        // the folders below `dir` that the plan knows are walked, the others are skipped
+        static undefined Visit(WatchPlan w, string dir, Dictionary<string, bool> known) {
+            List subs = undefined
+            try { subs = IO.Directory.GetDirectories(dir) } catch (Exception e) { return }
+            foreach (s in subs) {
+                string sub = WatchPlan.Slashes(s)
+                if (known.ContainsKey(sub)) { WatchPlan.Visit(w, sub, known) }
+                else if (!w.Skip.Contains(sub)) { w.Skip.Add(sub) }
+            }
         }
 
         /// The folders with a change that counts for the plan: the folder list changed.

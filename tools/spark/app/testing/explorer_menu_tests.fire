@@ -117,7 +117,7 @@ class ExplorerMenuTests {
         Testing.Assert.IsFalse(src.Contains("Include in Project"), src)
         Testing.Assert.IsTrue(src.Contains("Exclude from Project"), src)
         var file = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.children, "main.fire"))
-        Testing.Assert.AreEqual("Open|Open With...|-|Rename|Delete|-|Copy Path|Open Containing Folder|-|Refresh", file)
+        Testing.Assert.AreEqual("Open|Open With...|-|Split into Class Files...|Rename|Delete|-|Copy Path|Open Containing Folder|-|Refresh", file)
         // Build Options... opens the settings of the project
         ExplorerMenuTests.Row(w, app, "Build Options...").OnClick()
         SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
@@ -165,6 +165,55 @@ class ExplorerMenuTests {
         assets = ExplorerMenuTests.Find(w.solutionTree.nodes, "assets")
         Testing.Assert.IsTrue(assets != undefined && assets.Faded)
         w.explorer.SetShowExcluded(false)
+    }
+
+    [Test "F2 renames and Del deletes the selected file or folder while the tree has the focus - not otherwise, not on a node whose menu has no such entry"]
+    undefined Keys() {
+        var sln = ExplorerMenuTests.Make("keys")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-keys", sln)
+        SparkShots.Settle(w)
+        var root = w.UIRoot
+        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
+        UI.TreeNode main = ExplorerMenuTests.Find(app.children, "main.fire")
+        // the entries of the menu show the keys
+        Testing.Assert.AreEqual("F2", ExplorerMenuTests.Row(w, main, "Rename").Shortcut)
+        Testing.Assert.AreEqual("Del", ExplorerMenuTests.Row(w, main, "Delete").Shortcut)
+        // the tree has not the focus: nothing happens
+        w.solutionTree.SelectNode(main)
+        root.SetFocus(undefined)
+        root.KeyDown(UI.Keys.F2)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "no focus, no dialog")
+        // the tree has it: F2 asks for the new name
+        root.SetFocus(w.solutionTree)
+        root.KeyDown(UI.Keys.F2)
+        SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
+        Testing.Assert.IsTrue(d != undefined, "F2")
+        d.field.Text = "start.fire"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "start.fire")))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.plans.IsBusy && explorer.Plan != undefined }, 60000), "plan")
+        // Del asks, no keeps it, yes deletes
+        UI.TreeNode util = ExplorerMenuTests.Find(w.solutionTree.nodes, "util.fire")
+        w.solutionTree.SelectNode(util)
+        root.SetFocus(w.solutionTree)
+        root.KeyDown(UI.Keys.Delete)
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsTrue(c != undefined, "Del")
+        c.Press("cancel")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "util.fire")))
+        root.KeyDown(UI.Keys.Delete)
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "util.fire")))
+        // a project has no such entries: the keys do nothing
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.plans.IsBusy && explorer.Plan != undefined }, 60000), "plan")
+        UI.TreeNode project = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
+        w.solutionTree.SelectNode(project)
+        root.SetFocus(w.solutionTree)
+        root.KeyDown(UI.Keys.F2)
+        root.KeyDown(UI.Keys.Delete)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "a project")
     }
 
     [Test "Add: a class, a view, a biscuit and a Markdown file from the templates of forge in the chosen folder; Import existing copies (asking when it is there); Add Existing Project and Remove from Solution"]

@@ -3,8 +3,12 @@
  *
  *   __FSWatchSupported()                  true when this system has a native watcher (else IO.FileWatcher compares listings itself)
  *   __FSWatchKind()                       "inotify", "kqueue", "scan", "ReadDirectoryChangesW", "none"
- *   __FSWatchOpen(folder, recursive, ms)  a handle (> 0), or -1 (the message: __FSWatchError()); `ms`: how long the folder must be quiet before the
- *                                         listener is told
+ *   __FSWatchOpen(folder, recursive, ms, skip)
+ *                                         a handle (> 0), or -1 (the message: __FSWatchError()); `ms`: how long the folder must be quiet before the
+ *                                         listener is told; `skip`: a string[] (or undefined) of names and paths whose subtrees are not watched and
+ *                                         tell nothing: a name without a separator ("bin", "node_modules") is such a folder at any depth, an entry with
+ *                                         one is a path relative to the folder (an absolute path below the folder is taken as its relative path). The
+ *                                         folder itself is still told when it comes or goes, what is in it is not.
  *   __FSWatchRead(handle)                 the raw changes since the last call: [kind, path, old path, kind, ...] (1 created, 2 changed, 3 deleted, 4 renamed;
  *                                         paths relative to the folder, the old path "" except for a rename)
  *   __FSWatchListen(handle, lambda)       the lambda is called on the program's thread once changes came and the folder was quiet for `ms` (with threads;
@@ -127,6 +131,7 @@ static void fire_fsw_free(FireFsWatch* w) {
     fire_fsw_platClose(w);
     fire_fsw_clearQueue(w);
     free(w->events);
+    fire_fsw_skipFree(w);
     if (w->listening) release(w->listener);
     fire_fsw_lockFree(&w->lock);
     free(w->root);
@@ -139,7 +144,7 @@ static Value fire_fsw_Kind(OwnList* list) { return fire_fsw_str(FIRE_FSW_KIND, l
 
 static Value fire_fsw_Error(OwnList* list) { return fire_fsw_str(g_fireFswError, list); }
 
-static Value fire_fsw_Open(Value folder, Value recursive, Value delay) {
+static Value fire_fsw_Open(Value folder, Value recursive, Value delay, Value skip) {
     FireFsWatch* w;
     uint32_t n;
     char* root;
@@ -159,6 +164,17 @@ static Value fire_fsw_Open(Value folder, Value recursive, Value delay) {
     w->recursive = recursive.kind == K_Bool ? (recursive.i != 0) : (recursive.i != 0);
     w->delayMs = delay.kind == K_Int && delay.i > 0 ? delay.i : 100;
     w->listener = Undef();
+    if (skip.kind == K_Array) {
+        uint32_t k;
+        for (k = 0; k < arrOf(skip)->length; k++) {
+            Value item = arrItems(arrOf(skip))[k];
+            if (item.kind == K_String) {
+                uint32_t len = strOf(item)->length;
+                char* text = (char*)malloc((size_t)len * 3 + 5);
+                if (text) { strToUtf8(item, text, len * 3 + 5); fire_fsw_skipAdd(w, text); free(text); }
+            }
+        }
+    }
     fire_fsw_lockInit(&w->lock);
     g_fireFswError[0] = 0;
     if (!fire_fsw_platOpen(w, g_fireFswError, sizeof g_fireFswError)) {

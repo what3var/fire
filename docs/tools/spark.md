@@ -208,9 +208,9 @@ with the symbol of an excluded folder, without their files.
 | --- | --- |
 | Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
 | Project | *Build*, *Rebuild*, *Clean*, *Build Options...* (the project's settings on the Build page); *Start* (`F5`), *Start Without Debugging* (`Ctrl+F5`); *Set as Startup Project*; *Add* >, then *Add folder*; *Add Reference...*; *Remove from Solution*; *Open Project File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
-| Folder | *Add* >, *Add folder*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename*, *Delete*; *Copy Path*, *Open Folder in File Manager* |
+| Folder | *Add* >, *Add folder*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename* (F2), *Delete* (Del); *Copy Path*, *Open Folder in File Manager* |
 | Excluded folder (with the switch) | *Remove Exclusion* (only an exact entry in `excludedDirectories`; a pattern or a `.gitignore` line is not undone here) |
-| File | *Open*, *Open With...*, *Rename*, *Delete*, *Copy Path*, *Open Containing Folder* |
+| File | *Open*, *Open With...*, *Rename* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder* |
 
 *Add* (project and folder): *Add new file...* (the template dialog), *Import existing...* (a file of the disk is copied into the folder; asks before it replaces
 one), - *Add class*, *Add view* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
@@ -223,9 +223,9 @@ project, *Remove Exclusion* and *Include* take spark's own line out again (a lin
 the tree is made anew with its selection and open folders. A folder that is renamed in the tree takes its entries in the two lists along.
 
 **Changes on the disk** are seen without a command: a file or folder that comes, goes or is renamed, a project file, a `.gitignore` (calmed down: the plan
-is read once, 300 ms after the last change - also for a Git branch change with many files). Only the folders that count are watched (`WatchPlan`): a tree
-without anything excluded as a whole, a folder with `bin`, `obj`, `.git`, `node_modules` or an excluded folder in it only by itself and its clean subfolders
-as trees; with more than 48 such folders the whole folder of the solution is watched as one tree.
+is read once, 300 ms after the last change - also for a Git branch change with many files). One recursive watcher on the folder of the solution (and one for a project folder outside it) does it, with a
+skip list (`WatchPlan`, `IO.FileWatcher.Skip`): the folders the plan excludes, the folders it does not know (hidden ones) and `bin`, `obj`, `.git`, `node_modules` at any depth are not
+listed, watched or told - a folder with a hundred thousand files costs nothing.
 
 ## The tool bar of the solution explorer
 

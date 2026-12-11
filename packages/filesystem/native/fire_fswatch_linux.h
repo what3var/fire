@@ -52,6 +52,8 @@ static void fire_fsw_addTree(FireFsWatch* w, const char* rel, int report) {
     int wd;
     DIR* d;
     struct dirent* e;
+    /* (a skipped folder gets no watch, and nothing in it is listed) */
+    if (rel[0] && fire_fsw_skipped(w, rel)) { free(full); return; }
     if (!full) return;
     wd = inotify_add_watch(p->fd, full, FIRE_FSW_MASK);
     if (wd >= 0) {

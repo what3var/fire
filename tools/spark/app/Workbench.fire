@@ -571,6 +571,8 @@ namespace SparkApp {
                 this.StepOver(this)
                 return true
             }
+            // F2 and Del in the solution explorer (when it has the focus and the node allows it): rename and delete of the file or folder
+            if ((key == UI.Keys.F2 || key == UI.Keys.Delete) && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.explorer != undefined && this.explorer.TreeKey(key)) { return true }
             if (!this.small) { return false }
             if (key == UI.Keys.F5 && ctrl && shift) { this.Restart(this) }
             else if (key == UI.Keys.F5 && shift) { this.Stop(this) }

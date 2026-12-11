@@ -94,7 +94,13 @@ w.Start()
 | `Poll(all = false)` | takes what came, calls the handlers with the changes that are quiet now and gives them back (`all`: also the others) |
 | `WaitForChanges(timeout = 2000)` | `Poll` in a loop until something came (for scripts and tests) |
 | `IsNative`, `Kind`, `Listening` | whether the system tells (`Kind`: `inotify`, `kqueue`, `scan`, `ReadDirectoryChangesW`, or `polling`); whether the handlers run by themselves |
+| `Skip` | names and paths whose subtrees are not watched: a name without a separator (`"bin"`, `"node_modules"`) is such a folder at any depth, an entry with one is a path relative to the watched folder (an absolute path below it works too). The folder itself is still told when it comes or goes, what is in it is not. Set before `Start()` |
 | `UsePolling`, `PollInterval` (500 ms) | compare listings instead (also `FIRE_FSWATCH_POLL=1`) |
+
+**Skipping subtrees.** `Skip` is for a tree with folders that are huge or of no interest (`node_modules`, `.git`, build output): one recursive watcher on the root with a
+skip list instead of a watcher per interesting folder. On Linux (inotify) a skipped folder gets no watch and is not listed, with kqueue and the comparison of listings
+it is not listed; on Windows `ReadDirectoryChangesW` tells everything below the root, so the natives drop what is in a skipped folder (it costs the events, no
+watches). The native is `__FSWatchOpen(folder, recursive, delayMs, skip)` with `skip` a `string[]` (or `undefined`).
 
 **Merged and calmed.** Changes of one path in a row become one: written three times is one `Changed`, created and then written is `Created`, created and
 deleted before it was reported is nothing, deleted and created again is `Changed`, renamed and renamed again is one rename from the first name.

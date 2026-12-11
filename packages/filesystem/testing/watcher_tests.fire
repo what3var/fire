@@ -85,6 +85,56 @@ class WatcherTests {
         w.Stop()
     }
 
+    // The skip list: what is below a skipped folder (a name at any depth, or a path) tells nothing; the folder itself is told when it comes - with the
+    // natives and with the comparison of listings.
+    string SkipRun(string name, bool polling) {
+        var f = this.Fresh(name)
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "bin"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "src", "obj"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "docs", "old"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "docs", "new"))
+        var w = new IO.FileWatcher(f)
+        w.Delay = 50
+        w.UsePolling = polling
+        w.PollInterval = 50
+        w.Skip.Add("bin")
+        w.Skip.Add("obj")
+        w.Skip.Add(IO.Path.Combine("docs", "old"))
+        w.Skip.Add(IO.Path.Combine(f, "docs", "private"))
+        w.Start()
+        WatcherTests.Write(IO.Path.Combine(f, "bin", "a.dll"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "src", "obj", "b.o"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "docs", "old", "c.md"), "x")
+        // (a skipped folder that comes later: itself is told, not what is in it)
+        IO.Directory.CreateDirectory(IO.Path.Combine(f, "docs", "private"))
+        WatcherTests.Write(IO.Path.Combine(f, "docs", "private", "d.md"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "docs", "new", "e.md"), "x")
+        WatcherTests.Write(IO.Path.Combine(f, "src", "main.fire"), "x")
+        var all = WatcherTests.Changes(w, 4)
+        w.Stop()
+        return all
+    }
+
+    [Test]
+    undefined SkipNative() {
+        var seen = this.SkipRun("skipnative", false)
+        var parts = seen.Split(", ")
+        var names = new List<string>()
+        foreach (x in parts) { names.Add(x) }
+        names.Sort((string a, string b) => a.CompareTo(b))
+        Testing.Assert.AreEqual("Created " + IO.Path.Combine("docs", "new", "e.md") + ", Created " + IO.Path.Combine("docs", "private") + ", Created " + IO.Path.Combine("src", "main.fire"), ", ".Join(names))
+    }
+
+    [Test]
+    undefined SkipPolling() {
+        var seen = this.SkipRun("skippolling", true)
+        var parts = seen.Split(", ")
+        var names = new List<string>()
+        foreach (x in parts) { names.Add(x) }
+        names.Sort((string a, string b) => a.CompareTo(b))
+        Testing.Assert.AreEqual("Created " + IO.Path.Combine("docs", "new", "e.md") + ", Created " + IO.Path.Combine("docs", "private") + ", Created " + IO.Path.Combine("src", "main.fire"), ", ".Join(names))
+    }
+
     // Without the natives: the listings are compared (a rename is a delete and a create).
     [Test]
     undefined Polling() {

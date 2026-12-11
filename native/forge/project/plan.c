@@ -144,6 +144,9 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnBool(o, "standard", p->project->standard);
     pnBool(o, "inSolution", p->inSolution);
     pnStr(o, "entry", p->project->entry);
+    /* "syncGitignore" of the project file as written: true, false, or null (not written: the .gitignore is synchronised) */
+    pkWName(w, "syncGitignore");
+    if (p->project->syncGitignore < 0) pkWRaw(w, "null"); else pkWBool(w, p->project->syncGitignore != 0);
     pnStrs(o, "problems", p->problems);
     pnReferences(o, ws, p);
     pnPaths(o, "files", p->files);
@@ -176,6 +179,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
         pnStr(o, "path", f->path);
         pnStr(o, "state", pjFolderStates[f->state]);
         pnStr(o, "reason", pjFolderReasons[f->reason]);
+        pnStr(o, "entry", f->entry);
         pkWEnd(w, '}');
     }
     pkWEnd(w, ']');

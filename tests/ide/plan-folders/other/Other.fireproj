@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "Other",
+  "type": "exe",
+  "entry": "src/main.fire",
+  "settings": { "version": "0.1.0" }
+}

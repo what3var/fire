@@ -42,6 +42,11 @@ namespace Spark.Services {
         public string Path = ""
         public string State = ""
         public string Reason = ""
+        /// The entry of the folder lists that excludes or includes the folder (an exact folder name, a pattern, a line of .gitignore); undefined: none -
+        /// or an older forge that does not tell (HasEntry false).
+        public string Entry = undefined
+        /// Whether forge told the entry (the plan has the key "entry"): then undefined is "none", else "not known".
+        public bool HasEntry = false
         construct() { }
     }
 
@@ -74,6 +79,10 @@ namespace Spark.Services {
         bool Standard = false
         bool InSolution = false
         string Entry = undefined
+        /// "syncGitignore" of the project file: false when it says false, else true (not written: the .gitignore is synchronised).
+        public bool SyncGitignore = true
+        /// Whether forge told "syncGitignore" (older forge: not; then the project file has to be read).
+        public bool SyncGitignoreKnown = false
         public List<string> Problems
         public List<PlanReference> References
         public List<string> Files
@@ -151,6 +160,8 @@ namespace Spark.Services {
             p.Standard = J.Bool(o, "standard")
             p.InSolution = J.Bool(o, "inSolution")
             p.Entry = J.Str(o, "entry")
+            p.SyncGitignoreKnown = J.Has(o, "syncGitignore")
+            p.SyncGitignore = J.Bool(o, "syncGitignore", true)
             p.Problems = J.Strings(o, "problems")
             foreach (r in J.Arr(o, "references")) {
                 var ref = new PlanReference()
@@ -187,6 +198,8 @@ namespace Spark.Services {
                 folder.Path = J.Str(f, "path", "")
                 folder.State = J.Str(f, "state", "")
                 folder.Reason = J.Str(f, "reason", "")
+                folder.Entry = J.Str(f, "entry")
+                folder.HasEntry = J.Has(f, "entry")
                 p.Folders.Add(folder)
             }
             p.OutputFolder = J.Str(o, "outputFolder")
@@ -321,8 +334,9 @@ namespace Spark.Services {
     ///     ... Pump() (or a Dispatcher)
     ///
     /// A change of a .fireproj/.firesln, or a file that is created, deleted or renamed in a folder of the project (not below bin/ or obj/), loads the plan
-    /// again after RefreshDelay ms (one load at a time; changes during a load bring one more). Which folders are watched follows the plan (WatchPlan: not
-    /// the folders that are excluded - bin, obj, .git, node_modules, excludedDirectories -, so that a folder with a hundred thousand files costs nothing).
+    /// again after RefreshDelay ms (one load at a time; changes during a load bring one more). Which folders are watched follows the plan (WatchPlan: one
+    /// watcher for the folder of the solution, with a skip list of the folders that are excluded - bin, obj, .git, node_modules, excludedDirectories -, so that a
+    /// folder with a hundred thousand files costs nothing).
     /// `Current` is the last plan (it belongs to the client).</summary>
     class PlanClient : IPumped {
         /// The program forge (undefined: Tools.Forge()).
@@ -376,10 +390,11 @@ namespace Spark.Services {
             this.Refresh()
         }
 
-        // One watcher of a folder (with its subfolders or without).
-        private undefined StartWatcher(string folder, bool tree) {
+        // One watcher of a tree; what is in the folders of `skip` is not watched.
+        private undefined StartWatcher(string folder, List<string> skip) {
             try {
-                var w = new IO.FileWatcher(folder, "*", tree)
+                var w = new IO.FileWatcher(folder, "*", true)
+                foreach (k in skip) { w.Skip.Add(k) }
                 w.OnEvent = func (IO.FileSystemEvent e) on this => { Noticed(e) }
                 w.Start()
                 this.watchers.Add(w)
@@ -392,28 +407,28 @@ namespace Spark.Services {
             this.watchKey = ""
         }
 
-        // The folders of the plan that count are watched, those that are excluded are not. Without a plan (it failed): the whole folder.
+        // The trees of the plan are watched, what the plan excludes is skipped (WatchPlan). Without a plan (it failed): the whole folder, but for bin, obj,
+        // .git and node_modules.
         private undefined WatchFor(SolutionPlan plan) {
             if (!this.Watch || this.path == undefined) { return }
             if (plan == undefined) {
                 if (this.watchers.Count == 0) {
-                    this.StartWatcher(IO.Path.GetDirectoryName(this.path), true)
+                    var plain = new WatchPlan()
+                    plain.Skip.Add("bin")
+                    plain.Skip.Add("obj")
+                    plain.Skip.Add(".git")
+                    plain.Skip.Add("node_modules")
+                    this.StartWatcher(IO.Path.GetDirectoryName(this.path), plain.Skip)
                     this.watchKey = "all"
                 }
                 return
             }
             var set = WatchPlan.Of(plan, this.path)
-            var all = set.Count > WatchPlan.Max || set.Count == 0
-            var key = all ? "all" : set.Key()
+            var key = set.Key()
             if (key == this.watchKey && this.watchers.Count > 0) { return }
             this.StopWatchers()
             this.watchKey = key
-            if (all) {
-                this.StartWatcher(IO.Path.GetDirectoryName(this.path), true)
-                return
-            }
-            foreach (t in set.Trees) { this.StartWatcher(t, true) }
-            foreach (s in set.Single) { this.StartWatcher(s, false) }
+            foreach (t in set.Trees) { this.StartWatcher(t, set.Skip) }
         }
 
         /// Stops watching and forgets the plan.
@@ -498,7 +513,7 @@ namespace Spark.Services {
         public static bool Matters(IO.FileSystemEvent e) {
             var name = e.Name.Replace("\\", "/")
             if (name.StartsWith("bin/") || name.StartsWith("obj/") || name.StartsWith(".git/") || name.Contains("/bin/") || name.Contains("/obj/") || name.Contains("/.git/")) { return false }
-            if (name == "bin" || name == "obj" || name == ".git" || name.EndsWith("~") || name.EndsWith(".swp")) { return false }
+            if (name == "bin" || name == "obj" || name == ".git" || name.EndsWith("/bin") || name.EndsWith("/obj") || name.EndsWith("/.git") || name.EndsWith("~") || name.EndsWith(".swp")) { return false }
             // (a .gitignore decides which folders are excluded)
             if (name.EndsWith(".fireproj") || name.EndsWith(".firesln") || name.EndsWith(".gitignore")) { return true }
             return e.Change != IO.WatcherChange.Changed

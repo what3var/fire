@@ -97,15 +97,37 @@ namespace SparkApp {
                     c.FolderReason = row.Reason
                 }
                 if (project != undefined) {
-                    var lists = Spark.Services.ProjectFolderLists.Read(project.Path)
+                    c.SyncGitignore = Spark.Services.FolderEditor.Syncs(undefined, project)
                     var rel = Spark.Services.FolderEditor.Relative(project.Path, c.Path)
-                    c.ListedExactly = lists.IncludesExactly(rel)
-                    // (an exclusion that a pattern or .gitignore makes is not undone here)
-                    c.ExcludedExactly = lists.ExcludesExactly(rel) && c.FolderReason == "Listed"
+                    if (row != undefined && row.EntryKnown) {
+                        // forge says which entry of the lists decides the folder: the plan is enough (a pattern is not an exact entry)
+                        var entry = row.Entry != undefined ? Spark.Services.ProjectFolderLists.Normalize(row.Entry) : ""
+                        c.ListedExactly = row.State == "included" && row.Reason == "Listed" && entry == rel
+                        // (an exclusion that a pattern or .gitignore makes is not undone here)
+                        c.ExcludedExactly = row.State == "excluded" && row.Reason == "Listed" && entry == rel
+                    } else {
+                        // (a forge that does not tell: the project file)
+                        var lists = Spark.Services.ProjectFolderLists.Read(project.Path)
+                        c.SyncGitignore = lists.SyncGitignore
+                        c.ListedExactly = lists.IncludesExactly(rel)
+                        c.ExcludedExactly = lists.ExcludesExactly(rel) && c.FolderReason == "Listed"
+                    }
                 }
             }
             if (c.Kind == "file") { c.IsProjectFile = c.Path.ToLower().EndsWith(".fireproj") || c.Path.ToLower().EndsWith(".firesln") }
             return c
+        }
+
+        // F2 (rename) and Del (delete) in the tree: only while the tree has the focus and the selected node has the entry in its menu, enabled (the same
+        // rules as the entries). true: the key was used.
+        public bool TreeKey(UI.Keys key) {
+            if (!this.bench.solutionTree.Focused) { return false }
+            var id = key == UI.Keys.F2 ? "rename" : key == UI.Keys.Delete ? "delete" : ""
+            var v = this.explorer.Selected
+            if (id == "" || v == "") { return false }
+            if (!Spark.Services.ExplorerMenus.Allows(this.ContextOf(v), id)) { return false }
+            this.Do(id, "", v)
+            return true
         }
 
         // ---- the menu ----
@@ -231,10 +253,10 @@ namespace SparkApp {
         public string ChangeFolders(string what, Spark.Services.PlanProject project, string folder) {
             if (project == undefined) { return I18n.Text("spark", "project.needsProject") }
             Spark.Services.FolderEdit r = undefined
-            if (what == "include") { r = Spark.Services.FolderEditor.Include(project.Path, folder) }
-            else if (what == "removeInclude") { r = Spark.Services.FolderEditor.RemoveFromIncludeList(project.Path, folder) }
-            else if (what == "exclude") { r = Spark.Services.FolderEditor.Exclude(project.Path, folder) }
-            else { r = Spark.Services.FolderEditor.RemoveExclusion(project.Path, folder) }
+            if (what == "include") { r = Spark.Services.FolderEditor.Include(project.Path, folder, project) }
+            else if (what == "removeInclude") { r = Spark.Services.FolderEditor.RemoveFromIncludeList(project.Path, folder, project) }
+            else if (what == "exclude") { r = Spark.Services.FolderEditor.Exclude(project.Path, folder, project) }
+            else { r = Spark.Services.FolderEditor.RemoveExclusion(project.Path, folder, project) }
             if (!r.Ok) {
                 var why = I18n.Format("spark", "status.fileFailed", "reason", r.Error)
                 this.bench.Status(why)

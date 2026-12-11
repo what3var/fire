@@ -275,7 +275,7 @@ class ExplorerTests {
         Testing.Assert.IsTrue(ExplorerTests.Menu(f).StartsWith("removeExclusion! -"))
         // a file
         var file = ExplorerTests.Context("file")
-        Testing.Assert.AreEqual("open openWith - rename delete - copyPath openContaining - refresh", ExplorerTests.Menu(file))
+        Testing.Assert.AreEqual("open openWith - split! rename delete - copyPath openContaining - refresh", ExplorerTests.Menu(file))
         // next to the rows: like the solution
         Testing.Assert.IsTrue(ExplorerTests.Menu(ExplorerTests.Context("none")).StartsWith("buildSolution"))
         // the set of the checked entry: the "show excluded" switch
@@ -284,24 +284,47 @@ class ExplorerTests {
         Testing.Assert.IsTrue(ExplorerTests.Menu(shown).Contains("showExcluded*"))
     }
 
-    [Test "the folders that are watched: a tree without exclusions as a whole, a folder with bin, obj or node_modules only by itself"]
+    [Test "the plan tells which entry of the folder lists decides a folder, and syncGitignore of the project"]
+    undefined PlanEntries() {
+        var dir = ExplorerTests.Make()
+        var plan = ExplorerTests.Plan(dir)
+        var app = plan.Project("App")
+        Testing.Assert.IsTrue(app.SyncGitignoreKnown)
+        Testing.Assert.IsTrue(app.SyncGitignore)
+        Testing.Assert.IsTrue(Spark.Services.FolderEditor.Syncs(undefined, app))
+        var entries = new List<string>()
+        foreach (f in app.Folders) { if (f.HasEntry && f.Entry != undefined) { entries.Add(f.Path + "=" + f.Entry) } }
+        entries.Sort((string a, string b) => a.CompareTo(b))
+        Testing.Assert.AreEqual("gen=gen,out=out", ",".Join(entries))
+        // syncGitignore false in the project file: the plan says so, the editor leaves the .gitignore alone
+        var file = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(file, IO.File.ReadAllText(file).Replace("\"excludedDirectories\"", "\"syncGitignore\": false, \"excludedDirectories\""))
+        var again = ExplorerTests.Plan(dir).Project("App")
+        Testing.Assert.IsTrue(again.SyncGitignoreKnown)
+        Testing.Assert.IsFalse(again.SyncGitignore)
+        Testing.Assert.IsFalse(Spark.Services.FolderEditor.Syncs(undefined, again))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "the folders that are watched: one tree for the solution, what the plan excludes (out, gen, bin, obj, node_modules) and does not know is skipped"]
     undefined Watched() {
         var dir = ExplorerTests.Make()
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "bin", "x"))
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "obj"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "docs", "deep"))
         var plan = ExplorerTests.Plan(dir)
         var w = Spark.Services.WatchPlan.Of(plan, IO.Path.Combine(dir, "App.firesln"))
-        var single = new List<string>()
-        foreach (s in w.Single) { single.Add(IO.Path.GetFileName(s)) }
-        single.Sort((string a, string b) => a.CompareTo(b))
-        // the solution folder (the projects are folders of their own), App (bin, obj, out, gen, node_modules inside), Lib (obj)
-        Testing.Assert.AreEqual("App,Lib," + IO.Path.GetFileName(dir), ",".Join(single))
-        var trees = new List<string>()
-        foreach (t in w.Trees) { trees.Add(t.Replace(dir, "")) }
-        trees.Sort((string a, string b) => a.CompareTo(b))
-        // src and assets as a whole; nothing below bin, obj, out, gen or node_modules
-        Testing.Assert.AreEqual("/App/assets,/App/src", ",".Join(trees))
-        Testing.Assert.IsTrue(w.Count <= Spark.Services.WatchPlan.Max)
+        // one watcher: the folder of the solution (the projects are inside)
+        Testing.Assert.AreEqual(1, w.Count)
+        Testing.Assert.AreEqual(dir.Replace("\\", "/"), w.Trees[0])
+        var skip = new List<string>()
+        foreach (k in w.Skip) { skip.Add(k.Replace(dir.Replace("\\", "/"), "")) }
+        skip.Sort((string a, string b) => a.CompareTo(b))
+        var text = "," + ",".Join(skip) + ","
+        // excluded by the project (out, gen), the names that never count, a folder of the solution that holds no project
+        foreach (name in ["/App/out", "/App/gen", "/docs", "bin", "obj", ".git", "node_modules"]) { Testing.Assert.IsTrue(text.Contains("," + name + ","), name + " in " + text) }
+        // (what has code or assets is walked, not skipped)
+        foreach (name in ["/App/src", "/App/assets", "/App", "/Lib"]) { Testing.Assert.IsFalse(text.Contains("," + name + ","), name + " in " + text) }
         Testing.Assert.IsFalse(Spark.Services.WatchPlan.Differs(w, Spark.Services.WatchPlan.Of(plan, IO.Path.Combine(dir, "App.firesln"))))
         IO.Directory.Delete(dir, true)
     }

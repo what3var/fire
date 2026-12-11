@@ -311,6 +311,11 @@ namespace Spark.Services {
             if (v == undefined || !(v is of bool)) { return fallback }
             return trust v
         }
+        /// Whether an object has the member (also with the value null).
+        public static bool Has(any o, string key) {
+            if (o == undefined || !(o is of JsonObject)) { return false }
+            return o.Has(key)
+        }
         /// The array of a member (an empty array when there is none).
         public static any Arr(any o, string key) {
             any v = J.Get(o, key)

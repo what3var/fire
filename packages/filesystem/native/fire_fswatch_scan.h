@@ -69,6 +69,8 @@ static void fire_fsw_scanDir(FireFsWatch* w, const char* rel, FireFswList* out) 
     DIR* d;
     struct dirent* e;
     if (!full) return;
+    /* (a skipped folder is listed as itself, nothing in it) */
+    if (rel[0] && fire_fsw_skipped(w, rel)) { free(full); return; }
     d = opendir(full);
     free(full);
     if (!d) return;
@@ -148,6 +150,7 @@ static void fire_fsw_kqWatch(FireFsWatch* w) {
         int fd;
         struct kevent ev;
         if (i > 0 && !p->known.items[i - 1].isDir) continue;
+        if (rel[0] && fire_fsw_skipped(w, rel)) continue;
         full = rel[0] ? fire_fsw_join(w->root, rel) : fire_fsw_dup(w->root);
         if (!full) continue;
 #ifdef O_EVTONLY

@@ -49,6 +49,11 @@ namespace IO {
         bool IncludeSubdirectories = true
         // Name patterns (* and ?, on the name of the file without its folder); none or "*" is everything. A rename counts when one of its names fits.
         List<string> Filters
+        // Names and paths whose subtrees are not watched and tell nothing (also the folder, when it comes or goes, is told; what is in it is not): a name
+        // without a separator ("bin", "node_modules") is such a folder at any depth, an entry with one is a path relative to the folder (an absolute path
+        // below it works too). Where the system watches folder by folder (inotify) a skipped folder costs no watch; on Windows the system tells all of it
+        // and the natives drop what is in it; where listings are compared (kqueue, polling) it is not listed. Set before Start().
+        public List<string> Skip
         // How long a file must be quiet before its change is reported (ms).
         public defined int Delay = 100
         // How often the comparison of listings runs (ms), when there is no native watcher.
@@ -77,6 +82,7 @@ namespace IO {
             this.Folder = folder
             this.IncludeSubdirectories = includeSubdirectories
             this.Filters = new List<string>()
+            this.Skip = new List<string>()
             if (filter != "" && filter != undefined) { this.Filters.Add(filter) }
             this.pending = new Dictionary<string, IO.WatchEntry>(Owns.Values)
             this.snapshot = new Dictionary<string, string>()
@@ -112,7 +118,7 @@ namespace IO {
             this.pending.Clear()
             var force = Environment.Get("FIRE_FSWATCH_POLL")
             if (!this.UsePolling && force != "1" && IO.FileWatcher.NativeAvailable()) {
-                var h = __FSWatchOpen(this.full, this.IncludeSubdirectories, this.Delay)
+                var h = __FSWatchOpen(this.full, this.IncludeSubdirectories, this.Delay, this.SkipList())
                 if (h > 0) {
                     this.handle = h
                     this.running = true
@@ -128,6 +134,13 @@ namespace IO {
             this.snapshot.Clear()
             this.Scan(false)
             this.lastScan = IO.FileWatcher.Now()
+        }
+
+        // The skip list as the native takes it.
+        string[] SkipList() {
+            var a = new string[this.Skip.Count]
+            for (int i = 0; i < this.Skip.Count; i++) { a[i] = this.Skip[i] }
+            return a
         }
 
         // Stops watching; what was not reported yet is dropped.
@@ -190,6 +203,7 @@ namespace IO {
                     rel = p.Substring(cut)
                     while (rel.StartsWith("/") || rel.StartsWith("\\")) { rel = rel.Substring(1) }
                 }
+                if (this.UnderSkipped(rel)) { continue }
                 var stamp = "d"
                 if (!IO.Directory.Exists(p)) {
                     try { stamp = "" + IO.File.Size(p) + "|" + __IOFileTime(p) } catch (Exception e) { stamp = "?" }
@@ -206,6 +220,24 @@ namespace IO {
                 }
             }
             this.snapshot = take now
+        }
+
+        // Whether `rel` is below a folder of the skip list (polling: the natives do the same for the system's changes).
+        bool UnderSkipped(string rel) {
+            if (this.Skip.Count == 0) { return false }
+            var parts = rel.Replace("\\", "/").Split("/")
+            var path = ""
+            for (int i = 0; i + 1 < parts.length; i++) {
+                path = i == 0 ? parts[0] : path + "/" + parts[i]
+                foreach (e in this.Skip) {
+                    var entry = e.Replace("\\", "/")
+                    if (entry.StartsWith(this.full.Replace("\\", "/") + "/")) { entry = entry.Substring(this.full.Length + 1) }
+                    while (entry.EndsWith("/")) { entry = entry.Substring(0, entry.Length - 1) }
+                    if (entry == "") { continue }
+                    if (entry.Contains("/") ? entry == path : entry == parts[i]) { return true }
+                }
+            }
+            return false
         }
 
         // A raw change: merged with what waits for the same path.

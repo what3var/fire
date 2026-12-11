@@ -349,6 +349,9 @@ namespace SparkApp {
 
         public undefined Refresh() { this.bench.services.plans.Refresh() }
 
+        // F2 and Del while the tree has the focus (Workbench.SmallKeys): rename and delete of the selected node, when its menu allows it.
+        public bool TreeKey(UI.Keys key) { return this.menu.TreeKey(key) }
+
         // The answer of an InputDialog.
         public undefined InputDone(string purpose, string path, string value) {
             try {

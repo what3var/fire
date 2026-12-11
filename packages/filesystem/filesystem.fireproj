@@ -41,7 +41,7 @@
       {
         "name": "__FSWatchOpen",
         "returns": "int",
-        "arguments": 3,
+        "arguments": 4,
         "c": "fire_fsw_Open"
       },
       {
