@@ -1,0 +1,210 @@
+// Edit > Refactor > Split into Class Files (ClassSplit and SplitDialog in Refactor.fire) and the default namespace in the project properties. Headless
+// against the real forge serve like ServicesTests. FIRE_SPARK_SHOTS=<folder> writes spark-split-dark.png and spark-split-light.png.
+#import "testing"
+#import "filesystem"
+
+class SplitFixture {
+    public static string Text() {
+        return "#import \"filesystem\"\n\n"
+            + "namespace Shop {\n"
+            + "    // A circle.\n"
+            + "    class Circle {\n        public int Radius() { return 1 }\n    }\n\n"
+            + "    class Square<T> {\n        public int Side() { return 2 }\n    }\n\n"
+            + "    enum Color { Red, Green }\n\n"
+            + "    enum Size { Small, Large }\n"
+            + "}\n"
+    }
+
+    // A solution with the file shapes.fire in App; the window shows it as the active document.
+    public static SparkApp.MainWindow Window(string name, string theme, string text, string folder = "") {
+        var sln = Fixture.Solution("split-" + name)
+        var dir = IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App")
+        foreach (part in folder.Split("/")) { if (part != "") { dir = IO.Path.Combine(dir, part) } }
+        IO.Directory.CreateDirectory(dir)
+        var path = IO.Path.Combine(dir, "shapes.fire")
+        IO.File.WriteAllText(path, text)
+        var w = Prep.Window("split-" + name, theme, false)
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(w.explorer.Open(sln))
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000), "the plan")
+        w.OpenPath(path)
+        return w
+    }
+
+    public static string Path(SparkApp.MainWindow w, string file) {
+        return IO.Path.Combine(IO.Path.GetDirectoryName(w.ActiveDocument.doc.Path), file)
+    }
+}
+
+class SplitAppTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Split into class files: the dialog lists the files (Circle, Square, one per enum), the options merge the enums into Enums.fire, Split writes the files, leaves the original empty and remembers the options"]
+    undefined SplitWritten() {
+        foreach (theme in ["dark", "light"]) {
+            var w = SplitFixture.Window("written-" + theme, theme, SplitFixture.Text())
+            w.SplitIntoClasses(w)
+            SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+            Testing.Assert.AreEqual(4, d.plan.Files.Count)
+            Testing.Assert.AreEqual(4, d.files.ItemsSource.Count)
+            Testing.Assert.IsFalse(d.plan.HasCollisions)
+            Testing.Assert.IsTrue(Fixture.Has(d.preview.Text, "namespace Shop {") && Fixture.Has(d.preview.Text, "#import \"filesystem\""), d.preview.Text)
+            d.enums.IsChecked = true
+            d.Rebuild()
+            Testing.Assert.AreEqual(3, d.plan.Files.Count)
+            Testing.Assert.IsTrue(Fixture.Has(d.preview.Text, "namespace Shop {"), d.preview.Text)
+            SplitShot(w, d, theme)
+            d.Press("ok")
+            Testing.Assert.IsTrue(w.OpenDialog == undefined, "the dialog stayed")
+            Testing.Assert.IsTrue(IO.File.Exists(SplitFixture.Path(w, "Circle.fire")) && IO.File.Exists(SplitFixture.Path(w, "Square.fire")) && IO.File.Exists(SplitFixture.Path(w, "Enums.fire")))
+            Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(w, "Color.fire")))
+            var circle = IO.File.ReadAllText(SplitFixture.Path(w, "Circle.fire"))
+            Testing.Assert.IsTrue(Fixture.Has(circle, "// A circle.") && Fixture.Has(circle, "namespace Shop {") && Fixture.Has(circle, "class Circle"), circle)
+            Testing.Assert.IsFalse(Fixture.Has(circle, "Square"), circle)
+            Testing.Assert.AreEqual("", IO.File.ReadAllText(w.ActiveDocument.doc.Path).Trim())
+            Testing.Assert.AreEqual(1, w.splitter.done)
+            // the explorer shows the new files (its plan was read again) and the options are remembered
+            Testing.Assert.IsTrue(w.settings.Get("spark", "splitEnums", false))
+            Testing.Assert.IsFalse(w.settings.Get("spark", "splitUnits", true))
+        }
+    }
+
+    [Test "Split into class files: a file that exists is not written over - the dialog names it, Split does nothing; the options can change the plan"]
+    undefined SplitCollision() {
+        var w = SplitFixture.Window("collision", "dark", SplitFixture.Text())
+        IO.File.WriteAllText(SplitFixture.Path(w, "Circle.fire"), "// mine\n")
+        w.SplitIntoClasses(w)
+        SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+        Testing.Assert.IsTrue(d.plan.HasCollisions)
+        Testing.Assert.IsTrue(Fixture.Has(d.problem.Text, "Circle.fire"), d.problem.Text)
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog != undefined, "the dialog closed with a collision")
+        Testing.Assert.AreEqual("// mine\n", IO.File.ReadAllText(SplitFixture.Path(w, "Circle.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(w, "Square.fire")))
+        Testing.Assert.AreEqual(SplitFixture.Text(), IO.File.ReadAllText(w.ActiveDocument.doc.Path))
+        d.Press("cancel")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+    }
+
+    [Test "Split into class files: Delete the original removes it (its editor closes); a file with one class says there is nothing to do and opens no dialog"]
+    undefined SplitDelete() {
+        var w = SplitFixture.Window("delete", "dark", SplitFixture.Text())
+        var original = w.ActiveDocument.doc.Path
+        w.SplitIntoClasses(w)
+        SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+        d.origin.SelectedIndex = 1
+        d.Press("ok")
+        Testing.Assert.IsFalse(IO.File.Exists(original))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(IO.Path.GetDirectoryName(original), "Circle.fire")))
+        // one class: nothing to split
+        var w2 = SplitFixture.Window("single", "dark", "class One {\n}\n")
+        w2.SplitIntoClasses(w2)
+        Testing.Assert.IsTrue(w2.OpenDialog == undefined)
+        Testing.Assert.IsTrue(Fixture.Has(w2.statusText.Text, "shapes.fire"), w2.statusText.Text)
+    }
+
+    [Test "Split into class files: the text of the editor counts (unsaved), the menu entries and the texts exist in every language"]
+    undefined SplitUnsaved() {
+        var w = SplitFixture.Window("unsaved", "dark", "class One {\n}\n")
+        var t = Fixture.Editor(w)
+        t.code.Text = "class One {\n}\n\nclass Two {\n}\n"
+        w.SplitIntoClasses(w)
+        SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+        Testing.Assert.AreEqual(2, d.plan.Files.Count)
+        Testing.Assert.AreEqual("Two.fire", d.plan.Files[1].Name)
+        d.Press("cancel")
+        Testing.Assert.IsTrue(I18n.Has("spark", "menu.edit.refactor.split") && I18n.Has("spark", "split.title") && I18n.Has("spark", "split.nothing.single"))
+    }
+
+    [Test "Project > Properties: defaultNamespace on the General page - empty shows (project name), written and taken out in place"]
+    undefined ProjectDefaultNamespace() {
+        var w = SparkShots.Make("project-namespace")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-split-ns")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        var proj = IO.Path.Combine(dir, "Lib", "Lib.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"Lib\",\n  \"type\": \"library\",\n  \"settings\": {\n    \"version\": \"1.2.3\" // v\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "namespace Lib { class A { public static int One() { return 1 } } }\n")
+        w.explorer.Open(proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan != undefined && explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        var ns = d.Setting("defaultNamespace")
+        Testing.Assert.AreEqual("general", ns.Page)
+        Testing.Assert.AreEqual("", ns.field.Text)
+        Testing.Assert.AreEqual(I18n.Text("spark", "project.namespaceHint"), ns.field.Hint)
+        ns.field.Text = "Acme.Shop"
+        d.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"defaultNamespace\": \"Acme.Shop\"") && Fixture.Has(text, "// v"), text)
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        Testing.Assert.AreEqual("Acme.Shop", e.Setting("defaultNamespace").field.Text)
+        e.Setting("defaultNamespace").field.Text = ""
+        e.Press("ok")
+        Testing.Assert.IsFalse(Fixture.Has(IO.File.ReadAllText(proj), "defaultNamespace"))
+        Testing.Assert.IsTrue(I18n.Has("spark", "project.key.defaultNamespace"))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Split into class files: the namespace of the new files - the file's own (kept as it is), or the project's namespace and the folders below it (App.Models.Data), changeable in the dialog, checked"]
+    undefined SplitNamespace() {
+        var bare = "class Circle {\n}\n\nclass Square {\n}\n"
+        // a file in the project folder: the namespace of the project (its name)
+        var a = SplitFixture.Window("ns-root", "dark", bare)
+        a.SplitIntoClasses(a)
+        SparkApp.SplitDialog d = a.OpenDialog!SparkApp.SplitDialog
+        Testing.Assert.AreEqual("App", d.nsField.Text)
+        Testing.Assert.IsTrue(Fixture.Has(d.preview.Text, "namespace App {"), d.preview.Text)
+        d.Press("cancel")
+        // in subfolders (a folder that is no identifier is made one like the name of the project)
+        var b = SplitFixture.Window("ns-folder", "dark", bare, "Models/Data")
+        b.SplitIntoClasses(b)
+        SparkApp.SplitDialog e = b.OpenDialog!SparkApp.SplitDialog
+        Testing.Assert.AreEqual("App.Models.Data", e.nsField.Text)
+        e.Press("ok")
+        var circle = IO.File.ReadAllText(SplitFixture.Path(b, "Circle.fire"))
+        Testing.Assert.AreEqual("namespace App.Models.Data {\n    class Circle {\n    }\n}\n", circle)
+        var c = SplitFixture.Window("ns-odd", "dark", bare, "my-models/3d")
+        c.SplitIntoClasses(c)
+        SparkApp.SplitDialog f = c.OpenDialog!SparkApp.SplitDialog
+        Testing.Assert.AreEqual("App.my_models._3d", f.nsField.Text)
+        // a file in a namespace: that one, nothing changes while it stays; another one replaces it
+        var g = SplitFixture.Window("ns-own", "dark", SplitFixture.Text(), "Models")
+        g.SplitIntoClasses(g)
+        SparkApp.SplitDialog h = g.OpenDialog!SparkApp.SplitDialog
+        Testing.Assert.AreEqual("Shop", h.nsField.Text)
+        Testing.Assert.AreEqual("", h.nsNote.Text)
+        h.nsField.Text = "Other.Place"
+        h.Rebuild()
+        Testing.Assert.IsTrue(h.nsNote.Text != "")
+        Testing.Assert.IsTrue(Fixture.Has(h.preview.Text, "namespace Other.Place {"), h.preview.Text)
+        // a text that is no name stops the split
+        h.nsField.Text = "1x.class y"
+        h.Rebuild()
+        Testing.Assert.IsTrue(Fixture.Has(h.nsNote.Text, "1x.class y"), h.nsNote.Text)
+        h.Press("ok")
+        Testing.Assert.IsTrue(g.OpenDialog != undefined, "split with an invalid namespace")
+        Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(g, "Circle.fire")))
+        h.nsField.Text = "Other.Place"
+        h.Rebuild()
+        h.Press("ok")
+        var circle2 = IO.File.ReadAllText(SplitFixture.Path(g, "Circle.fire"))
+        Testing.Assert.IsTrue(Fixture.Has(circle2, "namespace Other.Place {\n    // A circle.\n    class Circle {"), circle2)
+        // emptied: the new files get no namespace
+        var k = SplitFixture.Window("ns-none", "dark", SplitFixture.Text())
+        k.SplitIntoClasses(k)
+        SparkApp.SplitDialog m = k.OpenDialog!SparkApp.SplitDialog
+        m.nsField.Text = ""
+        m.Rebuild()
+        Testing.Assert.IsFalse(Fixture.Has(m.preview.Text, "namespace"), m.preview.Text)
+        m.Press("ok")
+        Testing.Assert.IsTrue(IO.File.ReadAllText(SplitFixture.Path(k, "Circle.fire")).StartsWith("#import \"filesystem\"\n\n// A circle.\nclass Circle {"), IO.File.ReadAllText(SplitFixture.Path(k, "Circle.fire")))
+    }
+
+    static undefined SplitShot(SparkApp.MainWindow w, SparkApp.SparkDialog d, string theme) {
+        Prep.Shot(w, d, "spark-split-" + theme)
+    }
+}

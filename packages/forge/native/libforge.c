@@ -67850,6 +67850,7 @@ typedef struct PjSettings {
     const char* port; int baud;
     const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
     const char* versionAutoIncrement;   /* "build" or "patch": publish and pack raise that number of `version` and write it back (pjAutoVersion) */
+    const char* defaultNamespace;       /* the namespace of new code files (`forge new`, spark); not set: the name of the project (pjDefaultNamespace) */
 } PjSettings;
 
 typedef struct PjReference { const char* project; const char* package; const char* version; } PjReference;
@@ -68218,13 +68219,14 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
     s->windowClass = pjStr(j, v, "windowClass", path);
     s->versionAutoIncrement = pjStr(j, v, "versionAutoIncrement", path);
+    s->defaultNamespace = pjStr(j, v, "defaultNamespace", path);
     return s;
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
         && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass
-        && !s->versionAutoIncrement;
+        && !s->versionAutoIncrement && !s->defaultNamespace;
 }
 
 /* ProjectSettings.Merge(high, low) */
@@ -68237,7 +68239,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
-    PJ_PICK(windowClass); PJ_PICK(versionAutoIncrement);
+    PJ_PICK(windowClass); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
@@ -68264,6 +68266,52 @@ static const char* const pjOptimizations[] = { "speed", "size" };
 static const char* const pjStrippings[] = { "none", "protected", "methods", "all" };
 static bool pjIn(const char* const* names, int n, const char* s) { int i; for (i = 0; i < n; i++) if (streq0(names[i], s)) return true; return false; }
 static const char* pjNames(FcCtx* c, const char* const* names, int n) { FcList* l = fcListNew(c); int i; for (i = 0; i < n; i++) fcListAdd(c, l, (void*)names[i]); return fgJoin(c, l, ", "); }
+/* ---- the default namespace of new code files (settings.defaultNamespace; docs/tools/projects.md "The default namespace") ----
+ * The ONE place that says which namespace a new file gets: `forge new` (templates.c) and `forge plan --json` ("defaultNamespace" of a project, which spark
+ * takes) call pjDefaultNamespace. Set: the setting as written (trimmed). Not set: the name of the project made into a namespace name - the dots stay
+ * (nested namespaces: `Shop.Core`), every other character that is no letter, digit or '_' becomes '_', a part that starts with a digit or is a keyword
+ * gets a '_' in front, empty parts (`a..b`, a leading or trailing dot) go; nothing left: no namespace (""). */
+static bool pjIsNamespaceName(const char* s) {
+    const unsigned char* p = (const unsigned char*)s;
+    if (!p) return false;
+    for (;;) {
+        const unsigned char* start = p;
+        char word[64];
+        size_t n;
+        if (!(isalpha(*p) || *p == '_' || *p >= 0x80)) return false;
+        while (*p && (isalnum(*p) || *p == '_' || *p >= 0x80)) p++;
+        n = (size_t)(p - start);
+        if (n < sizeof word) { memcpy(word, start, n); word[n] = 0; if (fcIsKeyword(word)) return false; }
+        if (!*p) return true;
+        if (*p != '.') return false;
+        p++;
+    }
+}
+static const char* pjNamespaceOfName(FcCtx* c, const char* name) {
+    FcList* parts = fgSplit(c, name ? name : "", '.');
+    FcList* out = fcListNew(c);
+    int i;
+    for (i = 0; i < parts->count; i++) {
+        const unsigned char* p = (const unsigned char*)parts->items[i];
+        FcBuf b = {0};
+        const char* s;
+        if (!*p) continue;
+        fcBufStr(&b, "");
+        while (*p) {
+            if (*p >= 0x80) { fcBufChar(&b, (char)*p++); continue; }   /* (a letter of another script stays; the bytes of its UTF-8 form are copied) */
+            fcBufChar(&b, isalnum(*p) || *p == '_' ? (char)*p : '_');
+            p++;
+        }
+        s = fcBufDone(c, &b);
+        fcListAdd(c, out, (void*)((isdigit((unsigned char)s[0]) || fcIsKeyword(s)) ? fcFmt(c, "_%s", s) : s));
+    }
+    return fgJoin(c, out, ".");
+}
+static const char* pjDefaultNamespace(FcCtx* c, const PjSettings* settings, const char* projectName) {
+    if (settings && settings->defaultNamespace && !pjIsWhite(settings->defaultNamespace)) return pjTrim(c, settings->defaultNamespace);
+    return pjNamespaceOfName(c, projectName);
+}
+
 /* ProjectSettings.Validate */
 static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) {
     int i;
@@ -68283,6 +68331,8 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.windowClass '%s' is not one of: shared, instance.", s->windowClass));
     if (s->versionAutoIncrement && !streq0(pjLower(c, s->versionAutoIncrement), "build") && !streq0(pjLower(c, s->versionAutoIncrement), "patch"))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.versionAutoIncrement '%s' is not one of: build, patch.", s->versionAutoIncrement));
+    if (s->defaultNamespace && !pjIsWhite(s->defaultNamespace) && !pjIsNamespaceName(pjTrim(c, s->defaultNamespace)))
+        fcListAdd(c, problems, (void*)fcFmt(c, "settings.defaultNamespace '%s' is not a namespace (names of letters, digits and '_' that are not keywords, joined by dots).", s->defaultNamespace));
     if (s->baud != FC_NULL_INT && s->baud <= 0) fcListAdd(c, problems, (void*)"settings.baud must be a positive number (e.g. 115200).");
     if (s->defines)
         for (i = 0; i < s->defines->count; i++) {
@@ -74624,7 +74674,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
-    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
+    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
     PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
@@ -74925,7 +74975,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
-    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("stripping", s->stripping);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("defaultNamespace", s->defaultNamespace); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
     PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard);
@@ -75029,6 +75079,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnStr(o, "type", p->project->type == PJ_LIBRARY ? "library" : "exe");
     pnStr(o, "import", pjImportName(c, p->project));
     pnStr(o, "namespace", p->project->type == PJ_LIBRARY && !p->project->standard ? pjImportName(c, p->project) : NULL);
+    pnStr(o, "defaultNamespace", p->project->standard ? NULL : pjDefaultNamespace(c, p->project->settings, p->project->name));
     pnBool(o, "standard", p->project->standard);
     pnBool(o, "inSolution", p->inSolution);
     pnStr(o, "entry", p->project->entry);
@@ -85241,8 +85292,9 @@ static const char* tmIdentOf(FcCtx* c, const char* name) {
     if (!*s || !isalpha((unsigned char)s[0])) s = fcFmt(c, "L%s", s);
     return s;
 }
-typedef struct TmValues { const char* keys[8]; const char* values[8]; } TmValues;
-static void tmValues(FcCtx* c, TmValues* v, const char* name, const char* project) {
+#define TM_KEYS 10
+typedef struct TmValues { const char* keys[TM_KEYS]; const char* values[TM_KEYS]; const char* ns; } TmValues;
+static void tmValues(FcCtx* c, TmValues* v, const char* name, const char* project, const char* ns) {
     const char* ident = tmIdentOf(c, name);
     char year[16], date[32];
     time_t now = time(NULL);
@@ -85260,8 +85312,72 @@ static void tmValues(FcCtx* c, TmValues* v, const char* name, const char* projec
     v->keys[5] = "projectident"; v->values[5] = *pr ? tmIdentOf(c, pr) : "";
     v->keys[6] = "year"; v->values[6] = fcStr(c, year);
     v->keys[7] = "date"; v->values[7] = fcStr(c, date);
+    /* the namespace of a file in a project (settings.defaultNamespace, else the name of the project - pjDefaultNamespace); "" outside of a project */
+    v->ns = ns ? ns : "";
+    v->keys[8] = "namespace"; v->values[8] = v->ns;
+    v->keys[9] = "namespaceAttr"; v->values[9] = *v->ns ? fcFmt(c, " namespace=\"%s\"", v->ns) : "";   /* (the attribute of the root element of a markup file) */
 }
-/* `$key$` or `__key__` of the eight keys replaced; anything else stays */
+/* The lines `$namespaceBegin$` ... `$namespaceEnd$` (or `__namespaceBegin__`, `__namespaceEnd__`; each alone on its line) wrap what is between them: in a
+ * project the namespace opens on the line of the first marker (`namespace Name {`), the lines between are indented by four spaces (empty lines stay empty)
+ * and the namespace closes (`}`) on the line of the second; outside of a project (no namespace) the two lines just go. A begin without an end is dropped. */
+static bool tmMarkerLine(const char* line, size_t len, const char* word) {
+    size_t a = 0, b = len, w = strlen(word);
+    while (a < b && (line[a] == ' ' || line[a] == '\t')) a++;
+    while (b > a && (line[b - 1] == '\n' || line[b - 1] == '\r' || line[b - 1] == ' ' || line[b - 1] == '\t')) b--;
+    return (b - a == w + 2 && line[a] == '$' && line[b - 1] == '$' && memcmp(line + a + 1, word, w) == 0)
+        || (b - a == w + 4 && line[a] == '_' && line[a + 1] == '_' && line[b - 1] == '_' && line[b - 2] == '_' && memcmp(line + a + 2, word, w) == 0);
+}
+static const char* tmNamespaceBlocks(FcCtx* c, const TmValues* v, const char* text, size_t n) {
+    FcBuf b = {0};
+    size_t i = 0;
+    bool inside = false;
+    const char* eol = "\n";
+    fcBufStr(&b, "");
+    while (i < n) {
+        size_t e = i;
+        bool nl;
+        while (e < n && text[e] != '\n') e++;
+        nl = e < n;
+        if (nl) e++;
+        if (tmMarkerLine(text + i, e - i, "namespaceBegin") && !inside) {
+            /* only with an end behind it */
+            size_t k = e;
+            bool closed = false;
+            while (k < n && !closed) {
+                size_t m = k;
+                while (m < n && text[m] != '\n') m++;
+                if (m < n) m++;
+                if (tmMarkerLine(text + k, m - k, "namespaceEnd")) closed = true;
+                k = m;
+            }
+            if (closed) {
+                eol = (e - i >= 2 && text[e - 2] == '\r') ? "\r\n" : "\n";
+                inside = true;
+                if (*v->ns) { fcBufStr(&b, "namespace "); fcBufStr(&b, v->ns); fcBufStr(&b, " {"); fcBufStr(&b, eol); }
+                i = e;
+                continue;
+            }
+            i = e;
+            continue;
+        }
+        if (inside && tmMarkerLine(text + i, e - i, "namespaceEnd")) {
+            inside = false;
+            if (*v->ns) { fcBufChar(&b, '}'); fcBufStr(&b, eol); }
+            i = e;
+            continue;
+        }
+        if (inside && *v->ns) {
+            bool blank = true;
+            size_t k;
+            for (k = i; k < e; k++) if (text[k] != '\n' && text[k] != '\r') { blank = false; break; }
+            if (!blank) fcBufStr(&b, "    ");
+        }
+        fcBufPut(&b, text + i, e - i);
+        i = e;
+    }
+    return fcBufDone(c, &b);
+}
+/* `$key$` or `__key__` of the keys replaced; anything else stays */
 static const char* tmExpand(FcCtx* c, const TmValues* v, const char* text, size_t n) {
     FcBuf b = {0};
     size_t i = 0;
@@ -85270,7 +85386,7 @@ static const char* tmExpand(FcCtx* c, const TmValues* v, const char* text, size_
     while (i < n) {
         bool done = false;
         if (text[i] == '$' || (text[i] == '_' && i + 1 < n && text[i + 1] == '_')) {
-            for (k = 0; k < 8 && !done; k++) {
+            for (k = 0; k < TM_KEYS && !done; k++) {
                 size_t len = strlen(v->keys[k]);
                 if (text[i] == '$' && i + len + 2 <= n && memcmp(text + i + 1, v->keys[k], len) == 0 && text[i + 1 + len] == '$') { fcBufStr(&b, v->values[k]); i += len + 2; done = true; }
                 else if (text[i] == '_' && i + len + 4 <= n && memcmp(text + i + 2, v->keys[k], len) == 0 && text[i + 2 + len] == '_' && text[i + 3 + len] == '_') { fcBufStr(&b, v->values[k]); i += len + 4; done = true; }
@@ -85279,6 +85395,19 @@ static const char* tmExpand(FcCtx* c, const TmValues* v, const char* text, size_
         if (!done) fcBufChar(&b, text[i++]);
     }
     return fcBufDone(c, &b);
+}
+/* the namespace of new code files of a project (pjDefaultNamespace: settings.defaultNamespace of the project file, else its name); a project file that cannot be read
+ * is not a reason to refuse the file: its name stands in */
+static const char* tmNamespaceOfProjectFile(FcCtx* c, const char* projectFile) {
+    const char* volatile r = NULL;
+    FC_TRY(c) {
+        const PjProject* pr = pjProjectLoad(c, projectFile);
+        r = pjDefaultNamespace(c, pr->settings, pr->name);
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+        r = pjNamespaceOfName(c, pjStem(c, projectFile));
+    } FC_END_TRY;
+    return r;
 }
 /* ProjectTemplates.CheckName (NULL: fine) */
 static const char* tmCheckName(FcCtx* c, const char* name) {
@@ -85316,7 +85445,8 @@ static FcList* tmInstantiate(FcCtx* c, const TmTemplate* t, const char* target, 
         for (k = 0; k < n && k < 8000; k++) if (bytes[k] == 0) isText = false;
         if (isText && n) {
             bool bom = n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-            const char* body = tmExpand(c, v, (const char*)bytes + (bom ? 3 : 0), n - (bom ? 3 : 0));
+            const char* wrapped = tmNamespaceBlocks(c, v, (const char*)bytes + (bom ? 3 : 0), n - (bom ? 3 : 0));
+            const char* body = tmExpand(c, v, wrapped, strlen(wrapped));
             FcBuf b = {0};
             fcBufStr(&b, "");
             if (bom) fcBufPut(&b, "\xEF\xBB\xBF", 3);
@@ -85406,7 +85536,7 @@ static const char* tmCreateProject(FcCtx* c, const TmTemplate* t, const char* pa
     projectPath = nbCombine(c, directory, fcFmt(c, "%s.fireproj", name));
     if (nbFileExists(projectPath)) pjThrow(c, fcFmt(c, "'%s' exists already.", projectPath));
     nbMkdirs(c, directory);
-    tmValues(c, &v, name, name);
+    tmValues(c, &v, name, name, pjNamespaceOfName(c, name));
     files = tmInstantiate(c, t, directory, &v);
     for (i = 0; i < files->count; i++) fcListAdd(c, made, files->items[i]);
     if (!nbFileExists(projectPath)) {
@@ -85580,15 +85710,17 @@ static int tmNewMain(int argc, char** argv, const char* store) {
         if (solution) result = tmCreateSolution(c, t, folder, name ? name : t->defaultName, made);
         else if (t->project) {
             result = tmCreateProject(c, t, folder, name ? name : t->defaultName, made);
-            { TmValues v; tmValues(c, &v, name ? name : t->defaultName, name ? name : t->defaultName); open = tmFilesToOpen(c, t, fcDirectoryName(c, result), &v, made); }
+            { TmValues v; tmValues(c, &v, name ? name : t->defaultName, name ? name : t->defaultName, pjNamespaceOfName(c, name ? name : t->defaultName)); open = tmFilesToOpen(c, t, fcDirectoryName(c, result), &v, made); }
         } else {
             TmValues v;
             const char* n = name ? name : t->defaultName;
             const char* p = project;
             const char* bad = tmCheckName(c, n);
+            const char* ns = NULL;
             if (bad) pjThrow(c, bad);
-            if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) p = pjStem(c, pf); }
-            tmValues(c, &v, n, p);
+            if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) { p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); } }
+            if (!ns && p) ns = pjNamespaceOfName(c, p);   /* (--project NAME: the project is known by its name only) */
+            tmValues(c, &v, n, p, ns);
             nbMkdirs(c, pjFull(c, folder, "."));
             {
                 FcList* files = tmInstantiate(c, t, folder, &v);
@@ -89872,7 +90004,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\",\"markupModel\"");
 #endif
@@ -90451,7 +90583,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", "markupModel", NULL };
+            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "markupModel", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -90471,6 +90603,14 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         } else if (strcmp(method, "exit") == 0) {
             *exitCode = S->shutdown ? 0 : 1;
             keep = false;
+        } else if (strcmp(method, "namespaceName") == 0) {
+            /* the name of a namespace made from any text (the rule of the default namespace of a project: docs/tools/projects.md): `{"name":"Models.Data"}` -> `{"namespace":"Models.Data"}` */
+            FcBuf b = {0};
+            fcBufStr(&b, "{\"namespace\":");
+            svJsonEsc(&b, pjNamespaceOfName(&mc, svJStr(params, "name")));
+            fcBufChar(&b, '}');
+            svReply(S, id, b.p);
+            fcBufFree(&b);
         } else if (strcmp(method, "invalidate") == 0) {
             svLock(&S->mu);
             S->epoch++;
@@ -90629,7 +90769,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufFree(&b);
 #endif
         } else if (strcmp(method, "completion") == 0 || strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0
-                   || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "inactive") == 0
+                   || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "declarations") == 0 || strcmp(method, "inactive") == 0
                    || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0) {
             SvDoc* d = svFindDoc(S, path);
             FcBuf b = {0};
@@ -91818,6 +91958,140 @@ static void svFolding(SvIndex* x, FcBuf* b) {
     fcBufChar(b, ']');
 }
 
+/* "declarations": where the type declarations of the document stand, for a refactoring that moves them into files of their own (spark: Split into class
+ * files) - docs/spec/FORGE_SERVE.md. Walked on the tokens (strings, comments and nested braces are no problem): the top of the file and the blocks of
+ * `namespace` are searched, the bodies of classes and functions are jumped over.
+ *   {"items":[{"kind","name","start","commentStart","end","namespaces":[{"name","start","open","close"}]}],
+ *    "directives":[{"name","start","end"}], "conditional":bool}
+ * kind: class, actor, record, interface, enum, unit, extension (`class extends X {}`, name ""). start: the first token of the declaration - its attributes
+ * `[Keep]`, `flag`, `prefixed` too; commentStart: where the comment lines directly above it begin (no empty line between; start when there are none); end:
+ * after the closing `}` (a unit without a body: after its symbol). namespaces: the blocks around it, the outermost first - `start` the `namespace` keyword,
+ * `open` the `{`, `close` the `}`, offsets in UTF-16 units. directives: the lines `#import`, `#include`, `#using`, `#define`, `#undef` outside of every
+ * brace (start of the line, end before the line break). conditional: the file has `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else` or `#endif` lines (what
+ * the walk cannot tell is in or out). */
+typedef struct SvDeclNs { int start, open, close, closeTok; const char* name; } SvDeclNs;
+static bool svDeclWord(SvIndex* x, int i, const char* w) { return i < x->ntok && SVTY(x, i) == TT_Identifier && strcmp(SVT(x, i)->lexeme, w) == 0; }
+static int svTokenEnd(SvIndex* x, int i) { return svTokenOffset(x, i) + SVT(x, i)->length; }
+/* the declaration that starts at token j (after its attributes): its kind, the token of its name (-1: none) and its last token; false: none */
+static bool svDeclHead(SvIndex* x, int j, bool top, const char** kind, int* nameTok, int* endTok) {
+    int k, open;
+    *nameTok = -1;
+    if (j >= x->ntok) return false;
+    if (SVTY(x, j) == TT_Class && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Extends) { *kind = "extension"; k = j + 1; }
+    else if (SVTY(x, j) == TT_Class || SVTY(x, j) == TT_Actor || SVTY(x, j) == TT_Interface || SVTY(x, j) == TT_Enum
+             || (svDeclWord(x, j, "record") && j + 2 < x->ntok && SVTY(x, j + 1) == TT_Identifier && (SVTY(x, j + 2) == TT_LBrace || SVTY(x, j + 2) == TT_Colon || SVTY(x, j + 2) == TT_Lt))) {
+        *kind = SVTY(x, j) == TT_Class ? "class" : SVTY(x, j) == TT_Actor ? "actor" : SVTY(x, j) == TT_Interface ? "interface" : SVTY(x, j) == TT_Enum ? "enum" : "record";
+        if (j + 1 >= x->ntok || SVTY(x, j + 1) != TT_Identifier) return false;
+        *nameTok = j + 1;
+        k = j + 1;
+    } else if (svDeclWord(x, j, "flag") && j + 2 < x->ntok && SVTY(x, j + 1) == TT_Enum && SVTY(x, j + 2) == TT_Identifier) {
+        *kind = "enum"; *nameTok = j + 2; k = j + 2;
+    } else if (top && (svDeclWord(x, j, "unit") || ((svDeclWord(x, j, "prefixed") || svDeclWord(x, j, "unprefixed")) && svDeclWord(x, j + 1, "unit")))) {
+        int u = svDeclWord(x, j, "unit") ? j : j + 1;
+        if (!(u + 3 < x->ntok && SVTY(x, u + 1) == TT_Identifier && SVTY(x, u + 2) == TT_Colon && SVT(x, u + 3)->lexeme && isalpha((unsigned char)SVT(x, u + 3)->lexeme[0]))) return false;
+        *kind = "unit"; *nameTok = u + 1;
+        if (u + 4 < x->ntok && SVTY(x, u + 4) == TT_LBrace) { *endTok = svMatchBrace(x, u + 4); return true; }
+        *endTok = u + 3;
+        return true;
+    } else return false;
+    for (open = k; open < x->ntok && SVTY(x, open) != TT_LBrace && SVTY(x, open) != TT_Eof; open++) { }
+    if (open >= x->ntok || SVTY(x, open) != TT_LBrace) return false;
+    *endTok = svMatchBrace(x, open);
+    return SVTY(x, *endTok) == TT_RBrace;
+}
+/* where the comment lines directly above the token `first` start (no empty line between them and the declaration; `first`'s offset when there are none) */
+static int svCommentStart(SvIndex* x, int first) {
+    int g0 = first > 0 ? svTokenEnd(x, first - 1) : 0, g1 = svTokenOffset(x, first), k = g0, run = -1, a;
+    while (k < g1 && x->src[k] != '\n') k++;
+    if (k >= g1) return g1;
+    a = k + 1;
+    while (a < g1) {
+        int e = a;
+        bool blank = true;
+        while (e < g1 && x->src[e] != '\n') { if (!fcIsWhiteSpace(x->src[e])) blank = false; e++; }
+        if (blank) { if (e < g1) run = -1; } else if (run < 0) run = a;   /* (the last piece is the indentation of the declaration itself) */
+        a = e + 1;
+    }
+    return run >= 0 ? run : g1;
+}
+static void svDeclarations(SvIndex* x, FcBuf* b) {
+    SvDeclNs stack[32];
+    int sp = 0, i = 0, n = 0, d = 0, depth = 0, k;
+    bool conditional = false;
+    FcBuf dirs = {0};
+    fcBufStr(&dirs, "");
+    fcBufStr(b, "{\"items\":[");
+    while (i < x->ntok && SVTY(x, i) != TT_Eof) {
+        int first = i, j, endTok, nameTok;
+        const char* kind;
+        while (sp > 0 && stack[sp - 1].closeTok < i) sp--;
+        if (SVTY(x, i) == TT_Hash && i + 1 < x->ntok && (i == 0 || SVT(x, i)->newlineBefore || SVT(x, i)->line != SVT(x, i - 1)->line)) {
+            const char* w = SVT(x, i + 1)->lexeme ? SVT(x, i + 1)->lexeme : "";
+            if (SVTY(x, i + 1) == TT_If || SVTY(x, i + 1) == TT_Else || !strcmp(w, "ifdef") || !strcmp(w, "ifndef") || !strcmp(w, "elif") || !strcmp(w, "endif")) conditional = true;
+            else if (depth == 0 && sp == 0 && (!strcmp(w, "import") || !strcmp(w, "include") || !strcmp(w, "using") || !strcmp(w, "define") || !strcmp(w, "undef"))) {
+                int a = svTokenOffset(x, i), e = a;
+                while (a > 0 && x->src[a - 1] != '\n') a--;
+                while (e < x->srcLen && x->src[e] != '\n' && x->src[e] != '\r') e++;
+                if (d++) fcBufChar(&dirs, ',');
+                fcBufStr(&dirs, "{\"name\":"); svJsonEsc(&dirs, w); fcBufFmt(&dirs, ",\"start\":%d,\"end\":%d}", a, e);
+            }
+            i++;
+            continue;
+        }
+        if (SVTY(x, i) == TT_Namespace) {
+            int m = i + 1;
+            const char* name;
+            if (m < x->ntok && SVTY(x, m) == TT_Identifier) {
+                name = SVT(x, m)->lexeme;
+                m++;
+                while (m + 1 < x->ntok && SVTY(x, m) == TT_Dot && SVTY(x, m + 1) == TT_Identifier) { name = fcFmt(x->c, "%s.%s", name, SVT(x, m + 1)->lexeme); m += 2; }
+                if (m < x->ntok && SVTY(x, m) == TT_LBrace && sp < 32) {
+                    int close = svMatchBrace(x, m);
+                    stack[sp].start = svTokenOffset(x, i); stack[sp].open = svTokenOffset(x, m); stack[sp].close = svTokenOffset(x, close); stack[sp].closeTok = close; stack[sp].name = name;
+                    sp++;
+                    i = m + 1;
+                    continue;
+                }
+            }
+            i++;
+            continue;
+        }
+        j = i;
+        if (SVTY(x, j) == TT_LBracket && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Identifier) {
+            while (j < x->ntok && SVTY(x, j) == TT_LBracket) {
+                int close = j, bd = 0;
+                for (; close < x->ntok; close++) {
+                    if (SVTY(x, close) == TT_LBracket) bd++;
+                    else if (SVTY(x, close) == TT_RBracket && --bd == 0) break;
+                }
+                j = close + 1;
+            }
+        } else if (svDeclWord(x, i, "prefixed") || svDeclWord(x, i, "unprefixed") || svDeclWord(x, i, "flag")) j = i;
+        if (svDeclHead(x, j, depth == 0 && sp == 0, &kind, &nameTok, &endTok)) {
+            if (n++) fcBufChar(b, ',');
+            fcBufStr(b, "{\"kind\":\""); fcBufStr(b, kind); fcBufStr(b, "\",\"name\":");
+            svJsonEsc(b, nameTok >= 0 ? SVT(x, nameTok)->lexeme : "");
+            fcBufFmt(b, ",\"start\":%d,\"commentStart\":%d,\"end\":%d,\"namespaces\":[", svTokenOffset(x, first), svCommentStart(x, first), svTokenEnd(x, endTok));
+            for (k = 0; k < sp; k++) {
+                if (k) fcBufChar(b, ',');
+                fcBufStr(b, "{\"name\":"); svJsonEsc(b, stack[k].name);
+                fcBufFmt(b, ",\"start\":%d,\"open\":%d,\"close\":%d}", stack[k].start, stack[k].open, stack[k].close);
+            }
+            fcBufStr(b, "]}");
+            i = endTok + 1;
+            continue;
+        }
+        if (SVTY(x, i) == TT_LBrace) { i = svMatchBrace(x, i) + 1; continue; }
+        if (j > i) { i = j; continue; }   /* (attributes of something that is not a declaration of a type: past them) */
+        i++;
+    }
+    (void)depth;
+    fcBufStr(b, "],\"directives\":[");
+    fcBufStr(b, dirs.p ? dirs.p : "");
+    fcBufFmt(b, "],\"conditional\":%s}", conditional ? "true" : "false");
+    fcBufFree(&dirs);
+}
+
 /* "inactive": the lines that #if/#elif/#else leave out (the #define/#undef of the file above them count), as runs [{"start","end"}] (lines from 1;
  * the directives themselves are not part of a run) - a code editor greys them. The symbols: those of a VM run on this machine (fcSymbolsForHost), or of
  * `target` (a native target, as a build for it: its symbols, `native`, the word, the widths - pjLink), or exactly `symbols`; `defines` (the project's)
@@ -91928,6 +92202,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
     } else if (strcmp(method, "rename") == 0) svRename(S, d, x, offset, svJStr(params, "newName"), svHierarchy(params), b);
     else if (strcmp(method, "symbols") == 0) svSymbols(S, x, b);
     else if (strcmp(method, "folding") == 0) svFolding(x, b);
+    else if (strcmp(method, "declarations") == 0) svDeclarations(x, b);
     else if (strcmp(method, "inactive") == 0) { if (!svInactive(x, params, b)) fcBufStr(b, "[]"); }
     else fcBufStr(b, "null");
     (void)t;

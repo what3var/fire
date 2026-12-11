@@ -1,0 +1,50 @@
+title: settings.defaultNamespace und der Namespace neuer Code-Dateien: forge new setzt ihn aus der Einstellung, sonst aus dem Namen des Projekts (Sonderzeichen, Punkte, fuehrende Ziffer), nichts ausserhalb eines Projekts; forge plan --json nennt ihn
+env HOME=$OUT/home
+# (the templates of the repository: ROOT)
+env ROOT=$CASE/../../..
+# ein Projekt ohne Einstellung: der Name des Projekts
+sh mkdir -p $OUT/plain $OUT/dotted $OUT/digit $OUT/set $OUT/loose && printf '{ "format": 1, "name": "Plain", "type": "exe" }\n' > $OUT/plain/Plain.fireproj && printf '{ "format": 1, "type": "exe" }\n' > $OUT/dotted/my-shop.core.fireproj && printf '{ "format": 1, "type": "exe" }\n' > $OUT/digit/3d_demo.fireproj && printf '{ "format": 1, "type": "library", "settings": { "defaultNamespace": "Acme.Shop" } }\n' > $OUT/set/lib.fireproj
+forge new "Fire Class" $OUT/plain --name Greeter
+sh cat $OUT/plain/Greeter.fire
+expect-text "// Greeter\nnamespace Plain {\n    class Greeter {\n    }\n}\n"
+# die Punkte bleiben (verschachtelt), ein anderes Zeichen wird _
+forge new "Fire Class" $OUT/dotted --name Item
+sh cat $OUT/dotted/Item.fire
+contains "namespace my_shop.core {"
+# eine fuehrende Ziffer bekommt ein _
+forge new "Fire Class" $OUT/digit --name Item
+sh cat $OUT/digit/Item.fire
+contains "namespace _3d_demo {"
+# gesetzt: die Einstellung, wie geschrieben
+forge new "Fire Class" $OUT/set --name Item
+sh cat $OUT/set/Item.fire
+contains "namespace Acme.Shop {"
+# das Skript und eine Datei ausserhalb eines Projekts: kein Namespace
+forge new Script $OUT/plain --name run
+sh cat $OUT/plain/run.fire
+expect-text "// run\n"
+forge new "Fire Class" $OUT/loose --name Free
+sh cat $OUT/loose/Free.fire
+expect-text "// Free\nclass Free {\n}\n"
+# die Test-Klasse: #import bleibt oben, die Klasse ist eingerueckt
+forge new "Test Class" $OUT/plain --name PlainTests
+sh cat $OUT/plain/PlainTests.fire
+contains "#import \"testing\"\n\nnamespace Plain {\n    class PlainTests {"
+# das Markup: namespace am Wurzelelement, die Klasse dahinter im selben Namespace; ausserhalb eines Projekts ohne
+forge new "FXML View" $OUT/set --name Card
+sh cat $OUT/set/Card.fxml
+contains "<View Class=\"Card\" namespace=\"Acme.Shop\" "
+sh cat $OUT/set/Card.fire
+contains "namespace Acme.Shop {\n    class Card : CardBase {\n    }\n}"
+forge new "FXML Window" $OUT/loose --name Win
+sh cat $OUT/loose/Win.fxml
+lacks "namespace="
+# der Plan: der Namespace jedes Projekts, die Einstellung steht in den Einstellungen
+forge plan --json $OUT/set/lib.fireproj
+contains "\"defaultNamespace\": \"Acme.Shop\""
+forge plan --json $OUT/dotted/my-shop.core.fireproj
+contains "\"defaultNamespace\": \"my_shop.core\""
+# eine Einstellung, die kein Namespace ist, ist ein Fehler des Projekts
+sh mkdir -p $OUT/bad && printf '{ "format": 1, "type": "exe", "settings": { "defaultNamespace": "class.1x" } }\n' > $OUT/bad/bad.fireproj
+forge plan --json $OUT/bad/bad.fireproj
+contains "settings.defaultNamespace 'class.1x' is not a namespace"

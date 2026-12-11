@@ -63,6 +63,8 @@ namespace UI.Code {
         public lambda<int, UI.Code.MarkerKind, bool> OnMarker
         // OnGutterMenu(line, holder): a right click in the gutter - the program adds the rows of the menu for the line to `holder` (none: no menu)
         public lambda<int, UI.MenuItem> OnGutterMenu
+        // OnEditMenu(holder): the right click in the text - the program adds its rows to `holder` (after the built-in ones: Undo ... Select all, a separator before them)
+        public lambda<UI.MenuItem> OnEditMenu
         lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
@@ -2785,7 +2787,13 @@ namespace UI.Code {
                 if (holder.items.Count == 0) { return undefined }
                 return this.KeepMenu(holder)
             }
-            return this.KeepMenu(UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo))
+            var menu = UI.Texts.EditMenu(this, this.ReadOnly, this.HasSelection(), this.CanUndo, this.CanRedo)
+            var more = Handler.Live(this.OnEditMenu)
+            if (more != undefined) {
+                menu.Add(UI.MenuItem.Separator())
+                more(menu)
+            }
+            return this.KeepMenu(menu)
         }
     }
 

@@ -783,7 +783,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\",\"markupModel\"");
 #endif
@@ -1362,7 +1362,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "inactive", "markupCompletion", "generate", "tests", "rename", "markupModel", NULL };
+            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "markupModel", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -1382,6 +1382,14 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
         } else if (strcmp(method, "exit") == 0) {
             *exitCode = S->shutdown ? 0 : 1;
             keep = false;
+        } else if (strcmp(method, "namespaceName") == 0) {
+            /* the name of a namespace made from any text (the rule of the default namespace of a project: docs/tools/projects.md): `{"name":"Models.Data"}` -> `{"namespace":"Models.Data"}` */
+            FcBuf b = {0};
+            fcBufStr(&b, "{\"namespace\":");
+            svJsonEsc(&b, pjNamespaceOfName(&mc, svJStr(params, "name")));
+            fcBufChar(&b, '}');
+            svReply(S, id, b.p);
+            fcBufFree(&b);
         } else if (strcmp(method, "invalidate") == 0) {
             svLock(&S->mu);
             S->epoch++;
@@ -1540,7 +1548,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufFree(&b);
 #endif
         } else if (strcmp(method, "completion") == 0 || strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0
-                   || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "inactive") == 0
+                   || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "declarations") == 0 || strcmp(method, "inactive") == 0
                    || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0) {
             SvDoc* d = svFindDoc(S, path);
             FcBuf b = {0};

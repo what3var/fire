@@ -36,7 +36,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
-    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("stripping", s->stripping);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("defaultNamespace", s->defaultNamespace); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
     PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard);
@@ -140,6 +140,7 @@ static void pnProject(PnOut* o, PjWorkspace* ws, PjLoaded* p) {
     pnStr(o, "type", p->project->type == PJ_LIBRARY ? "library" : "exe");
     pnStr(o, "import", pjImportName(c, p->project));
     pnStr(o, "namespace", p->project->type == PJ_LIBRARY && !p->project->standard ? pjImportName(c, p->project) : NULL);
+    pnStr(o, "defaultNamespace", p->project->standard ? NULL : pjDefaultNamespace(c, p->project->settings, p->project->name));
     pnBool(o, "standard", p->project->standard);
     pnBool(o, "inSolution", p->inSolution);
     pnStr(o, "entry", p->project->entry);

@@ -3,5 +3,7 @@
 //     var view = new $class$()
 //     view.Attach(window.UIRoot)   // adds the view to a window (a UI.Root, a Panel or a Stack)
 
+$namespaceBegin$
 class $class$ : $class$Base {
 }
+$namespaceEnd$

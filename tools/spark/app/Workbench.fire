@@ -70,6 +70,8 @@ namespace SparkApp {
         public DiskWatch disk
         // Edit > Rename (a symbol in the whole project)
         public Renamer renamer
+        // Edit > Refactor > Split into class files (Refactor.fire)
+        public ClassSplit splitter
         // every diagnostic that is shown (Error List, squiggles), by path and source ("serve", "project", "build"); the rows of the Error List and the
         // References panel (the grids show these lists)
         List<Spark.Diagnostic> diagnostics
@@ -156,6 +158,7 @@ namespace SparkApp {
             this.setup = new SetupActions(this)
             this.disk = new DiskWatch(this)
             this.renamer = new Renamer(this)
+            this.splitter = new ClassSplit(this)
             this.explorer.Hook(this.solutionTree)
             this.services.dispatcher.Add(this.runner)
             this.services.dispatcher.Add(this.debugger.run)
@@ -1660,7 +1663,7 @@ namespace SparkApp {
         }
 
         // The text of a file: of its open document when there is one.
-        string TextOfPath(string path) {
+        public string TextOfPath(string path) {
             foreach (d in this.open) {
                 if (d.doc.Path == path) {
                     if (d.editor is of TextEditor) {
@@ -1678,6 +1681,12 @@ namespace SparkApp {
                 if (d.doc.Path == path) { return true }
             }
             return false
+        }
+
+        // A file was written by spark (not by the document's own save): its open document takes the text from the disk, its editor shows it.
+        public undefined ReloadOpen(string path) {
+            var d = this.OpenOfPath(path)
+            if (d != undefined) { this.ReloadFromDisk(d) }
         }
 
         // A file was renamed by the explorer: an open document follows it.

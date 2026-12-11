@@ -1,0 +1,411 @@
+// Split into class files (spark: Refactor > Split into class files): the plan of how the declarations of a code file go into files of their own. The plan is
+// a pure function of the text, the options, the answer of `forge serve` to `declarations` (where the declarations stand - the tokens of the language
+// read them, so strings, comments and nested braces are no problem) and the names of the files that exist: it moves text and changes none of it - no
+// reformatting, the line breaks of the file stay.
+namespace Spark.Services {
+    /// <summary>What a split does: whether the enums and the units of a file each go into ONE file (Enums.fire, Units.fire) or into a file per declaration.</summary>
+    class SplitOptions {
+        public bool MergeEnums = false
+        public bool MergeUnits = false
+        /// ReplaceNamespace: the new files get ONE namespace block with `Namespace` instead of the blocks they stood in (Namespace "": none) - the text is
+        /// dedented and indented by four spaces for it. Not set: every declaration keeps the blocks it stood in, character for character.
+        public bool ReplaceNamespace = false
+        public string Namespace = ""
+        construct(bool mergeEnums = false, bool mergeUnits = false) {
+            this.MergeEnums = mergeEnums
+            this.MergeUnits = mergeUnits
+        }
+    }
+
+    /// <summary>A file the split makes: its name (Shape.fire), its text and the names of the declarations in it; Exists: a file of that name is there already
+    /// (the split never writes over a file).</summary>
+    class SplitFile {
+        public string Name = ""
+        public string Text = ""
+        public List<string> Declarations
+        public bool Exists = false
+        construct() { this.Declarations = new List<string>() }
+    }
+
+    /// <summary>The plan of a split. Ok: there is something to do (Files, Rest). Not Ok: Reason says why - "none" (no class, interface, record, actor, enum or
+    /// unit in the file), "single" (all of it would go into one file: nothing to separate), "conditional" (the file has #if lines: which declarations are
+    /// in cannot be told), "stay" (what there is stays where it is: its file name is the one of the file). Rest is the text of the original file after
+    /// the move; RestEmpty: nothing but whitespace and the head lines (#import ...) is left - the file may be emptied or deleted. Collisions: the names of files
+    /// of the plan that exist already - then nothing is written.</summary>
+    class SplitPlan {
+        public bool Ok = false
+        public string Reason = ""
+        public List<SplitFile> Files
+        public string Rest = ""
+        public bool RestEmpty = false
+        public List<string> Collisions
+        public int Moved = 0
+        construct() {
+            this.Files = new List<SplitFile>(Owns.Values)
+            this.Collisions = new List<string>()
+        }
+        public bool HasCollisions { get { return this.Collisions.Count > 0 } }
+    }
+
+    // a removed stretch of the original text
+    class SplitCut {
+        public int Start = 0
+        public int End = 0
+        construct(int start = 0, int end = 0) {
+            this.Start = start
+            this.End = end
+        }
+    }
+
+    // where a declaration goes: the file, the declaration
+    class SplitMove {
+        public string File = ""
+        public DeclarationInfo Decl
+        public string Slice = ""
+        public int From = 0
+        public int To = 0
+        construct() { }
+    }
+
+    /// <summary>The split of a code file into the files of its declarations (docs/spark/refactoring.md "Split into class files").</summary>
+    class ClassSplitter {
+        /// The text without the byte order mark (what the scan and the plan read).
+        public static string Body(string text) {
+            if (text.Length > 0 && text[0] == 65279.ToChar()) { return text.Substring(1, text.Length - 1) }
+            return text
+        }
+
+        /// Whether the text starts with a byte order mark.
+        public static bool HasBom(string text) { return text.Length > 0 && text[0] == 65279.ToChar() }
+
+        /// The scan of a text by forge serve (`declarations`): asks the client, which has the text open under `path` (the caller opened or changed it with
+        /// Body(text)). Waits up to `timeoutMs`; Ok false with the error otherwise.
+        public static Declarations Scan(ServeClient serve, string path, int timeoutMs = 10000) {
+            var id = serve.DeclarationsOf(path)
+            Declarations d = serve.Answer(id, timeoutMs)
+            return d
+        }
+
+        /// The scan of a text that is not open anywhere: serve opens it under `scratch` (a path that is no file of the project), answers and closes it again.
+        public static Declarations ScanText(ServeClient serve, string text, string scratch, int timeoutMs = 10000) {
+            serve.Open(scratch, ClassSplitter.Body(text))
+            var d = ClassSplitter.Scan(serve, scratch, timeoutMs)
+            serve.Close(scratch)
+            return d
+        }
+
+        static bool IsBlank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+        static int LineStart(string s, int i) {
+            while (i > 0 && s[i - 1] != '\n') { i = i - 1 }
+            return i
+        }
+
+        // the position of the line break at the end of the line of `i` (the length when there is none)
+        static int LineEnd(string s, int i) {
+            while (i < s.Length && s[i] != '\n') { i = i + 1 }
+            return i
+        }
+
+        static bool OnlyBlank(string s, int a, int b) {
+            for (var i = a; i < b; i = i + 1) { if (!ClassSplitter.IsBlank(s[i])) { return false } }
+            return true
+        }
+
+        // the white space at the start of the line of `i`
+        static string IndentOf(string s, int i) {
+            var a = ClassSplitter.LineStart(s, i)
+            var k = a
+            while (k < s.Length && (s[k] == ' ' || s[k] == '\t')) { k = k + 1 }
+            return s.Substring(a, k - a)
+        }
+
+        // the line break of the text: the first one it has ("\r\n" or "\n"), "\n" for none
+        static string BreakOf(string s) {
+            var at = s.IndexOf("\n")
+            if (at > 0 && s[at - 1] == '\r') { return "\r\n" }
+            return "\n"
+        }
+
+        // the file a declaration goes into: its name, or Enums / Units when those are put together
+        static string FileOf(DeclarationInfo d, SplitOptions o) {
+            if (d.Kind == "enum" && o.MergeEnums) { return "Enums" }
+            if (d.Kind == "unit" && o.MergeUnits) { return "Units" }
+            return d.Name
+        }
+
+        // what a declaration is made of in the text: from the line start of its comment lines (when only white space is before them) to its end, with a
+        // `// ...` after it on the same line
+        static SplitMove Slice(string s, DeclarationInfo d) {
+            var m = new SplitMove()
+            m.Decl = d
+            var a = d.CommentStart
+            var ls = ClassSplitter.LineStart(s, a)
+            if (ClassSplitter.OnlyBlank(s, ls, a)) { a = ls }
+            var b = d.End
+            var le = ClassSplitter.LineEnd(s, b)
+            var rest = s.Substring(b, le - b)
+            var t = rest.Trim()
+            if (t == "" || t.StartsWith("//")) {
+                b = le
+                if (b > 0 && s[b - 1] == '\r') { b = b - 1 }
+            }
+            m.From = a
+            m.To = b
+            m.Slice = s.Substring(a, b - a)
+            return m
+        }
+
+        // the text of a file: the head lines, then the declarations; those in the same namespace blocks share them
+        static string FileText(string s, List<SplitMove> moves, List<DirectiveLine> heads, string nl, SplitOptions o) {
+            var parts = new List<string>()
+            if (heads.Count > 0) {
+                var lines = new List<string>()
+                foreach (h in heads) { lines.Add(s.Substring(h.Start, h.End - h.Start)) }
+                parts.Add(nl.Join(lines) + nl)
+            }
+            if (o.ReplaceNamespace) {
+                var bodies = new List<string>()
+                foreach (mv in moves) { bodies.Add(ClassSplitter.Reindent(mv.Slice, o.Namespace != "")) }
+                var inner = (nl + nl).Join(bodies) + nl
+                if (o.Namespace != "") { inner = "namespace " + o.Namespace + " {" + nl + inner + "}" + nl }
+                parts.Add(inner)
+                return (nl).Join(parts)
+            }
+            var i = 0
+            while (i < moves.Count) {
+                var chain = moves[i].Decl.Namespaces
+                var j = i + 1
+                while (j < moves.Count && ClassSplitter.SameChain(moves[j].Decl.Namespaces, chain)) { j = j + 1 }
+                var body = new List<string>()
+                for (var k = i; k < j; k = k + 1) { body.Add(moves[k].Slice) }
+                var text = (nl + nl).Join(body) + nl
+                for (var level = chain.Count - 1; level >= 0; level = level - 1) {
+                    DeclarationNamespace ns = chain[level]
+                    var indent = ClassSplitter.IndentOf(s, ns.Start)
+                    var head = indent + s.Substring(ns.Start, ns.Open + 1 - ns.Start)
+                    var closeIndent = ClassSplitter.IndentOf(s, ns.Close)
+                    text = head + nl + text + closeIndent + "}" + nl
+                }
+                parts.Add(text)
+                i = j
+            }
+            return (nl).Join(parts)
+        }
+
+        // a slice without the indentation of its first line, and - for a namespace block - with four spaces in front of every line that has text
+        static string Reindent(string slice, bool indent) {
+            var first = slice.IndexOf("\n")
+            var head = first < 0 ? slice : slice.Substring(0, first)
+            var k = 0
+            while (k < head.Length && (head[k] == ' ' || head[k] == '\t')) { k = k + 1 }
+            var lead = head.Substring(0, k)
+            var lines = new List<string>()
+            foreach (line in slice.Split("\n")) {
+                var t = line
+                if (lead != "" && t.StartsWith(lead)) { t = t.Substring(lead.Length, t.Length - lead.Length) }
+                else {
+                    var m = 0
+                    while (m < lead.Length && m < t.Length && (t[m] == ' ' || t[m] == '\t')) { m = m + 1 }
+                    t = t.Substring(m, t.Length - m)
+                }
+                if (indent && t.Trim() != "") { t = "    " + t }
+                lines.Add(t)
+            }
+            return "\n".Join(lines)
+        }
+
+        /// The namespace the declarations of a scan stand in: "" when none of them is in a block, the dotted name of the blocks (`A.B` for `namespace A { namespace B`)
+        /// when all of them stand in the same, "*" when they differ.
+        public static string ExistingNamespace(Declarations scan) {
+            string found = undefined
+            foreach (d in scan.Items) {
+                if (d.Kind == "extension" || d.Name == "") { continue }
+                var names = new List<string>()
+                foreach (n in d.Namespaces) { names.Add(n.Name) }
+                var name = ".".Join(names)
+                if (found == undefined) { found = name }
+                else if (found != name) { return "*" }
+            }
+            return found == undefined ? "" : found
+        }
+
+        /// A text made into a namespace name by forge (the rule of the default namespace); "" when it does not answer in time.
+        public static string NamespaceNameOf(ServeClient serve, string name, int timeoutMs = 10000) {
+            var id = serve.NamespaceNameOf(name)
+            NamespaceName n = serve.Answer(id, timeoutMs)
+            return n.Ok ? n.Namespace : ""
+        }
+
+        /// The namespace to suggest for the files of a split: the default namespace of the project and the folders of the file below the project folder
+        /// (`Models/Data` -> `Models.Data`, made into names by the rule of the default namespace) joined by dots. `folders` the folder parts.
+        public static string Suggest(ServeClient serve, string projectNamespace, List<string> folders) {
+            var sub = folders.Count == 0 ? "" : ClassSplitter.NamespaceNameOf(serve, ".".Join(folders))
+            if (projectNamespace == "") { return sub }
+            if (sub == "") { return projectNamespace }
+            return projectNamespace + "." + sub
+        }
+
+        static bool SameChain(List<DeclarationNamespace> a, List<DeclarationNamespace> b) {
+            if (a.Count != b.Count) { return false }
+            for (var i = 0; i < a.Count; i = i + 1) {
+                DeclarationNamespace x = a[i]
+                DeclarationNamespace y = b[i]
+                if (x.Open != y.Open) { return false }
+            }
+            return true
+        }
+
+        static bool Covered(List<SplitCut> cuts, int i) {
+            foreach (c in cuts) { if (i >= c.Start && i < c.End) { return true } }
+            return false
+        }
+
+        // whether nothing but white space is left of s[a..b) when the cuts are taken out
+        static bool EmptyAfter(string s, List<SplitCut> cuts, int a, int b) {
+            for (var i = a; i < b; i = i + 1) {
+                if (!ClassSplitter.IsBlank(s[i]) && !ClassSplitter.Covered(cuts, i)) { return false }
+            }
+            return true
+        }
+
+        /// The plan for `text` (the whole text of the file, with its byte order mark if it has one) and its scan, in the folder where the files in `existing`
+        /// are (names with extension, any case). `fileName` is the file itself (Shapes.fire): a declaration whose own file would be that file stays in it.
+        public static SplitPlan Plan(string text, Declarations scan, SplitOptions options, List<string> existing, string fileName) {
+            var plan = new SplitPlan()
+            var s = ClassSplitter.Body(text)
+            var bom = ClassSplitter.HasBom(text)
+            if (scan.Conditional) {
+                plan.Reason = "conditional"
+                return plan
+            }
+            var nl = ClassSplitter.BreakOf(s)
+            var dot = fileName.LastIndexOf(".")
+            var extension = dot > 0 ? fileName.Substring(dot, fileName.Length - dot) : ".fire"
+            var ownName = dot > 0 ? fileName.Substring(0, dot) : fileName
+            var candidates = new List<DeclarationInfo>()
+            foreach (d in scan.Items) { if (d.Kind != "extension" && d.Name != "") { candidates.Add(d) } }
+            if (candidates.Count == 0) {
+                plan.Reason = "none"
+                return plan
+            }
+            // the groups: file name -> its moves, in the order of the text; a group whose name is the file's own stays
+            var names = new List<string>()
+            var groups = new List<List<SplitMove>>(Owns.Values)
+            var staying = false
+            foreach (d in candidates) {
+                var file = ClassSplitter.FileOf(d, options)
+                if (file.ToLower() == ownName.ToLower()) {
+                    staying = true
+                    continue
+                }
+                var at = -1
+                for (var i = 0; i < names.Count; i = i + 1) { if (names[i].ToLower() == file.ToLower()) { at = i } }
+                if (at < 0) {
+                    names.Add(file)
+                    groups.Add(new List<SplitMove>(Owns.Values))
+                    at = names.Count - 1
+                }
+                var mv = ClassSplitter.Slice(s, d)
+                mv.File = file
+                groups[at].Add(mv)
+            }
+            if (names.Count == 0) {
+                plan.Reason = "stay"
+                return plan
+            }
+            if (names.Count == 1 && !staying) {
+                plan.Reason = "single"
+                return plan
+            }
+            // the cuts: every declaration that moves, with its line break; the empty lines after it too when an empty line (or the start) is before it
+            var cuts = new List<SplitCut>(Owns.Values)
+            foreach (g in groups) {
+                foreach (mv in g) {
+                    var from = mv.From
+                    var to = mv.To
+                    if (to < s.Length && s[to] == '\r') { to = to + 1 }
+                    if (to < s.Length && s[to] == '\n') { to = to + 1 }
+                    cuts.Add(new SplitCut(from, to))
+                }
+            }
+            // namespace blocks that nothing is left in go with them (the inner ones first)
+            var blocks = new List<DeclarationNamespace>()
+            foreach (d in candidates) {
+                foreach (n in d.Namespaces) {
+                    var known = false
+                    foreach (b in blocks) { if (b.Open == n.Open) { known = true } }
+                    if (!known) { blocks.Add(n) }
+                }
+            }
+            blocks.Sort((DeclarationNamespace a, DeclarationNamespace b) => (a.Close - a.Open) - (b.Close - b.Open))
+            foreach (n in blocks) {
+                if (ClassSplitter.EmptyAfter(s, cuts, n.Open + 1, n.Close)) {
+                    var a = ClassSplitter.LineStart(s, n.Start)
+                    var e = ClassSplitter.LineEnd(s, n.Close)
+                    if (e < s.Length) { e = e + 1 }
+                    cuts.Add(new SplitCut(a, e))
+                }
+            }
+            // the head lines: they go into every file
+            var heads = scan.Directives
+            // the files
+            for (var i = 0; i < names.Count; i = i + 1) {
+                var f = new SplitFile()
+                f.Name = names[i] + extension
+                f.Text = ClassSplitter.FileText(s, groups[i], heads, nl, options)
+                if (bom) { f.Text = "" + 65279.ToChar() + f.Text }
+                foreach (mv in groups[i]) {
+                    f.Declarations.Add(mv.Decl.Name)
+                    plan.Moved = plan.Moved + 1
+                }
+                foreach (x in existing) {
+                    if (x.ToLower() == f.Name.ToLower()) {
+                        f.Exists = true
+                        plan.Collisions.Add(f.Name)
+                    }
+                }
+                plan.Files.Add(f)
+            }
+            // what is left of the original
+            var acc = ""
+            var pos = 0
+            cuts.Sort((SplitCut a, SplitCut b) => a.Start - b.Start)
+            foreach (c in cuts) {
+                if (c.Start < pos) {
+                    if (c.End > pos) { pos = c.End }
+                    continue
+                }
+                acc = acc + s.Substring(pos, c.Start - pos)
+                pos = c.End
+                // (a cut leaves no run of empty lines: those after it go when an empty line - or the start - is before it)
+                var k = pos
+                while (k < s.Length) {
+                    var e = ClassSplitter.LineEnd(s, k)
+                    if (!ClassSplitter.OnlyBlank(s, k, e)) { break }
+                    k = e < s.Length ? e + 1 : e
+                }
+                if (k > pos && (acc == "" || acc.EndsWith("\n\n") || acc.EndsWith("\n\r\n"))) { pos = k }
+            }
+            acc = acc + s.Substring(pos, s.Length - pos)
+            var rest = acc
+            // nothing but the head lines left?
+            var okEmpty = true
+            foreach (line in rest.Split("\n")) {
+                var t = line.Trim()
+                var isHead = false
+                if (t.StartsWith("#")) {
+                    foreach (h in heads) {
+                        var ht = s.Substring(h.Start, h.End - h.Start).Trim()
+                        if (ht == t) { isHead = true }
+                    }
+                }
+                if (t != "" && !isHead) { okEmpty = false }
+            }
+            plan.RestEmpty = okEmpty
+            plan.Rest = okEmpty ? "" : (bom ? "" + 65279.ToChar() + rest : rest)
+            plan.Ok = true
+            return plan
+        }
+    }
+}

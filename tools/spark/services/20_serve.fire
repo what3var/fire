@@ -603,6 +603,16 @@ namespace Spark.Services {
                 o.Read(r)
                 return o
             }
+            if (s == "declarations") {
+                var dc = new Declarations()
+                dc.Read(r)
+                return dc
+            }
+            if (s == "namespaceName") {
+                var nn = new NamespaceName()
+                nn.Read(r)
+                return nn
+            }
             if (s == "ranges") {
                 var l = new LineRanges()
                 l.Read(r)
@@ -842,6 +852,12 @@ namespace Spark.Services {
 
         /// The folds of a document: lambda<LineRanges> (Kind block, comment, region).
         public defined int Folding(string path, any done = undefined) { return this.SendShaped("folding", ServeClient.PathOnly(path), "ranges", done, path) }
+
+        /// Where the type declarations of a document stand (for moving them into files of their own): lambda<Declarations>.
+        public defined int DeclarationsOf(string path, any done = undefined) { return this.SendShaped("declarations", ServeClient.PathOnly(path), "declarations", done, path) }
+
+        /// A text made into a namespace name (the rule of the default namespace of a project; no document needed): lambda<NamespaceName>.
+        public defined int NamespaceNameOf(string name, any done = undefined) { return this.SendShaped("namespaceName", "{\"name\":" + JsonWriter.Quote(name) + "}", "namespaceName", done, "") }
 
         /// The lines #if leaves out: lambda<LineRanges>. `target` a native target (its symbols), `defines` those of the project (List<string>).
         public defined int Inactive(string path, any done = undefined, string target = undefined, any defines = undefined) {

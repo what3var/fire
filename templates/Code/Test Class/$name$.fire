@@ -1,6 +1,7 @@
 // Tests of $name$: `forge test` runs every method with [Test] (docs/tools/testing.md).
 #import "testing"
 
+$namespaceBegin$
 class $class$ {
     // [PrepareTesting] runs once before the first test, [CleanTesting] once after the last;
     // [PrepareTest] and [CleanTest] run before and after every test.
@@ -20,3 +21,4 @@ class $class$ {
         Testing.Assert.AreEqual(a * b, b * a)
     }
 }
+$namespaceEnd$

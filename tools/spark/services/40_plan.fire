@@ -69,6 +69,8 @@ namespace Spark.Services {
         public string Type = ""
         string Import = ""
         public string Namespace = undefined
+        /// The namespace of new code files (settings.defaultNamespace, else the project name made into one; "" for a standard library): forge says it.
+        public string DefaultNamespace = ""
         bool Standard = false
         bool InSolution = false
         string Entry = undefined
@@ -145,6 +147,7 @@ namespace Spark.Services {
             p.Type = J.Str(o, "type", "")
             p.Import = J.Str(o, "import", "")
             p.Namespace = J.Str(o, "namespace")
+            p.DefaultNamespace = J.Str(o, "defaultNamespace", "")
             p.Standard = J.Bool(o, "standard")
             p.InSolution = J.Bool(o, "inSolution")
             p.Entry = J.Str(o, "entry")

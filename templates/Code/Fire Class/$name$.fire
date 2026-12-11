@@ -1,3 +1,5 @@
 // $name$
+$namespaceBegin$
 class $class$ {
 }
+$namespaceEnd$

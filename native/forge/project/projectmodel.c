@@ -18,6 +18,7 @@ typedef struct PjSettings {
     const char* port; int baud;
     const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
     const char* versionAutoIncrement;   /* "build" or "patch": publish and pack raise that number of `version` and write it back (pjAutoVersion) */
+    const char* defaultNamespace;       /* the namespace of new code files (`forge new`, spark); not set: the name of the project (pjDefaultNamespace) */
 } PjSettings;
 
 typedef struct PjReference { const char* project; const char* package; const char* version; } PjReference;
@@ -386,13 +387,14 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
     s->windowClass = pjStr(j, v, "windowClass", path);
     s->versionAutoIncrement = pjStr(j, v, "versionAutoIncrement", path);
+    s->defaultNamespace = pjStr(j, v, "defaultNamespace", path);
     return s;
 }
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
         && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass
-        && !s->versionAutoIncrement;
+        && !s->versionAutoIncrement && !s->defaultNamespace;
 }
 
 /* ProjectSettings.Merge(high, low) */
@@ -405,7 +407,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
-    PJ_PICK(windowClass); PJ_PICK(versionAutoIncrement);
+    PJ_PICK(windowClass); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
@@ -432,6 +434,52 @@ static const char* const pjOptimizations[] = { "speed", "size" };
 static const char* const pjStrippings[] = { "none", "protected", "methods", "all" };
 static bool pjIn(const char* const* names, int n, const char* s) { int i; for (i = 0; i < n; i++) if (streq0(names[i], s)) return true; return false; }
 static const char* pjNames(FcCtx* c, const char* const* names, int n) { FcList* l = fcListNew(c); int i; for (i = 0; i < n; i++) fcListAdd(c, l, (void*)names[i]); return fgJoin(c, l, ", "); }
+/* ---- the default namespace of new code files (settings.defaultNamespace; docs/tools/projects.md "The default namespace") ----
+ * The ONE place that says which namespace a new file gets: `forge new` (templates.c) and `forge plan --json` ("defaultNamespace" of a project, which spark
+ * takes) call pjDefaultNamespace. Set: the setting as written (trimmed). Not set: the name of the project made into a namespace name - the dots stay
+ * (nested namespaces: `Shop.Core`), every other character that is no letter, digit or '_' becomes '_', a part that starts with a digit or is a keyword
+ * gets a '_' in front, empty parts (`a..b`, a leading or trailing dot) go; nothing left: no namespace (""). */
+static bool pjIsNamespaceName(const char* s) {
+    const unsigned char* p = (const unsigned char*)s;
+    if (!p) return false;
+    for (;;) {
+        const unsigned char* start = p;
+        char word[64];
+        size_t n;
+        if (!(isalpha(*p) || *p == '_' || *p >= 0x80)) return false;
+        while (*p && (isalnum(*p) || *p == '_' || *p >= 0x80)) p++;
+        n = (size_t)(p - start);
+        if (n < sizeof word) { memcpy(word, start, n); word[n] = 0; if (fcIsKeyword(word)) return false; }
+        if (!*p) return true;
+        if (*p != '.') return false;
+        p++;
+    }
+}
+static const char* pjNamespaceOfName(FcCtx* c, const char* name) {
+    FcList* parts = fgSplit(c, name ? name : "", '.');
+    FcList* out = fcListNew(c);
+    int i;
+    for (i = 0; i < parts->count; i++) {
+        const unsigned char* p = (const unsigned char*)parts->items[i];
+        FcBuf b = {0};
+        const char* s;
+        if (!*p) continue;
+        fcBufStr(&b, "");
+        while (*p) {
+            if (*p >= 0x80) { fcBufChar(&b, (char)*p++); continue; }   /* (a letter of another script stays; the bytes of its UTF-8 form are copied) */
+            fcBufChar(&b, isalnum(*p) || *p == '_' ? (char)*p : '_');
+            p++;
+        }
+        s = fcBufDone(c, &b);
+        fcListAdd(c, out, (void*)((isdigit((unsigned char)s[0]) || fcIsKeyword(s)) ? fcFmt(c, "_%s", s) : s));
+    }
+    return fgJoin(c, out, ".");
+}
+static const char* pjDefaultNamespace(FcCtx* c, const PjSettings* settings, const char* projectName) {
+    if (settings && settings->defaultNamespace && !pjIsWhite(settings->defaultNamespace)) return pjTrim(c, settings->defaultNamespace);
+    return pjNamespaceOfName(c, projectName);
+}
+
 /* ProjectSettings.Validate */
 static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) {
     int i;
@@ -451,6 +499,8 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.windowClass '%s' is not one of: shared, instance.", s->windowClass));
     if (s->versionAutoIncrement && !streq0(pjLower(c, s->versionAutoIncrement), "build") && !streq0(pjLower(c, s->versionAutoIncrement), "patch"))
         fcListAdd(c, problems, (void*)fcFmt(c, "settings.versionAutoIncrement '%s' is not one of: build, patch.", s->versionAutoIncrement));
+    if (s->defaultNamespace && !pjIsWhite(s->defaultNamespace) && !pjIsNamespaceName(pjTrim(c, s->defaultNamespace)))
+        fcListAdd(c, problems, (void*)fcFmt(c, "settings.defaultNamespace '%s' is not a namespace (names of letters, digits and '_' that are not keywords, joined by dots).", s->defaultNamespace));
     if (s->baud != FC_NULL_INT && s->baud <= 0) fcListAdd(c, problems, (void*)"settings.baud must be a positive number (e.g. 115200).");
     if (s->defines)
         for (i = 0; i < s->defines->count; i++) {

@@ -101,6 +101,9 @@
         <MenuItem Header="{I18n spark:menu.edit.goToDefinition}" Icon="{Expr SparkApp.Icons.Code()}" Shortcut="F12" OnClick="GoToDefinition"/>
         <MenuItem Header="{I18n spark:menu.edit.findReferences}" Shortcut="Shift+F12" OnClick="FindReferences"/>
         <MenuItem Header="{I18n spark:menu.edit.rename}" Icon="{Expr SparkApp.Icons.Rename()}" Shortcut="F2" OnClick="RenameSymbol"/>
+        <MenuItem Header="{I18n spark:menu.edit.refactor}" Icon="{Expr SparkApp.Icons.Refactor()}">
+          <MenuItem Header="{I18n spark:menu.edit.refactor.split}" Icon="{Expr SparkApp.Icons.Refactor()}" OnClick="SplitIntoClasses"/>
+        </MenuItem>
         <MenuItem Header="{I18n spark:menu.edit.toggleComment}" Icon="{Expr SparkApp.Icons.Comment()}" Shortcut="Ctrl+Shift+C" OnClick="ToggleComment"/>
       </Menu>
       <Menu Name="menuProject" Header="{I18n spark:menu.project}">

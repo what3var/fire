@@ -1,0 +1,276 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // Refactor > Split into class files: the declarations of a code file (class, interface, record, actor, enum, unit) go into files of their own, named
+    // like them, in the same folder - with their comments, attributes, namespace blocks and the head lines (#import ...) of the file. forge serve says where
+    // the declarations stand (`declarations`), Spark.Services.ClassSplitter makes the plan (a pure function, nothing is changed); the dialog shows the files
+    // and the options (the enums and the units of the file each in ONE file, what happens to the original), then the files are written - a file that exists
+    // is never written over. The text of the file is the one of its editor when it is open (unsaved changes count). docs/tools/spark.md (Refactor).
+    class ClassSplit {
+        Workbench bench
+        // the file and its text as it was asked for, and what serve said about it
+        public string path = ""
+        public string text = ""
+        public Spark.Services.Declarations scan
+        // the files that are in the folder of the file (for the collisions)
+        public List<string> existing
+        // how many splits were done (the tests)
+        public defined int done = 0
+        // the namespace the declarations stand in now ("" none, "*" several) and the one the dialog suggests (see Suggest)
+        public string existingNamespace = ""
+        public string suggested = ""
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.existing = new List<string>()
+        }
+
+        // Whether a path is a code file that can be split (its extension: .fire or .script).
+        public static bool IsCode(string path) {
+            var p = path.ToLower()
+            return p.EndsWith(".fire") || p.EndsWith(".script")
+        }
+
+        // The active document: its file (its text as it is typed).
+        public undefined AskActive() {
+            var d = this.bench.ActiveDocument
+            if (d == undefined || d.doc.Path == "") {
+                this.bench.Status(I18n.Text("spark", "split.noFile"))
+                return
+            }
+            this.Ask(d.doc.Path)
+        }
+
+        // The file selected in the explorer.
+        public undefined AskSelected() {
+            var v = this.bench.explorer.Selected
+            if (!v.StartsWith("file:")) {
+                this.bench.Status(I18n.Text("spark", "split.noFile"))
+                return
+            }
+            this.Ask(SparkApp.Explorer.PathOf(v))
+        }
+
+        // The question for a file: serve scans its text, the plan is made, the dialog comes - or the status says why there is nothing to do.
+        public undefined Ask(string path) {
+            if (!SparkApp.ClassSplit.IsCode(path)) {
+                this.bench.Status(I18n.Format("spark", "split.notCode", "file", IO.Path.GetFileName(path)))
+                return
+            }
+            var services = this.bench.services
+            services.EnsureServe()
+            if (!services.serve.IsRunning) {
+                this.bench.Status(I18n.Text("spark", "split.noServe"))
+                return
+            }
+            string now = undefined
+            try { now = this.bench.TextOfPath(path) } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
+                return
+            }
+            this.path = path
+            this.text = now
+            var scratch = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-split"), "scan.fire")
+            this.scan = Spark.Services.ClassSplitter.ScanText(services.serve, now, scratch)
+            if (!this.scan.Ok) {
+                this.bench.Status(I18n.Format("spark", "split.failed", "reason", this.scan.ErrorMessage))
+                return
+            }
+            this.existingNamespace = Spark.Services.ClassSplitter.ExistingNamespace(this.scan)
+            this.suggested = this.SuggestNamespace(path)
+            this.existing.Clear()
+            var dir = IO.Path.GetDirectoryName(path)
+            foreach (f in IO.Directory.GetFiles(dir)) { this.existing.Add(IO.Path.GetFileName(f)) }
+            var plan = this.Plan(false, false)
+            // (nothing to do: say why - with the options the dialog starts with; the other options can only make more files)
+            if (!plan.Ok && plan.Reason != "") {
+                var more = this.Plan(true, true)
+                if (!more.Ok) {
+                    this.bench.Status(I18n.Format("spark", "split.nothing." + plan.Reason, "file", IO.Path.GetFileName(path)))
+                    return
+                }
+            }
+            this.bench.ShowDialog(new SplitDialog(this.bench, this))
+        }
+
+        // The namespace the dialog starts with: the one the file has (all its declarations in the same), else the default namespace of the project and the
+        // folders of the file below the project folder joined by dots (Models/Data -> SparkApp.Models.Data); "" for a file outside of a project.
+        public string SuggestNamespace(string path) {
+            if (this.existingNamespace != "" && this.existingNamespace != "*") { return this.existingNamespace }
+            if (this.existingNamespace == "*") { return "" }
+            var plan = this.bench.services.plans.Current
+            var project = plan == undefined ? undefined : plan.ProjectOf(path)
+            if (project == undefined) { return "" }
+            var folders = new List<string>()
+            var dir = IO.Path.GetDirectoryName(path).Replace("\\", "/")
+            var root = project.Directory.Replace("\\", "/")
+            while (root.EndsWith("/")) { root = root.Substring(0, root.Length - 1) }
+            if (dir.Length > root.Length && dir.StartsWith(root + "/")) {
+                foreach (part in dir.Substring(root.Length + 1, dir.Length - root.Length - 1).Split("/")) { if (part != "") { folders.Add(part) } }
+            }
+            return Spark.Services.ClassSplitter.Suggest(this.bench.services.serve, project.DefaultNamespace, folders)
+        }
+
+        // Whether `name` is a namespace name (names of letters, digits and _ that are not keywords, joined by dots) - forge decides; "" is none.
+        public bool NamespaceValid(string name) {
+            if (name == "") { return true }
+            return Spark.Services.ClassSplitter.NamespaceNameOf(this.bench.services.serve, name) == name
+        }
+
+        // The plan for the options now; `ns` the namespace of the field: another than the one the file has replaces it in the new files.
+        public Spark.Services.SplitPlan Plan(bool enums, bool units, string ns = undefined) {
+            var o = new Spark.Services.SplitOptions(enums, units)
+            if (ns != undefined) {
+                var t = ns.Trim()
+                o.ReplaceNamespace = t != (this.existingNamespace == "*" ? "" : this.existingNamespace)
+                o.Namespace = t
+            }
+            return Spark.Services.ClassSplitter.Plan(this.text, this.scan, o, this.existing, IO.Path.GetFileName(this.path))
+        }
+
+        // The files are written, the original gets what is left (or is deleted when nothing is and `deleteOriginal`). "" when it worked, else why not;
+        // nothing is written over: a file that exists (now) stops it before the first file is written.
+        public string Apply(Spark.Services.SplitPlan plan, bool deleteOriginal) {
+            var dir = IO.Path.GetDirectoryName(this.path)
+            foreach (f in plan.Files) {
+                if (IO.File.Exists(IO.Path.Combine(dir, f.Name)) || IO.Directory.Exists(IO.Path.Combine(dir, f.Name))) { return I18n.Format("spark", "split.exists", "file", f.Name) }
+            }
+            var made = new List<string>()
+            try {
+                foreach (f in plan.Files) {
+                    var target = IO.Path.Combine(dir, f.Name)
+                    IO.File.WriteAllText(target, f.Text)
+                    made.Add(target)
+                }
+                if (plan.RestEmpty && deleteOriginal) {
+                    IO.File.Delete(this.path)
+                    this.bench.CloseDeleted(this.path)
+                } else {
+                    IO.File.WriteAllText(this.path, plan.Rest)
+                    this.bench.ReloadOpen(this.path)
+                }
+            } catch (Exception e) {
+                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
+            }
+            this.done = this.done + 1
+            this.bench.explorer.NoteNewFiles(made)
+            var args = new Dictionary<string, any>()
+            args["file"] = IO.Path.GetFileName(this.path)
+            args["n"] = plan.Files.Count
+            args["moved"] = plan.Moved
+            this.bench.Status(I18n.Format("spark", "split.done", args))
+            return ""
+        }
+    }
+
+    // The dialog of the split: the options, the files the split makes (with the one that exists already marked) and the text of the chosen one.
+    class SplitDialog : SparkDialog {
+        ClassSplit split
+        public UI.CheckBox enums
+        public UI.CheckBox units
+        public UI.RadioButtons origin
+        public UI.Label summary
+        public UI.TextBox nsField
+        public UI.Label nsNote
+        public UI.ListBox files
+        public UI.TextArea preview
+        public UI.Label problem
+        public Spark.Services.SplitPlan plan
+        public bool building = false
+
+        construct(Workbench bench, ClassSplit split) : base(bench, I18n.Text("spark", "split.title"), 720, 730) {
+            this.split = split
+            this.AddLabel(I18n.Format("spark", "split.of", "file", IO.Path.GetFileName(split.path)))
+            this.enums = new UI.CheckBox(I18n.Text("spark", "split.enums"), 0, 0, bench.settings.Get("spark", "splitEnums", false))
+            this.units = new UI.CheckBox(I18n.Text("spark", "split.units"), 0, 0, bench.settings.Get("spark", "splitUnits", false))
+            this.enums.OnChange = func () on this => { this.Rebuild() }
+            this.units.OnChange = func () on this => { this.Rebuild() }
+            this.AddElement(this.enums)
+            this.AddElement(this.units)
+            this.AddLabel(I18n.Text("spark", "split.namespace"))
+            this.nsField = new UI.TextBox(split.suggested, 0, 0, -1, 28)
+            this.nsField.Hint = I18n.Text("spark", "split.namespaceNone")
+            this.nsField.OnChange = func () on this => { this.Rebuild() }
+            this.AddElement(this.nsField)
+            this.nsNote = this.AddLabel("", true)
+            this.nsNote.WordWrap = true
+            this.AddLabel(I18n.Text("spark", "split.original"))
+            var originNames = new List<string>()
+            originNames.Add(I18n.Text("spark", "split.original.empty"))
+            originNames.Add(I18n.Text("spark", "split.original.delete"))
+            this.origin = SparkDialog.Choice(originNames, bench.settings.Get("spark", "splitDelete", false) ? 1 : 0)
+            this.AddElement(this.origin)
+            this.summary = this.AddLabel("")
+            this.files = new UI.ListBox(0, 0, -1, 100)
+            this.files.OnSelect = func () on this => { this.Shown() }
+            this.AddElement(this.files)
+            this.preview = new UI.TextArea("", 0, 0, -1, 170)
+            this.preview.ReadOnly = true
+            this.AddElement(this.preview)
+            var hint = this.AddLabel(I18n.Text("spark", "split.hint"), true)
+            hint.WordWrap = true
+            this.problem = this.AddLabel("", true)
+            this.problem.WordWrap = true
+            this.AddButton(I18n.Text("spark", "split.go"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.Rebuild()
+        }
+
+        // The plan for the options, shown.
+        public undefined Rebuild() {
+            if (this.building) { return }
+            this.building = true
+            var ns = this.nsField.Text.Trim()
+            var nsOk = this.split.NamespaceValid(ns)
+            this.plan = this.split.Plan(this.enums.IsChecked, this.units.IsChecked, nsOk ? ns : this.split.suggested)
+            var replaced = nsOk && ns != (this.split.existingNamespace == "*" ? "" : this.split.existingNamespace)
+            this.nsNote.Text = !nsOk ? I18n.Format("spark", "split.namespaceInvalid", "name", ns) : (replaced && this.split.existingNamespace != "" ? I18n.Text("spark", "split.namespaceChanged") : "")
+            this.files.SetItems(new List())
+            if (this.plan.Ok) {
+                foreach (f in this.plan.Files) {
+                    this.files.Add(f.Name + "   (" + ", ".Join(f.Declarations) + ")" + (f.Exists ? "   - " + I18n.Text("spark", "split.exists.mark") : ""))
+                }
+                var args = new Dictionary<string, any>()
+                args["moved"] = this.plan.Moved
+                args["n"] = this.plan.Files.Count
+                this.summary.Text = I18n.Format("spark", "split.summary", args)
+                this.files.SelectedIndex = 0
+                this.problem.Text = this.plan.HasCollisions ? I18n.Format("spark", "split.collision", "files", ", ".Join(this.plan.Collisions)) : (this.plan.RestEmpty ? "" : I18n.Text("spark", "split.restStays"))
+            } else {
+                this.summary.Text = I18n.Text("spark", "split.nothing." + this.plan.Reason)
+                this.preview.Text = ""
+                this.problem.Text = ""
+            }
+            this.building = false
+            this.Shown()
+        }
+
+        // The text of the chosen file.
+        public undefined Shown() {
+            var i = this.files.SelectedIndex
+            if (this.plan == undefined || !this.plan.Ok || i < 0 || i >= this.plan.Files.Count) { return }
+            this.preview.Text = this.plan.Files[i].Text
+        }
+
+        // The split: not with nothing to do, not when a file exists (the dialog says which; the options or the files in the folder can change that).
+        public override bool Accept(string result) {
+            if (!this.plan.Ok) {
+                this.problem.Text = I18n.Text("spark", "split.nothing." + this.plan.Reason)
+                return false
+            }
+            if (this.plan.HasCollisions) { return false }
+            if (!this.split.NamespaceValid(this.nsField.Text.Trim())) { return false }
+            var why = this.split.Apply(this.plan, this.origin.SelectedIndex == 1)
+            this.problem.Text = why
+            if (why != "") { return false }
+            // (what was chosen is what the dialog starts with the next time)
+            this.bench.settings.Set("spark", "splitEnums", this.enums.IsChecked)
+            this.bench.settings.Set("spark", "splitUnits", this.units.IsChecked)
+            this.bench.settings.Set("spark", "splitDelete", this.origin.SelectedIndex == 1)
+            return true
+        }
+    }
+}

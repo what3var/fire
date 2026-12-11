@@ -4,9 +4,11 @@
 //     var window = new $class$()
 //     window.Show()      // shows the window and goes on (or window.Run(): runs until it is closed)
 
+$namespaceBegin$
 class $class$ : $class$Base {
     // OnClick="Ok" in the markup
     public override undefined Ok(any sender) {
         print("OK")
     }
 }
+$namespaceEnd$

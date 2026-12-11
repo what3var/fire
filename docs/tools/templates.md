@@ -71,6 +71,13 @@ The files are copied to where the file or project is made. **Placeholders** in t
 | `$identlower$` | `my_thing` |
 | `$project$`, `$projectident$` | the name of the project that a code template is added to (the project itself for a project template), and as an identifier |
 | `$year$`, `$date$` | `2026`, `2026-10-09` |
+| `$namespace$` | the namespace of the project that a code template is added to ([The default namespace](projects.md#the-default-namespace): `settings.defaultNamespace`, else its name); empty outside of a project |
+| `$namespaceAttr$` | ` namespace="Name"` for the root element of a markup file (a leading space), nothing outside of a project |
+
+**A namespace around the code.** The two lines `$namespaceBegin$` and `$namespaceEnd$` (each alone on its line; also `__namespaceBegin__`/`__namespaceEnd__`) wrap what is between them: in a project the first
+becomes `namespace Name {`, the lines between are indented by four spaces, and the second becomes `}` - the style of the files of the repository; outside of a project (no namespace) the two lines just go and the text stays as it is.
+*Fire Class*, *Test Class*, *FXML Window* and *FXML View* use it (the markup file of the last two says `namespace="$namespace$"` through `$namespaceAttr$`, and its code-behind class stands in the same namespace); *Script*
+has no namespace (top-level code). Project templates do not use it yet: `$namespace$` there is the name of the new project as a namespace name.
 
 Every placeholder can also be written `__name__` (`__ident__`, ...) for a file system or a tool that dislikes `$` in names. Anything else between the signs stays as it is (`__init__`). Binary files
 (a file with a zero byte) are copied unchanged. A file that exists already is never overwritten: nothing is written then, and the editor says which one it is. A name that would leave the

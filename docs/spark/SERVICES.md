@@ -100,6 +100,12 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
   `Type`, `Files`, ...; `Find(id)`, `OfScope("project"|"code")`), `New(template, folder, name?, project?, solution?)` -> `NewResult` (`Project`,
   `Solution`, `Made`, `OpenFiles`); `Roots`, `User`, `Packages`. These two wait for forge (well under a second).
 
+## ClassSplitter (`66_split.fire`): Refactor > Split into class files
+
+`ClassSplitter.Plan(text, scan, SplitOptions(mergeEnums, mergeUnits), existingNames, fileName)` is a pure function: from the text of a code file, the answer of `forge serve` to `declarations` (`ServeClient.DeclarationsOf`, `ClassSplitter.ScanText`: where
+the declarations stand, read on the tokens) and the names of the files in the folder it makes a `SplitPlan`: `Files` (`SplitFile`: `Name`, `Text`, `Declarations`, `Exists`), `Rest` (the text of the original afterwards), `RestEmpty`, `Collisions`, `Moved`; `Ok` false with a `Reason`
+(`none`, `single`, `stay`, `conditional`) when there is nothing to do. `SplitOptions.ReplaceNamespace`/`Namespace` put ONE namespace block (or none) into the new files instead of the blocks they stood in; `ExistingNamespace(scan)` (`""`, the dotted name or `"*"`) and `Suggest(serve, projectNamespace, folders)` (names by forge: `ServeClient.NamespaceNameOf`) make the suggestion of the dialog. It changes no character of the text (except for a replaced namespace): slices of it are moved, the line breaks and a byte order mark stay. Details: [the refactoring in spark](../tools/spark.md#refactor-split-into-class-files).
+
 ## Job, BuildClient, RunClient, TestClient (`35_job.fire`, `50_run.fire`)
 
 * `Job` - any child: `Program`, `Arguments`, `WorkingDirectory`, `Variables` (on top of the environment), `MergeError`, `KeepOutput`, `CancelLine`

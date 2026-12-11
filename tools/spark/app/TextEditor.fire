@@ -35,6 +35,26 @@ namespace SparkApp {
             // Ctrl+click (Cmd+click): the definition of the name there, like F12
             if (this.isScript) { this.code.OnCtrlClick = func (int offset) on this => { this.GoToDefinition() } }
             this.tools = this.MakeTools()
+            if (this.isScript) { this.code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) } }
+        }
+
+        // The rows spark adds to the right click of a code file: Rename and Refactor > Split into class files.
+        undefined AddMenuRows(UI.MenuItem holder) {
+            var rename = new UI.MenuItem(I18n.Text("spark", "menu.edit.rename"), func () on this => { this.RenameSymbol() })
+            rename.Icon = SparkApp.Icons.Rename()
+            rename.Enabled = !this.code.ReadOnly
+            holder.Add(rename)
+            var split = new UI.MenuItem(I18n.Text("spark", "menu.edit.refactor.split"), func () on this => { this.SplitIntoClasses() })
+            split.Icon = SparkApp.Icons.Refactor()
+            holder.Add(split)
+        }
+
+        // Refactor > Split into class files for the file of this editor.
+        public undefined SplitIntoClasses() {
+            if (this.host is of EditorHost) {
+                EditorHost h = this.host!EditorHost
+                h.bench.splitter.Ask(this.document.Path)
+            }
         }
 
         // A monospaced font of the system for code ("" : the font of the interface - the console font is monospaced anyway).
