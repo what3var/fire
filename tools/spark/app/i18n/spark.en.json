@@ -224,7 +224,18 @@
     "continue": "Continue",
     "continue.tip": "Continue to the next breakpoint (F5)",
     "console": "Output in spark",
-    "console.tip": "Console programs write into the Output panel (on) or into a console window of their own (off)"
+    "console.tip": "Console programs write into the Output panel (on) or into a console window of their own (off)",
+    "target": "Build target: this machine or another target of forge (desktop, browser, embedded, old PCs). Used by Build and Build Solution; Start runs on this machine",
+    "target.host": "This machine",
+    "target.group.desktop": "Desktop",
+    "target.group.browser": "Browser",
+    "target.group.embedded": "Embedded boards",
+    "target.group.retro": "Old PCs (DOS, Windows 3.x, BIOS)",
+    "target.group.project": "Of this project (fire.native.json)",
+    "target.group.other": "Other",
+    "target.none": "No targets (forge not found)",
+    "target.chosen": "Build target: {name}",
+    "quick": "Quick build for tests (the hare): no optimisation (-O0), built in units side by side - not a release"
   },
   "selector": {
     "debug": "Debug",

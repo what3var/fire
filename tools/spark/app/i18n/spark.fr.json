@@ -224,7 +224,18 @@
     "continue": "Continuer",
     "continue.tip": "Continuer jusqu'au prochain point d'arrêt (F5)",
     "console": "Sortie dans spark",
-    "console.tip": "Les programmes console écrivent dans le panneau Sortie (activé) ou dans leur propre fenêtre de console (désactivé)"
+    "console.tip": "Les programmes console écrivent dans le panneau Sortie (activé) ou dans leur propre fenêtre de console (désactivé)",
+    "target": "Cible de la génération : cet ordinateur ou une autre cible de forge (bureau, navigateur, embarqué, anciens PC). Vaut pour Générer et Générer la solution ; Démarrer s’exécute sur cet ordinateur",
+    "target.host": "Cet ordinateur",
+    "target.group.desktop": "Bureau",
+    "target.group.browser": "Navigateur",
+    "target.group.embedded": "Embarqué (cartes)",
+    "target.group.retro": "Anciens PC (DOS, Windows 3.x, BIOS)",
+    "target.group.project": "De ce projet (fire.native.json)",
+    "target.group.other": "Autres",
+    "target.none": "Aucune cible (forge introuvable)",
+    "target.chosen": "Cible de la génération : {name}",
+    "quick": "Génération rapide pour les tests (le lièvre) : sans optimisation (-O0), en unités côte à côte ; pas une version Release"
   },
   "selector": {
     "vm": "VM",

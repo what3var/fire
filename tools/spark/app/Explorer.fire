@@ -62,6 +62,7 @@ namespace SparkApp {
             this.problem = ""
             this.bench.debugger.Restore(file)
             this.bench.SetSmallMode(false)
+            this.bench.bar.TargetsNeeded()
             var services = this.bench.services
             services.EnsureServe()
             services.plans.Open(file)
@@ -85,6 +86,7 @@ namespace SparkApp {
             this.workspace = undefined
             this.bench.solutionTree.Clear()
             this.bench.solutionHint.Visible = true
+            this.bench.bar.TargetsNeeded()
             this.bench.UpdateTitle()
         }
 

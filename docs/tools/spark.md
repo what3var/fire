@@ -99,7 +99,7 @@ syntax colours.
   *Copy if newer*, *Copy always* - and *Set by* (the file itself, a pattern or the default). Several files selected in the Solution Explorer (Ctrl+click,
   Shift+click) are changed at once (the window shows "(mixed)" when they differ); the context menu of a file has the same as *Build Action*. An ignored
   file is shown pale with "ignored", a copied one with "copy" ([projects](projects.md#build-actions)).
-- **Quick build (the hare):** the hare left of *Build* and *Publish* in the *Build* tool strip (also *Run > Quick Build*; kept in the settings of spark)
+- **Quick build (the hare):** the hare left of *Build* and *Publish* in the *Build* tool strip (also *Run > Quick Build*; one state with the menu, kept in the settings of spark as `spark.quickBuild`)
   makes every native build and publish spark starts - *Build*, *Build Solution*, the build of a native *Run* or *Debug*, *Publish* - a **quick build for
   tests**: forge gets `--quick` ([forge](forge.md#options)), the C compiler works without optimisation (-O0; msvc /Od) and the program is compiled in
   units side by side wherever the toolchain can split (gcc, clang, MinGW, Emscripten - also for *Publish*, which otherwise stays one file;
@@ -110,6 +110,17 @@ syntax colours.
   shortest build) or -O1 (about twice the compile time of -O0, a program almost as fast as a normal build; measured in
   [NATIVE_SPLIT](../spec/NATIVE_SPLIT.md#schnellbuild): a test publish of the assistant 273 s -> 73 s with -O0, 151 s with -O1). TinyCC - the automatic Build compiler - is quick anyway: with it the
   hare changes nothing; it matters for the Publish compiler (GCC) and for a Build compiler gcc or clang.
+- **Run configuration (the box before *Start*):** the *Run* tool strip of the full window starts with a box **Debug / Release / Performance** - the mode of
+  Start, Debug, Build, Build Solution and Publish. It is one state with several faces: the box, *Run > Debug / Release / Performance*, the selector of
+  the open scripts (the pill of the small window, the strip of an editor) and spark's settings (`spark.runMode`, 0 Debug, 1 Release, 2 Performance - also
+  readable and changeable by hand while spark runs). A choice anywhere shows everywhere, and the next session starts with it.
+- **Target box (the tree before the hare):** the *Build* tool strip of the full window starts with the target of the native *Build* and *Build Solution*
+  (`-t`; not of *Publish*, which has its own target in the project, and not of *Start*, which runs on this machine). *This machine* is the default; the
+  tree lists the targets **forge** knows by group - *Desktop*, *Browser*, *Embedded boards*, *Old PCs (DOS, Windows 3.x, BIOS)*, and *Of this project*
+  for the targets of its `fire.native.json` ([targets](../targets/README.md)). The list is asked of forge (spark runs `forge native <file> -t ...` for
+  the answer "unknown target ... (known: ...)" - forge has no list command), so a new target of forge appears without a change of spark (a name spark does
+  not know has no group yet and goes under *Other*); it is read again when the full window comes and when a project is opened or closed. The choice is kept
+  in `spark.buildTarget`; a target the project does not have any more is changed back to *This machine*.
 - **Build tool strip:** target, the hare (quick build), *Build* (native), *Publish*, and the *Statistics* switch: when it is on, *Build*
   writes the statistics of the native build (`forge build --stats`, [forge](forge.md)) and opens them in a tab - the size of the program and what it takes
   to load, the code by origin (the C of the packages, the runtime, the C library, the generated fire code by module), the data, how much of the generated

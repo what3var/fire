@@ -224,7 +224,18 @@
     "continue": "Kontynuuj",
     "continue.tip": "Kontynuuj do następnego punktu przerwania (F5)",
     "console": "Wyjście w spark",
-    "console.tip": "Programy konsolowe piszą do panelu Wyjście (włączone) lub do własnego okna konsoli (wyłączone)"
+    "console.tip": "Programy konsolowe piszą do panelu Wyjście (włączone) lub do własnego okna konsoli (wyłączone)",
+    "target": "Cel kompilacji: ten komputer lub inny cel forge (pulpit, przeglądarka, wbudowane, stare komputery). Dotyczy Kompiluj i Kompiluj rozwiązanie; Start działa na tym komputerze",
+    "target.host": "Ten komputer",
+    "target.group.desktop": "Pulpit",
+    "target.group.browser": "Przeglądarka",
+    "target.group.embedded": "Wbudowane (płytki)",
+    "target.group.retro": "Stare komputery (DOS, Windows 3.x, BIOS)",
+    "target.group.project": "Z tego projektu (fire.native.json)",
+    "target.group.other": "Inne",
+    "target.none": "Brak celów (nie znaleziono forge)",
+    "target.chosen": "Cel kompilacji: {name}",
+    "quick": "Szybka kompilacja do testów (zając): bez optymalizacji (-O0), w jednostkach obok siebie; to nie wersja Release"
   },
   "selector": {
     "debug": "Debug",

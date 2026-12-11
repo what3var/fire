@@ -72,6 +72,8 @@ namespace SparkApp {
         public Renamer renamer
         // Edit > Refactor > Split into class files (Refactor.fire)
         public ClassSplit splitter
+        // the debug configuration box, the target box and the hare of the tool strips (BuildBar.fire)
+        public BuildBar bar
         // every diagnostic that is shown (Error List, squiggles), by path and source ("serve", "project", "build"); the rows of the Error List and the
         // References panel (the grids show these lists)
         List<Spark.Diagnostic> diagnostics
@@ -153,6 +155,7 @@ namespace SparkApp {
             this.services = new Services(this)
             this.explorer = new Explorer(this)
             this.runner = new Runner(this)
+            this.bar = new BuildBar(this)
             this.debugger = new Debugger(this)
             this.generators = new Generators(this)
             this.setup = new SetupActions(this)
@@ -228,6 +231,7 @@ namespace SparkApp {
             this.settings.StartWatching()
             this.FillRecent()
             this.CheckCulture()
+            this.bar.Make()
             this.RunStateChanged()
         }
 
@@ -624,7 +628,10 @@ namespace SparkApp {
                 w.CustomTitleBar = true
                 this.UIRoot.ResizeBorder = 5
             }
-            if (!small) { this.PrepareFull() }
+            if (!small) {
+                this.PrepareFull()
+                this.bar.TargetsNeeded()
+            }
             foreach (d in this.open) { d.shownVersion = -1 }
             this.titleVersion = -1
             this.titleShown = undefined
@@ -1290,12 +1297,7 @@ namespace SparkApp {
 
         public undefined Choose(Spark.ToolItem t, defined int index) {
             t.Choose(index)
-            if (t.Id == "run.mode") {
-                this.runner.mode = index
-                this.menuModeDebug.IsChecked = index == 0
-                this.menuModeRelease.IsChecked = index == 1
-                this.menuModePerformance.IsChecked = index == 2
-            }
+            if (t.Id == "run.mode") { this.bar.SetMode(index) }
             if (t.Id == "run.engine") {
                 this.runner.engine = index
                 this.menuEngineVm.IsChecked = index == 0
@@ -1776,6 +1778,7 @@ namespace SparkApp {
                 var want = culture == "" ? I18n.SystemCultureName() : culture
                 if (want != I18n.Culture) { this.UseCulture(culture) }
             }
+            this.bar.SettingsChanged(key)
             if (key == "") {
                 this.ApplyEditorSettings()
                 this.FillRecent()

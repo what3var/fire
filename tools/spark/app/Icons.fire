@@ -7,7 +7,7 @@ namespace SparkApp {
     // {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").
     class Icons {
         // the names of the glyphs in the order of the font: U+E000 + index (make-icons.py, ICONS)
-        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune,SaveAs,Replace,Debug,Exit,SelectAll,Test,Clean,Cancel,Package,Solution,ProjectProgram,ProjectLibrary,FolderClosed,FileXml,Biscuit,Markdown,FileJson,FileConfig,FileImage,FileData,FileText,Startup,References,View,FolderHidden,FolderOff"
+        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune,SaveAs,Replace,Debug,Exit,SelectAll,Test,Clean,Cancel,Package,Solution,ProjectProgram,ProjectLibrary,FolderClosed,FileXml,Biscuit,Markdown,FileJson,FileConfig,FileImage,FileData,FileText,Startup,References,View,FolderHidden,FolderOff,Rabbit"
         static bool fontTried = false
         static bool fontThere = false
 
@@ -134,6 +134,8 @@ namespace SparkApp {
         public static UI.Geometry Biscuit() { return SparkApp.Icons.Glyph("Biscuit") }
         public static UI.Geometry FolderHidden() { return SparkApp.Icons.Glyph("FolderHidden") }
         public static UI.Geometry FolderOff() { return SparkApp.Icons.Glyph("FolderOff") }
+        // the hare: quick build (the Build tool strip)
+        public static UI.Geometry Rabbit() { return SparkApp.Icons.Glyph("Rabbit") }
         public static UI.Geometry Open() { return SparkApp.Icons.Or("Open", UI.Icons.Folder()) }
         public static UI.Geometry Recent() { return SparkApp.Icons.Glyph("Recent") }
         public static UI.Geometry Help() { return SparkApp.Icons.Glyph("Help") }

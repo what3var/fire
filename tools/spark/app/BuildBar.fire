@@ -1,0 +1,227 @@
+#import "spark.api"
+#import "spark.services"
+#import "ui.docking"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The run configuration and the build target in the tool strips of the full mode (MainWindow.fxml: stripRun, stripBuild): the box with Debug / Release /
+    // Performance before Start, the target box (a tree: the groups of the targets of forge, each with its targets) and the hare (quick build) before
+    // Build. Each is one state with several faces - the menu (Run > Debug, Release, Performance; Quick Build), the selectors of the open scripts (the pill
+    // of the small mode, the strip of the editor), these boxes and spark's settings (spark.runMode, spark.quickBuild, spark.buildTarget; the file may be
+    // changed by hand while spark runs) - and a change on any of them reaches all the others (SetMode, SetQuick, SetTarget).
+    class BuildBar {
+        Workbench bench
+        public UI.Docking.ToolStripComboBox modeBox
+        public UI.Docking.ToolStripSplitButton targetButton
+        // the targets of forge (Spark.Services.Targets) for the project that is open, and for which fire.native.json they were read ("": none)
+        public List<Spark.Services.TargetInfo> targets
+        public bool targetsRead = false
+        string targetsConfig = ""
+        // how often forge was asked (the tests)
+        public defined int targetReads = 0
+        // a face is being set from the state: its own handler does not answer
+        bool syncing = false
+        // the tree while it is open from a click on the box
+        UI.MenuPopup popup
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.targets = new List<Spark.Services.TargetInfo>(Owns.Values)
+        }
+
+        // The boxes into their strips (before Start; before the hare) and the state from the settings.
+        public undefined Make() {
+            var b = this.bench
+            // Run: [Debug v] | Start ...
+            this.modeBox = new UI.Docking.ToolStripComboBox(112)
+            this.modeBox.Add(I18n.Text("spark", "selector.debug"))
+            this.modeBox.Add(I18n.Text("spark", "selector.release"))
+            this.modeBox.Add(I18n.Text("spark", "selector.performance"))
+            this.modeBox.ToolTip = I18n.Text("spark", "tool.mode")
+            this.modeBox.OnSelect = func () on this => { this.ModeBoxChosen() }
+            BuildBar.Insert(b.stripRun, 0, this.modeBox)
+            BuildBar.Insert(b.stripRun, 1, new UI.Docking.ToolStripSeparator())
+            // Build: [target v] [hare] Build Publish
+            this.targetButton = new UI.Docking.ToolStripSplitButton(I18n.Text("spark", "tool.target.host"), func () on this => { this.OpenTargets() })
+            this.targetButton.ToolTip = I18n.Text("spark", "tool.target")
+            BuildBar.Insert(b.stripBuild, 0, this.targetButton)
+            b.toolQuick.ToolTip = I18n.Text("spark", "tool.quick")
+            this.FillTargets()
+            // the state of the last session
+            this.SetMode(this.SavedMode(), false)
+            this.SetQuick(b.settings.Get("spark", "quickBuild", false) == true, false)
+            this.SetTarget(this.SavedTarget(), false)
+        }
+
+        // An item at a place of a strip (the strips of the markup have no box or tree: they are made here).
+        static undefined Insert(UI.Docking.ToolStrip strip, defined int at, UI.Element item) {
+            item.TakeTo(strip)
+            item.parent = strip
+            strip.children.Insert(at, item)
+            strip.Invalidate()
+        }
+
+        // ---- the mode: Debug, Release, Performance ----
+
+        defined int SavedMode() {
+            any v = this.bench.settings.Get("spark", "runMode", 0)
+            if (v is of int) {
+                defined int n = trust v
+                if (n >= 0 && n <= 2) { return n }
+            }
+            return 0
+        }
+
+        undefined ModeBoxChosen() {
+            if (this.syncing) { return }
+            var which = this.modeBox.SelectedIndex
+            this.SetMode(which)
+            this.bench.Status(I18n.Text("spark", "tool.mode") + ": " + this.modeBox.Text)
+        }
+
+        // The mode (0 Debug, 1 Release, 2 Performance) everywhere: the runner, the menu, the box, the selectors of the open scripts and the settings.
+        public undefined SetMode(defined int which, bool save = true) {
+            if (which < 0 || which > 2) { return }
+            var b = this.bench
+            b.runner.mode = which
+            b.menuModeDebug.IsChecked = which == 0
+            b.menuModeRelease.IsChecked = which == 1
+            b.menuModePerformance.IsChecked = which == 2
+            if (this.modeBox != undefined && this.modeBox.SelectedIndex != which) {
+                this.syncing = true
+                this.modeBox.Select(which)
+                this.syncing = false
+            }
+            foreach (d in b.open) {
+                var tools = d.editor.Tools()
+                if (tools == undefined) { continue }
+                var item = tools.Find("run.mode")
+                if (item != undefined && item.Selected != which) {
+                    item.Selected = which
+                    tools.Changed()
+                }
+            }
+            b.ToolsChanged()
+            if (save && this.SavedMode() != which) { b.settings.Set("spark", "runMode", which) }
+        }
+
+        // ---- the hare: quick build ----
+
+        // The quick build everywhere: the runner (--quick), the menu, the hare - amber while it is on: a quick build is no release - and the settings.
+        public undefined SetQuick(bool quick, bool save = true) {
+            var b = this.bench
+            b.runner.quick = quick
+            b.menuQuickBuild.IsChecked = quick
+            b.toolQuick.IsChecked = quick
+            if (quick) { b.toolQuick.Foreground = new SolidBrush(UI.Theme.FromRgb(0xE09800)) } else { b.toolQuick.Foreground = undefined }
+            b.toolQuick.Invalidate()
+            if (save && (b.settings.Get("spark", "quickBuild", false) == true) != quick) { b.settings.Set("spark", "quickBuild", quick) }
+        }
+
+        // ---- the target ----
+
+        string SavedTarget() {
+            any v = this.bench.settings.Get("spark", "buildTarget", "")
+            if (v is of string) { return trust v }
+            return ""
+        }
+
+        // The targets of forge for the open project (its fire.native.json counts), again when the project or its configuration changed - in the full mode
+        // only (the small mode has no strip). forge is asked in a fraction of a second (Spark.Services.Targets).
+        public undefined TargetsNeeded() {
+            var b = this.bench
+            if (b.small || this.targetButton == undefined) { return }
+            string folder = b.explorer.IsOpen ? b.explorer.workspace : undefined
+            var config = Spark.Services.Targets.ConfigFor(folder)
+            var key = config == undefined ? "" : config
+            if (this.targetsRead && key == this.targetsConfig) { return }
+            this.targetsRead = true
+            this.targetsConfig = key
+            this.targetReads = this.targetReads + 1
+            var service = new Spark.Services.Targets()
+            this.targets.Clear()
+            foreach (t in service.List(folder)) { this.targets.Add(new Spark.Services.TargetInfo(t.Name, t.Group)) }
+            // (a target that this forge or this project does not have any more: this machine)
+            if (this.targets.Count > 0 && b.runner.target != "" && !this.Has(b.runner.target)) { this.SetTarget("", true) }
+            this.FillTargets()
+        }
+
+        public bool Has(string name) {
+            foreach (t in this.targets) { if (t.Name.ToLower() == name.ToLower()) { return true } }
+            return false
+        }
+
+        // The tree: this machine, then the groups of the targets as submenus (the one chosen is marked).
+        public undefined FillTargets() {
+            var button = this.targetButton
+            button.items.Clear()
+            var host = button.AddItem(I18n.Text("spark", "tool.target.host"), func () on this => { this.SetTarget("") })
+            host.IsChecked = this.bench.runner.target == ""
+            if (this.targets.Count == 0) {
+                var none = button.AddItem(I18n.Text("spark", "tool.target.none"))
+                none.Enabled = false
+            }
+            foreach (group in Spark.Services.Targets.Groups()) {
+                UI.MenuItem holder = undefined
+                foreach (t in this.targets) {
+                    if (t.Group != group) { continue }
+                    if (holder == undefined) {
+                        holder = button.AddItem(I18n.Text("spark", "tool.target.group." + group))
+                    }
+                    string name = t.Name
+                    var row = new UI.MenuItem(name.Replace("_", "__"), func () on this => { this.SetTarget(taking name) })
+                    row.IsChecked = this.bench.runner.target.ToLower() == name.ToLower()
+                    holder.Add(row)
+                }
+            }
+            button.Invalidate()
+        }
+
+        // A click on the box itself opens the tree as the arrow does.
+        undefined OpenTargets() {
+            var root = this.bench.UIRoot
+            var button = this.targetButton
+            if (this.popup != undefined && root.IsPopup(this.popup)) {
+                root.ClosePopup(this.popup)
+                this.popup = undefined
+                return
+            }
+            this.TargetsNeeded()
+            this.popup = root.ShowMenu(button.items, button.ax, button.ay + button.actualHeight, button)
+        }
+
+        // The target of the native Build and Build Solution ("": this machine) everywhere: the runner (-t), the box and the settings.
+        public undefined SetTarget(string name, bool save = true) {
+            var b = this.bench
+            b.runner.target = name
+            var text = name == "" ? I18n.Text("spark", "tool.target.host") : name
+            if (this.targetButton != undefined) {
+                if (this.targetButton.Text != text) {
+                    this.targetButton.Text = text
+                    this.targetButton.Invalidate()
+                    b.stripBuild.Invalidate()
+                }
+                this.FillTargets()
+            }
+            if (save && this.SavedTarget() != name) { b.settings.Set("spark", "buildTarget", name) }
+            if (save) { b.Status(I18n.Format("spark", "tool.target.chosen", "name", text)) }
+        }
+
+        // A setting of spark changed - by spark, or by hand in the file ("": everything may have): the faces follow.
+        public undefined SettingsChanged(string key) {
+            if (key == "" || key == "runMode") {
+                var mode = this.SavedMode()
+                if (mode != this.bench.runner.mode) { this.SetMode(mode, false) }
+            }
+            if (key == "" || key == "quickBuild") {
+                var quick = this.bench.settings.Get("spark", "quickBuild", false) == true
+                if (quick != this.bench.runner.quick) { this.SetQuick(quick, false) }
+            }
+            if (key == "" || key == "buildTarget") {
+                var target = this.SavedTarget()
+                if (target != this.bench.runner.target) { this.SetTarget(target, false) }
+            }
+        }
+    }
+}

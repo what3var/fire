@@ -316,6 +316,8 @@
         <ToolStripButton Name="toolConsole" Text="{I18n spark:tool.console}" Icon="{Expr SparkApp.Icons.Console()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.console.tip}" OnClick="ToggleConsole"/>
       </ToolStrip>
       <ToolStrip Name="stripBuild" Text="{I18n spark:tool.build}" Side="Top" Row="0">
+        <!-- the target box (a tree of the targets of forge) comes before the hare, from the code (BuildBar) - the markup has no box; the debug configuration box likewise at the start of the Run strip -->
+        <ToolStripButton Name="toolQuick" Text="{I18n spark:menu.run.quickBuild}" Icon="{Expr SparkApp.Icons.Rabbit()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.quick}" OnClick="QuickBuildTool"/>
         <ToolStripButton Text="{I18n spark:tool.build}" Icon="{Expr SparkApp.Icons.Build()}" ToolTip="{I18n spark:tool.buildNative}" OnClick="Build"/>
         <ToolStripButton Text="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" ShowText="false" ToolTip="{I18n spark:tool.publish}" OnClick="Publish"/>
       </ToolStrip>

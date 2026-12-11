@@ -1,0 +1,289 @@
+// The tool strips of the full mode: the box Debug / Release / Performance in the Run strip, the target box (a tree of the targets of forge) and the hare
+// (quick build) in the Build strip (BuildBar.fire). Each is one state with several faces - menu, selectors of the scripts, the boxes, the settings - and a
+// change on any of them reaches the others. FIRE_SPARK_SHOTS=<folder> writes toolbars-<look>.png (and the open boxes) there.
+#import "testing"
+#import "filesystem"
+
+class ToolbarTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // The index of `item` among the children of a strip (-1: it is not there).
+    static defined int At(UI.Docking.ToolStrip strip, UI.Element item) {
+        for (var i = 0; i < strip.children.Count; i = i + 1) {
+            if (strip.children[i] == item) { return i }
+        }
+        return -1
+    }
+
+    // The row of the tree of the target box: a group (`group` header) and in it the row `name` ("": the group row itself).
+    static UI.MenuItem Row(SparkApp.MainWindow w, string group, string name) {
+        foreach (g in w.bar.targetButton.items) {
+            if (g.Header != group) { continue }
+            if (name == "") { return g }
+            foreach (r in g.items) {
+                if (r.Header == name) { return r }
+            }
+        }
+        return undefined
+    }
+
+    // A second window on the same settings (a later session of spark).
+    static SparkApp.MainWindow Again(SparkApp.MainWindow w) {
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(w.settings.Folder))
+        again.askFirstStart = false
+        again.runner.consoleWindows = false
+        return again
+    }
+
+    [Test "the full mode has the box Debug / Release / Performance before Start, the target box and the hare before Build - with tooltips and the hare symbol"]
+    undefined StripsHaveTheBoxes() {
+        var w = SparkShots.Make("toolbars-elements")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var bar = w.bar
+        // Run: [Debug v] | Start ...
+        Testing.Assert.AreEqual(3, bar.modeBox.Count)
+        Testing.Assert.AreEqual(0, bar.modeBox.SelectedIndex)
+        Testing.Assert.AreEqual("Debug", bar.modeBox.Text)
+        bar.modeBox.Select(1)
+        Testing.Assert.AreEqual("Release", bar.modeBox.Text)
+        bar.modeBox.Select(2)
+        Testing.Assert.AreEqual("Performance", bar.modeBox.Text)
+        bar.modeBox.Select(0)
+        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripRun, bar.modeBox))
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolStart) > 1)
+        Testing.Assert.IsTrue(bar.modeBox.ToolTip != "")
+        Testing.Assert.IsTrue(bar.modeBox.Visible && w.stripRun.Visible)
+        // Build: [This machine v] [hare] Build Publish
+        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.targetButton))
+        Testing.Assert.AreEqual(1, ToolbarTests.At(w.stripBuild, w.toolQuick))
+        Testing.Assert.IsTrue(bar.targetButton.ToolTip != "")
+        Testing.Assert.AreEqual("This machine", bar.targetButton.Text)
+        Testing.Assert.IsTrue(w.toolQuick.ToolTip != "")
+        Testing.Assert.IsTrue(w.toolQuick.Checkable)
+        Testing.Assert.IsTrue(w.toolQuick.Icon != undefined, "the hare is a glyph of the icon font")
+        Testing.Assert.IsFalse(w.toolQuick.showText)
+        Testing.Assert.IsTrue(SparkApp.Icons.Char("Rabbit") != "")
+        // the small mode has no strips: nothing of it to see there
+        w.SetSmallMode(true)
+        Testing.Assert.IsFalse(bar.modeBox.Visible && w.stripRun.Visible)
+        w.SetSmallMode(false)
+        // a German window: the tooltips are German
+        var de = SparkShots.Make("toolbars-de", "de")
+        SparkShots.BeginFull(de)
+        Testing.Assert.AreEqual("Dieser Rechner", de.bar.targetButton.Text)
+        Testing.Assert.IsTrue(Fixture.Has(de.toolQuick.ToolTip, "Schnellbuild"), de.toolQuick.ToolTip)
+    }
+
+    [Test "the mode: the box, the menu, the selector of the open script and the settings say the same - from each side; a script opened later and a later session show it"]
+    undefined ModeIsOneState() {
+        var w = SparkShots.Make("toolbars-mode")
+        var path = SparkShots.Sample("modes.fire", "print(\"modes\")\n")
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        var bar = w.bar
+        var selector = w.ActiveDocument.editor.Tools().Find("run.mode")
+        Testing.Assert.AreEqual(0, w.runner.mode)
+        // the box
+        bar.modeBox.Select(1)
+        Testing.Assert.AreEqual(1, w.runner.mode)
+        Testing.Assert.IsTrue(w.menuModeRelease.IsChecked)
+        Testing.Assert.IsFalse(w.menuModeDebug.IsChecked)
+        Testing.Assert.AreEqual(1, selector.Selected)
+        Testing.Assert.AreEqual("Release", selector.SelectedText())
+        Testing.Assert.AreEqual(1, w.settings.Get("spark", "runMode", 0))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Release"), w.statusText.Text)
+        // the menu
+        w.ModePerformance(w)
+        Testing.Assert.AreEqual(2, w.runner.mode)
+        Testing.Assert.AreEqual(2, bar.modeBox.SelectedIndex)
+        Testing.Assert.AreEqual(2, selector.Selected)
+        Testing.Assert.IsTrue(w.menuModePerformance.IsChecked)
+        Testing.Assert.IsFalse(w.menuModeRelease.IsChecked)
+        Testing.Assert.AreEqual(2, w.settings.Get("spark", "runMode", 0))
+        // the selector of the script (the pill, the strip of the editor)
+        w.Choose(selector, 0)
+        Testing.Assert.AreEqual(0, w.runner.mode)
+        Testing.Assert.AreEqual(0, bar.modeBox.SelectedIndex)
+        Testing.Assert.IsTrue(w.menuModeDebug.IsChecked)
+        Testing.Assert.AreEqual(0, w.settings.Get("spark", "runMode", 0))
+        // the settings, changed by hand while spark runs
+        w.settings.Set("spark", "runMode", 1)
+        Testing.Assert.AreEqual(1, w.runner.mode)
+        Testing.Assert.AreEqual(1, bar.modeBox.SelectedIndex)
+        Testing.Assert.IsTrue(w.menuModeRelease.IsChecked)
+        Testing.Assert.AreEqual(1, selector.Selected)
+        // a script opened later shows the mode that is set; the other open one follows too
+        var other = SparkShots.Sample("modes2.fire", "print(\"two\")\n")
+        Testing.Assert.IsTrue(w.OpenPath(other))
+        Testing.Assert.AreEqual(1, w.ActiveDocument.editor.Tools().Find("run.mode").Selected)
+        w.ModePerformance(w)
+        foreach (d in w.open) {
+            var item = d.editor.Tools() == undefined ? undefined : d.editor.Tools().Find("run.mode")
+            if (item != undefined) { Testing.Assert.AreEqual(2, item.Selected, d.doc.Title) }
+        }
+        // a later session: the mode of the last
+        var again = ToolbarTests.Again(w)
+        Testing.Assert.AreEqual(2, again.runner.mode)
+        Testing.Assert.AreEqual(2, again.bar.modeBox.SelectedIndex)
+        Testing.Assert.IsTrue(again.menuModePerformance.IsChecked)
+    }
+
+    [Test "the hare: the button, the menu, the runner and the settings say the same; the amber button; Build gets --quick and the target -t, a build for the VM no target"]
+    undefined HareAndTarget() {
+        var w = SparkShots.Make("toolbars-hare")
+        var path = SparkShots.Sample("hare.fire", "print(\"hare\")\n")
+        string args[] = new string[1]
+        args[0] = path
+        w.Begin(args)
+        w.SetSmallMode(false)
+        SparkShots.Settle(w)
+        var plain = w.toolQuick.Foreground
+        Testing.Assert.IsFalse(w.runner.quick)
+        Testing.Assert.IsFalse(w.toolQuick.IsChecked)
+        // the button (a checkable one: it toggles, then the handler runs)
+        w.toolQuick.IsChecked = true
+        w.QuickBuildTool(w)
+        Testing.Assert.IsTrue(w.runner.quick)
+        Testing.Assert.IsTrue(w.menuQuickBuild.IsChecked)
+        Testing.Assert.IsTrue(w.toolQuick.Foreground != undefined, "amber while it is on")
+        Testing.Assert.IsTrue(w.settings.Get("spark", "quickBuild", false) == true)
+        // the menu
+        w.menuQuickBuild.IsChecked = false
+        w.QuickBuild(w)
+        Testing.Assert.IsFalse(w.runner.quick)
+        Testing.Assert.IsFalse(w.toolQuick.IsChecked)
+        Testing.Assert.IsTrue(w.toolQuick.Foreground == plain)
+        Testing.Assert.IsFalse(w.settings.Get("spark", "quickBuild", false) == true)
+        // the settings by hand
+        w.settings.Set("spark", "quickBuild", true)
+        Testing.Assert.IsTrue(w.runner.quick)
+        Testing.Assert.IsTrue(w.toolQuick.IsChecked)
+        Testing.Assert.IsTrue(w.menuQuickBuild.IsChecked)
+        // a later session
+        var again = ToolbarTests.Again(w)
+        Testing.Assert.IsTrue(again.runner.quick)
+        Testing.Assert.IsTrue(again.toolQuick.IsChecked)
+        Testing.Assert.IsTrue(again.menuQuickBuild.IsChecked)
+        // Build: --quick, and the target (what forge builds for)
+        w.bar.TargetsNeeded()
+        Testing.Assert.IsTrue(w.bar.Has("windows"), "forge's targets")
+        w.bar.SetTarget("windows")
+        w.Build(w)
+        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("--quick"), ",".Join(w.runner.lastArguments))
+        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("-t"), ",".Join(w.runner.lastArguments))
+        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("windows"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "build")
+        // for the VM no target; this machine none either
+        w.BuildVirtual(w)
+        Testing.Assert.IsFalse(w.runner.lastArguments.Contains("-t"), ",".Join(w.runner.lastArguments))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "virtual build")
+        w.bar.SetTarget("")
+        w.Build(w)
+        Testing.Assert.IsFalse(w.runner.lastArguments.Contains("-t"), ",".Join(w.runner.lastArguments))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "build")
+    }
+
+    [Test "the target box is a tree of the targets of forge by group (Desktop, Browser, Embedded, ...) with the project's own targets; a choice sets the runner and the settings; this machine is the default"]
+    undefined TargetTree() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-targets")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "fire.native.json"), "{ \"targets\": { \"my-board\": { \"extends\": \"freertos\" } } }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "P.fireproj"), "{ \"format\": 1, \"name\": \"P\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
+        var w = SparkShots.Make("toolbars-targets")
+        SparkShots.BeginFull(w)
+        var bar = w.bar
+        Testing.Assert.IsTrue(bar.targetsRead, "read when the full mode came")
+        var before = bar.targetReads
+        // forge's own list: the built-in targets, in groups
+        Testing.Assert.IsTrue(bar.Has("linux") && bar.Has("windows") && bar.Has("macos") && bar.Has("esp32") && bar.Has("wasm"), ToolbarTests.Names(bar))
+        Testing.Assert.IsFalse(bar.Has("my-board"))
+        Testing.Assert.AreEqual("This machine", bar.targetButton.items[0].Header)
+        Testing.Assert.IsTrue(bar.targetButton.items[0].IsChecked)
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "linux") != undefined)
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "windows") != undefined)
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Browser", "wasm") != undefined)
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Embedded boards", "esp32") != undefined)
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Embedded boards", "freertos") != undefined)
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Old PCs (DOS, Windows 3.x, BIOS)", "dos16") != undefined)
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Of this project (fire.native.json)", "") == undefined)
+        // a project with a fire.native.json: its targets are in the tree
+        Testing.Assert.IsTrue(w.explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
+        Testing.Assert.IsTrue(bar.targetReads > before, "read again for the project")
+        Testing.Assert.IsTrue(bar.Has("my-board"), ToolbarTests.Names(bar))
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Of this project (fire.native.json)", "my-board") != undefined)
+        // a choice: the row of the tree
+        var reads = bar.targetReads
+        ToolbarTests.Row(w, "Embedded boards", "esp32").Activate()
+        Testing.Assert.AreEqual("esp32", w.runner.target)
+        Testing.Assert.AreEqual("esp32", bar.targetButton.Text)
+        Testing.Assert.AreEqual("esp32", w.settings.Get("spark", "buildTarget", ""))
+        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Embedded boards", "esp32").IsChecked)
+        Testing.Assert.IsFalse(bar.targetButton.items[0].IsChecked)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "esp32"), w.statusText.Text)
+        Testing.Assert.AreEqual(reads, bar.targetReads, "a choice does not ask forge again")
+        // a later session: the target of the last
+        var again = ToolbarTests.Again(w)
+        Testing.Assert.AreEqual("esp32", again.runner.target)
+        // the settings by hand, and back to this machine
+        w.settings.Set("spark", "buildTarget", "wasm")
+        Testing.Assert.AreEqual("wasm", w.runner.target)
+        Testing.Assert.AreEqual("wasm", bar.targetButton.Text)
+        bar.targetButton.items[0].Activate()
+        Testing.Assert.AreEqual("", w.runner.target)
+        Testing.Assert.AreEqual("This machine", bar.targetButton.Text)
+        // the project's own target, then the project closes: its target is not there any more, so this machine
+        ToolbarTests.Row(w, "Of this project (fire.native.json)", "my-board").Activate()
+        Testing.Assert.AreEqual("my-board", w.runner.target)
+        w.explorer.Close()
+        Testing.Assert.IsFalse(bar.Has("my-board"))
+        Testing.Assert.AreEqual("", w.runner.target)
+        Testing.Assert.AreEqual("This machine", bar.targetButton.Text)
+    }
+
+    static string Names(SparkApp.BuildBar bar) {
+        var out = ""
+        foreach (t in bar.targets) { out = out + t.Group + ":" + t.Name + " " }
+        return out
+    }
+
+    [Test "pictures of the tool strips (light and dark) with the boxes open; FIRE_SPARK_SHOTS=<folder> writes toolbars-<look>.png, toolbars-<look>-mode.png, toolbars-<look>-targets.png"]
+    undefined Pictures() {
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        foreach (look in ["dark", "light"]) {
+            var w = SparkShots.Make("toolbars-shots-" + look, "en")
+            if (shots != undefined && shots != "") {
+                w.UIRoot.theme.font = "DejaVu Sans"
+                w.UIRoot.theme.fontSize = 13
+            }
+            SparkShots.BeginFull(w)
+            w.SetTheme(look)
+            w.bar.SetMode(1)
+            w.bar.SetQuick(true)
+            w.bar.SetTarget("esp32")
+            SparkShots.Settle(w)
+            var root = w.UIRoot
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + ".png"), root.framebuffer.ToPng()) }
+            // the box of the mode, open
+            w.bar.modeBox.OpenDropDown()
+            SparkShots.Settle(w)
+            Testing.Assert.IsTrue(w.bar.modeBox.IsDropDownOpen())
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + "-mode.png"), root.framebuffer.ToPng()) }
+            w.bar.modeBox.CloseDropDown()
+            // the tree of the targets, with the group of the target that is chosen open
+            var group = ToolbarTests.Row(w, "Embedded boards", "")
+            Testing.Assert.IsTrue(group != undefined)
+            var button = w.bar.targetButton
+            var menu = root.ShowMenu(button.items, button.ax, button.ay + button.actualHeight, button)
+            var sub = root.ShowMenu(group.items, button.ax + 170, button.ay + button.actualHeight + 24, button)
+            SparkShots.Settle(w)
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + "-targets.png"), root.framebuffer.ToPng()) }
+            root.ClosePopup(sub)
+            root.ClosePopup(menu)
+        }
+    }
+}

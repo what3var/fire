@@ -330,8 +330,8 @@ namespace UI.Docking {
 
     // A text field in a toolstrip (`width` pixels wide).
     class ToolStripTextBox : UI.TextBox {
-        UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        bool spring = false
+        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
+        public bool spring = false
 
         construct(string text = "", defined int width = 100) : base(text, 0, 0, width, 22) { }
 
@@ -340,8 +340,8 @@ namespace UI.Docking {
 
     // A combo box in a toolstrip (`width` pixels wide); the same as UI.ComboBox.
     class ToolStripComboBox : UI.ComboBox {
-        UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        bool spring = false
+        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
+        public bool spring = false
 
         construct(defined int width = 120) : base(0, 0, width, 22) { }
 

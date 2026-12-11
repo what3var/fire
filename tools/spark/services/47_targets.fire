@@ -1,0 +1,125 @@
+// The targets forge builds for (`-t <target>`, docs/targets/README.md): spark asks forge, so the list is always the one of the forge it runs - the
+// targets built into it and those of the `fire.native.json` of the project - and never a copy that grows old. forge has no command that lists them; the
+// answer to an unknown target does: `unknown target 'x' (known: windows, linux, ...)` - `forge native <file> -t <nothing>` gives it in a fraction of a
+// second, without building anything. Only the groups they are shown under are spark's.
+namespace Spark.Services {
+    /// <summary>A target of forge: its name (what `-t` takes) and the group it is shown under ("desktop", "browser", "embedded", "retro", "project" -
+    /// of the fire.native.json of the project -, "other").</summary>
+    class TargetInfo {
+        public string Name = ""
+        public string Group = "other"
+        construct(string name = "", string group = "other") {
+            this.Name = name
+            this.Group = group
+        }
+    }
+
+    /// <summary>The targets of forge:
+    ///
+    ///     var targets = new Spark.Services.Targets()
+    ///     var list = targets.List("/work/solution")       // the folder whose fire.native.json counts (undefined: none)
+    ///     foreach (t in list) { print(t.Group + " " + t.Name) }
+    /// </summary>
+    class Targets {
+        /// The program forge (undefined: Tools.Forge()).
+        public string ForgePath = undefined
+        /// What went wrong at the last List ("" when it worked).
+        public string LastError = ""
+        int Timeout = 20000
+
+        /// The groups in the order they are shown.
+        public static List<string> Groups() { return new List<string>(["desktop", "browser", "embedded", "retro", "project", "other"]) }
+
+        /// The group of a built-in target by its name: the machines of the desktop, the browser, boards (ESP32, FreeRTOS, and the like), old PCs (DOS,
+        /// Windows 3.x, BIOS); a name spark does not know is "other" (a new target of forge shows up there until it is named).
+        public static string GroupOf(string name) {
+            var n = name.ToLower()
+            if (n == "windows" || n == "linux" || n == "macos") { return "desktop" }
+            if (n == "wasm") { return "browser" }
+            if (n.StartsWith("esp") || n == "freertos" || n.StartsWith("cortex") || n.StartsWith("riscv") || n.StartsWith("arm") || n.StartsWith("avr") || n.StartsWith("rp2")) { return "embedded" }
+            if (n.StartsWith("dos") || n.StartsWith("win16") || n.StartsWith("win3") || n.StartsWith("win9") || n.StartsWith("bios") || n.StartsWith("uefi")) { return "retro" }
+            return "other"
+        }
+
+        /// The `fire.native.json` that counts for a folder: the nearest one in it or above it (undefined: none).
+        public static string ConfigFor(string folder) {
+            if (folder == undefined || folder == "") { return undefined }
+            var dir = IO.Path.GetFullPath(folder)
+            if (!IO.Directory.Exists(dir)) { dir = IO.Path.GetDirectoryName(dir) }
+            while (dir != undefined && dir != "") {
+                var file = IO.Path.Combine(dir, "fire.native.json")
+                if (IO.File.Exists(file)) { return file }
+                var up = IO.Path.GetDirectoryName(dir)
+                if (up == undefined || up == "" || up == dir) { break }
+                dir = up
+            }
+            return undefined
+        }
+
+        /// The names forge lists for `-t` (with `config`, a fire.native.json, also its targets); empty with LastError set when forge says nothing.
+        public List<string> Names(string config = undefined) {
+            var out = new List<string>()
+            var forge = this.ForgePath
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge == undefined) {
+                this.LastError = "forge was not found (FIRE_FORGE, next to the program, PATH)."
+                return out
+            }
+            var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-targets")
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            var probe = IO.Path.Combine(dir, "probe.fire")
+            if (!IO.File.Exists(probe)) { IO.File.WriteAllText(probe, "print(\"\")\n") }
+            var args = new List<string>(["native", probe, "-t", "-"])
+            if (config != undefined) {
+                args.Add("--config")
+                args.Add(config)
+            }
+            var j = new Job(forge, args)
+            j.WorkingDirectory = dir
+            if (!j.Start()) {
+                this.LastError = "forge did not start: " + j.StartError
+                return out
+            }
+            if (!j.Wait(this.Timeout)) {
+                j.Kill()
+                this.LastError = "forge did not end in time."
+                return out
+            }
+            var text = j.Output + "\n" + j.Error
+            var at = text.IndexOf("(known: ")
+            if (at < 0) {
+                this.LastError = ("forge does not list its targets: " + text).Trim()
+                return out
+            }
+            var rest = text.Substring(at + 8)
+            var end = rest.IndexOf(")")
+            if (end < 0) {
+                this.LastError = "forge lists its targets in a form spark does not know."
+                return out
+            }
+            foreach (part in rest.Substring(0, end).Split(",")) {
+                var name = part.Trim()
+                if (name != "") { out.Add(name) }
+            }
+            return out
+        }
+
+        /// The targets for the project in `folder` (undefined: the built-in ones only), in the order forge names them: the built-in ones, then those of
+        /// its fire.native.json ("project"). Empty with LastError set when forge could not be asked.
+        public List<TargetInfo> List(string folder = undefined) {
+            this.LastError = ""
+            var out = new List<TargetInfo>(Owns.Values)
+            var builtIn = this.Names(undefined)
+            foreach (n in builtIn) { out.Add(new TargetInfo(n, Targets.GroupOf(n))) }
+            var config = Targets.ConfigFor(folder)
+            if (config != undefined && builtIn.Count > 0) {
+                foreach (n in this.Names(config)) {
+                    var known = false
+                    foreach (b in builtIn) { if (b.ToLower() == n.ToLower()) { known = true } }
+                    if (!known) { out.Add(new TargetInfo(n, "project")) }
+                }
+            }
+            return out
+        }
+    }
+}

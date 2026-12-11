@@ -224,7 +224,18 @@
     "continue": "Weiter",
     "continue.tip": "Weiter bis zum nächsten Haltepunkt (F5)",
     "console": "Ausgabe in spark",
-    "console.tip": "Konsolenprogramme schreiben in das Ausgabefenster (an) oder in ein eigenes Konsolenfenster (aus)"
+    "console.tip": "Konsolenprogramme schreiben in das Ausgabefenster (an) oder in ein eigenes Konsolenfenster (aus)",
+    "target": "Ziel des Builds: dieser Rechner oder ein anderes Ziel von forge (Desktop, Browser, Embedded, alte PCs). Gilt für Bauen und Solution bauen; Start läuft auf diesem Rechner",
+    "target.host": "Dieser Rechner",
+    "target.group.desktop": "Desktop",
+    "target.group.browser": "Browser",
+    "target.group.embedded": "Eingebettet (Boards)",
+    "target.group.retro": "Alte PCs (DOS, Windows 3.x, BIOS)",
+    "target.group.project": "Dieses Projekt (fire.native.json)",
+    "target.group.other": "Weitere",
+    "target.none": "Keine Ziele (forge nicht gefunden)",
+    "target.chosen": "Ziel des Builds: {name}",
+    "quick": "Schnellbuild für Tests (der Hase): ohne Optimierung (-O0), in Einheiten nebeneinander gebaut - kein Release"
   },
   "selector": {
     "debug": "Debug",

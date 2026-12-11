@@ -164,7 +164,9 @@ namespace SparkApp {
         public override undefined Publish(any sender) { this.runner.Publish(false) }
         public override undefined PublishSolution(any sender) { this.runner.Publish(true) }
         public override undefined Pack(any sender) { this.runner.Pack() }
-        public override undefined QuickBuild(any sender) { this.runner.quick = this.menuQuickBuild.IsChecked }
+        public override undefined QuickBuild(any sender) { this.bar.SetQuick(this.menuQuickBuild.IsChecked) }
+        // the hare of the Build tool strip (a checkable button: it has toggled already)
+        public override undefined QuickBuildTool(any sender) { this.bar.SetQuick(this.toolQuick.IsChecked) }
         // the console of the program: the Output panel or a console window of its own (per target, Runner.ToggleConsole)
         public override undefined ToggleConsole(any sender) { this.runner.ToggleConsole() }
         public override undefined CancelBuild(any sender) { this.runner.CancelBuild() }
@@ -239,13 +241,7 @@ namespace SparkApp {
 
         public override undefined ToggleBreakpoint(any sender) { this.debugger.Toggle() }
 
-        undefined Mode(defined int which) {
-            this.menuModeDebug.IsChecked = which == 0
-            this.menuModeRelease.IsChecked = which == 1
-            this.menuModePerformance.IsChecked = which == 2
-            this.runner.mode = which
-            this.SelectTool("run.mode", which)
-        }
+        undefined Mode(defined int which) { this.bar.SetMode(which) }
 
         public override undefined ModeDebug(any sender) { this.Mode(0) }
         public override undefined ModeRelease(any sender) { this.Mode(1) }

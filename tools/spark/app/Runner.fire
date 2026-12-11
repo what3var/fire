@@ -465,6 +465,8 @@ namespace SparkApp {
 
         // whether the quick native build is on (the hare: --quick, for tests)
         public bool quick = false
+        // the target of the native Build and Build Solution (`-t`; "": this machine - the target box of the Build tool strip)
+        public string target = ""
         // what the last build command was ("build", "publish", "pack", ...) and its arguments - the tests and the build window
         public string lastCommand = ""
         public List<string> lastArguments
@@ -493,6 +495,10 @@ namespace SparkApp {
             }
             args.Add("-m")
             args.Add(this.ModeName)
+            if (command == "build" && engine == "native" && this.target != "") {
+                args.Add("-t")
+                args.Add(this.target)
+            }
             if (all && command == "build") { args.Add("--all") }
             // a single script: its program next to it, in bin/ (bin/vm-<mode>/ for the virtual one) - forge would write out.exe into the folder it runs in;
             // a project or a solution builds into its own bin/<target>-<mode>/

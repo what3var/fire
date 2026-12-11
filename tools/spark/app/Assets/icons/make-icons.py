@@ -154,6 +154,8 @@ ICONS = [
     ("View", "mdiViewDashboardOutline"),
     ("FolderHidden", "mdiFolderEyeOutline"),
     ("FolderOff", "mdiFolderOffOutline"),
+    # the hare of the Build tool strip (quick build)
+    ("Rabbit", "mdiRabbit"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes

@@ -70,7 +70,13 @@ namespace SparkApp {
         Spark.Toolbar MakeTools() {
             var bar = new Spark.Toolbar()
             if (this.isScript) {
-                var mode = bar.AddSelector("run.mode", I18n.Text("spark", "tool.mode"), "Debug|Release|Performance", 0, func (int i) on this => { this.ModeChosen(i) })
+                // (the mode that is set now: a script opened later shows it too)
+                defined int now = 0
+                if (this.host is of EditorHost) {
+                    EditorHost h = this.host!EditorHost
+                    now = h.bench.runner.mode
+                }
+                var mode = bar.AddSelector("run.mode", I18n.Text("spark", "tool.mode"), "Debug|Release|Performance", now, func (int i) on this => { this.ModeChosen(i) })
                 mode.Icon = "Settings"
                 bar.AddSelector("run.engine", I18n.Text("spark", "tool.engine"), I18n.Text("spark", "selector.vm") + "|" + I18n.Text("spark", "selector.native"), 0, func (int i) on this => { this.EngineChosen(i) })
                 var start = bar.AddSparkCommand(Spark.CommandIds.Start(), I18n.Text("spark", "tool.start"), "Play", I18n.Text("spark", "tool.start.tip"))

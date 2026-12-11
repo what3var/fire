@@ -224,7 +224,18 @@
     "continue": "Continuar",
     "continue.tip": "Continuar hasta el siguiente punto de interrupción (F5)",
     "console": "Salida en spark",
-    "console.tip": "Los programas de consola escriben en el panel Salida (activado) o en su propia ventana de consola (desactivado)"
+    "console.tip": "Los programas de consola escriben en el panel Salida (activado) o en su propia ventana de consola (desactivado)",
+    "target": "Destino de la compilación: este equipo u otro destino de forge (escritorio, navegador, embebido, PC antiguos). Vale para Compilar y Compilar solución; Iniciar se ejecuta en este equipo",
+    "target.host": "Este equipo",
+    "target.group.desktop": "Escritorio",
+    "target.group.browser": "Navegador",
+    "target.group.embedded": "Embebido (placas)",
+    "target.group.retro": "PC antiguos (DOS, Windows 3.x, BIOS)",
+    "target.group.project": "De este proyecto (fire.native.json)",
+    "target.group.other": "Otros",
+    "target.none": "Sin destinos (no se encontró forge)",
+    "target.chosen": "Destino de la compilación: {name}",
+    "quick": "Compilación rápida para pruebas (la liebre): sin optimizar (-O0), en unidades en paralelo; no es una versión Release"
   },
   "selector": {
     "vm": "VM",

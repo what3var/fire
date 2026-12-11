@@ -1,0 +1,53 @@
+// The targets of forge for the target box of spark (47_targets.fire): forge is asked (`forge native <file> -t ...` says which targets it knows), the
+// fire.native.json of a project adds its own, the groups are spark's. Against the real forge that `forge test` names (FIRE_FORGE).
+#import "testing"
+#import "filesystem"
+
+class TargetsTests {
+    static bool Has(List<Spark.Services.TargetInfo> list, string name, string group) {
+        foreach (t in list) { if (t.Name == name && t.Group == group) { return true } }
+        return false
+    }
+
+    [Test "targets: the groups of the built-in targets by name; a name spark does not know is 'other'"]
+    undefined Groups() {
+        Testing.Assert.AreEqual("desktop", Spark.Services.Targets.GroupOf("linux"))
+        Testing.Assert.AreEqual("desktop", Spark.Services.Targets.GroupOf("Windows"))
+        Testing.Assert.AreEqual("browser", Spark.Services.Targets.GroupOf("wasm"))
+        Testing.Assert.AreEqual("embedded", Spark.Services.Targets.GroupOf("esp32"))
+        Testing.Assert.AreEqual("embedded", Spark.Services.Targets.GroupOf("freertos"))
+        Testing.Assert.AreEqual("retro", Spark.Services.Targets.GroupOf("dos16"))
+        Testing.Assert.AreEqual("retro", Spark.Services.Targets.GroupOf("bios16-dos"))
+        Testing.Assert.AreEqual("other", Spark.Services.Targets.GroupOf("something-new"))
+        Testing.Assert.AreEqual("desktop,browser,embedded,retro,project,other", ",".Join(Spark.Services.Targets.Groups()))
+    }
+
+    [Test "targets: the list is forge's own - the built-in targets, and those of the fire.native.json of the project as 'project'"]
+    undefined ListOfForge() {
+        var dir = FakeServe.Folder()
+        var sub = IO.Path.Combine(dir, "proj", "src")
+        IO.Directory.CreateDirectory(sub)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "proj", "fire.native.json"), "{ \"targets\": { \"my-board\": { \"extends\": \"freertos\" } } }\n")
+        var service = new Spark.Services.Targets()
+        var plain = service.List(undefined)
+        Testing.Assert.AreEqual("", service.LastError)
+        Testing.Assert.IsTrue(TargetsTests.Has(plain, "linux", "desktop"))
+        Testing.Assert.IsTrue(TargetsTests.Has(plain, "windows", "desktop"))
+        Testing.Assert.IsTrue(TargetsTests.Has(plain, "macos", "desktop"))
+        Testing.Assert.IsTrue(TargetsTests.Has(plain, "wasm", "browser"))
+        Testing.Assert.IsTrue(TargetsTests.Has(plain, "esp32", "embedded"))
+        Testing.Assert.IsTrue(TargetsTests.Has(plain, "freertos", "embedded"))
+        Testing.Assert.IsFalse(TargetsTests.Has(plain, "my-board", "project"))
+        // the fire.native.json is found from a folder below it
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "proj", "fire.native.json"), Spark.Services.Targets.ConfigFor(sub))
+        var own = service.List(sub)
+        Testing.Assert.IsTrue(TargetsTests.Has(own, "my-board", "project"))
+        Testing.Assert.IsTrue(TargetsTests.Has(own, "linux", "desktop"))
+        Testing.Assert.AreEqual(plain.Count + 1, own.Count)
+        // forge that is not there: nothing, with the reason
+        var none = new Spark.Services.Targets()
+        none.ForgePath = IO.Path.Combine(dir, "no-forge")
+        Testing.Assert.AreEqual(0, none.List(undefined).Count)
+        Testing.Assert.IsTrue(none.LastError != "")
+    }
+}
