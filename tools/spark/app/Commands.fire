@@ -128,6 +128,8 @@ namespace SparkApp {
         public override undefined GoToDefinition(any sender) { this.EditCommand("goToDefinition") }
         public override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
         public override undefined RenameSymbol(any sender) { this.EditCommand("renameSymbol") }
+        // Edit > Refactor: the file of the active document
+        public override undefined SplitIntoClasses(any sender) { this.splitter.AskActive() }
         public override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
 
         // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient, DebugRun) ----

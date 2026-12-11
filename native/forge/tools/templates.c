@@ -251,8 +251,9 @@ static const char* tmIdentOf(FcCtx* c, const char* name) {
     if (!*s || !isalpha((unsigned char)s[0])) s = fcFmt(c, "L%s", s);
     return s;
 }
-typedef struct TmValues { const char* keys[8]; const char* values[8]; } TmValues;
-static void tmValues(FcCtx* c, TmValues* v, const char* name, const char* project) {
+#define TM_KEYS 10
+typedef struct TmValues { const char* keys[TM_KEYS]; const char* values[TM_KEYS]; const char* ns; } TmValues;
+static void tmValues(FcCtx* c, TmValues* v, const char* name, const char* project, const char* ns) {
     const char* ident = tmIdentOf(c, name);
     char year[16], date[32];
     time_t now = time(NULL);
@@ -270,8 +271,72 @@ static void tmValues(FcCtx* c, TmValues* v, const char* name, const char* projec
     v->keys[5] = "projectident"; v->values[5] = *pr ? tmIdentOf(c, pr) : "";
     v->keys[6] = "year"; v->values[6] = fcStr(c, year);
     v->keys[7] = "date"; v->values[7] = fcStr(c, date);
+    /* the namespace of a file in a project (settings.defaultNamespace, else the name of the project - pjDefaultNamespace); "" outside of a project */
+    v->ns = ns ? ns : "";
+    v->keys[8] = "namespace"; v->values[8] = v->ns;
+    v->keys[9] = "namespaceAttr"; v->values[9] = *v->ns ? fcFmt(c, " namespace=\"%s\"", v->ns) : "";   /* (the attribute of the root element of a markup file) */
 }
-/* `$key$` or `__key__` of the eight keys replaced; anything else stays */
+/* The lines `$namespaceBegin$` ... `$namespaceEnd$` (or `__namespaceBegin__`, `__namespaceEnd__`; each alone on its line) wrap what is between them: in a
+ * project the namespace opens on the line of the first marker (`namespace Name {`), the lines between are indented by four spaces (empty lines stay empty)
+ * and the namespace closes (`}`) on the line of the second; outside of a project (no namespace) the two lines just go. A begin without an end is dropped. */
+static bool tmMarkerLine(const char* line, size_t len, const char* word) {
+    size_t a = 0, b = len, w = strlen(word);
+    while (a < b && (line[a] == ' ' || line[a] == '\t')) a++;
+    while (b > a && (line[b - 1] == '\n' || line[b - 1] == '\r' || line[b - 1] == ' ' || line[b - 1] == '\t')) b--;
+    return (b - a == w + 2 && line[a] == '$' && line[b - 1] == '$' && memcmp(line + a + 1, word, w) == 0)
+        || (b - a == w + 4 && line[a] == '_' && line[a + 1] == '_' && line[b - 1] == '_' && line[b - 2] == '_' && memcmp(line + a + 2, word, w) == 0);
+}
+static const char* tmNamespaceBlocks(FcCtx* c, const TmValues* v, const char* text, size_t n) {
+    FcBuf b = {0};
+    size_t i = 0;
+    bool inside = false;
+    const char* eol = "\n";
+    fcBufStr(&b, "");
+    while (i < n) {
+        size_t e = i;
+        bool nl;
+        while (e < n && text[e] != '\n') e++;
+        nl = e < n;
+        if (nl) e++;
+        if (tmMarkerLine(text + i, e - i, "namespaceBegin") && !inside) {
+            /* only with an end behind it */
+            size_t k = e;
+            bool closed = false;
+            while (k < n && !closed) {
+                size_t m = k;
+                while (m < n && text[m] != '\n') m++;
+                if (m < n) m++;
+                if (tmMarkerLine(text + k, m - k, "namespaceEnd")) closed = true;
+                k = m;
+            }
+            if (closed) {
+                eol = (e - i >= 2 && text[e - 2] == '\r') ? "\r\n" : "\n";
+                inside = true;
+                if (*v->ns) { fcBufStr(&b, "namespace "); fcBufStr(&b, v->ns); fcBufStr(&b, " {"); fcBufStr(&b, eol); }
+                i = e;
+                continue;
+            }
+            i = e;
+            continue;
+        }
+        if (inside && tmMarkerLine(text + i, e - i, "namespaceEnd")) {
+            inside = false;
+            if (*v->ns) { fcBufChar(&b, '}'); fcBufStr(&b, eol); }
+            i = e;
+            continue;
+        }
+        if (inside && *v->ns) {
+            bool blank = true;
+            size_t k;
+            for (k = i; k < e; k++) if (text[k] != '\n' && text[k] != '\r') { blank = false; break; }
+            if (!blank) fcBufStr(&b, "    ");
+        }
+        fcBufPut(&b, text + i, e - i);
+        i = e;
+    }
+    return fcBufDone(c, &b);
+}
+/* `$key$` or `__key__` of the keys replaced; anything else stays */
 static const char* tmExpand(FcCtx* c, const TmValues* v, const char* text, size_t n) {
     FcBuf b = {0};
     size_t i = 0;
@@ -280,7 +345,7 @@ static const char* tmExpand(FcCtx* c, const TmValues* v, const char* text, size_
     while (i < n) {
         bool done = false;
         if (text[i] == '$' || (text[i] == '_' && i + 1 < n && text[i + 1] == '_')) {
-            for (k = 0; k < 8 && !done; k++) {
+            for (k = 0; k < TM_KEYS && !done; k++) {
                 size_t len = strlen(v->keys[k]);
                 if (text[i] == '$' && i + len + 2 <= n && memcmp(text + i + 1, v->keys[k], len) == 0 && text[i + 1 + len] == '$') { fcBufStr(&b, v->values[k]); i += len + 2; done = true; }
                 else if (text[i] == '_' && i + len + 4 <= n && memcmp(text + i + 2, v->keys[k], len) == 0 && text[i + 2 + len] == '_' && text[i + 3 + len] == '_') { fcBufStr(&b, v->values[k]); i += len + 4; done = true; }
@@ -289,6 +354,19 @@ static const char* tmExpand(FcCtx* c, const TmValues* v, const char* text, size_
         if (!done) fcBufChar(&b, text[i++]);
     }
     return fcBufDone(c, &b);
+}
+/* the namespace of new code files of a project (pjDefaultNamespace: settings.defaultNamespace of the project file, else its name); a project file that cannot be read
+ * is not a reason to refuse the file: its name stands in */
+static const char* tmNamespaceOfProjectFile(FcCtx* c, const char* projectFile) {
+    const char* volatile r = NULL;
+    FC_TRY(c) {
+        const PjProject* pr = pjProjectLoad(c, projectFile);
+        r = pjDefaultNamespace(c, pr->settings, pr->name);
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+        r = pjNamespaceOfName(c, pjStem(c, projectFile));
+    } FC_END_TRY;
+    return r;
 }
 /* ProjectTemplates.CheckName (NULL: fine) */
 static const char* tmCheckName(FcCtx* c, const char* name) {
@@ -326,7 +404,8 @@ static FcList* tmInstantiate(FcCtx* c, const TmTemplate* t, const char* target, 
         for (k = 0; k < n && k < 8000; k++) if (bytes[k] == 0) isText = false;
         if (isText && n) {
             bool bom = n >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-            const char* body = tmExpand(c, v, (const char*)bytes + (bom ? 3 : 0), n - (bom ? 3 : 0));
+            const char* wrapped = tmNamespaceBlocks(c, v, (const char*)bytes + (bom ? 3 : 0), n - (bom ? 3 : 0));
+            const char* body = tmExpand(c, v, wrapped, strlen(wrapped));
             FcBuf b = {0};
             fcBufStr(&b, "");
             if (bom) fcBufPut(&b, "\xEF\xBB\xBF", 3);
@@ -416,7 +495,7 @@ static const char* tmCreateProject(FcCtx* c, const TmTemplate* t, const char* pa
     projectPath = nbCombine(c, directory, fcFmt(c, "%s.fireproj", name));
     if (nbFileExists(projectPath)) pjThrow(c, fcFmt(c, "'%s' exists already.", projectPath));
     nbMkdirs(c, directory);
-    tmValues(c, &v, name, name);
+    tmValues(c, &v, name, name, pjNamespaceOfName(c, name));
     files = tmInstantiate(c, t, directory, &v);
     for (i = 0; i < files->count; i++) fcListAdd(c, made, files->items[i]);
     if (!nbFileExists(projectPath)) {
@@ -590,15 +669,17 @@ static int tmNewMain(int argc, char** argv, const char* store) {
         if (solution) result = tmCreateSolution(c, t, folder, name ? name : t->defaultName, made);
         else if (t->project) {
             result = tmCreateProject(c, t, folder, name ? name : t->defaultName, made);
-            { TmValues v; tmValues(c, &v, name ? name : t->defaultName, name ? name : t->defaultName); open = tmFilesToOpen(c, t, fcDirectoryName(c, result), &v, made); }
+            { TmValues v; tmValues(c, &v, name ? name : t->defaultName, name ? name : t->defaultName, pjNamespaceOfName(c, name ? name : t->defaultName)); open = tmFilesToOpen(c, t, fcDirectoryName(c, result), &v, made); }
         } else {
             TmValues v;
             const char* n = name ? name : t->defaultName;
             const char* p = project;
             const char* bad = tmCheckName(c, n);
+            const char* ns = NULL;
             if (bad) pjThrow(c, bad);
-            if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) p = pjStem(c, pf); }
-            tmValues(c, &v, n, p);
+            if (!p) { const char* pf = gxProjectFileOf(c, nbCombine(c, pjFull(c, folder, "."), "x")); if (pf) { p = pjStem(c, pf); ns = tmNamespaceOfProjectFile(c, pf); } }
+            if (!ns && p) ns = pjNamespaceOfName(c, p);   /* (--project NAME: the project is known by its name only) */
+            tmValues(c, &v, n, p, ns);
             nbMkdirs(c, pjFull(c, folder, "."));
             {
                 FcList* files = tmInstantiate(c, t, folder, &v);

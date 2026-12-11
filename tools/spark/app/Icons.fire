@@ -111,6 +111,8 @@ namespace SparkApp {
         public static UI.Geometry Check() { return SparkApp.Icons.Or("Check", UI.Icons.Check()) }
         public static UI.Geometry Add() { return SparkApp.Icons.Or("Add", UI.Icons.Add()) }
         public static UI.Geometry NewFile() { return SparkApp.Icons.Or("NewFile", UI.Icons.File()) }
+        // Refactor > Split into class files
+        public static UI.Geometry Refactor() { return SparkApp.Icons.Or("Type", UI.Icons.File()) }
         public static UI.Geometry NewFolder() { return SparkApp.Icons.Or("NewFolder", UI.Icons.Folder()) }
         public static UI.Geometry Refresh() { return SparkApp.Icons.Material("Refresh", "M 13 9 L 12 12 L 9 14 L 6 14 L 3 12 L 2 9 L 3 6 L 6 4 L 9 4 L 12 5 M 9 1 L 15 3 L 11 7 Z") }
         // the symbols of the menu rows that no tool strip has (MainWindow.fxml: MenuItem Icon) - only the glyph: without the font the row has none

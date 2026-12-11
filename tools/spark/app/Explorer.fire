@@ -101,6 +101,7 @@ namespace SparkApp {
             var check = this.bench.services.check
             if (plan.SolutionPath == undefined && plan.Projects.Count > 0) { check.ProjectFile = plan.Projects[0].Path }
             this.bench.fireLanguage.Recontext()
+            this.AddPendingFiles(plan)
             var problems = plan.AllProblems()
             this.problem = problems.Count > 0 ? problems[0] : ""
             foreach (x in problems) { this.bench.Output(x) }
@@ -108,6 +109,44 @@ namespace SparkApp {
             check.ProjectChanged()
             var name = plan.SolutionName != undefined ? plan.SolutionName : IO.Path.GetFileName(this.workspace)
             this.bench.Status(I18n.Format("spark", "status.planned", "name", name, "projects", plan.Projects.Count))
+        }
+
+        // Files that spark made next to the project's own ones (Refactor): a project with a list of `files` that does not take them by itself gets
+        // them added to that list once the plan says so.
+        List<string> newFiles
+        public undefined NoteNewFiles(List<string> paths) {
+            if (this.newFiles == undefined) { this.newFiles = new List<string>() }
+            foreach (p in paths) { this.newFiles.Add(p) }
+            this.Refresh()
+        }
+
+        // The pending files that no project takes: the nearest project above them that has a `files` list gets their paths.
+        undefined AddPendingFiles(Spark.Services.SolutionPlan plan) {
+            if (this.newFiles == undefined || this.newFiles.Count == 0) { return }
+            var pending = this.newFiles
+            this.newFiles = new List<string>()
+            var changed = false
+            foreach (f in pending) {
+                if (plan.ProjectOf(f) != undefined) { continue }
+                Spark.Services.PlanProject best = undefined
+                foreach (p in plan.Projects) {
+                    if (p.Directory == undefined || p.Directory == "" || !f.StartsWith(p.Directory + "/")) { continue }
+                    if (best == undefined || p.Directory.Length > best.Directory.Length) { best = p }
+                }
+                if (best == undefined || !IO.File.Exists(best.Path)) { continue }
+                try {
+                    var t = SparkApp.Explorer.EditJson(best.Path)
+                    if (t.Member("files") == undefined) { continue }
+                    var relative = IO.Path.GetRelativePath(best.Directory, f).Replace("\\", "/")
+                    if (t.AppendTo("files", Spark.Services.JsonWriter.Quote(relative))) {
+                        SparkApp.Explorer.Save(best.Path, t)
+                        changed = true
+                    }
+                } catch (Exception ex) {
+                    this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", ex.Message))
+                }
+            }
+            if (changed) { this.Refresh() }
         }
 
         public undefined PlanFailed(string why) {

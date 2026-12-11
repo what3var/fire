@@ -117,6 +117,7 @@ Left of the text: the **markers** (`ShowMarkers`), the **line numbers** (`ShowLi
 | `markers` | a `UI.Code.Markers`: the kinds of each line, a flag enum `UI.Code.MarkerKind` - `Breakpoint` (a red dot), `BreakpointDisabled` (a ring), `BreakpointConditional` (with a breakpoint: an "=" in it - a condition or a hit count), `BreakpointLog` (with a breakpoint: a diamond instead of the dot - a tracepoint), `Bookmark`, `AnyBreakpoint` (the kinds of a breakpoint); `Set(line, kind, on)`, `Toggle`, `Has`, `At(line)` (`None` for a line without one, `.HasFlag(kind)`), `LinesWith(kind)`, `Clear(kind)` (without a kind: all) |
 | `ToggleBreakpoint(line)` | what a click on the markers of a line does: a breakpoint of any kind goes, else a plain one comes; `OnMarker(line, kind, on)` hears it |
 | `OnGutterMenu(line, holder)` | a right click in the gutter: the program adds the rows of the menu of the line to `holder` (none: no menu; in the text the edit menu stays) |
+| `OnEditMenu(holder)` | a right click in the text: the program adds its rows to `holder`, after the edit menu (Undo ... Select all) and a separator |
 | `SetDebugLine(line)`, `DebugLine` | the line where the debugger stands (-1: none): an arrow in the gutter and its background; it is scrolled into view |
 
 Markers move with their lines when lines are inserted or deleted above them. A click on the line numbers selects the line.

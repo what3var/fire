@@ -176,6 +176,7 @@ namespace SparkApp {
             else if (id == "showExcluded") { this.explorer.SetShowExcluded(!this.explorer.ShowExcluded) }
             else if (id == "open") { this.explorer.Activated() }
             else if (id == "openWith") { this.bench.AskOpenWith(path) }
+            else if (id == "split") { this.bench.splitter.AskSelected() }
             else if (id == "rename") { this.explorer.Rename() }
             else if (id == "delete") { this.explorer.Delete() }
             else if (id == "copyPath") { this.CopyPath(path) }

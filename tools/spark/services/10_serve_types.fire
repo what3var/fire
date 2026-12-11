@@ -319,6 +319,81 @@ namespace Spark.Services {
         }
     }
 
+    /// <summary>A namespace block around a declaration (`declarations`): the name as written, offsets (UTF-16 units) of its keyword, its `{` and its `}`.</summary>
+    class DeclarationNamespace {
+        public string Name = ""
+        public defined int Start = 0
+        public defined int Open = 0
+        public defined int Close = 0
+        construct() { }
+    }
+
+    /// <summary>A type declaration of a document (`declarations`): Kind (class, actor, record, interface, enum, unit, extension), Name ("" for an
+    /// extension), Start (its first token: attributes, flag, prefixed), CommentStart (the comment lines directly above; Start when there are none), End
+    /// (after the closing brace) and the namespace blocks around it, the outermost first. All offsets are in UTF-16 units of the text.</summary>
+    class DeclarationInfo {
+        public string Kind = ""
+        public string Name = ""
+        public defined int Start = 0
+        public defined int CommentStart = 0
+        public defined int End = 0
+        public List<DeclarationNamespace> Namespaces
+        construct() { this.Namespaces = new List<DeclarationNamespace>(Owns.Values) }
+    }
+
+    /// <summary>A directive line of the head of a file (#import, #include, #using, #define, #undef): from the start of its line to before its line break.</summary>
+    class DirectiveLine {
+        public string Name = ""
+        public defined int Start = 0
+        public defined int End = 0
+        construct() { }
+    }
+
+    /// <summary>The answer of `declarations`: the type declarations in the order of the text, the directive lines outside of every brace, and whether the
+    /// text has #if lines (then a refactoring cannot tell which declarations are in).</summary>
+    class Declarations : ServeAnswer {
+        public List<DeclarationInfo> Items
+        public List<DirectiveLine> Directives
+        public bool Conditional = false
+        construct() {
+            this.Items = new List<DeclarationInfo>(Owns.Values)
+            this.Directives = new List<DirectiveLine>(Owns.Values)
+        }
+        public undefined Read(any r) {
+            this.Conditional = J.Bool(r, "conditional")
+            foreach (o in J.Arr(r, "items")) {
+                var d = new DeclarationInfo()
+                d.Kind = J.Str(o, "kind", "")
+                d.Name = J.Str(o, "name", "")
+                d.Start = J.Int(o, "start")
+                d.CommentStart = J.Int(o, "commentStart")
+                d.End = J.Int(o, "end")
+                foreach (n in J.Arr(o, "namespaces")) {
+                    var ns = new DeclarationNamespace()
+                    ns.Name = J.Str(n, "name", "")
+                    ns.Start = J.Int(n, "start")
+                    ns.Open = J.Int(n, "open")
+                    ns.Close = J.Int(n, "close")
+                    d.Namespaces.Add(ns)
+                }
+                this.Items.Add(d)
+            }
+            foreach (o in J.Arr(r, "directives")) {
+                var l = new DirectiveLine()
+                l.Name = J.Str(o, "name", "")
+                l.Start = J.Int(o, "start")
+                l.End = J.Int(o, "end")
+                this.Directives.Add(l)
+            }
+        }
+    }
+
+    /// <summary>The answer of `namespaceName`: a text made into a namespace name by the rule of the default namespace of a project.</summary>
+    class NamespaceName : ServeAnswer {
+        public string Namespace = ""
+        public undefined Read(any r) { this.Namespace = J.Str(r, "namespace", "") }
+    }
+
     /// <summary>A range of lines (from 1, both included): a fold (Kind "block", "comment", "region") or lines that #if leaves out (Kind "").</summary>
     class LineRange {
         public defined int Start = 0

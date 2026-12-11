@@ -1,0 +1,263 @@
+// The plan of "Split into class files" (66_split.fire) against the real forge serve: what goes where, and that no character of the text is changed.
+#import "testing"
+
+class SplitTests {
+    static Spark.Services.ServeClient serve = undefined
+    static int version = 0
+
+    static Spark.Services.SplitPlan Make(string text, bool enums = false, bool units = false, List<string> existing = undefined, string name = "Shapes.fire") {
+        if (SplitTests.serve == undefined) { SplitTests.serve = ServeTests.Started() }
+        var s = SplitTests.serve
+        var body = Spark.Services.ClassSplitter.Body(text)
+        SplitTests.version = SplitTests.version + 1
+        if (SplitTests.version == 1) { s.Open("/p/a.fire", body) } else { s.Change("/p/a.fire", body) }
+        var scan = Spark.Services.ClassSplitter.Scan(s, "/p/a.fire")
+        Testing.Assert.IsTrue(scan.Ok, scan.ErrorMessage)
+        var ex = existing == undefined ? new List<string>() : existing
+        return Spark.Services.ClassSplitter.Plan(text, scan, new Spark.Services.SplitOptions(enums, units), ex, name)
+    }
+
+    static Spark.Services.SplitPlan MakeNs(string text, string ns) {
+        Make(text)   // (opens the text under the path)
+        var scan = Spark.Services.ClassSplitter.Scan(SplitTests.serve, "/p/a.fire")
+        var o = new Spark.Services.SplitOptions(false, false)
+        o.ReplaceNamespace = true
+        o.Namespace = ns
+        return Spark.Services.ClassSplitter.Plan(text, scan, o, new List<string>(), "Shapes.fire")
+    }
+
+    static Spark.Services.SplitFile File(Spark.Services.SplitPlan p, string name) {
+        foreach (f in p.Files) { if (f.Name == name) { return f } }
+        Testing.Assert.Fail("no file " + name + " in " + SplitTests.Names(p))
+        return undefined
+    }
+
+    static string Names(Spark.Services.SplitPlan p) {
+        var n = new List<string>()
+        foreach (f in p.Files) { n.Add(f.Name) }
+        return ",".Join(n)
+    }
+
+    [Test "two classes: a file each, the head lines in both, the rest is empty"]
+    undefined TwoClasses() {
+        var text = "#import \"ui\"\n\nclass A {\n    int x\n}\n\nclass B {\n    int y\n}\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.IsTrue(p.Ok)
+        Testing.Assert.AreEqual("A.fire,B.fire", SplitTests.Names(p))
+        Testing.Assert.AreEqual("#import \"ui\"\n\nclass A {\n    int x\n}\n", SplitTests.File(p, "A.fire").Text)
+        Testing.Assert.AreEqual("#import \"ui\"\n\nclass B {\n    int y\n}\n", SplitTests.File(p, "B.fire").Text)
+        Testing.Assert.IsTrue(p.RestEmpty)
+        Testing.Assert.AreEqual("", p.Rest)
+        Testing.Assert.AreEqual(2, p.Moved)
+        Testing.Assert.IsFalse(p.HasCollisions)
+    }
+
+    [Test "doc comments and attributes go with their class; a comment after an empty line stays"]
+    undefined Comments() {
+        var text = "// The shapes\n\n/// A circle.\n/// Round.\n[Keep]\nclass Circle {\n}\n\n// about Square\nclass Square { }\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.AreEqual("/// A circle.\n/// Round.\n[Keep]\nclass Circle {\n}\n", SplitTests.File(p, "Circle.fire").Text)
+        Testing.Assert.AreEqual("// about Square\nclass Square { }\n", SplitTests.File(p, "Square.fire").Text)
+        Testing.Assert.IsFalse(p.RestEmpty)
+        Testing.Assert.AreEqual("// The shapes\n\n", p.Rest)
+    }
+
+    [Test "namespace blocks go around the class, as written and indented as it was; two namespaces in a file; nested ones"]
+    undefined Namespaces() {
+        var text = "namespace Geo {\n    class A {\n    }\n\n    class B {\n    }\n}\nnamespace Other.Deep\n{\n    class C { }\n}\nnamespace Geo {\n    namespace In {\n        class D { }\n    }\n}\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.AreEqual("A.fire,B.fire,C.fire,D.fire", SplitTests.Names(p))
+        Testing.Assert.AreEqual("namespace Geo {\n    class A {\n    }\n}\n", SplitTests.File(p, "A.fire").Text)
+        Testing.Assert.AreEqual("namespace Geo {\n    class B {\n    }\n}\n", SplitTests.File(p, "B.fire").Text)
+        Testing.Assert.AreEqual("namespace Other.Deep\n{\n    class C { }\n}\n", SplitTests.File(p, "C.fire").Text)
+        Testing.Assert.AreEqual("namespace Geo {\n    namespace In {\n        class D { }\n    }\n}\n", SplitTests.File(p, "D.fire").Text)
+        Testing.Assert.IsTrue(p.RestEmpty)
+    }
+
+    [Test "braces and comment markers inside strings and comments do not confuse it"]
+    undefined Tricky() {
+        var text = "class A {\n    string s = \"} class Fake { \"\n    // }\n    /* } */\n    char c = '}'\n    public undefined F() { if (true) { print(\"{\") } }\n}\nclass B { }\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.AreEqual("A.fire,B.fire", SplitTests.Names(p))
+        Testing.Assert.AreEqual("class A {\n    string s = \"} class Fake { \"\n    // }\n    /* } */\n    char c = '}'\n    public undefined F() { if (true) { print(\"{\") } }\n}\n", SplitTests.File(p, "A.fire").Text)
+    }
+
+    [Test "generic classes, interfaces, records and actors; a class that extends another or has base classes"]
+    undefined Kinds() {
+        var text = "class Box<T> : Base, IThing {\n}\ninterface IThing { }\nrecord Point { }\nactor Worker { }\nclass Base { }\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.AreEqual("Box.fire,IThing.fire,Point.fire,Worker.fire,Base.fire", SplitTests.Names(p))
+        Testing.Assert.AreEqual("class Box<T> : Base, IThing {\n}\n", SplitTests.File(p, "Box.fire").Text)
+        Testing.Assert.AreEqual("record Point { }\n", SplitTests.File(p, "Point.fire").Text)
+    }
+
+    [Test "enums: a file each, or all in Enums.fire"]
+    undefined Enums() {
+        var text = "enum Color { Red, Green }\nflag enum Mode { A, B }\nclass A { }\n"
+        var each = SplitTests.Make(text)
+        Testing.Assert.AreEqual("Color.fire,Mode.fire,A.fire", SplitTests.Names(each))
+        Testing.Assert.AreEqual("flag enum Mode { A, B }\n", SplitTests.File(each, "Mode.fire").Text)
+        var one = SplitTests.Make(text, true)
+        Testing.Assert.AreEqual("Enums.fire,A.fire", SplitTests.Names(one))
+        Testing.Assert.AreEqual("enum Color { Red, Green }\n\nflag enum Mode { A, B }\n", SplitTests.File(one, "Enums.fire").Text)
+        Testing.Assert.AreEqual("Color,Mode", ",".Join(SplitTests.File(one, "Enums.fire").Declarations))
+    }
+
+    [Test "units: a file each, or all in Units.fire"]
+    undefined Units() {
+        var text = "prefixed unit Volt: V\nunit Inch: in { coerce m => 0.0254 }\nclass A { }\n"
+        var each = SplitTests.Make(text)
+        Testing.Assert.AreEqual("Volt.fire,Inch.fire,A.fire", SplitTests.Names(each))
+        Testing.Assert.AreEqual("prefixed unit Volt: V\n", SplitTests.File(each, "Volt.fire").Text)
+        Testing.Assert.AreEqual("unit Inch: in { coerce m => 0.0254 }\n", SplitTests.File(each, "Inch.fire").Text)
+        var one = SplitTests.Make(text, false, true)
+        Testing.Assert.AreEqual("Volt.fire,Inch.fire,A.fire", SplitTests.Names(SplitTests.Make(text, true, false)))
+        Testing.Assert.AreEqual("Units.fire,A.fire", SplitTests.Names(one))
+        Testing.Assert.AreEqual("prefixed unit Volt: V\n\nunit Inch: in { coerce m => 0.0254 }\n", SplitTests.File(one, "Units.fire").Text)
+    }
+
+    [Test "enums of different namespaces put together keep their own namespace blocks"]
+    undefined EnumsInNamespaces() {
+        var text = "namespace A {\n    enum E1 { X }\n}\nnamespace B {\n    enum E2 { Y }\n}\nclass C { }\n"
+        var p = SplitTests.Make(text, true)
+        Testing.Assert.AreEqual("Enums.fire,C.fire", SplitTests.Names(p))
+        Testing.Assert.AreEqual("namespace A {\n    enum E1 { X }\n}\n\nnamespace B {\n    enum E2 { Y }\n}\n", SplitTests.File(p, "Enums.fire").Text)
+    }
+
+    [Test "free functions and top-level code stay in the original; its head lines too"]
+    undefined Rest() {
+        var text = "#import \"ui\"\n\nclass A { }\nclass B { }\n\nvar a = new A()\nprint(a)\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.AreEqual("#import \"ui\"\n\nvar a = new A()\nprint(a)\n", p.Rest)
+        Testing.Assert.IsFalse(p.RestEmpty)
+    }
+
+    [Test "a namespace that is empty after the move goes; one that still holds something stays"]
+    undefined EmptyNamespace() {
+        var text = "namespace Geo {\n    class A { }\n    var x = 1\n}\nnamespace Gone {\n    class B { }\n}\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.AreEqual("namespace Geo {\n    var x = 1\n}\n", p.Rest)
+    }
+
+    [Test "nothing to do: no declaration, only one, a declaration named like the file, #if lines"]
+    undefined NothingToDo() {
+        var none = SplitTests.Make("print(1)\n")
+        Testing.Assert.IsFalse(none.Ok)
+        Testing.Assert.AreEqual("none", none.Reason)
+        var one = SplitTests.Make("class A { }\nvar a = 1\n")
+        Testing.Assert.IsFalse(one.Ok)
+        Testing.Assert.AreEqual("single", one.Reason)
+        var own = SplitTests.Make("class Shapes { }\n", false, false, undefined, "Shapes.fire")
+        Testing.Assert.IsFalse(own.Ok)
+        Testing.Assert.AreEqual("stay", own.Reason)
+        var cond = SplitTests.Make("class A { }\n#if DEBUG\nclass B { }\n#endif\n")
+        Testing.Assert.IsFalse(cond.Ok)
+        Testing.Assert.AreEqual("conditional", cond.Reason)
+        var ext = SplitTests.Make("class extends Foo { }\n")
+        Testing.Assert.IsFalse(ext.Ok)
+    }
+
+    [Test "the class that is named like the file stays in it"]
+    undefined StaysInOwnFile() {
+        var p = SplitTests.Make("class Shapes { }\nclass Other { }\n", false, false, undefined, "Shapes.fire")
+        Testing.Assert.IsTrue(p.Ok)
+        Testing.Assert.AreEqual("Other.fire", SplitTests.Names(p))
+        Testing.Assert.AreEqual("class Shapes { }\n", p.Rest)
+    }
+
+    [Test "a file that exists is a collision, whatever the case; the plan is made all the same"]
+    undefined Collisions() {
+        var p = SplitTests.Make("class A { }\nclass B { }\n", false, false, new List<string>(["b.fire", "Shapes.fire"]))
+        Testing.Assert.IsTrue(p.Ok)
+        Testing.Assert.IsTrue(p.HasCollisions)
+        Testing.Assert.AreEqual("B.fire", ",".Join(p.Collisions))
+        Testing.Assert.IsTrue(SplitTests.File(p, "B.fire").Exists)
+        Testing.Assert.IsFalse(SplitTests.File(p, "A.fire").Exists)
+    }
+
+    [Test "Windows line breaks stay"]
+    undefined Crlf() {
+        var text = "#import \"ui\"\r\n\r\nclass A {\r\n    int x\r\n}\r\n\r\nclass B { }\r\n"
+        var p = SplitTests.Make(text)
+        Testing.Assert.AreEqual("#import \"ui\"\r\n\r\nclass A {\r\n    int x\r\n}\r\n", SplitTests.File(p, "A.fire").Text)
+        Testing.Assert.AreEqual("#import \"ui\"\r\n\r\nclass B { }\r\n", SplitTests.File(p, "B.fire").Text)
+        var ns = SplitTests.Make("namespace N {\r\n    class A { }\r\n    class B { }\r\n}\r\n")
+        Testing.Assert.AreEqual("namespace N {\r\n    class A { }\r\n}\r\n", SplitTests.File(ns, "A.fire").Text)
+    }
+
+    [Test "a byte order mark stays on every file"]
+    undefined Bom() {
+        var mark = "" + 65279.ToChar()
+        var p = SplitTests.Make(mark + "class A { }\nclass B { }\nvar x = 1\n")
+        Testing.Assert.AreEqual(mark + "class A { }\n", SplitTests.File(p, "A.fire").Text)
+        Testing.Assert.AreEqual(mark + "class B { }\n", SplitTests.File(p, "B.fire").Text)
+        Testing.Assert.AreEqual(mark + "var x = 1\n", p.Rest)
+    }
+
+    [Test "a comment after the closing brace goes with the class; two classes on one line"]
+    undefined SameLine() {
+        var p = SplitTests.Make("class A { } // the first\nclass B { } class C { }\n")
+        Testing.Assert.AreEqual("class A { } // the first\n", SplitTests.File(p, "A.fire").Text)
+        Testing.Assert.AreEqual("class B { }\n", SplitTests.File(p, "B.fire").Text)
+        Testing.Assert.AreEqual("class C { }\n", SplitTests.File(p, "C.fire").Text)
+    }
+
+    [Test "the text of the files and the rest together make up the original (up to the head lines and the added blocks)"]
+    undefined NothingLost() {
+        var text = "#import \"ui\"\n\n// top\n\n/// d\nclass A {\n    string s = \"x\"\n}\n\nenum E { P, Q }\n\nvar z = 3\n"
+        var p = SplitTests.Make(text)
+        var all = p.Rest
+        foreach (f in p.Files) { all = all + f.Text }
+        foreach (part in ["// top", "/// d", "class A {", "    string s = \"x\"", "enum E { P, Q }", "var z = 3"]) {
+            Testing.Assert.IsTrue(all.Contains(part), part)
+        }
+    }
+
+    [Test "another namespace: the new files get one block with it (the text dedented and indented by four spaces); no namespace: no block; the rest keeps what stays"]
+    undefined ReplacedNamespace() {
+        var text = "namespace Old {\n    class A {\n        int x\n    }\n\n    class B {\n    }\n}\nclass C {\n}\n"
+        var p = SplitTests.MakeNs(text, "New.Deep")
+        Testing.Assert.AreEqual("namespace New.Deep {\n    class A {\n        int x\n    }\n}\n", SplitTests.File(p, "A.fire").Text)
+        Testing.Assert.AreEqual("namespace New.Deep {\n    class C {\n    }\n}\n", SplitTests.File(p, "C.fire").Text)
+        var q = SplitTests.MakeNs(text, "")
+        Testing.Assert.AreEqual("class A {\n    int x\n}\n", SplitTests.File(q, "A.fire").Text)
+        Testing.Assert.AreEqual("class C {\n}\n", SplitTests.File(q, "C.fire").Text)
+        Testing.Assert.IsTrue(q.RestEmpty)
+        // not replaced (the default): the blocks as they were
+        var r = SplitTests.Make(text)
+        Testing.Assert.AreEqual("namespace Old {\n    class A {\n        int x\n    }\n}\n", SplitTests.File(r, "A.fire").Text)
+    }
+
+    [Test "a file without namespace gets the block, the head lines stay above it, CRLF stays"]
+    undefined NamespaceAdded() {
+        var text = "#import \"ui\"\r\n\r\n// A.\r\nclass A {\r\n    int x\r\n}\r\n\r\nclass B {\r\n}\r\n"
+        var p = SplitTests.MakeNs(text, "App.Models")
+        Testing.Assert.AreEqual("#import \"ui\"\r\n\r\nnamespace App.Models {\r\n    // A.\r\n    class A {\r\n        int x\r\n    }\r\n}\r\n", SplitTests.File(p, "A.fire").Text)
+    }
+
+    [Test "the namespace of the file: none, one (nested blocks dotted), several; the suggestion from the project and the folders (the rule of forge for names)"]
+    undefined NamespaceOfFile() {
+        SplitTests.Make("class A {\n}\nclass B {\n}\n")
+        Testing.Assert.AreEqual("", Spark.Services.ClassSplitter.ExistingNamespace(Spark.Services.ClassSplitter.Scan(SplitTests.serve, "/p/a.fire")))
+        SplitTests.Make("namespace X {\n    namespace Y {\n        class A {\n        }\n    }\n    namespace Y {\n        class B {\n        }\n    }\n}\n")
+        Testing.Assert.AreEqual("X.Y", Spark.Services.ClassSplitter.ExistingNamespace(Spark.Services.ClassSplitter.Scan(SplitTests.serve, "/p/a.fire")))
+        SplitTests.Make("namespace X { class A { } }\nnamespace Z { class B { } }\n")
+        Testing.Assert.AreEqual("*", Spark.Services.ClassSplitter.ExistingNamespace(Spark.Services.ClassSplitter.Scan(SplitTests.serve, "/p/a.fire")))
+        var s = SplitTests.serve
+        var none = new List<string>()
+        var folders = new List<string>()
+        folders.Add("Models")
+        Testing.Assert.AreEqual("SparkApp", Spark.Services.ClassSplitter.Suggest(s, "SparkApp", none))
+        Testing.Assert.AreEqual("SparkApp.Models", Spark.Services.ClassSplitter.Suggest(s, "SparkApp", folders))
+        folders.Add("Data")
+        Testing.Assert.AreEqual("SparkApp.Models.Data", Spark.Services.ClassSplitter.Suggest(s, "SparkApp", folders))
+        var one = new List<string>()
+        one.Add("Models")
+        var odd = new List<string>()
+        odd.Add("my-models")
+        odd.Add("3d")
+        odd.Add("class")
+        Testing.Assert.AreEqual("App.my_models._3d._class", Spark.Services.ClassSplitter.Suggest(s, "App", odd))
+        Testing.Assert.AreEqual("Models", Spark.Services.ClassSplitter.Suggest(s, "", one))
+    }
+}

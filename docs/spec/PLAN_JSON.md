@@ -42,6 +42,7 @@ Ein **Projekt**:
 | `buildActions` | die Build-Aktionen wie geschrieben (Muster -> `build`/`ignore`/`copy`/`copyAlways`/`win32Resource`) |
 | `folders` | die Ordner: `{"path", "state": included/undecided/excluded, "reason"}` |
 | `ownSettings` | die Einstellungen der Projektdatei (nur die gesetzten) |
+| `defaultNamespace` | der Namespace neuer Code-Dateien des Projekts: `settings.defaultNamespace`, sonst der Projektname als Namespace-Name (`pjDefaultNamespace`, Regel in docs/tools/projects.md); nur die eigene Einstellung des Projekts, nicht die der Solution; null bei einer Standardbibliothek |
 | `generators`, `spark` | die Teile der Projektdatei wie geschrieben (oder null) |
 | `outputFolder`, `program` | wohin `build` schreibt (diese Maschine, release); `program` nur für ein Programm |
 | `plan` | der Plan (unten) |

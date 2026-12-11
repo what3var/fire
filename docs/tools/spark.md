@@ -284,6 +284,30 @@ layer view on the right draws one layer of the grid from above. A program uses t
 above, from the front, from the side and in 3D - or one of them large; corners, edges or faces are chosen (1, 2, 3) and dragged on the grid. *Draw* makes a face of
 points clicked in a 2D view, *Extrude* pulls faces out to a body, *Mirror* copies them to the other side, and parts and animations work as in the block editor.
 
+## Refactor: split into class files
+
+*Edit > Refactor > Split into Class Files...* (also in the right-click menu of a code file in the editor and of a file in the solution explorer) puts every declaration of a code file - `class` (also generic), `interface`, `record`, `actor`,
+`enum` and `flag enum`, `unit` - into a file of its own in the same folder: `Name.fire` (a generic class without its type parameters in the name). Each file gets, character for character, what stood with the declaration -
+the comment lines directly above it (no empty line between), its attributes (`[Keep]`), its `namespace` blocks (as written, also nested or with two different ones in one file) - and the `#import`, `#include`, `#using`, `#define` and `#undef`
+lines of the head of the original. The text is not reformatted; the line breaks (also `\r\n`) and a byte order mark stay. The text of the file is the one in its editor (unsaved changes count). The language itself reads where the
+declarations stand (`forge serve`, the request `declarations`), so braces and comment marks inside strings and comments are no problem.
+
+**The namespace of the new files** is a text field of the dialog. It starts with the namespace the file has (when all its declarations stand in the same, `namespace A { namespace B` is `A.B`) - left like that, every file gets the
+blocks as they were, character for character. A file without a namespace gets the one of the project - `defaultNamespace`, else the project name ([the default namespace](projects.md#the-default-namespace)) - and the folders of the file below the
+project folder joined by dots: `Models/Data` in the project `SparkApp` is `SparkApp.Models.Data`, a file directly in the project folder `SparkApp`; a folder name that is no identifier is made one by the same rule as the project name (`my-models` -> `my_models`,
+`3d` -> `_3d`; forge does it: the request `namespaceName`). A file outside of a project, or one with different namespaces in it, starts with an empty field. Another name than the suggested replaces the blocks of the file in the
+new files by ONE block with it (the text of the declarations is moved left and indented by four spaces for it; this is the only change of the text), an empty field gives files without a namespace; the dialog says that places that
+use the classes may have to be adapted - **nothing is renamed**. A text that is no namespace name stops the split.
+
+The dialog shows the files and the text of the chosen one, and asks:
+
+* **Put all enums of the file together in `Enums.fire`** / **all units in `Units.fire`** - off: a file per enum or unit (the enums of different namespaces keep their own `namespace` blocks in the one file). The last choice is remembered.
+* **When nothing else is left in the original file:** *Leave it empty* (the default) or *Delete it* (an open editor of it closes).
+
+Functions and top-level code stay in the original file, with the head lines it needs (top-level code runs in the order of the files, so the entry point stays where it is); a `namespace` block that is empty afterwards goes. A declaration that
+is named like the file stays in it. **Nothing is ever written over:** when a file of the plan exists already (also with another case), the dialog lists it and *Split* does nothing until the file is renamed or moved or the options
+are changed. Nothing is done for a file without declarations, with only one file to make, with `#if` lines (which declarations are in cannot be told) and for `class extends X { }` (it stays). The new files are taken by the project by themselves; a project with a `files` list gets them added to it.
+
 ## More
 
 - [Projects and solutions](projects.md), [templates](templates.md) (*File > New*), [git](git.md), [notes](notes.md)

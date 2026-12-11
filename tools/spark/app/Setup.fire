@@ -23,6 +23,8 @@ namespace SparkApp {
         public UI.RadioButtons choice
         // the text of the empty choice (project.<EmptyText>: forge's default - "default", or what that default does)
         public string EmptyText = "default"
+        // a text field's hint while it is empty (project.<HintKey>; "": none)
+        public string HintKey = ""
         construct(string key, string page, string kind, string choices = "", string member = undefined, string file = "project") {
             this.Key = key
             this.Page = page
@@ -70,6 +72,10 @@ namespace SparkApp {
             t.Add(new ProjectSetting("author", "general", "text"))
             t.Add(new ProjectSetting("description", "general", "text"))
             t.Add(new ProjectSetting("license", "general", "text"))
+            // the namespace of new code files (docs/tools/projects.md "The default namespace"); empty: the name of the project
+            var space = new ProjectSetting("defaultNamespace", "general", "text")
+            space.HintKey = "namespaceHint"
+            t.Add(space)
             t.Add(new ProjectSetting("mode", "build", "choice", "|debug|release|performance"))
             t.Add(new ProjectSetting("floatWidth", "build", "choice", "|32|64"))
             t.Add(new ProjectSetting("intWidth", "build", "choice", "|16|32|64"))
@@ -163,6 +169,7 @@ namespace SparkApp {
                     view.Add(s.area)
                 } else {
                     s.field = new UI.TextBox(now, 0, 0, -1, 26)
+                    if (s.HintKey != "") { s.field.Hint = I18n.Text("spark", "project." + s.HintKey) }
                     view.Add(s.field)
                 }
             }
