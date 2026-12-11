@@ -1,0 +1,11 @@
+<Window Class="MarkupAlign" Title="Align" Width="200" Height="120">
+  <Canvas Width="200" Height="120">
+    <Canvas Name="newStart" Width="20" Height="10" HorizontalAlign="Start" VerticalAlign="Start"/>
+    <Canvas Name="newCenter" Width="20" Height="10" HorizontalAlign="Center" VerticalAlign="Center"/>
+    <Canvas Name="newEnd" Width="20" Height="10" HorizontalAlign="End" VerticalAlign="End"/>
+    <Canvas Name="newFill" HorizontalAlign="Fill" VerticalAlign="Fill"/>
+    <Canvas Name="oldLeft" Width="20" Height="10" HorizontalAlign="Left" VerticalAlign="Top"/>
+    <Canvas Name="oldRight" Width="20" Height="10" HorizontalAlign="right" VerticalAlign="bottom"/>
+    <Canvas Name="oldStretch" HorizontalAlign="Stretch" VerticalAlign="Stretch"/>
+  </Canvas>
+</Window>

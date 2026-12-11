@@ -626,7 +626,7 @@ namespace Dialogs {
             var magnifier = new Dialogs.Symbol(Dialogs.Look.Icon("Search"), 16)
             magnifier.Width = 32
             magnifier.Height = 32
-            magnifier.HorizontalAlign = UI.HAlign.Right
+            magnifier.HorizontalAlign = UI.HAlign.End
             
             gridTop.AddAt(this.btnBack, 0, 0)
             gridTop.AddAt(this.btnForward, 0, 1)
@@ -701,7 +701,7 @@ namespace Dialogs {
             cancel.Width = 112
             
             var buttonPanel = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
-            buttonPanel.HorizontalAlign = UI.HAlign.Right
+            buttonPanel.HorizontalAlign = UI.HAlign.End
             buttonPanel.Margin = new UI.Thickness(0, 12, 0, 0)
             buttonPanel.Add(accept)
             buttonPanel.Add(cancel)

@@ -110,8 +110,8 @@ class ApiTests {
         text.IsSet = true
         text.OnSet = func (string v) on log => { this.Add("Text=" + v) }
         var align = set.Add("HorizontalAlign", "choice", "", "Layout")
-        align.Choices.Add("Left")
-        align.Choices.Add("Right")
+        align.Choices.Add("Start")
+        align.Choices.Add("End")
         Testing.Assert.AreEqual(2, set.Items.Count)
         Testing.Assert.AreEqual("Layout", set.Find("HorizontalAlign").Category)
         Testing.Assert.IsTrue(set.Find("Nothing") == undefined)

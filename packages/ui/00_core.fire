@@ -10,8 +10,11 @@ namespace UI {
     }
 
     // Layout: how an element sits in the slot its container gives it (docs/ui/README.md). Enums are plain ints.
-    enum HAlign { Stretch = 0, Left = 1, Center = 2, Right = 3 }
-    enum VAlign { Stretch = 0, Top = 1, Center = 2, Bottom = 3 }
+    // Start, Center, End and Fill do not depend on the direction (Start: left / top, End: right / bottom, Fill: the whole space). Auto (the default) is
+    // Fill everywhere, except in the running direction of a StackPanel, where it stays the size the element asks for (only an explicit Fill takes the rest there).
+    // The names Stretch (= Fill), Left / Top (= Start) and Right / Bottom (= End) of earlier versions are the same values.
+    enum HAlign { Fill = 0, Start = 1, Center = 2, End = 3, Auto = 4, Stretch = 0, Left = 1, Right = 3 }
+    enum VAlign { Fill = 0, Start = 1, Center = 2, End = 3, Auto = 4, Stretch = 0, Top = 1, Bottom = 3 }
     // Where a child of a DockPanel sits (the last child fills what is left, unless lastChildFill is off)
     enum Dock { Left = 0, Top = 1, Right = 2, Bottom = 3 }
     /// <summary>The mouse pointers of the system (Element.Cursor; -1 there: the element takes the one of the element around it).</summary>

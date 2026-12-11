@@ -355,7 +355,7 @@ namespace SparkApp {
             this.rows.Margin = new UI.Thickness(0, 6, 0, 0)
             this.Add(this.rows)
             this.details = new UI.Button(I18n.Text("spark", "prepare.showDetails"), 0, 0, -1, 26)
-            this.details.HorizontalAlign = UI.HAlign.Left
+            this.details.HorizontalAlign = UI.HAlign.Start
             this.details.MinWidth = 140
             SparkDialog.SetIcon(this.details, "Down")
             this.details.OnClick = func () on this => { this.ShowLog(!this.logView.Visible) }
@@ -401,7 +401,7 @@ namespace SparkApp {
                 SparkDialog.Paint(mark, -1, -1)
                 mark.IconSize = 18
                 mark.Dock = UI.Dock.Left
-                mark.VerticalAlign = UI.VAlign.Top
+                mark.VerticalAlign = UI.VAlign.Start
                 mark.Margin = new UI.Thickness(0, 0, 8, 0)
                 row.Add(mark)
                 var text = new UI.StackPanel(0, 0, -1, -1, false, 2, 0)

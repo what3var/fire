@@ -53,8 +53,8 @@ namespace UI.Docking {
             if (this.fillContent) {
                 content.Width = -1
                 content.Height = -1
-                content.HorizontalAlign = UI.HAlign.Stretch
-                content.VerticalAlign = UI.VAlign.Stretch
+                content.HorizontalAlign = UI.HAlign.Fill
+                content.VerticalAlign = UI.VAlign.Fill
             }
             this.content = content
             this.Invalidate()
@@ -942,8 +942,8 @@ namespace UI.Docking {
             if (this.fillContent) {
                 element.Width = -1
                 element.Height = -1
-                element.HorizontalAlign = UI.HAlign.Stretch
-                element.VerticalAlign = UI.VAlign.Stretch
+                element.HorizontalAlign = UI.HAlign.Fill
+                element.VerticalAlign = UI.VAlign.Fill
             }
             this.content = element
             this.Changed()

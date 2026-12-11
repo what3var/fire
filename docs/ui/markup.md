@@ -127,8 +127,8 @@ The field is called `UIRoot`, not `UI`: `UI` is the namespace of the library, an
 
 ## Elements and properties
 
-Every element has the properties it shares with all others - `Left Top Width Height Visible Enabled`, `Margin` (`4`, `4,2` = horizontal, vertical, or `1,2,3,4` = left, top, right, bottom), `HorizontalAlign` (`Stretch Left Center Right`),
-`VerticalAlign` (`Stretch Top Center Bottom`), `MinWidth MinHeight MaxWidth MaxHeight`, `Background` `Foreground` (colours), `Pen` (a pen: `#RRGGBB` or `#RRGGBB,3` with the width), `Font` (a font name for `Fonts.Get`, [Fonts: bitmap and TrueType text](../graphics/fonts.md); empty = that of the surrounding element) and `FontSize` (pixels), `ToolTip` (the text that appears when the pointer rests on the element), `Style`, `Template` (keys of
+Every element has the properties it shares with all others - `Left Top Width Height Visible Enabled`, `Margin` (`4`, `4,2` = horizontal, vertical, or `1,2,3,4` = left, top, right, bottom), `HorizontalAlign` and
+`VerticalAlign` (`Fill Start Center End`; the earlier `Stretch Left Right Top Bottom` still work, see [containers](containers.md#alignment)), `MinWidth MinHeight MaxWidth MaxHeight`, `Background` `Foreground` (colours), `Pen` (a pen: `#RRGGBB` or `#RRGGBB,3` with the width), `Font` (a font name for `Fonts.Get`, [Fonts: bitmap and TrueType text](../graphics/fonts.md); empty = that of the surrounding element) and `FontSize` (pixels), `ToolTip` (the text that appears when the pointer rests on the element), `Style`, `Template` (keys of
 resources, see below) - plus `Name`, and its own properties. The attached properties of the containers are written as in XAML: `Grid.Row`, `Grid.Column`, `Grid.RowSpan`, `Grid.ColumnSpan`, `DockPanel.Dock` (`Left Top Right Bottom`).
 The attribute names are written in PascalCase (case does not matter when they are read). Each sets the field of the element with exactly the same name
 (`Text` sets `button.Text`, `IsChecked` sets `IsChecked`, `OnClick` sets `OnClick`, `Left`/`Top` set `Left`/`Top`), so code and markup use the same names -

@@ -70,8 +70,19 @@ static const char* fmAddCallIn(const FmElementDef* d, const char* parentTag) {
 
 /* ---- MarkupSchema ---- */
 
-static const char* const fmChoicesHAlign[] = { "Stretch", "Left", "Center", "Right", NULL };
-static const char* const fmChoicesVAlign[] = { "Stretch", "Top", "Center", "Bottom", NULL };
+static const char* const fmChoicesHAlign[] = { "Fill", "Start", "Center", "End", NULL };
+static const char* const fmChoicesVAlign[] = { "Fill", "Start", "Center", "End", NULL };
+/* the names of earlier versions (pairs: old, new): still read, no longer offered (fmEnumChoice) */
+static const char* const fmEnumAliases[] = { "UI.HAlign", "Stretch", "Fill", "UI.HAlign", "Left", "Start", "UI.HAlign", "Right", "End",
+    "UI.VAlign", "Stretch", "Fill", "UI.VAlign", "Top", "Start", "UI.VAlign", "Bottom", "End", NULL };
+/* The member of the enum named by the text of the markup (OrdinalIgnoreCase): one of the choices or an alias of one; NULL if there is none. */
+static const char* fmEnumChoice(const FmPropDef* property, const char* text) {
+    int i;
+    for (i = 0; property->choices && property->choices[i]; i++) if (fmIEq(property->choices[i], text)) return property->choices[i];
+    for (i = 0; property->enumType && fmEnumAliases[i]; i += 3)
+        if (strcmp(fmEnumAliases[i], property->enumType) == 0 && fmIEq(fmEnumAliases[i + 1], text)) return fmEnumAliases[i + 2];
+    return NULL;
+}
 static const char* const fmChoicesDock[] = { "Left", "Top", "Right", "Bottom", NULL };
 static const char* const fmChoicesScroll[] = { "Disabled", "Auto", "Visible", NULL };
 static const char* const fmChoicesStretch[] = { "None", "Fill", "Uniform", "UniformToFill", NULL };

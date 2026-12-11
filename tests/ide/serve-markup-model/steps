@@ -14,7 +14,7 @@ contains "{\"name\":\"Visible\",\"kind\":\"bool\",\"detail\":\"bool\",\"category
 contains "{\"name\":\"Background\",\"kind\":\"color\""
 contains "{\"name\":\"Grid.Row\",\"kind\":\"integer\",\"detail\":\"int\",\"category\":\"layout\"}"
 contains "{\"name\":\"Orientation\",\"kind\":\"choice\",\"choices\":[\"Horizontal\",\"Vertical\"]"
-contains "{\"name\":\"HorizontalAlign\",\"kind\":\"choice\",\"choices\":[\"Stretch\",\"Left\",\"Center\",\"Right\"]"
+contains "{\"name\":\"HorizontalAlign\",\"kind\":\"choice\",\"choices\":[\"Fill\",\"Start\",\"Center\",\"End\"]"
 contains "{\"id\":4,\"result\":{\"known\":false,\"attributes\":[]}}"
 contains "{\"id\":5,\"result\":{\"replaceStart\":12,\"items\":[{\"text\":\"Button\",\"kind\":\"element\""
 contains "{\"tag\":\"Label\",\"line\":3,\"start\":41,\"startTagEnd\":58,\"end\":58,\"insertAt\":58,\"selfClosing\":false,\"parent\":0,\"attributes\":[{\"name\":\"Text\",\"value\":\"half\",\"nameStart\":48,\"valueStart\":53,\"valueEnd\":58}]}],\"problems\":[{\"line\":3,"

@@ -45,10 +45,11 @@ window.Run()
 
 ## Filling the window
 
-The root places what it gets like a `Canvas`: an element at the top of a window gets the size it asks for, not the size of the window - `Stretch`
-does not apply there. Give the top container the size of the window (`<DockPanel Width="520" Height="320">`, as above) or place it with `Left`/`Top`.
-It does not grow when the user makes the window larger; `ui.onResize = func (int w, int h) => { panel.Width = w; panel.Height = h }` does that. (Only
-the `DockManager` of [docking](docking.md) fills the window by itself. Filling the window by default is planned, see the [roadmap](../ROADMAP.md).)
+The root places what it gets like a `Canvas`: an element at the top of a window gets the size it asks for, not the size of the window - the default
+`Fill` does not apply there. Say `HorizontalAlign="Fill" VerticalAlign="Fill"` (from `Left`/`Top`, which are 0 for the top element) and it takes the
+size of the window, or give the top container the size of the window (`<DockPanel Width="520" Height="320">`, as above). The size is set when the window
+is laid out; `ui.onResize = func (int w, int h) => { panel.Width = w; panel.Height = h }` is still the way for a fixed size that follows the window. (The
+`DockManager` of [docking](docking.md) fills the window by itself. Filling the window by default is planned, see the [roadmap](../ROADMAP.md).)
 
 ## What every element has
 
@@ -57,8 +58,8 @@ the `DockManager` of [docking](docking.md) fills the window by itself. Filling t
 | `Width`, `Height` | the size the element asks for; `-1` (the default for most): from its content or from the space it gets |
 | `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight` | limits (`-1` for the maximum: none) |
 | `Margin` | space around the element: `4` (all sides), `8,4` (horizontal, vertical), `1,2,3,4` (left, top, right, bottom); in code `new UI.Thickness(...)` with the same forms |
-| `HorizontalAlign` | `Stretch` (default), `Left`, `Center`, `Right` - where the element sits in the width its container gives it |
-| `VerticalAlign` | `Stretch` (default), `Top`, `Center`, `Bottom` |
+| `HorizontalAlign` | `Fill` (default), `Start`, `Center`, `End` - where the element sits in the width its container gives it, see [Alignment](#alignment) |
+| `VerticalAlign` | `Fill` (default), `Start`, `Center`, `End` - the same for the height |
 | `Left`, `Top` | the position - only in a `Panel` and a `Canvas` |
 | `Visible` | an invisible element takes no space in a stack, dock or wrap panel and gets no input |
 | `ClipToBounds` | `true` (default): what the element draws stays inside its rectangle and that of its parent - a label too long for its `Width` is cut at the edge; `false` lets it reach out (popups and their shadows are drawn by the root and are never cut by the element that opened them) |
@@ -66,9 +67,41 @@ the `DockManager` of [docking](docking.md) fills the window by itself. Filling t
 
 After the layout, `actualWidth` and `actualHeight` hold the size the element got.
 
-**One difference to WPF:** an element with `Stretch` and a fixed `Width` (or `Height`) sits at the left (top) instead of in the middle. Many
-controls have a fixed default width (a `Button` 90, a `TextBox` 160, a `ListBox` 160 x 120); set `Width="-1"` to let them stretch, as the text boxes
+**One difference to WPF:** an element with `Fill` and a fixed `Width` (or `Height`) sits at the start (left, top) instead of in the middle. Many
+controls have a fixed default width (a `Button` 90, a `TextBox` 160, a `ListBox` 160 x 120); set `Width="-1"` to let them fill, as the text boxes
 in the grid above do.
+
+## Alignment
+
+`HorizontalAlign` and `VerticalAlign` take the same four values, whatever the direction:
+
+| Value | Meaning |
+| --- | --- |
+| `Start` | at the start of the space the container gives (left, top), as big as the element asks for |
+| `Center` | in the middle of it |
+| `End` | at the end (right, bottom) |
+| `Fill` | the element takes all of it (within `MinWidth`...`MaxHeight`); with a fixed `Width` (`Height`) it keeps that size and sits at the start |
+
+The names of earlier versions are the same values and still work in markup (in any case) and in code: `Stretch` = `Fill`, `Left` and `Top` = `Start`,
+`Right` and `Bottom` = `End` (`UI.HAlign.Left == UI.HAlign.Start`). New code and the documentation use the new names.
+
+A property that was never set (in code `UI.HAlign.Auto`, which is why `element.HorizontalAlign == UI.HAlign.Fill` is `false` for an untouched element;
+`element.FillsWidth()` / `FillsHeight()` ask for "Fill or never set") behaves like `Fill` - with one exception, the running direction of a
+`StackPanel`: there an element stays the size it asks for, unless you say `Fill` yourself. That way all layouts written before `Fill` took the rest keep
+their look.
+
+How the containers use the values:
+
+| Container | What `HorizontalAlign` / `VerticalAlign` do |
+| --- | --- |
+| `StackPanel`, `Stack` | across the running direction: `Start`, `Center`, `End`, `Fill` in the whole width (height) of the stack. In the running direction see [StackPanel](#stackpanel) |
+| `DockPanel` | across the side of a docked child: the space that is left (a `Top` child has the whole width, a `Left` child the height that is left). In the dock direction the child gets its size, whatever the value; the last child gets all that is left and positions itself in it |
+| `Grid` | in the cell (or in the cells it spans) |
+| `WrapPanel` | across the row (column): the thickness of the row is that of its biggest child; in the running direction every child gets its size (`ItemWidth`/`ItemHeight`) |
+| `Panel`, `Canvas` | `Start` (and the default) puts the child at `Left`/`Top` with the size it asks for. `Fill` stretches it from `Left`/`Top` to the edge of the panel, `Center` and `End` place it in the whole panel (`Left`/`Top` do not apply on that axis) |
+| `Border`, `ScrollViewer`, `SplitPanel`, tab pages, `DockManager`... | in the space the container gives the one child (the pane, the page, the viewport; in the `ScrollViewer` the content is at least as big as the viewport) |
+
+The top element of a window is a child of the root's `Panel`: it follows the `Panel` row (`Fill` fills the window, `Center` centers it).
 
 ## Panel and Canvas
 
@@ -88,7 +121,18 @@ is why `ui.Add(new UI.Button("OK", 20, 40))` places the button at (20, 40).
 ## StackPanel
 
 Lines its children up below each other, or side by side with `Orientation="Horizontal"` (`Horizontal = true` in code). Each child gets the size it
-wants in the running direction and the whole space across it.
+wants in the running direction and the whole space across it, where `HorizontalAlign`/`VerticalAlign` place it (`Start`, `Center`, `End`, `Fill`).
+
+In the running direction (the width of a horizontal stack, the height of a vertical one) the alignment of the children decides what happens with the
+space the children do not need:
+
+- **`Fill`** (set explicitly; a child with a fixed `Width`/`Height` does not count): the child takes a share of the free space. Several children with `Fill`
+  share it equally, **added** to the size each one asks for (so a stack that is as big as its children changes nothing, and a `MinWidth` is kept); a
+  child with a `MaxWidth` takes at most that, the others share what it leaves. An element between a fixed-size label and a button, e.g. a text box with
+  `HorizontalAlign="Fill"`, takes exactly the rest.
+- **`Start`, `Center`, `End`** (and the default): used only for what is left when no child (or no child that could grow) has taken it. The children stay
+  in their order; the free space lies before the first child with `Center` (half of it) and before the first child with `End` (all that is left of it), so
+  a toolbar of `Start` buttons, a `Center` title and an `End` close button can be told apart. The default (`Auto`) is the same as `Start` here.
 
 | Property | Meaning |
 | --- | --- |
@@ -97,6 +141,14 @@ wants in the running direction and the whole space across it.
 | `Padding` | inner margin on all sides |
 
 `Stack` is a `StackPanel` with the defaults of earlier versions: a background, spacing and padding 4 (in markup also 100 x 100 if no size is given).
+
+```xml
+<StackPanel Orientation="Horizontal" Width="320" Height="30" Spacing="4">
+  <Label Text="Name:" VerticalAlign="Center"/>
+  <TextBox HorizontalAlign="Fill" Width="-1"/>   <!-- takes what the label and the button leave -->
+  <Button Text="OK"/>
+</StackPanel>
+```
 
 ## DockPanel
 

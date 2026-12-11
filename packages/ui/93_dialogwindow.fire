@@ -320,7 +320,7 @@ namespace UI {
             var glyph = UI.MessageBox.GlyphOf(kind)
             var lines = text.Replace("\r", "").Split("\n")
             var row = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
-            row.HorizontalAlign = UI.HAlign.Right
+            row.HorizontalAlign = UI.HAlign.End
             row.Margin = new UI.Thickness(24, 16, 24, 20)
             dialog.cancelAnswer = UI.Messages.CancelOf(buttons)
             if (buttons == UI.MessageButtons.OK) {
@@ -349,7 +349,7 @@ namespace UI {
                 symbol.Width = 32
                 symbol.Height = 32
                 symbol.Margin = new UI.Thickness(24, 22, 0, 0)
-                symbol.VerticalAlign = UI.VAlign.Top
+                symbol.VerticalAlign = UI.VAlign.Start
                 layer.AddDocked(symbol, UI.Dock.Left)
             }
             var message = new UI.StackPanel(0, 0, -1, -1, false, 4, 24)

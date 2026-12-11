@@ -244,7 +244,7 @@ namespace UI {
             // (centred while it fits; wider: from a small margin at the left, cut at the right)
             var tx = ax + (this.actualWidth - content) / 2
             if (content > this.actualWidth) { tx = ax + 6 }
-            if (this.ContentAlign == UI.HAlign.Left) { tx = ax + 12 }
+            if (this.ContentAlign == UI.HAlign.Start) { tx = ax + 12 }
             if (this.HasSymbol()) {
                 this.DrawSymbol(root, tx, ay + (this.actualHeight - this.IconSize) / 2, color)
                 tx = tx + this.IconSize + 6

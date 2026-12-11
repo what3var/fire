@@ -60,7 +60,7 @@ namespace SparkApp {
             this.inner.Margin = new UI.Thickness(16, 14, 16, 16)
             this.buttons = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
             this.buttons.Dock = UI.Dock.Bottom
-            this.buttons.HorizontalAlign = UI.HAlign.Right
+            this.buttons.HorizontalAlign = UI.HAlign.End
             this.buttons.Margin = new UI.Thickness(0, 12, 0, 0)
             this.inner.Add(this.buttons)
             this.content = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
@@ -1160,7 +1160,7 @@ namespace SparkApp {
                 p.Add(this.gitState)
                 if (this.plan.CanRun) {
                     this.install = SparkDialog.Tile(I18n.Text("spark", "first.install"), "Git", 260, 52, -1, -1)
-                    this.install.HorizontalAlign = UI.HAlign.Left
+                    this.install.HorizontalAlign = UI.HAlign.Start
                     this.install.OnClick = func () on this => { this.Install() }
                     p.Add(this.install)
                 }
@@ -1551,8 +1551,8 @@ namespace SparkApp {
             SparkDialog.SetIcon(b, icon)
             b.IconSize = 22
             b.FontSize = 15
-            b.ContentAlign = UI.HAlign.Left
-            b.HorizontalAlign = UI.HAlign.Stretch
+            b.ContentAlign = UI.HAlign.Start
+            b.HorizontalAlign = UI.HAlign.Fill
             this.rows.Add(b)
             this.AddElement(b)
         }
