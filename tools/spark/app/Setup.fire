@@ -131,7 +131,7 @@ namespace SparkApp {
             return t
         }
 
-        construct(Workbench bench, string project, string path, string solution = undefined) : base(bench, I18n.Format("spark", "project.title", "project", project), 760, 520) {
+        construct(Workbench bench, string project, string path, string solution = undefined, string startPage = "") : base(bench, I18n.Format("spark", "project.title", "project", project), 760, 520) {
             this.path = path
             this.solutionPath = solution != undefined && solution != "" && IO.File.Exists(solution) ? solution : undefined
             this.nativePath = ProjectSettingsDialog.NativeConfigFor(path)
@@ -177,6 +177,12 @@ namespace SparkApp {
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
             this.pageList.SelectedIndex = 0
             this.ShowPage(0)
+            // the page that was asked for (Build Options... of the explorer: "build")
+            var wanted = this.pageNames.IndexOf(startPage)
+            if (startPage != "" && wanted >= 0) {
+                this.pageList.SelectedIndex = wanted
+                this.ShowPage(wanted)
+            }
         }
 
         // The build actions of a project file as forge reads them, each with the name spark shows ("win32Resource (Win32-Resource)").

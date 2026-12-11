@@ -74,11 +74,12 @@ namespace SparkApp {
 
         string ModeName { get { return this.mode == 1 ? "RELEASE" : (this.mode == 2 ? "PERFORMANCE" : "DEBUG") } }
 
-        bool IsBusy { get { return this.bench.services.run.IsBusy || this.program != undefined || this.bench.services.build.IsRunning || this.bench.debugger.IsDebugging } }
+        public bool IsBusy { get { return this.bench.services.run.IsBusy || this.program != undefined || this.bench.services.build.IsRunning || this.bench.debugger.IsDebugging } }
 
         // What Start and Build work on: the open solution or project, else the active document (one without a file is written to the temporary
         // folder). undefined: nothing to run. Its unsaved text goes to forge as an overlay (Overlays), it is not saved.
         string Target() {
+            if (this.forcedTarget != undefined) { return this.forcedTarget }
             if (this.bench.explorer.IsOpen) { return this.bench.explorer.workspace }
             var d = this.bench.active
             if (d == undefined) { return undefined }
@@ -89,6 +90,41 @@ namespace SparkApp {
             var path = IO.Path.Combine(dir, d.doc.Title)
             IO.File.WriteAllText(path, d.doc.Text())
             return path
+        }
+
+        // The project file a command of the explorer's context menu works on, while that command starts (undefined: the open workspace is the target).
+        string forcedTarget = undefined
+
+        // Build, Rebuild, Run and Debug of one project (its context menu in the explorer): the project file is the target of the command.
+        public undefined BuildProject(string project) {
+            this.forcedTarget = project
+            this.BuildCommand("build", false, "native")
+            this.forcedTarget = undefined
+        }
+
+        public undefined RunProject(string project, bool debug) {
+            this.forcedTarget = project
+            this.Start(debug)
+            this.forcedTarget = undefined
+        }
+
+        // Clean and build again: of one project (its name and its file), or of the whole solution.
+        public undefined RebuildProject(string name, string project) {
+            if (this.IsBusy) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.Clean(false, name)
+            this.BuildProject(project)
+        }
+
+        public undefined RebuildSolution() {
+            if (this.IsBusy) {
+                this.bench.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.Clean(true)
+            this.BuildSolution()
         }
 
         // Before a run, a build or the tests: with the setting spark.saveBeforeBuild the documents with changes are saved; otherwise forge gets their
@@ -512,7 +548,7 @@ namespace SparkApp {
         }
 
         // Clean: the build folders (bin/, obj/) of the project of the open solution or project - of every project with `solution` -, never a source.
-        public undefined Clean(bool solution) {
+        public undefined Clean(bool solution, string project = undefined) {
             if (this.IsBusy) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
@@ -524,7 +560,7 @@ namespace SparkApp {
             }
             this.ClearLog()
             this.Log(I18n.Text("spark", "build.cleanStarted"))
-            var only = this.ContextProject(plan)
+            var only = project != undefined ? project : this.ContextProject(plan)
             defined int removed = 0
             defined int kept = 0
             foreach (p in plan.Projects) {

@@ -246,9 +246,9 @@ namespace Spark.Services {
                 var t = new JsonText(IO.File.ReadAllText(projectFile))
                 lists.Included = ProjectFolderLists.Strings(t.Member("includedDirectories"))
                 lists.Excluded = ProjectFolderLists.Strings(t.Member("excludedDirectories"))
-                var sync = t.Member("syncGitignore")
-                if (sync != undefined) {
-                    any v = Json.Parse(sync)
+                var syncText = t.Member("syncGitignore")
+                if (syncText != undefined) {
+                    any v = Json.Parse(syncText)
                     if (v is of bool && v == false) { lists.SyncGitignore = false }
                 }
             } catch (Exception e) { }
@@ -534,6 +534,7 @@ namespace Spark.Services {
             else if (c.Kind == "folder") { ExplorerMenus.Folder(c, list) }
             else if (c.Kind == "file") { ExplorerMenus.File(c, list) }
             else if (c.Kind == "reference") { ExplorerMenus.Reference(c, list) }
+            else if (c.Kind == "references") { ExplorerMenus.References(c, list) }
             return list
         }
 
@@ -595,9 +596,9 @@ namespace Spark.Services {
             ExplorerMenus.Builds(c, list, "")
             list.Add(ExplorerMenus.Item("buildOptions", "Tune"))
             list.Add(MenuEntry.Line())
-            list.Add(ExplorerMenus.Item("run", "Play", "F5", c.CanRun && !c.IsLibrary))
-            list.Add(ExplorerMenus.Item("runWithout", "Play", "Ctrl+F5", c.CanRun && !c.IsLibrary))
-            list.Add(ExplorerMenus.Item("debug", "Debug", "", c.CanRun && !c.IsLibrary))
+            // (F5: under the debugger when the mode is Debug - the same as Run > Start)
+            list.Add(ExplorerMenus.Item("start", "Play", "F5", c.CanRun && !c.IsLibrary))
+            list.Add(ExplorerMenus.Item("startWithout", "Play", "Ctrl+F5", c.CanRun && !c.IsLibrary))
             list.Add(MenuEntry.Line())
             var startup = ExplorerMenus.Item("setStartup", "Startup", "", c.HasSolution && !c.IsStartup && !c.IsLibrary)
             startup.Checkable = true
@@ -656,6 +657,12 @@ namespace Spark.Services {
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))
             list.Add(ExplorerMenus.Item("openContaining", "Open"))
+            list.Add(MenuEntry.Line())
+            list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+        }
+
+        static undefined References(ExplorerContext c, List<MenuEntry> list) {
+            list.Add(ExplorerMenus.Item("addReference", "References"))
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("refresh", "Refresh"))
         }
@@ -727,7 +734,7 @@ namespace Spark.Services {
             List subs = undefined
             try { subs = IO.Directory.GetDirectories(dir) } catch (Exception e) { return false }
             foreach (s in subs) {
-                var sub = s.Replace("\\", "/")
+                string sub = s.Replace("\\", "/")
                 while (sub.Length > 1 && sub.EndsWith("/")) { sub = sub.Substring(0, sub.Length - 1) }
                 if (!known.ContainsKey(sub) || (projects.ContainsKey(sub))) {
                     clean = false

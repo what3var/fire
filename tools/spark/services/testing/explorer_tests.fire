@@ -232,12 +232,12 @@ class ExplorerTests {
         Testing.Assert.IsTrue(ExplorerTests.Menu(s).StartsWith("buildSolution! rebuildSolution! cleanSolution! -"))
         // a project: Build, Rebuild, Clean, Build Options, Run..., Set as Startup Project, Add (then Add folder, outside of it), Add Reference
         var p = ExplorerTests.Context("project")
-        Testing.Assert.AreEqual("build rebuild clean buildOptions - run runWithout debug - setStartup - " + add + " addFolder addReference - removeFromSolution - openFolder properties - showExcluded refresh", ExplorerTests.Menu(p))
+        Testing.Assert.AreEqual("build rebuild clean buildOptions - start startWithout - setStartup - " + add + " addFolder addReference - removeFromSolution - openFolder properties - showExcluded refresh", ExplorerTests.Menu(p))
         p.IsStartup = true
         Testing.Assert.IsTrue(ExplorerTests.Menu(p).Contains("setStartup!*"))
         var lib = ExplorerTests.Context("project")
         lib.IsLibrary = true
-        Testing.Assert.IsTrue(ExplorerTests.Menu(lib).Contains("run! runWithout! debug!"))
+        Testing.Assert.IsTrue(ExplorerTests.Menu(lib).Contains("start! startWithout!"))
         var single = ExplorerTests.Context("project")
         single.HasSolution = false
         Testing.Assert.IsTrue(ExplorerTests.Menu(single).Contains("setStartup! "))

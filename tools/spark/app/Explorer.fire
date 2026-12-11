@@ -22,11 +22,17 @@ namespace SparkApp {
         // the last message of the plan ("" when it worked)
         public string problem = ""
         public defined int plans = 0
+        // what the tree shows (Spark.Services.ExplorerModel: symbols, pale folders, ...), as the last plan made it
+        public List<Spark.Services.ExplorerRow> model
+        // the context menu and what its entries do (ExplorerMenu.fire)
+        public ExplorerMenu menu
 
         construct(Workbench bench) {
             this.bench = bench
             this.keys = new List<string>()
             this.expanded = new List<string>()
+            this.model = new List<Spark.Services.ExplorerRow>(Owns.Values)
+            this.menu = new ExplorerMenu(bench, this)
         }
 
         public bool IsOpen { get { return this.workspace != undefined } }
@@ -120,6 +126,8 @@ namespace SparkApp {
         }
 
         // The startup project of the plan (undefined: none).
+        public Spark.Services.PlanProject StartupProject { get { return this.Startup } }
+
         Spark.Services.PlanProject Startup {
             get {
                 var plan = this.Plan
@@ -156,51 +164,57 @@ namespace SparkApp {
         undefined Fill(Spark.Services.SolutionPlan plan) {
             var tree = this.bench.solutionTree
             this.Remember(tree.nodes)
+            // (the selection and the scroll position stay: the tree is made anew at every plan)
+            string chosen = tree.selected == undefined ? "" : tree.selected.value
+            var offset = tree.scroller.offset
             tree.Clear()
-            UI.TreeNode top = undefined
-            if (plan.SolutionPath != undefined) {
-                top = new UI.TreeNode(I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count), "solution:" + plan.SolutionPath)
-                top.Expanded = true
-            }
-            foreach (p in plan.Projects) {
-                var node = new UI.TreeNode(p.Name + (plan.Startup == p.Name ? "  ▸" : ""), "project:" + p.Path)
-                node.Expanded = this.WasOpen("project:" + p.Path, true)
-                node.Add(new UI.TreeNode(IO.Path.GetFileName(p.Path), "file:" + p.Path))
-                var files = new List<string>()
-                foreach (f in p.Files) { files.Add(f) }
-                foreach (f in p.TestFiles) { files.Add(f) }
-                foreach (f in p.ContentFiles) { files.Add(f) }
-                files.Sort()
-                foreach (f in files) { this.AddFile(node, p.Directory, f) }
-                if (top != undefined) { top.Add(node) } else { tree.AddNode(node) }
-            }
-            if (top != undefined) { tree.AddNode(top) }
+            var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
+            this.model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"))
+            foreach (row in this.model) { tree.AddNode(this.NodeOf(row)) }
+            this.Reselect(tree, tree.nodes, chosen)
             tree.Invalidate()
+            tree.scroller.Set(offset)
         }
 
-        // A file under the folders of its path inside the project's folder (made as they are needed).
-        undefined AddFile(UI.TreeNode project, string folder, string file) {
-            var dir = folder.Replace("\\", "/")
-            var path = file.Replace("\\", "/")
-            UI.TreeNode at = project
-            if (path.StartsWith(dir + "/")) {
-                var parts = path.Substring(dir.Length + 1).Split("/")
-                var here = dir
-                for (var i = 0; i < parts.length - 1; i = i + 1) {
-                    here = here + "/" + parts[i]
-                    UI.TreeNode found = undefined
-                    foreach (c in at.children) {
-                        if (c.value == "dir:" + here) { found = c }
-                    }
-                    if (found == undefined) {
-                        found = new UI.TreeNode(parts[i], "dir:" + here)
-                        found.Expanded = this.WasOpen("dir:" + here, false)
-                        at.Add(found)
-                    }
-                    at = found
+        // The node of a row: its symbol, pale or heavy, open as it was.
+        UI.TreeNode NodeOf(Spark.Services.ExplorerRow row) {
+            var node = new UI.TreeNode(row.Text, row.Value)
+            if (row.Icon != "") { node.Icon = SparkApp.Icons.Named(row.Icon) }
+            if (row.IconOpen != "") { node.IconOpen = SparkApp.Icons.Named(row.IconOpen) }
+            node.Faded = row.Faded
+            node.Bold = row.Strong
+            node.Expanded = row.Kind == "solution" || this.WasOpen(row.Value, row.Kind == "project")
+            foreach (c in row.Children) { node.Add(this.NodeOf(c)) }
+            return node
+        }
+
+        undefined Reselect(UI.TreeView tree, List nodes, string value) {
+            if (value == "") { return }
+            foreach (n in nodes) {
+                string v = n.value
+                if (v == value) {
+                    tree.SelectNode(n)
+                    return
                 }
+                this.Reselect(tree, n.children, value)
             }
-            at.Add(new UI.TreeNode(IO.Path.GetFileName(file), "file:" + file))
+        }
+
+        // Whether folders that are excluded are shown (pale, without their files): "Show Excluded Folders" in the menu, kept in the settings.
+        public bool ShowExcluded { get { return this.bench.settings.Get("spark", "explorerShowExcluded", false) == true } }
+
+        public undefined SetShowExcluded(bool on) {
+            this.bench.settings.Set("spark", "explorerShowExcluded", on)
+            if (this.Plan != undefined) { this.Fill(this.Plan) }
+        }
+
+        // The row of a node (undefined: none).
+        public Spark.Services.ExplorerRow RowOf(string value) {
+            foreach (r in this.model) {
+                var found = r.Find(value)
+                if (found != undefined) { return found }
+            }
+            return undefined
         }
 
         undefined Remember(List nodes) {
@@ -227,7 +241,7 @@ namespace SparkApp {
             }
         }
 
-        static string PathOf(string value) {
+        public static string PathOf(string value) {
             var colon = value.IndexOf(":")
             if (colon < 0) { return value }
             return value.Substring(colon + 1)
@@ -237,10 +251,12 @@ namespace SparkApp {
         public undefined Activated() {
             var v = this.Selected
             if (v.StartsWith("file:")) { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
+            // a reference to a project opens its project file
+            else if (v.StartsWith("reference:") && SparkApp.Explorer.PathOf(v) != "") { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
         }
 
         // The folder that a new file goes into: the selected folder, the folder of the selected file or project, else the startup project's.
-        string TargetFolder() {
+        public string TargetFolder() {
             var v = this.Selected
             var path = SparkApp.Explorer.PathOf(v)
             if (v.StartsWith("dir:")) { return path }
@@ -297,11 +313,18 @@ namespace SparkApp {
         // The answer of an InputDialog.
         public undefined InputDone(string purpose, string path, string value) {
             try {
-                if (purpose == "newFolder") {
+                if (purpose.StartsWith("template:")) {
+                    // Add class / view / biscuit / Markdown (ExplorerMenu)
+                    this.menu.TemplateNamed(purpose, path, value)
+                    return
+                } else if (purpose == "newFolder") {
                     IO.Directory.CreateDirectory(IO.Path.Combine(path, value))
                 } else if (purpose == "rename") {
                     var target = IO.Path.Combine(IO.Path.GetDirectoryName(path), value)
-                    if (IO.Directory.Exists(path)) { IO.Directory.Move(path, target) } else {
+                    if (IO.Directory.Exists(path)) {
+                        IO.Directory.Move(path, target)
+                        this.FollowRename(path, target)
+                    } else {
                         IO.File.Move(path, target)
                         this.bench.Renamed(path, target)
                         this.FollowRename(path, target)
@@ -316,6 +339,10 @@ namespace SparkApp {
 
         // The answer of a ConfirmDialog.
         public undefined Confirmed(string purpose, string path) {
+            if (purpose == "importOverwrite") {
+                this.menu.ImportConfirmed(path)
+                return
+            }
             if (purpose != "delete") { return }
             try {
                 if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else { IO.File.Delete(path) }
@@ -331,38 +358,11 @@ namespace SparkApp {
 
         // ---- the context menu of the tree (UI.TreeView.OnContextMenu): what fits the node ----
 
-        // The rows for a node (selected already; undefined: next to the rows): files and folders - open, new, rename, delete; a project - new, set as
-        // startup project, add reference; the solution - new project, read again.
+        // The rows for a node (selected already; undefined: next to the rows): ExplorerMenu makes them from Spark.Services.ExplorerMenus - what fits a
+        // solution, a project, a folder (by its state), a file.
         public undefined MenuFor(UI.TreeNode node, UI.MenuItem holder) {
             if (!this.IsOpen) { return }
-            string v = node == undefined ? "" : node.value
-            if (v.StartsWith("file:")) {
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.open"), func () on this => { this.Activated() }))
-                string file = SparkApp.Explorer.PathOf(v)
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.openWith"), func () on this => { this.bench.AskOpenWith((taking file)) }))
-                holder.Add(UI.MenuItem.Separator())
-            }
-            if (v.StartsWith("file:") || v.StartsWith("dir:") || v.StartsWith("project:")) {
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.newFile"), func () on this => { this.NewFile() }))
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.newFolder"), func () on this => { this.NewFolder() }))
-            }
-            if (v.StartsWith("file:") || v.StartsWith("dir:")) {
-                holder.Add(UI.MenuItem.Separator())
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.rename"), func () on this => { this.Rename() }))
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.delete"), func () on this => { this.Delete() }))
-            }
-            if (v.StartsWith("project:")) {
-                holder.Add(UI.MenuItem.Separator())
-                var startup = new UI.MenuItem(I18n.Text("spark", "explorer.setStartup"), func () on this => { this.SetStartupSelected() })
-                startup.Enabled = this.Plan != undefined && this.Plan.SolutionPath != undefined
-                holder.Add(startup)
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.addReference"), func () on this => { this.AddReferenceSelected() }))
-            }
-            if (v.StartsWith("solution:") || v == "") {
-                holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.newProject"), func () on this => { this.NewProject(false) }))
-            }
-            holder.Add(UI.MenuItem.Separator())
-            holder.Add(new UI.MenuItem(I18n.Text("spark", "explorer.refresh"), func () on this => { this.Refresh() }))
+            this.menu.Fill(node, holder)
         }
 
         // The project of the selected node (undefined: none).
@@ -382,9 +382,9 @@ namespace SparkApp {
         // ---- the project files (E11: forge gives the plan, spark writes the files) ----
 
         // A project or solution file to change in place: its comments, order and spaces stay (Spark.Services.JsonText); Save writes it back.
-        static Spark.Services.JsonText EditJson(string path) { return new Spark.Services.JsonText(IO.File.ReadAllText(path)) }
+        public static Spark.Services.JsonText EditJson(string path) { return new Spark.Services.JsonText(IO.File.ReadAllText(path)) }
 
-        static undefined Save(string path, Spark.Services.JsonText t) { IO.File.WriteAllText(path, t.Text) }
+        public static undefined Save(string path, Spark.Services.JsonText t) { IO.File.WriteAllText(path, t.Text) }
 
         // A file or folder was renamed or moved (`from` -> `to`): the project files that name it follow - the "entry" of a project, a project of the
         // solution ("projects"); what they said else stays as it was (with its comments).
@@ -406,6 +406,11 @@ namespace SparkApp {
                             t.SetMember("entry", Spark.Services.JsonWriter.Quote(now))
                             changed = true
                         }
+                    }
+                    // a folder of the folder lists that was renamed or moved
+                    if (IO.Directory.Exists(to)) {
+                        if (t.ReplaceInArray("includedDirectories", old, now) > 0) { changed = true }
+                        if (t.ReplaceInArray("excludedDirectories", old, now) > 0) { changed = true }
                     }
                     // a referenced project that moved
                     if (from.ToLower().EndsWith(".fireproj") && t.ReplaceInObjects("references", "project", old, now) > 0) { changed = true }
@@ -544,7 +549,10 @@ namespace SparkApp {
                         this.bench.Status(I18n.Format("spark", "explorer.exists", "file", IO.Path.GetFileName(to)))
                         return UI.DropEffect.None
                     }
-                    if (IO.Directory.Exists(from)) { IO.Directory.Move(from, to) } else {
+                    if (IO.Directory.Exists(from)) {
+                        IO.Directory.Move(from, to)
+                        this.FollowRename(from, to)
+                    } else {
                         IO.File.Move(from, to)
                         this.bench.Renamed(from, to)
                         this.FollowRename(from, to)
