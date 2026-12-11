@@ -348,6 +348,90 @@ namespace UI.Docking {
         public override string StyleKey() { return "ToolStripComboBox" }
     }
 
+    // A combo box in a toolstrip whose drop-down is one tree in the style of a tree view: bold headings that can not be chosen (`AddHeading`) and the entries
+    // below them, moved to the right (`AddEntry`), in a single menu - no submenus. Closed it shows the text of the chosen entry; open, the chosen entry is
+    // marked with a check mark and the pointer rests on it. Up/Down choose the previous/next entry (headings are skipped) as in a ComboBox, Alt+Down, F4,
+    // Enter and Space open the tree, in the open tree Up/Down/Home/End/Enter/Escape work as in a menu. Select, SelectedIndex, Text and OnSelect count the
+    // entries only (index 0 is the first entry, not the first row).
+    class ToolStripTreeComboBox : UI.Docking.ToolStripComboBox {
+        // the rows of the tree: headings and entries
+        public List<UI.MenuItem> rows
+        // the row of each entry (index of the entry -> index in rows)
+        List<int> rowOf
+        UI.MenuPopup tree
+        // runs before the tree opens (it may change the rows)
+        public lambda OnOpen
+
+        construct(defined int width = 120) : base(width) {
+            this.rows = new List<UI.MenuItem>()
+            this.rowOf = new List<int>()
+        }
+
+        // A heading (bold, not to be chosen); the entries after it belong to it.
+        public UI.MenuItem AddHeading(string text) {
+            var row = new UI.MenuItem(text.Replace("_", "__"))
+            row.Heading = true
+            row.TakeTo(this)
+            this.rows.Add(row)
+            return row
+        }
+
+        // An entry, `indent` steps to the right; returns its index among the entries.
+        public defined int AddEntry(string text, defined int indent = 1) {
+            defined int index = this.Count
+            var row = new UI.MenuItem(text.Replace("_", "__"), func () on this => { this.Choose(taking index) })
+            row.Indent = indent
+            row.TakeTo(this)
+            this.rowOf.Add(this.rows.Count)
+            this.rows.Add(row)
+            this.Add(text)
+            return index
+        }
+
+        // Empties the tree (headings and entries).
+        public undefined ClearTree() {
+            this.CloseDropDown()
+            this.rows = new List<UI.MenuItem>()
+            this.rowOf = new List<int>()
+            this.Clear()
+        }
+
+        public override bool IsDropDownOpen() {
+            var root = this.host
+            return this.tree != undefined && root != undefined && root.IsPopup(this.tree)
+        }
+
+        // Opens the tree below the box (above it if there is no room), at least as wide as the box, the chosen entry marked and under the pointer.
+        public override undefined OpenDropDown() {
+            var root = this.host
+            if (root == undefined || this.IsDropDownOpen()) { return }
+            var callback = Handler.Live(this.OnOpen)
+            if (callback != undefined) { callback() }
+            if (this.rows.Count == 0) { return }
+            for (var i = 0; i < this.rowOf.Count; i = i + 1) { this.rows[this.rowOf[i]].IsChecked = i == this.SelectedIndex }
+            var menu = new UI.MenuPopup(this.rows)
+            menu.MinWidth = this.actualWidth
+            if (this.SelectedIndex >= 0 && this.SelectedIndex < this.rowOf.Count) { menu.hot = this.rowOf[this.SelectedIndex] }
+            menu.keyboard = false
+            root.ShowPopup(menu, this.ax, this.ay + this.actualHeight, true, this)
+            this.tree = menu
+            this.Invalidate()
+        }
+
+        public override undefined CloseDropDown() {
+            var root = this.host
+            if (root != undefined && this.tree != undefined && root.IsPopup(this.tree)) { root.ClosePopup(this.tree) }
+            this.tree = undefined
+            this.Invalidate()
+        }
+
+        // The keys of the open tree go to the tree itself (a menu).
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.IsDropDownOpen()) { return }
+            base.KeyDown(root, key, mod)
+        }
+    }
+
     // A progress bar for toolstrips and the status bar: `value` of `maximum`.
     class ToolStripProgressBar : UI.Element {
         public defined int value = 0

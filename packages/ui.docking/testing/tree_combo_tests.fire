@@ -1,0 +1,142 @@
+// The tree combo box of a toolstrip (UI.Docking.ToolStripTreeComboBox): one popup with bold headings and indented entries, no submenus.
+// `forge test packages/ui.docking/ui.docking.fireproj`
+#import "testing"
+
+class Counter {
+    public defined int n = 0
+    public undefined Up() { this.n = this.n + 1 }
+}
+
+class TreeComboTests {
+    static UI.Root Root() {
+        var root = new UI.Root(new Framebuffer(420, 320), systemScale: false)
+        root.theme.font = ""
+        root.theme.fontSize = 14
+        root.Transparency = false
+        root.Glass = false
+        root.Dark = false
+        return root
+    }
+
+    static undefined Key(UI.Root ui, UI.Keys key, UI.KeyMods mod = UI.KeyMods.None) {
+        ui.Dispatch([24, key, 0, mod, false])
+        ui.Dispatch([25, key, 0, 0])
+        ui.Update()
+    }
+
+    // [This machine] Desktop: linux, windows; Browser: wasm
+    static UI.Docking.ToolStripTreeComboBox Make(UI.Root root) {
+        var box = new UI.Docking.ToolStripTreeComboBox(140)
+        box.Left = 10
+        box.Top = 10
+        root.Add(box)
+        box.AddEntry("This machine", 0)
+        box.AddHeading("Desktop")
+        box.AddEntry("linux")
+        box.AddEntry("windows")
+        box.AddHeading("Browser")
+        box.AddEntry("wasm")
+        root.Draw()
+        return box
+    }
+
+    [Test "the entries count without the headings; the box shows the text of the chosen entry"]
+    undefined EntriesAndText() {
+        var root = TreeComboTests.Root()
+        var box = TreeComboTests.Make(root)
+        Testing.Assert.AreEqual(4, box.Count)
+        Testing.Assert.AreEqual(5 + 1, box.rows.Count)
+        Testing.Assert.IsTrue(box.rows[1].Heading)
+        Testing.Assert.AreEqual(1, box.rows[2].Indent)
+        Testing.Assert.AreEqual(0, box.rows[0].Indent)
+        box.Select(2)
+        Testing.Assert.AreEqual("windows", box.Text)
+        box.ClearTree()
+        Testing.Assert.AreEqual(0, box.Count)
+        Testing.Assert.AreEqual(0, box.rows.Count)
+    }
+
+    [Test "open: one menu with the chosen entry marked and under the pointer; Down skips the headings; Enter chooses; Escape leaves the choice"]
+    undefined OpenAndKeys() {
+        var root = TreeComboTests.Root()
+        var box = TreeComboTests.Make(root)
+        var chosen = new Counter()
+        box.OnSelect = func () on chosen => { this.Up() }
+        box.Select(1)
+        Testing.Assert.AreEqual(1, chosen.n)
+        root.SetFocus(box)
+        TreeComboTests.Key(root, UI.Keys.Enter)
+        Testing.Assert.IsTrue(box.IsDropDownOpen())
+        Testing.Assert.AreEqual(1, root.popups.Count)
+        var menu = root.popups[0]!UI.MenuPopup
+        Testing.Assert.AreEqual(2, menu.hot, "the chosen entry (linux, row 2)")
+        Testing.Assert.IsTrue(box.rows[2].IsChecked)
+        Testing.Assert.IsFalse(box.rows[3].IsChecked)
+        // linux -> windows -> (Browser is skipped) wasm
+        TreeComboTests.Key(root, UI.Keys.Down)
+        Testing.Assert.AreEqual(3, menu.hot)
+        TreeComboTests.Key(root, UI.Keys.Down)
+        Testing.Assert.AreEqual(5, menu.hot)
+        TreeComboTests.Key(root, UI.Keys.Up)
+        TreeComboTests.Key(root, UI.Keys.Up)
+        TreeComboTests.Key(root, UI.Keys.Up)
+        Testing.Assert.AreEqual(0, menu.hot, "(up from linux: the heading is skipped, this machine)")
+        // Escape closes and keeps the choice
+        TreeComboTests.Key(root, UI.Keys.Escape)
+        Testing.Assert.IsFalse(box.IsDropDownOpen())
+        Testing.Assert.AreEqual(1, box.SelectedIndex)
+        Testing.Assert.AreEqual(1, chosen.n)
+        // open again, wasm, Enter
+        TreeComboTests.Key(root, UI.Keys.F4)
+        Testing.Assert.IsTrue(box.IsDropDownOpen())
+        TreeComboTests.Key(root, UI.Keys.End)
+        TreeComboTests.Key(root, UI.Keys.Enter)
+        Testing.Assert.IsFalse(box.IsDropDownOpen())
+        Testing.Assert.AreEqual(3, box.SelectedIndex)
+        Testing.Assert.AreEqual("wasm", box.Text)
+        Testing.Assert.AreEqual(2, chosen.n)
+    }
+
+    [Test "closed, Up and Down choose the previous and next entry as in a combo box"]
+    undefined ClosedKeys() {
+        var root = TreeComboTests.Root()
+        var box = TreeComboTests.Make(root)
+        box.Select(0)
+        root.SetFocus(box)
+        TreeComboTests.Key(root, UI.Keys.Down)
+        TreeComboTests.Key(root, UI.Keys.Down)
+        Testing.Assert.AreEqual("windows", box.Text)
+        TreeComboTests.Key(root, UI.Keys.Up)
+        Testing.Assert.AreEqual("linux", box.Text)
+        Testing.Assert.IsFalse(box.IsDropDownOpen())
+    }
+
+    [Test "a click on a heading does nothing, a click on an entry chooses it and closes the tree"]
+    undefined Clicks() {
+        var root = TreeComboTests.Root()
+        var box = TreeComboTests.Make(root)
+        box.Select(0)
+        root.Dispatch([9, box.ax + 5, box.ay + 5])
+        root.Dispatch([8, 1, box.ax + 5, box.ay + 5])
+        root.Dispatch([11, 1, box.ax + 5, box.ay + 5])
+        root.Update()
+        Testing.Assert.IsTrue(box.IsDropDownOpen())
+        var menu = root.popups[0]!UI.MenuPopup
+        // the row of "Desktop" (row 1) is a heading: it stays open
+        var headingY = menu.ay + 2 + (menu.actualHeight - 4) / 6 + 3
+        root.Dispatch([9, menu.ax + 20, headingY])
+        root.Dispatch([8, 1, menu.ax + 20, headingY])
+        root.Dispatch([11, 1, menu.ax + 20, headingY])
+        root.Update()
+        Testing.Assert.IsTrue(box.IsDropDownOpen())
+        Testing.Assert.AreEqual(0, box.SelectedIndex)
+        // the row of "wasm" (the last)
+        var lastY = menu.ay + menu.actualHeight - 8
+        root.Dispatch([9, menu.ax + 20, lastY])
+        root.Dispatch([8, 1, menu.ax + 20, lastY])
+        root.Dispatch([11, 1, menu.ax + 20, lastY])
+        root.Update()
+        Testing.Assert.IsFalse(box.IsDropDownOpen())
+        Testing.Assert.AreEqual("wasm", box.Text)
+    }
+}

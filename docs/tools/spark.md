@@ -114,7 +114,7 @@ syntax colours.
   Start, Debug, Build, Build Solution and Publish. It is one state with several faces: the box, *Run > Debug / Release / Performance*, the selector of
   the open scripts (the pill of the small window, the strip of an editor) and spark's settings (`spark.runMode`, 0 Debug, 1 Release, 2 Performance - also
   readable and changeable by hand while spark runs). A choice anywhere shows everywhere, and the next session starts with it.
-- **Target box (the tree before the hare):** the *Build* tool strip of the full window starts with the target of the native *Build* and *Build Solution*
+- **Target box (the combo box before the hare):** the *Build* tool strip of the full window starts with a box that looks and works like a combo box: closed it shows the name of the chosen target; opened it shows **one tree** in a single popup - *This machine*, then the groups as bold headings (they cannot be chosen) with their targets indented below them, the chosen one marked with a check mark; Up/Down (headings are skipped), Enter and Escape as in a combo box or menu. It is the target of the native *Build* and *Build Solution*
   (`-t`; not of *Publish*, which has its own target in the project, and not of *Start*, which runs on this machine). *This machine* is the default; the
   tree lists the targets **forge** knows by group - *Desktop*, *Browser*, *Embedded boards*, *Old PCs (DOS, Windows 3.x, BIOS)*, and *Of this project*
   for the targets of its `fire.native.json` ([targets](../targets/README.md)). The list is asked of forge (spark runs `forge native <file> -t ...` for

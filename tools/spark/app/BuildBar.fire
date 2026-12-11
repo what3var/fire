@@ -13,7 +13,7 @@ namespace SparkApp {
     class BuildBar {
         Workbench bench
         public UI.Docking.ToolStripComboBox modeBox
-        public UI.Docking.ToolStripSplitButton targetButton
+        public UI.Docking.ToolStripTreeComboBox targetBox
         // the targets of forge (Spark.Services.Targets) for the project that is open, and for which fire.native.json they were read ("": none)
         public List<Spark.Services.TargetInfo> targets
         public bool targetsRead = false
@@ -22,12 +22,13 @@ namespace SparkApp {
         public defined int targetReads = 0
         // a face is being set from the state: its own handler does not answer
         bool syncing = false
-        // the tree while it is open from a click on the box
-        UI.MenuPopup popup
+        // the target of each entry of the box ("": this machine), in the order of the entries
+        List<string> entryNames
 
         construct(Workbench bench) {
             this.bench = bench
             this.targets = new List<Spark.Services.TargetInfo>(Owns.Values)
+            this.entryNames = new List<string>(Owns.Values)
         }
 
         // The boxes into their strips (before Start; before the hare) and the state from the settings.
@@ -43,9 +44,12 @@ namespace SparkApp {
             BuildBar.Insert(b.stripRun, 0, this.modeBox)
             BuildBar.Insert(b.stripRun, 1, new UI.Docking.ToolStripSeparator())
             // Build: [target v] [hare] Build Publish
-            this.targetButton = new UI.Docking.ToolStripSplitButton(I18n.Text("spark", "tool.target.host"), func () on this => { this.OpenTargets() })
-            this.targetButton.ToolTip = I18n.Text("spark", "tool.target")
-            BuildBar.Insert(b.stripBuild, 0, this.targetButton)
+            // (a combo box whose list is one tree: the groups as bold headings, the targets below them)
+            this.targetBox = new UI.Docking.ToolStripTreeComboBox(150)
+            this.targetBox.ToolTip = I18n.Text("spark", "tool.target")
+            this.targetBox.OnSelect = func () on this => { this.TargetBoxChosen() }
+            this.targetBox.OnOpen = func () on this => { this.TargetsNeeded() }
+            BuildBar.Insert(b.stripBuild, 0, this.targetBox)
             b.toolQuick.ToolTip = I18n.Text("spark", "tool.quick")
             this.FillTargets()
             // the state of the last session
@@ -131,7 +135,7 @@ namespace SparkApp {
         // only (the small mode has no strip). forge is asked in a fraction of a second (Spark.Services.Targets).
         public undefined TargetsNeeded() {
             var b = this.bench
-            if (b.small || this.targetButton == undefined) { return }
+            if (b.small || this.targetBox == undefined) { return }
             string folder = b.explorer.IsOpen ? b.explorer.workspace : undefined
             var config = Spark.Services.Targets.ConfigFor(folder)
             var key = config == undefined ? "" : config
@@ -152,43 +156,63 @@ namespace SparkApp {
             return false
         }
 
-        // The tree: this machine, then the groups of the targets as submenus (the one chosen is marked).
+        // The tree of the box: this machine, then the groups of the targets as bold headings with their targets below (the one chosen is marked when it
+        // opens). A target that is chosen but not in the list (the list is not read yet) is an entry of its own, so the box always shows the choice.
         public undefined FillTargets() {
-            var button = this.targetButton
-            button.items.Clear()
-            var host = button.AddItem(I18n.Text("spark", "tool.target.host"), func () on this => { this.SetTarget("") })
-            host.IsChecked = this.bench.runner.target == ""
+            var box = this.targetBox
+            var current = this.bench.runner.target
+            this.syncing = true
+            box.ClearTree()
+            this.entryNames.Clear()
+            box.AddEntry(I18n.Text("spark", "tool.target.host"), 0)
+            this.entryNames.Add("")
             if (this.targets.Count == 0) {
-                var none = button.AddItem(I18n.Text("spark", "tool.target.none"))
-                none.Enabled = false
+                box.AddHeading(I18n.Text("spark", "tool.target.none"))
             }
             foreach (group in Spark.Services.Targets.Groups()) {
-                UI.MenuItem holder = undefined
+                var headed = false
                 foreach (t in this.targets) {
                     if (t.Group != group) { continue }
-                    if (holder == undefined) {
-                        holder = button.AddItem(I18n.Text("spark", "tool.target.group." + group))
+                    if (!headed) {
+                        box.AddHeading(I18n.Text("spark", "tool.target.group." + group))
+                        headed = true
                     }
-                    string name = t.Name
-                    var row = new UI.MenuItem(name.Replace("_", "__"), func () on this => { this.SetTarget(taking name) })
-                    row.IsChecked = this.bench.runner.target.ToLower() == name.ToLower()
-                    holder.Add(row)
+                    box.AddEntry(t.Name, 1)
+                    this.entryNames.Add(t.Name)
                 }
             }
-            button.Invalidate()
+            if (current != "" && this.EntryOf(current) < 0) {
+                box.AddEntry(current, 0)
+                this.entryNames.Add(current)
+            }
+            this.syncing = false
+            this.ShowTarget()
         }
 
-        // A click on the box itself opens the tree as the arrow does.
-        undefined OpenTargets() {
-            var root = this.bench.UIRoot
-            var button = this.targetButton
-            if (this.popup != undefined && root.IsPopup(this.popup)) {
-                root.ClosePopup(this.popup)
-                this.popup = undefined
-                return
+        // The index of the entry of a target (-1: none).
+        public defined int EntryOf(string name) {
+            for (var i = 0; i < this.entryNames.Count; i = i + 1) {
+                if (this.entryNames[i].ToLower() == name.ToLower()) { return i }
             }
-            this.TargetsNeeded()
-            this.popup = root.ShowMenu(button.items, button.ax, button.ay + button.actualHeight, button)
+            return -1
+        }
+
+        // The box shows the target of the runner.
+        undefined ShowTarget() {
+            var box = this.targetBox
+            var at = this.EntryOf(this.bench.runner.target)
+            if (box.SelectedIndex != at) {
+                this.syncing = true
+                box.Select(at)
+                this.syncing = false
+            }
+            box.Invalidate()
+        }
+
+        undefined TargetBoxChosen() {
+            if (this.syncing) { return }
+            var at = this.targetBox.SelectedIndex
+            if (at >= 0 && at < this.entryNames.Count) { this.SetTarget(this.entryNames[at]) }
         }
 
         // The target of the native Build and Build Solution ("": this machine) everywhere: the runner (-t), the box and the settings.
@@ -196,13 +220,10 @@ namespace SparkApp {
             var b = this.bench
             b.runner.target = name
             var text = name == "" ? I18n.Text("spark", "tool.target.host") : name
-            if (this.targetButton != undefined) {
-                if (this.targetButton.Text != text) {
-                    this.targetButton.Text = text
-                    this.targetButton.Invalidate()
-                    b.stripBuild.Invalidate()
-                }
-                this.FillTargets()
+            if (this.targetBox != undefined) {
+                // (a target that is not in the tree yet - the settings changed by hand - is added)
+                if (this.EntryOf(name) < 0) { this.FillTargets() } else { this.ShowTarget() }
+                b.stripBuild.Invalidate()
             }
             if (save && this.SavedTarget() != name) { b.settings.Set("spark", "buildTarget", name) }
             if (save) { b.Status(I18n.Format("spark", "tool.target.chosen", "name", text)) }

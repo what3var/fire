@@ -67,6 +67,11 @@ window.Run()
 | `Enabled="false"` | `item.Enabled = false` | greyed, cannot be chosen |
 | `Icon="Folder"` | `item.Icon = UI.Icons.Folder()` | a symbol in a column on the left (16 px, in the colour of the text): a name of `UI.Icons`, path data or `{Expr ...}` giving a `UI.Geometry` |
 
+**Headings and indent (a tree in one menu).** `item.Heading = true` makes a row a heading: bold, not to be chosen - the pointer and the keys (Up/Down,
+Home/End, access keys) pass it by - and `item.Indent = 1` moves the header of the rows below it to the right (14 pixels per step). A flat menu with
+headings and indented rows reads like a tree without submenus (code only; `item.Selectable()` tells whether a row can be chosen). The toolstrip box
+[`ToolStripTreeComboBox`](docking.md#toolstrips) shows such a menu as the list of a combo box.
+
 **Symbols.** As soon as one row of a menu has an `Icon`, the menu gets a column for the symbols on its left (36 instead of 28 pixels); rows without
 one keep their text in line with the others. A checked row with a symbol shows the symbol framed in the accent instead of the check mark. Any
 `UI.Geometry` does: the shapes of `UI.Icons` (`UI.Icons.Folder()`, `UI.Icons.Home()`, ...), a glyph of the icon font (`UI.Icons.Glyph("FileCode")`,

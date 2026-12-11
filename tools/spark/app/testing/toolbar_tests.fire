@@ -16,16 +16,40 @@ class ToolbarTests {
         return -1
     }
 
-    // The row of the tree of the target box: a group (`group` header) and in it the row `name` ("": the group row itself).
+    // The row of the tree of the target box: under the heading `group` the entry `name` ("": the heading itself; group "": the entries before the first
+    // heading, this machine).
     static UI.MenuItem Row(SparkApp.MainWindow w, string group, string name) {
-        foreach (g in w.bar.targetButton.items) {
-            if (g.Header != group) { continue }
-            if (name == "") { return g }
-            foreach (r in g.items) {
-                if (r.Header == name) { return r }
+        var inGroup = group == ""
+        foreach (r in w.bar.targetBox.rows) {
+            if (r.Heading) {
+                inGroup = r.Header == group
+                if (inGroup && name == "") { return r }
+                continue
             }
+            if (inGroup && r.Header == name) { return r }
         }
         return undefined
+    }
+
+    // The entry that the open tree marks (the check mark), and the row under the pointer, which is the same one.
+    static string Marked(SparkApp.MainWindow w) {
+        var box = w.bar.targetBox
+        SparkShots.Settle(w)
+        box.OpenDropDown()
+        Testing.Assert.IsTrue(box.IsDropDownOpen())
+        var menu = w.UIRoot.popups[w.UIRoot.popups.Count - 1]!UI.MenuPopup
+        var out = ""
+        var n = 0
+        for (var i = 0; i < box.rows.Count; i = i + 1) {
+            if (box.rows[i].IsChecked) {
+                out = box.rows[i].Header
+                n = n + 1
+                Testing.Assert.AreEqual(i, menu.hot, "the pointer rests on the marked entry")
+            }
+        }
+        Testing.Assert.AreEqual(1, n, "one entry is marked")
+        box.CloseDropDown()
+        return out
     }
 
     // A second window on the same settings (a later session of spark).
@@ -56,10 +80,10 @@ class ToolbarTests {
         Testing.Assert.IsTrue(bar.modeBox.ToolTip != "")
         Testing.Assert.IsTrue(bar.modeBox.Visible && w.stripRun.Visible)
         // Build: [This machine v] [hare] Build Publish
-        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.targetButton))
+        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.targetBox))
         Testing.Assert.AreEqual(1, ToolbarTests.At(w.stripBuild, w.toolQuick))
-        Testing.Assert.IsTrue(bar.targetButton.ToolTip != "")
-        Testing.Assert.AreEqual("This machine", bar.targetButton.Text)
+        Testing.Assert.IsTrue(bar.targetBox.ToolTip != "")
+        Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
         Testing.Assert.IsTrue(w.toolQuick.ToolTip != "")
         Testing.Assert.IsTrue(w.toolQuick.Checkable)
         Testing.Assert.IsTrue(w.toolQuick.Icon != undefined, "the hare is a glyph of the icon font")
@@ -72,7 +96,7 @@ class ToolbarTests {
         // a German window: the tooltips are German
         var de = SparkShots.Make("toolbars-de", "de")
         SparkShots.BeginFull(de)
-        Testing.Assert.AreEqual("Dieser Rechner", de.bar.targetButton.Text)
+        Testing.Assert.AreEqual("Dieser Rechner", de.bar.targetBox.Text)
         Testing.Assert.IsTrue(Fixture.Has(de.toolQuick.ToolTip, "Schnellbuild"), de.toolQuick.ToolTip)
     }
 
@@ -202,8 +226,15 @@ class ToolbarTests {
         // forge's own list: the built-in targets, in groups
         Testing.Assert.IsTrue(bar.Has("linux") && bar.Has("windows") && bar.Has("macos") && bar.Has("esp32") && bar.Has("wasm"), ToolbarTests.Names(bar))
         Testing.Assert.IsFalse(bar.Has("my-board"))
-        Testing.Assert.AreEqual("This machine", bar.targetButton.items[0].Header)
-        Testing.Assert.IsTrue(bar.targetButton.items[0].IsChecked)
+        Testing.Assert.AreEqual("This machine", bar.targetBox.rows[0].Header)
+        Testing.Assert.AreEqual(0, bar.targetBox.rows[0].Indent)
+        Testing.Assert.AreEqual("This machine", ToolbarTests.Marked(w))
+        // the tree: bold headings that can not be chosen, the targets below them moved to the right - in one menu, no submenus
+        var groupRow = ToolbarTests.Row(w, "Desktop", "")
+        Testing.Assert.IsTrue(groupRow != undefined && groupRow.Heading && !groupRow.HasSubmenu())
+        Testing.Assert.AreEqual(1, ToolbarTests.Row(w, "Desktop", "linux").Indent)
+        Testing.Assert.IsFalse(ToolbarTests.Row(w, "Desktop", "linux").Heading)
+        foreach (r in bar.targetBox.rows) { Testing.Assert.IsFalse(r.HasSubmenu()) }
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "linux") != undefined)
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "windows") != undefined)
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Browser", "wasm") != undefined)
@@ -220,29 +251,28 @@ class ToolbarTests {
         var reads = bar.targetReads
         ToolbarTests.Row(w, "Embedded boards", "esp32").Activate()
         Testing.Assert.AreEqual("esp32", w.runner.target)
-        Testing.Assert.AreEqual("esp32", bar.targetButton.Text)
+        Testing.Assert.AreEqual("esp32", bar.targetBox.Text)
         Testing.Assert.AreEqual("esp32", w.settings.Get("spark", "buildTarget", ""))
-        Testing.Assert.IsTrue(ToolbarTests.Row(w, "Embedded boards", "esp32").IsChecked)
-        Testing.Assert.IsFalse(bar.targetButton.items[0].IsChecked)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "esp32"), w.statusText.Text)
         Testing.Assert.AreEqual(reads, bar.targetReads, "a choice does not ask forge again")
+        Testing.Assert.AreEqual("esp32", ToolbarTests.Marked(w), "the tree marks the choice when it opens")
         // a later session: the target of the last
         var again = ToolbarTests.Again(w)
         Testing.Assert.AreEqual("esp32", again.runner.target)
         // the settings by hand, and back to this machine
         w.settings.Set("spark", "buildTarget", "wasm")
         Testing.Assert.AreEqual("wasm", w.runner.target)
-        Testing.Assert.AreEqual("wasm", bar.targetButton.Text)
-        bar.targetButton.items[0].Activate()
+        Testing.Assert.AreEqual("wasm", bar.targetBox.Text)
+        bar.targetBox.rows[0].Activate()
         Testing.Assert.AreEqual("", w.runner.target)
-        Testing.Assert.AreEqual("This machine", bar.targetButton.Text)
+        Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
         // the project's own target, then the project closes: its target is not there any more, so this machine
         ToolbarTests.Row(w, "Of this project (fire.native.json)", "my-board").Activate()
         Testing.Assert.AreEqual("my-board", w.runner.target)
         w.explorer.Close()
         Testing.Assert.IsFalse(bar.Has("my-board"))
         Testing.Assert.AreEqual("", w.runner.target)
-        Testing.Assert.AreEqual("This machine", bar.targetButton.Text)
+        Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
     }
 
     static string Names(SparkApp.BuildBar bar) {
@@ -251,7 +281,7 @@ class ToolbarTests {
         return out
     }
 
-    [Test "pictures of the tool strips (light and dark) with the boxes open; FIRE_SPARK_SHOTS=<folder> writes toolbars-<look>.png, toolbars-<look>-mode.png, toolbars-<look>-targets.png"]
+    [Test "pictures of the tool strips (light and dark) with the boxes open; FIRE_SPARK_SHOTS=<folder> writes toolbars-<look>.png, toolbars-<look>-mode.png, targetcombo-<look>.png (the open target tree)"]
     undefined Pictures() {
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
         foreach (look in ["dark", "light"]) {
@@ -274,16 +304,13 @@ class ToolbarTests {
             Testing.Assert.IsTrue(w.bar.modeBox.IsDropDownOpen())
             if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + "-mode.png"), root.framebuffer.ToPng()) }
             w.bar.modeBox.CloseDropDown()
-            // the tree of the targets, with the group of the target that is chosen open
-            var group = ToolbarTests.Row(w, "Embedded boards", "")
-            Testing.Assert.IsTrue(group != undefined)
-            var button = w.bar.targetButton
-            var menu = root.ShowMenu(button.items, button.ax, button.ay + button.actualHeight, button)
-            var sub = root.ShowMenu(group.items, button.ax + 170, button.ay + button.actualHeight + 24, button)
+            // the tree of the targets: one popup, the target that is chosen marked
+            var box = w.bar.targetBox
+            box.OpenDropDown()
+            Testing.Assert.IsTrue(box.IsDropDownOpen())
             SparkShots.Settle(w)
-            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + "-targets.png"), root.framebuffer.ToPng()) }
-            root.ClosePopup(sub)
-            root.ClosePopup(menu)
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "targetcombo-" + look + ".png"), root.framebuffer.ToPng()) }
+            box.CloseDropDown()
         }
     }
 }

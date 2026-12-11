@@ -118,6 +118,7 @@ float/dock and the close button; with several windows tabs at the bottom. A clic
 | `AddSeparator()` | a `ToolStripSeparator`: a line, across a horizontal strip, along a vertical one |
 | `AddTextBox(text, width)` | a `ToolStripTextBox` (a `UI.TextBox`) |
 | `AddComboBox(width)` | a `ToolStripComboBox` (a `UI.ComboBox`, see [controls](controls.md#combobox)) |
+| `Add(new UI.Docking.ToolStripTreeComboBox(width))` | a combo box whose list is **one tree** (a menu, no submenus): `AddEntry(text, indent = 1)` appends an entry that can be chosen (returns its index), `AddHeading(text)` a bold caption that can not be chosen (`MenuItem.Heading`), `ClearTree()` empties it. It is a `ToolStripComboBox`: closed it shows the text of the chosen entry; `Select`, `SelectedIndex`, `Text` and `OnSelect` count the **entries only**. Open (click, Alt+Down, F4, Enter, Space) the chosen entry is marked with a check mark and the pointer rests on it; Up/Down/Home/End move over the entries (headings are skipped), Enter chooses, Escape closes; closed, Up/Down choose the previous/next entry as in any combo box. `OnOpen` runs before the tree opens (it may fill it again). spark's target box is one |
 | `AddProgressBar(width)` | a `ToolStripProgressBar`: `value` of `maximum` |
 | `Add(element)` | any other element |
 
