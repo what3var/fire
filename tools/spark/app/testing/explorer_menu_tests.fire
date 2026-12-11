@@ -245,7 +245,7 @@ class ExplorerMenuTests {
             var sln = ExplorerMenuTests.Make("shots-" + look)
             var dir = IO.Path.GetDirectoryName(sln)
             IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "assets", "icons"))
-            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "assets", "icons", "a.svg"), "x")
+            IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(dir, "App", "assets", "icons"), "a.svg"), "x")
             IO.File.WriteAllText(IO.Path.Combine(dir, "App", "README.md"), "# App\n")
             IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "view.fxml"), "<Window/>")
             IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "amp.biscuit"), "{}")
