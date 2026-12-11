@@ -236,4 +236,54 @@ class ExplorerMenuTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "bin-x.log"), "x")
         Testing.Assert.IsFalse(F1.Until(w, func () on w => { return explorer.plans > plans + 1 }, 2500), "nothing was planned for out/")
     }
+
+    // the tree with its context menus as pictures: FIRE_SPARK_SHOTS=<folder> writes explorer-<look>.png and explorer-<look>-menu-<which>.png
+    [Test "pictures of the explorer (light and dark) with a pale folder, an excluded one and the context menus; FIRE_SPARK_SHOTS=<folder> writes them"]
+    undefined Pictures() {
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        foreach (look in ["dark", "light"]) {
+            var sln = ExplorerMenuTests.Make("shots-" + look)
+            var dir = IO.Path.GetDirectoryName(sln)
+            IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "assets", "icons"))
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "assets", "icons", "a.svg"), "x")
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "README.md"), "# App\n")
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "view.fxml"), "<Window/>")
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "amp.biscuit"), "{}")
+            var w = Fixture.Opened("expl-shot-" + look, sln)
+            w.SetTheme(look)
+            w.explorer.SetShowExcluded(true)
+            foreach (name in ["App", "src", "assets", "icons", "Lib"]) {
+                var n = ExplorerMenuTests.Find(w.solutionTree.nodes, name)
+                if (n != undefined) { n.Expanded = true }
+            }
+            var tree = w.solutionTree
+            w.solutionTree.SelectNode(ExplorerMenuTests.Find(tree.nodes, "assets"))
+            SparkShots.Settle(w)
+            var root = w.UIRoot
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + ".png"), root.framebuffer.ToPng()) }
+            foreach (which in ["solution", "project", "folder", "file"]) {
+                UI.TreeNode node = ExplorerMenuTests.Find(tree.nodes, which == "solution" ? "Solution S (2 project(s))" : (which == "project" ? "App" : (which == "folder" ? "assets" : "main.fire")))
+                if (node == undefined) { node = tree.nodes[0] }
+                var index = tree.visibleNodes.IndexOf(node)
+                root.mouseX = tree.ax + 60
+                root.mouseY = tree.ay + 1 + index * tree.RowHeight(root) + 3 - tree.scroller.offset
+                List rows = tree.BuiltInMenu(root)
+                Testing.Assert.IsTrue(rows != undefined, which)
+                var popup = root.ShowMenu(rows, root.mouseX, root.mouseY, tree)
+                SparkShots.Settle(w)
+                if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + "-menu-" + which + ".png"), root.framebuffer.ToPng()) }
+                if (which == "project") {
+                    foreach (r in rows) {
+                        if (r.Header == "Add") {
+                            var sub = root.ShowMenu(r.items, root.mouseX + 200, root.mouseY + 150, tree)
+                            SparkShots.Settle(w)
+                            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + "-menu-add.png"), root.framebuffer.ToPng()) }
+                            root.ClosePopup(sub)
+                        }
+                    }
+                }
+                root.ClosePopup(popup)
+            }
+        }
+    }
 }

@@ -165,7 +165,7 @@ Every folder below the project file is in one of three states (`ProjectFolderMap
    such as `"assets/**": "copy"` copies it) - you said so explicitly; inside an excluded folder it never does. `new Resource("...")` embeds what the code names, wherever it is.
 
 A project file without the two lists behaves as before: the folders with code are included, all others are undecided, which changes nothing for a build (only the
-explorer shows them pale). `exclude` stays what it was - patterns of *files* that are not compiled; `excludedDirectories` is about whole folders.
+explorer shows them pale: [spark](spark.md#the-solution-explorer-spark-in-fire)). forge only *reads* the two lists and the `.gitignore`; changing them (Include in Project, Exclude from Project, Remove Exclusion, the `.gitignore` lines) is spark's: `Spark.Services.FolderEditor`. `exclude` stays what it was - patterns of *files* that are not compiled; `excludedDirectories` is about whole folders.
 
 **Sync .gitignore** (`"syncGitignore": false` turns it off; on by default - *Project Properties > Build > Folders* in spark): excluding a folder in spark also writes it into
 the `.gitignore` nearest to the project - the project folder's, else the first one on the way up to the top of the repository; with none there a new one at the top of the

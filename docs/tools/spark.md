@@ -188,6 +188,45 @@ While you type, spark checks the document in the background - nothing of it runs
 `FIRE_EDITOR_TIMING=1` in the environment writes to stderr what the editor does on the UI thread and in the background (each step over a
 millisecond), the time from a key to the frame that shows it, and every stall of the UI thread - to measure a big solution.
 
+## The Solution Explorer (spark in fire)
+
+The tree is made from the plan of forge (`forge plan --json`, [PLAN_JSON](../spec/PLAN_JSON.md)); every row has a symbol (`spark-icons.ttf`): the solution, a
+project by its kind (program, library, tests), the **start project** in heavy letters with a rocket, folders (closed/open), files by their type (fire code,
+`.fxml`, `.biscuit`, Markdown, JSON, pictures, data, text), the references of a project. The project files and the solution file are **no rows**: *Open
+Project File* / *Open Solution File* in the context menu of the project and of the solution open them (other `.fireproj`/`.firesln` files, not part of the
+open solution, stay normal files of their folder).
+
+**Which folders show** ([projects](projects.md#folders-included-undecided-excluded)): a folder with code is *included* and normal; a folder without code that
+nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
+`excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.
+*Show Excluded Folders* (a switch in the context menu, kept in the settings, off by default) shows the ones the project file or `.gitignore` excluded - pale,
+with the symbol of an excluded folder, without their files.
+
+**The context menu** by node (an entry that cannot be used now is disabled, not hidden; shortcuts are shown where a command has one):
+
+| Node | Entries |
+| --- | --- |
+| Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
+| Project | *Build*, *Rebuild*, *Clean*, *Build Options...* (the project's settings on the Build page); *Start* (`F5`), *Start Without Debugging* (`Ctrl+F5`); *Set as Startup Project*; *Add* >, then *Add folder*; *Add Reference...*; *Remove from Solution*; *Open Project File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
+| Folder | *Add* >, *Add folder*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename*, *Delete*; *Copy Path*, *Open Folder in File Manager* |
+| Excluded folder (with the switch) | *Remove Exclusion* (only an exact entry in `excludedDirectories`; a pattern or a `.gitignore` line is not undone here) |
+| File | *Open*, *Open With...*, *Rename*, *Delete*, *Copy Path*, *Open Containing Folder* |
+
+*Add* (project and folder): *Add new file...* (the template dialog), *Import existing...* (a file of the disk is copied into the folder; asks before it replaces
+one), - *Add class*, *Add view* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
+`Code/Circuit`, `Code/Markdown`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
+
+*Include in Project* writes the folder (relative to the project file, with `/`) into `includedDirectories`, *Exclude from Project* into
+`excludedDirectories` (and takes an exact entry of the other list out); the project file is changed in place, its comments and order stay. With
+`syncGitignore` (default on) *Exclude* also writes the line `/App/assets/` below `# spark: excluded from App.fireproj` into the `.gitignore` nearest to the
+project, *Remove Exclusion* and *Include* take spark's own line out again (a line somebody else wrote stays; spark says so). The plan is read again at once,
+the tree is made anew with its selection and open folders. A folder that is renamed in the tree takes its entries in the two lists along.
+
+**Changes on the disk** are seen without a command: a file or folder that comes, goes or is renamed, a project file, a `.gitignore` (calmed down: the plan
+is read once, 300 ms after the last change - also for a Git branch change with many files). Only the folders that count are watched (`WatchPlan`): a tree
+without anything excluded as a whole, a folder with `bin`, `obj`, `.git`, `node_modules` or an excluded folder in it only by itself and its clean subfolders
+as trees; with more than 48 such folders the whole folder of the solution is watched as one tree.
+
 ## The tool bar of the solution explorer
 
 The folders of a project are *included* (normal), *undecided* (no code, not named: pale and italic, not built) or *excluded* (not shown; with *Show All Files* pale, the reason behind it); right-click a folder

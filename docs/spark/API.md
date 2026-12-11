@@ -319,7 +319,7 @@ Output | Build Log | Error List | References | Tests | Threads | Call Stack | Sc
 modes, theme, culture, recent files, welcome page), `Commands.fire` (the handlers of the markup), `Documents.fire` (`IDocument`, `IUndoStack`),
 `TextEditor.fire` (the built-in editor of text and code: the first editor written against spark.api), `Host.fire` (`IEditorHost`),
 `Extensions.fire`, `ExtensionsUi.fire`, `BuiltIns.fire` (F3: the extensions - [Loading extensions](#loading-extensions)), `Services.fire` (the clients of spark.services on one `Dispatcher`, drained by the cycle of the window), `Language.fire` (`FireLanguage`, the
-`ILanguage` of fire on `ServeClient` + `BackgroundCheck`), `Forge.fire` (`IForge` on the clients), `Explorer.fire` (the Solution Explorer from the
+`ILanguage` of fire on `ServeClient` + `BackgroundCheck`), `Forge.fire` (`IForge` on the clients), `Explorer.fire` + `ExplorerMenu.fire` (the Solution Explorer - symbols, pale folders, context menu - from the
 plan), `Runner.fire` (run, build, test: Build, Build virtual, Build Solution, Clean, Publish, Pack, the overlays of the unsaved texts, the build
 window - the Build Log, also floating as a window of its own), `Debugger.fire` (F2: the debugger in the frame - breakpoints of the gutter, also conditional ones, hit counts and tracepoints through the gutter's
 context menu and `BreakpointDialog`, the line of the debugger, the panels Threads, Call Stack, Scope, Watch - expressions the program evaluates

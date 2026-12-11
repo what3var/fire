@@ -6,7 +6,7 @@ those that packages bring, side by side - with an icon, a title, a short descrip
 ```
 File > New > Solution...      a solution with a project after a template (the open solution is closed first)
 File > New > Project...       a project after a template, added to the open solution
-File > New > Script...        a file after a code template (Script, Fire Class, FXML Window, FXML View, and yours)
+File > New > Script...        a file after a code template (Script, Fire Class, FXML Window, FXML View, Circuit, Markdown, and yours)
 File > New > Markdown         a new Markdown document
 File > New > Raster Image     a new picture
 
@@ -18,7 +18,7 @@ a folder of it                    Fire Class / FXML Window / FXML View    only t
 
 The name is typed in a box, and the extension of the template is shown behind it and added automatically (`Greeter` + `.fire`; a typed `.fire` is not doubled). **FXML Window** and
 **FXML View** make two files: the markup `Name.fxml` and its code-behind `Name.fire` (`class Name : NameBase { ... }`, [UI markup (.fxml)](../ui/markup.md)); the markup opens in the editor. A project or a solution also
-asks for the folder.
+asks for the folder. **Markdown** makes `Name.md` with a heading; spark's *Add markdown* (context menu of a project or folder in the Solution Explorer) uses `Code/Markdown`, as *Add class*, *Add view* and *Add biscuit* use `Code/Fire Class`, `Code/FXML View` and `Code/Circuit`.
 
 ## Where templates are
 

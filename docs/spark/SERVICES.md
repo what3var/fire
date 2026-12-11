@@ -236,3 +236,12 @@ parsed value back), `J` (reading what `Json.Parse` gives without checks at each 
   packages here); ember and the MCP tools are F5; `Job` is their base.
 * Reading the settings of the C# spark at the first start (Übergang) is not done yet.
 * The messages of the clients (`LastError`, `Failure`) are English and meant for a log; the frame shows its own texts (i18n) by `ErrorCode`/`State`.
+
+## The explorer's logic (`42_explorer.fire`)
+
+Without a window, tested without one (`testing/explorer_tests.fire`): `ExplorerModel.Build(plan, showExcluded, solutionText, referencesText)` makes the rows of the
+Solution Explorer (`ExplorerRow`: kind, text, value, symbol name, pale, heavy, state/reason of a folder; folders before files; the files of the plan plus those on the
+disk in the folders that are not excluded; no project or solution files); `ExplorerIcons`; `ProjectFolderLists` (reads `includedDirectories`, `excludedDirectories`,
+`syncGitignore`); `FolderEditor` (`Include`, `RemoveFromIncludeList`, `Exclude`, `RemoveExclusion` - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
+`ExplorerMenus.For(ExplorerContext)` (the entries of a context menu as `MenuEntry`: id, symbol, shortcut, enabled, checked, submenu); `WatchPlan.Of(plan, file)` (the folders
+`PlanClient` watches: not the excluded ones). `PlanClient.Watched` says how many watchers run.
