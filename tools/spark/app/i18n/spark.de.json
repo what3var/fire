@@ -128,7 +128,8 @@
     "tools": "E_xtras",
     "tools.packages": "_Paketmanager (ember)...",
     "tools.installPackage": "Paketdatei _installieren (.fpk)...",
-    "tools.standardSources": "_Standardbibliotheken öffnen (Quelltext)",
+    "tools.standardSources": "Ordner der Paket_quellen öffnen",
+    "tools.installSources": "_Geänderte Paketquellen installieren",
     "tools.toolchains": "_Toolchain-Einstellungen...",
     "tools.options": "_Optionen...",
     "tools.assistant": "_Assistent",
@@ -298,6 +299,9 @@
     "runtime.memorySplit": "Speicher {value} (Programm {program})"
   },
   "status": {
+    "openedMany": "{count} Dateien geöffnet.",
+    "sourcesOpened": "Paketquellen geöffnet: {folder}",
+    "sourcesMissing": "Der Ordner der Paketquellen fehlt: {folder}",
     "ready": "Bereit.",
     "position": "Z {line}, Sp {column}",
     "opened": "{file} geöffnet.",

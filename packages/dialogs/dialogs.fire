@@ -284,9 +284,16 @@ namespace Dialogs {
     class FileList : UI.ListView {
         Dialogs.FileDialog fileDialog
         public string emptyText = ""
+        // Multiple selection (OpenFileDialog.MultiSelect): `marks` are the files chosen, the selected row (SelectedIndex) is only the caret; `anchor` is where
+        // a range with Shift starts. Folders are never marked: a click on one only moves the caret (so Enter or a double click opens it).
+        public bool multi = false
+        public List<Dialogs.Entry> marks
+        public defined int anchor = -1
+        Brush markBrush
 
         construct(Dialogs.FileDialog owner) : base(0, 0, -1, -1) {
             this.fileDialog = owner
+            this.marks = new List<Dialogs.Entry>()
             this.Background = new SolidBrush(UI.Color.Transparent())
             this.Pen = new Pen(UI.Color.Transparent(), 1)
             this.FocusPen = new Pen(UI.Color.Transparent(), 1)
@@ -301,7 +308,8 @@ namespace Dialogs {
             defined int hover = UI.Theme.ColorOf(t.faceHover, 0)
             defined int accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.accent, 0))
             // (the selected row: the accent faintly over the layer - stronger while the list has the keyboard)
-            UI.Theme.Paint(t.selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Focused ? 0x40 : 0x2C))
+            this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Focused ? 0x40 : 0x2C))
+            UI.Theme.Paint(t.selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.multi ? 0 : (this.Focused ? 0x40 : 0x2C)))
             UI.Theme.Paint(t.selectionText, UI.Theme.ColorOf(t.text, 0))
             UI.Theme.Paint(t.faceHover, Dialogs.Look.Subtle(root, 1))
             base.Draw(root, ax, ay)
@@ -350,6 +358,7 @@ namespace Dialogs {
         public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
             Dialogs.Entry entry = item!Dialogs.Entry
             Brush dim = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root)))
+            if (this.multi && this.markBrush != undefined && this.IsMarked(entry)) { root.Box(x + 2, y, w - 4, h, this.markBrush, undefined, 3) }
             var cx = x
             for (var i = 0; i < this.columns.Count; i = i + 1) {
                 var column = this.columns[i]
@@ -368,6 +377,101 @@ namespace Dialogs {
                 }
                 root.PopClip()
                 cx = cx + cwid
+            }
+        }
+
+        // ---- multiple selection ----
+        public bool IsMarked(Dialogs.Entry entry) {
+            foreach (m in this.marks) {
+                Dialogs.Entry e = m
+                if (e.path == entry.path) { return true }
+            }
+            return false
+        }
+
+        // Forgets the marks (the folder or the rows changed); nobody is told.
+        public undefined ClearMarks() {
+            this.marks = new List<Dialogs.Entry>()
+            this.anchor = -1
+        }
+
+        // The marks are the files of the rows `a` to `b` (the folders between are skipped).
+        public undefined MarkRange(defined int a, defined int b) {
+            var from = UI.M.Max(UI.M.Min(a, b), 0)
+            var to = UI.M.Max(a, b)
+            var found = new List<Dialogs.Entry>()
+            for (var i = from; i <= to && i < this.items.Count; i = i + 1) {
+                Dialogs.Entry e = this.items[i]!Dialogs.Entry
+                if (!e.folder) { found.Add(e) }
+            }
+            this.marks = take found
+            this.fileDialog.MarksChanged()
+        }
+
+        // Ctrl+A: all files of the rows shown.
+        public undefined MarkAll() {
+            this.MarkRange(0, this.items.Count - 1)
+            if (this.anchor < 0) { this.anchor = 0 }
+        }
+
+        // Ctrl+click: the file of the row is marked or not (a folder: nothing).
+        public undefined Toggle(defined int index) {
+            if (index < 0 || index >= this.items.Count) { return }
+            Dialogs.Entry entry = this.items[index]!Dialogs.Entry
+            if (entry.folder) { return }
+            var found = new List<Dialogs.Entry>()
+            var was = false
+            foreach (m in this.marks) {
+                Dialogs.Entry e = m
+                if (e.path == entry.path) { was = true } else { found.Add(e) }
+            }
+            if (!was) { found.Add(entry) }
+            this.marks = take found
+            this.fileDialog.MarksChanged()
+        }
+
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (!this.multi || button != 1 || this.OverBar(px, py)) {
+                base.MouseDown(root, button, px, py)
+                return
+            }
+            var index = this.RowAt(root, px, py)
+            var shift = UI.Keyboard.Shift(root.modifiers)
+            var ctrl = UI.Keyboard.Shortcut(root.modifiers)
+            if (index >= 0 && shift) {
+                if (this.anchor < 0) { this.anchor = this.SelectedIndex >= 0 ? this.SelectedIndex : index }
+                this.Select(index)
+                this.MarkRange(this.anchor, index)
+                return
+            }
+            if (index >= 0 && ctrl) {
+                this.Select(index)
+                this.anchor = index
+                this.Toggle(index)
+                return
+            }
+            // (a plain click: the row alone; a double click is the base's, it activates)
+            base.MouseDown(root, button, px, py)
+            this.anchor = index
+            this.MarkRange(index, index)
+        }
+
+        // Shift+arrows, Home, End, PageUp and PageDown widen the marks from the anchor; the same without Shift mark the row alone.
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (!this.multi || key == UI.Keys.Enter) {
+                base.KeyDown(root, key, mod)
+                return
+            }
+            var before = this.SelectedIndex
+            base.KeyDown(root, key, mod)
+            if (key != UI.Keys.Down && key != UI.Keys.Up && key != UI.Keys.Home && key != UI.Keys.End && key != UI.Keys.PageUp && key != UI.Keys.PageDown) { return }
+            var index = this.SelectedIndex
+            if (UI.Keyboard.Shift(mod)) {
+                if (this.anchor < 0) { this.anchor = before >= 0 ? before : index }
+                this.MarkRange(this.anchor, index)
+            } else {
+                this.anchor = index
+                this.MarkRange(index, index)
             }
         }
 
@@ -519,8 +623,10 @@ namespace Dialogs {
         public string Filter = ""
         // The type chosen at the start and at the end (counted from 1, like in .NET).
         public defined int FilterIndex = 1
-        // The chosen file (full path) - also a name or path to start with.
+        // The chosen file (full path) - also a name or path to start with. With OpenFileDialog.MultiSelect: the first of FileNames.
         public string FileName = ""
+        // All files chosen (full paths): the one of FileName, or - with OpenFileDialog.MultiSelect - the whole selection in the order of the list. Empty until OK.
+        public List<string> FileNames
         // The folder to start in ("" = the folder of FileName, else the current directory).
         public string InitialDirectory = ""
         // Appended to a name without an extension ("txt" or ".txt"); "" = the extension of the chosen type if it has exactly one.
@@ -549,6 +655,10 @@ namespace Dialogs {
         public List filterPatterns
         public defined int filterAt = 0
         public bool foldersOnly = false
+        // Several files can be chosen (set by OpenFileDialog from MultiSelect; never by the others)
+        public bool allowMulti = false
+        // the text that stands for the selection in the name box when the names are too long ("3 files")
+        string multiText = ""
         public string acceptText = "Open"
         public string defaultTitle = "Open"
         // the folders before and after the open one (Back, Forward)
@@ -565,11 +675,13 @@ namespace Dialogs {
             this.backStack = new List<string>()
             this.forwardStack = new List<string>()
             this.rows = new List<Dialogs.Entry>()
+            this.FileNames = new List<string>()
         }
 
         // Shows the dialog; Dialogs.DialogResult.OK when a file was chosen (then in FileName), else Cancel.
         public Dialogs.DialogResult ShowDialog() {
             this.ParseFilter()
+            this.FileNames = new List<string>()
             this.dialog = new Dialogs.DialogWindow(this.Title == "" ? this.defaultTitle : this.Title, 920, 580)
             if (this.Backdrop != this.dialog.Backdrop) { this.dialog.Backdrop = this.Backdrop }
             this.Build()
@@ -667,6 +779,7 @@ namespace Dialogs {
                 this.lstFiles.AddColumn(Dialogs.Texts.Get("column.type"), "kind", 130)
                 this.lstFiles.AddColumn(Dialogs.Texts.Get("column.size"), "size", 90)
             }
+            this.lstFiles.multi = this.allowMulti && !this.foldersOnly
             this.lstFiles.OnSelect = func () on this => { this.Selected() }
             this.lstFiles.OnActivate = func () on this => { this.Activated() }
             
@@ -742,6 +855,10 @@ namespace Dialogs {
                     return true
                 }
                 this.dialog.Close(Dialogs.DialogResult.Cancel)
+                return true
+            }
+            if (this.lstFiles.multi && root.focusElement == this.lstFiles && key == UI.Keys.A && UI.Keyboard.Shortcut(mod)) {
+                this.lstFiles.MarkAll()
                 return true
             }
             if (key == UI.Keys.Backspace && root.focusElement == this.lstFiles) {
@@ -1017,6 +1134,8 @@ namespace Dialogs {
             this.lstFiles.sortDescending = this.sortDescending
             if (shown.Count == 0) { this.lstFiles.emptyText = search == "" ? Dialogs.Texts.Get("file.empty") : Dialogs.Texts.Get("file.noMatch") }
             this.lstFiles.SetItems(take shown)
+            this.lstFiles.ClearMarks()
+            if (this.multiText != "" && this.nameBox != undefined && this.nameBox.Text == this.multiText) { this.nameBox.SetText("") }
             this.lstFiles.Select(-1)
         }
 
@@ -1085,14 +1204,61 @@ namespace Dialogs {
 
         // A row was selected: a file's name goes into the name box (a folder's too in the folder dialog).
         undefined Selected() {
+            // (several files: the marks of the list say what the name box shows, see MarksChanged)
+            if (this.lstFiles.multi) { return }
             any selected = this.lstFiles.selectedItem
             if (selected == undefined) { return }
             Dialogs.Entry entry = selected!Dialogs.Entry
             if (!entry.folder || this.foldersOnly) { this.nameBox.SetText(IO.Path.GetFileName(entry.path)) }
         }
 
-        // Double click or Enter on a row: a folder opens, a file is chosen.
+        // The marks of the list changed (Ctrl/Shift+click, Shift+arrows, Ctrl+A): the name box shows them like Windows 11 - the names in quotes
+        // ("a.fire" "b.fire"), or, when that is long, their number ("12 files"); one file: its name.
+        public undefined MarksChanged() {
+            var marks = this.lstFiles.marks
+            this.multiText = ""
+            if (marks.Count == 0) {
+                this.nameBox.SetText("")
+                return
+            }
+            if (marks.Count == 1) {
+                this.nameBox.SetText(marks[0].name)
+                return
+            }
+            var text = ""
+            foreach (m in marks) {
+                Dialogs.Entry e = m
+                text = text + (text == "" ? "" : " ") + "\"" + e.name + "\""
+            }
+            if (text.Length > 80) {
+                text = Dialogs.Texts.Format("file.many", "count", marks.Count)
+                this.multiText = text
+            }
+            this.nameBox.SetText(text)
+        }
+
+        // The files of the name box or of the marks: the names in quotes ("a.fire" "b.fire"), made full paths in the open folder.
+        public List<string> QuotedNames(string text) {
+            var found = new List<string>()
+            var at = 0
+            while (at < text.Length) {
+                var open = text.IndexOf("\"", at)
+                if (open < 0) { break }
+                var close = text.IndexOf("\"", open + 1)
+                if (close < 0) { close = text.Length }
+                var name = text.Substring(open + 1, close - open - 1).Trim()
+                if (name != "") { found.Add(IO.Path.GetFullPath(IO.Path.IsPathRooted(name) ? name : IO.Path.Combine(this.current, name))) }
+                at = close + 1
+            }
+            return found
+        }
+
+        // Double click or Enter on a row: a folder opens, a file is chosen (with several marked: all of them).
         undefined Activated() {
+            if (this.lstFiles.multi && this.lstFiles.marks.Count > 1) {
+                this.ChooseMarked()
+                return
+            }
             any selected = this.lstFiles.selectedItem
             if (selected == undefined) { return }
             Dialogs.Entry entry = selected!Dialogs.Entry
@@ -1105,8 +1271,19 @@ namespace Dialogs {
         }
 
         // The name box: a folder opens, a pattern ("*.log") filters, anything else is the file.
-        undefined AcceptName() {
+        public undefined AcceptName() {
             var text = this.nameBox.Text.Trim()
+            if (this.lstFiles.multi && text != "") {
+                if (this.multiText != "" && text == this.multiText && this.lstFiles.marks.Count > 1) {
+                    this.ChooseMarked()
+                    return
+                }
+                if (text.StartsWith("\"")) {
+                    var typed = this.QuotedNames(text)
+                    this.ChooseMany(take typed)
+                    return
+                }
+            }
             if (text == "") {
                 if (this.foldersOnly) { this.Choose(this.current) }
                 return
@@ -1148,6 +1325,30 @@ namespace Dialogs {
         undefined Choose(string path) {
             if (!this.Confirm(path)) { return }
             this.FileName = path
+            this.FileNames = new List<string>()
+            this.FileNames.Add(path)
+            this.dialog.Close(Dialogs.DialogResult.OK)
+        }
+
+        // Ends the dialog with the files marked in the list (in the order of the list).
+        undefined ChooseMarked() {
+            var paths = new List<string>()
+            foreach (m in this.lstFiles.marks) {
+                Dialogs.Entry e = m
+                paths.Add(e.path)
+            }
+            this.ChooseMany(take paths)
+        }
+
+        // Ends the dialog with these files if Confirm allows each of them (the first that it does not allow stays in the status line).
+        public undefined ChooseMany(List<string> paths) {
+            if (paths.Count == 0) { return }
+            foreach (p in paths) {
+                string path = p
+                if (!this.Confirm(path)) { return }
+            }
+            this.FileName = paths[0]
+            this.FileNames = try take paths
             this.dialog.Close(Dialogs.DialogResult.OK)
         }
 
@@ -1190,10 +1391,19 @@ namespace Dialogs {
     class OpenFileDialog : FileDialog {
         // Only a file that is there can be chosen.
         public bool CheckFileExists = true
+        // Several files can be chosen (Ctrl/Shift+click, Shift+arrows, Ctrl+A; only files - a folder is only opened): the result is FileNames (FileName is the
+        // first of them). Without it (the default) one file, as before.
+        public bool MultiSelect = false
 
         construct() {
             this.acceptText = Dialogs.Texts.Get("file.open")
             this.defaultTitle = Dialogs.Texts.Get("file.openTitle")
+        }
+
+        public override Dialogs.DialogResult ShowDialog() {
+            this.allowMulti = this.MultiSelect
+            any result = base.ShowDialog()
+            return result!Dialogs.DialogResult
         }
 
         public override bool Confirm(string path) {
@@ -1211,6 +1421,17 @@ namespace Dialogs {
             d.Title = title
             d.InitialDirectory = initialDirectory
             if (d.ShowDialog() == Dialogs.DialogResult.OK) { return d.FileName }
+            return undefined
+        }
+
+        // The quick way for several files: the files chosen (full paths, in the order of the list), or undefined when cancelled.
+        public static List<string> ShowMultiple(string filter = "", string title = "", string initialDirectory = "") {
+            var d = new Dialogs.OpenFileDialog()
+            d.MultiSelect = true
+            d.Filter = filter
+            d.Title = title
+            d.InitialDirectory = initialDirectory
+            if (d.ShowDialog() == Dialogs.DialogResult.OK) { return d.FileNames }
             return undefined
         }
     }

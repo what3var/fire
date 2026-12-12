@@ -325,6 +325,13 @@ are changed. Nothing is done for a file without declarations, with only one file
 - The look: spark's colours, dark or light (*View > Theme*); on Windows 11 the main window lies on Mica - the title and menu bar open on it, panels and
   editors opaque -, on Windows 10 on acrylic, on Linux and macOS it is opaque. Dialogs in windows of their own and the menus keep acrylic
   ([the look of spark](../ui/styling.md#the-look-of-spark)).
-- *Tools > Package Manager (ember)* - it runs `ember find --json`, `ember list --json`, `ember install`, `ember remove` ([ember](ember.md)), *Tools > Toolchain Settings* (the targets and toolchains of `fire.native.json`), *Tools > Options*, *Tools > Open the Standard Libraries (Source)*
+- *Tools > Package Manager (ember)* - it runs `ember find --json`, `ember list --json`, `ember install`, `ember remove` ([ember](ember.md)), *Tools > Toolchain Settings* (the targets and toolchains of `fire.native.json`), *Tools > Options*
+- *Tools > Open the Package Sources Folder* opens the sources of the standard libraries - the folder `Source` next to `forge`, the one `forge install-standard`
+  reads - in the file manager of the system (the same way as *Open Containing Folder* of the solution explorer). *Tools > Install Changed Package Sources*
+  runs `forge install-standard`: every package of that folder that is not installed yet or changed since is packed and installed (the same packages as at the
+  start of spark or forge, see [packages](../packages/README.md)); the work is shown in the progress popup while it runs, the Build Log has forge's lines
+  and the status bar its result. Both entries replace the former *Open the Standard Libraries (Source)*, which only did the second.
+- *File > Open* (Ctrl+O) can open **several files** at once: Ctrl/Shift+click or Ctrl+A in the dialog ([dialogs](../ui/dialogs.md#the-file-dialogs)), each file in
+  its own tab, the last one active; the status bar says `Opened 3 files.` *Save As* chooses one file.
 - The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; its codecs and drawing area are `src/fire.Imaging`, the images of
   spark only - a program draws with the C library of `graphics`), the packet viewer (`.fplog`) of the device traces

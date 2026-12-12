@@ -30,6 +30,15 @@ d.InitialDirectory = IO.Directory.GetHomeDirectory()
 if (d.ShowDialog() == Dialogs.DialogResult.OK) { print(d.FileName) }
 ```
 
+Several files:
+
+```fire
+var d = new Dialogs.OpenFileDialog()
+d.MultiSelect = true
+d.Filter = "Pictures|*.png;*.bmp|All files|*.*"
+if (d.ShowDialog() == Dialogs.DialogResult.OK) { foreach (path in d.FileNames) { print(path) } }
+```
+
 A dialog is **modal**: `ShowDialog()` (and `Show`) open a window of their own on `WindowManager.Default` with `Window.Show(true)` ([windows](windows.md#run-show-and-tick)) and return when
 the user is done; meanwhile the other windows of that manager take no input but go on being shown. It works from a click handler of an interface (`Run()` or `Show()`)
 as well as from a program without any window (the manager then gets its thread). Closing the window with its frame or Escape cancels.
@@ -55,9 +64,18 @@ below the name, the file type as a drop-down button, the accent button (Open, Sa
 - A double click or Enter on a folder opens it, on a file chooses it; Backspace in the list goes up a folder; Tab moves between the parts.
 - The name box: a file name (or a path) and Enter chooses it; a folder name opens the folder; a pattern like `*.log` filters the list.
 - `Filter`: pairs of a text and patterns, `"Text|*.txt|Pictures|*.png;*.bmp"` (empty: all files); `FilterIndex` counts from 1 and tells at the end which one was chosen.
-- `FileName`: the result (a full path) - set before, it is the proposed name (and its folder the start folder); `InitialDirectory` (else the current directory).
+- `FileName`: the result (a full path; with several files the first, all of them in `FileNames`) - set before, it is the proposed name (and its folder the start folder); `InitialDirectory` (else the current directory).
 - `ShowHiddenFiles` also shows names that start with `.`.
 - `OpenFileDialog`: `CheckFileExists` (default true) - a file that is not there is not taken (a line below says why).
+- `OpenFileDialog.MultiSelect` (default false): **several files** at once. Click selects one, **Ctrl+click** adds or removes a file, **Shift+click** and
+  **Shift+Up/Down/Home/End/PageUp/PageDown** select a range, **Ctrl+A** all files shown (the type filter and the search apply: only what the list shows).
+  Only **files** can be selected - a folder is never part of the selection (a click on one only moves the cursor, Enter or a double click opens it). The name box
+  shows the selection like Windows 11: `"a.fire" "b.fire"`, or - when that gets long - the number (`12 files`); typed names in quotes work as well, each is
+  checked like a single name (`CheckFileExists`). Enter, a double click or Open takes all of them. The result is **`FileNames`** (`List<string>`, full paths in
+  the order of the list); `FileName` is the first of them, so a program that only reads `FileName` still works. Without `MultiSelect` nothing changes, and
+  `FileNames` has the one file. Quick way: `Dialogs.OpenFileDialog.ShowMultiple(filter, title, initialDirectory)` gives the list or `undefined`.
+- `SaveFileDialog` and `FolderBrowserDialog` have **no** multiple selection - a program writes one file and chooses one folder; there is no option to set (the
+  folder dialog stays as it was).
 - `SaveFileDialog`: `OverwritePrompt` (default true) asks before an existing file is taken; `CheckPathExists`; a name without an extension gets `DefaultExt`
   (`"txt"` or `".txt"`), else the extension of the chosen file type if it has exactly one (`*.txt`).
 - `FolderBrowserDialog`: shows only folders; `SelectedPath` (start and result), `Description` (the caption); a name chooses that folder in the open one, an empty name the open folder.
