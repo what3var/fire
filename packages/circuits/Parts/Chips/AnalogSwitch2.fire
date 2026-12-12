@@ -1,0 +1,30 @@
+namespace Circuits {
+    /// <summary>An analog switch with two throws: Common is on NormallyOpen while Control is at or above `threshold` and on NormallyClosed below it.</summary>
+    class AnalogSwitch2 : Circuit {
+        Circuits.AnalogSwitch closer
+
+        construct(defined float threshold : any = 2.5, defined float onResistance : any = 20, defined float offResistance : any = 10000000000, bool swap = false) : base("switch2") {
+            var com = this.AddPort("com")
+            var no = this.AddPort("no")
+            var nc = this.AddPort("nc")
+            var control = this.AddPort("control")
+            // (`swap`: NormallyOpen is on below the threshold, NormallyClosed above it)
+            var a = this.Add(new Circuits.AnalogSwitch(threshold, swap, onResistance, offResistance))!Circuits.AnalogSwitch
+            var b = this.Add(new Circuits.AnalogSwitch(threshold, !swap, onResistance, offResistance))!Circuits.AnalogSwitch
+            com.Connect(a.A)
+            com.Connect(b.A)
+            no.Connect(a.B)
+            nc.Connect(b.B)
+            control.Connect(a.Control)
+            control.Connect(b.Control)
+            this.closer = a
+        }
+
+        Port Common { get { return this.ports[0] } }
+        Port NormallyOpen { get { return this.ports[1] } }
+        Port NormallyClosed { get { return this.ports[2] } }
+        Port Control { get { return this.ports[3] } }
+        /// <summary>Is Common on NormallyOpen?</summary>
+        public bool IsOn { get { return this.closer.IsOn } }
+    }
+}

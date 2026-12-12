@@ -1,0 +1,29 @@
+namespace Circuits {
+    /// <summary>An incandescent lamp: its filament heats up with the power it takes (`warmTime`) and cools down (`coolTime`); its resistance grows with
+    /// the temperature - cold it is about a twentieth of the hot one (`nominalVoltage`^2 / `nominalPower`). Falstad's lamp.</summary>
+    class Lamp : StateResistor {
+        construct(float nominalPower : any = 100, float nominalVoltage : any = 120, float warmTime : any = 0.4, float coolTime : any = 0.4) : base("LAMP", 7,
+                  Circuits.Units.Raw(nominalPower), Circuits.Units.Volts(nominalVoltage), Circuits.Units.Seconds(warmTime), Circuits.Units.Seconds(coolTime)) {
+            if (this.p0 <= 0.0 || this.p1 <= 0.0) { throw new ArgumentException("A lamp needs a nominal power and voltage above zero.") }
+        }
+
+        /// <summary>The temperature of the filament in kelvin (300 cold).</summary>
+        public defined float Temperature {
+            get {
+                var t = this.StateOf(0)
+                if (t == undefined) { return 300.0 }
+                return trust t
+            }
+        }
+
+        /// <summary>0 (dark, below 800 K) to 1 (white hot, 2400 K and more).</summary>
+        public defined float Brightness {
+            get {
+                var b = (this.Temperature - 800.0) / 1600.0
+                if (b < 0.0) { return 0.0 }
+                if (b > 1.0) { return 1.0 }
+                return b
+            }
+        }
+    }
+}

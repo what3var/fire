@@ -1,0 +1,60 @@
+namespace Circuits {
+    /// <summary>A potentiometer: a resistance between A and B with a wiper on it. `position` 0 puts the wiper at A, 1 at B (the resistance from A to the
+    /// wiper is position * resistance).</summary>
+    class Potentiometer : Part {
+        defined float r
+        defined float position
+
+        construct(defined float resistance : any = 1000, defined float position = 0.5) : base("POT") {
+            this.r = Circuits.Units.Ohms(resistance)
+            this.position = Circuits.Potentiometer.Clamp(position)
+            this.AddPort("a")
+            this.AddPort("b")
+            this.AddPort("wiper")
+        }
+
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port Wiper { get { return this.ports[2] } }
+
+        static defined float Clamp(defined float p) {
+            if (p < 0.0) { return 0.0 }
+            if (p > 1.0) { return 1.0 }
+            return p
+        }
+
+        defined float:any Resistance {
+            get { return this.r * 1Ohm }
+            set {
+                this.r = Circuits.Units.Ohms(value)
+                this.Invalidate()
+            }
+        }
+
+        /// <summary>Where the wiper is: 0 at A, 1 at B.</summary>
+        public defined float Position {
+            get { return this.position }
+            set {
+                var p = Circuits.Potentiometer.Clamp(value)
+                if (p == this.position) { return }
+                this.position = p
+                this.Invalidate()
+            }
+        }
+
+        // the two halves (never quite zero: a wire would short the node)
+        defined float Upper() { return Math.Max(this.r * this.position, 0.001)!float }
+        defined float Lower() { return Math.Max(this.r * (1.0 - this.position), 0.001)!float }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.Conductance(this.A, this.Wiper, 1.0 / this.Upper())
+            solver.Conductance(this.Wiper, this.B, 1.0 / this.Lower())
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.Wiper), 1.0 / this.Upper()) }
+        /// <summary>The current from A into the wiper.</summary>
+        public override defined float CurrentRaw() { return (this.A.Raw() - this.Wiper.Raw()) / this.Upper() }
+        /// <summary>The current from the wiper to B.</summary>
+        public float:A LowerCurrent { get { return (this.Wiper.Raw() - this.B.Raw()) / this.Lower() * 1A } }
+    }
+}

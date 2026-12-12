@@ -1,0 +1,34 @@
+namespace Circuits {
+    /// <summary>A current conveyor (CCII, Falstad's CC2): X follows the voltage of Y (Y takes no current), the current into Z is `gain` times the current
+    /// into X (+1: CCII+, -1: CCII-).</summary>
+    class CurrentConveyor : TwoTerminal {
+        defined float gain
+
+        construct(defined float gain = 1.0) : base("CC2") {
+            this.gain = gain
+            this.AddPort("z")
+        }
+
+        /// <summary>X is A, Y is B.</summary>
+        public Port X { get { return this.ports[0] } }
+        public Port Y { get { return this.ports[1] } }
+        public Port Z { get { return this.ports[2] } }
+        public override defined int Branches() { return 1 }
+        public override bool Compile(Circuits.Solver solver) {
+            // V(X) - V(Y) = 0 as a branch from X to ground; its current flows out of X into the circuit
+            var k = this.branch
+            var x = solver.Node(this.X)
+            solver.Entry(x, k, 1.0)
+            solver.Entry(k, x, 1.0)
+            solver.Entry(k, solver.Node(this.Y), -1.0)
+            // the current into Z is gain times the current into X (the branch current)
+            solver.Entry(solver.Node(this.Z), k, this.gain)
+            return true
+        }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.BranchCurrent(this.branch)
+        }
+    }
+}

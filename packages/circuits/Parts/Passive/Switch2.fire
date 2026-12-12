@@ -1,0 +1,55 @@
+namespace Circuits {
+    /// <summary>A switch with one common contact and two (or three) throws: Common is connected to throw `Position` (0, 1, 2); with `centerOff` a
+    /// two-way switch has a middle position (2) that connects nothing.</summary>
+    class Switch2 : Part {
+        defined int throws
+        defined int position
+        bool centerOff
+
+        construct(defined int position = 0, defined int throws = 2, bool centerOff = false) : base("S") {
+            if (throws < 2 || throws > 8) { throw new ArgumentException("A switch has 2 to 8 throws.") }
+            this.throws = throws
+            this.centerOff = centerOff && throws == 2
+            this.position = 0
+            this.AddPort("com")
+            for (int i = 0; i < throws; i++) { this.AddPort("t" + i) }
+            this.Position = position
+        }
+
+        public Port Common { get { return this.ports[0] } }
+        /// <summary>The throw i (0, 1, ...).</summary>
+        public Port Throw(defined int i) { return this.ports[i + 1] }
+
+        /// <summary>How many positions it has (the throws, and the middle one of a center-off switch).</summary>
+        public defined int Positions {
+            get {
+                if (this.centerOff) { return 3 }
+                return this.throws
+            }
+        }
+
+        public defined int Position {
+            get { return this.position }
+            set {
+                var p = value
+                if (p < 0) { p = 0 }
+                if (p >= this.Positions) { p = this.Positions - 1 }
+                if (p == this.position) { return }
+                this.position = p
+                this.Invalidate()
+            }
+        }
+
+        /// <summary>To the next position (after the last one back to the first).</summary>
+        public undefined Toggle() { this.Position = (this.position + 1) % this.Positions }
+
+        public override bool Compile(Circuits.Solver solver) {
+            if (this.position < this.throws) { solver.Conductance(this.ports[0], this.ports[this.position + 1], 1000000.0) }
+            return true
+        }
+        public override float CurrentRaw() {
+            if (this.position >= this.throws) { return 0.0 }
+            return (this.ports[0].Raw() - this.ports[this.position + 1].Raw()) * 1000000.0
+        }
+    }
+}

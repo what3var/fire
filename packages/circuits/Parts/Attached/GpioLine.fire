@@ -1,0 +1,49 @@
+#import "gpio"
+#import "i2c"
+#import "spi"
+
+namespace Circuits {
+    /// <summary>A line of the simulated GPIO chip (`Gpio.Pin("sim", line)`, the port `gpio:gpiosim`) as a pin of the circuit: while the program has the line as
+    /// an output, the pin drives the circuit with its level (0 V or the supply); otherwise the line follows the circuit (high above half the supply).</summary>
+    class GpioLine : Attached {
+        defined int line
+        // what the part drives on the line of the chip: -1 nothing, 0 low, 1 high
+        defined int onChip = -1
+
+        construct(defined int line, defined float supply : any = 3.3, defined float outputResistance : any = 25) : base("GPIO" + line, supply, outputResistance) {
+            if (line < 0 || line >= Gpio.Sim.Lines()) { throw new ArgumentException("The simulated GPIO chip has the lines 0.." + (Gpio.Sim.Lines() - 1) + ".") }
+            this.line = line
+            this.AddPin("p")
+        }
+
+        destruct() { this.LetGo() }
+
+        defined int Line { get { return this.line } }
+        public Port P { get { return this.ports[0] } }
+
+        undefined LetGo() {
+            if (this.onChip >= 0) {
+                try { Gpio.Sim.Release(this.line) } catch (Exception e) { }
+                this.onChip = -1
+            }
+        }
+
+        public override undefined Update(float time) {
+            var out = Gpio.Sim.Output(this.line)
+            if (out >= 0) {
+                this.LetGo()
+                this.DriveHigh(0, out == 1)
+                return
+            }
+            if (this.IsDriven(0)) { this.Release(0) }
+            var want = 0
+            if (this.IsHigh(0)) { want = 1 }
+            if (want != this.onChip) {
+                Gpio.Sim.Drive(this.line, want == 1)
+                this.onChip = want
+            }
+        }
+
+        public override undefined Reset() { this.LetGo() }
+    }
+}

@@ -1,0 +1,40 @@
+namespace Circuits {
+    /// <summary>A relay: a coil (inductance and resistance in series, from Coil1 to Coil2) and a changeover contact (Common, NormallyClosed,
+    /// NormallyOpen). The contact switches over when the coil current reaches `onCurrent` and back below `offCurrent` (default 20 mA and 15 mA).</summary>
+    class Relay : Circuit {
+        Circuits.Inductor coil
+        Circuits.RelayContact contact
+
+        construct(defined float inductance : any = 0.2, defined float coilResistance : any = 20, defined float onCurrent : any = 0.02, defined float offCurrent : any = 0.015,
+                  defined float onResistance : any = 0.05) : base("relay") {
+            var c1 = this.AddPort("coil1")
+            var c2 = this.AddPort("coil2")
+            var com = this.AddPort("com")
+            var nc = this.AddPort("nc")
+            var no = this.AddPort("no")
+            var l = this.Add(new Circuits.Inductor(inductance))!Circuits.Inductor
+            var r = this.Add(new Circuits.Resistor(coilResistance))!Circuits.Resistor
+            c1.Connect(l.A)
+            l.B.Connect(r.A)
+            r.B.Connect(c2)
+            this.coil = l
+            var k = this.Add(new Circuits.RelayContact(l, Circuits.Units.Amps(onCurrent), Circuits.Units.Amps(offCurrent), Circuits.Units.Ohms(onResistance)))!Circuits.RelayContact
+            com.Connect(k.ports[0])
+            nc.Connect(k.ports[1])
+            no.Connect(k.ports[2])
+            this.contact = k
+        }
+
+        public Port Coil1 { get { return this.ports[0] } }
+        public Port Coil2 { get { return this.ports[1] } }
+        public Port Common { get { return this.ports[2] } }
+        Port NormallyClosed { get { return this.ports[3] } }
+        public Port NormallyOpen { get { return this.ports[4] } }
+
+        /// <summary>Is the relay pulled in (Common on NormallyOpen)?</summary>
+        public bool Energized { get { return this.contact.pulled } }
+        /// <summary>The current through the coil.</summary>
+        public float:A CoilCurrent { get { return this.coil.CurrentRaw() * 1A } }
+        public override defined float CurrentRaw() { return this.coil.CurrentRaw() }
+    }
+}

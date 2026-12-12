@@ -1,0 +1,20 @@
+namespace Circuits {
+    /// <summary>A monostable: a rising edge at its input (falling with `invertTrigger`) makes Q high for `time`; `retriggerable` starts the time again on
+    /// every edge.</summary>
+    class Monostable : Chip {
+        construct(defined float time : any = 0.01, bool retriggerable = false, bool invertTrigger = false, defined float supply : any = 5)
+            : base("Monostable", Circuits.Chip.Layout("Monostable", 0, 0), 0, Circuits.Monostable.Flags(invertTrigger, retriggerable), supply) {
+            this.p0 = Circuits.Units.Seconds(time)
+            this.initialHigh.Add(2)
+        }
+        public static defined int Flags(bool invert, bool re) {
+            var f = 0
+            if (invert) { f = f + 1 }
+            if (re) { f = f + 2 }
+            return f
+        }
+        public Port Trigger { get { return this.ports[0] } }
+        public Port Q { get { return this.ports[1] } }
+        Port NotQ { get { return this.ports[2] } }
+    }
+}

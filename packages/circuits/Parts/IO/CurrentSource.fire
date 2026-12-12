@@ -1,0 +1,26 @@
+namespace Circuits {
+    /// <summary>A current source: drives `current` from A through the source to B (out of B into the circuit).</summary>
+    class CurrentSource : TwoTerminal {
+        defined float amps
+
+        construct(defined float current : any) : base("I") { this.amps = Circuits.Units.Amps(current) }
+
+        defined float:any Level {
+            get { return this.amps * 1A }
+            set {
+                this.amps = Circuits.Units.Amps(value)
+                var plan = this.Plan()
+                if (plan != undefined && this.index >= 0) { plan.SetSource(this.index, this.amps, 0.0, 0.0, 0.0) }
+            }
+        }
+
+        defined float Value(float t) { return this.amps }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddSource(this.A, this.B, -1, 0, this.amps, 0.0, 0.0, 0.0)
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 5, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() { return this.amps }
+    }
+}

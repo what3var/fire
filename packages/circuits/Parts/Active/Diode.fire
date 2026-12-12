@@ -1,0 +1,26 @@
+namespace Circuits {
+    /// <summary>A diode: A is the anode, B the cathode. `model`: a name of the library ("1N4148", "zener", "red", ...) or a Model.</summary>
+    class Diode : TwoTerminal {
+        Circuits.Model model
+
+        construct(any model = "diode") : base("D") {
+            this.model = Circuits.Models.Of(model, "D")
+            try this.model.TakeTo(this)   // (a model made for this part - `new Zener()` passes one - belongs to it; one of the library stays there, SPEC 2.2)
+        }
+
+        Circuits.Model Model { get { return this.model } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddNonlinear(0, this.A, this.B, this.B, this.model.p0, this.model.p1, this.model.p2, this.model.p3)
+            var m = this.model
+            solver.SetCaps(this.index, m.Param("CJO"), 0.0, m.Param("VJ", 0.7), m.Param("M", 0.5), m.Param("TT"))
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.NlState(this.index, 0)
+        }
+    }
+}

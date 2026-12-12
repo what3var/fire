@@ -1,0 +1,15 @@
+namespace Circuits {
+    /// <summary>A vacuum diode (a rectifier like the 5Y3 or EZ81, a signal diode like the 6AL5): Ip = k * Vpk^1.5 (Child and Langmuir). Ports Plate, Cathode.
+    /// `model`: a model of kind VDIODE.</summary>
+    class VacuumDiode : Tube {
+        construct(any model = "EZ81", string parameters = "") : base("VD", "VDIODE", model, parameters, 2) { }
+
+        public Port Plate { get { return this.ports[0] } }
+        public Port Cathode { get { return this.ports[1] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddTube(14, this.ports, this.Parameters)
+            return true
+        }
+    }
+}

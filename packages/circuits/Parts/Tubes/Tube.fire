@@ -1,0 +1,58 @@
+namespace Circuits {
+    /// <summary>A vacuum tube: the model of the library (or a Model of its kind) and parameters of its own that change some of it ("mu=95 kg1=1100").</summary>
+    class Tube : Part {
+        public Circuits.Model model
+        string parameters
+        public defined int index = -1
+
+        construct(string prefix, string kind, any model, string parameters, defined int pins) : base(prefix) {
+            this.model = Circuits.Models.Of(model, kind)
+            try this.model.TakeTo(this)   // (a model made for this part - `new Zener()` passes one - belongs to it; one of the library stays there, SPEC 2.2)
+            Circuits.Tube.Check(parameters)
+            this.parameters = parameters
+            // the ports: plate, (screen), (grid), cathode
+            this.AddPort("plate")
+            if (pins == 4) { this.AddPort("screen") }
+            if (pins >= 3) { this.AddPort("grid") }
+            this.AddPort("cathode")
+        }
+
+        Circuits.Model Model { get { return this.model } }
+
+        // parameters of a tube: "name=value" pairs (a prefix after the number: 2.3p), every value above zero
+        static undefined Check(string text) {
+            var message = __CirCheckFormula("0", text, false)
+            if (message != "") { throw new ArgumentException(message) }
+            foreach (pair in text.Replace(",", " ").Replace(";", " ").Split(" ")) {
+                string p = pair.Trim()
+                if (p == "") { continue }
+                var at = p.IndexOf("=")
+                var number = Circuits.Symbols.Number(p.Substring(at + 1))
+                if (number == undefined || number <= 0.0) { throw new ArgumentException("The parameter " + p.Substring(0, at) + " of a tube must be above zero.") }
+            }
+        }
+
+        /// <summary>The parameters the tube is simulated with: those of the model, then its own.</summary>
+        public string Parameters { get { return (this.model.parameters + " " + this.parameters).Trim() } }
+
+        /// <summary>Changes parameters of this tube ("kg1=1100"): the circuit compiles again.</summary>
+        public undefined Set(string parameters) {
+            Circuits.Tube.Check(parameters)
+            this.parameters = (this.parameters + " " + parameters).Trim()
+            this.Invalidate()
+        }
+
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+
+        public defined float Terminal(defined int t) {
+            var plan = this.Plan()
+            if (plan == undefined || this.index < 0) { return 0.0 }
+            if (t == 3) { return plan.NlState(this.index, 7) }
+            return plan.NlState(this.index, t)
+        }
+
+        /// <summary>The current into the plate.</summary>
+        public float:A PlateCurrent { get { return this.Terminal(0) * 1A } }
+        public override defined float CurrentRaw() { return this.Terminal(0) }
+    }
+}

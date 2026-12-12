@@ -1,0 +1,46 @@
+#import "gpio"
+#import "i2c"
+#import "spi"
+
+namespace Circuits {
+    /// <summary>A shift register with inputs at the simulated SPI device (like a 74HC165): the program reads the levels of D0..D7 (D7 the highest bit) as the
+    /// first byte of every transfer.</summary>
+    class SpiShiftIn : Attached {
+        defined int value = -1
+        defined int transfers = -1
+
+        construct(defined float supply : any = 5) : base("SR-IN", supply, 10) {
+            for (int i = 0; i < 8; i++) { this.AddPin("d" + i) }
+        }
+
+        public Port D(defined int bit) { return this.ports[bit] }
+
+        /// <summary>The byte the inputs make now.</summary>
+        public defined int Value {
+            get {
+                var v = 0
+                for (int i = 0; i < 8; i++) {
+                    if (this.IsHigh(i)) { v = v | (1 << i) }
+                }
+                return v
+            }
+        }
+
+        public override undefined Update(float time) {
+            var v = this.Value
+            var t = Spi.Sim.Transfers()
+            // every transfer takes the queued answer: queue it again after one, and when the inputs change
+            if (v == this.value && t == this.transfers) { return }
+            this.value = v
+            this.transfers = t
+            var data = new byte[1]
+            data[0] = v
+            Spi.Sim.SetReply(data)
+        }
+
+        public override undefined Reset() {
+            this.value = -1
+            this.transfers = -1
+        }
+    }
+}

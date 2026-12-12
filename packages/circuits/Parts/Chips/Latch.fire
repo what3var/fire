@@ -1,0 +1,24 @@
+namespace Circuits {
+    /// <summary>A latch of `bits` bits (Falstad's latch): D0.. are taken to Q0.. on the rising edge of Load (`levelTriggered`: while Load is high);
+    /// optional reset and set pins.</summary>
+    class Latch : Chip {
+        construct(int bits = 4, float supply : any = 5, bool levelTriggered = false, bool withReset = false, bool withSet = false, bool resetActiveLow = false)
+            : base("Latch", Circuits.Chip.Layout("Latch", bits, Circuits.Latch.Flags(levelTriggered, withReset, withSet, resetActiveLow)), bits,
+                   Circuits.Latch.Flags(levelTriggered, withReset, withSet, resetActiveLow), supply) {
+            if (bits < 1) { throw new ArgumentException("A latch needs a bit.") }
+        }
+        public static defined int Flags(bool level, bool reset, bool set, bool low) {
+            var f = 0
+            if (level) { f = f + 1 }
+            if (reset) { f = f + 2 }
+            if (set) { f = f + 4 }
+            if (low) { f = f + 8 }
+            return f
+        }
+        public Port D(defined int i) { return this.ports[i] }
+        Port Q(defined int i) { return this.ports[this.bits + i] }
+        public Port Load { get { return this.ports[2 * this.bits] } }
+        /// <summary>The number it holds.</summary>
+        public int Value { get { return this.Number(this.bits, this.bits) } }
+    }
+}

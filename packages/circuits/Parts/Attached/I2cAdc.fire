@@ -1,0 +1,63 @@
+#import "gpio"
+#import "i2c"
+#import "spi"
+
+namespace Circuits {
+    /// <summary>An analog-to-digital converter on the simulated I2C bus (like a PCF8591 or ADS1115): it measures its inputs In0, In1, ... against ground and puts
+    /// the values into its registers - with 8 bits one register per channel (register k), with more bits two (2k: the high byte, 2k+1: the low byte).
+    /// 0 V is 0, `reference` the largest number.</summary>
+    class I2cAdc : Attached {
+        defined int address
+        defined float reference
+        defined int bits
+        List codes
+
+        construct(defined int address = 0x48, defined int channels = 4, defined float reference : any = 5, defined int bits = 8) : base("ADC", 5, 10) {
+            if (channels < 1 || channels > 64) { throw new ArgumentException("An ADC has 1 to 64 channels.") }
+            if (bits < 1 || bits > 16) { throw new ArgumentException("An ADC has 1 to 16 bits.") }
+            this.address = address
+            this.reference = Circuits.Units.Volts(reference)
+            this.bits = bits
+            this.codes = new List()
+            for (int i = 0; i < channels; i++) {
+                this.AddPin("in" + i)
+                this.codes.Add(-1)
+            }
+            I2c.Sim.Add(address)
+        }
+
+        destruct() { try { I2c.Sim.Remove(this.address) } catch (Exception e) { } }
+
+        defined int Address { get { return this.address } }
+        defined int Bits { get { return this.bits } }
+        public Port In(defined int channel) { return this.ports[channel] }
+
+        /// <summary>The number the converter gives for the channel now.</summary>
+        public defined int Code(defined int channel) {
+            var full = (1 << this.bits) - 1
+            var x = this.VoltsAt(channel) / this.reference
+            if (x < 0.0) { x = 0.0 }
+            if (x > 1.0) { x = 1.0 }
+            return Math.Round(x * full)!int
+        }
+
+        public override undefined Update(float time) {
+            for (int ch = 0; ch < this.ports.Count; ch++) {
+                var code = this.Code(ch)
+                if (code != this.codes[ch]) {
+                    this.codes[ch] = code
+                    if (this.bits <= 8) {
+                        I2c.Sim.SetRegister(this.address, ch, code)
+                    } else {
+                        I2c.Sim.SetRegister(this.address, 2 * ch, (code >> 8) & 255)
+                        I2c.Sim.SetRegister(this.address, 2 * ch + 1, code & 255)
+                    }
+                }
+            }
+        }
+
+        public override undefined Reset() {
+            for (int ch = 0; ch < this.codes.Count; ch++) { this.codes[ch] = -1 }
+        }
+    }
+}

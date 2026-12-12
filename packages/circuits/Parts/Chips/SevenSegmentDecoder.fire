@@ -1,0 +1,19 @@
+namespace Circuits {
+    /// <summary>A 7-segment decoder: the outputs a..g light the digit (0-9, A-F) of I3..I0; with `blankInput` a low /BI blanks it, with `blankOnF` 15 is
+    /// blank.</summary>
+    class SevenSegmentDecoder : Chip {
+        construct(float supply : any = 5, bool blankInput = false, bool blankOnF = false)
+            : base("SevenSegmentDecoder", Circuits.Chip.Layout("SevenSegmentDecoder", 0, Circuits.SevenSegmentDecoder.Flags(blankInput, blankOnF)), 4,
+                   Circuits.SevenSegmentDecoder.Flags(blankInput, blankOnF), supply) { }
+        public static defined int Flags(bool blank, bool f) {
+            var r = 0
+            if (blank) { r = r + 1 }
+            if (f) { r = r + 2 }
+            return r
+        }
+        /// <summary>The segment i (0 a .. 6 g).</summary>
+        public Port Segment(defined int i) { return this.ports[i] }
+        /// <summary>The input bit i (0: the lowest, 1).</summary>
+        public Port In(defined int i) { return this.ports[10 - i] }
+    }
+}

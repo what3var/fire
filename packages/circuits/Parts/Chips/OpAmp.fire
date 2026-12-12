@@ -1,0 +1,35 @@
+namespace Circuits {
+    /// <summary>An operational amplifier: ports Plus, Minus, Out. The output is gain * (plus - minus), limited to the output range of the model and driven
+    /// through its output resistance (the supply is not modelled: the range is given against ground). `model`: "opamp" (+-15 V), "LM358", "TL072", "LM741".</summary>
+    class OpAmp : Part {
+        Circuits.Model model
+        defined int index = -1
+
+        construct(any model = "opamp") : base("U") {
+            this.model = Circuits.Models.Of(model, "OPAMP")
+            try this.model.TakeTo(this)   // (a model made for this part - `new Zener()` passes one - belongs to it; one of the library stays there, SPEC 2.2)
+            this.AddPort("plus")
+            this.AddPort("minus")
+            this.AddPort("out")
+        }
+
+        public Port Plus { get { return this.ports[0] } }
+        public Port Minus { get { return this.ports[1] } }
+        public Port Out { get { return this.ports[2] } }
+        Circuits.Model Model { get { return this.model } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddNonlinear(5, this.Plus, this.Minus, this.Out, this.model.p0, this.model.p1, this.model.p2, this.model.p3)
+            if (this.index < 0) { throw new ArgumentException(solver.Error()) }
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 2, 0.0) }
+
+        /// <summary>The current flowing into the output (negative: the op amp drives current out).</summary>
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.NlState(this.index, 2)
+        }
+    }
+}

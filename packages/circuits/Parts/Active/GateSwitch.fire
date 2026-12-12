@@ -1,0 +1,49 @@
+namespace Circuits {
+    /// <summary>The switch of a thyristor (`kind` 12) or a triac (13) in the kernel: between A and B, decided before every step from the gate current
+    /// (Gate against B, or against Aux for a thyristor) and its own current. Part of Thyristor and Triac.</summary>
+    class GateSwitch : Part {
+        defined int kind
+        defined float trigger
+        defined float holding
+        defined float gateResistance
+        defined int index = -1
+        defined float s0 = 0.0
+        bool saved = false
+
+        construct(defined int kind, defined float trigger, defined float holding, defined float gateResistance) : base("gs") {
+            this.kind = kind
+            this.trigger = trigger
+            this.holding = holding
+            this.gateResistance = gateResistance
+            this.AddPort("a")
+            this.AddPort("b")
+            this.AddPort("gate")
+            this.AddPort("aux")
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddNonlinear(this.kind, this.ports[0], this.ports[1], this.ports[2], this.trigger, this.holding, this.gateResistance, 0.0)
+            if (this.kind == 12) { solver.NlSet(this.index, 6, solver.Node(this.ports[3])) }
+            if (this.saved) { solver.NlSet(this.index, 4, this.s0) }
+            return true
+        }
+        public override undefined Save(Circuits.Solver solver) {
+            this.s0 = solver.NlState(this.index, 4)
+            this.saved = true
+        }
+        public override undefined Reset() { this.saved = false }
+
+        public bool IsOn {
+            get {
+                var plan = this.Plan()
+                if (plan != undefined && this.index >= 0) { return plan.NlState(this.index, 4) != 0.0 }
+                return this.saved && this.s0 != 0.0
+            }
+        }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.NlState(this.index, 0)
+        }
+    }
+}

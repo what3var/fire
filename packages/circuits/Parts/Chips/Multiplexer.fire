@@ -1,0 +1,19 @@
+namespace Circuits {
+    /// <summary>A multiplexer with `selectBits` select inputs: Q is the input I(S); optional inverted output and strobe (a high strobe makes Q low).</summary>
+    class Multiplexer : Chip {
+        construct(int selectBits = 2, float supply : any = 5, bool invertedOutput = false, bool strobe = false)
+            : base("Multiplexer", Circuits.Chip.Layout("Multiplexer", selectBits, Circuits.Multiplexer.Flags(invertedOutput, strobe)), selectBits,
+                   Circuits.Multiplexer.Flags(invertedOutput, strobe), supply) {
+            if (selectBits < 1 || selectBits > 6) { throw new ArgumentException("A multiplexer has 1 to 6 select bits.") }
+        }
+        public static defined int Flags(bool inverted, bool strobe) {
+            var f = 0
+            if (inverted) { f = f + 1 }
+            if (strobe) { f = f + 2 }
+            return f
+        }
+        public Port In(defined int i) { return this.ports[i] }
+        public Port Select(int i) { return this.ports[(1 << this.bits) + i] }
+        public Port Out { get { return this.ports[(1 << this.bits) + this.bits] } }
+    }
+}

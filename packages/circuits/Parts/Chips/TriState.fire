@@ -1,0 +1,26 @@
+namespace Circuits {
+    /// <summary>A tri-state buffer: while Control is high, Out follows In (high: `supply`) through `onResistance`; while it is low, Out is open
+    /// (`offResistance`, and `offGroundResistance` to ground if above 0).</summary>
+    class TriState : Circuit {
+        construct(defined float supply : any = 5, defined float onResistance : any = 0.1, defined float offResistance : any = 10000000000, defined float offGroundResistance : any = 0) : base("tristate") {
+            var a = this.AddPort("in")
+            var b = this.AddPort("out")
+            var ctl = this.AddPort("control")
+            var buffer = this.Add(new Circuits.Gate("BUFFER", 1, supply, 1))!Circuits.Gate
+            var sw = this.Add(new Circuits.AnalogSwitch(Circuits.Units.Volts(supply) / 2, false, onResistance, offResistance))!Circuits.AnalogSwitch
+            a.Connect(buffer.In(0))
+            buffer.Out.Connect(sw.A)
+            sw.B.Connect(b)
+            ctl.Connect(sw.Control)
+            var rg = Circuits.Units.Ohms(offGroundResistance)
+            if (rg > 0.0) {
+                var r = this.Add(new Circuits.Resistor(rg))!Circuits.Resistor
+                b.Connect(r.A)
+                r.B.Connect(this.Ground)
+            }
+        }
+        public Port In { get { return this.ports[0] } }
+        public Port Out { get { return this.ports[1] } }
+        public Port Control { get { return this.ports[2] } }
+    }
+}

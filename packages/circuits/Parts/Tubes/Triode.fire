@@ -1,0 +1,22 @@
+namespace Circuits {
+    /// <summary>A vacuum triode after Norman Koren's model (12AX7, 12AT7, 12AU7, 6DJ8, 300B, or a Model of kind TRIODE), with the capacitances between its
+    /// electrodes; the model "falstad" is the simpler tube of Falstad's simulator (mu, kg1). Ports Plate, Grid, Cathode.</summary>
+    class Triode : Tube {
+        construct(any model = "12AX7", string parameters = "") : base("V", "TRIODE", model, parameters, 3) { }
+
+        public Port Plate { get { return this.ports[0] } }
+        public Port Grid { get { return this.ports[1] } }
+        public Port Cathode { get { return this.ports[2] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            if (this.model.name.ToUpper() == "FALSTAD") {
+                this.index = solver.AddFormula(this.Plate, this.Grid, this.Cathode, "if(V2 + V1/mu, pow(max(V2 + V1/mu, 0), 1.5)/kg1, 0.00000001*V1)",
+                                               "if(V2 - 0.01, V2/6000, 0.00000001*V2)", this.Parameters)
+            } else { this.index = solver.AddTube(15, this.ports, this.Parameters) }
+            return true
+        }
+
+        /// <summary>The current into the grid.</summary>
+        public float:A GridCurrent { get { return this.Terminal(1) * 1A } }
+    }
+}

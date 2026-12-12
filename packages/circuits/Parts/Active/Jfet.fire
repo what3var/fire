@@ -1,0 +1,37 @@
+namespace Circuits {
+    /// <summary>A junction FET (Falstad's): a depletion MOSFET (`threshold` -4 V, `beta` 1.25 mA/V^2) with the gate junction to the source; ports D, G, S.</summary>
+    class Jfet : Circuit {
+        Circuits.Mosfet fet
+
+        construct(bool pChannel = false, defined float threshold : any = -4, defined float beta = 0.00125) : base("jfet") {
+            var d = this.AddPort("d")
+            var g = this.AddPort("g")
+            var s = this.AddPort("s")
+            var kind = "NMOS"
+            if (pChannel) { kind = "PMOS" }
+            // the model goes into the library (an argument alone would die after the call)
+            var vt = Circuits.Units.Volts(threshold)
+            var name = "jfet " + kind + " " + vt + " " + beta
+            if (!Circuits.Models.Has(name)) { Circuits.Models.Put(new Circuits.Model(name, kind, vt, beta, 0.0)) }
+            var m = this.Add(new Circuits.Mosfet(name))!Circuits.Mosfet
+            var diode = this.Add(new Circuits.Diode())!Circuits.Diode
+            d.Connect(m.D)
+            g.Connect(m.G)
+            s.Connect(m.S)
+            if (pChannel) {
+                s.Connect(diode.A)
+                diode.B.Connect(g)
+            } else {
+                g.Connect(diode.A)
+                diode.B.Connect(s)
+            }
+            this.fet = m
+        }
+
+        public Port D { get { return this.ports[0] } }
+        public Port G { get { return this.ports[1] } }
+        public Port S { get { return this.ports[2] } }
+        public float:A DrainCurrent { get { return this.fet.DrainCurrent } }
+        public override defined float CurrentRaw() { return this.fet.CurrentRaw() }
+    }
+}

@@ -1,0 +1,21 @@
+namespace Circuits {
+    /// <summary>A T flip-flop: on the rising edge of the clock a high T toggles Q (Falstad's T flip-flop; with `withReset` a high R clears it, with
+    /// `withSet` a high S sets it).</summary>
+    class TFlipFlop : Chip {
+        construct(float supply : any = 5, bool withReset = false, bool withSet = false) : base("TFlipFlop", Circuits.Chip.Layout("TFlipFlop", 0, Circuits.TFlipFlop.Flags(withReset, withSet)), 0,
+                                                                                         Circuits.TFlipFlop.Flags(withReset, withSet), supply) {
+            this.initialHigh.Add(2)
+        }
+        public static defined int Flags(bool reset, bool set) {
+            var f = 0
+            if (reset) { f = f + 1 }
+            if (set) { f = f + 2 }
+            return f
+        }
+        public Port T { get { return this.ports[0] } }
+        Port Q { get { return this.ports[1] } }
+        public Port NotQ { get { return this.ports[2] } }
+        public Port Clock { get { return this.ports[3] } }
+        public bool State { get { return this.High(1) } }
+    }
+}

@@ -1,0 +1,40 @@
+namespace Circuits {
+    /// <summary>A binary counter of `bits` D flip-flops (ripple): it counts the rising edges of Clock; Q(i) are the bits, Count the number.</summary>
+    class Counter : Circuit {
+        defined int bits
+        List<Circuits.FlipFlop> flops
+
+        construct(defined int bits = 4, defined float supply : any = 5) : base("counter") {
+            if (bits < 1) { throw new ArgumentException("A counter needs a bit.") }
+            this.bits = bits
+            this.flops = new List<Circuits.FlipFlop>()
+            var clock = this.AddPort("clock")
+            for (int i = 0; i < bits; i++) { this.AddPort("q" + i) }
+            Port previous = clock
+            for (int i = 0; i < bits; i++) {
+                var ff = this.Add(new Circuits.FlipFlop(supply))!Circuits.FlipFlop
+                this.flops.Add(ff)
+                ff.NotQ.Connect(ff.D)
+                previous.Connect(ff.Clock)
+                this.ports[i + 1].Connect(ff.Q)
+                previous = ff.NotQ
+            }
+        }
+
+        public Port Clock { get { return this.ports[0] } }
+        /// <summary>The bit i (0: the lowest).</summary>
+        public Port Q(defined int i) { return this.ports[i + 1] }
+
+        /// <summary>The number the counter holds now.</summary>
+        public int Count {
+            get {
+                var n = 0
+                for (int i = this.bits - 1; i >= 0; i--) {
+                    n = n * 2
+                    if (this.flops[i].State) { n = n + 1 }
+                }
+                return n
+            }
+        }
+    }
+}

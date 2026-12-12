@@ -1,0 +1,28 @@
+namespace Circuits {
+    /// <summary>A voltage-controlled current source: drives `gain` * (V(InPlus) - V(InMinus)) amperes from A through itself to B (out of B into the
+    /// circuit), like a CurrentSource.</summary>
+    class VCCS : TwoTerminal {
+        defined float gain
+
+        construct(defined float gain : any = 0.001) : base("G") {
+            this.gain = Circuits.Units.Raw(gain)
+            this.AddPort("inplus")
+            this.AddPort("inminus")
+        }
+
+        public Port InPlus { get { return this.ports[2] } }
+        public Port InMinus { get { return this.ports[3] } }
+        public override bool Compile(Circuits.Solver solver) {
+            var a = solver.Node(this.A)
+            var b = solver.Node(this.B)
+            var p = solver.Node(this.InPlus)
+            var n = solver.Node(this.InMinus)
+            solver.Entry(a, p, this.gain)
+            solver.Entry(a, n, -this.gain)
+            solver.Entry(b, p, -this.gain)
+            solver.Entry(b, n, this.gain)
+            return true
+        }
+        public override defined float CurrentRaw() { return this.gain * (this.InPlus.Raw() - this.InMinus.Raw()) }
+    }
+}

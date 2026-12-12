@@ -1,0 +1,52 @@
+namespace Circuits {
+    /// <summary>A JK flip-flop: on the rising edge of Clock (the falling one with `fallingEdge`) J and K high toggle it, J sets it, K clears it. With
+    /// `withReset` a high Reset clears it at any time.</summary>
+    class JKFlipFlop : Part {
+        defined float supply
+        defined float rout
+        bool falling
+        bool withReset
+        defined int index = -1
+
+        construct(defined float supply : any = 5, bool fallingEdge = false, bool withReset = false, defined float outputResistance : any = 10) : base("JK") {
+            this.supply = Circuits.Units.Volts(supply)
+            this.rout = Circuits.Units.Ohms(outputResistance)
+            this.falling = fallingEdge
+            this.withReset = withReset
+            this.AddPort("j")
+            this.AddPort("clk")
+            this.AddPort("k")
+            this.AddPort("q")
+            this.AddPort("nq")
+            this.AddPort("reset")
+        }
+
+        public Port J { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[1] } }
+        public Port K { get { return this.ports[2] } }
+        Port Q { get { return this.ports[3] } }
+        Port NotQ { get { return this.ports[4] } }
+        Port Reset { get { return this.ports[5] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var count = 3
+            if (this.withReset) { count = 4 }
+            var nodes = new int[count]
+            nodes[0] = solver.Node(this.J)
+            nodes[1] = solver.Node(this.Clock)
+            nodes[2] = solver.Node(this.K)
+            if (this.withReset) { nodes[3] = solver.Node(this.Reset) }
+            this.index = solver.AddGate(11, nodes, solver.Node(this.Q), solver.Node(this.NotQ), this.supply, this.supply / 2, this.rout)
+            solver.GateExtra(this.index, 0.0, this.falling)
+            return true
+        }
+
+        public bool State {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined) { return false }
+                return plan.GateState(this.index)
+            }
+        }
+    }
+}

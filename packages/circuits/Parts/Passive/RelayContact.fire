@@ -1,0 +1,47 @@
+namespace Circuits {
+    /// <summary>The switch of a relay: Common is connected to NormallyClosed while the coil current is below `onCurrent`, to NormallyOpen once it reaches
+    /// it, and back when it falls below `offCurrent`. It checks the coil after every step (the circuit then steps in fire) and compiles the circuit
+    /// again when it switches.</summary>
+    class RelayContact : Part {
+        Circuits.Inductor coil
+        defined float onCurrent
+        defined float offCurrent
+        defined float ron
+        public bool pulled = false
+
+        construct(Circuits.Inductor coil, defined float onCurrent, defined float offCurrent, defined float onResistance) : base("K") {
+            this.coil = coil
+            this.onCurrent = onCurrent
+            this.offCurrent = offCurrent
+            this.ron = onResistance
+            this.AddPort("com")
+            this.AddPort("nc")
+            this.AddPort("no")
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            Port to = this.ports[1]
+            if (this.pulled) { to = this.ports[2] }
+            solver.Conductance(this.ports[0], to, 1.0 / this.ron)
+            this.commitsInFire = true
+            return false
+        }
+        public override undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
+        public override undefined Commit(Circuits.Solver solver) {
+            any i = Math.Abs(this.coil.CurrentRaw())
+            if (!this.pulled && i >= this.onCurrent) {
+                this.pulled = true
+                this.InvalidateSoon()
+            } else if (this.pulled && i < this.offCurrent) {
+                this.pulled = false
+                this.InvalidateSoon()
+            }
+        }
+        public override undefined Reset() { this.pulled = false }
+        public override float CurrentRaw() {
+            Port to = this.ports[1]
+            if (this.pulled) { to = this.ports[2] }
+            return (this.ports[0].Raw() - to.Raw()) / this.ron
+        }
+    }
+}

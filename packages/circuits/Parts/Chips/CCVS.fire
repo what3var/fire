@@ -1,0 +1,28 @@
+namespace Circuits {
+    /// <summary>A current-controlled voltage source: V(A) - V(B) = `gain` (ohms) * the current that flows from InPlus to InMinus (through a short).</summary>
+    class CCVS : TwoTerminal {
+        defined float gain
+
+        construct(defined float gain : any = 1000) : base("H") {
+            this.gain = Circuits.Units.Raw(gain)
+            this.AddPort("inplus")
+            this.AddPort("inminus")
+        }
+
+        public Port InPlus { get { return this.ports[2] } }
+        public Port InMinus { get { return this.ports[3] } }
+        public override defined int Branches() { return 2 }
+        public override bool Compile(Circuits.Solver solver) {
+            var sense = this.branch + 1
+            solver.VoltageBranch(sense, this.InPlus, this.InMinus)
+            solver.VoltageBranch(this.branch, this.A, this.B)
+            solver.Entry(this.branch, sense, -this.gain)
+            return true
+        }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return -plan.BranchCurrent(this.branch)
+        }
+    }
+}

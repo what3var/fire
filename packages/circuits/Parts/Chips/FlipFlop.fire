@@ -1,0 +1,38 @@
+namespace Circuits {
+    /// <summary>A D flip-flop: takes D on the rising edge of Clock; outputs Q and NotQ.</summary>
+    class FlipFlop : Part {
+        defined float supply
+        defined float rout
+        defined int index = -1
+
+        construct(defined float supply : any = 5, defined float outputResistance : any = 10) : base("DFF") {
+            this.supply = Circuits.Units.Volts(supply)
+            this.rout = Circuits.Units.Ohms(outputResistance)
+            this.AddPort("d")
+            this.AddPort("clk")
+            this.AddPort("q")
+            this.AddPort("nq")
+        }
+
+        public Port D { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[1] } }
+        public Port Q { get { return this.ports[2] } }
+        public Port NotQ { get { return this.ports[3] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var nodes = new int[2]
+            nodes[0] = solver.Node(this.D)
+            nodes[1] = solver.Node(this.Clock)
+            this.index = solver.AddGate(8, nodes, solver.Node(this.Q), solver.Node(this.NotQ), this.supply, this.supply / 2, this.rout)
+            return true
+        }
+
+        public bool State {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined) { return false }
+                return plan.GateState(this.index)
+            }
+        }
+    }
+}

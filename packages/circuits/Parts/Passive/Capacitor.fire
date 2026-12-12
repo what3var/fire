@@ -1,0 +1,43 @@
+namespace Circuits {
+    /// <summary>A capacitor (trapezoidal rule). `initial`: its voltage at time 0.</summary>
+    class Capacitor : TwoTerminal {
+        defined float c
+        defined float initial
+        defined float vPrev = 0.0
+        defined float iPrev = 0.0
+
+        construct(defined float capacitance : any, defined float initial : any = 0) : base("C") {
+            this.c = Circuits.Units.Farads(capacitance)
+            this.initial = Circuits.Units.Volts(initial)
+            this.vPrev = this.initial
+        }
+
+        public defined float:any Capacitance {
+            get { return this.c * 1F }
+            set {
+                this.c = Circuits.Units.Farads(value)
+                this.Invalidate()
+            }
+        }
+
+        public override undefined Reset() {
+            this.vPrev = this.initial
+            this.iPrev = 0.0
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddReactive(0, this.A, this.B, this.c, this.vPrev, this.iPrev)
+            return true
+        }
+        public override undefined Save(Circuits.Solver solver) {
+            this.vPrev = solver.State(0, this.index, 0)
+            this.iPrev = solver.State(0, this.index, 1)
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 1, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return this.iPrev }
+            return plan.State(0, this.index, 1)
+        }
+    }
+}

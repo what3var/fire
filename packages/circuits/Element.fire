@@ -1,0 +1,111 @@
+#import "json"
+
+namespace Circuits {
+    /// <summary>One thing on a schematic: a part, a wire, a label, a scope, a text. It lies between (x1, y1) and (x2, y2) on the grid; its properties are texts
+    /// ("resistance" = "4.7k").</summary>
+    class Element {
+        public string type
+        public string name
+        public defined int x1
+        public defined int y1
+        public defined int x2
+        public defined int y2
+        public List<string> keys
+        public List<string> values
+        // made by the schematic: the part (it belongs to the circuit), the scope of a Scope element (it belongs to the element)
+        public Part part
+        public Circuits.Scope scope
+        // the points of the pins (x, y, x, y, ...), the port of the part at each pin (undefined: none), ports that go to ground
+        public List pins
+        public List<Port> pinPorts
+        public List<Port> groundPorts
+        // a port on the node of each pin (to read its voltage; undefined: the pin is connected to nothing that has a port)
+        public List<Port> nets
+        public bool dirty = true
+        public string error = ""
+
+        construct(string type, defined int x1, defined int y1, defined int x2, defined int y2) {
+            this.type = type
+            this.name = ""
+            this.x1 = x1
+            this.y1 = y1
+            this.x2 = x2
+            this.y2 = y2
+            this.keys = new List<string>()
+            this.values = new List<string>()
+            this.pins = new List()
+            this.pinPorts = new List<Port>()
+            this.groundPorts = new List<Port>()
+            this.nets = new List<Port>()
+            this.part = undefined
+            this.scope = undefined
+        }
+
+        public string Type { get { return this.type } }
+        string Name { get { return this.name } }
+        Part Part { get { return this.part } }
+        /// <summary>Why the element has no part ("" if all is well).</summary>
+        public string Error { get { return this.error } }
+
+        public bool Has(string key) { return this.keys.IndexOf(key) >= 0 }
+
+        /// <summary>The text of a property ("" if it has none).</summary>
+        public string Get(string key) {
+            var i = this.keys.IndexOf(key)
+            if (i < 0) { return "" }
+            return this.values[i]
+        }
+
+        /// <summary>Sets a property (the schematic makes the part again when it applies its changes).</summary>
+        public undefined Set(string key, string value) {
+            var i = this.keys.IndexOf(key)
+            if (i < 0) {
+                this.keys.Add(key)
+                this.values.Add(value)
+            } else {
+                if (this.values[i] == value) { return }
+                this.values[i] = value
+            }
+            this.dirty = true
+        }
+
+        public bool Flag(string key) {
+            any v = this.Get(key).ToLower()
+            return v == "true" || v == "1" || v == "yes" || v == "on"
+        }
+
+        /// <summary>The pins: the number of them, and where pin i is.</summary>
+        public defined int PinCount { get { return this.pins.Count / 2 } }
+        public defined int PinX(defined int i) { return this.PinCoord(i * 2) }
+        public defined int PinY(defined int i) { return this.PinCoord(i * 2 + 1) }
+        // (an entry of the pins: x and y of every pin are there - a missing one is a fault of the element)
+        defined int PinCoord(defined int k) {
+            any v = this.pins[k]
+            if (v == undefined) { throw new IndexOutOfBoundsException("The element has no pin coordinate " + k + ".", k, this.pins.Count) }
+            return trust v!int
+        }
+
+        /// <summary>The voltage at pin i against ground (volts as a plain number).</summary>
+        public defined float PinVoltage(defined int i) {
+            if (i >= this.nets.Count) { return 0.0 }
+            Circuits.Port p = this.nets[i]
+            if (p == undefined) { return 0.0 }
+            return p.Raw()
+        }
+
+        /// <summary>The element as one line of the file (JSON).</summary>
+        public string ToJson() {
+            var text = "{\"type\": " + Circuits.Schematic.Quote(this.type)
+            if (this.name != "") { text = text + ", \"name\": " + Circuits.Schematic.Quote(this.name) }
+            text = text + ", \"from\": [" + this.x1 + ", " + this.y1 + "], \"to\": [" + this.x2 + ", " + this.y2 + "]"
+            // only what differs from the defaults of the kind
+            var defaults = Circuits.Symbols.Make(this.type, 0, 0, 0, 0)
+            for (int i = 0; i < this.keys.Count; i++) {
+                if (defaults.Get(this.keys[i]) != this.values[i] || !defaults.Has(this.keys[i])) {
+                    text = text + ", " + Circuits.Schematic.Quote(this.keys[i]) + ": " + Circuits.Schematic.Quote(this.values[i])
+                }
+            }
+            return text + "}"
+        }
+    }
+}

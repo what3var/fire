@@ -1,0 +1,802 @@
+namespace Circuits {
+    /// <summary>A circuit: parts and nested circuits, its own ports (to use it as a part of a larger one) and a ground. Run/Step simulate it in time steps.
+    /// The first step after a change compiles the circuit into a plan for the kernel of the package.</summary>
+    class Circuit : Part {
+        List<Part> parts
+        List instruments
+        public Port ground
+        public defined float dt = 0.00001
+        defined float time = 0.0
+        public Circuits.Solver solver
+        public bool dirty = true
+        // the parts that step in fire, and whether a step needs fire at all (parts, instruments or channels of scopes in fire); of them the parts with a
+        // StampStep or Commit of their own and the instruments that record in fire (after the first step only those are called)
+        List<Part> external
+        List<Part> stepParts
+        List<Part> commitParts
+        List recordInstruments
+        bool pruneParts = false
+        bool fireSteps = false
+        // in a step in fire, and whether the circuit is compiled again after it (Part.InvalidateSoon)
+        public bool stepping = false
+        public bool rebuild = false
+        defined int clipped = 0
+        // real time (RealTime): the clock that sets the pace and the time step, the time step the circuit was given, the coarsest one allowed (0: 64 times it)
+        Circuits.RealTimeClock clock = undefined
+        defined float baseDt = 0.00001
+        defined float maxDt = 0.0
+        // simulated seconds per second of the clock in real time (Speed)
+        public defined float speed = 1.0
+        // real time in a thread of the kernel (Threaded): whether it runs and at which speed it was started
+        bool threaded = true
+        bool runnerOn = false
+        defined float runnerSpeed = 0.0
+        // the streams of the circuit (Output, Input)
+        List<Circuits.StreamBinding> streams
+        // the parameters of the circuit (names and values in SI units) and the bindings that set the parts from them
+        public List<string> paramNames
+        public List<float> paramValues
+        List bindings
+        // the drawing the circuit is made from (undefined: a circuit built in code)
+        Circuits.Schematic schematic
+
+        construct(string name = "circuit") : base(name) {
+            this.parts = new List<Part>()
+            this.instruments = new List()
+            this.external = new List<Part>()
+            this.stepParts = new List<Part>()
+            this.commitParts = new List<Part>()
+            this.recordInstruments = new List()
+            this.streams = new List<Circuits.StreamBinding>()
+            this.paramNames = new List<string>()
+            this.paramValues = new List<float>()
+            this.bindings = new List()
+            var g = new Port("gnd", this)
+            g.TakeTo(this)
+            this.ground = g
+            this.solver = undefined
+            this.schematic = undefined
+        }
+
+        /// <summary>The drawing of the circuit (made on first use): elements on a grid that make the parts and their connections (docs/circuits/README.md).</summary>
+        public Circuits.Schematic Schematic {
+            get {
+                if (this.schematic == undefined) {
+                    var s = new Circuits.Schematic(this)
+                    s.TakeTo(this)
+                    this.schematic = s
+                }
+                return this.schematic
+            }
+        }
+
+        /// <summary>Is the circuit made from a drawing?</summary>
+        public bool HasSchematic { get { return this.schematic != undefined } }
+
+        /// <summary>Makes the circuit from the text of a `.biscuit` file.</summary>
+        public undefined LoadSchematic(string text) { this.Schematic.Load(text) }
+
+        /// <summary>Called after the drawing made or connected the parts again (the class generated from a `.biscuit` file sets its fields here).</summary>
+        public undefined OnBuilt() { }
+
+        /// <summary>Takes a part out of the circuit (its ports keep their connections to other ports: connect them again).</summary>
+        public undefined RemovePart(Part part) {
+            var i = this.parts.IndexOf(part)
+            if (i < 0) { return }
+            this.Invalidate()
+            this.parts.RemoveAt(i)
+            part.owner = undefined
+            delete part
+        }
+
+        /// <summary>Stops recording with an instrument.</summary>
+        public undefined Detach(any instrument) {
+            var i = this.instruments.IndexOf(instrument)
+            if (i < 0) { return }
+            this.instruments.RemoveAt(i)
+            this.Invalidate()
+        }
+
+        /// <summary>The ground (0 V) of the circuit; nested circuits share the ground of the outermost one.</summary>
+        public Port Ground { get { return this.ground } }
+
+        /// <summary>Adds a part (or a nested circuit); it belongs to the circuit from now on. Returns it.</summary>
+        public any Add(Part part) {
+            this.Invalidate()
+            part.TakeTo(this)
+            part.owner = this
+            this.parts.Add(part)
+            return part
+        }
+
+        public List<Part> Parts() { return this.parts }
+
+        public override bool Compile(Circuits.Solver solver) { return true }
+
+        // ---- parameters ----
+        /// <summary>Sets a parameter of the circuit (a value with a unit or a plain number): the bindings of this circuit and of the circuits in it run again.
+        /// A circuit in it sees the parameters of the circuits around it unless it has its own of the same name.</summary>
+        public undefined Parameter(string name, defined float value : any) {
+            var raw = Circuits.Units.Raw(value)
+            var i = this.paramNames.IndexOf(name)
+            if (i < 0) {
+                this.paramNames.Add(name)
+                this.paramValues.Add(raw)
+            } else { this.paramValues[i] = raw }
+            this.ApplyBindings()
+        }
+
+        /// <summary>The value of a parameter (plain SI number), from this circuit or the nearest circuit around it that has it.</summary>
+        public float Get(string name) {
+            Circuits.Circuit c = this
+            while (c != undefined) {
+                var i = c.paramNames.IndexOf(name)
+                if (i >= 0) { return c.paramValues[i] }
+                c = c.owner
+            }
+            throw new ArgumentException("The circuit '" + this.name + "' has no parameter '" + name + "'.")
+        }
+
+        public bool HasParameter(string name) {
+            Circuits.Circuit c = this
+            while (c != undefined) {
+                if (c.paramNames.IndexOf(name) >= 0) { return true }
+                c = c.owner
+            }
+            return false
+        }
+
+        /// <summary>An expression of the parameters ("2*R + 1k", with the functions of Formula): its value.</summary>
+        public defined float Value(string expression) {
+            var text = ""
+            var seen = new List()
+            Circuits.Circuit c = this
+            while (c != undefined) {
+                for (int i = 0; i < c.paramNames.Count; i++) {
+                    if (seen.IndexOf(c.paramNames[i]) < 0) {
+                        seen.Add(c.paramNames[i])
+                        text = text + " " + c.paramNames[i] + "=" + c.paramValues[i]
+                    }
+                }
+                c = c.owner
+            }
+            string error = __CirCheckFormula(expression, text, false)
+            if (error != "") { throw new ArgumentException(error) }
+            return __CirEvalFormula(expression, text, 0.0, 0.0)
+        }
+
+        /// <summary>Binds parts to the parameters: `action(circuit)` runs now and whenever a parameter of this circuit or of a circuit around it changes
+        /// (`c.Bind(c => r.Resistance = c.Get("R") * 2)`).</summary>
+        public undefined Bind(any action) {
+            this.bindings.Add(take action)   // (the circuit owns its bindings)
+            any f = action
+            f(this)
+        }
+
+        undefined ApplyBindings() {
+            foreach (b in this.bindings) {
+                any f = b
+                f(this)
+            }
+            if (this.schematic != undefined) { this.schematic.ParametersChanged() }
+            foreach (p in this.parts) {
+                if (p is of Circuit) {
+                    Circuit c = p!Circuit
+                    c.ApplyBindings()
+                }
+            }
+        }
+
+        /// <summary>The time step of the simulation (default 10 us).</summary>
+        public defined float:any TimeStep {
+            get {
+                // in real time the time step the circuit was given (CurrentTimeStep: the one it simulates with now)
+                if (this.clock != undefined) { return this.baseDt * 1s }
+                return this.dt * 1s
+            }
+            set {
+                this.dt = Circuits.Units.Seconds(value)
+                this.baseDt = this.dt
+                if (this.clock != undefined) { this.clock.Rescale(this.dt, this.MaxStepRaw()) }
+                this.Invalidate()
+            }
+        }
+
+        // ---- real time ----
+        /// <summary>Real time: the simulation keeps pace with the clock - never faster -, AdvanceRealTime (or the circuit view) simulates up to now. It
+        /// simulates with the time step of the circuit as long as the computer keeps up; when it falls behind, the step becomes coarser (twice as long,
+        /// up to MaxTimeStep), and finer again when there is time to spare. RealTimeShare tells how much of real time it manages.</summary>
+        public bool RealTime {
+            get { return this.Top().clock != undefined }
+            set {
+                var top = this.Top()
+                if (value == (top.clock != undefined)) { return }
+                if (value) {
+                    top.baseDt = top.dt
+                    top.clock = new Circuits.RealTimeClock(top, top.dt, top.MaxStepRaw())
+                } else {
+                    top.StopRunner()
+                    top.clock = undefined
+                    if (top.dt != top.baseDt) {
+                        top.dt = top.baseDt
+                        top.Invalidate()
+                    }
+                }
+            }
+        }
+
+        /// <summary>The pace of real time: simulated seconds per second of the clock - 1 (the default) is real time, 0.01 a hundred times slower (slow motion,
+        /// to watch a circuit of 1 kHz), 10 ten times faster (as far as the computer keeps up). Between 0.0001 and 1000.</summary>
+        public defined float Speed {
+            get { return this.Top().speed }
+            set {
+                if (!(value >= 0.0001 && value <= 1000.0)) { throw new ArgumentException("The speed is between 0.0001 and 1000 (1: real time).") }
+                this.Top().speed = value
+            }
+        }
+
+        /// <summary>The coarsest time step of real time (0, the default: 64 times TimeStep).</summary>
+        public defined float:any MaxTimeStep {
+            get { return this.Top().maxDt * 1s }
+            set {
+                var top = this.Top()
+                top.maxDt = Circuits.Units.Seconds(value)
+                if (top.clock != undefined) { top.clock.Rescale(top.baseDt, top.MaxStepRaw()) }
+            }
+        }
+
+        // the time step the circuit was given, in seconds (in real time the one it uses now may be coarser)
+        public defined float StepRaw() {
+            if (this.clock != undefined) { return this.baseDt }
+            return this.dt
+        }
+
+        defined float MaxStepRaw() {
+            if (this.maxDt > 0.0) { return Math.Max(this.maxDt, this.baseDt)!float }
+            return this.baseDt * 64
+        }
+
+        /// <summary>The time step the simulation uses now (in real time it may be coarser than TimeStep).</summary>
+        public defined float:s CurrentTimeStep { get { return this.Top().dt * 1s } }
+
+        /// <summary>How much of real time the simulation manages: 1 = all of it (never more), 0.5 = half as fast as the clock; 0 when not in real time.</summary>
+        public float RealTimeShare {
+            get {
+                var top = this.Top()
+                if (top.runnerOn) { return top.solver.RunnerShare() }
+                var c = top.clock
+                if (c == undefined) { return 0.0 }
+                return c.share
+            }
+        }
+
+        /// <summary>One cycle of real time: simulates up to now, in at most `budget` of computing time (the rest of the time is the program's - to draw,
+        /// for example). The first call only starts the clock. Turns RealTime on.</summary>
+        public undefined AdvanceRealTime(defined float budget : any = 0.02) {
+            var top = this.Top()
+            if (top.clock == undefined) { top.RealTime = true }
+            if (top.threaded && top.EnsureRunner()) {
+                top.Service()
+                return
+            }
+            if (top.streams.Count > 0) { __CirStreamPump() }
+            top.clock.Advance(Circuits.Units.Seconds(budget))
+            if (top.streams.Count > 0) { __CirStreamPump() }
+        }
+
+        /// <summary>The clock of real time starts anew: the time since the last AdvanceRealTime (a pause) is not made up. With the thread of the kernel, the
+        /// simulation stops until the next AdvanceRealTime.</summary>
+        public undefined RestartRealTime() {
+            var top = this.Top()
+            top.StopRunner()
+            var c = top.clock
+            if (c != undefined) { c.Restart() }
+        }
+
+        /// <summary>Real time in a thread of the kernel (the default, where the platform has threads): the simulation runs on by itself between the calls of
+        /// AdvanceRealTime - the program (or the circuit view) only services it then: the parts written in fire see the voltages of now and set what they add
+        /// to the circuit, which the thread keeps adding until the next service (the simulation runs on with the last values until new ones come). False:
+        /// AdvanceRealTime simulates up to now itself, as much as its budget allows. Circuits with parts that must step with every step (EveryStep) always do
+        /// that.</summary>
+        public bool Threaded {
+            get { return this.Top().threaded }
+            set {
+                var top = this.Top()
+                top.threaded = value
+                if (!value) { top.StopRunner() }
+            }
+        }
+
+        /// <summary>A stream with the voltage of `plus` against `minus` (ground when left out) at `rate` samples per second (docs/circuits/README.md, "Streams"): the
+        /// circuit writes a sample at every point of the grid of the stream, whether the program steps it or the thread of the kernel runs it; the program reads
+        /// them (Read, ReadPcm). `capacity`: samples it holds (0: one second); older ones are given up when nobody reads.</summary>
+        public Circuits.SignalStream Output(Port plus, Port minus = undefined, defined float rate : any = 44100, defined int capacity = 0) {
+            var top = this.Top()
+            var b = new Circuits.StreamBinding(new Circuits.SignalStream(rate, capacity))
+            b.plus = plus
+            b.minus = minus
+            var st = b.stream
+            top.streams.Add(take b)
+            top.Invalidate()
+            return st
+        }
+
+        /// <summary>A stream that drives the voltage of `source` (an AudioInput or any voltage source of the package) at `rate` samples per second: the program
+        /// writes volts (Write) or sound (WritePcm), the source follows them, interpolated between the samples; when a sample is missing the last one holds.</summary>
+        public Circuits.SignalStream Input(Circuits.VoltageSource source, defined float rate : any = 44100, defined int capacity = 0) {
+            var top = this.Top()
+            var b = new Circuits.StreamBinding(new Circuits.SignalStream(rate, capacity))
+            b.source = source
+            var st = b.stream
+            top.streams.Add(take b)
+            top.Invalidate()
+            return st
+        }
+
+        /// <summary>Plays the voltage of `plus` against `minus` (ground when left out) on a sound device - the fast way: an Output stream that the kernel hands
+        /// to the device itself (SignalStream.PlayTo). `fullScale`: the volts of full scale. The stream is returned (to stop it: CloseStream).</summary>
+        public Circuits.SignalStream PlayTo(Port plus, Port minus = undefined, string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) {
+            var st = this.Output(plus, minus, rate, 0)
+            st.PlayTo(device, fullScale)
+            return st
+        }
+
+        /// <summary>Drives `source` (an AudioInput or any voltage source) with what a sound device records - the fast way: an Input stream that the kernel
+        /// fills itself (SignalStream.RecordFrom). A full-scale sample is `fullScale` volts.</summary>
+        public Circuits.SignalStream RecordFrom(Circuits.VoltageSource source, string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) {
+            var st = this.Input(source, rate, 0)
+            st.RecordFrom(device, fullScale)
+            return st
+        }
+
+        /// <summary>The circuit stops writing into (or reading from) a stream of Output or Input.</summary>
+        public undefined CloseStream(Circuits.SignalStream stream) {
+            var top = this.Top()
+            for (int i = 0; i < top.streams.Count; i++) {
+                Circuits.StreamBinding b = top.streams[i]!Circuits.StreamBinding
+                if (b.stream == stream) {
+                    top.streams.RemoveAt(i)
+                    top.Invalidate()
+                    return
+                }
+            }
+        }
+
+        /// <summary>Does the thread of the kernel simulate the circuit right now?</summary>
+        public bool RunsInThread { get { return this.Top().runnerOn } }
+
+        // the thread of the kernel runs the plan (made again after a change) at the speed of the circuit; false where there is no thread or a part steps
+        // with every step
+        bool EnsureRunner() {
+            if (this.dirty || this.solver == undefined) {
+                this.StopRunner()
+                this.Build()
+            }
+            foreach (p in this.external) {
+                if (p.EveryStep) {
+                    this.StopRunner()
+                    return false
+                }
+            }
+            if (!this.runnerOn || this.runnerSpeed != this.speed) {
+                this.runnerOn = this.solver.StartRunner(this.speed)
+                this.runnerSpeed = this.speed
+                if (this.runnerOn) { this.ServiceParts() }
+            }
+            return this.runnerOn
+        }
+
+        // stops the thread of the kernel; the circuit keeps the time it reached
+        undefined StopRunner() {
+            if (!this.runnerOn) { return }
+            this.runnerOn = false
+            if (this.solver != undefined) {
+                this.solver.StopRunner()
+                this.time = this.solver.Time()
+            }
+        }
+
+        // a service while the thread runs: the time it reached, the parts and the instruments in fire
+        undefined Service() {
+            var s = this.solver
+            this.time = s.Time()
+            this.ServiceParts()
+            foreach (inst in this.recordInstruments) { inst.Record(this) }
+            if (this.rebuild) {
+                this.rebuild = false
+                this.Invalidate()
+            }
+        }
+
+        // the parts written in fire see the voltages of now; what they add from here is what the thread adds in every step until the next service
+        undefined ServiceParts() {
+            if (this.external.Count == 0) { return }
+            var s = this.solver
+            s.time = this.time
+            this.stepping = true
+            try {
+                s.HoldBegin()
+                foreach (p in this.stepParts) { p.StampStep(s) }
+                s.HoldEnd()
+                foreach (p in this.commitParts) { p.Commit(s) }
+            } finally { this.stepping = false }
+            this.PruneParts()
+        }
+
+        // after the first step: parts whose StampStep or Commit is that of Part have nothing to do (Part's says so the first time) - only the others stay
+        undefined PruneParts() {
+            if (!this.pruneParts) { return }
+            this.pruneParts = false
+            this.stepParts.Clear()
+            this.commitParts.Clear()
+            var i = 0
+            while (i < this.external.Count) {
+                var p = this.external[i]
+                if (p.stepsInFire) { this.stepParts.Add(p) }
+                if (p.commitsInFire) { this.commitParts.Add(p) }
+                if (!p.stepsInFire && !p.commitsInFire) { this.external.RemoveAt(i) } else { i = i + 1 }
+            }
+            if (this.external.Count == 0) { this.fireSteps = this.recordInstruments.Count > 0 }
+        }
+
+        /// <summary>Runs in real time for `duration` (of the clock) and returns: what the circuit simulates in the meantime is as long as it manages (all of it
+        /// at a RealTimeShare of 1). Turns RealTime on.</summary>
+        public undefined RunRealTime(defined float duration : any) {
+            var top = this.Top()
+            top.RealTime = true
+            var end = Circuits.RealTimeClock.Now() + Circuits.Units.Seconds(duration)
+            top.RestartRealTime()
+            top.clock.Advance(0.0)
+            while (Circuits.RealTimeClock.Now() < end) {
+                Sleep(1)
+                top.AdvanceRealTime(0.05)
+            }
+            // the thread stops where the time is up (the circuit is not run on behind the program's back)
+            top.StopRunner()
+        }
+
+        /// <summary>The time of the simulation.</summary>
+        public defined float:s Time { get { return this.time * 1s } }
+        public defined float TimeRaw() { return this.time }
+
+        /// <summary>Is the circuit compiled (since its last change)?</summary>
+        public bool IsCompiled { get { return !this.Top().dirty } }
+
+        public override undefined Invalidate() {
+            var top = this.Top()
+            if (top.dirty) { return }
+            top.Release()
+        }
+
+        // the outermost circuit: keeps the state of the parts and the voltages of the nodes, and drops the plan
+        undefined Release() {
+            this.StopRunner()
+            this.dirty = true
+            var s = this.solver
+            if (s == undefined) { return }
+            this.time = s.Time()
+            var leaves = new List<Part>()
+            this.Collect(leaves)
+            foreach (p in leaves) { p.Save(s) }
+            foreach (port in this.AllPorts(leaves)) {
+                var root = port.Root()
+                if (root.node >= -1) { root.v = s.NodeVoltage(root.node) }
+            }
+            this.solver = undefined
+            delete s
+        }
+
+        /// <summary>Records every step: a Scope (in the kernel), or any object with Record(circuit) (in fire, every step).</summary>
+        public undefined Attach(any instrument) {
+            this.instruments.Add(instrument)
+            this.Invalidate()
+        }
+
+        // the outermost circuit runs the simulation
+        public Circuits.Circuit Top() {
+            var c = this
+            while (c.owner != undefined) { c = c.owner }
+            return c
+        }
+
+        /// <summary>Lets the circuit run alongside the program in real time (`speed` times as fast): whenever the program uses a simulated device (the GPIO chip,
+        /// the I2C bus or the SPI device "sim"), the circuit is first simulated up to now. A circuit that cannot keep up skips what it is behind by more than
+        /// `maxLag`. Only one circuit runs alongside at a time.</summary>
+        public undefined RunAlongside(defined float speed = 1.0, defined float maxLag : any = 0.1) {
+            if (speed <= 0.0) { throw new ArgumentException("The speed must be more than 0.") }
+            var a = new Circuits.Alongside(this.Top(), speed, Circuits.Units.Seconds(maxLag))
+            a.TakeGlobal()
+            Simulation.Start(a)
+        }
+
+        /// <summary>Is this circuit the one that runs alongside the program?</summary>
+        public bool IsAlongside {
+            get {
+                var s = Simulation.Current()
+                if (s == undefined || !(s is of Circuits.Alongside)) { return false }
+                Circuits.Alongside a = s!Circuits.Alongside
+                return a.circuit == this.Top()
+            }
+        }
+
+        /// <summary>Stops running alongside the program.</summary>
+        public undefined StopAlongside() {
+            if (this.IsAlongside) { Simulation.Stop() }
+        }
+
+        /// <summary>Back to time 0 (the parts take their initial state).</summary>
+        public override undefined Reset() {
+            var top = this.Top()
+            top.Invalidate()
+            top.time = 0.0
+            var leaves = new List<Part>()
+            top.Collect(leaves)
+            foreach (p in leaves) { p.Reset() }
+            foreach (port in top.AllPorts(leaves)) { port.Root().v = 0.0 }
+        }
+
+        // the parts that are not circuits, of the circuit and the nested ones
+        undefined Collect(List<Part> into) {
+            foreach (p in this.parts) {
+                if (p is of Circuit) {
+                    Circuit c = p!Circuit
+                    c.Collect(into)
+                } else { into.Add(p) }
+            }
+        }
+
+        // the ports of the parts, of the circuits and their grounds
+        List<Port> AllPorts(List<Part> leaves) {
+            var all = new List<Port>()
+            foreach (p in leaves) {
+                foreach (port in p.Ports()) { all.Add(port) }
+            }
+            this.CircuitPorts(all)
+            return all
+        }
+
+        undefined CircuitPorts(List<Port> into) {
+            into.Add(this.ground)
+            foreach (port in this.ports) { into.Add(port) }
+            foreach (p in this.parts) {
+                if (p is of Circuit) {
+                    Circuit c = p!Circuit
+                    c.CircuitPorts(into)
+                }
+            }
+        }
+
+        undefined GroundAll(Port top) {
+            var a = top.Root()
+            var b = this.ground.Root()
+            if (a != b) { b.link = a }
+            foreach (p in this.parts) {
+                if (p is of Circuit) {
+                    Circuit c = p!Circuit
+                    c.GroundAll(top)
+                }
+                if (p is of Ground) {
+                    Ground g = p!Ground
+                    var r = g.G.Root()
+                    if (r != a) { r.link = a }
+                }
+            }
+        }
+
+        // compiles the circuit into a plan: nodes, branches, the parts in the kernel, the probes of the scopes
+        undefined Build() {
+            var leaves = new List<Part>()
+            this.Collect(leaves)
+            this.GroundAll(this.ground)
+            var ports = this.AllPorts(leaves)
+            var groundRoot = this.ground.Root()
+            foreach (port in ports) { port.Root().node = -2 }
+            groundRoot.node = -1
+            var nodes = 0
+            foreach (port in ports) {
+                any root = port.Root()
+                if (root.node == -2) {
+                    root.node = nodes
+                    nodes = nodes + 1
+                }
+            }
+            var branches = 0
+            foreach (p in leaves) {
+                if (p.Branches() > 0) {
+                    TwoTerminal t = p!TwoTerminal
+                    t.branch = nodes + branches
+                    branches = branches + t.Branches()
+                }
+            }
+            var s = new Circuits.Solver(nodes, branches, this.dt)
+            s.TakeTo(this)
+            s.time = this.time
+            this.external.Clear()
+            this.stepParts.Clear()
+            this.commitParts.Clear()
+            this.recordInstruments.Clear()
+            foreach (p in leaves) {
+                if (!p.Compile(s)) {
+                    this.external.Add(p)
+                    this.stepParts.Add(p)
+                    this.commitParts.Add(p)
+                }
+            }
+            this.pruneParts = true
+            foreach (inst in this.instruments) {
+                if (inst is of Scope) {
+                    Scope scope = inst!Scope
+                    if (!scope.Compile(s)) { this.recordInstruments.Add(inst) }
+                } else { this.recordInstruments.Add(inst) }
+            }
+            this.fireSteps = this.external.Count > 0 || this.recordInstruments.Count > 0
+            Circuits.Devices.Attach(s, leaves)
+            foreach (b in this.streams) {
+                if (b.source != undefined) {
+                    if (b.source.index >= 0) { s.AddFeed(b.stream.handle, b.source.index) }
+                } else {
+                    var minus = -1
+                    if (b.minus != undefined) {
+                        var node = b.minus.Root().node
+                        if (node != undefined) { minus = node }
+                    }
+                    s.AddTap(b.stream.handle, b.plus.Root().node, minus)
+                }
+            }
+            if (!s.Compile(this.time)) {
+                var message = s.Error()
+                delete s
+                throw new ArgumentException(message)
+            }
+            // the voltages the nodes had before the change are where the new plan starts
+            foreach (port in ports) {
+                var root = port.Root()
+                if (root.node >= 0 && root.v != 0.0) { s.SetNode(root.node, root.v) }
+            }
+            this.solver = s
+            this.dirty = false
+        }
+
+        /// <summary>One time step.</summary>
+        public undefined Step() {
+            var top = this.Top()
+            if (top != this) {
+                top.Step()
+                return
+            }
+            this.StopRunner()
+            if (this.dirty || this.solver == undefined) { this.Build() }
+            if (this.fireSteps) { this.FireStep() } else { this.solver.Run(1) }
+            // (a part may have asked for the circuit to be compiled again: then Release kept the time)
+            if (this.solver != undefined) { this.time = this.solver.Time() }
+        }
+
+        // a step with parts or instruments in fire
+        undefined FireStep() {
+            var s = this.solver
+            s.time = this.time
+            this.stepping = true
+            try {
+                s.Begin()
+                foreach (p in this.stepParts) { p.StampStep(s) }
+                s.Finish()
+                foreach (p in this.commitParts) { p.Commit(s) }
+            } finally { this.stepping = false }
+            this.time = s.time
+            foreach (inst in this.recordInstruments) { inst.Record(this) }
+            this.PruneParts()
+            if (this.rebuild) {
+                this.rebuild = false
+                this.Invalidate()
+            }
+        }
+
+        /// <summary>Simulates for `duration` (a time like 10ms, or seconds). Without parts or instruments in fire, the kernel runs all steps in one go.</summary>
+        public undefined Run(defined float duration : any) {
+            var top = this.Top()
+            if (top != this) {
+                top.Run(duration)
+                return
+            }
+            this.StopRunner()
+            var steps = Math.Round(Circuits.Units.Seconds(duration) / this.dt)!int
+            var done = 0
+            while (done < steps) {
+                if (this.dirty || this.solver == undefined) { this.Build() }
+                if (this.fireSteps) {
+                    this.FireStep()
+                    done = done + 1
+                } else {
+                    this.solver.Run(steps - done)
+                    done = steps
+                }
+            }
+            if (this.solver != undefined) { this.time = this.solver.Time() }
+        }
+
+        // ---- sound ----
+        /// <summary>Sends sound through the circuit: the 16 bit samples (`frames` frames of `channels` interleaved, from `offset` of `data`; stereo is
+        /// mixed) drive `input`, the voltage at `output` (against ground or `reference`) is the sound that comes out - mono, 16 bit, as many frames, a
+        /// full-scale sample at `outputScale` (default: the amplitude of the input). The time step becomes 1 / (rate * oversample). The circuit keeps its
+        /// state: a long sound can go through in pieces. Without parts in fire the kernel does it in one call.</summary>
+        public byte[] ProcessSamples(Circuits.AudioInput input, Circuits.Port output, byte data[], defined int offset, defined int frames, defined int channels, defined int rate,
+                              Circuits.Port reference = undefined, defined float outputScale : any = 0, defined int oversample = 4) {
+            if (rate < 1000 || oversample < 1) { throw new ArgumentException("A rate of 1000 Hz or more and an oversample of 1 or more.") }
+            var top = this.Top()
+            top.StopRunner()
+            var dt = 1.0 / (rate * oversample)
+            if (Math.Abs(top.dt - dt) > dt * 0.000001) { top.TimeStep = dt }
+            var scale = Circuits.Units.Volts(outputScale)
+            if (scale == 0.0) { scale = input.amplitude }
+            var result = new byte[frames * 2]
+            if (top.dirty || top.solver == undefined) { top.Build() }
+            if (!top.fireSteps) {
+                var refNode = -1
+                if (reference != undefined) { refNode = reference.Root().node }
+                var clipped = __CirProcess(top.solver.handle, input.index, data, offset, frames, channels, input.amplitude, oversample, output.Root().node, refNode,
+                                           scale, result, 0)
+                if (clipped < 0) { throw new ArgumentException(top.solver.Error()) }
+                this.clipped = clipped
+                top.time = top.solver.Time()
+                return result
+            }
+            // with parts in fire: step by step
+            this.clipped = 0
+            var previous = Circuits.Circuit.SampleAt(data, offset, 0, channels)
+            for (int i = 0; i < frames; i++) {
+                var next = Circuits.Circuit.SampleAt(data, offset, i, channels)
+                for (int k = 1; k <= oversample; k++) {
+                    input.Level = input.amplitude * (previous + (next - previous) * k / oversample)
+                    top.Step()
+                }
+                previous = next
+                var y = output.Raw()
+                if (reference != undefined) { y = y - reference.Raw() }
+                y = y / scale
+                if (y > 1.0) {
+                    y = 1.0
+                    this.clipped = this.clipped + 1
+                }
+                if (y < -1.0) {
+                    y = -1.0
+                    this.clipped = this.clipped + 1
+                }
+                var v = Math.Round(y * 32767)!int
+                result[i * 2] = v & 255
+                result[i * 2 + 1] = (v >> 8) & 255
+            }
+            return result
+        }
+
+        static defined float SampleAt(byte data[], defined int offset, defined int frame, defined int channels) {
+            var sum = 0.0
+            for (int c = 0; c < channels; c++) {
+                var at = offset + (frame * channels + c) * 2
+                var v = data[at] + (data[at + 1] << 8)
+                if (v >= 32768) { v = v - 65536 }
+                sum = sum + v / 32768.0
+            }
+            return sum / channels
+        }
+
+        /// <summary>Sends a sound (an Audio.Sound of `#import "audio"`, or anything with Data, Offset, Frames, Channels and Rate) through the circuit; the
+        /// samples that come out (mono, 16 bit) - `new Audio.Sound(sound.Rate, 1, result)` plays them or saves them (ToWav).</summary>
+        public byte[] ProcessAudio(any sound, Circuits.AudioInput input, Circuits.Port output, Circuits.Port reference = undefined, defined float outputScale : any = 0,
+                            defined int oversample = 4) {
+            return this.ProcessSamples(input, output, sound.Data, sound.Offset!int, sound.Frames!int, sound.Channels!int, sound.Rate!int, reference, outputScale, oversample)
+        }
+
+        /// <summary>How many samples of the last ProcessSamples/ProcessAudio were clipped (louder than full scale).</summary>
+        public defined int Clipped { get { return this.clipped } }
+
+        /// <summary>Numbers of the compiled plan (for tests and tools): 0 unknowns, 1 entries of the factorized matrix, 2 update operations of a factorization,
+        /// 3 capacitors and inductors, 4 sources, 5 parts that step in fire, 6 parts that are not linear (and logic parts), 7 iterations of Newton's method
+        /// so far, 8 steps in which it did not converge (also in the smallest steps), 9 steps done again in steps of half the time step.</summary>
+        public defined int PlanInfo(defined int what) {
+            var top = this.Top()
+            if (top.dirty || top.solver == undefined) { top.Build() }
+            if (what == 5) { return top.external.Count }
+            return top.solver.Info(what)
+        }
+    }
+}

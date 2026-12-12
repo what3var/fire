@@ -1,0 +1,125 @@
+namespace Circuits {
+    /// <summary>The library of models: the ones of the package (common diodes, LEDs, transistors, MOSFETs and op amps) and the ones a program adds.</summary>
+    class Models {
+        static List<Circuits.Model> all
+
+        static undefined Fill() {
+            if (Circuits.Models.all != undefined) { return }
+            var l = new List<Circuits.Model>()
+            l.TakeGlobal()
+            Circuits.Models.all = l
+            // diodes: Is, N, BV, IBV
+            Circuits.Models.Put(new Circuits.Model("diode", "D", 0.00000000000001, 1.0))
+            Circuits.Models.Put(new Circuits.Model("1N4148", "D", 0.00000000252, 1.752, 100.0).Set("CJO", 4pF).Set("M", 0.333).Set("VJ", 0.5).Set("TT", 11.5ns))
+            Circuits.Models.Put(new Circuits.Model("1N4001", "D", 0.00000001411, 1.984, 50.0).Set("CJO", 25.9pF).Set("M", 0.44).Set("TT", 5.7us))
+            Circuits.Models.Put(new Circuits.Model("1N5817", "D", 0.0000317, 1.373, 20.0).Set("CJO", 190pF).Set("M", 0.5))
+            Circuits.Models.Put(new Circuits.Model("zener", "D", 0.00000000000001, 1.0, 5.6))
+            Circuits.Models.Put(new Circuits.Model("1N4733", "D", 0.00000000000001, 1.0, 5.1))
+            Circuits.Models.Put(new Circuits.Model("1N4742", "D", 0.00000000000001, 1.0, 12.0))
+            // LEDs (about 1.9 V red, 2.0 V yellow, 2.1 V green, 3.1 V blue and white at 20 mA)
+            Circuits.Models.Put(new Circuits.Model("led", "D", 0.0000000000000000022, 2.0).Set("CJO", 40pF).Set("M", 0.33))
+            Circuits.Models.Put(new Circuits.Model("red", "D", 0.0000000000000000022, 2.0).Set("CJO", 40pF).Set("M", 0.33))
+            Circuits.Models.Put(new Circuits.Model("yellow", "D", 0.00000000000000000032, 2.0).Set("CJO", 40pF).Set("M", 0.33))
+            Circuits.Models.Put(new Circuits.Model("green", "D", 0.000000000000000000045, 2.0).Set("CJO", 40pF).Set("M", 0.33))
+            Circuits.Models.Put(new Circuits.Model("blue", "D", 0.00000000000000000000000000017, 2.0).Set("CJO", 40pF).Set("M", 0.33))
+            Circuits.Models.Put(new Circuits.Model("white", "D", 0.00000000000000000000000000017, 2.0).Set("CJO", 40pF).Set("M", 0.33))
+            // bipolar transistors: Is, BF, BR
+            Circuits.Models.Put(new Circuits.Model("npn", "NPN", 0.00000000000001, 100.0, 1.0))
+            Circuits.Models.Put(new Circuits.Model("pnp", "PNP", 0.00000000000001, 100.0, 1.0))
+            Circuits.Models.Put(new Circuits.Model("2N3904", "NPN", 0.000000000000006734, 416.4, 0.7371).Set("CJE", 4.5pF).Set("CJC", 3.6pF).Set("M", 0.3).Set("VJ", 0.75).Set("TF", 301ps).Set("TR", 239.5ns))
+            Circuits.Models.Put(new Circuits.Model("2N3906", "PNP", 0.00000000000000141, 180.7, 4.977).Set("CJE", 8.1pF).Set("CJC", 9.7pF).Set("M", 0.33).Set("VJ", 0.75).Set("TF", 513ps).Set("TR", 33.4ns))
+            Circuits.Models.Put(new Circuits.Model("BC547", "NPN", 0.000000000000007049, 374.5, 1.0).Set("CJE", 11.5pF).Set("CJC", 5.25pF).Set("M", 0.33).Set("VJ", 0.75).Set("TF", 410ps).Set("TR", 10ns))
+            Circuits.Models.Put(new Circuits.Model("BC557", "PNP", 0.000000000000003834, 344.4, 1.0).Set("CJE", 12pF).Set("CJC", 9.8pF).Set("M", 0.33).Set("VJ", 0.75).Set("TF", 600ps).Set("TR", 10ns))
+            Circuits.Models.Put(new Circuits.Model("2N2222", "NPN", 0.0000000000000143, 255.9, 6.092).Set("CJE", 22pF).Set("CJC", 7.3pF).Set("M", 0.33).Set("VJ", 0.75).Set("TF", 411ps).Set("TR", 46.9ns))
+            // MOSFETs: VTO, KP, LAMBDA
+            Circuits.Models.Put(new Circuits.Model("nmos", "NMOS", 1.5, 0.02, 0.02))
+            Circuits.Models.Put(new Circuits.Model("pmos", "PMOS", 1.5, 0.02, 0.02))
+            Circuits.Models.Put(new Circuits.Model("2N7000", "NMOS", 2.1, 0.27, 0.01).Set("CGS", 20pF).Set("CGD", 5pF))
+            Circuits.Models.Put(new Circuits.Model("BS250", "PMOS", 2.0, 0.2, 0.01).Set("CGS", 50pF).Set("CGD", 10pF))
+            Circuits.Models.Put(new Circuits.Model("IRF540", "NMOS", 3.5, 20.0, 0.01).Set("CGS", 1.7nF).Set("CGD", 100pF))
+            Circuits.Models.Put(new Circuits.Model("IRF9540", "PMOS", 3.5, 10.0, 0.01).Set("CGS", 1.3nF).Set("CGD", 140pF))
+            // parts given by formulas
+            Circuits.Models.Put(Circuits.Model.Formula("tunnel", "Ip*(V/Vp)*exp(1-V/Vp) + Is*(exp(V/(n*Vt))-1)", "Ip=5m Vp=0.1 Is=1e-12 n=1.5"))
+            Circuits.Models.Put(Circuits.Model.Formula("varistor", "I0*(V/V0)*pow(abs(V/V0), a-1)", "I0=1m V0=200 a=30"))
+            Circuits.Models.Put(Circuits.Model.Formula("lamp", "V/(R0*(1+k*sqrt(abs(V))))", "R0=10 k=0.5"))
+            // vacuum tubes after Norman Koren's models ("Improved vacuum tube models for SPICE"); the capacitances between the electrodes from the data
+            // sheets. Rectifier and signal diodes: Ip = k * Vpk^1.5, k from the drop at the rated current
+            Circuits.Models.Put(Circuits.Model.Tube("5Y3", "VDIODE", "k=0.35m ex=1.5 cpk=5p"))
+            Circuits.Models.Put(Circuits.Model.Tube("5AR4", "VDIODE", "k=3.2m ex=1.5 cpk=5p"))
+            Circuits.Models.Put(Circuits.Model.Tube("EZ81", "VDIODE", "k=1.2m ex=1.5 cpk=5p"))
+            Circuits.Models.Put(Circuits.Model.Tube("6AL5", "VDIODE", "k=0.9m ex=1.5 cpk=3p"))
+            // triodes: falstad is the simpler tube of Paul Falstad's simulator (mu, kg1)
+            Circuits.Models.Put(Circuits.Model.Tube("falstad", "TRIODE", "mu=93 kg1=680"))
+            Circuits.Models.Put(Circuits.Model.Tube("12AX7", "TRIODE", "mu=100 ex=1.4 kg1=1060 kp=600 kvb=300 rgi=2000 ccg=2.3p cgp=2.4p ccp=0.9p"))
+            Circuits.Models.Put(Circuits.Model.Tube("12AT7", "TRIODE", "mu=60 ex=1.35 kg1=460 kp=300 kvb=300 rgi=2000 ccg=2.7p cgp=2.2p ccp=1p"))
+            Circuits.Models.Put(Circuits.Model.Tube("12AU7", "TRIODE", "mu=21.5 ex=1.3 kg1=1180 kp=84 kvb=300 rgi=2000 ccg=2.3p cgp=2.2p ccp=1p"))
+            Circuits.Models.Put(Circuits.Model.Tube("6DJ8", "TRIODE", "mu=28 ex=1.3 kg1=330 kp=320 kvb=300 rgi=2000 ccg=3.3p cgp=1.4p ccp=1.8p"))
+            Circuits.Models.Put(Circuits.Model.Tube("300B", "TRIODE", "mu=3.95 ex=1.4 kg1=1550 kp=65 kvb=300 rgi=2000 ccg=9p cgp=15p ccp=4.3p"))
+            // pentodes and beam tetrodes
+            Circuits.Models.Put(Circuits.Model.Tube("EL34", "PENTODE", "mu=11 ex=1.35 kg1=650 kg2=4200 kp=60 kvb=24 rgi=1000 cin=15p cgp=1p cout=8p"))
+            Circuits.Models.Put(Circuits.Model.Tube("6L6GC", "PENTODE", "mu=8.7 ex=1.35 kg1=1460 kg2=4500 kp=48 kvb=12 rgi=1000 cin=10p cgp=0.6p cout=6.5p"))
+            Circuits.Models.Put(Circuits.Model.Tube("KT88", "PENTODE", "mu=8.8 ex=1.35 kg1=730 kg2=4200 kp=32 kvb=16 rgi=1000 cin=16p cgp=1.2p cout=12p"))
+            Circuits.Models.Put(Circuits.Model.Tube("EL84", "PENTODE", "mu=19 ex=1.35 kg1=600 kg2=4500 kp=200 kvb=24 rgi=1000 cin=10.8p cgp=0.5p cout=6.5p"))
+            Circuits.Models.Put(Circuits.Model.Tube("6V6", "PENTODE", "mu=9.6 ex=1.35 kg1=2400 kg2=4500 kp=41 kvb=12 rgi=1000 cin=4.5p cgp=0.7p cout=7.5p"))
+            // op amps: GAIN, VMIN, VMAX, ROUT
+            Circuits.Models.Put(new Circuits.Model("opamp", "OPAMP", 100000.0, -15.0, 15.0, 1.0))
+            Circuits.Models.Put(new Circuits.Model("LM358", "OPAMP", 100000.0, 0.0, 3.5, 10.0))
+            Circuits.Models.Put(new Circuits.Model("TL072", "OPAMP", 200000.0, -13.5, 13.5, 10.0))
+            Circuits.Models.Put(new Circuits.Model("LM741", "OPAMP", 200000.0, -13.0, 13.0, 75.0))
+        }
+
+        public static undefined Put(Circuits.Model model) {
+            // a model of the same name is replaced
+            for (int i = 0; i < Circuits.Models.all.Count; i++) {
+                if (Circuits.Models.all[i].name.ToUpper() == model.name.ToUpper()) {
+                    Circuits.Models.all.RemoveAt(i)
+                    break
+                }
+            }
+            Circuits.Models.all.Add(take model)
+        }
+
+        /// <summary>Adds a model of the program (or replaces the one of the same name). Returns it.</summary>
+        public static Circuits.Model Add(Circuits.Model model) {
+            Circuits.Models.Fill()
+            model.TakeGlobal()
+            Circuits.Models.Put(model)
+            return model
+        }
+
+        /// <summary>The model of this name (not case sensitive).</summary>
+        public static Circuits.Model Get(string name) {
+            Circuits.Models.Fill()
+            foreach (m in Circuits.Models.all) {
+                if (m.name.ToUpper() == name.ToUpper()) { return m }
+            }
+            throw new ArgumentException("There is no model '" + name + "'.")
+        }
+
+        public static bool Has(string name) {
+            Circuits.Models.Fill()
+            foreach (m in Circuits.Models.all) {
+                if (m.name.ToUpper() == name.ToUpper()) { return true }
+            }
+            return false
+        }
+
+        /// <summary>The names of the models of a kind ("D", "NPN", ...; "" for all).</summary>
+        public static List Names(string kind = "") {
+            Circuits.Models.Fill()
+            var names = new List()
+            foreach (m in Circuits.Models.all) {
+                if (kind == "" || m.kind == kind.ToUpper()) { names.Add(m.name) }
+            }
+            return names
+        }
+
+        // a model given by name or as a Model, checked against the kinds the part takes
+        public static Circuits.Model Of(any model, string kinds) {
+            Circuits.Model m = undefined
+            if (model is of string) { m = Circuits.Models.Get(model) } else { m = model!Circuits.Model }
+            if (!("," + kinds + ",").Contains("," + m.kind + ",")) { throw new ArgumentException("The model '" + m.name + "' is a " + m.kind + ", not a " + kinds + ".") }
+            return m
+        }
+    }
+}

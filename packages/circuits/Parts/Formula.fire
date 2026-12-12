@@ -1,0 +1,42 @@
+namespace Circuits {
+    /// <summary>A part with two terminals given by a formula: the current from A through the part to B as a function of V = V(A) - V(B), with the names
+    /// and values of `parameters` ("Is=1e-12 n=1.5"), Vt (the thermal voltage), t (the time), pi and e. Functions: exp, log, sqrt, abs, sin, cos, tanh, atan,
+    /// min, max, pow, if(c, a, b) (a when c > 0), limit(x, lo, hi); operators + - * / ^. The kernel compiles it and derives it by itself.
+    /// `formula` may also be the name of a model of kind "FORMULA"; `parameters` then change the ones of the model.</summary>
+    class Formula : TwoTerminal {
+        string current
+        string parameters
+
+        construct(string formula, string parameters = "") : base("F") {
+            if (Circuits.Models.Has(formula)) {
+                var m = Circuits.Models.Of(formula, "FORMULA")
+                this.current = m.current1
+                this.parameters = m.parameters + " " + parameters
+            } else {
+                this.current = formula
+                this.parameters = parameters
+            }
+            Circuits.Model.Check(this.current, this.parameters, false)
+        }
+
+        string Text { get { return this.current } }
+
+        /// <summary>Changes parameters ("n=2"): the circuit compiles again.</summary>
+        public undefined Set(string parameters) {
+            this.parameters = this.parameters + " " + parameters
+            Circuits.Model.Check(this.current, this.parameters, false)
+            this.Invalidate()
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddFormula(this.A, this.B, undefined, this.current, "", this.parameters)
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.NlState(this.index, 0)
+        }
+    }
+}

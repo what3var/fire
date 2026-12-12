@@ -1,0 +1,41 @@
+namespace Circuits {
+    /// <summary>A light dependent resistor: `resistance10` at 10 lux, falling with the light as lux^-gamma (`gamma` about 0.7), at most `dark`.</summary>
+    class LightResistor : TwoTerminal {
+        defined float lux
+        defined float r10
+        defined float gamma
+        defined float dark
+
+        construct(defined float lux = 100.0, defined float resistance10 : any = 10000, defined float gamma = 0.7, defined float dark : any = 1000000) : base("LDR") {
+            this.lux = lux
+            this.r10 = Circuits.Units.Ohms(resistance10)
+            this.gamma = gamma
+            this.dark = Circuits.Units.Ohms(dark)
+        }
+
+        /// <summary>The light on it (lux).</summary>
+        public defined float Lux {
+            get { return this.lux }
+            set {
+                if (value == this.lux) { return }
+                this.lux = value
+                this.Invalidate()
+            }
+        }
+
+        defined float ResistanceRaw() {
+            if (this.lux <= 0.0) { return this.dark }
+            var r = this.r10 * Math.Exp(-this.gamma * Math.Log(this.lux / 10.0))
+            if (r > this.dark) { return this.dark }
+            return r
+        }
+        public defined float:any Resistance { get { return this.ResistanceRaw() * 1Ohm } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.Conductance(this.A, this.B, 1.0 / this.ResistanceRaw())
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), 1.0 / this.ResistanceRaw()) }
+        public override defined float CurrentRaw() { return this.VoltageRaw() / this.ResistanceRaw() }
+    }
+}

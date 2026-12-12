@@ -1,0 +1,39 @@
+namespace Circuits {
+    /// <summary>A loudspeaker: the voltage between its pins plays on a sound device ("default", "sim", a name of Audio.Board.Devices()); a sample of `fullScale`
+    /// volts is full scale. To the circuit it is a resistance of 1 MOhm (a high impedance input). The kernel hands the sound over itself (docs/circuits/README.md).</summary>
+    class AudioOutput : Resistor {
+        public string device
+        public defined float fullScale
+        public defined float rate
+        public Circuits.SignalStream stream
+        public string deviceError = ""
+
+        construct(string device = "default", defined float fullScale : any = 1, defined float rate : any = 44100) : base(1000000) {
+            this.device = device
+            this.fullScale = Circuits.Units.Volts(fullScale)
+            this.rate = Circuits.Units.Hertz(rate)
+            this.stream = undefined
+        }
+
+        /// <summary>The sound device it plays on ("": none).</summary>
+        public string Device {
+            get { return this.device }
+            set {
+                if (value == this.device) { return }
+                this.device = value
+                Circuits.Devices.Close(this)
+            }
+        }
+        defined float:any FullScale {
+            get { return this.fullScale * 1V }
+            set {
+                this.fullScale = Circuits.Units.Volts(value)
+                Circuits.Devices.Close(this)
+            }
+        }
+        /// <summary>Why the device could not be opened ("" when it works or there is none).</summary>
+        public string DeviceError { get { return this.deviceError } }
+        /// <summary>The stream between the circuit and the device (undefined without a device).</summary>
+        public Circuits.SignalStream Stream { get { return this.stream } }
+    }
+}

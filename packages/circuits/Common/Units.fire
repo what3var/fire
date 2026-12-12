@@ -1,0 +1,70 @@
+prefixed unit Volt: V
+
+prefixed unit Ampere: A
+
+prefixed unit Ohm: Ohm { coerce V/A => 1 }
+
+prefixed unit Farad: F { coerce A*s/V => 1 }
+
+prefixed unit Henry: H { coerce V*s/A => 1 }
+
+prefixed unit Hertz: Hz
+
+// A ratio of amplitudes in decibels: 6dB is a factor of about 2, 20dB of 10 (-3dB: 1/sqrt 2). Multiplied with a value it is that factor (`1V * 6dB` is
+// 2V), decibels add (`3dB + 3dB` is 6dB), a declaration without a unit takes the factor (`float k : unitless = 20dB` and `20dB:unitless` are 10).
+unit Decibel: dB {
+    coerce to unitless => 10.0 ^ (value / 20.0)
+    coerce from unitless => 20 * Math.Log10(value)
+}
+
+namespace Circuits {
+    /// <summary>Values with a unit (or plain SI numbers) as plain numbers for the solver.</summary>
+    class Units {
+        public static defined float Volts(defined float v : any) {
+            if (v is in V) { return v / 1V }
+            if (v is in unitless) { return v }
+            throw new ArgumentException("Expected a voltage (V), not " + v + ".")
+        }
+        public static defined float Amps(defined float v : any) {
+            if (v is in A) { return v / 1A }
+            if (v is in unitless) { return v }
+            throw new ArgumentException("Expected a current (A), not " + v + ".")
+        }
+        public static defined float Ohms(defined float v : any) {
+            if (v is in Ohm) { return v / 1Ohm }
+            if (v is in unitless) { return v }
+            throw new ArgumentException("Expected a resistance (Ohm), not " + v + ".")
+        }
+        public static defined float Farads(defined float v : any) {
+            if (v is in F) { return v / 1F }
+            if (v is in unitless) { return v }
+            throw new ArgumentException("Expected a capacitance (F), not " + v + ".")
+        }
+        public static defined float Henries(defined float v : any) {
+            if (v is in H) { return v / 1H }
+            if (v is in unitless) { return v }
+            throw new ArgumentException("Expected an inductance (H), not " + v + ".")
+        }
+        public static defined float Hertz(defined float v : any) {
+            if (v is in Hz) { return v / 1Hz }
+            if (v is in unitless) { return v }
+            throw new ArgumentException("Expected a frequency (Hz), not " + v + ".")
+        }
+        /// <summary>The number of a value in the SI unit of its dimension (4.7kOhm is 4700, 10us is 0.00001); a plain number stays as it is.</summary>
+        public static defined float Raw(defined float v : any) {
+            if (v is in V) { return v / 1V }
+            if (v is in A) { return v / 1A }
+            if (v is in Ohm) { return v / 1Ohm }
+            if (v is in F) { return v / 1F }
+            if (v is in H) { return v / 1H }
+            if (v is in Hz) { return v / 1Hz }
+            if (v is in s) { return v / 1s }
+            return v!float
+        }
+        public static defined float Seconds(defined float v : any) {
+            if (v is in s) { return v / 1s }
+            if (v is in unitless) { return v }
+            throw new ArgumentException("Expected a time (s), not " + v + ".")
+        }
+    }
+}

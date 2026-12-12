@@ -1,0 +1,53 @@
+namespace Circuits {
+    /// <summary>A part with three terminals given by formulas: the currents into X and Y as functions of V1 = V(X) - V(Ref) and V2 = V(Y) - V(Ref); the
+    /// current into Ref is what X and Y give. Names, functions and models (kind "FORMULA3") as for Formula.</summary>
+    class Formula3 : Part {
+        string current1
+        string current2
+        string parameters
+        defined int index = -1
+
+        construct(string formula1, string formula2 = "", string parameters = "") : base("F3") {
+            if (Circuits.Models.Has(formula1)) {
+                var m = Circuits.Models.Of(formula1, "FORMULA3")
+                this.current1 = m.current1
+                this.current2 = m.current2
+                this.parameters = m.parameters + " " + parameters
+            } else {
+                this.current1 = formula1
+                this.current2 = formula2
+                this.parameters = parameters
+            }
+            Circuits.Model.Check(this.current1, this.parameters, true)
+            if (this.current2 != "") { Circuits.Model.Check(this.current2, this.parameters, true) }
+            this.AddPort("x")
+            this.AddPort("y")
+            this.AddPort("ref")
+        }
+
+        public Port X { get { return this.ports[0] } }
+        public Port Y { get { return this.ports[1] } }
+        public Port Ref { get { return this.ports[2] } }
+
+        undefined Set(string parameters) {
+            this.parameters = this.parameters + " " + parameters
+            this.Invalidate()
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddFormula(this.X, this.Y, this.Ref, this.current1, this.current2, this.parameters)
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+
+        defined float Terminal(defined int t) {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.NlState(this.index, t)
+        }
+        /// <summary>The currents into X and Y.</summary>
+        public float:A CurrentX { get { return this.Terminal(0) * 1A } }
+        float:A CurrentY { get { return this.Terminal(1) * 1A } }
+        public override defined float CurrentRaw() { return this.Terminal(0) }
+    }
+}

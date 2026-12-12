@@ -1,0 +1,89 @@
+namespace Circuits {
+    /// <summary>A stream of samples at a fixed rate between a circuit and the program: a ring of volts (docs/circuits/README.md, "Streams"). Circuit.Output fills it
+    /// with the voltage between two ports - a sample at every point k / Rate of its grid, also while the circuit runs in the thread of the kernel - and the
+    /// program takes them out (Read, ReadPcm); Circuit.Input lets it drive a source, and the program puts samples in (Write, WritePcm). The raw numbers
+    /// are volts; as 16 bit sound a full-scale sample is `fullScale` volts.</summary>
+    class SignalStream {
+        public defined int handle
+        defined float rate
+
+        /// <summary>A stream of `rate` samples per second that holds `capacity` samples (0: one second).</summary>
+        construct(defined float rate : any = 44100, defined int capacity = 0) {
+            this.rate = Circuits.Units.Hertz(rate)
+            if (this.rate <= 0.0) { throw new ArgumentException("The rate of a stream must be more than 0.") }
+            var cap = capacity
+            if (cap <= 0) { cap = Math.Max(1, Math.Round(this.rate)!int)!int }
+            this.handle = __CirStreamNew(this.rate, cap)
+        }
+
+        destruct() { __CirStreamFree(this.handle) }
+
+        /// <summary>Samples per second.</summary>
+        public float:Hz Rate { get { return this.rate * 1Hz } }
+        /// <summary>Samples in the stream now.</summary>
+        public int Count { get { return __CirStreamInfo(this.handle, 0)!int } }
+        /// <summary>The most samples it holds.</summary>
+        public int Capacity { get { return __CirStreamInfo(this.handle, 1)!int } }
+        /// <summary>Samples given up because the stream was full (an output nobody read in time).</summary>
+        public int Lost { get { return __CirStreamInfo(this.handle, 2)!int } }
+        /// <summary>Samples a source needed that were not there yet (an input fed too late): the last one held.</summary>
+        public int Missing { get { return __CirStreamInfo(this.handle, 3)!int } }
+
+        /// <summary>Puts volts into the stream (as many as fit); how many it took.</summary>
+        public defined int Write(float values[]) { return __CirStreamWrite(this.handle, values) }
+        /// <summary>Takes up to `max` samples (volts) out of the stream; all there are with -1.</summary>
+        public float[] Read(int max = -1) {
+            var n = max
+            if (n < 0) { n = this.Count }
+            return __CirStreamRead(this.handle, n)
+        }
+        /// <summary>Puts 16 bit samples (little endian, `channels` interleaved and mixed to one) from `offset` of `data` into the stream; a full-scale sample is
+        /// `fullScale` volts. How many frames it took.</summary>
+        public defined int WritePcm(byte data[], defined int offset, defined int frames, defined int channels = 1, defined float fullScale : any = 1) {
+            var n = __CirStreamWritePcm(this.handle, data, offset, frames, channels, Circuits.Units.Volts(fullScale))
+            if (n < 0) { throw new ArgumentException(__CirLastError()) }
+            return n
+        }
+        /// <summary>Takes up to `maxFrames` samples as 16 bit mono samples into `data` from `offset` (full scale at `fullScale` volts, clipped there); how many
+        /// frames it wrote.</summary>
+        public defined int ReadPcm(byte data[], defined int offset, defined int maxFrames, defined float fullScale : any = 1) {
+            return __CirStreamReadPcm(this.handle, data, offset, maxFrames, Circuits.Units.Volts(fullScale))
+        }
+        /// <summary>Empties the stream.</summary>
+        public undefined Clear() { __CirStreamClear(this.handle) }
+
+        // ---- sound devices (the fast way: the kernel hands the samples over itself) ----
+        /// <summary>Plays the stream (an Output of a circuit) to a sound device - "default", another name of the platform (as for Audio.Output) or "sim" (a
+        /// simulated device that keeps what it played, SimPlayed). The kernel hands the samples over itself, also while the circuit runs in its thread; at
+        /// speed 1 the clock of the sound card leads the way. A sample of `fullScale` volts is full scale (louder ones are clipped); `latency`: the sound
+        /// kept between the circuit and the device (more: fewer dropouts, later sound). The stream is not read by the program any more.</summary>
+        public undefined PlayTo(string device = "default", defined float fullScale : any = 1, defined float latency : any = 0.05) {
+            if (__CirStreamPlay(this.handle, device, Circuits.Units.Volts(fullScale), Circuits.Units.Seconds(latency)) == 0) { throw new Exception(__CirLastError()) }
+        }
+        /// <summary>Records from a sound device (a microphone, a line in; "default", a name of the platform or "sim") into the stream (an Input of a circuit):
+        /// a full-scale sample is `fullScale` volts. Stereo is mixed to one.</summary>
+        public undefined RecordFrom(string device = "default", defined float fullScale : any = 1, defined float latency : any = 0.05) {
+            if (__CirStreamRecord(this.handle, device, Circuits.Units.Volts(fullScale), Circuits.Units.Seconds(latency)) == 0) { throw new Exception(__CirLastError()) }
+        }
+        /// <summary>Closes the sound devices of the stream (PlayTo, RecordFrom).</summary>
+        public undefined StopDevice() { __CirStreamDetach(this.handle, 3) }
+        /// <summary>Does the stream play to a sound device?</summary>
+        public bool Playing { get { return __CirStreamDeviceInfo(this.handle, 3) == 1 } }
+        /// <summary>Does the stream record from a sound device?</summary>
+        public bool Recording { get { return __CirStreamDeviceInfo(this.handle, 4) == 1 } }
+        /// <summary>The samples played to the device so far.</summary>
+        public int FramesPlayed { get { return __CirStreamDeviceInfo(this.handle, 0) } }
+        /// <summary>The samples recorded from the device so far.</summary>
+        public int FramesRecorded { get { return __CirStreamDeviceInfo(this.handle, 1) } }
+        /// <summary>What the simulated device "sim" played (volts) since the last call.</summary>
+        public float[] SimPlayed() { return __CirStreamSimPlayed(this.handle) }
+        /// <summary>Sound for the simulated input "sim" to record: 16 bit mono samples, `count` bytes from `offset` (all without a count).</summary>
+        public undefined SimInput(byte data[], defined int offset = 0, defined int count = -1) {
+            if (count < 0) { count = data.length - offset }
+            if (__CirStreamSimInput(this.handle, data, offset, count) < 0) { throw new ArgumentException(__CirLastError()) }
+        }
+        /// <summary>Hands sound between all streams and their devices now. The thread of the kernel and AdvanceRealTime do it themselves; a program that
+        /// steps a circuit with Step or Run calls this now and then.</summary>
+        public static undefined Pump() { __CirStreamPump() }
+    }
+}

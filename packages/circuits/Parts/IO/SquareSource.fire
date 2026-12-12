@@ -1,0 +1,41 @@
+namespace Circuits {
+    /// <summary>A square voltage between `low` and `high`: high for `duty` of every period.</summary>
+    class SquareSource : VoltageSource {
+        defined float high
+        defined float low
+        defined float frequency
+        defined float duty
+
+        construct(defined float high : any, defined float frequency : any, defined float low : any = 0, defined float duty = 0.5) : base(0) {
+            this.high = Circuits.Units.Volts(high)
+            this.low = Circuits.Units.Volts(low)
+            this.frequency = Circuits.Units.Hertz(frequency)
+            this.duty = duty
+            this.wave = 2
+            this.Numbers()
+        }
+
+        undefined Numbers() {
+            this.p0 = this.high
+            this.p1 = this.frequency
+            this.p2 = this.low
+            this.p3 = this.duty
+        }
+
+        defined float:any Frequency {
+            get { return this.frequency * 1Hz }
+            set {
+                this.frequency = Circuits.Units.Hertz(value)
+                this.Numbers()
+                this.Update()
+            }
+        }
+
+        public override defined float Value(float t) {
+            var cycles = t * this.frequency
+            any part = cycles - Math.Floor(cycles)
+            if (part < this.duty) { return this.high }
+            return this.low
+        }
+    }
+}
