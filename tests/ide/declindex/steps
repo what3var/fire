@@ -20,7 +20,7 @@ sh cat $OUT/counts.txt
 # attributes (any name, several, constant arguments) on a class, a field, a property, a method and a lambda; lambda signatures; defaults of constructors; qualified names; `#if` (the host symbols: native is off)
 sh $FORGE declindex $CASE/src/attrs.fire
 expect expected-attrs.txt
-contains "  @Parameters \"url\", \"index\""
+contains "  @Names \"url\", \"index\""
 contains "  @Default true"
 contains "@Shape [1, 2], 2.5"
 contains "  lambda public OnNavigate(string, int) -> bool"
