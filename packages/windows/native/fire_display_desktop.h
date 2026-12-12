@@ -369,6 +369,24 @@ static void fire_display_setOwner(FireDisplayWindow* w, long long owner, int mod
         default: (void)owner; (void)modal; return;
     }
 }
+/* Window.Activate: the window comes forward and has the keyboard - Windows SetForegroundWindow, X11 _NET_ACTIVE_WINDOW; Wayland (no program may take the focus) and
+ * macOS leave it to the desktop. Window.IsActive: 1 / 0 when the display knows, -1 when it does not (the program then keeps its own guess). */
+static void fire_display_activate(FireDisplayWindow* w) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: fire_dhl_activate(&w->u.hl); return;
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: fire_dx11_activate(&w->u.x11); return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: fire_dw32_activate(&w->u.w32); return;)
+        default: return;
+    }
+}
+static int fire_display_isActive(FireDisplayWindow* w) {
+    switch (w->kind) {
+        case FIRE_DD_HEADLESS: return fire_dhl_isActive(&w->u.hl);
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: return fire_dx11_isActive(&w->u.x11);)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: return fire_dw32_isActive(&w->u.w32);)
+        default: return -1;
+    }
+}
 /* Window.WindowHandle: the system's handle of the window - HWND, the XID of X11, the NSWindow, Wayland's wl_surface (opaque), headless its number; 0 before it
  * is open and in the browser. */
 static long long fire_display_handle(FireDisplayWindow* w) {

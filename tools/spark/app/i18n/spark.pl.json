@@ -328,6 +328,7 @@
     "deletedKept": "{file} nie ma już na dysku - Zapisz utworzy plik ponownie.",
     "deletedClosed": "{file} został usunięty i zamknięty.",
     "reloaded": "{file} odczytano ponownie z dysku.",
+    "openCancelled": "Otwieranie projektu zostało anulowane.",
     "progress": "{done} z {total}",
     "progress.tip": "Postęp"
   },
@@ -591,6 +592,9 @@
   },
   "split": {
     "title": "Podziel na pliki klas",
+    "computing": "Obliczanie plików ...",
+    "applying": "Zapisywanie plików z {file} ...",
+    "cancelled": "Podział został anulowany.",
     "of": "Podziel {file} na pliki jego deklaracji:",
     "namespace": "Przestrzeń nazw nowych plików:",
     "namespaceNone": "(bez przestrzeni nazw)",
@@ -1027,7 +1031,11 @@
     "hide": "Ukryj",
     "close": "Zamknij",
     "standard": "Instalowanie pakietów standardowych",
-    "toolchain": "Pobieranie i instalowanie {name}"
+    "toolchain": "Pobieranie i instalowanie {name}",
+    "cancel": "Anuluj",
+    "project": "Otwieranie {name}",
+    "split": "Obliczanie podziału {file}",
+    "splitWrite": "Zapisywanie plików z {file}"
   },
   "filetypes": {
     "script": "skrypt fire",

@@ -38,6 +38,7 @@ typedef struct FireDisplayHost {
 static FireDisplayHost g_fireDisplayHost;
 static volatile int g_fireDisplayHosted;
 static int g_fireDhlSerial;
+static long long g_fireDhlActive = 0;   /* Window.IsActive: the number of the active window (0: none) */
 
 /* The host takes the display over (before the program opens a window; `host` NULL: a display without a screen, no events, nothing goes anywhere). */
 static void fire_display_host(const FireDisplayHost* host) {
@@ -45,6 +46,7 @@ static void fire_display_host(const FireDisplayHost* host) {
     if (host != NULL) memcpy(&g_fireDisplayHost, host, (size_t)host->size < sizeof g_fireDisplayHost ? (size_t)host->size : sizeof g_fireDisplayHost);
     g_fireDisplayHosted = 1;
     g_fireDhlSerial = 0;   /* (the windows of the next program count from 1) */
+    g_fireDhlActive = 0;
 }
 
 typedef struct FireDhlWindow {
@@ -69,6 +71,9 @@ static void fire_dhl_setClass(FireDhlWindow* w, const char* cls) { snprintf(w->c
 /* Window.Owner: only kept - no desktop to keep the window above it. */
 static void fire_dhl_setOwner(FireDhlWindow* w, long long owner, int modal) { w->owner = owner; w->ownerModal = modal; }
 static long long fire_dhl_handle(FireDhlWindow* w) { return w->open ? (long long)w->id : 0; }
+/* Window.Activate / Window.IsActive: no desktop - the program keeps which of its windows is the active one (the one opened last or activated last). */
+static void fire_dhl_activate(FireDhlWindow* w) { if (w->open) g_fireDhlActive = (long long)w->id; }
+static int fire_dhl_isActive(FireDhlWindow* w) { return w->open && g_fireDhlActive == (long long)w->id; }
 
 static void fire_dhl_threadDone(void) {}
 
@@ -103,6 +108,7 @@ static void fire_dhl_close(FireDhlWindow* w) {
     free(w->frame);
     w->frame = NULL; w->frameW = w->frameH = 0;
     free(w->title); w->title = NULL;
+    if (g_fireDhlActive == (long long)w->id) g_fireDhlActive = 0;
     w->open = 0;
 }
 

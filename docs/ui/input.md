@@ -16,7 +16,9 @@ An element keeps the arrows it needs itself: the text field Left/Right/Home/End,
 lets the key go, so the user can leave it), `RadioButtons` the arrows between their options, `Slider` and `Stepper` Left/Right (Up/Down move on), the `TextArea` all arrows and Page Up/Down. Own elements
 override `bool WantsKey(UI.Keys key)`; Tab goes to an element only when `bool TakesTab()` says so (a `TextArea` with `AcceptsTab`) - Shift+Tab
 moves the focus unless the element also says `bool TakesShiftTab()` (the code editor: one level of indentation back), Ctrl+Tab always does.
-`ui.SetFocus(element)` sets the focus from code; `ui.focusElement` is the focused one.
+`ui.SetFocus(element)` sets the focus from code; `ui.focusElement` is the focused one. `element.HasFocus` (live; `HasFocus = true` or `HasFocus="true"` in the
+markup: the start focus - the later of several wins) and `element.Focus()` do the same from the element's side, `window.Activate()` brings the window forward:
+[Focus and activation](windows.md#focus-and-activation).
 
 **Focus follows the pointer:** with `ui.FocusFollowsPointer = true` the element under the pointer that takes the focus (or the next one around it)
 gets it as the pointer moves onto it - hover and focus are one and the same row, as in the menu of a game that is used with the mouse and the gamepad
@@ -80,6 +82,11 @@ Click, drag, wheel (the horizontal wheel or Shift+wheel scrolls sideways), the r
 `ui.mouseX`/`ui.mouseY` are the last position. Every element has a mouse pointer: `element.Cursor = UI.Cursor.Hand` (`Arrow`, `IBeam`, `Wait`, `Cross`,
 `Progress`, `SizeNWSE`, `SizeNESW`, `SizeWE`, `SizeNS`, `SizeAll`, `No`, `Hand`; `Inherit`: that of the element around it); text fields show the
 I-beam by themselves. (In markup `Cursor` is planned.)
+
+**Busy pointer:** while a program works in the background the whole window can show a busy pointer, whatever the elements under it say: `ui.BeginBusy()` (the arrow with the spinner,
+`UI.Cursor.Progress` - the program still answers) or `ui.BeginBusy(UI.Cursor.Wait)` (the hourglass - it does not), and `ui.EndBusy()` when the work is over (in a `finally`, so that an error does not leave the window
+busy). Calls count: the pointer stays until every `BeginBusy` has had its `EndBusy` (the one that came last decides which pointer it is); `ui.BusyCount` says how many works are busy. A drag still shows its own pointer.
+A root with `OnCursor` hands the busy pointer to it like any other.
 
 ### Double clicks
 

@@ -122,7 +122,7 @@ namespace Spark.Services {
         }
 
         /// Drains until `condition()` is true or `timeoutMs` passed (tests, a synchronous caller). true when the condition came.
-        bool RunUntil(bool lambda condition, int timeoutMs = 10000) {
+        public bool RunUntil(bool lambda condition, int timeoutMs = 10000) {
             var end = Clock.Ticks() + timeoutMs
             while (true) {
                 if (condition()) { return true }

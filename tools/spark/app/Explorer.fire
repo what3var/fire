@@ -65,6 +65,9 @@ namespace SparkApp {
             this.bench.bar.TargetsNeeded()
             var services = this.bench.services
             services.EnsureServe()
+            // the plan is read by forge in the background: the progress popup and the busy pointer say so until it is there (PlanLoaded) or failed (PlanFailed)
+            this.opening = true
+            this.bench.BusyBegin(SparkApp.Explorer.BusyKey, I18n.Format("spark", "progress.project", "name", IO.Path.GetFileName(file)), func () on this => { this.CancelOpening() })
             services.plans.Open(file)
             services.check.ProjectFile = file
             this.bench.settings.AddRecentSolution(file)
@@ -75,7 +78,27 @@ namespace SparkApp {
             return true
         }
 
+        // The key of the work "a project or solution is being opened" in the progress popup (Workbench.BusyBegin).
+        public static string BusyKey = "project"
+        // the plan of the project that was opened is on its way (the first one)
+        public bool opening = false
+
+        // The user stopped the opening (the Cancel button of the popup): the project is closed again, the window is as before.
+        public undefined CancelOpening() {
+            if (!this.opening) { return }
+            this.Close()
+            this.bench.Status(I18n.Text("spark", "status.openCancelled"))
+        }
+
+        // The opening is over (the plan came, failed, or the project was closed): the popup and the pointer go.
+        undefined OpeningEnded(bool ok, string text) {
+            if (!this.opening) { return }
+            this.opening = false
+            this.bench.BusyEnd(SparkApp.Explorer.BusyKey, ok, text)
+        }
+
         public undefined Close() {
+            this.OpeningEnded(true, "")
             if (this.workspace == undefined) { return }
             var services = this.bench.services
             services.plans.Close()
@@ -92,6 +115,10 @@ namespace SparkApp {
 
         // A plan came (the first, or after a change in the folder): the projects go to serve, the documents get their context, the tree is made anew.
         public undefined PlanLoaded(Spark.Services.SolutionPlan plan) {
+            try { this.PlanFilled(plan) } finally { this.OpeningEnded(true, "") }
+        }
+
+        undefined PlanFilled(Spark.Services.SolutionPlan plan) {
             this.plans = this.plans + 1
             var serve = this.bench.services.serve
             foreach (k in this.keys) { serve.DropProject(k) }
@@ -152,6 +179,7 @@ namespace SparkApp {
         }
 
         public undefined PlanFailed(string why) {
+            this.OpeningEnded(false, I18n.Format("spark", "status.planFailed", "reason", why))
             this.problem = why
             this.bench.Output(I18n.Format("spark", "status.planFailed", "reason", why))
             this.bench.Status(I18n.Format("spark", "status.planFailed", "reason", why))

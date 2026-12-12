@@ -328,6 +328,7 @@
     "deletedKept": "{file} ist nicht mehr auf der Platte - Speichern schreibt die Datei neu.",
     "deletedClosed": "{file} wurde gelöscht und geschlossen.",
     "reloaded": "{file} wurde neu von der Platte gelesen.",
+    "openCancelled": "Das Öffnen des Projekts wurde abgebrochen.",
     "progress": "{done} von {total}",
     "progress.tip": "Fortschritt"
   },
@@ -591,6 +592,9 @@
   },
   "split": {
     "title": "In Klassendateien aufteilen",
+    "computing": "Dateien werden berechnet ...",
+    "applying": "Dateien von {file} werden geschrieben ...",
+    "cancelled": "Die Aufteilung wurde abgebrochen.",
     "of": "{file} in die Dateien ihrer Deklarationen aufteilen:",
     "namespace": "Namespace der neuen Dateien:",
     "namespaceNone": "(kein Namespace)",
@@ -1027,7 +1031,11 @@
     "hide": "Ausblenden",
     "close": "Schließen",
     "standard": "Installiert die Standardpakete",
-    "toolchain": "Lädt und installiert {name}"
+    "toolchain": "Lädt und installiert {name}",
+    "cancel": "Abbrechen",
+    "project": "{name} wird geöffnet",
+    "split": "Aufteilung von {file} wird berechnet",
+    "splitWrite": "Dateien von {file} werden geschrieben"
   },
   "filetypes": {
     "script": "fire-Skript",

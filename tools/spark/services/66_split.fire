@@ -67,6 +67,130 @@ namespace Spark.Services {
         construct() { }
     }
 
+    /// <summary>What writing a plan did (ClassSplitter.Write): Error "" when it worked, else "exists" (a file of the plan is there already: `Detail` is its name,
+    /// nothing was written) or "io" (a file could not be written: `Detail` is the message; the files made until then are in `Made`). Made: the paths of the
+    /// files that were written; OriginalDeleted: the original file was deleted, else it got what is left (`Rest`).</summary>
+    class SplitWritten {
+        public string Error = ""
+        public string Detail = ""
+        public List<string> Made
+        public bool OriginalDeleted = false
+        construct() { this.Made = new List<string>() }
+        public bool Ok { get { return this.Error == "" } }
+    }
+
+    /// <summary>A work of the split that runs on a thread of its own, so that the window does not wait for it: the plan for new options (a long file takes its
+    /// time) and the writing of the files. The window pumps it (a Dispatcher: `dispatcher.Add(work)`; the work says it is done by `Finished`), and the answer
+    /// comes on the thread of the pump - OnPlan / OnWritten with the result (lent: the work owns it, a handler that keeps it makes a `copy`), OnFailed with the message of an exception the work threw. `Cancel()` lets the
+    /// thread run to its end, but nothing is delivered (a plan that a newer one replaced; a write is not cancelled - files that were begun are finished:
+    /// Cancel before it started stops it). OnSlow comes once when it takes longer than SlowAfter ms (the window then shows its busy popup).
+    ///
+    ///     var work = SplitWork.PlanOf(text, scan, options, existing, "Shapes.fire")
+    ///     work.OnPlan = func (SplitPlan p) on this => { Show(p) }
+    ///     dispatcher.Add(work)
+    ///
+    /// The thread gets copies of everything it needs (`taking`) and delivers a copy of the result through a Completion - no object is shared.</summary>
+    class SplitWork : IPumped {
+        public lambda<SplitPlan> OnPlan
+        public lambda<SplitWritten> OnWritten
+        public lambda<string> OnFailed
+        public lambda OnSlow
+        /// It ended (before the result or the failure is delivered; also a cancelled one): the owner takes it out of its dispatcher.
+        public lambda<SplitWork> OnEnded
+        /// How long (ms) it may run before OnSlow comes.
+        public int SlowAfter = 250
+        /// The clock of OnSlow (tests: a FakeClock).
+        public Clock Time
+        /// It delivered (or was cancelled and ended): the dispatcher can let it go.
+        public bool Finished = false
+        public bool Cancelled = false
+        // "plan" or "write"
+        string kind = ""
+        Completion completion
+        any result
+        int startedAt = 0
+        bool slowSaid = false
+
+        construct() { this.Time = new Clock() }
+
+        /// The plan of ClassSplitter.Plan, made on a thread.
+        public static SplitWork PlanOf(string text, Declarations scan, SplitOptions options, List<string> existing, string fileName, int delay = 0) {
+            var work = new SplitWork()
+            work.kind = "plan"
+            work.completion = new Completion()
+            var done = work.completion.Share()
+            work.startedAt = work.Time.Now()
+            fire taking text taking scan taking options taking existing taking fileName taking delay handover done {
+                try {
+                    // (`delay` ms of waiting first: the tests make the work last, as a long file does)
+                    if (delay > 0) { SplitWork.Wait(delay) }
+                    done.Set(ClassSplitter.Plan(text, scan, options, existing, fileName))
+                } catch (Exception e) { done.Fail(e) }
+            }
+            return work
+        }
+
+        /// The writing of ClassSplitter.Write, on a thread.
+        public static SplitWork WriteOf(string path, SplitPlan plan, bool deleteOriginal, int delay = 0) {
+            var work = new SplitWork()
+            work.kind = "write"
+            work.completion = new Completion()
+            var done = work.completion.Share()
+            work.startedAt = work.Time.Now()
+            fire taking path taking plan taking deleteOriginal taking delay handover done {
+                try {
+                    if (delay > 0) { SplitWork.Wait(delay) }
+                    done.Set(ClassSplitter.Write(path, plan, deleteOriginal))
+                } catch (Exception e) { done.Fail(e) }
+            }
+            return work
+        }
+
+        /// The wait of a test (in slices, so that the thread gives way to the window now and then).
+        public static undefined Wait(int ms) {
+            var end = Clock.Ticks() + ms
+            while (Clock.Ticks() < end) { Sleep(1) }
+        }
+
+        /// What it makes: "plan" or "write".
+        public string Kind { get { return this.kind } }
+
+        /// Nothing of it is delivered any more.
+        public undefined Cancel() { this.Cancelled = true }
+
+        public bool Pump() {
+            if (this.Finished) { return false }
+            if (!this.completion.IsDone) {
+                if (!this.slowSaid && !this.Cancelled && this.Time.Now() - this.startedAt >= this.SlowAfter) {
+                    this.slowSaid = true
+                    var slow = Handler.Live(this.OnSlow)
+                    if (slow != undefined) { slow() }
+                }
+                return false
+            }
+            this.Finished = true
+            var onEnded = Handler.Live(this.OnEnded)
+            if (onEnded != undefined) { onEnded(this) }
+            if (this.Cancelled) { return true }
+            string failed = ""
+            // (the answer belongs to the work: the handlers get it lent and `copy` what they keep)
+            try { this.result = this.completion.Wait() } catch (Exception e) { failed = e.Message }
+            if (failed != "") {
+                var onFailed = Handler.Live(this.OnFailed)
+                if (onFailed != undefined) { onFailed(failed) }
+                return true
+            }
+            if (this.kind == "plan") {
+                var onPlan = Handler.Live(this.OnPlan)
+                if (onPlan != undefined) { onPlan(this.result!SplitPlan) }
+            } else {
+                var onWritten = Handler.Live(this.OnWritten)
+                if (onWritten != undefined) { onWritten(this.result!SplitWritten) }
+            }
+            return true
+        }
+    }
+
     /// <summary>The split of a code file into the files of its declarations (docs/spark/refactoring.md "Split into class files").</summary>
     class ClassSplitter {
         /// The text without the byte order mark (what the scan and the plan read).
@@ -267,6 +391,38 @@ namespace Spark.Services {
                 if (!ClassSplitter.IsBlank(s[i]) && !ClassSplitter.Covered(cuts, i)) { return false }
             }
             return true
+        }
+
+        /// Writes the files of a plan next to `path` (the file that is split) and then what is left of the original: the file itself is deleted when nothing is
+        /// left and `deleteOriginal`, else it gets `plan.Rest`. Nothing is written over: when a file of the plan exists (now), nothing is written and the answer says
+        /// "exists". Pure file work - it runs on a thread as well as on the caller's (SplitWork.WriteOf).
+        public static SplitWritten Write(string path, SplitPlan plan, bool deleteOriginal) {
+            var result = new SplitWritten()
+            var dir = IO.Path.GetDirectoryName(path)
+            foreach (f in plan.Files) {
+                if (IO.File.Exists(IO.Path.Combine(dir, f.Name)) || IO.Directory.Exists(IO.Path.Combine(dir, f.Name))) {
+                    result.Error = "exists"
+                    result.Detail = f.Name
+                    return result
+                }
+            }
+            try {
+                foreach (f in plan.Files) {
+                    var target = IO.Path.Combine(dir, f.Name)
+                    IO.File.WriteAllText(target, f.Text)
+                    result.Made.Add(target)
+                }
+                if (plan.RestEmpty && deleteOriginal) {
+                    IO.File.Delete(path)
+                    result.OriginalDeleted = true
+                } else {
+                    IO.File.WriteAllText(path, plan.Rest)
+                }
+            } catch (Exception e) {
+                result.Error = "io"
+                result.Detail = e.Message
+            }
+            return result
         }
 
         /// The plan for `text` (the whole text of the file, with its byte order mark if it has one) and its scan, in the folder where the files in `existing`

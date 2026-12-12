@@ -54,6 +54,7 @@ typedef struct FireWinShared {
     long long handle;             /* Window.WindowHandle as the thread saw it last (0: not open) */
     long long ownerHandle;        /* Window.Owner: the handle of the owner (0: none) - the window stays above it; ownerModal: Show(true), the owner takes no input */
     int ownerModal, ownerReq;     /* (ownerReq: new for the thread) */
+    int activateReq;              /* Window.Activate: for the thread (the display brings the window forward) */
     int width, height;            /* the size it opens with */
     int opened, failed;
     const char* idleHome;         /* opened by the main program, whose waits pump it (fire_winb_idlePump): the token of its thread (NULL: none) */
@@ -522,8 +523,10 @@ static void fire_winb_applyRequests(FireWinShared* s) {
 #endif
 #ifdef FIRE_DISPLAY_OWNER
     if (s->ownerReq) { fire_display_setOwner(&s->display, s->ownerHandle, s->ownerModal); s->ownerReq = 0; }
+    if (s->activateReq) { fire_display_activate(&s->display); s->activateReq = 0; }
 #else
     s->ownerReq = 0;
+    s->activateReq = 0;
 #endif
 #ifdef FIRE_DISPLAY_TEXT_INPUT_RECT
     if (s->textRectReq) { fire_display_setTextInputRect(&s->display, s->textRect[0], s->textRect[1], s->textRect[2], s->textRect[3]); s->textRectReq = 0; }
@@ -1699,12 +1702,14 @@ static Value fire_win_WinSetTitle(Value id, Value title) {
 /* Window.WindowClass, Window.WindowHandle, Window.DefaultClass, Window.Owner: op 0 sets the class of the window (`text`, UTF-8; "" the display's default - kept
  * for a window that opens later or afresh), op 1 is its handle (0 before it is open), op 2 a random number (0 .. 2^31 - 1, `id` not used) for the DefaultClass
  * of a program whose instances have classes of their own ("windowClass": "instance"), op 3 its owner: `text` "<id of the owner's window>,<modal 0/1>" (id 0:
- * none) - the display keeps the window above its owner (and, modal, takes the owner's input away: Windows disables it, X11 _NET_WM_STATE_MODAL). */
+ * none) - the display keeps the window above its owner (and, modal, takes the owner's input away: Windows disables it, X11 _NET_WM_STATE_MODAL), op 4 Window.Activate
+ * (the window comes forward and has the keyboard), op 5 Window.IsActive (1, 0; -1: the display does not know). */
 static Value fire_win_WinClass(Value id, Value op, Value text) {
     FireWinState* w;
     FireWinShared* s;
     int threaded;
     long long handle = 0;
+    int active = -1;
     if (op.i == 2) {
         static unsigned long long seed;
         if (seed == 0) {
@@ -1734,6 +1739,14 @@ static Value fire_win_WinClass(Value id, Value op, Value text) {
         if (!threaded && s->opened && !s->failed) s->handle = fire_display_handle(&s->display);
 #endif
         handle = s->opened && !s->failed && !s->closed ? s->handle : 0;
+    } else if (op.i == 4) {
+        s->activateReq = 1;
+        if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    } else if (op.i == 5) {
+        /* Window.IsActive: 1 / 0, -1 when the display does not know */
+#ifdef FIRE_DISPLAY_OWNER
+        active = s->opened && !s->failed && !s->closed ? fire_display_isActive(&s->display) : 0;
+#endif
     } else if (op.i == 3 && text.kind == K_String) {
         char* utf8 = fire_winb_toUtf8(text);
         long long owner = 0, ownerHandle = 0;
@@ -1750,7 +1763,7 @@ static Value fire_win_WinClass(Value id, Value op, Value text) {
         if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     }
     if (threaded) fire_winb_unlock(&s->m);
-    return op.i == 1 ? Int((int64_t)handle) : Undef();
+    return op.i == 1 ? Int((int64_t)handle) : op.i == 5 ? Int((int64_t)active) : Undef();
 }
 /* Window.SetTitleBarAreas: the parts of a title bar the program draws itself (Window.CustomTitleBar), as text - "kind,x,y,w,h;kind,x,y,w,h;..." (FIRE_CAPTION_*
  * kinds, framebuffer pixels; at most FIRE_CAPTION_MAX) - for the hit test of the desktop (Windows: moving, snapping, the snap layouts of the maximize button). */

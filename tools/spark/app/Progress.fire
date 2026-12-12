@@ -56,7 +56,8 @@ namespace SparkApp {
             return false
         }
 
-        public ProgressRow Begin(string key, string title) {
+        // `cancel` (undefined: none): the row gets a Cancel button that runs it (a work that can be stopped: opening a project, the preview of a split).
+        public ProgressRow Begin(string key, string title, lambda cancel = undefined) {
             var r = this.Work(key)
             if (r == undefined) {
                 r = new ProgressRow(key, this.bench.UIRoot.Dark)
@@ -64,6 +65,7 @@ namespace SparkApp {
                 this.rows.Add(r)
             }
             r.Start(title)
+            r.SetCancel(cancel)
             this.Changed()
             return r
         }
@@ -94,8 +96,10 @@ namespace SparkApp {
         // Height and place after the rows (lower right, above the status bar), and the button: Hide while something runs, Close after.
         public undefined Changed() {
             this.hide.Text = I18n.Text("spark", this.Running() ? "progress.hide" : "progress.close")
-            // (padding and frame 26, the button and its gap 34; a row 50 and 10 between two)
-            this.Height = 26 + 34 + this.works.Count * 60 - 10
+            // (padding and frame 26, the button and its gap 34; a row 50 - with a Cancel button 82 - and 10 between two)
+            var rowsHeight = 0
+            foreach (r in this.works) { rowsHeight = rowsHeight + r.RowHeight() + 10 }
+            this.Height = 26 + 34 + rowsHeight - 10
             var root = this.bench.UIRoot
             this.Left = UI.M.Max(0, root.width - this.Width - 12)
             this.Top = UI.M.Max(0, root.height - this.Height - 34)
@@ -116,6 +120,16 @@ namespace SparkApp {
         }
     }
 
+    // What the Cancel button of a busy work runs (Workbench.BusyBegin).
+    class BusyCancel {
+        lambda work
+        construct(lambda work) { this.work = take work }
+        public undefined Run() {
+            var w = Handler.Live(this.work)
+            if (w != undefined) { w() }
+        }
+    }
+
     // One work of the ProgressPopup: its title, the last line and the bar.
     class ProgressRow : UI.StackPanel {
         public string key = ""
@@ -123,6 +137,9 @@ namespace SparkApp {
         public UI.Label detail
         public UI.ProgressBar bar
         public bool ended = false
+        // the button of a work that can be stopped (shown while it runs) and what it runs
+        public UI.Button cancel
+        lambda cancelWork
 
         construct(string key, bool dark) : base(0, 0, -1, -1, false, 4, 0) {
             this.key = key
@@ -136,7 +153,30 @@ namespace SparkApp {
             // (the track as the lines of the theme: seen on the panel)
             this.bar.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xE4DEE8))
             this.Add(this.bar)
+            this.cancel = new UI.Button(I18n.Text("spark", "progress.cancel"), 0, 0, -1, 24)
+            this.cancel.MinWidth = 80
+            this.cancel.HorizontalAlign = UI.HAlign.End
+            this.cancel.Visible = false
+            this.cancel.OnClick = func () on this => { this.Cancelled() }
+            this.Add(this.cancel)
         }
+
+        // The work can be stopped by the user (undefined: it cannot): the Cancel button shows while it runs.
+        public undefined SetCancel(lambda work) {
+            var stoppable = work != undefined
+            this.cancelWork = take work
+            this.cancel.Visible = stoppable
+        }
+
+        undefined Cancelled() {
+            var work = Handler.Live(this.cancelWork)
+            this.cancel.Visible = false
+            if (work != undefined) { work() }
+            this.cancelWork = undefined
+        }
+
+        // The height of the row with what shows in it (the title, the line, the bar, the button).
+        public defined int RowHeight() { return this.cancel.Visible ? 82 : 50 }
 
         public undefined Start(string title) {
             this.title.Text = title
@@ -163,6 +203,8 @@ namespace SparkApp {
 
         public undefined Failed(string text) {
             this.ended = true
+            this.cancel.Visible = false
+            this.cancelWork = undefined
             this.detail.Text = text
             this.bar.IsIndeterminate = false
             this.bar.Value = 100.0
