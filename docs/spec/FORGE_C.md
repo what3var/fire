@@ -27,6 +27,8 @@ forge-c tokens|ast|diagnostics --list <dateien.txt> --out <ordner>   (eine Ausga
 forge-c ui|biscuit|fdata x.fxml|x.biscuit|x.fdata    (das erzeugte Skript auf stdout, die Fehler des Markups auf stderr - wie `forge ui|biscuit|fdata`)
 forge-c falstad schaltung.txt                        (der Schaltplan auf stdout, die Warnungen auf stderr - wie `forge falstad`)
 forge-c markup --list <dateien.txt> --out <ordner>   (je Datei beide Ströme, der Befehl nach der Endung: .fxml, .biscuit, .fdata, sonst falstad)
+forge-c declindex [--lines] [--counts] [--files] [--scan] [--stats] [-D NAME] <dateien>   (der Deklarationsindex von .fire- und .fxml-Dateien als Text: Klassen, Basen, Attribute mit Argumenten,
+                                                     Mitglieder, Konstruktoren mit Vorgaben, Lambda-Signaturen, Enum-Werte mit Aliasen; ROADMAP_FXML.md Phase 2)
 forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log <datei>]   (die Sprachdienste, JSON-Zeilen über stdio: FORGE_SERVE.md;
                                                      -lpthread auf POSIX)
 tests/compare-frontend.sh <forge> <forge-c> [tokens|ast|both|diag|fbc|markup|all] [<ordner>]   (FRONTEND_MUTANTS=n: dazu n beschädigte Kopien je Quelle;

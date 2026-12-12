@@ -1,6 +1,6 @@
 # FXML rework - roadmap
 
-Status: **plan, nothing built** (12.12.2026). Result of reading the code, not of a prototype: where a statement rests on a guess it is marked
+Status: **plan; phase 2 (DeclIndex) built** (12.12.2026, [stand phase 2](#stand-phase-2-declindex-12122026); phases 0-1 and 3-8 not yet). Result of reading the code, not of a prototype: where a statement rests on a guess it is marked
 *Assumption An* and listed in [Appendix A](#appendix-a---assumptions-to-check-in-phase-0). C# tooling (`src/`, including `src/fire.UI.Markup`) is obsolete and
 not part of this plan; everything below is forge-c (`native/forge`), the UI packages (`packages/ui*`, `markdown`) and the users of both
 (`tools/spark`, tests, docs).
@@ -319,6 +319,31 @@ data-template rules stay as documented in `docs/ui/markup.md`.
 * **Design view with custom elements.** The preview script runs in a separate process that has only the library packages. For classes **generated from markup** the preview emits the tree *inlined* (the root's base type plus its children, as if written in place). For classes of the **code** the preview emits the nearest base class that is in a library package plus an outline with the class name (a placeholder, like `{Expr}` values are left out today). Classes of libraries the project imports are real (`#import` goes into the preview script; they are not part of the "safe" `UI.*` test but are run as code of the user - *Assumption A7*: same trust as running the program). Including the project's own classes in the preview process is **not** planned (decision 10).
 * Property grid of spark: unchanged protocol (`kind` + `choices`); more kinds only if new ones appear.
 
+### Stand phase 2: DeclIndex (12.12.2026)
+
+`native/forge/declindex.c` (included after `dict.c`, so the preprocessor, the workspace, the generators and serve can call it; the amalgamation `libforge.c` is regenerated).
+**Built:** one token scan per file (the real lexer; the real parser for attributes only, so the argument texts are those of `FcAttributeDecl.argTexts`), cached by
+the hash of path, text and symbols (`FdxCache`; `fdxGlobalCache()` is the cache of the process), merged into an `FdxIndex` (`fdxIndexAdd`, `fdxClassGet`, `fdxFind`,
+`fdxQualified` for qualified type names, `fdxChain` for the base chain). Per class: qualified name, kind (class, interface, enum, flag enum, actor), bases as written,
+type parameters, attributes (any name, several, constant arguments as text), members - fields, properties, methods, constructors with parameter lists
+(`type name = default`), `lambda` members with return and argument types (the flavours `expression`, `field`, ... are kept) - access, `static`/`override`/`defined`,
+enum values with their numbers (the resolver's rule: an int literal, else the previous plus one) and **aliases** (equal value to an earlier member), the file's
+`#using`/`#import`/`#include`, the runs `#if` leaves out (same evaluation as serve's `inactive`; `-D` adds symbols). `.fxml` roots are classes: `<Stack Class="Toolbar"
+namespace="App">` gives `App.ToolbarBase : UI.Stack`, `Base="..."` renames it, `Window`/`View` have no base (reserved roots), a prefixed root resolves through `local:` and
+`namespace:p="..."`; an unprefixed tag is read as `UI.<tag>` and marked `baseGuessed` (the default element namespace; Bind confirms it). **Hooks left for later phases:**
+the members of a generated class (the `Name=` fields, the handler methods) need the parsed body (phase 1, `markupparse.c`); `serve_index.c` / `svDeclarations` (the C# port, tied to
+`SvIndex` and the language services) are **not yet rewired** onto it - their behaviour is unchanged, and so are all `serve-*` fixtures; the workspace and the preprocessor
+do not call it before phase 4.
+**Command:** `forge-c declindex <files>` (text dump; `--lines`, `--counts`, `--files`, `--scan` in the format of `scan.awk`, `--stats` with cold/warm times, `-D NAME`).
+**Tests:** `tests/ide/declindex` (golden dump of `packages/ui`; the index and `scan.awk` give the same 498 lines for `ui`, `ui.docking`, `ui.code`: **155 classes, 261
+public fields, 64 public lambdas** - checked; `HAlign` aliases; attributes on class/field/property/method/lambda; `#if` with and without `-D`; `.fxml` roots; the cache; times).
+**Findings:** (A2) attributes cannot stand on enum members (`enum E { [X] a }` is a parse error) - so the legacy `Auto` row stays in the overlay; they cannot stand before a
+`construct` either (E3000 "can only stand before a method, a field or a property") - `[MarkupCreate]` is therefore a *class* attribute, as planned. (A3) `[Parameters "a", false, 1]`,
+`[Default true]`, several attributes per declaration and free names already parse and compile (conformance step in `tests/ide/declindex`), **no change to the parser was made**.
+`[Parameters ...]` is also the name of the test runner's attribute on `[Test]` methods (different meaning, different place: the runner reads methods only) - decide whether the clash matters.
+(A4) measured with `forge-c declindex --stats` (-O2, includes reading and decoding the files): `ui` + `ui.docking` + `ui.code` + `markdown` (45 files, 28 700 lines) **cold 60 ms, warm 10 ms** (warm = every scan cached, the cost left is reading and hashing the text; serve has its texts in memory); the cold time is one scan per file and can run on all cores later; (A9) `#if` is handled in the scan (the active
+text is tokenized, the inactive lines blanked), not by `inactive` ranges of a document - the same evaluator.
+
 ## 3. How the definitions arise
 
 ### 3.1 The derivation rules
@@ -610,13 +635,13 @@ namespace App {
 | # | assumption | how to check | if wrong |
 |---|---|---|---|
 | A1 | the compiler or VM needs a base class before its derived class in program order (the reason for "markup first") | a 5-line test with a derived class before its base, VM and native | if no: no ordering work; if yes: the workspace orders files by the base edges of the DeclIndex |
-| A2 | attributes cannot sit on enum members (`docs/language/08-classes.md` lists class, method, field, property) | try `[X] Member` in an enum | if they can: `[NoMarkup]` hides `Auto`; the legacy overlay row for `Auto` goes |
-| A3 | (checked) `FcAttributeDecl` keeps `args` and `argTexts`; attributes are kept for classes, fields, properties, methods (`ast.h`, `compiler.c` `AttributeMetas`) | - | - |
+| A2 | attributes cannot sit on enum members (`docs/language/08-classes.md` lists class, method, field, property) | try `[X] Member` in an enum | if they can: `[NoMarkup]` hides `Auto`; the legacy overlay row for `Auto` goes. **Checked (phase 2): they cannot** (parse error), nor before `construct` |
+| A3 | (checked) `FcAttributeDecl` keeps `args` and `argTexts`; attributes are kept for classes, fields, properties, methods (`ast.h`, `compiler.c` `AttributeMetas`) | - | - Phase 2: free names, several per declaration and constant arguments (`[Parameters "a", false, 1]`) compile as they are |
 | A4 | the token scan of the `ui` family is fast enough to run per request, cold in the low tens of milliseconds | time `declarations`/`SvIndex` over the packages | disk cache of the index keyed by file hash |
 | A5 | an override may use other parameter names than the generated handler (types and count must match) | compile a handler override with other names | keep today's names through the overlay forever, derive only the types |
 | A7 | the design-view process may run library classes of imported packages | try a preview with `ui.code` classes (already so today: `CodeEditor`) | placeholders for those too |
 | A8 | `E8xxx` is free | `docs/tools/errors.md` has E1-E7 | pick another range |
-| A9 | `#if` regions can be skipped by the scan (the preprocessed stream in the build, `inactive` ranges in serve) | compare on `packages/ui` with and without defines | scan both branches, mark members `conditional` |
+| A9 | `#if` regions can be skipped by the scan (the preprocessed stream in the build, `inactive` ranges in serve) | compare on `packages/ui` with and without defines | scan both branches, mark members `conditional`. **Done in phase 2** with the preprocessor's own evaluator (`-D` adds symbols; `tests/ide/declindex`); the file keeps `conditional` and the inactive line runs |
 | A14 | attributes are **not** inherited (as `[Keep]`) | declare `[Markup]` on a base class, look at the derived one in reflection | then derived classes of a `[Markup]` class are tags automatically (simplifies [3.2](#32-what-is-exposed-and-the-annotations)) |
 | A15 | elements derived from other elements need no default constructor with zero parameters in the base chain beyond what the contract says | covered by the compiler on the generated code | Bind hint |
 
