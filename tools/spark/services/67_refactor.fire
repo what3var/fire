@@ -24,22 +24,25 @@ namespace Spark.Services {
             return list
         }
 
-        /// The places of one file.
+        /// A copy of a place (a list that owns its places takes copies).
+        public static Reference Copy(Reference e) {
+            var c = new Reference()
+            c.Path = e.Path
+            c.Offset = e.Offset
+            c.Line = e.Line
+            c.Column = e.Column
+            c.Length = e.Length
+            c.Kind = e.Kind
+            c.NewText = e.NewText
+            c.HasNewText = e.HasNewText
+            return c
+        }
+
+        /// The places of one file (copies).
         public static List<Reference> In(List<Reference> places, string path) {
             var list = new List<Reference>(Owns.Values)
             foreach (e in places) {
-                if (e.Path == path) {
-                    var c = new Reference()
-                    c.Path = e.Path
-                    c.Offset = e.Offset
-                    c.Line = e.Line
-                    c.Column = e.Column
-                    c.Length = e.Length
-                    c.Kind = e.Kind
-                    c.NewText = e.NewText
-                    c.HasNewText = e.HasNewText
-                    list.Add(c)
-                }
+                if (e.Path == path) { list.Add(Refactor.Copy(e)) }
             }
             return list
         }
@@ -57,17 +60,27 @@ namespace Spark.Services {
         /// The edits of one file into its text, from the last place to the first (the offsets before it stay right); a place without its own text
         /// gets `newName`. Places that overlap are not applied twice: the later one in the text wins nothing (it is skipped).
         public static string Apply(string text, List<Reference> edits, string newName) {
+            var out = text
+            foreach (e in Refactor.Ordered(edits)) {
+                out = out.Substring(0, e.Offset) + (e.HasNewText ? e.NewText : newName) + out.Substring(e.Offset + e.Length)
+            }
+            return out
+        }
+
+        /// The places in the order they are applied in: from the last to the first (the offsets before one stay right); a place that overlaps a later
+        /// one is left out.
+        public static List<Reference> Ordered(List<Reference> edits) {
             var sorted = new List<Reference>()
             foreach (e in edits) { sorted.Add(e) }
             sorted.Sort(func (Reference a, Reference b) => b.Offset != a.Offset ? b.Offset - a.Offset : b.Length - a.Length)
-            var out = text
-            defined int limit = text.Length + 1
+            var list = new List<Reference>()
+            defined int limit = 2000000000
             foreach (e in sorted) {
                 if (e.Offset + e.Length > limit) { continue }
-                out = out.Substring(0, e.Offset) + (e.HasNewText ? e.NewText : newName) + out.Substring(e.Offset + e.Length)
+                list.Add(e)
                 limit = e.Offset
             }
-            return out
+            return list
         }
 
         /// The line (1-based) of a text without its indentation and cut at `max` characters (the preview shows it).

@@ -287,15 +287,44 @@ namespace Spark.Services {
             this.Skipped = new List<string>()
         }
 
+        /// A copy of the plan that belongs to its holder (the answer itself goes away with the request).
+        public RenamePlan Copy() {
+            var c = new RenamePlan()
+            c.Ok = this.Ok
+            c.ErrorCode = this.ErrorCode
+            c.ErrorMessage = this.ErrorMessage
+            c.Found = this.Found
+            c.Refused = this.Refused
+            c.Name = this.Name
+            c.NewName = this.NewName
+            c.Path = this.Path
+            c.Line = this.Line
+            c.Kind = this.Kind
+            c.Conflict = this.Conflict
+            c.Scope = this.Scope
+            c.Root = this.Root
+            c.Files = this.Files
+            c.Projects = this.Projects
+            c.HintCount = this.HintCount
+            c.From = this.From
+            c.To = this.To
+            c.NewKey = this.NewKey
+            foreach (x in this.Skipped) { c.Skipped.Add(x) }
+            foreach (x in this.Edits) { c.Edits.Add(RenamePlan.CopyOf(x)) }
+            foreach (x in this.Hints) { c.Hints.Add(RenamePlan.CopyOf(x)) }
+            foreach (x in this.Loose) { c.Loose.Add(RenamePlan.CopyOf(x)) }
+            return c
+        }
+
         static List<Reference> Places(any r, string key) {
             var list = new ReferenceList()
             list.Read(J.Get(r, key))
             var out = new List<Reference>(Owns.Values)
-            foreach (x in list.Items) { out.Add(RenamePlan.Copy(x)) }
+            foreach (x in list.Items) { out.Add(RenamePlan.CopyOf(x)) }
             return out
         }
 
-        static Reference Copy(Reference x) {
+        static Reference CopyOf(Reference x) {
             var e = new Reference()
             e.Path = x.Path
             e.Offset = x.Offset
