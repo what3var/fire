@@ -73,4 +73,156 @@ class RefactorUiTests {
         Testing.Assert.AreEqual(2, w.renamer.SavedScope())
         w.renamer.UndoLast()
     }
+
+    // S.firesln with App: main.fire (uses App.Models.Shape), Models/Shape.fire (namespace App.Models, class Shape), Models/Other.fire; the file of Greeter is named
+    // Greeter.fire here.
+    static string Models(string name) {
+        var sln = Fixture.Solution(name)
+        var app = IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App")
+        IO.File.Move(IO.Path.Combine(app, "greeter.fire"), IO.Path.Combine(app, "Greeter.fire"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(app, "Models"))
+        IO.File.WriteAllText(IO.Path.Combine(app, "main.fire"), "#using App.Models\nvar g = new Greeter(\"fire\")\nvar s = new Shape()\nprint(g.Text())\n")
+        IO.File.WriteAllText(IO.Path.Combine(app, "Models", "Shape.fire"), "namespace App.Models {\n    // the shape\n    class Shape {\n        public int Size\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(app, "Models", "Other.fire"), "namespace App.Models {\n    class Other { }\n}\n")
+        return sln
+    }
+
+    static string App(string sln) { return IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App") }
+
+    [Test "move to namespace with the file: the checkbox is off at first; ticked, the file goes into the folder of the namespace and Undo brings it back"]
+    undefined MoveWithFile() {
+        var sln = RefactorUiTests.Models("movefile")
+        var w = Fixture.Opened("movefile", sln)
+        var greeter = IO.Path.Combine(RefactorUiTests.App(sln), "Greeter.fire")
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        var mainBefore = IO.File.ReadAllText(Fixture.Main(sln))
+        w.renamer.AskMove(w.ActiveDocument.doc, t.code.Text.IndexOf("Greeter") + 2, "Greeter")
+        SparkApp.RefactorDialog ask = w.OpenDialog!SparkApp.RefactorDialog
+        ask.field.Text = "App.Tools.Text"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.problem.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return relocate.Visible }, 30000), "no file choice: " + ask.problem.Text)
+        Testing.Assert.IsFalse(ask.relocate.IsChecked)
+        Testing.Assert.IsTrue(Fixture.Has(ask.relocateInfo.Text, "Tools"), ask.relocateInfo.Text)
+        ask.relocate.IsChecked = true
+        ask.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "still open: " + ask.problem.Text)
+        var target = IO.Path.Combine(RefactorUiTests.App(sln), "Tools", "Text", "Greeter.fire")
+        Testing.Assert.IsTrue(IO.File.Exists(target), "the file did not move")
+        Testing.Assert.IsFalse(IO.File.Exists(greeter))
+        Testing.Assert.IsTrue(Fixture.Has(w.renamer.TextOf(target), "namespace App.Tools.Text"), w.renamer.TextOf(target))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(Fixture.Main(sln)), "App.Tools.Text.Greeter"))
+        Testing.Assert.AreEqual("", w.renamer.UndoLast())
+        Testing.Assert.IsTrue(IO.File.Exists(greeter), "the file is not back")
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(RefactorUiTests.App(sln), "Tools")), "the folder it made is left")
+        Testing.Assert.AreEqual(mainBefore, IO.File.ReadAllText(Fixture.Main(sln)))
+    }
+
+    [Test "rename of a class named like its file: the file is renamed along (default on), a collision stops it before anything is written"]
+    undefined RenameWithFile() {
+        var sln = RefactorUiTests.Models("renamefile")
+        var w = Fixture.Opened("renamefile", sln)
+        var greeter = IO.Path.Combine(RefactorUiTests.App(sln), "Greeter.fire")
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        t.code.SetCaret(t.code.Text.IndexOf("Greeter") + 2)
+        w.RenameSymbol(w)
+        SparkApp.RefactorDialog ask = w.OpenDialog!SparkApp.RefactorDialog
+        // a file of that name is there: the choice says so and nothing is renamed
+        IO.File.WriteAllText(IO.Path.Combine(RefactorUiTests.App(sln), "Hello.fire"), "// taken\n")
+        ask.field.Text = "Hello"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.problem.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return problem.Text != "" }, 30000), "no word about the file")
+        Testing.Assert.IsFalse(ask.relocate.Visible)
+        ask.Press("cancel")
+        IO.File.Delete(IO.Path.Combine(RefactorUiTests.App(sln), "Hello.fire"))
+        w.RenameSymbol(w)
+        ask = w.OpenDialog!SparkApp.RefactorDialog
+        ask.field.Text = "Hello"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.problem.Text)
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return relocate.Visible }, 30000), "no file choice: " + ask.problem.Text)
+        Testing.Assert.IsTrue(ask.relocate.IsChecked)
+        ask.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "still open: " + ask.problem.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(RefactorUiTests.App(sln), "Hello.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(greeter))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(Fixture.Main(sln)), "new Hello("))
+        Testing.Assert.AreEqual("", w.renamer.UndoLast())
+        Testing.Assert.IsTrue(IO.File.Exists(greeter))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(RefactorUiTests.App(sln), "Hello.fire")))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(Fixture.Main(sln)), "new Greeter("))
+    }
+
+    [Test "the explorer: Move to Namespace on a class file, Rename Namespace on a folder whose namespace is clear; Rename Namespace renames the folder along"]
+    undefined ExplorerEntries() {
+        var sln = RefactorUiTests.Models("explorer")
+        var w = Fixture.Opened("explorer", sln)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        UI.TreeNode top = w.solutionTree.nodes[0]
+        UI.TreeNode shape = ExplorerMenuTests.Find(top.children, "Shape.fire")
+        var rows = ExplorerMenuTests.Rows(w, shape)
+        Testing.Assert.IsTrue(Fixture.Has(rows, "Split into Class Files...|Move to Namespace...|Rename|Delete"), rows)
+        Testing.Assert.IsFalse(Fixture.Has(rows, "Rename Class..."), rows)
+        UI.TreeNode models = ExplorerMenuTests.Find(top.children, "Models")
+        var folder = ExplorerMenuTests.Rows(w, models)
+        Testing.Assert.IsTrue(Fixture.Has(folder, "Rename|Rename Namespace...|Delete"), folder)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, models, "Rename Namespace...").Enabled)
+        // the project folder itself has none
+        UI.TreeNode app = ExplorerMenuTests.Find(top.children, "App")
+        Testing.Assert.IsFalse(Fixture.Has(ExplorerMenuTests.Rows(w, app), "Rename Namespace..."))
+        // Rename Namespace: the dialog on the last segment, the folder goes along
+        ExplorerMenuTests.Row(w, models, "Rename Namespace...").OnClick()
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.RefactorDialog, "no dialog")
+        SparkApp.RefactorDialog ask = w.OpenDialog!SparkApp.RefactorDialog
+        Testing.Assert.AreEqual("Models", ask.field.Text)
+        ask.field.Text = "Forms"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.problem.Text)
+        Testing.Assert.IsTrue(ask.relocate.Visible)
+        Testing.Assert.IsTrue(ask.relocate.IsChecked)
+        Testing.Assert.AreEqual(3, ask.filePaths.Count, ",".Join(ask.filePaths))
+        ask.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "still open: " + ask.problem.Text)
+        var app2 = RefactorUiTests.App(sln)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(app2, "Forms", "Shape.fire")), "the folder did not follow")
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(app2, "Models")))
+        Testing.Assert.IsTrue(Fixture.Has(w.renamer.TextOf(IO.Path.Combine(app2, "Forms", "Other.fire")), "namespace App.Forms"))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(Fixture.Main(sln)), "#using App.Forms"))
+        Testing.Assert.AreEqual("", w.renamer.UndoLast())
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(app2, "Models", "Shape.fire")))
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(app2, "Forms")))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(Fixture.Main(sln)), "#using App.Models"))
+    }
+
+    [Test "the list of files: all files are in it (no limit), the filter shows some, All and None act on the shown rows, a tick is kept when the filter changes"]
+    undefined CheckListFilter() {
+        var list = new SparkApp.CheckList(120)
+        var names = new List<string>()
+        for (var i = 0; i < 300; i = i + 1) { names.Add((i % 2 == 0 ? "src/a" : "lib/b") + i + ".fire") }
+        list.Load(names, true)
+        Testing.Assert.AreEqual(300, list.Total)
+        Testing.Assert.AreEqual(300, list.TickedCount)
+        list.All(false)
+        Testing.Assert.AreEqual(0, list.TickedCount)
+        list.SetFilter("lib/")
+        Testing.Assert.AreEqual(150, list.ShownCount)
+        list.All(true)
+        Testing.Assert.AreEqual(150, list.TickedCount)
+        list.SetFilter("")
+        Testing.Assert.AreEqual(300, list.ShownCount)
+        Testing.Assert.AreEqual(150, list.TickedCount)
+        Testing.Assert.IsFalse(list.IsTicked(0))
+        Testing.Assert.IsTrue(list.IsTicked(1))
+        list.ToggleRow(0)
+        Testing.Assert.IsTrue(list.IsTicked(0))
+        list.SetFilter("src/")
+        list.All(false)
+        Testing.Assert.AreEqual(150, list.TickedCount)
+    }
 }

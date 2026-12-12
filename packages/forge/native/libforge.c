@@ -91387,7 +91387,9 @@ static const char* svEnumOfMemberDecl(SvIndex* x, int tok) {
 }
 
 /* TryResolveSymbol */
-static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
+/* forceTok: the token whose place stands for the place of the name when the name is not a token itself (an expression in a `$"..."`): locals and globals are
+ * looked up as seen from that token; -1: the token at the name */
+static SvResolved* svResolveSymbolAt(SvIndex* x, int offset, int forceTok) {
     FcCtx* t = x->lang->tmp;
     int line, idStart, i;
     const char* identifier;
@@ -91437,7 +91439,7 @@ static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
         if (ownerEnum && svEnumHas(x, ownerEnum, identifier)) return svEnumMemberTarget(x, ownerEnum, identifier);
     }
     {
-        int kind, tok = svFindTokenIndex(x, idStart), decl = tok >= 0 ? svLocalAt(x, tok, identifier, &kind) : -1;
+        int kind, tok = forceTok >= 0 ? forceTok : svFindTokenIndex(x, idStart), decl = tok >= 0 ? svLocalAt(x, tok, identifier, &kind) : -1;
         if (decl >= 0) {
             SvResolved* r = svLocalTarget(x, decl, kind, tok);
             if (kind == SV_LOCAL_LAMBDA && (lp = svLambdaParameterAt(x, identifier, idStart, 0)) != NULL) {
@@ -91466,12 +91468,14 @@ static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
     key = svEnclosingClassAt(x, offset);
     if (key) { SvMember* m = svNavFindMember(x, key, identifier); if (m) return svMemberTarget(t, m); }
     {
-        int tok = svFindTokenIndex(x, idStart), decl;
+        int tok = forceTok >= 0 ? forceTok : svFindTokenIndex(x, idStart), decl;
         if (tok >= 0 && !(tok > 0 && (SVTY(x, tok - 1) == TT_Dot || SVTY(x, tok - 1) == TT_New)) && (decl = svGlobalDecl(x, identifier)) >= 0)
             return svLocalTarget(x, decl, SV_LOCAL_GLOBAL, tok);
     }
     return NULL;
 }
+
+static SvResolved* svResolveSymbol(SvIndex* x, int offset) { return svResolveSymbolAt(x, offset, -1); }
 
 /* ResolvedSymbol.Header */
 static const char* svHeader(FcCtx* t, const SvResolved* r) {
@@ -92184,7 +92188,66 @@ static const char* svNamespaceSegmentAt(SvIndex* x, int tok, bool* isDecl) {
     }
 }
 
+static bool svMkIdent(uint16_t c) { return svNavIdent(c) || c > 127; }
 typedef struct SvCollect { const SvResolved* target; const char* targetDoc; const char* name; FcList* edits; FcCtx* t; int decls; } SvCollect;
+
+/* the expressions of the `$"..."` at the token `tok`: every identifier `name` in them that is the name of the target - an identifier alone (looked up as seen
+ * from the string: a local, a class, a member of the class, a global) or after `this.`; a name after another dot needs the type of what stands before it, which
+ * this does not work out (it stays a hint). */
+static int svCollectInterpolated(SvIndex* x, const char* path, SvCollect* c, int tok, int n) {
+    const uint16_t* s = x->src;
+    int len = x->srcLen, off = svTokenOffset(x, tok), i = off + 2, nl = (int)strlen(c->name);
+    if (!(off + 1 < len && s[off] == '$' && s[off + 1] == '"')) return n;
+    while (i < len && s[i] != '"' && s[i] != '\n') {
+        int depth = 0, a;
+        if (s[i] == '\\') { i += 2; continue; }
+        if ((s[i] == '{' || s[i] == '}') && i + 1 < len && s[i + 1] == s[i]) { i += 2; continue; }
+        if (s[i] != '{') { i++; continue; }
+        a = ++i;
+        for (; i < len && s[i] != '\n'; i++) {   /* the expression: up to the `}` or the `:` of a format at depth 0 */
+            if (s[i] == '"') { i++; while (i < len && s[i] != '"' && s[i] != '\n') { if (s[i] == '\\') i++; i++; } continue; }
+            if (s[i] == '(' || s[i] == '[' || s[i] == '{') depth++;
+            else if (s[i] == ')' || s[i] == ']') depth--;
+            else if (s[i] == '}') { if (depth > 0) depth--; else break; }
+            else if (s[i] == ':' && depth == 0) break;
+        }
+        {
+            int e = i, k;
+            for (k = a; k + nl <= e; k++) {
+                int q;
+                SvResolved* r = NULL;
+                if (s[k] != (uint16_t)(unsigned char)c->name[0]) continue;
+                for (q = 1; q < nl && s[k + q] == (uint16_t)(unsigned char)c->name[q]; q++) { }
+                if (q < nl || (k > 0 && svMkIdent(s[k - 1])) || (k + nl < len && svMkIdent(s[k + nl]))) continue;
+                {
+                    int b = k - 1;
+                    while (b >= a && (s[b] == ' ' || s[b] == '\t')) b--;
+                    if (b >= a && s[b] == '.') {
+                        int w = b - 1, ws;
+                        while (w >= a && (s[w] == ' ' || s[w] == '\t')) w--;
+                        ws = w;
+                        while (ws >= a && svMkIdent(s[ws])) ws--;
+                        if (w - ws == 4 && s[ws + 1] == 't' && s[ws + 2] == 'h' && s[ws + 3] == 'i' && s[ws + 4] == 's' && (ws < a || s[ws] != '.')) {
+                            const char* cls = svEnclosingClassAt(x, k);
+                            SvMember* m = cls ? svNavFindMember(x, cls, c->name) : NULL;
+                            if (m) r = svMemberTarget(c->t, m);
+                        }
+                    } else r = svResolveSymbolAt(x, k, tok);
+                }
+                if (!r || !svSameDecl(r, path, c->target, c->targetDoc)) continue;
+                {
+                    int line, col;
+                    svLineColumn(s, len, k, &line, &col);
+                    svAddEdit(c->t, c->edits, path, k, nl, line, col, NULL, NULL);
+                }
+                n++;
+            }
+        }
+        if (i < len && s[i] == ':') { while (i < len && s[i] != '}' && s[i] != '\n') i++; }
+        if (i < len && s[i] == '}') i++;
+    }
+    return n;
+}
 
 /* every identifier `name` of the index that resolves to the target, as edits */
 static int svCollectFn(SvIndex* x, const char* path, void* arg, int n) {
@@ -92192,6 +92255,7 @@ static int svCollectFn(SvIndex* x, const char* path, void* arg, int n) {
     int i;
     for (i = 0; i < x->ntok; i++) {
         const FcToken* tk = SVT(x, i);
+        if (tk->type == TT_InterpolatedStringLiteral && !c->target->nsName) { n = svCollectInterpolated(x, path, c, i, n); continue; }
         if (tk->type != TT_Identifier || strcmp(tk->lexeme, c->name) != 0) continue;
         if (c->target->nsName) {
             bool isDecl;
@@ -92362,7 +92426,11 @@ typedef struct SvMkTarget {
     const char* owner;          /* what 1: the class of the method */
     const char* moveKey;        /* what 2 of a move: the new full name (the chain is replaced); NULL: a rename */
     SvIndex* x;
+    const SvMember* member;     /* what 4: the field or property that is renamed (a `{Binding path}` of a data context that has it) */
+    FcList* contexts;           /* what 4: the `SetDataContext(new T(...))` calls of the scope (SvDataContext) */
 } SvMkTarget;
+/* a call `x.SetDataContext(new T(...))`: the class of x (NULL: not known) and T (NULL: the argument is no `new`) */
+typedef struct SvDataContext { const char* receiver; const char* context; } SvDataContext;
 
 static bool svMkId(uint16_t c) { return svNavIdent(c) || c > 127; }
 static bool svSegEq(const uint16_t* s, int a, int b, const char* w) {
@@ -92441,8 +92509,104 @@ static void svMkEdit(FcCtx* t, FcList* edits, const char* path, const uint16_t* 
     svAddEdit(t, edits, path, offset, length, line, col, newText, "markup");
 }
 
+
+/* the calls `SetDataContext(...)` of one code file: the class of the receiver and the type of a `new` argument */
+static void svDataContexts(SvIndex* x, FcList* out) {
+    FcCtx* t = x->lang->tmp;
+    int i;
+    for (i = 0; i + 1 < x->ntok; i++) {
+        const FcToken* tk = SVT(x, i);
+        SvDataContext* d;
+        int off = svTokenOffset(x, i), a;
+        if (tk->type != TT_Identifier || strcmp(tk->lexeme, "SetDataContext") != 0 || SVTY(x, i + 1) != TT_LParen) continue;
+        d = (SvDataContext*)fcAlloc(t, sizeof *d);
+        d->receiver = NULL; d->context = NULL;
+        if (i >= 2 && SVTY(x, i - 1) == TT_Dot && SVTY(x, i - 2) == TT_This) {
+            if (!(i >= 3 && SVTY(x, i - 3) == TT_Dot)) { const char* k = svEnclosingClassAt(x, off); d->receiver = k ? fcStr(t, k) : NULL; }
+        } else if (i >= 2 && SVTY(x, i - 1) == TT_Dot && SVTY(x, i - 2) == TT_Identifier) {
+            const char* r = SVT(x, i - 2)->lexeme;
+            if (i >= 3 && SVTY(x, i - 3) == TT_Dot) r = NULL;
+            else if (r && strcmp(r, "this") == 0) { const char* k = svEnclosingClassAt(x, off); d->receiver = k ? fcStr(t, k) : NULL; }
+            else if (r) { SvType rt = svResolveName(x, r, off, 0); if (rt.kind == TK_INSTANCE && rt.name) d->receiver = fcStr(t, rt.name); }
+        } else if (!(i >= 1 && SVTY(x, i - 1) == TT_Dot)) { const char* k = svEnclosingClassAt(x, off); d->receiver = k ? fcStr(t, k) : NULL; }
+        a = i + 2;
+        if (a < x->ntok && SVT(x, a)->lexeme && strcmp(SVT(x, a)->lexeme, "take") == 0) a++;
+        if (a + 1 < x->ntok && SVTY(x, a) == TT_New && SVTY(x, a + 1) == TT_Identifier) {
+            const char* joined = SVT(x, a + 1)->lexeme;
+            int q = a + 2;
+            while (q + 1 < x->ntok && SVTY(x, q) == TT_Dot && SVTY(x, q + 1) == TT_Identifier) { joined = fcFmt(t, "%s.%s", joined, SVT(x, q + 1)->lexeme); q += 2; }
+            if (q < x->ntok && SVTY(x, q) == TT_LParen) { const char* k = svTryFindClass(x, joined, off); d->context = k ? fcStr(t, k) : NULL; }
+        }
+        fcListAdd(t, out, d);
+    }
+}
+/* the data context of the markup of the class `cls` (in `ns`): the one type that every SetDataContext of it gives; NULL: none is known or they differ */
+static const char* svDataContextOf(SvMkTarget* tg, const char* ns, const char* cls) {
+    const char* found = NULL;
+    int i;
+    for (i = 0; tg->contexts && i < tg->contexts->count; i++) {
+        const SvDataContext* d = (const SvDataContext*)tg->contexts->items[i];
+        if (!d->receiver || !svOwnerHasBase(tg->x, d->receiver, ns, cls, 0)) continue;
+        if (!d->context) return NULL;
+        if (found && strcmp(found, d->context) != 0) return NULL;
+        found = d->context;
+    }
+    return found;
+}
+/* whether `pos` of the markup is inside a <DataTemplate>: its bindings are bound to the item of the list, whose type this does not know */
+static bool svInDataTemplate(const uint16_t* s, int n, int pos) {
+    static const char open[] = "<DataTemplate";
+    static const char close[] = "</DataTemplate>";
+    int i, depth = 0;
+    for (i = 0; i < pos && i < n; i++) {
+        int k;
+        if (s[i] != '<') continue;
+        for (k = 0; open[k] && i + k < n && s[i + k] == (uint16_t)open[k]; k++) { }
+        if (!open[k]) { depth++; continue; }
+        for (k = 0; close[k] && i + k < n && s[i + k] == (uint16_t)close[k]; k++) { }
+        if (!close[k] && depth > 0) depth--;
+    }
+    return depth > 0;
+}
+/* the edits of `{Binding a.b.c ...}` for a renamed field or property: the path is walked from the type of the data context of the markup (the types of
+ * the members on the way); with `ElementName=` or inside a data template the type is not known, so the place stays a hint */
+static void svBindingEdits(FcCtx* t, const char* path, const SvText* text, SvMkTarget* tg, const char* ctxKey, FcList* edits) {
+    const uint16_t* s = text->p;
+    int n = text->len, i;
+    for (i = 0; i + 9 < n; i++) {
+        static const char kw[] = "{Binding";
+        int k, a, e, closeAt, depth = 1, segA;
+        const char* cls = ctxKey;
+        bool element = false;
+        for (k = 0; kw[k] && s[i + k] == (uint16_t)kw[k]; k++) { }
+        if (kw[k] || !(s[i + 8] == ' ' || s[i + 8] == '\t' || s[i + 8] == '\n' || s[i + 8] == '\r')) continue;
+        closeAt = i + 8;
+        while (closeAt < n && depth > 0) { if (s[closeAt] == '{') depth++; else if (s[closeAt] == '}') { depth--; if (!depth) break; } closeAt++; }
+        if (closeAt >= n) break;
+        a = i + 8;
+        while (a < closeAt && (s[a] == ' ' || s[a] == '\t' || s[a] == '\n' || s[a] == '\r')) a++;
+        for (e = a; e + 11 <= closeAt; e++) if (s[e] == 'E' && s[e + 1] == 'l' && svSegEq(s, e, e + 11, "ElementName")) element = true;
+        if (element || svInDataTemplate(s, n, i)) { i = closeAt; continue; }
+        e = a;
+        while (e < closeAt && (svMkId(s[e]) || s[e] == '.')) e++;
+        if (e < closeAt && s[e] != ',' && s[e] != ' ' && s[e] != '\t' && s[e] != '\n' && s[e] != '\r') { i = closeAt; continue; }   /* (`Path=...` and the like) */
+        segA = a;
+        for (k = a; k <= e && cls; k++) {
+            if (k == e || s[k] == '.') {
+                const char* seg = fc8FromU16(t, s + segA, k - segA);
+                SvMember* m = seg[0] ? svNavFindMember(tg->x, cls, seg) : NULL;
+                if (!m) break;
+                if (strcmp(m->owner, tg->member->owner) == 0 && strcmp(m->name, tg->member->name) == 0 && m->kind == tg->member->kind) svMkEdit(t, edits, path, s, n, segA, k - segA, NULL);
+                cls = m->typeName && !m->typeIsArray ? svTryFindClass(tg->x, m->typeName, -1) : NULL;
+                segA = k + 1;
+            }
+        }
+        i = closeAt;
+    }
+}
+
 /* the edits of one markup file for `tg` */
-static void svMarkupEdits(FcCtx* t, const char* path, const SvText* text, const SvMkTarget* tg, FcList* edits) {
+static void svMarkupEdits(FcCtx* t, const char* path, const SvText* text, SvMkTarget* tg, FcList* edits) {
     const uint16_t* s = text->p;
     int n = text->len, i, cs, ce, ns, ne;
     const char* fxNs = "";
@@ -92483,6 +92647,11 @@ static void svMarkupEdits(FcCtx* t, const char* path, const SvText* text, const 
                 seg++;
             }
         }
+    }
+    if (tg->what == 4) {
+        const char* ctx = fxCls[0] ? svDataContextOf(tg, fxNs, fxCls) : NULL;
+        if (ctx) svBindingEdits(t, path, text, tg, ctx, edits);
+        return;
     }
     if (tg->what != 2 && tg->what != 3) return;
     for (i = 0; i + 5 < n; i++) {   /* {Expr ... } */
@@ -92656,11 +92825,30 @@ static void svRefactorExtras(SvServer* S, FcBuf* b, const SvScope* sc, FcList* e
 }
 
 /* the markup edits and the hints for the target of a refactoring, after the edits of the code */
-static int svMarkupAndHints(SvServer* S, const SvScope* sc, const SvMkTarget* tg, const char* name, FcList* edits, FcList* hints) {
+/* the SetDataContext calls of the code files of the scope's projects whose text has them (for the bindings of a renamed member) */
+static void svScopeDataContexts(SvServer* S, const SvScope* sc, SvMkTarget* tg) {
+    FcCtx* t = S->lang.tmp;
+    int q, i, total = S->nprojects + sc->nextra;
+    tg->contexts = fcListNew(t);
+    for (q = 0; q < total; q++) {
+        SvProject* o = q < S->nprojects ? S->projects[q] : sc->extra[q - S->nprojects];
+        for (i = 0; i < o->nfiles; i++) {
+            SvIndex* other;
+            if (!svTextHasName(svOverlay(S, &o->files[i]), "SetDataContext")) continue;
+            other = svProjectFileIndex(S, o, i);
+            svDataContexts(other, tg->contexts);
+            /* (the index goes on living in the cache of the server: the entries above point into the temporary memory, not into it) */
+            svIndexFree(&S->lang, other);
+        }
+    }
+}
+
+static int svMarkupAndHints(SvServer* S, const SvScope* sc, SvMkTarget* tg, const char* name, FcList* edits, FcList* hints) {
     FcCtx* t = S->lang.tmp;
     FcList* fx = fcListNew(t);
     int i, count = 0, codeEdits = edits->count;
     svMarkupFiles(S, sc, fx);
+    if (tg && tg->what == 4) svScopeDataContexts(S, sc, tg);
     for (i = 0; i < fx->count; i++) {
         const char* path = (const char*)fx->items[i];
         SvText* text = svTextOfPath(S, path);
@@ -92734,6 +92922,7 @@ static void svRename(SvServer* S, SvDoc* d, SvIndex* x, int offset, FcJson* para
         else if (target->cls) { tg.what = 2; tg.full = target->cls->name; }
         else if (target->enumKey && !target->enumMember) { tg.what = 2; tg.full = target->enumKey; }
         else if (target->nsName) { tg.what = 3; tg.full = target->nsName; }
+        else if (target->member && target->localTok < 0 && (target->member->kind == SM_FIELD || target->member->kind == SM_PROPERTY)) { tg.what = 4; tg.member = target->member; }
         hintCount = svMarkupAndHints(S, &sc, tg.what ? &tg : NULL, name, edits, hints);
         if (sc.kind == SV_SCOPE_PATH && target->localTok < 0) svLooseCandidates(S, &sc, name, loose);
     }
@@ -92777,6 +92966,7 @@ typedef struct SvMoveCtx {
     bool declSeen;
     bool inPlace;
     const char* problem;        /* why it cannot be done (the declaration was not found, #if lines) */
+    const char* conflict;       /* the first place where the move would change what a name means (E4062, a name that hides the new prefix) */
 } SvMoveCtx;
 
 static bool svNsVisible(const char* useNs, const char* ns) {
@@ -92895,6 +93085,64 @@ static const char* svReindent(FcCtx* t, const char* text, const char* eol, int i
     return fcBufDone(t, &out);
 }
 
+
+/* ---- what the language says after the move (checks only: no new rules) ----
+ * A name is looked up from the inside out: the namespace the code stands in and the ones around it, the global names, then the `#using` namespaces; two
+ * `#using` namespaces that both have the name make it ambiguous (E4062). After the move the type has its new key and the old one is gone: a short name that
+ * stays short must still find the same type, a full name that is written must not start with a name that something nearer hides. */
+static bool svTypeAfter(SvIndex* x, const SvMoveCtx* c, const char* cand) {
+    if (strcmp(cand, c->newKey) == 0) return true;
+    if (strcmp(cand, c->key) == 0) return false;
+    return svTypeKeyExists(x, cand);
+}
+/* `name` seen from `ns` and `usings` after the move: the key of the type or NULL; *ambiguous: two #using namespaces bring it (*other: the second) */
+static const char* svVisibleAfter(SvIndex* x, const SvMoveCtx* c, const char* name, const char* ns, FcList* usings, const char** other, bool* ambiguous) {
+    FcCtx* t = x->lang->tmp;
+    const char* P = ns ? ns : "";
+    const char* first = NULL;
+    int i;
+    *ambiguous = false;
+    for (;;) {
+        const char* dot;
+        const char* cand = P[0] ? fcFmt(t, "%s.%s", P, name) : name;
+        if (svTypeAfter(x, c, cand)) return cand;
+        if (!P[0]) break;
+        dot = strrchr(P, '.');
+        P = dot ? fcStrN(t, P, (size_t)(dot - P)) : "";
+    }
+    for (i = 0; i < usings->count; i++) {
+        const char* cand = fcFmt(t, "%s.%s", (const char*)usings->items[i], name);
+        if (!svTypeAfter(x, c, cand)) continue;
+        if (!first) first = cand;
+        else if (strcmp(first, cand) != 0) { *ambiguous = true; *other = cand; return first; }
+    }
+    return first;
+}
+/* the first segment `seg` of a full name written at the token `tok` (offset `off`) means something else there: a local, a parameter, a member of the class, a
+ * type of that name, or a namespace of the namespaces around it that has it as a segment - what is named, or NULL */
+static const char* svQualifierHidden(SvIndex* x, int tok, int off, const char* seg) {
+    FcCtx* t = x->lang->tmp;
+    int kind;
+    const char* cls;
+    const char* P = svNamespaceAt(x, off);
+    if (tok >= 0 && svLocalAt(x, tok, seg, &kind) >= 0) return "a local variable or parameter";
+    if (svLambdaParameterAt(x, seg, off, 0)) return "a lambda parameter";
+    cls = svEnclosingClassAt(x, off);
+    if (cls && svNavFindMember(x, cls, seg)) return "a member of the class";
+    if (svTryFindClass(x, seg, off) || svTryFindEnum(x, seg, off)) return "a type of that name";
+    if (tok >= 0 && svGlobalDecl(x, seg) >= 0) return "a global variable";
+    for (P = P ? P : ""; P[0];) {
+        const char* dot;
+        if (svDictKey(&x->namespaces, fcFmt(t, "%s.%s", P, seg))) return "a namespace of that name in the namespace around it";
+        dot = strrchr(P, '.');
+        P = dot ? fcStrN(t, P, (size_t)(dot - P)) : "";
+    }
+    return NULL;
+}
+static void svMoveConflict(SvMoveCtx* c, const char* path, int line, const char* msg) {
+    if (!c->conflict) c->conflict = fcFmt(c->t, "%s (%s, line %d)", msg, path, line);
+}
+
 static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
     SvMoveCtx* c = (SvMoveCtx*)arg;
     FcCtx* t = c->t;
@@ -92969,7 +93217,32 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
                 if (!kns[0]) continue;
                 { const char* vis = svVisibleType(x, written, c->newNs, x->usings); if (vis && strcmp(vis, foundKey) == 0 && strchr(written, '.') == NULL) continue; }
                 repl = foundKey;
-            } else continue;
+            } else {
+                /* another type of the same short name: does the name keep meaning it once the moved type is in its place? */
+                const char* fs = strrchr(foundKey, '.') ? strrchr(foundKey, '.') + 1 : foundKey;
+                if (!c->conflict && strchr(written, '.') == NULL && strcmp(fs, c->simple) == 0) {
+                    const char* other = NULL;
+                    bool amb = false;
+                    const char* got = svVisibleAfter(x, c, written, useNs, x->usings, &other, &amb);
+                    if (amb) svMoveConflict(c, path, tk->line, fcFmt(t, "after the move '%s' would be ambiguous (E4062): '%s' and '%s' are both visible", written, got, other));
+                    else if (got && strcmp(got, foundKey) != 0) svMoveConflict(c, path, tk->line, fcFmt(t, "after the move '%s' would mean '%s' instead of '%s'", written, got, foundKey));
+                }
+                continue;
+            }
+            if (!c->conflict) {
+                if (strchr(repl, '.')) {
+                    int dotAt = (int)(strchr(repl, '.') - repl);
+                    const char* seg = fcStrN(t, repl, (size_t)dotAt);
+                    const char* what = svQualifierHidden(x, i, off, seg);
+                    if (what && !(strcmp(repl, written) == 0)) svMoveConflict(c, path, tk->line, fcFmt(t, "the name '%s' that '%s' would start with would be hidden by %s at this place", seg, repl, what));
+                } else if (strcmp(repl, c->simple) == 0 && self) {
+                    const char* other = NULL;
+                    bool amb = false;
+                    const char* got = svVisibleAfter(x, c, repl, useNs, x->usings, &other, &amb);
+                    if (amb) svMoveConflict(c, path, tk->line, fcFmt(t, "after the move '%s' would be ambiguous (E4062): '%s' and '%s' are both visible", repl, got, other));
+                    else if (got && strcmp(got, c->newKey) != 0) svMoveConflict(c, path, tk->line, fcFmt(t, "after the move '%s' would mean '%s' instead of '%s'", repl, got, c->newKey));
+                }
+            }
             if (strcmp(repl, written) == 0) { i = kTok; continue; }
             if (strcmp(repl, c->key) == 0 && strcmp(c->key, c->newKey) == 0) { i = kTok; continue; }
             svAddEdit(t, inside && !c->inPlace ? inSlice : mine, path, off, endOff - off, tk->line, tk->column, repl, NULL);
@@ -93098,6 +93371,7 @@ static void svMove(SvServer* S, SvDoc* d, SvIndex* x, int offset, FcJson* params
         svScanScope(S, d, x, target, mc.simple, &sc, svMoveFn, &mc);
         if (!mc.declSeen && !mc.problem) mc.problem = "the declaration is not in a file of the scope";
         if (mc.problem) problem = mc.problem;
+        if (!problem && mc.conflict) why = mc.conflict;
     }
     if (!problem && !why) {
         memset(&tg, 0, sizeof tg);
@@ -93266,12 +93540,16 @@ static bool svDeclHead(SvIndex* x, int j, bool top, const char** kind, int* name
     *endTok = svMatchBrace(x, open);
     return SVTY(x, *endTok) == TT_RBrace;
 }
-/* where the comment lines directly above the token `first` start (no empty line between them and the declaration; `first`'s offset when there are none) */
+/* where the comment lines directly above the token `first` start (no empty line between them and the declaration; `first`'s offset when there are none; a comment
+ * on the line of the token before it does not count, but one on the first line of the file does) */
 static int svCommentStart(SvIndex* x, int first) {
     int g0 = first > 0 ? svTokenEnd(x, first - 1) : 0, g1 = svTokenOffset(x, first), k = g0, run = -1, a;
-    while (k < g1 && x->src[k] != '\n') k++;
-    if (k >= g1) return g1;
-    a = k + 1;
+    if (first == 0) a = 0;   /* (nothing before it: the comment may start on the first line of the file) */
+    else {
+        while (k < g1 && x->src[k] != '\n') k++;
+        if (k >= g1) return g1;
+        a = k + 1;
+    }
     while (a < g1) {
         int e = a;
         bool blank = true;

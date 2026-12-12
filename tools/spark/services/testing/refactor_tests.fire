@@ -103,4 +103,88 @@ class RefactorTests {
         Testing.Assert.IsTrue(Spark.Services.Refactor.NamedLike("/x/Shape.fire", "Shape"))
         Testing.Assert.IsFalse(Spark.Services.Refactor.NamedLike("/x/Shapes.fire", "Shape"))
     }
+
+    [Test "folder and namespace: the folder of a namespace below the default namespace and back; file targets, sibling names, excluded folders, #include"]
+    undefined FoldersAndNamespaces() {
+        Testing.Assert.AreEqual("", Spark.Services.Refactor.FolderOf("App", "App"))
+        Testing.Assert.AreEqual("Models/Data", Spark.Services.Refactor.FolderOf("App", "App.Models.Data"))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.FolderOf("App", "Other.Models"))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.FolderOf("App", "AppX"))
+        Testing.Assert.AreEqual("Geo", Spark.Services.Refactor.FolderOf("", "Geo"))
+        Testing.Assert.AreEqual("App.Models.Data", Spark.Services.Refactor.NamespaceOf("App", "Models/Data/"))
+        Testing.Assert.AreEqual("App", Spark.Services.Refactor.NamespaceOf("App", ""))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.NamespaceOf("App", "my-folder"))
+        Testing.Assert.AreEqual("/p/Models/Shape.fire", Spark.Services.Refactor.FileTarget("/p", "App", "App.Models", "/p/Shape.fire"))
+        Testing.Assert.AreEqual("/p/Shape.fire", Spark.Services.Refactor.FileTarget("/p", "App", "App", "/p/Models/Shape.fire"))
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.FileTarget("/p", "App", "Other", "/p/Shape.fire"))
+        Testing.Assert.AreEqual("/x/Form.script", Spark.Services.Refactor.Sibling("/x/Shape.script", "Form"))
+        Testing.Assert.AreEqual("/x/Form.fire", Spark.Services.Refactor.Sibling("/x/Shape.fire", "Form.fire"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.NamedLike("/x/Shape.script", "Shape"))
+        var ex = new List<string>()
+        ex.Add("Models/Old")
+        Testing.Assert.IsTrue(Spark.Services.Refactor.InExcluded(ex, "Models/Old"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.InExcluded(ex, "Models/Old/Deep"))
+        Testing.Assert.IsFalse(Spark.Services.Refactor.InExcluded(ex, "Models/Older"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.HasInclude("#using A\n#include \"x.fire\"\n"))
+        Testing.Assert.IsFalse(Spark.Services.Refactor.HasInclude("#include \"x.fire\"\n", "y.fire"))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.HasInclude("#include \"x.fire\"\n", "x.fire"))
+    }
+
+    [Test "the class of a file and the offsets of its name and of a namespace segment (what the explorer entries open the dialog on)"]
+    undefined PrimaryAndOffsets() {
+        var s = ServeTests.Started()
+        var text = "// head\nnamespace App.Models {\n    [Note]\n    class Shape { }\n}\n"
+        s.Open("/p/Shape.fire", Spark.Services.ClassSplitter.Body(text))
+        var scan = Spark.Services.ClassSplitter.Scan(s, "/p/Shape.fire")
+        var d = Spark.Services.Refactor.Primary(scan, "/p/Shape.fire")
+        Testing.Assert.AreEqual("Shape", d.Name)
+        Testing.Assert.AreEqual(text.IndexOf("Shape { }"), Spark.Services.Refactor.NameOffset(text, d))
+        Testing.Assert.AreEqual(text.IndexOf("Models"), Spark.Services.Refactor.NamespaceSegmentOffset(text, scan, "App.Models"))
+        Testing.Assert.AreEqual(-1, Spark.Services.Refactor.NamespaceSegmentOffset(text, scan, "App.Other"))
+        // two classes: the one named like the file, none otherwise
+        var two = "class A { }\nclass B { }\n"
+        s.Open("/p/B.fire", Spark.Services.ClassSplitter.Body(two))
+        var sc2 = Spark.Services.ClassSplitter.Scan(s, "/p/B.fire")
+        Testing.Assert.AreEqual("B", Spark.Services.Refactor.Primary(sc2, "/p/B.fire").Name)
+        Testing.Assert.AreEqual(undefined, Spark.Services.Refactor.Primary(sc2, "/p/C.fire"))
+        s.Shutdown()
+    }
+
+    [Test "move: a comment above the declaration goes along, a header after an empty line stays; two namespaces with the type are a conflict, nothing is edited"]
+    undefined MoveChecks() {
+        var dir = RefactorTests.Dir("checks")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "// header\n\n// the shape\nclass Shape { }\n"
+        var bText = "var s = new Shape()\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Spark.Services.RenamePlan plan = s.Answer(s.Move(a, aText.IndexOf("Shape") + 1, "Geo", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found, plan.Refused + plan.Conflict)
+        var moved = Spark.Services.Refactor.Apply(aText, Spark.Services.Refactor.In(plan.Edits, a), "")
+        Testing.Assert.IsTrue(moved.StartsWith("// header\n"))
+        Testing.Assert.IsTrue(moved.IndexOf("namespace Geo") > moved.IndexOf("// header"))
+        Testing.Assert.IsTrue(moved.IndexOf("// the shape") > moved.IndexOf("namespace Geo"), moved)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "rename inside an interpolated string: the name in {} is edited, one in {{ }} is a hint"]
+    undefined RenameInterpolated() {
+        var dir = RefactorTests.Dir("interp")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "class Pet {\n    public string Name\n    public string Show() { return $\"{Name} {{Name}}\" }\n}\n"
+        var bText = "var x = 1\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Spark.Services.RenamePlan plan = s.Answer(s.RenameScoped(a, aText.IndexOf("Name") + 1, "Title", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found)
+        var changed = Spark.Services.Refactor.Apply(aText, Spark.Services.Refactor.In(plan.Edits, a), "Title")
+        Testing.Assert.IsTrue(changed.IndexOf("{Title} {{Name}}") >= 0, changed)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
 }

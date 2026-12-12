@@ -219,9 +219,9 @@ with the symbol of an excluded folder, without their files.
 | --- | --- |
 | Solution | *Build Solution* (`Ctrl+Shift+B`), *Rebuild Solution*, *Clean Solution*; *Add* > *New Project...*, *Existing Project...*; *Set Startup Project* > the projects; *Open Solution File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
 | Project | *Build*, *Rebuild*, *Clean*, *Build Options...* (the project's settings on the Build page); *Start* (`F5`), *Start Without Debugging* (`Ctrl+F5`); *Set as Startup Project*; *Add* >, then *Add folder*; *Add Reference...*; *Remove from Solution*; *Open Project File*, *Open Folder in File Manager*, *Properties*; *Show Excluded Folders*, *Refresh* |
-| Folder | *Add* >, *Add folder*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename* (F2), *Delete* (Del); *Copy Path*, *Open Folder in File Manager* |
+| Folder | *Add* >, *Add folder*; *Include in Project* (a pale folder), *Remove from Include List* (a folder named in `includedDirectories`), *Exclude from Project*; *Rename* (F2), *Rename Namespace...* (only when the namespace of the folder is clear, else off with the reason), *Delete* (Del); *Copy Path*, *Open Folder in File Manager* |
 | Excluded folder (with the switch) | *Remove Exclusion* (only an exact entry in `excludedDirectories`; a pattern or a `.gitignore` line is not undone here) |
-| File | *Open*, *Open With...*, *Rename* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder* |
+| File | *Open*, *Open With...*, *Split into Class Files...*, *Move to Namespace...* and *Rename Class...* (code files with a class, see Rename and move), *Rename* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder* |
 
 **Selecting several, dragging.** The tree takes several nodes: `Ctrl+click` adds or removes one, `Shift+click` takes the rows from the last clicked one,
 `Shift+Up/Down/Home/End` extend the selection, `Ctrl+A` (*Edit > Select All* while the tree has the focus) takes every visible row; a folder that is closed
@@ -336,13 +336,29 @@ change them too). A class in a file named like it (`Shape.fire`) and nothing els
 
 **Move to namespace** cuts the declaration out of its block (empty blocks go with it) and writes it into `namespace NEW { }` at the end of the file; uses get the short name where the new
 namespace is visible and the full name otherwise (statics and enum values always need the full name outside the namespace). A name that exists in the target is a conflict. The file is not
-moved into a folder, and nothing is renamed.
+moved into a folder unless you tick the choice below, and nothing is renamed. A comment (and the attributes) directly above the declaration moves with it; a file header
+separated by an empty line stays. Before it writes, the move checks the language rules and reports a **conflict** (nothing is written) when two namespaces in sight of a place would both have the
+type name after the move (E4062), or when a name, member, type or namespace in the way hides the first part of the new full name at a place (spark does not write `global.`: the language
+documents it for a hidden global class only). Names in strings (`Type.Of("A.B")`) stay and are counted as text occurrences.
+
+**The file goes along (optional).** When the file holds only that one declaration: *Move* offers *Move the file X to the folder F* (off at first; the folder is the namespace below the project's
+`defaultNamespace`, `App.Models` -> `Models/`, made when needed); *Rename* of a class named like its file offers *Rename the file along with the class* (on, `.fire` and `.script`). A file or folder
+that exists is a conflict, never overwritten; a folder that the project excludes, a namespace outside the default namespace and files with `#include` lines (the relative path would break; spark does
+not rewrite them) are refused with the reason, and nothing is changed. The project's lists (`includedDirectories`, `entry`, references), open documents and the tree follow, and *Undo Refactoring* moves
+the file back and removes the folder it made. If moving fails after the texts were written, the texts are taken back.
+
+**From the explorer.** On a code file with a class (the only one, or the one named like the file): *Move to Namespace...* and, when the class is not named like the file, *Rename Class...* (*Rename* then
+renames the file; with the class named like the file it opens the class dialog). With several classes and none named like the file the entries are off. On a folder of a project whose namespace is clear
+(a code file directly in it declares exactly `default namespace + folders`): *Rename Namespace...* suggests the last segment and offers to rename the folder along (on).
+
+**Names in text that are edited.** In `$"{Name} {this.Name:D3}"` the names that resolve to the symbol are renamed; `{{Name}}` and `p.Name` remain text occurrences. In `.fxml`, `{Binding Name}` and
+`{Binding Pet.Nick}` are renamed when the data context of the view is clear (all `SetDataContext(new T())` of its class name `T`); `ElementName=` and `<DataTemplate>` bindings are counted only.
 
 **The scope** (a choice in the dialog, remembered in the settings `refactorScope`/`refactorRoot`): *Only this project*, *The solution* (the default) and *The whole path* with a folder (the
 solution's folder, or the project's when there is no solution; change it to take more code along). The dialog says how many files and projects it searched. Files below the folder that belong to
 no project are listed separately, **unticked**, token for token (no resolution): tick the ones that mean the same declaration.
 
-**The preview** lists the files with the first places (line and text); untick a file to leave it alone. *Apply* writes **all files or none**: open documents get the edits in their editor (one step of
+**The preview** lists all files with the first places (line and text) in a scrollable list with a filter box and *All* / *None* (for the files shown), and the loose files the same way; untick a file to leave it alone. *Apply* writes **all files or none**: open documents get the edits in their editor (one step of
 undo each, also unsaved ones), the others are written on the disk; a file that changed since the preview (a place no longer has the old name) stops the whole refactoring and says which.
 *Edit > Refactor > Undo Refactoring* takes the whole last refactoring back (files, open documents, a renamed file), when none of them was changed since.
 

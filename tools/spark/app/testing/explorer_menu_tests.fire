@@ -26,7 +26,7 @@ class ExplorerMenuTests {
         return IO.Path.Combine(dir, "S.firesln")
     }
 
-    static UI.TreeNode Find(List nodes, string text) {
+    public static UI.TreeNode Find(List nodes, string text) {
         foreach (n in nodes) {
             if (n.Text == text) { return n }
             var inner = ExplorerMenuTests.Find(n.children, text)
@@ -36,14 +36,14 @@ class ExplorerMenuTests {
     }
 
     // the rows of the menu of a node as text: "Header" or "Header(sub1|sub2)", separators as "-"
-    static string Rows(SparkApp.MainWindow w, UI.TreeNode node) {
+    public static string Rows(SparkApp.MainWindow w, UI.TreeNode node) {
         w.solutionTree.SelectNode(node)
         var holder = new UI.MenuItem("")
         w.explorer.MenuFor(node, holder)
         return ExplorerMenuTests.Join(holder.items)
     }
 
-    static string Join(List items) {
+    public static string Join(List items) {
         var parts = new List<string>()
         foreach (r in items) {
             if (r.separator) { parts.Add("-") }
@@ -53,7 +53,7 @@ class ExplorerMenuTests {
         return "|".Join(parts)
     }
 
-    static UI.MenuItem Row(SparkApp.MainWindow w, UI.TreeNode node, string header) {
+    public static UI.MenuItem Row(SparkApp.MainWindow w, UI.TreeNode node, string header) {
         w.solutionTree.SelectNode(node)
         var holder = new UI.MenuItem("")
         w.explorer.MenuFor(node, holder)

@@ -1447,20 +1447,21 @@ Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen üb
 * **Umfang**: 64 000 Zeilen C# sind ein großer Port; das C#-spark entwickelt sich in der Zeit weiter (wie `master` beim C-Port). Gegenmittel: die
   Liste der Gleichheit, Funktionsstopp im C#-spark ab F-M2.
 
-## Refactoring: Umbenennen und Verschieben mit Bereich (offen)
+## Refactoring: Umbenennen und Verschieben mit Bereich (weitgehend umgesetzt)
 
 Umgesetzt: [FORGE_SERVE.md](spec/FORGE_SERVE.md) "Refactoring", [spark.md](tools/spark.md) "Rename and move" (`refactor`; Bearbeiten > Refactoring: Symbol umbenennen, In Namespace verschieben,
-Refactoring rückgängig). Offen:
+Refactoring rückgängig), dazu: Explorer-Menü für Klassendateien (*Move to Namespace...*, *Rename Class...*) und Ordner (*Rename Namespace...*, nur bei eindeutiger Zuordnung), Verschieben bzw. Umbenennen
+der Datei/des Ordners mit (Dialog-Häkchen, atomar mit Rückgängig), Kommentar über der ersten Deklaration geht mit (`commentStart`), `$"..."` und `{Binding ...}` werden ersetzt, wo der Parser sie erkennt,
+E4062- und Verdeckungsprüfung beim Verschieben (Konflikt), Dateiliste mit Filter, Alle/Keine statt "höchstens 50".
 
-* **Sprachregeln beim Verschieben**, die der Benutzer entscheiden muss: zwei `#using`-Namespaces, die nach dem Verschieben denselben Typnamen haben (E4062, mehrdeutig) - heute wird nur
-  qualifiziert, wenn der Name im Ziel sichtbar ist, nicht auf Mehrdeutigkeit geprüft; ein Namespace oder eine lokale Variable gleichen Namens, die den neuen vollen Namen verdeckt
-  (`global.`?); Klassen von Bibliotheken (Import-Namespaces) werden voll qualifiziert; `Type.Of`/Reflexion über Namen in Strings.
-* Verschieben **mit Datei** in einen passenden Unterordner (Projektdateilisten und `#include`-Zeilen müssen mit), Datei mit der Klasse umbenennen beim Verschieben.
-* Kommentar über der ersten Deklaration einer Datei bleibt beim Verschieben zurück (`svCommentStart` überspringt ihn; dasselbe gilt für *Split*).
-* `{Binding Name}` und Ausdrücke in `$"..."` werden nur gezählt (Hinweis), nicht umbenannt; Umbenennen über das Ordner-Symbol im Explorer (Namespace nach Ordner) und ein
-  Kontextmenü im Explorer für Klassendateien sind nicht eingebaut (der Explorer wird gerade umgebaut).
+Offen (ehrlich):
+
+* **Sprachregel:** ein Namespace, eine Lokale oder ein Mitglied, das den ersten Teil des neuen vollen Namens verdeckt - es gibt keine dokumentierte Schreibweise `global.Ns.Typ` (nur `global.Name` für eine
+  verdeckte globale Klasse). spark meldet einen Konflikt und schreibt nichts. **Frage an den Benutzer:** gilt `global.Ns.Typ`? Dann kann die Prüfung `global.` schreiben statt zu melden.
+* **`#include`:** eine Datei mit `#include`-Zeilen (oder von einer anderen eingebunden) wird beim Mitverschieben abgelehnt; die relativen Pfade werden nicht umgeschrieben.
+* **Interpolation:** `p.Name` (Empfänger nicht `this`) und die Namen in `$"..."` beim Verschieben (nur Hinweise); Bindings nur bei ableitbarem DataContext (`ElementName=`, `<DataTemplate>`: Hinweis).
+* **Ordner-Namespace:** die Zuordnung ist nur eindeutig, wenn eine Codedatei direkt im Ordner genau `defaultNamespace + Ordner` deklariert; die Normalisierung der Namen wie beim Split gilt hier nicht.
 * Lose Dateien: nur Token-Gleichheit; ein Vorschlag, kein Beweis. `.fireproj`-Planung im Pfad-Bereich startet keine Generatoren (erzeugte Dateien fehlen dort).
-* Der Dialog zeigt höchstens 50 Dateien einzeln (weitere sind angehakt und werden mitgeändert) und 20 lose Dateien.
 
 ## Offene Entscheidungen
 

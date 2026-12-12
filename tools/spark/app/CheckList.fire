@@ -1,0 +1,120 @@
+#import "ui"
+
+namespace SparkApp {
+    // A list of rows that have a tick each (the files of a refactoring, the loose files): it is a UI.ListBox, which builds and draws only the rows that are
+    // in view, so thousands of rows cost no more than a few. The rows are the labels of the model (`labels`, `ticks`); a filter shows the rows whose label has
+    // the text (the ticks of the rows that are not shown stay as they are); a click on the box of a row or Space ticks it, All and None work on the rows that are
+    // shown.
+    class CheckList : UI.ListBox {
+        public List<string> labels
+        public List<bool> ticks
+        // the rows that are shown: their index in labels, in order
+        public List<int> shown
+        string filter = ""
+        // called when a tick changed
+        public lambda OnTick
+
+        construct(defined int height) : base(0, 0, -1, height) {
+            this.labels = new List<string>()
+            this.ticks = new List<bool>()
+            this.shown = new List<int>()
+        }
+
+        // The rows: `texts`, all ticked or not; the filter stays.
+        public undefined Load(List<string> texts, bool ticked) {
+            this.labels = new List<string>()
+            this.ticks = new List<bool>()
+            foreach (t in texts) {
+                this.labels.Add(t)
+                this.ticks.Add(ticked)
+            }
+            this.Rebuild()
+        }
+
+        // Shows the rows whose label has `text` (any case); "" shows all.
+        public undefined SetFilter(string text) {
+            this.filter = text.Trim().ToLower()
+            this.Rebuild()
+        }
+
+        undefined Rebuild() {
+            this.shown = new List<int>()
+            var list = new List()
+            for (var i = 0; i < this.labels.Count; i = i + 1) {
+                if (this.filter == "" || this.labels[i].ToLower().IndexOf(this.filter) >= 0) {
+                    this.shown.Add(i)
+                    list.Add(this.labels[i])
+                }
+            }
+            this.SetItems(list)
+        }
+
+        public int Total { get { return this.labels.Count } }
+        public int ShownCount { get { return this.shown.Count } }
+
+        public int TickedCount {
+            get {
+                var n = 0
+                foreach (t in this.ticks) { if (t) { n = n + 1 } }
+                return n
+            }
+        }
+
+        public bool IsTicked(int index) { return this.ticks[index] }
+
+        // Ticks or unticks the row `index` of the model.
+        public undefined SetTick(int index, bool value) {
+            if (index < 0 || index >= this.ticks.Count || this.ticks[index] == value) { return }
+            this.ticks[index] = value
+            this.Invalidate()
+            var callback = Handler.Live(this.OnTick)
+            if (callback != undefined) { callback() }
+        }
+
+        // The rows that are shown: all ticked or none.
+        public undefined All(bool value) {
+            foreach (i in this.shown) { this.ticks[i] = value }
+            this.Invalidate()
+            var callback = Handler.Live(this.OnTick)
+            if (callback != undefined) { callback() }
+        }
+
+        // The row of the list (as shown) ticked the other way.
+        public undefined ToggleRow(int row) {
+            if (row < 0 || row >= this.shown.Count) { return }
+            var i = this.shown[row]
+            this.SetTick(i, !this.ticks[i])
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            var theme = root.theme
+            var box = 14
+            var by = y + (h - box) / 2
+            var corner = UI.M.Min(theme.radius, 3)
+            root.Box(x + 6, by, box, box, theme.inputBack, theme.border, corner)
+            if (index < this.shown.Count && this.ticks[this.shown[index]]) { root.Box(x + 9, by + 3, box - 6, box - 6, theme.accent, undefined, UI.M.Min(corner, 2)) }
+            this.DrawString(root, x + 6 + box + 6, y + (h - this.TextHeight(root)) / 2, this.ItemText(item), textColor)
+        }
+
+        // A click on the box (or the text: the row) ticks the row.
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            base.MouseDown(root, button, px, py)
+            if (button != 1 || this.OverBar(px, py)) { return }
+            var row = this.RowAt(root, px, py)
+            if (row >= 0 && px < this.ax + 6 + 14 + 6 + 1) { this.ToggleRow(row) }
+        }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (key == UI.Keys.Space) {
+                this.ToggleRow(this.SelectedIndex)
+                return
+            }
+            base.KeyDown(root, key, mod)
+        }
+
+        public override bool WantsKey(UI.Keys key) {
+            if (key == UI.Keys.Space) { return true }
+            return base.WantsKey(key)
+        }
+    }
+}
