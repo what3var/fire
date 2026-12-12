@@ -1,0 +1,16 @@
+#import "time"
+var t0 = DateTime.UtcNow.Ticks
+class Point {
+    public int x
+    public int y
+    public construct(int x, int y) { this.x = x; this.y = y }
+}
+var n = @N@
+var sum = 0
+for (var i = 0; i < n; i = i + 1) {
+    var p = new Point(i, i + 1)
+    sum = sum + p.x + p.y
+}
+print(sum)
+var us = (DateTime.UtcNow.Ticks - t0) / 10
+print("kernel_us=" + us)

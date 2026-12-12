@@ -52,6 +52,7 @@ The [language reference](language/README.md) - one page per topic, with examples
 * [Projects and solutions](tools/projects.md) (`.fireproj`, `.firesln`)
 * [forge on the command line](tools/forge.md)
 * [Building fire](BUILDING.md) (`fire.sln`: forge-c, forge and the VM, ember, spark; Visual Studio on Windows)
+* [Benchmarks](BENCHMARKS.md): fire (VM and native) against C, Rust, Java, C#, Node, Python, Ruby and PHP (`tests/bench/compare`)
 * [Testing](tools/testing.md) (`[Test]`, `forge test`, the Test Explorer)
 * [Error codes and warnings](tools/errors.md)
 * spark: [templates](tools/templates.md), [git](tools/git.md), [notes](tools/notes.md)

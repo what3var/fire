@@ -1,0 +1,13 @@
+#import "time"
+var t0 = DateTime.UtcNow.Ticks
+var n = @N@
+var passes = @M@
+var a = new int[n]
+var total = 0
+for (var pass = 0; pass < passes; pass = pass + 1) {
+    for (var i = 0; i < n; i = i + 1) { a[i] = i + pass }
+    for (var i = 0; i < n; i = i + 1) { total = total + a[i] }
+}
+print(total)
+var us = (DateTime.UtcNow.Ticks - t0) / 10
+print("kernel_us=" + us)
