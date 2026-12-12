@@ -783,7 +783,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
 }
 
 static void svCapabilities(FcBuf* b) {
-    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\"");
+    fcBufStr(b, "[\"diagnostics\",\"completion\",\"hover\",\"signature\",\"definition\",\"references\",\"symbols\",\"folding\",\"declarations\",\"namespaceName\",\"inactive\",\"preludeSource\",\"tests\",\"checkProject\",\"generate\",\"referencesProject\",\"rename\",\"locals\",\"hierarchy\",\"globals\",\"renameRefusal\",\"refactor\"");
 #ifdef SV_HAVE_MARKUP
     fcBufStr(b, ",\"markupCompletion\",\"markupModel\"");
 #endif
@@ -799,6 +799,8 @@ static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int o
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static bool svIsNewName(const char* s);
+static bool svIsNamespaceName(const char* s);
+static bool svScopeParamsOk(FcJson* params);
 
 /* `tests` (M3, the test explorer of spark - TestDiscovery.InFile of the C# forge): the methods with [Test] of the classes of one file, found by parsing only - its
  * `#include` lines left out (blank, so the lines stay), nothing compiled or run. params: `path`, `text?` (else the file is read). Result:
@@ -1362,7 +1364,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
     FC_TRY(&mc) {
         const char* path = params ? svJStr(params, "path") : NULL;
         static const char* const withPath[] = { "open", "change", "close", "diagnose", "completion", "hover", "signature", "definition", "references", "symbols",
-            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "markupModel", NULL };
+            "folding", "declarations", "inactive", "markupCompletion", "generate", "tests", "rename", "move", "markupModel", NULL };
         int w;
         for (w = 0; withPath[w]; w++) if (strcmp(method, withPath[w]) == 0 && !path) fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
         if (strcmp(method, "initialize") == 0) {
@@ -1549,7 +1551,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
 #endif
         } else if (strcmp(method, "completion") == 0 || strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0
                    || strcmp(method, "references") == 0 || strcmp(method, "symbols") == 0 || strcmp(method, "folding") == 0 || strcmp(method, "declarations") == 0 || strcmp(method, "inactive") == 0
-                   || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0) {
+                   || strcmp(method, "markupCompletion") == 0 || strcmp(method, "rename") == 0 || strcmp(method, "move") == 0) {
             SvDoc* d = svFindDoc(S, path);
             FcBuf b = {0};
             FcJson* at = params ? fcJsonGet(params, "offset") : NULL;
@@ -1563,6 +1565,9 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcBufStr(&b, "");
             /* (rename: the new name is a name - a letter or `_`, letters, digits, `_` - and no keyword; else `params`) */
             if (strcmp(method, "rename") == 0 && !svIsNewName(svJStr(params, "newName"))) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+            /* (the scope of a rename or a move: `project`, `solution` or `path` with a `root`) */
+            if ((strcmp(method, "rename") == 0 || strcmp(method, "move") == 0) && !svScopeParamsOk(params)) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
+            if (strcmp(method, "move") == 0 && !(svJStr(params, "namespace") && svIsNamespaceName(svJStr(params, "namespace")))) { fcBufFree(&b); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
             if (strcmp(method, "completion") == 0) svCompletionResult(S, d, offset, &b);
             else if (strcmp(method, "markupCompletion") == 0) svMarkupCompletion(S, d, offset, &b);
             else {
