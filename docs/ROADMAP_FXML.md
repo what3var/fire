@@ -491,18 +491,19 @@ The owner's answers to section 7 (they override the proposals above where they d
 
 1. **Opt-in per class**: a class is a markup element only with `[Markup]`. The four annotation names are accepted: `Markup`, `NoMarkup`, `Content`, `MarkupCreate`.
 2. **Converters**: `public static T Parse(string)` on the type (throws) **and** `public static T TryParse(string)` (gives `undefined` when the text is no value); both found structurally, no annotation.
-3. **Roots**: the names `Window` and `View` stay reserved roots. The concrete class is **never generated**: `Class` always names a class written by hand. When a `.fxml` file is created (spark, `forge new`), the file `xyz.fxml.fire` with the plain implementation is created with it. In the project explorer it is **nested under the markup file**: the `.fxml` node has two children, *Designer* and `xyz.fxml.fire`; a double click on the `.fxml` still opens the designer. (Moving the boilerplate into `UI.MarkupWindow`/`UI.MarkupView` was not asked for: it stays in the generator.)
+3. **Roots**: the names `Window` and `View` stay reserved roots. The concrete class is **never generated**: `Class` always names a class written by hand. When a `.fxml` file is created (spark, `forge new`), the file `xyz.fxml.fire` with the plain implementation is created with it. In the project explorer it is **nested under the markup file**: the `.fxml` node has two children, *Designer* and `xyz.fxml.fire`; a double click on the `.fxml` still opens the designer. The boilerplate of a window/view (framebuffer, window, `UIRoot`, `Run`/`Show`/`Open`/`Attach`, ...) **moves into generally available classes under `UI.Markup`** (for example `UI.Markup.Window` and `UI.Markup.View`, names to be chosen in Phase 5), so that hand-written code can use them without markup too.
 4. **Compile-time source**: the in-memory scan of the sources (variant 1); a JSON per package only as a measured cache.
 5. **ROADMAP section 22 first**: `ui.docking` is renamed before Phase 3; no stop-gap `[Markup "CanClose"]`.
 6. **Element namespaces**: the root namespace of the elements is defined on the root element and is `ui` by default; everything else (docking, code, host, markdown) comes in through namespace tags (`namespace:dock="UI.Docking"`). The automatic import of the other standard namespaces ends for new documents; the 26 existing files are migrated (a warning first).
-9. **`Auto`** does not exist (removed from `HAlign`/`VAlign`). *The owner wants the default to be `Start`* - see the note below.
+7. **Order of delivery**: **no hybrid**. Custom elements come in at the time of the switch (Phase 4); no intermediate solution.
+8. **Events**: two generic attributes (several attributes per declaration are allowed by the language, their arguments are any constants): `[Parameters "url", "index"]` names the parameters of a `lambda` member (readable names for the generated handler instead of `a1..aN`; also for tools such as completion and signature help, not only markup), and `[Default true]` gives the value a handler with a result returns when nobody overrides it. Without them: `a1..aN` and the default of the type. (`[Default ...]` may be used for other defaults later.)
+9. **Alignment values**: `Auto` **stays and is the default** (as built): it behaves like `Fill`, except in the main direction of a `Stack`, where the element keeps its wanted size (like `Start`). The values are `Fill`, `Start`, `Center`, `End`, `Auto`.
 10. **Design view**: placeholders for classes of the code now; running the project's classes in the preview process goes on the roadmap (later).
+11. **Data context**: it is defined **per element**. When an element is added to a parent, it is checked whether it has a data context; if not, it takes the one of the parent (the new child's context is set equal to the parent's own). So the context flows down from the window when nothing is set and is easy to override. (Phase 5/6 work item: what happens when the parent's context changes later - re-propagate to the children that took it - to be fixed in the design of that phase.)
 12. **Messages**: codes `E8xxx` and `file(line,column)` positions: agreed.
 13. **C# mirror** `src/fire.UI.Markup`: delete it after Phase 8.
 
-Open: 7 (order of delivery), 8 (events), 11 (data context in custom elements).
-
-> **Note on 9 (default `Start`).** Today the default of `HorizontalAlign`/`VerticalAlign` behaves as `Fill` (an element takes the width/height of its slot, `Stretch` of WPF); the alignment work added `Auto` only to keep stacks and all layouts as they are. A default of `Start` would shrink every element that sets nothing to its wanted size (buttons, text boxes, panels in a window, the whole of spark's layout and the reference pictures). It needs the owner's confirmation as a separate step (with a migration pass over `ui*`, spark and the samples).
+All decisions of section 7 are taken.
 
 ## 8. Worked example: `<Stack Class="Toolbar">`
 
