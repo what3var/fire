@@ -9,6 +9,7 @@ namespace UI {
     // the area keeps where each row on the screen starts, and only the rows that can be seen are drawn. `Text` is a property: reading it puts the whole text
     // together (once per edit), setting it replaces the text (and clears the undo history); a probe on `Text` hears what the program sets, the edits of the
     // user come with OnChange/TakeChanged.
+    [Markup]
     class TextArea : Element {
         // the text (`buffer`: its pieces and lines)
         public UI.TextBuffer buffer
@@ -166,6 +167,7 @@ namespace UI {
 
         // ---- Undo/Redo (see TextBox): typing is one step per word or until a pause, deleting single characters likewise; pasting, cutting, deleting a
         // selection and drops are steps of their own. Text, SetText and AppendText from the program clear the history. ReadOnly: nothing is undone. ----
+        [NoMarkup]
         public bool CanUndo { get { return !this.ReadOnly && this.history.CanUndo } }
         bool CanRedo { get { return !this.ReadOnly && this.history.CanRedo } }
         undefined ClearUndo() {
@@ -235,6 +237,7 @@ namespace UI {
         }
 
         // The number of lines, the text of one (without the line break), the line of an offset and where a line starts and ends (before its line break).
+        [NoMarkup]
         public defined int LineCount { get { return this.buffer.lineCount } }
         defined int lineCount { get { return this.buffer.lineCount } }
         public string GetLine(defined int index) { return this.buffer.GetLine(index) }
@@ -248,7 +251,9 @@ namespace UI {
         public defined int LineStartOf(defined int line) { return this.buffer.LineStart(line) }
         defined int LineEnd(defined int line) { return this.buffer.LineEnd(line) }
         // The line and the column (in characters) of the caret, both from 0.
+        [NoMarkup]
         public defined int CaretLine { get { return this.buffer.LineOf(this.ts.caret) } }
+        [NoMarkup]
         public int CaretColumn { get { return this.ts.caret - this.buffer.LineStart(this.buffer.LineOf(this.ts.caret)) } }
 
         // The text of the lines around `offset` (the one before, its own, the one after); `aroundStart` is where it starts - enough for the words of a
@@ -617,18 +622,21 @@ namespace UI {
             this.Clamp()
             return this.ts.anchor >= 0 && this.ts.anchor != this.ts.caret
         }
+        [NoMarkup]
         public defined int SelectionStart {
             get {
                 if (!this.HasSelection()) { return this.ts.caret }
                 return UI.M.Min(this.ts.anchor, this.ts.caret)
             }
         }
+        [NoMarkup]
         public defined int SelectionLength {
             get {
                 if (!this.HasSelection()) { return 0 }
                 return UI.M.Abs(this.ts.caret - this.ts.anchor)
             }
         }
+        [NoMarkup]
         public string SelectedText { get { return this.buffer.Sub(this.SelectionStart, this.SelectionLength) } }
 
         // Selects `length` characters from `start` (the caret goes to the end and is scrolled into view).

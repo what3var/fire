@@ -19,6 +19,7 @@ namespace UI {
     //
     // In a floating element (a dialog of the program, Root.ShowPopup) the bar moves that element inside the window instead of the window, its maximize and
     // minimize are off, and close closes the element (or runs OnClose).
+    [Markup]
     class TitleBar : DockPanel {
         // the buttons at the right end (false: none - a splash)
         public bool ShowButtons = true

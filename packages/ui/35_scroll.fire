@@ -107,6 +107,7 @@ namespace UI {
     // Shows ONE child (`content`) in a section and fades in scroll bars if it does not fit. Adjustable with `hmode`/`vmode`
     // (UI.ScrollMode: Disabled, Auto, Visible); Disabled means: in this direction the child gets exactly the space of the section
     // (a WrapPanel then wraps). The mouse wheel scrolls vertically (horizontally with Shift).
+    [Markup]
     class ScrollViewer : Element {
         Element content
         public Scroller vbar
@@ -134,6 +135,7 @@ namespace UI {
         public override string StyleKey() { return "ScrollViewer" }
 
         // The child belongs to the ScrollViewer from now on.
+        [Content 1]
         public undefined SetContent(Element element) {
             if (this.content != undefined) { this.content.parent = undefined }
             this.content = element

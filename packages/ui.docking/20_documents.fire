@@ -1,6 +1,7 @@
 namespace UI.Docking {
     // A document in a DocumentArea: a tab with a title, a close button and the dot of unsaved changes (`IsDirty`), the path of its file (`Path`, shown as the
     // tooltip of its tab), the element that shows it (`Content`) and - for the markup - the group it opens in (`Group`, -1: the active one).
+    [Markup]
     class Document : UI.TabItem {
         public string Path = ""
         public defined int Group = -1
@@ -78,15 +79,19 @@ namespace UI.Docking {
     // menu at the right end of a group; Ctrl+Tab / Ctrl+Shift+Tab go through all documents in the order they were last used (while Ctrl is held). A group that
     // becomes empty goes (the last stays). The hooks: OnSelect (another document is active), OnClosing (lambda<UI.TabItem> -> bool: a document with changes
     // asks whether to save; false keeps it), OnClosed, OnReorder. An empty area shows `EmptyText`.
+    [Markup "Documents"]
     class DocumentArea : UI.Element {
         List<UI.Docking.DocumentGroup> groups
+        [NoMarkup]
         public UI.Docking.DocumentGroup CurrentGroup
-        bool Horizontal = true
+        public bool Horizontal = true
         defined int SplitterSize = 5
         public string EmptyText = ""
-        bool Shortcuts = true
+        public bool Shortcuts = true
         public lambda OnSelect
+        [Names "tab"]
         public bool lambda<UI.TabItem> OnClosing
+        [Names "tab"]
         public lambda<UI.TabItem> OnClosed
         lambda<int, int> OnReorder
         // the documents of all groups, the last used first; Ctrl+Tab walks it while Ctrl is held
@@ -96,7 +101,9 @@ namespace UI.Docking {
         // a tab dragged out of its group: the group it would go to (and whether into a new one before/after it: -1 before, 1 after, 0 into it) and the
         // shaded area (relative to the area)
         UI.Docking.DocumentGroup dropGroup
+        [NoMarkup]
         public defined int DropSide = 0
+        [NoMarkup]
         public bool Dropping = false
         defined int previewX = 0
         defined int previewY = 0
@@ -137,6 +144,7 @@ namespace UI.Docking {
             return g
         }
 
+        [NoMarkup]
         public defined int GroupCount { get { return this.groups.Count } }
         public UI.Docking.DocumentGroup GroupAt(defined int index) {
             if (index < 0 || index >= this.groups.Count) { return undefined }
@@ -207,6 +215,7 @@ namespace UI.Docking {
         // ---- documents ----
 
         // Opens a document as the last tab of the active group (or of the group `Document.Group`, made if needed) and makes it the active one; it belongs to the area.
+        [Content]
         public UI.Docking.Document Open(UI.Docking.Document document) {
             // (the path is the tooltip of the tab, unless it has one of its own)
             if (document.ToolTip == "") { document.ToolTip = document.Path }
@@ -243,6 +252,7 @@ namespace UI.Docking {
             return list
         }
 
+        [NoMarkup]
         public defined int Count {
             get {
                 var n = 0
@@ -261,6 +271,7 @@ namespace UI.Docking {
         defined int IndexOf(UI.TabItem document) { return this.Documents().IndexOf(document) }
 
         // The active document: the selected one of the active group (undefined: none).
+        [NoMarkup]
         public UI.Docking.Document ActiveDocument {
             get {
                 var tab = this.ActiveGroup().SelectedTab
@@ -270,6 +281,7 @@ namespace UI.Docking {
         }
 
         // The index of the active document among all (-1: none).
+        [NoMarkup]
         public defined int SelectedIndex {
             get {
                 var tab = this.ActiveGroup().SelectedTab

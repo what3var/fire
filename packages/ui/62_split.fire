@@ -4,6 +4,7 @@ namespace UI {
     // while the splitter is dragged or the panel shrinks. With `KeepRatio` a drag changes `Ratio` instead of `Position` (the panes keep their shares when
     // the panel is resized). `SetFirst`/`SetSecond` set the panes (`Add` fills the first, then the second - the markup); OnSplitterMoved is called after
     // every move by the user. A double click on the splitter puts it back to `Ratio`.
+    [Markup]
     class SplitPanel : Element {
         public Element first
         public Element second
@@ -61,6 +62,7 @@ namespace UI {
         }
 
         // The first pane if there is none yet, else the second.
+        [Content 2]
         public undefined Add(Element element) {
             if (this.first == undefined) { this.SetFirst(element) }
             else { this.SetSecond(element) }

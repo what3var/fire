@@ -1,5 +1,6 @@
 namespace UI {
     // A row of a menu: caption, action (lambda without parameters), submenu (Add), separator, check mark, shortcut as text.
+    [Markup]
     class MenuItem {
         public string Header = ""
         public lambda OnClick
@@ -455,6 +456,7 @@ namespace UI {
     }
 
     // The menu bar: the titles of the top level side by side; a click opens the menu, with a menu open the pointer moving over another title switches the menu.
+    [Markup]
     class MenuBar : Element {
         public List<MenuItem> menus
         public defined int openIndex = -1

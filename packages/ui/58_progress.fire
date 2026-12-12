@@ -3,6 +3,7 @@ namespace UI {
     // the track while the length of the work is not known. `ShowText` writes the percentage in the middle (determinate only). The track is the brush
     // `Background` (default: the scroll track of the theme), the bar `Foreground` (default: the accent). An indeterminate bar asks for a new picture in
     // every cycle of its root while it is visible (it moves with Root.cycles).
+    [Markup]
     class ProgressBar : Element {
         public defined float Minimum = 0.0
         public defined float Maximum = 100.0

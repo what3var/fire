@@ -52,6 +52,7 @@ namespace UI.Docking {
 
     // A button of a toolstrip: text and/or symbol (`icon` a UI.Geometry such as UI.Icons.Folder(), or `image` a Framebuffer), flat until the pointer is over it.
     // `Checkable`: a click toggles `IsChecked` (shown pressed). `ShowText = false` shows only the symbol (the text is then the name in the overflow menu).
+    [Markup]
     class ToolStripButton : UI.Element {
         public string Text
         public UI.Geometry Icon
@@ -65,6 +66,7 @@ namespace UI.Docking {
         public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
         public bool Spring = false
         // set by the strip: the item is a row of the overflow menu right now
+        [NoMarkup]
         public bool InOverflow = false
 
         construct(string text = "", any onClick = undefined) : base(0, 0, -1, -1) {
@@ -266,9 +268,11 @@ namespace UI.Docking {
     }
 
     // A text in a toolstrip or the status bar. `Spring = true` makes it take all the room that is left (the strip shares it between its spring items).
+    [Markup]
     class ToolStripLabel : UI.Label {
         public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
         public bool Spring = false
+        [NoMarkup]
         public bool InOverflow = false
 
         construct(string text = "") : base(text, 0, 0) { }
@@ -297,9 +301,11 @@ namespace UI.Docking {
     }
 
     // A line between groups of items: across a horizontal strip, along a vertical one (and in the overflow menu).
+    [Markup]
     class ToolStripSeparator : UI.Element {
         public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
         public bool Spring = false
+        [NoMarkup]
         public bool InOverflow = false
 
         construct() : base(0, 0, -1, -1) { }
@@ -433,6 +439,7 @@ namespace UI.Docking {
     }
 
     // A progress bar for toolstrips and the status bar: `Value` of `Maximum`.
+    [Markup]
     class ToolStripProgressBar : UI.Element {
         public defined int Value = 0
         public defined int Maximum = 100
@@ -538,6 +545,7 @@ namespace UI.Docking {
     // A bar of items (ToolStripButton, ToolStripLabel, ToolStripSeparator, ToolStripTextBox, ToolStripComboBox, ToolStripSplitButton, ToolStripProgressBar or any
     // element). In a DockManager it can be dragged by its grip to another place, another row or edge, or out of the panels (then it floats); what does not fit goes
     // into the menu of the » button at its end (`CanOverflow`, the `Overflow` of an item). `text` is its title while it floats.
+    [Markup]
     class ToolStrip : UI.Panel {
         public bool Horizontal = true
         /// <summary>false (default): the items are centred across the strip at their own size; true: they fill it.</summary>
@@ -547,16 +555,22 @@ namespace UI.Docking {
         public bool CanOverflow = true
         // the row in its panel and the desired position in it (pixels from the start of the row)
         public defined int Row = 0
+        [NoMarkup]
         public defined int Offset = 0
         // the edge DockManager.PlaceStrip docks it at (the markup)
+        [Markup "Side"]
         public UI.Dock DockSide = UI.Dock.Top
         // the gap between two items
         defined int Spacing = 1
         // the room between the edge of the strip and its items, on each side (4: as roomy as the tool strips of the C# spark)
+        [NoMarkup]
         public defined int Pad = 4
+        [NoMarkup]
         public UI.Docking.DockManager Manager
+        [NoMarkup]
         public bool Floating = false
         List<UI.Element> shown
+        [NoMarkup]
         public List<UI.Element> OverflowItems
         UI.Docking.ToolStripOverflow overflowPopup
         bool overflowHot = false
@@ -937,6 +951,7 @@ namespace UI.Docking {
 
     // The status bar at the bottom of a window: a strip without grip and overflow menu; a label with `Spring` fills the room
     // (`bar.AddLabel("Ready", true)`).
+    [Markup]
     class StatusBar : UI.Docking.ToolStrip {
         construct() : base("") {
             this.ShowGrip = false

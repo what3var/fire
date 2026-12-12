@@ -6,6 +6,7 @@ namespace UI {
     // A column of a DataGrid: the header, the member of the rows it shows and edits (a path "a.b"; "" the row itself), its width (the user drags the line at
     // its right end; not below MinWidth), ReadOnly, Sortable, and `Format` (lambda<any> -> string: the text of a value; undefined: the value as text). A
     // column whose values are truth values shows a check mark; a click (or Space) on it toggles it.
+    [Markup]
     class DataGridColumn {
         public string Header = ""
         public string Member = ""
@@ -13,6 +14,7 @@ namespace UI {
         public defined int MinWidth = 24
         public bool ReadOnly = false
         public bool Sortable = true
+        [Markup "Type"]
         public UI.ColumnKind Kind = UI.ColumnKind.Auto
         public string lambda<any> Format
 
@@ -30,6 +32,7 @@ namespace UI {
     // opens a text field over it, Enter (or leaving it) takes the text, Escape drops it. The text becomes a value of the kind the cell had (a whole number,
     // a number, true/false, a text); `OnCommit` (lambda<any row, UI.DataGridColumn, any value> -> bool) may refuse it, `OnCellEdited` (lambda<any row,
     // UI.DataGridColumn>) hears of every change. The keys: Up/Down/Page Up/Page Down/Home/End go through the rows, Left/Right through the cells of a row.
+    [Markup]
     class DataGrid : Element {
         List items
         public List<DataGridColumn> columns
@@ -45,8 +48,11 @@ namespace UI {
         public Scroller vbar
         Scroller hbar
         public defined int RowHeight = -1
+        [Names "column", "descending"]
         public lambda<UI.DataGridColumn, bool> OnSort
+        [Names "row", "column", "value"]
         public bool lambda<any, UI.DataGridColumn, any> OnCommit
+        [Names "row", "column"]
         public lambda<any, UI.DataGridColumn> OnCellEdited
         public lambda OnSelect
         // the layout: the visible part of the rows
@@ -83,6 +89,7 @@ namespace UI {
 
         // ---- rows and columns ----
 
+        [NoMarkup]
         public defined int Count { get { return this.items.Count } }
 
         // Appends a row; an object belongs to the table from now on.
@@ -115,6 +122,7 @@ namespace UI {
         }
 
         // Adds a column made elsewhere (the markup's <DataGridColumn>); it belongs to the table.
+        [Content]
         public UI.DataGridColumn InsertColumn(UI.DataGridColumn column) {
             column.TakeTo(this)
             this.columns.Add(column)
@@ -150,6 +158,7 @@ namespace UI {
             return this.items[this.order[display]]
         }
 
+        [NoMarkup]
         public any SelectedItem { get { return this.RowAt(this.SelectedIndex) } }
 
         // The value of a cell and its text.
@@ -484,6 +493,7 @@ namespace UI {
             return true
         }
 
+        [NoMarkup]
         public bool IsEditing { get { return this.editor != undefined } }
 
         // The text of the field as the value of the cell (a value of the kind the cell had); OnCommit may refuse it (the field closes all the same).

@@ -1,8 +1,10 @@
 namespace UI {
     // A page of a TabControl: the text on its tab (`Header`), the element it shows (`Content`, it belongs to the page), a close button (`CanClose`), the
     // mark of unsaved changes (`IsDirty`: a dot on the tab), a tooltip of the tab and a value of the program (`Tag`).
+    [Markup]
     class TabItem {
         public string Header = ""
+        [NoMarkup]
         public UI.Element Content
         public bool CanClose = false
         public bool IsDirty = false
@@ -18,6 +20,7 @@ namespace UI {
         }
 
         // The element the page shows; it belongs to the page (the one before is destroyed) - the markup's child of <TabItem>.
+        [Content 1]
         public undefined SetContent(UI.Element content) {
             var old = this.Content
             this.Content = undefined
@@ -37,6 +40,7 @@ namespace UI {
     // close the selected one if it can be closed (`Shortcuts`; HandleKey does the same for a program's own keys, e.g. from Root.onKeyPreview).
     // The hooks: OnSelect (the page changed), OnClosing (lambda<UI.TabItem> -> bool: false keeps the page), OnClosed (lambda<UI.TabItem>, before the page is
     // destroyed), OnReorder (lambda<int, int>: from, to).
+    [Markup]
     class TabControl : Element {
         public List<TabItem> tabs
         public defined int SelectedIndex = -1
@@ -48,8 +52,11 @@ namespace UI {
         // the widest a tab gets (its text is cut)
         public defined int MaxTabWidth = 220
         public lambda OnSelect
+        [Names "tab"]
         public bool lambda<UI.TabItem> OnClosing
+        [Names "tab"]
         public lambda<UI.TabItem> OnClosed
+        [Names "from", "to"]
         public lambda<int, int> OnReorder
         // the first tab shown (the ones before it are in the overflow menu) and whether the overflow button is there
         public defined int firstTab = 0
@@ -85,8 +92,10 @@ namespace UI {
 
         public override bool Focusable() { return true }
 
+        [NoMarkup]
         public defined int Count { get { return this.tabs.Count } }
 
+        [NoMarkup]
         public UI.TabItem SelectedTab {
             get {
                 if (this.SelectedIndex < 0 || this.SelectedIndex >= this.tabs.Count) { return undefined }
@@ -102,6 +111,7 @@ namespace UI {
         public defined int IndexOf(UI.TabItem tab) { return this.tabs.IndexOf(tab) }
 
         // Adds a page (at `at`, -1: at the end); it belongs to the control. The first page is selected.
+        [Content]
         public UI.TabItem Add(UI.TabItem tab, defined int at = -1) {
             tab.TakeTo(this)
             if (tab.Content != undefined) {

@@ -5,6 +5,7 @@ namespace UI.Code {
     // Enter in the replacement replaces, Ctrl+Alt+Enter replaces all, Alt+C / Alt+W / Alt+R the switches, Ctrl+F / Ctrl+H the other mode, Escape closes.
     // The editor makes one of its own at Ctrl+F (shown over its top right corner); a program can place one itself (`new UI.Code.FindBar(editor)` or
     // `<FindBar Target="{Expr this.code}"/>` in markup) - then the editor's Ctrl+F opens that one.
+    [Markup]
     class FindBar : UI.StackPanel {
         public UI.Code.CodeEditor target
         public UI.TextBox findBox
@@ -98,12 +99,15 @@ namespace UI.Code {
             }
         }
 
+        [NoMarkup]
         public string FindText { get { return this.findBox.Text } }
         string ReplaceText { get { return this.replaceBox.Text } }
         public bool MatchCase { get { return this.caseBox.IsChecked } set { this.caseBox.IsChecked = value } }
-        bool WholeWord { get { return this.wordBox.IsChecked } set { this.wordBox.IsChecked = value } }
+        public bool WholeWord { get { return this.wordBox.IsChecked } set { this.wordBox.IsChecked = value } }
         public bool UseRegex { get { return this.regexBox.IsChecked } set { this.regexBox.IsChecked = value } }
+        [NoMarkup]
         public bool ReplaceMode { get { return this.replaceRow.Visible } }
+        [NoMarkup]
         public string CountText { get { return this.countLabel.Text } }
 
         // Shows the replacement (or not) and puts the focus into the field of the text (its text selected; `text` - the selection of the editor - into it

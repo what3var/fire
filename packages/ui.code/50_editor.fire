@@ -14,6 +14,8 @@ namespace UI.Code {
     //  - the text of input methods (TextEditing: the composition is shown at the caret, underlined, until the finished text comes).
     // Keys as in the TextArea (arrows, Home - first the indentation -, End, Page Up/Down, Ctrl+arrows by words, Ctrl+A/C/X/V/Z/Y), Enter keeps the indentation
     // (one level more after '{'), Tab indents (a selection over several lines: every line), Shift+Tab takes one level back.
+    [Markup]
+    [MarkupCreate "", 0, 0, -1, -1]
     class CodeEditor : UI.Element {
         public UI.TextBuffer buffer
         public UI.Code.Highlighter highlighter
@@ -58,7 +60,9 @@ namespace UI.Code {
         // OnHover(offset, line, column) - ShowHover; OnMarker(line, kind, on) after a click in the gutter toggled a marker; OnFold(line, collapsed)
         public lambda OnChange
         public lambda OnCaret
+        [Names "offset"]
         public lambda<int> OnCompletion
+        [Names "offset", "line", "column"]
         public lambda<int, int, int> OnHover
         public lambda<int, UI.Code.MarkerKind, bool> OnMarker
         // OnGutterMenu(line, holder): a right click in the gutter - the program adds the rows of the menu for the line to `holder` (none: no menu)
@@ -68,9 +72,11 @@ namespace UI.Code {
         lambda<int, bool> OnFold
         // OnSignatureHelp(offset): the caret is in the brackets of a call (after a typed '(' or ',', at Ctrl+Shift+Space, and while the box is open after
         // every edit and move of the caret in the call) - the program answers with ShowSignature(label, parameters, active)
+        [Names "offset"]
         public lambda<int> OnSignatureHelp
         // OnCtrlClick(offset): a click with Ctrl (Cmd on macOS) - the caret goes there first; a program goes to the definition of the name there.
         // Without a handler Ctrl+click is an ordinary click.
+        [Names "offset"]
         public lambda<int> OnCtrlClick
 
         // what changes with every key and every move of the pointer (in an object of its own: a field of the element that changes repaints all of it)
@@ -162,8 +168,11 @@ namespace UI.Code {
             get { return this.buffer.Text() }
             set { this.SetText(value) }
         }
+        [NoMarkup]
         public UI.TextBuffer Buffer { get { return this.buffer } }
+        [NoMarkup]
         public defined int Length { get { return this.buffer.length } }
+        [NoMarkup]
         public defined int LineCount { get { return this.buffer.lineCount } }
         public string GetLine(defined int line) { return this.buffer.GetLine(line) }
 
@@ -180,6 +189,7 @@ namespace UI.Code {
         }
 
         // The lexer of the colours.
+        [NoMarkup]
         public UI.Code.ILexer Lexer {
             get { return this.lexer }
             set {
@@ -479,14 +489,21 @@ namespace UI.Code {
 
         // ---- selections ----
 
+        [NoMarkup]
         public defined int Caret { get { return this.carets[this.primary] } }
+        [NoMarkup]
         public defined int CaretCount { get { return this.carets.Count } }
         public defined int CaretAt(defined int i) { return this.carets[i] }
         defined int AnchorAt(defined int i) { return this.anchors[i] }
+        [NoMarkup]
         public defined int CaretLine { get { return this.buffer.LineOf(this.Caret) } }
+        [NoMarkup]
         public defined int CaretColumn { get { return this.ColumnOf(this.Caret) } }
+        [NoMarkup]
         public defined int SelectionStart { get { return UI.M.Min(this.anchors[this.primary], this.carets[this.primary]) } }
+        [NoMarkup]
         public defined int SelectionLength { get { return UI.M.Abs(this.carets[this.primary] - this.anchors[this.primary]) } }
+        [NoMarkup]
         public string SelectedText {
             get {
                 var parts = ""
@@ -777,7 +794,9 @@ namespace UI.Code {
         public undefined BeginGroup() { this.history.BeginGroup(this.SelectionArray()) }
         public undefined EndGroup() { this.history.EndGroup(this.SelectionArray()) }
 
+        [NoMarkup]
         public bool CanUndo { get { return !this.ReadOnly && this.history.CanUndo } }
+        [NoMarkup]
         public bool CanRedo { get { return !this.ReadOnly && this.history.CanRedo } }
         public bool Undo() {
             if (!this.CanUndo) { return false }
@@ -1390,6 +1409,7 @@ namespace UI.Code {
         }
 
         // The number of places of the symbol shown.
+        [NoMarkup]
         public defined int SymbolHighlightCount { get { return this.symbolMarks.Count / 2 } }
 
         // The diagnostics anew (they were for the text as it is now).
@@ -1418,8 +1438,11 @@ namespace UI.Code {
             this.Invalidate()
             return this.search.Count
         }
+        [NoMarkup]
         public string SearchError { get { return this.search.Error } }
+        [NoMarkup]
         public defined int MatchCount { get { this.RunSearch(); return this.search.Count } }
+        [NoMarkup]
         public defined int CurrentMatch { get { return this.st.currentMatch } }
         // the places anew when the text changed since
         undefined RunSearch() {
@@ -1819,6 +1842,7 @@ namespace UI.Code {
             var line = this.buffer.LineOf(this.carets[this.primary])
             this.DirtyLines(line, line)
         }
+        [NoMarkup]
         public string Composition { get { return this.st.composition } }
 
         // ---- measuring ----

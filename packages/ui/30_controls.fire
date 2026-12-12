@@ -1,4 +1,5 @@
 namespace UI {
+    [Markup]
     class Label : Element {
         public string Text
         // Text colour: undefined = `foreground`, then the brush `text` of the theme
@@ -83,6 +84,7 @@ namespace UI {
 
     // A button: its text and/or a symbol in front of it - `icon` (a UI.Geometry, a vector shape such as UI.Icons.Up(), drawn in the colour of the text) or
     // `image` (a Framebuffer, such as Framebuffer.FromResource(new Resource("icons/home.png"))), each `iconSize` pixels big.
+    [Markup]
     class Button : Element {
         public string Text
         public lambda OnClick
@@ -276,6 +278,7 @@ namespace UI {
         }
     }
 
+    [Markup]
     class CheckBox : Element {
         public string Text
         public bool IsChecked = false
@@ -505,6 +508,7 @@ namespace UI {
 
     // Single-line text field with caret (arrow keys, Home/End, Backspace/Del, mouse click). Enter triggers `onEnter`
     // or `TakeEntered()`, every change of the text `onChange`/`TakeChanged()`.
+    [Markup]
     class TextBox : Element {
         public string Text
         // A hint shown in grey while the box is empty ("Search...", "Ask me..."); it is not part of the text.
@@ -585,6 +589,7 @@ namespace UI {
                 return !this.ReadOnly && this.history.CanUndo
             }
         }
+        [NoMarkup]
         public bool CanRedo {
             get {
                 this.history.Check(this.Text)
@@ -653,6 +658,7 @@ namespace UI {
             return this.anchor >= 0 && this.anchor != this.caret
         }
         // Where the selection starts and how long it is (0: nothing is selected; the start is then the caret).
+        [NoMarkup]
         public defined int SelectionStart {
             get {
                 if (!this.HasSelection()) { return this.caret }
@@ -665,6 +671,7 @@ namespace UI {
                 return UI.M.Abs(this.caret - this.anchor)
             }
         }
+        [NoMarkup]
         public string SelectedText { get { return this.Text.Substring(this.SelectionStart, this.SelectionLength) } }
 
         // Selects `length` characters from `start` (the caret goes to the end).

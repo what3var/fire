@@ -1,5 +1,6 @@
 namespace UI {
     // A node of a TreeView: text, an arbitrary value (`value`), children (Add), expanded or not.
+    [Markup]
     class TreeNode {
         public string Text = ""
         public any value
@@ -27,6 +28,7 @@ namespace UI {
         }
 
         // Appends a node as a child; it belongs to this node.
+        [Content]
         public UI.TreeNode Add(TreeNode node) {
             node.TakeTo(this)
             node.parent = this
@@ -60,6 +62,7 @@ namespace UI {
     // activates and a context menu is about), `SelectedNodes` lists them all in the order of the tree. A press on a node of a selection of several
     // keeps it (so the whole selection can be dragged); the release without a drag makes that node the only one. Nodes that a collapsed parent hides leave
     // the selection (the current node stays). Without Multiple nothing of this changes.
+    [Markup]
     class TreeView : Element {
         public List<TreeNode> nodes
         public TreeNode selected
@@ -122,6 +125,7 @@ namespace UI {
 
         public override bool Focusable() { return true }
 
+        [Content]
         public UI.TreeNode AddNode(TreeNode node) {
             node.TakeTo(this)
             this.nodes.Add(node)
@@ -332,6 +336,7 @@ namespace UI {
         }
 
         // The selected nodes in the order of the tree (a copy; Single: the selected node or none).
+        [NoMarkup]
         public List<UI.TreeNode> SelectedNodes {
             get {
                 this.Sync_()
@@ -345,6 +350,7 @@ namespace UI {
             }
         }
 
+        [NoMarkup]
         public defined int SelectedCount {
             get {
                 this.Sync_()
