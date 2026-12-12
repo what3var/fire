@@ -679,7 +679,7 @@ them (the text cut before every `<`, after every `>`, after the `<` and inside t
 without its opening quote; big files every k-th tag): all give a tree and (5 722) problems, **no crash, no violated rule**; six hand-made files with exact expectations
 (value without quotes, start tag cut by the next tag, `<` in text, CDATA, `Prefix:Local` and `Owner.Member` names, unclosed value, empty text, two roots). 300 random
 byte soups, 100 000 nested tags and 100 000 `<` were run once as well (0.26 s, no problem with the rules). `tests/ide/serve-markup-model`, `markup-ctrlclick`,
-`markup-schema-consistency`: unchanged and green; the whole group `ide` (39 cases) is green; `tests/cases/native` with `markup` in the name (7 cases, VM) too.
+`markup-schema-consistency`: unchanged and green; the whole group `ide` (39 cases) is green; `tests/cases/native` with `markup` in the name (7 cases, VM) too. With a `dist` built from the current packages and the new forge-c (`package-dist.sh`): `forge test` of `packages/ui` (109 tests, among them `MarkupTests`, `TreeMarkupTests`, the window tests) and `packages/ui.docking` (29, `WorkbenchSample.fxml`) all pass. Not run: `ui.code`, `tools/spark/app` (F4 tests; another agent works there), the native engine of these tests.
 
 **Measured against the old code** (old and new forge-c side by side, same inputs):
 
@@ -697,6 +697,5 @@ formed nothing changes.
 
 **Questions left open.** (1) Should the parse problems get the `E8xxx` prefix and a place in `docs/tools/errors.md` now (they are internal, only `markup --parse` shows them), or with Bind (Phase 4)?
 (2) `insertAt` after an unquoted value (the new behaviour) or as before (after the attribute name)? Nobody can tell the difference in text that is well formed. (3) The roadmap counts 26 `.fxml` files, there are
-27 (the repository grew): the number in 1.2 and 5 should be corrected when the next phase touches those sections. (4) Phase 1 did not run `forge test` of `packages/ui/testing`/`ui.docking` (they need a
-`dist` built from the current packages; the generated scripts are byte-equal, so the tests see the same code).
+27 (the repository grew): the number in 1.2 and 5 should be corrected when the next phase touches those sections.
 
