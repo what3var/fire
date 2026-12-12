@@ -93173,6 +93173,7 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
         const char* written = "";
         bool inside = isDecl && off >= sliceStart && off < sliceEnd;
         int kind;
+        int gTok = -1, gOff = 0;        /* the `global` before the name, when written */
         if (tk->type != TT_Identifier) continue;
         if (i > 0) {
             FcTokenType pt = SVTY(x, i - 1);
@@ -93184,7 +93185,14 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
             if (i > 1 && SVT(x, i - 1)->lexeme && strcmp(SVT(x, i - 1)->lexeme, "using") == 0 && SVTY(x, i - 2) == TT_Hash) continue;
         }
         a0 = tk->lexeme;
-        if (svLocalAt(x, i, a0, &kind) >= 0) continue;
+        /* `global.Ns.Type`: the language resolves the full name after `global.` (unless a variable `global` is visible) - the run starts after it, and
+         * a local or member of the first name does not hide it */
+        if (strcmp(a0, "global") == 0 && i + 2 < x->ntok && SVTY(x, i + 1) == TT_Dot && SVTY(x, i + 2) == TT_Identifier && !svQualifierHidden(x, i, off, "global")) {
+            gTok = i; gOff = off; i += 2;
+            tk = SVT(x, i); off = svTokenOffset(x, i); a0 = tk->lexeme;
+            inside = isDecl && off >= sliceStart && off < sliceEnd;
+        }
+        if (gTok < 0 && svLocalAt(x, i, a0, &kind) >= 0) continue;
         {   /* the longest run `a.b.c` from here, the shortest prefix of it that names a type */
             int q;
             for (q = i; q < x->ntok; ) {
@@ -93201,6 +93209,7 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
             }
         }
         if (!foundKey) continue;
+        if (gTok >= 0) written = fcFmt(t, "global.%s", written);
         {
             int endOff = svTokenOffset(x, kTok) + SVT(x, kTok)->length;
             bool self = strcmp(foundKey, c->key) == 0;
@@ -93233,8 +93242,12 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
                 if (strchr(repl, '.')) {
                     int dotAt = (int)(strchr(repl, '.') - repl);
                     const char* seg = fcStrN(t, repl, (size_t)dotAt);
-                    const char* what = svQualifierHidden(x, i, off, seg);
-                    if (what && !(strcmp(repl, written) == 0)) svMoveConflict(c, path, tk->line, fcFmt(t, "the name '%s' that '%s' would start with would be hidden by %s at this place", seg, repl, what));
+                    const char* what = gTok >= 0 ? NULL : svQualifierHidden(x, i, off, seg);
+                    if (what && strcmp(repl, written) != 0) {
+                        /* `global.` puts the full name out of reach of what hides its first part - unless `global` itself is hidden */
+                        if (!svQualifierHidden(x, i, off, "global")) repl = fcFmt(t, "global.%s", repl);
+                        else svMoveConflict(c, path, tk->line, fcFmt(t, "the name '%s' that '%s' would start with would be hidden by %s at this place, and so would 'global'", seg, repl, what));
+                    } else if (gTok >= 0) repl = fcFmt(t, "global.%s", repl);
                 } else if (strcmp(repl, c->simple) == 0 && self) {
                     const char* other = NULL;
                     bool amb = false;
@@ -93245,6 +93258,7 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
             }
             if (strcmp(repl, written) == 0) { i = kTok; continue; }
             if (strcmp(repl, c->key) == 0 && strcmp(c->key, c->newKey) == 0) { i = kTok; continue; }
+            if (gTok >= 0) { off = gOff; tk = SVT(x, gTok); }
             svAddEdit(t, inside && !c->inPlace ? inSlice : mine, path, off, endOff - off, tk->line, tk->column, repl, NULL);
             i = kTok;
         }

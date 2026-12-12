@@ -1456,8 +1456,7 @@ E4062- und Verdeckungsprüfung beim Verschieben (Konflikt), Dateiliste mit Filte
 
 Offen (ehrlich):
 
-* **Sprachregel:** ein Namespace, eine Lokale oder ein Mitglied, das den ersten Teil des neuen vollen Namens verdeckt - es gibt keine dokumentierte Schreibweise `global.Ns.Typ` (nur `global.Name` für eine
-  verdeckte globale Klasse). spark meldet einen Konflikt und schreibt nichts. **Frage an den Benutzer:** gilt `global.Ns.Typ`? Dann kann die Prüfung `global.` schreiben statt zu melden.
+* **Sprachregel (entschieden):** `global.Ns.Typ` ist gültig; verdeckt etwas den ersten Teil des neuen vollen Namens, schreibt der Move `global.` davor (Konflikt nur, wenn `global` selbst verdeckt ist).
 * **`#include`:** eine Datei mit `#include`-Zeilen (oder von einer anderen eingebunden) wird beim Mitverschieben abgelehnt; die relativen Pfade werden nicht umgeschrieben.
 * **Interpolation:** `p.Name` (Empfänger nicht `this`) und die Namen in `$"..."` beim Verschieben (nur Hinweise); Bindings nur bei ableitbarem DataContext (`ElementName=`, `<DataTemplate>`: Hinweis).
 * **Ordner-Namespace:** die Zuordnung ist nur eindeutig, wenn eine Codedatei direkt im Ordner genau `defaultNamespace + Ordner` deklariert; die Normalisierung der Namen wie beim Split gilt hier nicht.

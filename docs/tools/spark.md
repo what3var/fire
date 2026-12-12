@@ -338,8 +338,8 @@ change them too). A class in a file named like it (`Shape.fire`) and nothing els
 namespace is visible and the full name otherwise (statics and enum values always need the full name outside the namespace). A name that exists in the target is a conflict. The file is not
 moved into a folder unless you tick the choice below, and nothing is renamed. A comment (and the attributes) directly above the declaration moves with it; a file header
 separated by an empty line stays. Before it writes, the move checks the language rules and reports a **conflict** (nothing is written) when two namespaces in sight of a place would both have the
-type name after the move (E4062), or when a name, member, type or namespace in the way hides the first part of the new full name at a place (spark does not write `global.`: the language
-documents it for a hidden global class only). Names in strings (`Type.Of("A.B")`) stay and are counted as text occurrences.
+type name after the move (E4062), or when the first part of the new full name is hidden at a place by a name, member, type or namespace *and* `global` is hidden there too. Otherwise spark writes the
+full name as `global.Ns.Type` at such a place (the language resolves a namespace-qualified name after `global.`; a `global.Ns.Type` written already stays). Names in strings (`Type.Of("A.B")`) stay and are counted as text occurrences.
 
 **The file goes along (optional).** When the file holds only that one declaration: *Move* offers *Move the file X to the folder F* (off at first; the folder is the namespace below the project's
 `defaultNamespace`, `App.Models` -> `Models/`, made when needed); *Rename* of a class named like its file offers *Rename the file along with the class* (on, `.fire` and `.script`). A file or folder
