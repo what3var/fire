@@ -1,0 +1,5 @@
+class App.BrowserParts  [Browser.fxml] generated from Browser.fxml root=Window Class=Browser
+class App.BigCardBase : App.Models.Card  [Card.fxml] generated from Card.fxml root=m:Card Class=BigCard
+class App.SearchBarBase : App.Toolbar  [Own.fxml] generated from Own.fxml root=local:Toolbar Class=SearchBar
+class App.ToolbarBase : UI.Stack  [Toolbar.fxml] generated from Toolbar.fxml root=Stack Class=Toolbar (base guessed)
+class PanelBase  [View.fxml] generated from View.fxml root=View Class=Panel

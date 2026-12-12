@@ -1,0 +1,37 @@
+#using UI
+namespace Demo.Sub {
+    // an enum with values, aliases, a negative value and a gap
+    enum Mode { Off = 0, On = 1, Both = 3, Next, Stop = 0, Back = -1 }
+    flag enum Flags { A = 1, B = 2, C = 4 }
+
+    [Markup]
+    [Info "text", 1, true]
+    [Shape {1, 2}, 2.5]
+    class Widget : UI.Element, IThing {
+        [Markup "Grid.Row"]
+        public defined int GridRow
+        [Parameters "url", "index"]
+        [Default true]
+        public bool lambda<string, int> OnNavigate
+        public lambda OnClick
+        public int lambda<any, any> Comparer
+        [NoMarkup]
+        public Brush Glow = undefined
+        public string Title { get { return "t" } set { } }
+        int hidden, other = 3
+        public static int Count
+        construct(string text = "", int x = 0, defined int y = -1, lambda<int> cb = undefined) : base(x, y) { }
+        [Content]
+        public undefined Add(UI.Element item, bool front = false) { this.x = 1 }
+        public override string StyleKey() { return "Widget" }
+        public Widget[] Items
+    }
+    interface IThing { undefined Poke() }
+    class Gen<T> : Base<T>, IThing where T : Widget { }
+}
+#if native
+class OnlyNative { public int N }
+#else
+class OnlyOther { public int M }
+#endif
+class Plain { }

@@ -1,0 +1,16 @@
+// attributes with any name, several per declaration, constant arguments - what the markup annotations are (docs/ROADMAP_FXML.md 7a): the compiler takes them as they are
+[Markup]
+[MarkupCreate 0, 0, 100, 100]
+class Sample {
+    [Markup "Grid.Row"]
+    [Alias "a", 'c', 2.5, -3, 0x10, {1, 2}]
+    public defined int GridRow
+    [Parameters "url", "index"]
+    [Default true]
+    public bool lambda<string, int> OnNavigate
+    [Content 2]
+    public undefined Add(any item) { }
+    [NoMarkup]
+    public string Title { get { return "t" } }
+}
+print(new Sample().GridRow)

@@ -1,0 +1,50 @@
+title: declindex (docs/ROADMAP_FXML.md phase 2) - forge-c declindex: golden dump of packages/ui, the same classes, public fields and lambdas as the independent scanner of the markup consistency check, enum values and aliases (HAlign), attributes with constant arguments on a class, field, property, method and lambda, constructor parameters with defaults, #if regions, the roots of .fxml files as classes, the cache
+env ROOT=$CASE/../../..
+env LC_ALL=C
+# the golden dump of packages/ui (a new public member, a renamed field, a removed enum value shows up here: accept it by regenerating expected-ui.txt with `forge-c declindex packages/ui/[0-9]*.fire`)
+sh $FORGE declindex $ROOT/packages/ui/[0-9]*.fire
+expect expected-ui.txt
+# the aliases of HAlign: the values of the enum with the same number as an earlier member
+contains "enum UI.HAlign  [00_core.fire]"
+contains "  Stretch = 0  alias of Fill"
+contains "  Left = 1  alias of Start"
+contains "  Right = 3  alias of End"
+lacks "  Fill = 0  alias"
+# the cross-check: the lines of scan.awk (the classes with their base, the public fields and lambdas with a capital name) are the lines of the index, for ui, ui.docking and ui.code together
+sh awk -f $CASE/../markup-schema-consistency/scan.awk $ROOT/packages/ui/[0-9]*.fire $ROOT/packages/ui.docking/*.fire $ROOT/packages/ui.code/*.fire > $OUT/scan-awk.txt
+sh $FORGE declindex --scan $ROOT/packages/ui/[0-9]*.fire $ROOT/packages/ui.docking/*.fire $ROOT/packages/ui.code/*.fire > $OUT/scan-index.txt
+sh diff $OUT/scan-awk.txt $OUT/scan-index.txt
+sh $FORGE declindex --counts $ROOT/packages/ui/[0-9]*.fire $ROOT/packages/ui.docking/*.fire $ROOT/packages/ui.code/*.fire > $OUT/counts.txt
+sh sh $CASE/counts.sh $OUT/scan-awk.txt $OUT/counts.txt
+sh cat $OUT/counts.txt
+# attributes (any name, several, constant arguments) on a class, a field, a property, a method and a lambda; lambda signatures; defaults of constructors; qualified names; `#if` (the host symbols: native is off)
+sh $FORGE declindex $CASE/src/attrs.fire
+expect expected-attrs.txt
+contains "  @Parameters \"url\", \"index\""
+contains "  @Default true"
+contains "@Shape [1, 2], 2.5"
+contains "  lambda public OnNavigate(string, int) -> bool"
+contains "  ctor public Widget(string text = \"\", int x = 0, defined int y = -1, lambda<int> cb = undefined)"
+contains "class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing"
+# the other branch of the #if with -D native
+sh $FORGE declindex -D native $CASE/src/attrs.fire
+expect expected-attrs-native.txt
+sh $FORGE declindex --files $CASE/src/attrs.fire
+contains "inactive lines 33-33"
+contains "#using UI"
+sh $FORGE declindex --files -D native $CASE/src/attrs.fire
+contains "inactive lines 35-35"
+# the roots of .fxml files are classes (the class of the code-behind is written by hand: the root gives CBase, or Base=)
+sh $FORGE declindex $CASE/src/Browser.fxml $CASE/src/Card.fxml $CASE/src/Own.fxml $CASE/src/Toolbar.fxml $CASE/src/View.fxml
+expect expected-markup.txt
+# the compiler takes such attributes as they are (nothing to change in the language for them)
+cd $ROOT
+forge diagnostics $CASE/src/compiles.fire
+expect-text 
+# the cache: the same text a second time is not scanned again, and the times are printed
+forge declindex --stats --counts $CASE/src/attrs.fire $CASE/src/attrs.fire
+err-contains 1 scanned, 1 cached
+sh $FORGE declindex --stats $ROOT/packages/ui/[0-9]*.fire $ROOT/packages/ui.docking/*.fire $ROOT/packages/ui.code/*.fire > $OUT/dump.txt 2> $OUT/time.txt
+sh cat $OUT/time.txt
+sh grep -q 'warm' $OUT/time.txt
+under 30

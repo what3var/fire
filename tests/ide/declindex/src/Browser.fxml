@@ -1,0 +1,3 @@
+<Window Class="Browser" Base="BrowserParts" namespace="App" namespace:m="App.Models" Title="Browser" Width="480" Height="320">
+  <local:Toolbar Name="bar"/>
+</Window>

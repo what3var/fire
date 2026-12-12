@@ -1,0 +1,39 @@
+enum Demo.Sub.Mode  [attrs.fire]
+  Off = 0
+  On = 1
+  Both = 3
+  Next = 4
+  Stop = 0  alias of Off
+  Back = -1
+flag enum Demo.Sub.Flags  [attrs.fire]
+  A = 1
+  B = 2
+  C = 4
+@Markup
+@Info "text", 1, true
+@Shape [1, 2], 2.5
+class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing  [attrs.fire]
+  @Markup "Grid.Row"
+  field public GridRow : defined int
+  @Parameters "url", "index"
+  @Default true
+  lambda public OnNavigate(string, int) -> bool
+  lambda public OnClick() [no <>]
+  lambda public Comparer(any, any) -> int
+  @NoMarkup
+  field public Glow : Brush
+  prop public Title : string
+  field private hidden : int
+  field private other : int
+  field public static Count : int
+  ctor public Widget(string text = "", int x = 0, defined int y = -1, lambda<int> cb = undefined)
+  @Content
+  method public Add(UI.Element item, bool front = false) : undefined
+  method public override StyleKey() : string
+  field public Items : Demo.Sub.Widget[]
+interface Demo.Sub.IThing  [attrs.fire]
+  method public Poke() : undefined
+class Demo.Sub.Gen<T> : Base<T>, Demo.Sub.IThing  [attrs.fire]
+class OnlyOther  [attrs.fire]
+  field public M : int
+class Plain  [attrs.fire]
