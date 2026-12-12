@@ -19,6 +19,7 @@ must, `#if vm` / `#if native` choose code ([directives](../language/17-preproces
 | ESP32 | `esp32` | ESP-IDF | `app_main` | [ESP32](esp32.md) |
 | ESP8266 | `esp8266` | ESP8266_RTOS_SDK | `app_main` | [ESP8266](esp8266.md) |
 | FreeRTOS (any board) | `freertos` | your board's (fire writes the C files) | `fire_start`, called by the board | [FreeRTOS](freertos.md) |
+| DOS, BIOS, Windows 3.x | `dos16`, `dos32`, `bios16`, `win16` | Open Watcom | `main` | [Old PCs](dos.md) (debugging over COM) |
 
 New targets for small and old machines (DOS, BIOS/UEFI, Win 3.x/9x, generic Cortex-M/RISC-V) are being built - see the [roadmap](../ROADMAP.md#13-kleine-und-alte-ziele).
 

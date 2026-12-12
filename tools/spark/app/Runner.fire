@@ -241,6 +241,54 @@ namespace SparkApp {
             run.Start(target, this.ArgumentsFor(target))
         }
 
+        // The button "Remote" of the Build strip: the program is built for the target of the box (esp32, esp8266, dos16, dos32, bios16), a board is flashed,
+        // then the debugger connects over the line of the box (serial port and baud rate) - and debugs as on this machine: breakpoints, steps, variables,
+        // the Output panel for what the program writes, the input line for what it reads. A PC has no flash: the program is copied to it and started
+        // there (it waits for the debugger).
+        public undefined StartRemote() {
+            var b = this.bench
+            var kind = this.target
+            if (Spark.Services.RemoteConnections.IsUnsupportedRemote(kind)) {
+                b.Status(I18n.Format("spark", "remote.unsupported", "target", kind))
+                return
+            }
+            if (!Spark.Services.RemoteConnections.IsRemoteTarget(kind)) {
+                b.Status(I18n.Text("spark", "remote.notRemote"))
+                return
+            }
+            if (this.IsBusy) {
+                b.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            var line = b.bar.lines.Current
+            if (line == undefined || line.Kind != "serial") {
+                b.Status(I18n.Text("spark", "remote.noLine"))
+                return
+            }
+            if (!line.Available) {
+                b.Status(I18n.Format("spark", "remote.lineGone", "port", line.Port))
+                return
+            }
+            this.DropOverlays()
+            var overlays = this.Overlays()
+            var program = this.Target()
+            if (program == undefined) {
+                b.Status(I18n.Text("spark", "run.nothing"))
+                return
+            }
+            b.ClearOutput()
+            b.ClearDiagnostics("build")
+            b.panelOutput.Activate()
+            var baud = b.bar.lines.Baud(line.Id)
+            b.Output(I18n.Format("spark", "remote.starting", "file", IO.Path.GetFileName(program), "target", kind, "port", line.Port))
+            this.programs = this.programs + 1
+            this.debugging = true
+            this.stats.Reset()
+            this.stats.VmBaseline = false
+            var session = new Spark.Services.RemoteSession(kind, line.Port, baud)
+            b.debugger.StartRemote(program, take session, overlays)
+        }
+
         // the last Start went to the debugger
         public bool debugging = false
 

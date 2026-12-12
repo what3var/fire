@@ -42,7 +42,7 @@ static int fire_dev_serialOpen(FireDevSerialPort* p, const char* name) {
     memset(&dcb, 0, sizeof dcb);
     dcb.DCBlength = sizeof dcb;
     if (!GetCommState(p->h, &dcb)) { fire_dev_serialClose(p); return 0; }
-    dcb.BaudRate = CBR_115200;
+    dcb.BaudRate = (DWORD)fire_dev_baud;
     dcb.ByteSize = 8;
     dcb.Parity = NOPARITY;
     dcb.StopBits = ONESTOPBIT;

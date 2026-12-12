@@ -3,6 +3,7 @@
 #import "ui.docking"
 #import "filesystem"
 #import "i18n"
+#import "json"
 
 namespace SparkApp {
     // The run configuration and the build target in the tool strips of the full mode (MainWindow.fxml: stripRun, stripBuild): the box with Debug / Release /
@@ -24,11 +25,24 @@ namespace SparkApp {
         bool syncing = false
         // the target of each entry of the box ("": this machine), in the order of the entries
         List<string> entryNames
+        // ---- the line to a remote target (a board, an old PC): the box "Interface" with the serial ports of the machine, its baud rate, the refresh and the
+        // button "Remote" (Debug over the line) - visible only while the chosen target is a remote one ----
+        public UI.Docking.ToolStripComboBox portBox
+        public UI.Docking.ToolStripComboBox baudBox
+        public UI.Docking.ToolStripButton refreshButton
+        public UI.Docking.ToolStripButton remoteButton
+        public Spark.Services.RemoteConnections lines
+        // the identifier of each entry of the port box ("": the placeholder of an empty list, "add:" the entry that adds a connection)
+        public List<string> lineIds
+        // the devices were read at least once (they are read when the first remote target is chosen, and by the refresh button)
+        public bool linesRead = false
 
         construct(Workbench bench) {
             this.bench = bench
             this.targets = new List<Spark.Services.TargetInfo>(Owns.Values)
             this.entryNames = new List<string>(Owns.Values)
+            this.lineIds = new List<string>(Owns.Values)
+            this.lines = new Spark.Services.RemoteConnections()
         }
 
         // The boxes into their strips (before Start; before the hare) and the state from the settings.
@@ -51,11 +65,196 @@ namespace SparkApp {
             this.targetBox.OnOpen = func () on this => { this.TargetsNeeded() }
             BuildBar.Insert(b.stripBuild, 0, this.targetBox)
             b.toolQuick.ToolTip = I18n.Text("spark", "tool.quick")
+            // [target v] [hare] [Interface v] [baud v] [refresh] [Remote] Build Publish (the four after the hare only for a remote target)
+            this.portBox = new UI.Docking.ToolStripComboBox(170)
+            this.portBox.ToolTip = I18n.Text("spark", "remote.line")
+            this.portBox.OnSelect = func () on this => { this.PortBoxChosen() }
+            this.baudBox = new UI.Docking.ToolStripComboBox(78)
+            this.baudBox.ToolTip = I18n.Text("spark", "remote.baud")
+            this.baudBox.OnSelect = func () on this => { this.BaudBoxChosen() }
+            this.refreshButton = new UI.Docking.ToolStripButton(I18n.Text("spark", "remote.refresh"))
+            this.refreshButton.Icon = SparkApp.Icons.Refresh()
+            this.refreshButton.showText = false
+            this.refreshButton.ToolTip = I18n.Text("spark", "remote.refresh.tip")
+            this.refreshButton.OnClick = func () on this => { this.RefreshLines(true) }
+            this.remoteButton = new UI.Docking.ToolStripButton(I18n.Text("spark", "remote.start"))
+            this.remoteButton.Icon = SparkApp.Icons.Debug()
+            this.remoteButton.ToolTip = I18n.Text("spark", "remote.start.tip")
+            this.remoteButton.OnClick = func () on this => { this.bench.runner.StartRemote() }
+            BuildBar.Insert(b.stripBuild, 2, this.portBox)
+            BuildBar.Insert(b.stripBuild, 3, this.baudBox)
+            BuildBar.Insert(b.stripBuild, 4, this.refreshButton)
+            BuildBar.Insert(b.stripBuild, 5, this.remoteButton)
+            this.FillBauds()
+            this.lines.LoadBauds(this.SavedText("remoteBauds"))
             this.FillTargets()
             // the state of the last session
             this.SetMode(this.SavedMode(), false)
             this.SetQuick(b.settings.Get("spark", "quickBuild", false) == true, false)
             this.SetTarget(this.SavedTarget(), false)
+            this.ShowRemote()
+        }
+
+        string SavedText(string key) {
+            any v = this.bench.settings.Get("spark", key, "")
+            if (v is of string) { return trust v }
+            return ""
+        }
+
+        // ---- the line to a remote target ----
+
+        // Whether the chosen target is debugged over a line: the controls show then (not in the small mode, which has no strip).
+        public bool IsRemote { get { return Spark.Services.RemoteConnections.IsRemoteTarget(this.bench.runner.target) } }
+
+        // The controls for the line show for a remote target only; the devices are read when the first one is chosen (not at the start of spark).
+        public undefined ShowRemote() {
+            if (this.portBox == undefined) { return }
+            var show = this.IsRemote && !this.bench.small
+            this.portBox.Visible = show
+            this.baudBox.Visible = show
+            this.refreshButton.Visible = show
+            this.remoteButton.Visible = show
+            if (show && !this.linesRead) { this.RefreshLines(false) }
+            this.bench.stripBuild.Invalidate()
+        }
+
+        // The choice of the last session, else the port and baud of the project (settings.port / settings.baud of the .fireproj: "Board (ESP32)") as the
+        // default - the choice in the toolbar wins and is never written back into the project; "auto" and "" are no default.
+        undefined ChooseDefaultLine() {
+            var saved = this.SavedText("remoteConnection")
+            if (saved != "") {
+                this.lines.Select(saved)
+                return
+            }
+            var port = this.ProjectValue("port")
+            if (port != "" && port != "auto") {
+                this.lines.Select("serial:" + port)
+                var baud = this.ProjectValue("baud")
+                if (baud != "" && this.lines.SaveBauds().IndexOf("serial:" + port + "=") < 0) {
+                    var n = 0
+                    try { n = baud.ToInt() } catch (Exception e) { n = 0 }
+                    if (n > 0) { this.lines.SetBaud("serial:" + port, n) }
+                }
+            }
+        }
+
+        // A setting of the open project (settings.<key> in its .fireproj; "": none, or no project).
+        public string ProjectValue(string key) {
+            var b = this.bench
+            if (!b.explorer.IsOpen) { return "" }
+            var file = b.explorer.workspace
+            if (!file.EndsWith(".fireproj") || !IO.File.Exists(file)) { return "" }
+            try {
+                var root = JsonNode.Parse(IO.File.ReadAllText(file))
+                var settings = root.Get("settings")
+                if (settings == undefined || !settings.IsObject) { return "" }
+                var v = settings.Get(key)
+                if (v == undefined) { return "" }
+                if (v.IsNumber) { return "" + v.AsInt() }
+                return v.AsString()
+            } catch (Exception e) { return "" }
+        }
+
+        // The devices are read again (nothing detects a plugged or removed port by itself); the choice stays - marked "not available" when its port is gone.
+        public undefined RefreshLines(bool announce) {
+            if (!this.linesRead) { this.ChooseDefaultLine() }
+            this.linesRead = true
+            this.lines.Refresh()
+            this.FillLines()
+            if (announce) { this.bench.Status(I18n.Format("spark", "remote.refreshed", "count", this.PortCount())) }
+        }
+
+        defined int PortCount() {
+            var n = 0
+            foreach (c in this.lines.Items) { if (c.Available) { n = n + 1 } }
+            return n
+        }
+
+        // The text of a line in the box: its port, and "(not available)" while it is gone.
+        public string LineText(Spark.Services.RemoteConnection c) {
+            return c.Available ? c.Label : I18n.Format("spark", "remote.unavailable", "port", c.Label)
+        }
+
+        undefined FillLines() {
+            var box = this.portBox
+            this.syncing = true
+            box.Clear()
+            this.lineIds.Clear()
+            foreach (c in this.lines.Items) {
+                box.Add(this.LineText(c))
+                this.lineIds.Add(c.Id)
+            }
+            if (this.lines.Items.Count == 0) {
+                box.Add(I18n.Text("spark", "remote.none"))
+                this.lineIds.Add("")
+            }
+            box.Add(I18n.Text("spark", "remote.add"))
+            this.lineIds.Add(Spark.Services.RemoteConnections.AddId())
+            var at = this.lines.Selected == "" ? -1 : this.lineIds.IndexOf(this.lines.Selected)
+            if (at < 0 && this.lines.Items.Count == 0) { at = 0 }
+            box.Select(at)
+            this.syncing = false
+            this.ShowBaud()
+            box.Invalidate()
+        }
+
+        undefined FillBauds() {
+            var was = this.syncing
+            this.syncing = true
+            this.baudBox.Clear()
+            foreach (n in Spark.Services.RemoteConnections.Bauds()) { this.baudBox.Add("" + n) }
+            this.syncing = was
+        }
+
+        // The baud box shows the rate of the chosen line (one that is not among the usual ones is added at the end).
+        undefined ShowBaud() {
+            var box = this.baudBox
+            var id = this.lines.Selected
+            this.syncing = true
+            this.FillBauds()
+            if (id != "") {
+                var text = "" + this.lines.Baud(id)
+                if (!box.SelectText(text)) {
+                    box.Add(text)
+                    box.SelectText(text)
+                }
+            }
+            this.syncing = false
+            box.Invalidate()
+        }
+
+        undefined PortBoxChosen() {
+            if (this.syncing) { return }
+            var at = this.portBox.SelectedIndex
+            if (at < 0 || at >= this.lineIds.Count) { return }
+            var id = this.lineIds[at]
+            if (id == Spark.Services.RemoteConnections.AddId()) {
+                // (the dialog for a socket connection is not there yet: the choice goes back)
+                this.bench.Status(I18n.Text("spark", "remote.addSoon"))
+                this.FillLines()
+                return
+            }
+            if (id == "") { return }
+            this.SelectLine(id, true)
+        }
+
+        // The line of the debugger everywhere: the list, the baud box and the settings.
+        public undefined SelectLine(string id, bool save = true) {
+            this.lines.Select(id)
+            if (save && this.SavedText("remoteConnection") != id) { this.bench.settings.Set("spark", "remoteConnection", id) }
+            this.ShowBaud()
+            if (save) { this.bench.Status(I18n.Format("spark", "remote.chosen", "port", id.Substring(id.IndexOf(":") + 1), "baud", this.lines.Baud(id))) }
+        }
+
+        undefined BaudBoxChosen() {
+            if (this.syncing) { return }
+            var id = this.lines.Selected
+            if (id == "") { return }
+            var n = 0
+            try { n = this.baudBox.Text.ToInt() } catch (Exception e) { n = 0 }
+            if (n <= 0 || !this.lines.SetBaud(id, n)) { return }
+            this.bench.settings.Set("spark", "remoteBauds", this.lines.SaveBauds())
+            this.bench.Status(I18n.Format("spark", "remote.chosen", "port", id.Substring(id.IndexOf(":") + 1), "baud", n))
         }
 
         // An item at a place of a strip (the strips of the markup have no box or tree: they are made here).
@@ -225,6 +424,7 @@ namespace SparkApp {
                 if (this.EntryOf(name) < 0) { this.FillTargets() } else { this.ShowTarget() }
                 b.stripBuild.Invalidate()
             }
+            this.ShowRemote()
             if (save && this.SavedTarget() != name) { b.settings.Set("spark", "buildTarget", name) }
             if (save) { b.Status(I18n.Format("spark", "tool.target.chosen", "name", text)) }
         }
@@ -238,6 +438,12 @@ namespace SparkApp {
             if (key == "" || key == "quickBuild") {
                 var quick = this.bench.settings.Get("spark", "quickBuild", false) == true
                 if (quick != this.bench.runner.quick) { this.SetQuick(quick, false) }
+            }
+            if ((key == "" || key == "remoteConnection" || key == "remoteBauds") && this.linesRead) {
+                this.lines.LoadBauds(this.SavedText("remoteBauds"))
+                var saved = this.SavedText("remoteConnection")
+                if (saved != "" && saved != this.lines.Selected) { this.lines.Select(saved) }
+                this.FillLines()
             }
             if (key == "" || key == "buildTarget") {
                 var target = this.SavedTarget()

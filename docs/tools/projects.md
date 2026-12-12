@@ -74,7 +74,7 @@ library (a project without `files` then also takes the files of their patterns, 
 two running instances are not grouped; with `instance` the desktop of Linux no longer matches the windows to the desktop entry and its icon - the
 program sets its icon itself; [windows](../ui/windows.md#the-class-and-the-handle-of-a-window)), `port` and `baud` (the serial port of a board and the baud rate of its
 console: Run and Debug on an ESP32 in spark, see [Natives Backend (AOT): fire -> C](../spec/NATIVE_BACKEND.md); default: the only USB serial port, 115200; in spark: *Project properties > Native & Toolchain > Board
-(ESP32)*, a list of the serial ports of the machine and of the usual baud rates, "auto"/empty writes no key). Paths are relative to the
+(ESP32)*, a list of the serial ports of the machine and of the usual baud rates, "auto"/empty writes no key). In spark the interface and baud box of the *Build* strip (shown for a remote target) win over them; they are only the default while nothing was chosen there ([spark](spark.md#debugging-on-a-remote-target)). Paths are relative to the
 file that holds them.
 
 ### The default namespace

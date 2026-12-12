@@ -107,6 +107,12 @@
         "c": "fire_devices_Connect"
       },
       {
+        "name": "__DEVSetBaud",
+        "returns": "bool",
+        "arguments": 2,
+        "c": "fire_devices_SetBaud"
+      },
+      {
         "name": "__DEVDisconnect",
         "returns": "undefined",
         "arguments": 1,

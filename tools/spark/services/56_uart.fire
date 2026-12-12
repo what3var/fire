@@ -18,18 +18,24 @@ namespace Spark.Services {
         bool Reset()
     }
 
-    /// A serial port of this machine (Devices.SerialPort: `serial:/dev/ttyUSB0`, `serial:COM3`; 115200 baud 8N1, the rate of the console).
+    /// A serial port of this machine (Devices.SerialPort: `serial:/dev/ttyUSB0`, `serial:COM3`; 8N1, 115200 baud unless Baud says otherwise).
     /// Devices.SerialPort has no control of RTS and DTR yet: Reset is false - the board must be restarted otherwise (DebugEsp32: the flash restarts
     /// it right before the line is opened; or the button EN).
     class SerialLink : ISerialLink {
         public string Port = ""
+        /// the baud rate of the line (8N1); Devices.SerialPort.SetBaudRate takes it before the connect (a platform without a configurable UART keeps 115200)
+        public defined int Baud = 115200
         Device device = undefined
-        construct(string port) { this.Port = port }
+        construct(string port, defined int baud = 115200) {
+            this.Port = port
+            this.Baud = baud
+        }
         public bool Open() {
             var id = this.Port.StartsWith("serial:") || this.Port.StartsWith("loopback:") ? this.Port : "serial:" + this.Port
             DeviceManager.Refresh()
             if (!DeviceManager.Has(id)) { return false }
             this.device = DeviceManager.Get(id)
+            this.device.SetBaudRate(this.Baud)
             return this.device.Connect()
         }
         public undefined Close() {
@@ -60,8 +66,9 @@ namespace Spark.Services {
         public int Frames = 0
         public int ConsoleLines = 0
 
-        construct() {
-            this.Client = new DebugClient()
+        /// `client`: the client of a run that has one already (DebugRun, remote); undefined: its own.
+        construct(DebugClient client = undefined) {
+            this.Client = client == undefined ? new DebugClient() : client
         }
 
         public string State { get { return this.state } }
@@ -126,6 +133,8 @@ namespace Spark.Services {
                 this.Take(got)
                 busy = true
             }
+            // (a program that runs on the board already - a DOS program, a board that was not restarted - says hello again when asked)
+            if (this.state == "connecting") { this.Client.AskHello() }
             if (this.Client.Pump()) { busy = true }
             if (this.state == "connecting") {
                 if (this.Client.IsConnected) { this.state = "connected" }

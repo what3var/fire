@@ -1,0 +1,57 @@
+# Old PCs: DOS, BIOS and Windows 3.x - and debugging them over a serial line
+
+`-t dos16`, `-t dos32`, `-t bios16` (and `bios16-dos`) and `-t win16` build with Open Watcom (spark downloads it where it can; `WATCOM` names a folder). This page is about
+one thing they have in common: **debugging a program that runs on the old machine** (a real PC, DOSBox-X, QEMU) from spark over a **serial line (COM port)**.
+
+| Target | Machine | Debug transport | Status |
+| --- | --- | --- | --- |
+| `dos16` | DOS, 16 bit (huge model) | COM port, `FIRE_DEBUG_TRANSPORT_COM` | **tested** in DOSBox-X (`serial1=nullmodem`): breakpoint, step, variables, `evaluate`, input, output, end |
+| `dos32` | DOS, 32 bit (DOS/32A) | COM port | **tested** in DOSBox-X |
+| `bios16` | no DOS: the program is the boot image | COM1 (the console is on COM1 as well) | **tested** in QEMU (`-serial tcp:`) |
+| `win16` | Windows 3.x | none | **not implemented** - see below |
+
+Nothing here has run on a **real serial line or a real PC**: the 8250/16550 code (divisor, FIFO, interrupt, the ring buffer) follows the datasheet and runs correctly in the
+emulators' UARTs (DOSBox-X's and QEMU's), but a real UART, a null-modem cable and an old BIOS may differ (a UART without FIFO - 8250/16450 - is covered by the code, not tried).
+
+## The cases
+
+```bash
+forge conformance retro/dos16-debug retro/dos32-debug retro/bios16-debug     # needs Open Watcom, DOSBox-X (or QEMU), python3
+```
+
+Each builds `prog.fire` with `-m DEBUG --debug-info`, starts the emulator with COM1 connected to a TCP port and drives it with `tests/retro/tools/dbgclient.py` (a small
+debugger client in Python: hello, breakpoints, scopes, `evaluate`, steps, the program's input line, the console output between the frames, the exit). The expected output
+is in `prog.expected`. (The helper scripts `dosbox-serial.sh` and `qemu-bios-serial.sh` must not use DOSBox-X's `-silent`: it ends the emulator when the commands are done and
+the last frames are lost.)
+
+## How it works
+
+The debug build contains the debug agent ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md), "COM-Port eines PCs"). A PC program has no threads for it: the agent **polls** the line
+at the line hooks of the program and while it stands at a breakpoint. The line itself is read by the interrupt handler of the UART into a ring buffer. The agent drives the port
+directly (no BIOS INT 14h, no Win16 comm API: INT 14h has no receive interrupt and no baud rates above 9600 on old BIOSes; the direct way is the most robust on DOS and does not
+depend on the BIOS).
+
+* **Port and baud rate** at build time: `-D FIRE_DEBUG_COM=2 -D FIRE_DEBUG_BAUD=9600` (default COM1, 115200 8N1); at run time in the DOS environment:
+  `SET FIRE_DEBUG=COM2:9600;wait=60000`. `bios16` always uses COM1 at 115200.
+* **Start the program on the PC, then connect the debugger**: the program prints `fire debug: waiting for the debugger on COM1 (115200 baud), 30 s` and waits up to 30 s (`wait=MS`;
+  0 waits forever) for the first command. spark asks `hello` once a second until the program answers, so it does not matter which side starts first within that time.
+* **Output and input**: with the debugger connected the program's console output goes over the line, not to the screen (`dos16`, `dos32`); what spark's input field sends is
+  the program's standard input. `bios16` writes to COM1 and the screen.
+* **Limits**: one thread - a program with fire threads is not tested under the COM transport; `pause` and breakpoint changes while the program runs take effect at its next line
+  (a program in `Sleep`, or in a long calculation without a line change, answers later); the port belongs to the agent - the program must not open it itself.
+* `bios16` has a 64 KB data group: the agent takes its command buffer from the heap and its ring buffer is 512 bytes there (2 KB on DOS).
+
+## In spark
+
+Choose the target (*Build* tool strip) - `esp32`, `esp8266`, `dos16`, `dos32`, `bios16`, `bios16-dos`: the strip then shows the box **Interface** (the serial ports of this
+machine), its baud rate, a refresh button and **Remote**. See [spark](../tools/spark.md#debugging-on-a-remote-target). For a PC target *Remote* builds the program
+(`bin`-less: a temporary `.exe`, named in the Output panel); copy it to the PC, start it there, spark connects. spark has no upload for a PC (a serial transfer would need a
+loader on the machine; a shared folder, a floppy image or the emulator's mounted folder do it).
+
+## `win16` - not implemented
+
+Windows 3.x programs have the agent hooks (`FIRE_DEBUG_AGENT` builds), but **no transport**: nothing talks to a debugger. The ways would be the Win16 comm API
+(`OpenComm`, `ReadComm`, `WriteComm`; Windows owns the UART and its interrupt - the direct way of DOS is not allowed) polled from a timer or the message loop of the
+program, or a TCP connection through a WinSock stack. Both need a message pump in the agent's wait loop (a program that stands at a breakpoint must still dispatch messages),
+and neither could be tried: Wine does not give 16-bit programs a serial port, and no Windows 3.x machine or emulator with a serial line was available. It is better to say so
+than to ship a guess; spark shows "cannot be debugged over an interface yet" for `win16`.

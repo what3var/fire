@@ -800,6 +800,62 @@ class DebugTests {
         Testing.Assert.AreEqual("failed", none.State)
         IO.Directory.Delete(dir, true)
     }
+
+    [Test "the remote run: a program that runs on the target already says hello again when asked (late connect), debugging as on this machine, the commands of build and flash"]
+    undefined RemoteRun() {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Program(dir)
+        var fbc = IO.Path.Combine(dir, "calc.fbc")
+        var args = new List<string>()
+        foreach (a in ["bytecode", file, "-m", "DEBUG", "-o", fbc]) { args.Add(a) }
+        var build = new Spark.Services.Job(Spark.Services.Tools.Forge(), args)
+        Testing.Assert.IsTrue(build.Start() && build.Wait(240000), "bytecode")
+        Testing.Assert.AreEqual(0, build.ExitCode, build.Output + build.Error)
+        var board = new FakeBoard(Spark.Services.Tools.Vm(), fbc)
+        // the program is running and waiting at its entry before spark opens the line
+        Testing.Assert.IsTrue(board.Launch())
+        Sleep(1500)
+        var run = new Spark.Services.DebugRun()
+        run.Remote = new Spark.Services.RemoteSession("dos16", "/dev/none", 9600)
+        run.Remote.Link = board
+        var log = new List<string>()
+        run.OnOutput = func (string line) on log => { Add("out " + line) }
+        run.OnExit = func (int code) on log => { Add("exit " + code) }
+        run.Client.SetBreakpoints(file, [3])
+        Testing.Assert.IsTrue(run.AttachRemote())
+        Testing.Assert.AreEqual("starting", run.State)
+        Testing.Assert.AreEqual("uart", run.UsedTransport)
+        Testing.Assert.IsTrue(run.Until(func () on run => { return State == "debugging" }, 30000), run.State + " " + run.Uart.State + " " + run.Failure + " " + "|".Join(log))
+        Testing.Assert.AreEqual("debugging", run.State)
+        Testing.Assert.AreEqual(0, board.resets, "the line did not restart the program")
+        // (RunAtEntry: the run lets it go; the breakpoint stops it)
+        Testing.Assert.IsTrue(run.Until(func () on run => { return Client.Paused != undefined && Client.Paused.Reason == "breakpoint" }, 30000), "breakpoint " + run.State)
+        Testing.Assert.AreEqual(3, run.Client.Paused.Line)
+        run.Client.ClearBreakpoints()
+        run.Client.Continue()
+        Testing.Assert.IsTrue(run.Wait(30000), run.State)
+        Testing.Assert.AreEqual("ended", run.State)
+        Testing.Assert.IsTrue(log.Contains("out total 3"), "|".Join(log))
+        Testing.Assert.IsTrue(log.Contains("exit 0"), "|".Join(log))
+        // build and flash of a board
+        var esp = new Spark.Services.DebugRun()
+        esp.Remote = new Spark.Services.RemoteSession("esp8266", "/dev/ttyUSB0", 115200)
+        esp.Remote.IdfPy = "/opt/idf/idf.py"
+        Testing.Assert.AreEqual(file + " -t esp8266 -m DEBUG --debug-info -o /tmp/p", " ".Join(esp.RemoteBuildCommand(file, "/tmp/p")))
+        Testing.Assert.AreEqual("/opt/idf/idf.py -p /dev/ttyUSB0 flash", " ".Join(esp.FlashCommand()))
+        // a line that does not open
+        var bad = new Spark.Services.DebugRun()
+        bad.Remote = new Spark.Services.RemoteSession("dos16", "/dev/ttyUSB-none", 115200)
+        Testing.Assert.IsTrue(bad.AttachRemote())
+        Testing.Assert.AreEqual("failed", bad.State)
+        Testing.Assert.IsFalse(bad.IsBusy)
+        // a target that has no line
+        var no = new Spark.Services.DebugRun()
+        no.Remote = new Spark.Services.RemoteSession("windows", "x", 115200)
+        Testing.Assert.IsTrue(no.Start(file))
+        Testing.Assert.AreEqual("failed", no.State)
+        IO.Directory.Delete(dir, true)
+    }
 }
 
 // A board for the uart transport: the VM with FIRE_DEBUG=stdio (framed, no token - like a board) is started by Reset; what it writes comes back from
@@ -815,9 +871,22 @@ class FakeBoard : Spark.Services.ISerialLink {
         this.vm = vm
         this.fbc = fbc
     }
-    public bool Open() { return true }
+    // a program that runs already (a DOS program started by hand): the line is not what restarts it, what it said before the line opened is lost
+    public bool running = false
+    public bool Open() {
+        if (this.running) { this.pending = "" }
+        return true
+    }
     public undefined Close() { if (this.job != undefined && !this.job.Finished) { this.job.Kill() } }
+    // The program starts (before the line is opened: running)
+    public bool Launch() {
+        this.running = true
+        var ok = this.Reset()
+        this.resets = 0
+        return ok
+    }
     public bool Reset() {
+        if (this.running && this.job != undefined) { return false }
         this.resets = this.resets + 1
         var args = new List<string>()
         args.Add("run")

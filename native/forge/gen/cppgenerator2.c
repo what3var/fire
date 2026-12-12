@@ -50,7 +50,7 @@ static const char* SplitNativesGroup(FgGen* g, const char* import);
 /* a unit of a split program: its text, or (text NULL) its bytes - UTF-8, as the file has them - in a temporary file (`spill`: the units of a big program are
  * its whole C; the build copies them where they belong, fgSplitUnitWrite) */
 typedef struct FgSplitUnit { const char* name; const char* text; int kind; int64_t cost; FILE* spill; } FgSplitUnit;
-#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") || streq0(g->target->platform, "freertos"))
+#define DebugAgent (streq0(g->target->platform, "posix") || streq0(g->target->platform, "windows") || streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") || streq0(g->target->platform, "freertos") || streq0(g->target->platform, "dos16") || streq0(g->target->platform, "dos32") || streq0(g->target->platform, "bios16"))
 
 /* the units a text may name */
 typedef struct FgTextUnit { const char* symbol; int unit; bool prefixable; } FgTextUnit;
@@ -697,8 +697,11 @@ static const char* HeadDefines(FgGen* g) {
     if (DebugBuild) fcBufStr(&sb, "#define FIRE_DEBUG 1   // a debug build: the shadow stack and the hooks of the debugger (fire_debug.h)\n");
     if (DebugBuild && DebugAgent) fcBufStr(&sb, "#define FIRE_DEBUG_AGENT 1   // the debug agent (docs/spec/NATIVE_DEBUG_PROTOCOL.md; the desktop: FIRE_DEBUG=tcp:127.0.0.1:PORT;token=T)\n");
     if (DebugBuild && DebugAgent) {
-        const char* transport = streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") ? "FIRE_DEBUG_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_STDIO" : NULL;
-        if (transport) fcBufFmt(&sb, "#define %s 1   // the agent talks framed over %s (docs/spec/NATIVE_DEBUG_PROTOCOL.md, Transport)\n", transport, fcEndsWith(transport, "UART") ? "the console UART" : "stdio");
+        /* (the names fire_debug.h asks for: FIRE_DEBUG_TRANSPORT_*; the COM port of a PC target is the agent's own, FIRE_DEBUG_COM in the program's configuration) */
+        const char* transport = streq0(g->target->platform, "esp32") || streq0(g->target->platform, "esp8266") ? "FIRE_DEBUG_TRANSPORT_UART" : streq0(g->target->platform, "freertos") ? "FIRE_DEBUG_TRANSPORT_STDIO"
+            : streq0(g->target->platform, "dos16") || streq0(g->target->platform, "dos32") || streq0(g->target->platform, "bios16") ? "FIRE_DEBUG_TRANSPORT_COM" : NULL;
+        if (transport) fcBufFmt(&sb, "#define %s 1   // the agent talks framed over %s (docs/spec/NATIVE_DEBUG_PROTOCOL.md, Transport)\n", transport,
+            fcEndsWith(transport, "UART") ? "the console UART" : fcEndsWith(transport, "COM") ? "a COM port (FIRE_DEBUG_COM, FIRE_DEBUG_BAUD; the variable FIRE_DEBUG)" : "stdio");
     }
     if (g->usesThreads) fcBufStr(&sb, "#define FIRE_THREADS 1\n");
     if (g->usesReflection) fcBufStr(&sb, "#define FIRE_REFLECTION 1\n");

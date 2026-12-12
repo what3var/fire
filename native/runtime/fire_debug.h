@@ -142,8 +142,12 @@ void fire_dbgStdinUnget(int c) { (void)c; }
  *   tcp    FIRE_DEBUG=tcp:HOST:PORT;token=T - the desktop: the program connects to spark; one JSON message per line.
  *   stdio  FIRE_DEBUG=stdio[;token=T][;wait=MS] on the desktop, or FIRE_DEBUG_TRANSPORT_STDIO (a FreeRTOS board, the simulator native/sim): framed
  *          messages on stdout between the output of the program, framed commands on stdin; the other lines of stdin are the program's standard input.
- *   uart   FIRE_DEBUG_TRANSPORT_UART (ESP32, the generator defines it in a debug build): the same framing on the console UART, which also carries the output
+ *   uart   FIRE_DEBUG_TRANSPORT_UART (ESP32, ESP8266, the generator defines it in a debug build): the same framing on the console UART, which also carries the output
  *          of the program and the log of ESP-IDF; the agent owns its receiving side and passes what is not a frame on to the program's standard input.
+ *   com    FIRE_DEBUG_TRANSPORT_COM (dos16, dos32, bios16): the same framing on a COM port (platform/std/fire_dbg_com.h: the 8250/16550 directly, the receive side
+ *          by interrupt into a ring). These targets have no thread for an agent: it is POLLED - by the program at every line while it runs, by the thread that
+ *          stands (dbgPark, a read of the standard input) while it waits; transport "uart" in `hello`. The program's output goes over the line as well
+ *          (dos16, dos32: fire_dbgConsole; bios16: its console is COM1 already).
  * A frame is one line: \x1E "FD:" <json> "*" <CRC-16 of the json, 4 hex digits> "\n" (the JSON is pure ASCII). Over a framed transport the program waits
  * FIRE_DEBUG_WAIT_MS (3 s) after `hello` for the first command; without one it runs without a debugger. */
 #ifndef FIRE_DEBUG_WAIT_MS
@@ -191,6 +195,28 @@ static int dbgStdoutWrite(const char* p, size_t n) {
     _unlock_file(stdout);
     return ok;
 }
+#elif defined(FIRE_DEBUG_TRANSPORT_COM)
+/* A PC without threads (dos16, dos32, bios16; a program may still have fire threads of fire's own scheduler: the agent stops all of them): no mutex, no condition, no
+ * agent thread - waiting is polling the serial line (dbgPollOnce reads what the interrupt collected and feeds the frames to dbgCommand). */
+#include "platform/std/fire_dbg_com.h"
+#define DBG_POLLED 1
+#ifndef DBG_COM_WAIT_MS
+#define DBG_COM_WAIT_MS 30000L   /* (a 16-bit int: at most 32767; the program waits this long for the first command of the debugger, 0: without a limit) */
+#endif
+typedef int dbg_mutex;
+typedef int dbg_cond;
+static void dbgMutexInit(dbg_mutex* m) { *m = 0; }
+static void dbgLock(dbg_mutex* m) { (void)m; }
+static void dbgUnlock(dbg_mutex* m) { (void)m; }
+static void dbgCondInit(dbg_cond* c) { *c = 0; }
+static void dbgPollOnce(void);
+static void dbgWait(dbg_cond* c, dbg_mutex* m) { (void)c; (void)m; dbgPollOnce(); }
+static int dbgWaitMs(dbg_cond* c, dbg_mutex* m, int ms) { (void)c; (void)m; (void)ms; dbgPollOnce(); return 1; }
+static void dbgBroadcast(dbg_cond* c) { (void)c; }
+static bool dbgSpawn(void (*fn)(void)) { (void)fn; return true; }
+static int dbgPid(void) { return 0; }
+static int dbgStdoutWrite(const char* p, size_t n) { return dbgComWrite(p, n); }
+static int dbgStdinRaw(char* p, size_t n) { (void)p; (void)n; return 0; }   /* (the line is read by dbgPollOnce, not by a thread) */
 #elif defined(FIRE_PLATFORM_FREERTOS_H)
 /* FreeRTOS (ESP-IDF, a board, the simulator): a mutex, a condition out of binary semaphores (like fire_cond of the platform package), the agent is a task */
 #include <unistd.h>
@@ -302,7 +328,7 @@ static bool dbgUartOpen(void) {
 }
 static int dbgUartRecv(char* p, size_t n) {
     for (;;) {
-        int r = uart_read_bytes(FIRE_DEBUG_UART, p, (uint32_t)n, pdMS_TO_TICKS(20));
+        int r = uart_read_bytes(FIRE_DEBUG_UART, (uint8_t*)p, (uint32_t)n, pdMS_TO_TICKS(20));
         if (r != 0) return r;
     }
 }
@@ -549,7 +575,7 @@ static int g_dbgConnected = 0;
 /* A framed transport: the debugger has sent its first command (before that the main thread waits at most FIRE_DEBUG_WAIT_MS); it did not come in time. */
 static int g_dbgClaimed = 0, g_dbgGaveUp = 0;
 static int64_t g_dbgWaitUntil = 0;
-static int g_dbgWaitMs = FIRE_DEBUG_WAIT_MS;
+static long g_dbgWaitMs = FIRE_DEBUG_WAIT_MS;
 /* The program's standard input while the agent owns the input (a framed transport): what came that was no frame, read by IO (fire_dbgStdinRead). */
 typedef struct DbgInput { char* p; size_t n, cap, pos; int eof; } DbgInput;
 static DbgInput g_dbgIn;
@@ -736,13 +762,13 @@ static bool dbgStr(const char* json, const char* key, char* out, size_t cap) {
             case 'b': out[n++] = '\b'; break;
             case 'f': out[n++] = '\f'; break;
             case 'u': {
-                unsigned cp = 0;
+                uint32_t cp = 0;   /* (not unsigned: 16 bits on dos16) */
                 int k;
-                for (k = 1; k <= 4 && v[k]; k++) { char c = v[k]; cp = cp * 16 + (unsigned)(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0'); }
+                for (k = 1; k <= 4 && v[k]; k++) { char c = v[k]; cp = cp * 16 + (uint32_t)(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0'); }
                 v += 4;
                 if (cp >= 0xD800 && cp < 0xDC00 && v[1] == '\\' && v[2] == 'u') {
-                    unsigned lo = 0;
-                    for (k = 3; k <= 6 && v[k]; k++) { char c = v[k]; lo = lo * 16 + (unsigned)(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0'); }
+                    uint32_t lo = 0;
+                    for (k = 3; k <= 6 && v[k]; k++) { char c = v[k]; lo = lo * 16 + (uint32_t)(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0'); }
                     if (lo >= 0xDC00 && lo < 0xE000) { cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00); v += 6; }
                 }
                 if (cp < 0x80) out[n++] = (char)cp;
@@ -800,6 +826,7 @@ static void dbgSendStopped(DbgThread* t) {
 
 static void dbgRunTask(DbgThread* t);
 static void dbgCommand(const char* json);
+static void dbgHello(DbgBuf* b, const DbgProgram* program, int again);
 #if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
 static int g_dbgOnThread = 0;   /* a stopped thread answers a command that reads values (one at a time: the agent waits for it) */
 #endif
@@ -815,7 +842,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     t->reason = reason;
     t->pauseReq = 0;
     dbgSendStopped(t);
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && !defined(DBG_POLLED)
     if (gil) gilRelease();
 #else
     (void)gil;
@@ -828,14 +855,14 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
             if (!g_dbgClaimed && g_dbgWaitUntil - fire_plat_nowMs() <= 0) {
                 g_dbgGaveUp = 1;
                 g_dbgArmed = 0;
-                fprintf(stderr, "fire debug: no debugger within %d ms - running without one\n", g_dbgWaitMs);
+                fprintf(stderr, "fire debug: no debugger within %ld ms - running without one\n", g_dbgWaitMs);
             }
             continue;
         }
         if (t->task) {
             DbgTask* task = t->task;
             dbgUnlock(&g_dbgM);
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && !defined(DBG_POLLED)
             gilAcquire();
 #endif
 #if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
@@ -843,7 +870,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
             else
 #endif
             dbgRunTask(t);
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && !defined(DBG_POLLED)
             gilRelease();
 #endif
             dbgLock(&g_dbgM);
@@ -858,7 +885,7 @@ static void dbgPark(DbgThread* t, const char* reason, int gil) {
     t->condError[0] = 0;
     if (g_dbgProfile) t->profT = dbgProfClock();   /* (the time it stood is no time of its line) */
     dbgUnlock(&g_dbgM);
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && !defined(DBG_POLLED)
     if (gil) gilAcquire();
 #endif
 }
@@ -880,6 +907,9 @@ void fire_dbgLineAt(DbgFrame* f, int entered) {
     const char* reason = NULL;
     if (t && g_dbgProfile) dbgProfHit(t, f->src, f->line, entered);
     if (!t || g_dbgNest || !g_dbgArmed) return;
+#ifdef DBG_POLLED
+    if (g_dbgCom.tail != g_dbgCom.head) { dbgPollOnce(); if (!g_dbgArmed) return; }   /* (the debugger's commands while the program runs: pause, breakpoints) */
+#endif
     if (t->pauseReq) reason = "pause";
     else switch (t->mode) {
         case DBG_RUN:
@@ -1525,7 +1555,8 @@ static void dbgEvArith(DbgEval* c, char op, DbgEv* a, const DbgEv* b) {
     if (op == '+' && (x.kind == K_String || y.kind == K_String)) { dbgEvConcat(c, a, b); return; }
     if (x.kind == K_String || y.kind == K_String) { dbgEvFail(c, "'%s' on a string", op == '-' ? "-" : op == '*' ? "*" : op == '/' ? "/" : "%", NULL); return; }
     if (!isNumeric(x) || !isNumeric(y)) {
-        char o[2] = {op, 0};
+        char o[2];
+        o[0] = op; o[1] = 0;
         dbgEvFail(c, "'%s' needs numbers, not %s", o, !isNumeric(x) ? dbgEvKind(a) : dbgEvKind(b));
         return;
     }
@@ -1666,7 +1697,7 @@ static void dbgEvPrimary(DbgEval* c, DbgEv* out) {
     }
     if (dbgEvLiteral(c, out)) return;
     if (!dbgEvName(c, name, sizeof name)) {
-        if (*c->p) { char at[2] = {*c->p, 0}; dbgEvFail(c, "unexpected '%s'", at, NULL); }
+        if (*c->p) { char at[2]; at[0] = *c->p; at[1] = 0; dbgEvFail(c, "unexpected '%s'", at, NULL); }
         else dbgEvFail(c, "an expression is missing", NULL, NULL);
         return;
     }
@@ -1973,7 +2004,7 @@ static bool dbgEvaluate(DbgEval* c, DbgThread* t, int frame, const char* text, D
     if (!c->error) {
         dbgEvWs(c);
         dbgEvRefuse(c);
-        if (!c->error && *c->p) { char at[2] = {*c->p, 0}; dbgEvFail(c, "unexpected '%s'", at, NULL); }
+        if (!c->error && *c->p) { char at[2]; at[0] = *c->p; at[1] = 0; dbgEvFail(c, "unexpected '%s'", at, NULL); }
     }
     return c->error == NULL;
 }
@@ -2051,8 +2082,8 @@ static int dbgBreakpointHit(DbgThread* t, DbgBp* bp) {
         dbgPut(&b, ",\"text\":\"");
         while (*s) {
             const char* close;
-            if ((s[0] == '{' && s[1] == '{') || (s[0] == '}' && s[1] == '}')) { char one[2] = {s[0], 0}; dbgPutEsc(&b, one); s += 2; continue; }
-            if (*s != '{' || !(close = strchr(s + 1, '}'))) { char one[2] = {*s, 0}; dbgPutEsc(&b, one); s++; continue; }
+            if ((s[0] == '{' && s[1] == '{') || (s[0] == '}' && s[1] == '}')) { char one[2]; one[0] = s[0]; one[1] = 0; dbgPutEsc(&b, one); s += 2; continue; }
+            if (*s != '{' || !(close = strchr(s + 1, '}'))) { char one[2]; one[0] = *s; one[1] = 0; dbgPutEsc(&b, one); s++; continue; }
             {
                 char expr[512];
                 size_t n = (size_t)(close - s - 1);
@@ -2203,6 +2234,16 @@ static void dbgWriteChildren(DbgBuf* b, Value v, const char* ref) {
     dbgPut(b, "]");
 }
 
+/* The text of a command that is read into a buffer of its own (a condition, a literal, an expression): one for all - commands are handled one at a time, on a
+ * small stack, and a DGROUP of 64 KB (bios16) has no room for three. */
+static char* g_dbgCmdTextP;
+static char g_dbgCmdTextSmall[256];   /* (when the heap has no room for the big one: short texts only) */
+static char* dbgCmdText(int* cap) {
+    if (!g_dbgCmdTextP) g_dbgCmdTextP = (char*)malloc(4096 + 200);
+    *cap = g_dbgCmdTextP ? 4096 : (int)sizeof g_dbgCmdTextSmall - 4;
+    return g_dbgCmdTextP ? g_dbgCmdTextP : g_dbgCmdTextSmall;
+}
+
 static void dbgCommand(const char* json) {
     char cmd[32];
     long long id = dbgInt(json, "id", -1);
@@ -2239,7 +2280,7 @@ static void dbgCommand(const char* json) {
         dbgUnlock(&g_dbgM);
         return;
     }
-#elif defined(FIRE_THREADS)
+#elif defined(FIRE_THREADS) && !defined(DBG_POLLED)
     if (reads) gilAcquire();
 #endif
     dbgLock(&g_dbgM);
@@ -2273,10 +2314,12 @@ static void dbgCommand(const char* json) {
                 if (*p == ',') {
                     p = dbgSkipWs(p + 1);
                     if (*p == '{') {
-                        static char text[2048];
+                        int tcap;
+                        char* text = dbgCmdText(&tcap);
                         char op[8];
-                        if (dbgStr(p, "condition", text, sizeof text) && text[0]) bp->cond = dbgStrDup(text);
-                        if (dbgStr(p, "log", text, sizeof text) && text[0]) bp->log = dbgStrDup(text);
+                        if (tcap > 2048) tcap = 2048;
+                        if (dbgStr(p, "condition", text, (size_t)tcap) && text[0]) bp->cond = dbgStrDup(text);
+                        if (dbgStr(p, "log", text, (size_t)tcap) && text[0]) bp->log = dbgStrDup(text);
                         bp->hitN = dbgInt(p, "hitCount", 0);
                         if (bp->hitN > 0) {
                             if (!dbgStr(p, "hitOp", op, sizeof op)) op[0] = 0;
@@ -2415,18 +2458,27 @@ static void dbgCommand(const char* json) {
         dbgSendLine(&b);
     }
     else if (strcmp(cmd, "set") == 0) {
-        static char ref[200], literal[4096];
+        int lcap;
+        char* literal = dbgCmdText(&lcap);
+        char* ref = g_dbgCmdTextP ? g_dbgCmdTextP + 4096 : g_dbgCmdTextSmall + 252;   /* (4 bytes at least: the big buffer has 200) */
         DbgTask task;
         DbgBuf out = {NULL, 0, 0};
         DbgThread* t = NULL;
-        if (!dbgStr(json, "ref", ref, sizeof ref) || !dbgStr(json, "value", literal, sizeof literal)) { dbgReplyError(id, "set needs ref and value"); goto done; }
+        if (!dbgStr(json, "ref", ref, g_dbgCmdTextP ? 200 : 4) || !dbgStr(json, "value", literal, (size_t)lcap)) { dbgReplyError(id, "set needs ref and value"); goto done; }
         if (threadId) t = dbgThreadById(threadId);
         else for (t = g_dbgThreads; t && t->state != DBG_PAUSED; t = t->next) {}
         if (!t || t->state != DBG_PAUSED) { dbgReplyError(id, "the thread is not paused"); goto done; }
         task.ref = ref; task.literal = literal; task.out = &out; task.ok = 0; task.done = 0; task.command = NULL;
         t->task = &task;
+#ifdef DBG_POLLED
+        /* (polled: the stopped thread is the one that runs this command - it does the work itself) */
+        dbgRunTask(t);
+        t->task = NULL;
+        task.done = 1;
+#else
         dbgBroadcast(&g_dbgCv);
         while (!task.done && g_dbgArmed) dbgWait(&g_dbgCv, &g_dbgM);
+#endif
         dbgReplyHead(&b, id, task.ok);
         dbgPut(&b, task.ok ? ",\"value\":" : ",\"error\":");
         if (out.p) dbgPut(&b, out.p); else dbgPut(&b, "\"\"");
@@ -2436,11 +2488,13 @@ static void dbgCommand(const char* json) {
     }
     else if (strcmp(cmd, "evaluate") == 0) {
         /* (additive) an expression in frame `frame` of a paused thread: its value (V, named by the expression) - nothing of the program changes */
-        static char expr[2048];
+        int ecap;
+        char* expr = dbgCmdText(&ecap);
         DbgThread* t = dbgThreadById(threadId);
         DbgEval* c;
         DbgEv e;
-        if (!dbgStr(json, "expression", expr, sizeof expr)) { dbgReplyError(id, "evaluate needs an expression"); goto done; }
+        if (ecap > 2048) ecap = 2048;
+        if (!dbgStr(json, "expression", expr, (size_t)ecap)) { dbgReplyError(id, "evaluate needs an expression"); goto done; }
         if (!t || t->state != DBG_PAUSED) { dbgReplyError(id, "the thread is not paused"); goto done; }
         c = (DbgEval*)malloc(sizeof(DbgEval));
         if (!c) { dbgReplyError(id, "out of memory"); goto done; }
@@ -2474,6 +2528,8 @@ static void dbgCommand(const char* json) {
 #if defined(ESP_PLATFORM) && defined(FIRE_DEBUG_TRANSPORT_UART)
         (void)code;
         esp_restart();   /* (a board has no process to end: it starts again - and runs without the debugger once the wait for it is over) */
+#elif defined(DBG_POLLED)
+        exit(code);   /* (a PC program ends: DOS gets control back, the COM port's interrupt is put back by its atexit) */
 #else
         _Exit(code);
 #endif
@@ -2495,10 +2551,19 @@ static void dbgCommand(const char* json) {
         g_dbgArmed = 0;
         dbgBroadcast(&g_dbgCv);
     }
+    else if (strcmp(cmd, "hello") == 0) {
+        /* (additive) the greeting again: a debugger that connects late (a serial line, the program was started before it) asks for it - it is marked "again", and
+         * the stop at the entry is said again if the main thread still stands there */
+        dbgReplyHead(&b, id, 1); dbgPut(&b, "}"); dbgSendLine(&b);
+        b.n = 0;
+        if (b.p) b.p[0] = 0;
+        if (g_dbgProg) { dbgHello(&b, g_dbgProg, 1); dbgSendLine(&b); }
+        if (g_dbgMain.state == DBG_PAUSED && g_dbgMain.reason && strcmp(g_dbgMain.reason, "entry") == 0) dbgSendStopped(&g_dbgMain);
+    }
     else dbgReplyError(id, "unknown command");
 done:
     dbgUnlock(&g_dbgM);
-#if defined(FIRE_THREADS) && !defined(FIRE_NO_GIL)
+#if defined(FIRE_THREADS) && !defined(FIRE_NO_GIL) && !defined(DBG_POLLED)
     if (reads) gilRelease();
 #endif
     free(b.p);
@@ -2525,7 +2590,7 @@ static void dbgInputPut(const char* p, size_t n, int eof) {
 int64_t fire_dbgStdinRead(uint8_t* out, int64_t count) {
     int64_t n;
     if (count <= 0) return 0;
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && !defined(DBG_POLLED)
     gilRelease();   /* (waiting for input: the other threads run) */
 #endif
     dbgLock(&g_dbgM);
@@ -2535,7 +2600,7 @@ int64_t fire_dbgStdinRead(uint8_t* out, int64_t count) {
     if (n > 0) memcpy(out, g_dbgIn.p + g_dbgIn.pos, (size_t)n);
     g_dbgIn.pos += (size_t)n;
     dbgUnlock(&g_dbgM);
-#ifdef FIRE_THREADS
+#if defined(FIRE_THREADS) && !defined(DBG_POLLED)
     gilAcquire();
 #endif
     return n;
@@ -2547,80 +2612,128 @@ void fire_dbgStdinUnget(int c) {
 }
 
 /* A frame that came: `FD:<json>*<crc>` (after the \x1E). A garbled one (no prefix, a wrong CRC) is dropped. */
-static void dbgFrame(char* line, size_t n) {
+static int dbgFrame(char* line, size_t n) {
     char* star;
     unsigned crc;
-    if (n < 9 || memcmp(line, "FD:", 3) != 0) return;
+    if (n < 9 || memcmp(line, "FD:", 3) != 0) return 0;
     line[n] = 0;
     star = strrchr(line, '*');
-    if (!star || strlen(star + 1) != 4) return;
+    if (!star || strlen(star + 1) != 4) return 0;
     crc = (unsigned)strtoul(star + 1, NULL, 16);
     *star = 0;
-    if (crc != dbgCrc16(line + 3, (size_t)(star - line - 3))) return;
+    if (crc != dbgCrc16(line + 3, (size_t)(star - line - 3))) return 0;
     dbgLock(&g_dbgM);
-    if (g_dbgGaveUp) { dbgUnlock(&g_dbgM); return; }   /* (too late: the program runs without a debugger) */
+    if (g_dbgGaveUp) { dbgUnlock(&g_dbgM); return 0; }   /* (too late: the program runs without a debugger) */
     if (!g_dbgClaimed) { g_dbgClaimed = 1; dbgBroadcast(&g_dbgCv); }
     dbgUnlock(&g_dbgM);
     dbgCommand(line + 3);
+    return 1;
+}
+
+/* The bytes that came from the debugger (the thread of the agent below, or the polling of a PC without threads: dbgPollOnce): framed, a line that begins
+ * with \x1E is a frame and every other byte is the program's input, passed on at once; not framed (tcp): one command per line. The pieces of a line (a frame
+ * in several chunks) are kept between the calls. */
+static DbgBuf g_dbgFeedLine;
+static int g_dbgFeedFrame, g_dbgFeedStart = 1;
+/* A frame whose \x1E was lost on a serial line (a byte that fell into the opening of the port, noise) starts with `FD:` at the beginning of a line: it is read
+ * as a frame as well (a line of the program's input that starts with `FD:` and is no frame with a right CRC goes to the program all the same). */
+static int g_dbgFeedHold, g_dbgFeedBare;
+static void dbgFeed(const char* chunk, int n) {
+    int framed = g_dbgTransport != DBG_T_TCP;
+    DbgBuf* line = &g_dbgFeedLine;
+    int i, start = 0;
+    if (!framed) {
+        for (i = 0; i < n; i++)
+            if (chunk[i] == '\n') {
+                dbgPutN(line, chunk + start, (size_t)(i - start));
+                if (line->n > 0 && line->p) dbgCommand(line->p);
+                line->n = 0;
+                if (line->p) line->p[0] = 0;
+                start = i + 1;
+            }
+        if (start < n) dbgPutN(line, chunk + start, (size_t)(n - start));
+        return;
+    }
+    {
+        int plain = -1;   /* the start of the run of input bytes in this chunk */
+        for (i = 0; i < n; i++) {
+            char c = chunk[i];
+            if (g_dbgFeedFrame) {
+                if (c == '\n') {
+                    g_dbgFeedFrame = 0;
+                    g_dbgFeedStart = 1;
+                    if (line->p && line->n < 8192) {
+                        if (!dbgFrame(line->p, line->n) && g_dbgFeedBare) {
+                            dbgPutN(line, "\n", 1);
+                            dbgLock(&g_dbgM); dbgInputPut(line->p, line->n, 0); dbgUnlock(&g_dbgM);
+                        }
+                    }
+                    g_dbgFeedBare = 0;
+                    line->n = 0;
+                }
+                else if (c != '\r') dbgPutN(line, &c, 1);
+                continue;
+            }
+            if (c == 0x1E) {   /* (anywhere: a stray byte before the frame - line noise, a boot message - must not turn it into input) */
+                if (plain >= 0) { dbgLock(&g_dbgM); dbgInputPut(chunk + plain, (size_t)(i - plain), 0); dbgUnlock(&g_dbgM); plain = -1; }
+                g_dbgFeedFrame = 1;
+                line->n = 0;
+                continue;
+            }
+            if (g_dbgFeedStart && (g_dbgFeedHold > 0 || c == 'F')) {
+                static const char prefix[] = "FD:";
+                if (c == prefix[g_dbgFeedHold]) {
+                    if (plain >= 0) { dbgLock(&g_dbgM); dbgInputPut(chunk + plain, (size_t)(i - plain), 0); dbgUnlock(&g_dbgM); plain = -1; }
+                    if (++g_dbgFeedHold == 3) {
+                        g_dbgFeedHold = 0;
+                        g_dbgFeedFrame = 1;
+                        g_dbgFeedBare = 1;
+                        line->n = 0;
+                        dbgPutN(line, prefix, 3);
+                    }
+                    continue;
+                }
+                if (g_dbgFeedHold > 0) { dbgLock(&g_dbgM); dbgInputPut(prefix, (size_t)g_dbgFeedHold, 0); dbgUnlock(&g_dbgM); g_dbgFeedHold = 0; g_dbgFeedStart = 0; }
+            }
+            if (plain < 0) plain = i;
+            g_dbgFeedStart = c == '\n';
+        }
+        if (plain >= 0) { dbgLock(&g_dbgM); dbgInputPut(chunk + plain, (size_t)(n - plain), 0); dbgUnlock(&g_dbgM); }
+    }
 }
 
 /* The thread of the agent: reads the commands (and, framed, the program's standard input). The end of the connection detaches: the program runs on
  * without a debugger. */
 static void dbgAgentMain(void) {
     char chunk[512];
-    DbgBuf line = {NULL, 0, 0};
     int framed = g_dbgTransport != DBG_T_TCP;
-    int inFrame = 0, lineStart = 1;
     for (;;) {
         int n = dbgTransportRecv(chunk, sizeof chunk);
-        int i, start = 0;
         if (n <= 0) break;
-        if (!framed) {
-            for (i = 0; i < n; i++)
-                if (chunk[i] == '\n') {
-                    dbgPutN(&line, chunk + start, (size_t)(i - start));
-                    if (line.n > 0 && line.p) dbgCommand(line.p);
-                    line.n = 0;
-                    if (line.p) line.p[0] = 0;
-                    start = i + 1;
-                }
-            if (start < n) dbgPutN(&line, chunk + start, (size_t)(n - start));
-            continue;
-        }
-        /* framed: a line that begins with \x1E is a frame; every other byte is the program's input, passed on at once */
-        {
-            int plain = -1;   /* the start of the run of input bytes in this chunk */
-            for (i = 0; i < n; i++) {
-                char c = chunk[i];
-                if (inFrame) {
-                    if (c == '\n') {
-                        inFrame = 0;
-                        lineStart = 1;
-                        if (line.p && line.n < 8192) dbgFrame(line.p, line.n);
-                        line.n = 0;
-                    }
-                    else if (c != '\r') dbgPutN(&line, &c, 1);
-                    continue;
-                }
-                if (lineStart && c == 0x1E) {
-                    if (plain >= 0) { dbgLock(&g_dbgM); dbgInputPut(chunk + plain, (size_t)(i - plain), 0); dbgUnlock(&g_dbgM); plain = -1; }
-                    inFrame = 1;
-                    line.n = 0;
-                    continue;
-                }
-                if (plain < 0) plain = i;
-                lineStart = c == '\n';
-            }
-            if (plain >= 0) { dbgLock(&g_dbgM); dbgInputPut(chunk + plain, (size_t)(n - plain), 0); dbgUnlock(&g_dbgM); }
-        }
+        dbgFeed(chunk, n);
     }
-    free(line.p);
+    free(g_dbgFeedLine.p);
+    g_dbgFeedLine.p = NULL; g_dbgFeedLine.n = g_dbgFeedLine.cap = 0;
     dbgLock(&g_dbgM);
     g_dbgArmed = 0;
     if (framed) dbgInputPut(NULL, 0, 1);   /* (the end of the input) */
     dbgBroadcast(&g_dbgCv);
     dbgUnlock(&g_dbgM);
 }
+
+#ifdef DBG_POLLED
+/* A PC without threads: what the interrupt of the COM port collected is fed to the commands (the program, at a line or while it waits, is the agent). Not
+ * re-entrant: a command that waits (it does not) would read the line from inside itself. */
+static int g_dbgPolling = 0;
+static void dbgPollOnce(void) {
+    char chunk[128];
+    int n;
+    if (g_dbgPolling) return;
+    g_dbgPolling = 1;
+    while ((n = dbgComRead(chunk, sizeof chunk)) > 0) dbgFeed(chunk, n);
+    g_dbgPolling = 0;
+}
+#endif
 
 /* Registers the calling thread (the lock held). */
 static void dbgRegister(DbgThread* t, const char* name) {
@@ -2672,7 +2785,7 @@ static bool dbgTcpOpen(const char* p) {
 }
 #endif
 
-#if !defined(FIRE_DEBUG_TRANSPORT_UART) && !defined(FIRE_DEBUG_TRANSPORT_STDIO)
+#if defined(FIRE_DEBUG_TRANSPORT_COM) || (!defined(FIRE_DEBUG_TRANSPORT_UART) && !defined(FIRE_DEBUG_TRANSPORT_STDIO))
 /* The value of `;key=` in the FIRE_DEBUG text (up to the next `;`), into `out`. */
 static bool dbgOption(const char* spec, const char* key, char* out, size_t cap) {
     size_t klen = strlen(key);
@@ -2691,14 +2804,54 @@ static bool dbgOption(const char* spec, const char* key, char* out, size_t cap) 
 }
 #endif
 
+/* The greeting (`hello`): the first message of the program; again as the answer to the command `hello` ("again": a debugger that connects late - the program was
+ * started before it, as on a serial line - asks for it; one that has the greeting already ignores it). */
+static char g_dbgToken[128] = "";
+static void dbgHello(DbgBuf* b, const DbgProgram* program, int again) {
+    int i;
+    dbgPut(b, "{\"event\":\"hello\",\"protocol\":1,\"token\":"); dbgPutS(b, g_dbgToken);
+#ifdef FIRE_VM
+    dbgPut(b, ",\"engine\":\"vm\",\"pid\":"); dbgPutI(b, dbgPid());   /* (the VM in C, native/vm/vm_debug.c) */
+#else
+    dbgPut(b, ",\"engine\":\"native\",\"pid\":"); dbgPutI(b, dbgPid());
+#endif
+    dbgPut(b, ",\"target\":"); dbgPutS(b, program->target);
+    dbgPut(b, ",\"mode\":\"debug\",\"transport\":"); dbgPutS(b, g_dbgTransport == DBG_T_TCP ? "tcp" : g_dbgTransport == DBG_T_UART ? "uart" : "stdio");
+    dbgPut(b, ",\"firstUserSource\":"); dbgPutI(b, program->firstUser);
+    dbgPut(b, ",\"mainThread\":"); dbgPutI(b, g_dbgMain.id);
+    dbgPut(b, ",\"sources\":[");
+    for (i = 0; i < program->nsources; i++) {
+        if (i) dbgPut(b, ",");
+        dbgPut(b, "{\"index\":"); dbgPutI(b, i);
+        dbgPut(b, ",\"file\":"); if (program->sources[i].file) dbgPutS(b, program->sources[i].file); else dbgPut(b, "null");
+        dbgPut(b, ",\"hash\":"); if (program->sources[i].hash) dbgPutS(b, program->sources[i].hash); else dbgPut(b, "null");
+        dbgPut(b, "}");
+    }
+    dbgPut(b, "]");
+    if (again) dbgPut(b, ",\"again\":true");
+    dbgPut(b, "}");
+}
+
 /* Starts the agent: opens the transport (FIRE_DEBUG on the desktop, the one the build chose on a board), says hello and waits at the entry of the main
  * thread (a framed transport: at most FIRE_DEBUG_WAIT_MS for the first command). */
 void fire_dbgStart(const DbgProgram* program) {
-    char token[128] = "";
-    int i;
     DbgBuf b = {NULL, 0, 0};
     g_dbgProg = program;
-#if defined(FIRE_DEBUG_TRANSPORT_UART)
+#if defined(FIRE_DEBUG_TRANSPORT_COM)
+    {
+        /* a PC: the COM port of the build, or of the variable FIRE_DEBUG=COM2[:9600][;wait=MS] of the DOS environment */
+        const char* spec = getenv("FIRE_DEBUG");
+        char wait[16];
+        g_dbgWaitMs = DBG_COM_WAIT_MS;
+        if (spec && dbgOption(spec, "wait", wait, sizeof wait)) g_dbgWaitMs = atol(wait);
+        if (!dbgComOpen(spec)) { fprintf(stderr, "fire debug: no such COM port - running without a debugger\n"); return; }
+        g_dbgTransport = DBG_T_UART;
+        if (g_dbgWaitMs > 0) fprintf(stderr, "fire debug: waiting for the debugger on COM%d (%lu baud), %ld s\n", g_dbgCom.n + 1, g_dbgCom.baud, g_dbgWaitMs / 1000);
+#ifdef FIRE_DEBUG_CONSOLE_CAPTURE
+        g_dbgConsole = 1;   /* (what the program writes to its console goes over the line from now on) */
+#endif
+    }
+#elif defined(FIRE_DEBUG_TRANSPORT_UART)
     if (!dbgUartOpen()) { fprintf(stderr, "fire debug: cannot open the console UART - running without a debugger\n"); return; }
     g_dbgTransport = DBG_T_UART;
 #elif defined(FIRE_DEBUG_TRANSPORT_STDIO)
@@ -2717,10 +2870,10 @@ void fire_dbgStart(const DbgProgram* program) {
         else if (strncmp(spec, "stdio", 5) == 0 && (spec[5] == 0 || spec[5] == ';')) {
             char wait[16];
             g_dbgTransport = DBG_T_STDIO;
-            if (dbgOption(spec, "wait", wait, sizeof wait)) g_dbgWaitMs = atoi(wait);
+            if (dbgOption(spec, "wait", wait, sizeof wait)) g_dbgWaitMs = atol(wait);
         }
         else { fprintf(stderr, "fire debug: FIRE_DEBUG must be tcp:HOST:PORT;token=T or stdio[;token=T][;wait=MS]\n"); return; }
-        dbgOption(spec, "token", token, sizeof token);
+        dbgOption(spec, "token", g_dbgToken, sizeof g_dbgToken);
     }
 #endif
     dbgMutexInit(&g_dbgM);
@@ -2735,25 +2888,7 @@ void fire_dbgStart(const DbgProgram* program) {
     if (g_dbgTransport != DBG_T_TCP) g_dbgStdin = 1;   /* (the agent owns the input: IO reads what it passes on) */
     dbgRegister(&g_dbgMain, "Main");
     g_dbgMain.atEntry = 1;
-    dbgPut(&b, "{\"event\":\"hello\",\"protocol\":1,\"token\":"); dbgPutS(&b, token);
-#ifdef FIRE_VM
-    dbgPut(&b, ",\"engine\":\"vm\",\"pid\":"); dbgPutI(&b, dbgPid());   /* (the VM in C, native/vm/vm_debug.c) */
-#else
-    dbgPut(&b, ",\"engine\":\"native\",\"pid\":"); dbgPutI(&b, dbgPid());
-#endif
-    dbgPut(&b, ",\"target\":"); dbgPutS(&b, program->target);
-    dbgPut(&b, ",\"mode\":\"debug\",\"transport\":"); dbgPutS(&b, g_dbgTransport == DBG_T_TCP ? "tcp" : g_dbgTransport == DBG_T_UART ? "uart" : "stdio");
-    dbgPut(&b, ",\"firstUserSource\":"); dbgPutI(&b, program->firstUser);
-    dbgPut(&b, ",\"mainThread\":"); dbgPutI(&b, g_dbgMain.id);
-    dbgPut(&b, ",\"sources\":[");
-    for (i = 0; i < program->nsources; i++) {
-        if (i) dbgPut(&b, ",");
-        dbgPut(&b, "{\"index\":"); dbgPutI(&b, i);
-        dbgPut(&b, ",\"file\":"); if (program->sources[i].file) dbgPutS(&b, program->sources[i].file); else dbgPut(&b, "null");
-        dbgPut(&b, ",\"hash\":"); if (program->sources[i].hash) dbgPutS(&b, program->sources[i].hash); else dbgPut(&b, "null");
-        dbgPut(&b, "}");
-    }
-    dbgPut(&b, "]}");
+    dbgHello(&b, program, 0);
     dbgSendLine(&b);
     free(b.p);
     g_dbgWaitUntil = fire_plat_nowMs() + g_dbgWaitMs;
@@ -2761,6 +2896,21 @@ void fire_dbgStart(const DbgProgram* program) {
     if (!dbgSpawn(dbgAgentMain)) { g_dbgArmed = 0; g_dbgStdin = 0; fprintf(stderr, "fire debug: cannot start the agent thread\n"); return; }
     dbgPark(&g_dbgMain, "entry", 0);
 }
+
+#ifdef FIRE_DEBUG_CONSOLE_CAPTURE
+/* The program's console output over the serial line (dos16, dos32; print and IO.Stdio go through fire_conWrite): plain bytes between the frames, which the
+ * debugger's demultiplexer shows in the Output panel. A frame is written at once (no thread: nothing interleaves). */
+volatile int g_dbgConsole = 0;
+void fire_dbgConsole(const void* p, int64_t n) {
+    const char* c = (const char*)p;
+    while (n > 0) {
+        size_t step = n > 2048 ? 2048 : (size_t)n;
+        dbgComWrite(c, step);
+        c += step;
+        n -= (int64_t)step;
+    }
+}
+#endif
 
 /* The program ends (`exitNow`, the end of main): the debugger hears it. */
 void fire_dbgExited(int code) {

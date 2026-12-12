@@ -1114,5 +1114,27 @@
       "models": "Modelle & Dokumente",
       "documents": "Nur unter \"Öffnen mit\""
     }
+  },
+  "remote": {
+    "line": "Schnittstelle für das Debuggen auf dem Zielgerät (serielle Schnittstelle)",
+    "baud": "Baudrate dieser Schnittstelle",
+    "refresh": "Aktualisieren",
+    "refresh.tip": "Geräteliste neu einlesen (angesteckte oder entfernte Schnittstellen werden nicht von selbst erkannt)",
+    "start": "Remote",
+    "start.tip": "Debug starten auf dem Zielgerät: bauen, bei einem Board flashen, über die Schnittstelle verbinden und wie auf diesem Rechner debuggen",
+    "add": "Verbindung hinzufügen...",
+    "none": "(keine Schnittstelle gefunden)",
+    "unavailable": "{port} (nicht verfügbar)",
+    "addSoon": "Weitere Verbindungsarten (z. B. Socket) gibt es noch nicht.",
+    "chosen": "Schnittstelle: {port}, {baud} Baud",
+    "refreshed": "Geräteliste aktualisiert: {count} Schnittstelle(n) verfügbar",
+    "notRemote": "Das gewählte Ziel wird nicht über eine Schnittstelle debuggt (Remote gilt für esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "noLine": "Keine Schnittstelle gewählt.",
+    "lineGone": "Die Schnittstelle {port} ist nicht verfügbar (Gerät entfernt?). Wähle eine andere oder aktualisiere die Liste.",
+    "unsupported": "Das Ziel {target} kann noch nicht über eine Schnittstelle debuggt werden (siehe docs/targets/dos.md).",
+    "starting": "Remote-Debug von {file} für {target} über {port}",
+    "flashing": "Flashen über {port} ...",
+    "connecting": "Verbinde mit dem Programm auf {port} ({baud} Baud) ...",
+    "waiting": "Warte auf das Programm am Ziel über {port} ({baud} Baud). Kopiere {file} auf den Rechner und starte es dort."
   }
 }

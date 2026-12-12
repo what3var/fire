@@ -86,6 +86,9 @@ class Device : IDevice {
     public bool Connect() { return true }
     public undefined Disconnect() { }
 
+    /// <summary>The baud rate of the next Connect (a serial port); false: the device has none.</summary>
+    public bool SetBaudRate(defined int baud) { return false }
+
     /// <summary>Connects only if not yet connected; throws DeviceConnectionException if that does not work. Returns the device.</summary>
     public Device EnsureConnected() {
         if (!this.Connected()) {
@@ -454,6 +457,10 @@ class SerialPort : Device {
     public override defined int TestAvailability() { return __DEVTestAvailability(this.handle) }
     public override bool Connect() { return __DEVConnect(this.handle) }
     public override undefined Disconnect() { __DEVDisconnect(this.handle) }
+
+    /// <summary>The baud rate of the next Connect (115200 as a rule; 8N1). false: the device has none to set (the loopback, a device of the editor's
+    /// device manager) or the rate is not usable. Only the serial ports of Linux, macOS and Windows take it; a board's port keeps 115200.</summary>
+    public override bool SetBaudRate(defined int baud) { return __DEVSetBaud(this.handle, baud) }
 
     /// <summary>A text goes out as a line (with a line ending, in the device's encoding); a command object is executed with the device as its context.</summary>
     public override bool DoCommand(any command) {

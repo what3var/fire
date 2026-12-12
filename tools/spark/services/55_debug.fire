@@ -359,6 +359,8 @@ namespace Spark.Services {
         private string token = ""
         private int listenUntil = 0
         private bool helloSeen = false
+        private bool entrySeen = false
+        private int askedAt = 0
         private string inbox = ""
         private byte chunk[]
         private List<DebugPending> pending
@@ -414,6 +416,8 @@ namespace Spark.Services {
             this.CloseConnection()
             this.state = "idle"
             this.helloSeen = false
+            this.entrySeen = false
+            this.askedAt = 0
             this.inbox = ""
             this.framed = false
             this.SourceFiles.Clear()
@@ -432,6 +436,18 @@ namespace Spark.Services {
             if (!line.StartsWith(DebugFraming.RS())) { return false }
             var json = DebugFraming.Unframe(line)
             if (json != undefined) { this.Message(json) }
+            return true
+        }
+
+        /// A program that is already running on a board (a DOS program, an ESP that was not restarted) said its hello before the line was open: the
+        /// command `hello` makes the agent say it again (at most once per `everyMs`, only while listening; false: nothing was sent). The hello of the
+        /// answer carries `"again":true` and is the first for this client. Over a line the board's hello may also be lost in noise: asking is cheap.
+        public bool AskHello(int everyMs = 1000) {
+            if (!this.framed || this.state != "listening" || this.framedWrite == undefined) { return false }
+            var now = Clock.Ticks()
+            if (this.askedAt != 0 && now - this.askedAt < everyMs) { return false }
+            this.askedAt = now
+            this.framedWrite(DebugFraming.Frame(this.Command("hello", "")))
             return true
         }
 
@@ -588,6 +604,8 @@ namespace Spark.Services {
                 this.Answer(J.Int(m, "re"), m)
                 return
             }
+            // (the answer to AskHello that came after the first hello: not a restart of the board)
+            if (J.Str(m, "event") == "hello" && J.Bool(m, "again")) { return }
             this.Event(m)
         }
 
@@ -661,6 +679,11 @@ namespace Spark.Services {
         private undefined Event(any m) {
             var name = J.Str(m, "event", "")
             if (name == "stopped") {
+                // (the agent says the stop at its entry again with the hello of AskHello: only the first counts)
+                if (J.Str(m, "reason", "") == "entry" && J.Int(m, "thread") == this.MainThread) {
+                    if (this.entrySeen) { return }
+                    this.entrySeen = true
+                }
                 var t = this.ThreadOf(J.Int(m, "thread"), true)
                 t.State = "paused"
                 t.Reason = J.Str(m, "reason", "pause")
@@ -1045,6 +1068,9 @@ namespace Spark.Services {
         public Dictionary<string, string> Variables
         /// The main thread is let run as soon as it stands at its entry (the breakpoints apply from the first line).
         public bool RunAtEntry = true
+        /// A program on another machine (a board, a PC) over a serial line: set, Start builds the program for that target, a board is flashed, then
+        /// DebugUart connects (the line carries the frames and the program's console, docs/spec/NATIVE_DEBUG_PROTOCOL.md). undefined: this machine.
+        public RemoteSession Remote = undefined
 
         public DebugClient Client
         /// A thread stopped (the stop at the entry only when RunAtEntry is false) - Client.OnStopped is the run's own.
@@ -1070,6 +1096,10 @@ namespace Spark.Services {
         private List<Diagnostic> diagnostics
         private bool entered = false
         private Job lastProgram = undefined
+        private DebugUart uart = undefined
+        private Job flash = undefined
+        private int closeAt = 0
+        private string idfProject = undefined
 
         construct() {
             this.BuildArguments = new List<string>()
@@ -1095,7 +1125,11 @@ namespace Spark.Services {
         public int ExitCode { get { return this.exitCode } }
         public bool Stopped { get { return this.stopped } }
         public List<Diagnostic> Diagnostics { get { return this.diagnostics } }
-        public bool IsBusy { get { return this.state == "building" || this.state == "starting" || this.state == "debugging" } }
+        public bool IsBusy { get { return this.state == "building" || this.state == "flashing" || this.state == "starting" || this.state == "debugging" } }
+        /// The line of a remote run (undefined: none yet).
+        public DebugUart Uart { get { return this.uart } }
+        /// The ESP-IDF project of the last remote run of a board.
+        public string IdfProject { get { return this.idfProject } }
         /// The process of the program (the VM that runs it; undefined: none) - for ProcessStats.
         public int ProcessId {
             get {
@@ -1153,6 +1187,7 @@ namespace Spark.Services {
                 b.Add("-p")
                 b.Add(this.Project)
             }
+            if (this.Remote != undefined) { return this.StartRemote(b, dir, stem) }
             b.Add("-m")
             b.Add("DEBUG")
             var command = "bytecode"
@@ -1174,6 +1209,156 @@ namespace Spark.Services {
             return true
         }
 
+        /// The arguments of the build of a remote run (the tests look at them): `<target> [-p P] -t <T> -m DEBUG --debug-info -o <output>`.
+        public List<string> RemoteBuildCommand(string target, string output) {
+            var b = new List<string>()
+            b.Add(IO.Path.GetFullPath(target))
+            if (this.Project != undefined) {
+                b.Add("-p")
+                b.Add(this.Project)
+            }
+            b.Add("-t")
+            b.Add(this.Remote.Target)
+            b.Add("-m")
+            b.Add("DEBUG")
+            b.Add("--debug-info")
+            b.Add("-o")
+            b.Add(output)
+            foreach (x in this.BuildArguments) { b.Add(x) }
+            return b
+        }
+
+        private bool StartRemote(List<string> unused, string dir, string stem) {
+            var r = this.Remote
+            if (!RemoteConnections.IsRemoteTarget(r.Target)) {
+                this.Fail("'" + r.Target + "' cannot be debugged over a line.")
+                return true
+            }
+            var output = ""
+            if (RemoteConnections.NeedsFlash(r.Target)) {
+                // (a board: the ESP-IDF project, forge writes the component into it - the project of an esp8266 around it too)
+                this.idfProject = r.IdfProject != undefined ? r.IdfProject : IO.Path.Combine(dir, stem + "-idf")
+                if (!IO.Directory.Exists(this.idfProject)) { IO.Directory.CreateDirectory(this.idfProject) }
+                if (r.Target.ToLower() == "esp32") {
+                    var cmake = IO.Path.Combine(this.idfProject, "CMakeLists.txt")
+                    if (!IO.File.Exists(cmake)) {
+                        IO.File.WriteAllText(cmake, "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(" + IO.Path.GetFileNameWithoutExtension(this.target).Replace("-", "_") + ")\n")
+                    }
+                    output = IO.Path.Combine(this.idfProject, "main")
+                } else { output = this.idfProject }
+            } else {
+                this.idfProject = undefined
+                output = IO.Path.Combine(dir, stem + ".exe")
+                this.outputFile = output
+            }
+            this.build.ForgePath = this.ForgePath
+            this.SetState("building")
+            this.build.Start("build", this.RemoteBuildCommand(this.target, output))
+            return true
+        }
+
+        /// The flash of a board: the program and its arguments (the tests look at them).
+        public List<string> FlashCommand() {
+            var a = new List<string>()
+            a.Add(this.Remote.IdfPy == undefined ? "idf.py" : this.Remote.IdfPy)
+            a.Add("-p")
+            a.Add(this.Remote.Port)
+            a.Add("flash")
+            return a
+        }
+
+        /// Only the connection, for a program that is on the target already (flashed, copied and started by hand; the tests): no build, no flash.
+        /// The line is opened and the program asked for its hello. false when it is busy or has no Remote.
+        public bool AttachRemote() {
+            if (this.IsBusy || this.Remote == undefined) { return false }
+            this.failure = ""
+            this.exitCode = undefined
+            this.stopped = false
+            this.entered = false
+            this.killAt = 0
+            this.closeAt = 0
+            this.diagnostics.Clear()
+            this.ConnectRemote()
+            return true
+        }
+
+        private undefined RemoteBuilt() {
+            if (RemoteConnections.NeedsFlash(this.Remote.Target)) {
+                var cmd = this.FlashCommand()
+                var args = new List<string>()
+                for (var i = 1; i < cmd.Count; i = i + 1) { args.Add(cmd[i]) }
+                this.flash = new Job(cmd[0], args)
+                this.flash.WorkingDirectory = this.idfProject
+                this.flash.MergeError = true
+                this.flash.OnOutput = func (string line) on this => { if (this.OnOutput != undefined) { this.OnOutput(line) } }
+                if (!this.flash.Start()) {
+                    this.flash = undefined
+                    this.Fail("idf.py did not start (is ESP-IDF exported - IDF_PATH, PATH?)")
+                    return
+                }
+                this.SetState("flashing")
+                return
+            }
+            this.ConnectRemote()
+        }
+
+        private undefined ConnectRemote() {
+            var r = this.Remote
+            var link = r.Link
+            if (link == undefined) { link = new SerialLink(r.Port, r.Baud) }
+            // (a board that was flashed says hello within its 3 s; a PC program is started by hand: it gets time)
+            this.Client.ConnectTimeout = r.ConnectTimeout > 0 ? r.ConnectTimeout : (RemoteConnections.NeedsFlash(r.Target) ? 20000 : 120000)
+            this.uart = new DebugUart(this.Client)
+            this.uart.OnOutput = func (string line) on this => { if (this.OnOutput != undefined) { this.OnOutput(line) } }
+            if (!this.uart.Begin(link)) {
+                this.Fail("The serial line " + r.Port + " did not open.")
+                return
+            }
+            this.usedTransport = "uart"
+            this.SetState("starting")
+        }
+
+        private undefined EndRemote(defined int code) {
+            if (this.uart != undefined) { this.uart.Close() }
+            if (this.state == "starting" && !this.entered) {
+                this.Fail(this.stopped ? "stopped" : (this.uart != undefined && this.uart.Failure != "" ? this.uart.Failure : "The program on the target did not connect to the debugger."))
+                return
+            }
+            this.exitCode = code
+            this.SetState("ended")
+            if (this.OnExit != undefined) { this.OnExit(code) }
+        }
+
+        private bool PumpRemote() {
+            var busy = false
+            if (this.flash != undefined) {
+                if (this.flash.Pump()) { busy = true }
+                if (this.flash.Finished) {
+                    var code = this.flash.ExitCode
+                    this.flash = undefined
+                    busy = true
+                    if (this.stopped) { this.Fail("stopped") }
+                    else if (code != 0) { this.Fail("The flash failed (idf.py exit code " + code + ").") }
+                    else { this.ConnectRemote() }
+                }
+                return busy
+            }
+            if (this.uart == undefined) { return busy }
+            if (this.state != "starting" && this.state != "debugging") { return busy }
+            if (this.uart.Pump()) { busy = true }
+            if (this.state == "starting" && this.uart.State == "failed") {
+                this.EndRemote(-1)
+                return true
+            }
+            if (this.uart.State == "ended" || this.Client.State == "ended" || (this.closeAt > 0 && Clock.Ticks() >= this.closeAt)) {
+                this.closeAt = 0
+                var code = this.Client.ExitCode == undefined ? (this.stopped ? 1 : 0) : this.Client.ExitCode
+                this.EndRemote(code)
+                busy = true
+            }
+            return busy
+        }
+
         private undefined BuildEvent(ForgeEvent e) {
             if (e.Type == "diagnostic") {
                 var d = e.Diagnostic
@@ -1192,6 +1377,10 @@ namespace Spark.Services {
                 var why = r.Error
                 if (why == undefined || why == "") { why = "the build failed (exit code " + r.ExitCode + ")." }
                 this.Fail(why)
+                return
+            }
+            if (this.Remote != undefined) {
+                this.RemoteBuilt()
                 return
             }
             var file = r.Output("program")
@@ -1301,6 +1490,7 @@ namespace Spark.Services {
 
         /// A line for the program's standard input. false when no program runs.
         public bool WriteLine(string line) {
+            if (this.Remote != undefined) { return this.uart != undefined && this.uart.WriteLine(line) }
             if (this.program == undefined) { return false }
             if (this.Transport == "stdio") {
                 // (framed: a line that starts with \x1E would be a frame - it goes without it)
@@ -1316,6 +1506,16 @@ namespace Spark.Services {
 
         /// Stops: cancels the build, or ends the program (terminate, killed after a second).
         public undefined Stop() {
+            if (this.Remote != undefined) {
+                this.stopped = true
+                if (this.state == "building") { this.build.Cancel() }
+                if (this.flash != undefined) { this.flash.Kill() }
+                if (this.uart != undefined && this.Client.IsConnected) {
+                    this.Client.Terminate(1)
+                    if (this.closeAt == 0) { this.closeAt = Clock.Ticks() + 1500 }
+                } else if (this.uart != undefined && this.IsBusy) { this.EndRemote(1) }
+                return
+            }
             if (this.state == "building") {
                 this.stopped = true
                 this.build.Cancel()
@@ -1335,6 +1535,10 @@ namespace Spark.Services {
         public bool Pump() {
             var busy = this.build.Pump()
             if (this.Client.Pump()) { busy = true }
+            if (this.Remote != undefined) {
+                if (this.PumpRemote()) { busy = true }
+                return busy
+            }
             if (this.attached && this.Client.State == "ended") {
                 this.EndAttached()
                 return true

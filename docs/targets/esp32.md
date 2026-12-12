@@ -21,8 +21,11 @@ for (var i = 0; i < 5; i++) {
 }
 ```
 
-In spark: choose the target **esp32** in the *Build* tool strip, then `F5`. spark writes an ESP-IDF project, runs `idf.py build flash` and shows the
-board's console in the **Output** panel (the line below it is the board's input). In *Debug* mode breakpoints and stepping work over the serial line.
+In spark: choose the target **esp32** in the *Build* tool strip, then the **Interface** (serial port) and its baud rate that appear next to it, then **Remote**. spark builds a debug
+build into an ESP-IDF project (`main` component plus a `CMakeLists.txt`), runs `idf.py -p <port> flash` (ESP-IDF exported), connects over the serial line and debugs as on this
+machine: breakpoints, stepping, variables, the board's console in the **Output** panel and the input field as the board's standard input ([spark](../tools/spark.md#debugging-on-a-remote-target),
+[protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)). *Not tried on a board*: the debug build, the UART frames and the late `hello` are tested with the VM as a fake board and the C of the agent compiles
+for the ESP8266 SDK; the ESP32 build of the agent and the flash were not run here.
 
 From the command line:
 
