@@ -1,0 +1,24 @@
+namespace Circuits {
+    /// <summary>A phase comparator (Falstad's, like the type II of a 4046): a rising edge at I1 drives O high, one at I2 low; when both have come, O is
+    /// open (it holds a loop filter where it is).</summary>
+    class PhaseComparator : Circuit {
+        Circuits.Chip core
+        construct(defined float supply : any = 5) : base("phasecomp") {
+            var i1 = this.AddPort("i1")
+            var i2 = this.AddPort("i2")
+            var o = this.AddPort("o")
+            var layout = Circuits.Chip.Layout("PhaseComparator", 0, 0) + ";X:0:EN:3:1"
+            var chip = this.Add(new Circuits.Chip("PhaseComparator", layout, 0, 0, supply))!Circuits.Chip
+            var sw = this.Add(new Circuits.AnalogSwitch(Circuits.Units.Volts(supply) / 2, false, 0.1, 10000000000.0))!Circuits.AnalogSwitch
+            i1.Connect(chip.ports[0])
+            i2.Connect(chip.ports[1])
+            chip.ports[2].Connect(sw.A)
+            sw.B.Connect(o)
+            chip.ports[3].Connect(sw.Control)
+            this.core = chip
+        }
+        public Port I1 { get { return this.ports[0] } }
+        public Port I2 { get { return this.ports[1] } }
+        public Port Out { get { return this.ports[2] } }
+    }
+}

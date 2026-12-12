@@ -1,0 +1,59 @@
+namespace Circuits {
+    /// <summary>The switching logic of a RelayCoil (it steps in fire): follows the coil current (smoothed over about 1 ms) like Falstad's relay coil -
+    /// pulls in above `onCurrent` (after the delay of an on-delay coil), drops out below `offCurrent` (after the delay of an off-delay coil); a latching
+    /// coil toggles, a set coil switches on, a reset coil off.</summary>
+    class RelayCoilState : Part {
+        Circuits.RelayCoil coil
+        defined float avg = 0.0
+        defined int state = 0
+        defined float since = 0.0
+
+        construct(Circuits.RelayCoil coil) : base("coilstate") { this.coil = coil }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.commitsInFire = true
+            return false
+        }
+        public override undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
+        public override undefined Reset() {
+            this.avg = 0.0
+            this.state = 0
+            this.coil.position = 0
+        }
+        public override undefined Commit(Circuits.Solver solver) {
+            var k = this.coil
+            var a = Math.Exp(-solver.dt * 1000.0)
+            this.avg = a * this.avg + (1.0 - a) * Math.Abs(k.inductor.CurrentRaw())!float
+            var t = solver.Time()
+            var onDelay = 0.0
+            var offDelay = 0.0
+            if (k.mode == 1) { onDelay = k.delay }
+            if (k.mode == 2) { offDelay = k.delay }
+            if (this.state == 0) {
+                if (this.avg > k.onCurrent) {
+                    this.state = 1
+                    this.since = t
+                }
+            } else if (this.state == 1) {
+                if (this.avg < k.offCurrent) { this.state = 0 }
+                else if (t - this.since >= onDelay) {
+                    this.state = 2
+                    if (k.mode == 3) { k.Switch(1 - k.Leader().position) }
+                    else if (k.mode == 5) { k.Switch(0) }
+                    else { k.Switch(1) }
+                }
+            } else if (this.state == 2) {
+                if (this.avg < k.offCurrent) {
+                    this.state = 3
+                    this.since = t
+                }
+            } else if (this.state == 3) {
+                if (this.avg > k.onCurrent) { this.state = 2 }
+                else if (t - this.since >= offDelay) {
+                    this.state = 0
+                    if (k.mode <= 2) { k.Switch(0) }
+                }
+            }
+        }
+    }
+}

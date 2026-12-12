@@ -1,0 +1,108 @@
+namespace Circuits {
+    /// <summary>The numbers of a kind of part, like a .model line of SPICE: `kind` is "D" (diode), "NPN", "PNP", "NMOS", "PMOS" or "OPAMP".
+    /// Diode: Is (saturation current, A), N (emission coefficient), BV (breakdown voltage, 0: none), IBV (the current at -BV, default 1 mA). Bipolar: Is, BF, BR (current gains forward and reverse).
+    /// MOSFET: VTO (threshold, V; positive also for PMOS), KP (beta, A/V^2), LAMBDA (1/V). Op amp: GAIN, VMIN and VMAX (the output range), ROUT (Ohm).
+    /// "FORMULA" and "FORMULA3": formulas for the currents (Model.Formula, Model.Formula3).</summary>
+    class Model {
+        public string name
+        public string kind
+        public defined float p0 = 0.0
+        public defined float p1 = 0.0
+        public defined float p2 = 0.0
+        public defined float p3 = 0.0
+        // a model of kind "FORMULA" or "FORMULA3": the formulas of the currents and their parameters ("name=value ...")
+        public string current1 = ""
+        public string current2 = ""
+        public string parameters = ""
+        // more numbers by name: the capacitances (CJO VJ M TT of a diode, CJE CJC VJ M TF TR of a bipolar transistor, CGS CGD of a MOSFET)
+        List<string> extraNames
+        List<float> extraValues
+
+        construct(string name, string kind, defined float p0, defined float p1, defined float p2 = 0.0, defined float p3 = 0.0) {
+            this.name = name
+            this.kind = kind.ToUpper()
+            this.p0 = p0
+            this.p1 = p1
+            this.p2 = p2
+            this.p3 = p3
+            this.extraNames = new List<string>()
+            this.extraValues = new List<float>()
+        }
+
+        /// <summary>Sets a number by name (`Model.Get("1N4148").With("mine", 0, 3e-9).Set("CJO", 2e-12)`); returns the model.</summary>
+        public Circuits.Model Set(string name, defined float value : any) {
+            var raw = Circuits.Units.Raw(value)
+            var key = name.ToUpper()
+            var i = this.extraNames.IndexOf(key)
+            if (i < 0) {
+                this.extraNames.Add(key)
+                this.extraValues.Add(raw)
+            } else { this.extraValues[i] = raw }
+            return this
+        }
+
+        /// <summary>A number by name (or `fallback` when the model does not have it).</summary>
+        public defined float Param(string name, defined float fallback = 0.0) {
+            var i = this.extraNames.IndexOf(name.ToUpper())
+            if (i < 0) { return fallback }
+            var v = this.extraValues[i]
+            if (v == undefined) { return fallback }
+            return trust v
+        }
+
+        public string Name { get { return this.name } }
+        string Kind { get { return this.kind } }
+
+        /// <summary>A model of a part with two terminals given by a formula: the current from A through the part to B as a function of V (V(A) - V(B)).
+        /// `parameters` are its names and values ("Is=1e-12 n=1.5"); a part can change them.</summary>
+        public static Circuits.Model Formula(string name, string current, string parameters = "") {
+            Circuits.Model.Check(current, parameters, false)
+            var m = new Circuits.Model(name, "FORMULA", 0.0, 0.0)
+            m.current1 = current
+            m.parameters = parameters
+            return m
+        }
+
+        /// <summary>A model of a part with three terminals given by formulas: the currents into its first and second terminal as functions of V1 and V2 (the
+        /// voltages of the first and the second terminal against the third).</summary>
+        public static Circuits.Model Formula3(string name, string current1, string current2, string parameters = "") {
+            Circuits.Model.Check(current1, parameters, true)
+            if (current2 != "") { Circuits.Model.Check(current2, parameters, true) }
+            var m = new Circuits.Model(name, "FORMULA3", 0.0, 0.0)
+            m.current1 = current1
+            m.current2 = current2
+            m.parameters = parameters
+            return m
+        }
+
+        /// <summary>A model of a vacuum tube: `kind` "VDIODE" (k ex cpk), "TRIODE" (mu ex kg1 kp kvb rgi ccg cgp ccp) or "PENTODE" (mu ex kg1 kg2 kp kvb
+        /// rgi cin cgp cout) - the parameters of Norman Koren's models (a diode: Ip = k * Vpk^ex), as "name=value ..." text.</summary>
+        public static Circuits.Model Tube(string name, string kind, string parameters) {
+            var m = new Circuits.Model(name, kind, 0.0, 0.0)
+            m.parameters = parameters
+            return m
+        }
+
+        public static undefined Check(string formula, string parameters, bool threeTerminals) {
+            string error = __CirCheckFormula(formula, parameters, threeTerminals)
+            if (error != "") { throw new ArgumentException(error) }
+        }
+
+        /// <summary>The value of the formula of the model at a voltage (V, or V1 and V2): to look at the curve of a model.</summary>
+        public defined float Evaluate(defined float v1, defined float v2 = 0.0) { return __CirEvalFormula(this.current1, this.parameters, v1, v2) }
+
+        /// <summary>A copy with another name and changed numbers (`Model.Get("1N4148").With("mine", 0, 3e-9)` - the index of the number and its value).</summary>
+        public Circuits.Model With(string name, defined int index, defined float value) {
+            var m = new Circuits.Model(name, this.kind, this.p0, this.p1, this.p2, this.p3)
+            for (int i = 0; i < this.extraNames.Count; i++) { m.Set(this.extraNames[i], this.extraValues[i]) }
+            m.current1 = this.current1
+            m.current2 = this.current2
+            m.parameters = this.parameters
+            if (index == 0) { m.p0 = value }
+            if (index == 1) { m.p1 = value }
+            if (index == 2) { m.p2 = value }
+            if (index == 3) { m.p3 = value }
+            return m
+        }
+    }
+}

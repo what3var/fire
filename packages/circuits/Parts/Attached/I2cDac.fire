@@ -1,0 +1,35 @@
+#import "gpio"
+#import "i2c"
+#import "spi"
+
+namespace Circuits {
+    /// <summary>A digital-to-analog converter on the simulated I2C bus (like an MCP4725 with 8 bits): what the program writes into register k comes out of the
+    /// output Out{k} as k / 255 of `reference`.</summary>
+    class I2cDac : Attached {
+        defined int address
+        defined float reference
+
+        construct(defined int address = 0x60, defined int channels = 1, defined float reference : any = 5, defined float outputResistance : any = 10) : base("DAC", 5, outputResistance) {
+            if (channels < 1 || channels > 64) { throw new ArgumentException("A DAC has 1 to 64 channels.") }
+            this.address = address
+            this.reference = Circuits.Units.Volts(reference)
+            for (int i = 0; i < channels; i++) {
+                this.AddPin("out" + i)
+                this.Drive(i, 0.0)
+            }
+            I2c.Sim.Add(address)
+        }
+
+        destruct() { try { I2c.Sim.Remove(this.address) } catch (Exception e) { } }
+
+        defined int Address { get { return this.address } }
+        public Port Out(defined int channel) { return this.ports[channel] }
+
+        public override undefined Update(float time) {
+            for (int ch = 0; ch < this.ports.Count; ch++) {
+                var code = I2c.Sim.GetRegister(this.address, ch)
+                this.Drive(ch, this.reference * code / 255.0)
+            }
+        }
+    }
+}

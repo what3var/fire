@@ -1,0 +1,16 @@
+namespace Circuits {
+    /// <summary>A demultiplexer with `selectBits` select inputs: the input goes to Q(S), the other outputs are low (high with `invertedOutputs`).</summary>
+    class Demultiplexer : Chip {
+        construct(int selectBits = 2, float supply : any = 5, bool invertedOutputs = false)
+            : base("Demultiplexer", Circuits.Chip.Layout("Demultiplexer", selectBits, 0), selectBits, Circuits.Demultiplexer.Flags(invertedOutputs), supply) {
+            if (selectBits < 1 || selectBits > 6) { throw new ArgumentException("A demultiplexer has 1 to 6 select bits.") }
+        }
+        public static defined int Flags(bool inverted) {
+            if (inverted) { return 1 }
+            return 0
+        }
+        public Port Out(defined int i) { return this.ports[i] }
+        public Port Select(int i) { return this.ports[(1 << this.bits) + i] }
+        public Port In { get { return this.ports[(1 << this.bits) + this.bits] } }
+    }
+}

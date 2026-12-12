@@ -1,0 +1,24 @@
+namespace Circuits {
+    /// <summary>A voltage given by a function of the time (seconds -> volts). It is computed in fire every step: a circuit with it runs step by step.</summary>
+    class FunctionSource : VoltageSource {
+        any function
+
+        construct(any function) : base(0) {
+            this.function = take function   // (the source owns its function - a lambda belongs to its owner like an object)
+            // its value comes from fire every step: in real time too (no thread of the kernel)
+            this.everyStep = true
+        }
+
+        public override defined float Value(float t) {
+            any f = this.function
+            return Circuits.Units.Volts(f(t)!float)
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.VoltageBranch(this.branch, this.A, this.B)
+            this.stepsInFire = true
+            return false
+        }
+        public override undefined StampStep(Circuits.Solver solver) { solver.BranchValue(this.branch, this.Value(solver.time + solver.dt)) }
+    }
+}

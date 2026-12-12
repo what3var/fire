@@ -1,0 +1,54 @@
+namespace Circuits {
+    /// <summary>An operational transconductance amplifier as Falstad's (LM13700 style, built from transistors): the output current is about
+    /// Iabc / (2 Vt) * (V(InPlus) - V(InMinus)); `Bias` feeds the linearizing diodes. Supplies `negative` and `positive` volts inside.</summary>
+    class Ota : Circuit {
+        List<Port> nodes
+
+        construct(defined float positive : any = 9, defined float negative : any = -9) : base("ota") {
+            var inPlus = this.AddPort("inplus")
+            var inMinus = this.AddPort("inminus")
+            var bias = this.AddPort("bias")
+            var iabc = this.AddPort("iabc")
+            var output = this.AddPort("out")
+            this.nodes = new List<Port>()
+            for (int i = 0; i < 16; i++) { this.nodes.Add(undefined) }
+            this.nodes[7] = inPlus
+            this.nodes[5] = inMinus
+            this.nodes[15] = bias
+            this.nodes[1] = iabc
+            this.nodes[13] = output
+            var vn = this.Add(new Circuits.VoltageSource(negative))!Circuits.VoltageSource
+            vn.B.Connect(this.Ground)
+            this.Join(4, vn.A)
+            var vp = this.Add(new Circuits.VoltageSource(positive))!Circuits.VoltageSource
+            vp.B.Connect(this.Ground)
+            this.Join(10, vp.A)
+            // Falstad's netlist: base, collector, emitter
+            var npn = [1, 2, 3, 3, 1, 4, 3, 3, 4, 5, 6, 2, 7, 8, 2, 14, 14, 4, 14, 12, 4, 12, 13, 14, 15, 15, 5, 15, 15, 7]
+            var pnp = [9, 6, 10, 9, 9, 10, 6, 12, 9, 11, 8, 10, 11, 11, 10, 8, 13, 11]
+            for (int i = 0; i < npn.length; i = i + 3) { this.Transistor("npn", npn[i], npn[i + 1], npn[i + 2]) }
+            for (int i = 0; i < pnp.length; i = i + 3) { this.Transistor("pnp", pnp[i], pnp[i + 1], pnp[i + 2]) }
+        }
+
+        undefined Transistor(string model, defined int b, defined int c, defined int e) {
+            var q = this.Add(new Circuits.Transistor(model))!Circuits.Transistor
+            this.Join(b, q.B)
+            this.Join(c, q.C)
+            this.Join(e, q.E)
+        }
+
+        // a port on node n of the netlist: the first one names the node, the others join it
+        undefined Join(defined int n, Port p) {
+            if (this.nodes[n] == undefined) { this.nodes[n] = p } else {
+                Port first = this.nodes[n]
+                first.Connect(p)
+            }
+        }
+
+        public Port InPlus { get { return this.ports[0] } }
+        public Port InMinus { get { return this.ports[1] } }
+        Port Bias { get { return this.ports[2] } }
+        public Port Iabc { get { return this.ports[3] } }
+        public Port Out { get { return this.ports[4] } }
+    }
+}

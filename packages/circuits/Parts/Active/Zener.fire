@@ -1,0 +1,6 @@
+namespace Circuits {
+    /// <summary>A Zener diode: conducts backwards above `voltage` (B to A).</summary>
+    class Zener : Diode {
+        construct(float voltage : any = 5.6) : base(Circuits.Models.Get("zener").With("zener", 2, Circuits.Units.Volts(voltage))) { }
+    }
+}

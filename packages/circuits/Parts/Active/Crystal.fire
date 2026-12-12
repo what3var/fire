@@ -1,0 +1,24 @@
+namespace Circuits {
+    /// <summary>A quartz crystal: its motional arm (resistance, inductance and series capacitance) from A to B with the capacitance of its holder in
+    /// parallel - Falstad's crystal (about 10 MHz with the defaults).</summary>
+    class Crystal : Circuit {
+        construct(defined float seriesCapacitance : any = 0.0000000000001, defined float parallelCapacitance : any = 0.0000000000287, defined float inductance : any = 0.0025,
+                  defined float resistance : any = 6.4) : base("crystal") {
+            var a = this.AddPort("a")
+            var b = this.AddPort("b")
+            var cp = this.Add(new Circuits.Capacitor(parallelCapacitance))!Circuits.Capacitor
+            a.Connect(cp.A)
+            cp.B.Connect(b)
+            var r = this.Add(new Circuits.Resistor(resistance))!Circuits.Resistor
+            var l = this.Add(new Circuits.Inductor(inductance))!Circuits.Inductor
+            var cs = this.Add(new Circuits.Capacitor(seriesCapacitance))!Circuits.Capacitor
+            a.Connect(r.A)
+            r.B.Connect(l.A)
+            l.B.Connect(cs.A)
+            cs.B.Connect(b)
+        }
+
+        Port A { get { return this.ports[0] } }
+        Port B { get { return this.ports[1] } }
+    }
+}

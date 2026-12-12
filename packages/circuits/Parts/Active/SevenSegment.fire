@@ -1,0 +1,38 @@
+namespace Circuits {
+    /// <summary>A 7-segment display (Falstad's): it lights segment a..g (and the point with `point`) while its pin is high (above half of `supply`); it
+    /// draws no current. Digit tells the digit it shows (-1: none).</summary>
+    class SevenSegment : Chip {
+        construct(bool point = false, float supply : any = 5) : base("SevenSegment", Circuits.SevenSegment.DisplayLayout(point), 0, 0, supply) { }
+        public static string DisplayLayout(bool point) {
+            // as Falstad: a..d down the left side, e..g along the bottom (with the point: e..dp down the right side of a wider box)
+            var names = ["a", "b", "c", "d", "e", "f", "g", "dp"]
+            if (!point) {
+                var l = "4,4|"
+                for (int i = 0; i < 4; i++) { l = l + Circuits.Chip.P("W", i, names[i], i, 0) + ";" }
+                return l + Circuits.Chip.P("S", 1, "e", 4, 0) + ";" + Circuits.Chip.P("S", 2, "f", 5, 0) + ";" + Circuits.Chip.P("S", 3, "g", 6, 0)
+            }
+            var w = "5,4|"
+            for (int i = 0; i < 8; i++) {
+                if (i > 0) { w = w + ";" }
+                if (i < 4) { w = w + Circuits.Chip.P("W", i, names[i], i, 0) } else { w = w + Circuits.Chip.P("E", i - 4, names[i], i, 0) }
+            }
+            return w
+        }
+        /// <summary>Is segment i lit (0 a .. 6 g, 7 the point)?</summary>
+        public bool Lit(defined int i) { return this.High(i) }
+        /// <summary>The digit the lit segments make (0-9, A-F), -1 for none.</summary>
+        public defined int Digit {
+            get {
+                var codes = [0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B, 0x77, 0x1F, 0x4E, 0x3D, 0x4F, 0x47]
+                var code = 0
+                for (int i = 0; i < 7; i++) {
+                    if (this.High(i)) { code = code + (64 >> i) }
+                }
+                for (int d = 0; d < 16; d++) {
+                    if (codes[d] == code) { return d }
+                }
+                return -1
+            }
+        }
+    }
+}

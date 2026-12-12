@@ -1,0 +1,12 @@
+namespace Circuits {
+    /// <summary>An analog-to-digital converter of `bits` bits: D = (2^bits - 1) * In / V+ (rounded down).</summary>
+    class Adc : Chip {
+        construct(int bits = 8, float supply : any = 5) : base("Adc", Circuits.Chip.Layout("Adc", bits, 0), bits, 0, supply) {
+            if (bits < 1 || bits > 30) { throw new ArgumentException("An ADC has 1 to 30 bits.") }
+        }
+        public Port D(defined int i) { return this.ports[i] }
+        public Port In { get { return this.ports[this.bits] } }
+        public Port Reference { get { return this.ports[this.bits + 1] } }
+        public int Value { get { return this.Number(0, this.bits) } }
+    }
+}

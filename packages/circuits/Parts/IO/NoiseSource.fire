@@ -1,0 +1,10 @@
+namespace Circuits {
+    /// <summary>White noise: a new random voltage between offset - amplitude and offset + amplitude every step.</summary>
+    class NoiseSource : VoltageSource {
+        construct(defined float amplitude : any = 5, defined float offset : any = 0) : base(0) {
+            this.wave = 5
+            this.p0 = Circuits.Units.Volts(amplitude)
+            this.p2 = Circuits.Units.Volts(offset)
+        }
+    }
+}

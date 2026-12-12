@@ -1,0 +1,26 @@
+namespace Circuits {
+    /// <summary>A diac: conducts in both directions once the voltage across it exceeds `breakdown`, until the current falls below `holdCurrent` (a spark gap
+    /// with a diode drop each way).</summary>
+    class Diac : Circuit {
+        Circuits.SparkGap gap
+
+        construct(defined float breakdown : any = 30, defined float holdCurrent : any = 0.01, defined float onResistance : any = 500, defined float offResistance : any = 100000000) : base("diac") {
+            var a = this.AddPort("a")
+            var b = this.AddPort("b")
+            var g = this.Add(new Circuits.SparkGap(breakdown, holdCurrent, onResistance, offResistance))!Circuits.SparkGap
+            var d1 = this.Add(new Circuits.Diode())!Circuits.Diode
+            var d2 = this.Add(new Circuits.Diode())!Circuits.Diode
+            a.Connect(g.A)
+            g.B.Connect(d1.A)
+            d1.B.Connect(b)
+            b.Connect(d2.A)
+            d2.B.Connect(g.B)
+            this.gap = g
+        }
+
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public bool IsOn { get { return this.gap.IsOn } }
+        public override defined float CurrentRaw() { return this.gap.CurrentRaw() }
+    }
+}

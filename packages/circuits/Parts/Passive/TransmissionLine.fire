@@ -1,0 +1,45 @@
+namespace Circuits {
+    /// <summary>A lossless transmission line of `impedance` that delays a wave by `delay`: one end between A1 (the conductor) and B1 (its return), the
+    /// other between A2 and B2. A wave that comes to an end not matched by `impedance` is reflected.</summary>
+    class TransmissionLine : Part {
+        defined float z
+        defined float delay
+        defined int index = -1
+
+        construct(defined float impedance : any = 75, defined float delay : any = 0.000001) : base("TL") {
+            this.z = Circuits.Units.Ohms(impedance)
+            this.delay = Circuits.Units.Seconds(delay)
+            this.AddPort("a1")
+            this.AddPort("b1")
+            this.AddPort("a2")
+            this.AddPort("b2")
+        }
+
+        public Port A1 { get { return this.ports[0] } }
+        public Port B1 { get { return this.ports[1] } }
+        public Port A2 { get { return this.ports[2] } }
+        public Port B2 { get { return this.ports[3] } }
+
+        defined float:any Impedance { get { return this.z * 1Ohm } }
+        defined float:any Delay { get { return this.delay * 1s } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddLine(this.A1, this.B1, this.A2, this.B2, this.z, this.delay)
+            return true
+        }
+        /// <summary>The current into the line at A1.</summary>
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.State(3, this.index, 0)
+        }
+        /// <summary>The current into the line at A2.</summary>
+        public float:A Current2 {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined) { return 0A }
+                return plan.State(3, this.index, 1) * 1A
+            }
+        }
+    }
+}

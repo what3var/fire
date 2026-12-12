@@ -1,0 +1,44 @@
+namespace Circuits {
+    /// <summary>A Schmitt trigger: Out goes high (`supply`) when In rises above `upper` and low when it falls below `lower`; in between it keeps its state.
+    /// `inverting` swaps high and low.</summary>
+    class SchmittTrigger : Part {
+        defined float lower
+        defined float upper
+        defined float supply
+        defined float rout
+        bool inverting
+        defined int index = -1
+
+        construct(defined float lower : any = 1.66, defined float upper : any = 3.33, defined float supply : any = 5, bool inverting = false, defined float outputResistance : any = 10) : base("ST") {
+            this.lower = Circuits.Units.Volts(lower)
+            this.upper = Circuits.Units.Volts(upper)
+            if (this.lower > this.upper) { throw new ArgumentException("The lower threshold of a Schmitt trigger must not be above the upper one.") }
+            this.supply = Circuits.Units.Volts(supply)
+            this.inverting = inverting
+            this.rout = Circuits.Units.Ohms(outputResistance)
+            this.AddPort("in")
+            this.AddPort("out")
+        }
+
+        public Port In { get { return this.ports[0] } }
+        Port Out { get { return this.ports[1] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var nodes = new int[1]
+            nodes[0] = solver.Node(this.In)
+            var kind = 12
+            if (this.inverting) { kind = 13 }
+            this.index = solver.AddGate(kind, nodes, solver.Node(this.Out), -1, this.supply, this.upper, this.rout)
+            solver.GateExtra(this.index, this.lower, false)
+            return true
+        }
+
+        public bool State {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined) { return false }
+                return plan.GateState(this.index)
+            }
+        }
+    }
+}

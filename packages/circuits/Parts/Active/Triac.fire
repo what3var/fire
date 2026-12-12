@@ -1,0 +1,33 @@
+namespace Circuits {
+    /// <summary>A triac, as Falstad's: fires in both directions when the gate current (gate to MT1) exceeds `triggerCurrent`, goes out when the current
+    /// falls below `holdingCurrent`.</summary>
+    class Triac : Circuit {
+        Circuits.GateSwitch sw
+
+        construct(defined float triggerCurrent : any = 0.01, defined float holdingCurrent : any = 0.0082, defined float gateResistance : any = 100) : base("triac") {
+            var mt1 = this.AddPort("mt1")
+            var mt2 = this.AddPort("mt2")
+            var gate = this.AddPort("gate")
+            var s = this.Add(new Circuits.GateSwitch(13, Circuits.Units.Amps(triggerCurrent), Circuits.Units.Amps(holdingCurrent), Circuits.Units.Ohms(gateResistance)))!Circuits.GateSwitch
+            var d1 = this.Add(new Circuits.Diode())!Circuits.Diode
+            var d2 = this.Add(new Circuits.Diode())!Circuits.Diode
+            var rg = this.Add(new Circuits.Resistor(gateResistance))!Circuits.Resistor
+            mt2.Connect(d1.A)
+            d1.B.Connect(s.ports[0])
+            s.ports[0].Connect(d2.A)
+            d2.B.Connect(mt2)
+            s.ports[1].Connect(mt1)
+            gate.Connect(s.ports[2])
+            gate.Connect(rg.A)
+            rg.B.Connect(mt1)
+            mt1.Connect(s.ports[3])
+            this.sw = s
+        }
+
+        public Port MT1 { get { return this.ports[0] } }
+        public Port MT2 { get { return this.ports[1] } }
+        public Port Gate { get { return this.ports[2] } }
+        public bool IsOn { get { return this.sw.IsOn } }
+        public override defined float CurrentRaw() { return this.sw.CurrentRaw() }
+    }
+}

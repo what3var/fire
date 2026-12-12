@@ -1,0 +1,97 @@
+namespace Circuits {
+    /// <summary>A part of a circuit: it has ports and puts itself into the equations of the solver. The parts of the package are compiled into the plan of the
+    /// circuit and stepped by its kernel. Derive from Part (or TwoTerminal) for parts of your own: Stamp for what stays the same while the circuit does not
+    /// change, StampStep for what changes from step to step, Commit to keep the state after a step - these run in fire every step (Step, Run). In real time
+    /// with the thread of the kernel they run each time the program services the circuit, and what StampStep adds holds until the next service (EveryStep
+    /// makes the circuit step in fire instead).</summary>
+    class Part {
+        public string name
+        public List<Port> ports
+        public Circuit owner
+        // false once the methods of Part ran: the part has nothing to do in a step (the circuit stops calling them)
+        public bool stepsInFire = true
+        public bool commitsInFire = true
+        public bool everyStep = false
+
+        /// <summary>The part must take part in every step (StampStep, Commit), also in real time: the circuit then does not run in the thread of the kernel
+        /// but steps in fire - exact, but much slower. False (the default): in real time it is serviced with the program, the thread keeps its last values.</summary>
+        public bool EveryStep {
+            get { return this.everyStep }
+            set {
+                this.everyStep = value
+                if (this.owner != undefined) { this.owner.Invalidate() }
+            }
+        }
+
+        construct(string name) {
+            this.name = name
+            this.ports = new List<Port>()
+            this.owner = undefined
+        }
+
+        string Name { get { return this.name } }
+
+        public Port AddPort(string name) {
+            var p = new Port(name, this)
+            p.TakeTo(this)
+            this.ports.Add(p)
+            return p
+        }
+
+        /// <summary>The port with this name (or number).</summary>
+        public Port PortAt(any key) {
+            if (key is of int) { return this.ports[key] }
+            foreach (p in this.ports) {
+                if (p.name == key) { return p }
+            }
+            throw new ArgumentException("The part '" + this.name + "' has no port '" + key + "'.")
+        }
+
+        public List<Port> Ports() { return this.ports }
+
+        // ---- the solver interface (plain SI numbers) ----
+        /// <summary>How many extra unknowns (branch currents) the part needs: 1 for a voltage source.</summary>
+        public defined int Branches() { return 0 }
+        /// <summary>Puts the part into the plan. The parts of the package give their tables to the kernel and return true; the default calls Stamp and returns
+        /// false: the part steps in fire (StampStep, Commit).</summary>
+        public bool Compile(Circuits.Solver solver) {
+            this.Stamp(solver)
+            this.stepsInFire = true
+            this.commitsInFire = true
+            return false
+        }
+        public undefined Stamp(Circuits.Solver solver) { }
+        public undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
+        public undefined Commit(Circuits.Solver solver) { this.commitsInFire = false }
+        /// <summary>Keeps its state from the plan before the circuit is compiled again (a capacitor its voltage and current).</summary>
+        public undefined Save(Circuits.Solver solver) { }
+        /// <summary>A probe of a scope for its current in the kernel; false: the scope asks CurrentRaw every step.</summary>
+        public bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return false }
+        /// <summary>Back to the state at time 0.</summary>
+        public undefined Reset() { }
+        /// <summary>The current through the part (from its first port to its second), in amperes.</summary>
+        public defined float CurrentRaw() { return 0.0 }
+
+        public float:A Current { get { return this.CurrentRaw() * 1A } }
+
+        /// <summary>Something changed that the plan depends on (a switch, a value): the circuit is compiled again before the next step.</summary>
+        public undefined Invalidate() {
+            if (this.owner != undefined) { this.owner.Invalidate() }
+        }
+
+        /// <summary>Like Invalidate, but in the middle of a step (in StampStep or Commit) the circuit is compiled again only after the step.</summary>
+        public undefined InvalidateSoon() {
+            if (this.owner == undefined) { return }
+            var top = this.owner.Top()
+            if (top.stepping) { top.rebuild = true } else { top.Invalidate() }
+        }
+
+        // the plan of the circuit (undefined while it is not compiled)
+        public Circuits.Solver Plan() {
+            if (this.owner == undefined) { return undefined }
+            var top = this.owner.Top()
+            if (top.dirty) { return undefined }
+            return top.solver
+        }
+    }
+}

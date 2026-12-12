@@ -1,0 +1,30 @@
+namespace Circuits {
+    /// <summary>A thyristor (SCR), as Falstad's: it fires when the gate current reaches `triggerCurrent` and conducts from Anode to Cathode (a diode drop)
+    /// until its current falls below `holdingCurrent`. The gate has `gateResistance` to the cathode.</summary>
+    class Thyristor : Circuit {
+        Circuits.GateSwitch sw
+
+        construct(defined float triggerCurrent : any = 0.01, defined float holdingCurrent : any = 0.0082, defined float gateResistance : any = 50) : base("scr") {
+            var anode = this.AddPort("anode")
+            var gate = this.AddPort("gate")
+            var cathode = this.AddPort("cathode")
+            var s = this.Add(new Circuits.GateSwitch(12, Circuits.Units.Amps(triggerCurrent), Circuits.Units.Amps(holdingCurrent), Circuits.Units.Ohms(gateResistance)))!Circuits.GateSwitch
+            var d = this.Add(new Circuits.Diode())!Circuits.Diode
+            var rg = this.Add(new Circuits.Resistor(gateResistance))!Circuits.Resistor
+            anode.Connect(s.ports[0])
+            s.ports[1].Connect(d.A)
+            d.B.Connect(cathode)
+            gate.Connect(s.ports[2])
+            gate.Connect(rg.A)
+            rg.B.Connect(cathode)
+            cathode.Connect(s.ports[3])
+            this.sw = s
+        }
+
+        public Port Anode { get { return this.ports[0] } }
+        public Port Gate { get { return this.ports[1] } }
+        public Port Cathode { get { return this.ports[2] } }
+        public bool IsOn { get { return this.sw.IsOn } }
+        public override defined float CurrentRaw() { return this.sw.CurrentRaw() }
+    }
+}

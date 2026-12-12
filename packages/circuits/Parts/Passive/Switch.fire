@@ -1,0 +1,33 @@
+namespace Circuits {
+    /// <summary>A switch: closed it is a wire (a tiny resistance), open it is not there.</summary>
+    class Switch : TwoTerminal {
+        bool closed
+
+        construct(bool closed = false) : base("S") { this.closed = closed }
+
+        public bool Closed {
+            get { return this.closed }
+            set {
+                if (this.closed == value) { return }
+                this.closed = value
+                this.Invalidate()
+            }
+        }
+
+        public undefined Toggle() { this.Closed = !this.closed }
+
+        public override bool Compile(Circuits.Solver solver) {
+            if (this.closed) { solver.Conductance(this.A, this.B, 1000000.0) }
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) {
+            var g = 0.0
+            if (this.closed) { g = 1000000.0 }
+            return solver.AddProbe(recorder, channel, 4, solver.Node(this.A), solver.Node(this.B), g)
+        }
+        public override defined float CurrentRaw() {
+            if (this.closed) { return this.VoltageRaw() * 1000000.0 }
+            return 0.0
+        }
+    }
+}

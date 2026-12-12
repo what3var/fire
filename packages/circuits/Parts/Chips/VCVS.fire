@@ -1,0 +1,27 @@
+namespace Circuits {
+    /// <summary>A voltage-controlled voltage source: V(A) - V(B) = `gain` * (V(InPlus) - V(InMinus)).</summary>
+    class VCVS : TwoTerminal {
+        defined float gain
+
+        construct(defined float gain = 1.0) : base("E") {
+            this.gain = gain
+            this.AddPort("inplus")
+            this.AddPort("inminus")
+        }
+
+        public Port InPlus { get { return this.ports[2] } }
+        public Port InMinus { get { return this.ports[3] } }
+        public override defined int Branches() { return 1 }
+        public override bool Compile(Circuits.Solver solver) {
+            solver.VoltageBranch(this.branch, this.A, this.B)
+            solver.Entry(this.branch, solver.Node(this.InPlus), -this.gain)
+            solver.Entry(this.branch, solver.Node(this.InMinus), this.gain)
+            return true
+        }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return -plan.BranchCurrent(this.branch)
+        }
+    }
+}

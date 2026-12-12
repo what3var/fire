@@ -1,0 +1,43 @@
+namespace Circuits {
+    /// <summary>An inductor (trapezoidal rule). `initial`: its current at time 0.</summary>
+    class Inductor : TwoTerminal {
+        defined float l
+        defined float initial
+        defined float vPrev = 0.0
+        defined float iPrev = 0.0
+
+        construct(defined float inductance : any, defined float initial : any = 0) : base("L") {
+            this.l = Circuits.Units.Henries(inductance)
+            this.initial = Circuits.Units.Amps(initial)
+            this.iPrev = this.initial
+        }
+
+        defined float:any Inductance {
+            get { return this.l * 1H }
+            set {
+                this.l = Circuits.Units.Henries(value)
+                this.Invalidate()
+            }
+        }
+
+        public override undefined Reset() {
+            this.iPrev = this.initial
+            this.vPrev = 0.0
+        }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddReactive(1, this.A, this.B, this.l, this.vPrev, this.iPrev)
+            return true
+        }
+        public override undefined Save(Circuits.Solver solver) {
+            this.vPrev = solver.State(1, this.index, 0)
+            this.iPrev = solver.State(1, this.index, 1)
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 2, this.index, 0, 0.0) }
+        public override defined float CurrentRaw() {
+            var plan = this.Plan()
+            if (plan == undefined) { return this.iPrev }
+            return plan.State(1, this.index, 1)
+        }
+    }
+}

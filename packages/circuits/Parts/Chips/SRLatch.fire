@@ -1,0 +1,46 @@
+namespace Circuits {
+    /// <summary>An SR latch: S high sets Q, R high clears it (R wins), Reset low clears it too (leave it high or open... it has no pull-up: tie it to the
+    /// supply when it is not used, or pass `withReset = false`).</summary>
+    class SRLatch : Part {
+        defined float supply
+        defined float rout
+        bool withReset
+        defined int index = -1
+
+        construct(defined float supply : any = 5, bool withReset = false, defined float outputResistance : any = 10) : base("SR") {
+            this.supply = Circuits.Units.Volts(supply)
+            this.rout = Circuits.Units.Ohms(outputResistance)
+            this.withReset = withReset
+            this.AddPort("s")
+            this.AddPort("r")
+            this.AddPort("q")
+            this.AddPort("nq")
+            this.AddPort("reset")
+        }
+
+        public Port S { get { return this.ports[0] } }
+        public Port R { get { return this.ports[1] } }
+        public Port Q { get { return this.ports[2] } }
+        public Port NotQ { get { return this.ports[3] } }
+        public Port Reset { get { return this.ports[4] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var count = 2
+            if (this.withReset) { count = 3 }
+            var nodes = new int[count]
+            nodes[0] = solver.Node(this.S)
+            nodes[1] = solver.Node(this.R)
+            if (this.withReset) { nodes[2] = solver.Node(this.Reset) }
+            this.index = solver.AddGate(10, nodes, solver.Node(this.Q), solver.Node(this.NotQ), this.supply, this.supply / 2, this.rout)
+            return true
+        }
+
+        bool State {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined) { return false }
+                return plan.GateState(this.index)
+            }
+        }
+    }
+}

@@ -1,0 +1,42 @@
+namespace Circuits {
+    /// <summary>A bipolar transistor (Ebers-Moll): ports C, B, E. `model`: "npn", "pnp", "2N3904", "2N3906", "BC547", ... or a Model.</summary>
+    class Transistor : Part {
+        Circuits.Model model
+        defined int index = -1
+
+        construct(any model = "npn") : base("Q") {
+            this.model = Circuits.Models.Of(model, "NPN,PNP")
+            try this.model.TakeTo(this)   // (a model made for this part - `new Zener()` passes one - belongs to it; one of the library stays there, SPEC 2.2)
+            this.AddPort("c")
+            this.AddPort("b")
+            this.AddPort("e")
+        }
+
+        public Port C { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public Port E { get { return this.ports[2] } }
+        Circuits.Model Model { get { return this.model } }
+        bool IsPnp { get { return this.model.kind == "PNP" } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var kind = 1
+            if (this.IsPnp) { kind = 2 }
+            this.index = solver.AddNonlinear(kind, this.C, this.B, this.E, this.model.p0, this.model.p1, this.model.p2, 0.0)
+            var m = this.model
+            solver.SetCaps(this.index, m.Param("CJE"), m.Param("CJC"), m.Param("VJ", 0.75), m.Param("M", 0.33), m.Param("TF"), m.Param("TR"))
+            return true
+        }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+
+        defined float Terminal(defined int t) {
+            var plan = this.Plan()
+            if (plan == undefined) { return 0.0 }
+            return plan.NlState(this.index, t)
+        }
+        /// <summary>The currents flowing into the collector, the base and the emitter.</summary>
+        public float:A CollectorCurrent { get { return this.Terminal(0) * 1A } }
+        public float:A BaseCurrent { get { return this.Terminal(1) * 1A } }
+        public float:A EmitterCurrent { get { return this.Terminal(2) * 1A } }
+        public override defined float CurrentRaw() { return this.Terminal(0) }
+    }
+}

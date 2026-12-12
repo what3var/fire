@@ -1,0 +1,73 @@
+namespace Circuits {
+    /// <summary>A connection point of a part or of a circuit. Connected ports form one node; after a step every port knows the voltage of its node.</summary>
+    class Port {
+        public string name
+        Part part
+        public Port link
+        // the node of the plan (-1: ground, -2: none yet) and the voltage the node had when the circuit last changed (in volts)
+        public defined int node = -2
+        public defined float v = 0.0
+
+        construct(string name, Part part) {
+            this.name = name
+            this.part = part
+            this.link = undefined
+        }
+
+        string Name { get { return this.name } }
+        Part Part() { return this.part }
+
+        // the port that stands for the whole node
+        public Port Root() {
+            var p = this
+            while (p.link != undefined) { p = p.link }
+            return p
+        }
+
+        /// <summary>Connects this port with another (a wire): both are one node from now on. Returns this port.</summary>
+        public Port Connect(Port other) {
+            // (the circuits keep the voltages of their nodes first: the nodes change now)
+            var owner = this.Circuit()
+            if (owner != undefined) { owner.Invalidate() }
+            var otherOwner = other.Circuit()
+            if (otherOwner != undefined) { otherOwner.Invalidate() }
+            var a = this.Root()
+            var b = other.Root()
+            // the port of a circuit stays the root of its node: a drawing connects such ports again (it drops their links), and what the circuit
+            // connected inside must stay hanging on them
+            if (b.part is of Circuit && !(a.part is of Circuit)) {
+                var swap = a
+                a = b
+                b = swap
+            }
+            if (a != b) {
+                b.link = a
+                if (a.v == 0.0) { a.v = b.v }
+            }
+            return this
+        }
+
+        public Circuit Circuit() {
+            var p = this.part
+            if (p == undefined) { return undefined }
+            if (p is of Circuit) { return p!Circuit }
+            return p.owner
+        }
+
+        /// <summary>Is it on the same node as the other port?</summary>
+        public bool IsConnected(Port other) { return this.Root() == other.Root() }
+
+        /// <summary>The voltage of its node against ground after the last step.</summary>
+        public float:V Voltage { get { return this.Raw() * 1V } }
+
+        public defined float Raw() {
+            var root = this.Root()
+            var c = this.Circuit()
+            if (c != undefined && root.node >= -1) {
+                var top = c.Top()
+                if (!top.dirty && top.solver != undefined) { return top.solver.NodeVoltage(root.node) }
+            }
+            return root.v
+        }
+    }
+}

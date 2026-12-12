@@ -1,0 +1,23 @@
+namespace Circuits {
+    /// <summary>A part with two ports, A and B (the positive side is A).</summary>
+    class TwoTerminal : Part {
+        public defined int branch = -1
+        // its index in the tables of the kernel
+        public defined int index = -1
+
+        construct(string name) : base(name) {
+            this.AddPort("a")
+            this.AddPort("b")
+        }
+
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+
+        /// <summary>The voltage from A to B.</summary>
+        public float:V Voltage { get { return this.VoltageRaw() * 1V } }
+        public defined float VoltageRaw() { return this.A.Raw() - this.B.Raw() }
+
+        /// <summary>The power the part takes (positive) or gives (negative), in watts.</summary>
+        public defined float PowerRaw() { return this.VoltageRaw() * this.CurrentRaw() }
+    }
+}

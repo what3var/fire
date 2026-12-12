@@ -1,0 +1,60 @@
+namespace Circuits {
+    /// <summary>The coil of a relay whose contacts are drawn apart from it (CoilContact): an inductance and a resistance from Coil1 to Coil2. `mode`:
+    /// 0 normal, 1 on-delay, 2 off-delay (by `delay`), 3 latching (every pull-in toggles), 4 set, 5 reset. Coils and contacts of the same label work
+    /// together (Join).</summary>
+    class RelayCoil : Circuit {
+        public Circuits.Inductor inductor
+        public defined float onCurrent
+        public defined float offCurrent
+        public defined int mode
+        public defined float delay
+        // 1: pulled in (the contacts of the label switch over); the coils of a label share the position of the first one
+        public defined int position = 0
+        Circuits.RelayCoil leader
+        List contacts
+
+        construct(defined float inductance : any = 0.2, defined float coilResistance : any = 20, defined float onCurrent : any = 0.02, defined float offCurrent : any = 0.015, defined int mode = 0,
+                  defined float delay : any = 0) : base("coil") {
+            var c1 = this.AddPort("coil1")
+            var c2 = this.AddPort("coil2")
+            var l = this.Add(new Circuits.Inductor(inductance))!Circuits.Inductor
+            var r = this.Add(new Circuits.Resistor(coilResistance))!Circuits.Resistor
+            c1.Connect(l.A)
+            l.B.Connect(r.A)
+            r.B.Connect(c2)
+            this.inductor = l
+            this.onCurrent = Circuits.Units.Amps(onCurrent)
+            this.offCurrent = Circuits.Units.Amps(offCurrent)
+            this.mode = mode
+            this.delay = Circuits.Units.Seconds(delay)
+            this.leader = undefined
+            this.contacts = new List()
+            this.Add(new Circuits.RelayCoilState(this))
+        }
+
+        Port Coil1 { get { return this.ports[0] } }
+        Port Coil2 { get { return this.ports[1] } }
+
+        public Circuits.RelayCoil Leader() {
+            if (this.leader == undefined) { return this }
+            return this.leader
+        }
+
+        /// <summary>Makes this coil work the contacts of `leader` (the coils of one label).</summary>
+        public undefined Join(Circuits.RelayCoil leader) {
+            if (leader == this) { this.leader = undefined } else { this.leader = leader }
+        }
+
+        /// <summary>Is it pulled in (the contacts of its label switched over)?</summary>
+        public bool Energized { get { return this.Leader().position == 1 } }
+        float:A CoilCurrent { get { return this.inductor.CurrentRaw() * 1A } }
+        public override defined float CurrentRaw() { return this.inductor.CurrentRaw() }
+
+        public undefined Switch(defined int position) {
+            var lead = this.Leader()
+            if (lead.position == position) { return }
+            lead.position = position
+            this.InvalidateSoon()
+        }
+    }
+}

@@ -1,0 +1,20 @@
+namespace Circuits {
+    /// <summary>A light emitting diode: `color` is "red", "yellow", "green", "blue", "white" (or a model). Brightness is its current against `ratedCurrent`.</summary>
+    class Led : Diode {
+        defined float rated
+
+        construct(any color = "red", defined float ratedCurrent : any = 0.02) : base(color) { this.rated = Circuits.Units.Amps(ratedCurrent) }
+
+        /// <summary>0 (off) to 1 (at the rated current or more).</summary>
+        public defined float Brightness {
+            get {
+                var b = this.CurrentRaw() / this.rated
+                if (b < 0.0) { return 0.0 }
+                if (b > 1.0) { return 1.0 }
+                return b
+            }
+        }
+
+        public bool IsOn { get { return this.CurrentRaw() > this.rated * 0.05 } }
+    }
+}

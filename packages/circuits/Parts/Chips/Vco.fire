@@ -1,0 +1,32 @@
+namespace Circuits {
+    /// <summary>A voltage-controlled oscillator (Falstad's, like a 4046): R1 is held at Vi and R2 at the supply; the currents of the resistors from
+    /// there charge the capacitor between the two C pins, the output Vo flips when it reaches 90 % or 10 % of the supply - the frequency grows with Vi.</summary>
+    class Vco : Circuit {
+        Circuits.Chip core
+        construct(defined float supply : any = 5) : base("vco") {
+            var vi = this.AddPort("vi")
+            var vo = this.AddPort("vo")
+            var c1 = this.AddPort("c1")
+            var c2 = this.AddPort("c2")
+            var r1 = this.AddPort("r1")
+            var r2 = this.AddPort("r2")
+            var chip = this.Add(new Circuits.Chip("Vco", Circuits.Chip.Layout("Vco", 0, 0), 0, 0, supply))!Circuits.Chip
+            var leak = this.Add(new Circuits.Resistor(1000000))!Circuits.Resistor
+            vi.Connect(chip.ports[0])
+            vo.Connect(chip.ports[1])
+            c1.Connect(chip.ports[2])
+            c2.Connect(chip.ports[3])
+            r1.Connect(chip.ports[4])
+            r2.Connect(chip.ports[5])
+            c1.Connect(leak.A)
+            leak.B.Connect(c2)
+            this.core = chip
+        }
+        public Port In { get { return this.ports[0] } }
+        public Port Out { get { return this.ports[1] } }
+        public Port C1 { get { return this.ports[2] } }
+        public Port C2 { get { return this.ports[3] } }
+        public Port R1 { get { return this.ports[4] } }
+        public Port R2 { get { return this.ports[5] } }
+    }
+}

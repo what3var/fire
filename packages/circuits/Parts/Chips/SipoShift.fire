@@ -1,0 +1,12 @@
+namespace Circuits {
+    /// <summary>A shift register, serial in, parallel out: on every rising clock edge Q0 takes D and every Q(i) the one before it.</summary>
+    class SipoShift : Chip {
+        construct(int bits = 8, float supply : any = 5) : base("SipoShift", Circuits.Chip.Layout("SipoShift", bits, 0), bits, 0, supply) {
+            if (bits < 1) { throw new ArgumentException("A shift register needs a bit.") }
+        }
+        public Port D { get { return this.ports[0] } }
+        public Port Clock { get { return this.ports[1] } }
+        Port Q(defined int i) { return this.ports[i + 2] }
+        public int Value { get { return this.Number(2, this.bits) } }
+    }
+}

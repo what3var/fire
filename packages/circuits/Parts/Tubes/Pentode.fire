@@ -1,0 +1,22 @@
+namespace Circuits {
+    /// <summary>A pentode (or beam tetrode) after Norman Koren's model (EL34, 6L6GC, KT88, EL84, 6V6, or a Model of kind PENTODE); the suppressor grid is
+    /// joined to the cathode. Ports Plate, Screen, Grid, Cathode.</summary>
+    class Pentode : Tube {
+        construct(any model = "EL34", string parameters = "") : base("V", "PENTODE", model, parameters, 4) { }
+
+        public Port Plate { get { return this.ports[0] } }
+        public Port Screen { get { return this.ports[1] } }
+        public Port Grid { get { return this.ports[2] } }
+        public Port Cathode { get { return this.ports[3] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            this.index = solver.AddTube(16, this.ports, this.Parameters)
+            return true
+        }
+
+        /// <summary>The current into the screen grid.</summary>
+        public float:A ScreenCurrent { get { return this.Terminal(1) * 1A } }
+        /// <summary>The current into the control grid.</summary>
+        public float:A GridCurrent { get { return this.Terminal(2) * 1A } }
+    }
+}

@@ -1,0 +1,44 @@
+namespace Circuits {
+    /// <summary>A sine voltage: offset + amplitude * sin(2 pi f t + phase).</summary>
+    class SineSource : VoltageSource {
+        defined float amplitude
+        defined float frequency
+        defined float offset
+        defined float phase
+
+        construct(defined float amplitude : any, defined float frequency : any, defined float offset : any = 0, defined float phase = 0.0) : base(0) {
+            this.amplitude = Circuits.Units.Volts(amplitude)
+            this.frequency = Circuits.Units.Hertz(frequency)
+            this.offset = Circuits.Units.Volts(offset)
+            this.phase = phase
+            this.wave = 1
+            this.Numbers()
+        }
+
+        undefined Numbers() {
+            this.p0 = this.amplitude
+            this.p1 = this.frequency
+            this.p2 = this.offset
+            this.p3 = this.phase
+        }
+
+        defined float:any Amplitude {
+            get { return this.amplitude * 1V }
+            set {
+                this.amplitude = Circuits.Units.Volts(value)
+                this.Numbers()
+                this.Update()
+            }
+        }
+        defined float:any Frequency {
+            get { return this.frequency * 1Hz }
+            set {
+                this.frequency = Circuits.Units.Hertz(value)
+                this.Numbers()
+                this.Update()
+            }
+        }
+
+        public override defined float Value(float t) { return this.offset + this.amplitude * Math.Sin(2.0 * Math.PI * this.frequency * t + this.phase) }
+    }
+}

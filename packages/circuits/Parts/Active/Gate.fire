@@ -1,0 +1,47 @@
+namespace Circuits {
+    /// <summary>A logic gate (or a D flip-flop): reads its inputs after every step (high above half the supply) and drives its output through a small resistance
+    /// in the next one (high: `supply`, low: 0 V). Kinds: "AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "BUFFER".</summary>
+    class Gate : Part {
+        defined int kind
+        defined int inputCount
+        defined float supply
+        defined float rout
+        defined int index = -1
+
+        construct(string kind, defined int inputs = 2, defined float supply : any = 5, defined float outputResistance : any = 10) : base(kind.ToUpper()) {
+            var names = ["AND", "OR", "XOR", "NAND", "NOR", "XNOR", "NOT", "BUFFER"]
+            this.kind = -1
+            for (int i = 0; i < names.length; i++) {
+                if (names[i] == kind.ToUpper()) { this.kind = i }
+            }
+            if (this.kind < 0) { throw new ArgumentException("There is no gate '" + kind + "'.") }
+            if (this.kind >= 6) { inputs = 1 }
+            if (inputs < 1) { throw new ArgumentException("A gate needs an input.") }
+            this.inputCount = inputs
+            this.supply = Circuits.Units.Volts(supply)
+            this.rout = Circuits.Units.Ohms(outputResistance)
+            for (int i = 0; i < inputs; i++) { this.AddPort("in" + i) }
+            this.AddPort("out")
+        }
+
+        /// <summary>The input i (0, 1, ...).</summary>
+        public Port In(defined int i) { return this.ports[i] }
+        public Port Out { get { return this.ports[this.inputCount] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            var nodes = new int[this.inputCount]
+            for (int i = 0; i < this.inputCount; i++) { nodes[i] = solver.Node(this.ports[i]) }
+            this.index = solver.AddGate(this.kind, nodes, solver.Node(this.Out), -1, this.supply, this.supply / 2, this.rout)
+            return true
+        }
+
+        /// <summary>Is the output high?</summary>
+        public bool State {
+            get {
+                var plan = this.Plan()
+                if (plan == undefined) { return false }
+                return plan.GateState(this.index)
+            }
+        }
+    }
+}

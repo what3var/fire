@@ -1,0 +1,20 @@
+namespace Circuits {
+    /// <summary>A logic input: a voltage source that is 0 V or `supply` (High, Toggle()).</summary>
+    class LogicInput : VoltageSource {
+        defined float supply
+
+        construct(bool high = false, defined float supply : any = 5) : base(0) {
+            this.supply = Circuits.Units.Volts(supply)
+            this.High = high
+        }
+
+        public bool High {
+            get { return this.volts > this.supply / 2 }
+            set {
+                if (value) { this.Level = this.supply } else { this.Level = 0 }
+            }
+        }
+
+        public undefined Toggle() { this.High = !this.High }
+    }
+}
