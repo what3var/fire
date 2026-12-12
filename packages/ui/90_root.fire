@@ -2189,6 +2189,29 @@ namespace UI {
         // the cursor the window shows now (Inherit: not set yet)
         UI.Cursor shownCursor = UI.Cursor.Inherit
 
+        // How many works are busy (BeginBusy) and the pointer they ask for
+        defined int busyCount = 0
+        UI.Cursor busyCursor = UI.Cursor.Progress
+
+        /// <summary>A work that takes a while begins: the whole window shows the busy pointer (`UI.Cursor.Progress`: the arrow with the spinner - the program still
+        /// answers; `UI.Cursor.Wait` where it does not) over everything, whatever the elements say, until EndBusy. Calls count: the pointer stays until every
+        /// BeginBusy has had its EndBusy (the one that came last decides which of the two it is). A drag still shows its own pointer. Put EndBusy in a
+        /// `finally`, so that an error does not leave the window busy; `BusyCount` says how many works are busy.</summary>
+        public undefined BeginBusy(UI.Cursor cursor = UI.Cursor.Progress) {
+            this.busyCount = this.busyCount + 1
+            this.busyCursor = cursor
+            this.UpdateCursor(this.mouseX, this.mouseY)
+        }
+
+        /// <summary>The work ended (see BeginBusy); more calls than BeginBusy leave the count at 0.</summary>
+        public undefined EndBusy() {
+            if (this.busyCount > 0) { this.busyCount = this.busyCount - 1 }
+            this.UpdateCursor(this.mouseX, this.mouseY)
+        }
+
+        /// <summary>How many works are busy now (BeginBusy without its EndBusy).</summary>
+        public defined int BusyCount { get { return this.busyCount } }
+
         /// <summary>The mouse pointer at (px, py): the element that holds the mouse, else the one below it, asks itself and the elements around it (CursorAt).</summary>
         public UI.Cursor CursorFor(defined int px, defined int py) {
             // a drag: a hand over a target that takes it, "not allowed" elsewhere
@@ -2196,6 +2219,7 @@ namespace UI {
                 if (this.dragEffect == UI.DropEffect.None) { return UI.Cursor.No }
                 return UI.Cursor.Hand
             }
+            if (this.busyCount > 0) { return this.busyCursor }
             Element e = this.pressedElement
             if (e == undefined) {
                 // the arrows at the edges of a frameless window (ResizeBorder)

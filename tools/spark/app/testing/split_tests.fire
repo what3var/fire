@@ -31,6 +31,33 @@ class SplitFixture {
         return w
     }
 
+    // Refactor > Split into class files on the window: the plan is made on a thread, the dialog comes when it is there (and its first plan too) - waited for.
+    public static SparkApp.SplitDialog Ask(SparkApp.MainWindow w) {
+        w.SplitIntoClasses(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return OpenDialog != undefined || !splitter.IsWorking }, 60000), "the plan of the split")
+        SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+        Testing.Assert.IsTrue(d.WaitIdle(), "the plan in the dialog")
+        return d
+    }
+
+    // The same where there is nothing to do: no dialog comes, the status says why.
+    public static undefined AskNone(SparkApp.MainWindow w) {
+        w.SplitIntoClasses(w)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return OpenDialog != undefined || !splitter.IsWorking }, 60000), "the plan of the split")
+    }
+
+    // The plan for the options of the dialog, made anew and waited for.
+    public static undefined Rebuilt(SparkApp.SplitDialog d) {
+        d.Rebuild()
+        Testing.Assert.IsTrue(d.WaitIdle(), "the plan in the dialog")
+    }
+
+    // Split (the button): the files are written on a thread - waited for until the dialog closed or says why not.
+    public static undefined Pressed(SparkApp.SplitDialog d) {
+        d.Press("ok")
+        Testing.Assert.IsTrue(d.WaitIdle(), "the writing of the files")
+    }
+
     public static string Path(SparkApp.MainWindow w, string file) {
         return IO.Path.Combine(IO.Path.GetDirectoryName(w.ActiveDocument.doc.Path), file)
     }
@@ -44,18 +71,17 @@ class SplitAppTests {
     undefined SplitWritten() {
         foreach (theme in ["dark", "light"]) {
             var w = SplitFixture.Window("written-" + theme, theme, SplitFixture.Text())
-            w.SplitIntoClasses(w)
-            SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+            SparkApp.SplitDialog d = SplitFixture.Ask(w)
             Testing.Assert.AreEqual(4, d.plan.Files.Count)
             Testing.Assert.AreEqual(4, d.files.ItemsSource.Count)
             Testing.Assert.IsFalse(d.plan.HasCollisions)
             Testing.Assert.IsTrue(Fixture.Has(d.preview.Text, "namespace Shop {") && Fixture.Has(d.preview.Text, "#import \"filesystem\""), d.preview.Text)
             d.enums.IsChecked = true
-            d.Rebuild()
+            SplitFixture.Rebuilt(d)
             Testing.Assert.AreEqual(3, d.plan.Files.Count)
             Testing.Assert.IsTrue(Fixture.Has(d.preview.Text, "namespace Shop {"), d.preview.Text)
             SplitShot(w, d, theme)
-            d.Press("ok")
+            SplitFixture.Pressed(d)
             Testing.Assert.IsTrue(w.OpenDialog == undefined, "the dialog stayed")
             Testing.Assert.IsTrue(IO.File.Exists(SplitFixture.Path(w, "Circle.fire")) && IO.File.Exists(SplitFixture.Path(w, "Square.fire")) && IO.File.Exists(SplitFixture.Path(w, "Enums.fire")))
             Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(w, "Color.fire")))
@@ -74,11 +100,10 @@ class SplitAppTests {
     undefined SplitCollision() {
         var w = SplitFixture.Window("collision", "dark", SplitFixture.Text())
         IO.File.WriteAllText(SplitFixture.Path(w, "Circle.fire"), "// mine\n")
-        w.SplitIntoClasses(w)
-        SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog d = SplitFixture.Ask(w)
         Testing.Assert.IsTrue(d.plan.HasCollisions)
         Testing.Assert.IsTrue(Fixture.Has(d.problem.Text, "Circle.fire"), d.problem.Text)
-        d.Press("ok")
+        SplitFixture.Pressed(d)
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "the dialog closed with a collision")
         Testing.Assert.AreEqual("// mine\n", IO.File.ReadAllText(SplitFixture.Path(w, "Circle.fire")))
         Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(w, "Square.fire")))
@@ -91,15 +116,14 @@ class SplitAppTests {
     undefined SplitDelete() {
         var w = SplitFixture.Window("delete", "dark", SplitFixture.Text())
         var original = w.ActiveDocument.doc.Path
-        w.SplitIntoClasses(w)
-        SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog d = SplitFixture.Ask(w)
         d.origin.SelectedIndex = 1
-        d.Press("ok")
+        SplitFixture.Pressed(d)
         Testing.Assert.IsFalse(IO.File.Exists(original))
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(IO.Path.GetDirectoryName(original), "Circle.fire")))
         // one class: nothing to split
         var w2 = SplitFixture.Window("single", "dark", "class One {\n}\n")
-        w2.SplitIntoClasses(w2)
+        SplitFixture.AskNone(w2)
         Testing.Assert.IsTrue(w2.OpenDialog == undefined)
         Testing.Assert.IsTrue(Fixture.Has(w2.statusText.Text, "shapes.fire"), w2.statusText.Text)
     }
@@ -109,8 +133,7 @@ class SplitAppTests {
         var w = SplitFixture.Window("unsaved", "dark", "class One {\n}\n")
         var t = Fixture.Editor(w)
         t.code.Text = "class One {\n}\n\nclass Two {\n}\n"
-        w.SplitIntoClasses(w)
-        SparkApp.SplitDialog d = w.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog d = SplitFixture.Ask(w)
         Testing.Assert.AreEqual(2, d.plan.Files.Count)
         Testing.Assert.AreEqual("Two.fire", d.plan.Files[1].Name)
         d.Press("cancel")
@@ -154,54 +177,183 @@ class SplitAppTests {
         var bare = "class Circle {\n}\n\nclass Square {\n}\n"
         // a file in the project folder: the namespace of the project (its name)
         var a = SplitFixture.Window("ns-root", "dark", bare)
-        a.SplitIntoClasses(a)
-        SparkApp.SplitDialog d = a.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog d = SplitFixture.Ask(a)
         Testing.Assert.AreEqual("App", d.nsField.Text)
         Testing.Assert.IsTrue(Fixture.Has(d.preview.Text, "namespace App {"), d.preview.Text)
         d.Press("cancel")
         // in subfolders (a folder that is no identifier is made one like the name of the project)
         var b = SplitFixture.Window("ns-folder", "dark", bare, "Models/Data")
-        b.SplitIntoClasses(b)
-        SparkApp.SplitDialog e = b.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog e = SplitFixture.Ask(b)
         Testing.Assert.AreEqual("App.Models.Data", e.nsField.Text)
-        e.Press("ok")
+        SplitFixture.Pressed(e)
         var circle = IO.File.ReadAllText(SplitFixture.Path(b, "Circle.fire"))
         Testing.Assert.AreEqual("namespace App.Models.Data {\n    class Circle {\n    }\n}\n", circle)
         var c = SplitFixture.Window("ns-odd", "dark", bare, "my-models/3d")
-        c.SplitIntoClasses(c)
-        SparkApp.SplitDialog f = c.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog f = SplitFixture.Ask(c)
         Testing.Assert.AreEqual("App.my_models._3d", f.nsField.Text)
         // a file in a namespace: that one, nothing changes while it stays; another one replaces it
         var g = SplitFixture.Window("ns-own", "dark", SplitFixture.Text(), "Models")
-        g.SplitIntoClasses(g)
-        SparkApp.SplitDialog h = g.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog h = SplitFixture.Ask(g)
         Testing.Assert.AreEqual("Shop", h.nsField.Text)
         Testing.Assert.AreEqual("", h.nsNote.Text)
         h.nsField.Text = "Other.Place"
-        h.Rebuild()
+        SplitFixture.Rebuilt(h)
         Testing.Assert.IsTrue(h.nsNote.Text != "")
         Testing.Assert.IsTrue(Fixture.Has(h.preview.Text, "namespace Other.Place {"), h.preview.Text)
         // a text that is no name stops the split
         h.nsField.Text = "1x.class y"
-        h.Rebuild()
+        SplitFixture.Rebuilt(h)
         Testing.Assert.IsTrue(Fixture.Has(h.nsNote.Text, "1x.class y"), h.nsNote.Text)
-        h.Press("ok")
+        SplitFixture.Pressed(h)
         Testing.Assert.IsTrue(g.OpenDialog != undefined, "split with an invalid namespace")
         Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(g, "Circle.fire")))
         h.nsField.Text = "Other.Place"
-        h.Rebuild()
-        h.Press("ok")
+        SplitFixture.Rebuilt(h)
+        SplitFixture.Pressed(h)
         var circle2 = IO.File.ReadAllText(SplitFixture.Path(g, "Circle.fire"))
         Testing.Assert.IsTrue(Fixture.Has(circle2, "namespace Other.Place {\n    // A circle.\n    class Circle {"), circle2)
         // emptied: the new files get no namespace
         var k = SplitFixture.Window("ns-none", "dark", SplitFixture.Text())
-        k.SplitIntoClasses(k)
-        SparkApp.SplitDialog m = k.OpenDialog!SparkApp.SplitDialog
+        SparkApp.SplitDialog m = SplitFixture.Ask(k)
         m.nsField.Text = ""
-        m.Rebuild()
+        SplitFixture.Rebuilt(m)
         Testing.Assert.IsFalse(Fixture.Has(m.preview.Text, "namespace"), m.preview.Text)
-        m.Press("ok")
+        SplitFixture.Pressed(m)
         Testing.Assert.IsTrue(IO.File.ReadAllText(SplitFixture.Path(k, "Circle.fire")).StartsWith("#import \"filesystem\"\n\n// A circle.\nclass Circle {"), IO.File.ReadAllText(SplitFixture.Path(k, "Circle.fire")))
+    }
+
+    [Test "Split into class files: a changed option makes the plan on a thread - the dialog says Computing and waits, the popup and the busy pointer come after a moment and go; a newer change replaces the plan; Split writes on a thread and closes the dialog when done"]
+    undefined SplitBusy() {
+        var w = SplitFixture.Window("busy", "dark", SplitFixture.Text())
+        var d = SplitFixture.Ask(w)
+        Testing.Assert.IsFalse(d.busy)
+        Testing.Assert.IsTrue(d.go.Enabled)
+        Testing.Assert.AreEqual(4, d.plan.Files.Count)
+        Testing.Assert.AreEqual(0, w.UIRoot.BusyCount)
+        // the plans take 300 ms on their thread, the popup comes after 30
+        w.splitter.Delay = 300
+        w.splitter.SlowAfter = 30
+        d.enums.IsChecked = true
+        d.Rebuild()
+        Testing.Assert.IsTrue(d.busy)
+        Testing.Assert.IsFalse(d.go.Enabled)
+        Testing.Assert.IsFalse(d.files.Enabled)
+        Testing.Assert.IsTrue(d.busyBar.Visible)
+        Testing.Assert.AreEqual(I18n.Text("spark", "split.computing"), d.summary.Text)
+        Testing.Assert.IsTrue(w.splitter.IsWorking)
+        // (Split while it computes does nothing)
+        d.Press("ok")
+        Testing.Assert.IsFalse(d.writing)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return IsBusy("split") }, 10000), "the popup")
+        Testing.Assert.AreEqual(1, w.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(w.UIRoot.CursorFor(40, 40) == UI.Cursor.Progress)
+        SparkApp.ProgressPopup popup = w.Progress
+        Testing.Assert.IsTrue(popup != undefined)
+        var row = popup.Work("split")
+        Testing.Assert.AreEqual(I18n.Format("spark", "progress.split", "file", "shapes.fire"), row.title.Text)
+        Testing.Assert.IsTrue(row.cancel.Visible)
+        // a newer change replaces it: one plan in the end, for the last options
+        d.enums.IsChecked = false
+        d.Rebuild()
+        Testing.Assert.IsTrue(d.WaitIdle(), "the plan")
+        Testing.Assert.AreEqual(4, d.plan.Files.Count)
+        Testing.Assert.IsFalse(d.busyBar.Visible)
+        Testing.Assert.IsTrue(d.go.Enabled && d.files.Enabled)
+        Testing.Assert.IsFalse(w.splitter.IsWorking)
+        Testing.Assert.IsFalse(w.IsBusy("split"))
+        Testing.Assert.AreEqual(0, w.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(w.Progress == undefined)
+        Testing.Assert.IsTrue(w.UIRoot.CursorFor(40, 40) != UI.Cursor.Progress)
+        // Split: written on a thread, the dialog stays open and busy until it is done, then it closes
+        d.Press("ok")
+        Testing.Assert.IsTrue(d.busy && d.writing)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined)
+        Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(w, "Circle.fire")))
+        Testing.Assert.IsTrue(d.WaitIdle(), "the writing")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(IO.File.Exists(SplitFixture.Path(w, "Circle.fire")))
+        Testing.Assert.AreEqual(1, w.splitter.done)
+        Testing.Assert.IsFalse(w.IsBusy("split"))
+        Testing.Assert.AreEqual(0, w.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(w.Progress == undefined)
+    }
+
+    [Test "Split into class files: the Cancel button of the popup drops the plan and closes the dialog; Cancel of the dialog drops it too and leaves nothing busy"]
+    undefined SplitCancelled() {
+        var w = SplitFixture.Window("cancel", "dark", SplitFixture.Text())
+        var d = SplitFixture.Ask(w)
+        w.splitter.Delay = 400
+        w.splitter.SlowAfter = 20
+        d.units.IsChecked = true
+        d.Rebuild()
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return IsBusy("split") }, 10000), "the popup")
+        SparkApp.ProgressPopup popup = w.Progress
+        popup.Work("split").cancel.OnClick()
+        // (the work of the button runs at the next cycle, not inside the click)
+        Testing.Assert.IsTrue(w.OpenDialog != undefined)
+        w.Cycle()
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsFalse(w.IsBusy("split"))
+        Testing.Assert.AreEqual(0, w.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, I18n.Text("spark", "split.cancelled")), w.statusText.Text)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return !splitter.IsWorking }, 10000))
+        // Cancel of the dialog while it computes
+        var e = SplitFixture.Ask(w)
+        e.enums.IsChecked = true
+        e.Rebuild()
+        Testing.Assert.IsTrue(w.splitter.IsWorking)
+        e.Press("cancel")
+        Testing.Assert.IsFalse(w.splitter.IsWorking)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(0, w.UIRoot.BusyCount)
+        Testing.Assert.IsFalse(IO.File.Exists(SplitFixture.Path(w, "Circle.fire")))
+    }
+
+    [Test "Opening a project or solution: the plan is read in the background - the progress popup (with Cancel) and the busy pointer say so until the explorer is filled; Cancel puts the window back; a plan that fails leaves the reason in the popup and the pointer back"]
+    undefined OpenProjectBusy() {
+        var sln = Fixture.Solution("open-busy")
+        var w = Prep.Window("open-busy", "dark", false)
+        w.Begin(new string[0])
+        Testing.Assert.AreEqual(0, w.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(w.explorer.Open(sln))
+        Testing.Assert.IsTrue(w.explorer.opening)
+        Testing.Assert.IsTrue(w.IsBusy(SparkApp.Explorer.BusyKey))
+        Testing.Assert.AreEqual(1, w.UIRoot.BusyCount)
+        SparkApp.ProgressPopup popup = w.Progress
+        Testing.Assert.IsTrue(popup != undefined)
+        var row = popup.Work(SparkApp.Explorer.BusyKey)
+        Testing.Assert.AreEqual(I18n.Format("spark", "progress.project", "name", IO.Path.GetFileName(sln)), row.title.Text)
+        Testing.Assert.IsTrue(row.cancel.Visible)
+        Testing.Assert.IsTrue(row.bar.IsIndeterminate)
+        Testing.Assert.IsTrue(w.UIRoot.CursorFor(40, 40) == UI.Cursor.Progress)
+        // the plan is there and the explorer is filled: the popup and the pointer go
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000), "the plan")
+        Testing.Assert.IsFalse(w.explorer.opening)
+        Testing.Assert.IsFalse(w.IsBusy(SparkApp.Explorer.BusyKey))
+        Testing.Assert.AreEqual(0, w.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(w.Progress == undefined)
+        Testing.Assert.IsTrue(w.UIRoot.CursorFor(40, 40) != UI.Cursor.Progress)
+        // Cancel while it is read: the project is closed again, nothing is left busy, a later plan (it was on its way) does not bring it back
+        var v = Prep.Window("open-busy-cancel", "dark", false)
+        v.Begin(new string[0])
+        Testing.Assert.IsTrue(v.explorer.Open(sln))
+        v.Progress.Work(SparkApp.Explorer.BusyKey).cancel.OnClick()
+        v.Cycle()
+        Testing.Assert.IsFalse(v.explorer.opening)
+        Testing.Assert.IsFalse(v.IsBusy(SparkApp.Explorer.BusyKey))
+        Testing.Assert.AreEqual(0, v.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(v.explorer.Plan == undefined || v.explorer.plans == 0)
+        Testing.Assert.IsTrue(Fixture.Has(v.statusText.Text, I18n.Text("spark", "status.openCancelled")), v.statusText.Text)
+        // opening another project while one is read: the first is done with, one busy work remains
+        var u = Prep.Window("open-busy-twice", "dark", false)
+        u.Begin(new string[0])
+        Testing.Assert.IsTrue(u.explorer.Open(sln))
+        Testing.Assert.IsTrue(u.explorer.Open(sln))
+        Testing.Assert.AreEqual(1, u.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(u.services.RunUntil(func () on u => { return explorer.plans > 0 }, 60000), "the plan")
+        Testing.Assert.AreEqual(0, u.UIRoot.BusyCount)
+        Testing.Assert.IsTrue(u.Progress == undefined)
     }
 
     static undefined SplitShot(SparkApp.MainWindow w, SparkApp.SparkDialog d, string theme) {

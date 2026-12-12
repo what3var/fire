@@ -319,6 +319,27 @@ Functions and top-level code stay in the original file, with the head lines it n
 is named like the file stays in it. **Nothing is ever written over:** when a file of the plan exists already (also with another case), the dialog lists it and *Split* does nothing until the file is renamed or moved or the options
 are changed. Nothing is done for a file without declarations, with only one file to make, with `#if` lines (which declarations are in cannot be told) and for `class extends X { }` (it stays). The new files are taken by the project by themselves; a project with a `files` list gets them added to it.
 
+**The window does not wait.** The plan for the options is made on a thread of its own (`Spark.Services.SplitWork`; a long file takes its time), so the window, the editor and the other
+panels go on. While a plan is made the dialog says *Computing the files ...* with a running bar, *Split* and the list of files wait, and the options can still be changed (a newer plan replaces the one that is running;
+only the last one is shown). *Split* writes the files on a thread as well: the dialog stays open and busy until it is done, then it closes; what is begun is finished (the writing cannot be cancelled, an error
+is shown in the dialog). A work that takes longer than a quarter of a second also shows its row in the [progress popup](#busy-work-the-progress-popup-and-the-busy-pointer) (with *Cancel* for a plan: it is dropped and the
+dialog closes) and the busy pointer; *Cancel* or Escape of the dialog drops a running plan, too.
+
+## Busy work: the progress popup and the busy pointer
+
+Work that takes a while does not block the window: it runs in the background and shows itself in the **progress popup** at the lower right of the window (one row per work: its title, the last line - a percentage
+of forge makes the bar determinate - and, where it can be stopped, a *Cancel* button; *Hide* puts the popup away while the work goes on) and as the **busy pointer** over the whole window (`UI.Root.BeginBusy`: the arrow with the
+spinner, `UI.Cursor.Progress` - Windows *IDC_APPSTARTING*, X11 `left_ptr_watch`; `UI.Cursor.Wait`, the hourglass or `watch`, where a work blocks the window; it goes back to what the elements say when the work ends, also after an error).
+A work that ended well leaves; one that failed stays with its reason until *Close*. It is used for
+
+* **opening a project or a solution** (*File > Open*, the recent list, the welcome dialog, the command line): forge reads the plan in the background; the row *Opening <name>* (with *Cancel*: the project is closed again) and
+  the pointer stay until the plan is there and the solution explorer is filled, or the plan failed (the reason stays in the popup). A plan that is read again after a change in the folder is quiet;
+* **Split into class files** (above),
+* downloads and installations (toolchains, the standard packages, the build of an extension) and the steps of *Prepare*.
+
+In the code a work calls `Workbench.BusyBegin(key, title, cancel)` and `Workbench.BusyEnd(key, ok, text)` (the popup row and the pointer, counted per key; `BusyEnd` is safe to call twice); `ProgressBegin/Line/End` is
+the popup alone.
+
 ## More
 
 - [Projects and solutions](projects.md), [templates](templates.md) (*File > New*), [git](git.md), [notes](notes.md)

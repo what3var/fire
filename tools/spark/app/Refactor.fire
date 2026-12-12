@@ -23,10 +23,87 @@ namespace SparkApp {
         public string existingNamespace = ""
         public string suggested = ""
 
+        // The work that runs on a thread now (the plan for options, or the writing of the files) - one at a time, a new plan replaces the one before - its
+        // title in the progress popup, and what it hands to when the writing is over
+        public Spark.Services.SplitWork work
+        string workTitle = ""
+        bool workCancellable = false
+        Spark.Services.SplitPlan writePlan
+        lambda<string> afterWrite
+        // the key of the work in the progress popup (Workbench.BusyBegin)
+        public static string BusyKey = "split"
+        // why the first plan of Ask found nothing to do (for the second one)
+        string firstReason = ""
+        // Tests: every plan and writing waits this many ms on its thread first (as a long file does), and the popup comes after SlowAfter ms
+        public defined int Delay = 0
+        public defined int SlowAfter = 250
+
         construct(Workbench bench) {
             this.bench = bench
             this.existing = new List<string>()
         }
+
+        // ---- the work on a thread ----
+
+        // The work in `work` (set by the caller: it belongs to the splitter) runs on a thread and is pumped by the window's dispatcher; the progress popup and the busy pointer come when it takes longer than the
+        // work's SlowAfter (a quick one does not flash them), and go when it ends - by any way, also a failure. `title` is what the popup says; `cancellable`:
+        // the popup has a Cancel button (a plan can be dropped; files that are being written cannot).
+        undefined Start(string title, bool cancellable) {
+            this.work.SlowAfter = this.SlowAfter
+            this.workTitle = title
+            this.workCancellable = cancellable
+            this.work.OnSlow = func () on this => { this.Slow() }
+            this.work.OnEnded = func (Spark.Services.SplitWork ended) on this => { this.Ended(ended) }
+            this.work.OnFailed = func (string why) on this => { this.WorkFailed(why) }
+            this.bench.services.dispatcher.Add(this.work)
+        }
+
+        undefined Slow() {
+            if (this.work == undefined || this.work.Cancelled) { return }
+            if (this.workCancellable) { this.bench.BusyBegin(SparkApp.ClassSplit.BusyKey, this.workTitle, func () on this => { this.CancelByUser() }) }
+            else { this.bench.BusyBegin(SparkApp.ClassSplit.BusyKey, this.workTitle) }
+        }
+
+        undefined Ended(Spark.Services.SplitWork ended) {
+            this.bench.services.dispatcher.Remove(ended)
+            if (ended != this.work) { return }
+            this.work = undefined
+            this.bench.BusyEnd(SparkApp.ClassSplit.BusyKey)
+        }
+
+        // The plan that is being made is dropped: nothing of it is delivered (the thread runs to its end).
+        public undefined CancelPlan() {
+            if (this.work != undefined && this.work.Kind == "plan") { this.CancelWork() }
+        }
+
+        undefined CancelWork() {
+            if (this.work == undefined) { return }
+            this.work.Cancel()
+            this.bench.services.dispatcher.Remove(this.work)
+            this.work = undefined
+            this.bench.BusyEnd(SparkApp.ClassSplit.BusyKey)
+        }
+
+        // The Cancel button of the popup: the plan is dropped, and so is the question (the dialog closes).
+        undefined CancelByUser() {
+            this.CancelPlan()
+            var d = this.bench.OpenDialog
+            if (d is of SplitDialog open) { open.Press("cancel") }
+            this.bench.Status(I18n.Text("spark", "split.cancelled"))
+        }
+
+        // The thread threw (a bug of the plan, memory): the dialog says it, else the status.
+        undefined WorkFailed(string why) {
+            var d = this.bench.OpenDialog
+            if (d is of SplitDialog open) {
+                open.Failed(why)
+                return
+            }
+            this.bench.Status(I18n.Format("spark", "split.failed", "reason", why))
+        }
+
+        // Is a work on a thread running (the plan or the writing)?
+        public bool IsWorking { get { return this.work != undefined } }
 
         // Whether a path is a code file that can be split (its extension: .fire or .script).
         public static bool IsCode(string path) {
@@ -84,14 +161,24 @@ namespace SparkApp {
             this.existing.Clear()
             var dir = IO.Path.GetDirectoryName(path)
             foreach (f in IO.Directory.GetFiles(dir)) { this.existing.Add(IO.Path.GetFileName(f)) }
-            var plan = this.Plan(false, false)
-            // (nothing to do: say why - with the options the dialog starts with; the other options can only make more files)
+            // the plan is made on a thread: the window goes on (a long file takes its time); the dialog comes - or the status says why there is nothing to do
+            this.PlanLater(false, false, undefined, func (Spark.Services.SplitPlan plan) on this => { this.Asked(plan) })
+        }
+
+        // The first plan (with the options the dialog starts with) is there: nothing to do - say why, unless the other options can make files - else the dialog.
+        undefined Asked(Spark.Services.SplitPlan plan) {
             if (!plan.Ok && plan.Reason != "") {
-                var more = this.Plan(true, true)
-                if (!more.Ok) {
-                    this.bench.Status(I18n.Format("spark", "split.nothing." + plan.Reason, "file", IO.Path.GetFileName(path)))
-                    return
-                }
+                this.firstReason = plan.Reason
+                this.PlanLater(true, true, undefined, func (Spark.Services.SplitPlan more) on this => { this.AskedMore(more) })
+                return
+            }
+            this.bench.ShowDialog(new SplitDialog(this.bench, this))
+        }
+
+        undefined AskedMore(Spark.Services.SplitPlan more) {
+            if (!more.Ok) {
+                this.bench.Status(I18n.Format("spark", "split.nothing." + this.firstReason, "file", IO.Path.GetFileName(this.path)))
+                return
             }
             this.bench.ShowDialog(new SplitDialog(this.bench, this))
         }
@@ -120,43 +207,67 @@ namespace SparkApp {
             return Spark.Services.ClassSplitter.NamespaceNameOf(this.bench.services.serve, name) == name
         }
 
-        // The plan for the options now; `ns` the namespace of the field: another than the one the file has replaces it in the new files.
-        public Spark.Services.SplitPlan Plan(bool enums, bool units, string ns = undefined) {
+        // The options for the plan; `ns` the namespace of the field: another than the one the file has replaces it in the new files.
+        Spark.Services.SplitOptions OptionsFor(bool enums, bool units, string ns) {
             var o = new Spark.Services.SplitOptions(enums, units)
             if (ns != undefined) {
                 var t = ns.Trim()
                 o.ReplaceNamespace = t != (this.existingNamespace == "*" ? "" : this.existingNamespace)
                 o.Namespace = t
             }
-            return Spark.Services.ClassSplitter.Plan(this.text, this.scan, o, this.existing, IO.Path.GetFileName(this.path))
+            return o
+        }
+
+        // The plan for the options now (on the thread of the caller; the tests); `ns` the namespace of the field.
+        public Spark.Services.SplitPlan Plan(bool enums, bool units, string ns = undefined) {
+            return Spark.Services.ClassSplitter.Plan(this.text, this.scan, this.OptionsFor(enums, units, ns), this.existing, IO.Path.GetFileName(this.path))
+        }
+
+        // The plan for the options on a thread of its own: `done` gets it on the thread of the window (a plan that a newer one replaced, or Cancel dropped, is
+        // never delivered).
+        public undefined PlanLater(bool enums, bool units, string ns, lambda<Spark.Services.SplitPlan> done) {
+            var o = this.OptionsFor(enums, units, ns)
+            var w = Spark.Services.SplitWork.PlanOf(this.text, this.scan, o, this.existing, IO.Path.GetFileName(this.path), this.Delay)
+            w.OnPlan = take done
+            this.CancelWork()
+            this.work = take w
+            this.Start(I18n.Format("spark", "progress.split", "file", IO.Path.GetFileName(this.path)), true)
         }
 
         // The files are written, the original gets what is left (or is deleted when nothing is and `deleteOriginal`). "" when it worked, else why not;
-        // nothing is written over: a file that exists (now) stops it before the first file is written.
+        // nothing is written over: a file that exists (now) stops it before the first file is written. On the thread of the caller (the tests; the dialog
+        // uses ApplyLater).
         public string Apply(Spark.Services.SplitPlan plan, bool deleteOriginal) {
-            var dir = IO.Path.GetDirectoryName(this.path)
-            foreach (f in plan.Files) {
-                if (IO.File.Exists(IO.Path.Combine(dir, f.Name)) || IO.Directory.Exists(IO.Path.Combine(dir, f.Name))) { return I18n.Format("spark", "split.exists", "file", f.Name) }
-            }
-            var made = new List<string>()
-            try {
-                foreach (f in plan.Files) {
-                    var target = IO.Path.Combine(dir, f.Name)
-                    IO.File.WriteAllText(target, f.Text)
-                    made.Add(target)
-                }
-                if (plan.RestEmpty && deleteOriginal) {
-                    IO.File.Delete(this.path)
-                    this.bench.CloseDeleted(this.path)
-                } else {
-                    IO.File.WriteAllText(this.path, plan.Rest)
-                    this.bench.ReloadOpen(this.path)
-                }
-            } catch (Exception e) {
-                return I18n.Format("spark", "status.fileFailed", "reason", e.Message)
-            }
+            return this.Finish(plan, Spark.Services.ClassSplitter.Write(this.path, plan, deleteOriginal))
+        }
+
+        // The same on a thread of its own: `done` gets "" or why not, on the thread of the window. The window is busy meanwhile (the popup and the pointer
+        // after a moment); what is begun is finished - it is not cancelled.
+        public undefined ApplyLater(Spark.Services.SplitPlan plan, bool deleteOriginal, lambda<string> done) {
+            this.writePlan = plan
+            this.afterWrite = take done
+            var w = Spark.Services.SplitWork.WriteOf(this.path, plan, deleteOriginal, this.Delay)
+            w.OnWritten = func (Spark.Services.SplitWritten r) on this => { this.Written(r) }
+            this.CancelWork()
+            this.work = take w
+            this.Start(I18n.Format("spark", "progress.splitWrite", "file", IO.Path.GetFileName(this.path)), false)
+        }
+
+        undefined Written(Spark.Services.SplitWritten r) {
+            var why = this.Finish(this.writePlan, r)
+            var done = Handler.Live(this.afterWrite)
+            this.afterWrite = undefined
+            if (done != undefined) { done(why) }
+        }
+
+        // What follows the writing (on the thread of the window): the open document, the explorer, the status. "" when it worked, else why not.
+        string Finish(Spark.Services.SplitPlan plan, Spark.Services.SplitWritten r) {
+            if (r.Error == "exists") { return I18n.Format("spark", "split.exists", "file", r.Detail) }
+            if (r.Error == "io") { return I18n.Format("spark", "status.fileFailed", "reason", r.Detail) }
+            if (r.OriginalDeleted) { this.bench.CloseDeleted(this.path) }
+            else { this.bench.ReloadOpen(this.path) }
             this.done = this.done + 1
-            this.bench.explorer.NoteNewFiles(made)
+            this.bench.explorer.NoteNewFiles(r.Made)
             var args = new Dictionary<string, any>()
             args["file"] = IO.Path.GetFileName(this.path)
             args["n"] = plan.Files.Count
@@ -166,7 +277,10 @@ namespace SparkApp {
         }
     }
 
-    // The dialog of the split: the options, the files the split makes (with the one that exists already marked) and the text of the chosen one.
+    // The dialog of the split: the options, the files the split makes (with the one that exists already marked) and the text of the chosen one. The plan for the
+    // options is made on a thread (ClassSplit.PlanLater) - while it runs the dialog says so (the text "Computing ..." and a running bar), the button Split and the
+    // list wait, the options can still be changed (a newer plan replaces the one that runs); the writing of the files runs on a thread as well (Split keeps the
+    // dialog open, busy, until it is done).
     class SplitDialog : SparkDialog {
         ClassSplit split
         public UI.CheckBox enums
@@ -178,8 +292,17 @@ namespace SparkApp {
         public UI.ListBox files
         public UI.TextArea preview
         public UI.Label problem
+        public UI.ProgressBar busyBar
+        public UI.Button go
         public Spark.Services.SplitPlan plan
         public bool building = false
+        // a plan or the writing runs (the dialog waits for it), and which of the two
+        public bool busy = false
+        public bool writing = false
+        // the files were written: Split may close the dialog now
+        bool written = false
+        // the summary of the plan that is shown (what the busy text covers)
+        string summaryText = ""
 
         construct(Workbench bench, ClassSplit split) : base(bench, I18n.Text("spark", "split.title"), 720, 730) {
             this.split = split
@@ -204,6 +327,10 @@ namespace SparkApp {
             this.origin = SparkDialog.Choice(originNames, bench.settings.Get("spark", "splitDelete", false) ? 1 : 0)
             this.AddElement(this.origin)
             this.summary = this.AddLabel("")
+            this.busyBar = new UI.ProgressBar(0.0, 0, 0, -1, 4)
+            this.busyBar.IsIndeterminate = true
+            this.busyBar.Visible = false
+            this.AddElement(this.busyBar)
             this.files = new UI.ListBox(0, 0, -1, 100)
             this.files.OnSelect = func () on this => { this.Shown() }
             this.AddElement(this.files)
@@ -214,20 +341,39 @@ namespace SparkApp {
             hint.WordWrap = true
             this.problem = this.AddLabel("", true)
             this.problem.WordWrap = true
-            this.AddButton(I18n.Text("spark", "split.go"), "ok")
+            this.go = this.AddButton(I18n.Text("spark", "split.go"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
             this.Rebuild()
         }
 
-        // The plan for the options, shown.
+        // The dialog waits for the plan or the writing (or not): the bar runs and says "Computing ...", what depends on the result - Split, the list - is off.
+        undefined SetBusy(bool busy, string text) {
+            this.busy = busy
+            this.busyBar.Visible = busy
+            this.go.Enabled = !busy
+            this.files.Enabled = !busy
+            if (busy) { this.summary.Text = text }
+            else { this.summary.Text = this.summaryText }
+            this.Invalidate()
+        }
+
+        // The plan for the options, made on a thread and shown when it is there (Planned). Called by the options, and at the start; a plan that is still
+        // being made is dropped (the newer one is what the user wants).
         public undefined Rebuild() {
-            if (this.building) { return }
-            this.building = true
+            if (this.building || this.IsClosed) { return }
             var ns = this.nsField.Text.Trim()
             var nsOk = this.split.NamespaceValid(ns)
-            this.plan = this.split.Plan(this.enums.IsChecked, this.units.IsChecked, nsOk ? ns : this.split.suggested)
             var replaced = nsOk && ns != (this.split.existingNamespace == "*" ? "" : this.split.existingNamespace)
             this.nsNote.Text = !nsOk ? I18n.Format("spark", "split.namespaceInvalid", "name", ns) : (replaced && this.split.existingNamespace != "" ? I18n.Text("spark", "split.namespaceChanged") : "")
+            this.SetBusy(true, I18n.Text("spark", "split.computing"))
+            this.split.PlanLater(this.enums.IsChecked, this.units.IsChecked, nsOk ? ns : this.split.suggested, func (Spark.Services.SplitPlan p) on this => { this.Planned(p) })
+        }
+
+        // The plan came: shown.
+        undefined Planned(Spark.Services.SplitPlan p) {
+            if (this.IsClosed) { return }
+            this.building = true
+            this.plan = copy p
             this.files.SetItems(new List())
             if (this.plan.Ok) {
                 foreach (f in this.plan.Files) {
@@ -236,16 +382,24 @@ namespace SparkApp {
                 var args = new Dictionary<string, any>()
                 args["moved"] = this.plan.Moved
                 args["n"] = this.plan.Files.Count
-                this.summary.Text = I18n.Format("spark", "split.summary", args)
+                this.summaryText = I18n.Format("spark", "split.summary", args)
                 this.files.SelectedIndex = 0
                 this.problem.Text = this.plan.HasCollisions ? I18n.Format("spark", "split.collision", "files", ", ".Join(this.plan.Collisions)) : (this.plan.RestEmpty ? "" : I18n.Text("spark", "split.restStays"))
             } else {
-                this.summary.Text = I18n.Text("spark", "split.nothing." + this.plan.Reason)
+                this.summaryText = I18n.Text("spark", "split.nothing." + this.plan.Reason)
                 this.preview.Text = ""
                 this.problem.Text = ""
             }
             this.building = false
+            this.SetBusy(false, "")
             this.Shown()
+        }
+
+        // The work on the thread threw: the dialog says so and waits for the next change of the options.
+        public undefined Failed(string why) {
+            this.writing = false
+            this.SetBusy(false, "")
+            this.problem.Text = I18n.Format("spark", "split.failed", "reason", why)
         }
 
         // The text of the chosen file.
@@ -255,22 +409,48 @@ namespace SparkApp {
             this.preview.Text = this.plan.Files[i].Text
         }
 
-        // The split: not with nothing to do, not when a file exists (the dialog says which; the options or the files in the folder can change that).
+        // Waits (draining the window's clients) until the dialog is not busy any more - the tests; false when `timeoutMs` ran out first.
+        public bool WaitIdle(defined int timeoutMs = 60000) {
+            return this.bench.services.RunUntil(func () on this => { return !this.busy }, timeoutMs)
+        }
+
+        // The split: not with nothing to do, not while a plan or the writing runs, not when a file exists (the dialog names it; the options or the files in the
+        // folder can change that). The first Split starts the writing on a thread and keeps the dialog open; when it worked, the dialog closes itself
+        // (Written).
         public override bool Accept(string result) {
+            if (this.written) { return true }
+            if (this.busy || this.plan == undefined) { return false }
             if (!this.plan.Ok) {
                 this.problem.Text = I18n.Text("spark", "split.nothing." + this.plan.Reason)
                 return false
             }
             if (this.plan.HasCollisions) { return false }
             if (!this.split.NamespaceValid(this.nsField.Text.Trim())) { return false }
-            var why = this.split.Apply(this.plan, this.origin.SelectedIndex == 1)
+            this.writing = true
+            this.SetBusy(true, I18n.Format("spark", "split.applying", "file", IO.Path.GetFileName(this.split.path)))
+            this.problem.Text = ""
+            this.split.ApplyLater(this.plan, this.origin.SelectedIndex == 1, func (string why) on this => { this.Written(why) })
+            return false
+        }
+
+        // The files are written (or not: `why`).
+        undefined Written(string why) {
+            this.writing = false
+            if (this.IsClosed) { return }
+            this.SetBusy(false, "")
             this.problem.Text = why
-            if (why != "") { return false }
+            if (why != "") { return }
             // (what was chosen is what the dialog starts with the next time)
             this.bench.settings.Set("spark", "splitEnums", this.enums.IsChecked)
             this.bench.settings.Set("spark", "splitUnits", this.units.IsChecked)
             this.bench.settings.Set("spark", "splitDelete", this.origin.SelectedIndex == 1)
-            return true
+            this.written = true
+            this.Press("ok")
+        }
+
+        // The dialog went (Cancel, Escape): a plan that is still being made is dropped. The writing is not (what is begun is finished; the status says how it ended).
+        public override undefined Closed(string result) {
+            if (result == "cancel") { this.split.CancelPlan() }
         }
     }
 }

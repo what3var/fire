@@ -324,6 +324,7 @@
     "deletedKept": "{file} is no longer on the disk - Save writes the file again.",
     "deletedClosed": "{file} was deleted and closed.",
     "reloaded": "{file} was read again from the disk.",
+    "openCancelled": "Opening the project was cancelled.",
     "progress": "{done} of {total}",
     "progress.tip": "Progress"
   },
@@ -577,6 +578,9 @@
   },
   "split": {
     "title": "Split into class files",
+    "computing": "Computing the files ...",
+    "applying": "Writing the files of {file} ...",
+    "cancelled": "The split was cancelled.",
     "of": "Split {file} into the files of its declarations:",
     "namespace": "Namespace of the new files:",
     "namespaceNone": "(no namespace)",
@@ -1013,7 +1017,11 @@
     "hide": "Hide",
     "close": "Close",
     "standard": "Installing the standard packages",
-    "toolchain": "Downloading and installing {name}"
+    "toolchain": "Downloading and installing {name}",
+    "cancel": "Cancel",
+    "project": "Opening {name}",
+    "split": "Computing the split of {file}",
+    "splitWrite": "Writing the files of {file}"
   },
   "filetypes": {
     "script": "fire script",

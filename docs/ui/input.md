@@ -83,6 +83,11 @@ Click, drag, wheel (the horizontal wheel or Shift+wheel scrolls sideways), the r
 `Progress`, `SizeNWSE`, `SizeNESW`, `SizeWE`, `SizeNS`, `SizeAll`, `No`, `Hand`; `Inherit`: that of the element around it); text fields show the
 I-beam by themselves. (In markup `Cursor` is planned.)
 
+**Busy pointer:** while a program works in the background the whole window can show a busy pointer, whatever the elements under it say: `ui.BeginBusy()` (the arrow with the spinner,
+`UI.Cursor.Progress` - the program still answers) or `ui.BeginBusy(UI.Cursor.Wait)` (the hourglass - it does not), and `ui.EndBusy()` when the work is over (in a `finally`, so that an error does not leave the window
+busy). Calls count: the pointer stays until every `BeginBusy` has had its `EndBusy` (the one that came last decides which pointer it is); `ui.BusyCount` says how many works are busy. A drag still shows its own pointer.
+A root with `OnCursor` hands the busy pointer to it like any other.
+
 ### Double clicks
 
 `ui.clickCount` is, during the `MouseDown` of an element, 1 for a single click, 2 for a double click, 3 for a triple click and so on. A press counts

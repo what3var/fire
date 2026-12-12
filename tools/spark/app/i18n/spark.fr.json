@@ -348,6 +348,7 @@
     "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
     "deletedClosed": "{file} a été supprimé et fermé.",
     "reloaded": "{file} a été relu depuis le disque.",
+    "openCancelled": "L'ouverture du projet a été annulée.",
     "progress": "{done} sur {total}",
     "progress.tip": "Progression",
     "ready": "Prêt.",
@@ -386,6 +387,9 @@
   },
   "split": {
     "title": "Scinder en fichiers de classe",
+    "computing": "Calcul des fichiers ...",
+    "applying": "Écriture des fichiers de {file} ...",
+    "cancelled": "La répartition a été annulée.",
     "of": "Scinder {file} en fichiers pour chacune de ses déclarations :",
     "namespace": "Espace de noms des nouveaux fichiers :",
     "namespaceNone": "(aucun espace de noms)",
@@ -1013,7 +1017,11 @@
     "hide": "Masquer",
     "close": "Fermer",
     "standard": "Installation des paquets standard",
-    "toolchain": "Téléchargement et installation de {name}"
+    "toolchain": "Téléchargement et installation de {name}",
+    "cancel": "Annuler",
+    "project": "Ouverture de {name}",
+    "split": "Calcul de la répartition de {file}",
+    "splitWrite": "Écriture des fichiers de {file}"
   },
   "filetypes": {
     "script": "script fire",

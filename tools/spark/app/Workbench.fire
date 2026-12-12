@@ -147,6 +147,8 @@ namespace SparkApp {
             this.extensionRows = new List<Extension>()
             this.pendingFactory = new PendingFactory()
             this.posted = new List(Owns.Values)
+            this.busyKeys = new List<string>()
+            this.busyCancels = new Dictionary<string, BusyCancel>(Owns.Values)
             this.dialogHosts = new List<DialogHost>(Owns.Values)
             this.said = new List<string>()
             this.diagnostics = new List<Spark.Diagnostic>(Owns.Values)
@@ -386,14 +388,15 @@ namespace SparkApp {
         // ---- progress of downloads and installations (ProgressPopup) ----
 
         // A work begins (key: what it is, e.g. "setup", "ext:<name>"): its row in the progress popup, which comes up again if it was hidden.
-        public undefined ProgressBegin(string key, string title) {
+        // `cancel` (undefined: none) makes the row stoppable: its Cancel button runs it.
+        public undefined ProgressBegin(string key, string title, lambda cancel = undefined) {
             var p = this.Progress
             if (p == undefined) {
                 p = new ProgressPopup(this)
                 this.progress = p
                 this.UIRoot.ShowPopup(p, 0, 0, true)
             }
-            p.Begin(key, title)
+            p.Begin(key, title, cancel)
         }
 
         // A line of forge for the work `key` (its percentage moves the bar).
@@ -408,6 +411,56 @@ namespace SparkApp {
             if (p == undefined) { return }
             if (!p.End(key, ok, text)) { this.ProgressHide() }
         }
+
+        // ---- busy: the popup of the work and the busy pointer ----
+
+        // The works that are busy (BusyBegin without its BusyEnd), by key: a key counts once.
+        List<string> busyKeys
+        // what the Cancel button of a busy work runs (BusyBegin)
+        Dictionary<string, BusyCancel> busyCancels
+
+        // A work that takes a while and must not block the window (opening a project, the preview of a split): its row in the progress popup (with a Cancel button
+        // when `cancel` is given) and the busy pointer over the whole window (UI.Root.BeginBusy; `wait`: the pointer of a window that does not answer, else the
+        // arrow with the spinner) until BusyEnd. A key that is busy already only changes its title. Put BusyEnd in a `finally` - also after an error.
+        public undefined BusyBegin(string key, string title, lambda cancel = undefined, bool wait = false) {
+            if (!this.busyKeys.Contains(key)) {
+                this.busyKeys.Add(key)
+                this.UIRoot.BeginBusy(wait ? UI.Cursor.Wait : UI.Cursor.Progress)
+            }
+            this.busyCancels.Remove(key)
+            if (cancel != undefined) {
+                this.busyCancels[key] = new BusyCancel(cancel)
+                this.ProgressBegin(key, title, func () on this => { this.BusyCancelled(key) })
+            } else {
+                this.ProgressBegin(key, title)
+            }
+        }
+
+        // The Cancel button of the row `key`: what BusyBegin was given runs at the next cycle (not inside the click on the row, which ends with the work).
+        undefined BusyCancelled(string key) {
+            if (!this.busyCancels.ContainsKey(key)) { return }
+            this.Post(func () on this => { this.RunBusyCancel(key) })
+        }
+
+        undefined RunBusyCancel(string key) {
+            if (!this.busyCancels.ContainsKey(key)) { return }
+            // (it is run first and forgotten after: what it does can end the work, which forgets it too)
+            this.busyCancels[key].Run()
+            this.busyCancels.Remove(key)
+        }
+
+        // The work `key` ended: the pointer is as it was and its row leaves (`ok`) or stays with `text` (the popup says what went wrong). A key that is not
+        // busy changes nothing.
+        public undefined BusyEnd(string key, bool ok = true, string text = "") {
+            if (!this.busyKeys.Contains(key)) { return }
+            this.busyKeys.Remove(key)
+            this.busyCancels.Remove(key)
+            this.UIRoot.EndBusy()
+            this.ProgressEnd(key, ok, text)
+        }
+
+        // Is the work `key` busy?
+        public bool IsBusy(string key) { return this.busyKeys.Contains(key) }
 
         // Hide (or Close): the popup goes; the works go on.
         public undefined ProgressHide() {

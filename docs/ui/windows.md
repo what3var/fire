@@ -88,6 +88,8 @@ while (win.Tick()) {
 | `Update()` | arranges and draws what changed into the framebuffer; true when it drew |
 | `Tick()` | the whole cycle of the interface: the repeats of joystick keys, tooltips, `Update`, `onTick`; false once a `Close` event was handed over |
 | `OnCursor` | `func (int cursor)`: the shape of the pointer the interface wants (a `UI.Cursor`), when it changes - with a window too it replaces setting `window.Cursor` |
+| `BeginBusy(cursor = UI.Cursor.Progress)` / `EndBusy()` / `BusyCount` | the busy pointer over the whole window while a work runs in the background (counted; [Input](input.md#mouse)) |
+| `Activate()` / `IsActive` / `FocusElement(element)` | the window comes forward / is it the active one / the element takes the focus - [Focus and activation](#focus-and-activation) |
 | `window` | undefined |
 
 `Run` and `Show` do nothing without a window; `Attach` only lets `Tick` take the other root along. A root with a window - `new UI.Root(fb, window)` -

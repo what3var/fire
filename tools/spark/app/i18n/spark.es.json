@@ -348,6 +348,7 @@
     "deletedKept": "{file} ya no está en el disco: Guardar vuelve a escribir el archivo.",
     "deletedClosed": "{file} se eliminó y se cerró.",
     "reloaded": "{file} se volvió a leer del disco.",
+    "openCancelled": "Se canceló la apertura del proyecto.",
     "progress": "{done} de {total}",
     "progress.tip": "Progreso",
     "ready": "Listo.",
@@ -386,6 +387,9 @@
   },
   "split": {
     "title": "Dividir en archivos de clase",
+    "computing": "Calculando los archivos ...",
+    "applying": "Escribiendo los archivos de {file} ...",
+    "cancelled": "Se canceló la división.",
     "of": "Dividir {file} en los archivos de sus declaraciones:",
     "namespace": "Espacio de nombres de los archivos nuevos:",
     "namespaceNone": "(sin espacio de nombres)",
@@ -1013,7 +1017,11 @@
     "hide": "Ocultar",
     "close": "Cerrar",
     "standard": "Instalando los paquetes estándar",
-    "toolchain": "Descargando e instalando {name}"
+    "toolchain": "Descargando e instalando {name}",
+    "cancel": "Cancelar",
+    "project": "Abriendo {name}",
+    "split": "Calculando la división de {file}",
+    "splitWrite": "Escribiendo los archivos de {file}"
   },
   "filetypes": {
     "script": "script de fire",

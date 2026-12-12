@@ -260,4 +260,116 @@ class SplitTests {
         Testing.Assert.AreEqual("App.my_models._3d._class", Spark.Services.ClassSplitter.Suggest(s, "App", odd))
         Testing.Assert.AreEqual("Models", Spark.Services.ClassSplitter.Suggest(s, "", one))
     }
+
+    // pumps `work` (a dispatcher: what the window does) until it is finished
+    static bool Pumped(Spark.Services.SplitWork work, int timeoutMs = 30000) {
+        var d = new Spark.Services.Dispatcher()
+        d.Add(work)
+        return d.RunUntil(func () on work => { return Finished }, timeoutMs)
+    }
+
+    // what the handlers of a work saw (a lambda bound with `on` works on this object)
+    static SplitProbe Watch(Spark.Services.SplitWork work) {
+        var probe = new SplitProbe()
+        work.OnPlan = func (Spark.Services.SplitPlan p) on probe => { plan = copy p; delivered = delivered + 1 }
+        work.OnWritten = func (Spark.Services.SplitWritten r) on probe => { written = copy r; delivered = delivered + 1 }
+        work.OnFailed = func (string m) on probe => { why = m }
+        work.OnSlow = func () on probe => { slow = slow + 1 }
+        work.OnEnded = func (Spark.Services.SplitWork w) on probe => { ended = ended + 1 }
+        return probe
+    }
+
+    [Test "SplitWork: the plan is made on a thread and delivered by the pump - the same as the plan of the caller's thread; the work says when it ended"]
+    undefined PlanOnAThread() {
+        var text = "#import \"ui\"\n\nclass A {\n    int x\n}\n\nclass B {\n    int y\n}\n\nenum C { P, Q }\n"
+        var direct = SplitTests.Make(text)
+        var scan = Spark.Services.ClassSplitter.Scan(SplitTests.serve, "/p/a.fire")
+        var began = Spark.Services.Clock.Ticks()
+        var work = Spark.Services.SplitWork.PlanOf(text, scan, new Spark.Services.SplitOptions(false, false), new List<string>(), "Shapes.fire", 30)
+        Testing.Assert.IsTrue(Spark.Services.Clock.Ticks() - began < 25, "the call waited " + (Spark.Services.Clock.Ticks() - began))
+        var probe = SplitTests.Watch(work)
+        Testing.Assert.AreEqual("plan", work.Kind)
+        // (the thread waits 30 ms: nothing comes by itself, only by the pump)
+        Testing.Assert.IsFalse(work.Finished)
+        Testing.Assert.IsTrue(SplitTests.Pumped(work))
+        Testing.Assert.IsTrue(probe.plan != undefined)
+        Testing.Assert.IsTrue(probe.plan.Ok)
+        Testing.Assert.AreEqual(SplitTests.Names(direct), SplitTests.Names(probe.plan))
+        Testing.Assert.AreEqual(SplitTests.File(direct, "A.fire").Text, SplitTests.File(probe.plan, "A.fire").Text)
+        Testing.Assert.AreEqual(direct.Moved, probe.plan.Moved)
+        Testing.Assert.AreEqual(1, probe.ended)
+        Testing.Assert.AreEqual(1, probe.delivered)
+    }
+
+    [Test "SplitWork: Cancel drops the answer (it still ends); OnSlow comes once when it takes longer than SlowAfter; a failing thread reaches OnFailed"]
+    undefined CancelAndSlow() {
+        var text = "class A {\n}\n\nclass B {\n}\n"
+        SplitTests.Make(text)
+        var scan = Spark.Services.ClassSplitter.Scan(SplitTests.serve, "/p/a.fire")
+        var work = Spark.Services.SplitWork.PlanOf(text, scan, new Spark.Services.SplitOptions(false, false), new List<string>(), "Shapes.fire", 80)
+        var probe = SplitTests.Watch(work)
+        work.SlowAfter = 10
+        Testing.Assert.IsTrue(SplitTests.Pumped(work))
+        Testing.Assert.AreEqual(1, probe.delivered)
+        Testing.Assert.AreEqual(1, probe.slow)
+        Testing.Assert.AreEqual(1, probe.ended)
+        // dropped: it ends, nothing is delivered
+        var other = Spark.Services.SplitWork.PlanOf(text, scan, new Spark.Services.SplitOptions(false, false), new List<string>(), "Shapes.fire", 30)
+        var dropped = SplitTests.Watch(other)
+        other.Cancel()
+        Testing.Assert.IsTrue(SplitTests.Pumped(other))
+        Testing.Assert.AreEqual(0, dropped.delivered)
+        Testing.Assert.AreEqual(1, dropped.ended)
+        Testing.Assert.IsTrue(other.Cancelled)
+        // a plan whose thread throws (no scan): the message comes, no plan
+        var bad = Spark.Services.SplitWork.PlanOf(text, undefined, new Spark.Services.SplitOptions(false, false), new List<string>(), "Shapes.fire")
+        var failed = SplitTests.Watch(bad)
+        Testing.Assert.IsTrue(SplitTests.Pumped(bad))
+        Testing.Assert.AreEqual(0, failed.delivered)
+        Testing.Assert.IsTrue(failed.why != "", "no message")
+    }
+
+    [Test "SplitWork and ClassSplitter.Write: the files are written on a thread, the original gets the rest or is deleted; a file that exists stops it before the first is written"]
+    undefined WriteOnAThread() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-split-thread")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var path = IO.Path.Combine(dir, "Shapes.fire")
+        var text = "class A {\n}\n\nclass B {\n}\n"
+        IO.File.WriteAllText(path, text)
+        var plan = SplitTests.Make(text)
+        Testing.Assert.IsTrue(plan.Ok)
+        // B.fire is there already: nothing is written
+        IO.File.WriteAllText(IO.Path.Combine(dir, "B.fire"), "// mine\n")
+        var blocked = Spark.Services.SplitWork.WriteOf(path, plan, false)
+        var first = SplitTests.Watch(blocked)
+        Testing.Assert.AreEqual("write", blocked.Kind)
+        Testing.Assert.IsTrue(SplitTests.Pumped(blocked))
+        Testing.Assert.IsTrue(first.written != undefined)
+        Testing.Assert.AreEqual("exists", first.written.Error)
+        Testing.Assert.AreEqual("B.fire", first.written.Detail)
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "A.fire")))
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(path))
+        // it is gone: the files are written, the original is deleted
+        IO.File.Delete(IO.Path.Combine(dir, "B.fire"))
+        var work = Spark.Services.SplitWork.WriteOf(path, plan, true, 20)
+        var second = SplitTests.Watch(work)
+        Testing.Assert.IsTrue(SplitTests.Pumped(work))
+        Testing.Assert.IsTrue(second.written.Ok, second.written.Error + " " + second.written.Detail)
+        Testing.Assert.AreEqual(2, second.written.Made.Count)
+        Testing.Assert.IsTrue(second.written.OriginalDeleted)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "A.fire")) && IO.File.Exists(IO.Path.Combine(dir, "B.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(path))
+        IO.Directory.Delete(dir, true)
+    }
+}
+
+class SplitProbe {
+    public Spark.Services.SplitPlan plan
+    public Spark.Services.SplitWritten written
+    public string why = ""
+    public defined int delivered = 0
+    public defined int slow = 0
+    public defined int ended = 0
+    construct() { }
 }
