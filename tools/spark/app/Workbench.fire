@@ -1696,7 +1696,10 @@ namespace SparkApp {
         // A file was renamed by the explorer: an open document follows it.
         public undefined Renamed(string from, string to) {
             foreach (d in this.open) {
-                if (d.doc.Path == from) { d.doc.MoveTo(to) }
+                var p = d.doc.Path
+                if (p == from) { d.doc.MoveTo(to) }
+                // (a folder that was renamed or moved: the documents in it follow)
+                else if (p != "" && p.StartsWith(from + "/")) { d.doc.MoveTo(to + p.Substring(from.Length)) }
             }
             this.debugger.Renamed(from, to)
         }
@@ -2554,11 +2557,8 @@ namespace SparkApp {
             } else if (what == "folder") {
                 this.said.Add("folder " + x.Folder)
                 if (this.answer == undefined) {
-                    try {
-                        if (Environment.Platform == "windows") { Process.Start("explorer", [x.Folder]) }
-                        else if (Environment.Platform == "macos") { Process.Start("open", [x.Folder]) }
-                        else { Process.Start("xdg-open", [x.Folder]) }
-                    } catch (Exception e) { this.Status(e.Message) }
+                    var why = SparkApp.ExplorerMenu.StartFileManager(x.Folder, false)
+                    if (why != "") { this.Status(why) }
                 }
             }
             this.FillExtensionRows()

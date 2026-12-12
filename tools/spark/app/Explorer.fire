@@ -207,12 +207,14 @@ namespace SparkApp {
             this.Remember(tree.nodes)
             // (the selection and the scroll position stay: the tree is made anew at every plan)
             string chosen = tree.selected == undefined ? "" : tree.selected.value
+            var chosenAll = this.SelectedValues
             var offset = tree.scroller.offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
             this.model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"))
             foreach (row in this.model) { tree.AddNode(this.NodeOf(row)) }
-            this.Reselect(tree, tree.nodes, chosen)
+            if (chosenAll.Count > 1) { this.ReselectMany(tree, chosenAll, chosen) }
+            else { this.Reselect(tree, tree.nodes, chosen) }
             tree.Invalidate()
             tree.scroller.Set(offset)
         }
@@ -238,6 +240,26 @@ namespace SparkApp {
                     return
                 }
                 this.Reselect(tree, n.children, value)
+            }
+        }
+
+        // Several nodes were selected before the tree was made anew: those that are still there are selected again (the current one stays).
+        undefined ReselectMany(UI.TreeView tree, List<string> values, string current) {
+            var found = new List<UI.TreeNode>()
+            UI.TreeNode now = undefined
+            this.CollectByValue(tree.nodes, values, found)
+            foreach (n in found) {
+                string v = n.value
+                if (v == current) { now = n }
+            }
+            tree.SetSelection(found, now)
+        }
+
+        undefined CollectByValue(List nodes, List<string> values, List<UI.TreeNode> found) {
+            foreach (n in nodes) {
+                string v = n.value
+                if (values.IndexOf(v) >= 0) { found.Add(n!UI.TreeNode) }
+                this.CollectByValue(n.children, values, found)
             }
         }
 
@@ -282,6 +304,41 @@ namespace SparkApp {
             }
         }
 
+        // The values of all selected nodes, in the order of the tree (Ctrl+click, Shift+click: UI.TreeView.SelectionMode.Multiple).
+        public List<string> SelectedValues {
+            get {
+                var list = new List<string>()
+                foreach (n in this.bench.solutionTree.SelectedNodes) {
+                    string v = n.value
+                    list.Add(v)
+                }
+                return list
+            }
+        }
+
+        // The paths of what a command of the menu works on: all selected nodes when `value` (the node under the mouse) is one of them, else only it.
+        public List<string> PathsFor(string value) {
+            var paths = new List<string>()
+            var picked = this.SelectedValues
+            if (picked.IndexOf(value) < 0) { picked = new List<string>() ; picked.Add(value) }
+            foreach (v in picked) {
+                if (v != "") { paths.Add(SparkApp.Explorer.PathOf(v)) }
+            }
+            return paths
+        }
+
+        // Is every selected node a file or a folder (what can be deleted)?
+        public bool SelectionDeletable {
+            get {
+                var picked = this.SelectedValues
+                if (picked.Count == 0) { return false }
+                foreach (v in picked) {
+                    if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return false }
+                }
+                return true
+            }
+        }
+
         public static string PathOf(string value) {
             var colon = value.IndexOf(":")
             if (colon < 0) { return value }
@@ -290,7 +347,16 @@ namespace SparkApp {
 
         // A node was activated (double click, Enter): a file opens.
         public undefined Activated() {
-            var v = this.Selected
+            var picked = this.SelectedValues
+            if (picked.Count > 1 && picked.IndexOf(this.Selected) >= 0) {
+                // (Enter, or Open in the menu, with several selected: all files open)
+                foreach (x in picked) { this.ActivateValue(x) }
+                return
+            }
+            this.ActivateValue(this.Selected)
+        }
+
+        undefined ActivateValue(string v) {
             if (v.StartsWith("file:")) { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
             // a reference to a project opens its project file
             else if (v.StartsWith("reference:") && SparkApp.Explorer.PathOf(v) != "") { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
@@ -342,11 +408,45 @@ namespace SparkApp {
             this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.rename"), I18n.Format("spark", "explorer.renameOf", "file", path), IO.Path.GetFileName(path), "rename", path))
         }
 
+        // Delete: the selected files and folders (all of them, with one question); nothing when a project, the solution or a reference is selected too.
         public undefined Delete() {
             var v = this.Selected
             if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return }
-            var path = SparkApp.Explorer.PathOf(v)
-            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deleteOf", "file", path), "delete", path))
+            if (!this.SelectionDeletable) { return }
+            var paths = SparkApp.Explorer.Outermost(this.PathsFor(v))
+            if (paths.Count <= 1) {
+                var path = SparkApp.Explorer.PathOf(v)
+                this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deleteOf", "file", path), "delete", path))
+                return
+            }
+            var names = new List<string>()
+            foreach (p in paths) {
+                if (names.Count < 6) { names.Add(IO.Path.GetFileName(p)) }
+            }
+            var shown = ", ".Join(names) + (paths.Count > names.Count ? ", ..." : "")
+            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deleteMany", "count", paths.Count, "names", shown), "deleteMany", "\n".Join(paths)))
+        }
+
+        // Paths without those that lie inside another path of the list (a folder and a file in it: only the folder), the order stays.
+        public static List<string> Outermost(List<string> paths) {
+            var result = new List<string>()
+            foreach (p in paths) {
+                var inside = false
+                var a = SparkApp.Explorer.Slashes(p)
+                foreach (q in paths) {
+                    var b = SparkApp.Explorer.Slashes(q)
+                    if (a != b && a.StartsWith(b + "/")) { inside = true }
+                }
+                if (!inside && result.IndexOf(p) < 0) { result.Add(p) }
+            }
+            return result
+        }
+
+        // A path with `/` and without a trailing one.
+        static string Slashes(string path) {
+            var p = path.Replace("\\", "/")
+            while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1) }
+            return p
         }
 
         public undefined Refresh() { this.bench.services.plans.Refresh() }
@@ -367,6 +467,7 @@ namespace SparkApp {
                     var target = IO.Path.Combine(IO.Path.GetDirectoryName(path), value)
                     if (IO.Directory.Exists(path)) {
                         IO.Directory.Move(path, target)
+                        this.bench.Renamed(path, target)
                         this.FollowRename(path, target)
                     } else {
                         IO.File.Move(path, target)
@@ -387,6 +488,14 @@ namespace SparkApp {
                 this.menu.ImportConfirmed(path)
                 return
             }
+            if (purpose == "dropReplace") {
+                this.Transfer(this.dropSources, path, this.dropCopy, true)
+                return
+            }
+            if (purpose == "deleteMany") {
+                this.DeleteMany(path.Split("\n"))
+                return
+            }
             if (purpose != "delete") { return }
             try {
                 if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else { IO.File.Delete(path) }
@@ -397,6 +506,26 @@ namespace SparkApp {
                 return
             }
             this.bench.Status(I18n.Format("spark", "status.deleted", "file", IO.Path.GetFileName(path)))
+            this.Refresh()
+        }
+
+        // The answer "yes" to the question about several files and folders: they are deleted (what goes wrong is told, the rest goes on).
+        undefined DeleteMany(any paths) {
+            var done = 0
+            var failure = ""
+            foreach (p in paths) {
+                string path = p
+                if (path == "") { continue }
+                try {
+                    if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else if (IO.File.Exists(path)) { IO.File.Delete(path) }
+                    this.bench.CloseDeleted(path)
+                    done = done + 1
+                } catch (Exception e) {
+                    if (failure == "") { failure = e.Message }
+                }
+            }
+            if (failure != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", failure)) }
+            else { this.bench.Status(I18n.Format("spark", "explorer.deletedMany", "count", done)) }
             this.Refresh()
         }
 
@@ -546,84 +675,189 @@ namespace SparkApp {
 
         // ---- dragging files and folders in the tree ----
 
-        // A drag starts on a file or a folder of the tree (its path goes as the value; it stays inside spark).
+        // The files and folders that wait for the answer to "replace them?" after a drop, and where they go (copy: Ctrl was held)
+        List<string> dropSources
+        bool dropCopy = false
+
+        // Can the node be dragged? Files and folders, not a project, not the solution, and not a project or solution file.
+        static bool Draggable(string v) {
+            if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return false }
+            var lower = SparkApp.Explorer.PathOf(v).ToLower()
+            return !lower.EndsWith(".fireproj") && !lower.EndsWith(".firesln")
+        }
+
+        // A drag starts on a file or a folder of the tree (the paths go as the value; it stays inside spark).
         public UI.DragData DragOf(UI.TreeNode node) {
-            if (node == undefined) { return undefined }
-            string v = node.value
-            if (!v.StartsWith("file:") && !v.StartsWith("dir:")) { return undefined }
-            var path = SparkApp.Explorer.PathOf(v)
-            var d = new UI.DragData(IO.Path.GetFileName(path), path, "spark.file")
+            var one = new List<UI.TreeNode>()
+            if (node != undefined) { one.Add(node) }
+            return this.DragOfNodes(one)
+        }
+
+        // A drag of the selected nodes (the pressed one is among them): their paths, without what lies inside another one of them; nothing when one of
+        // them cannot be dragged (a project, the solution, a project file).
+        public UI.DragData DragOfNodes(List<UI.TreeNode> nodes) {
+            var paths = new List<string>()
+            foreach (n in nodes) {
+                string v = n.value
+                if (!SparkApp.Explorer.Draggable(v)) { return undefined }
+                paths.Add(SparkApp.Explorer.PathOf(v))
+            }
+            paths = SparkApp.Explorer.Outermost(paths)
+            if (paths.Count == 0) { return undefined }
+            var label = paths.Count == 1 ? IO.Path.GetFileName(paths[0]) : I18n.Format("spark", "explorer.dragMany", "count", paths.Count)
+            var d = new UI.DragData(label, paths, "spark.files")
             d.AllowExternal = false
             return d
         }
 
-        // The folder a drop onto a node goes into: a folder, the folder of a project or of a file (undefined: none).
+        // The folder a drop onto a node goes into: a folder, or the folder of a project (undefined: none - not a file, the solution, a reference).
         static string FolderOf(UI.TreeNode node) {
             if (node == undefined) { return undefined }
             string v = node.value
             var path = SparkApp.Explorer.PathOf(v)
             if (v.StartsWith("dir:")) { return path }
-            if (v.StartsWith("project:") || v.StartsWith("file:")) { return IO.Path.GetDirectoryName(path) }
+            if (v.StartsWith("project:")) { return IO.Path.GetDirectoryName(path) }
             return undefined
         }
 
-        // What a drop would do: a file of the tree moves into the folder (not into itself or where it is), files of another program are copied.
+        // May `source` go into `folder`? Not into itself or below itself, and not where it is.
+        public static bool CanDrop(string source, string folder) {
+            var from = SparkApp.Explorer.Slashes(source)
+            var to = SparkApp.Explorer.Slashes(folder)
+            if (from == to || to.StartsWith(from + "/")) { return false }
+            return SparkApp.Explorer.Slashes(IO.Path.GetDirectoryName(from)) != to
+        }
+
+        // The paths of a drop that can go into the folder: of the tree (the value), or files of another program (they are copied).
+        List<string> DroppedInto(UI.DragData data, string folder) {
+            var list = new List<string>()
+            if (data.Kind == "spark.files") {
+                foreach (f in data.Value) {
+                    string source = f
+                    if (SparkApp.Explorer.CanDrop(source, folder)) { list.Add(source) }
+                }
+            } else if (data.HasFiles) {
+                foreach (f in data.Files) {
+                    string source = f
+                    if ((IO.File.Exists(source) || IO.Directory.Exists(source)) && SparkApp.Explorer.CanDrop(source, folder)) { list.Add(source) }
+                }
+            }
+            return list
+        }
+
+        // Is Ctrl held (the drop copies instead of moving)?
+        bool CopyKey { get { return UI.Keyboard.Shortcut(this.bench.UIRoot.modifiers) } }
+
+        // What a drop would do: what is dragged in the tree moves into the folder (with Ctrl: is copied), files of another program are copied; not into
+        // itself, not where it is, only onto folders and projects.
         public UI.DropEffect DropEffectOn(UI.TreeNode node, UI.DragData data) {
             var folder = SparkApp.Explorer.FolderOf(node)
             if (folder == undefined) { return UI.DropEffect.None }
-            if (data.Kind == "spark.file") {
-                string from = data.Value
-                if (IO.Path.GetDirectoryName(from) == folder || folder == from || folder.StartsWith(from + "/")) { return UI.DropEffect.None }
-                return UI.DropEffect.Move
+            if (data.Kind == "spark.files") {
+                if (this.DroppedInto(data, folder).Count == 0) { return UI.DropEffect.None }
+                return this.CopyKey ? UI.DropEffect.Copy : UI.DropEffect.Move
             }
-            if (data.HasFiles) { return UI.DropEffect.Copy }
+            if (data.HasFiles) {
+                if (this.DroppedInto(data, folder).Count == 0) { return UI.DropEffect.None }
+                return UI.DropEffect.Copy
+            }
             return UI.DropEffect.None
         }
 
-        // The drop: moved (an open document follows) or copied into the folder; the plan is read again.
+        // The drop: moved (open documents and the lists of the projects follow, as with Rename) or copied into the folder, all of it, after one question
+        // when something of that name is there already; the plan is read again.
         public UI.DropEffect DropOnto(UI.TreeNode node, UI.DragData data) {
             var effect = this.DropEffectOn(node, data)
             if (effect == UI.DropEffect.None) { return effect }
             var folder = SparkApp.Explorer.FolderOf(node)
-            try {
-                if (effect == UI.DropEffect.Move) {
-                    string from = data.Value
-                    var to = IO.Path.Combine(folder, IO.Path.GetFileName(from))
-                    if (IO.File.Exists(to) || IO.Directory.Exists(to)) {
-                        this.bench.Status(I18n.Format("spark", "explorer.exists", "file", IO.Path.GetFileName(to)))
-                        return UI.DropEffect.None
+            var sources = this.DroppedInto(data, folder)
+            var dup = effect == UI.DropEffect.Copy
+            // the names: two with one name cannot go into one folder, one that is there already is asked about
+            var names = new List<string>()
+            var clashes = new List<string>()
+            foreach (s in sources) {
+                var name = IO.Path.GetFileName(s)
+                if (names.IndexOf(name) >= 0) {
+                    this.bench.Status(I18n.Format("spark", "explorer.dropSameName", "file", name))
+                    return UI.DropEffect.None
+                }
+                names.Add(name)
+                var target = IO.Path.Combine(folder, name)
+                if (IO.File.Exists(target) || IO.Directory.Exists(target)) { clashes.Add(name) }
+            }
+            if (clashes.Count == 0) {
+                this.Transfer(sources, folder, dup, false)
+                return effect
+            }
+            this.dropSources = try take sources
+            this.dropCopy = dup
+            var shown = ", ".Join(clashes)
+            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", dup ? "explorer.drop.copyTitle" : "explorer.drop.moveTitle"), I18n.Format("spark", "explorer.drop.exists", "count", clashes.Count, "names", shown, "folder", IO.Path.GetFileName(folder)), "dropReplace", folder))
+            return effect
+        }
+
+        // Moves or copies the paths into the folder; `replace`: what is there under that name goes first (the question was asked). Open documents of
+        // what moved follow (Workbench.Renamed), so do the lists of the project files (FollowRename); a copy goes to the project's `files` list when it has one.
+        undefined Transfer(List<string> sources, string folder, bool dup, bool over) {
+            var done = 0
+            var failure = ""
+            var last = ""
+            var copied = new List<string>()
+            foreach (s in sources) {
+                string from = s
+                var to = IO.Path.Combine(folder, IO.Path.GetFileName(from))
+                try {
+                    if (over && (IO.File.Exists(to) || IO.Directory.Exists(to))) {
+                        if (IO.Directory.Exists(to)) { IO.Directory.Delete(to, true) } else { IO.File.Delete(to) }
+                        this.bench.CloseDeleted(to)
                     }
-                    if (IO.Directory.Exists(from)) {
-                        IO.Directory.Move(from, to)
-                        this.FollowRename(from, to)
+                    if (dup) {
+                        SparkApp.Explorer.CopyTree(from, to)
+                        copied.Add(to)
                     } else {
-                        IO.File.Move(from, to)
+                        if (IO.Directory.Exists(from)) { IO.Directory.Move(from, to) } else { IO.File.Move(from, to) }
                         this.bench.Renamed(from, to)
                         this.FollowRename(from, to)
                     }
-                    this.bench.Status(I18n.Format("spark", "explorer.moved", "file", IO.Path.GetFileName(to), "folder", IO.Path.GetFileName(folder)))
-                } else {
-                    foreach (f in data.Files) {
-                        string source = f
-                        var to = IO.Path.Combine(folder, IO.Path.GetFileName(source))
-                        if (!IO.File.Exists(to) && IO.File.Exists(source)) { IO.File.Copy(source, to) }
-                    }
+                    done = done + 1
+                    last = to
+                } catch (Exception e) {
+                    failure = e.Message
+                    break
                 }
-            } catch (Exception e) {
-                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
-                return UI.DropEffect.None
             }
-            this.Refresh()
-            return effect
+            if (failure != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", failure)) }
+            else if (done == 1) { this.bench.Status(I18n.Format("spark", dup ? "explorer.copied" : "explorer.moved", "file", IO.Path.GetFileName(last), "folder", IO.Path.GetFileName(folder))) }
+            else if (done > 1) { this.bench.Status(I18n.Format("spark", dup ? "explorer.copiedMany" : "explorer.movedMany", "count", done, "folder", IO.Path.GetFileName(folder))) }
+            var files = new List<string>()
+            foreach (c in copied) { if (IO.File.Exists(c)) { files.Add(c) } }
+            if (files.Count > 0) { this.NoteNewFiles(files) } else { this.Refresh() }
+        }
+
+        // A file, or a folder with all that is in it, copied to a path that is free.
+        public static undefined CopyTree(string from, string to) {
+            if (!IO.Directory.Exists(from)) {
+                IO.File.Copy(from, to)
+                return
+            }
+            IO.Directory.CreateDirectory(to)
+            foreach (f in IO.Directory.GetFiles(from)) {
+                string file = f
+                IO.File.Copy(file, IO.Path.Combine(to, IO.Path.GetFileName(file)))
+            }
+            foreach (d in IO.Directory.GetDirectories(from)) {
+                string dir = d
+                SparkApp.Explorer.CopyTree(dir, IO.Path.Combine(to, IO.Path.GetFileName(dir)))
+            }
         }
 
         // The lambdas of the tree (Workbench: once, on the tree of the markup).
         public undefined Hook(UI.TreeView tree) {
+            tree.SelectionMode = UI.SelectionMode.Multiple
             tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on this => { this.MenuFor(node, holder) }
-            tree.OnDragStart = func (int x, int y) on this => { return this.DragOf(this.bench.solutionTree.NodeAt(this.bench.UIRoot, x, y)) }
-            tree.AllowDrop = true
-            tree.OnDragOver = func (UI.DragData data, int x, int y) on this => { return this.DropEffectOn(this.bench.solutionTree.NodeAt(this.bench.UIRoot, x, y), data) }
-            tree.OnDrop = func (UI.DragData data, int x, int y) on this => { return this.DropOnto(this.bench.solutionTree.NodeAt(this.bench.UIRoot, x, y), data) }
+            tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) on this => { return this.DragOfNodes(nodes) }
+            tree.OnNodeDragOver = func (UI.TreeNode node, UI.DragData data) on this => { return this.DropEffectOn(node, data) }
+            tree.OnNodeDrop = func (UI.TreeNode node, UI.DragData data) on this => { return this.DropOnto(node, data) }
         }
 
         // ---- templates ----

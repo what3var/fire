@@ -1,0 +1,239 @@
+// UI.TreeView with SelectionMode.Multiple: Ctrl+click, Shift+click, Shift+arrows, Ctrl+A, the right click, hidden nodes, and dragging the selection
+// (`forge test packages/ui/ui.fireproj --filter TreeSelectionTests.*`).
+#import "testing"
+
+class TreeSelectionTests {
+    // r1 { a b c } r2 { d e } - every row visible: r1 a b c r2 d e (rows 0 .. 6)
+    static UI.TreeView Make(UI.Root root, bool multiple) {
+        var tree = new UI.TreeView(0, 0, 240, 200)
+        if (multiple) { tree.SelectionMode = UI.SelectionMode.Multiple }
+        var r1 = tree.AddNode(new UI.TreeNode("r1", "R1"))
+        r1.Expanded = true
+        foreach (n in ["a", "b", "c"]) { r1.Add(new UI.TreeNode(n, n)) }
+        var r2 = tree.AddNode(new UI.TreeNode("r2", "R2"))
+        r2.Expanded = true
+        foreach (n in ["d", "e"]) { r2.Add(new UI.TreeNode(n, n)) }
+        root.Add(tree)
+        root.Draw()
+        return tree
+    }
+
+    static defined int RowY(UI.TreeView tree, UI.Root root, defined int row) { return tree.ay + 1 + row * tree.RowHeight(root) + 3 }
+
+    static undefined Click(UI.Root root, UI.TreeView tree, defined int row, UI.KeyMods mods = UI.KeyMods.None, defined int button = 1) {
+        root.modifiers = mods
+        root.Dispatch([8, button, 60, TreeSelectionTests.RowY(tree, root, row)])
+        root.Dispatch([11, button, 60, TreeSelectionTests.RowY(tree, root, row)])
+        root.modifiers = UI.KeyMods.None
+    }
+
+    static string Names(UI.TreeView tree) {
+        var parts = new List<string>()
+        foreach (n in tree.SelectedNodes) { parts.Add(n.Text) }
+        return " ".Join(parts)
+    }
+
+    [Test "Single stays as it was: a click selects one node, Ctrl and Shift change nothing, SelectedNodes is the selected node"]
+    undefined SingleIsUnchanged() {
+        var root = Shots.Root(240, 200)
+        var tree = TreeSelectionTests.Make(root, false)
+        var changes = new List<string>()
+        tree.OnSelectionChanged = func () on changes => { this.Add("x") }
+        TreeSelectionTests.Click(root, tree, 1)
+        TreeSelectionTests.Click(root, tree, 3, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("c", TreeSelectionTests.Names(tree))
+        TreeSelectionTests.Click(root, tree, 5, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("d", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual(1, tree.SelectedCount)
+        Testing.Assert.IsTrue(tree.IsSelected(tree.selected))
+        tree.SelectAll()
+        Testing.Assert.AreEqual("d", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual(3, changes.Count)
+        tree.ClearSelection()
+        Testing.Assert.AreEqual(0, tree.SelectedNodes.Count)
+        Testing.Assert.IsTrue(tree.selected == undefined)
+    }
+
+    [Test "Ctrl+click toggles a node, a plain click selects only it, Shift+click selects from the anchor, Ctrl+Shift+click adds the range"]
+    undefined MouseSelection() {
+        var root = Shots.Root(240, 200)
+        var tree = TreeSelectionTests.Make(root, true)
+        var set = new List<string>()
+        var current = new List<string>()
+        tree.OnSelectionChanged = func () on set => { this.Add("x") }
+        tree.OnSelect = func () on current => { this.Add("x") }
+        TreeSelectionTests.Click(root, tree, 1)
+        Testing.Assert.AreEqual("a", TreeSelectionTests.Names(tree))
+        TreeSelectionTests.Click(root, tree, 3, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("a c", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual("c", tree.selected.Text)
+        TreeSelectionTests.Click(root, tree, 6, UI.KeyMods.RightCtrl)
+        Testing.Assert.AreEqual("a c e", TreeSelectionTests.Names(tree))
+        // Ctrl+click on a selected node takes it out again
+        TreeSelectionTests.Click(root, tree, 1, UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("c e", TreeSelectionTests.Names(tree))
+        Testing.Assert.IsFalse(tree.IsSelected(tree.nodes[0].children[0]))
+        // a plain click: only that node (and the anchor)
+        TreeSelectionTests.Click(root, tree, 2)
+        Testing.Assert.AreEqual("b", TreeSelectionTests.Names(tree))
+        TreeSelectionTests.Click(root, tree, 5, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("b c r2 d", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual("d", tree.selected.Text)
+        // the range goes the other way round, from the same anchor
+        TreeSelectionTests.Click(root, tree, 1, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("a b", TreeSelectionTests.Names(tree))
+        // Ctrl+Shift adds the range to what was selected
+        TreeSelectionTests.Click(root, tree, 6, UI.KeyMods.LeftShift | UI.KeyMods.LeftCtrl)
+        Testing.Assert.AreEqual("a b c r2 d e", TreeSelectionTests.Names(tree))
+        Testing.Assert.IsTrue(set.Count > 5)
+        Testing.Assert.IsTrue(current.Count >= 5)
+    }
+
+    [Test "Shift+Up/Down/Home/End extend the selection from the anchor, a plain arrow selects one node again, Ctrl+A takes every visible node"]
+    undefined KeysSelection() {
+        var root = Shots.Root(240, 200)
+        var tree = TreeSelectionTests.Make(root, true)
+        root.SetFocus(tree)
+        TreeSelectionTests.Click(root, tree, 2)
+        root.Dispatch([24, UI.Keys.Down, 0, 0x1, false])
+        root.Dispatch([24, UI.Keys.Down, 0, 0x1, false])
+        Testing.Assert.AreEqual("b c r2", TreeSelectionTests.Names(tree))
+        root.Dispatch([24, UI.Keys.Up, 0, 0x1, false])
+        Testing.Assert.AreEqual("b c", TreeSelectionTests.Names(tree))
+        root.Dispatch([24, UI.Keys.Up, 0, 0x1, false])
+        root.Dispatch([24, UI.Keys.Up, 0, 0x1, false])
+        Testing.Assert.AreEqual("a b", TreeSelectionTests.Names(tree))
+        root.Dispatch([24, UI.Keys.End, 0, 0x1, false])
+        Testing.Assert.AreEqual("b c r2 d e", TreeSelectionTests.Names(tree))
+        root.Dispatch([24, UI.Keys.Home, 0, 0x1, false])
+        Testing.Assert.AreEqual("r1 a b", TreeSelectionTests.Names(tree))
+        // a plain arrow: one node
+        root.Dispatch([24, UI.Keys.Down, 0, 0, false])
+        Testing.Assert.AreEqual("a", TreeSelectionTests.Names(tree))
+        root.Dispatch([24, UI.Keys.A, 0, 0x40, false])
+        Testing.Assert.AreEqual(7, tree.SelectedCount)
+        Testing.Assert.AreEqual("a", tree.selected.Text)
+        // Enter activates the current node
+        var activated = new List<string>()
+        tree.OnActivate = func () on activated => { this.Add("x") }
+        root.Dispatch([24, UI.Keys.Enter, 0, 0, false])
+        Testing.Assert.AreEqual(1, activated.Count)
+    }
+
+    [Test "a right click on a selected node keeps the selection (the node becomes the current one), on another node it selects that one; the menu is asked for the node under the pointer"]
+    undefined RightClick() {
+        var root = Shots.Root(240, 200)
+        var tree = TreeSelectionTests.Make(root, true)
+        var seen = new List<string>()
+        tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on seen => {
+            this.Add(node == undefined ? "-" : node.Text)
+            holder.Add(new UI.MenuItem("x"))
+        }
+        TreeSelectionTests.Click(root, tree, 1)
+        TreeSelectionTests.Click(root, tree, 2, UI.KeyMods.LeftCtrl)
+        TreeSelectionTests.Click(root, tree, 3, UI.KeyMods.LeftCtrl)
+        TreeSelectionTests.Click(root, tree, 2, UI.KeyMods.None, 3)
+        Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual("b", tree.selected.Text)
+        Testing.Assert.AreEqual("b", seen[0])
+        root.Dispatch([24, UI.Keys.Escape, 0, 0, false])
+        TreeSelectionTests.Click(root, tree, 5, UI.KeyMods.None, 3)
+        Testing.Assert.AreEqual("d", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual("d", seen[1])
+        root.Dispatch([24, UI.Keys.Escape, 0, 0, false])
+    }
+
+    [Test "nodes that a closed parent hides leave the selection; SetSelection, ToggleNode and SelectRange work from code"]
+    undefined HiddenAndCode() {
+        var root = Shots.Root(240, 200)
+        var tree = TreeSelectionTests.Make(root, true)
+        UI.TreeNode r1 = tree.nodes[0]
+        UI.TreeNode r2 = tree.nodes[1]
+        var want = new List<UI.TreeNode>()
+        want.Add(r2.children[1])
+        want.Add(r1.children[0])
+        want.Add(r1.children[2])
+        tree.SetSelection(want, r1.children[2])
+        Testing.Assert.AreEqual("a c e", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual("c", tree.selected.Text)
+        r2.Expanded = false
+        tree.Poll(root)
+        Testing.Assert.AreEqual("a c", TreeSelectionTests.Names(tree))
+        r1.Expanded = false
+        tree.Poll(root)
+        // (the current node stays, as it always did)
+        Testing.Assert.AreEqual("c", TreeSelectionTests.Names(tree))
+        r1.Expanded = true
+        tree.Poll(root)
+        tree.Flatten()
+        tree.SelectRange(r1.children[0], r1.children[1])
+        Testing.Assert.AreEqual("a b", TreeSelectionTests.Names(tree))
+        tree.ToggleNode(r1.children[2])
+        Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
+        tree.ClearSelection()
+        Testing.Assert.AreEqual(0, tree.SelectedCount)
+        // Clear forgets it all
+        tree.SelectNode(r1)
+        tree.Clear()
+        Testing.Assert.AreEqual(0, tree.SelectedCount)
+        // the mode can change: without Multiple only the current node counts
+        var t2 = TreeSelectionTests.Make(root, true)
+        t2.SelectAll()
+        Testing.Assert.AreEqual(7, t2.SelectedCount)
+        t2.SelectionMode = UI.SelectionMode.Single
+        Testing.Assert.AreEqual(1, t2.SelectedCount)
+    }
+
+    [Test "dragging: a press on one of several selected nodes keeps the selection and drags all of them; the release without a drag makes the node the only one; a drop on a node is told with the node"]
+    undefined Dragging() {
+        var root = Shots.Root(240, 200)
+        var tree = TreeSelectionTests.Make(root, true)
+        var dragged = new List<string>()
+        tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) on dragged => {
+            foreach (n in nodes) { this.Add(n.Text) }
+            return new UI.DragData(nodes.Count + " nodes", nodes.Count, "test.nodes")
+        }
+        var over = new List<string>()
+        tree.OnNodeDragOver = func (UI.TreeNode node, UI.DragData data) on over => {
+            if (node == undefined || node.Text != "r2") { return UI.DropEffect.None }
+            this.Add("over " + node.Text)
+            return UI.DropEffect.Move
+        }
+        var dropped = new List<string>()
+        tree.OnNodeDrop = func (UI.TreeNode node, UI.DragData data) on dropped => {
+            this.Add(node.Text + ":" + data.Kind + ":" + data.Value)
+            return UI.DropEffect.Move
+        }
+        TreeSelectionTests.Click(root, tree, 1)
+        TreeSelectionTests.Click(root, tree, 3, UI.KeyMods.LeftShift)
+        Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
+        // a press and a release on b: only b stays
+        TreeSelectionTests.Click(root, tree, 2)
+        Testing.Assert.AreEqual("b", TreeSelectionTests.Names(tree))
+        TreeSelectionTests.Click(root, tree, 1)
+        TreeSelectionTests.Click(root, tree, 3, UI.KeyMods.LeftShift)
+        // press on b, move: a drag of a, b and c (a node that is not selected: only it)
+        var y = TreeSelectionTests.RowY(tree, root, 2)
+        root.Dispatch([8, 1, 60, y])
+        Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
+        Testing.Assert.AreEqual("b", tree.selected.Text)
+        root.Dispatch([9, 70, y + 12])
+        root.Dispatch([9, 70, TreeSelectionTests.RowY(tree, root, 4)])
+        Testing.Assert.IsTrue(root.IsDragging, "no drag")
+        Testing.Assert.AreEqual("a b c", " ".Join(dragged))
+        Testing.Assert.IsTrue(tree.dropNode != undefined && tree.dropNode.Text == "r2")
+        root.Dispatch([11, 1, 70, TreeSelectionTests.RowY(tree, root, 4)])
+        Testing.Assert.AreEqual("r2:test.nodes:3", dropped[0])
+        Testing.Assert.IsTrue(tree.dropNode == undefined)
+        Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
+        // a drop where the hook says no: no drop, no frame
+        root.Dispatch([8, 1, 60, TreeSelectionTests.RowY(tree, root, 6)])
+        root.Dispatch([9, 70, TreeSelectionTests.RowY(tree, root, 6) + 12])
+        root.Dispatch([9, 70, TreeSelectionTests.RowY(tree, root, 5)])
+        Testing.Assert.IsTrue(tree.dropNode == undefined)
+        root.Dispatch([11, 1, 70, TreeSelectionTests.RowY(tree, root, 5)])
+        Testing.Assert.AreEqual(1, dropped.Count)
+        // (the node that was not selected: only it was dragged)
+        Testing.Assert.AreEqual("a b c e", " ".Join(dragged))
+    }
+}

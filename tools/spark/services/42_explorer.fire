@@ -529,6 +529,11 @@ namespace Spark.Services {
         public bool ShowExcluded = false
         /// The plan is there (the projects are known).
         public bool HasProjects = true
+        /// Several nodes are selected and the menu opens on one of them (the Add entries, Rename and Open With act on that node only; Delete, Include,
+        /// Exclude and Copy Path on the whole selection): how many are selected, and whether all of them are files or folders (Delete takes no
+        /// project, no solution, no reference).
+        public int SelectionCount = 1
+        public bool SelectionDeletable = true
 
         construct() { this.ProjectNames = new List<string>() }
     }
@@ -664,7 +669,7 @@ namespace Spark.Services {
             list.Add(MenuEntry.Line())
             if (!excluded) {
                 list.Add(ExplorerMenus.Item("rename", "Rename", ExplorerMenus.RenameKey))
-                list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey))
+                list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey, c.SelectionDeletable))
                 list.Add(MenuEntry.Line())
             }
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))
@@ -681,7 +686,7 @@ namespace Spark.Services {
             var lower = c.Path.ToLower()
             list.Add(ExplorerMenus.Item("split", "Type", "", lower.EndsWith(".fire") || lower.EndsWith(".script")))
             list.Add(ExplorerMenus.Item("rename", "Rename", ExplorerMenus.RenameKey))
-            list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey))
+            list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey, c.SelectionDeletable))
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))
             list.Add(ExplorerMenus.Item("openContaining", "Open"))
