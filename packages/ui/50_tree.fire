@@ -75,6 +75,17 @@ namespace UI {
         public lambda<UI.TreeNode, UI.DragData> OnNodeDragOver
         public lambda<UI.TreeNode, UI.DragData> OnNodeDrop
         public TreeNode dropNode
+        // While a drag is over the tree: DragAutoScroll scrolls it when the pointer is near the top or bottom edge (faster the closer to the edge, also while
+        // the pointer rests - the root's cycle drives it). DragExpandDelay: milliseconds (of Root.ClickTime) that the pointer must rest on a closed node
+        // with children before it opens (0: never). Nodes opened this way stay open when the drag ends or is cancelled.
+        public bool DragAutoScroll = true
+        public defined int DragExpandDelay = 700
+        // the drag over the tree: its data, the node the pointer rests on and since when, the time of the last scroll step and the part of a pixel left over
+        UI.DragData overData
+        TreeNode restNode
+        defined int restSince = 0
+        defined int scrollTime = -1
+        defined int scrollRest = 0
         // the selected nodes in the order of the tree (Multiple), and the one a Shift selection starts from
         List<TreeNode> picked
         TreeNode anchor
@@ -124,6 +135,7 @@ namespace UI {
             this.anchor = undefined
             this.releaseNode = undefined
             this.dropNode = undefined
+            this.restNode = undefined
             this.lastClickNode = undefined
             this.nodes = new List<TreeNode>()
             this.visibleNodes = new List<TreeNode>()
@@ -149,6 +161,10 @@ namespace UI {
 
         public override undefined Poll(Root root) {
             base.Poll(root)
+            if (this.overData != undefined) {
+                if (root.IsDragging) { this.DragTick(root) }
+                else { this.EndOver() }
+            }
             var sig = this.Signature()
             if (sig != this.seenSignature) {
                 this.seenSignature = sig
@@ -683,6 +699,7 @@ namespace UI {
         }
 
         public override UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
+            this.overData = data
             var node = this.NodeAt(root, px, py)
             var hook = Handler.Live(this.OnNodeDragOver)
             var effect = UI.DropEffect.Copy
@@ -700,7 +717,59 @@ namespace UI {
             return effect
         }
 
+        // The state of a drag over the tree ends (the pointer left, a drop, a cancel).
+        undefined EndOver() {
+            this.overData = undefined
+            this.restNode = undefined
+            this.scrollTime = -1
+            this.scrollRest = 0
+        }
+
+        // Every cycle while a drag is over the tree: scroll near the edges, open the closed node the pointer rests on.
+        undefined DragTick(Root root) {
+            var now = root.ClickTime()
+            var py = root.mouseY
+            var scrolled = false
+            if (this.DragAutoScroll && this.scroller.Needed()) {
+                var zone = UI.M.Min(this.RowHeight(root) * 2, this.viewH / 3)
+                var top = this.ay + 1
+                var depth = 0
+                var dir = 0
+                if (zone > 0 && py < top + zone) { depth = top + zone - py; dir = -1 }
+                else if (zone > 0 && py >= top + this.viewH - zone) { depth = py - (top + this.viewH - zone) + 1; dir = 1 }
+                if (dir != 0 && this.scrollTime >= 0) {
+                    depth = UI.M.Min(depth, zone)
+                    // 80 px/s at the inner border of the zone, 600 px/s at the edge (and beyond)
+                    var speed = 80 + 520 * depth / zone
+                    var dt = UI.M.Min(now - this.scrollTime, 100)
+                    this.scrollRest = this.scrollRest + speed * UI.M.Max(dt, 0)
+                    var step = this.scrollRest / 1000
+                    this.scrollRest = this.scrollRest - step * 1000
+                    if (step > 0) {
+                        var before = this.scroller.offset
+                        this.scroller.By(dir * step)
+                        scrolled = this.scroller.offset != before
+                    }
+                } else { this.scrollRest = 0 }
+                this.scrollTime = dir != 0 ? now : -1
+            }
+            if (scrolled) {
+                // other rows are under the pointer now
+                this.DragOver(root, this.overData, root.mouseX, py)
+            }
+            var delay = this.DragExpandDelay
+            var node = this.NodeAt(root, root.mouseX, py)
+            if (node != this.restNode) {
+                this.restNode = node
+                this.restSince = now
+            } else if (delay > 0 && node != undefined && node.HasChildren() && !node.Expanded && now - this.restSince >= delay) {
+                node.Expanded = true
+                this.restSince = now
+            }
+        }
+
         public override undefined DragLeave(Root root) {
+            this.EndOver()
             if (this.dropNode != undefined) {
                 this.dropNode = undefined
                 this.Invalidate()
@@ -709,6 +778,7 @@ namespace UI {
         }
 
         public override UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
+            this.EndOver()
             this.dropNode = undefined
             this.Invalidate()
             var hook = Handler.Live(this.OnNodeDrop)

@@ -2,6 +2,8 @@
 // (`forge test packages/ui/ui.fireproj --filter TreeSelectionTests.*`).
 #import "testing"
 
+class TreeClock { public static defined int now = 1000 }
+
 class TreeSelectionTests {
     // r1 { a b c } r2 { d e } - every row visible: r1 a b c r2 d e (rows 0 .. 6)
     static UI.TreeView Make(UI.Root root, bool multiple) {
@@ -235,5 +237,121 @@ class TreeSelectionTests {
         Testing.Assert.AreEqual(1, dropped.Count)
         // (the node that was not selected: only it was dragged)
         Testing.Assert.AreEqual("a b c e", " ".Join(dragged))
+    }
+
+    // 30 rows in a small tree (rows 0 .. 29: "n0" .. "n29"), every 5th one ("n0", "n5", ...) has a closed child
+    static UI.TreeView Long(UI.Root root) {
+        root.clock = func () => { return TreeClock.now }
+        var tree = new UI.TreeView(0, 0, 240, 120)
+        for (var i = 0; i < 30; i = i + 1) {
+            var n = tree.AddNode(new UI.TreeNode("n" + i, "n" + i))
+            if (i % 5 == 0) { n.Add(new UI.TreeNode("c" + i, "c" + i)) }
+        }
+        tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) => { return new UI.DragData("x", 1, "test.x") }
+        tree.OnNodeDragOver = func (UI.TreeNode node, UI.DragData data) => { return UI.DropEffect.Move }
+        root.Add(tree)
+        root.Draw()
+        return tree
+    }
+
+    // a drag from row 3 (n3, or n2 once n0 is open) onto a row
+    static undefined DragOnto(UI.Root root, UI.TreeView tree, defined int row) {
+        root.Dispatch([8, 1, 60, TreeSelectionTests.RowY(tree, root, 3)])
+        root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, 3) + 8])
+        root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, row)])
+    }
+
+    // time passes: `steps` cycles of 20 ms
+    static undefined Wait(UI.Root root, int steps) {
+        for (var i = 0; i < steps; i = i + 1) {
+            TreeClock.now = TreeClock.now + 20
+            root.Tick()
+        }
+    }
+
+    [Test "dragging: near the edge the tree scrolls while the pointer rests - faster closer to the edge; DragAutoScroll = false stops it"]
+    undefined AutoScroll() {
+        var root = Shots.Root(240, 200)
+        TreeClock.now = 1000
+        var tree = TreeSelectionTests.Long(root)
+        root.Dispatch([8, 1, 60, tree.ay + 8])
+        root.Dispatch([9, 60, tree.ay + 20])
+        Testing.Assert.IsTrue(root.IsDragging, "no drag")
+        // in the middle: nothing moves
+        root.Dispatch([9, 60, tree.ay + 60])
+        TreeSelectionTests.Wait(root, 20)
+        Testing.Assert.AreEqual(0, tree.scroller.offset)
+        // at the bottom edge it runs on, although the pointer rests
+        var bottom = tree.ay + 120 - 1
+        root.Dispatch([9, 60, bottom])
+        TreeSelectionTests.Wait(root, 1)
+        TreeSelectionTests.Wait(root, 25)
+        var fast = tree.scroller.offset
+        Testing.Assert.IsTrue(fast > 100, "no scroll at the edge: " + fast)
+        // further from the edge (inside the zone): slower
+        var o = tree.scroller.offset
+        root.Dispatch([9, 60, bottom - tree.RowHeight(root) - 4])
+        TreeSelectionTests.Wait(root, 25)
+        var slow = tree.scroller.offset - o
+        Testing.Assert.IsTrue(slow > 0 && slow < fast - 20, "not slower: " + slow + " vs " + fast)
+        // the top edge scrolls back
+        root.Dispatch([9, 60, tree.ay + 2])
+        o = tree.scroller.offset
+        TreeSelectionTests.Wait(root, 25)
+        Testing.Assert.IsTrue(tree.scroller.offset < o, "no scroll up")
+        // off
+        tree.DragAutoScroll = false
+        o = tree.scroller.offset
+        TreeSelectionTests.Wait(root, 25)
+        Testing.Assert.AreEqual(o, tree.scroller.offset)
+        root.Dispatch([11, 1, 60, tree.ay + 2])
+        Testing.Assert.IsTrue(!root.IsDragging)
+    }
+
+    [Test "dragging: a closed node that the pointer rests on for DragExpandDelay opens, and stays open after the drop or a cancel; 0 switches it off"]
+    undefined AutoExpand() {
+        var root = Shots.Root(240, 200)
+        TreeClock.now = 1000
+        var tree = TreeSelectionTests.Long(root)
+        var rh = tree.RowHeight(root)
+        // drag from row 1 to the closed node n5 (row 5)
+        root.Dispatch([8, 1, 60, TreeSelectionTests.RowY(tree, root, 1)])
+        root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, 1) + 8])
+        root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, 0)])
+        Testing.Assert.IsTrue(root.IsDragging, "no drag")
+        // not yet: 400 ms
+        TreeSelectionTests.Wait(root, 20)
+        Testing.Assert.IsTrue(!tree.nodes[0].Expanded)
+        // moving to another node starts the time anew
+        root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, 1)])
+        TreeSelectionTests.Wait(root, 30)
+        Testing.Assert.IsTrue(!tree.nodes[0].Expanded)
+        root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, 0)])
+        TreeSelectionTests.Wait(root, 25)
+        Testing.Assert.IsTrue(!tree.nodes[0].Expanded, "too early")
+        TreeSelectionTests.Wait(root, 15)
+        Testing.Assert.IsTrue(tree.nodes[0].Expanded, "not opened")
+        Testing.Assert.AreEqual(31, tree.visibleNodes.Count)
+        // a cancel (Escape) does not close it
+        root.KeyDown(UI.Keys.Escape)
+        Testing.Assert.IsTrue(!root.IsDragging)
+        Testing.Assert.IsTrue(tree.nodes[0].Expanded)
+        TreeSelectionTests.Wait(root, 60)
+        Testing.Assert.IsTrue(tree.nodes[0].Expanded)
+        // DragExpandDelay = 0: nothing opens
+        tree.nodes[0].Expanded = false
+        tree.DragExpandDelay = 0
+        TreeSelectionTests.DragOnto(root, tree, 0)
+        TreeSelectionTests.Wait(root, 100)
+        Testing.Assert.IsTrue(!tree.nodes[0].Expanded)
+        root.Dispatch([11, 1, 60, TreeSelectionTests.RowY(tree, root, 0)])
+        // after a drop the opened node stays open as well
+        tree.DragExpandDelay = 500
+        TreeSelectionTests.DragOnto(root, tree, 0)
+        TreeSelectionTests.Wait(root, 40)
+        Testing.Assert.IsTrue(tree.nodes[0].Expanded, "not opened (2)")
+        root.Dispatch([11, 1, 60, TreeSelectionTests.RowY(tree, root, 0)])
+        Testing.Assert.IsTrue(!root.IsDragging)
+        Testing.Assert.IsTrue(tree.nodes[0].Expanded)
     }
 }

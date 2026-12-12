@@ -152,6 +152,15 @@ Nodes that a closed parent hides leave the selection (the current node stays). W
 row is framed (`dropNode`). Whether Ctrl is held (a copy instead of a move): `UI.Keyboard.Shortcut(root.modifiers)`. The generic `OnDragStart`, `OnDragOver`
 and `OnDrop` of [every element](input.md#drag--drop) work as well (with `NodeAt`); drops from other programs (files from the file manager) reach the same hooks.
 
+While a drag (inside the window) is over the tree, two helpers work, in `Single` and `Multiple` mode alike:
+
+| Member | Meaning |
+| --- | --- |
+| `DragAutoScroll` | `true` (default): near the top or bottom edge (about two rows) the tree scrolls, from 80 px/s at the inner border of that zone up to 600 px/s at the edge; it goes on while the pointer rests (the cycle of the root drives it). The drop target is asked anew after each step |
+| `DragExpandDelay` | milliseconds (time of `Root.ClickTime`: `clock`, else 60 cycles per second) the pointer must rest on a closed node with children before it opens; default 700, `0` switches it off |
+
+Nodes that were opened by `DragExpandDelay` stay open when the drag ends or is cancelled (they are not closed again). Drags from other programs do not scroll or open nodes.
+
 ```fire
 tree.SelectionMode = UI.SelectionMode.Multiple
 tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) => { return new UI.DragData(nodes.Count + " items", nodes, "nodes") }
