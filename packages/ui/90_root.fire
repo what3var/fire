@@ -1371,6 +1371,22 @@ namespace UI {
             }
         }
 
+        // Gives the element the focus if it takes it (Visible, Enabled, Focusable); false when it does not (the focus stays where it was). Behind Element.HasFocus
+        // and Element.Focus; the start focus of the markup's HasFocus="true" goes through here as well (the later one wins).
+        public bool FocusElement(Element element) {
+            if (element == undefined || !element.Visible || !element.Enabled || !element.Focusable()) { return false }
+            if (element != this.focusElement) { this.SetFocus(element) }
+            return true
+        }
+
+        // The window of this root becomes the active window (Window.Activate): it comes forward and has the keyboard. The focus element stays as it is.
+        public undefined Activate() {
+            if (this.window != undefined) { this.window.Activate() }
+        }
+
+        // Is the window of this root the active one (Window.IsActive)? false for a root without a window.
+        public bool IsActive { get { return this.window != undefined && this.window.IsActive } }
+
         // The focus moves by a key (Tab, an arrow, the joystick): with FocusFollowsPointer the element under the pointer loses its hover, so that only the
         // focused one is highlighted - until the pointer moves again.
         undefined KeyFocus(Element element) {

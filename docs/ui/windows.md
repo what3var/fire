@@ -178,6 +178,55 @@ forward and flash it, as with the dialogs of Windows -, X11 gets `_NET_WM_STATE_
 the owner when none is set (`Window.Running`: the window whose events or `onCycle` run now). Wayland (each window of fire has a connection of its own:
 `xdg_toplevel.set_parent` cannot name it) and macOS keep no owner; the program's own blocking of the other windows still holds there.
 
+## Focus and activation
+
+Two things are called focus, and both are in the API:
+
+- the **active window** - the window of the program that has the keyboard (the desktop's say), and
+- the **focused element** inside a window - the element of a `UI.Root` that gets the keys (`ui.focusElement`).
+
+**Activating a window.** A window that opens is activated (it comes forward and has the keyboard); of several that open one after the other the last one
+is the active one, a modal window (`Show(true)`) is one of them. `window.ActivateOnShow = false` (before it is shown) lets one open without taking the
+keyboard from what the user does; a window that opens minimized is never activated. From code:
+
+| | |
+|---|---|
+| `window.Activate()` / `ui.Activate()` | brings the window forward and gives it the keyboard (a minimized one is restored). Windows `SetForegroundWindow`, X11 `_NET_ACTIVE_WINDOW`; Wayland and macOS leave it to the desktop. A desktop may refuse a program that is not in front (Windows flashes the task bar button then) |
+| `window.IsActive` / `ui.IsActive` | live: is it the active window? (Wayland and macOS: what the program last asked for) |
+| `window.ActivateOnShow` | true (default): opening activates |
+
+**When a modal window closes** (`Show(true)`, the welcome dialog of spark, a message box), its owner - `window.Owner`, or the window whose event opened it -
+becomes the active window again if the closed one was: the main window does not fall behind the other programs (it did, when the desktop picked the next
+window itself - the window of another thread or program). Windows hands the activation to the owner at the close itself, the other displays through
+`Activate`; a user who went to another program while the dialog was up is not pulled back.
+
+**The focused element.** `element.HasFocus` is live: true while the element is the focused one of its window (the same as `Focused`). Setting it:
+
+- **before the element is shown** (a tree built in code, or `HasFocus="true"` in the markup) it asks for the **start focus**: when the window shows the
+  element for the first time, the root gives it the focus. Only one element has the focus in the end, so when several elements of a window ask,
+  the **later one in the tree wins** (the order of the markup or of the `Add` calls); the earlier ones lose it silently. An element that cannot take the focus
+  (not `Focusable`, not `Visible`, not `Enabled` - a label, say) is passed over: it does not take the start focus from another. `HasFocus = false` before
+  the show withdraws the request. An element added later that asks gets the focus when it is shown, the same way.
+- **while the program runs**, `element.HasFocus = true` moves the focus there (as `ui.SetFocus(element)`, but an element that does not take it leaves the
+  focus where it is); `false` on the focused element takes the focus away: the window has it, no element (the keys go to `ui.onKeyPreview`), and `false` on
+  any other element changes nothing.
+
+`element.Focus()` is `HasFocus = true` and says whether the element has it now; `ui.FocusElement(element)` is the same from the root's side
+(`false` when the element does not take it); `ui.SetFocus(element)` stays what it was (also `undefined` for no element). Tab, the arrow keys and
+`FocusFollowsPointer` move the same focus. Focusing an element does not activate the window: `ui.Activate()` does (`element.Focus(); ui.Activate()` brings
+a window forward with the element focused).
+
+```fire
+#import "ui"
+var window = new Window(new Framebuffer(320, 120), "Name")
+var ui = new UI.Root(window.framebuffer, window)
+var name = new UI.TextBox("", 10, 10, 200, 24)
+name.HasFocus = true                  // the start focus
+ui.Add(name)
+ui.Add(new UI.Button("OK", 10, 50, 80, 28))
+window.Run()
+```
+
 ## A title bar of your own
 
 `window.Frameless = true` takes away the frame and title bar of the desktop; the program draws its own. `UI.TitleBar` is such a bar (in markup

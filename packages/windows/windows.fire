@@ -53,9 +53,21 @@ class Window {
             finally {
                 // (a window that stays open - its loop ended by an exception: no longer modal, its owner takes input again)
                 if (!this.IsClosed) { this.TellOwner(false) }
+                else { this.HandOver() }
             }
         }
     }
+
+    // The modal window is gone: if it was the active one (the user was working in it), its owner - the window that opened it, the main window of a program
+    // - becomes the active one, not whatever the desktop finds next (another program: the main window would fall behind).
+    undefined HandOver() {
+        var o = this.Owner
+        if (!this.wasActive || o == undefined || !(o is alive) || o.IsClosed) { return }
+        this.wasActive = false
+        o.Activate()
+    }
+    // (IsActive as the last cycle saw it; kept for a window with an Owner)
+    bool wasActive = false
 
     // The window whose events or onCycle run now on the manager's loop (undefined: none) - the owner of a modal window it opens.
     static Window running
@@ -112,6 +124,7 @@ class Window {
         Window.running = this
         try {
             open = __GRPHWinPump(this.id)
+            if (this.Owner != undefined) { this.wasActive = this.IsActive }
             var hook = Handler.Live(this.onCycle)
             if (hook != undefined) { hook() }
         } finally {
@@ -173,6 +186,38 @@ class Window {
     string windowClass = undefined
     static string defaultClass = undefined
     static string programName = undefined
+
+    /// <summary>Brings the window forward and gives it the keyboard (it becomes the active window; a minimized one is restored): Windows SetForegroundWindow, X11
+    /// _NET_ACTIVE_WINDOW. A window that is not open yet is activated when it opens (a newly opened window is the active one anyway). Wayland and macOS leave the
+    /// activation to the desktop (a program may not take it there); the headless display keeps it for IsActive. The desktop may refuse it for a program that is
+    /// not the one in front (Windows then flashes the button in the task bar).</summary>
+    public undefined Activate() {
+        if (this.IsClosed) { return }
+        __GRPHWinClass(this.id, 4, "")
+        this.activeGuess = true
+    }
+    bool activeGuess = false
+
+    /// <summary>true (default): a window that opens is activated - it comes forward and has the keyboard (with several windows opening, the one that opens last
+    /// is the active one; a modal window is one of them). false: it opens behind, as the desktop pleases (a window that must not take the keyboard from
+    /// what the user does). Set it before the window is shown. A window that opens minimized is never activated.</summary>
+    public bool ActivateOnShow {
+        get { return this.activateOnShow }
+        set { this.activateOnShow = value }
+    }
+    bool activateOnShow = true
+
+    /// <summary>Is this the active window - the one with the keyboard (live)? Where the display does not tell (Wayland, macOS) it is what the program last asked
+    /// for with Activate; false for a closed window.</summary>
+    public bool IsActive {
+        get {
+            if (this.IsClosed) { return false }
+            any r = __GRPHWinClass(this.id, 5, "")
+            if (r == 1) { return true }
+            if (r == 0) { return false }
+            return this.activeGuess
+        }
+    }
 
     /// <summary>The handle of the window in the window system: Windows the HWND, X11 the Window (XID), macOS the address of the NSWindow, Wayland - which has
     /// no number for a window - the address of the window's wl_surface proxy (opaque: only for native code of this process); the headless display its number.
@@ -286,6 +331,11 @@ class Window {
     undefined Place() {
         this.placed = true
         var mode = this.startupPosition
+        // (a window that opens is the active one - the last one that opens when there are several; not one that opens minimized)
+        if (this.activateOnShow && mode != StartupPosition.Minimized) {
+            __GRPHWinClass(this.id, 4, "")
+            this.activeGuess = true
+        }
         if (mode == StartupPosition.Default) { return }
         if (mode == StartupPosition.Minimized) {
             this.Minimize()

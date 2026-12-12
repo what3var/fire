@@ -782,6 +782,14 @@ static void fire_dw32_setOwner(FireDw32Window* w, long long handle, int modal) {
         fire_dw32_disableOwner(w);
     }
 }
+/* Window.Activate: the window comes forward (a minimized one is restored) and has the keyboard; Window.IsActive: it is the active window of the program. */
+static void fire_dw32_activate(FireDw32Window* w) {
+    if (w->hwnd == NULL || !IsWindow(w->hwnd)) return;
+    if (IsIconic(w->hwnd)) ShowWindow(w->hwnd, SW_RESTORE);
+    SetForegroundWindow(w->hwnd);
+    SetFocus(w->hwnd);
+}
+static int fire_dw32_isActive(FireDw32Window* w) { return w->hwnd != NULL && GetForegroundWindow() == w->hwnd; }
 /* Window.WindowHandle: the HWND; 0 before it is made (a window made anew - DirectComposition gone - gets another one). */
 static long long fire_dw32_handle(FireDw32Window* w) { return (long long)(intptr_t)w->hwnd; }
 
@@ -877,8 +885,16 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
 }
 
 static void fire_dw32_close(FireDw32Window* w) {
+    /* the window with the keyboard goes: its owner (the window that opened it) takes the activation - Windows would hand it to the next window of the same thread
+     * or to another program (the owner lives on the thread of another window), and the program would fall behind the others */
+    int wasActive = w->hwnd != NULL && GetForegroundWindow() == w->hwnd;
+    HWND heir = w->owner != NULL && IsWindow(w->owner) && IsWindowVisible(w->owner) ? w->owner : NULL;
     fire_dw32_releaseOwner(w);
     fire_dw32_destroy(w);
+    if (wasActive && heir != NULL) {
+        if (IsIconic(heir)) ShowWindow(heir, SW_RESTORE);
+        SetForegroundWindow(heir);
+    }
     w->owner = NULL; w->ownerModal = 0;
     if (w->icon != NULL) { DestroyIcon(w->icon); w->icon = NULL; }
     free(w->inputRects); w->inputRects = NULL; w->inputCount = -1;

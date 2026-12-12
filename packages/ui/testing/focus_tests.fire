@@ -1,0 +1,202 @@
+// The focus: Element.HasFocus (the start focus in code and in the markup - MarkupFocus.fxml -, live while it runs), Element.Focus(), Root.FocusElement, and the
+// activation of windows (Window.Activate / IsActive, a new window is the active one, a modal window hands the activation to its owner when it closes).
+#import "testing"
+#include "MarkupFocus.fxml"
+
+class FocusWindow : MarkupFocusBase {
+}
+
+class FocusTests {
+    [Test]
+    undefined StartFocusOfTheMarkupLaterOneWins() {
+        var w = new FocusWindow()
+        // nothing has the focus before the window shows its elements
+        Testing.Assert.IsFalse(w.first.HasFocus)
+        w.UIRoot.Draw()
+        // `first` and `third` ask: the later one wins; the label cannot take the focus and changes nothing; exactly one element has it
+        Testing.Assert.IsFalse(w.first.HasFocus)
+        Testing.Assert.IsFalse(w.first.Focused)
+        Testing.Assert.IsFalse(w.second.HasFocus)
+        Testing.Assert.IsTrue(w.third.HasFocus)
+        Testing.Assert.IsFalse(w.caption.HasFocus)
+        Testing.Assert.IsTrue(w.UIRoot.focusElement == w.third)
+    }
+
+    [Test]
+    undefined SetWhileRunning() {
+        var w = new FocusWindow()
+        var root = w.UIRoot
+        root.Draw()
+        w.second.HasFocus = true
+        Testing.Assert.IsTrue(w.second.HasFocus)
+        Testing.Assert.IsFalse(w.third.HasFocus)
+        Testing.Assert.IsTrue(root.focusElement == w.second)
+        // false on an element without the focus changes nothing
+        w.third.HasFocus = false
+        Testing.Assert.IsTrue(w.second.HasFocus)
+        // false on the focused one takes it away: the window has it, no element
+        w.second.HasFocus = false
+        Testing.Assert.IsFalse(w.second.HasFocus)
+        Testing.Assert.IsTrue(root.focusElement == undefined)
+        // an element that does not take the focus (a label, a hidden or disabled one) leaves it where it is
+        w.first.Focus()
+        Testing.Assert.IsTrue(w.first.HasFocus)
+        w.caption.HasFocus = true
+        Testing.Assert.IsTrue(w.first.HasFocus)
+        Testing.Assert.IsFalse(w.caption.Focus())
+        w.second.Enabled = false
+        Testing.Assert.IsFalse(w.second.Focus())
+        w.second.Enabled = true
+        w.second.Visible = false
+        Testing.Assert.IsFalse(w.second.Focus())
+        Testing.Assert.IsTrue(w.first.HasFocus)
+        // Focus() and Root.SetFocus are the same focus
+        Testing.Assert.IsTrue(w.third.Focus())
+        Testing.Assert.IsTrue(w.third.Focused)
+        root.SetFocus(w.first)
+        Testing.Assert.IsTrue(w.first.HasFocus)
+        Testing.Assert.IsFalse(w.third.HasFocus)
+        Testing.Assert.IsTrue(root.FocusElement(w.third))
+        Testing.Assert.IsTrue(w.third.HasFocus)
+    }
+
+    [Test]
+    undefined StartFocusInCode() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var a = new UI.TextBox("a", 0, 0, 80, 24)
+        var b = new UI.TextBox("b", 0, 30, 80, 24)
+        var c = new UI.TextBox("c", 0, 60, 80, 24)
+        a.HasFocus = true
+        b.HasFocus = true
+        // (a request that was withdrawn before the window shows it)
+        c.HasFocus = true
+        c.HasFocus = false
+        root.Add(a)
+        root.Add(b)
+        root.Add(c)
+        Testing.Assert.IsFalse(a.HasFocus)
+        root.Draw()
+        Testing.Assert.IsFalse(a.HasFocus)
+        Testing.Assert.IsTrue(b.HasFocus)
+        Testing.Assert.IsFalse(c.HasFocus)
+        // an element that is added later and asks gets the focus when the root shows it
+        var d = new UI.TextBox("d", 0, 90, 80, 24)
+        d.HasFocus = true
+        root.Add(d)
+        root.Draw()
+        Testing.Assert.IsTrue(d.HasFocus)
+        Testing.Assert.IsFalse(b.HasFocus)
+        // Tab goes on from the focus
+        root.Dispatch([24, 9, 0, 0, 0])
+        Testing.Assert.IsTrue(a.HasFocus || b.HasFocus || c.HasFocus)
+        Testing.Assert.IsFalse(d.HasFocus)
+    }
+
+    [Test]
+    undefined FocusedElementThatLeavesLosesIt() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var panel = new UI.StackPanel(0, 0, 200, 100)
+        var a = new UI.TextBox("a", 0, 0, 80, 24)
+        panel.Add(a)
+        root.Add(panel)
+        root.Draw()
+        a.Focus()
+        Testing.Assert.IsTrue(a.HasFocus)
+        panel.Remove(a)
+        Testing.Assert.IsTrue(root.focusElement == undefined)
+    }
+
+    [Test]
+    undefined NewWindowIsActive() {
+        // (the active window is the display's say: with FIRE_DISPLAY=headless the program keeps it - elsewhere only what every display agrees on is checked)
+        var headless = Environment.Get("FIRE_DISPLAY") == "headless"
+        var a = new Window(new Framebuffer(120, 80), "first")
+        var opened = a.Tick()
+        if (headless) { Testing.Assert.IsTrue(opened) }
+        if (!opened) { return }
+        if (headless) { Testing.Assert.IsTrue(a.IsActive) }
+        var b = new Window(new Framebuffer(120, 80), "second")
+        b.Tick()
+        // the one that opened last is the active one
+        if (headless) {
+            Testing.Assert.IsTrue(b.IsActive)
+            Testing.Assert.IsFalse(a.IsActive)
+        }
+        // set from the code, also through the root
+        a.Activate()
+        a.Tick()
+        if (headless) {
+            Testing.Assert.IsTrue(a.IsActive)
+            Testing.Assert.IsFalse(b.IsActive)
+        }
+        var root = new UI.Root(new Framebuffer(120, 80), b, false)
+        root.Activate()
+        b.Tick()
+        if (headless) {
+            Testing.Assert.IsTrue(root.IsActive)
+            Testing.Assert.IsFalse(a.IsActive)
+        }
+        // a closed window is not active
+        b.Close()
+        Testing.Assert.IsFalse(b.IsActive)
+        a.Close()
+    }
+
+    [Test]
+    undefined WindowThatDoesNotActivate() {
+        var headless = Environment.Get("FIRE_DISPLAY") == "headless"
+        var a = new Window(new Framebuffer(120, 80), "front")
+        if (!a.Tick() || !headless) { a.Close(); return }
+        var b = new Window(new Framebuffer(120, 80), "behind")
+        Testing.Assert.IsTrue(b.ActivateOnShow)
+        b.ActivateOnShow = false
+        b.Tick()
+        Testing.Assert.IsFalse(b.IsActive)
+        Testing.Assert.IsTrue(a.IsActive)
+        a.Close()
+        b.Close()
+    }
+}
+
+class ModalActivationTests {
+    Window main
+    Window dialog
+    bool opened = false
+    // what the windows said while the dialog was up, and after it closed
+    bool dialogActive = false
+    bool mainActive = false
+    bool mainActiveAfter = false
+    bool dialogActiveAfter = false
+
+    // The bug: a window opened over the main window (the welcome dialog of spark) was closed, and the main window fell behind the others - the activation
+    // went to whatever the desktop found next. Now the owner takes it back when the modal window that had it goes.
+    [Test]
+    undefined OwnerIsActiveAgainWhenTheModalWindowCloses() {
+        this.main = new Window(new Framebuffer(200, 120), "main")
+        this.dialog = new Window(new Framebuffer(100, 60), "dialog")
+        this.dialog.Owner = this.main
+        // (the dialog's own cycle: it is the active one, and closes itself)
+        this.dialog.onCycle = func () on this => {
+            this.dialogActive = this.dialog.IsActive
+            this.mainActive = this.main.IsActive
+            this.dialog.Close()
+        }
+        this.main.onCycle = func () on this => {
+            if (this.opened) { return }
+            this.opened = true
+            this.dialog.Show(true)
+            this.mainActiveAfter = this.main.IsActive
+            this.dialogActiveAfter = this.dialog.IsActive
+            this.main.Close()
+        }
+        this.main.Run()
+        Testing.Assert.IsTrue(this.opened)
+        // (the active window is the display's say: with FIRE_DISPLAY=headless the program keeps it; elsewhere it is what the desktop does)
+        if (Environment.Get("FIRE_DISPLAY") == "headless") {
+            Testing.Assert.IsTrue(this.dialogActive)
+            Testing.Assert.IsFalse(this.mainActive)
+            Testing.Assert.IsTrue(this.mainActiveAfter)
+            Testing.Assert.IsFalse(this.dialogActiveAfter)
+        }
+    }
+}

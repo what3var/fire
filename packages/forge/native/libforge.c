@@ -59825,7 +59825,7 @@ static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "In
 
 static const FmPropDef fmCommon[] = {
     FM_P("Left", PK_Int), FM_P("Top", PK_Int), FM_P("Width", PK_Int), FM_P("Height", PK_Int),
-    FM_P("Visible", PK_Bool), FM_P("Enabled", PK_Bool),
+    FM_P("Visible", PK_Bool), FM_P("Enabled", PK_Bool), FM_P("HasFocus", PK_Bool),
     FM_P("Margin", PK_Thickness),
     FM_PE("HorizontalAlign", "UI.HAlign", fmChoicesHAlign),
     FM_PE("VerticalAlign", "UI.VAlign", fmChoicesVAlign),

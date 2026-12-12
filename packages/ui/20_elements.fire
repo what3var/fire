@@ -37,6 +37,8 @@ namespace UI {
         public bool Hover = false
         public bool Pressed = false
         public bool Focused = false
+        // HasFocus was set before the element belongs to a root: it asks for the START focus (the root takes it when the element is first prepared, Prepare)
+        bool wantsFocus = false
         public Element parent
         // A short text that appears under the pointer when it rests on the element (Root.toolTipDelay); "" none. A child without one shows its parent's.
         public string ToolTip = ""
@@ -275,6 +277,10 @@ namespace UI {
         undefined Prepare(Root root) {
             this.host = root
             root.Watch(this)
+            if (this.wantsFocus) {
+                this.wantsFocus = false
+                root.FocusElement(this)
+            }
             if (!this.styled) {
                 this.styled = true
                 if (this.Style == undefined) {
@@ -342,6 +348,34 @@ namespace UI {
 
         // Can the element receive keyboard focus (Tab, click)?
         public bool Focusable() { return false }
+
+        // Has the element the keyboard focus of its window - live, the same as `Focused` (the frame, the triggers). Setting it:
+        //  - on an element that is not yet part of a window (a tree built in code or the markup's `HasFocus="true"`): it asks for the START focus - when the
+        //    window first shows the element, the root gives it the focus. If several elements of a window ask, the LATER one in the tree (the order of the
+        //    markup, of the Add calls) wins; the earlier ones lose it silently - in the end exactly one element has the focus. `false` withdraws the request.
+        //  - on an element of a window (the root knows it): `true` moves the focus here (as Root.SetFocus; an element that does not take the focus - not
+        //    Focusable, not Visible or not Enabled - stays as it is), `false` on the focused element takes the focus away (the window has it, no element:
+        //    the keys go to Root.onKeyPreview). `false` on an element without the focus changes nothing.
+        public bool HasFocus {
+            get { return this.Focused }
+            set {
+                var r = this.host
+                if (r == undefined) {
+                    this.wantsFocus = value
+                    return
+                }
+                this.wantsFocus = false
+                if (value) { r.FocusElement(this) }
+                else if (r.focusElement == this) { r.SetFocus(undefined) }
+            }
+        }
+
+        // Moves the focus of the window to this element (HasFocus = true); false: it does not take the focus (see HasFocus). Before the element is part of a window
+        // it asks for the start focus (true then).
+        public bool Focus() {
+            this.HasFocus = true
+            return this.host == undefined ? this.wantsFocus : this.Focused
+        }
 
         // The corners of the element when it floats (a menu, a popup): its shadow follows them (Root.PopupShadow). 0: square.
         public defined int PopupRadius(Root root) { return 0 }

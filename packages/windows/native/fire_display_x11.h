@@ -338,7 +338,7 @@ typedef struct FireDx11Atoms {
         xdndAware, xdndEnter, xdndPosition, xdndStatus, xdndLeave, xdndDrop, xdndFinished, xdndSelection, xdndTypeList, xdndActionCopy, cm, kdeBlur, netSupported, atom, cardinal,
         motifHints, netWmState, netWmStateAbove, netWmMoveResize, netWorkArea, netCurrentDesktop,
         netWmStateSkipTaskbar, netWmStateSkipPager, netWmIcon, netWmStateFullscreen, netWmStateMaxVert, netWmStateMaxHorz, netWmStateHidden, wmChangeState,
-        netWmStateModal, netWmWindowType, netWmWindowTypeDialog, netWmWindowTypeNormal;
+        netWmStateModal, netWmWindowType, netWmWindowTypeDialog, netWmWindowTypeNormal, netActiveWindow;
 } FireDx11Atoms;
 static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->wmProtocols = x->InternAtom(d, "WM_PROTOCOLS", 0);
@@ -389,6 +389,7 @@ static void fire_dx11_atoms(FireXlib* x, void* d, FireDx11Atoms* a) {
     a->netWmWindowTypeDialog = x->InternAtom(d, "_NET_WM_WINDOW_TYPE_DIALOG", 0);
     a->netWmWindowTypeNormal = x->InternAtom(d, "_NET_WM_WINDOW_TYPE_NORMAL", 0);
     a->wmChangeState = x->InternAtom(d, "WM_CHANGE_STATE", 0);
+    a->netActiveWindow = x->InternAtom(d, "_NET_ACTIVE_WINDOW", 0);
     a->atom = 4;       /* XA_ATOM */
     a->cardinal = 6;   /* XA_CARDINAL */
 }
@@ -845,6 +846,7 @@ typedef struct FireDx11Window {
     int winState;                 /* from _NET_WM_STATE: 1 maximized (both ways), 2 hidden (minimized) - Window.IsMaximized */
     FireXId owner;                /* Window.Owner: WM_TRANSIENT_FOR (0: none); ownerModal: _NET_WM_STATE_MODAL (Show(true)) */
     int ownerModal;
+    int hasFocus;                 /* the window has the keyboard (FocusIn / FocusOut): Window.IsActive */
     /* Maximize of a frameless window, over the whole monitor (FIRE_DX11_MAX_*): through the window manager's full screen (asked, given, being left) or moved
      * there by the window itself (GEOMETRY: maxX, maxY, maxW, maxH is where it was) */
     int maxFull, maxX, maxY, maxW, maxH;
@@ -1343,6 +1345,23 @@ static void fire_dx11_setOwner(FireDx11Window* w, long long owner, int modal) {
     }
     x->Flush(w->d);
 }
+/* Window.Activate: the window manager is asked to bring the window forward and give it the keyboard (_NET_ACTIVE_WINDOW, as a program does it); a window that
+ * is not mapped yet gets the focus when it shows. Window.IsActive: the window has the keyboard. */
+static void fire_dx11_activate(FireDx11Window* w) {
+    FireXlib* x = w->x;
+    FireXEv e;
+    if (x == NULL || w->d == NULL || w->win == 0) return;
+    memset(&e, 0, sizeof e);
+    e.xclient.type = FIRE_X_CLIENT_MESSAGE;
+    e.xclient.display = w->d;
+    e.xclient.window = w->win;
+    e.xclient.message_type = w->a.netActiveWindow;
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = 1;   /* the source: a program */
+    x->SendEvent(w->d, w->root, 0, 0x80000 | 0x100000, &e);
+    x->Flush(w->d);
+}
+static int fire_dx11_isActive(FireDx11Window* w) { return w->win != 0 && w->hasFocus; }
 static void fire_dx11_setTitle(FireDx11Window* w, const char* title) {
     size_t n = strlen(title ? title : "");
     char* copy = (char*)malloc(n + 1);
@@ -1959,6 +1978,7 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
             case FIRE_X_FOCUS_IN:
                 if (e.xfocus.mode == 0 /* NotifyNormal */ || e.xfocus.mode == 3 /* NotifyWhileGrabbed */) {
                     if (w->ic) x->SetICFocus(w->ic);
+                    w->hasFocus = 1;
                     fire_display_queueSimple(&w->queue, FIRE_EV_FOCUS_GAINED);
                 }
                 break;
@@ -1966,6 +1986,7 @@ static int fire_dx11_pump(FireDx11Window* w, FireDisplayEvents* out, int fbWidth
                 if (e.xfocus.mode == 0 || e.xfocus.mode == 3) {
                     if (w->ic) x->UnsetICFocus(w->ic);
                     w->mods = 0;
+                    w->hasFocus = 0;
                     fire_display_queueSimple(&w->queue, FIRE_EV_FOCUS_LOST);
                 }
                 break;
