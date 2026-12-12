@@ -72,7 +72,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `cancel` | Mitteilung | `id` | eine noch wartende Anfrage wird mit `cancelled` beantwortet; eine laufende Analyse läuft zu Ende (siehe Diagnosen); ein `checkProject`, das in der Schlange des Prüffadens wartet oder läuft, endet am nächsten **sicheren Punkt** (vor seinem Plan, zwischen zwei Dateien) mit `cancelled` - eine Datei, deren Analyse schon läuft, wird noch fertig, ihr Ergebnis verworfen |
 
 `capabilities`: `diagnostics`, `completion`, `hover`, `signature`, `definition`, `references`, `symbols`, `folding`, `declarations`, `namespaceName`, `inactive`, `preludeSource`, `tests`,
-`checkProject`, `generate` (F0, 29.11.2026), `referencesProject` und `rename` (F1, 30.11.2026), `locals` und `hierarchy` (F1, Spur 9, 30.11.2026), `globals` und `renameRefusal` (F1, Spur 10), und `markupCompletion` sowie `markupModel` (F4, 6.12.2026: `markupModel`, `markupAttributes`, `markupCompletion` mit `text`) nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
+`checkProject`, `generate` (F0, 29.11.2026), `referencesProject` und `rename` (F1, 30.11.2026), `locals` und `hierarchy` (F1, Spur 9, 30.11.2026), `globals` und `renameRefusal` (F1, Spur 10), `refactor` (Umbenennen/Verschieben mit Bereich, siehe unten), und `markupCompletion` sowie `markupModel` (F4, 6.12.2026: `markupModel`, `markupAttributes`, `markupCompletion` mit `text`) nur, wenn forge-c das Markup-Schema enthält. Was fehlt, kann der Client nicht (seit M3 hat spark keinen eigenen Weg mehr).
 
 ## Dokumente und Kontext
 
@@ -214,6 +214,41 @@ benutzen darf (`private` in der Klasse selbst, `protected` auch in Ableitungen),
 Objekten (an `this.` beide), der Typ des Empfängers auch aus `var`, einer globalen Variablen, einem Lambda; die eigenen Namen und genaue Präfixe
 zuerst, die Interna der Bibliotheken (kleiner Anfangsbuchstabe) zuletzt, die Helfer des Markup-Generators (`fx...`) nie. Die Prüfung vergleicht
 jede Liste (Text, Art, Punkte, Detail, Reihenfolge) mit der von spark im eigenen Prozess.
+
+## Refactoring: Umbenennen und Verschieben mit Bereich
+
+Fähigkeit `refactor` (additiv; geprüft von `tests/ide/serve-rename-scope`, `serve-move`, `serve-refactor-path`). `rename` und die neue Anfrage `move` ändern
+nichts - sie liefern die Stellen; angewendet wird im Client (spark: *Bearbeiten > Refactoring*, alle Dateien oder keine).
+
+**Bereich.** Hat eine Anfrage `scope`, ist die Antwort die ausführliche (ohne `scope` bleibt sie byte-gleich der von `rename` oben - die Clients vor `refactor`):
+
+| `scope` | gesucht in |
+|---|---|
+| `project` | dem Projekt des Dokuments (seine Dateien); Namen, die in einer Bibliothek stehen, werden verweigert |
+| `solution` | der Solution: den Projekten und Bibliotheken, die `inSolution` sind, und allen Projekten, die sie benutzen |
+| `path` | dem Ordner `root` (Pflicht, ein absoluter Pfad; in spark: die Solution, änderbar): allen Projekten, die serve kennt, und jedem `.fireproj` darunter, das es nicht kennt (geplant mit `pjPlanNoGenerate`, ohne Generatoren zu starten; nicht lesbare stehen in `skipped`) |
+
+Dateien unter `root`, die zu **keinem** Projekt gehören (lose `.fire`-Dateien), werden nie still geändert: ihre Stellen kommen getrennt in **`loose`** (nur
+Namensgleichheit der Token, keine Auflösung - ein Vorschlag, in spark abgehakt = aus), und nur bei `rename`.
+
+**Antwort von `rename`** (zusätzlich zu `name`, `newName`, `path`, `line`, `count`, `edits`, `refused`): `kind` (`class`, `interface`, `enum`, `record`, `actor`,
+`unit`, `method`, `field`, `property`, `enumMember`, `namespace`, `parameter`, ...), `scope`, `root`, `files`/`projects` (wie viele Dateien/Projekte durchsucht wurden),
+`hintCount`/`hints` (Vorkommen des Namens als ganzes Wort in Strings und Kommentaren - `kind` `string` oder `comment`, auch in `$"..."`-Ausdrücken; nie ersetzt, nur
+gezählt), `loose`, `skipped`, und **`conflict`** (Text, wenn der neue Name an der Stelle schon vergeben ist: ein Typ oder Namespace gleichen Namens, ein Mitglied im
+selben Besitzer, ein Enum-Mitglied; dann `count` 0 und `edits` leer - nichts wird still überschrieben; Überladungen sind kein Konflikt).
+Neue Ziele: **Enum-Mitglieder** (an der Deklaration und an jeder Nutzung) und **Namespaces** (ein Segment des Namens in `namespace A.B`, in `#using` und in
+qualifizierten Namen; ein Namespace der Standardbibliothek wird verweigert).
+
+**Markup (`.fxml`).** In den `.fxml`-Dateien der durchsuchten Projektordner werden Stellen mit `"kind":"markup"` angehängt: der Methodenname in `On...="Name"`, wenn
+die Klasse von der `Class` der Datei erbt, Typnamen in `{Expr A.B.C}` und das Attribut `namespace=`. `{Binding Name}` wird nur als Hinweis gezählt.
+
+**`move`**: `{"path","offset","namespace","scope"[,"root"]}` - `namespace` ist ein Namespace-Name (`""` = der globale). Ziel: eine Klasse, ein Interface, ein Enum (nicht
+erzeugt). Antwort: `name`, `from`, `to`, `newKey` (voller Name danach), `path`, `line`, `kind`, `count`, `edits`, dazu die Felder des Bereichs. **Jede Stelle von `edits` hat
+`newText`** (der Text ersetzt die Strecke `offset`/`length`): die Deklaration wird aus ihrem Block geschnitten (leere Namespace-Blöcke gehen mit; ist sie das Einzige in
+einem Block, wird nur dessen Kopf ersetzt) und als `namespace NEU { ... }` ans Dateiende gesetzt (um eine Stufe eingerückt, Zeilenende der Datei); die Nutzungen bekommen den
+kurzen Namen, wenn der neue Namespace dort sichtbar ist (innerhalb von ihm oder darunter, oder per `#using`), sonst den vollen Namen; Typen, die der verschobene Text vom alten
+Namespace her kurz benutzte, werden voll qualifiziert. `refused`: schon in diesem Namespace, außerhalb des Bereichs deklariert; `conflict`: `NEU.Name` gibt es schon (als Typ oder
+Namespace). Nicht bewegt werden `class extends`, Units, erzeugte Typen. Offene Fragen der Sprache: [ROADMAP_IDE.md](../ROADMAP_IDE.md) "Refactoring".
 
 ## Beispiel
 
