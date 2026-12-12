@@ -64,6 +64,7 @@ static FILE* feProcessStderr(void) { return stderr; }
 #include "ast.c"
 #include "parser.c"
 #include "dict.c"
+#include "declindex.c"   /* the declaration index (docs/ROADMAP_FXML.md phase 2): `forge-c declindex`, the markup, the workspace */
 #include "typeref.c"
 #include "resolver.c"
 #include "typechecker.c"
@@ -642,6 +643,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
         free(list);
         return 0;
     }
+    if (argc >= 2 && strcmp(argv[1], "declindex") == 0) return fdxCommand(argc, argv);   /* docs/ROADMAP_FXML.md phase 2 */
     if (argc >= 2) return tcUnknownCommand(argc, argv);   /* (CommandLineParser.Parse: "Unknown command ..." with the usage, Phase D 4) */
     fprintf(stderr, "usage: forge-c tokens|ast|diagnostics <file.fire> | forge-c tokens|ast|diagnostics --list <files.txt> --out <folder>\n");
     return 2;
