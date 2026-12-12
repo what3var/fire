@@ -44,6 +44,10 @@ namespace SparkApp {
             rename.Icon = SparkApp.Icons.Rename()
             rename.Enabled = !this.code.ReadOnly
             holder.Add(rename)
+            var move = new UI.MenuItem(I18n.Text("spark", "menu.edit.refactor.move"), func () on this => { this.MoveToNamespace() })
+            move.Icon = SparkApp.Icons.Refactor()
+            move.Enabled = !this.code.ReadOnly
+            holder.Add(move)
             var split = new UI.MenuItem(I18n.Text("spark", "menu.edit.refactor.split"), func () on this => { this.SplitIntoClasses() })
             split.Icon = SparkApp.Icons.Refactor()
             holder.Add(split)
@@ -214,6 +218,15 @@ namespace SparkApp {
             }
         }
 
+        // Move to Namespace: the class (interface, enum) at the caret goes into another namespace (the workbench asks and applies; Renamer).
+        undefined MoveToNamespace() {
+            if (this.language == undefined || this.code.ReadOnly) { return }
+            if (this.host is of EditorHost) {
+                EditorHost h = this.host!EditorHost
+                h.bench.renamer.AskMove(this.document, this.code.Caret, this.WordAtCaret())
+            }
+        }
+
         string WordAtCaret() {
             var c = this.code
             var text = c.Text
@@ -317,7 +330,7 @@ namespace SparkApp {
             if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly }
             if (command == "toggleComment") { return !this.code.ReadOnly && this.isScript }
             if (command == "goToDefinition" || command == "findReferences") { return this.isScript }
-            if (command == "renameSymbol") { return this.isScript && !this.code.ReadOnly }
+            if (command == "renameSymbol" || command == "moveToNamespace") { return this.isScript && !this.code.ReadOnly }
             return false
         }
 
@@ -336,6 +349,7 @@ namespace SparkApp {
             else if (command == "goToDefinition") { this.GoToDefinition() }
             else if (command == "findReferences") { this.FindReferences() }
             else if (command == "renameSymbol") { this.RenameSymbol() }
+            else if (command == "moveToNamespace") { this.MoveToNamespace() }
             else { return false }
             return true
         }

@@ -322,6 +322,30 @@ points clicked in a 2D view, *Extrude* pulls faces out to a body, *Mirror* copie
 
 ## Refactor: split into class files
 
+### Rename and move
+
+*Edit > Refactor > Rename Symbol...* (F2; also in the right-click menu of a code file) and *Edit > Refactor > Move to Namespace...* open one dialog. The new name (or the namespace; empty
+= the global namespace) goes in the text field, *Preview* asks `forge serve` (`rename`, `move`: it changes nothing; the busy popup shows that it works), *Apply* writes.
+
+**What is renamed:** namespaces (the segment under the caret, also in `#using` and qualified names), classes, interfaces, records, actors, enums, units, and their members (fields,
+properties, methods, enum members, parameters), each with every use - unqualified, qualified, in `#using`, and in `.fxml` files (the handler names `On...="Name"` of a class that
+derives from the file's `Class`, types in `{Expr ...}`, `namespace="..."`). A new name that exists already (a type, a namespace, a member of the same owner, a member of the same enum)
+is a **conflict**: the dialog says so and nothing is written. Names of the standard library or of a library outside the scope are refused with the reason.
+Occurrences of the name as text in strings and comments (also inside `$"..."`) are **not** renamed: the dialog counts them (*Also change n occurrence(s) as text...*, off by default; tick it to
+change them too). A class in a file named like it (`Shape.fire`) and nothing else gets the choice *Rename the file along with the class*.
+
+**Move to namespace** cuts the declaration out of its block (empty blocks go with it) and writes it into `namespace NEW { }` at the end of the file; uses get the short name where the new
+namespace is visible and the full name otherwise (statics and enum values always need the full name outside the namespace). A name that exists in the target is a conflict. The file is not
+moved into a folder, and nothing is renamed.
+
+**The scope** (a choice in the dialog, remembered in the settings `refactorScope`/`refactorRoot`): *Only this project*, *The solution* (the default) and *The whole path* with a folder (the
+solution's folder, or the project's when there is no solution; change it to take more code along). The dialog says how many files and projects it searched. Files below the folder that belong to
+no project are listed separately, **unticked**, token for token (no resolution): tick the ones that mean the same declaration.
+
+**The preview** lists the files with the first places (line and text); untick a file to leave it alone. *Apply* writes **all files or none**: open documents get the edits in their editor (one step of
+undo each, also unsaved ones), the others are written on the disk; a file that changed since the preview (a place no longer has the old name) stops the whole refactoring and says which.
+*Edit > Refactor > Undo Refactoring* takes the whole last refactoring back (files, open documents, a renamed file), when none of them was changed since.
+
 *Edit > Refactor > Split into Class Files...* (also in the right-click menu of a code file in the editor and of a file in the solution explorer) puts every declaration of a code file - `class` (also generic), `interface`, `record`, `actor`,
 `enum` and `flag enum`, `unit` - into a file of its own in the same folder: `Name.fire` (a generic class without its type parameters in the name). Each file gets, character for character, what stood with the declaration -
 the comment lines directly above it (no empty line between), its attributes (`[Keep]`), its `namespace` blocks (as written, also nested or with two different ones in one file) - and the `#import`, `#include`, `#using`, `#define` and `#undef`

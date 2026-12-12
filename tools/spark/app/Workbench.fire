@@ -1123,10 +1123,6 @@ namespace SparkApp {
         // The answer of a ConfirmDialog: delete (the explorer), reload a changed file (no: the document keeps its changes, the text on the disk is
         // known now - spark asks again only when it changes once more).
         public undefined Confirmed(string purpose, string path, bool yes) {
-            if (purpose == "renameSymbol") {
-                if (yes) { this.renamer.Apply() }
-                return
-            }
             if (purpose == "reload") {
                 var d = this.OpenOfPath(path)
                 if (d == undefined) { return }

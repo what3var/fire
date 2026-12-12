@@ -295,7 +295,7 @@ namespace SparkApp {
 
         public override bool Accept(string result) {
             if (this.purpose == "setValue") { return true }
-            var why = this.purpose == "renameSymbol" ? SparkApp.Renamer.CheckName(this.Value) : this.bench.explorer.CheckName(this.Value)
+            var why = this.bench.explorer.CheckName(this.Value)
             this.problem.Text = why
             return why == ""
         }
@@ -303,7 +303,6 @@ namespace SparkApp {
         public override undefined Closed(string result) {
             if (result != "ok") { return }
             if (this.purpose == "setValue") { this.bench.debugger.SetValue(this.path, this.field.Text) }
-            else if (this.purpose == "renameSymbol") { this.bench.renamer.To(this.Value) }
             else { this.bench.explorer.InputDone(this.purpose, this.path, this.Value) }
         }
     }

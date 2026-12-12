@@ -108,16 +108,13 @@ namespace SparkApp {
             f(o, l)
         }
 
-        // The plan of a rename: its places with spark's paths (the reply: found, the old name, the new one, the RenameEdits, a problem or "",
-        // why serve refuses it or "").
-        public undefined Renamed(Spark.Services.RenamePlan r) {
+        // The plan of a scoped rename or a move (spark.services RenamePlan as serve sent it; the places have serve's paths).
+        // (the plan is kept in FireLanguage.lastPlan, the reply takes it from there)
+        public undefined Refactored(Spark.Services.RenamePlan r) {
             this.done = true
-            var places = new List<RenameEdit>(Owns.Values)
-            if (r.Ok && r.Found) {
-                foreach (x in r.Edits) { places.Add(new RenameEdit(this.language.FilePath(x.Path == "" ? this.path : x.Path), x.Offset, x.Length, x.Line)) }
-            }
+            SparkApp.FireLanguage.lastPlan = r.Copy()
             any f = this.reply
-            f(r.Ok && r.Found, r.Name, r.NewName, places, r.Ok ? "" : r.ErrorMessage, r.Ok ? r.Refused : "")
+            f()
         }
 
         public undefined Ranges(Spark.Services.LineRanges r) {
@@ -388,14 +385,27 @@ namespace SparkApp {
             this.Serve.References(s.path, offset, func (Spark.Services.ReferenceList r) on c => { this.Occurrences(r) })
         }
 
-        // What renaming the name at `offset` to `newName` changes in the project (serve's `rename`; nothing is changed yet):
-        // reply(found, name, newName, List<RenameEdit>, problem, refused).
-        public undefined Rename(Spark.IDocument doc, defined int offset, string newName, lambda<bool, string, string, List, string, string> reply) {
+        // The plan of renaming (kind "rename": `target` the new name) or moving (kind "move": `target` the namespace) the declaration at `offset`
+        // in `scope` (project, solution, path with `root`): reply() - the plan is in lastPlan. Nothing is changed.
+        public undefined Refactor(Spark.IDocument doc, defined int offset, string kind, string target, string scope, string root, lambda reply) {
             var s = this.Current(doc)
             if (s == undefined) { return }
             var c = this.Call(reply, s.path, offset)
-            this.Serve.Rename(s.path, offset, newName, func (Spark.Services.RenamePlan r) on c => { this.Renamed(r) })
+            if (kind == "move") {
+                this.Serve.Move(s.path, offset, target, scope, root, func (Spark.Services.RenamePlan r) on c => { this.Refactored(r) })
+            } else {
+                this.Serve.RenameScoped(s.path, offset, target, scope, root, func (Spark.Services.RenamePlan r) on c => { this.Refactored(r) })
+            }
         }
+
+        // The plan of the last refactoring request (Refactor's reply is called when it is here).
+        public static Spark.Services.RenamePlan lastPlan
+
+        // Whether serve can do scoped refactorings (a forge that has the capability `refactor`).
+        public bool CanRefactor { get { return this.Serve.Has("refactor") } }
+
+        // The path of a document at serve and the file of a path serve gave back (for the refactoring).
+        public string ServedPath(Spark.IDocument doc) { return SparkApp.FireLanguage.PathOf(doc) }
 
         public undefined Folding(Spark.IDocument doc, lambda<any, any> reply) {
             var s = this.Current(doc)

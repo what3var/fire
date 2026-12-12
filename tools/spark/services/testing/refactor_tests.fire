@@ -1,0 +1,106 @@
+// Rename with a scope and move (forge serve `rename`/`move`) and the application of the plan (67_refactor.fire).
+#import "testing"
+#import "filesystem"
+
+class RefactorTests {
+    static string Dir(string tag) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-refactor-" + tag + "-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    static Spark.Services.ServeClient Project(string a, string b, string aText, string bText) {
+        var s = ServeTests.Started()
+        var w = new Spark.Services.JsonWriter()
+        w.BeginObject().Name("key").String("k").Name("files").Strings([a, b]).EndObject()
+        s.Project("k", w.ToString())
+        s.Open(a, aText, undefined, "k")
+        return s
+    }
+
+    static List<string> Two(string a, string b) {
+        var l = new List<string>()
+        l.Add(a)
+        l.Add(b)
+        return l
+    }
+
+    [Test "rename with scope: enum member, namespace, hints in strings and comments, conflict; the plan applied to the texts"]
+    undefined RenameScoped() {
+        var dir = RefactorTests.Dir("rename")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "namespace Geo {\n    enum Mode { Fast, Slow }\n    class Shape { }\n}\n"
+        var bText = "#using Geo\nvar s = new Shape()\nvar m = Mode.Slow\nprint(\"Shape\")\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Testing.Assert.IsTrue(s.Has("refactor"))
+        Spark.Services.RenamePlan plan = s.Answer(s.RenameScoped(a, aText.IndexOf("Shape") + 1, "Form", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found)
+        Testing.Assert.AreEqual("solution", plan.Scope)
+        Testing.Assert.AreEqual(2, plan.Edits.Count)
+        Testing.Assert.AreEqual(1, plan.HintCount)
+        Testing.Assert.AreEqual("string", plan.Hints[0].Kind)
+        Testing.Assert.IsTrue(Spark.Services.Refactor.Fits(bText, Spark.Services.Refactor.In(plan.Edits, b), "Shape"))
+        var changed = Spark.Services.Refactor.Apply(bText, Spark.Services.Refactor.In(plan.Edits, b), "Form")
+        Testing.Assert.AreEqual("#using Geo\nvar s = new Form()\nvar m = Mode.Slow\nprint(\"Shape\")\n", changed)
+        Testing.Assert.IsFalse(Spark.Services.Refactor.Fits("x", Spark.Services.Refactor.In(plan.Edits, b), "Shape"))
+        Spark.Services.RenamePlan member = s.Answer(s.RenameScoped(a, aText.IndexOf("Slow") + 1, "Calm", "solution", ""))
+        Testing.Assert.AreEqual(2, member.Edits.Count)
+        Spark.Services.RenamePlan ns = s.Answer(s.RenameScoped(a, aText.IndexOf("Geo") + 1, "World", "solution", ""))
+        Testing.Assert.AreEqual(2, ns.Edits.Count)
+        Spark.Services.RenamePlan clash = s.Answer(s.RenameScoped(a, aText.IndexOf("Fast") + 1, "Slow", "solution", ""))
+        Testing.Assert.IsTrue(clash.Conflict != "")
+        Testing.Assert.AreEqual(0, clash.Edits.Count)
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "move to a namespace: the declaration is cut out and the uses are qualified; a conflict is reported"]
+    undefined MoveToNamespace() {
+        var dir = RefactorTests.Dir("move")
+        var a = IO.Path.Combine(dir, "a.fire")
+        var b = IO.Path.Combine(dir, "b.fire")
+        var aText = "namespace Geo {\n    class Shape {\n        int Size\n    }\n}\n"
+        var bText = "#using Geo\nvar s = new Shape()\n"
+        IO.File.WriteAllText(a, aText)
+        IO.File.WriteAllText(b, bText)
+        var s = RefactorTests.Project(a, b, aText, bText)
+        Spark.Services.RenamePlan plan = s.Answer(s.Move(a, aText.IndexOf("Shape") + 1, "Shapes", "solution", ""))
+        Testing.Assert.IsTrue(plan.Found)
+        Testing.Assert.AreEqual("Geo", plan.From)
+        Testing.Assert.AreEqual("Shapes.Shape", plan.NewKey)
+        var moved = Spark.Services.Refactor.Apply(bText, Spark.Services.Refactor.In(plan.Edits, b), "")
+        Testing.Assert.AreEqual("#using Geo\nvar s = new Shapes.Shape()\n", moved)
+        var decl = Spark.Services.Refactor.Apply(aText, Spark.Services.Refactor.In(plan.Edits, a), "")
+        Testing.Assert.IsTrue(decl.Contains("namespace Shapes"))
+        Spark.Services.RenamePlan same = s.Answer(s.Move(a, aText.IndexOf("Shape") + 1, "Geo", "solution", ""))
+        Testing.Assert.IsTrue(same.Refused != "")
+        s.Shutdown()
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "writing several files all or none: a file that cannot be written puts the others back"]
+    undefined WriteAllOrNone() {
+        var dir = RefactorTests.Dir("write")
+        var a = IO.Path.Combine(dir, "a.txt")
+        var b = IO.Path.Combine(dir, "b.txt")
+        IO.File.WriteAllText(a, "one")
+        IO.File.WriteAllText(b, "two")
+        Testing.Assert.AreEqual("", Spark.Services.Refactor.WriteAll(RefactorTests.Two(a, b), RefactorTests.Two("1", "2")))
+        Testing.Assert.AreEqual("1", IO.File.ReadAllText(a))
+        // a file that does not exist: nothing is written
+        var missing = IO.Path.Combine(dir, "none.txt")
+        Testing.Assert.IsTrue(Spark.Services.Refactor.WriteAll(RefactorTests.Two(a, missing), RefactorTests.Two("x", "y")) != "")
+        Testing.Assert.AreEqual("1", IO.File.ReadAllText(a))
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "snippet and file names"]
+    undefined Snippets() {
+        Testing.Assert.AreEqual("b c", Spark.Services.Refactor.Snippet("a\n   b c  \nd", 2))
+        Testing.Assert.IsTrue(Spark.Services.Refactor.NamedLike("/x/Shape.fire", "Shape"))
+        Testing.Assert.IsFalse(Spark.Services.Refactor.NamedLike("/x/Shapes.fire", "Shape"))
+    }
+}

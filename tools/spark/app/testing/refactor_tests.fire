@@ -1,0 +1,76 @@
+// Rename and Move to Namespace with the refactoring dialog (Renamer, RefactorDialog): the move, a file that is unticked, the scope path, the undo.
+#import "testing"
+#import "filesystem"
+
+class RefactorUiTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "move to namespace: the declaration goes into the namespace, the use in the other file is qualified; Undo Refactoring takes it all back"]
+    undefined MoveClass() {
+        var sln = Fixture.Solution("moveclass")
+        var w = Fixture.Opened("moveclass", sln)
+        var main = Fixture.Main(sln)
+        var greeter = IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire")
+        var before = IO.File.ReadAllText(main)
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        var original = t.code.Text
+        w.renamer.AskMove(w.ActiveDocument.doc, t.code.Text.IndexOf("Greeter") + 2, "Greeter")
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.RefactorDialog, "no dialog")
+        SparkApp.RefactorDialog ask = w.OpenDialog!SparkApp.RefactorDialog
+        // a namespace name that is no name keeps it open
+        ask.field.Text = "9x"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(ask.problem.Text != "")
+        ask.field.Text = "Hello.World"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.problem.Text)
+        Testing.Assert.AreEqual(2, ask.filePaths.Count)
+        Testing.Assert.AreEqual("Hello.World.Greeter", w.renamer.plan.NewKey)
+        ask.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "still open: " + ask.problem.Text)
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, "namespace Hello.World"), t.code.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(main), "new Hello.World.Greeter("), IO.File.ReadAllText(main))
+        Testing.Assert.IsTrue(w.renamer.CanUndo)
+        Testing.Assert.AreEqual("", w.renamer.UndoLast())
+        Testing.Assert.AreEqual(before, IO.File.ReadAllText(main))
+        Testing.Assert.AreEqual(original, t.code.Text)
+        Testing.Assert.IsFalse(w.renamer.CanUndo)
+    }
+
+    [Test "rename: an unticked file is not changed, the scope path with a folder, the choice is remembered"]
+    undefined RenameUntickedAndPath() {
+        var sln = Fixture.Solution("untick")
+        var w = Fixture.Opened("untick", sln)
+        var main = Fixture.Main(sln)
+        var greeter = IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire")
+        var before = IO.File.ReadAllText(main)
+        w.OpenPath(greeter)
+        var t = Fixture.Editor(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return services.serve.IsReady }, 30000))
+        t.code.SetCaret(t.code.Text.IndexOf("Greeter") + 2)
+        w.RenameSymbol(w)
+        SparkApp.RefactorDialog ask = w.OpenDialog!SparkApp.RefactorDialog
+        // the whole path: the folder of the solution is the default and given to serve
+        ask.scope.SelectedIndex = 2
+        Testing.Assert.AreEqual(w.renamer.DefaultRoot(), ask.RootText)
+        ask.field.Text = "Hello"
+        ask.Press("preview")
+        Testing.Assert.IsTrue(F1.Until(w, func () on ask => { return Planned }, 30000), "no preview: " + ask.problem.Text)
+        Testing.Assert.AreEqual("path", w.renamer.plan.Scope)
+        Testing.Assert.AreEqual(2, ask.filePaths.Count)
+        // main.fire is unticked: only the open document changes
+        for (var i = 0; i < ask.filePaths.Count; i = i + 1) {
+            if (ask.filePaths[i] == main) { ask.Tick(i, false) }
+        }
+        ask.Press("apply")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, ask.problem.Text)
+        Testing.Assert.IsTrue(Fixture.Has(t.code.Text, "class Hello {"), t.code.Text)
+        Testing.Assert.AreEqual(before, IO.File.ReadAllText(main))
+        // the scope is remembered for the next time
+        Testing.Assert.AreEqual(2, w.renamer.SavedScope())
+        w.renamer.UndoLast()
+    }
+}

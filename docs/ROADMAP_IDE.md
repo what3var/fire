@@ -1447,6 +1447,21 @@ Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen üb
 * **Umfang**: 64 000 Zeilen C# sind ein großer Port; das C#-spark entwickelt sich in der Zeit weiter (wie `master` beim C-Port). Gegenmittel: die
   Liste der Gleichheit, Funktionsstopp im C#-spark ab F-M2.
 
+## Refactoring: Umbenennen und Verschieben mit Bereich (offen)
+
+Umgesetzt: [FORGE_SERVE.md](spec/FORGE_SERVE.md) "Refactoring", [spark.md](tools/spark.md) "Rename and move" (`refactor`; Bearbeiten > Refactoring: Symbol umbenennen, In Namespace verschieben,
+Refactoring rückgängig). Offen:
+
+* **Sprachregeln beim Verschieben**, die der Benutzer entscheiden muss: zwei `#using`-Namespaces, die nach dem Verschieben denselben Typnamen haben (E4062, mehrdeutig) - heute wird nur
+  qualifiziert, wenn der Name im Ziel sichtbar ist, nicht auf Mehrdeutigkeit geprüft; ein Namespace oder eine lokale Variable gleichen Namens, die den neuen vollen Namen verdeckt
+  (`global.`?); Klassen von Bibliotheken (Import-Namespaces) werden voll qualifiziert; `Type.Of`/Reflexion über Namen in Strings.
+* Verschieben **mit Datei** in einen passenden Unterordner (Projektdateilisten und `#include`-Zeilen müssen mit), Datei mit der Klasse umbenennen beim Verschieben.
+* Kommentar über der ersten Deklaration einer Datei bleibt beim Verschieben zurück (`svCommentStart` überspringt ihn; dasselbe gilt für *Split*).
+* `{Binding Name}` und Ausdrücke in `$"..."` werden nur gezählt (Hinweis), nicht umbenannt; Umbenennen über das Ordner-Symbol im Explorer (Namespace nach Ordner) und ein
+  Kontextmenü im Explorer für Klassendateien sind nicht eingebaut (der Explorer wird gerade umgebaut).
+* Lose Dateien: nur Token-Gleichheit; ein Vorschlag, kein Beweis. `.fireproj`-Planung im Pfad-Bereich startet keine Generatoren (erzeugte Dateien fehlen dort).
+* Der Dialog zeigt höchstens 50 Dateien einzeln (weitere sind angehakt und werden mitgeändert) und 20 lose Dateien.
+
 ## Offene Entscheidungen
 
 Je Frage die Möglichkeiten und die Empfehlung dieses Plans.

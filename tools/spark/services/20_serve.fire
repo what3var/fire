@@ -847,6 +847,28 @@ namespace Spark.Services {
             return this.SendShaped("rename", w.ToString(), "rename", done, path)
         }
 
+        /// Rename with a scope (capability `refactor`; `scope` project, solution or path, `root` the folder of the path scope): lambda<RenamePlan> with
+        /// the places in files, markup, hints, loose candidates, conflict.
+        public defined int RenameScoped(string path, int offset, string newName, string scope, string root, any done = undefined) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("newName").String(newName)
+            w.Name("scope").String(scope)
+            if (root != "") { w.Name("root").String(root) }
+            w.EndObject()
+            return this.SendShaped("rename", w.ToString(), "rename", done, path)
+        }
+
+        /// Move the class, interface or enum under `offset` into the namespace `target` ("" = the global one): lambda<RenamePlan> whose edits all
+        /// carry their new text (Reference.NewText).
+        public defined int Move(string path, int offset, string target, string scope, string root, any done = undefined) {
+            var w = new JsonWriter()
+            w.BeginObject().Name("path").String(path).Name("offset").Int(offset).Name("namespace").String(target)
+            w.Name("scope").String(scope)
+            if (root != "") { w.Name("root").String(root) }
+            w.EndObject()
+            return this.SendShaped("move", w.ToString(), "rename", done, path)
+        }
+
         /// The outline of a document: lambda<Outline>.
         public defined int Symbols(string path, any done = undefined) { return this.SendShaped("symbols", ServeClient.PathOnly(path), "symbols", done, path) }
 

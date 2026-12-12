@@ -4,47 +4,50 @@
 #import "i18n"
 
 namespace SparkApp {
-    // One place to change: the file (spark's path), the offset and length of the old name there.
-    class RenameEdit {
-        public string Path = ""
-        public defined int Offset = 0
-        public defined int Length = 0
-        public defined int Line = 0
-        construct(string path, defined int offset, defined int length, defined int line) {
-            this.Path = path
-            this.Offset = offset
-            this.Length = length
-            this.Line = line
+    // What one refactoring changed, for Edit > Refactor > Undo Refactoring: the files written on the disk (their text before and after), the open
+    // documents that got their edits in their editors (one step of undo each) and a file that was renamed.
+    class RefactorUndo {
+        public string Label = ""
+        public List<string> Paths
+        public List<string> Before
+        public List<string> After
+        public List<string> Open
+        public List<string> OpenAfter
+        public string RenamedFrom = ""
+        public string RenamedTo = ""
+        construct() {
+            this.Paths = new List<string>()
+            this.Before = new List<string>()
+            this.After = new List<string>()
+            this.Open = new List<string>()
+            this.OpenAfter = new List<string>()
         }
     }
 
-    // Rename a symbol (Edit > Rename, F2): the new name is asked; forge serve finds the declaration and every place of it in the project (`rename`,
-    // it changes nothing); spark shows what will change and asks - the open documents get the edits in their editor (one step of undo each), the other
-    // files are written on the disk. A file that is not open and changed since serve read it (its text at a place is not the old name any more) is
-    // not overwritten: it is named in the question and left as it is.
+    // Rename and move across files (F2, Edit > Refactor > Rename / Move to Namespace): the dialog (RefactorDialog) asks the new name or the namespace and
+    // the scope (only the project, the solution, a folder - the path); forge serve (`rename`, `move`) finds the declaration and every place of it in that
+    // scope and changes nothing; the dialog shows the places per file, to tick or untick, and Apply writes them - all files or none: the open documents
+    // get the edits in their editor (one step of undo each), the other files are written on the disk (a file that changed since serve read it stops the
+    // whole refactoring), and one undo action takes all of it back (UndoLast).
     class Renamer {
         Workbench bench
-        // what was asked: the document and the offset of the name, the old name
-        Spark.IDocument doc
-        defined int offset = 0
-        string oldName = ""
-        // the plan serve sent (copied): the new name, the places
-        string newName = ""
-        public List<RenameEdit> edits
-        // the files that are not open: those that can be written, those that changed since
-        public List<string> writable
-        public List<string> stale
-        // how many renames were done (the tests)
-        defined int done = 0
-        string lastProblem = ""
+        // what was asked: the document and the offset of the name, the old name, "rename" or "move"
+        public Spark.IDocument doc
+        public defined int offset = 0
+        public string oldName = ""
+        public string kind = "rename"
+        // the last plan serve sent
+        public Spark.Services.RenamePlan plan
+        // the last answer was a problem (an error of serve, a refusal) - the text shown
+        public string lastProblem = ""
         public string lastRefusal = ""
+        // how many refactorings were done (the tests)
+        public defined int done = 0
+        public RefactorUndo undo
+        // the dialog that waits for the plan
+        RefactorDialog dialog
 
-        construct(Workbench bench) {
-            this.bench = bench
-            this.edits = new List<RenameEdit>(Owns.Values)
-            this.writable = new List<string>()
-            this.stale = new List<string>()
-        }
+        construct(Workbench bench) { this.bench = bench }
 
         // "" when `name` can be the name of a declaration, else why not.
         public static string CheckName(string name) {
@@ -58,143 +61,262 @@ namespace SparkApp {
             return ""
         }
 
-        // The editor asks to rename the name at `offset` of `doc` (its word `word`): the dialog for the new name.
-        public undefined Ask(Spark.IDocument doc, defined int offset, string name) {
+        // "" when `name` can be a namespace name (names with dots; "" is the global namespace), else why not.
+        public static string CheckNamespace(string name) {
+            if (name == "") { return "" }
+            foreach (part in name.Split(".")) {
+                var why = SparkApp.Renamer.CheckName(part)
+                if (why != "") { return why }
+            }
+            return ""
+        }
+
+        // The editor asks to rename the name at `offset` of `doc` (its word `word`): the dialog for the new name and the scope.
+        public undefined Ask(Spark.IDocument doc, defined int offset, string name) { this.Open(doc, offset, name, "rename") }
+
+        // The editor asks to move the class (interface, enum) at `offset` into another namespace.
+        public undefined AskMove(Spark.IDocument doc, defined int offset, string name) { this.Open(doc, offset, name, "move") }
+
+        undefined Open(Spark.IDocument doc, defined int offset, string name, string kind) {
             if (name == "") {
                 this.bench.Status(I18n.Text("spark", "rename.nothing"))
+                return
+            }
+            if (!this.bench.fireLanguage.CanRefactor) {
+                this.bench.Status(I18n.Text("spark", "refactor.oldForge"))
                 return
             }
             this.doc = doc
             this.offset = offset
             this.oldName = name
-            this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "rename.title"), I18n.Format("spark", "rename.prompt", "name", name), name, "renameSymbol", doc.Path))
+            this.kind = kind
+            this.plan = undefined
+            this.bench.ShowDialog(new RefactorDialog(this.bench, this, kind, name))
         }
 
-        // The new name came (the InputDialog): serve is asked.
-        public undefined To(string newName) {
-            if (this.doc == undefined || newName == this.oldName) { return }
-            this.bench.fireLanguage.Rename(this.doc, this.offset, newName, func (bool found, string name, string next, List places, string problem, string refused) on this => { this.Planned(found, name, next, places, problem, refused) })
+        // ---- the scope ----
+
+        // The folder of the solution (a single project: its folder; none: the folder of the document) - the default of the path scope.
+        public string DefaultRoot() {
+            var plans = this.bench.explorer
+            if (plans.Plan != undefined) {
+                if (plans.Plan.SolutionPath != undefined && plans.Plan.SolutionPath != "") { return IO.Path.GetDirectoryName(plans.Plan.SolutionPath) }
+                if (plans.Plan.Projects.Count > 0) { return plans.Plan.Projects[0].Directory }
+            }
+            if (this.doc != undefined && this.doc.Path != "") { return IO.Path.GetDirectoryName(this.doc.Path) }
+            return ""
         }
 
-        // serve's plan: the question with what will change. Refused (a name declared outside the solution, an override or implementation of
-        // one): the reason serve gives, in the status bar.
-        undefined Planned(bool found, string name, string next, List places, string problem, string refused) {
-            this.edits.Clear()
-            this.writable.Clear()
-            this.stale.Clear()
-            this.lastProblem = problem
-            this.lastRefusal = refused
-            if (problem != "") {
-                this.bench.Status(I18n.Format("spark", "rename.failed", "reason", problem))
-                return
-            }
-            if (refused != "") {
-                var why = new Dictionary<string, any>()
-                why["name"] = name == "" ? this.oldName : name
-                why["reason"] = refused
-                this.bench.Status(I18n.Format("spark", "rename.refused", why))
-                return
-            }
-            if (!found || places.Count == 0) {
-                this.bench.Status(I18n.Format("spark", "rename.cannot", "name", this.oldName))
-                return
-            }
-            this.oldName = name
-            this.newName = next
-            var files = new List<string>()
-            foreach (x in places) {
-                RenameEdit e = x!SparkApp.RenameEdit
-                this.edits.Add(new RenameEdit(e.Path, e.Offset, e.Length, e.Line))
-                if (!files.Contains(e.Path)) { files.Add(e.Path) }
-            }
-            foreach (f in files) {
-                if (this.bench.IsOpenPath(f)) { continue }
-                if (this.FitsOnDisk(f)) { this.writable.Add(f) } else { this.stale.Add(f) }
-            }
-            var args = new Dictionary<string, any>()
-            args["name"] = name
-            args["newName"] = next
-            args["n"] = this.edits.Count
-            args["files"] = files.Count
-            var text = I18n.Format("spark", "rename.confirm", args)
-            if (this.writable.Count > 0) { text = text + "\n" + I18n.Format("spark", "rename.disk", "files", SparkApp.Renamer.Names(this.writable)) }
-            if (this.stale.Count > 0) { text = text + "\n" + I18n.Format("spark", "rename.stale", "files", SparkApp.Renamer.Names(this.stale)) }
-            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "rename.title"), text, "renameSymbol", ""))
+        // The scope names in the order of the dialog's choice.
+        public static string ScopeName(defined int index) {
+            if (index == 0) { return "project" }
+            if (index == 2) { return "path" }
+            return "solution"
         }
 
-        static string Names(List<string> paths) {
-            var out = ""
-            foreach (p in paths) { out = out + (out == "" ? "" : ", ") + IO.Path.GetFileName(p) }
-            return out
+        public defined int SavedScope() {
+            any v = this.bench.settings.Get("spark", "refactorScope", 1)
+            if (v is of int) {
+                int n = v
+                if (n >= 0 && n <= 2) { return n }
+            }
+            return 1
         }
 
-        // Whether the text of a file on the disk has the old name at each of its places (it did not change since serve read it).
-        bool FitsOnDisk(string path) {
-            string text = undefined
-            try { text = IO.File.ReadAllText(path) } catch (Exception e) { return false }
-            foreach (e in this.edits) {
-                if (e.Path != path) { continue }
-                if (e.Offset < 0 || e.Offset + e.Length > text.Length || text.Substring(e.Offset, e.Length) != this.oldName) { return false }
-            }
-            return true
+        public string SavedRoot() {
+            any v = this.bench.settings.Get("spark", "refactorRoot", "")
+            if (v is of string) { return v }
+            return ""
         }
 
-        // The edits of one file into a text: from the last to the first (the offsets before them stay right).
-        string Applied(string path, string text) {
-            var mine = new List<RenameEdit>()
-            foreach (e in this.edits) {
-                if (e.Path == path) { mine.Add(e) }
-            }
-            mine.Sort(func (RenameEdit a, RenameEdit b) => b.Offset - a.Offset)
-            var out = text
-            foreach (e in mine) { out = out.Substring(0, e.Offset) + this.newName + out.Substring(e.Offset + e.Length) }
-            return out
+        public undefined SaveScope(defined int index, string root) {
+            this.bench.settings.Set("spark", "refactorScope", index)
+            this.bench.settings.Set("spark", "refactorRoot", root == this.DefaultRoot() ? "" : root)
         }
 
-        // Yes: the open documents in their editors, the other files on the disk (not those that changed since); the project is read again.
-        public undefined Apply() {
-            var files = new List<string>()
-            foreach (e in this.edits) {
-                if (!files.Contains(e.Path)) { files.Add(e.Path) }
+        // ---- the plan ----
+
+        // Asks serve: reply(plan) - the plan, which may be refused or have a conflict (the dialog shows it).
+        public undefined Plan(string target, string scope, string root, RefactorDialog asking) {
+            if (this.doc == undefined) { return }
+            this.bench.ProgressBegin("refactor", I18n.Text("spark", this.kind == "move" ? "refactor.moving" : "refactor.renaming"))
+            this.dialog = asking
+            this.bench.fireLanguage.Refactor(this.doc, this.offset, this.kind, target, scope, root, func () on this => { this.Planned() })
+        }
+
+        undefined Planned() {
+            var p = SparkApp.FireLanguage.lastPlan
+            this.lastProblem = p.Ok ? "" : p.ErrorMessage
+            this.lastRefusal = p.Ok ? p.Refused : ""
+            this.bench.ProgressEnd("refactor", p.Ok, p.Ok ? "" : p.ErrorMessage)
+            this.plan = p.Copy()
+            if (this.dialog != undefined) { this.dialog.Show(this.plan) }
+        }
+
+        // The text of a file as the refactoring sees it: the open document's, else the disk's (undefined: not readable).
+        public string TextOf(string path) {
+            var d = this.bench.OpenOfPath(path)
+            if (d != undefined && d.editor is of TextEditor) {
+                TextEditor t = d.editor!TextEditor
+                return t.code.Text
             }
-            defined int changed = 0
-            foreach (f in files) {
-                if (this.bench.IsOpenPath(f)) {
-                    if (this.ApplyOpen(f)) { changed = changed + 1 }
-                } else if (this.writable.Contains(f)) {
+            try { return IO.File.ReadAllText(path) } catch (Exception e) { return undefined }
+            return undefined
+        }
+
+        // ---- apply ----
+
+        // Writes the refactoring: the places of the files in `files` (the ticked ones), the hints when `hints`, the loose files in `loose`; `renameFile`: the
+        // file of the declaration gets the new name too. All or none: "" when it was done, else why not (nothing was changed).
+        public string Apply(string newName, List<string> files, bool hints, List<string> loose, bool renameFile, bool write = true) {
+            var p = this.plan
+            if (p == undefined || !p.Ok || !p.Found || p.Refused != "" || p.Conflict != "") { return I18n.Text("spark", "refactor.nothing") }
+            var places = new List<Spark.Services.Reference>(Owns.Values)
+            foreach (x in p.Edits) {
+                if (files.Contains(this.bench.fireLanguage.FilePath(x.Path))) { places.Add(Spark.Services.Refactor.Copy(x)) }
+            }
+            if (hints && this.kind == "rename") {
+                foreach (x in p.Hints) { places.Add(Spark.Services.Refactor.Copy(x)) }
+            }
+            if (this.kind == "rename") {
+                foreach (x in p.Loose) {
+                    if (loose.Contains(this.bench.fireLanguage.FilePath(x.Path))) { places.Add(Spark.Services.Refactor.Copy(x)) }
+                }
+            }
+            if (places.Count == 0) { return I18n.Text("spark", "refactor.nothing") }
+            // every file: its text now must be what serve read
+            var paths = Spark.Services.Refactor.FilesOf(places)
+            var texts = new List<string>()
+            var results = new List<string>()
+            var stale = new List<string>()
+            foreach (sp in paths) {
+                var path = this.bench.fireLanguage.FilePath(sp)
+                var text = this.TextOf(path)
+                var mine = Spark.Services.Refactor.In(places, sp)
+                if (text == undefined || !Spark.Services.Refactor.Fits(text, mine, this.oldName)) {
+                    stale.Add(IO.Path.GetFileName(path))
+                    texts.Add("")
+                    results.Add("")
+                    continue
+                }
+                texts.Add(text)
+                results.Add(Spark.Services.Refactor.Apply(text, mine, newName))
+            }
+            if (stale.Count > 0) { return I18n.Format("spark", "refactor.stale", "files", ", ".Join(stale)) }
+            if (!write) { return "" }
+            // the disk files first (all or none); the open documents cannot fail
+            var diskPaths = new List<string>()
+            var diskTexts = new List<string>()
+            var rec = new RefactorUndo()
+            rec.Label = this.oldName + " > " + newName
+            for (var i = 0; i < paths.Count; i = i + 1) {
+                var path = this.bench.fireLanguage.FilePath(paths[i])
+                var d = this.bench.OpenOfPath(path)
+                if (d != undefined && d.editor is of TextEditor) { continue }
+                diskPaths.Add(path)
+                diskTexts.Add(results[i])
+                rec.Paths.Add(path)
+                rec.Before.Add(texts[i])
+                rec.After.Add(results[i])
+            }
+            var why = Spark.Services.Refactor.WriteAll(diskPaths, diskTexts)
+            if (why != "") { return I18n.Format("spark", "refactor.writeFailed", "reason", why) }
+            for (var i = 0; i < paths.Count; i = i + 1) {
+                var path = this.bench.fireLanguage.FilePath(paths[i])
+                var d = this.bench.OpenOfPath(path)
+                if (d != undefined && d.editor is of TextEditor) {
+                    TextEditor t = d.editor!TextEditor
+                    var c = t.code
+                    var mineOpen = Spark.Services.Refactor.In(places, paths[i])
+                    c.BeginGroup()
+                    foreach (e in Spark.Services.Refactor.Ordered(mineOpen)) {
+                        var replacement = newName
+                        if (e.HasNewText) { replacement = e.NewText }
+                        c.Replace(e.Offset, e.Length, replacement)
+                    }
+                    c.EndGroup()
+                    rec.Open.Add(path)
+                    rec.OpenAfter.Add(c.Text)
+                } else if (d != undefined) {
+                    this.bench.ReloadOpen(path)
+                }
+            }
+            if (renameFile && this.kind == "rename" && p.Path != undefined) {
+                var from = this.bench.fireLanguage.FilePath(p.Path)
+                var to = Spark.Services.Refactor.Sibling(from, newName + ".fire")
+                if (Spark.Services.Refactor.NamedLike(from, this.oldName) && !IO.File.Exists(to) && IO.File.Exists(from)) {
                     try {
-                        IO.File.WriteAllText(f, this.Applied(f, IO.File.ReadAllText(f)))
-                        changed = changed + 1
+                        IO.File.Move(from, to)
+                        this.bench.Renamed(from, to)
+                        rec.RenamedFrom = from
+                        rec.RenamedTo = to
                     } catch (Exception e) {
                         this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
                     }
                 }
             }
+            var renamedFile = rec.RenamedFrom != ""
+            this.undo = take rec
             this.done = this.done + 1
-            this.bench.Status(I18n.Format("spark", "rename.done", "name", this.oldName, "newName", this.newName, "files", changed))
+            var args = new Dictionary<string, any>()
+            args["name"] = this.oldName
+            args["newName"] = newName
+            args["files"] = paths.Count
+            this.bench.Status(I18n.Format("spark", this.kind == "move" ? "refactor.moved" : "rename.done", args))
             // serve has the texts of the files that are not open from the project: it gets them anew
-            if (this.writable.Count > 0 && this.bench.explorer.IsOpen) { this.bench.services.plans.Refresh() }
+            if ((diskPaths.Count > 0 || renamedFile) && this.bench.explorer.IsOpen) { this.bench.services.plans.Refresh() }
+            return ""
         }
 
-        // The edits of an open document: in its code editor as one step of undo (the editor tells the language).
-        bool ApplyOpen(string path) {
-            foreach (d in this.bench.open) {
-                if (d.doc.Path != path || !(d.editor is of TextEditor)) { continue }
-                TextEditor t = d.editor!TextEditor
-                var mine = new List<RenameEdit>()
-                foreach (e in this.edits) {
-                    if (e.Path == path) { mine.Add(e) }
-                }
-                mine.Sort(func (RenameEdit a, RenameEdit b) => b.Offset - a.Offset)
-                var c = t.code
-                c.BeginGroup()
-                foreach (e in mine) {
-                    if (e.Offset + e.Length <= c.Text.Length && c.Text.Substring(e.Offset, e.Length) == this.oldName) { c.Replace(e.Offset, e.Length, this.newName) }
-                }
-                c.EndGroup()
-                return true
+        // ---- undo ----
+
+        public bool CanUndo { get { return this.undo != undefined } }
+
+        // Takes the last refactoring back: the disk files that are still as it wrote them, the open documents by one step of undo of their editor
+        // (when their text is still as it left it), a renamed file back to its name. Nothing is taken back when one of them was changed since.
+        public string UndoLast() {
+            var r = this.undo
+            if (r == undefined) { return I18n.Text("spark", "refactor.noUndo") }
+            // the file that was renamed is under its new name now
+            for (var i = 0; i < r.Paths.Count; i = i + 1) {
+                var p = r.Paths[i]
+                if (p == r.RenamedFrom) { p = r.RenamedTo }
+                var now = this.TextOf(p)
+                if (now == undefined || now != r.After[i]) { return I18n.Format("spark", "refactor.undoStale", "file", IO.Path.GetFileName(p)) }
             }
-            return false
+            for (var i = 0; i < r.Open.Count; i = i + 1) {
+                var p = r.Open[i]
+                if (p == r.RenamedFrom) { p = r.RenamedTo }
+                var now = this.TextOf(p)
+                if (now == undefined || now != r.OpenAfter[i]) { return I18n.Format("spark", "refactor.undoStale", "file", IO.Path.GetFileName(p)) }
+            }
+            if (r.RenamedFrom != "") {
+                if (IO.File.Exists(r.RenamedFrom)) { return I18n.Format("spark", "refactor.undoStale", "file", IO.Path.GetFileName(r.RenamedFrom)) }
+                try {
+                    IO.File.Move(r.RenamedTo, r.RenamedFrom)
+                    this.bench.Renamed(r.RenamedTo, r.RenamedFrom)
+                } catch (Exception e) { return e.Message }
+            }
+            var paths = new List<string>()
+            var texts = new List<string>()
+            for (var i = 0; i < r.Paths.Count; i = i + 1) {
+                paths.Add(r.Paths[i] == r.RenamedFrom ? r.RenamedFrom : r.Paths[i])
+                texts.Add(r.Before[i])
+            }
+            var why = Spark.Services.Refactor.WriteAll(paths, texts)
+            if (why != "") { return why }
+            foreach (p in r.Open) {
+                var path = p == r.RenamedFrom ? r.RenamedFrom : p
+                var d = this.bench.OpenOfPath(path)
+                if (d != undefined && d.editor is of TextEditor) {
+                    TextEditor t = d.editor!TextEditor
+                    t.code.Undo()
+                }
+            }
+            this.undo = undefined
+            this.bench.Status(I18n.Format("spark", "refactor.undone", "label", r.Label))
+            if (paths.Count > 0 && this.bench.explorer.IsOpen) { this.bench.services.plans.Refresh() }
+            return ""
         }
     }
 }
