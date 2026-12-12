@@ -148,7 +148,7 @@ var row = set.Add("Content", "text", "OK", "Common")
 row.IsSet = true
 row.OnSet = func (string v) on this => { this.SetAttribute("Content", v) }
 this.sets.Add(take set)
-this.host.ShowProperties(this.sets[this.sets.Count - 1])
+this.Host.ShowProperties(this.sets[this.sets.Count - 1])
 ```
 
 ### Dialogs
@@ -170,7 +170,7 @@ Output panel; spark goes on. The circuit editor asks with `Ask` before an exampl
 var buttons = new string[2]
 buttons[0] = "Replace"
 buttons[1] = "Cancel"
-this.host.Ask("Samples", "The circuit that is drawn will be replaced (Undo brings it back). Replace it?", buttons,
+this.Host.Ask("Samples", "The circuit that is drawn will be replaced (Undo brings it back). Replace it?", buttons,
     func (int answer) on this => { this.Replace(answer == 0) })
 ```
 

@@ -177,13 +177,13 @@ namespace SparkPixel {
             else if (this.tool == 2) { this.Fill(x, y, 0xFF000000 | this.color) }
             else {
                 this.color = this.Pixel(x, y) & 0xFFFFFF
-                this.host.Status(SparkPixel.PixelEditor.Hex(this.color))
+                this.Host.Status(SparkPixel.PixelEditor.Hex(this.color))
             }
             this.canvas.Invalidate()
         }
 
         undefined Down(defined int x, defined int y, defined int button) {
-            if (this.document.ReadOnly) { return }
+            if (this.Document.ReadOnly) { return }
             this.strokeStart = this.Copy()
             this.drawing = true
             this.Apply(x, y)
@@ -211,7 +211,7 @@ namespace SparkPixel {
             if (this.saved > this.done) { this.saved = -1 }
             this.strokes.Add(new SparkPixel.Stroke(take this.strokeStart, take now))
             this.done = this.strokes.Count
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
         }
 
         // A stroke done in one call (the tests, a command): the tool at the canvas point, then the step.
@@ -261,7 +261,7 @@ namespace SparkPixel {
 
         public override bool Save(Spark.IDocument doc) {
             if (this.problem != "" && this.width == 32) {
-                this.host.Status(this.problem)
+                this.Host.Status(this.problem)
                 return false
             }
             this.image.WriteBytes(this.px)
@@ -286,14 +286,14 @@ namespace SparkPixel {
             if (this.done == 0) { return }
             this.done = this.done - 1
             this.Take(this.strokes[this.done].before)
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
         }
 
         public override undefined Redo() {
             if (this.done >= this.strokes.Count) { return }
             this.Take(this.strokes[this.done].after)
             this.done = this.done + 1
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
         }
 
         public override string Position() { return I18n.Format("spark.pixel", "status", "width", this.width, "height", this.height, "zoom", this.zoom) }

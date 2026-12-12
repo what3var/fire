@@ -33,10 +33,10 @@ namespace Spark.Services {
     /// <summary>The raw reply of a request (ServeClient.Send without a typed method): `Result` is what Json.Parse made of "result" (a JsonObject, an
     /// array, a number, a string, undefined for null). The reply owns the parsed message.</summary>
     class ServeReply : ServeAnswer {
-        public any message
+        public any Message
         construct() { }
         /// The result of the server (undefined for null or after an error).
-        public any Result { get { return J.Get(this.message, "result") } }
+        public any Result { get { return J.Get(this.Message, "result") } }
     }
 
     /// <summary>One diagnostic (an error or a warning): its line (from 1), column (0: unknown), severity ("error", "warning"), code, message, and the

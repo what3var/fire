@@ -166,7 +166,7 @@ namespace SparkPackets {
 
         undefined CopyText() {
             Clipboard.SetText(this.AsText())
-            this.host.Status(I18n.Format("spark.packets", "copied", "n", this.rows.Count))
+            this.Host.Status(I18n.Format("spark.packets", "copied", "n", this.rows.Count))
         }
 
         public override undefined Reload(Spark.IDocument doc) { this.Read(doc.Text()) }

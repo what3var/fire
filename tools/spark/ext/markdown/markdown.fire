@@ -110,7 +110,7 @@ namespace SparkMarkdown {
             this.tools.AddSeparator()
             this.tools.AddCommand("markdown.back", SparkMarkdown.MarkdownEditor.T("tool.back"), "Back", SparkMarkdown.MarkdownEditor.T("tool.back.tip"), func () on this => { this.Back() })
             this.tools.AddCommand("markdown.forward", SparkMarkdown.MarkdownEditor.T("tool.forward"), "Forward", SparkMarkdown.MarkdownEditor.T("tool.forward.tip"), func () on this => { this.Forward() })
-            this.tools.AddCommand("markdown.help", SparkMarkdown.MarkdownEditor.T("tool.help"), "Help", SparkMarkdown.MarkdownEditor.T("tool.help.tip"), func () on this => { new SparkMarkdown.HelpCommand().Run(this.host) })
+            this.tools.AddCommand("markdown.help", SparkMarkdown.MarkdownEditor.T("tool.help"), "Help", SparkMarkdown.MarkdownEditor.T("tool.help.tip"), func () on this => { new SparkMarkdown.HelpCommand().Run(this.Host) })
             this.SetMode(m)
         }
 
@@ -143,7 +143,7 @@ namespace SparkMarkdown {
 
         undefined Edited() {
             if (this.loading) { return }
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             // (the preview shows the text of the document while it is not on another file of its history)
             if (this.at == 0) { this.preview.Text = this.code.Text }
         }
@@ -154,7 +154,7 @@ namespace SparkMarkdown {
                 return
             }
             if (url.StartsWith("http:") || url.StartsWith("https:") || url.StartsWith("mailto:")) {
-                this.host.Status(url)
+                this.Host.Status(url)
                 return
             }
             var target = SparkMarkdown.MarkdownEditor.Unescape(url)
@@ -163,7 +163,7 @@ namespace SparkMarkdown {
             var folder = this.preview.BasePath
             var full = IO.Path.GetFullPath(folder == "" ? target : IO.Path.Combine(folder, target))
             if (!IO.File.Exists(full)) {
-                this.host.Status(I18n.Format("spark.markdown", "link.missing", "file", url))
+                this.Host.Status(I18n.Format("spark.markdown", "link.missing", "file", url))
                 return
             }
             var ext = IO.Path.GetExtension(full).ToLower()
@@ -175,7 +175,7 @@ namespace SparkMarkdown {
                 this.ShowAt()
                 return
             }
-            this.host.Open(full)
+            this.Host.Open(full)
         }
 
         undefined ShowAt() {
@@ -187,7 +187,7 @@ namespace SparkMarkdown {
                 this.preview.Text = IO.File.ReadAllText(path)
                 this.preview.BasePath = IO.Path.GetDirectoryName(path)
             }
-            this.host.Status(path == "" ? this.document.Title : IO.Path.GetFileName(path))
+            this.Host.Status(path == "" ? this.Document.Title : IO.Path.GetFileName(path))
             this.Sync()
         }
 

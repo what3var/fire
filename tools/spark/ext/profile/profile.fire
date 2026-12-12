@@ -78,8 +78,8 @@ namespace SparkProfile {
         public undefined Show() {
             this.places.Clear()
             var top = 25
-            if (this.host != undefined) { top = this.host.Settings("spark.profile").Int("profile.top", 25) }
-            this.report = this.Report(this.document.Text(), top)
+            if (this.Host != undefined) { top = this.Host.Settings("spark.profile").Int("profile.top", 25) }
+            this.report = this.Report(this.Document.Text(), top)
             this.valid = this.report != ""
             if (!this.valid) { this.report = "# " + SparkProfile.ProfileView.T("title") + "\n\n" + SparkProfile.ProfileView.T("none") + "\n" }
             this.view.Text = this.report
@@ -203,16 +203,16 @@ namespace SparkProfile {
             if (i < 0 || i >= this.places.Count) { return }
             var p = this.places[i]
             if (p.path == "") {
-                this.host.Status(SparkProfile.ProfileView.T("noFile"))
+                this.Host.Status(SparkProfile.ProfileView.T("noFile"))
                 return
             }
-            this.host.Open(p.path, p.line, 1)
+            this.Host.Open(p.path, p.line, 1)
         }
 
         undefined ReloadFile() {
-            var path = this.document.Path
+            var path = this.Document.Path
             if (path == "" || !IO.File.Exists(path)) { return }
-            this.document.SetText(IO.File.ReadAllText(path))
+            this.Document.SetText(IO.File.ReadAllText(path))
             this.Show()
         }
 

@@ -210,7 +210,7 @@ namespace SparkHex {
 
         // A hex digit typed at the caret: its nibble of the byte; the second one moves to the next byte. Anything else is ignored.
         public bool Type(string ch) {
-            if (this.document.ReadOnly || this.bytes.length == 0) { return false }
+            if (this.Document.ReadOnly || this.bytes.length == 0) { return false }
             var v = ("0x" + ch).TryToInt()
             if (v == undefined || ch.Length != 1 || ch == "x" || ch == "X") { return false }
             var before = this.bytes[this.caret]
@@ -223,7 +223,7 @@ namespace SparkHex {
                 this.nibble = 0
                 if (this.caret < this.bytes.length - 1) { this.caret = this.caret + 1 }
             }
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             this.view.Invalidate()
             return true
         }
@@ -237,7 +237,7 @@ namespace SparkHex {
         public bool Find(string what) {
             var pattern = SparkHex.HexEditor.Pattern(what)
             if (pattern == undefined || pattern.Count == 0) {
-                this.host.Status(SparkHex.HexEditor.T("find.bad"))
+                this.Host.Status(SparkHex.HexEditor.T("find.bad"))
                 return false
             }
             var from = this.found >= 0 ? this.found + 1 : this.caret
@@ -252,14 +252,14 @@ namespace SparkHex {
                         this.foundLength = pattern.Count
                         this.MoveTo(i)
                         this.view.Reveal(undefined)
-                        this.host.Status(I18n.Format("spark.hex", "find.found", "offset", "0x" + SparkHex.HexEditor.Hex(i, 8)))
+                        this.Host.Status(I18n.Format("spark.hex", "find.found", "offset", "0x" + SparkHex.HexEditor.Hex(i, 8)))
                         return true
                     }
                 }
                 from = 0
             }
             this.found = -1
-            this.host.Status(SparkHex.HexEditor.T("find.none"))
+            this.Host.Status(SparkHex.HexEditor.T("find.none"))
             return false
         }
 
@@ -284,13 +284,13 @@ namespace SparkHex {
         public string lastFind = ""
         undefined FindNext() {
             if (this.lastFind == "") {
-                this.host.Status(SparkHex.HexEditor.T("find.how"))
+                this.Host.Status(SparkHex.HexEditor.T("find.how"))
                 return
             }
             this.Find(this.lastFind)
         }
 
-        undefined GoToAsked() { this.host.Status(SparkHex.HexEditor.T("goto.how")) }
+        undefined GoToAsked() { this.Host.Status(SparkHex.HexEditor.T("goto.how")) }
 
         public override bool Save(Spark.IDocument doc) {
             doc.SetBytes(this.bytes)
@@ -317,7 +317,7 @@ namespace SparkHex {
             var c = this.changes[this.done]
             this.Set(c.offset, c.before)
             this.MoveTo(c.offset)
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
         }
 
         public override undefined Redo() {
@@ -326,7 +326,7 @@ namespace SparkHex {
             this.Set(c.offset, c.after)
             this.done = this.done + 1
             this.MoveTo(c.offset)
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
         }
 
         public override bool CanEdit(string command) { return command == "goToLine" || command == "copy" }

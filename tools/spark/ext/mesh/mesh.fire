@@ -398,12 +398,12 @@ namespace SparkMesh {
         // The numbers of an operation in spark's dialog: "extrude" (a distance), "move" (x y z), "scale" (x y z, around the middle of the faces),
         // "rotate" (an axis x, y or z and degrees, around their middle).
         public undefined AskNumbers(string what, string value) {
-            if (this.ReadOnly || this.host == undefined) { return }
+            if (this.ReadOnly || this.Host == undefined) { return }
             if (this.selection.Count == 0) {
-                this.host.Status(SparkMesh.MeshEditor.T("status.nothing"))
+                this.Host.Status(SparkMesh.MeshEditor.T("status.nothing"))
                 return
             }
-            this.host.Input(SparkMesh.MeshEditor.T("tool." + what), SparkMesh.MeshEditor.T("prompt." + what), value,
+            this.Host.Input(SparkMesh.MeshEditor.T("tool." + what), SparkMesh.MeshEditor.T("prompt." + what), value,
                 func (string text, bool ok) on this => { if (ok) { this.Operate((taking what), text) } },
                 func (string text) => { return SparkMesh.MeshEditor.NumbersProblem((taking what), text) })
         }
@@ -472,7 +472,7 @@ namespace SparkMesh {
         // ---- the Properties panel: the model, the faces chosen, the part and its key ----
 
         public override undefined ShowPropertiesNow() {
-            if (this.host == undefined) { return }
+            if (this.Host == undefined) { return }
             var set = new Spark.PropertySet(SparkMesh.MeshEditor.T("props.title"))
             if (this.broken != "") { set.Error = this.broken }
             var cm = SparkMesh.MeshEditor.T("props.model")

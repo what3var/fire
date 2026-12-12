@@ -577,12 +577,12 @@ namespace SparkMarkup {
         undefined Edited() {
             if (this.loading) { return }
             this.textVersion = this.textVersion + 1
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             this.due = SparkMarkup.MarkupEditor.Now() + 300
             // (the caret moves after the change: what was typed is looked at in the next cycle)
-            if (!this.typed && this.host != undefined) {
+            if (!this.typed && this.Host != undefined) {
                 this.typed = true
-                this.host.Post(func () on this => { this.AfterTyping() })
+                this.Host.Post(func () on this => { this.AfterTyping() })
             }
         }
 
@@ -607,8 +607,8 @@ namespace SparkMarkup {
         // Asks serve for the model of the text (and the script of the design view while it is shown).
         public undefined Refresh() {
             this.due = 0
-            if (this.host == undefined) { return }
-            var forge = this.host.Forge
+            if (this.Host == undefined) { return }
+            var forge = this.Host.Forge
             if (forge == undefined || !forge.Available) {
                 this.Note(SparkMarkup.MarkupEditor.T("design.noForge"))
                 return
@@ -645,14 +645,14 @@ namespace SparkMarkup {
         // The picture takes the size of the pane (true) or the markup's Width and Height; remembered for the next editor.
         public undefined SetFit(bool value) {
             this.fit = value
-            if (this.host != undefined) { this.host.Settings("spark.markup").Set("markup.fit", value) }
+            if (this.Host != undefined) { this.Host.Settings("spark.markup").Set("markup.fit", value) }
             this.tools.SetChecked("markup.fit", value)
             if (this.mode != 0) { this.Refresh() }
         }
 
         // A path for serve: the file's, or one in the temporary folder for a document that was never saved.
         string PathForServe() {
-            if (this.document.Path != "") { return this.document.Path }
+            if (this.Document.Path != "") { return this.Document.Path }
             return IO.Path.Combine(IO.Path.GetTempPath(), "spark-markup-untitled.fxml")
         }
 
@@ -688,11 +688,11 @@ namespace SparkMarkup {
                 items.Add(p.Text())
                 var line = UI.M.Max(0, p.Line - 1)
                 if (line < this.code.LineCount) { this.code.AddDiagnostic(line, 0, line, UI.M.Max(1, this.code.GetLine(line).Length), 1, p.Message) }
-                diagnostics.Add(new Spark.Diagnostic(this.document.Path, UI.M.Max(1, p.Line), 1, p.Message))
+                diagnostics.Add(new Spark.Diagnostic(this.Document.Path, UI.M.Max(1, p.Line), 1, p.Message))
             }
             this.problemList.SetItems(items)
             this.problemList.Visible = items.Count > 0
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.markup", diagnostics) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.markup", diagnostics) }
             this.textSide.Invalidate()
         }
 
@@ -722,7 +722,7 @@ namespace SparkMarkup {
             this.runs = this.runs + 1
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-markup")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
-            var name = this.document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.document.Path)
+            var name = this.Document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.Document.Path)
             var file = IO.Path.Combine(dir, name + "-" + this.stamp + "-design.fire")
             IO.File.WriteAllText(file, script)
             this.design.lines.Clear()
@@ -814,7 +814,7 @@ namespace SparkMarkup {
             p.Put("ancestors", JsonNode.Strings(this.model.Ancestors(index)))
             defined int start = e.Start
             string tag = e.Tag
-            this.host.Forge.Serve("markupAttributes", p.ToJson(), func (string result, string error) on this => { this.Attributes(result, error, (taking start), (taking tag), (taking key)) })
+            this.Host.Forge.Serve("markupAttributes", p.ToJson(), func (string result, string error) on this => { this.Attributes(result, error, (taking start), (taking tag), (taking key)) })
         }
 
         undefined Attributes(string result, string error, defined int start, string tag, string key) {
@@ -865,7 +865,7 @@ namespace SparkMarkup {
         }
 
         undefined Show() {
-            if (this.active && this.host != undefined) { this.host.ShowProperties(this.shown) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(this.shown) }
             // (the panel let go of the older ones)
             while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
         }
@@ -899,13 +899,13 @@ namespace SparkMarkup {
         // ---- completion (serve's markupCompletion) ----
 
         public undefined Complete(defined int offset) {
-            if (this.host == undefined || this.host.Forge == undefined) { return }
+            if (this.Host == undefined || this.Host.Forge == undefined) { return }
             var p = JsonNode.MakeObject()
             p.Put("path", JsonNode.MakeText(this.PathForServe()))
             p.Put("text", JsonNode.MakeText(this.code.Text))
             p.Put("offset", JsonNode.MakeInt(offset))
             defined int at = offset
-            this.host.Forge.Serve("markupCompletion", p.ToJson(), func (string result, string error) on this => { this.Completed(result, error, (taking at)) })
+            this.Host.Forge.Serve("markupCompletion", p.ToJson(), func (string result, string error) on this => { this.Completed(result, error, (taking at)) })
         }
 
         undefined Completed(string result, string error, defined int offset) {
@@ -983,39 +983,39 @@ namespace SparkMarkup {
 
         // The script forge makes of the markup, in a tab (read only - change the markup).
         public undefined ShowScript() {
-            if (this.host == undefined || this.host.Forge == undefined) { return }
-            this.host.Forge.Generate(this.PathForServe(), this.code.Text, func (string result, string error) on this => { this.Generated(result, error) })
+            if (this.Host == undefined || this.Host.Forge == undefined) { return }
+            this.Host.Forge.Generate(this.PathForServe(), this.code.Text, func (string result, string error) on this => { this.Generated(result, error) })
         }
 
         undefined Generated(string result, string error) {
             if (error != "") {
-                this.host.Status(I18n.Format("spark.markup", "design.failed", "reason", error))
+                this.Host.Status(I18n.Format("spark.markup", "design.failed", "reason", error))
                 return
             }
             var root = JsonNode.Parse(result)
             var text = root.Get("text")
             if (!root.Get("ok").AsBool() || text == undefined || !text.IsString) {
-                this.host.Status(SparkMarkup.MarkupEditor.T("script.none"))
+                this.Host.Status(SparkMarkup.MarkupEditor.T("script.none"))
                 return
             }
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-markup")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
-            var name = this.document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.document.Path)
+            var name = this.Document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.Document.Path)
             var file = IO.Path.Combine(dir, name + ".generated.fire")
             IO.File.WriteAllText(file, text.AsString())
-            this.host.Open(file)
+            this.Host.Open(file)
         }
 
         // ---- IEditor ----
 
         public override undefined Activate() {
             this.active = true
-            if (this.host != undefined && this.shown != undefined) { this.host.ShowProperties(this.shown) }
+            if (this.Host != undefined && this.shown != undefined) { this.Host.ShowProperties(this.shown) }
         }
 
         public override undefined Deactivate() {
             this.active = false
-            if (this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
         public override bool Save(Spark.IDocument doc) {
@@ -1069,10 +1069,10 @@ namespace SparkMarkup {
         }
 
         public override undefined Dispose() {
-            if (this.active && this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             this.active = false
             this.design.Stop(500)
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.markup", new List<Spark.Diagnostic>(Owns.Values)) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.markup", new List<Spark.Diagnostic>(Owns.Values)) }
         }
     }
 }

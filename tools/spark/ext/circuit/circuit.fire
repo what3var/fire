@@ -264,7 +264,7 @@ namespace SparkCircuit {
             } catch (Exception e) {
                 this.broken = e.Message
             }
-            this.schematic.readOnly = this.broken != "" || this.document.ReadOnly
+            this.schematic.readOnly = this.broken != "" || this.Document.ReadOnly
             this.keptText = text
         }
 
@@ -306,7 +306,7 @@ namespace SparkCircuit {
         // (spark.api 1.3) Asks before a sample or an import replaces a drawn circuit (as the C# spark: at once when nothing is drawn; Undo brings the
         // old one back anyway). The replacement waits in pendingSample / pendingText.
         undefined ConfirmReplace(string title) {
-            if (this.schematic.Schematic.Elements().Count == 0 || this.host == undefined) {
+            if (this.schematic.Schematic.Elements().Count == 0 || this.Host == undefined) {
                 this.Replace(true)
                 return
             }
@@ -314,7 +314,7 @@ namespace SparkCircuit {
             var buttons = new string[2]
             buttons[0] = SparkCircuit.CircuitEditor.T("replace.replace")
             buttons[1] = SparkCircuit.CircuitEditor.T("replace.cancel")
-            this.host.Ask(title, SparkCircuit.CircuitEditor.T("replace.text"), buttons, func (int answer) on this => { this.Replace(answer == 0) })
+            this.Host.Ask(title, SparkCircuit.CircuitEditor.T("replace.text"), buttons, func (int answer) on this => { this.Replace(answer == 0) })
         }
 
         // The answer: the sample or the imported circuit replaces the schematic, or nothing happens.
@@ -337,7 +337,7 @@ namespace SparkCircuit {
             this.schematic.FitToView()
             this.importResult = "ok"
             this.AskImport(false)
-            if (this.host != undefined) { this.host.Status(SparkCircuit.CircuitEditor.T("import.done")) }
+            if (this.Host != undefined) { this.Host.Status(SparkCircuit.CircuitEditor.T("import.done")) }
         }
 
         // An example replaces the schematic (Undo brings the old one back), fitted into the view; the status says what it shows.
@@ -347,7 +347,7 @@ namespace SparkCircuit {
             this.schematic.LoadText(SparkCircuit.Samples.Text(index))
             this.schematic.FitToView()
             string id = ids[index]
-            if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "samples.loaded", "title", SparkCircuit.CircuitEditor.T("sample." + id), "about", SparkCircuit.CircuitEditor.T("sample." + id + ".about"))) }
+            if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "samples.loaded", "title", SparkCircuit.CircuitEditor.T("sample." + id), "about", SparkCircuit.CircuitEditor.T("sample." + id + ".about"))) }
             return true
         }
 
@@ -359,14 +359,14 @@ namespace SparkCircuit {
             var s = this.schematic.status
             if (s != this.lastStatus) {
                 this.lastStatus = s
-                if (this.host != undefined && s != "") { this.host.Status(s) }
+                if (this.Host != undefined && s != "") { this.Host.Status(s) }
             }
         }
 
         // A change of the schematic (by the user in the view, the Properties panel, undo): the document, the problems, the properties.
         undefined Changed() {
             this.version = this.version + 1
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             this.due = SparkCircuit.CircuitEditor.Now() + 400
             var sel = this.tools == undefined ? undefined : this.tools.Find("circuit.speed")
             if (sel != undefined && sel.Selected != this.SpeedIndex()) {
@@ -430,16 +430,16 @@ namespace SparkCircuit {
         // ---- forge: the problems and the script ----
 
         string PathForServe() {
-            if (this.document.Path != "") { return this.document.Path }
+            if (this.Document.Path != "") { return this.Document.Path }
             return IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled.biscuit")
         }
 
         // Asks forge what a build makes of the file (serve's generate with the text): its problems and its script.
         public undefined Refresh() {
             this.due = 0
-            if (this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return }
+            if (this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
             defined int v = this.version
-            this.host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
+            this.Host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
         }
 
         undefined Generated(string result, string error, defined int v) {
@@ -459,7 +459,7 @@ namespace SparkCircuit {
                         var line = x.Get("line").AsInt()
                         var message = x.Get("message").AsString()
                         this.problems.Add(message)
-                        diagnostics.Add(new Spark.Diagnostic(this.document.Path, line > 0 ? line : 1, 1, message))
+                        diagnostics.Add(new Spark.Diagnostic(this.Document.Path, line > 0 ? line : 1, 1, message))
                     }
                 }
                 var text = root.Get("text")
@@ -471,7 +471,7 @@ namespace SparkCircuit {
                 if (el.Error != "") {
                     var m = (el.Name != "" ? el.Name : el.Type) + ": " + el.Error
                     this.problems.Add(m)
-                    diagnostics.Add(new Spark.Diagnostic(this.document.Path, 1, 1, m))
+                    diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, m))
                 }
             }
             foreach (p in this.schematic.PortLines()) {
@@ -480,7 +480,7 @@ namespace SparkCircuit {
                 if (f.Length > 5 && f[5] != "") {
                     var m = f[1] + ": " + f[5]
                     this.problems.Add(m)
-                    diagnostics.Add(new Spark.Diagnostic(this.document.Path, 1, 1, m))
+                    diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, m))
                 }
             }
             var shown = new List()
@@ -488,7 +488,7 @@ namespace SparkCircuit {
             if (shown.Count == 0) { shown.Add(SparkCircuit.CircuitEditor.T("problem.none")) }
             this.problemList.SetItems(shown)
             this.script.SetText(this.code != "" ? this.code : SparkCircuit.CircuitEditor.T("script.none"))
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.circuit", diagnostics) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.circuit", diagnostics) }
         }
 
         // The problems and the script under the schematic (the tool "Script").
@@ -614,7 +614,7 @@ namespace SparkCircuit {
                 }
             }
             this.sets.Add(take set)
-            if (this.active && this.host != undefined) { this.host.ShowProperties(this.shown) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(this.shown) }
             while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
         }
 
@@ -624,7 +624,7 @@ namespace SparkCircuit {
             var els = this.schematic.Schematic.Elements()
             if (what == "") {
                 if (!this.schematic.SetCircuitProperty(key, value)) {
-                    if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "props.invalid", "key", key, "value", value)) }
+                    if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.invalid", "key", key, "value", value)) }
                     this.UpdateProperties()
                 }
                 return
@@ -648,7 +648,7 @@ namespace SparkCircuit {
             if (key == "name") {
                 var name = value.Trim()
                 if (name != "" && name != e.Name && this.schematic.Schematic.Find(name) != undefined) {
-                    if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "props.taken", "name", name)) }
+                    if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.taken", "name", name)) }
                     this.UpdateProperties()
                     return
                 }
@@ -680,7 +680,7 @@ namespace SparkCircuit {
         public bool SetPortColor(defined int index, string color) {
             var c = SparkCircuit.Swatch.Parse(color)
             if (c < 0) {
-                if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "props.invalid", "key", "color", "value", color)) }
+                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.invalid", "key", "color", "value", color)) }
                 return false
             }
             this.choosing = -1
@@ -819,7 +819,7 @@ namespace SparkCircuit {
             var t = this.findText.Text
             if (t == "") { return false }
             var found = this.schematic.FindNext(t, backwards)
-            if (!found && this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "find.none", "text", t)) }
+            if (!found && this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "find.none", "text", t)) }
             return found
         }
 
@@ -827,7 +827,7 @@ namespace SparkCircuit {
             var t = this.findText.Text
             if (t == "" || this.schematic.readOnly) { return 0 }
             var n = this.schematic.ReplaceAll(t, this.replaceText.Text, false)
-            if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "find.replaced", "count", n)) }
+            if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "find.replaced", "count", n)) }
             return n
         }
 
@@ -847,7 +847,7 @@ namespace SparkCircuit {
 
         // `forge falstad <file> -o <schematic>`: the file named in the bar, or the clipboard; the schematic replaces the one drawn (Undo brings it back).
         public undefined RunImport() {
-            if (this.schematic.readOnly || this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return }
+            if (this.schematic.readOnly || this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-circuit")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
             var source = this.importPath.Text.Trim()
@@ -856,7 +856,7 @@ namespace SparkCircuit {
                 var text = Clipboard.GetText()
                 if (text.Trim() == "") {
                     this.importResult = "error"
-                    this.host.Status(SparkCircuit.CircuitEditor.T("import.empty"))
+                    this.Host.Status(SparkCircuit.CircuitEditor.T("import.empty"))
                     return
                 }
                 source = IO.Path.Combine(dir, "clipboard-" + this.stamp + ".txt")
@@ -871,7 +871,7 @@ namespace SparkCircuit {
             args[3] = target
             this.importResult = ""
             this.importOutput = ""
-            this.host.Status(SparkCircuit.CircuitEditor.T("import.running"))
+            this.Host.Status(SparkCircuit.CircuitEditor.T("import.running"))
             string t = target
             this.RunForge(args, func (string output, string error) on this => { this.Imported(output, error, (taking t)) }, remove)
         }
@@ -880,16 +880,16 @@ namespace SparkCircuit {
             this.importOutput = output != "" ? output : error
             if (error != "" || !IO.File.Exists(target)) {
                 this.importResult = "error"
-                if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "import.failed", "reason", error != "" ? error : output)) }
+                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "import.failed", "reason", error != "" ? error : output)) }
                 return
             }
             var text = IO.File.ReadAllText(target)
             try { IO.File.Delete(target) } catch (Exception e) { }
             // what the package has not got is named in the output
-            if (this.host != undefined) {
+            if (this.Host != undefined) {
                 foreach (l in output.Split("\n")) {
                     string line = l
-                    if (line.Trim() != "") { this.host.Output(line) }
+                    if (line.Trim() != "") { this.Host.Output(line) }
                 }
             }
             // the circuit replaces the drawn one after the question ("asking" until it is answered)
@@ -909,7 +909,7 @@ namespace SparkCircuit {
             defined int id = job.Id
             this.jobs.Add(take job)
             var j = this.jobs[this.jobs.Count - 1]
-            this.host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
+            this.Host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
         }
 
         // (by its number: a job captured by the lambda would be a copy)
@@ -937,9 +937,9 @@ namespace SparkCircuit {
             this.toolbox.Attach(this)
             this.schematic.running = this.wasRunning
             if (this.tools != undefined) { this.ShowRunning(this.wasRunning) }
-            if (this.host != undefined) {
+            if (this.Host != undefined) {
                 if (this.shown == undefined) { this.UpdateProperties() }
-                else { this.host.ShowProperties(this.shown) }
+                else { this.Host.ShowProperties(this.shown) }
             }
         }
 
@@ -950,7 +950,7 @@ namespace SparkCircuit {
             this.wasRunning = this.schematic.running
             this.schematic.running = false
             this.circuit.RestartRealTime()
-            if (this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
         public override bool Save(Spark.IDocument doc) {
@@ -1013,10 +1013,10 @@ namespace SparkCircuit {
         public override undefined Dispose() {
             this.schematic.running = false
             this.circuit.RestartRealTime()
-            if (this.active && this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             this.active = false
             this.toolbox.Detach(this)
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.circuit", new List<Spark.Diagnostic>(Owns.Values)) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.circuit", new List<Spark.Diagnostic>(Owns.Values)) }
         }
     }
 

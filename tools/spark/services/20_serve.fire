@@ -561,7 +561,7 @@ namespace Spark.Services {
             var s = entry.Shape
             if (s == "raw") {
                 var raw = new ServeReply()
-                if (message != undefined) { raw.message = take message }
+                if (message != undefined) { raw.Message = take message }
                 return raw
             }
             if (s == "diagnose") {

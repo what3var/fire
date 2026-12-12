@@ -179,15 +179,15 @@ namespace SparkStats {
         }
 
         undefined ReloadFile() {
-            var path = this.document.Path
+            var path = this.Document.Path
             if (path == "" || !IO.File.Exists(path)) { return }
-            this.document.SetText(IO.File.ReadAllText(path))
-            this.Show(this.document.Text())
+            this.Document.SetText(IO.File.ReadAllText(path))
+            this.Show(this.Document.Text())
         }
 
         undefined CopyText() {
             Clipboard.SetText(this.report)
-            this.host.Status(SparkStats.StatsView.T("copied"))
+            this.Host.Status(SparkStats.StatsView.T("copied"))
         }
 
         public override undefined Reload(Spark.IDocument doc) { this.Show(doc.Text()) }

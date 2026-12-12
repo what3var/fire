@@ -288,7 +288,7 @@ namespace SparkData {
                 var sel = this.tools.Find("data.mode")
                 sel.Selected = 1
                 this.tools.Changed()
-                if (this.host != undefined) { this.host.Status(this.broken) }
+                if (this.Host != undefined) { this.Host.Status(this.broken) }
                 return
             }
             if (m == 1) {
@@ -324,7 +324,7 @@ namespace SparkData {
             }
             if (this.diagram >= this.model.Diagrams.Count) { this.diagram = 0 }
             this.version = this.version + 1
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             this.due = SparkData.DataModelEditor.Now() + 400
         }
 
@@ -338,7 +338,7 @@ namespace SparkData {
         // After a change of the model: the document, the problems and the preview, the diagram, the properties.
         undefined After() {
             this.version = this.version + 1
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             this.due = SparkData.DataModelEditor.Now() + 400
             this.UpdateDiagrams()
             this.Repaint()
@@ -361,17 +361,17 @@ namespace SparkData {
         // ---- forge: the problems, the code, the DDL ----
 
         string PathForServe() {
-            if (this.document.Path != "") { return this.document.Path }
+            if (this.Document.Path != "") { return this.Document.Path }
             return IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled.fdata")
         }
 
         // Asks forge for what a build makes of the model (serve's generate with the text): its problems and its code.
         public undefined Refresh() {
             this.due = 0
-            if (this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return }
+            if (this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
             this.asked = this.version
             defined int v = this.version
-            this.host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
+            this.Host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
         }
 
         undefined Generated(string result, string error, defined int v) {
@@ -392,7 +392,7 @@ namespace SparkData {
                         var line = x.Get("line").AsInt()
                         var message = x.Get("message").AsString()
                         this.problems.Add(line > 0 ? I18n.Format("spark.datamodel", "problem.line", "line", line, "message", message) : message)
-                        diagnostics.Add(new Spark.Diagnostic(this.document.Path, line > 0 ? line : 1, 1, message))
+                        diagnostics.Add(new Spark.Diagnostic(this.Document.Path, line > 0 ? line : 1, 1, message))
                     }
                 }
                 var text = root.Get("text")
@@ -409,7 +409,7 @@ namespace SparkData {
             foreach (n in this.notes) { shown.Add(n) }
             if (shown.Count == 0) { shown.Add(SparkData.DataModelEditor.T("problem.none")) }
             this.problemList.SetItems(shown)
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.datamodel", diagnostics) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.datamodel", diagnostics) }
             this.ShowPreview()
         }
 
@@ -469,12 +469,12 @@ namespace SparkData {
             this.jobs.Add(take job)
             var j = this.jobs[this.jobs.Count - 1]
             if (password == "") {
-                this.host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
+                this.Host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
                 return
             }
             var variables = new Dictionary<string, string>()
             variables[SparkData.DataModelEditor.PasswordVariable()] = password
-            this.host.Forge.RunWith(args, variables, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
+            this.Host.Forge.RunWith(args, variables, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
         }
 
         // (what `forge data` reads the password from - and the script that makes the tables)
@@ -521,7 +521,7 @@ namespace SparkData {
             var url = this.dbUrl.Text.Trim()
             if (url.ToLower().StartsWith("sqlite:")) {
                 var file = url.Substring(7)
-                if (file != "" && !IO.Path.IsPathRooted(file) && this.document.Path != "") { return "sqlite:" + IO.Path.Combine(IO.Path.GetDirectoryName(this.document.Path), file) }
+                if (file != "" && !IO.Path.IsPathRooted(file) && this.Document.Path != "") { return "sqlite:" + IO.Path.Combine(IO.Path.GetDirectoryName(this.Document.Path), file) }
             }
             return url
         }
@@ -530,7 +530,7 @@ namespace SparkData {
 
         public undefined RunDatabase() {
             var action = this.dbAction
-            if (action == "" || this.host == undefined || this.host.Forge == undefined) { return }
+            if (action == "" || this.Host == undefined || this.Host.Forge == undefined) { return }
             this.dbOutput = ""
             this.dbResult = ""
             this.written = ""
@@ -538,7 +538,7 @@ namespace SparkData {
             var user = this.dbUser.Text.Trim()
             var password = this.dbPassword.Text
             this.AskDatabase("")
-            this.host.Status(SparkData.DataModelEditor.T("db.running"))
+            this.Host.Status(SparkData.DataModelEditor.T("db.running"))
             if (action == "import") {
                 var args = new List<string>(["data", "import", "--url", url, "--format", "fdata", "--namespace", this.model.Namespace])
                 if (user != "") {
@@ -568,11 +568,11 @@ namespace SparkData {
                 return
             }
             // the migration the database lacks: of the project of the model (the nearest .fireproj), or of the model alone
-            var project = SparkData.DataModelEditor.ProjectOf(this.document.Path)
+            var project = SparkData.DataModelEditor.ProjectOf(this.Document.Path)
             var program = project
             var remove = ""
             if (project == "") {
-                var dir = this.document.Path != "" ? IO.Path.GetDirectoryName(this.document.Path) : IO.Path.GetTempPath()
+                var dir = this.Document.Path != "" ? IO.Path.GetDirectoryName(this.Document.Path) : IO.Path.GetTempPath()
                 program = IO.Path.Combine(dir, ".fire-data-" + this.stamp + ".fire")
                 IO.File.WriteAllText(program, this.code)
                 remove = program
@@ -640,15 +640,15 @@ namespace SparkData {
             IO.File.WriteAllText(file, output)
             this.written = file
             this.DatabaseDone(I18n.Format("spark.datamodel", "db.written", "file", file), "")
-            this.host.Open(file)
+            this.Host.Open(file)
         }
 
         undefined DatabaseDone(string output, string error) {
             this.dbOutput = error != "" ? error : output
             this.dbResult = error != "" ? "error" : "ok"
-            if (this.host == undefined) { return }
-            this.host.Status(error != "" ? I18n.Format("spark.datamodel", "db.failed", "reason", error.Split("\n")[0]) : output.Trim().Split("\n")[0])
-            if (output.Trim() != "" || error != "") { this.host.Output((error != "" ? error : output).Trim()) }
+            if (this.Host == undefined) { return }
+            this.Host.Status(error != "" ? I18n.Format("spark.datamodel", "db.failed", "reason", error.Split("\n")[0]) : output.Trim().Split("\n")[0])
+            if (output.Trim() != "" || error != "") { this.Host.Output((error != "" ? error : output).Trim()) }
         }
 
         // ---- the diagram ----
@@ -1082,7 +1082,7 @@ namespace SparkData {
                 }
             }
             this.sets.Add(take set)
-            if (this.active && this.host != undefined) { this.host.ShowProperties(this.shown) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(this.shown) }
             while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
         }
 
@@ -1150,7 +1150,7 @@ namespace SparkData {
                     var name = value.Trim()
                     if (!this.model.Rename(box, name)) {
                         this.undo.RemoveAt(this.undo.Count - 1)
-                        if (this.host != undefined) { this.host.Status(I18n.Format("spark.datamodel", "rename.taken", "name", name)) }
+                        if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.datamodel", "rename.taken", "name", name)) }
                         this.UpdateProperties()
                         return
                     }
@@ -1349,7 +1349,7 @@ namespace SparkData {
             var box = SparkData.DataModelEditor.BoxOf(this.selected)
             if (box == "") { return }
             if (this.diagram <= 0) {
-                if (this.host != undefined) { this.host.Status(SparkData.DataModelEditor.T("hide.main")) }
+                if (this.Host != undefined) { this.Host.Status(SparkData.DataModelEditor.T("hide.main")) }
                 return
             }
             if (!this.model.Diagrams[this.diagram].Has(box)) { return }
@@ -1362,7 +1362,7 @@ namespace SparkData {
         // Deletes the diagram shown (not the main one); its boxes stay in the model. The main diagram is shown then.
         public undefined DeleteDiagram() {
             if (this.diagram <= 0) {
-                if (this.host != undefined) { this.host.Status(SparkData.DataModelEditor.T("diagram.mainStays")) }
+                if (this.Host != undefined) { this.Host.Status(SparkData.DataModelEditor.T("diagram.mainStays")) }
                 return
             }
             this.Before()
@@ -1376,7 +1376,7 @@ namespace SparkData {
             this.Before()
             if (!this.model.RenameDiagram(this.diagram, name)) {
                 this.undo.RemoveAt(this.undo.Count - 1)
-                if (this.host != undefined) { this.host.Status(I18n.Format("spark.datamodel", "diagram.taken", "name", name.Trim())) }
+                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.datamodel", "diagram.taken", "name", name.Trim())) }
                 this.UpdateProperties()
                 return false
             }
@@ -1388,15 +1388,15 @@ namespace SparkData {
 
         public override undefined Activate() {
             this.active = true
-            if (this.host != undefined) {
+            if (this.Host != undefined) {
                 if (this.shown == undefined) { this.UpdateProperties() }
-                else { this.host.ShowProperties(this.shown) }
+                else { this.Host.ShowProperties(this.shown) }
             }
         }
 
         public override undefined Deactivate() {
             this.active = false
-            if (this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
         public override bool Save(Spark.IDocument doc) {
@@ -1448,8 +1448,8 @@ namespace SparkData {
             if (this.mode == 1) { return command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || ((command == "cut" || command == "paste" || command == "replace" || command == "delete") && !this.text.ReadOnly) }
             var box = SparkData.DataModelEditor.BoxOf(this.selected)
             if (command == "copy") { return box != "" }
-            if (command == "cut" || command == "delete") { return this.selected != "" && !this.document.ReadOnly }
-            if (command == "paste") { return !this.document.ReadOnly }
+            if (command == "cut" || command == "delete") { return this.selected != "" && !this.Document.ReadOnly }
+            if (command == "paste") { return !this.Document.ReadOnly }
             return false
         }
 
@@ -1508,9 +1508,9 @@ namespace SparkData {
         }
 
         public override undefined Dispose() {
-            if (this.active && this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             this.active = false
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.datamodel", new List<Spark.Diagnostic>(Owns.Values)) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.datamodel", new List<Spark.Diagnostic>(Owns.Values)) }
         }
     }
 

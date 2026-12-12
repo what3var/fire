@@ -55,9 +55,9 @@ namespace SparkApp {
 
         // Refactor > Split into class files for the file of this editor.
         public undefined SplitIntoClasses() {
-            if (this.host is of EditorHost) {
-                EditorHost h = this.host!EditorHost
-                h.bench.splitter.Ask(this.document.Path)
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.bench.splitter.Ask(this.Document.Path)
             }
         }
 
@@ -76,8 +76,8 @@ namespace SparkApp {
             if (this.isScript) {
                 // (the mode that is set now: a script opened later shows it too)
                 defined int now = 0
-                if (this.host is of EditorHost) {
-                    EditorHost h = this.host!EditorHost
+                if (this.Host is of EditorHost) {
+                    EditorHost h = this.Host!EditorHost
                     now = h.bench.runner.mode
                 }
                 var mode = bar.AddSelector("run.mode", I18n.Text("spark", "tool.mode"), "Debug|Release|Performance", now, func (int i) on this => { this.ModeChosen(i) })
@@ -103,8 +103,8 @@ namespace SparkApp {
             return bar
         }
 
-        undefined ModeChosen(defined int i) { this.host.Status(I18n.Text("spark", "tool.mode") + ": " + this.tools.Find("run.mode").SelectedText()) }
-        undefined EngineChosen(defined int i) { this.host.Status(I18n.Text("spark", "tool.engine") + ": " + this.tools.Find("run.engine").SelectedText()) }
+        undefined ModeChosen(defined int i) { this.Host.Status(I18n.Text("spark", "tool.mode") + ": " + this.tools.Find("run.mode").SelectedText()) }
+        undefined EngineChosen(defined int i) { this.Host.Status(I18n.Text("spark", "tool.engine") + ": " + this.tools.Find("run.engine").SelectedText()) }
 
         undefined ToggleWrap() {
             this.code.WordWrap = !this.code.WordWrap
@@ -118,17 +118,17 @@ namespace SparkApp {
             // (the editor dropped the places of the symbol: the next caret move asks anew)
             this.highlightedWord = ""
             this.highlightStart = -1
-            this.document.MarkChanged()
-            if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
+            this.Document.MarkChanged()
+            if (this.language != undefined) { this.language.Changed(this.Document, this.code.Text) }
             // (the breakpoints moved with their lines: the debugger hears it at once, also while a session runs)
-            if (this.host is of EditorHost) {
-                EditorHost h = this.host!EditorHost
-                h.bench.debugger.TextEdited(this, this.document.Path)
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.bench.debugger.TextEdited(this, this.Document.Path)
             }
         }
 
         undefined Moved() {
-            this.host.Status("")
+            this.Host.Status("")
             this.HighlightSymbol()
         }
 
@@ -155,7 +155,7 @@ namespace SparkApp {
             c.ClearSymbolHighlights()
             FireLanguage fl = this.language!FireLanguage
             defined int start = a
-            fl.Occurrences(this.document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets!int[], lengths!int[], (taking start)) })
+            fl.Occurrences(this.Document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets!int[], lengths!int[], (taking start)) })
         }
 
         undefined Highlighted(int offsets[], int lengths[], defined int start) {
@@ -169,14 +169,14 @@ namespace SparkApp {
 
         undefined Complete(defined int offset) {
             if (this.language == undefined) { return }
-            this.language.Complete(this.document, offset, func (List items, int start) on this => {
+            this.language.Complete(this.Document, offset, func (List items, int start) on this => {
                 if (items != undefined && items.Count > 0) { this.code.ShowCompletion(items, start) }
             })
         }
 
         public undefined SignatureAt(defined int offset) {
             if (this.language == undefined) { return }
-            this.language.Signature(this.document, offset, func (string label, List parameters, int active, string documentation) on this => {
+            this.language.Signature(this.Document, offset, func (string label, List parameters, int active, string documentation) on this => {
                 string names[] = new string[parameters.Count]
                 for (var i = 0; i < parameters.Count; i = i + 1) { names[i] = parameters[i] }
                 this.code.ShowSignature(label, names, active, documentation)
@@ -186,12 +186,12 @@ namespace SparkApp {
         // F12: where the name at the caret is declared - this file, another one (it opens), or a prelude (read only).
         undefined GoToDefinition() {
             if (this.language == undefined) { return }
-            this.language.Definition(this.document, this.code.Caret, func (Spark.Location place) on this => {
+            this.language.Definition(this.Document, this.code.Caret, func (Spark.Location place) on this => {
                 if (place == undefined) {
-                    this.host.Status(I18n.Text("spark", "status.noDefinition"))
+                    this.Host.Status(I18n.Text("spark", "status.noDefinition"))
                     return
                 }
-                this.host.Open(place.Path, place.Line, place.Column)
+                this.Host.Open(place.Path, place.Line, place.Column)
             })
         }
 
@@ -199,12 +199,12 @@ namespace SparkApp {
         undefined FindReferences() {
             if (this.language == undefined) { return }
             var name = this.WordAtCaret()
-            this.language.References(this.document, this.code.Caret, func (List places) on this => { this.ShowReferences(places, name) })
+            this.language.References(this.Document, this.code.Caret, func (List places) on this => { this.ShowReferences(places, name) })
         }
 
         undefined ShowReferences(List places, string name) {
-            if (this.host is of EditorHost) {
-                EditorHost h = this.host!EditorHost
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
                 h.bench.ShowReferences(places, name)
             }
         }
@@ -212,18 +212,18 @@ namespace SparkApp {
         // F2: the name at the caret gets a new one, in the whole project (the workbench asks and applies; Renamer).
         undefined RenameSymbol() {
             if (this.language == undefined || this.code.ReadOnly) { return }
-            if (this.host is of EditorHost) {
-                EditorHost h = this.host!EditorHost
-                h.bench.renamer.Ask(this.document, this.code.Caret, this.WordAtCaret())
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.bench.renamer.Ask(this.Document, this.code.Caret, this.WordAtCaret())
             }
         }
 
         // Move to Namespace: the class (interface, enum) at the caret goes into another namespace (the workbench asks and applies; Renamer).
         undefined MoveToNamespace() {
             if (this.language == undefined || this.code.ReadOnly) { return }
-            if (this.host is of EditorHost) {
-                EditorHost h = this.host!EditorHost
-                h.bench.renamer.AskMove(this.document, this.code.Caret, this.WordAtCaret())
+            if (this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
+                h.bench.renamer.AskMove(this.Document, this.code.Caret, this.WordAtCaret())
             }
         }
 
@@ -291,18 +291,18 @@ namespace SparkApp {
 
         undefined RefreshRegions() {
             if (this.language == undefined || !this.isScript) { return }
-            this.language.Folding(this.document, func (any starts, any ends) on this => { this.code.SetFolding(starts!int[], ends!int[]) })
-            this.language.Inactive(this.document, func (any starts, any ends) on this => { this.code.SetInactiveRegions(starts!int[], ends!int[]) })
+            this.language.Folding(this.Document, func (any starts, any ends) on this => { this.code.SetFolding(starts!int[], ends!int[]) })
+            this.language.Inactive(this.Document, func (any starts, any ends) on this => { this.code.SetInactiveRegions(starts!int[], ends!int[]) })
         }
 
         undefined HoverAt(defined int offset) {
             // paused in the debugger: the value of the name there (a path like p.x, this.count), evaluated by the program
-            if (this.isScript && this.host is of EditorHost) {
-                EditorHost h = this.host!EditorHost
+            if (this.isScript && this.Host is of EditorHost) {
+                EditorHost h = this.Host!EditorHost
                 if (h.bench.debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.code.Text, offset), offset)) { return }
             }
             if (this.language == undefined) { return }
-            this.language.Hover(this.document, offset, func (string text) on this => {
+            this.language.Hover(this.Document, offset, func (string text) on this => {
                 if (text != undefined && text != "") { this.code.ShowHover(text, offset) }
             })
         }
@@ -316,7 +316,7 @@ namespace SparkApp {
             this.loading = true
             this.code.SetText(doc.Text())
             this.loading = false
-            if (this.language != undefined) { this.language.Changed(this.document, this.code.Text) }
+            if (this.language != undefined) { this.language.Changed(this.Document, this.code.Text) }
         }
 
         public override bool OwnUndo { get { return true } }
@@ -389,7 +389,7 @@ namespace SparkApp {
         }
 
         public override undefined Dispose() {
-            if (this.language != undefined) { this.language.Closed(this.document) }
+            if (this.language != undefined) { this.language.Closed(this.Document) }
         }
     }
 }

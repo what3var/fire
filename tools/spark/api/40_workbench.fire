@@ -25,10 +25,10 @@ namespace Spark {
 
     // The defaults of IPanel: a panel overrides what it has (its host and its tools are its own to set).
     class PanelBase : Spark.IPanel {
-        public Spark.IEditorHost host
-        public Spark.Toolbar tools
+        public Spark.IEditorHost Host
+        protected Spark.Toolbar tools
 
-        construct(Spark.IEditorHost host = undefined) { this.host = host }
+        construct(Spark.IEditorHost host = undefined) { this.Host = host }
 
         public UI.Element View() { return undefined }
         public Spark.Toolbar Tools() { return this.tools }

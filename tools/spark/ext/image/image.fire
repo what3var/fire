@@ -121,7 +121,7 @@ namespace SparkImage {
 
         public override string Position() {
             if (this.image == undefined) { return SparkImage.ImageViewer.T("none") }
-            return I18n.Format("spark.image", "status", "width", this.Width(), "height", this.Height(), "bytes", this.document.Bytes().length)
+            return I18n.Format("spark.image", "status", "width", this.Width(), "height", this.Height(), "bytes", this.Document.Bytes().length)
         }
     }
 }

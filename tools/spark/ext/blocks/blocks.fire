@@ -160,7 +160,7 @@ namespace SparkBlocks {
         // The text of the document: the model's, or the text as it was while it is no model.
         public string Text() { return this.broken != "" ? this.keptText : this.ModelText() }
 
-        public bool ReadOnly { get { return this.broken != "" || this.document.ReadOnly } }
+        public bool ReadOnly { get { return this.broken != "" || this.Document.ReadOnly } }
 
         // The model of a text: a text that is no model is kept (and said); the editor is read-only until it is one.
         public undefined Load(string text) {
@@ -215,7 +215,7 @@ namespace SparkBlocks {
         // The model changed (an edit, undo, a reload): the document, the views, a new preview a moment later.
         public undefined Changed() {
             this.version = this.version + 1
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             this.due = SparkBlocks.ModelEditor.Now() + 300
             this.ModelChanged()
             this.view.Invalidate()
@@ -229,16 +229,16 @@ namespace SparkBlocks {
         // ---- forge: the problems and the model file of the preview ----
 
         public string PathForServe() {
-            if (this.document.Path != "") { return this.document.Path }
+            if (this.Document.Path != "") { return this.Document.Path }
             return IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled" + this.FileExtension())
         }
 
         // Asks forge what a build makes of the model (serve's generate with the text: the model file, or the problems).
         public undefined Refresh() {
             this.due = 0
-            if (this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return }
+            if (this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
             defined int v = this.version
-            this.host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
+            this.Host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
         }
 
         public undefined Generated(string result, string error, defined int v) {
@@ -257,13 +257,13 @@ namespace SparkBlocks {
                         var line = x.Get("line") == undefined ? 1 : x.Get("line").AsInt()
                         var message = x.Get("message").AsString()
                         this.problems.Add(message)
-                        diagnostics.Add(new Spark.Diagnostic(this.document.Path, line > 0 ? line : 1, 1, message))
+                        diagnostics.Add(new Spark.Diagnostic(this.Document.Path, line > 0 ? line : 1, 1, message))
                     }
                 }
             }
             if (this.broken != "") {
                 this.problems.Add(this.broken)
-                diagnostics.Add(new Spark.Diagnostic(this.document.Path, 1, 1, this.broken))
+                diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, this.broken))
             }
             var size = this.Meters()
             this.preview.SizeW = Math.Max(0.1, size[0])
@@ -271,7 +271,7 @@ namespace SparkBlocks {
             this.preview.SizeD = Math.Max(0.1, size[2])
             this.preview.ShowGenerated(result, error)
             this.FillClips()
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, this.extensionId, diagnostics) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, this.extensionId, diagnostics) }
         }
 
         // the animations of the model in the preview: "(none)" and the clips of the model file
@@ -301,15 +301,15 @@ namespace SparkBlocks {
         // ---- the export: the model file of fire next to the document (forge's converter on the text, as a build makes it) ----
 
         public undefined Export(string target = "") {
-            if (this.host == undefined) { return }
-            if (target == "" && this.document.Path == "") {
-                this.host.Message(SparkBlocks.ModelEditor.T("export.title"), SparkBlocks.ModelEditor.T("export.unsaved"))
+            if (this.Host == undefined) { return }
+            if (target == "" && this.Document.Path == "") {
+                this.Host.Message(SparkBlocks.ModelEditor.T("export.title"), SparkBlocks.ModelEditor.T("export.unsaved"))
                 return
             }
-            var output = target != "" ? target : IO.Path.ChangeExtension(this.document.Path, ".f3d")
+            var output = target != "" ? target : IO.Path.ChangeExtension(this.Document.Path, ".f3d")
             this.exportResult = ""
             this.exportLines.Clear()
-            this.host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Exported(result, error, (taking output)) })
+            this.Host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Exported(result, error, (taking output)) })
         }
 
         undefined Exported(string result, string error, string output) {
@@ -333,17 +333,17 @@ namespace SparkBlocks {
             }
             this.exportResult = this.exportLines.Count == 0 ? "ok" : "failed"
             if (this.exportLines.Count == 0) {
-                this.host.Status(I18n.Format("spark.blocks", "export.done", "file", IO.Path.GetFileName(output)))
+                this.Host.Status(I18n.Format("spark.blocks", "export.done", "file", IO.Path.GetFileName(output)))
             } else {
-                foreach (l in this.exportLines) { this.host.Output(l) }
-                this.host.Message(SparkBlocks.ModelEditor.T("export.title"), I18n.Format("spark.blocks", "export.failed", "lines", "\n".Join(this.exportLines)))
+                foreach (l in this.exportLines) { this.Host.Output(l) }
+                this.Host.Message(SparkBlocks.ModelEditor.T("export.title"), I18n.Format("spark.blocks", "export.failed", "lines", "\n".Join(this.exportLines)))
             }
         }
 
         // Shows a set in the Properties panel.
         public undefined Present(Spark.PropertySet set) {
             this.sets.Add(take set)
-            this.host.ShowProperties(this.shown)
+            this.Host.ShowProperties(this.shown)
             while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
         }
 
@@ -395,9 +395,9 @@ namespace SparkBlocks {
 
         // A colour of the palette (-1: a new one) as #RRGGBB.
         public undefined AskColor(defined int index) {
-            if (this.ReadOnly || this.host == undefined) { return }
+            if (this.ReadOnly || this.Host == undefined) { return }
             var value = index >= 0 ? SparkBlocks.ModelData.ColorText(this.Data().Palette[index]) : "#808080"
-            this.host.Input(SparkBlocks.ModelEditor.T(index >= 0 ? "color.edit" : "color.add"), SparkBlocks.ModelEditor.T("color.prompt"), value,
+            this.Host.Input(SparkBlocks.ModelEditor.T(index >= 0 ? "color.edit" : "color.add"), SparkBlocks.ModelEditor.T("color.prompt"), value,
                 func (string text, bool ok) on this => { if (ok) { this.SetColor((taking index), text) } },
                 func (string text) => { return SparkBlocks.ModelData.ColorValid(text) ? "" : SparkBlocks.ModelEditor.T("color.wrong") })
         }
@@ -415,8 +415,8 @@ namespace SparkBlocks {
         }
 
         public undefined AskPart() {
-            if (this.ReadOnly || this.host == undefined) { return }
-            this.host.Input(SparkBlocks.ModelEditor.T("part.add"), SparkBlocks.ModelEditor.T("part.prompt"), "part" + this.Data().Parts.Count,
+            if (this.ReadOnly || this.Host == undefined) { return }
+            this.Host.Input(SparkBlocks.ModelEditor.T("part.add"), SparkBlocks.ModelEditor.T("part.prompt"), "part" + this.Data().Parts.Count,
                 func (string text, bool ok) on this => { if (ok) { this.AddPart(text) } },
                 func (string text) on this => { return this.PartNameProblem(text, -1) })
         }
@@ -440,8 +440,8 @@ namespace SparkBlocks {
         }
 
         public undefined AskAnimation() {
-            if (this.ReadOnly || this.host == undefined) { return }
-            this.host.Input(SparkBlocks.ModelEditor.T("animation.add"), SparkBlocks.ModelEditor.T("animation.prompt"), "walk",
+            if (this.ReadOnly || this.Host == undefined) { return }
+            this.Host.Input(SparkBlocks.ModelEditor.T("animation.add"), SparkBlocks.ModelEditor.T("animation.prompt"), "walk",
                 func (string text, bool ok) on this => { if (ok) { this.AddAnimation(text) } },
                 func (string text) on this => { return this.AnimationNameProblem(text) })
         }
@@ -603,7 +603,7 @@ namespace SparkBlocks {
 
         public override undefined Deactivate() {
             this.active = false
-            if (this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
         public override bool Save(Spark.IDocument doc) {
@@ -622,9 +622,9 @@ namespace SparkBlocks {
         }
 
         public override undefined Dispose() {
-            if (this.active && this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             this.active = false
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, this.extensionId, new List<Spark.Diagnostic>(Owns.Values)) }
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, this.extensionId, new List<Spark.Diagnostic>(Owns.Values)) }
         }
     }
 
@@ -718,7 +718,7 @@ namespace SparkBlocks {
             var h = I18n.Format("spark.blocks", "status.cell", "x", x, "y", y, "z", z)
             if (h != this.hover) {
                 this.hover = h
-                if (this.host != undefined) { this.host.Status(h) }
+                if (this.Host != undefined) { this.Host.Status(h) }
             }
         }
 
@@ -774,8 +774,8 @@ namespace SparkBlocks {
         // ---- the questions (spark's dialogs) ----
 
         public undefined AskSize() {
-            if (this.ReadOnly || this.host == undefined) { return }
-            this.host.Input(SparkBlocks.ModelEditor.T("size.title"), SparkBlocks.ModelEditor.T("size.prompt"), "" + this.model.SizeX + " " + this.model.SizeY + " " + this.model.SizeZ,
+            if (this.ReadOnly || this.Host == undefined) { return }
+            this.Host.Input(SparkBlocks.ModelEditor.T("size.title"), SparkBlocks.ModelEditor.T("size.prompt"), "" + this.model.SizeX + " " + this.model.SizeY + " " + this.model.SizeZ,
                 func (string text, bool ok) on this => { if (ok) { this.SetSize(text) } },
                 func (string text) => { return SparkBlocks.BlockEditor.ParseSize(text) == undefined ? SparkBlocks.ModelEditor.T("size.wrong") : "" })
         }
@@ -818,7 +818,7 @@ namespace SparkBlocks {
         // ---- the Properties panel: the model, the part chosen, its key at the time of the animation chosen ----
 
         public override undefined ShowPropertiesNow() {
-            if (this.host == undefined) { return }
+            if (this.Host == undefined) { return }
             var set = new Spark.PropertySet(SparkBlocks.ModelEditor.T("props.title"))
             if (this.broken != "") { set.Error = this.broken }
             var cm = SparkBlocks.ModelEditor.T("props.model")
