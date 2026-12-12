@@ -356,7 +356,9 @@ static const char* svEnumOfMemberDecl(SvIndex* x, int tok) {
 }
 
 /* TryResolveSymbol */
-static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
+/* forceTok: the token whose place stands for the place of the name when the name is not a token itself (an expression in a `$"..."`): locals and globals are
+ * looked up as seen from that token; -1: the token at the name */
+static SvResolved* svResolveSymbolAt(SvIndex* x, int offset, int forceTok) {
     FcCtx* t = x->lang->tmp;
     int line, idStart, i;
     const char* identifier;
@@ -406,7 +408,7 @@ static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
         if (ownerEnum && svEnumHas(x, ownerEnum, identifier)) return svEnumMemberTarget(x, ownerEnum, identifier);
     }
     {
-        int kind, tok = svFindTokenIndex(x, idStart), decl = tok >= 0 ? svLocalAt(x, tok, identifier, &kind) : -1;
+        int kind, tok = forceTok >= 0 ? forceTok : svFindTokenIndex(x, idStart), decl = tok >= 0 ? svLocalAt(x, tok, identifier, &kind) : -1;
         if (decl >= 0) {
             SvResolved* r = svLocalTarget(x, decl, kind, tok);
             if (kind == SV_LOCAL_LAMBDA && (lp = svLambdaParameterAt(x, identifier, idStart, 0)) != NULL) {
@@ -435,12 +437,14 @@ static SvResolved* svResolveSymbol(SvIndex* x, int offset) {
     key = svEnclosingClassAt(x, offset);
     if (key) { SvMember* m = svNavFindMember(x, key, identifier); if (m) return svMemberTarget(t, m); }
     {
-        int tok = svFindTokenIndex(x, idStart), decl;
+        int tok = forceTok >= 0 ? forceTok : svFindTokenIndex(x, idStart), decl;
         if (tok >= 0 && !(tok > 0 && (SVTY(x, tok - 1) == TT_Dot || SVTY(x, tok - 1) == TT_New)) && (decl = svGlobalDecl(x, identifier)) >= 0)
             return svLocalTarget(x, decl, SV_LOCAL_GLOBAL, tok);
     }
     return NULL;
 }
+
+static SvResolved* svResolveSymbol(SvIndex* x, int offset) { return svResolveSymbolAt(x, offset, -1); }
 
 /* ResolvedSymbol.Header */
 static const char* svHeader(FcCtx* t, const SvResolved* r) {
@@ -957,12 +961,16 @@ static bool svDeclHead(SvIndex* x, int j, bool top, const char** kind, int* name
     *endTok = svMatchBrace(x, open);
     return SVTY(x, *endTok) == TT_RBrace;
 }
-/* where the comment lines directly above the token `first` start (no empty line between them and the declaration; `first`'s offset when there are none) */
+/* where the comment lines directly above the token `first` start (no empty line between them and the declaration; `first`'s offset when there are none; a comment
+ * on the line of the token before it does not count, but one on the first line of the file does) */
 static int svCommentStart(SvIndex* x, int first) {
     int g0 = first > 0 ? svTokenEnd(x, first - 1) : 0, g1 = svTokenOffset(x, first), k = g0, run = -1, a;
-    while (k < g1 && x->src[k] != '\n') k++;
-    if (k >= g1) return g1;
-    a = k + 1;
+    if (first == 0) a = 0;   /* (nothing before it: the comment may start on the first line of the file) */
+    else {
+        while (k < g1 && x->src[k] != '\n') k++;
+        if (k >= g1) return g1;
+        a = k + 1;
+    }
     while (a < g1) {
         int e = a;
         bool blank = true;

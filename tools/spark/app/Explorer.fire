@@ -589,7 +589,7 @@ namespace SparkApp {
 
         // A file or folder was renamed or moved (`from` -> `to`): the project files that name it follow - the "entry" of a project, a project of the
         // solution ("projects"); what they said else stays as it was (with its comments).
-        undefined FollowRename(string from, string to) {
+        public undefined FollowRename(string from, string to) {
             var plan = this.Plan
             if (plan == undefined) { return }
             try {
@@ -608,6 +608,8 @@ namespace SparkApp {
                             changed = true
                         }
                     }
+                    // a file that the `files` list of the project names by its path (a pattern is left as it is)
+                    if (!IO.Directory.Exists(to) && t.ReplaceInArray("files", old, now) > 0) { changed = true }
                     // a folder of the folder lists that was renamed or moved
                     if (IO.Directory.Exists(to)) {
                         if (t.ReplaceInArray("includedDirectories", old, now) > 0) { changed = true }

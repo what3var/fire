@@ -473,6 +473,8 @@ namespace Spark.Services {
         public bool Separator = false
         /// What the action gets (the name of a project of "Set Startup Project").
         public string Argument = undefined
+        /// A disabled entry that says why (the text of the menu adds it in brackets): the namespace of a folder that is not clear.
+        public string Reason = ""
         public List<MenuEntry> Items
 
         construct(string id = "", string icon = "", string shortcut = "") {
@@ -534,6 +536,16 @@ namespace Spark.Services {
         /// project, no solution, no reference).
         public int SelectionCount = 1
         public bool SelectionDeletable = true
+        /// A code file whose classes were asked of forge serve (the entries "Move to Namespace" and "Rename Class" are there): the class the entries are for -
+        /// the only type of the file, or the one named like the file when there are several ("" none) - and whether it is named like the file (then Rename
+        /// renames the class and offers to rename the file with it; else it renames the file as before).
+        public bool ClassFile = false
+        public string ClassName = ""
+        public bool ClassNamed = false
+        /// A folder of a project that "Rename Namespace" is offered for: the namespace the folder stands for ("" when the assignment is not clear) and why not.
+        public bool NamespaceFolder = false
+        public string NamespaceName = ""
+        public string NamespaceWhy = ""
 
         construct() { this.ProjectNames = new List<string>() }
     }
@@ -669,6 +681,11 @@ namespace Spark.Services {
             list.Add(MenuEntry.Line())
             if (!excluded) {
                 list.Add(ExplorerMenus.Item("rename", "Rename", ExplorerMenus.RenameKey))
+                if (c.NamespaceFolder) {
+                    var ns = ExplorerMenus.Item("renameNamespace", "Rename", "", c.NamespaceName != "")
+                    if (c.NamespaceName == "") { ns.Reason = c.NamespaceWhy }
+                    list.Add(ns)
+                }
                 list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey, c.SelectionDeletable))
                 list.Add(MenuEntry.Line())
             }
@@ -685,7 +702,10 @@ namespace Spark.Services {
             list.Add(MenuEntry.Line())
             var lower = c.Path.ToLower()
             list.Add(ExplorerMenus.Item("split", "Type", "", lower.EndsWith(".fire") || lower.EndsWith(".script")))
+            if (c.ClassFile) { list.Add(ExplorerMenus.Item("moveToNamespace", "Type", "", c.ClassName != "")) }
             list.Add(ExplorerMenus.Item("rename", "Rename", ExplorerMenus.RenameKey))
+            // (a class that is not named like its file: "Rename" renames the file, this one the class)
+            if (c.ClassFile && c.ClassName != "" && !c.ClassNamed) { list.Add(ExplorerMenus.Item("renameClass", "Rename")) }
             list.Add(ExplorerMenus.Item("delete", "Delete", ExplorerMenus.DeleteKey, c.SelectionDeletable))
             list.Add(MenuEntry.Line())
             list.Add(ExplorerMenus.Item("copyPath", "Copy"))

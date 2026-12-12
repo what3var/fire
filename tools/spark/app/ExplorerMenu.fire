@@ -70,7 +70,7 @@ namespace SparkApp {
         }
 
         // What the menu needs to know about a node and about spark now.
-        public Spark.Services.ExplorerContext ContextOf(string v) {
+        public Spark.Services.ExplorerContext ContextOf(string v, bool deep = true) {
             var c = new Spark.Services.ExplorerContext()
             var plan = this.explorer.Plan
             c.Kind = SparkApp.ExplorerMenu.KindOf(v)
@@ -121,7 +121,91 @@ namespace SparkApp {
                 c.SelectionDeletable = this.explorer.SelectionDeletable
             }
             if (c.Kind == "file") { c.IsProjectFile = c.Path.ToLower().EndsWith(".fireproj") || c.Path.ToLower().EndsWith(".firesln") }
+            if (deep && c.Kind == "file" && !c.IsProjectFile && SparkApp.ExplorerMenu.IsCodeFile(c.Path)) {
+                var scan = this.ScanOf(c.Path)
+                if (scan != undefined) {
+                    var item = Spark.Services.Refactor.Primary(scan, c.Path)
+                    if (item != undefined) {
+                        c.ClassFile = true
+                        c.ClassName = item.Name
+                        c.ClassNamed = Spark.Services.Refactor.NamedLike(c.Path, item.Name)
+                    } else if (scan.Ok && Spark.Services.Refactor.Types(scan).Count > 0) {
+                        // (several types and none named like the file, or #if lines: the entries are there, off)
+                        c.ClassFile = true
+                    }
+                }
+            }
+            if (deep && c.Kind == "folder" && project != undefined && c.FolderState != "excluded") {
+                var ns = this.NamespaceOf(c.Path)
+                c.NamespaceFolder = true
+                c.NamespaceName = ns.Name
+                c.NamespaceWhy = ns.Why
+            }
             return c
+        }
+
+        public static bool IsCodeFile(string path) {
+            var lower = path.ToLower()
+            return lower.EndsWith(".fire") || lower.EndsWith(".script")
+        }
+
+        // The declarations of a code file (Spark.Services.Refactor.Primary picks the one "Rename" and "Move to Namespace" are for), asked of forge serve; undefined
+        // when serve is not there or the text is not known. The text is the open document's, else the disk's.
+        public Spark.Services.Declarations ScanOf(string path) {
+            var serve = this.bench.services.serve
+            if (!serve.IsReady) { return undefined }
+            var text = this.bench.renamer.TextOf(path)
+            if (text == undefined) { return undefined }
+            var scratch = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-split"), "menu.fire")
+            return Spark.Services.ClassSplitter.ScanText(serve, text, scratch, 2000)
+        }
+
+        // The namespace the folder stands for: the project's default namespace and the folder below the project folder (`Models` in `App` -> `App.Models`) - when
+        // that is clear: a code file directly in the folder declares exactly that namespace. Else Name is "" and Why says what is missing.
+        public FolderNamespace NamespaceOf(string folder) {
+            var r = new FolderNamespace()
+            var project = this.ProjectHolding(folder)
+            if (project == undefined) {
+                r.Why = I18n.Text("spark", "explorer.ns.noProject")
+                return r
+            }
+            var rel = Spark.Services.FolderEditor.Relative(project.Path, folder)
+            if (rel == "") {
+                r.Why = I18n.Text("spark", "explorer.ns.projectFolder")
+                return r
+            }
+            var ns = Spark.Services.Refactor.NamespaceOf(project.DefaultNamespace, rel)
+            if (ns == undefined || ns == "") {
+                r.Why = I18n.Format("spark", "explorer.ns.badName", "folder", rel)
+                return r
+            }
+            var serve = this.bench.services.serve
+            if (!serve.IsReady) {
+                r.Why = I18n.Text("spark", "split.noServe")
+                return r
+            }
+            var scratch = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-split"), "menu.fire")
+            var names = new List<string>()
+            foreach (f in IO.Directory.GetFiles(folder)) { if (SparkApp.ExplorerMenu.IsCodeFile(f)) { names.Add(f) } }
+            names.Sort((string a, string b) => a.CompareTo(b))
+            defined int looked = 0
+            foreach (f in names) {
+                if (looked >= 20) { break }
+                looked = looked + 1
+                var text = this.bench.renamer.TextOf(f)
+                if (text == undefined) { continue }
+                var scan = Spark.Services.ClassSplitter.ScanText(serve, text, scratch, 2000)
+                if (!scan.Ok) { continue }
+                var at = Spark.Services.Refactor.NamespaceSegmentOffset(Spark.Services.ClassSplitter.Body(text), scan, ns)
+                if (at >= 0) {
+                    r.Name = ns
+                    r.File = f
+                    r.Offset = at
+                    return r
+                }
+            }
+            r.Why = I18n.Format("spark", "explorer.ns.notDeclared", "namespace", ns)
+            return r
         }
 
         // F2 (rename) and Del (delete) in the tree: only while the tree has the focus and the selected node has the entry in its menu, enabled (the same
@@ -131,7 +215,7 @@ namespace SparkApp {
             var id = key == UI.Keys.F2 ? "rename" : key == UI.Keys.Delete ? "delete" : ""
             var v = this.explorer.Selected
             if (id == "" || v == "") { return false }
-            if (!Spark.Services.ExplorerMenus.Allows(this.ContextOf(v), id)) { return false }
+            if (!Spark.Services.ExplorerMenus.Allows(this.ContextOf(v, false), id)) { return false }
             this.Do(id, "", v)
             return true
         }
@@ -152,6 +236,7 @@ namespace SparkApp {
                     continue
                 }
                 var text = e.Text != undefined ? e.Text : I18n.Text("spark", "explorer.menu." + e.Id)
+                if (e.Reason != "") { text = text + " (" + e.Reason + ")" }
                 string id = e.Id
                 string argument = e.Argument == undefined ? "" : e.Argument
                 string at = value
@@ -202,7 +287,10 @@ namespace SparkApp {
             else if (id == "open") { this.explorer.Activated() }
             else if (id == "openWith") { this.bench.AskOpenWith(path) }
             else if (id == "split") { this.bench.splitter.AskSelected() }
-            else if (id == "rename") { this.explorer.Rename() }
+            else if (id == "rename") { this.RenameNode(value, path) }
+            else if (id == "renameClass") { this.bench.renamer.AskForFile(path, "rename") }
+            else if (id == "moveToNamespace") { this.bench.renamer.AskForFile(path, "move") }
+            else if (id == "renameNamespace") { this.bench.renamer.AskNamespace(path, this.NamespaceOf(path)) }
             else if (id == "delete") { this.explorer.Delete() }
             else if (id == "copyPath") { this.CopyPath(path, value) }
             else if (id == "openFolder") { this.OpenFolder(this.FolderFor(value, plan)) }
@@ -210,6 +298,19 @@ namespace SparkApp {
             else if (id == "openProjectFile" && project != undefined) { this.bench.OpenPath(project.Path) }
             else if (id == "openSolutionFile" && plan != undefined && plan.SolutionPath != undefined) { this.bench.OpenPath(plan.SolutionPath) }
             else if (id == "refresh") { this.explorer.Refresh() }
+        }
+
+        // Rename on a node: a code file whose class is named like it renames the class (the dialog of the refactoring offers to rename the file with it),
+        // else the file or folder is renamed as before.
+        undefined RenameNode(string value, string path) {
+            if (SparkApp.ExplorerMenu.KindOf(value) == "file" && SparkApp.ExplorerMenu.IsCodeFile(path)) {
+                var scan = this.ScanOf(path)
+                var item = scan == undefined ? undefined : Spark.Services.Refactor.Primary(scan, path)
+                if (item != undefined && Spark.Services.Refactor.NamedLike(path, item.Name)) {
+                    if (this.bench.renamer.AskForFile(path, "rename") == "") { return }
+                }
+            }
+            this.explorer.Rename()
         }
 
         // The folder that "Open Folder" shows: a folder itself, the folder of a project, of the solution, of a file.
@@ -285,7 +386,7 @@ namespace SparkApp {
             foreach (v in values) {
                 string at = v
                 if (SparkApp.ExplorerMenu.KindOf(at) != "folder") { continue }
-                if (at != value && !Spark.Services.ExplorerMenus.Allows(this.ContextOf(at), what)) { continue }
+                if (at != value && !Spark.Services.ExplorerMenus.Allows(this.ContextOf(at, false), what)) { continue }
                 var folder = SparkApp.Explorer.PathOf(at)
                 if (this.ChangeFolders(what, this.ProjectOfNode(at), folder, false) == "") { applied = applied + 1 }
             }

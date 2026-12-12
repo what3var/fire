@@ -116,15 +116,159 @@ namespace Spark.Services {
             return ""
         }
 
-        /// The path of a file renamed to `name` in its folder.
+        /// The path of a file renamed to `name` in its folder (a name without an extension keeps the extension of the file).
         public static string Sibling(string path, string name) {
-            return IO.Path.Combine(IO.Path.GetDirectoryName(path), name)
+            var file = name
+            if (IO.Path.GetExtension(name) == "") { file = name + IO.Path.GetExtension(path) }
+            return IO.Path.Combine(IO.Path.GetDirectoryName(path), file)
         }
 
-        /// Whether a code file with this name is the home of the class `name`: its name without the extension is the class name.
+        /// Whether a code file with this name is the home of the class `name`: its name without the extension is the class name (.fire or .script).
         public static bool NamedLike(string path, string name) {
             var f = IO.Path.GetFileName(path)
-            return f == name + ".fire"
+            return f == name + ".fire" || f == name + ".script"
+        }
+
+        static bool IsWord(string s) {
+            if (s == "") { return false }
+            for (var i = 0; i < s.Length; i = i + 1) {
+                var c = s[i]
+                var letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+                var digit = c >= '0' && c <= '9'
+                if (!letter && !(digit && i > 0)) { return false }
+            }
+            return true
+        }
+
+        /// The folder below the project folder (with `/`, "" for the project folder itself) that belongs to a namespace, by the rule that the split's
+        /// suggestion has the other way round (`Models/Data` in a project with the default namespace `App` is `App.Models.Data`): the namespace is
+        /// the default namespace or starts with it and a dot, and what follows is the folders. undefined: the namespace is outside of the default namespace.
+        public static string FolderOf(string defaultNamespace, string ns) {
+            var rest = ns
+            if (defaultNamespace != "") {
+                if (ns == defaultNamespace) { return "" }
+                if (!ns.StartsWith(defaultNamespace + ".")) { return undefined }
+                rest = ns.Substring(defaultNamespace.Length + 1)
+            }
+            foreach (part in rest.Split(".")) {
+                if (!Refactor.IsWord(part)) { return undefined }
+            }
+            return rest.Replace(".", "/")
+        }
+
+        /// The namespace that belongs to a folder below the project folder (`Models/Data` -> `App.Models.Data`); the inverse of FolderOf. undefined: a folder
+        /// name is no namespace name.
+        public static string NamespaceOf(string defaultNamespace, string folder) {
+            var f = folder.Replace("\\", "/")
+            while (f.StartsWith("/")) { f = f.Substring(1) }
+            while (f.EndsWith("/")) { f = f.Substring(0, f.Length - 1) }
+            if (f == "") { return defaultNamespace }
+            var names = new List<string>()
+            foreach (part in f.Split("/")) {
+                if (!Refactor.IsWord(part)) { return undefined }
+                names.Add(part)
+            }
+            var joined = ".".Join(names)
+            return defaultNamespace == "" ? joined : defaultNamespace + "." + joined
+        }
+
+        /// The path the file `path` of the project in `projectDir` gets when its class goes into the namespace `ns`: the folder of the namespace below the
+        /// project folder (see FolderOf), the same file name. undefined: the namespace has no folder (it is outside of the default namespace).
+        public static string FileTarget(string projectDir, string defaultNamespace, string ns, string path) {
+            var folder = Refactor.FolderOf(defaultNamespace, ns)
+            if (folder == undefined) { return undefined }
+            var dir = folder == "" ? projectDir : IO.Path.Combine(projectDir, folder)
+            return IO.Path.Combine(dir, IO.Path.GetFileName(path))
+        }
+
+        /// Whether a folder with these relative path (below the project folder, with `/`) lies in or below a folder that the project excludes (the folders
+        /// of the plan: `excluded` paths); a file moved there would leave the project.
+        public static bool InExcluded(List<string> excluded, string relativeFolder) {
+            var f = relativeFolder.Replace("\\", "/")
+            foreach (e in excluded) {
+                var x = e.Replace("\\", "/")
+                if (f == x || f.StartsWith(x + "/")) { return true }
+            }
+            return false
+        }
+
+        /// Whether the text has an `#include` line, or - with a file name - one that names that file: a moved file would break the relative path.
+        public static bool HasInclude(string text, string fileName = "") {
+            foreach (line in text.Split("\n")) {
+                var t = line.Trim()
+                if (!t.StartsWith("#include")) { continue }
+                if (fileName == "" || t.IndexOf(fileName) >= 0) { return true }
+            }
+            return false
+        }
+
+        // ---- the class of a file (the explorer's entries) ----
+
+        /// The type declarations of a scan (class, interface, enum, record, actor).
+        public static List<DeclarationInfo> Types(Declarations scan) {
+            var types = new List<DeclarationInfo>()
+            foreach (d in scan.Items) {
+                if (d.Kind == "class" || d.Kind == "interface" || d.Kind == "enum" || d.Kind == "record" || d.Kind == "actor") { types.Add(d) }
+            }
+            return types
+        }
+
+        /// The declaration the explorer's refactoring entries are for: the only class, interface, enum, record or actor of the scan, or - with several - the one
+        /// named like the file. undefined: none (no type, several and none named like the file, a file with #if lines).
+        public static DeclarationInfo Primary(Declarations scan, string path) {
+            if (!scan.Ok || scan.Conditional) { return undefined }
+            var types = Refactor.Types(scan)
+            if (types.Count == 1) { return types[0] }
+            DeclarationInfo named = undefined
+            foreach (d in types) {
+                if (Refactor.NamedLike(path, d.Name)) {
+                    if (named != undefined) { return undefined }
+                    named = d
+                }
+            }
+            return named
+        }
+
+        static bool IdChar(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+        }
+
+        /// The offset of the name of a declaration in the text it was scanned from (the name after its keyword - class, interface, enum, record, actor -,
+        /// not one in an attribute before it); -1 when it is not found.
+        public static defined int NameOffset(string text, DeclarationInfo d) {
+            var from = d.Start
+            while (from < d.End) {
+                var at = text.IndexOf(d.Name, from)
+                if (at < 0 || at >= d.End) { return -1 }
+                from = at + 1
+                if (at > 0 && Refactor.IdChar(text[at - 1])) { continue }
+                if (at + d.Name.Length < text.Length && Refactor.IdChar(text[at + d.Name.Length])) { continue }
+                var k = at - 1
+                while (k >= 0 && (text[k] == ' ' || text[k] == '\t')) { k = k - 1 }
+                var end = k + 1
+                while (k >= 0 && Refactor.IdChar(text[k])) { k = k - 1 }
+                if (end == at) { continue }
+                var word = text.Substring(k + 1, end - k - 1)
+                if (word == d.Kind) { return at }
+            }
+            return -1
+        }
+
+        /// The offset of the last segment of the namespace `ns` in the head of the block that declares it (`namespace App.Models {` or the inner block of
+        /// `namespace App { namespace Models {`); -1 when no block of the declarations has that full name.
+        public static defined int NamespaceSegmentOffset(string text, Declarations scan, string ns) {
+            foreach (d in scan.Items) {
+                var full = ""
+                foreach (n in d.Namespaces) {
+                    full = full == "" ? n.Name : full + "." + n.Name
+                    if (full != ns) { continue }
+                    var last = ns.Substring(ns.LastIndexOf(".") + 1)
+                    var at = n.Open - last.Length
+                    while (at >= n.Start && text.Substring(at, last.Length) != last) { at = at - 1 }
+                    if (at >= n.Start) { return at }
+                }
+            }
+            return -1
         }
     }
 }

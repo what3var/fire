@@ -284,6 +284,33 @@ class ExplorerTests {
         Testing.Assert.IsTrue(ExplorerTests.Menu(shown).Contains("showExcluded*"))
     }
 
+    [Test "the menus of a class file and of a folder with a clear namespace: Move to Namespace, Rename Class, Rename Namespace and why it is off"]
+    undefined ClassAndNamespaceEntries() {
+        var file = ExplorerTests.Context("file")
+        file.ClassFile = true
+        file.ClassName = "Shape"
+        file.ClassNamed = true
+        Testing.Assert.AreEqual("open openWith - split! moveToNamespace rename delete - copyPath openContaining - refresh", ExplorerTests.Menu(file))
+        // a class not named like its file: Rename renames the file, the class has its own entry
+        file.ClassNamed = false
+        Testing.Assert.AreEqual("open openWith - split! moveToNamespace rename renameClass delete - copyPath openContaining - refresh", ExplorerTests.Menu(file))
+        // several classes and none named like the file: no class, the entry is off
+        file.ClassName = ""
+        Testing.Assert.AreEqual("open openWith - split! moveToNamespace! rename delete - copyPath openContaining - refresh", ExplorerTests.Menu(file))
+        var f = ExplorerTests.Context("folder")
+        f.FolderState = "included"
+        f.NamespaceFolder = true
+        f.NamespaceName = "App.Models"
+        Testing.Assert.IsTrue(ExplorerTests.Menu(f).Contains("rename renameNamespace delete"), ExplorerTests.Menu(f))
+        f.NamespaceName = ""
+        f.NamespaceWhy = "two namespaces"
+        Testing.Assert.IsTrue(ExplorerTests.Menu(f).Contains("rename renameNamespace! delete"), ExplorerTests.Menu(f))
+        Testing.Assert.IsFalse(Spark.Services.ExplorerMenus.Allows(f, "renameNamespace"))
+        foreach (e in Spark.Services.ExplorerMenus.For(f)) {
+            if (e.Id == "renameNamespace") { Testing.Assert.AreEqual("two namespaces", e.Reason) }
+        }
+    }
+
     [Test "the plan tells which entry of the folder lists decides a folder, and syncGitignore of the project"]
     undefined PlanEntries() {
         var dir = ExplorerTests.Make()
