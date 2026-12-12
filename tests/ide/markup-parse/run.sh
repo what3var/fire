@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$1; out=$2; forge=$3
 rm -rf "$out"; mkdir -p "$out/orig" "$out/mut"
 n=0
-find "$root" -name '*.fxml' -not -path '*/.git/*' | sort | while IFS= read -r f; do
+find "$root" -name '*.fxml' -not -path '*/.git/*' -not -path '*/.claude/*' | sort | while IFS= read -r f; do
     n=$((n + 1))
     sed 's/\$namespaceAttr\$//; s/\$class\$/Demo/g; s/\$name\$/Demo/g' "$f" > "$out/orig/$n.fxml"
 done
