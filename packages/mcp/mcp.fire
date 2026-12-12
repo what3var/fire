@@ -169,13 +169,13 @@ namespace Mcp {
         construct(string url) {
             this.url = url
             this.client = new Http.Client()
-            this.client.timeout = 60000
+            this.client.Timeout = 60000
             this.Headers = new Http.Headers()
         }
 
         Http.Headers RequestHeaders() {
             var h = new Http.Headers()
-            for (var i = 0; i < this.Headers.Count; i++) { h.Add(this.Headers.names[i], this.Headers.values[i]) }
+            for (var i = 0; i < this.Headers.Count; i++) { h.Add(this.Headers.Names[i], this.Headers.Values[i]) }
             h.Set("Accept", "application/json, text/event-stream")
             if (this.SessionId != "") { h.Set("Mcp-Session-Id", this.SessionId) }
             if (this.ProtocolVersion != "") { h.Set("MCP-Protocol-Version", this.ProtocolVersion) }
@@ -186,9 +186,9 @@ namespace Mcp {
             var r = this.client.Post(this.url, message, "application/json", this.RequestHeaders())
             var sid = r.Header("Mcp-Session-Id")
             if (sid != undefined && sid != "") { this.SessionId = sid }
-            if (r.status == 202) { return }
-            if (r.status == 404 && this.SessionId != "") { throw new Mcp.McpException("MCP: the server does not know the session any more (404).") }
-            if (!r.Ok) { throw new Mcp.McpException("MCP: the server answered " + r.status + " " + r.reason + ": " + r.Text()) }
+            if (r.Status == 202) { return }
+            if (r.Status == 404 && this.SessionId != "") { throw new Mcp.McpException("MCP: the server does not know the session any more (404).") }
+            if (!r.Ok) { throw new Mcp.McpException("MCP: the server answered " + r.Status + " " + r.Reason + ": " + r.Text()) }
             var type = r.Header("Content-Type")
             string body = r.Text()
             if (type != undefined && type.IndexOf("text/event-stream") >= 0) { Mcp.HttpTransport.Events(body, this.queue) }
@@ -235,12 +235,12 @@ namespace Mcp {
         // Opens the stream of the server's own messages (GET with Accept: text/event-stream). False when the server has none (405).
         public bool Listen() {
             var u = Http.Url.Parse(this.url)
-            if (u.scheme != "http") { return false }
-            this.stream = new Net.TcpClient(u.host, u.port)
-            string req = "GET " + u.path + " HTTP/1.1\r\nHost: " + u.host + ":" + u.port + "\r\nAccept: text/event-stream\r\n"
+            if (u.Scheme != "http") { return false }
+            this.stream = new Net.TcpClient(u.Host, u.Port)
+            string req = "GET " + u.Path + " HTTP/1.1\r\nHost: " + u.Host + ":" + u.Port + "\r\nAccept: text/event-stream\r\n"
             if (this.SessionId != "") { req += "Mcp-Session-Id: " + this.SessionId + "\r\n" }
             if (this.ProtocolVersion != "") { req += "MCP-Protocol-Version: " + this.ProtocolVersion + "\r\n" }
-            for (var i = 0; i < this.Headers.Count; i++) { req += this.Headers.names[i] + ": " + this.Headers.values[i] + "\r\n" }
+            for (var i = 0; i < this.Headers.Count; i++) { req += this.Headers.Names[i] + ": " + this.Headers.Values[i] + "\r\n" }
             this.stream.WriteString(req + "\r\n")
             // the status line and the headers
             var waited = 0
@@ -918,7 +918,7 @@ namespace Mcp {
                     events += "event: message\ndata: " + answer + "\n\n"
                     r = Http.Response.FromText(events, 200, "text/event-stream")
                 }
-                if (this.SessionId != "") { r.headers.Set("Mcp-Session-Id", this.SessionId) }
+                if (this.SessionId != "") { r.Headers.Set("Mcp-Session-Id", this.SessionId) }
                 return r
             })
             server.Route("GET", path, func (Http.Request req) => Http.Response.FromText("This server sends its notifications with the answers.", 405))

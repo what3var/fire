@@ -272,8 +272,8 @@ namespace Http {
 
         public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var request = ctx.Request
-            if (!request.path.StartsWith(this.prefix + "/")) { return next.Invoke(ctx) }
-            string rest = request.path.Substring(this.prefix.Length + 1)
+            if (!request.Path.StartsWith(this.prefix + "/")) { return next.Invoke(ctx) }
+            string rest = request.Path.Substring(this.prefix.Length + 1)
             var slash = rest.LastIndexOf("/")
             if (slash <= 0) { return Http.RpcCall.Answer(Http.RpcCall.Fail(404, "Expected " + this.prefix + "/<Class>/<Member>.", "")) }
             string publicName = rest.Substring(0, slash)
@@ -291,12 +291,12 @@ namespace Http {
             if (lifetime == "request") {
                 any instance = Http.RpcCall.Make(t, this.services, ctx)
                 if (instance == undefined) { return Http.RpcCall.Answer(Http.RpcCall.Fail(500, "No constructor of '" + typeName + "' fits the services.", "")) }
-                return Http.RpcCall.Answer(Http.RpcCall.Run(instance, typeName, memberName, request.method, body))
+                return Http.RpcCall.Answer(Http.RpcCall.Run(instance, typeName, memberName, request.Method, body))
             }
             var key = typeName
             if (lifetime == "session") { key = session.Id + "/" + typeName }
             var h = this.home
-            string out = await h.Call(key, typeName, memberName, request.method, body)
+            string out = await h.Call(key, typeName, memberName, request.Method, body)
             return Http.RpcCall.Answer(out)
         }
 

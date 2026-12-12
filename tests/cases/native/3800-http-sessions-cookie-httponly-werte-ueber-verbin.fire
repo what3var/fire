@@ -4,7 +4,7 @@
 class Counter : Http.IRouter {
     public Http.Response Handle(Http.Context ctx, Http.Next next) {
         Http.Session s = ctx.Item("session")
-        var path = ctx.Request.path
+        var path = ctx.Request.Path
         if (path == "/count") {
             int n = Http.Num.Parse(s.Get("n", "0")) + 1
             s.Set("n", n)

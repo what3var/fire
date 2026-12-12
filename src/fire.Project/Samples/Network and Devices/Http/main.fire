@@ -12,13 +12,13 @@ server.Route("GET", "/data", func (req) => Http.Response.FromJson("{\"answer\": 
 fire {
     var client = new Http.Client()
     var r1 = client.Get(site + "/hello?name=fire")
-    print(r1.status + " " + r1.Text())
+    print(r1.Status + " " + r1.Text())
     var r2 = client.Post(site + "/echo", "ping")
-    print(r2.status + " " + r2.Text())
+    print(r2.Status + " " + r2.Text())
     var r3 = client.Get(site + "/data")
-    print(r3.status + " " + r3.Header("Content-Type") + " " + r3.Text())
+    print(r3.Status + " " + r3.Header("Content-Type") + " " + r3.Text())
     var r4 = client.Get(site + "/missing")
-    print(r4.status + " " + r4.reason)
+    print(r4.Status + " " + r4.Reason)
 }
 
 // four requests, then the server stops

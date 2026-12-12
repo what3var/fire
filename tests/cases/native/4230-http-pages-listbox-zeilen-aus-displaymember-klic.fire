@@ -29,7 +29,7 @@ class ListPage {
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("List"))
 int port = server.Port
 int done = 0
@@ -41,7 +41,7 @@ fire taking port {
     var cookie = r.Header("Set-Cookie").Substring(0, 45)
     var at = html.IndexOf("data-circuit=\"") + 14
     var circuit = html.Substring(at, 32)
-    var out = "page " + r.status + " rows " + (html.IndexOf("<div class=\"f-row\" data-i=\"1\">Ben</div>") > 0) + " image " + (html.IndexOf("class=\"f-image\" style=\"object-fit:contain;width:16px;height:16px;\" alt=\"\" src=\"data:image/png;base64,") > 0) + "\n"
+    var out = "page " + r.Status + " rows " + (html.IndexOf("<div class=\"f-row\" data-i=\"1\">Ben</div>") > 0) + " image " + (html.IndexOf("class=\"f-image\" style=\"object-fit:contain;width:16px;height:16px;\" alt=\"\" src=\"data:image/png;base64,") > 0) + "\n"
     var h = new Http.Headers()
     h.Set("Cookie", cookie)
     var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)

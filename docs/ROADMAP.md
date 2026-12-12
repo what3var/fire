@@ -37,7 +37,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions und `ui.docking` sind umgestellt, der Rest (~1 640 Member) folgt Paket für Paket |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking` und `http` sind umgestellt, der Rest folgt Paket für Paket |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
@@ -1288,10 +1288,18 @@ abgebildet; jetzt sind es einfach die gleichnamigen Felder, die Abbildung entfä
 `"left"` ...) und die i18n-Schlüssel bleiben. `tests/ide/markup-schema-consistency/expected.txt` führt die nun großgeschriebenen Felder ohne
 Markup-Attribut (Laufzeitzustand wie `Manager`, `Hosts`, `DragKind`) als `missing`.
 
-Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026), **paketweise** umbenennen - je Paket ein
+**Erledigt** (12.12.2026): `packages/http` - 44 verschiedene Namen an 52 Deklarationen (die Felder von `Http.Response`, `Request`, `Url`, `Headers`, `Client`,
+`ServerSettings`, `HttpException`, `Reader`, `WebSocketMessage` ...: `Status`, `Reason`, `Headers`, `Body`, `Stream`, `Method`, `Path`, `Scheme`, `Host`, `Port`,
+`Timeout`, `FollowRedirects`, `MaxBodyBytes`, `ShowErrors`, `Code`, `Length` ...), 542 Stellen in 16 Dateien: `http.pages`, `http.rpc`, `mcp`, `tools/ember`
+(`github.fire`, `sources.fire`), das Beispiel `Http`, 15 Fälle von `tests/cases/native`, `docs/networking/http.md`. Zwei Felder wurden nicht umbenannt, sondern
+**privat**, weil die Property in PascalCase schon da ist: `Http.Context.request` (Property `Request`) und `Http.Session.id` (Property `Id`); die Aufrufer
+nehmen die Property. Von außen per Name erreicht wird nichts davon: Header, Routen, Cookies und die JSON-Antworten von rpc/mcp stehen als Text im Code (keine
+Serialisierung von Objekten), also blieb jeder Name eines Formats, wie er war.
+
+Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026, vor `http`, `data`, `circuits`), **paketweise** umbenennen - je Paket ein
 Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
 packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97),
-tools/ember (69), packages/data (65), packages/http (50); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
+tools/ember (69), packages/data (65); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
 nennt die Änderung ausdrücklich. Für `packages/ui` gilt zusätzlich: seine Felder stehen im Markup-Schema auf vielen `FM_PF`-Zeilen (`markupschema.c`,
 `MarkupSchema.cs`) - beim Umbenennen dort die Abbildung streichen, und `tests/ide/markup-schema-consistency/expected.txt` neu schreiben.

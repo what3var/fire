@@ -37,10 +37,10 @@ string log = ""
 fire taking port {
     var c = new Http.Client()
     var r = c.Get("http://127.0.0.1:" + port + "/broken")
-    var out = "broken " + r.status + "\n"
+    var out = "broken " + r.Status + "\n"
     var r2 = c.Get("http://127.0.0.1:" + port + "/fine")
     var html = r2.Text()
-    out = out + "fine " + r2.status + " " + (html.IndexOf("fine") > 0) + "\n"
+    out = out + "fine " + r2.Status + " " + (html.IndexOf("fine") > 0) + "\n"
     var h = new Http.Headers()
     h.Set("Cookie", r2.Header("Set-Cookie").Substring(0, 45))
     var circuit = html.Substring(html.IndexOf("data-circuit=\"") + 14, 32)
@@ -48,7 +48,7 @@ fire taking port {
     ws.Send("{\"e\": 3, \"k\": \"click\"}")
     out = out + "call of undefined " + ws.ReceiveText(5000) + " open " + ws.IsOpen + " code " + ws.CloseCode + "\n"
     var r3 = c.Get("http://127.0.0.1:" + port + "/broken")
-    out = out + "broken again " + r3.status + "\n"
+    out = out + "broken again " + r3.Status + "\n"
     sync global { log = out; done = 1 }
 }
 while (done < 1) { server.AcceptOne(20ms); sync globals }

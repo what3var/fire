@@ -46,7 +46,7 @@ class TreePage {
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Tree"))
 int port = server.Port
 int done = 0
@@ -58,7 +58,7 @@ fire taking port {
     string cookie = r.Header("Set-Cookie").Substring(0, 45)
     int at = html.IndexOf("data-circuit=\"") + 14
     string circuit = html.Substring(at, 32)
-    var out = "page " + r.status + "\n"
+    var out = "page " + r.Status + "\n"
     int m = html.IndexOf("<div data-k=\"menu\"")
     out = out + "menu " + html.Substring(m, html.IndexOf("<div data-k=\"list\"") - m) + "\n"
     int t = html.IndexOf("<div data-k=\"list\"")

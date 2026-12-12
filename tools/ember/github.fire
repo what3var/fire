@@ -133,7 +133,7 @@ class GitHubSource {
         } catch (Http.HttpException e) { throw new PackageException("'" + this.settings.apiBase + "' is not an address.") }
     }
 
-    bool IsApiOrigin(Http.Url u) { return u.scheme == this.api.scheme && Ci.Eq(u.host, this.api.host) && u.port == this.api.port }
+    bool IsApiOrigin(Http.Url u) { return u.Scheme == this.api.Scheme && Ci.Eq(u.Host, this.api.Host) && u.Port == this.api.Port }
 
     /// <summary>One GET, redirects followed by hand (each hop https or this machine; the token only for the API's origin). The body is streamed (response.stream).</summary>
     Http.Response Send(string url, string accept) {
@@ -157,10 +157,10 @@ class GitHubSource {
             try {
                 response = Web.Send(current, headers, false, 120000)
             } catch (Http.HttpException e) {
-                throw new PackageException("GitHub cannot be reached (" + u.host + "): " + e.Message)
+                throw new PackageException("GitHub cannot be reached (" + u.Host + "): " + e.Message)
             } catch (PackageException e) { throw e }
-            catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + u.host + "): " + e.Message) }
-            int status = response.status
+            catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + u.Host + "): " + e.Message) }
+            int status = response.Status
             string location = response.Header("Location")
             if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && location != undefined) {
                 response.Close()
@@ -174,7 +174,7 @@ class GitHubSource {
 
     /// <summary>A failed answer as a message: the rate limit with the time it resets, a token that is not accepted, other errors.</summary>
     PackageException Failure(Http.Response response, string what) {
-        int status = response.status
+        int status = response.Status
         bool exhausted = response.Header("x-ratelimit-remaining") == "0"
         string retryAfter = response.Header("retry-after")
         if ((status == 403 || status == 429) && (exhausted || retryAfter != undefined)) {
@@ -199,13 +199,13 @@ class GitHubSource {
             if (this.settings.token == undefined) { return new PackageException(what + " was not found on GitHub (a private repository needs a token: GITHUB_TOKEN or FIRE_GITHUB_TOKEN).") }
             return new PackageException(what + " was not found on GitHub.")
         }
-        return new PackageException("GitHub answered " + status + " " + response.reason + " for " + what + ".")
+        return new PackageException("GitHub answered " + status + " " + response.Reason + " for " + what + ".")
     }
 
     /// <summary>A JSON answer of the API; undefined for 404.</summary>
     JsonNode GetJson(string path, string what) {
         var response = this.Send(this.apiText + path, "application/vnd.github+json")
-        if (response.status == 404 && response.Header("x-ratelimit-remaining") != "0") {
+        if (response.Status == 404 && response.Header("x-ratelimit-remaining") != "0") {
             response.Close()
             return undefined
         }
@@ -220,7 +220,7 @@ class GitHubSource {
         }
         try {
             response.ReadBody()
-        } catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + this.api.host + "): " + e.Message) }
+        } catch (Exception e) { throw new PackageException("GitHub cannot be reached (" + this.api.Host + "): " + e.Message) }
         try {
             return JsonReader.Parse(response.Text())
         } catch (JsonException e) { throw new PackageException("The answer of GitHub for " + what + " is not valid JSON: " + e.Message) }

@@ -3,7 +3,7 @@
 #import "filesystem"
 class Site : Http.IRouter {
     public Http.Response Handle(Http.Context ctx, Http.Next next) {
-        string p = ctx.Request.path
+        string p = ctx.Request.Path
         if (p == "/big") {
             var data = new byte[300000]
             for (int i = 0; i < data.length; i++) { data[i] = i % 251 }
@@ -36,31 +36,31 @@ fire taking port {
     int sum = 0
     int pieces = 0
     while (true) {
-        int n = r.stream.Read(buffer, 0, buffer.length)
+        int n = r.Stream.Read(buffer, 0, buffer.length)
         if (n <= 0) { break }
         pieces++
         for (int i = 0; i < n; i++) { sum = (sum + buffer[i]) % 1000003 }
         total += n
     }
     r.Close()
-    lines.Add("send " + r.status + " " + total + " " + sum + " " + (pieces > 1) + " " + r.url.EndsWith("/big"))
+    lines.Add("send " + r.Status + " " + total + " " + sum + " " + (pieces > 1) + " " + r.Url.EndsWith("/big"))
     // into a file
     string file = IO.Path.Combine(IO.Path.GetTempPath(), "fire-case-4500.bin")
     var f = client.GetFile(root + "/big", file)
-    lines.Add("file " + f.status + " " + IO.File.Size(file) + " " + f.Length)
+    lines.Add("file " + f.Status + " " + IO.File.Size(file) + " " + f.Length)
     IO.File.Delete(file)
     var m = client.GetFile(root + "/missing", file)
-    lines.Add("missing " + m.status + " " + m.Text() + " " + IO.File.Exists(file))
+    lines.Add("missing " + m.Status + " " + m.Text() + " " + IO.File.Exists(file))
     // a chunked body
     var c = client.Send("GET", root + "/chunked")
     c.ReadBody()
-    lines.Add("chunked " + c.Length + " " + c.trailers.Count)
+    lines.Add("chunked " + c.Length + " " + c.Trailers.Count)
     // too large: the announced length
-    client.maxBodyBytes = 1000
-    try { client.Get(root + "/big") } catch (Http.HttpException e) { lines.Add("get " + e.code + " " + e.length + " " + e.Message) }
-    try { client.Send("GET", root + "/big") } catch (Http.HttpException e) { lines.Add("send " + e.code + " " + e.length) }
+    client.MaxBodyBytes = 1000
+    try { client.Get(root + "/big") } catch (Http.HttpException e) { lines.Add("get " + e.Code + " " + e.Length + " " + e.Message) }
+    try { client.Send("GET", root + "/big") } catch (Http.HttpException e) { lines.Add("send " + e.Code + " " + e.Length) }
     var big = client.Send("GET", root + "/chunked")
-    try { big.SaveTo(file) } catch (Http.HttpException e) { lines.Add("chunked " + e.code + " " + e.length + " " + e.Message + " " + IO.File.Exists(file)) }
+    try { big.SaveTo(file) } catch (Http.HttpException e) { lines.Add("chunked " + e.Code + " " + e.Length + " " + e.Message + " " + IO.File.Exists(file)) }
     sync global {
         log = "|".Join(lines)
         done = true

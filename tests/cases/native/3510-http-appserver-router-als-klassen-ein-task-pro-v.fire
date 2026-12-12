@@ -3,7 +3,7 @@
 class Stamp : Http.IRouter {
     public Http.Response Handle(Http.Context ctx, Http.Next next) {
         Http.Response r = next.Invoke(ctx)
-        r.headers.Set("X-Number", "" + ctx.Number)
+        r.Headers.Set("X-Number", "" + ctx.Number)
         return r
     }
 }
@@ -16,8 +16,8 @@ class Gate {
 class Hello : Http.IRouter {
     string greeting = "hello"
     public Http.Response Handle(Http.Context ctx, Http.Next next) {
-        if (ctx.Request.path == "/hello") { return Http.Response.FromText(this.greeting + " " + ctx.Request.Query("n", "?")) }
-        if (ctx.Request.path == "/slow") {
+        if (ctx.Request.Path == "/hello") { return Http.Response.FromText(this.greeting + " " + ctx.Request.Query("n", "?")) }
+        if (ctx.Request.Path == "/slow") {
             bool first = false
             sync global { Gate.inflight = Gate.inflight + 1; if (Gate.inflight > Gate.peak) { Gate.peak = Gate.inflight }; first = !Gate.waited; Gate.waited = true }
             if (first) {

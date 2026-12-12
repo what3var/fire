@@ -10,7 +10,7 @@ IO.File.WriteAllText(IO.Path.Combine(root, "sub", "big.txt"), "0123456789abcdefg
 IO.File.WriteAllText(IO.Path.Combine(root, "secret.fire"), "print(1)")
 IO.File.WriteAllText(IO.Path.Combine(root, ".env"), "KEY=1")
 class Last : Http.IRouter {
-    public Http.Response Handle(Http.Context ctx, Http.Next next) { return Http.Response.FromText("fallback " + ctx.Request.path, 404) }
+    public Http.Response Handle(Http.Context ctx, Http.Next next) { return Http.Response.FromText("fallback " + ctx.Request.Path, 404) }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
 server.PushTo(new Http.Files(root, "/", true)).PushTo(new Last())
@@ -22,40 +22,40 @@ fire taking port {
     var site = "http://127.0.0.1:" + port
     var out = ""
     var r = c.Get(site + "/")
-    out = out + "root " + r.status + " " + r.Header("Content-Type") + " " + r.Text() + "\n"
+    out = out + "root " + r.Status + " " + r.Header("Content-Type") + " " + r.Text() + "\n"
     r = c.Get(site + "/about")
-    out = out + "omit " + r.status + " " + r.Text() + "\n"
+    out = out + "omit " + r.Status + " " + r.Text() + "\n"
     r = c.Get(site + "/data.json")
-    out = out + "json " + r.status + " " + r.Header("Content-Type") + " " + r.Length + "\n"
+    out = out + "json " + r.Status + " " + r.Header("Content-Type") + " " + r.Length + "\n"
     var tag = r.Header("ETag")
     var h = new Http.Headers()
     h.Set("If-None-Match", tag)
     r = c.Request("GET", site + "/data.json", undefined, h)
-    out = out + "etag " + r.status + " " + r.Length + "\n"
+    out = out + "etag " + r.Status + " " + r.Length + "\n"
     var h2 = new Http.Headers()
     h2.Set("Range", "bytes=5-9")
     r = c.Request("GET", site + "/sub/big.txt", undefined, h2)
-    out = out + "range " + r.status + " " + r.Text() + " " + r.Header("Content-Range") + "\n"
+    out = out + "range " + r.Status + " " + r.Text() + " " + r.Header("Content-Range") + "\n"
     var h3 = new Http.Headers()
     h3.Set("Range", "bytes=-3")
     r = c.Request("GET", site + "/sub/big.txt", undefined, h3)
-    out = out + "suffix " + r.status + " " + r.Text() + "\n"
+    out = out + "suffix " + r.Status + " " + r.Text() + "\n"
     var h4 = new Http.Headers()
     h4.Set("Range", "bytes=50-60")
     r = c.Request("GET", site + "/sub/big.txt", undefined, h4)
-    out = out + "outside " + r.status + " " + r.Header("Content-Range") + "\n"
+    out = out + "outside " + r.Status + " " + r.Header("Content-Range") + "\n"
     r = c.Get(site + "/secret.fire")
-    out = out + "source " + r.status + " " + r.Text() + "\n"
+    out = out + "source " + r.Status + " " + r.Text() + "\n"
     r = c.Get(site + "/.env")
-    out = out + "dot " + r.status + "\n"
+    out = out + "dot " + r.Status + "\n"
     r = c.Get(site + "/../outside.txt")
-    out = out + "up " + r.status + "\n"
+    out = out + "up " + r.Status + "\n"
     r = c.Get(site + "/sub/%2e%2e/%2e%2e/etc/passwd")
-    out = out + "encoded up " + r.status + "\n"
+    out = out + "encoded up " + r.Status + "\n"
     r = c.Head(site + "/sub/big.txt")
-    out = out + "head " + r.status + " " + r.Header("Content-Length") + " " + r.Length + "\n"
+    out = out + "head " + r.Status + " " + r.Header("Content-Length") + " " + r.Length + "\n"
     r = c.Post(site + "/index.html", "x", "text/plain")
-    out = out + "post " + r.status + "\n"
+    out = out + "post " + r.Status + "\n"
     sync global { log = out; done = 1 }
 }
 while (done < 1) { server.AcceptOne(20ms); sync globals }

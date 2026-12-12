@@ -83,7 +83,7 @@ routes.Map("GET", "/boom", func (Http.Context ctx) => {
 })
 routes.Map("GET", "/none", func (Http.Context ctx) => "no database used")
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Database(hpool)).PushTo(new Http.Rpc("/rpc")).PushTo(take routes)
 int port = server.Port
 int hdone = 0
@@ -97,7 +97,7 @@ fire taking port {
     out = out + c.Post(site + "/add", "Grace", "text/plain").Text() + "\n"
     out = out + c.Get(site + "/same").Text() + "\n"
     out = out + "tx " + c.Get(site + "/tx").Text() + " -> " + c.Get(site + "/count").Text() + "\n"
-    out = out + "boom " + c.Get(site + "/boom").status + " -> " + c.Get(site + "/count").Text() + "\n"
+    out = out + "boom " + c.Get(site + "/boom").Status + " -> " + c.Get(site + "/count").Text() + "\n"
     out = out + c.Get(site + "/none").Text() + "\n"
     var r = c.Get(site + "/count")
     var cookie = r.Header("Set-Cookie").Substring(0, 45)
