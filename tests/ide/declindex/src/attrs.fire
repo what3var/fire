@@ -10,7 +10,7 @@ namespace Demo.Sub {
     class Widget : UI.Element, IThing {
         [Markup "Grid.Row"]
         public defined int GridRow
-        [Parameters "url", "index"]
+        [Names "url", "index"]
         [Default true]
         public bool lambda<string, int> OnNavigate
         public lambda OnClick

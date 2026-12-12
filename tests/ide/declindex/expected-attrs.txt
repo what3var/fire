@@ -15,7 +15,7 @@ flag enum Demo.Sub.Flags  [attrs.fire]
 class Demo.Sub.Widget : UI.Element, Demo.Sub.IThing  [attrs.fire]
   @Markup "Grid.Row"
   field public GridRow : defined int
-  @Parameters "url", "index"
+  @Names "url", "index"
   @Default true
   lambda public OnNavigate(string, int) -> bool
   lambda public OnClick() [no <>]
