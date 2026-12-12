@@ -1208,35 +1208,10 @@ Ende-zu-Ende `tests/spark/debugger`):
 
 #### Stand F4: das Markup-Schema und der UI-Code (12.12.2026)
 
-Anlass: `UI.TreeView.SelectionMode` fehlte im FXML, und jede neue UI-Property muss heute an zwei Stellen stehen (Klasse in `packages/ui*` und Tabelle in
-forge-c `markupschema.c`; der C#-Spiegel `src/fire.UI.Markup` ist obsolet). **Untersucht, ob das Schema aus dem Code ableitbar ist - Ergebnis: nicht
-vollständig und nicht ohne neue Sprachmittel, deshalb (noch) keine Generierung, sondern eine Konsistenzprüfung.**
+Cause: `UI.TreeView.SelectionMode` was missing in FXML; every new UI property has to be written in two places (the class in `packages/ui*` and the schema table `markupschema.c` of forge-c; the C# mirror `src/fire.UI.Markup` is obsolete). The first analysis concluded that the schema could not be derived completely and not without new language means, so only a consistency check was added.
 
-*Was das Schema trägt* (`markupschema.c`, gebraucht von `fireuigenerator.c`, `serve_markup.c` = `markupModel`/`markupAttributes`/`markupCompletion`,
-dem Designer von spark und der Doku `docs/ui/markup.md`): je Element Tag, Klasse, `create`-Ausdruck, Kindmodus (`None/Elements/Single/Parts`),
-`addCall`/`addCalls` je Container, Teile (`partOf`/`partTags`), `maxChildren`, Import-Paket (`fmElementImports`), Style-Schlüssel; je Property Name,
-Markup-Typ (`PK_*`), abweichender Feldname (`Orientation` -> `Horizontal`, `LeftSize` -> `leftSize`), Setter-Methode (`SetRows`), Auswahlliste und
-Alias-Tabelle (`fmEnumAliases`); je Event Argumente, Typen, Rückgabe. Dazu die Attached-Properties (`Grid.Row`, `DockPanel.Dock`), `UIRoot.*`,
-Konverter, reservierte Namen.
+**Revised (12.12.2026):** that conclusion no longer holds. Attributes with free names and arguments exist and need no language change (`docs/language/08-classes.md`), `FcAttributeDecl` keeps the argument texts, and the types of the members already give most value kinds (`Brush`, `Pen`, `UI.Thickness`, `UI.Geometry`, `Framebuffer`, enums, lambdas). The full plan - Parse/Bind/Emit, a project-wide declaration index, derivation rules with a minimum of annotations (`[Markup]`, `[NoMarkup]`, `[Content]`, `[MarkupCreate]`), the classification of the 184 ratchet entries (122 vanish without annotation, 15 are language constructs, 47 need an annotation or a small code change), custom elements and arbitrary roots - is in [ROADMAP_FXML.md](ROADMAP_FXML.md). The consistency check below stays as the safety net until its golden-test replacement exists (phase 3 there).
 
-*Was sich ableiten ließe:* Elementklassen (Basis `Element`, Kette), öffentliche Felder/Properties (Name, Typ -> `PK_Int/Bool/Text/Number`,
-Enum-Typ mit Mitgliedern -> `PK_Enum` samt `choices`), `public lambda OnXxx` (Event, Argumente aus `lambda<...>`, Rückgabe aus dem Lambda-Typ).
-*Was nicht:* (1) die Markup-Typen hinter `int`/`string` (`Background` ist eine Farbe, `Pen` ein Strich, `Icon` eine Geometrie, `Margin` eine
-`Thickness`, `Source` ein Bild, `ItemsSource` eine Bindung): `PK_*` ist Absicht, nicht Typ; (2) `create` (die Konstruktorargumente
-`new UI.Label("", 0, 0)`), `addCall`, Teile und Kindmodus - das ist die Form des Baums, nicht ein Feld (Menü, TabItem, DataGridColumn, Docking);
-(3) Umbenennungen und Setter (`Orientation`, `Rows`, `View`); (4) was bewusst *nicht* ins Markup soll (die meisten öffentlichen Felder: `nodes`,
-`selected`, `visibleNodes`, `scroller`; viele öffentliche Felder der UI-Klassen sollen nicht ins Markup); (5) Doku-Reihenfolge und
-Kategorien in der Vervollständigung. Die Sprache hat frei benennbare Attribute mit Argumenten (`docs/language/08-classes.md`, "Attributes"; `forge test` liest `[Test]`, der Editor
-`[Colorize]`), ein `[Markup ...]`/`[NoMarkup]` an Feld oder Klasse ist also ohne Änderung an Sprache und Compiler möglich - es löst (4), nicht (1)-(3).
-
-*Entwurf (nicht umgesetzt):* ein Schritt in `forge` (beim `package-dist`/`install-standard` und beim Laden einer referenzierten Bibliothek, wo der
-Compiler die Klassen ohnehin hat) erzeugt je Paket `markup.schema.json` (Elemente, Felder, Enums, Events, Basis); `markupschema.c` lädt die
-Dateien der referenzierten Pakete und legt die **handgepflegte Überlagerung** darüber, die nur noch enthält, was oben unter 1-3 steht (`create`,
-Teile, `PK_*` für Farbe/Strich/Geometrie/Bild/Binding, Feldumbenennungen, Aliase). Neue Felder des Typs `bool/int/float/string/Enum` wären dann ohne
-Änderung am Schema im FXML; alles andere braucht einen Eintrag in der Überlagerung. Benutzerklassen in Projekten bekämen dieselbe Ableitung (heute
-kennt das Schema nur `ui*`, `markdown` und `ui.host`). Vorbedingung ist ein stabiles Wort für "im Markup erlaubt", sonst steht jedes öffentliche Feld
-im Designer. Aufwand und Risiko (Designer, Vervollständigung, `serve`-Modell, Dist-Reihenfolge, zwei Fassungen von `libforge.c`) sind größer als der
-Nutzen, solange die Konsistenzprüfung die Doppelpflege sichtbar macht.
 
 *Umgesetzt:* `SelectionMode` (`Single`, `Multiple`) und `OnSelectionChanged` am `TreeView` im Schema (`markupschema.c`, `libforge.c` neu erzeugt;
 `TreeMarkupTests` in `packages/ui/testing/tree_tests.fire`, `docs/ui/markup.md`, `docs/ui/lists.md`). Konsistenzprüfung
