@@ -6,7 +6,7 @@ namespace Circuits {
             : base("RingCounter", Circuits.Chip.Layout("RingCounter", bits, Circuits.RingCounter.Flags(clockInhibit, resetActiveHigh, bits)), bits,
                    Circuits.RingCounter.Flags(clockInhibit, resetActiveHigh, bits), supply) {
             if (bits < 2) { throw new ArgumentException("A ring counter needs 2 bits or more.") }
-            this.initialHigh.Add(2)
+            this.InitialHigh.Add(2)
         }
         public static defined int Flags(bool inhibit, bool high, defined int bits) {
             var f = 0

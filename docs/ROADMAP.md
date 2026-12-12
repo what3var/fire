@@ -37,7 +37,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http` und `data` sind umgestellt, der Rest folgt Paket für Paket |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data` und `circuits` sind umgestellt, der Rest folgt Paket für Paket |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
@@ -1304,10 +1304,28 @@ Serialisierung von Objekten), also blieb jeder Name eines Formats, wie er war.
 Felder der Entitäten des Programms sind nicht betroffen: Spalten und Beziehungen werden mit `Reflect.Get/Set` über die Namen der Felder **der Klassen des
 Benutzers** gelesen (`ColumnMap.Field` ist nur der Text), die Tabelle `_fire_migrations`, SQL, `.fdata`-Dateien und die JSON-Schlüssel des Modells bleiben, wie sie sind.
 
-Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026, vor `http`, `data`, `circuits`), **paketweise** umbenennen - je Paket ein
+`packages/circuits` (12.12.2026): 72 verschiedene Namen an 94 Deklarationen (die Felder von `Element`, `Model`, `PortDefinition`, `Port`, `Part`, `Circuit`,
+`Solver`, `Schematic`-Hilfen, der Bauteile und Chips: `Type`, `Name`, `X1`..`Y2`, `Keys`, `Values`, `Pins`, `Part`, `Scope`, `Node`, `V`, `Link`, `Owner`, `Ground`,
+`Dt`, `Solver`, `Dirty`, `Model`, `Kind`, `Index`, `Branch` ...), rund 1 450 Stellen in 62 Dateien des Pakets, dazu `circuits.ui`, `tools/spark/ext/circuit`,
+`tools/spark/app/testing/f4_circuit_tests.fire`, die Fälle 3240-3435 von `tests/cases/native`, `docs/circuits/README.md`, der Generator von `.biscuit`
+(`native/forge/biscuitgenerator.c`, sein C#-Zwilling `src/fire.UI.Markup/BiscuitGenerator.cs`, `packages/forge/native/libforge.c` neu erzeugt) und das
+C#-Skript des Editors (`CircuitEditorControl.cs`, `CircuitEditorTests.cs`). Wo schon eine reine Zugriffs-Property in PascalCase neben dem Feld stand
+(`Element.Type/Name/Part/Error`, `Model.Name/Kind`, `PortDefinition.*`, `Circuit.Ground`, `Part.Name`, `Port.Name`, `Tube.Model`, `Alongside.Circuit`,
+`AudioInput/AudioOutput.Stream/DeviceError`), entfiel die Property: das Feld trägt jetzt den Namen. Abweichende Namen: `Solver.time` heißt `StepTime`
+(`Time()` gibt es schon), `Circuit.speed` heißt `OwnSpeed` (Property `Speed`), `AudioInput.amplitude` `AmplitudeRaw` und `AudioOutput.fullScale`
+`FullScaleRaw` (Properties `Amplitude`/`FullScale` rechnen um). Nicht umbenannt, sondern **privat**: `AudioInput/AudioOutput.device` (Property `Device`),
+`Part.everyStep` (Property `EveryStep`); **protected** statt öffentlich: `Part.ports` (die Aufrufer nehmen `Ports()`; die Bauteile und der erzeugte Code
+der Schaltplan-Klassen lesen es als `this.ports`) und `Chip.bits` (Methode `Bits`). Der Generator von `.biscuit` schreibt jetzt `this.Ports()`, `port.Name`,
+`.Scope`, `.Part`; seine Liste der reservierten Namen kennt zusätzlich die neuen Namen der Member von `Circuit`/`Part` (`Owner`, `Dt`, `Solver` ...).
+Von außen erreicht wird nichts anderes: die Schlüssel der `.biscuit`-Dateien (`type`, `name`, `from`, `to`, `class`, `timeStep`, `speed`, die Eigenschaften der
+Elemente wie `resistance`), der Falstad-Import und die i18n-Schlüssel bleiben; Objekte werden nicht serialisiert (`Element.ToJson` und `Schematic` schreiben
+und lesen die Schlüssel von Hand). `Reflect`/`Member` nehmen die Member der Bauteile nicht. Das Markup-Schema (`markupschema.c`) enthält keine Felder von
+`circuits`, `tests/ide/markup-schema-consistency/expected.txt` bleibt unverändert.
+
+Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026, vor `http`, `data`, `circuits`; ohne die drei jetzt etwa 1 430), **paketweise** umbenennen - je Paket ein
 Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
-packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97),
-tools/ember (69); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
+packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109),
+tools/ember (69); danach die kleinen Pakete (darunter `packages/circuits.ui`). Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
 nennt die Änderung ausdrücklich. Für `packages/ui` gilt zusätzlich: seine Felder stehen im Markup-Schema auf vielen `FM_PF`-Zeilen (`markupschema.c`,
 `MarkupSchema.cs`) - beim Umbenennen dort die Abbildung streichen, und `tests/ide/markup-schema-consistency/expected.txt` neu schreiben.

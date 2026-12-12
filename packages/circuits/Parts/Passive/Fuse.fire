@@ -19,13 +19,13 @@ namespace Circuits {
                 var h = this.StateOf(0)
                 if (h == undefined) { return 0.0 }
                 if (this.Blown) { return 1.0 }
-                return h / this.p1
+                return h / this.P1
             }
         }
 
         /// <summary>A new fuse.</summary>
         public undefined Repair() {
-            this.saved = false
+            this.Saved = false
             this.Invalidate()
         }
     }

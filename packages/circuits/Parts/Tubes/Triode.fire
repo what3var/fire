@@ -9,10 +9,10 @@ namespace Circuits {
         public Port Cathode { get { return this.ports[2] } }
 
         public override bool Compile(Circuits.Solver solver) {
-            if (this.model.name.ToUpper() == "FALSTAD") {
-                this.index = solver.AddFormula(this.Plate, this.Grid, this.Cathode, "if(V2 + V1/mu, pow(max(V2 + V1/mu, 0), 1.5)/kg1, 0.00000001*V1)",
+            if (this.Model.Name.ToUpper() == "FALSTAD") {
+                this.Index = solver.AddFormula(this.Plate, this.Grid, this.Cathode, "if(V2 + V1/mu, pow(max(V2 + V1/mu, 0), 1.5)/kg1, 0.00000001*V1)",
                                                "if(V2 - 0.01, V2/6000, 0.00000001*V2)", this.Parameters)
-            } else { this.index = solver.AddTube(15, this.ports, this.Parameters) }
+            } else { this.Index = solver.AddTube(15, this.ports, this.Parameters) }
             return true
         }
 

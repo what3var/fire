@@ -5,13 +5,13 @@ namespace Circuits {
     /// with the thread of the kernel they run each time the program services the circuit, and what StampStep adds holds until the next service (EveryStep
     /// makes the circuit step in fire instead).</summary>
     class Part {
-        public string name
-        public List<Port> ports
-        public Circuit owner
+        public string Name
+        protected List<Port> ports
+        public Circuit Owner
         // false once the methods of Part ran: the part has nothing to do in a step (the circuit stops calling them)
-        public bool stepsInFire = true
-        public bool commitsInFire = true
-        public bool everyStep = false
+        public bool StepsInFire = true
+        public bool CommitsInFire = true
+        bool everyStep = false
 
         /// <summary>The part must take part in every step (StampStep, Commit), also in real time: the circuit then does not run in the thread of the kernel
         /// but steps in fire - exact, but much slower. False (the default): in real time it is serviced with the program, the thread keeps its last values.</summary>
@@ -19,17 +19,15 @@ namespace Circuits {
             get { return this.everyStep }
             set {
                 this.everyStep = value
-                if (this.owner != undefined) { this.owner.Invalidate() }
+                if (this.Owner != undefined) { this.Owner.Invalidate() }
             }
         }
 
         construct(string name) {
-            this.name = name
+            this.Name = name
             this.ports = new List<Port>()
-            this.owner = undefined
+            this.Owner = undefined
         }
-
-        string Name { get { return this.name } }
 
         public Port AddPort(string name) {
             var p = new Port(name, this)
@@ -42,9 +40,9 @@ namespace Circuits {
         public Port PortAt(any key) {
             if (key is of int) { return this.ports[key] }
             foreach (p in this.ports) {
-                if (p.name == key) { return p }
+                if (p.Name == key) { return p }
             }
-            throw new ArgumentException("The part '" + this.name + "' has no port '" + key + "'.")
+            throw new ArgumentException("The part '" + this.Name + "' has no port '" + key + "'.")
         }
 
         public List<Port> Ports() { return this.ports }
@@ -56,13 +54,13 @@ namespace Circuits {
         /// false: the part steps in fire (StampStep, Commit).</summary>
         public bool Compile(Circuits.Solver solver) {
             this.Stamp(solver)
-            this.stepsInFire = true
-            this.commitsInFire = true
+            this.StepsInFire = true
+            this.CommitsInFire = true
             return false
         }
         public undefined Stamp(Circuits.Solver solver) { }
-        public undefined StampStep(Circuits.Solver solver) { this.stepsInFire = false }
-        public undefined Commit(Circuits.Solver solver) { this.commitsInFire = false }
+        public undefined StampStep(Circuits.Solver solver) { this.StepsInFire = false }
+        public undefined Commit(Circuits.Solver solver) { this.CommitsInFire = false }
         /// <summary>Keeps its state from the plan before the circuit is compiled again (a capacitor its voltage and current).</summary>
         public undefined Save(Circuits.Solver solver) { }
         /// <summary>A probe of a scope for its current in the kernel; false: the scope asks CurrentRaw every step.</summary>
@@ -76,22 +74,22 @@ namespace Circuits {
 
         /// <summary>Something changed that the plan depends on (a switch, a value): the circuit is compiled again before the next step.</summary>
         public undefined Invalidate() {
-            if (this.owner != undefined) { this.owner.Invalidate() }
+            if (this.Owner != undefined) { this.Owner.Invalidate() }
         }
 
         /// <summary>Like Invalidate, but in the middle of a step (in StampStep or Commit) the circuit is compiled again only after the step.</summary>
         public undefined InvalidateSoon() {
-            if (this.owner == undefined) { return }
-            var top = this.owner.Top()
-            if (top.stepping) { top.rebuild = true } else { top.Invalidate() }
+            if (this.Owner == undefined) { return }
+            var top = this.Owner.Top()
+            if (top.Stepping) { top.Rebuild = true } else { top.Invalidate() }
         }
 
         // the plan of the circuit (undefined while it is not compiled)
         public Circuits.Solver Plan() {
-            if (this.owner == undefined) { return undefined }
-            var top = this.owner.Top()
-            if (top.dirty) { return undefined }
-            return top.solver
+            if (this.Owner == undefined) { return undefined }
+            var top = this.Owner.Top()
+            if (top.Dirty) { return undefined }
+            return top.Solver
         }
     }
 }

@@ -4,14 +4,14 @@ namespace Circuits {
     class SweepSource : VoltageSource {
         construct(defined float amplitude : any = 5, defined float minFrequency : any = 20, defined float maxFrequency : any = 4000, defined float sweepTime : any = 0.1,
                   bool logarithmic = false, bool bidirectional = true) : base(0) {
-            this.wave = 6
-            if (logarithmic) { this.wave = this.wave + 1 }
-            if (bidirectional) { this.wave = this.wave + 2 }
-            this.p0 = Circuits.Units.Volts(amplitude)
-            this.p1 = Circuits.Units.Hertz(minFrequency)
-            this.p2 = Circuits.Units.Hertz(maxFrequency)
-            this.p3 = Circuits.Units.Seconds(sweepTime)
-            if (this.p1 <= 0.0 || this.p2 <= this.p1 || this.p3 <= 0.0) { throw new ArgumentException("A sweep needs 0 < min frequency < max frequency and a sweep time.") }
+            this.Wave = 6
+            if (logarithmic) { this.Wave = this.Wave + 1 }
+            if (bidirectional) { this.Wave = this.Wave + 2 }
+            this.P0 = Circuits.Units.Volts(amplitude)
+            this.P1 = Circuits.Units.Hertz(minFrequency)
+            this.P2 = Circuits.Units.Hertz(maxFrequency)
+            this.P3 = Circuits.Units.Seconds(sweepTime)
+            if (this.P1 <= 0.0 || this.P2 <= this.P1 || this.P3 <= 0.0) { throw new ArgumentException("A sweep needs 0 < min frequency < max frequency and a sweep time.") }
         }
     }
 }

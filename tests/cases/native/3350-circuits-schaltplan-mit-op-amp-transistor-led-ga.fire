@@ -21,7 +21,7 @@ t.Add("Led", 16, -10, 16, -2, "", "led")
 t.Add("Resistor", 16, -18, 16, -10, "resistance=330")
 t.Add("Rail", 16, -18, 16, -22, "voltage=5")
 d.Run(1ms)
-Circuits.Led led = t.Find("led").part!Circuits.Led
+Circuits.Led led = t.Find("led").Part!Circuits.Led
 print("transistor pins " + q.PinX(1) + "," + q.PinY(1) + " " + q.PinX(2) + "," + q.PinY(2) + " led " + led.IsOn + " " + Math.Round(led.Current / 1mA))
 var g = new Circuits.Circuit("logic")
 var l = g.Schematic

@@ -16,7 +16,7 @@ namespace Circuits {
         public override defined int Branches() { return 1 }
         public override bool Compile(Circuits.Solver solver) {
             // V(X) - V(Y) = 0 as a branch from X to ground; its current flows out of X into the circuit
-            var k = this.branch
+            var k = this.Branch
             var x = solver.Node(this.X)
             solver.Entry(x, k, 1.0)
             solver.Entry(k, x, 1.0)
@@ -28,7 +28,7 @@ namespace Circuits {
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
-            return plan.BranchCurrent(this.branch)
+            return plan.BranchCurrent(this.Branch)
         }
     }
 }

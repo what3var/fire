@@ -4,7 +4,7 @@ namespace Circuits {
     class TFlipFlop : Chip {
         construct(float supply : any = 5, bool withReset = false, bool withSet = false) : base("TFlipFlop", Circuits.Chip.Layout("TFlipFlop", 0, Circuits.TFlipFlop.Flags(withReset, withSet)), 0,
                                                                                          Circuits.TFlipFlop.Flags(withReset, withSet), supply) {
-            this.initialHigh.Add(2)
+            this.InitialHigh.Add(2)
         }
         public static defined int Flags(bool reset, bool set) {
             var f = 0

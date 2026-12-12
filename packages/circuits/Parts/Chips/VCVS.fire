@@ -13,15 +13,15 @@ namespace Circuits {
         public Port InMinus { get { return this.ports[3] } }
         public override defined int Branches() { return 1 }
         public override bool Compile(Circuits.Solver solver) {
-            solver.VoltageBranch(this.branch, this.A, this.B)
-            solver.Entry(this.branch, solver.Node(this.InPlus), -this.gain)
-            solver.Entry(this.branch, solver.Node(this.InMinus), this.gain)
+            solver.VoltageBranch(this.Branch, this.A, this.B)
+            solver.Entry(this.Branch, solver.Node(this.InPlus), -this.gain)
+            solver.Entry(this.Branch, solver.Node(this.InMinus), this.gain)
             return true
         }
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
-            return -plan.BranchCurrent(this.branch)
+            return -plan.BranchCurrent(this.Branch)
         }
     }
 }

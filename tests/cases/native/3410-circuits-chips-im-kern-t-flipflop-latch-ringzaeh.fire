@@ -48,7 +48,7 @@ var c3 = new Circuits.Circuit()
 var rc = c3.Add(new Circuits.RingCounter(5))
 var rclk = H.In(c3, rc.Clock, false)
 var rr = H.In(c3, rc.Reset, true)
-var ce = H.In(c3, rc.ports[7], false)
+var ce = H.In(c3, rc.Ports()[7], false)
 c3.Run(0.1ms)
 for (int k = 0; k < 7; k++) {
     rclk.High = true
@@ -107,7 +107,7 @@ print("sipo value " + sr.Value)
 var ps = c6.Add(new Circuits.PisoShift(8))
 var pl = H.In(c6, ps.Load, false)
 var pc = H.In(c6, ps.Clock, false)
-for (int i = 0; i < 8; i++) { H.In(c6, ps.ports[3 + i], ((0xA5 >> (7 - i)) & 1) == 1) }
+for (int i = 0; i < 8; i++) { H.In(c6, ps.Ports()[3 + i], ((0xA5 >> (7 - i)) & 1) == 1) }
 c6.Run(0.1ms)
 pl.High = true
 c6.Run(0.1ms)
@@ -145,7 +145,7 @@ var dec = c8.Add(new Circuits.SevenSegmentDecoder())
 var disp = c8.Add(new Circuits.SevenSegment())
 var bitIn = new List()
 for (int i = 0; i < 4; i++) { bitIn.Add(H.In(c8, dec.In(i), false)) }
-for (int i = 0; i < 7; i++) { dec.Segment(i).Connect(disp.ports[i]) }
+for (int i = 0; i < 7; i++) { dec.Segment(i).Connect(disp.Ports()[i]) }
 var shown = ""
 for (int d = 0; d < 16; d++) {
     for (int i = 0; i < 4; i++) { bitIn[i].High = ((d >> i) & 1) == 1 }

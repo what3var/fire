@@ -90,14 +90,14 @@ namespace Circuits {
         public undefined Update(float time) { }
 
         public override undefined Stamp(Circuits.Solver solver) {
-            var ground = this.owner.Top().Ground
+            var ground = this.Owner.Top().Ground
             for (int i = 0; i < this.ports.Count; i++) {
                 if (this.driven[i]) { solver.Conductance(this.ports[i], ground, 1.0 / this.rout) }
             }
         }
 
         public override undefined StampStep(Circuits.Solver solver) {
-            this.Update(solver.time + solver.dt)
+            this.Update(solver.StepTime + solver.Dt)
             for (int i = 0; i < this.ports.Count; i++) {
                 if (this.driven[i]) {
                     float level = this.levels[i]

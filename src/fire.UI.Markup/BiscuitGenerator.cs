@@ -72,6 +72,7 @@ namespace fire.UI.Markup
         {
             "name", "ports", "owner", "stepsInFire", "commitsInFire", "parts", "instruments", "ground", "dt", "time", "solver", "dirty", "external", "fireSteps", "clipped",
             "paramNames", "paramValues", "bindings", "schematic", "branch", "index",
+            "Owner", "StepsInFire", "CommitsInFire", "Dt", "Solver", "Dirty", "Stepping", "Rebuild", "OwnSpeed", "ParamNames", "ParamValues", "Branch", "Index",
             "Name", "AddPort", "PortAt", "Ports", "Branches", "Compile", "Stamp", "StampStep", "Commit", "Save", "Probe", "Reset", "CurrentRaw", "Current", "Invalidate", "Plan",
             "Ground", "Schematic", "HasSchematic", "LoadSchematic", "OnBuilt", "RemovePart", "Detach", "Add", "Parts", "Parameter", "Get", "HasParameter", "Value", "Bind",
             "ApplyBindings", "TimeStep", "Time", "TimeRaw", "IsCompiled", "Release", "Attach", "Top", "Collect", "AllPorts", "CircuitPorts", "GroundAll", "Build", "Step",
@@ -201,17 +202,17 @@ namespace fire.UI.Markup
             {
                 // the port of the circuit is there once the schematic bound it to its pin
                 sb.Append(indent).Append("        this.").Append(p.Name).Append(" = undefined\n");
-                sb.Append(indent).Append("        foreach (port in this.ports) { if (port.name == ").Append(Quote(p.Name)).Append(") { this.").Append(p.Name).Append(" = port } }\n");
+                sb.Append(indent).Append("        foreach (port in this.Ports()) { if (port.Name == ").Append(Quote(p.Name)).Append(") { this.").Append(p.Name).Append(" = port } }\n");
             }
             foreach (var e in named)
             {
                 string type = FieldTypes[e.Type];
                 string q = Quote(e.Name);
                 if (type == "Circuits.Element") sb.Append(indent).Append("        this.").Append(e.Name).Append(" = s.Find(").Append(q).Append(")\n");
-                else if (type == "Circuits.Scope") sb.Append(indent).Append("        this.").Append(e.Name).Append(" = s.Find(").Append(q).Append(").scope\n");
+                else if (type == "Circuits.Scope") sb.Append(indent).Append("        this.").Append(e.Name).Append(" = s.Find(").Append(q).Append(").Scope\n");
                 else
                 {
-                    sb.Append(indent).Append("        var p_").Append(e.Name).Append(" = s.Find(").Append(q).Append(").part\n");
+                    sb.Append(indent).Append("        var p_").Append(e.Name).Append(" = s.Find(").Append(q).Append(").Part\n");
                     sb.Append(indent).Append("        if (p_").Append(e.Name).Append(" != undefined) { this.").Append(e.Name).Append(" = p_").Append(e.Name).Append('!').Append(type)
                       .Append(" } else { this.").Append(e.Name).Append(" = undefined }\n");
                 }

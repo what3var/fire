@@ -13,14 +13,14 @@ namespace Circuits {
             var d2 = this.Add(new Circuits.Diode())!Circuits.Diode
             var rg = this.Add(new Circuits.Resistor(gateResistance))!Circuits.Resistor
             mt2.Connect(d1.A)
-            d1.B.Connect(s.ports[0])
-            s.ports[0].Connect(d2.A)
+            d1.B.Connect(s.Ports()[0])
+            s.Ports()[0].Connect(d2.A)
             d2.B.Connect(mt2)
-            s.ports[1].Connect(mt1)
-            gate.Connect(s.ports[2])
+            s.Ports()[1].Connect(mt1)
+            gate.Connect(s.Ports()[2])
             gate.Connect(rg.A)
             rg.B.Connect(mt1)
-            mt1.Connect(s.ports[3])
+            mt1.Connect(s.Ports()[3])
             this.sw = s
         }
 

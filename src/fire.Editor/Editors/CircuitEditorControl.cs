@@ -348,8 +348,8 @@ namespace fire.Editor
                 static string Selected(UI.CircuitView view) {
                     var e = view.SelectedElement
                     if (e == undefined) { return "@select" }
-                    var text = "@select\t" + view.Schematic.Elements().IndexOf(e) + "\t" + e.type + "\t" + e.name + "\t" + view.Selection().Count + "\t" + e.Error
-                    for (int k = 0; k < e.keys.Count; k++) { text = text + "\t" + e.keys[k] + "=" + e.values[k] }
+                    var text = "@select\t" + view.Schematic.Elements().IndexOf(e) + "\t" + e.Type + "\t" + e.Name + "\t" + view.Selection().Count + "\t" + e.Error
+                    for (int k = 0; k < e.Keys.Count; k++) { text = text + "\t" + e.Keys[k] + "=" + e.Values[k] }
                     return text
                 }
 

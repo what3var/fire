@@ -2,7 +2,7 @@ namespace Circuits {
     /// <summary>A contact of a RelayCoil: closed (`onResistance`) while the coil is pulled in, else open (`offResistance`) - the other way round when
     /// `normallyClosed`. Attach it to the coil with Attach (a schematic does it by the label).</summary>
     class CoilContact : TwoTerminal {
-        public Circuits.RelayCoil coil
+        public Circuits.RelayCoil Coil
         bool normallyClosed
         defined float ron
         defined float roff
@@ -11,17 +11,17 @@ namespace Circuits {
             this.normallyClosed = normallyClosed
             this.ron = Circuits.Units.Ohms(onResistance)
             this.roff = Circuits.Units.Ohms(offResistance)
-            this.coil = undefined
+            this.Coil = undefined
         }
 
         public undefined Attach(Circuits.RelayCoil coil) {
-            this.coil = coil
+            this.Coil = coil
             this.Invalidate()
         }
 
         public bool Closed {
             get {
-                var pulled = this.coil != undefined && this.coil.Energized
+                var pulled = this.Coil != undefined && this.Coil.Energized
                 return pulled != this.normallyClosed
             }
         }

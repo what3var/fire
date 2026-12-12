@@ -434,8 +434,8 @@ Derive from `Circuits.TwoTerminal` (or `Circuits.Part` with `AddPort`) and put t
 |---|---|---|
 | `Stamp(solver)` | when the circuit is compiled | `Conductance(p, q, g)`, `VoltageBranch(k, plus, minus)` |
 | `StampStep(solver)` | every step | `CurrentInto(port, amps)`, `BranchValue(k, volts)` |
-| `Commit(solver)` | after every step | `BranchCurrent(k)`, `NodeVoltage(node)`; `solver.time`, `solver.dt` |
-| `Branches()` | | the number of extra unknowns (1 for a voltage source; its index is `branch`) |
+| `Commit(solver)` | after every step | `BranchCurrent(k)`, `NodeVoltage(node)`; `solver.StepTime`, `solver.Dt` |
+| `Branches()` | | the number of extra unknowns (1 for a voltage source; its index is `Branch`) |
 | `Reset()`, `CurrentRaw()` | | back to time 0; the current of the part |
 
 A part of your own steps in fire: while a circuit has one with `StampStep` or `Commit`, every step goes through fire (still with the solving in the kernel). A part

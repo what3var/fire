@@ -2,26 +2,26 @@ namespace Circuits {
     /// <summary>A voltage source: A is the positive pole; its current is the current it drives out of A. VoltageSource is DC; SineSource and SquareSource
     /// change with time; FunctionSource takes any function of the time.</summary>
     class VoltageSource : TwoTerminal {
-        public defined float volts
+        public defined float Volts
         defined float current = 0.0
         // the curve for the kernel: 0 DC, 1 sine, 2 square, and its numbers
-        public defined int wave = 0
-        public defined float p0 = 0.0
-        public defined float p1 = 0.0
-        public defined float p2 = 0.0
-        public defined float p3 = 0.0
+        public defined int Wave = 0
+        public defined float P0 = 0.0
+        public defined float P1 = 0.0
+        public defined float P2 = 0.0
+        public defined float P3 = 0.0
 
         construct(defined float voltage : any = 0) : base("V") {
-            this.volts = Circuits.Units.Volts(voltage)
-            this.p0 = this.volts
+            this.Volts = Circuits.Units.Volts(voltage)
+            this.P0 = this.Volts
         }
 
         /// <summary>The (DC) voltage.</summary>
         public defined float:any Level {
-            get { return this.volts * 1V }
+            get { return this.Volts * 1V }
             set {
-                this.volts = Circuits.Units.Volts(value)
-                if (this.wave == 0) { this.p0 = this.volts }
+                this.Volts = Circuits.Units.Volts(value)
+                if (this.Wave == 0) { this.P0 = this.Volts }
                 this.Update()
             }
         }
@@ -29,24 +29,24 @@ namespace Circuits {
         // new numbers for the curve: the plan takes them without being compiled again
         public undefined Update() {
             var plan = this.Plan()
-            if (plan != undefined && this.index >= 0) { plan.SetSource(this.index, this.p0, this.p1, this.p2, this.p3) }
+            if (plan != undefined && this.Index >= 0) { plan.SetSource(this.Index, this.P0, this.P1, this.P2, this.P3) }
         }
 
         /// <summary>The voltage at time t (seconds).</summary>
-        public defined float Value(float t) { return this.volts }
+        public defined float Value(float t) { return this.Volts }
 
         public override defined int Branches() { return 1 }
         public override bool Compile(Circuits.Solver solver) {
-            solver.VoltageBranch(this.branch, this.A, this.B)
-            this.index = solver.AddSource(this.A, this.B, this.branch, this.wave, this.p0, this.p1, this.p2, this.p3)
+            solver.VoltageBranch(this.Branch, this.A, this.B)
+            this.Index = solver.AddSource(this.A, this.B, this.Branch, this.Wave, this.P0, this.P1, this.P2, this.P3)
             return true
         }
-        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 3, this.branch, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 3, this.Branch, 0, 0.0) }
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return this.current }
-            return -plan.BranchCurrent(this.branch)
+            return -plan.BranchCurrent(this.Branch)
         }
-        public override undefined Save(Circuits.Solver solver) { this.current = -solver.BranchCurrent(this.branch) }
+        public override undefined Save(Circuits.Solver solver) { this.current = -solver.BranchCurrent(this.Branch) }
     }
 }

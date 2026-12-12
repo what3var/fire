@@ -392,7 +392,7 @@ class F4CircuitTests {
             Testing.Assert.IsTrue(els.Count > 3, SparkCircuit.Samples.Ids()[n])
             foreach (e in els) {
                 Circuits.Element el = e
-                Testing.Assert.AreEqual("", el.error, SparkCircuit.Samples.Ids()[n] + ": " + el.type)
+                Testing.Assert.AreEqual("", el.Error, SparkCircuit.Samples.Ids()[n] + ": " + el.Type)
             }
         }
         Testing.Assert.IsTrue(F4Circuit.Answered(w))

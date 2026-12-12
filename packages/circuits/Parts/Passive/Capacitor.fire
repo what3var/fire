@@ -26,18 +26,18 @@ namespace Circuits {
         }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.index = solver.AddReactive(0, this.A, this.B, this.c, this.vPrev, this.iPrev)
+            this.Index = solver.AddReactive(0, this.A, this.B, this.c, this.vPrev, this.iPrev)
             return true
         }
         public override undefined Save(Circuits.Solver solver) {
-            this.vPrev = solver.State(0, this.index, 0)
-            this.iPrev = solver.State(0, this.index, 1)
+            this.vPrev = solver.State(0, this.Index, 0)
+            this.iPrev = solver.State(0, this.Index, 1)
         }
-        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 1, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 1, this.Index, 0, 0.0) }
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return this.iPrev }
-            return plan.State(0, this.index, 1)
+            return plan.State(0, this.Index, 1)
         }
     }
 }

@@ -4,15 +4,15 @@ namespace Circuits {
     /// half the supply; the chip reads them after a step and drives the next one. The state goes on when the circuit is compiled again.</summary>
     class Chip : Part {
         defined int kind
-        public defined int bits
+        protected defined int bits
         defined int flags
         defined float supply
         defined float rout
-        public defined float p0 = 0.0
+        public defined float P0 = 0.0
         defined float p1 = 0.0
         string layout
         List<int> modes
-        public List<int> initialHigh
+        public List<int> InitialHigh
         defined int index = -1
         // the state before the circuit was compiled again
         List<float> savedVal
@@ -30,7 +30,7 @@ namespace Circuits {
             this.supply = Circuits.Units.Volts(supply)
             this.rout = Circuits.Units.Ohms(outputResistance)
             this.modes = new List<int>()
-            this.initialHigh = new List<int>()
+            this.InitialHigh = new List<int>()
             this.savedVal = new List<float>()
             this.savedSt = new List<float>()
             foreach (p in layout.Split("|")[1].Split(";")) {
@@ -62,7 +62,7 @@ namespace Circuits {
         /// <summary>The port of the pin of this name ("Q", "/Q", "D0", ">" for the clock).</summary>
         public Port Pin(string name) {
             foreach (p in this.ports) {
-                if (p.name == name) { return p }
+                if (p.Name == name) { return p }
             }
             throw new ArgumentException("The chip has no pin '" + name + "'.")
         }
@@ -78,14 +78,14 @@ namespace Circuits {
                 nodes[i] = solver.Node(this.ports[i])
                 modes[i] = this.modes[i]
             }
-            this.index = solver.AddChip(this.kind, nodes, modes, this.supply, this.supply / 2, this.rout, this.bits, this.flags, this.p0, this.p1)
+            this.index = solver.AddChip(this.kind, nodes, modes, this.supply, this.supply / 2, this.rout, this.bits, this.flags, this.P0, this.p1)
             if (this.hasSaved) {
                 for (int i = 0; i < this.savedVal.Count && i < n; i++) { solver.ChipSet(this.index, 0, i, this.savedVal[i]) }
                 for (int i = 0; i < this.savedSt.Count; i++) { solver.ChipSet(this.index, 1, i, this.savedSt[i]) }
                 if (this.savedClock) { solver.ChipSet(this.index, 4, 0, 1.0) }
                 if (this.savedLoad) { solver.ChipSet(this.index, 5, 0, 1.0) }
             } else {
-                foreach (i in this.initialHigh) { solver.ChipSet(this.index, 0, i, 1.0) }
+                foreach (i in this.InitialHigh) { solver.ChipSet(this.index, 0, i, 1.0) }
             }
             return true
         }
@@ -112,7 +112,7 @@ namespace Circuits {
             var plan = this.Plan()
             if (plan == undefined || this.index < 0) {
                 if (this.hasSaved && i < this.savedVal.Count) { return this.savedVal[i] != 0.0 }
-                return this.initialHigh.IndexOf(i) >= 0
+                return this.InitialHigh.IndexOf(i) >= 0
             }
             return plan.ChipGet(this.index, 0, i) != 0.0
         }

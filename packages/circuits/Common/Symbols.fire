@@ -130,8 +130,8 @@ namespace Circuits {
                     string prop = p
                     var eq = prop.IndexOf("=")
                     var colon = prop.IndexOf(":")
-                    e.keys.Add(prop.Substring(0, colon))
-                    e.values.Add(prop.Substring(eq + 1))
+                    e.Keys.Add(prop.Substring(0, colon))
+                    e.Values.Add(prop.Substring(eq + 1))
                 }
             }
             return e
@@ -157,27 +157,27 @@ namespace Circuits {
 
         /// <summary>The names of the pins of a chip: left side, then right side ("D,CLK|Q,/Q").</summary>
         public static string ChipPins(Circuits.Element e) {
-            if (e.type == "DFlipFlop") { return "D,CLK|Q,/Q" }
-            if (e.type == "SRLatch") {
+            if (e.Type == "DFlipFlop") { return "D,CLK|Q,/Q" }
+            if (e.Type == "SRLatch") {
                 if (e.Flag("reset")) { return "S,R,RST|Q,/Q" }
                 return "S,R|Q,/Q"
             }
-            if (e.type == "JKFlipFlop") {
+            if (e.Type == "JKFlipFlop") {
                 // as in Falstad's simulator: Q at the top, /Q at the bottom, the reset between them
                 if (e.Flag("reset")) { return "J,CLK,K|Q,R,/Q" }
                 return "J,CLK,K|Q,,/Q"
             }
-            if (e.type == "Timer555") { return "TRG,THR,RST,CTL|OUT,DIS" }
+            if (e.Type == "Timer555") { return "TRG,THR,RST,CTL|OUT,DIS" }
             // the controlled sources and the current conveyor as Falstad draws them
-            if (e.type == "VCVS" || e.type == "VCCS") { return "A,B|C+,C-" }
-            if (e.type == "CCCS" || e.type == "CCVS") { return "A+,A-|O+,O-" }
-            if (e.type == "CurrentConveyor") { return "X,,Y|,Z" }
-            if (e.type == "Optocoupler") { return "A,K|C,E" }
-            if (e.type == "I2cAdc") { return Circuits.Symbols.Row("IN", Circuits.Symbols.Channels(e, 4)) + "|" }
-            if (e.type == "I2cDac") { return "|" + Circuits.Symbols.Row("OUT", Circuits.Symbols.Channels(e, 1)) }
-            if (e.type == "SpiShiftOut") { return "|" + Circuits.Symbols.Row("Q", 8) }
-            if (e.type == "SpiShiftIn") { return Circuits.Symbols.Row("D", 8) + "|" }
-            if (e.type == "Counter") {
+            if (e.Type == "VCVS" || e.Type == "VCCS") { return "A,B|C+,C-" }
+            if (e.Type == "CCCS" || e.Type == "CCVS") { return "A+,A-|O+,O-" }
+            if (e.Type == "CurrentConveyor") { return "X,,Y|,Z" }
+            if (e.Type == "Optocoupler") { return "A,K|C,E" }
+            if (e.Type == "I2cAdc") { return Circuits.Symbols.Row("IN", Circuits.Symbols.Channels(e, 4)) + "|" }
+            if (e.Type == "I2cDac") { return "|" + Circuits.Symbols.Row("OUT", Circuits.Symbols.Channels(e, 1)) }
+            if (e.Type == "SpiShiftOut") { return "|" + Circuits.Symbols.Row("Q", 8) }
+            if (e.Type == "SpiShiftIn") { return Circuits.Symbols.Row("D", 8) + "|" }
+            if (e.Type == "Counter") {
                 var n = Circuits.Symbols.Bits(e)
                 var right = ""
                 for (int i = 0; i < n; i++) {
@@ -272,8 +272,8 @@ namespace Circuits {
 
         // sign as in Falstad's simulator: of dy, or of dx for a horizontal element
         public static defined int Dsign(Circuits.Element e) {
-            var dx = e.x2 - e.x1
-            var dy = e.y2 - e.y1
+            var dx = e.X2 - e.X1
+            var dy = e.Y2 - e.Y1
             if (dy == 0) {
                 if (dx < 0) { return -1 }
                 return 1
@@ -293,8 +293,8 @@ namespace Circuits {
         }
 
         static undefined Interp(Circuits.Element e, defined float f, defined float g, List into) {
-            float dx = e.x2 - e.x1
-            float dy = e.y2 - e.y1
+            float dx = e.X2 - e.X1
+            float dy = e.Y2 - e.Y1
             float len = Math.Sqrt(dx * dx + dy * dy)!float
             var px = 0.0
             var py = 0.0
@@ -302,29 +302,29 @@ namespace Circuits {
                 px = dy / len
                 py = -dx / len
             }
-            into.Add(Math.Floor(e.x1 + dx * f + g * px + 0.48)!int)
-            into.Add(Math.Floor(e.y1 + dy * f + g * py + 0.48)!int)
+            into.Add(Math.Floor(e.X1 + dx * f + g * px + 0.48)!int)
+            into.Add(Math.Floor(e.Y1 + dy * f + g * py + 0.48)!int)
         }
 
         /// <summary>Works out where the pins of an element are (into e.pins).</summary>
         public static undefined Pins(Circuits.Element e) {
-            e.pins.Clear()
-            var t = e.type
+            e.Pins.Clear()
+            var t = e.Type
             if (t == "Text" || t == "Scope") { return }
             if (t == "Ground" || t == "Rail" || t == "LogicInput" || t == "LogicOutput" || t == "Label" || t == "Pin" || t == "GpioLine" || t == "Sweep") {
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
                 return
             }
             if (t == "TriState") {
                 // in at the first point, out at the second, the control 2 units beside the middle (Falstad: 16 of its pixels, the other side with flip)
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                e.pins.Add(e.x2)
-                e.pins.Add(e.y2)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                e.Pins.Add(e.X2)
+                e.Pins.Add(e.Y2)
                 var side = -2.0
                 if (e.Flag("flip")) { side = 2.0 }
-                Circuits.Symbols.Interp(e, 0.5, side, e.pins)
+                Circuits.Symbols.Interp(e, 0.5, side, e.Pins)
                 return
             }
             if (t == "Transistor" || t == "Darlington") {
@@ -332,20 +332,20 @@ namespace Circuits {
                 var hs = 2 * Circuits.Symbols.Dsign(e)
                 if (e.Flag("flip")) { hs = -hs }
                 if (Circuits.Symbols.IsPnp(e)) { hs = -hs }
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                Circuits.Symbols.Interp(e, 1.0, hs, e.pins)
-                Circuits.Symbols.Interp(e, 1.0, -hs, e.pins)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                Circuits.Symbols.Interp(e, 1.0, hs, e.Pins)
+                Circuits.Symbols.Interp(e, 1.0, -hs, e.Pins)
                 return
             }
             if (t == "Mosfet" || t == "Jfet") {
                 // the gate at the first point; source and drain to the sides of the second
                 var hs = 2 * Circuits.Symbols.Dsign(e)
                 if (e.Flag("flip")) { hs = -hs }
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                Circuits.Symbols.Interp(e, 1.0, -hs, e.pins)
-                Circuits.Symbols.Interp(e, 1.0, hs, e.pins)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                Circuits.Symbols.Interp(e, 1.0, -hs, e.Pins)
+                Circuits.Symbols.Interp(e, 1.0, hs, e.Pins)
                 return
             }
             if (t == "Thyristor" || t == "Triac") {
@@ -356,11 +356,11 @@ namespace Circuits {
                 // the emitter at the first point, B2 at the second, B1 4 units beside it (Falstad's)
                 var hu = Circuits.Symbols.Dsign(e)
                 if (e.Flag("flip")) { hu = -hu }
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                Circuits.Symbols.Interp(e, 1.0, -4.0 * hu, e.pins)
-                e.pins.Add(e.x2)
-                e.pins.Add(e.y2)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                Circuits.Symbols.Interp(e, 1.0, -4.0 * hu, e.Pins)
+                e.Pins.Add(e.X2)
+                e.Pins.Add(e.Y2)
                 return
             }
             if (t == "Ota") {
@@ -371,39 +371,39 @@ namespace Circuits {
                 // as a triode, and the screen grid 4 units beyond the second point, 1 unit to the side of the plate
                 var fl = Circuits.Symbols.Dsign(e)
                 if (e.Flag("flip")) { fl = -fl }
-                float dx = e.x2 - e.x1
-                float dy = e.y2 - e.y1
+                float dx = e.X2 - e.X1
+                float dy = e.Y2 - e.Y1
                 float len = Math.Sqrt(dx * dx + dy * dy)!float
                 if (len < 4.0) { len = 4.0 }
-                Circuits.Symbols.Interp(e, 1.0, 4.0 * fl, e.pins)
-                Circuits.Symbols.Interp(e, 1.0 + 4.0 / len, 1.0 * fl, e.pins)
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                Circuits.Symbols.Interp(e, 1.0 - 2.0 / len, -4.0 * fl, e.pins)
+                Circuits.Symbols.Interp(e, 1.0, 4.0 * fl, e.Pins)
+                Circuits.Symbols.Interp(e, 1.0 + 4.0 / len, 1.0 * fl, e.Pins)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                Circuits.Symbols.Interp(e, 1.0 - 2.0 / len, -4.0 * fl, e.Pins)
                 return
             }
             if (t == "Triode") {
                 // the grid at the first point, the plate 4 units to the side of the second, the cathode 4 units to the other side and 2 back (Falstad's)
                 var fl = Circuits.Symbols.Dsign(e)
                 if (e.Flag("flip")) { fl = -fl }
-                float dx = e.x2 - e.x1
-                float dy = e.y2 - e.y1
+                float dx = e.X2 - e.X1
+                float dy = e.Y2 - e.Y1
                 float len = Math.Sqrt(dx * dx + dy * dy)!float
                 if (len < 4.0) { len = 4.0 }
-                Circuits.Symbols.Interp(e, 1.0, 4.0 * fl, e.pins)
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                Circuits.Symbols.Interp(e, 1.0 - 2.0 / len, -4.0 * fl, e.pins)
+                Circuits.Symbols.Interp(e, 1.0, 4.0 * fl, e.Pins)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                Circuits.Symbols.Interp(e, 1.0 - 2.0 / len, -4.0 * fl, e.Pins)
                 return
             }
             if (t == "OpAmp" || t == "Comparator") {
                 // inverting and non-inverting input to the sides of the first point, the output at the second
                 var hs = 2 * Circuits.Symbols.Dsign(e)
                 if (e.Flag("flip")) { hs = -hs }
-                Circuits.Symbols.Interp(e, 0.0, hs, e.pins)
-                Circuits.Symbols.Interp(e, 0.0, -hs, e.pins)
-                e.pins.Add(e.x2)
-                e.pins.Add(e.y2)
+                Circuits.Symbols.Interp(e, 0.0, hs, e.Pins)
+                Circuits.Symbols.Interp(e, 0.0, -hs, e.Pins)
+                e.Pins.Add(e.X2)
+                e.Pins.Add(e.Y2)
                 return
             }
             if (t == "And" || t == "Nand" || t == "Or" || t == "Nor" || t == "Xor" || t == "Xnor") {
@@ -411,11 +411,11 @@ namespace Circuits {
                 var i0 = -(n / 2)
                 for (int i = 0; i < n; i++) {
                     if (i0 == 0 && n % 2 == 0) { i0 = i0 + 1 }
-                    Circuits.Symbols.Interp(e, 0.0, 2.0 * i0, e.pins)
+                    Circuits.Symbols.Interp(e, 0.0, 2.0 * i0, e.Pins)
                     i0 = i0 + 1
                 }
-                e.pins.Add(e.x2)
-                e.pins.Add(e.y2)
+                e.Pins.Add(e.X2)
+                e.Pins.Add(e.Y2)
                 return
             }
             if (Circuits.Symbols.IsFalstadChip(e)) {
@@ -432,13 +432,13 @@ namespace Circuits {
                 var right = Circuits.Symbols.Names(sides[1])
                 for (int i = 0; i < left.length; i++) {
                     if (left[i] == "") { continue }
-                    e.pins.Add(e.x1)
-                    e.pins.Add(e.y1 + i * sp)
+                    e.Pins.Add(e.X1)
+                    e.Pins.Add(e.Y1 + i * sp)
                 }
                 for (int i = 0; i < right.length; i++) {
                     if (right[i] == "") { continue }
-                    e.pins.Add(e.x1 + width)
-                    e.pins.Add(e.y1 + i * sp)
+                    e.Pins.Add(e.X1 + width)
+                    e.Pins.Add(e.Y1 + i * sp)
                 }
                 return
             }
@@ -455,39 +455,39 @@ namespace Circuits {
                 if (w == undefined || w == 0) { w = 4 }
                 var g = -Circuits.Symbols.Dsign(e) * w
                 if (e.Flag("flip")) { g = -g }
-                var axis = new Circuits.Element("Wire", e.x1, e.y1, end[0], end[1])
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
+                var axis = new Circuits.Element("Wire", e.X1, e.Y1, end[0], end[1])
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
                 var bottom = new List()
                 Circuits.Symbols.Interp(axis, 0.0, g, bottom)
                 Circuits.Symbols.Interp(axis, 1.0, g, bottom)
                 if (e.Flag("reverse")) {
                     // the dot of the secondary at its lower end: S1 below, S2 at the top
-                    e.pins.Add(bottom[2])
-                    e.pins.Add(bottom[3])
-                    e.pins.Add(bottom[0])
-                    e.pins.Add(bottom[1])
-                    e.pins.Add(end[0])
-                    e.pins.Add(end[1])
+                    e.Pins.Add(bottom[2])
+                    e.Pins.Add(bottom[3])
+                    e.Pins.Add(bottom[0])
+                    e.Pins.Add(bottom[1])
+                    e.Pins.Add(end[0])
+                    e.Pins.Add(end[1])
                 } else {
-                    e.pins.Add(end[0])
-                    e.pins.Add(end[1])
-                    e.pins.Add(bottom[0])
-                    e.pins.Add(bottom[1])
-                    e.pins.Add(bottom[2])
-                    e.pins.Add(bottom[3])
+                    e.Pins.Add(end[0])
+                    e.Pins.Add(end[1])
+                    e.Pins.Add(bottom[0])
+                    e.Pins.Add(bottom[1])
+                    e.Pins.Add(bottom[2])
+                    e.Pins.Add(bottom[3])
                 }
                 return
             }
             if (t == "Switch2") {
                 // the common contact at the first point, the throws 2 units apart across the second (as Falstad's two-way switch)
                 var n = Circuits.Symbols.Throws(e)
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
                 for (int i = 0; i < n; i++) {
                     var hs = -2 * (i - Math.Floor((n - 1) / 2.0)!int)
                     if (n == 2 && i == 0) { hs = 2 }
-                    Circuits.Symbols.Interp(e, 1.0, hs, e.pins)
+                    Circuits.Symbols.Interp(e, 1.0, hs, e.Pins)
                 }
                 return
             }
@@ -495,22 +495,22 @@ namespace Circuits {
                 // A and B at the points, the control 2 units to the side of the middle
                 var hs = -2
                 if (e.Flag("flip")) { hs = 2 }
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                e.pins.Add(e.x2)
-                e.pins.Add(e.y2)
-                Circuits.Symbols.Interp(e, 0.5, hs, e.pins)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                e.Pins.Add(e.X2)
+                e.Pins.Add(e.Y2)
+                Circuits.Symbols.Interp(e, 0.5, hs, e.Pins)
                 return
             }
             if (t == "AnalogSwitch2") {
                 // common at the first point, NO and NC 2 units to the sides of the second, the control beside the middle on the side of NO
                 var hs = 2
                 if (e.Flag("flip")) { hs = -2 }
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                Circuits.Symbols.Interp(e, 1.0, hs, e.pins)
-                Circuits.Symbols.Interp(e, 1.0, -hs, e.pins)
-                Circuits.Symbols.Interp(e, 0.5, hs, e.pins)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                Circuits.Symbols.Interp(e, 1.0, hs, e.Pins)
+                Circuits.Symbols.Interp(e, 1.0, -hs, e.Pins)
+                Circuits.Symbols.Interp(e, 0.5, hs, e.Pins)
                 return
             }
             if (t == "TransmissionLine") {
@@ -519,51 +519,51 @@ namespace Circuits {
                 var w = e.Get("width").TryToInt()
                 if (w == undefined || w == 0) { w = 4 }
                 var ds = 1
-                if (end[1] == e.y1) {
-                    if (end[0] < e.x1) { ds = -1 }
-                } else if (end[1] > e.y1) { ds = -1 }
-                var axis = new Circuits.Element("Wire", e.x1, e.y1, end[0], end[1])
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                e.pins.Add(end[0])
-                e.pins.Add(end[1])
-                Circuits.Symbols.Interp(axis, 0.0, -w * ds, e.pins)
-                Circuits.Symbols.Interp(axis, 1.0, -w * ds, e.pins)
+                if (end[1] == e.Y1) {
+                    if (end[0] < e.X1) { ds = -1 }
+                } else if (end[1] > e.Y1) { ds = -1 }
+                var axis = new Circuits.Element("Wire", e.X1, e.Y1, end[0], end[1])
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                e.Pins.Add(end[0])
+                e.Pins.Add(end[1])
+                Circuits.Symbols.Interp(axis, 0.0, -w * ds, e.Pins)
+                Circuits.Symbols.Interp(axis, 1.0, -w * ds, e.Pins)
                 return
             }
             if (t == "Relay") {
                 // the common contact at the first point, the two throws 2 units to the sides of the second, the coil 4 units off the switch
                 var open = -2 * Circuits.Symbols.Dsign(e)
                 if (e.Flag("flip")) { open = -open }
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
-                Circuits.Symbols.Interp(e, 1.0, -open, e.pins)
-                Circuits.Symbols.Interp(e, 1.0, open, e.pins)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
+                Circuits.Symbols.Interp(e, 1.0, -open, e.Pins)
+                Circuits.Symbols.Interp(e, 1.0, open, e.Pins)
                 var style = e.Get("coil")
                 if (style == "start" || style == "end") {
                     var f = 0.0
                     if (style == "end") { f = 1.0 }
-                    Circuits.Symbols.Interp(e, f, 2 * open, e.pins)
-                    Circuits.Symbols.Interp(e, f, 3 * open, e.pins)
+                    Circuits.Symbols.Interp(e, f, 2 * open, e.Pins)
+                    Circuits.Symbols.Interp(e, f, 3 * open, e.Pins)
                 } else {
-                    Circuits.Symbols.Interp(e, 0.0, 2 * open, e.pins)
-                    Circuits.Symbols.Interp(e, 1.0, 2 * open, e.pins)
+                    Circuits.Symbols.Interp(e, 0.0, 2 * open, e.Pins)
+                    Circuits.Symbols.Interp(e, 1.0, 2 * open, e.Pins)
                 }
                 return
             }
             // everything else has its two pins at its two points
-            e.pins.Add(e.x1)
-            e.pins.Add(e.y1)
-            e.pins.Add(e.x2)
-            e.pins.Add(e.y2)
+            e.Pins.Add(e.X1)
+            e.Pins.Add(e.Y1)
+            e.Pins.Add(e.X2)
+            e.Pins.Add(e.Y2)
         }
 
         // a thyristor or triac as Falstad's: from the first point (anode, MT2) along the main axis to the second (cathode, MT1); the gate beside the end
         // of the body, 2 units to the side (the side follows the drag across the axis)
         static undefined GatePins(Circuits.Element e) {
             var end = Circuits.Symbols.AxisEnd(e)
-            var dx = e.x2 - e.x1
-            var dy = e.y2 - e.y1
+            var dx = e.X2 - e.X1
+            var dy = e.Y2 - e.Y1
             var dir = 0
             var n = 0
             if (Math.Abs(dx) > Math.Abs(dy)) {
@@ -574,10 +574,10 @@ namespace Circuits {
                 n = Math.Abs(dy)
             }
             if (dir == 0) { dir = 1 }
-            e.pins.Add(e.x1)
-            e.pins.Add(e.y1)
-            e.pins.Add(end[0])
-            e.pins.Add(end[1])
+            e.Pins.Add(e.X1)
+            e.Pins.Add(e.Y1)
+            e.Pins.Add(end[0])
+            e.Pins.Add(end[1])
             // in pixels as Falstad: its grid is 16 pixels (8 with "smallGrid"); the body 16 long in the middle, the gate gatelen past its end.
             // Old thyristors ("legacy") measure the drag along its slant.
             var grid = 16.0
@@ -589,43 +589,43 @@ namespace Circuits {
             var gatelen = grid + (leadlen - grid * Math.Floor(leadlen / grid))
             if (leadlen < gatelen || axis <= 0.0) {
                 // too short for a gate: it sits on the first point
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1)
                 return
             }
             var lead2 = axis * (dn + 16.0) / (2.0 * dn)
             var along = (lead2 + (axis - lead2) * gatelen / leadlen) / 8.0
             var side = grid * 2.0 * dir / 8.0
             // the direction of the axis and the side to the right of it (Interp's)
-            float ux = Circuits.Symbols.Sign(end[0] - e.x1)
-            float uy = Circuits.Symbols.Sign(end[1] - e.y1)
-            any gx = e.x1 + ux * along + uy * side
-            any gy = e.y1 + uy * along - ux * side
-            if (e.type == "Thyristor") {
+            float ux = Circuits.Symbols.Sign(end[0] - e.X1)
+            float uy = Circuits.Symbols.Sign(end[1] - e.Y1)
+            any gx = e.X1 + ux * along + uy * side
+            any gy = e.Y1 + uy * along - ux * side
+            if (e.Type == "Thyristor") {
                 // Falstad snaps the gate of a thyristor to its grid
                 gx = Math.Floor((gx * 8.0 + grid / 2.0 - 1.0) / grid) * grid / 8.0
                 gy = Math.Floor((gy * 8.0 + grid / 2.0 - 1.0) / grid) * grid / 8.0
             }
-            e.pins.Add(Math.Floor(gx + 0.48)!int)
-            e.pins.Add(Math.Floor(gy + 0.48)!int)
+            e.Pins.Add(Math.Floor(gx + 0.48)!int)
+            e.Pins.Add(Math.Floor(gy + 0.48)!int)
         }
 
         // the OTA as Falstad's: + and - 4 units to the sides of the first point, the diode bias at the first point, Iabc 4 units to the side and 2
         // back from the output, the output at the second point (at least 11.75 units from the first)
         static undefined OtaPins(Circuits.Element e) {
             var ds = Circuits.Symbols.Dsign(e)
-            float dx = e.x2 - e.x1
-            float dy = e.y2 - e.y1
+            float dx = e.X2 - e.X1
+            float dy = e.Y2 - e.Y1
             float len = Math.Sqrt(dx * dx + dy * dy)!float
             if (len < 1.0) { len = 1.0 }
             var end = len
             if (end < 11.75) { end = 11.75 }
-            Circuits.Symbols.Interp(e, 0.0, 4.0 * ds, e.pins)
-            Circuits.Symbols.Interp(e, 0.0, -4.0 * ds, e.pins)
-            e.pins.Add(e.x1)
-            e.pins.Add(e.y1)
-            Circuits.Symbols.Interp(e, (end - 2.0) / len, 4.0, e.pins)
-            Circuits.Symbols.Interp(e, end / len, 0.0, e.pins)
+            Circuits.Symbols.Interp(e, 0.0, 4.0 * ds, e.Pins)
+            Circuits.Symbols.Interp(e, 0.0, -4.0 * ds, e.Pins)
+            e.Pins.Add(e.X1)
+            e.Pins.Add(e.Y1)
+            Circuits.Symbols.Interp(e, (end - 2.0) / len, 4.0, e.Pins)
+            Circuits.Symbols.Interp(e, end / len, 0.0, e.Pins)
         }
 
         static defined int Sign(defined int v) {
@@ -637,23 +637,23 @@ namespace Circuits {
         /// <summary>The second end of an element that lies on the main axis of its drag (x2 for a wider drag, y2 for a taller one).</summary>
         public static int[] AxisEnd(Circuits.Element e) {
             var r = new int[2]
-            var dx = e.x2 - e.x1
-            var dy = e.y2 - e.y1
+            var dx = e.X2 - e.X1
+            var dy = e.Y2 - e.Y1
             if (Math.Abs(dx) >= Math.Abs(dy)) {
-                r[0] = e.x2
-                r[1] = e.y1
+                r[0] = e.X2
+                r[1] = e.Y1
             } else {
-                r[0] = e.x1
-                r[1] = e.y2
+                r[0] = e.X1
+                r[1] = e.Y2
             }
             return r
         }
 
         static undefined PotentiometerPins(Circuits.Element e) {
-            var dx = e.x2 - e.x1
-            var dy = e.y2 - e.y1
-            e.pins.Add(e.x1)
-            e.pins.Add(e.y1)
+            var dx = e.X2 - e.X1
+            var dy = e.Y2 - e.Y1
+            e.Pins.Add(e.X1)
+            e.Pins.Add(e.Y1)
             if (Math.Abs(dx) >= Math.Abs(dy)) {
                 var s = 1
                 if (dx < 0) { s = -1 }
@@ -661,26 +661,26 @@ namespace Circuits {
                 if (len == 0) { len = 8 }
                 var off = dy
                 if (off == 0) { off = -2 * s }
-                e.pins.Add(e.x1 + len)
-                e.pins.Add(e.y1)
-                e.pins.Add(e.x1 + len / 2)
-                e.pins.Add(e.y1 + off)
+                e.Pins.Add(e.X1 + len)
+                e.Pins.Add(e.Y1)
+                e.Pins.Add(e.X1 + len / 2)
+                e.Pins.Add(e.Y1 + off)
             } else {
                 var s = 1
                 if (dy < 0) { s = -1 }
                 var len = 4 * s * Math.Ceiling(Math.Abs(dy) / 4.0)!int
                 var off = dx
                 if (off == 0) { off = 2 * s }
-                e.pins.Add(e.x1)
-                e.pins.Add(e.y1 + len)
-                e.pins.Add(e.x1 + off)
-                e.pins.Add(e.y1 + len / 2)
+                e.Pins.Add(e.X1)
+                e.Pins.Add(e.Y1 + len)
+                e.Pins.Add(e.X1 + off)
+                e.Pins.Add(e.Y1 + len / 2)
             }
         }
 
         // a kernel chip of an element
         static Part MakeChip(Circuits.Element e, Circuits.Circuit c) {
-            var t = e.type
+            var t = e.Type
             var supply = Circuits.Symbols.Value(e, "supply", c)
             var bits = Circuits.Symbols.ChipBits(e)
             if (t == "TFlipFlop") { return new Circuits.TFlipFlop(supply, e.Flag("reset"), e.Flag("set")) }
@@ -703,8 +703,8 @@ namespace Circuits {
 
         /// <summary>Is it a chip in the layout of Falstad's simulator (pins on all four sides)?</summary>
         public static bool IsFalstadChip(Circuits.Element e) {
-            if (Circuits.Symbols.IsKernelChip(e.type)) { return true }
-            return e.Get("layout") == "falstad" && (e.type == "DFlipFlop" || e.type == "Timer555" || e.type == "Counter")
+            if (Circuits.Symbols.IsKernelChip(e.Type)) { return true }
+            return e.Get("layout") == "falstad" && (e.Type == "DFlipFlop" || e.Type == "Timer555" || e.Type == "Counter")
         }
 
         /// <summary>The chips run by the kernel's chip (Circuits.Chip): always in Falstad's layout, their pins from Chip.Layout.</summary>
@@ -727,7 +727,7 @@ namespace Circuits {
 
         // the bits and flags of a kernel chip from its properties (as its constructor makes them)
         static defined int ChipBits(Circuits.Element e) {
-            var t = e.type
+            var t = e.Type
             if (t == "Multiplexer" || t == "Demultiplexer") { return Circuits.Symbols.Count(e, "selectBits", 2, 1, 6) }
             if (t == "RingCounter") { return Circuits.Symbols.Count(e, "bits", 10, 2, 32) }
             if (t == "Latch" || t == "Adc" || t == "Dac") { return Circuits.Symbols.Count(e, "bits", 4, 1, 16) }
@@ -737,7 +737,7 @@ namespace Circuits {
         }
 
         static defined int ChipFlags(Circuits.Element e) {
-            var t = e.type
+            var t = e.Type
             if (t == "TFlipFlop") { return Circuits.TFlipFlop.Flags(e.Flag("reset"), e.Flag("set")) }
             if (t == "Latch") { return Circuits.Latch.Flags(e.Flag("levelTriggered"), e.Flag("reset"), e.Flag("set"), e.Flag("resetActiveLow")) }
             if (t == "RingCounter") { return Circuits.RingCounter.Flags(e.Get("clockInhibit") != "false", e.Flag("resetActiveHigh"), Circuits.Symbols.ChipBits(e)) }
@@ -752,7 +752,7 @@ namespace Circuits {
         /// <summary>A chip as Falstad lays it out: "sizeX,sizeY|side:pos:name:port;..." (side W, E, N or S; port the index of the port of the part, -1
         /// for a pin without one).</summary>
         public static string FalstadLayout(Circuits.Element e) {
-            var t = e.type
+            var t = e.Type
             if (t == "SevenSegment") { return Circuits.SevenSegment.DisplayLayout(e.Flag("point")) }
             if (Circuits.Symbols.IsKernelChip(t)) { return Circuits.Chip.Layout(t, Circuits.Symbols.ChipBits(e), Circuits.Symbols.ChipFlags(e)) }
             if (t == "DFlipFlop") {
@@ -798,23 +798,23 @@ namespace Circuits {
                 var f = pin.Split(":")
                 var pos = Circuits.Symbols.Int(f[1])
                 if (f[0] == "W") {
-                    e.pins.Add(e.x1)
-                    e.pins.Add(e.y1 + pos * cs)
+                    e.Pins.Add(e.X1)
+                    e.Pins.Add(e.Y1 + pos * cs)
                 } else if (f[0] == "E") {
-                    e.pins.Add(e.x1 + (sx + 1) * cs)
-                    e.pins.Add(e.y1 + pos * cs)
+                    e.Pins.Add(e.X1 + (sx + 1) * cs)
+                    e.Pins.Add(e.Y1 + pos * cs)
                 } else if (f[0] == "N") {
-                    e.pins.Add(e.x1 + (pos + 1) * cs)
-                    e.pins.Add(e.y1 - cs)
+                    e.Pins.Add(e.X1 + (pos + 1) * cs)
+                    e.Pins.Add(e.Y1 - cs)
                 } else {
-                    e.pins.Add(e.x1 + (pos + 1) * cs)
-                    e.pins.Add(e.y1 + sy * cs)
+                    e.Pins.Add(e.X1 + (pos + 1) * cs)
+                    e.Pins.Add(e.Y1 + sy * cs)
                 }
             }
         }
 
         public static defined int ChipWidth(Circuits.Element e) {
-            var w = e.x2 - e.x1
+            var w = e.X2 - e.X1
             if (w < 0) { w = -w }
             if (w < 4) { return 12 }
             return w
@@ -828,7 +828,7 @@ namespace Circuits {
         public static bool IsPnp(Circuits.Element e) {
             var m = e.Get("model")
             if (m == "" || !Circuits.Models.Has(m)) { return false }
-            return Circuits.Models.Get(m).kind == "PNP"
+            return Circuits.Models.Get(m).Kind == "PNP"
         }
 
         /// <summary>A value of a property: a number with the prefixes f p n u µ m k M G T and a unit after it ("4.7kOhm", "10uF", "1meg"), or an expression of
@@ -923,10 +923,10 @@ namespace Circuits {
 
         /// <summary>Makes the part of an element (into e.part, e.pinPorts, e.groundPorts; undefined for elements without one).</summary>
         public static undefined Create(Circuits.Element e, Circuits.Circuit c) {
-            e.pinPorts.Clear()
-            e.groundPorts.Clear()
-            e.part = undefined
-            var t = e.type
+            e.PinPorts.Clear()
+            e.GroundPorts.Clear()
+            e.Part = undefined
+            var t = e.Type
             Part part = undefined
             if (t == "Resistor") { part = new Circuits.Resistor(Circuits.Symbols.Value(e, "resistance", c)) }
             else if (t == "Capacitor") { part = new Circuits.Capacitor(Circuits.Symbols.Value(e, "capacitance", c), Circuits.Symbols.Value(e, "initial", c)) }
@@ -1021,8 +1021,8 @@ namespace Circuits {
             else if (t == "Triode") {
                 // (mu and kg1 of a drawing from before the models: they belong to Falstad's tube)
                 var own = e.Get("parameters")
-                if (e.keys.IndexOf("mu") >= 0) { own = own + " mu=" + e.Get("mu") }
-                if (e.keys.IndexOf("kg1") >= 0) { own = own + " kg1=" + e.Get("kg1") }
+                if (e.Keys.IndexOf("mu") >= 0) { own = own + " mu=" + e.Get("mu") }
+                if (e.Keys.IndexOf("kg1") >= 0) { own = own + " kg1=" + e.Get("kg1") }
                 part = new Circuits.Triode(e.Get("model"), Circuits.Symbols.TubeParameters(own.Trim()))
             }
             else if (t == "VacuumDiode") { part = new Circuits.VacuumDiode(e.Get("model"), Circuits.Symbols.TubeParameters(e.Get("parameters"))) }
@@ -1071,94 +1071,94 @@ namespace Circuits {
             else if (t == "SpiShiftIn") { part = new Circuits.SpiShiftIn(Circuits.Symbols.Value(e, "supply", c)) }
             if (part == undefined) {
                 // no part: a pin of its own for every pin (wires, labels, displays)
-                for (int i = 0; i < e.pins.Count / 2; i++) { e.pinPorts.Add(undefined) }
+                for (int i = 0; i < e.Pins.Count / 2; i++) { e.PinPorts.Add(undefined) }
                 return
             }
-            if (e.name != "") { part.name = e.name }
+            if (e.Name != "") { part.Name = e.Name }
             c.Add(part)
-            e.part = part
+            e.Part = part
             var ports = part.Ports()
             if (Circuits.Symbols.IsFalstadChip(e)) {
                 // the pins in the order of the layout, each on the port it names
                 foreach (p in Circuits.Symbols.FalstadLayout(e).Split("|")[1].Split(";")) {
                     string pin = p
                     var k = Circuits.Symbols.Int(pin.Split(":")[3])
-                    if (k >= 0 && k < ports.Count) { e.pinPorts.Add(ports[k]) } else { e.pinPorts.Add(undefined) }
+                    if (k >= 0 && k < ports.Count) { e.PinPorts.Add(ports[k]) } else { e.PinPorts.Add(undefined) }
                 }
             } else if (t == "Source") {
                 // from the first point (-) to the second (+), as in Falstad
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[0])
             } else if (t == "Rail" || t == "LogicInput" || t == "Sweep") {
-                e.pinPorts.Add(ports[0])
-                e.groundPorts.Add(ports[1])
+                e.PinPorts.Add(ports[0])
+                e.GroundPorts.Add(ports[1])
             } else if (t == "Transistor" || t == "Darlington") {
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[2])
             } else if (t == "Mosfet" || t == "Jfet") {
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[2])
-                e.pinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[0])
             } else if (t == "Thyristor") {
                 // pins anode, cathode, gate; the ports are anode, gate, cathode
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[2])
-                e.pinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[1])
             } else if (t == "Triac") {
                 // pins MT2, MT1, gate; the ports are mt1, mt2, gate
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[2])
             } else if (t == "VCVS" || t == "VCCS" || t == "CCCS" || t == "CCVS") {
                 // pins in+, in-, out+, out-; the ports are a, b, inplus, inminus
-                e.pinPorts.Add(ports[2])
-                e.pinPorts.Add(ports[3])
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[3])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[1])
             } else if (t == "OpAmp" || t == "Comparator") {
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[2])
             } else if (t == "Transformer") {
                 // pins P1, S1, P2, S2 (as Falstad's posts); the ports are p1, p2, s1, s2
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[2])
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[3])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[3])
             } else if (t == "TransmissionLine") {
                 // pins A1, A2, B1, B2; the ports are a1, b1, a2, b2
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[2])
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[3])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[3])
             } else if (t == "Relay") {
                 // pins common, NC, NO, coil, coil; the ports are coil1, coil2, com, nc, no
-                e.pinPorts.Add(ports[2])
-                e.pinPorts.Add(ports[3])
-                e.pinPorts.Add(ports[4])
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[3])
+                e.PinPorts.Add(ports[4])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[1])
             } else if (t == "JKFlipFlop") {
                 // pins J CLK K, then Q (R) /Q; the ports are j, clk, k, q, nq, reset
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[2])
-                e.pinPorts.Add(ports[3])
-                if (e.Flag("reset")) { e.pinPorts.Add(ports[5]) }
-                e.pinPorts.Add(ports[4])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[3])
+                if (e.Flag("reset")) { e.PinPorts.Add(ports[5]) }
+                e.PinPorts.Add(ports[4])
             } else if (t == "Timer555") {
                 // left TRG THR RST CTL, right OUT DIS; the ports are trigger, threshold, discharge, output, control, reset
-                e.pinPorts.Add(ports[0])
-                e.pinPorts.Add(ports[1])
-                e.pinPorts.Add(ports[5])
-                e.pinPorts.Add(ports[4])
-                e.pinPorts.Add(ports[3])
-                e.pinPorts.Add(ports[2])
+                e.PinPorts.Add(ports[0])
+                e.PinPorts.Add(ports[1])
+                e.PinPorts.Add(ports[5])
+                e.PinPorts.Add(ports[4])
+                e.PinPorts.Add(ports[3])
+                e.PinPorts.Add(ports[2])
             } else {
-                foreach (p in ports) { e.pinPorts.Add(p) }
+                foreach (p in ports) { e.PinPorts.Add(p) }
             }
-            while (e.pinPorts.Count < e.pins.Count / 2) { e.pinPorts.Add(undefined) }
+            while (e.PinPorts.Count < e.Pins.Count / 2) { e.PinPorts.Add(undefined) }
         }
 
         static Part MakeSource(Circuits.Element e, Circuits.Circuit c) {

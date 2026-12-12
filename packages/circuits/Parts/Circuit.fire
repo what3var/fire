@@ -4,11 +4,12 @@ namespace Circuits {
     class Circuit : Part {
         List<Part> parts
         List instruments
-        public Port ground
-        public defined float dt = 0.00001
+        /// <summary>The ground (0 V) of the circuit; nested circuits share the ground of the outermost one.</summary>
+        public Port Ground
+        public defined float Dt = 0.00001
         defined float time = 0.0
-        public Circuits.Solver solver
-        public bool dirty = true
+        public Circuits.Solver Solver
+        public bool Dirty = true
         // the parts that step in fire, and whether a step needs fire at all (parts, instruments or channels of scopes in fire); of them the parts with a
         // StampStep or Commit of their own and the instruments that record in fire (after the first step only those are called)
         List<Part> external
@@ -18,15 +19,15 @@ namespace Circuits {
         bool pruneParts = false
         bool fireSteps = false
         // in a step in fire, and whether the circuit is compiled again after it (Part.InvalidateSoon)
-        public bool stepping = false
-        public bool rebuild = false
+        public bool Stepping = false
+        public bool Rebuild = false
         defined int clipped = 0
         // real time (RealTime): the clock that sets the pace and the time step, the time step the circuit was given, the coarsest one allowed (0: 64 times it)
         Circuits.RealTimeClock clock = undefined
         defined float baseDt = 0.00001
         defined float maxDt = 0.0
         // simulated seconds per second of the clock in real time (Speed)
-        public defined float speed = 1.0
+        public defined float OwnSpeed = 1.0
         // real time in a thread of the kernel (Threaded): whether it runs and at which speed it was started
         bool threaded = true
         bool runnerOn = false
@@ -34,8 +35,8 @@ namespace Circuits {
         // the streams of the circuit (Output, Input)
         List<Circuits.StreamBinding> streams
         // the parameters of the circuit (names and values in SI units) and the bindings that set the parts from them
-        public List<string> paramNames
-        public List<float> paramValues
+        public List<string> ParamNames
+        public List<float> ParamValues
         List bindings
         // the drawing the circuit is made from (undefined: a circuit built in code)
         Circuits.Schematic schematic
@@ -48,13 +49,13 @@ namespace Circuits {
             this.commitParts = new List<Part>()
             this.recordInstruments = new List()
             this.streams = new List<Circuits.StreamBinding>()
-            this.paramNames = new List<string>()
-            this.paramValues = new List<float>()
+            this.ParamNames = new List<string>()
+            this.ParamValues = new List<float>()
             this.bindings = new List()
             var g = new Port("gnd", this)
             g.TakeTo(this)
-            this.ground = g
-            this.solver = undefined
+            this.Ground = g
+            this.Solver = undefined
             this.schematic = undefined
         }
 
@@ -85,7 +86,7 @@ namespace Circuits {
             if (i < 0) { return }
             this.Invalidate()
             this.parts.RemoveAt(i)
-            part.owner = undefined
+            part.Owner = undefined
             delete part
         }
 
@@ -97,14 +98,11 @@ namespace Circuits {
             this.Invalidate()
         }
 
-        /// <summary>The ground (0 V) of the circuit; nested circuits share the ground of the outermost one.</summary>
-        public Port Ground { get { return this.ground } }
-
         /// <summary>Adds a part (or a nested circuit); it belongs to the circuit from now on. Returns it.</summary>
         public any Add(Part part) {
             this.Invalidate()
             part.TakeTo(this)
-            part.owner = this
+            part.Owner = this
             this.parts.Add(part)
             return part
         }
@@ -118,11 +116,11 @@ namespace Circuits {
         /// A circuit in it sees the parameters of the circuits around it unless it has its own of the same name.</summary>
         public undefined Parameter(string name, defined float value : any) {
             var raw = Circuits.Units.Raw(value)
-            var i = this.paramNames.IndexOf(name)
+            var i = this.ParamNames.IndexOf(name)
             if (i < 0) {
-                this.paramNames.Add(name)
-                this.paramValues.Add(raw)
-            } else { this.paramValues[i] = raw }
+                this.ParamNames.Add(name)
+                this.ParamValues.Add(raw)
+            } else { this.ParamValues[i] = raw }
             this.ApplyBindings()
         }
 
@@ -130,18 +128,18 @@ namespace Circuits {
         public float Get(string name) {
             Circuits.Circuit c = this
             while (c != undefined) {
-                var i = c.paramNames.IndexOf(name)
-                if (i >= 0) { return c.paramValues[i] }
-                c = c.owner
+                var i = c.ParamNames.IndexOf(name)
+                if (i >= 0) { return c.ParamValues[i] }
+                c = c.Owner
             }
-            throw new ArgumentException("The circuit '" + this.name + "' has no parameter '" + name + "'.")
+            throw new ArgumentException("The circuit '" + this.Name + "' has no parameter '" + name + "'.")
         }
 
         public bool HasParameter(string name) {
             Circuits.Circuit c = this
             while (c != undefined) {
-                if (c.paramNames.IndexOf(name) >= 0) { return true }
-                c = c.owner
+                if (c.ParamNames.IndexOf(name) >= 0) { return true }
+                c = c.Owner
             }
             return false
         }
@@ -152,13 +150,13 @@ namespace Circuits {
             var seen = new List()
             Circuits.Circuit c = this
             while (c != undefined) {
-                for (int i = 0; i < c.paramNames.Count; i++) {
-                    if (seen.IndexOf(c.paramNames[i]) < 0) {
-                        seen.Add(c.paramNames[i])
-                        text = text + " " + c.paramNames[i] + "=" + c.paramValues[i]
+                for (int i = 0; i < c.ParamNames.Count; i++) {
+                    if (seen.IndexOf(c.ParamNames[i]) < 0) {
+                        seen.Add(c.ParamNames[i])
+                        text = text + " " + c.ParamNames[i] + "=" + c.ParamValues[i]
                     }
                 }
-                c = c.owner
+                c = c.Owner
             }
             string error = __CirCheckFormula(expression, text, false)
             if (error != "") { throw new ArgumentException(error) }
@@ -192,12 +190,12 @@ namespace Circuits {
             get {
                 // in real time the time step the circuit was given (CurrentTimeStep: the one it simulates with now)
                 if (this.clock != undefined) { return this.baseDt * 1s }
-                return this.dt * 1s
+                return this.Dt * 1s
             }
             set {
-                this.dt = Circuits.Units.Seconds(value)
-                this.baseDt = this.dt
-                if (this.clock != undefined) { this.clock.Rescale(this.dt, this.MaxStepRaw()) }
+                this.Dt = Circuits.Units.Seconds(value)
+                this.baseDt = this.Dt
+                if (this.clock != undefined) { this.clock.Rescale(this.Dt, this.MaxStepRaw()) }
                 this.Invalidate()
             }
         }
@@ -212,13 +210,13 @@ namespace Circuits {
                 var top = this.Top()
                 if (value == (top.clock != undefined)) { return }
                 if (value) {
-                    top.baseDt = top.dt
-                    top.clock = new Circuits.RealTimeClock(top, top.dt, top.MaxStepRaw())
+                    top.baseDt = top.Dt
+                    top.clock = new Circuits.RealTimeClock(top, top.Dt, top.MaxStepRaw())
                 } else {
                     top.StopRunner()
                     top.clock = undefined
-                    if (top.dt != top.baseDt) {
-                        top.dt = top.baseDt
+                    if (top.Dt != top.baseDt) {
+                        top.Dt = top.baseDt
                         top.Invalidate()
                     }
                 }
@@ -228,10 +226,10 @@ namespace Circuits {
         /// <summary>The pace of real time: simulated seconds per second of the clock - 1 (the default) is real time, 0.01 a hundred times slower (slow motion,
         /// to watch a circuit of 1 kHz), 10 ten times faster (as far as the computer keeps up). Between 0.0001 and 1000.</summary>
         public defined float Speed {
-            get { return this.Top().speed }
+            get { return this.Top().OwnSpeed }
             set {
                 if (!(value >= 0.0001 && value <= 1000.0)) { throw new ArgumentException("The speed is between 0.0001 and 1000 (1: real time).") }
-                this.Top().speed = value
+                this.Top().OwnSpeed = value
             }
         }
 
@@ -248,7 +246,7 @@ namespace Circuits {
         // the time step the circuit was given, in seconds (in real time the one it uses now may be coarser)
         public defined float StepRaw() {
             if (this.clock != undefined) { return this.baseDt }
-            return this.dt
+            return this.Dt
         }
 
         defined float MaxStepRaw() {
@@ -257,16 +255,16 @@ namespace Circuits {
         }
 
         /// <summary>The time step the simulation uses now (in real time it may be coarser than TimeStep).</summary>
-        public defined float:s CurrentTimeStep { get { return this.Top().dt * 1s } }
+        public defined float:s CurrentTimeStep { get { return this.Top().Dt * 1s } }
 
         /// <summary>How much of real time the simulation manages: 1 = all of it (never more), 0.5 = half as fast as the clock; 0 when not in real time.</summary>
         public float RealTimeShare {
             get {
                 var top = this.Top()
-                if (top.runnerOn) { return top.solver.RunnerShare() }
+                if (top.runnerOn) { return top.Solver.RunnerShare() }
                 var c = top.clock
                 if (c == undefined) { return 0.0 }
-                return c.share
+                return c.Share
             }
         }
 
@@ -313,9 +311,9 @@ namespace Circuits {
         public Circuits.SignalStream Output(Port plus, Port minus = undefined, defined float rate : any = 44100, defined int capacity = 0) {
             var top = this.Top()
             var b = new Circuits.StreamBinding(new Circuits.SignalStream(rate, capacity))
-            b.plus = plus
-            b.minus = minus
-            var st = b.stream
+            b.Plus = plus
+            b.Minus = minus
+            var st = b.Stream
             top.streams.Add(take b)
             top.Invalidate()
             return st
@@ -326,8 +324,8 @@ namespace Circuits {
         public Circuits.SignalStream Input(Circuits.VoltageSource source, defined float rate : any = 44100, defined int capacity = 0) {
             var top = this.Top()
             var b = new Circuits.StreamBinding(new Circuits.SignalStream(rate, capacity))
-            b.source = source
-            var st = b.stream
+            b.Source = source
+            var st = b.Stream
             top.streams.Add(take b)
             top.Invalidate()
             return st
@@ -354,7 +352,7 @@ namespace Circuits {
             var top = this.Top()
             for (int i = 0; i < top.streams.Count; i++) {
                 Circuits.StreamBinding b = top.streams[i]!Circuits.StreamBinding
-                if (b.stream == stream) {
+                if (b.Stream == stream) {
                     top.streams.RemoveAt(i)
                     top.Invalidate()
                     return
@@ -368,7 +366,7 @@ namespace Circuits {
         // the thread of the kernel runs the plan (made again after a change) at the speed of the circuit; false where there is no thread or a part steps
         // with every step
         bool EnsureRunner() {
-            if (this.dirty || this.solver == undefined) {
+            if (this.Dirty || this.Solver == undefined) {
                 this.StopRunner()
                 this.Build()
             }
@@ -378,9 +376,9 @@ namespace Circuits {
                     return false
                 }
             }
-            if (!this.runnerOn || this.runnerSpeed != this.speed) {
-                this.runnerOn = this.solver.StartRunner(this.speed)
-                this.runnerSpeed = this.speed
+            if (!this.runnerOn || this.runnerSpeed != this.OwnSpeed) {
+                this.runnerOn = this.Solver.StartRunner(this.OwnSpeed)
+                this.runnerSpeed = this.OwnSpeed
                 if (this.runnerOn) { this.ServiceParts() }
             }
             return this.runnerOn
@@ -390,20 +388,20 @@ namespace Circuits {
         undefined StopRunner() {
             if (!this.runnerOn) { return }
             this.runnerOn = false
-            if (this.solver != undefined) {
-                this.solver.StopRunner()
-                this.time = this.solver.Time()
+            if (this.Solver != undefined) {
+                this.Solver.StopRunner()
+                this.time = this.Solver.Time()
             }
         }
 
         // a service while the thread runs: the time it reached, the parts and the instruments in fire
         undefined Service() {
-            var s = this.solver
+            var s = this.Solver
             this.time = s.Time()
             this.ServiceParts()
             foreach (inst in this.recordInstruments) { inst.Record(this) }
-            if (this.rebuild) {
-                this.rebuild = false
+            if (this.Rebuild) {
+                this.Rebuild = false
                 this.Invalidate()
             }
         }
@@ -411,15 +409,15 @@ namespace Circuits {
         // the parts written in fire see the voltages of now; what they add from here is what the thread adds in every step until the next service
         undefined ServiceParts() {
             if (this.external.Count == 0) { return }
-            var s = this.solver
-            s.time = this.time
-            this.stepping = true
+            var s = this.Solver
+            s.StepTime = this.time
+            this.Stepping = true
             try {
                 s.HoldBegin()
                 foreach (p in this.stepParts) { p.StampStep(s) }
                 s.HoldEnd()
                 foreach (p in this.commitParts) { p.Commit(s) }
-            } finally { this.stepping = false }
+            } finally { this.Stepping = false }
             this.PruneParts()
         }
 
@@ -432,9 +430,9 @@ namespace Circuits {
             var i = 0
             while (i < this.external.Count) {
                 var p = this.external[i]
-                if (p.stepsInFire) { this.stepParts.Add(p) }
-                if (p.commitsInFire) { this.commitParts.Add(p) }
-                if (!p.stepsInFire && !p.commitsInFire) { this.external.RemoveAt(i) } else { i = i + 1 }
+                if (p.StepsInFire) { this.stepParts.Add(p) }
+                if (p.CommitsInFire) { this.commitParts.Add(p) }
+                if (!p.StepsInFire && !p.CommitsInFire) { this.external.RemoveAt(i) } else { i = i + 1 }
             }
             if (this.external.Count == 0) { this.fireSteps = this.recordInstruments.Count > 0 }
         }
@@ -460,19 +458,19 @@ namespace Circuits {
         public defined float TimeRaw() { return this.time }
 
         /// <summary>Is the circuit compiled (since its last change)?</summary>
-        public bool IsCompiled { get { return !this.Top().dirty } }
+        public bool IsCompiled { get { return !this.Top().Dirty } }
 
         public override undefined Invalidate() {
             var top = this.Top()
-            if (top.dirty) { return }
+            if (top.Dirty) { return }
             top.Release()
         }
 
         // the outermost circuit: keeps the state of the parts and the voltages of the nodes, and drops the plan
         undefined Release() {
             this.StopRunner()
-            this.dirty = true
-            var s = this.solver
+            this.Dirty = true
+            var s = this.Solver
             if (s == undefined) { return }
             this.time = s.Time()
             var leaves = new List<Part>()
@@ -480,9 +478,9 @@ namespace Circuits {
             foreach (p in leaves) { p.Save(s) }
             foreach (port in this.AllPorts(leaves)) {
                 var root = port.Root()
-                if (root.node >= -1) { root.v = s.NodeVoltage(root.node) }
+                if (root.Node >= -1) { root.V = s.NodeVoltage(root.Node) }
             }
-            this.solver = undefined
+            this.Solver = undefined
             delete s
         }
 
@@ -495,7 +493,7 @@ namespace Circuits {
         // the outermost circuit runs the simulation
         public Circuits.Circuit Top() {
             var c = this
-            while (c.owner != undefined) { c = c.owner }
+            while (c.Owner != undefined) { c = c.Owner }
             return c
         }
 
@@ -515,7 +513,7 @@ namespace Circuits {
                 var s = Simulation.Current()
                 if (s == undefined || !(s is of Circuits.Alongside)) { return false }
                 Circuits.Alongside a = s!Circuits.Alongside
-                return a.circuit == this.Top()
+                return a.Circuit == this.Top()
             }
         }
 
@@ -532,7 +530,7 @@ namespace Circuits {
             var leaves = new List<Part>()
             top.Collect(leaves)
             foreach (p in leaves) { p.Reset() }
-            foreach (port in top.AllPorts(leaves)) { port.Root().v = 0.0 }
+            foreach (port in top.AllPorts(leaves)) { port.Root().V = 0.0 }
         }
 
         // the parts that are not circuits, of the circuit and the nested ones
@@ -556,7 +554,7 @@ namespace Circuits {
         }
 
         undefined CircuitPorts(List<Port> into) {
-            into.Add(this.ground)
+            into.Add(this.Ground)
             foreach (port in this.ports) { into.Add(port) }
             foreach (p in this.parts) {
                 if (p is of Circuit) {
@@ -568,8 +566,8 @@ namespace Circuits {
 
         undefined GroundAll(Port top) {
             var a = top.Root()
-            var b = this.ground.Root()
-            if (a != b) { b.link = a }
+            var b = this.Ground.Root()
+            if (a != b) { b.Link = a }
             foreach (p in this.parts) {
                 if (p is of Circuit) {
                     Circuit c = p!Circuit
@@ -578,7 +576,7 @@ namespace Circuits {
                 if (p is of Ground) {
                     Ground g = p!Ground
                     var r = g.G.Root()
-                    if (r != a) { r.link = a }
+                    if (r != a) { r.Link = a }
                 }
             }
         }
@@ -587,16 +585,16 @@ namespace Circuits {
         undefined Build() {
             var leaves = new List<Part>()
             this.Collect(leaves)
-            this.GroundAll(this.ground)
+            this.GroundAll(this.Ground)
             var ports = this.AllPorts(leaves)
-            var groundRoot = this.ground.Root()
-            foreach (port in ports) { port.Root().node = -2 }
-            groundRoot.node = -1
+            var groundRoot = this.Ground.Root()
+            foreach (port in ports) { port.Root().Node = -2 }
+            groundRoot.Node = -1
             var nodes = 0
             foreach (port in ports) {
                 any root = port.Root()
-                if (root.node == -2) {
-                    root.node = nodes
+                if (root.Node == -2) {
+                    root.Node = nodes
                     nodes = nodes + 1
                 }
             }
@@ -604,13 +602,13 @@ namespace Circuits {
             foreach (p in leaves) {
                 if (p.Branches() > 0) {
                     TwoTerminal t = p!TwoTerminal
-                    t.branch = nodes + branches
+                    t.Branch = nodes + branches
                     branches = branches + t.Branches()
                 }
             }
-            var s = new Circuits.Solver(nodes, branches, this.dt)
+            var s = new Circuits.Solver(nodes, branches, this.Dt)
             s.TakeTo(this)
-            s.time = this.time
+            s.StepTime = this.time
             this.external.Clear()
             this.stepParts.Clear()
             this.commitParts.Clear()
@@ -632,15 +630,15 @@ namespace Circuits {
             this.fireSteps = this.external.Count > 0 || this.recordInstruments.Count > 0
             Circuits.Devices.Attach(s, leaves)
             foreach (b in this.streams) {
-                if (b.source != undefined) {
-                    if (b.source.index >= 0) { s.AddFeed(b.stream.handle, b.source.index) }
+                if (b.Source != undefined) {
+                    if (b.Source.Index >= 0) { s.AddFeed(b.Stream.Handle, b.Source.Index) }
                 } else {
                     var minus = -1
-                    if (b.minus != undefined) {
-                        var node = b.minus.Root().node
+                    if (b.Minus != undefined) {
+                        var node = b.Minus.Root().Node
                         if (node != undefined) { minus = node }
                     }
-                    s.AddTap(b.stream.handle, b.plus.Root().node, minus)
+                    s.AddTap(b.Stream.Handle, b.Plus.Root().Node, minus)
                 }
             }
             if (!s.Compile(this.time)) {
@@ -651,10 +649,10 @@ namespace Circuits {
             // the voltages the nodes had before the change are where the new plan starts
             foreach (port in ports) {
                 var root = port.Root()
-                if (root.node >= 0 && root.v != 0.0) { s.SetNode(root.node, root.v) }
+                if (root.Node >= 0 && root.V != 0.0) { s.SetNode(root.Node, root.V) }
             }
-            this.solver = s
-            this.dirty = false
+            this.Solver = s
+            this.Dirty = false
         }
 
         /// <summary>One time step.</summary>
@@ -665,28 +663,28 @@ namespace Circuits {
                 return
             }
             this.StopRunner()
-            if (this.dirty || this.solver == undefined) { this.Build() }
-            if (this.fireSteps) { this.FireStep() } else { this.solver.Run(1) }
+            if (this.Dirty || this.Solver == undefined) { this.Build() }
+            if (this.fireSteps) { this.FireStep() } else { this.Solver.Run(1) }
             // (a part may have asked for the circuit to be compiled again: then Release kept the time)
-            if (this.solver != undefined) { this.time = this.solver.Time() }
+            if (this.Solver != undefined) { this.time = this.Solver.Time() }
         }
 
         // a step with parts or instruments in fire
         undefined FireStep() {
-            var s = this.solver
-            s.time = this.time
-            this.stepping = true
+            var s = this.Solver
+            s.StepTime = this.time
+            this.Stepping = true
             try {
                 s.Begin()
                 foreach (p in this.stepParts) { p.StampStep(s) }
                 s.Finish()
                 foreach (p in this.commitParts) { p.Commit(s) }
-            } finally { this.stepping = false }
-            this.time = s.time
+            } finally { this.Stepping = false }
+            this.time = s.StepTime
             foreach (inst in this.recordInstruments) { inst.Record(this) }
             this.PruneParts()
-            if (this.rebuild) {
-                this.rebuild = false
+            if (this.Rebuild) {
+                this.Rebuild = false
                 this.Invalidate()
             }
         }
@@ -699,19 +697,19 @@ namespace Circuits {
                 return
             }
             this.StopRunner()
-            var steps = Math.Round(Circuits.Units.Seconds(duration) / this.dt)!int
+            var steps = Math.Round(Circuits.Units.Seconds(duration) / this.Dt)!int
             var done = 0
             while (done < steps) {
-                if (this.dirty || this.solver == undefined) { this.Build() }
+                if (this.Dirty || this.Solver == undefined) { this.Build() }
                 if (this.fireSteps) {
                     this.FireStep()
                     done = done + 1
                 } else {
-                    this.solver.Run(steps - done)
+                    this.Solver.Run(steps - done)
                     done = steps
                 }
             }
-            if (this.solver != undefined) { this.time = this.solver.Time() }
+            if (this.Solver != undefined) { this.time = this.Solver.Time() }
         }
 
         // ---- sound ----
@@ -725,19 +723,19 @@ namespace Circuits {
             var top = this.Top()
             top.StopRunner()
             var dt = 1.0 / (rate * oversample)
-            if (Math.Abs(top.dt - dt) > dt * 0.000001) { top.TimeStep = dt }
+            if (Math.Abs(top.Dt - dt) > dt * 0.000001) { top.TimeStep = dt }
             var scale = Circuits.Units.Volts(outputScale)
-            if (scale == 0.0) { scale = input.amplitude }
+            if (scale == 0.0) { scale = input.AmplitudeRaw }
             var result = new byte[frames * 2]
-            if (top.dirty || top.solver == undefined) { top.Build() }
+            if (top.Dirty || top.Solver == undefined) { top.Build() }
             if (!top.fireSteps) {
                 var refNode = -1
-                if (reference != undefined) { refNode = reference.Root().node }
-                var clipped = __CirProcess(top.solver.handle, input.index, data, offset, frames, channels, input.amplitude, oversample, output.Root().node, refNode,
+                if (reference != undefined) { refNode = reference.Root().Node }
+                var clipped = __CirProcess(top.Solver.Handle, input.Index, data, offset, frames, channels, input.AmplitudeRaw, oversample, output.Root().Node, refNode,
                                            scale, result, 0)
-                if (clipped < 0) { throw new ArgumentException(top.solver.Error()) }
+                if (clipped < 0) { throw new ArgumentException(top.Solver.Error()) }
                 this.clipped = clipped
-                top.time = top.solver.Time()
+                top.time = top.Solver.Time()
                 return result
             }
             // with parts in fire: step by step
@@ -746,7 +744,7 @@ namespace Circuits {
             for (int i = 0; i < frames; i++) {
                 var next = Circuits.Circuit.SampleAt(data, offset, i, channels)
                 for (int k = 1; k <= oversample; k++) {
-                    input.Level = input.amplitude * (previous + (next - previous) * k / oversample)
+                    input.Level = input.AmplitudeRaw * (previous + (next - previous) * k / oversample)
                     top.Step()
                 }
                 previous = next
@@ -794,9 +792,9 @@ namespace Circuits {
         /// so far, 8 steps in which it did not converge (also in the smallest steps), 9 steps done again in steps of half the time step.</summary>
         public defined int PlanInfo(defined int what) {
             var top = this.Top()
-            if (top.dirty || top.solver == undefined) { top.Build() }
+            if (top.Dirty || top.Solver == undefined) { top.Build() }
             if (what == 5) { return top.external.Count }
-            return top.solver.Info(what)
+            return top.Solver.Info(what)
         }
     }
 }

@@ -11,16 +11,16 @@ namespace Circuits {
         Circuits.Model Model { get { return this.model } }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.index = solver.AddNonlinear(0, this.A, this.B, this.B, this.model.p0, this.model.p1, this.model.p2, this.model.p3)
+            this.Index = solver.AddNonlinear(0, this.A, this.B, this.B, this.model.P0, this.model.P1, this.model.P2, this.model.P3)
             var m = this.model
-            solver.SetCaps(this.index, m.Param("CJO"), 0.0, m.Param("VJ", 0.7), m.Param("M", 0.5), m.Param("TT"))
+            solver.SetCaps(this.Index, m.Param("CJO"), 0.0, m.Param("VJ", 0.7), m.Param("M", 0.5), m.Param("TT"))
             return true
         }
-        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.Index, 0, 0.0) }
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
-            return plan.NlState(this.index, 0)
+            return plan.NlState(this.Index, 0)
         }
     }
 }

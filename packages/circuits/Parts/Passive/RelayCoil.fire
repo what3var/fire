@@ -3,13 +3,13 @@ namespace Circuits {
     /// 0 normal, 1 on-delay, 2 off-delay (by `delay`), 3 latching (every pull-in toggles), 4 set, 5 reset. Coils and contacts of the same label work
     /// together (Join).</summary>
     class RelayCoil : Circuit {
-        public Circuits.Inductor inductor
-        public defined float onCurrent
-        public defined float offCurrent
-        public defined int mode
-        public defined float delay
+        public Circuits.Inductor Inductor
+        public defined float OnCurrent
+        public defined float OffCurrent
+        public defined int Mode
+        public defined float Delay
         // 1: pulled in (the contacts of the label switch over); the coils of a label share the position of the first one
-        public defined int position = 0
+        public defined int Position = 0
         Circuits.RelayCoil leader
         List contacts
 
@@ -22,11 +22,11 @@ namespace Circuits {
             c1.Connect(l.A)
             l.B.Connect(r.A)
             r.B.Connect(c2)
-            this.inductor = l
-            this.onCurrent = Circuits.Units.Amps(onCurrent)
-            this.offCurrent = Circuits.Units.Amps(offCurrent)
-            this.mode = mode
-            this.delay = Circuits.Units.Seconds(delay)
+            this.Inductor = l
+            this.OnCurrent = Circuits.Units.Amps(onCurrent)
+            this.OffCurrent = Circuits.Units.Amps(offCurrent)
+            this.Mode = mode
+            this.Delay = Circuits.Units.Seconds(delay)
             this.leader = undefined
             this.contacts = new List()
             this.Add(new Circuits.RelayCoilState(this))
@@ -46,14 +46,14 @@ namespace Circuits {
         }
 
         /// <summary>Is it pulled in (the contacts of its label switched over)?</summary>
-        public bool Energized { get { return this.Leader().position == 1 } }
-        float:A CoilCurrent { get { return this.inductor.CurrentRaw() * 1A } }
-        public override defined float CurrentRaw() { return this.inductor.CurrentRaw() }
+        public bool Energized { get { return this.Leader().Position == 1 } }
+        float:A CoilCurrent { get { return this.Inductor.CurrentRaw() * 1A } }
+        public override defined float CurrentRaw() { return this.Inductor.CurrentRaw() }
 
         public undefined Switch(defined int position) {
             var lead = this.Leader()
-            if (lead.position == position) { return }
-            lead.position = position
+            if (lead.Position == position) { return }
+            lead.Position = position
             this.InvalidateSoon()
         }
     }

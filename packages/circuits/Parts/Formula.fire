@@ -10,8 +10,8 @@ namespace Circuits {
         construct(string formula, string parameters = "") : base("F") {
             if (Circuits.Models.Has(formula)) {
                 var m = Circuits.Models.Of(formula, "FORMULA")
-                this.current = m.current1
-                this.parameters = m.parameters + " " + parameters
+                this.current = m.Current1
+                this.parameters = m.Parameters + " " + parameters
             } else {
                 this.current = formula
                 this.parameters = parameters
@@ -29,14 +29,14 @@ namespace Circuits {
         }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.index = solver.AddFormula(this.A, this.B, undefined, this.current, "", this.parameters)
+            this.Index = solver.AddFormula(this.A, this.B, undefined, this.current, "", this.parameters)
             return true
         }
-        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.Index, 0, 0.0) }
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
-            return plan.NlState(this.index, 0)
+            return plan.NlState(this.Index, 0)
         }
     }
 }

@@ -3,44 +3,44 @@ namespace Circuits {
     /// Lamp, Fuse, Memristor and SparkGap).</summary>
     class StateResistor : TwoTerminal {
         defined int kind
-        public defined float p0
-        public defined float p1
+        public defined float P0
+        public defined float P1
         defined float p2
         defined float p3
         // the state kept while the circuit is compiled again
         defined float s0 = 0.0
         defined float s1 = 0.0
-        public bool saved = false
+        public bool Saved = false
 
         construct(string name, defined int kind, defined float p0, defined float p1, defined float p2, defined float p3) : base(name) {
             this.kind = kind
-            this.p0 = p0
-            this.p1 = p1
+            this.P0 = p0
+            this.P1 = p1
             this.p2 = p2
             this.p3 = p3
         }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.index = solver.AddNonlinear(this.kind, this.A, this.B, this.B, this.p0, this.p1, this.p2, this.p3)
-            if (this.saved) {
-                solver.NlSet(this.index, 4, this.s0)
-                solver.NlSet(this.index, 5, this.s1)
+            this.Index = solver.AddNonlinear(this.kind, this.A, this.B, this.B, this.P0, this.P1, this.p2, this.p3)
+            if (this.Saved) {
+                solver.NlSet(this.Index, 4, this.s0)
+                solver.NlSet(this.Index, 5, this.s1)
             }
             return true
         }
         public override undefined Save(Circuits.Solver solver) {
-            this.s0 = solver.NlState(this.index, 4)
-            this.s1 = solver.NlState(this.index, 5)
-            this.saved = true
+            this.s0 = solver.NlState(this.Index, 4)
+            this.s1 = solver.NlState(this.Index, 5)
+            this.Saved = true
         }
-        public override undefined Reset() { this.saved = false }
-        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.index, 0, 0.0) }
+        public override undefined Reset() { this.Saved = false }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 6, this.Index, 0, 0.0) }
 
         // the state (0 or 1) now; undefined before the first step
         public float StateOf(defined int what) {
             var plan = this.Plan()
-            if (plan != undefined && this.index >= 0) { return plan.NlState(this.index, 4 + what) }
-            if (!this.saved) { return undefined }
+            if (plan != undefined && this.Index >= 0) { return plan.NlState(this.Index, 4 + what) }
+            if (!this.Saved) { return undefined }
             if (what == 0) { return this.s0 }
             return this.s1
         }
@@ -48,7 +48,7 @@ namespace Circuits {
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
-            return plan.NlState(this.index, 0)
+            return plan.NlState(this.Index, 0)
         }
     }
 }

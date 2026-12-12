@@ -15,15 +15,15 @@ namespace Circuits {
         public override defined int Branches() { return 1 }
         public override bool Compile(Circuits.Solver solver) {
             // the sense: a voltage source of 0 V from InPlus to InMinus; its branch current is the current into InPlus
-            solver.VoltageBranch(this.branch, this.InPlus, this.InMinus)
-            solver.Entry(solver.Node(this.A), this.branch, this.gain)
-            solver.Entry(solver.Node(this.B), this.branch, -this.gain)
+            solver.VoltageBranch(this.Branch, this.InPlus, this.InMinus)
+            solver.Entry(solver.Node(this.A), this.Branch, this.gain)
+            solver.Entry(solver.Node(this.B), this.Branch, -this.gain)
             return true
         }
         public override defined float CurrentRaw() {
             var plan = this.Plan()
             if (plan == undefined) { return 0.0 }
-            return this.gain * plan.BranchCurrent(this.branch)
+            return this.gain * plan.BranchCurrent(this.Branch)
         }
     }
 }
