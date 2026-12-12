@@ -133,7 +133,14 @@ namespace SparkApp {
         public override undefined Copy(any sender) { this.EditCommand("copy") }
         public override undefined Paste(any sender) { this.EditCommand("paste") }
         public override undefined Delete(any sender) { this.EditCommand("delete") }
-        public override undefined SelectAll(any sender) { this.EditCommand("selectAll") }
+        public override undefined SelectAll(any sender) {
+            // (the Solution Explorer has the focus: all its rows; else the editor)
+            if (this.solutionTree.Focused && this.solutionTree.SelectionMode == UI.SelectionMode.Multiple) {
+                this.solutionTree.SelectAll()
+                return
+            }
+            this.EditCommand("selectAll")
+        }
         public override undefined Find(any sender) { this.EditCommand("find") }
         public override undefined FindReplace(any sender) { this.EditCommand("replace") }
         public override undefined FindNext(any sender) { this.EditCommand("findNext") }

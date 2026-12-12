@@ -109,15 +109,55 @@ Nodes with children that open and close:
 | `<TreeNode Text="..." Expanded="true">` nested | the nodes |
 | `new UI.TreeNode("text", value)`, `tree.AddNode(node)`, `node.Add(child)` | in code: a node with a value of the program |
 | `node.Text`, `node.value`, `node.children`, `node.parent`, `node.Expanded`, `Expand()`, `Collapse()`, `HasChildren()`, `Depth()` | the node |
-| `selected`, `SelectNode(node)` | the selected node |
+| `selected`, `SelectNode(node)` | the selected node (with `Multiple`: the *current* node, see below) |
 | `OnSelect` / `TakeChanged()`, `OnActivate` / `TakeActivated()` | as with the lists; a double click also opens or closes the node |
 | `Indent` | pixels per level (16) |
 | `Clear()` | removes all nodes |
-| `OnContextMenu(node, holder)` (code) | a right click on a row selects its node, then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`; `node` undefined next to the rows; no rows: no menu) |
-| `NodeAt(root, x, y)` | the node of the row at a point - for the context menu and drag & drop (`OnDragStart`, `OnDragOver`, `OnDrop`) |
+| `OnContextMenu(node, holder)` (code) | a right click on a row selects its node (see below for several selected), then the program adds the rows of the menu to `holder` (`holder.Add(new UI.MenuItem(...))`; `node` undefined next to the rows; no rows: no menu) |
+| `NodeAt(root, x, y)` | the node of the row at a point - for the context menu and drag & drop |
 
 Keys: Up/Down move, Right opens a node or goes to its first child, Left closes it or goes to its parent, Enter activates. A click on the box opens or
 closes, a click on the row selects.
+
+### Selecting several nodes
+
+`tree.SelectionMode = UI.SelectionMode.Multiple` (`Single` is the default; in code - the markup has no attribute for it) lets the user select several nodes:
+
+| Input | Selection |
+| --- | --- |
+| click | only that node (and the *anchor* of a Shift selection) |
+| `Ctrl+click` (`Cmd` on a Mac) | the node joins the selection or leaves it |
+| `Shift+click` | the rows from the anchor to the clicked one; `Ctrl+Shift+click` adds them to what was selected |
+| `Shift+Up/Down/Home/End` | extend the selection from the anchor |
+| `Ctrl+A` | every visible node - a key of the menu `Select All` of a program arrives only when it asks the tree: `tree.SelectAll()` |
+| press on a selected node (of several) | the selection stays, so the whole selection can be dragged; the release without a drag makes that node the only one |
+| right click | on a selected node the selection stays and the node becomes the current one; on another node that node is selected alone (as usual) |
+
+| Member | Meaning |
+| --- | --- |
+| `SelectedNodes` | the selected nodes in the order of the tree (a copy; `Single`: the selected node, or none), `SelectedCount` |
+| `selected` | the *current* node: the one of the last click or key - what Enter activates and what a context menu is about; always one of `SelectedNodes` |
+| `IsSelected(node)` | whether the node is selected |
+| `SetSelection(nodes, current)`, `ToggleNode(node)`, `SelectRange(from, to, add)`, `SelectAll()`, `ClearSelection()`, `SelectNode(node)` | change the selection from code (`SelectNode`: only that node) |
+| `OnSelectionChanged` | another set of nodes or another current node; `OnSelect` still means another *current* node only |
+
+Nodes that a closed parent hides leave the selection (the current node stays). Without `Multiple` nothing of this applies and everything works as before
+(`Ctrl`/`Shift` do nothing special; `SelectedNodes` has the selected node).
+
+### Dragging nodes
+
+`OnNodeDragStart(nodes)` - a drag starts on a node; `nodes` are the selected ones when the pressed node is among them, else only the pressed one; return the
+`UI.DragData` (or `undefined`: no drag). `OnNodeDragOver(node, data)` says what a drop on `node` (`undefined`: next to the rows) would do
+(`UI.DropEffect.None` refuses; `Move`, `Copy`; nothing returned: `Copy`), `OnNodeDrop(node, data)` takes it. While the pointer is over a node that a drop would take, its
+row is framed (`dropNode`). Whether Ctrl is held (a copy instead of a move): `UI.Keyboard.Shortcut(root.modifiers)`. The generic `OnDragStart`, `OnDragOver`
+and `OnDrop` of [every element](input.md#drag--drop) work as well (with `NodeAt`); drops from other programs (files from the file manager) reach the same hooks.
+
+```fire
+tree.SelectionMode = UI.SelectionMode.Multiple
+tree.OnNodeDragStart = func (List<UI.TreeNode> nodes) => { return new UI.DragData(nodes.Count + " items", nodes, "nodes") }
+tree.OnNodeDragOver = func (UI.TreeNode node, UI.DragData d) => { return node != undefined && node.HasChildren() ? UI.DropEffect.Move : UI.DropEffect.None }
+tree.OnNodeDrop = func (UI.TreeNode node, UI.DragData d) => { moveNodes(d.Value, node); return UI.DropEffect.Move }
+```
 
 ## CollectionView
 

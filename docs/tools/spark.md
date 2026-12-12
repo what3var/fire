@@ -223,6 +223,31 @@ with the symbol of an excluded folder, without their files.
 | Excluded folder (with the switch) | *Remove Exclusion* (only an exact entry in `excludedDirectories`; a pattern or a `.gitignore` line is not undone here) |
 | File | *Open*, *Open With...*, *Rename* (F2), *Delete* (Del), *Copy Path*, *Open Containing Folder* |
 
+**Selecting several, dragging.** The tree takes several nodes: `Ctrl+click` adds or removes one, `Shift+click` takes the rows from the last clicked one,
+`Shift+Up/Down/Home/End` extend the selection, `Ctrl+A` (*Edit > Select All* while the tree has the focus) takes every visible row; a folder that is closed
+takes the rows in it out of the selection again, and a new plan (a file changed on the disk) keeps the selection. A right click on a selected row keeps the
+selection (the menu is about the row under the mouse); on another row it selects that one alone. What the commands do then:
+
+| Command | Works on |
+| --- | --- |
+| *Add* (*Add new file...*, *Import existing...*, *Add class/view/biscuit/markdown*, *Add folder*), *Add Reference...*, *Rename*, *Open With...*, *Open Folder in File Manager*, *Open Containing Folder*, *Build*, *Start*, ... | only the row under the mouse (the one that was right-clicked) |
+| *Delete* (`Del`) | all selected files and folders, one question for all ("Delete 3 items (a.fire, b.fire, c)? ..."); disabled when a project, the solution or a reference is selected too; a file inside a selected folder is no extra item |
+| *Include in Project*, *Exclude from Project*, *Remove from Include List*, *Remove Exclusion* | every selected folder the entry fits (the project file of each changes, the plan is read once) |
+| *Copy Path* | the paths of all selected rows, one per line |
+| *Open* / `Enter` | all selected files |
+
+**Drag and drop in the tree.** Files and folders (one or all selected ones) are dragged onto a **folder or a project**: they are **moved** (a document that is open
+follows - also one inside a moved folder - and so do the `includedDirectories`, `excludedDirectories`, `entry` and references of the project files, as with *Rename*);
+with `Ctrl` held at the drop they are **copied** (a folder with all that is in it). The target row is framed while a drop would work, the cursor says no where it
+would not: not onto a file, not onto the solution, not into the folder itself or below it, not into the folder they are in. Projects, the solution and project or
+solution files cannot be dragged (a selection that has one is not dragged). When a file or folder of that name is in the target already, one question asks for
+all of it - *No* leaves everything as it was, *Yes* replaces what is there (nothing is overwritten silently). Files dragged in from the file manager are copied the same way.
+
+**Open Folder in File Manager** / **Open Containing Folder** show the folder in the file manager of the system - and with *Open Containing Folder* the file
+marked: Windows `explorer <folder>` (backslashes: `explorer` opens its default folder for a path with `/`) and `explorer /select, <file>`; macOS `open <folder>` and
+`open -R <file>`; Linux `xdg-open <folder>`, a file through the D-Bus call `org.freedesktop.FileManager1.ShowItems` (when `dbus-send` is there and a file manager answers it)
+and else `xdg-open <its folder>`. The command lines are `Spark.Services.FileManager` (a function per platform, tested).
+
 *Add* (project and folder): *Add new file...* (the template dialog), *Import existing...* (a file of the disk is copied into the folder; asks before it replaces
 one), - *Add class*, *Add view* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
 `Code/Circuit`, `Code/Markdown`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.

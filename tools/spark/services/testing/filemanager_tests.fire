@@ -1,0 +1,73 @@
+// "Open Folder in File Manager" / "Open Containing Folder": the command lines per platform (43_filemanager.fire). Starting the file manager itself is not
+// tested (a window of the desktop opens); what it is told is.
+#import "testing"
+
+class FileManagerTests {
+    [Test "Windows: explorer wants backslashes (a path with / opened only the default folder); a file is marked with /select,"]
+    undefined Windows() {
+        Testing.Assert.AreEqual("explorer [C:\\Users\\me\\My Project]", Spark.Services.FileManager.Windows("C:/Users/me/My Project", false).Describe())
+        Testing.Assert.AreEqual("explorer [C:\\Users\\me\\My Project]", Spark.Services.FileManager.Windows("C:\\Users\\me\\My Project\\", false).Describe())
+        Testing.Assert.AreEqual("explorer [C:\\Users\\me\\My Project]", Spark.Services.FileManager.Windows("C:/Users//me/My Project/", false).Describe())
+        Testing.Assert.AreEqual("explorer [/select,] [C:\\Users\\me\\a b\\main.fire]", Spark.Services.FileManager.Windows("C:/Users/me/a b/main.fire", true).Describe())
+        // the root stays a root, a bare drive becomes one, a network share keeps its \\
+        Testing.Assert.AreEqual("explorer [C:\\]", Spark.Services.FileManager.Windows("C:/", false).Describe())
+        Testing.Assert.AreEqual("explorer [C:\\]", Spark.Services.FileManager.Windows("C:", false).Describe())
+        Testing.Assert.AreEqual("explorer [\\\\server\\share\\dir]", Spark.Services.FileManager.Windows("//server/share/dir/", false).Describe())
+        Testing.Assert.AreEqual("explorer [/select,] [\\\\server\\share\\dir\\f.txt]", Spark.Services.FileManager.Windows("\\\\server\\share\\dir\\f.txt", true).Describe())
+        var list = Spark.Services.FileManager.For("windows", "C:/a/b.txt", true)
+        Testing.Assert.AreEqual(1, list.Count)
+        Testing.Assert.IsFalse(list[0].Wait)
+    }
+
+    [Test "macOS: open <folder>, open -R <file> (Finder shows the file marked)"]
+    undefined MacOs() {
+        Testing.Assert.AreEqual("open [/Users/me/My Project]", Spark.Services.FileManager.MacOs("/Users/me/My Project/", false).Describe())
+        Testing.Assert.AreEqual("open [-R] [/Users/me/My Project/main.fire]", Spark.Services.FileManager.MacOs("/Users/me/My Project/main.fire", true).Describe())
+        var list = Spark.Services.FileManager.For("macos", "/a/b.txt", true)
+        Testing.Assert.AreEqual(1, list.Count)
+        Testing.Assert.AreEqual("open [-R] [/a/b.txt]", list[0].Describe())
+    }
+
+    [Test "Linux: xdg-open <folder>; a file is revealed over D-Bus (FileManager1.ShowItems with a file:// URI), else its folder opens"]
+    undefined Linux() {
+        var folder = Spark.Services.FileManager.For("linux", "/home/me/My Project/", false)
+        Testing.Assert.AreEqual(1, folder.Count)
+        Testing.Assert.AreEqual("xdg-open [/home/me/My Project]", folder[0].Describe())
+        Testing.Assert.IsFalse(folder[0].Wait)
+        var file = Spark.Services.FileManager.For("linux", "/home/me/My Project/ü.fire", true)
+        Testing.Assert.AreEqual(2, file.Count)
+        Testing.Assert.IsTrue(file[0].Wait)
+        Testing.Assert.AreEqual("dbus-send [--session] [--print-reply] [--dest=org.freedesktop.FileManager1] [--type=method_call] [/org/freedesktop/FileManager1] [org.freedesktop.FileManager1.ShowItems] [array:string:file:///home/me/My%20Project/%C3%BC.fire] [string:]", file[0].Describe())
+        Testing.Assert.AreEqual("xdg-open [/home/me/My Project]", file[1].Describe())
+        Testing.Assert.IsFalse(file[1].Wait)
+        // another system (the BSDs, ...) is like Linux
+        Testing.Assert.AreEqual("xdg-open [/x]", Spark.Services.FileManager.For("freebsd", "/x", false)[0].Describe())
+    }
+
+    [Test "the helpers: the folder of a path, the file URI"]
+    undefined Helpers() {
+        Testing.Assert.AreEqual("/a/b", Spark.Services.FileManager.ParentOf("/a/b/c.txt"))
+        Testing.Assert.AreEqual("/", Spark.Services.FileManager.ParentOf("/c.txt"))
+        Testing.Assert.AreEqual("C:\\a", Spark.Services.FileManager.ParentOf("C:\\a\\c.txt"))
+        Testing.Assert.AreEqual("C:\\", Spark.Services.FileManager.ParentOf("C:\\c.txt"))
+        Testing.Assert.AreEqual("file:///a/b%23c%20d%25.txt", Spark.Services.FileManager.FileUri("/a/b#c d%.txt"))
+        Testing.Assert.AreEqual("file:///C%3A/a/b.txt", Spark.Services.FileManager.FileUri("C:\\a\\b.txt"))
+    }
+
+    [Test "the menu data of several selected nodes: Delete is disabled when a project or the solution is among them"]
+    undefined Selection() {
+        var c = new Spark.Services.ExplorerContext()
+        c.Kind = "file"
+        c.Path = "/p/a.fire"
+        var rows = new List<string>()
+        foreach (e in Spark.Services.ExplorerMenus.For(c)) { rows.Add(e.Describe()) }
+        Testing.Assert.IsTrue(" ".Join(rows).Contains("rename delete"))
+        c.SelectionCount = 3
+        c.SelectionDeletable = false
+        rows = new List<string>()
+        foreach (e in Spark.Services.ExplorerMenus.For(c)) { rows.Add(e.Describe()) }
+        Testing.Assert.IsTrue(" ".Join(rows).Contains("rename delete!"), " ".Join(rows))
+        Testing.Assert.IsFalse(Spark.Services.ExplorerMenus.Allows(c, "delete"))
+        Testing.Assert.IsTrue(Spark.Services.ExplorerMenus.Allows(c, "rename"))
+    }
+}

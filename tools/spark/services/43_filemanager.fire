@@ -1,0 +1,130 @@
+// "Open Folder in File Manager" / "Open Containing Folder" of the Solution Explorer: the command lines that show a folder (or a file, marked) in the
+// file manager of the system, one pure function per platform (the tests run them on every machine; starting the process is Explorer's/ExplorerMenu's
+// job and cannot be tested automatically).
+//
+// Windows: `explorer.exe` takes a path only with backslashes - a path with `/` (every path of the plan has them, forge writes `/`) makes it open its
+// default folder (Documents / This PC) instead of the one asked for; that was the bug. A file is shown with `explorer /select, <path>` (the folder opens
+// with the file marked). macOS: `open <folder>` and `open -R <file>` (reveal in Finder). Linux: `xdg-open <folder>`; a file is revealed with the D-Bus
+// call `org.freedesktop.FileManager1.ShowItems` (Nautilus, Dolphin, Nemo, Thunar, PCManFM, ... answer it) when `dbus-send` is there, else the folder
+// opens with xdg-open.
+namespace Spark.Services {
+    /// <summary>One command line to try: the program and its arguments (each reaches the program as it is). `Wait`: run it to its end and take its exit
+    /// code for success (dbus-send: false means "try the next one"); else it is started and left alone (a file manager lives on).</summary>
+    class FileManagerCommand {
+        public string Program = ""
+        public List<string> Args
+        public bool Wait = false
+
+        construct(string program = "", bool wait = false) {
+            this.Program = program
+            this.Args = new List<string>()
+            this.Wait = wait
+        }
+
+        public FileManagerCommand With(string arg) {
+            this.Args.Add(arg)
+            return this
+        }
+
+        /// The command as one line for the tests: the program, then the arguments, each in [brackets].
+        public string Describe() {
+            var s = this.Program
+            foreach (a in this.Args) { s = s + " [" + a + "]" }
+            return s
+        }
+    }
+
+    class FileManager {
+        /// The path as Windows' explorer.exe wants it: backslashes, no doubled ones (a leading `\\` of a network share stays), no trailing one (but the
+        /// root `C:\`), a bare drive `C:` as `C:\`.
+        public static string WindowsPath(string path) {
+            var p = path.Replace("/", "\\")
+            var lead = ""
+            if (p.StartsWith("\\\\")) {
+                lead = "\\\\"
+                p = p.Substring(2)
+            }
+            while (p.Contains("\\\\")) { p = p.Replace("\\\\", "\\") }
+            while (p.Length > 1 && p.EndsWith("\\") && !(p.Length == 3 && p.Substring(1, 1) == ":")) { p = p.Substring(0, p.Length - 1) }
+            if (p.Length == 2 && p.Substring(1, 1) == ":") { p = p + "\\" }
+            return lead + p
+        }
+
+        /// The path on a system with `/`: no trailing slash (but the root).
+        public static string PosixPath(string path) {
+            var p = path
+            while (p.Length > 1 && p.EndsWith("/")) { p = p.Substring(0, p.Length - 1) }
+            return p
+        }
+
+        /// The folder of a path (`/a/b.txt` -> `/a`, `C:\a\b.txt` -> `C:\a`); the path itself when it has no folder part.
+        public static string ParentOf(string path) {
+            var slash = path.LastIndexOf("/")
+            var back = path.LastIndexOf("\\")
+            var at = slash > back ? slash : back
+            if (at < 0) { return path }
+            if (at == 0) { return path.Substring(0, 1) }
+            if (at == 2 && path.Substring(1, 1) == ":") { return path.Substring(0, 3) }
+            return path.Substring(0, at)
+        }
+
+        /// A path as a `file://` URI (UTF-8, everything but letters, digits and `-._~/` as %XX; a Windows path gets `file:///C:/...`).
+        public static string FileUri(string path) {
+            var p = path.Replace("\\", "/")
+            if (!p.StartsWith("/")) { p = "/" + p }
+            var bytes = IO.Utf8.GetBytes(p)
+            var hex = "0123456789ABCDEF"
+            var out = "file://"
+            for (var i = 0; i < bytes.length; i = i + 1) {
+                var b = bytes[i]
+                if (b < 0) { b = b + 256 }
+                var keep = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126 || b == 47
+                if (keep) { out = out + b.ToChar() }
+                else { out = out + "%" + hex.Substring(b / 16, 1) + hex.Substring(b % 16, 1) }
+            }
+            return out
+        }
+
+        /// Windows: `explorer <folder>`, for a file `explorer /select, <file>` (two arguments: the second may have spaces, the runtime quotes it).
+        public static FileManagerCommand Windows(string path, bool isFile) {
+            var c = new FileManagerCommand("explorer")
+            if (isFile) { c.With("/select,") }
+            return c.With(FileManager.WindowsPath(path))
+        }
+
+        /// macOS: `open <folder>`, for a file `open -R <file>` (Finder shows the file marked).
+        public static FileManagerCommand MacOs(string path, bool isFile) {
+            var c = new FileManagerCommand("open")
+            if (isFile) { c.With("-R") }
+            return c.With(FileManager.PosixPath(path))
+        }
+
+        /// Linux and the others: `xdg-open <folder>`.
+        public static FileManagerCommand Xdg(string folder) {
+            return new FileManagerCommand("xdg-open").With(FileManager.PosixPath(folder))
+        }
+
+        /// Linux: the D-Bus call that makes the file manager show a file marked (the FileManager1 interface of freedesktop.org).
+        public static FileManagerCommand LinuxShowItems(string file) {
+            var c = new FileManagerCommand("dbus-send", true)
+            c.With("--session").With("--print-reply").With("--dest=org.freedesktop.FileManager1").With("--type=method_call")
+            c.With("/org/freedesktop/FileManager1").With("org.freedesktop.FileManager1.ShowItems")
+            return c.With("array:string:" + FileManager.FileUri(FileManager.PosixPath(file))).With("string:")
+        }
+
+        /// What to try, in order, to show `path` (a folder, or a file with isFile) on the platform (Environment.Platform: "windows", "macos", else
+        /// POSIX): the first command that works counts; only Linux has more than one (D-Bus for a file, then xdg-open of its folder).
+        public static List<FileManagerCommand> For(string platform, string path, bool isFile) {
+            var list = new List<FileManagerCommand>()
+            if (platform == "windows") { list.Add(FileManager.Windows(path, isFile)) }
+            else if (platform == "macos") { list.Add(FileManager.MacOs(path, isFile)) }
+            else if (isFile) {
+                list.Add(FileManager.LinuxShowItems(path))
+                list.Add(FileManager.Xdg(FileManager.ParentOf(path)))
+            } else {
+                list.Add(FileManager.Xdg(path))
+            }
+            return list
+        }
+    }
+}

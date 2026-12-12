@@ -15,7 +15,10 @@ namespace UI {
         public bool Faded = false
         // The text in heavy letters (drawn twice, one pixel apart) - the one that counts (the startup project)
         public bool Bold = false
-        TreeNode parent
+        public TreeNode parent
+        // part of the multiple selection of its tree (TreeView.IsSelected), and a mark while a list of nodes is put in tree order
+        public bool pick = false
+        public bool mark = false
 
         construct(string text = "", any value = undefined) {
             this.Text = text
@@ -50,9 +53,33 @@ namespace UI {
     // A tree: `AddNode` appends nodes of the top level. A click on the box expands and collapses, a click on the row selects, a double click on the row
     // expands/collapses it and activates it (OnActivate/TakeActivated, like Enter); keys: Up/Down move, Right expands (or goes to the first child), Left
     // collapses (or goes to the parent node), Enter toggles and activates.
+    //
+    // With `SelectionMode = UI.SelectionMode.Multiple` several nodes can be selected: Ctrl+click toggles a node, Shift+click selects the rows from the
+    // anchor (the node of the last plain or Ctrl click) to the clicked one (Ctrl+Shift+click adds them), Shift+Up/Down/Home/End extend the selection from
+    // the anchor, Ctrl+A (`SelectAll`) takes every visible node. `selected` stays the *current* node (the one of the last click or key - what Enter
+    // activates and a context menu is about), `SelectedNodes` lists them all in the order of the tree. A press on a node of a selection of several
+    // keeps it (so the whole selection can be dragged); the release without a drag makes that node the only one. Nodes that a collapsed parent hides leave
+    // the selection (the current node stays). Without Multiple nothing of this changes.
     class TreeView : Element {
         public List<TreeNode> nodes
         public TreeNode selected
+        // Single (the default: `selected` is the one selected node) or Multiple (see above)
+        public UI.SelectionMode SelectionMode = UI.SelectionMode.Single
+        // The selection changed: another set of nodes or another current node (OnSelect: only another current node, as always)
+        public lambda OnSelectionChanged
+        // OnNodeDragStart(nodes): a drag starts on a node - `nodes` are the selected nodes when the pressed one is among them, else only it; gives the
+        // UI.DragData (undefined: no drag). OnNodeDragOver(node, data) says what a drop on the node (undefined: next to the rows) would do (UI.DropEffect;
+        // undefined: Copy), OnNodeDrop(node, data) takes the drop. While the pointer is over a node that a drop would take, its row is framed (`dropNode`).
+        // Ctrl during the drag: `UI.Keyboard.Shortcut(root.modifiers)`. The generic OnDragStart/OnDragOver/OnDrop of Element work too (with NodeAt).
+        public lambda<List<UI.TreeNode>> OnNodeDragStart
+        public lambda<UI.TreeNode, UI.DragData> OnNodeDragOver
+        public lambda<UI.TreeNode, UI.DragData> OnNodeDrop
+        public TreeNode dropNode
+        // the selected nodes in the order of the tree (Multiple), and the one a Shift selection starts from
+        List<TreeNode> picked
+        TreeNode anchor
+        // the node pressed while it was part of a selection of several: the release makes it the only one
+        TreeNode releaseNode
         public defined int Indent = 16
         defined int rowHeight = -1
         public Scroller scroller
@@ -74,6 +101,7 @@ namespace UI {
 
         construct(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 160) : base(x, y, width, height) {
             this.nodes = new List<TreeNode>()
+            this.picked = new List<TreeNode>()
             this.visibleNodes = new List<TreeNode>()
             this.scroller = new Scroller(false)
             this.scroller.owner = this
@@ -92,6 +120,10 @@ namespace UI {
 
         public undefined Clear() {
             this.selected = undefined
+            this.picked = new List<TreeNode>()
+            this.anchor = undefined
+            this.releaseNode = undefined
+            this.dropNode = undefined
             this.lastClickNode = undefined
             this.nodes = new List<TreeNode>()
             this.visibleNodes = new List<TreeNode>()
@@ -120,6 +152,7 @@ namespace UI {
             var sig = this.Signature()
             if (sig != this.seenSignature) {
                 this.seenSignature = sig
+                this.PruneHidden_()
                 this.Invalidate()
             }
         }
@@ -177,6 +210,8 @@ namespace UI {
             r.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
             var rh = this.RowHeight(root)
             var top = ay + 1
+            this.Sync_()
+            var multiple = this.SelectionMode == UI.SelectionMode.Multiple
             root.PushClip(ax + 1, top, this.viewW, this.viewH)
             var first = this.scroller.offset / rh
             var last = UI.M.Min(this.visibleNodes.Count - 1, (this.scroller.offset + this.viewH) / rh)
@@ -188,7 +223,7 @@ namespace UI {
                 if (node.Color != undefined) { text = node.Color }
                 if (node.Faded) { text = theme.textDisabled }
                 if (!this.Enabled) { text = theme.textDisabled }
-                if (node == this.selected) {
+                if (multiple ? node.pick : node == this.selected) {
                     r.FillRect(ax + 1, y, this.viewW, rh, theme.selection)
                     text = theme.selectionText
                 } else if (i == this.hotIndex && this.Enabled) {
@@ -206,6 +241,7 @@ namespace UI {
                 var ty = y + (rh - this.TextHeight(root)) / 2
                 this.DrawString(root, tx, ty, node.Text, text)
                 if (node.Bold) { this.DrawString(root, tx + 1, ty, node.Text, text) }
+                if (node == this.dropNode) { root.Frame(ax + 1, y, this.viewW, rh, theme.borderFocus, 0) }
             }
             root.PopClip()
             if (this.scroller.Needed()) { this.scroller.Draw(root, ax + this.actualWidth - 1 - this.scroller.size, top, this.viewH) }
@@ -235,12 +271,207 @@ namespace UI {
             return this.scroller.Needed() && px >= this.ax + this.actualWidth - 1 - this.scroller.size
         }
 
+        // Selects a node and makes it the current one (with Multiple: the only selected one, and the anchor of a Shift selection).
         public undefined SelectNode(TreeNode node) {
+            if (this.SelectionMode == UI.SelectionMode.Multiple) {
+                this.anchor = node
+                var one = new List<TreeNode>()
+                if (node != undefined) { one.Add(node) }
+                this.Apply_(one, node)
+                return
+            }
             if (node == this.selected) { return }
             this.selected = node
             this.changed = true
             var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
+            var all = Handler.Live(this.OnSelectionChanged)
+            if (all != undefined) { all() }
+        }
+
+        // ---- the selection (Multiple) ----
+
+        // Keeps `selected` and the set of selected nodes together: without Multiple the set is empty; with it the current node is in it (a program may
+        // have assigned `selected`, or switched the mode).
+        undefined Sync_() {
+            if (this.SelectionMode == UI.SelectionMode.Multiple) {
+                if (this.selected != undefined && !this.selected.pick) {
+                    foreach (o in this.picked) { o.pick = false }
+                    this.picked = new List<TreeNode>()
+                    this.picked.Add(this.selected)
+                    this.selected.pick = true
+                }
+            } else if (this.picked.Count > 0) {
+                foreach (o in this.picked) { o.pick = false }
+                this.picked = new List<TreeNode>()
+            }
+        }
+
+        // Is the node selected (Single: the selected node)?
+        public bool IsSelected(TreeNode node) {
+            if (node == undefined) { return false }
+            this.Sync_()
+            if (this.SelectionMode == UI.SelectionMode.Multiple) { return node.pick }
+            return node == this.selected
+        }
+
+        // The selected nodes in the order of the tree (a copy; Single: the selected node or none).
+        public List<UI.TreeNode> SelectedNodes {
+            get {
+                this.Sync_()
+                var list = new List<TreeNode>()
+                if (this.SelectionMode == UI.SelectionMode.Multiple) {
+                    foreach (n in this.picked) { list.Add(n) }
+                } else if (this.selected != undefined) {
+                    list.Add(this.selected)
+                }
+                return list
+            }
+        }
+
+        public defined int SelectedCount {
+            get {
+                this.Sync_()
+                if (this.SelectionMode == UI.SelectionMode.Multiple) { return this.picked.Count }
+                return this.selected == undefined ? 0 : 1
+            }
+        }
+
+        undefined WalkMarked_(List<TreeNode> into, TreeNode node) {
+            if (node.mark) { into.Add(node) }
+            for (var i = 0; i < node.children.Count; i = i + 1) { this.WalkMarked_(into, node.children[i]) }
+        }
+
+        // The nodes of the list that belong to this tree, in its order.
+        List<TreeNode> Ordered_(List<TreeNode> list) {
+            foreach (n in list) { n.mark = true }
+            var result = new List<TreeNode>()
+            for (var i = 0; i < this.nodes.Count; i = i + 1) { this.WalkMarked_(result, this.nodes[i]) }
+            foreach (n in list) { n.mark = false }
+            return result
+        }
+
+        // Makes `set` (in the order of the tree) the selection and `current` the current node; tells what changed.
+        undefined Apply_(List<TreeNode> set, TreeNode current) {
+            var setChanged = set.Count != this.picked.Count
+            if (!setChanged) {
+                for (var i = 0; i < set.Count; i = i + 1) {
+                    if (set[i] != this.picked[i]) {
+                        setChanged = true
+                        break
+                    }
+                }
+            }
+            var currentChanged = current != this.selected
+            if (setChanged) {
+                foreach (o in this.picked) { o.pick = false }
+                // (a list of its own: `set` belongs to the caller)
+                var own = new List<TreeNode>()
+                foreach (n in set) {
+                    n.pick = true
+                    own.Add(n)
+                }
+                this.picked = try take own
+            }
+            this.selected = current
+            if (!setChanged && !currentChanged) { return }
+            this.Invalidate()
+            if (currentChanged) {
+                this.changed = true
+                var callback = Handler.Live(this.OnSelect)
+                if (callback != undefined) { callback() }
+            }
+            var all = Handler.Live(this.OnSelectionChanged)
+            if (all != undefined) { all() }
+        }
+
+        // Selects the nodes (those that belong to the tree; without Multiple only `current`, else the last); `current` (one of them, default the last)
+        // becomes the current node and the anchor.
+        public undefined SetSelection(List<UI.TreeNode> list, TreeNode current = undefined) {
+            if (this.SelectionMode != UI.SelectionMode.Multiple) {
+                if (current != undefined) { this.SelectNode(current) }
+                else if (list.Count > 0) { this.SelectNode(list[list.Count - 1]) }
+                else { this.SelectNode(undefined) }
+                return
+            }
+            var set = this.Ordered_(list)
+            var now = current
+            if (now == undefined || set.IndexOf(now) < 0) { now = set.Count > 0 ? set[set.Count - 1] : undefined }
+            this.anchor = now
+            this.Apply_(set, now)
+        }
+
+        // Ctrl+click: the node joins the selection or leaves it (and becomes the anchor); without Multiple it is selected.
+        public undefined ToggleNode(TreeNode node) {
+            if (this.SelectionMode != UI.SelectionMode.Multiple) {
+                this.SelectNode(node)
+                return
+            }
+            this.Sync_()
+            var list = new List<TreeNode>()
+            TreeNode now = node
+            if (node.pick) {
+                foreach (n in this.picked) { if (n != node) { list.Add(n) } }
+                now = this.selected == node ? (list.Count > 0 ? list[list.Count - 1] : undefined) : this.selected
+            } else {
+                foreach (n in this.picked) { list.Add(n) }
+                list.Add(node)
+            }
+            this.anchor = node
+            this.Apply_(this.Ordered_(list), now)
+        }
+
+        // The visible rows from `from` to `to` (either way round) are selected - `add`: besides what was selected; `to` becomes the current node, the
+        // anchor stays (it is `from` when there was none). Without Multiple `to` is selected.
+        public undefined SelectRange(TreeNode from, TreeNode to, bool add = false) {
+            if (this.SelectionMode != UI.SelectionMode.Multiple) {
+                this.SelectNode(to)
+                return
+            }
+            this.Sync_()
+            var j = this.visibleNodes.IndexOf(to)
+            if (j < 0) { return }
+            var i = this.visibleNodes.IndexOf(from)
+            if (i < 0) { i = j }
+            var lo = UI.M.Min(i, j)
+            var hi = UI.M.Max(i, j)
+            var list = new List<TreeNode>()
+            if (add) { foreach (n in this.picked) { list.Add(n) } }
+            for (var k = lo; k <= hi; k = k + 1) { list.Add(this.visibleNodes[k]) }
+            if (this.anchor == undefined) { this.anchor = this.visibleNodes[i] }
+            this.Apply_(this.Ordered_(list), to)
+        }
+
+        // Selects every visible node (Ctrl+A); without Multiple nothing happens. The current node stays (the first one if there was none).
+        public undefined SelectAll() {
+            if (this.SelectionMode != UI.SelectionMode.Multiple || this.visibleNodes.Count == 0) { return }
+            var list = new List<TreeNode>()
+            foreach (n in this.visibleNodes) { list.Add(n) }
+            var now = this.selected
+            if (now == undefined) { now = list[0] }
+            if (this.anchor == undefined) { this.anchor = now }
+            this.Apply_(this.Ordered_(list), now)
+        }
+
+        // No node is selected.
+        public undefined ClearSelection() { this.SelectNode(undefined) }
+
+        // A node counts as shown while all its parents are open.
+        bool IsShown_(TreeNode node) {
+            var p = node.parent
+            while (p != undefined) {
+                if (!p.Expanded) { return false }
+                p = p.parent
+            }
+            return true
+        }
+
+        // Nodes that a closed parent hides leave the selection (the current node stays, as it always did).
+        undefined PruneHidden_() {
+            if (this.SelectionMode != UI.SelectionMode.Multiple || this.picked.Count < 2) { return }
+            var keep = new List<TreeNode>()
+            foreach (n in this.picked) { if (n == this.selected || this.IsShown_(n)) { keep.Add(n) } }
+            if (keep.Count != this.picked.Count) { this.Apply_(keep, this.selected) }
         }
 
         bool TakeChanged() {
@@ -277,7 +508,11 @@ namespace UI {
             var callback = Handler.Live(this.OnContextMenu)
             if (callback == undefined) { return undefined }
             var node = this.NodeAt(root, root.mouseX, root.mouseY)
-            if (node != undefined) { this.SelectNode(node) }
+            if (node != undefined) {
+                // (Multiple: a right click on a selected node keeps the selection and makes the node the current one; on another node it selects that one)
+                if (this.IsSelected(node) && this.SelectionMode == UI.SelectionMode.Multiple) { this.Apply_(this.SelectedNodes, node) }
+                else { this.SelectNode(node) }
+            }
             var holder = new UI.MenuItem("")
             callback(node, holder)
             if (holder.items.Count == 0) { return undefined }
@@ -295,6 +530,7 @@ namespace UI {
 
         public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
+            this.releaseNode = undefined
             if (this.OverBar(px, py)) {
                 this.scroller.Press(py - (this.ay + 1), this.viewH)
                 return
@@ -307,6 +543,27 @@ namespace UI {
                 node.Expanded = !node.Expanded
                 this.lastClickNode = undefined
                 return
+            }
+            if (this.SelectionMode == UI.SelectionMode.Multiple) {
+                if (UI.Keyboard.Shift(root.modifiers)) {
+                    this.lastClickNode = undefined
+                    this.SelectRange(this.anchor != undefined ? this.anchor : this.selected, node!UI.TreeNode, UI.Keyboard.Shortcut(root.modifiers))
+                    return
+                }
+                if (UI.Keyboard.Shortcut(root.modifiers)) {
+                    this.lastClickNode = undefined
+                    this.ToggleNode(node!UI.TreeNode)
+                    return
+                }
+                if (node.pick && this.picked.Count > 1 && !(node == this.lastClickNode && root.clickCount == 2)) {
+                    // a press on one of several selected nodes: the selection stays (it may be dragged), the node becomes the current one; the release
+                    // without a drag makes it the only one
+                    this.anchor = node!UI.TreeNode
+                    this.Apply_(this.SelectedNodes, node!UI.TreeNode)
+                    this.releaseNode = node!UI.TreeNode
+                    this.lastClickNode = node!UI.TreeNode
+                    return
+                }
             }
             this.SelectNode(node!UI.TreeNode)
             if (node == this.lastClickNode && root.clickCount == 2) {
@@ -323,7 +580,12 @@ namespace UI {
             if (this.scroller.dragging) { this.scroller.Drag(py - (this.ay + 1), this.viewH) }
         }
 
-        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) { this.scroller.Release() }
+        public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
+            this.scroller.Release()
+            var pressed = this.releaseNode
+            this.releaseNode = undefined
+            if (button == 1 && pressed != undefined && this.NodeAt(root, px, py) == pressed) { this.SelectNode(pressed) }
+        }
 
         public override undefined Hover(Root root, defined int px, defined int py) {
             this.hotIndex = this.RowAt(root, px, py)
@@ -359,6 +621,12 @@ namespace UI {
             var index = this.IndexOfSelected()
             var count = this.visibleNodes.Count
             if (count == 0) { return }
+            var multiple = this.SelectionMode == UI.SelectionMode.Multiple
+            var extend = multiple && UI.Keyboard.Shift(mod) && (key == UI.Keys.Down || key == UI.Keys.Up || key == UI.Keys.Home || key == UI.Keys.End)
+            if (multiple && key == UI.Keys.A && UI.Keyboard.Shortcut(mod)) {
+                this.SelectAll()
+                return
+            }
             if (key == UI.Keys.Down) { index = UI.M.Min(count - 1, index + 1) }
             else if (key == UI.Keys.Up) { index = UI.M.Max(0, index - 1) }
             else if (key == UI.Keys.Home) { index = 0 }
@@ -388,8 +656,66 @@ namespace UI {
             } else { return }
             if (index < 0 || index >= this.visibleNodes.Count) { return }
             var node = this.visibleNodes[index]
-            this.SelectNode(node)
+            if (extend) {
+                var from = this.anchor != undefined ? this.anchor : this.selected
+                this.SelectRange(from != undefined ? from : node, node)
+            } else {
+                this.SelectNode(node)
+            }
             this.EnsureVisible(root, node)
+        }
+
+        // ---- drag and drop of nodes ----
+
+        public override bool AcceptsDrops() {
+            return this.AllowDrop || Handler.Live(this.OnNodeDragOver) != undefined || Handler.Live(this.OnNodeDrop) != undefined
+        }
+
+        public override UI.DragData DragStart(Root root, defined int px, defined int py) {
+            var hook = Handler.Live(this.OnNodeDragStart)
+            if (hook == undefined) { return base.DragStart(root, px, py)!UI.DragData }
+            var node = this.NodeAt(root, px, py)
+            if (node == undefined) { return undefined }
+            var nodes = new List<TreeNode>()
+            if (this.SelectionMode == UI.SelectionMode.Multiple && this.IsSelected(node)) { nodes = this.SelectedNodes }
+            else { nodes.Add(node) }
+            return hook(nodes)!UI.DragData
+        }
+
+        public override UI.DropEffect DragOver(Root root, UI.DragData data, defined int px, defined int py) {
+            var node = this.NodeAt(root, px, py)
+            var hook = Handler.Live(this.OnNodeDragOver)
+            var effect = UI.DropEffect.Copy
+            if (hook != undefined) {
+                any e = hook(node, data)
+                if (e != undefined) { effect = e!UI.DropEffect }
+            } else {
+                effect = base.DragOver(root, data, px, py)!UI.DropEffect
+            }
+            var target = effect == UI.DropEffect.None ? undefined : node
+            if (target != this.dropNode) {
+                this.dropNode = target
+                this.Invalidate()
+            }
+            return effect
+        }
+
+        public override undefined DragLeave(Root root) {
+            if (this.dropNode != undefined) {
+                this.dropNode = undefined
+                this.Invalidate()
+            }
+            base.DragLeave(root)
+        }
+
+        public override UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
+            this.dropNode = undefined
+            this.Invalidate()
+            var hook = Handler.Live(this.OnNodeDrop)
+            if (hook == undefined) { return base.Drop(root, data, px, py)!UI.DropEffect }
+            any e = hook(this.NodeAt(root, px, py), data)
+            if (e == undefined) { return UI.DropEffect.Copy }
+            return e!UI.DropEffect
         }
 
         public override undefined Collect(List<Element> list) {

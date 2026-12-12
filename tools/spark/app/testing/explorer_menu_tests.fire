@@ -286,6 +286,321 @@ class ExplorerMenuTests {
         Testing.Assert.IsFalse(F1.Until(w, func () on w => { return explorer.plans > plans + 1 }, 2500), "nothing was planned for out/")
     }
 
+    // the rows of the context menu of the node under the mouse - the selection stays as it is (the tree's own right-click logic)
+    static List MenuAt(SparkApp.MainWindow w, UI.TreeNode node) {
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        var root = w.UIRoot
+        var index = tree.visibleNodes.IndexOf(node)
+        root.mouseX = tree.ax + 60
+        root.mouseY = tree.ay + 1 + index * tree.RowHeight(root) + 3 - tree.scroller.offset
+        return tree.BuiltInMenu(root)
+    }
+
+    static UI.MenuItem RowOf(List rows, string header) {
+        foreach (r in rows) {
+            if (r.Header == header) { return r }
+            foreach (x in r.items) { if (x.Header == header) { return x } }
+        }
+        return undefined
+    }
+
+    static undefined Planned(SparkApp.MainWindow w, defined int before) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
+    }
+
+    static UI.TreeNode NodeIn(UI.TreeView tree, string text) { return ExplorerMenuTests.Find(tree.nodes, text) }
+
+    [Test "several selected nodes: the menu is about the node under the mouse (Add, Rename, Open With), Delete asks once for all, Exclude, Include and Copy Path take all; a right click on an unselected node selects only it"]
+    undefined MultiSelection() {
+        var sln = ExplorerMenuTests.Make("multi")
+        var dir = IO.Path.GetDirectoryName(sln)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "docs"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "docs", "a.txt"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "second.fire"), "class Second { }\n")
+        var w = Fixture.Opened("expl-multi", sln)
+        SparkShots.Settle(w)
+        var tree = w.solutionTree
+        Testing.Assert.IsTrue(tree.SelectionMode == UI.SelectionMode.Multiple)
+        ExplorerMenuTests.NodeIn(tree, "src").Expanded = true
+        SparkShots.Settle(w)
+        UI.TreeNode main = ExplorerMenuTests.NodeIn(tree, "main.fire")
+        UI.TreeNode util = ExplorerMenuTests.NodeIn(tree, "util.fire")
+        UI.TreeNode second = ExplorerMenuTests.NodeIn(tree, "second.fire")
+        tree.SelectNode(main)
+        tree.ToggleNode(util)
+        tree.ToggleNode(second)
+        Testing.Assert.AreEqual(3, tree.SelectedCount)
+        Testing.Assert.AreEqual(3, w.explorer.SelectedValues.Count)
+        // a right click on a selected node keeps the selection; the entries are about that node: Add goes into its folder (src), Rename asks for it
+        var rows = ExplorerMenuTests.MenuAt(w, util)
+        Testing.Assert.AreEqual(3, tree.SelectedCount)
+        Testing.Assert.IsTrue(w.explorer.Selected.EndsWith("util.fire"))
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "App", "src"), w.explorer.TargetFolder())
+        Testing.Assert.IsTrue(ExplorerMenuTests.RowOf(rows, "Delete").Enabled)
+        ExplorerMenuTests.RowOf(rows, "Rename").OnClick()
+        SparkApp.InputDialog r = w.OpenDialog!SparkApp.InputDialog
+        Testing.Assert.IsTrue(r != undefined)
+        r.field.Text = "tools.fire"
+        r.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "tools.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "main.fire")), "only the node under the mouse was renamed")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "second.fire")))
+        ExplorerMenuTests.Planned(w, 0)
+        // Copy Path: all three paths
+        main = ExplorerMenuTests.NodeIn(tree, "main.fire")
+        UI.TreeNode tools = ExplorerMenuTests.NodeIn(tree, "tools.fire")
+        second = ExplorerMenuTests.NodeIn(tree, "second.fire")
+        tree.SelectNode(main)
+        tree.ToggleNode(tools)
+        tree.ToggleNode(second)
+        rows = ExplorerMenuTests.MenuAt(w, second)
+        ExplorerMenuTests.RowOf(rows, "Copy Path").OnClick()
+        // (the order of the tree: the folder src first, then the files of the project)
+        var want = "copy " + IO.Path.Combine(dir, "App", "src", "second.fire") + "\n" + IO.Path.Combine(dir, "App", "src", "tools.fire") + "\n" + IO.Path.Combine(dir, "App", "main.fire")
+        Testing.Assert.AreEqual(want, w.said[w.said.Count - 1])
+        // Delete: one question for all three, No keeps them, Yes deletes them
+        rows = ExplorerMenuTests.MenuAt(w, second)
+        ExplorerMenuTests.RowOf(rows, "Delete").OnClick()
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsTrue(c != undefined && c.purpose == "deleteMany", "one question")
+        Testing.Assert.IsTrue(c.path.Split("\n").length == 3)
+        c.Press("cancel")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "main.fire")))
+        rows = ExplorerMenuTests.MenuAt(w, second)
+        ExplorerMenuTests.RowOf(rows, "Delete").OnClick()
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "main.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "second.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "tools.fire")))
+        ExplorerMenuTests.Planned(w, 1)
+        // Exclude from Project on two folders at once (the one under the mouse and the other selected one)
+        UI.TreeNode assets = ExplorerMenuTests.NodeIn(tree, "assets")
+        UI.TreeNode docs = ExplorerMenuTests.NodeIn(tree, "docs")
+        tree.SelectNode(assets)
+        tree.ToggleNode(docs)
+        rows = ExplorerMenuTests.MenuAt(w, docs)
+        Testing.Assert.AreEqual(2, tree.SelectedCount)
+        var before = w.explorer.plans
+        ExplorerMenuTests.RowOf(rows, "Exclude from Project").OnClick()
+        var project = IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj"))
+        Testing.Assert.IsTrue(Fixture.Has(project, "\"assets\"") && Fixture.Has(project, "\"docs\""), project)
+        ExplorerMenuTests.Planned(w, before)
+        Testing.Assert.IsTrue(ExplorerMenuTests.NodeIn(tree, "assets") == undefined && ExplorerMenuTests.NodeIn(tree, "docs") == undefined)
+        // a right click on a node that is not selected: only that one is selected (as usual)
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
+        UI.TreeNode app = ExplorerMenuTests.Find(tree.nodes[0].children, "App")
+        tree.SelectNode(app)
+        tree.ToggleNode(ExplorerMenuTests.NodeIn(tree, "src"))
+        Testing.Assert.AreEqual(2, tree.SelectedCount)
+        ExplorerMenuTests.MenuAt(w, lib)
+        Testing.Assert.AreEqual(1, tree.SelectedCount)
+        Testing.Assert.IsTrue(w.explorer.Selected.StartsWith("project:") && w.explorer.Selected.EndsWith("Lib.fireproj"))
+        // Delete is not offered when a project is selected too
+        tree.SelectNode(app)
+        tree.ToggleNode(ExplorerMenuTests.NodeIn(tree, "src"))
+        rows = ExplorerMenuTests.MenuAt(w, ExplorerMenuTests.NodeIn(tree, "src"))
+        Testing.Assert.IsFalse(ExplorerMenuTests.RowOf(rows, "Delete").Enabled)
+        // the plan that comes keeps all that was selected
+        before = w.explorer.plans
+        w.explorer.Refresh()
+        ExplorerMenuTests.Planned(w, before)
+        Testing.Assert.AreEqual(2, tree.SelectedCount)
+    }
+
+    [Test "Open Folder in File Manager and Open Containing Folder tell the file manager the folder (a file: the file, marked)"]
+    undefined FileManagerCalls() {
+        var sln = ExplorerMenuTests.Make("filemanager")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-fm", sln)
+        SparkShots.Settle(w)
+        w.answer = "no process"
+        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
+        UI.TreeNode main = ExplorerMenuTests.NodeIn(w.solutionTree, "main.fire")
+        ExplorerMenuTests.Row(w, app, "Open Folder in File Manager").OnClick()
+        Testing.Assert.AreEqual("folder " + IO.Path.Combine(dir, "App"), w.said[w.said.Count - 1])
+        ExplorerMenuTests.Row(w, main, "Open Containing Folder").OnClick()
+        Testing.Assert.AreEqual("reveal " + IO.Path.Combine(dir, "App", "main.fire"), w.said[w.said.Count - 1])
+        w.answer = undefined
+    }
+
+    // the explorer of ExplorerMenuTests.Make with a few files to drag: App/a1.fire, a2.fire, the folders sub (pale: a text file) and deep inside src
+    static SparkApp.MainWindow DragWindow(string name) {
+        var sln = ExplorerMenuTests.Make(name)
+        var dir = IO.Path.GetDirectoryName(sln)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "a1.fire"), "class A1 { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "a2.fire"), "class A2 { }\n")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "sub"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "sub", "s.txt"), "x")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "src", "deep"))
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(dir, "App", "src"), "deep", "d.fire"), "class D { }\n")
+        var w = Fixture.Opened("expl-" + name, sln)
+        SparkShots.Settle(w)
+        return w
+    }
+
+    [Test "dragging several files and folders: what can be dragged and dropped where, Move or (with Ctrl) Copy, nothing into itself or where it is"]
+    undefined DragRules() {
+        var w = ExplorerMenuTests.DragWindow("dragrules")
+        var tree = w.solutionTree
+        var dir = IO.Path.GetDirectoryName(w.explorer.workspace)
+        var root = w.UIRoot
+        UI.TreeNode a1 = ExplorerMenuTests.NodeIn(tree, "a1.fire")
+        UI.TreeNode a2 = ExplorerMenuTests.NodeIn(tree, "a2.fire")
+        UI.TreeNode sub = ExplorerMenuTests.NodeIn(tree, "sub")
+        UI.TreeNode src = ExplorerMenuTests.NodeIn(tree, "src")
+        UI.TreeNode app = ExplorerMenuTests.Find(tree.nodes[0].children, "App")
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
+        src.Expanded = true
+        SparkShots.Settle(w)
+        UI.TreeNode deep = ExplorerMenuTests.NodeIn(tree, "deep")
+        // two files and a folder: all three paths, in the order of the tree; a file inside a dragged folder is no extra path
+        tree.SelectNode(a1)
+        tree.ToggleNode(a2)
+        tree.ToggleNode(src)
+        tree.ToggleNode(deep)
+        var data = w.explorer.DragOfNodes(tree.SelectedNodes)
+        Testing.Assert.AreEqual("spark.files", data.Kind)
+        List paths = data.Value
+        Testing.Assert.AreEqual(3, paths.Count, "a1, a2 and src (deep is inside src)")
+        Testing.Assert.AreEqual("3 items", data.Text)
+        Testing.Assert.IsFalse(data.AllowExternal)
+        // projects and the solution cannot be dragged, nor a selection that has one; nor a project file
+        Testing.Assert.IsTrue(w.explorer.DragOf(app) == undefined)
+        Testing.Assert.IsTrue(w.explorer.DragOf(tree.nodes[0]) == undefined)
+        tree.SelectNode(a1)
+        tree.ToggleNode(app)
+        Testing.Assert.IsTrue(w.explorer.DragOfNodes(tree.SelectedNodes) == undefined)
+        Testing.Assert.IsTrue(w.explorer.DragOf(new UI.TreeNode("Lib.fireproj", "file:" + IO.Path.Combine(dir, "Lib", "Lib.fireproj"))) == undefined)
+        // the targets: a folder, a project; not a file, not the solution
+        tree.SelectNode(a1)
+        tree.ToggleNode(a2)
+        data = w.explorer.DragOfNodes(tree.SelectedNodes)
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropEffectOn(sub, data))
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropEffectOn(lib, data))
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(a2, data), "not onto a file")
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(tree.nodes[0], data), "not onto the solution")
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(app, data), "where they are")
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(undefined, data))
+        // Ctrl: a copy
+        root.modifiers = UI.KeyMods.LeftCtrl
+        Testing.Assert.AreEqual(UI.DropEffect.Copy, w.explorer.DropEffectOn(sub, data))
+        root.modifiers = UI.KeyMods.None
+        // a folder: not into itself or below itself, but into another folder
+        tree.SelectNode(src)
+        data = w.explorer.DragOfNodes(tree.SelectedNodes)
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(src, data))
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(deep, data))
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropEffectOn(sub, data))
+        // files of another program are copied
+        var outside = new UI.DragData()
+        outside.Files.Add(IO.Path.Combine(dir, "Lib", "lib.fire"))
+        Testing.Assert.AreEqual(UI.DropEffect.Copy, w.explorer.DropEffectOn(sub, outside))
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(lib, outside), "it is in Lib already")
+    }
+
+    [Test "dropping several files and folders: all move into the folder (open documents and the lists of the project follow), with Ctrl they are copied, a name that is there asks once - No keeps everything as it was, Yes replaces"]
+    undefined DropMoves() {
+        var w = ExplorerMenuTests.DragWindow("dropmoves")
+        var tree = w.solutionTree
+        var dir = IO.Path.GetDirectoryName(w.explorer.workspace)
+        var root = w.UIRoot
+        w.OpenPath(IO.Path.Combine(dir, "App", "a1.fire"))
+        w.OpenPath(IO.Path.Combine(dir, "App", "src", "util.fire"))
+        UI.TreeNode a1 = ExplorerMenuTests.NodeIn(tree, "a1.fire")
+        UI.TreeNode a2 = ExplorerMenuTests.NodeIn(tree, "a2.fire")
+        UI.TreeNode sub = ExplorerMenuTests.NodeIn(tree, "sub")
+        UI.TreeNode src = ExplorerMenuTests.NodeIn(tree, "src")
+        // a file and a folder (with an open document in it) into sub
+        tree.SelectNode(a1)
+        tree.ToggleNode(src)
+        var data = w.explorer.DragOfNodes(tree.SelectedNodes)
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropOnto(sub, data))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "sub", "a1.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(IO.Path.Combine(dir, "App", "sub"), "src", "util.fire")))
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(dir, "App", "src")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "a1.fire")))
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(dir, "App", "sub", "a1.fire")), "the document of the file follows")
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(IO.Path.Combine(dir, "App", "sub"), "src", "util.fire")), "the document in the folder follows")
+        Testing.Assert.IsFalse(w.IsOpenPath(IO.Path.Combine(dir, "App", "src", "util.fire")))
+        ExplorerMenuTests.Planned(w, 1)
+        // Ctrl: a copy into Lib (a project is a target): the original stays
+        tree = w.solutionTree
+        a2 = ExplorerMenuTests.NodeIn(tree, "a2.fire")
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
+        UI.TreeNode folder = ExplorerMenuTests.NodeIn(tree, "sub")
+        tree.SelectNode(a2)
+        tree.ToggleNode(folder)
+        data = w.explorer.DragOfNodes(tree.SelectedNodes)
+        root.modifiers = UI.KeyMods.LeftCtrl
+        Testing.Assert.AreEqual(UI.DropEffect.Copy, w.explorer.DropOnto(lib, data))
+        root.modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Lib", "a2.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Lib", "sub", "s.txt")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "a2.fire")), "a copy leaves the original")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "sub", "s.txt")))
+        ExplorerMenuTests.Planned(w, 2)
+        // the name is there already: one question; No - nothing happens at all (also not for the others)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "a2.fire"), "class Other { }\n")
+        tree = w.solutionTree
+        a2 = ExplorerMenuTests.NodeIn(tree, "a2.fire")
+        UI.TreeNode m = ExplorerMenuTests.Find(ExplorerMenuTests.NodeIn(tree, "App").children, "main.fire")
+        lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
+        tree.SelectNode(a2)
+        tree.ToggleNode(m)
+        data = w.explorer.DragOfNodes(tree.SelectedNodes)
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropOnto(lib, data))
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsTrue(c != undefined && c.purpose == "dropReplace", "no silent overwrite")
+        c.Press("cancel")
+        Testing.Assert.AreEqual("class Other { }\n", IO.File.ReadAllText(IO.Path.Combine(dir, "Lib", "a2.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "a2.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "main.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "Lib", "main.fire")))
+        // Yes: the one that was there is replaced, both moved
+        w.explorer.DropOnto(lib, data)
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.AreEqual("class A2 { }\n", IO.File.ReadAllText(IO.Path.Combine(dir, "Lib", "a2.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "a2.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Lib", "main.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "main.fire")))
+    }
+
+    [Test "the pictures of a multiple selection in the explorer (light and dark): FIRE_SPARK_SHOTS=<folder> writes multiselect-<look>.png"]
+    undefined MultiPictures() {
+        var shots = Environment.Get("FIRE_SPARK_SHOTS")
+        foreach (look in ["dark", "light"]) {
+            var sln = ExplorerMenuTests.Make("multishot-" + look)
+            var dir = IO.Path.GetDirectoryName(sln)
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "README.md"), "# App\n")
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "view.fxml"), "<Window/>")
+            IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "second.fire"), "class Second { }\n")
+            var w = Fixture.Opened("expl-multishot-" + look, sln)
+            w.SetTheme(look)
+            foreach (name in ["App", "src", "assets", "Lib"]) {
+                var n = ExplorerMenuTests.NodeIn(w.solutionTree, name)
+                if (n != undefined) { n.Expanded = true }
+            }
+            SparkShots.Settle(w)
+            var tree = w.solutionTree
+            tree.SelectNode(ExplorerMenuTests.NodeIn(tree, "util.fire"))
+            tree.ToggleNode(ExplorerMenuTests.NodeIn(tree, "second.fire"))
+            tree.ToggleNode(ExplorerMenuTests.NodeIn(tree, "logo.png"))
+            tree.ToggleNode(ExplorerMenuTests.NodeIn(tree, "README.md"))
+            SparkShots.Settle(w)
+            Testing.Assert.AreEqual(4, tree.SelectedCount)
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "multiselect-" + look + ".png"), w.UIRoot.framebuffer.ToPng()) }
+            // and the menu on one of them
+            var rows = ExplorerMenuTests.MenuAt(w, ExplorerMenuTests.NodeIn(tree, "second.fire"))
+            var popup = w.UIRoot.ShowMenu(rows, w.UIRoot.mouseX, w.UIRoot.mouseY, tree)
+            SparkShots.Settle(w)
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "multiselect-" + look + "-menu.png"), w.UIRoot.framebuffer.ToPng()) }
+            w.UIRoot.ClosePopup(popup)
+        }
+    }
+
     // the tree with its context menus as pictures: FIRE_SPARK_SHOTS=<folder> writes explorer-<look>.png and explorer-<look>-menu-<which>.png
     [Test "pictures of the explorer (light and dark) with a pale folder, an excluded one and the context menus; FIRE_SPARK_SHOTS=<folder> writes them"]
     undefined Pictures() {

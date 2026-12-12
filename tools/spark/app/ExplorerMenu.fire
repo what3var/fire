@@ -114,6 +114,12 @@ namespace SparkApp {
                     }
                 }
             }
+            // several selected (the menu is about the node under the mouse; Delete, Include/Exclude and Copy Path take them all)
+            var picked = this.explorer.SelectedValues
+            if (v != "" && picked.Count > 1 && picked.IndexOf(v) >= 0) {
+                c.SelectionCount = picked.Count
+                c.SelectionDeletable = this.explorer.SelectionDeletable
+            }
             if (c.Kind == "file") { c.IsProjectFile = c.Path.ToLower().EndsWith(".fireproj") || c.Path.ToLower().EndsWith(".firesln") }
             return c
         }
@@ -191,19 +197,16 @@ namespace SparkApp {
             else if (id == "addMarkdown") { this.AddFromTemplate("Code/Markdown") }
             else if (id == "addFolder") { this.explorer.NewFolder() }
             else if (id == "addReference") { this.explorer.AddReferenceSelected() }
-            else if (id == "include") { this.ChangeFolders("include", project, path) }
-            else if (id == "removeInclude") { this.ChangeFolders("removeInclude", project, path) }
-            else if (id == "exclude") { this.ChangeFolders("exclude", project, path) }
-            else if (id == "removeExclusion") { this.ChangeFolders("removeExclusion", project, path) }
+            else if (id == "include" || id == "removeInclude" || id == "exclude" || id == "removeExclusion") { this.ChangeSelectedFolders(id, value) }
             else if (id == "showExcluded") { this.explorer.SetShowExcluded(!this.explorer.ShowExcluded) }
             else if (id == "open") { this.explorer.Activated() }
             else if (id == "openWith") { this.bench.AskOpenWith(path) }
             else if (id == "split") { this.bench.splitter.AskSelected() }
             else if (id == "rename") { this.explorer.Rename() }
             else if (id == "delete") { this.explorer.Delete() }
-            else if (id == "copyPath") { this.CopyPath(path) }
+            else if (id == "copyPath") { this.CopyPath(path, value) }
             else if (id == "openFolder") { this.OpenFolder(this.FolderFor(value, plan)) }
-            else if (id == "openContaining") { this.OpenFolder(IO.Path.GetDirectoryName(path)) }
+            else if (id == "openContaining") { this.Reveal(path) }
             else if (id == "openProjectFile" && project != undefined) { this.bench.OpenPath(project.Path) }
             else if (id == "openSolutionFile" && plan != undefined && plan.SolutionPath != undefined) { this.bench.OpenPath(plan.SolutionPath) }
             else if (id == "refresh") { this.explorer.Refresh() }
@@ -230,27 +233,69 @@ namespace SparkApp {
         }
 
         // The folder in the file manager of the system (the tests only see what was said).
-        public undefined OpenFolder(string folder) {
-            if (folder == undefined || folder == "") { return }
-            this.bench.said.Add("folder " + folder)
+        public undefined OpenFolder(string folder) { this.ShowInFileManager(folder, false) }
+
+        // "Open Containing Folder": the folder of the file opens with the file marked (where the system can: Windows, macOS, most Linux file managers).
+        public undefined Reveal(string file) { this.ShowInFileManager(file, true) }
+
+        undefined ShowInFileManager(string path, bool isFile) {
+            if (path == undefined || path == "") { return }
+            this.bench.said.Add((isFile ? "reveal " : "folder ") + path)
             if (this.bench.answer != undefined) { return }
-            try {
-                if (Environment.Platform == "windows") { Process.Start("explorer", [folder]) }
-                else if (Environment.Platform == "macos") { Process.Start("open", [folder]) }
-                else { Process.Start("xdg-open", [folder]) }
-            } catch (Exception e) { this.bench.Status(e.Message) }
+            var why = SparkApp.ExplorerMenu.StartFileManager(path, isFile)
+            if (why != "") { this.bench.Status(why) }
         }
 
-        public undefined CopyPath(string path) {
-            this.bench.said.Add("copy " + path)
-            try { Clipboard.SetText(path) } catch (Exception e) { }
-            this.bench.Status(I18n.Format("spark", "explorer.pathCopied", "path", path))
+        // Starts the file manager (Spark.Services.FileManager says how, per platform): "" when it was started, else why not. The first command of the list
+        // that works counts - on Linux a file is revealed with dbus-send (FileManager1.ShowItems), else its folder opens with xdg-open.
+        public static string StartFileManager(string path, bool isFile) {
+            var why = ""
+            foreach (c in Spark.Services.FileManager.For(Environment.Platform, path, isFile)) {
+                try {
+                    if (c.Wait) {
+                        if (Process.Which(c.Program) == undefined) { continue }
+                        var r = Process.Run(c.Program, c.Args, undefined, 4000)
+                        if (r.ExitCode == 0) { return "" }
+                        why = c.Program + ": " + r.ExitCode
+                    } else {
+                        Process.Start(c.Program, c.Args)
+                        return ""
+                    }
+                } catch (Exception e) { why = e.Message }
+            }
+            return why
+        }
+
+        // Copy Path: the path of the node under the mouse, of all selected nodes when it is one of them (one per line).
+        public undefined CopyPath(string path, string value = "") {
+            var text = path
+            if (value != "") { text = "\n".Join(this.explorer.PathsFor(value)) }
+            this.bench.said.Add("copy " + text)
+            try { Clipboard.SetText(text) } catch (Exception e) { }
+            this.bench.Status(I18n.Format("spark", "explorer.pathCopied", "path", text))
+        }
+
+        // Include in Project, Exclude from Project and the others: on the folder under the mouse and, when it is one of several selected nodes, on every
+        // selected folder that the entry fits (the project file of each one changes; the plan is read once afterwards).
+        public undefined ChangeSelectedFolders(string what, string value) {
+            var values = new List<string>()
+            var picked = this.explorer.SelectedValues
+            if (picked.IndexOf(value) >= 0) { values = picked } else { values.Add(value) }
+            var applied = 0
+            foreach (v in values) {
+                string at = v
+                if (SparkApp.ExplorerMenu.KindOf(at) != "folder") { continue }
+                if (at != value && !Spark.Services.ExplorerMenus.Allows(this.ContextOf(at), what)) { continue }
+                var folder = SparkApp.Explorer.PathOf(at)
+                if (this.ChangeFolders(what, this.ProjectOfNode(at), folder, false) == "") { applied = applied + 1 }
+            }
+            if (applied > 0) { this.explorer.Refresh() }
         }
 
         // ---- folders: include, exclude ----
 
         // Include in Project, Remove from Include List, Exclude from Project, Remove Exclusion: the project file (and .gitignore) change, the plan is read again.
-        public string ChangeFolders(string what, Spark.Services.PlanProject project, string folder) {
+        public string ChangeFolders(string what, Spark.Services.PlanProject project, string folder, bool refresh = true) {
             if (project == undefined) { return I18n.Text("spark", "project.needsProject") }
             Spark.Services.FolderEdit r = undefined
             if (what == "include") { r = Spark.Services.FolderEditor.Include(project.Path, folder, project) }
@@ -267,7 +312,7 @@ namespace SparkApp {
             if (r.Gitignore != undefined) { text = text + " " + I18n.Format("spark", "explorer.folder.gitignore", "file", r.Gitignore) }
             if (r.KeptLine != undefined) { text = text + " " + I18n.Format("spark", "explorer.folder.keptLine", "line", r.KeptLine) }
             this.bench.Status(text)
-            this.explorer.Refresh()
+            if (refresh) { this.explorer.Refresh() }
             return ""
         }
 

@@ -17,6 +17,8 @@ namespace UI {
     enum VAlign { Fill = 0, Start = 1, Center = 2, End = 3, Auto = 4, Stretch = 0, Top = 1, Bottom = 3 }
     // Where a child of a DockPanel sits (the last child fills what is left, unless lastChildFill is off)
     enum Dock { Left = 0, Top = 1, Right = 2, Bottom = 3 }
+    // How many items of a list or tree can be selected: one (Single) or several (Multiple: Ctrl+click, Shift+click, Shift+arrows) - TreeView.SelectionMode.
+    enum SelectionMode { Single = 0, Multiple = 1 }
     /// <summary>The mouse pointers of the system (Element.Cursor; -1 there: the element takes the one of the element around it).</summary>
     enum Cursor { Inherit = -1, Arrow = 0, IBeam = 1, Wait = 2, Cross = 3, Progress = 4, SizeNWSE = 5, SizeNESW = 6, SizeWE = 7, SizeNS = 8, SizeAll = 9, No = 10, Hand = 11 }
 
