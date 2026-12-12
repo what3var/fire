@@ -11,3 +11,10 @@ sh ! grep -q '^private ' $OUT/consistency/actual.txt
 sh grep -q '"name":"SelectionMode","kind":"choice","choices":\["Single","Multiple"\]' $OUT/consistency/serve.out
 sh ! grep -q 'SelectionMode' $OUT/consistency/actual.txt
 sh grep -q '"name":"OnSelectionChanged","kind":"event"' $OUT/consistency/serve.out
+# phase 3 (docs/ROADMAP_FXML.md): the same check against the schema derived from the annotations (FIRE_FXML_SCHEMA=derived). What the scanner still reports is what the annotations say on purpose and the scanner cannot see: a member marked [NoMarkup] (state, internals: `missing`), a renamed or attached one ([Markup "Grid.Row"]: `missing` for the field, no `extra` for the attribute), a class without [Markup] (`noelement`). A new public member of a [Markup] class is an attribute at once (the golden test markup-schema is the ratchet there); this list is the second view of the same decisions
+env FIRE_FXML_SCHEMA=derived
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+sh sh $CASE/run.sh $ROOT $OUT/consistency-derived $FORGE
+sh test ! -s $OUT/consistency-derived/serve.err
+sh diff $CASE/expected-derived.txt $OUT/consistency-derived/actual.txt
+sh grep -q '"name":"SelectionMode","kind":"choice","choices":\["Single","Multiple"\]' $OUT/consistency-derived/serve.out

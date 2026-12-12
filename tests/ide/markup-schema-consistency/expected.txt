@@ -22,7 +22,6 @@ extra DataGrid.ItemsSource
 extra DataGridColumn.Type
 extra DataTemplate.Key
 extra DockManager.HasFocus
-extra DockManager.TopSize
 extra DockPanel.HasFocus
 extra Document.Title
 extra DrawingCanvas.HasFocus

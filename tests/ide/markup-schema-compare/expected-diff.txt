@@ -1,0 +1,449 @@
+## * (the same difference in at least 10 sections)
+54x + event OnDragOver(UI.DragData a1, int a2, int a3)
+54x + event OnDragStart(int a1, int a2)
+54x + event OnDrop(UI.DragData a1, int a2, int a3)
+54x + prop AllowDrop bool
+54x + prop ClipToBounds bool
+54x + prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
+54x + prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
+54x + prop Ligatures bool
+54x + prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
+46x - prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End]
+46x - prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End]
+## element AutoSuggestBox
++ create new UI.AutoSuggestBox()
++ prop FocusPen pen
++ prop Hint text
++ prop PasswordChar text
++ prop ReadOnly bool
++ prop UndoLimit int
+- create new UI.AutoSuggestBox("", 0, 0, 160, 24)
+## element Border
++ create new UI.Border()
+- create new UI.Border(0, 0, -1, -1)
+## element Button
++ create new UI.Button("")
++ prop ContentAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
+- create new UI.Button("", 0, 0)
+## element Canvas
++ create new UI.Canvas()
+- create new UI.Canvas(0, 0, -1, -1)
+## element CheckBox
++ create new UI.CheckBox("")
+- create new UI.CheckBox("", 0, 0)
+## element CodeEditor
++ event OnEditMenu(UI.MenuItem a1)
++ event OnGutterMenu(int a1, UI.MenuItem a2)
++ event OnMarker(int a1, UI.Code.MarkerKind a2, bool a3)
++ prop DebugFrameLine int
++ prop DebugLine int
++ prop Palette code
+## element ComboBox
++ create new UI.ComboBox()
+- create new UI.ComboBox(0, 0, 140, 24)
+## element DataGrid
++ create new UI.DataGrid()
++ prop CurrentColumn int
++ prop SortDescending bool
+- create new UI.DataGrid(0, 0, -1, -1)
+## element DataGridColumn
++ create new UI.DataGridColumn()
++ prop Format code
+- create new UI.DataGridColumn("")
+## element DockManager
++ create new UI.Docking.DockManager()
+- create new UI.Docking.DockManager(0, 0, -1, -1)
+## element DockPanel
++ create new UI.DockPanel()
+- create new UI.DockPanel(0, 0, -1, -1)
+## element Document
++ addcalls Documents={p}.Open({e}) TabControl={p}.Add({e})
++ create new UI.Docking.Document()
++ partof Documents TabControl
++ prop Header text
+- addcalls Documents={p}.Open({e})
+- create new UI.Docking.Document("")
+- partof Documents
+## element Documents
++ create new UI.Docking.DocumentArea()
++ prop Background color
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Enabled bool
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Pen pen
++ prop Style style
++ prop Template template
++ prop ToolTip text
++ prop Top int
++ prop Visible bool
++ prop Width int
++ style DocumentArea
+- create new UI.Docking.DocumentArea(0, 0, -1, -1)
+- event OnReorder(int from, int to)
+## element DrawingCanvas
++ create new UI.DrawingCanvas()
+- create new UI.DrawingCanvas(0, 0, 200, 150)
+## element Ellipse
++ create new UI.Ellipse()
+- create new UI.Ellipse(0, 0, -1, -1)
+## element FindBar
++ children elements
++ prop Filled bool
++ prop Horizontal bool
++ prop Padding int
++ prop ShowBorder bool
++ prop Spacing int
+- children none
+## element FlowPanel
++ create new UI.FlowPanel()
+- create new UI.FlowPanel(0, 0, -1, -1)
+## element Grid
++ create new UI.Grid()
+- create new UI.Grid(0, 0, -1, -1)
+## element HostView
++ create new UI.Host.HostView()
+- create new UI.Host.HostView(0, 0, -1, -1)
+## element Image
++ create new UI.Image()
++ prop SourceConverter code
+- create new UI.Image(undefined, 0, 0, -1, -1)
+## element Label
++ create new UI.Label("")
+- create new UI.Label("", 0, 0)
+## element Line
++ create new UI.Line()
++ prop Fill color
+- create new UI.Line(0, 0, 0, 0)
+## element ListBox
++ create new UI.ListBox()
++ prop FocusPen pen
+- create new UI.ListBox(0, 0, 160, 120)
+## element ListView
++ create new UI.ListView()
++ prop FocusPen pen
+- create new UI.ListView(0, 0, 240, 140)
+## element MarkdownView
++ create new Markdown.MarkdownView()
+- create new Markdown.MarkdownView("", 0, 0, -1, -1)
+## element MenuBar
++ create new UI.MenuBar()
+- create new UI.MenuBar(0, 0, -1, -1)
+## element MenuItem
++ create new UI.MenuItem()
++ prop Heading bool
++ prop Indent int
+- create new UI.MenuItem("")
+## element Path
++ create new UI.Path()
+- create new UI.Path(undefined, 0, 0)
+## element ProgressBar
++ create new UI.ProgressBar()
+- create new UI.ProgressBar(0.0, 0, 0, -1, -1)
+## element PropertyGrid
++ create new UI.PropertyGrid()
+- create new UI.PropertyGrid(0, 0, -1, -1)
+## element RadioButtons
++ create new UI.RadioButtons()
++ prop DisplayMember text
+- create new UI.RadioButtons(0, 0)
+## element Rectangle
++ create new UI.Rectangle()
+- create new UI.Rectangle(0, 0, -1, -1)
+## element Run
++ create new UI.Run()
++ prop WordWrap bool
+- create new UI.Run("")
+## element ScrollViewer
++ create new UI.ScrollViewer()
+- create new UI.ScrollViewer(0, 0, -1, -1)
+## element SplitPanel
++ create new UI.SplitPanel()
+- create new UI.SplitPanel(true, 0, 0, -1, -1)
+## element StackPanel
++ create new UI.StackPanel()
+- create new UI.StackPanel(0, 0, -1, -1)
+## element StatusBar
++ children elements
++ prop Background color
++ prop CanOverflow bool
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Enabled bool
++ prop Filled bool
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Horizontal bool
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Pen pen
++ prop Row int
++ prop ShowBorder bool
++ prop ShowGrip bool
++ prop Side enum field=DockSide enum=UI.Dock [Left,Top,Right,Bottom]
++ prop StretchItems bool
++ prop Style style
++ prop Template template
++ prop Text text
++ prop ToolTip text
++ prop Top int
++ prop Visible bool
++ prop Width int
+- children parts
+- parts ToolStripButton ToolStripLabel ToolStripProgressBar ToolStripSeparator
+## element Stepper
++ create new UI.Stepper()
+- create new UI.Stepper(0, 0)
+## element TabControl
++ create new UI.TabControl()
++ parts Document TabItem
+- create new UI.TabControl(0, 0, -1, -1)
+- parts TabItem
+## element TabItem
++ create new UI.TabItem()
+- create new UI.TabItem("")
+## element TextArea
++ create new UI.TextArea()
++ prop FadeBottom int
+- create new UI.TextArea("", 0, 0)
+## element TextBox
++ create new UI.TextBox("")
++ prop FocusPen pen
++ prop PasswordChar text
+- create new UI.TextBox("", 0, 0)
+## element TitleBar
++ create new UI.TitleBar()
+- create new UI.TitleBar(0, 0, -1, -1)
+## element ToolBar
++ create new UI.ToolBar()
++ prop Horizontal bool
++ prop Padding int
++ prop Spacing int
+- create new UI.ToolBar(0, 0, -1, -1)
+## element ToolStrip
++ children elements
++ create new UI.Docking.ToolStrip()
++ prop Background color
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Enabled bool
++ prop Filled bool
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Horizontal bool
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Pen pen
++ prop ShowBorder bool
++ prop StretchItems bool
++ prop Style style
++ prop Template template
++ prop ToolTip text
++ prop Top int
++ prop Visible bool
++ prop Width int
+- children parts
+- create new UI.Docking.ToolStrip("")
+- parts ToolStripButton ToolStripLabel ToolStripProgressBar ToolStripSeparator
+## element ToolStripButton
++ create new UI.Docking.ToolStripButton()
++ prop Background color
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Overflow enum enum=UI.Docking.Overflow [AsNeeded,Never,Always]
++ prop Pen pen
++ prop Style style
++ prop Template template
++ prop Top int
++ prop Visible bool
++ prop Width int
+- create new UI.Docking.ToolStripButton("")
+- partof StatusBar ToolStrip
+## element ToolStripLabel
++ create new UI.Docking.ToolStripLabel()
++ prop Background color
++ prop Color color
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Enabled bool
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Overflow enum enum=UI.Docking.Overflow [AsNeeded,Never,Always]
++ prop Pen pen
++ prop Style style
++ prop Template template
++ prop Top int
++ prop Visible bool
++ prop Width int
++ prop WordWrap bool
+- create new UI.Docking.ToolStripLabel("")
+- partof StatusBar ToolStrip
+## element ToolStripProgressBar
++ create new UI.Docking.ToolStripProgressBar()
++ prop Background color
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Enabled bool
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Overflow enum enum=UI.Docking.Overflow [AsNeeded,Never,Always]
++ prop Pen pen
++ prop Spring bool
++ prop Style style
++ prop Template template
++ prop ToolTip text
++ prop Top int
++ prop Visible bool
+- create new UI.Docking.ToolStripProgressBar(100)
+- partof StatusBar ToolStrip
+## element ToolStripSeparator
++ prop Background color
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Enabled bool
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Overflow enum enum=UI.Docking.Overflow [AsNeeded,Never,Always]
++ prop Pen pen
++ prop Spring bool
++ prop Style style
++ prop Template template
++ prop ToolTip text
++ prop Top int
++ prop Visible bool
++ prop Width int
+- partof StatusBar ToolStrip
+## element ToolWindow
++ create new UI.Docking.ToolWindow()
++ prop Background color
++ prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
++ prop Enabled bool
++ prop Font text
++ prop FontSize int
++ prop Foreground color
++ prop Grid.Column int field=GridColumn
++ prop Grid.ColumnSpan int field=GridColumnSpan
++ prop Grid.Row int field=GridRow
++ prop Grid.RowSpan int field=GridRowSpan
++ prop HasFocus bool
++ prop Height int
++ prop Left int
++ prop Margin thickness
++ prop MaxHeight int
++ prop MaxWidth int
++ prop MinHeight int
++ prop MinWidth int
++ prop Pen pen
++ prop Style style
++ prop Template template
++ prop ToolTip text
++ prop Top int
++ prop Visible bool
++ prop Width int
+- create new UI.Docking.ToolWindow("")
+## element TreeNode
++ create new UI.TreeNode()
++ prop Bold bool
++ prop Color color
++ prop Faded bool
++ prop Icon geometry
++ prop IconOpen geometry
+- create new UI.TreeNode("")
+## element TreeView
++ create new UI.TreeView()
++ event OnContextMenu(UI.TreeNode a1, UI.MenuItem a2)
++ event OnNodeDragOver(UI.TreeNode a1, UI.DragData a2)
++ event OnNodeDragStart(List<UI.TreeNode> a1)
++ event OnNodeDrop(UI.TreeNode a1, UI.DragData a2)
++ prop DragAutoScroll bool
++ prop DragExpandDelay int
+- create new UI.TreeView(0, 0, 200, 160)
+## element WrapPanel
++ create new UI.WrapPanel()
+- create new UI.WrapPanel(0, 0, -1, -1)
+## target CollectionView
++ prop SortBy text method=SortBy
+- prop SortBy text field=sortBy

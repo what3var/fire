@@ -1,0 +1,14 @@
+- addcalls Documents={p}.Open({e})
+- children none
+- children parts
+- children parts
+- event OnReorder(int from, int to)
+- partof Documents
+- partof StatusBar ToolStrip
+- partof StatusBar ToolStrip
+- partof StatusBar ToolStrip
+- partof StatusBar ToolStrip
+- parts TabItem
+- parts ToolStripButton ToolStripLabel ToolStripProgressBar ToolStripSeparator
+- parts ToolStripButton ToolStripLabel ToolStripProgressBar ToolStripSeparator
+- prop SortBy text field=sortBy
