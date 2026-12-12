@@ -45,15 +45,15 @@ class TreeComboTests {
         var root = TreeComboTests.Root()
         var box = TreeComboTests.Make(root)
         Testing.Assert.AreEqual(4, box.Count)
-        Testing.Assert.AreEqual(5 + 1, box.rows.Count)
-        Testing.Assert.IsTrue(box.rows[1].Heading)
-        Testing.Assert.AreEqual(1, box.rows[2].Indent)
-        Testing.Assert.AreEqual(0, box.rows[0].Indent)
+        Testing.Assert.AreEqual(5 + 1, box.Rows.Count)
+        Testing.Assert.IsTrue(box.Rows[1].Heading)
+        Testing.Assert.AreEqual(1, box.Rows[2].Indent)
+        Testing.Assert.AreEqual(0, box.Rows[0].Indent)
         box.Select(2)
         Testing.Assert.AreEqual("windows", box.Text)
         box.ClearTree()
         Testing.Assert.AreEqual(0, box.Count)
-        Testing.Assert.AreEqual(0, box.rows.Count)
+        Testing.Assert.AreEqual(0, box.Rows.Count)
     }
 
     [Test "open: one menu with the chosen entry marked and under the pointer; Down skips the headings; Enter chooses; Escape leaves the choice"]
@@ -70,8 +70,8 @@ class TreeComboTests {
         Testing.Assert.AreEqual(1, root.popups.Count)
         var menu = root.popups[0]!UI.MenuPopup
         Testing.Assert.AreEqual(2, menu.hot, "the chosen entry (linux, row 2)")
-        Testing.Assert.IsTrue(box.rows[2].IsChecked)
-        Testing.Assert.IsFalse(box.rows[3].IsChecked)
+        Testing.Assert.IsTrue(box.Rows[2].IsChecked)
+        Testing.Assert.IsFalse(box.Rows[3].IsChecked)
         // linux -> windows -> (Browser is skipped) wasm
         TreeComboTests.Key(root, UI.Keys.Down)
         Testing.Assert.AreEqual(3, menu.hot)

@@ -56,7 +56,7 @@ class DockShots {
     public static UI.Docking.DockManager Manager(UI.Root root) {
         var dm = new UI.Docking.DockManager()
         dm.Add(new UI.Docking.ToolWindow("Explorer", new UI.Label("files")), UI.Dock.Left)
-        dm.leftSize = 90
+        dm.LeftSize = 90
         var docs = dm.Documents()
         docs.OpenNew("main.fire", new UI.TextBox("main"), "/src/main.fire")
         docs.OpenNew("util.fire", new UI.Label("util"), "/src/util.fire")
@@ -73,7 +73,7 @@ class DocumentTests {
         var root = DockShots.Root(400, 200)
         var dm = DockShots.Manager(root)
         var docs = dm.Documents()
-        Testing.Assert.IsTrue(dm.content == docs)
+        Testing.Assert.IsTrue(dm.Content == docs)
         Testing.Assert.AreEqual(3, docs.Count)
         Testing.Assert.AreEqual("README.md", docs.ActiveDocument.Header)
         Testing.Assert.AreEqual("util.fire", docs.Find("/src/util.fire").Header)
@@ -145,8 +145,8 @@ class DocumentTests {
         var cx = right.ax + right.actualWidth / 2
         root.Dispatch([9, cx, right.ay + 80])
         root.Draw()
-        Testing.Assert.IsTrue(docs.dropping)
-        Testing.Assert.AreEqual(0, docs.dropSide)
+        Testing.Assert.IsTrue(docs.Dropping)
+        Testing.Assert.AreEqual(0, docs.DropSide)
         root.Dispatch([11, 1, cx, right.ay + 80])
         root.Draw()
         Testing.Assert.AreEqual(2, right.Count)
@@ -247,14 +247,14 @@ class SeparateWindowTests {
         // floated: a root of its own (without a window here, as the main root has none), attached to the main root
         tool.Float(30, 40)
         root.Draw()
-        Testing.Assert.IsTrue(tool.isFloating)
-        Testing.Assert.AreEqual(1, dm.hosts.Count)
-        Testing.Assert.AreEqual(0, dm.floats.Count)
+        Testing.Assert.IsTrue(tool.IsFloating)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.AreEqual(0, dm.Floats.Count)
         Testing.Assert.AreEqual(1, root.attached.Count)
-        UI.Docking.FloatHost hosted = dm.hosts[0]
-        var other = hosted.root
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        var other = hosted.Root
         Testing.Assert.AreEqual(260, other.width)
-        Testing.Assert.IsTrue(hosted.pane == tool.Pane())
+        Testing.Assert.IsTrue(hosted.Pane == tool.Pane())
         // the main root's Tick draws the other one too; the tool window takes input there
         root.Tick()
         Testing.Assert.IsTrue(box.host == other)
@@ -271,9 +271,9 @@ class SeparateWindowTests {
         other.Dispatch([8, 1, fl + 2, pane.ay + 5])
         other.Dispatch([11, 1, fl + 2, pane.ay + 5])
         root.Draw()
-        Testing.Assert.IsTrue(tool.isDocked)
-        Testing.Assert.AreEqual(UI.Dock.Bottom, tool.side)
-        Testing.Assert.AreEqual(0, dm.hosts.Count)
+        Testing.Assert.IsTrue(tool.IsDocked)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, tool.Side)
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
         Testing.Assert.AreEqual(0, root.attached.Count)
         Testing.Assert.IsTrue(box.host == root)
         // a change of the text box after it came back reaches the main root
@@ -293,20 +293,20 @@ class SeparateWindowTests {
         root.Draw()
         dm.ToggleFloat(a.Pane())
         root.Draw()
-        Testing.Assert.AreEqual(1, dm.hosts.Count)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
         Testing.Assert.AreEqual(2, dm.ToolWindows().Count)
-        Testing.Assert.IsTrue(a.isFloating && b.isFloating)
+        Testing.Assert.IsTrue(a.IsFloating && b.IsFloating)
         // the close event of its window
-        UI.Docking.FloatHost hosted = dm.hosts[0]
-        hosted.root.Dispatch([1])
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        hosted.Root.Dispatch([1])
         root.Draw()
-        Testing.Assert.AreEqual(0, dm.hosts.Count)
-        Testing.Assert.IsTrue(a.isHidden && b.isHidden)
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
+        Testing.Assert.IsTrue(a.IsHidden && b.IsHidden)
         // shown again: in a window of its own again
         a.Show()
         root.Draw()
-        Testing.Assert.AreEqual(1, dm.hosts.Count)
-        Testing.Assert.IsTrue(a.isFloating)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.IsTrue(a.IsFloating)
     }
 
     [Test]
@@ -324,14 +324,14 @@ class SeparateWindowTests {
         root.Dispatch([8, 1, pane.ax + 20, pane.ay + 6])
         root.Dispatch([9, 260, 70])
         root.Draw()
-        Testing.Assert.AreEqual(1, dm.floats.Count)
-        Testing.Assert.AreEqual(0, dm.hosts.Count)
+        Testing.Assert.AreEqual(1, dm.Floats.Count)
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
         root.Dispatch([9, 280, 160])
         root.Dispatch([11, 1, 280, 160])
         root.Draw()
-        Testing.Assert.AreEqual(0, dm.floats.Count)
-        Testing.Assert.AreEqual(1, dm.hosts.Count)
-        Testing.Assert.IsTrue(a.isFloating)
+        Testing.Assert.AreEqual(0, dm.Floats.Count)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.IsTrue(a.IsFloating)
     }
 
     [Test]
@@ -343,8 +343,8 @@ class SeparateWindowTests {
         var tool = dm.FindToolWindow("Explorer")
         tool.Float(10, 10)
         root.Draw()
-        UI.Docking.FloatHost hosted = dm.hosts[0]
-        DockShots.Check(hosted.root, "separate-window")
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        DockShots.Check(hosted.Root, "separate-window")
     }
 }
 
@@ -366,32 +366,32 @@ class DragBackTests {
         var b = new UI.Docking.ToolWindow("B", new UI.Label("b"))
         dm.AddFloating(b, 200, 100, 200, 120)
         root.Draw()
-        UI.Docking.FloatHost hosted = dm.hosts[0]
-        var other = hosted.root
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        var other = hosted.Root
         other.Draw()
         var pane = b.Pane()
         // the caption pressed in the window of its own and dragged: the window follows (its x/y), the guides appear in the main window
         other.Dispatch([9, 30, 6])
         other.Dispatch([8, 1, 30, 6])
         other.Dispatch([9, 60, 26])
-        Testing.Assert.AreEqual(5, dm.dragKind)
-        Testing.Assert.IsTrue(dm.dragStarted)
-        Testing.Assert.AreEqual(230, hosted.x)
-        Testing.Assert.AreEqual(120, hosted.y)
+        Testing.Assert.AreEqual(5, dm.DragKind)
+        Testing.Assert.IsTrue(dm.DragStarted)
+        Testing.Assert.AreEqual(230, hosted.X)
+        Testing.Assert.AreEqual(120, hosted.Y)
         // the pointer onto the guide of the right edge: (in the window's coordinates - it is at 230, 120 now)
         var gx = dm.GuideX(UI.Dock.Right!int) + 5
         var gy = dm.GuideY(UI.Dock.Right!int) + 5
-        other.Dispatch([9, gx - hosted.x + 0, gy - hosted.y])
+        other.Dispatch([9, gx - hosted.X + 0, gy - hosted.Y])
         root.Draw()
-        Testing.Assert.AreEqual(UI.Docking.Drop.Side, dm.dropKind)
-        Testing.Assert.AreEqual(UI.Dock.Right, dm.dropSide)
-        other.Dispatch([11, 1, gx - hosted.x, gy - hosted.y])
+        Testing.Assert.AreEqual(UI.Docking.Drop.Side, dm.DropKind)
+        Testing.Assert.AreEqual(UI.Dock.Right, dm.DropSide)
+        other.Dispatch([11, 1, gx - hosted.X, gy - hosted.Y])
         root.Draw()
-        Testing.Assert.IsTrue(b.isDocked)
-        Testing.Assert.AreEqual(UI.Dock.Right, b.side)
-        Testing.Assert.AreEqual(0, dm.hosts.Count)
+        Testing.Assert.IsTrue(b.IsDocked)
+        Testing.Assert.AreEqual(UI.Dock.Right, b.Side)
+        Testing.Assert.AreEqual(0, dm.Hosts.Count)
         root.Draw()
-        Testing.Assert.AreEqual(0, dm.retired.Count)
+        Testing.Assert.AreEqual(0, dm.Retired.Count)
     }
 
     [Test]
@@ -403,33 +403,33 @@ class DragBackTests {
         dm.AddFloating(b, 200, 100, 220, 140)
         dm.AddTabbed(c, b)
         root.Draw()
-        Testing.Assert.AreEqual(1, dm.hosts.Count)
-        UI.Docking.FloatHost hosted = dm.hosts[0]
-        var other = hosted.root
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        UI.Docking.FloatHost hosted = dm.Hosts[0]
+        var other = hosted.Root
         other.Draw()
         var pane = b.Pane()
-        Testing.Assert.AreEqual(2, pane.windows.Count)
+        Testing.Assert.AreEqual(2, pane.Windows.Count)
         // the tab of C dragged out: a window of its own for it
         var tx = pane.TabLeft(other, 1) + 6
         var ty = pane.ay + pane.actualHeight - 6
         other.Dispatch([9, tx, ty])
         other.Dispatch([8, 1, tx, ty])
         other.Dispatch([9, tx + 40, ty + 30])
-        Testing.Assert.AreEqual(2, dm.hosts.Count)
+        Testing.Assert.AreEqual(2, dm.Hosts.Count)
         Testing.Assert.IsTrue(c.Pane() != pane)
-        Testing.Assert.AreEqual(1, pane.windows.Count)
+        Testing.Assert.AreEqual(1, pane.Windows.Count)
         // ... and on into the centre guide of the docked pane A: a tab there
         var a = dm.FindToolWindow("A")
         var ap = a.Pane()
         var cx = ap.rx + ap.actualWidth / 2
         var cy = ap.ry + ap.actualHeight / 2
-        other.Dispatch([9, cx - hosted.x, cy - hosted.y])
+        other.Dispatch([9, cx - hosted.X, cy - hosted.Y])
         root.Draw()
-        Testing.Assert.AreEqual(UI.Docking.Drop.Tab, dm.dropKind)
-        other.Dispatch([11, 1, cx - hosted.x, cy - hosted.y])
+        Testing.Assert.AreEqual(UI.Docking.Drop.Tab, dm.DropKind)
+        other.Dispatch([11, 1, cx - hosted.X, cy - hosted.Y])
         root.Draw()
         Testing.Assert.IsTrue(c.Pane() == ap)
-        Testing.Assert.AreEqual(1, dm.hosts.Count)
-        Testing.Assert.IsTrue(b.isFloating)
+        Testing.Assert.AreEqual(1, dm.Hosts.Count)
+        Testing.Assert.IsTrue(b.IsFloating)
     }
 }

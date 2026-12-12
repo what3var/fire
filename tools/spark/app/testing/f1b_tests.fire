@@ -161,9 +161,9 @@ class F1bTests {
         SparkShots.BeginFull(again)
         SparkShots.Settle(again)
         var pane = again.panelOutline.Pane()
-        Testing.Assert.IsTrue(again.panelOutline.isFloating, again.settings.Json("spark.layout"))
-        Testing.Assert.AreEqual(3, pane.windows.Count)
-        Testing.Assert.IsTrue(pane.windows[0] == again.panelOutline && pane.windows[1] == again.panelTests && pane.windows[2] == again.panelReferences, "the order of the tabs")
+        Testing.Assert.IsTrue(again.panelOutline.IsFloating, again.settings.Json("spark.layout"))
+        Testing.Assert.AreEqual(3, pane.Windows.Count)
+        Testing.Assert.IsTrue(pane.Windows[0] == again.panelOutline && pane.Windows[1] == again.panelTests && pane.Windows[2] == again.panelReferences, "the order of the tabs")
         Testing.Assert.IsTrue(pane.ActiveWindow() == again.panelTests, "the active tab")
         var g = SparkApp.Workbench.FrameOf(again.panelOutline)
         Testing.Assert.AreEqual(90, g.Left)
@@ -174,7 +174,7 @@ class F1bTests {
         Testing.Assert.IsTrue(own != undefined && own == again.panelBuildLog.Pane(), "the window of its own is not one group")
         Testing.Assert.IsTrue(again.dock.HostOf(own) != undefined, "not in a window of its own again")
         Testing.Assert.IsFalse(again.dock.SeparateWindows, "the setting stays as it was")
-        Testing.Assert.IsFalse(again.panelSolution.isFloating)
+        Testing.Assert.IsFalse(again.panelSolution.IsFloating)
     }
 
     [Test "a parameter is renamed (F2) without the field of the same name; the places of the name at the caret are highlighted"]

@@ -40,7 +40,7 @@ class DockTextTests {
         any popup = root.popups[root.popups.Count - 1]
         Testing.Assert.AreEqual("Détacher|Fermer", DockTextTests.Headers(popup.entries))
         popup.entries[0].Activate()
-        Testing.Assert.IsTrue(a.isFloating)
+        Testing.Assert.IsTrue(a.IsFloating)
         root.CloseAllPopups()
         I18n.Culture = "en"
     }

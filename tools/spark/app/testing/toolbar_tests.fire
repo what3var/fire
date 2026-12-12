@@ -20,7 +20,7 @@ class ToolbarTests {
     // heading, this machine).
     static UI.MenuItem Row(SparkApp.MainWindow w, string group, string name) {
         var inGroup = group == ""
-        foreach (r in w.bar.targetBox.rows) {
+        foreach (r in w.bar.targetBox.Rows) {
             if (r.Heading) {
                 inGroup = r.Header == group
                 if (inGroup && name == "") { return r }
@@ -40,9 +40,9 @@ class ToolbarTests {
         var menu = w.UIRoot.popups[w.UIRoot.popups.Count - 1]!UI.MenuPopup
         var out = ""
         var n = 0
-        for (var i = 0; i < box.rows.Count; i = i + 1) {
-            if (box.rows[i].IsChecked) {
-                out = box.rows[i].Header
+        for (var i = 0; i < box.Rows.Count; i = i + 1) {
+            if (box.Rows[i].IsChecked) {
+                out = box.Rows[i].Header
                 n = n + 1
                 Testing.Assert.AreEqual(i, menu.hot, "the pointer rests on the marked entry")
             }
@@ -87,7 +87,7 @@ class ToolbarTests {
         Testing.Assert.IsTrue(w.toolQuick.ToolTip != "")
         Testing.Assert.IsTrue(w.toolQuick.Checkable)
         Testing.Assert.IsTrue(w.toolQuick.Icon != undefined, "the hare is a glyph of the icon font")
-        Testing.Assert.IsFalse(w.toolQuick.showText)
+        Testing.Assert.IsFalse(w.toolQuick.ShowText)
         Testing.Assert.IsTrue(SparkApp.Icons.Char("Rabbit") != "")
         // the small mode has no strips: nothing of it to see there
         w.SetSmallMode(true)
@@ -226,15 +226,15 @@ class ToolbarTests {
         // forge's own list: the built-in targets, in groups
         Testing.Assert.IsTrue(bar.Has("linux") && bar.Has("windows") && bar.Has("macos") && bar.Has("esp32") && bar.Has("wasm"), ToolbarTests.Names(bar))
         Testing.Assert.IsFalse(bar.Has("my-board"))
-        Testing.Assert.AreEqual("This machine", bar.targetBox.rows[0].Header)
-        Testing.Assert.AreEqual(0, bar.targetBox.rows[0].Indent)
+        Testing.Assert.AreEqual("This machine", bar.targetBox.Rows[0].Header)
+        Testing.Assert.AreEqual(0, bar.targetBox.Rows[0].Indent)
         Testing.Assert.AreEqual("This machine", ToolbarTests.Marked(w))
         // the tree: bold headings that can not be chosen, the targets below them moved to the right - in one menu, no submenus
         var groupRow = ToolbarTests.Row(w, "Desktop", "")
         Testing.Assert.IsTrue(groupRow != undefined && groupRow.Heading && !groupRow.HasSubmenu())
         Testing.Assert.AreEqual(1, ToolbarTests.Row(w, "Desktop", "linux").Indent)
         Testing.Assert.IsFalse(ToolbarTests.Row(w, "Desktop", "linux").Heading)
-        foreach (r in bar.targetBox.rows) { Testing.Assert.IsFalse(r.HasSubmenu()) }
+        foreach (r in bar.targetBox.Rows) { Testing.Assert.IsFalse(r.HasSubmenu()) }
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "linux") != undefined)
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "windows") != undefined)
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Browser", "wasm") != undefined)
@@ -263,7 +263,7 @@ class ToolbarTests {
         w.settings.Set("spark", "buildTarget", "wasm")
         Testing.Assert.AreEqual("wasm", w.runner.target)
         Testing.Assert.AreEqual("wasm", bar.targetBox.Text)
-        bar.targetBox.rows[0].Activate()
+        bar.targetBox.Rows[0].Activate()
         Testing.Assert.AreEqual("", w.runner.target)
         Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
         // the project's own target, then the project closes: its target is not there any more, so this machine

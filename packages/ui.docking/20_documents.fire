@@ -21,9 +21,9 @@ namespace UI.Docking {
     // A group of documents: the tabs of one part of the DocumentArea. Its hooks go to the area; a tab dragged out of its band goes to another group, or to a
     // new one at an edge of a group.
     class DocumentGroup : UI.TabControl {
-        public UI.Docking.DocumentArea area
+        public UI.Docking.DocumentArea Area
         // the share of the area's length (relative to the other groups)
-        public defined int weight = 100
+        public defined int Weight = 100
 
         construct() : base(0, 0, -1, -1) {
             this.ShowBorder = false
@@ -35,40 +35,40 @@ namespace UI.Docking {
 
         public override undefined Selected() {
             base.Selected()
-            if (this.area != undefined) { this.area.GroupSelected(this) }
+            if (this.Area != undefined) { this.Area.GroupSelected(this) }
         }
         public override undefined Reordered(defined int from, defined int to) {
-            if (this.area != undefined) { this.area.GroupReordered(this, from, to) }
+            if (this.Area != undefined) { this.Area.GroupReordered(this, from, to) }
         }
         public override bool Closing(UI.TabItem tab) {
-            if (this.area == undefined) { return true }
-            return this.area.DocumentClosing(tab)
+            if (this.Area == undefined) { return true }
+            return this.Area.DocumentClosing(tab)
         }
         public override undefined Closed(UI.TabItem tab) {
-            if (this.area != undefined) { this.area.DocumentClosed(this, tab) }
+            if (this.Area != undefined) { this.Area.DocumentClosed(this, tab) }
         }
         public override bool DragOutside(UI.Root root, defined int index, defined int px, defined int py) {
-            if (this.area == undefined) { return false }
-            return this.area.DragTab(root, this, index, px, py)
+            if (this.Area == undefined) { return false }
+            return this.Area.DragTab(root, this, index, px, py)
         }
         public override bool DropOutside(UI.Root root, defined int index, defined int px, defined int py) {
-            if (this.area == undefined) { return false }
-            return this.area.DropTab(root, this, index, px, py)
+            if (this.Area == undefined) { return false }
+            return this.Area.DropTab(root, this, index, px, py)
         }
         public override undefined DragInside(UI.Root root) {
-            if (this.area != undefined) { this.area.ClearDropTarget() }
+            if (this.Area != undefined) { this.Area.ClearDropTarget() }
         }
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
-            if (this.area != undefined && this.area.activeGroup != this) {
-                this.area.activeGroup = this
-                this.area.Invalidate()
+            if (this.Area != undefined && this.Area.CurrentGroup != this) {
+                this.Area.CurrentGroup = this
+                this.Area.Invalidate()
             }
             base.MouseDown(root, button, px, py)
         }
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
             // (the focus inside a group makes it the active one)
-            if (this.area != undefined && this.area.activeGroup != this && root.focusElement != undefined && root.Holds(root.focusElement, this)) { this.area.activeGroup = this }
+            if (this.Area != undefined && this.Area.CurrentGroup != this && root.focusElement != undefined && root.Holds(root.focusElement, this)) { this.Area.CurrentGroup = this }
         }
     }
 
@@ -80,7 +80,7 @@ namespace UI.Docking {
     // asks whether to save; false keeps it), OnClosed, OnReorder. An empty area shows `EmptyText`.
     class DocumentArea : UI.Element {
         List<UI.Docking.DocumentGroup> groups
-        public UI.Docking.DocumentGroup activeGroup
+        public UI.Docking.DocumentGroup CurrentGroup
         bool Horizontal = true
         defined int SplitterSize = 5
         public string EmptyText = ""
@@ -96,8 +96,8 @@ namespace UI.Docking {
         // a tab dragged out of its group: the group it would go to (and whether into a new one before/after it: -1 before, 1 after, 0 into it) and the
         // shaded area (relative to the area)
         UI.Docking.DocumentGroup dropGroup
-        public defined int dropSide = 0
-        public bool dropping = false
+        public defined int DropSide = 0
+        public bool Dropping = false
         defined int previewX = 0
         defined int previewY = 0
         defined int previewW = 0
@@ -128,10 +128,10 @@ namespace UI.Docking {
             var g = new UI.Docking.DocumentGroup()
             g.TakeTo(this)
             g.parent = this
-            g.area = this
+            g.Area = this
             if (at < 0 || at > this.groups.Count) { at = this.groups.Count }
             this.groups.Insert(at, g)
-            if (this.activeGroup == undefined) { this.activeGroup = g }
+            if (this.CurrentGroup == undefined) { this.CurrentGroup = g }
             this.MakeMenu(g)
             this.Invalidate()
             return g
@@ -144,8 +144,8 @@ namespace UI.Docking {
         }
 
         public UI.Docking.DocumentGroup ActiveGroup() {
-            if (this.activeGroup == undefined || this.groups.IndexOf(this.activeGroup) < 0) { this.activeGroup = this.groups[0] }
-            return this.activeGroup
+            if (this.CurrentGroup == undefined || this.groups.IndexOf(this.CurrentGroup) < 0) { this.CurrentGroup = this.groups[0] }
+            return this.CurrentGroup
         }
 
         // The group of a document (undefined: it is not open here).
@@ -164,7 +164,7 @@ namespace UI.Docking {
                 if (g.Count == 0) {
                     if (this.host != undefined) { this.host.Forget(g) }
                     this.groups.RemoveAt(i)
-                    if (this.activeGroup == g) { this.activeGroup = undefined }
+                    if (this.CurrentGroup == g) { this.CurrentGroup = undefined }
                     delete g
                 }
                 i = i - 1
@@ -183,7 +183,7 @@ namespace UI.Docking {
             target.Add(tab)
             this.walking = false
             target.Select(target.IndexOf(tab))
-            this.activeGroup = target
+            this.CurrentGroup = target
             // (the first tab of a new group is selected without the hook: it is the last used one all the same)
             this.Used(tab)
             if (hadFocus && root != undefined) { root.SetFocus(target) }
@@ -197,9 +197,9 @@ namespace UI.Docking {
             var at = this.groups.IndexOf(from)
             if (!before) { at = at + 1 }
             var g = this.AddGroup(at)
-            var share = UI.M.Max(1, from.weight / 2)
-            g.weight = share
-            from.weight = UI.M.Max(1, from.weight - share)
+            var share = UI.M.Max(1, from.Weight / 2)
+            g.Weight = share
+            from.Weight = UI.M.Max(1, from.Weight - share)
             this.MoveToGroup(document, g)
             return g
         }
@@ -222,7 +222,7 @@ namespace UI.Docking {
                 g.seenSelected = g.SelectedIndex
                 g.Used(document)
             } else { g.Select(g.IndexOf(document)) }
-            this.activeGroup = g
+            this.CurrentGroup = g
             this.Used(document)
             return document
         }
@@ -285,7 +285,7 @@ namespace UI.Docking {
         public undefined Activate(UI.TabItem document) {
             var g = this.GroupOf(document)
             if (g == undefined) { return }
-            this.activeGroup = g
+            this.CurrentGroup = g
             g.Select(g.IndexOf(document))
             this.Invalidate()
         }
@@ -393,7 +393,7 @@ namespace UI.Docking {
         // ---- the hooks of the groups ----
 
         public undefined GroupSelected(UI.Docking.DocumentGroup g) {
-            this.activeGroup = g
+            this.CurrentGroup = g
             this.Used(g.SelectedTab)
             var callback = Handler.Live(this.OnSelect)
             if (callback != undefined) { callback() }
@@ -453,9 +453,9 @@ namespace UI.Docking {
                 this.ClearDropTarget()
                 return false
             }
-            this.dropping = true
+            this.Dropping = true
             this.dropGroup = g
-            this.dropSide = side
+            this.DropSide = side
             var x = g.ax - this.ax
             var y = g.ay - this.ay
             var w = g.actualWidth
@@ -484,7 +484,7 @@ namespace UI.Docking {
             }
             var document = from.TabAt(index)
             var target = this.dropGroup
-            var side = this.dropSide
+            var side = this.DropSide
             this.ClearDropTarget()
             if (document == undefined) { return false }
             if (side == 0) { this.MoveToGroup(document, target) }
@@ -492,17 +492,17 @@ namespace UI.Docking {
                 var at = this.groups.IndexOf(target)
                 if (side > 0) { at = at + 1 }
                 var g = this.AddGroup(at)
-                var share = UI.M.Max(1, target.weight / 2)
-                g.weight = share
-                target.weight = UI.M.Max(1, target.weight - share)
+                var share = UI.M.Max(1, target.Weight / 2)
+                g.Weight = share
+                target.Weight = UI.M.Max(1, target.Weight - share)
                 this.MoveToGroup(document, g)
             }
             return true
         }
 
         public undefined ClearDropTarget() {
-            if (!this.dropping) { return }
-            this.dropping = false
+            if (!this.Dropping) { return }
+            this.Dropping = false
             this.dropGroup = undefined
             this.Invalidate()
         }
@@ -590,11 +590,11 @@ namespace UI.Docking {
             if (!this.Horizontal) { length = h }
             length = UI.M.Max(0, length - s * (n - 1))
             var total = 0
-            for (var i = 0; i < n; i = i + 1) { UI.Docking.DocumentGroup g = this.groups[i]; total = total + UI.M.Max(1, g.weight) }
+            for (var i = 0; i < n; i = i + 1) { UI.Docking.DocumentGroup g = this.groups[i]; total = total + UI.M.Max(1, g.Weight) }
             var pos = 0
             for (var i = 0; i < n; i = i + 1) {
                 UI.Docking.DocumentGroup g = this.groups[i]
-                var len = length * UI.M.Max(1, g.weight) / total
+                var len = length * UI.M.Max(1, g.Weight) / total
                 if (i == n - 1) { len = length - pos }
                 if (this.Horizontal) {
                     g.Measure(root, len, h)
@@ -627,7 +627,7 @@ namespace UI.Docking {
                 var tw = this.TextWidth(root, this.EmptyText)
                 this.DrawString(root, ax + (this.actualWidth - tw) / 2, ay + this.actualHeight / 2, this.EmptyText, theme.textDisabled)
             }
-            if (this.dropping) {
+            if (this.Dropping) {
                 any color = __GRPHBshGetColor(theme.accent.id)
                 any rgb = color % 16777216
                 if (rgb < 0) { rgb = rgb + 16777216 }
@@ -712,10 +712,10 @@ namespace UI.Docking {
             var lenA = UI.M.Clamp(this.splitA + delta, UI.M.Min(60, both / 2), UI.M.Max(both / 2, both - 60))
             UI.Docking.DocumentGroup a = this.groups[this.splitDrag]
             UI.Docking.DocumentGroup b = this.groups[this.splitDrag + 1]
-            var weights = a.weight + b.weight
+            var weights = a.Weight + b.Weight
             var wa = weights * lenA / both
-            a.weight = UI.M.Max(1, wa)
-            b.weight = UI.M.Max(1, weights - wa)
+            a.Weight = UI.M.Max(1, wa)
+            b.Weight = UI.M.Max(1, weights - wa)
             this.Invalidate()
             root.Invalidate()
         }

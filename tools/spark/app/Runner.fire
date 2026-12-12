@@ -743,8 +743,8 @@ namespace SparkApp {
         // the layout keeps where it is), again it goes back to its edge.
         public undefined ToggleBuildWindow() {
             var p = this.bench.panelBuildLog
-            if (p.isFloating) {
-                p.DockTo(p.lastSide)
+            if (p.IsFloating) {
+                p.DockTo(p.LastSide)
             } else {
                 p.Show()
                 p.Float()
@@ -797,8 +797,8 @@ namespace SparkApp {
                 }
                 return
             }
-            bar.maximum = total
-            bar.value = UI.M.Clamp(done, 0, total)
+            bar.Maximum = total
+            bar.Value = UI.M.Clamp(done, 0, total)
             bar.ToolTip = I18n.Format("spark", "status.progress", "done", done, "total", total)
             bar.Visible = true
             bar.Invalidate()

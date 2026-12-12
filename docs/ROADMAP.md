@@ -37,7 +37,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude und die Exceptions sind umgestellt, der Rest (~1 730 Member) folgt Paket für Paket |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions und `ui.docking` sind umgestellt, der Rest (~1 640 Member) folgt Paket für Paket |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
@@ -1276,12 +1276,27 @@ für den Stil, ein „ungeschriebenes Gesetz“: der Compiler setzt sie nicht du
 (`Index`, `Length`, `ExpectedUnit`, `ActualUnit`, `StackFrame.Function/File/Line`) und die Exceptions (`Exception.Message`, das Feld `message`
 ist `protected`).
 
-Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 730 (Stand 9.12.2026), **paketweise** umbenennen - je Paket ein
+**Erledigt:** `packages/ui.docking` (12.12.2026): 68 verschiedene Namen an 90 Deklarationen (Felder, Properties, Lambdas: `title`, `side`, `manager`, `weight`,
+`isHidden`, `leftSize`, `onClose`, `x`/`y`/`root`/`window`/`frame`/`pane` von `FloatHost` ...), mit allen Aufrufern (spark app und seine Tests, das Beispiel
+`Docking`, `tests/cases/native/4851`, `docs/ui/docking.md`). Vorgehen: `rename` von `forge serve` (scope `path`, die Aufrufer als Projekte mit der
+Bibliothek registriert) für die Deklarationen, danach die Fehler des Typprüfers (TC008) als Orakel für die Stellen, die der Server wegen `var`/`any` nicht
+auflöst, und eine Suche nach den alten Namen für das, was dynamisch erreicht wird (`Reflect.Has(item, "overflow")` -> `"Overflow"`, Zugriffe über `any`).
+Eine Umbenennung ist keine reine: das Feld `DocumentArea.activeGroup` heißt `CurrentGroup`, weil `ActiveGroup()` (die Methode, die es nachzieht)
+schon existiert. Von außen erreicht wird nichts anderes: die fxml-Attribute heißen unverändert `LeftSize`, `Title`, `CanClose`, `ShowText`, `OnClose` ...
+(das Schema in `native/forge/markupschema.c` und `src/fire.UI.Markup/MarkupSchema.cs` hatte sie mit `FM_PF(..., "leftSize")` auf die kleinen Felder
+abgebildet; jetzt sind es einfach die gleichnamigen Felder, die Abbildung entfällt), die JSON-Schlüssel des Layouts von spark (`"hidden"`, `"side"`,
+`"left"` ...) und die i18n-Schlüssel bleiben. `tests/ide/markup-schema-consistency/expected.txt` führt die nun großgeschriebenen Felder ohne
+Markup-Attribut (Laufzeitzustand wie `Manager`, `Hosts`, `DragKind`) als `missing`.
+
+Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026), **paketweise** umbenennen - je Paket ein
 Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
-packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97), packages/ui.docking (85),
+packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97),
 tools/ember (69), packages/data (65), packages/http (50); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
-nennt die Änderung ausdrücklich.
+nennt die Änderung ausdrücklich. Für `packages/ui` gilt zusätzlich: seine Felder stehen im Markup-Schema auf vielen `FM_PF`-Zeilen (`markupschema.c`,
+`MarkupSchema.cs`) - beim Umbenennen dort die Abbildung streichen, und `tests/ide/markup-schema-consistency/expected.txt` neu schreiben.
+Werkzeug-Hinweis: `forge serve` löst Aufrufer über `var`/`any` nicht auf (ein Typ, der nur durch `var x = this.dock` bekannt ist) - nach dem `rename` alle
+Projekte mit `forge bytecode`/`forge test` übersetzen und TC008 abarbeiten.
 
 ## 23. Reflection: lange Namen, JSON-Tabellen
 
