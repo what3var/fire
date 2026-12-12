@@ -25,8 +25,6 @@ static SmItem* smItem(FcCtx* t, const char* text, SmKind kind, const char* detai
     return i;
 }
 static const char* smSub(SmCtx* m, int from, int to) { return fc8FromU16(m->t, m->s + from, to - from); }
-static bool smNameChar(uint16_t c) { return fcIsLetterOrDigit(c) || c == '_' || c == '.' || c == ':' || c == '-'; }
-static bool smStarts(SmCtx* m, int at, const char* what) { int i; for (i = 0; what[i]; i++) if (at + i >= m->n || m->s[at + i] != (uint16_t)what[i]) return false; return true; }
 
 static SmOpen* smOpenNew(FcCtx* t) { SmOpen* o = (SmOpen*)fcAlloc(t, sizeof *o); o->tag = ""; o->attrNames = fcListNew(t); o->attrValues = fcListNew(t); return o; }
 static const char* smAttr(const SmOpen* o, const char* name) {
@@ -52,87 +50,64 @@ static FcList* smRank(FcCtx* t, FcList* items, const char* typed) {
     return r;
 }
 
-/* ---- DocumentInfo (the patterns) ---- */
-static bool smWordAt(SmCtx* m, int at, int* end) {   /* [A-Za-z_]\w* */
-    int i = at;
-    if (i >= m->n || !((m->s[i] >= 'A' && m->s[i] <= 'Z') || (m->s[i] >= 'a' && m->s[i] <= 'z') || m->s[i] == '_')) return false;
-    while (i < m->n && (fcIsLetterOrDigit(m->s[i]) || m->s[i] == '_')) i++;
-    *end = i;
-    return true;
-}
-static bool smBoundaryBefore(SmCtx* m, int at) { return at == 0 || !(fcIsLetterOrDigit(m->s[at - 1]) || m->s[at - 1] == '_'); }
-static bool smIEqAt(SmCtx* m, int at, const char* w) { int i; for (i = 0; w[i]; i++) if (at + i >= m->n || svFold(m->s[at + i]) != svFold((unsigned char)w[i])) return false; return true; }
-/* `\s*=\s*["']` at `at`: the position after the quote, -1 */
-static int smEqualsQuote(SmCtx* m, int at) {
-    while (at < m->n && fcIsWhiteSpace(m->s[at])) at++;
-    if (at >= m->n || m->s[at] != '=') return -1;
-    at++;
-    while (at < m->n && fcIsWhiteSpace(m->s[at])) at++;
-    if (at >= m->n || (m->s[at] != '"' && m->s[at] != '\'')) return -1;
-    return at + 1;
-}
+/* ---- DocumentInfo (read from the tree of the parser) ---- */
 static void smAddOnce(FcCtx* t, FcList* l, const char* v) { if (!fcListHasStr(l, v)) fcListAdd(t, l, (void*)v); }
 
+/* the last run of word characters of a name: `Grid.Name` and `x:Name` end in `Name` (a pattern with \b finds them there) */
+static const char* smWordTail(const char* name) {
+    const char* p = name + strlen(name);
+    while (p > name && (isalnum((unsigned char)p[-1]) || p[-1] == '_' || (unsigned char)p[-1] >= 0x80)) p--;
+    return p;
+}
+static bool smIdentifierValue(const FmpAttr* a) {
+    const char* v = a->value;
+    if (!a->quoted || !a->closed || !(isalpha((unsigned char)v[0]) || v[0] == '_')) return false;
+    for (; *v; v++) if (!(isalnum((unsigned char)*v) || *v == '_')) return false;
+    return true;
+}
+
+/* DocumentInfo: what the document declares, read from the attributes of the tree (markupparse.c): the keys of the resources, the names, the handlers
+ * (`On...` attributes), the prefixes (`namespace:p="..."`) and the namespace of the markup itself */
 static SmInfo* smReadInfo(SmCtx* m) {
     FcCtx* t = m->t;
     SmInfo* info = (SmInfo*)fcAlloc(t, sizeof *info);
     static const char* const keyed[] = { "Style", "ControlTemplate", "DataTemplate", "CollectionView", "Converter" };
-    int i, k;
+    FmpDoc* doc = fmpParse(t, m->s, m->n);
+    int i, k, a;
     info->styles = fcListNew(t); info->templates = fcListNew(t); info->dataTemplates = fcListNew(t); info->views = fcListNew(t);
     info->converters = fcListNew(t); info->names = fcListNew(t); info->handlers = fcListNew(t); info->prefixKeys = fcListNew(t); info->prefixValues = fcListNew(t);
-    /* Keyed: <(Style|...)\b[^>]*?\bkey\s*=\s*["']([A-Za-z_]\w*)["'] (ignore case) */
-    for (i = 0; i < m->n; i++) {
-        int which = -1, p, q, e;
-        if (m->s[i] != '<') continue;
-        for (k = 0; k < 5 && which < 0; k++) {
-            int len = (int)strlen(keyed[k]);
-            if (smIEqAt(m, i + 1, keyed[k]) && !(i + 1 + len < m->n && (fcIsLetterOrDigit(m->s[i + 1 + len]) || m->s[i + 1 + len] == '_'))) which = k;
-        }
+    /* the keys: the first attribute `key` with a word as its value of a Style, ControlTemplate, DataTemplate, CollectionView or Converter (any case of the tag;
+     * a tag in another case than the schema's is a converter) */
+    for (i = 0; i < doc->elements->count; i++) {
+        const FmpNode* x = (const FmpNode*)doc->elements->items[i];
+        int which = -1;
+        for (k = 0; k < 5 && which < 0; k++) if (fmIEq(x->name, keyed[k])) which = k;
         if (which < 0) continue;
-        for (p = i + 1; p < m->n && m->s[p] != '>'; p++) {
-            if (!smBoundaryBefore(m, p) || !smIEqAt(m, p, "key") || (p + 3 < m->n && (fcIsLetterOrDigit(m->s[p + 3]) || m->s[p + 3] == '_'))) continue;
-            q = smEqualsQuote(m, p + 3);
-            if (q < 0 || !smWordAt(m, q, &e) || e >= m->n || (m->s[e] != '"' && m->s[e] != '\'')) continue;
-            {
-                /* (the C# switches on the group as written: another case than the schema's is a converter) */
-                const char* written = smSub(m, i + 1, i + 1 + (int)strlen(keyed[which]));
-                FcList* l;
-                if (strcmp(written, keyed[which]) != 0) which = 4;
-                l = which == 0 ? info->styles : which == 1 ? info->templates : which == 2 ? info->dataTemplates : which == 3 ? info->views : info->converters;
-                smAddOnce(t, l, smSub(m, q, e));
-            }
+        for (a = 0; a < x->attrs->count; a++) {
+            const FmpAttr* at = (const FmpAttr*)x->attrs->items[a];
+            FcList* l;
+            if (!fmIEq(smWordTail(at->name), "key") || !smIdentifierValue(at)) continue;
+            if (strcmp(x->name, keyed[which]) != 0) which = 4;
+            l = which == 0 ? info->styles : which == 1 ? info->templates : which == 2 ? info->dataTemplates : which == 3 ? info->views : info->converters;
+            smAddOnce(t, l, at->value);
             break;
         }
     }
-    for (i = 0; i < m->n; i++) {
-        int q, e;
-        /* Name: \bname\s*=\s*["']([A-Za-z_]\w*)["'] (ignore case) */
-        if (smBoundaryBefore(m, i) && smIEqAt(m, i, "name") && !(i + 4 < m->n && (fcIsLetterOrDigit(m->s[i + 4]) || m->s[i + 4] == '_'))
-            && (q = smEqualsQuote(m, i + 4)) >= 0 && smWordAt(m, q, &e) && e < m->n && (m->s[e] == '"' || m->s[e] == '\''))
-            smAddOnce(t, info->names, smSub(m, q, e));
-        /* Handler: \b[oO]n[A-Z]\w*\s*=\s*["']([A-Za-z_]\w*)["'] */
-        if (smBoundaryBefore(m, i) && i + 2 < m->n && (m->s[i] == 'o' || m->s[i] == 'O') && m->s[i + 1] == 'n' && m->s[i + 2] >= 'A' && m->s[i + 2] <= 'Z') {
-            int w = i + 3;
-            while (w < m->n && (fcIsLetterOrDigit(m->s[w]) || m->s[w] == '_')) w++;
-            if ((q = smEqualsQuote(m, w)) >= 0 && smWordAt(m, q, &e) && e < m->n && (m->s[e] == '"' || m->s[e] == '\'')) smAddOnce(t, info->handlers, smSub(m, q, e));
-        }
-        /* Prefix: \bnamespace:([A-Za-z_]\w*)\s*=\s*["']([^"']*)["'];  Own: \bnamespace\s*=\s*["']([^"']*)["'] (the first) */
-        if (smBoundaryBefore(m, i) && smStarts(m, i, "namespace")) {
-            int a = i + 9;
-            if (a < m->n && m->s[a] == ':' && smWordAt(m, a + 1, &e) && (q = smEqualsQuote(m, e)) >= 0) {
-                int v = q;
-                while (v < m->n && m->s[v] != '"' && m->s[v] != '\'') v++;
-                if (v < m->n) {
-                    const char* key = smSub(m, a + 1, e);
-                    const char* value = smSub(m, q, v);
+    for (i = 0; i < doc->elements->count; i++) {
+        const FmpNode* x = (const FmpNode*)doc->elements->items[i];
+        for (a = 0; a < x->attrs->count; a++) {
+            const FmpAttr* at = (const FmpAttr*)x->attrs->items[a];
+            const char* tail = smWordTail(at->name);
+            if (fmIEq(tail, "name") && smIdentifierValue(at)) smAddOnce(t, info->names, at->value);
+            if ((tail[0] == 'o' || tail[0] == 'O') && tail[1] == 'n' && tail[2] >= 'A' && tail[2] <= 'Z' && smIdentifierValue(at)) smAddOnce(t, info->handlers, at->value);
+            if (at->quoted && at->closed && strncmp(at->name, "namespace", 9) == 0 && (at->name[9] == ':' || at->name[9] == 0) && !strpbrk(at->value, "\"'")) {
+                /* `namespace:prefix="Name.Space"` binds a prefix (the last of a prefix wins); `namespace="..."` is the namespace of the markup itself (the first) */
+                if (at->name[9] == ':' && (isalpha((unsigned char)at->name[10]) || at->name[10] == '_')) {
+                    const char* key = at->name + 10;
                     int k2;
-                    for (k2 = 0; k2 < info->prefixKeys->count; k2++) if (strcmp((const char*)info->prefixKeys->items[k2], key) == 0) { info->prefixValues->items[k2] = (void*)value; break; }
-                    if (k2 == info->prefixKeys->count) { fcListAdd(t, info->prefixKeys, (void*)key); fcListAdd(t, info->prefixValues, (void*)value); }
-                }
-            } else if (!info->ownNamespace && (q = smEqualsQuote(m, a)) >= 0) {
-                int v = q;
-                while (v < m->n && m->s[v] != '"' && m->s[v] != '\'') v++;
-                if (v < m->n) info->ownNamespace = smSub(m, q, v);
+                    for (k2 = 0; k2 < info->prefixKeys->count; k2++) if (strcmp((const char*)info->prefixKeys->items[k2], key) == 0) { info->prefixValues->items[k2] = (void*)at->value; break; }
+                    if (k2 == info->prefixKeys->count) { fcListAdd(t, info->prefixKeys, (void*)key); fcListAdd(t, info->prefixValues, (void*)at->value); }
+                } else if (at->name[9] == 0 && !info->ownNamespace) info->ownNamespace = at->value;
             }
         }
     }
@@ -431,7 +406,20 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
 
 typedef enum SmState { SS_TEXT, SS_TAGNAME, SS_CLOSETAGNAME, SS_INTAG, SS_ATTRNAME, SS_AFTERATTRNAME, SS_AFTEREQUALS, SS_VALUE } SmState;
 
-/* MarkupCompletion.Suggest */
+/* a start tag of the tree as the completion sees it: its name and the attributes whose value is complete (raw text of the value; the last of a name wins) */
+static SmOpen* smOpenOf(SmCtx* m, const FmpNode* x) {
+    SmOpen* o = smOpenNew(m->t);
+    int k;
+    o->tag = x->name;
+    for (k = 0; k < x->attrs->count; k++) {
+        const FmpAttr* a = (const FmpAttr*)x->attrs->items[k];
+        if (a->quoted && a->closed) smSetAttr(m->t, o, a->name, smSub(m, a->valueStart + 1, a->valueEnd - 1));
+    }
+    return o;
+}
+
+/* MarkupCompletion.Suggest: the text up to the caret is parsed (markupparse.c, as far as it goes: the tree and where the parser stopped say what is being typed
+ * - a tag name, an attribute, a value - and which elements are open around it) */
 static SmResult smSuggest(SmCtx* m, int offset) {
     FcCtx* t = m->t;
     FcList* stack = fcListNew(t);
@@ -439,76 +427,33 @@ static SmResult smSuggest(SmCtx* m, int offset) {
     SmOpen* tag = NULL;
     int wordStart = 0, valueStart = 0, i = 0;
     const char* attribute = "";
-    uint16_t quote = '"';
     SmInfo* info;
     SmOpen* parent;
+    FmpDoc* doc;
     if (offset < 0) offset = 0;
     if (offset > m->n) offset = m->n;
-    while (i < offset) {
-        uint16_t c = m->s[i];
-        switch (state) {
-            case SS_TEXT:
-                if (c == '<') {
-                    if (smStarts(m, i, "<!--")) {
-                        int end = -1, k;
-                        for (k = i + 4; k + 2 < m->n; k++) if (m->s[k] == '-' && m->s[k + 1] == '-' && m->s[k + 2] == '>') { end = k; break; }
-                        if (end < 0 || end + 3 > offset) return smResult(0, fcListNew(t));
-                        i = end + 3;
-                        continue;
-                    }
-                    if (smStarts(m, i, "<?") || smStarts(m, i, "<!")) {
-                        int end = -1, k;
-                        for (k = i; k < m->n; k++) if (m->s[k] == '>') { end = k; break; }
-                        if (end < 0 || end + 1 > offset) return smResult(0, fcListNew(t));
-                        i = end + 1;
-                        continue;
-                    }
-                    if (i + 1 < m->n && m->s[i + 1] == '/') { state = SS_CLOSETAGNAME; wordStart = i + 2; i += 2; continue; }
-                    state = SS_TAGNAME;
-                    tag = smOpenNew(t);
-                    wordStart = i + 1;
-                }
-                break;
-            case SS_CLOSETAGNAME:
-                if (c == '>') {
-                    const char* name = smSub(m, wordStart, i);
-                    const char* a = name;
-                    const char* b = name + strlen(name);
-                    int at = -1, k;
-                    while (*a && fcIsWhiteSpace((uint16_t)(unsigned char)*a)) a++;
-                    while (b > a && fcIsWhiteSpace((uint16_t)(unsigned char)b[-1])) b--;
-                    name = fcStrN(t, a, (size_t)(b - a));
-                    for (k = stack->count - 1; k >= 0; k--) if (strcmp(((SmOpen*)stack->items[k])->tag, name) == 0) { at = k; break; }
-                    if (at >= 0) stack->count = at;
-                    state = SS_TEXT;
-                }
-                break;
-            case SS_TAGNAME:
-                if (fcIsWhiteSpace(c) || c == '/' || c == '>') { tag->tag = smSub(m, wordStart, i); state = SS_INTAG; continue; }
-                break;
-            case SS_INTAG:
-                if (c == '>') {
-                    bool selfClosing = i > 0 && m->s[i - 1] == '/';
-                    if (!selfClosing) fcListAdd(t, stack, tag);
-                    state = SS_TEXT;
-                } else if (smNameChar(c)) { state = SS_ATTRNAME; wordStart = i; }
-                break;
-            case SS_ATTRNAME:
-                if (!smNameChar(c)) { attribute = smSub(m, wordStart, i); state = SS_AFTERATTRNAME; continue; }
-                break;
-            case SS_AFTERATTRNAME:
-                if (c == '=') state = SS_AFTEREQUALS;
-                else if (!fcIsWhiteSpace(c)) { state = SS_INTAG; continue; }
-                break;
-            case SS_AFTEREQUALS:
-                if (c == '"' || c == '\'') { quote = c; state = SS_VALUE; valueStart = i + 1; }
-                else if (!fcIsWhiteSpace(c)) { state = SS_INTAG; continue; }
-                break;
-            case SS_VALUE:
-                if (c == quote) { smSetAttr(t, tag, attribute, smSub(m, valueStart, i)); state = SS_INTAG; }
-                break;
-        }
-        i++;
+    doc = fmpParse(t, m->s, offset);
+    for (i = 0; i < doc->open->count; i++) {
+        const FmpNode* x = (const FmpNode*)doc->open->items[i];
+        if (x == doc->tag) continue;   /* (the start tag that is being typed is not an ancestor) */
+        fcListAdd(t, stack, smOpenOf(m, x));
+    }
+    switch (doc->state) {
+        case FMP_S_TAGNAME:
+            state = SS_TAGNAME;
+            wordStart = doc->wordStart;
+            /* (the caret stands right behind a `<`: what follows it decides - the start of a comment, a declaration or an instruction offers nothing, an end tag offers its closing) */
+            if (wordStart == offset && offset < m->n && (m->s[offset] == '!' || m->s[offset] == '?')) return smResult(0, fcListNew(t));
+            if (wordStart == offset && offset < m->n && m->s[offset] == '/') { state = SS_CLOSETAGNAME; wordStart = offset + 1; }
+            break;
+        case FMP_S_CLOSETAG: state = SS_CLOSETAGNAME; wordStart = doc->wordStart; break;
+        case FMP_S_INTAG: state = SS_INTAG; tag = smOpenOf(m, doc->tag); break;
+        case FMP_S_ATTRNAME: state = SS_ATTRNAME; wordStart = doc->wordStart; tag = smOpenOf(m, doc->tag); break;
+        case FMP_S_AFTERNAME: state = SS_AFTERATTRNAME; break;
+        case FMP_S_AFTEREQUALS: state = SS_AFTEREQUALS; break;
+        case FMP_S_VALUE: state = SS_VALUE; valueStart = doc->valueStart; attribute = doc->attribute; tag = smOpenOf(m, doc->tag); break;
+        case FMP_S_SKIPPED: return smResult(0, fcListNew(t));   /* (inside a comment, a processing instruction, a declaration) */
+        case FMP_S_TEXT: break;
     }
     info = smReadInfo(m);
     parent = stack->count > 0 ? (SmOpen*)stack->items[stack->count - 1] : NULL;
@@ -557,15 +502,6 @@ static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int o
 typedef struct SmTAttr { const char* name; const char* value; int nameStart, valueStart, valueEnd; } SmTAttr;
 typedef struct SmTElem { const char* tag; int start, startTagEnd, end, insertAt, parent, line; bool selfClosing; FcList* attrs; } SmTElem;
 
-static bool smTNameStart(uint16_t c) { return fcIsLetter(c) || c == '_'; }
-static int smTSkip(const uint16_t* s, int n, int from, const char* end) {
-    int k, i;
-    for (k = from; k < n; k++) {
-        for (i = 0; end[i] && k + i < n && s[k + i] == (uint16_t)end[i]; i++) { }
-        if (!end[i]) return k + i;
-    }
-    return n;
-}
 static bool smTStarts(const uint16_t* s, int n, int at, const char* w) { int i; for (i = 0; w[i]; i++) if (at + i >= n || s[at + i] != (uint16_t)w[i]) return false; return true; }
 /* the value of an attribute without its entities (&quot; &apos; &lt; &gt; &#10; &amp;) */
 static const char* smTUnescape(FcCtx* t, const uint16_t* s, int from, int to) {
@@ -587,95 +523,37 @@ static const char* smTUnescape(FcCtx* t, const uint16_t* s, int from, int to) {
 }
 static int smTLine(const uint16_t* s, int at) { int line = 1, i; for (i = 0; i < at; i++) if (s[i] == '\n') line++; return line; }
 
-/* MarkupText.Elements */
+/* MarkupText.Elements: the elements of the tree of the parser (markupparse.c) in the shape the designer's model has - offsets in UTF-16 units; an attribute
+ * is there when its value is in quotes (its text is what is between them, without entities) */
 static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
+    FmpDoc* doc = fmpParse(t, s, n);
     FcList* result = fcListNew(t);
-    FcList* open = fcListNew(t);   /* indexes into result (as pointers) */
-    int i = 0, k, m;
-    while (i < n) {
-        int lt = -1, q, tagStart, end = -1, lastContent, startTagEnd;
-        bool selfClosing = false;
-        SmTElem* e;
-        for (k = i; k < n; k++) if (s[k] == '<') { lt = k; break; }
-        if (lt < 0) break;
-        if (smTStarts(s, n, lt, "<!--")) { i = smTSkip(s, n, lt + 4, "-->"); continue; }
-        if (smTStarts(s, n, lt, "<![CDATA[")) { i = smTSkip(s, n, lt + 9, "]]>"); continue; }
-        if (smTStarts(s, n, lt, "<?")) { i = smTSkip(s, n, lt + 2, "?>"); continue; }
-        if (smTStarts(s, n, lt, "<!")) { i = smTSkip(s, n, lt + 2, ">"); continue; }
-        if (smTStarts(s, n, lt, "</")) {
-            int p = lt + 2, nameStart = p, gt = -1, after;
-            const char* name;
-            while (p < n && smNameChar(s[p])) p++;
-            name = fc8FromU16(t, s + nameStart, p - nameStart);
-            for (k = p; k < n; k++) if (s[k] == '>') { gt = k; break; }
-            after = gt < 0 ? n : gt + 1;
-            /* the innermost open element of this name is closed (and all inside it that were left open) */
-            for (k = open->count - 1; k >= 0; k--) {
-                SmTElem* o = (SmTElem*)result->items[(intptr_t)open->items[k]];
-                if (strcmp(o->tag, name) != 0) continue;
-                for (m = open->count - 1; m >= k; m--) ((SmTElem*)result->items[(intptr_t)open->items[m]])->end = m == k ? after : lt;
-                open->count = k;
-                break;
-            }
-            i = after;
-            continue;
-        }
-        q = lt + 1;
-        if (q >= n || !smTNameStart(s[q])) { i = lt + 1; continue; }
-        tagStart = q;
-        while (q < n && smNameChar(s[q])) q++;
-        e = (SmTElem*)fcAlloc(t, sizeof *e);
-        e->tag = fc8FromU16(t, s + tagStart, q - tagStart);
+    int i, k;
+    for (i = 0; i < doc->elements->count; i++) {
+        const FmpNode* x = (const FmpNode*)doc->elements->items[i];
+        SmTElem* e = (SmTElem*)fcAlloc(t, sizeof *e);
+        e->tag = x->name;
         e->attrs = fcListNew(t);
-        e->start = lt;
-        e->line = smTLine(s, lt);
-        e->parent = open->count > 0 ? (int)(intptr_t)open->items[open->count - 1] : -1;
-        lastContent = q;
-        while (q < n) {
-            uint16_t c = s[q];
-            if (c == '>') { end = q + 1; break; }
-            if (c == '/' && q + 1 < n && s[q + 1] == '>') { end = q + 2; selfClosing = true; break; }
-            if (c == '<') break;   /* a tag that was not finished: the next one starts here */
-            if (smTNameStart(c)) {
-                int ns = q, r;
-                const char* attr;
-                while (q < n && smNameChar(s[q])) q++;
-                attr = fc8FromU16(t, s + ns, q - ns);
-                lastContent = q;
-                r = q;
-                while (r < n && fcIsWhiteSpace(s[r])) r++;
-                if (r < n && s[r] == '=') {
-                    r++;
-                    while (r < n && fcIsWhiteSpace(s[r])) r++;
-                    if (r < n && (s[r] == '"' || s[r] == '\'')) {
-                        uint16_t quote = s[r];
-                        int close = -1, valueEnd;
-                        SmTAttr* a;
-                        for (k = r + 1; k < n; k++) if (s[k] == quote) { close = k; break; }
-                        valueEnd = close < 0 ? n : close + 1;
-                        a = (SmTAttr*)fcAlloc(t, sizeof *a);
-                        a->name = attr;
-                        a->value = smTUnescape(t, s, r + 1, close < 0 ? n : close);
-                        a->nameStart = ns; a->valueStart = r; a->valueEnd = valueEnd;
-                        fcListAdd(t, e->attrs, a);
-                        q = valueEnd;
-                        lastContent = q;
-                        continue;
-                    }
-                }
-                continue;
-            }
-            q++;
+        e->start = x->start;
+        e->line = smTLine(s, x->start);
+        e->parent = x->parent ? x->parent->order : -1;
+        e->startTagEnd = x->startTagEnd;
+        e->end = x->end;
+        e->selfClosing = x->selfClosing;
+        e->insertAt = x->insertAt;
+        for (k = 0; k < x->attrs->count; k++) {
+            const FmpAttr* at = (const FmpAttr*)x->attrs->items[k];
+            SmTAttr* a;
+            if (!at->quoted) continue;
+            a = (SmTAttr*)fcAlloc(t, sizeof *a);
+            a->name = at->name;
+            a->value = smTUnescape(t, s, at->valueStart + 1, at->closed ? at->valueEnd - 1 : at->valueEnd);
+            a->nameStart = at->nameStart;
+            a->valueStart = at->valueStart;
+            a->valueEnd = at->valueEnd;
+            fcListAdd(t, e->attrs, a);
         }
-        startTagEnd = end < 0 ? q : end;
-        e->startTagEnd = startTagEnd;
-        e->end = n;
-        e->selfClosing = selfClosing;
-        e->insertAt = lastContent;
         fcListAdd(t, result, e);
-        if (!selfClosing) fcListAdd(t, open, (void*)(intptr_t)(result->count - 1));
-        else e->end = startTagEnd;
-        i = startTagEnd > lt ? startTagEnd : lt + 1;
     }
     return result;
 }

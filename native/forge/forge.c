@@ -149,6 +149,7 @@ static bool fcStrictTag(const char* path);
 #include "markupmodel.c"
 #include "markupschema.c"
 #include "xml.c"
+#include "markupparse.c"
 #include "json.c"
 #include "markupparser.c"
 #include "fireuigenerator.c"
@@ -581,6 +582,56 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
             fcCtxFree(&ctx);
             return result;
         }
+    }
+    /* `markup --parse <files.txt> [--tree]`: the tolerant parser (markupparse.c, Phase 1 of docs/ROADMAP_FXML.md) over every file of the list: per file one
+     * line (elements, problems), the problems and, with --tree, the tree; a violated rule of the tree (fmpCheck) is a line `INVARIANT`. Exit code 1 when one is. */
+    if (argc >= 4 && strcmp(argv[1], "markup") == 0 && strcmp(argv[2], "--parse") == 0) {
+        size_t len = 0;
+        uint8_t* list = fbReadFile(argv[3], &len);
+        char* p;
+        int bad = 0;
+        bool tree = argc >= 5 && strcmp(argv[4], "--tree") == 0;
+        if (!list) { fprintf(stderr, "forge-c: cannot read %s\n", argv[3]); return 2; }
+        list = (uint8_t*)realloc(list, len + 1);
+        list[len] = 0;
+        for (p = (char*)list; *p;) {
+            char* e = strchr(p, '\n');
+            if (e) *e = 0;
+            if (e && e > p && e[-1] == '\r') e[-1] = 0;
+            if (*p) {
+                FcCtx ctx;
+                FcU16 text = {0};
+                FcBuf out = {0};
+                int i;
+                fcCtxInit(&ctx);
+                fcBufStr(&out, "");
+                if (!fcReadText(p, &text)) printf("%s: cannot read\n", p);
+                else {
+                    FmpDoc* d = fmpParse(&ctx, text.p, text.len);
+                    fcBufFmt(&out, "%s: elements %d problems %d\n", p, d->elements->count, d->problems->count);
+                    for (i = 0; i < d->problems->count; i++) {
+                        const FmpProblem* q = (const FmpProblem*)d->problems->items[i];
+                        fcBufFmt(&out, "  %d:%d E%d %s\n", q->line, q->col, q->code, q->message);
+                    }
+                    if (tree) for (i = 0; i < d->nodes->count; i++) fmpDumpNode(&out, (const FmpNode*)d->nodes->items[i], 1);
+                    {
+                        FcBuf violations = {0};
+                        fcBufStr(&violations, "");
+                        fmpCheck(d, &violations, p);
+                        if (violations.len) { fcBufStr(&out, violations.p); bad++; }
+                        fcBufFree(&violations);
+                    }
+                    fwrite(out.p, 1, out.len, stdout);
+                    fcU16Free(&text);
+                }
+                fcBufFree(&out);
+                fcCtxFree(&ctx);
+            }
+            if (!e) break;
+            p = e + 1;
+        }
+        free(list);
+        return bad ? 1 : 0;
     }
     if (argc >= 2 && strcmp(argv[1], "serve") == 0) return svServe(argc, argv, prelude, store);   /* docs/spec/FORGE_SERVE.md */
     if (argc == 3 && fcIsCommand(argv[1])) return fcDump(argv[1], argv[2], stdout, prelude, store);
