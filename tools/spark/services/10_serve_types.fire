@@ -224,6 +224,11 @@ namespace Spark.Services {
         public defined int Line = 0
         public defined int Column = 0
         public defined int Length = 0
+        /// refactoring: what the place is ("markup" in an .fxml file, "string"/"comment"/"loose" for a hint), "" for code
+        public string Kind = ""
+        /// refactoring (`move`): the text that replaces the stretch (the other edits replace it with the new name)
+        public string NewText = ""
+        public bool HasNewText = false
         construct() { }
     }
 
@@ -241,6 +246,9 @@ namespace Spark.Services {
                 x.Line = J.Int(o, "line")
                 x.Column = J.Int(o, "column")
                 x.Length = J.Int(o, "length")
+                x.Kind = J.Str(o, "kind", "")
+                x.HasNewText = J.Has(o, "newText")
+                x.NewText = J.Str(o, "newText", "")
                 this.Items.Add(x)
             }
         }
@@ -253,10 +261,52 @@ namespace Spark.Services {
         public string Refused = ""
         public string Name = ""
         public string NewName = ""
-        string Path = undefined
-        defined int Line = 0
+        public string Path = undefined
+        public defined int Line = 0
         public List<Reference> Edits
-        construct() { this.Edits = new List<Reference>(Owns.Values) }
+        /// refactoring (the request has a scope): the kind of the declaration, why nothing can be done (a conflict: the new name exists already), the
+        /// scope that was searched with the number of files and projects, the places in strings and comments (Hints; HintCount of them), candidates in
+        /// files that belong to no project (Loose), the projects that could not be read (Skipped); a move: From, To, NewKey
+        public string Kind = ""
+        public string Conflict = ""
+        public string Scope = ""
+        public string Root = ""
+        public defined int Files = 0
+        public defined int Projects = 0
+        public defined int HintCount = 0
+        public List<Reference> Hints
+        public List<Reference> Loose
+        public List<string> Skipped
+        public string From = ""
+        public string To = ""
+        public string NewKey = ""
+        construct() {
+            this.Edits = new List<Reference>(Owns.Values)
+            this.Hints = new List<Reference>(Owns.Values)
+            this.Loose = new List<Reference>(Owns.Values)
+            this.Skipped = new List<string>()
+        }
+
+        static List<Reference> Places(any r, string key) {
+            var list = new ReferenceList()
+            list.Read(J.Get(r, key))
+            var out = new List<Reference>(Owns.Values)
+            foreach (x in list.Items) { out.Add(RenamePlan.Copy(x)) }
+            return out
+        }
+
+        static Reference Copy(Reference x) {
+            var e = new Reference()
+            e.Path = x.Path
+            e.Offset = x.Offset
+            e.Line = x.Line
+            e.Column = x.Column
+            e.Length = x.Length
+            e.Kind = x.Kind
+            e.NewText = x.NewText
+            e.HasNewText = x.HasNewText
+            return e
+        }
 
         public undefined Read(any r) {
             if (!J.IsObject(r)) { return }
@@ -266,17 +316,20 @@ namespace Spark.Services {
             this.NewName = J.Str(r, "newName", "")
             this.Path = J.Str(r, "path")
             this.Line = J.Int(r, "line")
-            var list = new ReferenceList()
-            list.Read(J.Get(r, "edits"))
-            foreach (x in list.Items) {
-                var e = new Reference()
-                e.Path = x.Path
-                e.Offset = x.Offset
-                e.Line = x.Line
-                e.Column = x.Column
-                e.Length = x.Length
-                this.Edits.Add(e)
-            }
+            this.Kind = J.Str(r, "kind", "")
+            this.Conflict = J.Str(r, "conflict", "")
+            this.Scope = J.Str(r, "scope", "")
+            this.Root = J.Str(r, "root", "")
+            this.Files = J.Int(r, "files")
+            this.Projects = J.Int(r, "projects")
+            this.HintCount = J.Int(r, "hintCount")
+            this.From = J.Str(r, "from", "")
+            this.To = J.Str(r, "to", "")
+            this.NewKey = J.Str(r, "newKey", "")
+            this.Skipped = J.Strings(r, "skipped")
+            this.Edits = RenamePlan.Places(r, "edits")
+            this.Hints = RenamePlan.Places(r, "hints")
+            this.Loose = RenamePlan.Places(r, "loose")
         }
 
         /// The paths the edits touch, each once, in their order.

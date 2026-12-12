@@ -1,0 +1,117 @@
+// Rename and move across files (spark: Edit > Refactor): the pure part of applying a plan of forge serve (`rename`, `move`) - the edits into a text, the
+// check that a file is still what serve read, the line of a place for the preview, and the writing of several files all or none. The plan itself
+// comes from forge serve (RenamePlan); what the user sees and ticks is the dialog of the app.
+namespace Spark.Services {
+    /// <summary>One file of a refactoring: its path, the places in it (those that are ticked) and, once it is read, its text.</summary>
+    class RefactorFile {
+        public string Path = ""
+        public List<Reference> Edits
+        public string Text = ""
+        public string Result = ""
+        construct(string path = "") {
+            this.Path = path
+            this.Edits = new List<Reference>(Owns.Values)
+        }
+    }
+
+    class Refactor {
+        /// The files of a list of places, in the order of their first place.
+        public static List<string> FilesOf(List<Reference> places) {
+            var list = new List<string>()
+            foreach (e in places) {
+                if (!list.Contains(e.Path)) { list.Add(e.Path) }
+            }
+            return list
+        }
+
+        /// The places of one file.
+        public static List<Reference> In(List<Reference> places, string path) {
+            var list = new List<Reference>(Owns.Values)
+            foreach (e in places) {
+                if (e.Path == path) {
+                    var c = new Reference()
+                    c.Path = e.Path
+                    c.Offset = e.Offset
+                    c.Line = e.Line
+                    c.Column = e.Column
+                    c.Length = e.Length
+                    c.Kind = e.Kind
+                    c.NewText = e.NewText
+                    c.HasNewText = e.HasNewText
+                    list.Add(c)
+                }
+            }
+            return list
+        }
+
+        /// Whether the text still has what serve saw at each place: a rename place holds the old name, a move place is checked only for its range
+        /// (a stretch that was cut is not compared: its text is the declaration).
+        public static bool Fits(string text, List<Reference> edits, string oldName) {
+            foreach (e in edits) {
+                if (e.Offset < 0 || e.Length < 0 || e.Offset + e.Length > text.Length) { return false }
+                if (!e.HasNewText && oldName != "" && e.Kind != "loose" && text.Substring(e.Offset, e.Length) != oldName) { return false }
+            }
+            return true
+        }
+
+        /// The edits of one file into its text, from the last place to the first (the offsets before it stay right); a place without its own text
+        /// gets `newName`. Places that overlap are not applied twice: the later one in the text wins nothing (it is skipped).
+        public static string Apply(string text, List<Reference> edits, string newName) {
+            var sorted = new List<Reference>()
+            foreach (e in edits) { sorted.Add(e) }
+            sorted.Sort(func (Reference a, Reference b) => b.Offset != a.Offset ? b.Offset - a.Offset : b.Length - a.Length)
+            var out = text
+            defined int limit = text.Length + 1
+            foreach (e in sorted) {
+                if (e.Offset + e.Length > limit) { continue }
+                out = out.Substring(0, e.Offset) + (e.HasNewText ? e.NewText : newName) + out.Substring(e.Offset + e.Length)
+                limit = e.Offset
+            }
+            return out
+        }
+
+        /// The line (1-based) of a text without its indentation and cut at `max` characters (the preview shows it).
+        public static string Snippet(string text, int line, int max = 90) {
+            var lines = text.Split("\n")
+            if (line < 1 || line > lines.Length) { return "" }
+            var s = lines[line - 1].Trim()
+            if (s.Length > max) { s = s.Substring(0, max) + "..." }
+            return s
+        }
+
+        /// Writes the texts of the files all or none: when one write fails, the files written before are put back as they were. "" when all
+        /// were written, else the reason.
+        public static string WriteAll(List<string> paths, List<string> texts) {
+            var before = new List<string>()
+            defined int done = 0
+            foreach (p in paths) {
+                string old = undefined
+                try { old = IO.File.ReadAllText(p) } catch (Exception e) { return e.Message }
+                before.Add(old)
+            }
+            try {
+                for (var i = 0; i < paths.Count; i = i + 1) {
+                    IO.File.WriteAllText(paths[i], texts[i])
+                    done = done + 1
+                }
+            } catch (Exception e) {
+                for (var j = 0; j < done; j = j + 1) {
+                    try { IO.File.WriteAllText(paths[j], before[j]) } catch (Exception e2) { }
+                }
+                return e.Message
+            }
+            return ""
+        }
+
+        /// The path of a file renamed to `name` in its folder.
+        public static string Sibling(string path, string name) {
+            return IO.Path.Combine(IO.Path.GetDirectoryName(path), name)
+        }
+
+        /// Whether a code file with this name is the home of the class `name`: its name without the extension is the class name.
+        public static bool NamedLike(string path, string name) {
+            var f = IO.Path.GetFileName(path)
+            return f == name + ".fire"
+        }
+    }
+}
