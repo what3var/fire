@@ -37,7 +37,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking` und `http` sind umgestellt, der Rest folgt Paket für Paket |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http` und `data` sind umgestellt, der Rest folgt Paket für Paket |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
@@ -1296,10 +1296,18 @@ Markup-Attribut (Laufzeitzustand wie `Manager`, `Hosts`, `DragKind`) als `missin
 nehmen die Property. Von außen per Name erreicht wird nichts davon: Header, Routen, Cookies und die JSON-Antworten von rpc/mcp stehen als Text im Code (keine
 Serialisierung von Objekten), also blieb jeder Name eines Formats, wie er war.
 
+`packages/data` (12.12.2026): 48 verschiedene Namen an 64 Deklarationen (die Zuordnungs- und Hilfsklassen: `Data.ColumnMap`, `EntityMap`, `RelationMap`, `SessionEntry`,
+`Query`, `Migrator`, `MigrationInfo`, `SchemaTable`/`SchemaColumn`/`SchemaIndex`, `Dialect`-Hilfen ...: `Field`, `Column`, `TypeName`, `Key`, `Kind`, `Table`, `Columns`,
+`Version`, `Db`, `Session`, `Target`, `Foreign`, `Name`, `Type`, `Nullable` ...), 1 111 Stellen in 6 Dateien (`data`, die Treiber `data.mysql`, `data.postgres`,
+`data.sqlite`, `data.sqlserver`, `tests/cases/native/4310`) und `docs/data/README.md`. Zwei Namen weichen ab: `SessionEntry.lent` heißt `IsLent` (die statische Methode
+`Lent(...)` gibt es schon) und das Feld `Data.Row.names` ist jetzt privat - `Row.Names()` (die Kopie) ist öffentlich geworden, der Fall 4310 nutzt sie. Die
+Felder der Entitäten des Programms sind nicht betroffen: Spalten und Beziehungen werden mit `Reflect.Get/Set` über die Namen der Felder **der Klassen des
+Benutzers** gelesen (`ColumnMap.Field` ist nur der Text), die Tabelle `_fire_migrations`, SQL, `.fdata`-Dateien und die JSON-Schlüssel des Modells bleiben, wie sie sind.
+
 Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026, vor `http`, `data`, `circuits`), **paketweise** umbenennen - je Paket ein
 Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
 packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97),
-tools/ember (69), packages/data (65); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
+tools/ember (69); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
 nennt die Änderung ausdrücklich. Für `packages/ui` gilt zusätzlich: seine Felder stehen im Markup-Schema auf vielen `FM_PF`-Zeilen (`markupschema.c`,
 `MarkupSchema.cs`) - beim Umbenennen dort die Abbildung streichen, und `tests/ide/markup-schema-consistency/expected.txt` neu schreiben.
