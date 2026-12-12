@@ -914,7 +914,7 @@ static FmDocument* fmParse(FcCtx* c, const uint16_t* source, int length) {
     scope->boundPrefixes = fcListNew(c);
     scope->boundValues = fcListNew(c);
     fmDeclareNamespacePrefix(c, source, length, &text, &n);
-    root = fcXmlParse(c, text, n, &xerr);
+    root = fmpToXml(c, fmpParse(c, text, n), &xerr);   /* (markupparse.c: the tolerant parser; the first problem of the text is the error) */
     if (!root) {
         FmDocument* broken = fmDocument(c);
         broken->kind = FM_WINDOW;
