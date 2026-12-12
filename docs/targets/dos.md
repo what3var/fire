@@ -33,10 +33,14 @@ depend on the BIOS).
 
 * **Port and baud rate** at build time: `-D FIRE_DEBUG_COM=2 -D FIRE_DEBUG_BAUD=9600` (default COM1, 115200 8N1); at run time in the DOS environment:
   `SET FIRE_DEBUG=COM2:9600;wait=60000`. `bios16` always uses COM1 at 115200.
+  The wait (below) can be built in as well: `-D FIRE_DEBUG_WAIT_MS=60000` (`forge build -D NAME=VALUE` passes it on as a macro of the generated C; the environment wins).
 * **Start the program on the PC, then connect the debugger**: the program prints `fire debug: waiting for the debugger on COM1 (115200 baud), 30 s` and waits up to 30 s (`wait=MS`;
   0 waits forever) for the first command. spark asks `hello` once a second until the program answers, so it does not matter which side starts first within that time.
-* **Output and input**: with the debugger connected the program's console output goes over the line, not to the screen (`dos16`, `dos32`); what spark's input field sends is
-  the program's standard input. `bios16` writes to COM1 and the screen.
+  The wait is set in spark with the box **Wait** of the strip (seconds; 0 = no limit; a PC 30 s by default, kept per target in `spark.remoteWaits`): *Remote* builds it into the
+  program (`-D FIRE_DEBUG_WAIT_MS=<ms>`), so it applies to the next *Remote*, not to a program that is already on the PC. Nothing is passed while the default is chosen.
+* **Output and input**: with the debugger connected the program's console output goes over the line **and** to the screen (`dos16`, `dos32`; the screen is the C library's
+  `stdout`/`stderr`, so nothing of it reaches the line twice and the frames of the agent stay whole); what spark's input field sends is the program's standard input (it is
+  not echoed on the screen). `bios16` writes to COM1 and the screen.
 * **Limits**: one thread - a program with fire threads is not tested under the COM transport; `pause` and breakpoint changes while the program runs take effect at its next line
   (a program in `Sleep`, or in a long calculation without a line change, answers later); the port belongs to the agent - the program must not open it itself.
 * `bios16` has a 64 KB data group: the agent takes its command buffer from the heap and its ring buffer is 512 bytes there (2 KB on DOS).

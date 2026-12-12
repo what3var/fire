@@ -843,6 +843,9 @@ class DebugTests {
         esp.Remote.IdfPy = "/opt/idf/idf.py"
         Testing.Assert.AreEqual(file + " -t esp8266 -m DEBUG --debug-info -o /tmp/p", " ".Join(esp.RemoteBuildCommand(file, "/tmp/p")))
         Testing.Assert.AreEqual("/opt/idf/idf.py -p /dev/ttyUSB0 flash", " ".Join(esp.FlashCommand()))
+        // a wait for the debugger that was chosen is a define of the build; none chosen: nothing is passed
+        esp.Remote.WaitMs = 5000
+        Testing.Assert.AreEqual(file + " -t esp8266 -m DEBUG --debug-info -D FIRE_DEBUG_WAIT_MS=5000 -o /tmp/p", " ".Join(esp.RemoteBuildCommand(file, "/tmp/p")))
         // a line that does not open
         var bad = new Spark.Services.DebugRun()
         bad.Remote = new Spark.Services.RemoteSession("dos16", "/dev/ttyUSB-none", 115200)

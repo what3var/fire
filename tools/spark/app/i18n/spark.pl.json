@@ -1118,6 +1118,7 @@
   "remote": {
     "line": "Interfejs do debugowania na urządzeniu docelowym (port szeregowy)",
     "baud": "Szybkość transmisji tego interfejsu (baud)",
+    "wait": "Liczba sekund, przez które program czeka na debugger po starcie (0: bez limitu; domyślnie 3 dla płytki, 30 dla PC); wbudowana w program, obowiązuje przy następnym Remote",
     "refresh": "Odśwież",
     "refresh.tip": "Wczytaj ponownie listę urządzeń (podłączone lub odłączone porty nie są wykrywane automatycznie)",
     "start": "Zdalnie",
@@ -1127,6 +1128,8 @@
     "unavailable": "{port} (niedostępny)",
     "addSoon": "Inne rodzaje połączeń (np. gniazdo) jeszcze nie istnieją.",
     "chosen": "Interfejs: {port}, {baud} baud",
+    "wait.chosen": "Oczekiwanie na debugger dla {target}: {seconds} s (obowiązuje od następnej kompilacji)",
+    "wait.bad": "Nieprawidłowy czas oczekiwania (pełne sekundy, od 0 do 3600).",
     "refreshed": "Lista urządzeń odświeżona: dostępnych interfejsów: {count}",
     "notRemote": "Wybrany cel nie jest debugowany przez interfejs (Zdalnie dotyczy esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "Nie wybrano interfejsu.",

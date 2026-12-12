@@ -1118,6 +1118,7 @@
   "remote": {
     "line": "Interface pour déboguer sur la cible (port série)",
     "baud": "Débit en bauds de cette interface",
+    "wait": "Secondes pendant lesquelles le programme attend le débogueur après son démarrage (0 : sans limite ; par défaut 3 pour une carte, 30 pour un PC) ; intégré au programme, valable pour le prochain Remote",
     "refresh": "Actualiser",
     "refresh.tip": "Relire la liste des périphériques (les ports branchés ou retirés ne sont pas détectés tout seuls)",
     "start": "Distant",
@@ -1127,6 +1128,8 @@
     "unavailable": "{port} (indisponible)",
     "addSoon": "D'autres types de connexion (un socket, par exemple) n'existent pas encore.",
     "chosen": "Interface : {port}, {baud} bauds",
+    "wait.chosen": "Attente du débogueur pour {target} : {seconds} s (valable pour la prochaine compilation)",
+    "wait.bad": "Attente non valable (secondes entières, de 0 à 3600).",
     "refreshed": "Liste des périphériques actualisée : {count} interface(s) disponible(s)",
     "notRemote": "La cible choisie n'est pas déboguée par une interface (Distant vaut pour esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "Aucune interface choisie.",

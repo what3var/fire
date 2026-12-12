@@ -1118,6 +1118,7 @@
   "remote": {
     "line": "Interfaz para depurar en el destino (puerto serie)",
     "baud": "Velocidad en baudios de esta interfaz",
+    "wait": "Segundos que el programa espera al depurador tras arrancar (0: sin límite; por defecto 3 en una placa, 30 en un PC); se compila en el programa y vale para el próximo Remote",
     "refresh": "Actualizar",
     "refresh.tip": "Volver a leer la lista de dispositivos (los puertos conectados o retirados no se detectan solos)",
     "start": "Remoto",
@@ -1127,6 +1128,8 @@
     "unavailable": "{port} (no disponible)",
     "addSoon": "Otros tipos de conexión (por ejemplo un socket) todavía no existen.",
     "chosen": "Interfaz: {port}, {baud} baudios",
+    "wait.chosen": "Espera al depurador de {target}: {seconds} s (vale para la próxima compilación)",
+    "wait.bad": "No es una espera válida (segundos enteros, de 0 a 3600).",
     "refreshed": "Lista de dispositivos actualizada: {count} interfaz(ces) disponible(s)",
     "notRemote": "El destino elegido no se depura por una interfaz (Remoto vale para esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "No se ha elegido ninguna interfaz.",

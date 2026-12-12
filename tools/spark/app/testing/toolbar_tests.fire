@@ -284,7 +284,7 @@ class ToolbarTests {
         // next to the target box, not visible for this machine or a desktop target; the devices are not read yet
         Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.portBox) > ToolbarTests.At(w.stripBuild, w.toolQuick))
         Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.remoteButton) > ToolbarTests.At(w.stripBuild, bar.refreshButton))
-        Testing.Assert.IsFalse(bar.portBox.Visible || bar.baudBox.Visible || bar.refreshButton.Visible || bar.remoteButton.Visible)
+        Testing.Assert.IsFalse(bar.portBox.Visible || bar.baudBox.Visible || bar.waitBox.Visible || bar.refreshButton.Visible || bar.remoteButton.Visible)
         Testing.Assert.IsFalse(bar.linesRead)
         bar.SetTarget("linux")
         Testing.Assert.IsFalse(bar.portBox.Visible)
@@ -292,11 +292,11 @@ class ToolbarTests {
         // a remote target: the controls, the ports (read now), the placeholder entry at the end
         bar.SetTarget("dos16")
         Testing.Assert.IsTrue(bar.IsRemote)
-        Testing.Assert.IsTrue(bar.portBox.Visible && bar.baudBox.Visible && bar.refreshButton.Visible && bar.remoteButton.Visible)
+        Testing.Assert.IsTrue(bar.portBox.Visible && bar.baudBox.Visible && bar.waitBox.Visible && bar.refreshButton.Visible && bar.remoteButton.Visible)
         Testing.Assert.IsTrue(bar.linesRead)
         Testing.Assert.AreEqual(3, bar.portBox.Count)
         Testing.Assert.AreEqual("Remote", bar.remoteButton.Text)
-        Testing.Assert.IsTrue(bar.portBox.ToolTip != "" && bar.baudBox.ToolTip != "" && bar.refreshButton.ToolTip != "" && bar.remoteButton.ToolTip != "")
+        Testing.Assert.IsTrue(bar.portBox.ToolTip != "" && bar.baudBox.ToolTip != "" && bar.waitBox.ToolTip != "" && bar.refreshButton.ToolTip != "" && bar.remoteButton.ToolTip != "")
         Testing.Assert.AreEqual(-1, bar.portBox.SelectedIndex, "nothing is chosen for the user")
         // a choice, with its baud
         bar.portBox.Select(1)
@@ -406,6 +406,56 @@ class ToolbarTests {
         // an ordinary run afterwards is a run on this machine again
         bar.SetTarget("")
         Testing.Assert.IsFalse(bar.portBox.Visible)
+    }
+
+    [Test "remote wait: the box shows the wait of the target for the debugger (a PC 30 s, a board 3 s), a choice is kept per target in spark.remoteWaits and reaches the run and its build as -D FIRE_DEBUG_WAIT_MS; the default passes nothing"]
+    undefined RemoteWait() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-remote-wait")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "P.fireproj"), "{ \"format\": 1, \"name\": \"P\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
+        var w = SparkShots.Make("toolbars-remote-wait")
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
+        var bar = w.bar
+        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB-none"])
+        bar.SetTarget("dos16")
+        Testing.Assert.IsTrue(bar.waitBox.Visible)
+        Testing.Assert.AreEqual("30", bar.waitBox.Text)
+        bar.SetTarget("esp32")
+        Testing.Assert.AreEqual("3", bar.waitBox.Text)
+        Testing.Assert.AreEqual("", w.settings.Get("spark", "remoteWaits", ""), "showing a default saves nothing")
+        // a choice for the board: kept for it, the PC target keeps its own
+        bar.waitBox.SelectText("10")
+        Testing.Assert.AreEqual("esp32=10000", w.settings.Get("spark", "remoteWaits", ""))
+        Testing.Assert.AreEqual(10000, bar.lines.Wait("esp32"))
+        Testing.Assert.AreEqual(30000, bar.lines.Wait("dos16"))
+        bar.SetTarget("dos16")
+        Testing.Assert.AreEqual("30", bar.waitBox.Text)
+        bar.waitBox.SelectText("0")
+        Testing.Assert.AreEqual(0, bar.lines.Wait("dos16"), "0: without a limit")
+        bar.SetTarget("esp32")
+        Testing.Assert.AreEqual("10", bar.waitBox.Text)
+        // the run takes it (only a changed wait): the build gets the define
+        bar.SetTarget("dos16")
+        bar.SelectLine("serial:/dev/ttyUSB-none")
+        w.runner.StartRemote()
+        var run = w.debugger.run
+        Testing.Assert.AreEqual(0, run.Remote.WaitMs)
+        Testing.Assert.IsTrue(" ".Join(run.RemoteBuildCommand("p.fire", "/tmp/p.exe")).Contains("-D FIRE_DEBUG_WAIT_MS=0"))
+        run.Wait(240000)
+        // back to the default: nothing is passed
+        bar.waitBox.SelectText("30")
+        w.runner.StartRemote()
+        Testing.Assert.AreEqual(-1, w.debugger.run.Remote.WaitMs)
+        w.debugger.run.Wait(240000)
+        // the settings by hand
+        w.settings.Set("spark", "remoteWaits", "dos16=45000;esp32=7000")
+        bar.SettingsChanged("remoteWaits")
+        Testing.Assert.AreEqual("45", bar.waitBox.Text)
+        bar.SetTarget("")
+        Testing.Assert.IsFalse(bar.waitBox.Visible)
     }
 
     static string Names(SparkApp.BuildBar bar) {

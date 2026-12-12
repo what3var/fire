@@ -50,7 +50,7 @@ Vier Wege, eine Schnittstelle im Agenten (öffnen, Nachricht senden, Bytes empfa
   Bytes gehen sofort in einen Puffer, aus dem `IO.Stdio.ReadLine`/`ReadAll`/`Read` des Programms lesen (`fire_dbgStdinRead`, wartet ohne GIL, bis etwas da ist;
   das Ende der Leitung ist das Ende der Eingabe). spark schickt die Zeilen des Eingabefelds unter dem Output-Panel so.
 * **Warten auf den Debugger**: nach `hello` (und dem `stopped` mit Grund `entry`) wartet der Hauptthread **höchstens 3 s** (`FIRE_DEBUG_WAIT_MS`, auf dem Desktop
-  `;wait=MS`; 0: ohne Grenze) auf den **ersten Befehl** des Debuggers. Kommt keiner, schreibt das Programm `fire debug: no debugger within 3000 ms - running without
+  `;wait=MS`; 0: ohne Grenze; auf einem Board nur zur Übersetzungszeit: `forge build -D FIRE_DEBUG_WAIT_MS=10000`, in spark das Feld **Warten** der Toolbar, Einstellung `spark.remoteWaits`) auf den **ersten Befehl** des Debuggers. Kommt keiner, schreibt das Programm `fire debug: no debugger within 3000 ms - running without
   one` nach stderr und läuft ohne Debugger (Haken aus; später kommende Rahmen werden übergangen, die Eingabe geht weiter durch den Agenten). Kommt einer, bleibt es
   wie über TCP stehen, bis der Debugger es laufen lässt. spark schickt deshalb gleich nach dem `hello` einen Befehl (`threads`).
 * Ein Board kennt kein Token und keine Umgebung: spark erkennt sein Programm an den **Hashes der Quellen** im `hello` (passen sie nicht: "das Board führt ein
@@ -73,16 +73,25 @@ die Leitung abfragt. Folgen:
 * **Ein Thread, alles hält an**: ein Programm mit fire-Threads ist unter dem COM-Transport nicht geprüft (alle Threads laufen in einem Programm ohne GIL).
 * **`pause` und Befehle während des Laufs** wirken erst an der nächsten Zeile des Programms - ein Programm in `Sleep` (DOS wartet in `delay`) oder in einer langen
   Rechnung ohne Zeilenwechsel antwortet erst danach (die Zeilen-Haken sind die einzige Stelle, an der der Agent die Leitung liest).
-* **Ausgabe des Programms**: auf `dos16`/`dos32` geht sie, sobald der Agent verbunden ist, **nur** über die Leitung (als Zeilen zwischen den Rahmen; der Bildschirm bleibt
-  für den Agenten: `fire debug: waiting ...`); `bios16` schreibt seine Konsole ohnehin auf COM1 und den Bildschirm. Die **Eingabe** (`IO.Stdio.ReadLine`) kommt von der Leitung.
+* **Ausgabe des Programms**: auf `dos16`/`dos32` geht sie, sobald der Agent verbunden ist, über die Leitung (als Zeilen zwischen den Rahmen) **und zusätzlich auf den
+  Bildschirm** (`fire_dbgConsole`: dieselben Bytes, danach `fwrite`/`fflush` auf `stdout`/`stderr` des Programms - wer am PC sitzt, sieht, was das Programm sagt, auch ohne
+  den Debugger). Auf die Leitung kommt nichts doppelt: die Rahmen schreibt allein der Agent (in einem Stück), der Bildschirm ist der Strom der C-Bibliothek, nicht die
+  Leitung; `fire debug: waiting ...` und `no debugger within ...` gehen nach `stderr` (Bildschirm) und nicht über die Leitung. `bios16` schreibt seine Konsole ohnehin auf
+  COM1 und den Bildschirm. Die **Eingabe** (`IO.Stdio.ReadLine`) kommt von der Leitung (nicht vom Tastenfeld; sie wird nicht auf dem Bildschirm wiederholt).
 * **Port und Baudrate**: Standard COM1, 115200, 8N1 (`bios16`: immer COM1, 0x3F8). Zur Übersetzungszeit `-D FIRE_DEBUG_COM=2 -D FIRE_DEBUG_BAUD=9600`, zur Laufzeit in der
   DOS-Umgebung `FIRE_DEBUG=COM2[:9600][;wait=MS]`. Der Port gehört dem Agenten: das Programm darf ihn nicht selbst öffnen (`devices`).
 * **Warten**: nach dem Start schreibt das Programm `fire debug: waiting for the debugger on COMn (B baud), 30 s` nach stderr und wartet höchstens **30 s** (`;wait=MS`;
-  0: ohne Grenze) auf den ersten Befehl - mehr als die 3 s eines Boards, weil ein PC-Programm von Hand gestartet und der Debugger danach verbunden wird. Der Debugger fragt
+  0: ohne Grenze) auf den ersten Befehl - mehr als die 3 s eines Boards, weil ein PC-Programm von Hand gestartet und der Debugger danach verbunden wird. Das Fenster
+  ist **einstellbar**: zur Übersetzungszeit `-D FIRE_DEBUG_WAIT_MS=60000` (ersetzt die 30 s bzw. bei Boards die 3 s; `forge build -D NAME=WERT` reicht das als Makro des
+  erzeugten C weiter), zur Laufzeit `;wait=MS` der DOS-Umgebung (die Umgebung gewinnt). spark setzt das Build-Define aus dem Feld **Warten** der Toolbar (siehe unten);
+  eine Umgebungsvariable eines PC-Programms kann spark nicht setzen. Der Debugger fragt
   mit `hello` (siehe oben) nach dem Gruß, bis er ihn hat.
 * `terminate` beendet das Programm (`exit`), bei `bios16` hält die Maschine an (`isa-debug-exit` in QEMU).
 * **Geprüft** mit den echten Werkzeugen (Open Watcom, DOSBox-X mit `serial1=nullmodem` an einen TCP-Port, QEMU mit `-serial tcp:`) und dem Client `tests/retro/tools/dbgclient.py`:
-  die Fälle `retro/dos16-debug`, `retro/dos32-debug`, `retro/bios16-debug` (hello, Haltepunkt in einer Funktion, Variablen, `evaluate`, Schritt, Eingabezeile, Ausgabe, `exited`).
+  die Fälle `retro/dos16-debug`, `retro/dos32-debug`, `retro/bios16-debug` (hello, Haltepunkt in einer Funktion, Variablen, `evaluate`, Schritt, Eingabezeile, Ausgabe, `exited`);
+  bei `dos16`/`dos32` läuft das Programm unter DOSBox-X mit `> SCREEN.TXT` und `--screen` prüft, dass die Ausgabe auch auf dem Bildschirm ankam (`screen: ...`) und kein Rahmen
+  (`\x1E`) dort gelandet ist (`screen frames 0`). Die Fälle brauchen Open Watcom, DOSBox-X und QEMU (`tools/setup-retro.sh`) und liefen in der Umgebung, in der diese Änderung gemacht wurde,
+  nicht - dort sind nur forge (`-D NAME=WERT`) und spark (Tests der Toolbar und der Dienste) geprüft.
   **Nicht geprüft**: eine echte serielle Leitung, ein echter PC, Windows 3.x (`win16`: kein Transport, siehe [Old PCs](../targets/dos.md)).
 
 ## Nachrichten

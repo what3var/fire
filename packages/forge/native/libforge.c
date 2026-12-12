@@ -53124,11 +53124,27 @@ static const FgTarget* nbResolveTargetIn(FcCtx* c, NbConfig* k, const char* name
     }
     return def ? nbApplyTargetDef(c, def->json, base, name) : base;
 }
+/* The native defines of the command line (`-D NAME=VALUE`: a macro of the generated C, like "defines" of a target in fire.native.json; `-D NAME` alone is a symbol for
+ * `#if` only): added to the defines of the resolved target. */
+static FcList* nbCliDefines = NULL;
 /* The target name (NULL: the configured default target, else this machine), with the configuration's changes applied. */
 static const FgTarget* nbResolveTarget(FcCtx* c, NbConfig* k, const char* name) {
+    const FgTarget* t;
     if (!name) name = k->target;
-    if (!name) return fgHostTarget();
-    return nbResolveTargetIn(c, k, name, fcListNew(c));
+    if (!name) t = fgHostTarget();
+    else t = nbResolveTargetIn(c, k, name, fcListNew(c));
+    if (nbCliDefines && nbCliDefines->count > 0) {
+        FgTarget* copy = (FgTarget*)fcAlloc(c, sizeof *copy);
+        const char** all;
+        int i, n = 0;
+        *copy = *t;
+        all = (const char**)fcAlloc(c, sizeof(const char*) * (size_t)(t->defineCount + nbCliDefines->count));
+        for (i = 0; i < t->defineCount; i++) all[n++] = t->defines[i];
+        for (i = 0; i < nbCliDefines->count; i++) all[n++] = (const char*)nbCliDefines->items[i];
+        copy->defines = all; copy->defineCount = n;
+        return copy;
+    }
+    return t;
 }
 /* TargetProfile.AllowsToolchain */
 static bool nbAllowsToolchain(const FgTarget* t, const char* kind) {
@@ -79809,8 +79825,21 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             o->intWidth = atoi(tcUnquote(c, v));
         } else if (tcTryOption(arg, "-D", "--define", &inl) || (strlen(arg) > 2 && strncmp(arg, "-D", 2) == 0 && (inl = arg + 2) != NULL)) {
             const char* v = TC_NEXT(inl);
-            if (!v || !tcIsSymbol(tcUnquote(c, v))) TC_FAIL("-D must be followed by a symbol name (letters, digits, underscore).");
-            fcListAdd(c, o->defines, (void*)tcUnquote(c, v));
+            const char* d = v ? tcUnquote(c, v) : NULL;
+            const char* eq = d ? strchr(d, '=') : NULL;
+            if (eq) {
+                /* NAME=VALUE: a macro of the generated C as well (the defines of a target; FIRE_DEBUG_WAIT_MS=60000, FIRE_DEBUG_COM=2); the VALUE is a number or a name */
+                const char* q;
+                bool good = eq[1] != 0;
+                for (q = eq + 1; *q; q++) if (!((*q >= 'A' && *q <= 'Z') || (*q >= 'a' && *q <= 'z') || (*q >= '0' && *q <= '9') || *q == '_' || *q == '.' || *q == '-' || *q == '+')) good = false;
+                if (!good || !tcIsSymbol(fcStrN(c, d, (size_t)(eq - d)))) TC_FAIL("-D NAME=VALUE: NAME is a symbol name (letters, digits, underscore), VALUE a number or a name.");
+                fcListAdd(c, o->defines, (void*)fcStrN(c, d, (size_t)(eq - d)));
+                if (!nbCliDefines) nbCliDefines = fcListNew(c);
+                fcListAdd(c, nbCliDefines, (void*)d);
+            } else {
+                if (!d || !tcIsSymbol(d)) TC_FAIL("-D must be followed by a symbol name (letters, digits, underscore), or NAME=VALUE.");
+                fcListAdd(c, o->defines, (void*)d);
+            }
         } else if (tcTryOption(arg, "-o", "--out", &inl)) {
             const char* v;
             if (!(k == TC_BUILD || k == TC_NATIVE || k == TC_BYTECODE || k == TC_DUMP)) TC_FAIL("-o is only available with build, native, bytecode and dump.");

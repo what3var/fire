@@ -1118,6 +1118,7 @@
   "remote": {
     "line": "Interface for debugging on the target (serial port)",
     "baud": "Baud rate of this interface",
+    "wait": "Seconds the program waits for the debugger after it started (0: without a limit; a board 3, a PC 30 by default); built into the program, so it applies to the next Remote",
     "refresh": "Refresh",
     "refresh.tip": "Read the device list again (ports that are plugged in or removed are not detected by themselves)",
     "start": "Remote",
@@ -1127,6 +1128,8 @@
     "unavailable": "{port} (not available)",
     "addSoon": "Other kinds of connection (a socket, for example) are not there yet.",
     "chosen": "Interface: {port}, {baud} baud",
+    "wait.chosen": "Wait for the debugger of {target}: {seconds} s (applies to the next build)",
+    "wait.bad": "Not a wait (whole seconds, 0 to 3600).",
     "refreshed": "Device list refreshed: {count} interface(s) available",
     "notRemote": "The chosen target is not debugged over an interface (Remote is for esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "No interface chosen.",

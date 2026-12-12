@@ -41,12 +41,15 @@ namespace Spark.Services {
         public List<string> FakePorts = undefined
         /// the baud rates that were set, by id (a line that is not there keeps its rate for when it comes back)
         Dictionary<string, int> bauds
+        /// the waits for the debugger that were set (ms), by target name (`dos16`, `esp32`); a target that has none keeps its own (DefaultWaitMs)
+        Dictionary<string, int> waits
         /// how often the devices were read (the tests)
         public defined int Reads = 0
 
         construct() {
             this.Items = new List<RemoteConnection>(Owns.Values)
             this.bauds = new Dictionary<string, int>()
+            this.waits = new Dictionary<string, int>()
         }
 
         /// The targets that are debugged over a line: a program on a board or an old PC that the debug build talks to (docs/targets/*.md).
@@ -71,6 +74,53 @@ namespace Spark.Services {
 
         /// The default rate of a target: the console of a board and of the debug agent of a PC is at 115200.
         public static defined int DefaultBaud(string target) { return 115200 }
+
+        /// How long the program waits for the first command of the debugger after it said hello (ms): a board 3 s (the program starts right after the flash), a PC
+        /// 30 s (it is started by hand, the debugger comes after it). The defaults of the agent (`FIRE_DEBUG_WAIT_MS`, `DBG_COM_WAIT_MS`: fire_debug.h).
+        public static defined int DefaultWaitMs(string target) { return RemoteConnections.NeedsFlash(target) ? 3000 : 30000 }
+
+        /// The seconds the box of the toolbar offers for the wait (0: without a limit).
+        public static List<int> WaitChoices() { return new List<int>([0, 3, 5, 10, 30, 60, 120, 300]) }
+
+        /// The longest wait the toolbar takes (an hour); 0 is no limit.
+        public static defined int MaxWaitMs() { return 3600000 }
+
+        /// The wait of a target: the one that was set, else its default.
+        public defined int Wait(string target) {
+            var n = target.ToLower()
+            if (this.waits.ContainsKey(n)) { return this.waits[n] }
+            return RemoteConnections.DefaultWaitMs(n)
+        }
+
+        /// Whether the wait of the target was set (and differs from the default - only then the build changes).
+        public bool WaitIsSet(string target) {
+            var n = target.ToLower()
+            return this.waits.ContainsKey(n) && this.waits[n] != RemoteConnections.DefaultWaitMs(n)
+        }
+
+        /// Sets the wait of a target (ms; 0: the program waits without a limit); false when it is not one (negative, or over an hour).
+        public bool SetWait(string target, defined int ms) {
+            if (ms < 0 || ms > RemoteConnections.MaxWaitMs()) { return false }
+            this.waits[target.ToLower()] = ms
+            return true
+        }
+
+        /// The waits for the settings: `target=ms;target=ms`.
+        public string SaveWaits() {
+            var parts = new List<string>()
+            foreach (p in this.waits) { parts.Add(p.Key + "=" + p.Value) }
+            return ";".Join(parts)
+        }
+
+        public undefined LoadWaits(string text) {
+            foreach (part in text.Split(";")) {
+                var eq = part.LastIndexOf("=")
+                if (eq <= 0) { continue }
+                var n = -1
+                try { n = part.Substring(eq + 1).Trim().ToInt() } catch (Exception e) { n = -1 }
+                if (n >= 0) { this.SetWait(part.Substring(0, eq).Trim(), n) }
+            }
+        }
 
         public RemoteConnection Find(string id) {
             foreach (c in this.Items) { if (c.Id == id) { return c } }
@@ -178,6 +228,9 @@ namespace Spark.Services {
         /// the serial port (`/dev/ttyUSB0`, `COM3`) and its baud rate
         public string Port = ""
         public defined int Baud = 115200
+        /// how long the program waits for the debugger's first command (ms; 0: without a limit; -1: the target's own, nothing is passed to the build) - the build
+        /// carries it as `-D FIRE_DEBUG_WAIT_MS=<ms>` (the agent reads it at its start: neither a board nor a PC program of spark has an environment to read it from)
+        public defined int WaitMs = -1
         /// the ESP-IDF project of a board (undefined: a folder of spark's, next to the build; esp32 gets a CMakeLists.txt there when it has none)
         public string IdfProject = undefined
         /// `idf.py` (undefined: from the PATH - an ESP-IDF that was exported)

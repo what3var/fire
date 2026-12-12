@@ -29,6 +29,8 @@ namespace SparkApp {
         // button "Remote" (Debug over the line) - visible only while the chosen target is a remote one ----
         public UI.Docking.ToolStripComboBox portBox
         public UI.Docking.ToolStripComboBox baudBox
+        // how long the program waits for the debugger after it started (seconds; 0: without a limit) - per target, built into the program
+        public UI.Docking.ToolStripComboBox waitBox
         public UI.Docking.ToolStripButton refreshButton
         public UI.Docking.ToolStripButton remoteButton
         public Spark.Services.RemoteConnections lines
@@ -65,13 +67,16 @@ namespace SparkApp {
             this.targetBox.OnOpen = func () on this => { this.TargetsNeeded() }
             BuildBar.Insert(b.stripBuild, 0, this.targetBox)
             b.toolQuick.ToolTip = I18n.Text("spark", "tool.quick")
-            // [target v] [hare] [Interface v] [baud v] [refresh] [Remote] Build Publish (the four after the hare only for a remote target)
+            // [target v] [hare] [Interface v] [baud v] [wait v] [refresh] [Remote] Build Publish (the five after the hare only for a remote target)
             this.portBox = new UI.Docking.ToolStripComboBox(170)
             this.portBox.ToolTip = I18n.Text("spark", "remote.line")
             this.portBox.OnSelect = func () on this => { this.PortBoxChosen() }
             this.baudBox = new UI.Docking.ToolStripComboBox(78)
             this.baudBox.ToolTip = I18n.Text("spark", "remote.baud")
             this.baudBox.OnSelect = func () on this => { this.BaudBoxChosen() }
+            this.waitBox = new UI.Docking.ToolStripComboBox(52)
+            this.waitBox.ToolTip = I18n.Text("spark", "remote.wait")
+            this.waitBox.OnSelect = func () on this => { this.WaitBoxChosen() }
             this.refreshButton = new UI.Docking.ToolStripButton(I18n.Text("spark", "remote.refresh"))
             this.refreshButton.Icon = SparkApp.Icons.Refresh()
             this.refreshButton.ShowText = false
@@ -83,10 +88,12 @@ namespace SparkApp {
             this.remoteButton.OnClick = func () on this => { this.bench.runner.StartRemote() }
             BuildBar.Insert(b.stripBuild, 2, this.portBox)
             BuildBar.Insert(b.stripBuild, 3, this.baudBox)
-            BuildBar.Insert(b.stripBuild, 4, this.refreshButton)
-            BuildBar.Insert(b.stripBuild, 5, this.remoteButton)
+            BuildBar.Insert(b.stripBuild, 4, this.waitBox)
+            BuildBar.Insert(b.stripBuild, 5, this.refreshButton)
+            BuildBar.Insert(b.stripBuild, 6, this.remoteButton)
             this.FillBauds()
             this.lines.LoadBauds(this.SavedText("remoteBauds"))
+            this.lines.LoadWaits(this.SavedText("remoteWaits"))
             this.FillTargets()
             // the state of the last session
             this.SetMode(this.SavedMode(), false)
@@ -112,8 +119,10 @@ namespace SparkApp {
             var show = this.IsRemote && !this.bench.small
             this.portBox.Visible = show
             this.baudBox.Visible = show
+            this.waitBox.Visible = show
             this.refreshButton.Visible = show
             this.remoteButton.Visible = show
+            if (show) { this.ShowWait() }
             if (show && !this.linesRead) { this.RefreshLines(false) }
             this.bench.stripBuild.Invalidate()
         }
@@ -221,6 +230,39 @@ namespace SparkApp {
             }
             this.syncing = false
             box.Invalidate()
+        }
+
+        // The wait box shows the seconds the program waits for the debugger's first command (the target's own, 3 s for a board and 30 s for a PC, until one
+        // was chosen; 0: without a limit). One that is not among the usual ones is added at the end.
+        undefined ShowWait() {
+            var box = this.waitBox
+            if (box == undefined) { return }
+            var was = this.syncing
+            this.syncing = true
+            box.Clear()
+            foreach (n in Spark.Services.RemoteConnections.WaitChoices()) { box.Add("" + n) }
+            var text = "" + (this.lines.Wait(this.bench.runner.target) / 1000)
+            if (!box.SelectText(text)) {
+                box.Add(text)
+                box.SelectText(text)
+            }
+            this.syncing = was
+            box.Invalidate()
+        }
+
+        undefined WaitBoxChosen() {
+            if (this.syncing) { return }
+            var target = this.bench.runner.target
+            if (!Spark.Services.RemoteConnections.IsRemoteTarget(target)) { return }
+            var n = -1
+            try { n = this.waitBox.Text.ToInt() } catch (Exception e) { n = -1 }
+            if (n < 0 || !this.lines.SetWait(target, n * 1000)) {
+                this.bench.Status(I18n.Text("spark", "remote.wait.bad"))
+                this.ShowWait()
+                return
+            }
+            this.bench.settings.Set("spark", "remoteWaits", this.lines.SaveWaits())
+            this.bench.Status(I18n.Format("spark", "remote.wait.chosen", "target", target, "seconds", n))
         }
 
         undefined PortBoxChosen() {
@@ -444,6 +486,10 @@ namespace SparkApp {
                 var saved = this.SavedText("remoteConnection")
                 if (saved != "" && saved != this.lines.Selected) { this.lines.Select(saved) }
                 this.FillLines()
+            }
+            if (key == "" || key == "remoteWaits") {
+                this.lines.LoadWaits(this.SavedText("remoteWaits"))
+                if (this.waitBox != undefined && this.waitBox.Visible) { this.ShowWait() }
             }
             if (key == "" || key == "buildTarget") {
                 var target = this.SavedTarget()

@@ -2,12 +2,15 @@
 """A debugger for the cases of tests/retro/*-debug: it speaks the framed protocol of docs/spec/NATIVE_DEBUG_PROTOCOL.md over a TCP connection that the
 emulator makes of the program's COM1 (DOSBox-X: serial1=nullmodem, QEMU: -serial tcp:), runs a small session and prints what it saw - the case compares that.
 
-  dbgclient.py --port P [--break LINE]... [--steps N] [--eval EXPR]... [--input TEXT] -- <command that starts the emulator>
+  dbgclient.py --port P [--break LINE]... [--steps N] [--eval EXPR]... [--input TEXT] [--screen FILE] -- <command that starts the emulator>
 
 The client listens on 127.0.0.1:P, starts the command, asks `hello` every second until the program greets (the program was started before the line was there),
 sets the breakpoints (of the program's first source), lets the program run, and at every stop prints `stopped <reason> line N` and the variables of the scope
 (`scope name=value ...`) and the --eval values; after the first stop it steps --steps times (`step line`), then continues until the program ends. The console
-lines of the program (what is no frame) are printed as `console: ...`. A garbled frame (wrong CRC) counts as `bad frames`."""
+lines of the program (what is no frame) are printed as `console: ...`. A garbled frame (wrong CRC) counts as `bad frames`.
+--screen FILE: the file the program's standard output was redirected to in the emulator (DOS: `PROG.EXE > SCREEN.TXT`, the screen of a PC under the debugger shows what
+the program writes as well as the line): its lines are printed as `screen: ...` and `screen frames N` counts the bytes of frames (RS, \\x1e) in it - 0: nothing of the
+protocol got onto the screen."""
 import argparse
 import json
 import socket
@@ -85,6 +88,7 @@ def main():
     ap.add_argument("--steps", type=int, default=0)
     ap.add_argument("--eval", dest="evals", action="append", default=[])
     ap.add_argument("--input", default=None)
+    ap.add_argument("--screen", default=None)
     ap.add_argument("--timeout", type=float, default=100)
     ap.add_argument("--trace", action="store_true", help="print every frame to stderr")
     ap.add_argument("emulator", nargs=argparse.REMAINDER)
@@ -181,6 +185,18 @@ def main():
         pass
     time.sleep(0.5)
     proc.kill()
+    if a.screen:
+        time.sleep(0.5)
+        try:
+            with open(a.screen, "rb") as fh:
+                screen = fh.read()
+        except OSError:
+            screen = None
+        if screen is None:
+            print("no screen file")
+        else:
+            print("\n".join("screen: " + l.decode("utf-8", "replace") for l in screen.replace(b"\r", b"").split(b"\n") if l and not l.startswith(b"fire debug:")))
+            print("screen frames %d" % screen.count(b"\x1e"))
     return 0
 
 

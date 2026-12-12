@@ -162,13 +162,13 @@ typedef double Real;
 FIRE_RT_FN void fire_dbgExited(int code);   /* the debugger hears that the program ends (fire_debug.h) */
 #endif
 /* A debug build on a PC with a COM port (dos16, dos32: FIRE_DEBUG_TRANSPORT_COM, fire_debug.h): the console output of the program goes over the line, between the
- * frames of the agent, once the agent is connected (bios16: its console is COM1 already). Everything the program writes to stdout or stderr goes through fire_conWrite. */
+ * frames of the agent, once the agent is connected (and onto the screen as before) (bios16: its console is COM1 already). Everything the program writes to stdout or stderr goes through fire_conWrite. */
 #if defined(FIRE_DEBUG_TRANSPORT_COM) && !defined(FIRE_TARGET_BIOS16) && !defined(FIRE_TARGET_BIOS16_DOS)
 #define FIRE_DEBUG_CONSOLE_CAPTURE 1
 extern FIRE_RT_DATA volatile int g_dbgConsole;
-FIRE_RT_FN void fire_dbgConsole(const void* p, int64_t n);
+FIRE_RT_FN void fire_dbgConsole(const void* p, int64_t n, FILE* f);   /* (over the line and onto the screen) */
 static inline size_t fire_conWrite(const void* p, size_t size, size_t n, FILE* f) {
-    if (g_dbgConsole && (f == stdout || f == stderr)) { fire_dbgConsole(p, (int64_t)size * (int64_t)n); return n; }
+    if (g_dbgConsole && (f == stdout || f == stderr)) { fire_dbgConsole(p, (int64_t)size * (int64_t)n, f); return n; }
     return fwrite(p, size, n, f);
 }
 #else

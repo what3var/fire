@@ -121,15 +121,20 @@ syntax colours.
   the answer "unknown target ... (known: ...)" - forge has no list command), so a new target of forge appears without a change of spark (a name spark does
   not know has no group yet and goes under *Other*); it is read again when the full window comes and when a project is opened or closed. The choice is kept
   in `spark.buildTarget`; a target the project does not have any more is changed back to *This machine*.
-- **Debugging on a remote target** (a board or an old PC over a serial line): when the chosen target is `esp32`, `esp8266`, `dos16`, `dos32`, `bios16` or `bios16-dos`, four controls
+- **Debugging on a remote target** (a board or an old PC over a serial line): when the chosen target is `esp32`, `esp8266`, `dos16`, `dos32`, `bios16` or `bios16-dos`, five controls
   appear after the hare - the box **Interface** (the serial ports of this machine, listed by the device manager of the `devices` package; the last entry *Add connection...* is the
-  place for other kinds of connection, a socket for example: it does nothing yet), the **baud rate** of the chosen interface (kept per interface), a **refresh** button and the button
+  place for other kinds of connection, a socket for example: it does nothing yet), the **baud rate** of the chosen interface (kept per interface), the **wait** (below), a **refresh** button and the button
   **Remote**. For another target they are hidden. Nothing detects a plugged or removed port by itself, so the list is read when the first remote target is chosen and again by the
   refresh button; the chosen interface stays chosen - marked *(not available)* when its port is gone - and is never changed to another one behind your back (*Remote* then says so
   instead of starting). **Remote** builds the program for the target as a debug build (`forge build -t <target> -m DEBUG --debug-info`), flashes a board (`idf.py -p <port> flash` in an
   ESP-IDF project spark writes next to the build; ESP-IDF must be exported), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
   Watch panels, `evaluate`, Stop; what the program writes goes to the Output panel, the input field sends its standard input over the same line ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)).
   For a PC target there is no upload: the program is built to a temporary `.exe` (the Output panel names it), you copy it to the PC and start it; spark waits for it and connects ([old PCs](../targets/dos.md)).
+  **Wait for the debugger:** the box after the baud rate is how many seconds the program waits for the debugger's first command after it started (a board 3, a PC 30 - the
+  defaults of the agent; 0 waits without a limit). It is kept **per target** in `spark.remoteWaits` (`dos16=60000;esp32=5000`, milliseconds) and is built into the program: *Remote* adds
+  `-D FIRE_DEBUG_WAIT_MS=<ms>` to the build, so it applies from the next *Remote* (a program that is on the target already keeps the wait it was built with). While the default is
+  chosen nothing is passed and the build is as before. For a PC spark's own connect timeout follows a longer wait. The environment of a DOS program (`FIRE_DEBUG=COM2;wait=MS`)
+  is not something spark can set; started by hand it wins over the build ([old PCs](../targets/dos.md)).
   The choice is kept in `spark.remoteConnection` (`serial:<port>`) and `spark.remoteBauds`. The project properties `port` and `baud` (*Native & Toolchain > Board (ESP32)*) are only the
   **default**: while nothing has been chosen in the toolbar, the interface and baud rate of the project are shown; a choice in the toolbar wins and is not written back into the project.
   `win16` shows no controls and *Remote* explains that it cannot be debugged over an interface yet.

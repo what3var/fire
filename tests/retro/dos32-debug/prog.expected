@@ -20,3 +20,7 @@ console: hi World
 console: total 6
 exited 0
 bad frames 0
+screen: name?
+screen: hi World
+screen: total 6
+screen frames 0

@@ -101,7 +101,7 @@ forge test All.firesln --filter MathTests
 | `--linkage source\|static\|shared\|plugin`, `--host <program>` | how libraries are linked; a plugin and the program it is for ([libraries](../libraries/README.md)) |
 | `--stack-guard on\|off\|auto` | whether a native build checks the stack at every call (`StackOverflowException`); off, a stack that runs out is a crash (exit code 70) and calls are about 12 % faster; `auto` (default) = off in `performance`, on otherwise; the project's `"stackGuard"` |
 | `--global-jobs safepoints\|sleep\|sync` | when the main program runs `fire global` jobs ([threads](../language/15-threads-and-actors.md)) |
-| `-D name` | defines a symbol for `#if` (repeatable) |
+| `-D name`, `-D NAME=VALUE` | defines a symbol for `#if` (repeatable); with `=VALUE` (a number or a name) it is also a macro of the generated C of a native build, like the `defines` of a target in `fire.native.json` (`-D FIRE_DEBUG_COM=2`, `-D FIRE_DEBUG_WAIT_MS=60000`: [debug protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)) |
 | `-o <file>` | the output |
 | `--keep` | keeps the generated C files |
 | `--stats` | a native build reports what it is made of (gcc, clang, MinGW, Open Watcom): the code by origin from the linker's map (the program, each module, the runtime, the C of each package, the C library; with `--linkage static` the code of each library module - its members, its helpers, its copy of the runtime), the data, the typing of the fire functions, the biggest functions; `<program>.stats.txt`/`.json` next to the program |

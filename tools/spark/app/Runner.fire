@@ -286,6 +286,8 @@ namespace SparkApp {
             this.stats.Reset()
             this.stats.VmBaseline = false
             var session = new Spark.Services.RemoteSession(kind, line.Port, baud)
+            // (the wait for the debugger of the toolbar goes into the build when it was changed from the target's own)
+            if (b.bar.lines.WaitIsSet(kind)) { session.WaitMs = b.bar.lines.Wait(kind) }
             b.debugger.StartRemote(program, take session, overlays)
         }
 

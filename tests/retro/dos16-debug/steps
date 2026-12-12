@@ -3,5 +3,5 @@ needs: watcom dosbox-x python3
 timeout 1800
 forge build -t dos16 prog.fire -m DEBUG --debug-info -o $OUT/PROG.EXE
 timeout 300
-sh python3 $CASE/../tools/dbgclient.py --port 47611 --break 5 --steps 1 --eval "a + b" --eval name --input World --timeout 100 -- sh $CASE/../tools/dosbox-serial.sh $OUT 47611
+sh python3 $CASE/../tools/dbgclient.py --port 47611 --break 5 --steps 1 --eval "a + b" --eval name --input World --screen $OUT/SCREEN.TXT --timeout 100 -- sh $CASE/../tools/dosbox-serial.sh $OUT 47611 '>' SCREEN.TXT
 expect prog.expected

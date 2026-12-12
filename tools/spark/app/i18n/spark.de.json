@@ -1118,6 +1118,7 @@
   "remote": {
     "line": "Schnittstelle für das Debuggen auf dem Zielgerät (serielle Schnittstelle)",
     "baud": "Baudrate dieser Schnittstelle",
+    "wait": "Sekunden, die das Programm nach dem Start auf den Debugger wartet (0: ohne Grenze; Standard Board 3, PC 30); wird ins Programm gebaut und gilt für das nächste Remote",
     "refresh": "Aktualisieren",
     "refresh.tip": "Geräteliste neu einlesen (angesteckte oder entfernte Schnittstellen werden nicht von selbst erkannt)",
     "start": "Remote",
@@ -1127,6 +1128,8 @@
     "unavailable": "{port} (nicht verfügbar)",
     "addSoon": "Weitere Verbindungsarten (z. B. Socket) gibt es noch nicht.",
     "chosen": "Schnittstelle: {port}, {baud} Baud",
+    "wait.chosen": "Warten auf den Debugger für {target}: {seconds} s (gilt für den nächsten Build)",
+    "wait.bad": "Keine gültige Wartezeit (ganze Sekunden, 0 bis 3600).",
     "refreshed": "Geräteliste aktualisiert: {count} Schnittstelle(n) verfügbar",
     "notRemote": "Das gewählte Ziel wird nicht über eine Schnittstelle debuggt (Remote gilt für esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
     "noLine": "Keine Schnittstelle gewählt.",

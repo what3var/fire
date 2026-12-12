@@ -846,11 +846,27 @@ static const FgTarget* nbResolveTargetIn(FcCtx* c, NbConfig* k, const char* name
     }
     return def ? nbApplyTargetDef(c, def->json, base, name) : base;
 }
+/* The native defines of the command line (`-D NAME=VALUE`: a macro of the generated C, like "defines" of a target in fire.native.json; `-D NAME` alone is a symbol for
+ * `#if` only): added to the defines of the resolved target. */
+static FcList* nbCliDefines = NULL;
 /* The target name (NULL: the configured default target, else this machine), with the configuration's changes applied. */
 static const FgTarget* nbResolveTarget(FcCtx* c, NbConfig* k, const char* name) {
+    const FgTarget* t;
     if (!name) name = k->target;
-    if (!name) return fgHostTarget();
-    return nbResolveTargetIn(c, k, name, fcListNew(c));
+    if (!name) t = fgHostTarget();
+    else t = nbResolveTargetIn(c, k, name, fcListNew(c));
+    if (nbCliDefines && nbCliDefines->count > 0) {
+        FgTarget* copy = (FgTarget*)fcAlloc(c, sizeof *copy);
+        const char** all;
+        int i, n = 0;
+        *copy = *t;
+        all = (const char**)fcAlloc(c, sizeof(const char*) * (size_t)(t->defineCount + nbCliDefines->count));
+        for (i = 0; i < t->defineCount; i++) all[n++] = t->defines[i];
+        for (i = 0; i < nbCliDefines->count; i++) all[n++] = (const char*)nbCliDefines->items[i];
+        copy->defines = all; copy->defineCount = n;
+        return copy;
+    }
+    return t;
 }
 /* TargetProfile.AllowsToolchain */
 static bool nbAllowsToolchain(const FgTarget* t, const char* kind) {

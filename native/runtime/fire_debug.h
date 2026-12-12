@@ -147,10 +147,12 @@ void fire_dbgStdinUnget(int c) { (void)c; }
  *   com    FIRE_DEBUG_TRANSPORT_COM (dos16, dos32, bios16): the same framing on a COM port (platform/std/fire_dbg_com.h: the 8250/16550 directly, the receive side
  *          by interrupt into a ring). These targets have no thread for an agent: it is POLLED - by the program at every line while it runs, by the thread that
  *          stands (dbgPark, a read of the standard input) while it waits; transport "uart" in `hello`. The program's output goes over the line as well
- *          (dos16, dos32: fire_dbgConsole; bios16: its console is COM1 already).
+ *          as onto the screen (dos16, dos32: fire_dbgConsole; bios16: its console is COM1 already).
  * A frame is one line: \x1E "FD:" <json> "*" <CRC-16 of the json, 4 hex digits> "\n" (the JSON is pure ASCII). Over a framed transport the program waits
  * FIRE_DEBUG_WAIT_MS (3 s) after `hello` for the first command; without one it runs without a debugger. */
-#ifndef FIRE_DEBUG_WAIT_MS
+#ifdef FIRE_DEBUG_WAIT_MS
+#define DBG_WAIT_GIVEN 1   /* (the build chose it: `-D FIRE_DEBUG_WAIT_MS=60000`, spark's wait of the toolbar; a PC takes it instead of its own 30 s) */
+#else
 #define FIRE_DEBUG_WAIT_MS 3000
 #endif
 #if defined(_WIN32)
@@ -201,7 +203,11 @@ static int dbgStdoutWrite(const char* p, size_t n) {
 #include "platform/std/fire_dbg_com.h"
 #define DBG_POLLED 1
 #ifndef DBG_COM_WAIT_MS
+#ifdef DBG_WAIT_GIVEN
+#define DBG_COM_WAIT_MS ((long)(FIRE_DEBUG_WAIT_MS))
+#else
 #define DBG_COM_WAIT_MS 30000L   /* (a 16-bit int: at most 32767; the program waits this long for the first command of the debugger, 0: without a limit) */
+#endif
 #endif
 typedef int dbg_mutex;
 typedef int dbg_cond;
@@ -2899,13 +2905,16 @@ void fire_dbgStart(const DbgProgram* program) {
 
 #ifdef FIRE_DEBUG_CONSOLE_CAPTURE
 /* The program's console output over the serial line (dos16, dos32; print and IO.Stdio go through fire_conWrite): plain bytes between the frames, which the
- * debugger's demultiplexer shows in the Output panel. A frame is written at once (no thread: nothing interleaves). */
+ * debugger's demultiplexer shows in the Output panel - and on the screen of the PC as well (the person at the machine sees what the program says; the screen is
+ * the C library's stream `f`, never the line: nothing of it gets onto the wire twice, and a frame is only ever written by the agent, in one piece). A frame is
+ * written at once (no thread: nothing interleaves). */
 volatile int g_dbgConsole = 0;
-void fire_dbgConsole(const void* p, int64_t n) {
+void fire_dbgConsole(const void* p, int64_t n, FILE* f) {
     const char* c = (const char*)p;
     while (n > 0) {
         size_t step = n > 2048 ? 2048 : (size_t)n;
         dbgComWrite(c, step);
+        if (f) { fwrite(c, 1, step, f); fflush(f); }
         c += step;
         n -= (int64_t)step;
     }

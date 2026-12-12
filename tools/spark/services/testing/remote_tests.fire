@@ -79,4 +79,34 @@ class RemoteTests {
         Testing.Assert.IsTrue(new Spark.Services.RemoteConnections().Link() == undefined)
         Testing.Assert.IsTrue(Spark.Services.RemoteConnections.Bauds().Contains(115200))
     }
+
+    [Test "remote waits: the defaults (a board 3 s, a PC 30 s), a wait per target, the settings text, the limits"]
+    undefined Waits() {
+        var c = new Spark.Services.RemoteConnections()
+        Testing.Assert.AreEqual(3000, c.Wait("esp32"))
+        Testing.Assert.AreEqual(3000, c.Wait("ESP8266"))
+        Testing.Assert.AreEqual(30000, c.Wait("dos16"))
+        Testing.Assert.AreEqual(30000, c.Wait("bios16-dos"))
+        Testing.Assert.IsFalse(c.WaitIsSet("dos16"))
+        Testing.Assert.IsTrue(c.SetWait("dos16", 60000))
+        Testing.Assert.AreEqual(60000, c.Wait("DOS16"))
+        Testing.Assert.IsTrue(c.WaitIsSet("dos16"))
+        Testing.Assert.IsTrue(c.SetWait("dos32", 30000))
+        Testing.Assert.IsFalse(c.WaitIsSet("dos32"), "the default is no change of the build")
+        Testing.Assert.IsTrue(c.SetWait("esp32", 0))
+        Testing.Assert.AreEqual(0, c.Wait("esp32"), "0: without a limit")
+        Testing.Assert.IsTrue(c.WaitIsSet("esp32"))
+        Testing.Assert.IsFalse(c.SetWait("dos16", -1))
+        Testing.Assert.IsFalse(c.SetWait("dos16", Spark.Services.RemoteConnections.MaxWaitMs() + 1))
+        Testing.Assert.AreEqual(60000, c.Wait("dos16"))
+        var d = new Spark.Services.RemoteConnections()
+        d.LoadWaits(c.SaveWaits())
+        Testing.Assert.AreEqual(60000, d.Wait("dos16"))
+        Testing.Assert.AreEqual(0, d.Wait("esp32"))
+        d.LoadWaits("dos16=junk;=5;x;bios16=-4;esp8266=5000")
+        Testing.Assert.AreEqual(60000, d.Wait("dos16"))
+        Testing.Assert.AreEqual(30000, d.Wait("bios16"))
+        Testing.Assert.AreEqual(5000, d.Wait("esp8266"))
+        Testing.Assert.IsTrue(Spark.Services.RemoteConnections.WaitChoices().Contains(30))
+    }
 }

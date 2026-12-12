@@ -264,7 +264,7 @@ static int64_t fire_io_consoleRead(uint8_t* out, int64_t count) { return fire_io
 static int fire_io_consoleWrite(int kind, const uint8_t* data, int64_t count) {
     FILE* f = kind == 1 ? stdout : stderr;
 #ifdef FIRE_DEBUG_CONSOLE_CAPTURE
-    if (g_dbgConsole) { if (count > 0) fire_dbgConsole(data, count); return 1; }   /* (a PC under the debugger: the line) */
+    if (g_dbgConsole) { if (count > 0) fire_dbgConsole(data, count, f); return 1; }   /* (a PC under the debugger: the line and the screen) */
 #endif
     if (count > 0 && !fire_io_fwriteAll(data, count, f)) { clearerr(f); return 0; }
     return 1;
