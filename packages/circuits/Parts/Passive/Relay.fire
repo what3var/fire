@@ -19,9 +19,9 @@ namespace Circuits {
             r.B.Connect(c2)
             this.coil = l
             var k = this.Add(new Circuits.RelayContact(l, Circuits.Units.Amps(onCurrent), Circuits.Units.Amps(offCurrent), Circuits.Units.Ohms(onResistance)))!Circuits.RelayContact
-            com.Connect(k.ports[0])
-            nc.Connect(k.ports[1])
-            no.Connect(k.ports[2])
+            com.Connect(k.Ports()[0])
+            nc.Connect(k.Ports()[1])
+            no.Connect(k.Ports()[2])
             this.contact = k
         }
 
@@ -32,7 +32,7 @@ namespace Circuits {
         public Port NormallyOpen { get { return this.ports[4] } }
 
         /// <summary>Is the relay pulled in (Common on NormallyOpen)?</summary>
-        public bool Energized { get { return this.contact.pulled } }
+        public bool Energized { get { return this.contact.Pulled } }
         /// <summary>The current through the coil.</summary>
         public float:A CoilCurrent { get { return this.coil.CurrentRaw() * 1A } }
         public override defined float CurrentRaw() { return this.coil.CurrentRaw() }

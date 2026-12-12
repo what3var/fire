@@ -40,7 +40,7 @@ class KeysPage {
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Keys"))
 int port = server.Port
 int done = 0
@@ -52,7 +52,7 @@ fire taking port {
     string cookie = r.Header("Set-Cookie").Substring(0, 45)
     int at = html.IndexOf("data-circuit=\"") + 14
     string circuit = html.Substring(at, 32)
-    var out = "page " + r.status + "\n"
+    var out = "page " + r.Status + "\n"
     var h = new Http.Headers()
     h.Set("Cookie", cookie)
     var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)

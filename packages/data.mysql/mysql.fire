@@ -37,15 +37,15 @@ namespace Data {
         public override string Quote(string name) { return "`" + name.Replace("`", "``") + "`" }
         public override string Begin() { return "START TRANSACTION" }
         public override string ColumnType(Data.ColumnMap c) {
-            if (c.kind == "int") { return "BIGINT" }
-            if (c.kind == "bool") { return "TINYINT" }
-            if (c.kind == "float") { return "DOUBLE" }
-            if (c.kind == "bytes") { return "LONGBLOB" }
-            if (c.kind == "time") { return "VARCHAR(40)" }
-            if (c.kind == "enum") { return "VARCHAR(255)" }
-            if (c.kind == "json") { return "LONGTEXT" }
-            if (c.length > 0) { return "VARCHAR(" + c.length + ")" }
-            if (c.key || c.unique || c.index) { return "VARCHAR(255)" }   // (a TEXT column cannot be a key or have an index without a length)
+            if (c.Kind == "int") { return "BIGINT" }
+            if (c.Kind == "bool") { return "TINYINT" }
+            if (c.Kind == "float") { return "DOUBLE" }
+            if (c.Kind == "bytes") { return "LONGBLOB" }
+            if (c.Kind == "time") { return "VARCHAR(40)" }
+            if (c.Kind == "enum") { return "VARCHAR(255)" }
+            if (c.Kind == "json") { return "LONGTEXT" }
+            if (c.Length > 0) { return "VARCHAR(" + c.Length + ")" }
+            if (c.Key || c.Unique || c.Index) { return "VARCHAR(255)" }   // (a TEXT column cannot be a key or have an index without a length)
             return "LONGTEXT"
         }
         public override string Generated() { return " AUTO_INCREMENT" }

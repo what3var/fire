@@ -6,32 +6,30 @@ namespace Circuits {
     /// <summary>A circuit that runs alongside the program in real time (Circuit.RunAlongside): before every access of the program to a simulated device, the
     /// circuit is simulated up to now.</summary>
     class Alongside : Simulation {
-        public Circuits.Circuit circuit
+        public Circuits.Circuit Circuit
         defined int startTicks
         defined float startTime
         defined float speed
         defined float maxLag
 
         construct(Circuits.Circuit circuit, defined float speed, defined float maxLag) : base() {
-            this.circuit = circuit
+            this.Circuit = circuit
             this.speed = speed
             this.maxLag = maxLag
             this.startTicks = DateTime.UtcNow.Ticks
             this.startTime = circuit.TimeRaw()
         }
 
-        Circuits.Circuit Circuit { get { return this.circuit } }
-
         public override undefined Advance() {
             var now = DateTime.UtcNow.Ticks
             var target = this.startTime + (now - this.startTicks) / 10000000.0 * this.speed
-            var at = this.circuit.TimeRaw()
+            var at = this.Circuit.TimeRaw()
             // a circuit that cannot keep up skips what it is behind by more than maxLag
             if (target - at > this.maxLag) {
                 this.startTime = this.startTime - (target - at - this.maxLag)
                 target = at + this.maxLag
             }
-            if (target > at) { this.circuit.Run(target - at) }
+            if (target > at) { this.Circuit.Run(target - at) }
         }
     }
 }

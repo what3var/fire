@@ -19,7 +19,7 @@ namespace Circuits {
         Circuits.Model Model { get { return this.model } }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.index = solver.AddNonlinear(5, this.Plus, this.Minus, this.Out, this.model.p0, this.model.p1, this.model.p2, this.model.p3)
+            this.index = solver.AddNonlinear(5, this.Plus, this.Minus, this.Out, this.model.P0, this.model.P1, this.model.P2, this.model.P3)
             if (this.index < 0) { throw new ArgumentException(solver.Error()) }
             return true
         }

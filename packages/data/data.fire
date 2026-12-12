@@ -92,22 +92,22 @@ namespace Data {
         // ---- the schema (Ensure) ----
         // The SQL type of a column.
         public string ColumnType(Data.ColumnMap c) {
-            if (c.kind == "int" || c.kind == "bool") { return "INTEGER" }
-            if (c.kind == "float") { return "REAL" }
-            if (c.kind == "bytes") { return "BLOB" }
-            if (c.kind == "string" && c.length > 0) { return "VARCHAR(" + c.length + ")" }
+            if (c.Kind == "int" || c.Kind == "bool") { return "INTEGER" }
+            if (c.Kind == "float") { return "REAL" }
+            if (c.Kind == "bytes") { return "BLOB" }
+            if (c.Kind == "string" && c.Length > 0) { return "VARCHAR(" + c.Length + ")" }
             return "TEXT"
         }
         // The definition of a column in CREATE TABLE / ADD COLUMN ([DbType] gives the type of a database by its name, [Check] a condition).
         public string ColumnDefinition(Data.ColumnMap c) {
-            string type = Data.ColumnMap.TypeIn(c.dbType, this.Name)
+            string type = Data.ColumnMap.TypeIn(c.DbType, this.Name)
             if (type == undefined) { type = this.ColumnType(c) }
-            var t = this.Quote(c.column) + " " + type
-            if (c.key) {
+            var t = this.Quote(c.Column) + " " + type
+            if (c.Key) {
                 t = t + " PRIMARY KEY"
-                if (c.generated) { t = t + this.Generated() }
-            } else if (c.required) { t = t + " NOT NULL" }
-            if (c.check != undefined) { t = t + " CHECK (" + c.check + ")" }
+                if (c.Generated) { t = t + this.Generated() }
+            } else if (c.Required) { t = t + " NOT NULL" }
+            if (c.Check != undefined) { t = t + " CHECK (" + c.Check + ")" }
             return t
         }
         // A condition as a value of the SELECT list (SQL Server has no boolean values: CASE WHEN ... THEN 1 ELSE 0 END).
@@ -176,7 +176,7 @@ namespace Data {
 
     /// <summary>A row of a query: its values by the name of the column (`row["name"]`, `row.Int("age")`) or by position (`row.Get(0)`).</summary>
     class Row {
-        public any names
+        any names
         any values
 
         construct(any names, any values) {
@@ -186,7 +186,7 @@ namespace Data {
 
         int Count { get { return this.values.length } }
         string Name(int index) { return this.names[index] }
-        any Names() { return copy this.names }
+        public any Names() { return copy this.names }
 
         // The position of the column `name` (-1: none; the case of the letters does not count).
         int IndexOf(string name) {
@@ -478,40 +478,40 @@ namespace Data {
             var map = this.Map(typeName)
             var d = this.driver.Dialect()
             List have = new List()
-            foreach (row in this.Rows(d.ColumnsQuery(), [map.table])) { have.Add(("" + row.Get(0)).ToLower()) }
-            if (map.view != undefined) {
+            foreach (row in this.Rows(d.ColumnsQuery(), [map.Table])) { have.Add(("" + row.Get(0)).ToLower()) }
+            if (map.View != undefined) {
                 // (a view: made when it is not there - its query names the tables, which Ensure made before)
-                if (have.Count == 0) { this.driver.Exec(d.CreateView(d.Quote(map.table), map.view)) }
+                if (have.Count == 0) { this.driver.Exec(d.CreateView(d.Quote(map.Table), map.View)) }
                 return
             }
             if (have.Count == 0) {
-                this.driver.Exec("CREATE TABLE " + d.Quote(map.table) + " " + map.TableBody(d) + d.TableOptions())
+                this.driver.Exec("CREATE TABLE " + d.Quote(map.Table) + " " + map.TableBody(d) + d.TableOptions())
             } else {
-                for (var i = 0; i < map.columns.Count; i++) {
-                    Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                    if (have.IndexOf(c.column.ToLower()) < 0) { this.driver.Exec(d.AddColumn(d.Quote(map.table), d.ColumnDefinition(c))) }
+                for (var i = 0; i < map.Columns.Count; i++) {
+                    Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                    if (have.IndexOf(c.Column.ToLower()) < 0) { this.driver.Exec(d.AddColumn(d.Quote(map.Table), d.ColumnDefinition(c))) }
                 }
             }
-            for (var i = 0; i < map.relations.Count; i++) {
-                Data.RelationMap r = map.relations[i]
-                if (!r.join) { continue }
+            for (var i = 0; i < map.Relations.Count; i++) {
+                Data.RelationMap r = map.Relations[i]
+                if (!r.Join) { continue }
                 map.NeedKey()
-                var target = this.Map(r.target)
+                var target = this.Map(r.Target)
                 target.NeedKey()
-                var a = new Data.ColumnMap(r.thisColumn, r.thisColumn, map.key.typeName, map.key.kind)
-                a.required = true
-                var b = new Data.ColumnMap(r.otherColumn, r.otherColumn, target.key.typeName, target.key.kind)
-                b.required = true
-                this.driver.Exec(d.CreateTableIfMissing(d.Quote(r.joinTable), "(" + d.ColumnDefinition(a) + ", " + d.ColumnDefinition(b) + ")" + d.TableOptions()))
-                this.CreateIndex("ix_" + r.joinTable + "_" + r.thisColumn, r.joinTable, r.thisColumn, false)
+                var a = new Data.ColumnMap(r.ThisColumn, r.ThisColumn, map.Key.TypeName, map.Key.Kind)
+                a.Required = true
+                var b = new Data.ColumnMap(r.OtherColumn, r.OtherColumn, target.Key.TypeName, target.Key.Kind)
+                b.Required = true
+                this.driver.Exec(d.CreateTableIfMissing(d.Quote(r.JoinTable), "(" + d.ColumnDefinition(a) + ", " + d.ColumnDefinition(b) + ")" + d.TableOptions()))
+                this.CreateIndex("ix_" + r.JoinTable + "_" + r.ThisColumn, r.JoinTable, r.ThisColumn, false)
             }
-            for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                if (!c.unique && !c.index) { continue }
+            for (var i = 0; i < map.Columns.Count; i++) {
+                Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                if (!c.Unique && !c.Index) { continue }
                 var kind = "INDEX"
-                if (c.unique) { kind = "UNIQUE INDEX" }
-                string name = "ix_" + map.table + "_" + c.column
-                this.CreateIndex(name, map.table, c.column, c.unique)
+                if (c.Unique) { kind = "UNIQUE INDEX" }
+                string name = "ix_" + map.Table + "_" + c.Column
+                this.CreateIndex(name, map.Table, c.Column, c.Unique)
             }
         }
 
@@ -544,23 +544,23 @@ namespace Data {
             var names = ""
             var marks = ""
             var args = new List()
-            for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                any v = Reflect.Get(obj, c.field)
-                if (c.key && c.generated && (v == undefined || v == 0)) { continue }
+            for (var i = 0; i < map.Columns.Count; i++) {
+                Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                any v = Reflect.Get(obj, c.Field)
+                if (c.Key && c.Generated && (v == undefined || v == 0)) { continue }
                 if (args.Count > 0) { names = names + ", "; marks = marks + ", " }
-                names = names + d.Quote(c.column)
+                names = names + d.Quote(c.Column)
                 marks = marks + "?"
                 args.Add(Data.EntityMap.ToDb(v, c))
             }
-            var sql = "INSERT INTO " + d.Quote(map.table) + " (" + names + ") VALUES (" + marks + ")"
-            if (args.Count == 0) { sql = d.InsertDefault(d.Quote(map.table)) }
+            var sql = "INSERT INTO " + d.Quote(map.Table) + " (" + names + ") VALUES (" + marks + ")"
+            if (args.Count == 0) { sql = d.InsertDefault(d.Quote(map.Table)) }
             this.Execute(sql, Data.Connection.ArrayOf(args))
-            if (map.key == undefined) { return undefined }
-            any key = Reflect.Get(obj, map.key.field)
-            if (map.key.generated && (key == undefined || key == 0)) {
+            if (map.Key == undefined) { return undefined }
+            any key = Reflect.Get(obj, map.Key.Field)
+            if (map.Key.Generated && (key == undefined || key == 0)) {
                 key = this.driver.LastId()
-                try { Reflect.Set(obj, map.key.field, key) } catch (e) { }   // (a record keeps its fields: the key is the result)
+                try { Reflect.Set(obj, map.Key.Field, key) } catch (e) { }   // (a record keeps its fields: the key is the result)
             }
             return key
         }
@@ -573,16 +573,16 @@ namespace Data {
             var d = this.driver.Dialect()
             var sets = ""
             var args = new List()
-            for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                if (c.key) { continue }
+            for (var i = 0; i < map.Columns.Count; i++) {
+                Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                if (c.Key) { continue }
                 if (args.Count > 0) { sets = sets + ", " }
-                sets = sets + d.Quote(c.column) + " = ?"
-                args.Add(Data.EntityMap.ToDb(Reflect.Get(obj, c.field), c))
+                sets = sets + d.Quote(c.Column) + " = ?"
+                args.Add(Data.EntityMap.ToDb(Reflect.Get(obj, c.Field), c))
             }
             if (args.Count == 0) { return 0 }
-            args.Add(Data.EntityMap.ToDb(Reflect.Get(obj, map.key.field), map.key))
-            return this.Execute("UPDATE " + d.Quote(map.table) + " SET " + sets + " WHERE " + d.Quote(map.key.column) + " = ?", Data.Connection.ArrayOf(args))
+            args.Add(Data.EntityMap.ToDb(Reflect.Get(obj, map.Key.Field), map.Key))
+            return this.Execute("UPDATE " + d.Quote(map.Table) + " SET " + sets + " WHERE " + d.Quote(map.Key.Column) + " = ?", Data.Connection.ArrayOf(args))
         }
 
         // Deletes the object's row (by the key); the number of rows deleted.
@@ -591,15 +591,15 @@ namespace Data {
             var map = this.MapOf(obj)
             map.NeedKey()
             var d = this.driver.Dialect()
-            return this.Execute("DELETE FROM " + d.Quote(map.table) + " WHERE " + d.Quote(map.key.column) + " = ?", [Data.EntityMap.ToDb(Reflect.Get(obj, map.key.field), map.key)])
+            return this.Execute("DELETE FROM " + d.Quote(map.Table) + " WHERE " + d.Quote(map.Key.Column) + " = ?", [Data.EntityMap.ToDb(Reflect.Get(obj, map.Key.Field), map.Key)])
         }
 
         // Insert or update: a new object (its generated key is not set) is inserted, else its row is updated (inserted when there is none). The key.
         public any Save(any obj) {
             var map = this.MapOf(obj)
             map.NeedKey()
-            any key = Reflect.Get(obj, map.key.field)
-            if (key == undefined || (map.key.generated && key == 0)) { return this.Insert(obj) }
+            any key = Reflect.Get(obj, map.Key.Field)
+            if (key == undefined || (map.Key.Generated && key == 0)) { return this.Insert(obj) }
             if (this.Update(obj) == 0) { return this.Insert(obj) }
             return key
         }
@@ -607,12 +607,12 @@ namespace Data {
         public bool Reload(any obj) {
             var map = this.MapOf(obj)
             map.NeedKey()
-            any fresh = this.Find(map.typeName, Reflect.Get(obj, map.key.field))
+            any fresh = this.Find(map.TypeName, Reflect.Get(obj, map.Key.Field))
             if (fresh == undefined) { return false }
-            for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                any v = Reflect.Get(fresh, c.field)
-                if (v == undefined || v is of int || v is of float || v is of string || v is of bool) { Reflect.Set(obj, c.field, v) } else { Reflect.Set(obj, c.field, copy v) }
+            for (var i = 0; i < map.Columns.Count; i++) {
+                Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                any v = Reflect.Get(fresh, c.Field)
+                if (v == undefined || v is of int || v is of float || v is of string || v is of bool) { Reflect.Set(obj, c.Field, v) } else { Reflect.Set(obj, c.Field, copy v) }
             }
             return true
         }
@@ -652,7 +652,7 @@ namespace Data {
             var map = this.Map(typeName)
             map.NeedKey()
             var d = this.driver.Dialect()
-            return this.QueryOne(typeName, "SELECT * FROM " + d.Quote(map.table) + " WHERE " + d.Quote(map.key.column) + " = ?", [Data.EntityMap.ToDb(key, map.key)])
+            return this.QueryOne(typeName, "SELECT * FROM " + d.Quote(map.Table) + " WHERE " + d.Quote(map.Key.Column) + " = ?", [Data.EntityMap.ToDb(key, map.Key)])
         }
 
         // All objects of the class (in the order of the key).
@@ -662,8 +662,8 @@ namespace Data {
             var map = this.Map(typeName)
             var d = this.driver.Dialect()
             var order = ""
-            if (map.key != undefined) { order = " ORDER BY " + d.Quote(map.key.column) }
-            return "SELECT * FROM " + d.Quote(map.table) + order
+            if (map.Key != undefined) { order = " ORDER BY " + d.Quote(map.Key.Column) }
+            return "SELECT * FROM " + d.Quote(map.Table) + order
         }
 
         // (SQL of the dialect that may be empty: nothing to do then)
@@ -727,7 +727,7 @@ namespace Data {
         List waiterIds       // the number of each waiter (its Take finds its own)
         int open             // connections out there and idle
         int max
-        public bool stopped
+        public bool Stopped
 
         construct(int max) {
             this.idle = new List<Data.Connection>()
@@ -736,7 +736,7 @@ namespace Data {
             this.lastWaiter = 0
             this.open = 0
             this.max = max
-            this.stopped = false
+            this.Stopped = false
         }
 
         int lastWaiter
@@ -755,7 +755,7 @@ namespace Data {
 
         // An idle connection (moved to the caller), true (open a new one: counted already), or false (all are in use: the waiter `id` stays registered).
         public any Take(int id) {
-            if (this.stopped) { throw new Data.StateException("The pool is closed.") }
+            if (this.Stopped) { throw new Data.StateException("The pool is closed.") }
             if (this.idle.Count > 0) {
                 Data.PoolHome.Unregister(this.waiters, this.waiterIds, id)
                 any c = take this.idle[this.idle.Count - 1]
@@ -780,7 +780,7 @@ namespace Data {
         // A connection back: closed or broken ones are forgotten, an open transaction is rolled back.
         public undefined Give(Data.Connection c) {
             if (c == undefined) { return }
-            if (this.stopped || !c.IsOpen) {
+            if (this.Stopped || !c.IsOpen) {
                 this.open = this.open - 1
                 c.Close()
             } else {
@@ -817,7 +817,7 @@ namespace Data {
             }
             this.idle = new List<Data.Connection>()
             this.open = 0
-            this.stopped = true
+            this.Stopped = true
             Data.PoolHome.Wake(this.waiters)
             this.waiterIds.Clear()
         }
@@ -847,7 +847,7 @@ namespace Data {
             fire handover back taking max {
                 var h = new Data.PoolHome(max)
                 back.Set(h)
-                while (!h.stopped) { process h }
+                while (!h.Stopped) { process h }
             }
         }
 
@@ -949,46 +949,46 @@ namespace Data {
 
     /// <summary>The keys of the objects in a [ManyToMany] list of an object when it was loaded or saved (what Save compares).</summary>
     class LinkSnapshot {
-        public string field
-        public List keys            // their keys as JSON texts
+        public string Field
+        public List Keys            // their keys as JSON texts
         construct(string field) {
-            this.field = field
-            this.keys = new List()
+            this.Field = field
+            this.Keys = new List()
         }
     }
 
     /// <summary>What a session knows of an object: the object (the session owns it), its class, the text of its key, the values of its columns when it was
     /// read or saved, and its state - 0 read (changes are written), 1 added (inserted), 2 removed (deleted).</summary>
     class SessionEntry {
-        public any obj
-        public string typeName
-        public string keyText
-        public any snapshot
-        public int state
-        public bool lent           // (the object belongs to the list of another object of the session, not to the session)
-        public List<Data.LinkSnapshot> links          // Data.LinkSnapshot: the pairs of its [ManyToMany] fields when they were loaded or saved
+        public any Obj
+        public string TypeName
+        public string KeyText
+        public any Snapshot
+        public int State
+        public bool IsLent           // (the object belongs to the list of another object of the session, not to the session)
+        public List<Data.LinkSnapshot> Links          // Data.LinkSnapshot: the pairs of its [ManyToMany] fields when they were loaded or saved
         construct(any obj, string typeName, int state) {
-            this.obj = take obj
-            this.typeName = typeName
-            this.state = state
-            this.keyText = ""
-            this.lent = false
-            this.links = new List<Data.LinkSnapshot>()
+            this.Obj = take obj
+            this.TypeName = typeName
+            this.State = state
+            this.KeyText = ""
+            this.IsLent = false
+            this.Links = new List<Data.LinkSnapshot>()
         }
         // (an entry for an object that belongs to somebody else - a child in the list of a parent)
         public static Data.SessionEntry Lent(any obj, string typeName) {
             var e = new Data.SessionEntry(undefined, typeName, 1)
-            e.obj = obj
-            e.lent = true
+            e.Obj = obj
+            e.IsLent = true
             return e
         }
         // (an object of somebody else whose row is there: read now - what changes from here on is written)
         public static Data.SessionEntry LentRead(any obj, string typeName, string keyText, any snapshot) {
             var e = new Data.SessionEntry(undefined, typeName, 0)
-            e.obj = obj
-            e.lent = true
-            e.keyText = keyText
-            e.snapshot = take snapshot
+            e.Obj = obj
+            e.IsLent = true
+            e.KeyText = keyText
+            e.Snapshot = take snapshot
             return e
         }
     }
@@ -1009,25 +1009,25 @@ namespace Data {
         public undefined KeepLinks(any obj, Data.RelationMap r) {
             var e = this.EntryOf(obj)
             if (e == undefined) { return }
-            for (var i = e.links.Count - 1; i >= 0; i--) {
-                Data.LinkSnapshot old = e.links[i]
-                if (old.field == r.field) { e.links.RemoveAt(i) }
+            for (var i = e.Links.Count - 1; i >= 0; i--) {
+                Data.LinkSnapshot old = e.Links[i]
+                if (old.Field == r.Field) { e.Links.RemoveAt(i) }
             }
-            var snap = new Data.LinkSnapshot(r.field)
-            any list = Reflect.Get(obj, r.field)
+            var snap = new Data.LinkSnapshot(r.Field)
+            any list = Reflect.Get(obj, r.Field)
             if (list != undefined) {
-                var tmap = this.db.Map(r.target)
+                var tmap = this.db.Map(r.Target)
                 for (var i = 0; i < list.Count; i++) {
                     any item = list[i]
-                    snap.keys.Add(Json.Serialize(Reflect.Get(item, tmap.key.field)))
+                    snap.Keys.Add(Json.Serialize(Reflect.Get(item, tmap.Key.Field)))
                 }
             }
-            e.links.Add(take snap)
+            e.Links.Add(take snap)
         }
         Data.LinkSnapshot LinksOf(Data.SessionEntry e, string field) {
-            for (var i = 0; i < e.links.Count; i++) {
-                Data.LinkSnapshot l = e.links[i]
-                if (l.field == field) { return l }
+            for (var i = 0; i < e.Links.Count; i++) {
+                Data.LinkSnapshot l = e.Links[i]
+                if (l.Field == field) { return l }
             }
             return undefined
         }
@@ -1039,38 +1039,38 @@ namespace Data {
             int written = 0
             for (var i = 0; i < this.entries.Count; i++) {
                 Data.SessionEntry e = this.entries[i]
-                if (e.state == 2) { continue }
-                var map = this.db.Map(e.typeName)
-                for (var k = 0; k < map.relations.Count; k++) {
-                    Data.RelationMap r = map.relations[k]
-                    if (!r.join) { continue }
-                    any list = Reflect.Get(e.obj, r.field)
+                if (e.State == 2) { continue }
+                var map = this.db.Map(e.TypeName)
+                for (var k = 0; k < map.Relations.Count; k++) {
+                    Data.RelationMap r = map.Relations[k]
+                    if (!r.Join) { continue }
+                    any list = Reflect.Get(e.Obj, r.Field)
                     if (list == undefined) { continue }
-                    any owner = Reflect.Get(e.obj, map.key.field)
-                    var tmap = this.db.Map(r.target)
+                    any owner = Reflect.Get(e.Obj, map.Key.Field)
+                    var tmap = this.db.Map(r.Target)
                     var now = new List()
                     var nowValues = new List()
                     for (var c = 0; c < list.Count; c++) {
                         any item = list[c]
-                        any key = Reflect.Get(item, tmap.key.field)
+                        any key = Reflect.Get(item, tmap.Key.Field)
                         string text = Json.Serialize(key)
                         if (now.IndexOf(text) >= 0) { continue }
                         now.Add(text)
                         nowValues.Add(key)
                     }
                     var before = new List()
-                    var snap = this.LinksOf(e, r.field)
-                    if (snap != undefined) { foreach (t in snap.keys) { before.Add(t) } }
-                    else if (e.state == 0) {
-                        foreach (row in this.db.Rows("SELECT " + d.Quote(r.otherColumn) + " FROM " + d.Quote(r.joinTable) + " WHERE " + d.Quote(r.thisColumn) + " = ?", [owner])) { before.Add(Json.Serialize(row.Get(0))) }
+                    var snap = this.LinksOf(e, r.Field)
+                    if (snap != undefined) { foreach (t in snap.Keys) { before.Add(t) } }
+                    else if (e.State == 0) {
+                        foreach (row in this.db.Rows("SELECT " + d.Quote(r.OtherColumn) + " FROM " + d.Quote(r.JoinTable) + " WHERE " + d.Quote(r.ThisColumn) + " = ?", [owner])) { before.Add(Json.Serialize(row.Get(0))) }
                     }
                     for (var c = 0; c < now.Count; c++) {
                         if (before.IndexOf(now[c]) >= 0) { continue }
-                        written = written + this.db.Execute("INSERT INTO " + d.Quote(r.joinTable) + " (" + d.Quote(r.thisColumn) + ", " + d.Quote(r.otherColumn) + ") VALUES (?, ?)", [owner, nowValues[c]])
+                        written = written + this.db.Execute("INSERT INTO " + d.Quote(r.JoinTable) + " (" + d.Quote(r.ThisColumn) + ", " + d.Quote(r.OtherColumn) + ") VALUES (?, ?)", [owner, nowValues[c]])
                     }
                     for (var c = 0; c < before.Count; c++) {
                         if (now.IndexOf(before[c]) >= 0) { continue }
-                        written = written + this.db.Execute("DELETE FROM " + d.Quote(r.joinTable) + " WHERE " + d.Quote(r.thisColumn) + " = ? AND " + d.Quote(r.otherColumn) + " = ?", [owner, Json.Parse(before[c])])
+                        written = written + this.db.Execute("DELETE FROM " + d.Quote(r.JoinTable) + " WHERE " + d.Quote(r.ThisColumn) + " = ? AND " + d.Quote(r.OtherColumn) + " = ?", [owner, Json.Parse(before[c])])
                     }
                 }
             }
@@ -1085,27 +1085,27 @@ namespace Data {
         Data.SessionEntry EntryOf(any obj) {
             for (var i = 0; i < this.entries.Count; i++) {
                 Data.SessionEntry e = this.entries[i]
-                if (e.obj == obj) { return e }
+                if (e.Obj == obj) { return e }
             }
             return undefined
         }
         Data.SessionEntry EntryByKey(string typeName, string keyText) {
             for (var i = 0; i < this.entries.Count; i++) {
                 Data.SessionEntry e = this.entries[i]
-                if (e.typeName == typeName && e.keyText == keyText && e.state != 1) { return e }
+                if (e.TypeName == typeName && e.KeyText == keyText && e.State != 1) { return e }
             }
             return undefined
         }
         static string KeyText(any obj, Data.EntityMap map) {
-            if (map.key == undefined) { return "" }
-            return Json.Serialize(Reflect.Get(obj, map.key.field))
+            if (map.Key == undefined) { return "" }
+            return Json.Serialize(Reflect.Get(obj, map.Key.Field))
         }
         // (the values of the columns as the database gets them, as text: what Save compares)
         static any Snapshot(any obj, Data.EntityMap map) {
-            var values = new any[map.columns.Count]
-            for (var i = 0; i < map.columns.Count; i++) {
-                Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                values[i] = Json.Serialize(Data.EntityMap.ToDb(Reflect.Get(obj, c.field), c))
+            var values = new any[map.Columns.Count]
+            for (var i = 0; i < map.Columns.Count; i++) {
+                Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                values[i] = Json.Serialize(Data.EntityMap.ToDb(Reflect.Get(obj, c.Field), c))
             }
             return values
         }
@@ -1114,11 +1114,11 @@ namespace Data {
         public any Find(string typeName, any key) {
             var map = this.db.Map(typeName)
             map.NeedKey()
-            var e = this.EntryByKey(typeName, Json.Serialize(Data.EntityMap.ToDb(key, map.key)))
+            var e = this.EntryByKey(typeName, Json.Serialize(Data.EntityMap.ToDb(key, map.Key)))
             if (e == undefined) { e = this.EntryByKey(typeName, Json.Serialize(key)) }
             if (e != undefined) {
-                if (e.state == 2) { return undefined }
-                return e.obj
+                if (e.State == 2) { return undefined }
+                return e.Obj
             }
             any obj = this.db.Find(typeName, key)
             if (obj == undefined) { return undefined }
@@ -1143,7 +1143,7 @@ namespace Data {
         // A query whose objects are the session's.
         public Data.Query<T> From<T>() {
             var q = new Data.Query<T>(this.db, Type.Of<T>().Name)
-            q.session = this
+            q.Session = this
             return q
         }
         public List<T> All<T>() { return this.From<T>().ToList() }
@@ -1152,14 +1152,14 @@ namespace Data {
         public any Track(any obj, string typeName) {
             var map = this.db.Map(typeName)
             string keyText = Data.Session.KeyText(obj, map)
-            if (map.key != undefined) {
+            if (map.Key != undefined) {
                 var known = this.EntryByKey(typeName, keyText)
-                if (known != undefined) { return known.obj }
+                if (known != undefined) { return known.Obj }
             }
             var e = new Data.SessionEntry(take obj, typeName, 0)
-            e.keyText = keyText
-            e.snapshot = Data.Session.Snapshot(e.obj, map)
-            any back = e.obj
+            e.KeyText = keyText
+            e.Snapshot = Data.Session.Snapshot(e.Obj, map)
+            any back = e.Obj
             this.entries.Add(take e)
             return back
         }
@@ -1168,9 +1168,9 @@ namespace Data {
         public any Add(any obj) {
             if (obj == undefined) { throw new ArgumentException("Data.Session.Add: undefined is no object.") }
             var known = this.EntryOf(obj)
-            if (known != undefined) { return known.obj }
+            if (known != undefined) { return known.Obj }
             var e = new Data.SessionEntry(take obj, Type.Of(obj).Name, 1)
-            any back = e.obj
+            any back = e.Obj
             this.entries.Add(take e)
             return back
         }
@@ -1180,12 +1180,12 @@ namespace Data {
         public any Attach(any obj) {
             if (obj == undefined) { throw new ArgumentException("Data.Session.Attach: undefined is no object.") }
             var known = this.EntryOf(obj)
-            if (known != undefined) { return known.obj }
+            if (known != undefined) { return known.Obj }
             string typeName = Type.Of(obj).Name
             var map = this.db.Map(typeName)
             any key = undefined
-            if (map.key != undefined) { key = Reflect.Get(obj, map.key.field) }
-            if (key == undefined || (map.key.generated && key == 0)) { return this.Add(take obj) }
+            if (map.Key != undefined) { key = Reflect.Get(obj, map.Key.Field) }
+            if (key == undefined || (map.Key.Generated && key == 0)) { return this.Add(take obj) }
             if (this.EntryByKey(typeName, Data.Session.KeyText(obj, map)) != undefined) {
                 throw new ArgumentException("Data.Session.Attach: the session has another object of " + typeName + " with the key " + key + ".")
             }
@@ -1196,24 +1196,24 @@ namespace Data {
         public undefined Remove(any obj) {
             var e = this.EntryOf(obj)
             if (e == undefined) { throw new ArgumentException("Data.Session.Remove: the object is not one of the session's.") }
-            if (e.state == 1) {
+            if (e.State == 1) {
                 this.entries.Remove(e)
                 return
             }
-            e.state = 2
+            e.State = 2
         }
 
         // The object leaves the session (its changes are not written any more) and belongs to the caller: `Person p = s.Detach(p)`.
         public any Detach(any obj) {
             for (var i = 0; i < this.entries.Count; i++) {
                 Data.SessionEntry e = this.entries[i]
-                if (e.obj == obj) {
-                    if (e.lent) {
-                        any shared = e.obj
+                if (e.Obj == obj) {
+                    if (e.IsLent) {
+                        any shared = e.Obj
                         this.entries.RemoveAt(i)
                         return shared   // (it stays in the list it belongs to)
                     }
-                    any out = take e.obj
+                    any out = take e.Obj
                     this.entries.RemoveAt(i)
                     return out
                 }
@@ -1225,14 +1225,14 @@ namespace Data {
         public bool IsChanged(any obj) {
             var e = this.EntryOf(obj)
             if (e == undefined) { return false }
-            if (e.state != 0) { return true }
+            if (e.State != 0) { return true }
             return this.ChangedColumns(e).Count > 0
         }
         public bool HasChanges {
             get {
                 for (var i = 0; i < this.entries.Count; i++) {
                     Data.SessionEntry e = this.entries[i]
-                    if (e.state != 0 || this.ChangedColumns(e).Count > 0) { return true }
+                    if (e.State != 0 || this.ChangedColumns(e).Count > 0) { return true }
                 }
                 return false
             }
@@ -1242,18 +1242,18 @@ namespace Data {
         undefined Discover() {
             for (var i = 0; i < this.entries.Count; i++) {
                 Data.SessionEntry e = this.entries[i]
-                if (e.state == 2) { continue }
-                var map = this.db.Map(e.typeName)
-                for (var k = 0; k < map.relations.Count; k++) {
-                    Data.RelationMap r = map.relations[k]
-                    if (!r.many && !r.join) {
+                if (e.State == 2) { continue }
+                var map = this.db.Map(e.TypeName)
+                for (var k = 0; k < map.Relations.Count; k++) {
+                    Data.RelationMap r = map.Relations[k]
+                    if (!r.Many && !r.Join) {
                         // (an object it points to that the session does not know: inserted when it is new - else its row is there)
-                        any target = Reflect.Get(e.obj, r.field)
+                        any target = Reflect.Get(e.Obj, r.Field)
                         if (target == undefined || this.EntryOf(target) != undefined) { continue }
-                        if (this.IsNew(target, r.target)) { this.entries.Add(Data.SessionEntry.Lent(target, r.target)) }
+                        if (this.IsNew(target, r.Target)) { this.entries.Add(Data.SessionEntry.Lent(target, r.Target)) }
                         continue
                     }
-                    any value = Reflect.Get(e.obj, r.field)
+                    any value = Reflect.Get(e.Obj, r.Field)
                     if (value == undefined) { continue }
                     List list = Data.RelationMap.Items(r, value)
                     for (var c = 0; c < list.Count; c++) {
@@ -1261,7 +1261,7 @@ namespace Data {
                         if (child == undefined || this.EntryOf(child) != undefined) { continue }
                         string childType = Type.Of(child).Name
                         if (this.IsNew(child, childType)) { this.entries.Add(Data.SessionEntry.Lent(child, childType)) }
-                        else if (!r.join) {
+                        else if (!r.Join) {
                             // (a child whose row is there, in the list of a [HasMany] field: read now - its foreign key is written when it changes)
                             var cmap = this.db.Map(childType)
                             this.entries.Add(Data.SessionEntry.LentRead(child, childType, Data.Session.KeyText(child, cmap), Data.Session.Snapshot(child, cmap)))
@@ -1276,12 +1276,12 @@ namespace Data {
         // of the program (a text, [Key "manual"]): when the table has no row with it.
         bool IsNew(any obj, string typeName) {
             var map = this.db.Map(typeName)
-            if (map.key == undefined) { return true }
-            any key = Reflect.Get(obj, map.key.field)
+            if (map.Key == undefined) { return true }
+            any key = Reflect.Get(obj, map.Key.Field)
             if (key == undefined) { return true }
-            if (map.key.generated) { return key == 0 }
+            if (map.Key.Generated) { return key == 0 }
             var d = this.db.Dialect
-            any n = this.db.Scalar("SELECT count(*) FROM " + d.Quote(map.table) + " WHERE " + d.Quote(map.key.column) + " = ?", [Data.EntityMap.ToDb(key, map.key)])
+            any n = this.db.Scalar("SELECT count(*) FROM " + d.Quote(map.Table) + " WHERE " + d.Quote(map.Key.Column) + " = ?", [Data.EntityMap.ToDb(key, map.Key)])
             return n == 0
         }
 
@@ -1290,40 +1290,40 @@ namespace Data {
             if (done.IndexOf(e) >= 0) { return 0 }
             done.Add(e)
             int written = 0
-            var map = this.db.Map(e.typeName)
-            for (var k = 0; k < map.relations.Count; k++) {
-                Data.RelationMap r = map.relations[k]
-                if (r.many || r.join) { continue }
-                any target = Reflect.Get(e.obj, r.field)
+            var map = this.db.Map(e.TypeName)
+            for (var k = 0; k < map.Relations.Count; k++) {
+                Data.RelationMap r = map.Relations[k]
+                if (r.Many || r.Join) { continue }
+                any target = Reflect.Get(e.Obj, r.Field)
                 if (target == undefined) { continue }
                 var te = this.EntryOf(target)
-                if (te != undefined && te.state == 1) { written = written + this.InsertEntry(te, done, inserted) }
-                var tmap = this.db.Map(r.target)
-                if (tmap.key != undefined) { Reflect.Set(e.obj, r.foreign, Reflect.Get(target, tmap.key.field)) }
+                if (te != undefined && te.State == 1) { written = written + this.InsertEntry(te, done, inserted) }
+                var tmap = this.db.Map(r.Target)
+                if (tmap.Key != undefined) { Reflect.Set(e.Obj, r.Foreign, Reflect.Get(target, tmap.Key.Field)) }
             }
             for (var i = 0; i < this.entries.Count; i++) {
                 Data.SessionEntry pe = this.entries[i]
-                if (pe == e || pe.state == 2) { continue }
-                var pmap = this.db.Map(pe.typeName)
-                for (var k = 0; k < pmap.relations.Count; k++) {
-                    Data.RelationMap r = pmap.relations[k]
-                    if (!r.many || r.target != e.typeName) { continue }
-                    any value = Reflect.Get(pe.obj, r.field)
+                if (pe == e || pe.State == 2) { continue }
+                var pmap = this.db.Map(pe.TypeName)
+                for (var k = 0; k < pmap.Relations.Count; k++) {
+                    Data.RelationMap r = pmap.Relations[k]
+                    if (!r.Many || r.Target != e.TypeName) { continue }
+                    any value = Reflect.Get(pe.Obj, r.Field)
                     if (value == undefined) { continue }
                     List list = Data.RelationMap.Items(r, value)
-                    if (list.IndexOf(e.obj) < 0) { continue }
-                    if (pe.state == 1) { written = written + this.InsertEntry(pe, done, inserted) }
-                    Reflect.Set(e.obj, r.foreign, Reflect.Get(pe.obj, pmap.key.field))
+                    if (list.IndexOf(e.Obj) < 0) { continue }
+                    if (pe.State == 1) { written = written + this.InsertEntry(pe, done, inserted) }
+                    Reflect.Set(e.Obj, r.Foreign, Reflect.Get(pe.Obj, pmap.Key.Field))
                 }
             }
-            if (map.version != undefined) {
-                any v = Reflect.Get(e.obj, map.version.field)
-                if (v == undefined || v == 0) { try { Reflect.Set(e.obj, map.version.field, 1) } catch (x) { } }
+            if (map.Version != undefined) {
+                any v = Reflect.Get(e.Obj, map.Version.Field)
+                if (v == undefined || v == 0) { try { Reflect.Set(e.Obj, map.Version.Field, 1) } catch (x) { } }
             }
             any before = undefined
-            if (map.key != undefined) { before = Reflect.Get(e.obj, map.key.field) }
-            this.db.Insert(e.obj)
-            if (map.key != undefined && map.key.generated && (before == undefined || before == 0)) { inserted.Add(e) }
+            if (map.Key != undefined) { before = Reflect.Get(e.Obj, map.Key.Field) }
+            this.db.Insert(e.Obj)
+            if (map.Key != undefined && map.Key.Generated && (before == undefined || before == 0)) { inserted.Add(e) }
             return written + 1
         }
 
@@ -1332,26 +1332,26 @@ namespace Data {
         undefined Link() {
             for (var i = 0; i < this.entries.Count; i++) {
                 Data.SessionEntry e = this.entries[i]
-                if (e.state == 2) { continue }
-                var map = this.db.Map(e.typeName)
-                for (var k = 0; k < map.relations.Count; k++) {
-                    Data.RelationMap r = map.relations[k]
-                    if (r.join) { continue }
-                    any value = Reflect.Get(e.obj, r.field)
+                if (e.State == 2) { continue }
+                var map = this.db.Map(e.TypeName)
+                for (var k = 0; k < map.Relations.Count; k++) {
+                    Data.RelationMap r = map.Relations[k]
+                    if (r.Join) { continue }
+                    any value = Reflect.Get(e.Obj, r.Field)
                     if (value == undefined) { continue }
-                    if (r.many) {
-                        if (map.key == undefined) { continue }
-                        any key = Reflect.Get(e.obj, map.key.field)
+                    if (r.Many) {
+                        if (map.Key == undefined) { continue }
+                        any key = Reflect.Get(e.Obj, map.Key.Field)
                         List children = Data.RelationMap.Items(r, value)
                         for (var c = 0; c < children.Count; c++) {
                             any child = children[c]
-                            if (child != undefined && Reflect.Get(child, r.foreign) != key) { Reflect.Set(child, r.foreign, key) }
+                            if (child != undefined && Reflect.Get(child, r.Foreign) != key) { Reflect.Set(child, r.Foreign, key) }
                         }
                     } else {
-                        var tmap = this.db.Map(r.target)
-                        if (tmap.key == undefined) { continue }
-                        any key = Reflect.Get(value, tmap.key.field)
-                        if (Reflect.Get(e.obj, r.foreign) != key) { Reflect.Set(e.obj, r.foreign, key) }
+                        var tmap = this.db.Map(r.Target)
+                        if (tmap.Key == undefined) { continue }
+                        any key = Reflect.Get(value, tmap.Key.Field)
+                        if (Reflect.Get(e.Obj, r.Foreign) != key) { Reflect.Set(e.Obj, r.Foreign, key) }
                     }
                 }
             }
@@ -1359,10 +1359,10 @@ namespace Data {
 
         // (the positions of the columns whose values differ from the snapshot)
         List ChangedColumns(Data.SessionEntry e) {
-            var map = this.db.Map(e.typeName)
-            any now = Data.Session.Snapshot(e.obj, map)
+            var map = this.db.Map(e.TypeName)
+            any now = Data.Session.Snapshot(e.Obj, map)
             var changed = new List<int>()
-            for (var i = 0; i < map.columns.Count; i++) { if (now[i] != e.snapshot[i]) { changed.Add(i) } }
+            for (var i = 0; i < map.Columns.Count; i++) { if (now[i] != e.Snapshot[i]) { changed.Add(i) } }
             return changed
         }
 
@@ -1379,77 +1379,77 @@ namespace Data {
                 var done = new List()
                 for (var i = 0; i < this.entries.Count; i++) {
                     Data.SessionEntry e = this.entries[i]
-                    if (e.state != 1) { continue }
+                    if (e.State != 1) { continue }
                     written = written + this.InsertEntry(e, done, inserted)
                 }
                 this.Link()
                 written = written + this.SaveLinks()
                 for (var i = 0; i < this.entries.Count; i++) {
                     Data.SessionEntry e = this.entries[i]
-                    if (e.state != 0) { continue }
+                    if (e.State != 0) { continue }
                     var changed = this.ChangedColumns(e)
                     if (changed.Count == 0) { continue }
-                    var map = this.db.Map(e.typeName)
+                    var map = this.db.Map(e.TypeName)
                     map.NeedKey()
                     var sets = ""
                     var args = new List()
                     for (var k = 0; k < changed.Count; k++) {
                         int at = changed[k]
-                        Data.ColumnMap c = map.columns[at]!Data.ColumnMap
-                        if (c.key) { throw new Data.DataException("Data.Session.Save: the key of a " + e.typeName + " changed - a key is not changed, delete and add instead.") }
-                        if (map.version != undefined && c.field == map.version.field) { continue }
+                        Data.ColumnMap c = map.Columns[at]!Data.ColumnMap
+                        if (c.Key) { throw new Data.DataException("Data.Session.Save: the key of a " + e.TypeName + " changed - a key is not changed, delete and add instead.") }
+                        if (map.Version != undefined && c.Field == map.Version.Field) { continue }
                         if (args.Count > 0) { sets = sets + ", " }
-                        sets = sets + d.Quote(c.column) + " = ?"
-                        args.Add(Data.EntityMap.ToDb(Reflect.Get(e.obj, c.field), c))
+                        sets = sets + d.Quote(c.Column) + " = ?"
+                        args.Add(Data.EntityMap.ToDb(Reflect.Get(e.Obj, c.Field), c))
                     }
                     any version = undefined
-                    if (map.version != undefined) {
-                        version = Reflect.Get(e.obj, map.version.field)
+                    if (map.Version != undefined) {
+                        version = Reflect.Get(e.Obj, map.Version.Field)
                         if (version == undefined) { version = 0 }
                         if (args.Count > 0) { sets = sets + ", " }
-                        sets = sets + d.Quote(map.version.column) + " = ?"
+                        sets = sets + d.Quote(map.Version.Column) + " = ?"
                         args.Add(version + 1)
                     }
                     if (args.Count == 0) { continue }
-                    var sql = "UPDATE " + d.Quote(map.table) + " SET " + sets + " WHERE " + d.Quote(map.key.column) + " = ?"
-                    args.Add(Data.EntityMap.ToDb(Reflect.Get(e.obj, map.key.field), map.key))
-                    if (map.version != undefined) {
-                        sql = sql + " AND " + d.Quote(map.version.column) + " = ?"
+                    var sql = "UPDATE " + d.Quote(map.Table) + " SET " + sets + " WHERE " + d.Quote(map.Key.Column) + " = ?"
+                    args.Add(Data.EntityMap.ToDb(Reflect.Get(e.Obj, map.Key.Field), map.Key))
+                    if (map.Version != undefined) {
+                        sql = sql + " AND " + d.Quote(map.Version.Column) + " = ?"
                         args.Add(version)
                     }
                     int n = this.db.Execute(sql, Data.Connection.ArrayOf(args))
-                    if (n == 0 && map.version != undefined) { throw new Data.ConcurrencyException("Data.Session.Save: the " + e.typeName + " with the key " + e.keyText + " was changed or deleted by somebody else (version " + version + ").") }
-                    if (map.version != undefined) { versions.Add(e) }
+                    if (n == 0 && map.Version != undefined) { throw new Data.ConcurrencyException("Data.Session.Save: the " + e.TypeName + " with the key " + e.KeyText + " was changed or deleted by somebody else (version " + version + ").") }
+                    if (map.Version != undefined) { versions.Add(e) }
                     written = written + n
                 }
                 for (var i = 0; i < this.entries.Count; i++) {
                     Data.SessionEntry e = this.entries[i]
-                    if (e.state != 2) { continue }
-                    var map = this.db.Map(e.typeName)
+                    if (e.State != 2) { continue }
+                    var map = this.db.Map(e.TypeName)
                     map.NeedKey()
-                    for (var k = 0; k < map.relations.Count; k++) {
-                        Data.RelationMap jr = map.relations[k]
-                        if (jr.join) { this.db.Execute("DELETE FROM " + d.Quote(jr.joinTable) + " WHERE " + d.Quote(jr.thisColumn) + " = ?", [Reflect.Get(e.obj, map.key.field)]) }
+                    for (var k = 0; k < map.Relations.Count; k++) {
+                        Data.RelationMap jr = map.Relations[k]
+                        if (jr.Join) { this.db.Execute("DELETE FROM " + d.Quote(jr.JoinTable) + " WHERE " + d.Quote(jr.ThisColumn) + " = ?", [Reflect.Get(e.Obj, map.Key.Field)]) }
                     }
-                    var sql = "DELETE FROM " + d.Quote(map.table) + " WHERE " + d.Quote(map.key.column) + " = ?"
+                    var sql = "DELETE FROM " + d.Quote(map.Table) + " WHERE " + d.Quote(map.Key.Column) + " = ?"
                     var args = new List()
-                    args.Add(Data.EntityMap.ToDb(Reflect.Get(e.obj, map.key.field), map.key))
-                    if (map.version != undefined) {
-                        any version = Reflect.Get(e.obj, map.version.field)
+                    args.Add(Data.EntityMap.ToDb(Reflect.Get(e.Obj, map.Key.Field), map.Key))
+                    if (map.Version != undefined) {
+                        any version = Reflect.Get(e.Obj, map.Version.Field)
                         if (version == undefined) { version = 0 }
-                        sql = sql + " AND " + d.Quote(map.version.column) + " = ?"
+                        sql = sql + " AND " + d.Quote(map.Version.Column) + " = ?"
                         args.Add(version)
                     }
                     int n = this.db.Execute(sql, Data.Connection.ArrayOf(args))
-                    if (n == 0 && map.version != undefined) { throw new Data.ConcurrencyException("Data.Session.Save: the " + e.typeName + " with the key " + e.keyText + " was changed or deleted by somebody else.") }
+                    if (n == 0 && map.Version != undefined) { throw new Data.ConcurrencyException("Data.Session.Save: the " + e.TypeName + " with the key " + e.KeyText + " was changed or deleted by somebody else.") }
                     written = written + n
                 }
             } catch (failure) {
                 this.db.Rollback()
                 for (var i = 0; i < inserted.Count; i++) {
                     Data.SessionEntry e = inserted[i]
-                    var map = this.db.Map(e.typeName)
-                    try { Reflect.Set(e.obj, map.key.field, undefined) } catch (x) { }
+                    var map = this.db.Map(e.TypeName)
+                    try { Reflect.Set(e.Obj, map.Key.Field, undefined) } catch (x) { }
                 }
                 throw failure
             }
@@ -1457,24 +1457,24 @@ namespace Data {
             // (the state after the commit: versions counted, snapshots new, the removed ones gone)
             for (var i = 0; i < versions.Count; i++) {
                 Data.SessionEntry e = versions[i]
-                var map = this.db.Map(e.typeName)
-                any v = Reflect.Get(e.obj, map.version.field)
+                var map = this.db.Map(e.TypeName)
+                any v = Reflect.Get(e.Obj, map.Version.Field)
                 if (v == undefined) { v = 0 }
-                Reflect.Set(e.obj, map.version.field, v + 1)
+                Reflect.Set(e.Obj, map.Version.Field, v + 1)
             }
             for (var i = this.entries.Count - 1; i >= 0; i--) {
                 Data.SessionEntry e = this.entries[i]
-                if (e.state == 2) {
+                if (e.State == 2) {
                     this.entries.RemoveAt(i)
                     continue
                 }
-                var map = this.db.Map(e.typeName)
-                e.state = 0
-                e.keyText = Data.Session.KeyText(e.obj, map)
-                e.snapshot = Data.Session.Snapshot(e.obj, map)
-                for (var k = 0; k < map.relations.Count; k++) {
-                    Data.RelationMap r = map.relations[k]
-                    if (r.join && Reflect.Get(e.obj, r.field) != undefined) { this.KeepLinks(e.obj, r) }
+                var map = this.db.Map(e.TypeName)
+                e.State = 0
+                e.KeyText = Data.Session.KeyText(e.Obj, map)
+                e.Snapshot = Data.Session.Snapshot(e.Obj, map)
+                for (var k = 0; k < map.Relations.Count; k++) {
+                    Data.RelationMap r = map.Relations[k]
+                    if (r.Join && Reflect.Get(e.Obj, r.Field) != undefined) { this.KeepLinks(e.Obj, r) }
                 }
             }
             return written
@@ -1490,22 +1490,22 @@ namespace Data {
             var map = db.Map(typeName)
             var r = map.Relation(field)
             if (r == undefined) { throw new ArgumentException("Data: '" + field + "' of " + typeName + " is no navigation field.") }
-            if (r.join) { Data.Loader.Join(db, objects, map, r, session) }
-            else if (r.many) { Data.Loader.Many(db, objects, map, r, session) }
+            if (r.Join) { Data.Loader.Join(db, objects, map, r, session) }
+            else if (r.Many) { Data.Loader.Many(db, objects, map, r, session) }
             else { Data.Loader.One(db, objects, map, r, session) }
         }
 
         // ([ManyToMany]: the pairs of the join table, then the objects they name - the session's own; its snapshot of the pairs for Save)
         static undefined Join(Data.Connection db, any objects, Data.EntityMap map, Data.RelationMap r, Data.Session session) {
             map.NeedKey()
-            var target = db.Map(r.target)
+            var target = db.Map(r.Target)
             target.NeedKey()
             var d = db.Dialect
             var keys = new List()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
-                if (Reflect.Get(o, r.field) == undefined) { Reflect.Set(o, r.field, new List()) }
-                any k = Reflect.Get(o, map.key.field)
+                if (Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, new List()) }
+                any k = Reflect.Get(o, map.Key.Field)
                 if (k != undefined && keys.IndexOf(k) < 0) { keys.Add(k) }
             }
             var pairThis = new List()
@@ -1518,7 +1518,7 @@ namespace Data {
                     marks = marks + "?"
                     args.Add(keys[i])
                 }
-                foreach (row in db.Rows("SELECT " + d.Quote(r.thisColumn) + ", " + d.Quote(r.otherColumn) + " FROM " + d.Quote(r.joinTable) + " WHERE " + d.Quote(r.thisColumn) + " IN (" + marks + ") ORDER BY " + d.Quote(r.otherColumn), Data.Connection.ArrayOf(args))) {
+                foreach (row in db.Rows("SELECT " + d.Quote(r.ThisColumn) + ", " + d.Quote(r.OtherColumn) + " FROM " + d.Quote(r.JoinTable) + " WHERE " + d.Quote(r.ThisColumn) + " IN (" + marks + ") ORDER BY " + d.Quote(r.OtherColumn), Data.Connection.ArrayOf(args))) {
                     pairThis.Add(Json.Serialize(row.Get(0)))
                     pairOther.Add(row.Get(1))
                 }
@@ -1536,17 +1536,17 @@ namespace Data {
                     args.Add(others[i])
                 }
                 var loaded = new List()
-                db.Fill(loaded, r.target, "SELECT * FROM " + d.Quote(target.table) + " WHERE " + d.Quote(target.key.column) + " IN (" + marks + ")", Data.Connection.ArrayOf(args))
+                db.Fill(loaded, r.Target, "SELECT * FROM " + d.Quote(target.Table) + " WHERE " + d.Quote(target.Key.Column) + " IN (" + marks + ")", Data.Connection.ArrayOf(args))
                 for (var i = 0; i < loaded.Count; i++) {
                     any t = loaded[i]
-                    foundTexts.Add(Json.Serialize(Reflect.Get(t, target.key.field)))
-                    if (session != undefined) { found.Add(session.Track(take t, r.target)) } else { found.Add(take t) }
+                    foundTexts.Add(Json.Serialize(Reflect.Get(t, target.Key.Field)))
+                    if (session != undefined) { found.Add(session.Track(take t, r.Target)) } else { found.Add(take t) }
                 }
             }
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
-                string mine = Json.Serialize(Reflect.Get(o, map.key.field))
-                List list = Reflect.Get(o, r.field)!List
+                string mine = Json.Serialize(Reflect.Get(o, map.Key.Field))
+                List list = Reflect.Get(o, r.Field)!List
                 for (var p = 0; p < pairThis.Count; p++) {
                     if (pairThis[p] != mine) { continue }
                     int at = foundTexts.IndexOf(Json.Serialize(pairOther[p]))
@@ -1562,15 +1562,15 @@ namespace Data {
         // ([HasMany]: the children of each object into its list - the list made when the field has none)
         static undefined Many(Data.Connection db, any objects, Data.EntityMap map, Data.RelationMap r, Data.Session session) {
             map.NeedKey()
-            var child = db.Map(r.target)
-            var fk = child.Column(r.foreign)
-            if (fk == undefined) { throw new ArgumentException("Data: " + r.target + " has no column '" + r.foreign + "' (the foreign key of " + map.typeName + "." + r.field + ").") }
+            var child = db.Map(r.Target)
+            var fk = child.Column(r.Foreign)
+            if (fk == undefined) { throw new ArgumentException("Data: " + r.Target + " has no column '" + r.Foreign + "' (the foreign key of " + map.TypeName + "." + r.Field + ").") }
             var keys = new List()
             var keyTexts = new List()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
-                if (!r.single && Reflect.Get(o, r.field) == undefined) { Reflect.Set(o, r.field, new List()) }   // (the object owns its list)
-                any k = Reflect.Get(o, map.key.field)
+                if (!r.Single && Reflect.Get(o, r.Field) == undefined) { Reflect.Set(o, r.Field, new List()) }   // (the object owns its list)
+                any k = Reflect.Get(o, map.Key.Field)
                 if (k == undefined) { continue }
                 string text = Json.Serialize(k)
                 if (keyTexts.IndexOf(text) >= 0) { continue }
@@ -1587,25 +1587,25 @@ namespace Data {
                     args.Add(Data.EntityMap.ToDb(keys[i], fk))
                 }
                 var order = ""
-                if (child.key != undefined) { order = " ORDER BY " + d.Quote(child.key.column) }
+                if (child.Key != undefined) { order = " ORDER BY " + d.Quote(child.Key.Column) }
                 var loaded = new List()
-                db.Fill(loaded, r.target, "SELECT * FROM " + d.Quote(child.table) + " WHERE " + d.Quote(fk.column) + " IN (" + marks + ")" + order, Data.Connection.ArrayOf(args))
+                db.Fill(loaded, r.Target, "SELECT * FROM " + d.Quote(child.Table) + " WHERE " + d.Quote(fk.Column) + " IN (" + marks + ")" + order, Data.Connection.ArrayOf(args))
                 for (var i = 0; i < loaded.Count; i++) {
                     any c = loaded[i]
-                    string text = Json.Serialize(Reflect.Get(c, r.foreign))
+                    string text = Json.Serialize(Reflect.Get(c, r.Foreign))
                     for (var p = 0; p < objects.Count; p++) {
                         any o = objects[p]
-                        if (Json.Serialize(Reflect.Get(o, map.key.field)) != text) { continue }
-                        if (r.single) {
+                        if (Json.Serialize(Reflect.Get(o, map.Key.Field)) != text) { continue }
+                        if (r.Single) {
                             // ([HasOne]: the child is the field - the first one when the table has more)
-                            if (Reflect.Get(o, r.field) == undefined) {
-                                if (session != undefined) { Reflect.Set(o, r.field, session.Track(take c, r.target)) } else { Reflect.Set(o, r.field, take c) }
+                            if (Reflect.Get(o, r.Field) == undefined) {
+                                if (session != undefined) { Reflect.Set(o, r.Field, session.Track(take c, r.Target)) } else { Reflect.Set(o, r.Field, take c) }
                             }
                             break
                         }
-                        List list = Reflect.Get(o, r.field)!List
+                        List list = Reflect.Get(o, r.Field)!List
                         if (session != undefined) {
-                            any tracked = session.Track(take c, r.target)
+                            any tracked = session.Track(take c, r.Target)
                             if (list.IndexOf(tracked) < 0) { list.Add(tracked) }
                         } else {
                             list.Add(take c)
@@ -1618,13 +1618,13 @@ namespace Data {
 
         // ([BelongsTo]: the object each one points to - the session's own, else a copy for each)
         static undefined One(Data.Connection db, any objects, Data.EntityMap map, Data.RelationMap r, Data.Session session) {
-            var target = db.Map(r.target)
+            var target = db.Map(r.Target)
             target.NeedKey()
             var keys = new List()
             var keyTexts = new List()
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
-                any k = Reflect.Get(o, r.foreign)
+                any k = Reflect.Get(o, r.Foreign)
                 if (k == undefined) { continue }
                 string text = Json.Serialize(k)
                 if (keyTexts.IndexOf(text) >= 0) { continue }
@@ -1640,25 +1640,25 @@ namespace Data {
                 for (var i = start; i < keys.Count && i < start + Data.Loader.Chunk(); i++) {
                     if (args.Count > 0) { marks = marks + ", " }
                     marks = marks + "?"
-                    args.Add(Data.EntityMap.ToDb(keys[i], target.key))
+                    args.Add(Data.EntityMap.ToDb(keys[i], target.Key))
                 }
                 var loaded = new List()
-                db.Fill(loaded, r.target, "SELECT * FROM " + d.Quote(target.table) + " WHERE " + d.Quote(target.key.column) + " IN (" + marks + ")", Data.Connection.ArrayOf(args))
+                db.Fill(loaded, r.Target, "SELECT * FROM " + d.Quote(target.Table) + " WHERE " + d.Quote(target.Key.Column) + " IN (" + marks + ")", Data.Connection.ArrayOf(args))
                 for (var i = 0; i < loaded.Count; i++) {
                     any t = loaded[i]
-                    foundTexts.Add(Json.Serialize(Reflect.Get(t, target.key.field)))
-                    if (session != undefined) { found.Add(session.Track(take t, r.target)) } else { found.Add(take t) }
+                    foundTexts.Add(Json.Serialize(Reflect.Get(t, target.Key.Field)))
+                    if (session != undefined) { found.Add(session.Track(take t, r.Target)) } else { found.Add(take t) }
                 }
             }
             for (var i = 0; i < objects.Count; i++) {
                 any o = objects[i]
-                any k = Reflect.Get(o, r.foreign)
+                any k = Reflect.Get(o, r.Foreign)
                 if (k == undefined) { continue }
                 int at = foundTexts.IndexOf(Json.Serialize(k))
                 if (at < 0) { continue }
                 any t = found[at]
-                if (session != undefined) { Reflect.Set(o, r.field, t) }   // (the session's object: a reference)
-                else { Reflect.Set(o, r.field, copy t) }                   // (without a session: a copy of its own for each object)
+                if (session != undefined) { Reflect.Set(o, r.Field, t) }   // (the session's object: a reference)
+                else { Reflect.Set(o, r.Field, copy t) }                   // (without a session: a copy of its own for each object)
             }
         }
     }
@@ -1671,30 +1671,30 @@ namespace Data {
     /// <summary>A query of the objects of a mapped class (`db.From<Person>()`): conditions, order and paging as expression trees, translated to the SQL of
     /// the database when it runs (ToList, First, Count, Any, Delete). Every call returns the query itself, so they chain; nothing runs before the end.</summary>
     class Query<T> {
-        public Data.Connection db
-        public string typeName
-        public Data.Session session // (a query of a session: its objects are the session's)
+        public Data.Connection Db
+        public string TypeName
+        public Data.Session Session // (a query of a session: its objects are the session's)
         List<string> includes        // the navigation fields to load with the objects
-        public List<LambdaExpression> wheres          // LambdaExpression
+        public List<LambdaExpression> Wheres          // LambdaExpression
         List<LambdaExpression> orders          // LambdaExpression
         List<bool> descending      // bool per order
-        public int skipped
-        public int limited
+        public int Skipped
+        public int Limited
 
         construct(Data.Connection db, string typeName) {
-            this.db = db
-            this.typeName = typeName
-            this.wheres = new List<LambdaExpression>()
+            this.Db = db
+            this.TypeName = typeName
+            this.Wheres = new List<LambdaExpression>()
             this.orders = new List<LambdaExpression>()
             this.descending = new List<bool>()
-            this.skipped = 0
-            this.limited = -1
+            this.Skipped = 0
+            this.Limited = -1
             this.includes = new List<string>()
         }
 
         // Only the objects for which the condition holds (several Where: all of them).
         public Data.Query<T> Where(lambda expression<T> condition) {
-            this.wheres.Add(take condition)
+            this.Wheres.Add(take condition)
             return this
         }
         // The order: by the key, then by the next (ThenBy); the default is that of the database.
@@ -1718,18 +1718,18 @@ namespace Data {
             LambdaExpression e = navigation
             if (!(e.Body is of MemberExpression)) { throw new ArgumentException("Data: Include takes a navigation field (p => p.orders), not " + e + ".") }
             MemberExpression m = e.Body!MemberExpression
-            var map = this.db.Map(this.typeName)
-            if (map.Relation(m.Name) == undefined) { throw new ArgumentException("Data: '" + m.Name + "' of " + this.typeName + " is no navigation field ([HasMany] or [BelongsTo]).") }
+            var map = this.Db.Map(this.TypeName)
+            if (map.Relation(m.Name) == undefined) { throw new ArgumentException("Data: '" + m.Name + "' of " + this.TypeName + " is no navigation field ([HasMany] or [BelongsTo]).") }
             this.includes.Add(m.Name)
             return this
         }
 
         public Data.Query<T> Skip(int count) {
-            this.skipped = count
+            this.Skipped = count
             return this
         }
         public Data.Query<T> Take(int count) {
-            this.limited = count
+            this.Limited = count
             return this
         }
 
@@ -1737,16 +1737,16 @@ namespace Data {
         public List<T> ToList() {
             var all = new List<T>()
             var q = this.Sql("SELECT *", true)
-            if (this.session == undefined) {
-                this.db.Fill(all, this.typeName, q.text, q.Parameters())
+            if (this.Session == undefined) {
+                this.Db.Fill(all, this.TypeName, q.Text, q.Parameters())
                 this.LoadIncludes(all)
                 return all
             }
             var loaded = new List()
-            this.db.Fill(loaded, this.typeName, q.text, q.Parameters())
+            this.Db.Fill(loaded, this.TypeName, q.Text, q.Parameters())
             for (var i = 0; i < loaded.Count; i++) {
                 any o = loaded[i]
-                all.Add(this.session.Track(take o, this.typeName))
+                all.Add(this.Session.Track(take o, this.TypeName))
             }
             this.LoadIncludes(all)
             return all
@@ -1754,23 +1754,23 @@ namespace Data {
 
         // (the navigation fields of Include for these objects)
         undefined LoadIncludes(any objects) {
-            for (var i = 0; i < this.includes.Count; i++) { Data.Loader.Include(this.db, objects, this.typeName, this.includes[i], this.session) }
+            for (var i = 0; i < this.includes.Count; i++) { Data.Loader.Include(this.Db, objects, this.TypeName, this.includes[i], this.Session) }
         }
         // The first object (Data.DataException when there is none) / undefined when there is none.
         public T First() {
             T one = this.FirstOrDefault()
-            if (one == undefined) { throw new Data.DataException("The query has no rows (" + this.typeName + ").") }
+            if (one == undefined) { throw new Data.DataException("The query has no rows (" + this.TypeName + ").") }
             return one
         }
         public T FirstOrDefault() {
-            int before = this.limited
-            this.limited = 1
+            int before = this.Limited
+            this.Limited = 1
             var q = this.Sql("SELECT *", true)
-            this.limited = before
-            any one = this.db.QueryOne(this.typeName, q.text, q.Parameters())
+            this.Limited = before
+            any one = this.Db.QueryOne(this.TypeName, q.Text, q.Parameters())
             if (one == undefined) { return one }
-            if (this.session != undefined) {
-                any tracked = this.session.Track(take one, this.typeName)
+            if (this.Session != undefined) {
+                any tracked = this.Session.Track(take one, this.TypeName)
                 var single = new List()
                 single.Add(tracked)
                 this.LoadIncludes(single)
@@ -1783,19 +1783,19 @@ namespace Data {
         }
         public int Count() {
             var q = this.Sql("SELECT count(*)", false)
-            any n = this.db.Scalar(q.text, q.Parameters())
+            any n = this.Db.Scalar(q.Text, q.Parameters())
             return n!int
         }
         public bool Any() { return this.Count() > 0 }
         // Deletes the rows of the query; their number.
         public int Delete() {
             var q = this.Sql("DELETE", false)
-            return this.db.Execute(q.text, q.Parameters())
+            return this.Db.Execute(q.Text, q.Parameters())
         }
         // The SQL and its parameters (for logs and tests): `SELECT * FROM "people" WHERE ("age" >= ?) [18]`.
         public string ToSql() {
             var q = this.Sql("SELECT *", true)
-            return q.text + " " + Json.Serialize(q.Parameters())
+            return q.Text + " " + Json.Serialize(q.Parameters())
         }
 
         // ---- projections, groups, joins ----
@@ -1817,19 +1817,19 @@ namespace Data {
         }
         // (the projection in the SELECT; undefined: none - a NotTranslatableException when a part cannot run there)
         List SelectInDb(LambdaExpression e) {
-            var map = this.db.Map(this.typeName)
-            var pw = new Data.SqlWriter(map, this.db.Dialect)
-            pw.db = this.db
+            var map = this.Db.Map(this.TypeName)
+            var pw = new Data.SqlWriter(map, this.Db.Dialect)
+            pw.Db = this.Db
             pw.Enter(e)
             var parts = Data.Projection.Parts(e.Body)
             var cols = ""
             for (var i = 0; i < parts.Count; i++) {
                 Expression p = parts[i]!Expression
                 if (i > 0) { cols = cols + ", " }
-                cols = cols + Data.Projection.Column(pw, p) + " AS " + this.db.Dialect.Quote("c" + i)
+                cols = cols + Data.Projection.Column(pw, p) + " AS " + this.Db.Dialect.Quote("c" + i)
             }
             var q = this.Sql("SELECT " + cols, true)
-            return Data.Projection.Run(this.db, e.Body, parts, q.text, Data.Projection.Join(pw.values, q.values), this.typeName)
+            return Data.Projection.Run(this.Db, e.Body, parts, q.Text, Data.Projection.Join(pw.Values, q.Values), this.TypeName)
         }
 
         // Groups of the objects by a key (`o => o.customerId`, `o => o.status`): Select on the groups (`g => new Total(g.Key, g.Count(), g.Sum(o => o.total))`)
@@ -1843,17 +1843,17 @@ namespace Data {
 
         // (the statement: `head` FROM the table, the conditions, and with `full` the order and the paging)
         public Data.SqlWriter Sql(string head, bool full) {
-            var map = this.db.Map(this.typeName)
-            var d = this.db.Dialect
+            var map = this.Db.Map(this.TypeName)
+            var d = this.Db.Dialect
             var w = new Data.SqlWriter(map, d)
-            w.db = this.db
+            w.Db = this.Db
             var filter = ""
-            for (var i = 0; i < this.wheres.Count; i++) {
-                LambdaExpression e = this.wheres[i]
+            for (var i = 0; i < this.Wheres.Count; i++) {
+                LambdaExpression e = this.Wheres[i]
                 if (i > 0) { filter = filter + " AND " }
                 filter = filter + w.Predicate(e)
             }
-            var sql = head + " FROM " + d.Quote(map.table)
+            var sql = head + " FROM " + d.Quote(map.Table)
             if (filter != "") { sql = sql + " WHERE " + filter }
             if (full) {
                 if (this.orders.Count > 0) {
@@ -1864,9 +1864,9 @@ namespace Data {
                         sql = sql + d.Order(w.Lambda(e), this.descending[i])
                     }
                 }
-                sql = sql + d.Paging(this.limited, this.skipped, this.orders.Count > 0)
+                sql = sql + d.Paging(this.Limited, this.Skipped, this.orders.Count > 0)
             }
-            w.text = sql
+            w.Text = sql
             return w
         }
     }
@@ -1875,7 +1875,7 @@ namespace Data {
     class Projection {
         // (a part of the SELECT list: a condition - a comparison, &&, ||, ! - as the dialect's value)
         public static string Column(Data.SqlWriter w, Expression p) {
-            if (p.Type == "bool" && (p is of BinaryExpression || p is of UnaryExpression || p is of CallExpression)) { return w.dialect.AsValue(w.Condition(p)) }
+            if (p.Type == "bool" && (p is of BinaryExpression || p is of UnaryExpression || p is of CallExpression)) { return w.Dialect.AsValue(w.Condition(p)) }
             return w.Sql(p)
         }
         public static List Parts(Expression body) {
@@ -2012,18 +2012,18 @@ namespace Data {
             return out
         }
         List SelectInDb(LambdaExpression e) {
-            var db = this.query.db
+            var db = this.query.Db
             var d = db.Dialect
-            var map = db.Map(this.query.typeName)
-            if (this.query.limited >= 0 || this.query.skipped > 0) { throw new Data.NotTranslatableException("Data: GroupBy after Take/Skip runs in the program.") }
+            var map = db.Map(this.query.TypeName)
+            if (this.query.Limited >= 0 || this.query.Skipped > 0) { throw new Data.NotTranslatableException("Data: GroupBy after Take/Skip runs in the program.") }
             if (!d.Groups()) { throw new Data.NotTranslatableException("Data: the database groups no rows - the program does.") }
             // (the key, then the parts; each writer's parameters in the order of the text)
             var kw = new Data.SqlWriter(map, d)
-            kw.db = db
+            kw.Db = db
             string key = kw.Lambda(this.key)
-            if (kw.values.Count > 0) { throw new Data.NotTranslatableException("Data: a key with values of the program groups in the program.") }
+            if (kw.Values.Count > 0) { throw new Data.NotTranslatableException("Data: a key with values of the program groups in the program.") }
             var pw = new Data.SqlWriter(map, d)
-            pw.db = db
+            pw.Db = db
             pw.EnterGroup(e, key)
             var parts = Data.Projection.Parts(e.Body)
             var cols = ""
@@ -2035,7 +2035,7 @@ namespace Data {
             var q = this.query.Sql("SELECT " + cols, false)
             var tail = " GROUP BY " + key
             var hw = new Data.SqlWriter(map, d)
-            hw.db = db
+            hw.Db = db
             for (var i = 0; i < this.havings.Count; i++) {
                 LambdaExpression h = this.havings[i]
                 hw.EnterGroup(h, key)
@@ -2050,10 +2050,10 @@ namespace Data {
             }
             // (the parameters in the order of the text: the parts, the conditions of the query, HAVING and ORDER BY)
             var args = new List()
-            for (var i = 0; i < pw.values.Count; i++) { args.Add(pw.values[i]) }
-            for (var i = 0; i < q.values.Count; i++) { args.Add(q.values[i]) }
-            for (var i = 0; i < hw.values.Count; i++) { args.Add(hw.values[i]) }
-            return Data.Projection.Run(db, e.Body, parts, q.text + tail, Data.Connection.ArrayOf(args), this.query.typeName)
+            for (var i = 0; i < pw.Values.Count; i++) { args.Add(pw.Values[i]) }
+            for (var i = 0; i < q.Values.Count; i++) { args.Add(q.Values[i]) }
+            for (var i = 0; i < hw.Values.Count; i++) { args.Add(hw.Values[i]) }
+            return Data.Projection.Run(db, e.Body, parts, q.Text + tail, Data.Connection.ArrayOf(args), this.query.TypeName)
         }
         // The groups with their objects (read here: every object of the query, then grouped by the key's value).
         public List<Data.Group<T>> ToList() {
@@ -2198,23 +2198,23 @@ namespace Data {
         // (the statement after the columns: FROM ... JOIN ... ON ... WHERE ... ORDER BY ... paging; the writer holds its parameters)
         Data.SqlWriter Tail(Data.Dialect d, Data.EntityMap a, Data.EntityMap b) {
             var w = new Data.SqlWriter(a, d)
-            w.db = this.query.db
+            w.Db = this.query.Db
             w.EnterJoin(this.condition, b)
             string kind = " JOIN "
             if (this.left) { kind = " LEFT JOIN " }
-            var sql = " FROM " + d.Quote(a.table) + " AS j0" + kind + d.Quote(b.table) + " AS j1 ON " + w.Condition(this.condition.Body)
+            var sql = " FROM " + d.Quote(a.Table) + " AS j0" + kind + d.Quote(b.Table) + " AS j1 ON " + w.Condition(this.condition.Body)
             // (the conditions of the query itself: on the first table)
             var filter = ""
             var qw = new Data.SqlWriter(a, d)
-            qw.db = this.query.db
-            for (var i = 0; i < this.query.wheres.Count; i++) {
-                LambdaExpression e = this.query.wheres[i]
+            qw.Db = this.query.Db
+            for (var i = 0; i < this.query.Wheres.Count; i++) {
+                LambdaExpression e = this.query.Wheres[i]
                 qw.Enter(e)
-                qw.scopeQualifiers[0] = "j0"
+                qw.ScopeQualifiers[0] = "j0"
                 if (filter != "") { filter = filter + " AND " }
                 filter = filter + qw.Condition(e.Body)
             }
-            for (var i = 0; i < qw.values.Count; i++) { w.values.Add(qw.values[i]) }
+            for (var i = 0; i < qw.Values.Count; i++) { w.Values.Add(qw.Values[i]) }
             for (var i = 0; i < this.wheres.Count; i++) {
                 LambdaExpression e = this.wheres[i]
                 w.EnterJoin(e, b)
@@ -2232,14 +2232,14 @@ namespace Data {
                 }
             }
             sql = sql + d.Paging(this.limited, this.skipped, this.orders.Count > 0)
-            w.text = sql
+            w.Text = sql
             return w
         }
 
         // Values of each pair: `(o, c) => new Line(c.name, o.total)`.
         public List<R> Select<R>(R lambda expression<T, U> projection) {
             LambdaExpression e = projection
-            if (!this.query.db.Dialect.Joins()) {
+            if (!this.query.Db.Dialect.Joins()) {
                 var made = new List<R>()
                 List<Data.Pair<T, U>> pairs = this.InProgram()
                 for (var i = 0; i < pairs.Count; i++) {
@@ -2248,12 +2248,12 @@ namespace Data {
                 }
                 return made
             }
-            var db = this.query.db
+            var db = this.query.Db
             var d = db.Dialect
-            var a = db.Map(this.query.typeName)
+            var a = db.Map(this.query.TypeName)
             var b = db.Map(this.other)
             var pw = new Data.SqlWriter(a, d)
-            pw.db = db
+            pw.Db = db
             pw.EnterJoin(e, b)
             var parts = Data.Projection.Parts(e.Body)
             var cols = ""
@@ -2263,7 +2263,7 @@ namespace Data {
                 cols = cols + Data.Projection.Column(pw, p) + " AS " + d.Quote("c" + i)
             }
             var t = this.Tail(d, a, b)
-            List rows = Data.Projection.Run(db, e.Body, parts, "SELECT " + cols + t.text, Data.Projection.Join(pw.values, t.values), this.query.typeName)
+            List rows = Data.Projection.Run(db, e.Body, parts, "SELECT " + cols + t.Text, Data.Projection.Join(pw.Values, t.Values), this.query.TypeName)
             var out = new List<R>()
             for (var i = 0; i < rows.Count; i++) { out.Add(rows[i]) }
             return out
@@ -2271,38 +2271,38 @@ namespace Data {
 
         // The pairs: both objects of each row (in a LeftJoin the second is undefined when there is none).
         public List<Data.Pair<T, U>> ToList() {
-            if (!this.query.db.Dialect.Joins()) { return this.InProgram() }
-            var db = this.query.db
+            if (!this.query.Db.Dialect.Joins()) { return this.InProgram() }
+            var db = this.query.Db
             var d = db.Dialect
-            var a = db.Map(this.query.typeName)
+            var a = db.Map(this.query.TypeName)
             var b = db.Map(this.other)
             var cols = ""
-            for (var i = 0; i < a.columns.Count; i++) {
-                Data.ColumnMap c = a.columns[i]!Data.ColumnMap
+            for (var i = 0; i < a.Columns.Count; i++) {
+                Data.ColumnMap c = a.Columns[i]!Data.ColumnMap
                 if (cols != "") { cols = cols + ", " }
-                cols = cols + "j0." + d.Quote(c.column)
+                cols = cols + "j0." + d.Quote(c.Column)
             }
-            for (var i = 0; i < b.columns.Count; i++) {
-                Data.ColumnMap c = b.columns[i]!Data.ColumnMap
-                cols = cols + ", j1." + d.Quote(c.column)
+            for (var i = 0; i < b.Columns.Count; i++) {
+                Data.ColumnMap c = b.Columns[i]!Data.ColumnMap
+                cols = cols + ", j1." + d.Quote(c.Column)
             }
             var t = this.Tail(d, a, b)
-            var ma = new Data.RowMap(this.query.typeName)
+            var ma = new Data.RowMap(this.query.TypeName)
             var mb = new Data.RowMap(this.other)
-            var namesA = new any[a.columns.Count]
-            for (var i = 0; i < a.columns.Count; i++) { Data.ColumnMap c = a.columns[i]; namesA[i] = c.column }
-            var namesB = new any[b.columns.Count]
-            for (var i = 0; i < b.columns.Count; i++) { Data.ColumnMap c = b.columns[i]; namesB[i] = c.column }
+            var namesA = new any[a.Columns.Count]
+            for (var i = 0; i < a.Columns.Count; i++) { Data.ColumnMap c = a.Columns[i]; namesA[i] = c.Column }
+            var namesB = new any[b.Columns.Count]
+            for (var i = 0; i < b.Columns.Count; i++) { Data.ColumnMap c = b.Columns[i]; namesB[i] = c.Column }
             ma.Columns(namesA)
             mb.Columns(namesB)
             var out = new List<Data.Pair<T, U>>()
-            foreach (row in db.Rows("SELECT " + cols + t.text, t.Parameters())) {
-                var va = new any[a.columns.Count]
-                for (var i = 0; i < a.columns.Count; i++) { va[i] = row.Get(i) }
-                var vb = new any[b.columns.Count]
+            foreach (row in db.Rows("SELECT " + cols + t.Text, t.Parameters())) {
+                var va = new any[a.Columns.Count]
+                for (var i = 0; i < a.Columns.Count; i++) { va[i] = row.Get(i) }
+                var vb = new any[b.Columns.Count]
                 bool none = true
-                for (var i = 0; i < b.columns.Count; i++) {
-                    vb[i] = row.Get(a.columns.Count + i)
+                for (var i = 0; i < b.Columns.Count; i++) {
+                    vb[i] = row.Get(a.Columns.Count + i)
                     if (vb[i] != undefined) { none = false }
                 }
                 T first = ma.Make(va)
@@ -2315,7 +2315,7 @@ namespace Data {
         // (the join in the program: the objects of the query and those of the other table, paired by the compiled lambdas)
         List<Data.Pair<T, U>> InProgram() {
             List<T> firsts = this.query.ToList()
-            List seconds = this.query.db.All(this.other)
+            List seconds = this.query.Db.All(this.other)
             var pairs = new List()
             for (var i = 0; i < firsts.Count; i++) {
                 var a = firsts[i]
@@ -2338,10 +2338,10 @@ namespace Data {
             return out
         }
         public int Count() {
-            if (!this.query.db.Dialect.Joins()) { return this.InProgram().Count }
-            var db = this.query.db
-            var t = this.Tail(db.Dialect, db.Map(this.query.typeName), db.Map(this.other))
-            any n = db.Scalar("SELECT count(*)" + t.text, t.Parameters())
+            if (!this.query.Db.Dialect.Joins()) { return this.InProgram().Count }
+            var db = this.query.Db
+            var t = this.Tail(db.Dialect, db.Map(this.query.TypeName), db.Map(this.other))
+            any n = db.Scalar("SELECT count(*)" + t.Text, t.Parameters())
             return n!int
         }
     }
@@ -2350,24 +2350,24 @@ namespace Data {
     /// are parameters (`?`) - never text in the SQL.</summary>
     class SqlWriter : ExpressionVisitor {
         Data.EntityMap map
-        public Data.Dialect dialect
-        public List values
-        public string text
-        public Data.Connection db       // (for the maps of the other classes: subqueries of navigation fields)
+        public Data.Dialect Dialect
+        public List Values
+        public string Text
+        public Data.Connection Db       // (for the maps of the other classes: subqueries of navigation fields)
         // the lambda parameters in reach - the object of the query, and those of the lambdas of subqueries: their names, maps and qualifiers
         List scopeNames
         List<Data.EntityMap> scopeMaps
-        public List<string> scopeQualifiers
+        public List<string> ScopeQualifiers
         int aliases
 
         construct(Data.EntityMap map, Data.Dialect dialect) {
             this.map = map
-            this.dialect = dialect
-            this.values = new List()
-            this.text = ""
+            this.Dialect = dialect
+            this.Values = new List()
+            this.Text = ""
             this.scopeNames = new List()
             this.scopeMaps = new List<Data.EntityMap>()
-            this.scopeQualifiers = new List<string>()
+            this.ScopeQualifiers = new List<string>()
             this.aliases = 0
         }
 
@@ -2377,7 +2377,7 @@ namespace Data {
             return -1
         }
 
-        public any Parameters() { return Data.Connection.ArrayOf(this.values) }
+        public any Parameters() { return Data.Connection.ArrayOf(this.Values) }
 
         // The body of a lambda with one parameter (the object of the row).
         public string Lambda(LambdaExpression e) {
@@ -2391,7 +2391,7 @@ namespace Data {
             if (e.Parameters.length != 1) { throw new Data.NotTranslatableException("A lambda of groups has one parameter (the group), not " + e.Parameters.length + ": " + e) }
             this.scopeNames = new List()
             this.scopeMaps = new List<Data.EntityMap>()
-            this.scopeQualifiers = new List<string>()
+            this.ScopeQualifiers = new List<string>()
             this.groupName = e.Parameters[0].Name
             this.groupKey = key
         }
@@ -2400,13 +2400,13 @@ namespace Data {
             if (e.Parameters.length != 2) { throw new Data.NotTranslatableException("A lambda of a join has two parameters, not " + e.Parameters.length + ": " + e) }
             this.scopeNames = new List()
             this.scopeMaps = new List<Data.EntityMap>()
-            this.scopeQualifiers = new List<string>()
+            this.ScopeQualifiers = new List<string>()
             this.scopeNames.Add(e.Parameters[0].Name)
             this.scopeMaps.Add(this.map)
-            this.scopeQualifiers.Add("j0")
+            this.ScopeQualifiers.Add("j0")
             this.scopeNames.Add(e.Parameters[1].Name)
             this.scopeMaps.Add(other)
-            this.scopeQualifiers.Add("j1")
+            this.ScopeQualifiers.Add("j1")
         }
         // (an aggregate of a group: g.Count(), g.Count(x => cond), g.Sum/Average/Min/Max(x => value))
         string Aggregate(CallExpression e) {
@@ -2425,13 +2425,13 @@ namespace Data {
             LambdaExpression inner = e.Arguments[0]!LambdaExpression
             this.scopeNames.Add(inner.Parameters[0].Name)
             this.scopeMaps.Add(this.map)
-            this.scopeQualifiers.Add("")
+            this.ScopeQualifiers.Add("")
             string sql = undefined
             if (m == "Count") { sql = "sum(CASE WHEN " + this.Condition(inner.Body) + " THEN 1 ELSE 0 END)" }
             else { sql = fn + "(" + this.Sql(inner.Body) + ")" }
             this.scopeNames.RemoveAt(this.scopeNames.Count - 1)
             this.scopeMaps.RemoveAt(this.scopeMaps.Count - 1)
-            this.scopeQualifiers.RemoveAt(this.scopeQualifiers.Count - 1)
+            this.ScopeQualifiers.RemoveAt(this.ScopeQualifiers.Count - 1)
             return sql
         }
 
@@ -2440,10 +2440,10 @@ namespace Data {
             if (e.Parameters.length != 1) { throw new Data.NotTranslatableException("A query lambda has one parameter (the object), not " + e.Parameters.length + ": " + e) }
             this.scopeNames = new List()
             this.scopeMaps = new List<Data.EntityMap>()
-            this.scopeQualifiers = new List<string>()
+            this.ScopeQualifiers = new List<string>()
             this.scopeNames.Add(e.Parameters[0].Name)
             this.scopeMaps.Add(this.map)
-            this.scopeQualifiers.Add("")
+            this.ScopeQualifiers.Add("")
         }
 
         public string Sql(Expression e) { return "" + e.Accept(this) }
@@ -2457,8 +2457,8 @@ namespace Data {
         public string Condition(Expression e) {
             string sql = this.Sql(e)
             var c = this.ColumnOf(e)
-            if (c != undefined && c.kind == "bool") { return this.dialect.Truth(sql) }
-            if (e is of CapturedExpression || e is of ConstantExpression) { return this.dialect.Truth(sql) }
+            if (c != undefined && c.Kind == "bool") { return this.Dialect.Truth(sql) }
+            if (e is of CapturedExpression || e is of ConstantExpression) { return this.Dialect.Truth(sql) }
             return sql
         }
 
@@ -2468,7 +2468,7 @@ namespace Data {
         Data.ColumnMap ColumnOf(Expression e) {
             if (!(e is of MemberExpression)) { return undefined }
             MemberExpression m = e
-            if (m.Target is of MemberExpression && this.db != undefined) {
+            if (m.Target is of MemberExpression && this.Db != undefined) {
                 Data.EntityMap last = this.NavigationEnd(m.Target)
                 if (last == undefined) { return undefined }
                 return last.Column(m.Name)
@@ -2485,7 +2485,7 @@ namespace Data {
         bool IsText(Expression e) {
             if (e.Type == "string") { return true }
             var c = this.ColumnOf(e)
-            if (c != undefined && c.kind == "string") { return true }
+            if (c != undefined && c.Kind == "string") { return true }
             if (e is of CapturedExpression) { CapturedExpression x = e; return x.Value is of string }
             if (e is of ConstantExpression) { ConstantExpression x = e; return x.Value is of string }
             return false
@@ -2493,9 +2493,9 @@ namespace Data {
 
         // (a value of the program as a parameter, converted for its column like the mapping does)
         string Value(any v, Data.ColumnMap column) {
-            if (column != undefined) { this.values.Add(Data.EntityMap.ToDb(v, column)) }
-            else if (v is of DateTime) { any t = v; this.values.Add(t.ToString("o")) }
-            else { this.values.Add(v) }
+            if (column != undefined) { this.Values.Add(Data.EntityMap.ToDb(v, column)) }
+            else if (v is of DateTime) { any t = v; this.Values.Add(t.ToString("o")) }
+            else { this.Values.Add(v) }
             return "?"
         }
 
@@ -2524,18 +2524,18 @@ namespace Data {
                 var c = scope.Column(e.Name)
                 if (c == undefined) {
                     Data.RelationMap nav = scope.Relation(e.Name)
-                    if (nav != undefined && !nav.many && !nav.join) {
+                    if (nav != undefined && !nav.Many && !nav.Join) {
                         // (the object of a [BelongsTo] field as a value: its foreign key - x.customer == undefined is "customerId IS NULL")
-                        c = scope.Column(nav.foreign)
+                        c = scope.Column(nav.Foreign)
                     }
                     else if (nav != undefined) { this.Fail(e, "a list is no value - use Any(...)") }
-                    else { this.Fail(e, "'" + e.Name + "' is not a column of " + scope.typeName) }
+                    else { this.Fail(e, "'" + e.Name + "' is not a column of " + scope.TypeName) }
                 }
-                string q = this.scopeQualifiers[at]
-                if (q == "") { return this.dialect.Quote(c.column) }
-                return q + "." + this.dialect.Quote(c.column)
+                string q = this.ScopeQualifiers[at]
+                if (q == "") { return this.Dialect.Quote(c.Column) }
+                return q + "." + this.Dialect.Quote(c.Column)
             }
-            if (e.Name == "Length" && this.IsText(e.Target)) { return this.dialect.Length(this.Sql(e.Target)) }
+            if (e.Name == "Length" && this.IsText(e.Target)) { return this.Dialect.Length(this.Sql(e.Target)) }
             if (e.Target is of MemberExpression) {
                 string nav = this.Navigation(e)
                 if (nav != undefined) { return nav }
@@ -2561,8 +2561,8 @@ namespace Data {
             for (var i = names.Count - 1; i >= 0; i--) {
                 string name = names[i]
                 Data.RelationMap r = map.Relation(name)
-                if (r == undefined || (r.many && !r.single) || r.join) { return undefined }
-                map = this.db.Map(r.target)
+                if (r == undefined || (r.Many && !r.Single) || r.Join) { return undefined }
+                map = this.Db.Map(r.Target)
             }
             return map
         }
@@ -2570,7 +2570,7 @@ namespace Data {
         // in-memory one run it): x.customer.name -> (SELECT t1."name" FROM "customers" AS t1 WHERE t1."id" = "purchases"."customerId"),
         // x.customer.country.name -> (SELECT t2."name" FROM "countries" AS t2 WHERE t2."code" = (SELECT t1."countryCode" FROM "customers" AS t1 WHERE ...)).
         string Navigation(MemberExpression e) {
-            if (this.db == undefined) { this.Fail(e, "a navigation needs the connection") }
+            if (this.Db == undefined) { this.Fail(e, "a navigation needs the connection") }
             Expression at = e.Target
             var names = new List<string>()
             while (at is of MemberExpression) {
@@ -2583,49 +2583,49 @@ namespace Data {
             int scope = this.ScopeOf(p.Name)
             if (scope < 0) { this.Fail(e, "an unknown parameter") }
             Data.EntityMap map = this.scopeMaps[scope]
-            string ownerQ = this.scopeQualifiers[scope]
-            if (ownerQ == "") { ownerQ = this.dialect.Quote(map.table) }
-            var d = this.dialect
+            string ownerQ = this.ScopeQualifiers[scope]
+            if (ownerQ == "") { ownerQ = this.Dialect.Quote(map.Table) }
+            var d = this.Dialect
             // (the hops from the parameter on: the relation of each, checked)
             var hops = new List<Data.RelationMap>()
             var maps = new List<Data.EntityMap>()
             for (var i = names.Count - 1; i >= 0; i--) {
                 string name = names[i]
                 Data.RelationMap r = map.Relation(name)
-                if (r == undefined) { this.Fail(e, "'" + name + "' is no [BelongsTo] or [HasOne] field of " + map.typeName) }
-                if ((r.many && !r.single) || r.join) { this.Fail(e, "'" + name + "' is a list - use Any(...)") }
-                if (!r.single && map.Column(r.foreign) == undefined) { this.Fail(e, map.typeName + " has no column '" + r.foreign + "'") }
-                if (r.single) { map.NeedKey() }
+                if (r == undefined) { this.Fail(e, "'" + name + "' is no [BelongsTo] or [HasOne] field of " + map.TypeName) }
+                if ((r.Many && !r.Single) || r.Join) { this.Fail(e, "'" + name + "' is a list - use Any(...)") }
+                if (!r.Single && map.Column(r.Foreign) == undefined) { this.Fail(e, map.TypeName + " has no column '" + r.Foreign + "'") }
+                if (r.Single) { map.NeedKey() }
                 hops.Add(r)
                 maps.Add(map)
-                map = this.db.Map(r.target)
+                map = this.Db.Map(r.Target)
                 map.NeedKey()
-                if (r.single && map.Column(r.foreign) == undefined) { this.Fail(e, map.typeName + " has no column '" + r.foreign + "'") }
+                if (r.Single && map.Column(r.Foreign) == undefined) { this.Fail(e, map.TypeName + " has no column '" + r.Foreign + "'") }
             }
             var c = map.Column(e.Name)
             if (c == undefined) {
                 if (map.Relation(e.Name) != undefined) { this.Fail(e, "'" + e.Name + "' is a navigation: name a column of it") }
-                this.Fail(e, "'" + e.Name + "' is not a column of " + map.typeName)
+                this.Fail(e, "'" + e.Name + "' is not a column of " + map.TypeName)
             }
             // ([BelongsTo]: the target whose key is the owner's foreign key; [HasOne]: the target whose foreign key is the owner's key)
             Data.RelationMap first = hops[0]
             Data.EntityMap firstOwner = maps[0]
             string value = undefined
-            if (first.single) { value = ownerQ + "." + d.Quote(firstOwner.key.column) }
-            else { value = ownerQ + "." + d.Quote(firstOwner.Column(first.foreign).column) }
+            if (first.Single) { value = ownerQ + "." + d.Quote(firstOwner.Key.Column) }
+            else { value = ownerQ + "." + d.Quote(firstOwner.Column(first.Foreign).Column) }
             for (var i = 0; i < hops.Count; i++) {
                 Data.RelationMap r = hops[i]
-                var target = this.db.Map(r.target)
-                string column = c.column
+                var target = this.Db.Map(r.Target)
+                string column = c.Column
                 if (i + 1 < hops.Count) {
                     Data.RelationMap next = hops[i + 1]
-                    if (next.single) { column = target.key.column } else { column = target.Column(next.foreign).column }
+                    if (next.Single) { column = target.Key.Column } else { column = target.Column(next.Foreign).Column }
                 }
-                string match = target.key.column
-                if (r.single) { match = target.Column(r.foreign).column }
+                string match = target.Key.Column
+                if (r.Single) { match = target.Column(r.Foreign).Column }
                 this.aliases = this.aliases + 1
                 string alias = "t" + this.aliases
-                value = "(SELECT " + alias + "." + d.Quote(column) + " FROM " + d.Quote(target.table) + " AS " + alias + " WHERE " + alias + "." + d.Quote(match) + " = " + value + ")"
+                value = "(SELECT " + alias + "." + d.Quote(column) + " FROM " + d.Quote(target.Table) + " AS " + alias + " WHERE " + alias + "." + d.Quote(match) + " = " + value + ")"
             }
             return value
         }
@@ -2654,7 +2654,7 @@ namespace Data {
             var rc = this.ColumnOf(e.Right)
             string left = this.Side(e.Left, rc)
             string right = this.Side(e.Right, lc)
-            if (op == "+" && (e.Type == "string" || this.IsText(e.Left) || this.IsText(e.Right))) { return this.dialect.Concat(left, right) }
+            if (op == "+" && (e.Type == "string" || this.IsText(e.Left) || this.IsText(e.Right))) { return this.Dialect.Concat(left, right) }
             if (op == "??") { return "coalesce(" + left + ", " + right + ")" }
             string sqlOp = op
             if (op == "==") { sqlOp = "=" }
@@ -2699,21 +2699,21 @@ namespace Data {
                     if (at >= 0) {
                         Data.EntityMap ownerMap = this.scopeMaps[at]
                         var r = ownerMap.Relation(nav.Name)
-                        if (r != undefined && r.many) { return this.Exists(e, ownerMap, at, r, m == "All") }
-                        if (r != undefined && r.join) { return this.ExistsJoin(e, ownerMap, at, r, m == "All") }
+                        if (r != undefined && r.Many) { return this.Exists(e, ownerMap, at, r, m == "All") }
+                        if (r != undefined && r.Join) { return this.ExistsJoin(e, ownerMap, at, r, m == "All") }
                     }
                 }
             }
             if (e.Target != undefined && this.IsText(e.Target)) {
                 string target = this.Sql(e.Target)
-                if (m == "ToLower" && e.Arguments.length == 0) { return this.dialect.Lower(target) }
-                if (m == "ToUpper" && e.Arguments.length == 0) { return this.dialect.Upper(target) }
+                if (m == "ToLower" && e.Arguments.length == 0) { return this.Dialect.Lower(target) }
+                if (m == "ToUpper" && e.Arguments.length == 0) { return this.Dialect.Upper(target) }
                 if ((m == "StartsWith" || m == "EndsWith" || m == "Contains") && e.Arguments.length == 1) {
                     string arg = this.Sql(e.Arguments[0])
-                    if (m == "StartsWith") { return "(" + this.dialect.StartsWith(target, arg) + ")" }
-                    if (m == "Contains") { return "(" + this.dialect.Contains(target, arg) + ")" }
+                    if (m == "StartsWith") { return "(" + this.Dialect.StartsWith(target, arg) + ")" }
+                    if (m == "Contains") { return "(" + this.Dialect.Contains(target, arg) + ")" }
                     string arg2 = this.Sql(e.Arguments[0])
-                    return "(" + this.dialect.EndsWith(target, arg, arg2) + ")"
+                    return "(" + this.Dialect.EndsWith(target, arg, arg2) + ")"
                 }
             }
             // (a list or an array of the program that contains a column: IN (...))
@@ -2737,31 +2737,31 @@ namespace Data {
         }
         // EXISTS (SELECT 1 FROM children AS t1 WHERE t1.foreign = owner.key [AND condition]); All: NOT EXISTS of the children where it does not hold.
         string Exists(CallExpression e, Data.EntityMap ownerMap, int ownerScope, Data.RelationMap r, bool all) {
-            if (this.db == undefined) { this.Fail(e, "a subquery needs the connection") }
+            if (this.Db == undefined) { this.Fail(e, "a subquery needs the connection") }
             ownerMap.NeedKey()
-            var child = this.db.Map(r.target)
-            var fk = child.Column(r.foreign)
-            if (fk == undefined) { this.Fail(e, r.target + " has no column '" + r.foreign + "'") }
+            var child = this.Db.Map(r.Target)
+            var fk = child.Column(r.Foreign)
+            if (fk == undefined) { this.Fail(e, r.Target + " has no column '" + r.Foreign + "'") }
             this.aliases = this.aliases + 1
             string alias = "t" + this.aliases
             // (inside the subquery the outer object's columns are named with their table)
-            string before = this.scopeQualifiers[ownerScope]
-            if (before == "") { this.scopeQualifiers[ownerScope] = this.dialect.Quote(ownerMap.table) }
-            string ownerQ = this.scopeQualifiers[ownerScope]
-            var sql = "EXISTS (SELECT 1 FROM " + this.dialect.Quote(child.table) + " AS " + alias + " WHERE " + alias + "." + this.dialect.Quote(fk.column) + " = " + ownerQ + "." + this.dialect.Quote(ownerMap.key.column)
+            string before = this.ScopeQualifiers[ownerScope]
+            if (before == "") { this.ScopeQualifiers[ownerScope] = this.Dialect.Quote(ownerMap.Table) }
+            string ownerQ = this.ScopeQualifiers[ownerScope]
+            var sql = "EXISTS (SELECT 1 FROM " + this.Dialect.Quote(child.Table) + " AS " + alias + " WHERE " + alias + "." + this.Dialect.Quote(fk.Column) + " = " + ownerQ + "." + this.Dialect.Quote(ownerMap.Key.Column)
             if (e.Arguments.length > 0) {
                 if (!(e.Arguments[0] is of LambdaExpression)) { this.Fail(e, "Any/All take a lambda (o => ...)") }
                 LambdaExpression inner = e.Arguments[0]!LambdaExpression
                 this.scopeNames.Add(inner.Parameters[0].Name)
                 this.scopeMaps.Add(child)
-                this.scopeQualifiers.Add(alias)
+                this.ScopeQualifiers.Add(alias)
                 string condition = this.Condition(inner.Body)
                 this.scopeNames.RemoveAt(this.scopeNames.Count - 1)
                 this.scopeMaps.RemoveAt(this.scopeMaps.Count - 1)
-                this.scopeQualifiers.RemoveAt(this.scopeQualifiers.Count - 1)
+                this.ScopeQualifiers.RemoveAt(this.ScopeQualifiers.Count - 1)
                 if (all) { sql = sql + " AND NOT (" + condition + ")" } else { sql = sql + " AND " + condition }
             } else if (all) { this.Fail(e, "All needs a condition") }
-            this.scopeQualifiers[ownerScope] = before
+            this.ScopeQualifiers[ownerScope] = before
             sql = sql + ")"
             if (all) { return "(NOT " + sql + ")" }
             return "(" + sql + ")"
@@ -2769,32 +2769,32 @@ namespace Data {
 
         // EXISTS (SELECT 1 FROM join AS j WHERE j.this = owner.key AND EXISTS (SELECT 1 FROM target AS t WHERE t.key = j.other [AND condition]))
         string ExistsJoin(CallExpression e, Data.EntityMap ownerMap, int ownerScope, Data.RelationMap r, bool all) {
-            if (this.db == undefined) { this.Fail(e, "a subquery needs the connection") }
+            if (this.Db == undefined) { this.Fail(e, "a subquery needs the connection") }
             ownerMap.NeedKey()
-            var target = this.db.Map(r.target)
+            var target = this.Db.Map(r.Target)
             target.NeedKey()
             this.aliases = this.aliases + 1
             string j = "j" + this.aliases
             string t = "t" + this.aliases
-            string before = this.scopeQualifiers[ownerScope]
-            if (before == "") { this.scopeQualifiers[ownerScope] = this.dialect.Quote(ownerMap.table) }
-            string ownerQ = this.scopeQualifiers[ownerScope]
-            var q = this.dialect
-            var sql = "EXISTS (SELECT 1 FROM " + q.Quote(r.joinTable) + " AS " + j + " WHERE " + j + "." + q.Quote(r.thisColumn) + " = " + ownerQ + "." + q.Quote(ownerMap.key.column) +
-                " AND EXISTS (SELECT 1 FROM " + q.Quote(target.table) + " AS " + t + " WHERE " + t + "." + q.Quote(target.key.column) + " = " + j + "." + q.Quote(r.otherColumn)
+            string before = this.ScopeQualifiers[ownerScope]
+            if (before == "") { this.ScopeQualifiers[ownerScope] = this.Dialect.Quote(ownerMap.Table) }
+            string ownerQ = this.ScopeQualifiers[ownerScope]
+            var q = this.Dialect
+            var sql = "EXISTS (SELECT 1 FROM " + q.Quote(r.JoinTable) + " AS " + j + " WHERE " + j + "." + q.Quote(r.ThisColumn) + " = " + ownerQ + "." + q.Quote(ownerMap.Key.Column) +
+                " AND EXISTS (SELECT 1 FROM " + q.Quote(target.Table) + " AS " + t + " WHERE " + t + "." + q.Quote(target.Key.Column) + " = " + j + "." + q.Quote(r.OtherColumn)
             if (e.Arguments.length > 0) {
                 if (!(e.Arguments[0] is of LambdaExpression)) { this.Fail(e, "Any/All take a lambda (x => ...)") }
                 LambdaExpression inner = e.Arguments[0]!LambdaExpression
                 this.scopeNames.Add(inner.Parameters[0].Name)
                 this.scopeMaps.Add(target)
-                this.scopeQualifiers.Add(t)
+                this.ScopeQualifiers.Add(t)
                 string condition = this.Condition(inner.Body)
                 this.scopeNames.RemoveAt(this.scopeNames.Count - 1)
                 this.scopeMaps.RemoveAt(this.scopeMaps.Count - 1)
-                this.scopeQualifiers.RemoveAt(this.scopeQualifiers.Count - 1)
+                this.ScopeQualifiers.RemoveAt(this.ScopeQualifiers.Count - 1)
                 if (all) { sql = sql + " AND NOT (" + condition + ")" } else { sql = sql + " AND " + condition }
             } else if (all) { this.Fail(e, "All needs a condition") }
-            this.scopeQualifiers[ownerScope] = before
+            this.ScopeQualifiers[ownerScope] = before
             sql = sql + "))"
             if (all) { return "(NOT " + sql + ")" }
             return "(" + sql + ")"
@@ -2808,32 +2808,32 @@ namespace Data {
 
     /// <summary>A field of a mapped class and its column (Data.EntityMap).</summary>
     class ColumnMap {
-        public string field
-        public string column
-        public string typeName
+        public string Field
+        public string Column
+        public string TypeName
         // int, float, string, bool, bytes, time (DateTime), enum, json ([Json]: a record or class as JSON text)
-        public string kind
-        public bool key
-        public bool generated
-        public bool unique
-        public bool index
-        public bool required
-        public int length
+        public string Kind
+        public bool Key
+        public bool Generated
+        public bool Unique
+        public bool Index
+        public bool Required
+        public int Length
         // [Check "age >= 0"]: a condition of the column; [DbType "postgres: jsonb; mysql: JSON; *: TEXT"]: its type in a database (by the
         // name of the dialect; `*`: the others) in place of the one the dialect chooses
-        public string check
-        public string dbType
+        public string Check
+        public string DbType
         construct(string field, string column, string typeName, string kind) {
-            this.field = field
-            this.column = column
-            this.typeName = typeName
-            this.kind = kind
-            this.length = 0
-            this.key = false
-            this.generated = false
-            this.unique = false
-            this.index = false
-            this.required = false
+            this.Field = field
+            this.Column = column
+            this.TypeName = typeName
+            this.Kind = kind
+            this.Length = 0
+            this.Key = false
+            this.Generated = false
+            this.Unique = false
+            this.Index = false
+            this.Required = false
         }
         // (the type of [DbType "postgres: jsonb; mysql: JSON; *: TEXT"] for the dialect `name`; undefined: none given for it)
         public static string TypeIn(string spec, string name) {
@@ -2930,25 +2930,25 @@ namespace Data {
     /// <summary>A navigation field: `[HasMany "personId"] List<Order> orders` (the children whose field `personId` is this object's key) or
     /// `[BelongsTo "personId"] Person owner` (the object whose key is this object's field `personId`).</summary>
     class RelationMap {
-        public string field
-        public string target        // the class of the other side
-        public string foreign       // the field that holds the key: of the children (many), of this object (one)
-        public bool many
-        public bool single          // [HasOne "personId"] Profile profile: one child (many with at most one; the field is the object, not a list)
-        public bool join            // [ManyToMany "table", "thisColumn", "otherColumn"]: the pairs in a join table
-        public string joinTable
-        public string thisColumn
-        public string otherColumn
+        public string Field
+        public string Target        // the class of the other side
+        public string Foreign       // the field that holds the key: of the children (many), of this object (one)
+        public bool Many
+        public bool Single          // [HasOne "personId"] Profile profile: one child (many with at most one; the field is the object, not a list)
+        public bool Join            // [ManyToMany "table", "thisColumn", "otherColumn"]: the pairs in a join table
+        public string JoinTable
+        public string ThisColumn
+        public string OtherColumn
         construct(string field, string typeName) {
-            this.field = field
-            this.target = typeName
-            this.many = false
-            this.single = false
-            this.join = false
+            this.Field = field
+            this.Target = typeName
+            this.Many = false
+            this.Single = false
+            this.Join = false
         }
         // (the children of a [HasMany] list or the one of a [HasOne] field as a list)
         public static List Items(Data.RelationMap r, any value) {
-            if (!r.single) { return value!List }
+            if (!r.Single) { return value!List }
             var l = new List()
             if (value != undefined) { l.Add(value) }
             return l
@@ -2966,31 +2966,31 @@ namespace Data {
     /// is generated unless `[Key "manual"]`), a column per field of a type the database stores (`[Column "full_name"]`, `[Ignore]`, `[Unique]`, `[Index]`,
     /// `[Required]`, `[Length 100]`, `[Json]` for a record or class as JSON text).</summary>
     class EntityMap {
-        public string typeName
-        public string table
-        public List columns
-        public Data.ColumnMap key
-        public Data.ColumnMap version   // (the field with [Version]: optimistic concurrency in sessions)
-        public List<Data.RelationMap> relations           // Data.RelationMap: the navigation fields ([HasMany], [HasOne], [BelongsTo], [ManyToMany])
-        public string view              // [View "SELECT ..."]: the table is a view of this query
-        public string check             // [Check "a < b"] of the class: a condition of the table
+        public string TypeName
+        public string Table
+        public List Columns
+        public Data.ColumnMap Key
+        public Data.ColumnMap Version   // (the field with [Version]: optimistic concurrency in sessions)
+        public List<Data.RelationMap> Relations           // Data.RelationMap: the navigation fields ([HasMany], [HasOne], [BelongsTo], [ManyToMany])
+        public string View              // [View "SELECT ..."]: the table is a view of this query
+        public string Check             // [Check "a < b"] of the class: a condition of the table
 
         construct(string typeName) {
-            this.typeName = typeName
+            this.TypeName = typeName
             Type t = Type.Named(typeName)
             if (t == undefined) { throw new ArgumentException("Data: there is no class '" + typeName + "'.") }
             string short = t.Name
             int dot = short.LastIndexOf(".")
             if (dot >= 0) { short = short.Substring(dot + 1) }
-            this.table = short
+            this.Table = short
             any ta = Data.EntityMap.ClassArgs(t, typeName, "Table")
-            if (ta != undefined && ta.length > 0) { this.table = "" + ta[0] }
+            if (ta != undefined && ta.length > 0) { this.Table = "" + ta[0] }
             any va = Data.EntityMap.ClassArgs(t, typeName, "View")
-            if (va != undefined && va.length > 0) { this.view = "" + va[0] }
+            if (va != undefined && va.length > 0) { this.View = "" + va[0] }
             any cha = Data.EntityMap.ClassArgs(t, typeName, "Check")
-            if (cha != undefined && cha.length > 0) { this.check = "" + cha[0] }
-            this.columns = new List()
-            this.relations = new List<Data.RelationMap>()
+            if (cha != undefined && cha.length > 0) { this.Check = "" + cha[0] }
+            this.Columns = new List()
+            this.Relations = new List<Data.RelationMap>()
             List<Member> members = t.Fields()
             Data.ColumnMap byName = undefined
             for (var i = 0; i < members.Count; i++) {
@@ -3003,32 +3003,32 @@ namespace Data {
                 if (pairs != undefined) {
                     if (pairs.length < 3) { throw new ArgumentException("Data: [ManyToMany \"table\", \"thisColumn\", \"otherColumn\"] for '" + m.Name + "' of " + typeName + ".") }
                     var jr = new Data.RelationMap(m.Name, Data.RelationMap.ElementType(m.TypeName))
-                    jr.join = true
-                    jr.joinTable = "" + pairs[0]
-                    jr.thisColumn = "" + pairs[1]
-                    jr.otherColumn = "" + pairs[2]
-                    if (jr.target == undefined) { throw new ArgumentException("Data: [ManyToMany] needs a List<T> field ('" + m.Name + "' of " + typeName + ").") }
-                    jr.target = Data.EntityMap.Qualify(jr.target, typeName)
-                    this.relations.Add(take jr)
+                    jr.Join = true
+                    jr.JoinTable = "" + pairs[0]
+                    jr.ThisColumn = "" + pairs[1]
+                    jr.OtherColumn = "" + pairs[2]
+                    if (jr.Target == undefined) { throw new ArgumentException("Data: [ManyToMany] needs a List<T> field ('" + m.Name + "' of " + typeName + ").") }
+                    jr.Target = Data.EntityMap.Qualify(jr.Target, typeName)
+                    this.Relations.Add(take jr)
                     continue
                 }
                 if (many != undefined || one != undefined || owned != undefined) {
                     var r = new Data.RelationMap(m.Name, m.TypeName)
                     if (owned != undefined) {
-                        r.many = true
-                        r.single = true
-                        if (owned.length > 0) { r.foreign = "" + owned[0] }
+                        r.Many = true
+                        r.Single = true
+                        if (owned.length > 0) { r.Foreign = "" + owned[0] }
                     } else if (many != undefined) {
-                        r.many = true
-                        r.target = Data.RelationMap.ElementType(m.TypeName)
-                        if (many.length > 0) { r.foreign = "" + many[0] }
+                        r.Many = true
+                        r.Target = Data.RelationMap.ElementType(m.TypeName)
+                        if (many.length > 0) { r.Foreign = "" + many[0] }
                     } else {
-                        r.many = false
-                        if (one.length > 0) { r.foreign = "" + one[0] }
+                        r.Many = false
+                        if (one.length > 0) { r.Foreign = "" + one[0] }
                     }
-                    if (r.foreign == undefined || r.target == undefined) { throw new ArgumentException("Data: the relation '" + m.Name + "' of " + typeName + " needs its foreign key field ([HasMany \"personId\"] List<Order> ..., [HasOne \"personId\"] Profile ..., [BelongsTo \"personId\"] Person ...).") }
-                    r.target = Data.EntityMap.Qualify(r.target, typeName)
-                    this.relations.Add(take r)
+                    if (r.Foreign == undefined || r.Target == undefined) { throw new ArgumentException("Data: the relation '" + m.Name + "' of " + typeName + " needs its foreign key field ([HasMany \"personId\"] List<Order> ..., [HasOne \"personId\"] Profile ..., [BelongsTo \"personId\"] Person ...).") }
+                    r.Target = Data.EntityMap.Qualify(r.Target, typeName)
+                    this.Relations.Add(take r)
                     continue
                 }
                 string kind = Data.EntityMap.KindOf(m.TypeName, Data.EntityMap.Args(m, typeName, "Json") != undefined)
@@ -3039,30 +3039,30 @@ namespace Data {
                 var c = new Data.ColumnMap(m.Name, column, m.TypeName, kind)
                 any ka = Data.EntityMap.Args(m, typeName, "Key")
                 if (ka != undefined) {
-                    c.key = true
-                    c.generated = kind == "int" && !(ka.length > 0 && ("" + ka[0]) == "manual")
+                    c.Key = true
+                    c.Generated = kind == "int" && !(ka.length > 0 && ("" + ka[0]) == "manual")
                 }
-                c.unique = Data.EntityMap.Args(m, typeName, "Unique") != undefined
-                c.index = Data.EntityMap.Args(m, typeName, "Index") != undefined
-                c.required = Data.EntityMap.Args(m, typeName, "Required") != undefined
+                c.Unique = Data.EntityMap.Args(m, typeName, "Unique") != undefined
+                c.Index = Data.EntityMap.Args(m, typeName, "Index") != undefined
+                c.Required = Data.EntityMap.Args(m, typeName, "Required") != undefined
                 any fc = Data.EntityMap.Args(m, typeName, "Check")
-                if (fc != undefined && fc.length > 0) { c.check = "" + fc[0] }
+                if (fc != undefined && fc.length > 0) { c.Check = "" + fc[0] }
                 any dt = Data.EntityMap.Args(m, typeName, "DbType")
-                if (dt != undefined && dt.length > 0) { c.dbType = "" + dt[0] }
+                if (dt != undefined && dt.length > 0) { c.DbType = "" + dt[0] }
                 any la = Data.EntityMap.Args(m, typeName, "Length")
-                if (la != undefined && la.length > 0) { c.length = la[0] }
-                if (c.key) { this.key = c }
+                if (la != undefined && la.length > 0) { c.Length = la[0] }
+                if (c.Key) { this.Key = c }
                 if (Data.EntityMap.Args(m, typeName, "Version") != undefined) {
                     if (kind != "int") { throw new ArgumentException("Data: [Version] needs an int field ('" + m.Name + "' of " + typeName + ").") }
-                    this.version = c
+                    this.Version = c
                 }
                 if (m.Name.ToLower() == "id") { byName = c }
-                this.columns.Add(take c)
+                this.Columns.Add(take c)
             }
-            if (this.key == undefined && byName != undefined) {
-                this.key = byName
-                byName.key = true
-                byName.generated = byName.kind == "int"
+            if (this.Key == undefined && byName != undefined) {
+                this.Key = byName
+                byName.Key = true
+                byName.Generated = byName.Kind == "int"
             }
         }
 
@@ -3090,12 +3090,12 @@ namespace Data {
         // The columns of CREATE TABLE in parentheses, with the condition of the table ([Check] of the class).
         public string TableBody(Data.Dialect d) {
             var cols = ""
-            for (var i = 0; i < this.columns.Count; i++) {
-                Data.ColumnMap c = this.columns[i]!Data.ColumnMap
+            for (var i = 0; i < this.Columns.Count; i++) {
+                Data.ColumnMap c = this.Columns[i]!Data.ColumnMap
                 if (i > 0) { cols = cols + ", " }
                 cols = cols + d.ColumnDefinition(c)
             }
-            if (this.check != undefined) { cols = cols + ", CHECK (" + this.check + ")" }
+            if (this.Check != undefined) { cols = cols + ", CHECK (" + this.Check + ")" }
             return "(" + cols + ")"
         }
 
@@ -3122,27 +3122,27 @@ namespace Data {
         }
 
         public Data.RelationMap Relation(string field) {
-            for (var i = 0; i < this.relations.Count; i++) {
-                Data.RelationMap r = this.relations[i]
-                if (r.field == field) { return r }
+            for (var i = 0; i < this.Relations.Count; i++) {
+                Data.RelationMap r = this.Relations[i]
+                if (r.Field == field) { return r }
             }
             return undefined
         }
 
-        public undefined NeedKey() { if (this.key == undefined) { throw new ArgumentException("Data: the class '" + this.typeName + "' has no key ([Key] or a field 'id').") } }
+        public undefined NeedKey() { if (this.Key == undefined) { throw new ArgumentException("Data: the class '" + this.TypeName + "' has no key ([Key] or a field 'id').") } }
 
         public Data.ColumnMap Column(string field) {
-            for (var i = 0; i < this.columns.Count; i++) {
-                Data.ColumnMap c = this.columns[i]!Data.ColumnMap
-                if (c.field == field) { return c }
+            for (var i = 0; i < this.Columns.Count; i++) {
+                Data.ColumnMap c = this.Columns[i]!Data.ColumnMap
+                if (c.Field == field) { return c }
             }
             return undefined
         }
         // (the column of this name in the table)
         public Data.ColumnMap ColumnByName(string column) {
-            for (var i = 0; i < this.columns.Count; i++) {
-                Data.ColumnMap c = this.columns[i]!Data.ColumnMap
-                if (c.column.ToLower() == column.ToLower()) { return c }
+            for (var i = 0; i < this.Columns.Count; i++) {
+                Data.ColumnMap c = this.Columns[i]!Data.ColumnMap
+                if (c.Column.ToLower() == column.ToLower()) { return c }
             }
             return undefined
         }
@@ -3150,9 +3150,9 @@ namespace Data {
         // A value of a field as a parameter.
         public static any ToDb(any v, Data.ColumnMap c) {
             if (v == undefined) { return undefined }
-            if (c.kind == "time") { any t = v; return t.ToString("o") }
-            if (c.kind == "enum") { return "" + v }   // (by its name: readable, and new members do not move the old ones)
-            if (c.kind == "json") { return Json.Serialize(v) }
+            if (c.Kind == "time") { any t = v; return t.ToString("o") }
+            if (c.Kind == "enum") { return "" + v }   // (by its name: readable, and new members do not move the old ones)
+            if (c.Kind == "json") { return Json.Serialize(v) }
             return v
         }
     }
@@ -3180,11 +3180,11 @@ namespace Data {
                 string key = Data.RowMap.Key(names[n])
                 any found = undefined
                 any kind = undefined
-                for (var f = 0; f < this.map.columns.Count; f++) {
-                    Data.ColumnMap c = this.map.columns[f]!Data.ColumnMap
-                    if (c.column.ToLower() == ("" + names[n]).ToLower() || Data.RowMap.Key(c.field) == key) {
-                        found = c.field
-                        kind = c.kind
+                for (var f = 0; f < this.map.Columns.Count; f++) {
+                    Data.ColumnMap c = this.map.Columns[f]!Data.ColumnMap
+                    if (c.Column.ToLower() == ("" + names[n]).ToLower() || Data.RowMap.Key(c.Field) == key) {
+                        found = c.Field
+                        kind = c.Kind
                         break
                     }
                 }
@@ -3233,11 +3233,11 @@ namespace Data {
     class Migrator {
         Data.Connection db
         // (what ran: the SQL of every step)
-        public List log
+        public List Log
 
         construct(Data.Connection db) {
             this.db = db
-            this.log = new List()
+            this.Log = new List()
         }
 
         Data.Connection Connection { get { return this.db } }
@@ -3247,25 +3247,25 @@ namespace Data {
                 throw new ArgumentException("Data.Migrator: the kind of a column is int, float, bool, string, bytes, time, enum or json, not '" + kind + "'.")
             }
             var c = new Data.ColumnMap(name, name, kind, kind)
-            c.length = length
-            c.required = required
+            c.Length = length
+            c.Required = required
             return c
         }
         public Data.ColumnMap Key(string name = "id", string kind = "int", bool generated = true, int length = 0) {
             var c = this.Column(name, kind, length, true)
-            c.key = true
-            c.generated = generated && kind == "int"
+            c.Key = true
+            c.Generated = generated && kind == "int"
             return c
         }
 
         undefined Run(string sql) {
             if (sql == "") { return }
-            this.log.Add(sql)
+            this.Log.Add(sql)
             this.db.Execute(sql)
         }
         // Plain SQL (with parameters).
         public undefined Sql(string sql, any args = undefined) {
-            this.log.Add(sql)
+            this.Log.Add(sql)
             this.db.Execute(sql, args)
         }
         // A table of these columns (an array of m.Column/m.Key).
@@ -3282,7 +3282,7 @@ namespace Data {
         // The table of a class as its mapping has it now (columns, join tables, indexes) - what Ensure would make.
         undefined CreateTableFor(string typeName) {
             this.db.Ensure(typeName)
-            this.log.Add("-- Ensure " + typeName)
+            this.Log.Add("-- Ensure " + typeName)
         }
         public undefined DropTable(string table) { this.Run(this.db.Dialect.DropTable(table)) }
         public undefined AddColumn(string table, Data.ColumnMap column) {
@@ -3302,13 +3302,13 @@ namespace Data {
 
     /// <summary>A migration of the program: its number, title and class.</summary>
     class MigrationInfo {
-        public int version
-        public string title
-        public string typeName
+        public int Version
+        public string Title
+        public string TypeName
         construct(int version, string title, string typeName) {
-            this.version = version
-            this.title = title
-            this.typeName = typeName
+            this.Version = version
+            this.Title = title
+            this.TypeName = typeName
         }
     }
 
@@ -3333,7 +3333,7 @@ namespace Data {
                 int version = v
                 for (var k = 0; k < found.Count; k++) {
                     Data.MigrationInfo other = found[k]!Data.MigrationInfo
-                    if (other.version == version) { throw new ArgumentException("Data: the migrations '" + other.typeName + "' and '" + full + "' have the same number " + version + ".") }
+                    if (other.Version == version) { throw new ArgumentException("Data: the migrations '" + other.TypeName + "' and '" + full + "' have the same number " + version + ".") }
                 }
                 found.Add(new Data.MigrationInfo(version, title, full))
             }
@@ -3348,12 +3348,12 @@ namespace Data {
                     if (best < 0) { best = k }
                     else {
                         Data.MigrationInfo b = found[best]!Data.MigrationInfo
-                        if (x.version < b.version) { best = k }
+                        if (x.Version < b.Version) { best = k }
                     }
                 }
                 used.Add(best)
                 Data.MigrationInfo pick = found[best]!Data.MigrationInfo
-                sorted.Add(new Data.MigrationInfo(pick.version, pick.title, pick.typeName))
+                sorted.Add(new Data.MigrationInfo(pick.Version, pick.Title, pick.TypeName))
             }
             return sorted
         }
@@ -3392,10 +3392,10 @@ namespace Data {
             var d = db.Dialect
             for (var i = 0; i < found.Count; i++) {
                 Data.MigrationInfo info = found[i]!Data.MigrationInfo
-                if (upto >= 0 && info.version > upto) { break }
-                if (done.IndexOf(info.version) >= 0) { continue }
+                if (upto >= 0 && info.Version > upto) { break }
+                if (done.IndexOf(info.Version) >= 0) { continue }
                 Data.Migrations.Step(db, info, true)
-                db.Execute("INSERT INTO " + d.Quote(Data.Migrations.Table()) + " (" + d.Quote("version") + ", " + d.Quote("name") + ", " + d.Quote("applied") + ") VALUES (?, ?, ?)", [info.version, info.title, DateTime.UtcNow.ToString("o")])
+                db.Execute("INSERT INTO " + d.Quote(Data.Migrations.Table()) + " (" + d.Quote("version") + ", " + d.Quote("name") + ", " + d.Quote("applied") + ") VALUES (?, ?, ?)", [info.Version, info.Title, DateTime.UtcNow.ToString("o")])
                 db.Commit()
                 ran++
             }
@@ -3414,7 +3414,7 @@ namespace Data {
                 Data.MigrationInfo info = undefined
                 for (var k = 0; k < found.Count; k++) {
                     Data.MigrationInfo f = found[k]!Data.MigrationInfo
-                    if (f.version == v) { info = f }
+                    if (f.Version == v) { info = f }
                 }
                 if (info == undefined) { throw new Data.StateException("Data: the migration " + v + " ran on this database, but the program has no [Migration " + v + "] to undo it.") }
                 Data.Migrations.Step(db, info, false)
@@ -3427,7 +3427,7 @@ namespace Data {
 
         // (one migration in a transaction - the caller commits after it wrote its row; a failure rolls back and says which migration it was)
         static undefined Step(Data.Connection db, Data.MigrationInfo info, bool up) {
-            Type t = Type.Named(info.typeName)
+            Type t = Type.Named(info.TypeName)
             any migration = t.New(new any[0])
             var m = new Data.Migrator(db)
             db.Begin()
@@ -3439,7 +3439,7 @@ namespace Data {
                 if (!up) { what = "Down" }
                 string why = "" + e
                 if (e is of Exception) { Exception x = e; why = x.Message }
-                throw new Data.DataException("Data: the migration " + info.version + " '" + info.title + "' (" + info.typeName + "." + what + ") failed: " + why)
+                throw new Data.DataException("Data: the migration " + info.Version + " '" + info.Title + "' (" + info.TypeName + "." + what + ") failed: " + why)
             }
         }
     }
@@ -3447,47 +3447,47 @@ namespace Data {
     // ---- the schema as the database has it ----
 
     class SchemaColumn {
-        public string name
-        public string type
-        public bool nullable
-        public bool key
+        public string Name
+        public string Type
+        public bool Nullable
+        public bool Key
         construct(string name, string type, bool nullable, bool key) {
-            this.name = name
-            this.type = type
-            this.nullable = nullable
-            this.key = key
+            this.Name = name
+            this.Type = type
+            this.Nullable = nullable
+            this.Key = key
         }
     }
     class SchemaIndex {
-        public string name
-        public string column
-        public bool unique
+        public string Name
+        public string Column
+        public bool Unique
         construct(string name, string column, bool unique) {
-            this.name = name
-            this.column = column
-            this.unique = unique
+            this.Name = name
+            this.Column = column
+            this.Unique = unique
         }
     }
     class SchemaTable {
-        public string name
-        public List columns     // Data.SchemaColumn
-        public List<Data.SchemaIndex> indexes     // Data.SchemaIndex
+        public string Name
+        public List Columns     // Data.SchemaColumn
+        public List<Data.SchemaIndex> Indexes     // Data.SchemaIndex
         construct(string name) {
-            this.name = name
-            this.columns = new List()
-            this.indexes = new List<Data.SchemaIndex>()
+            this.Name = name
+            this.Columns = new List()
+            this.Indexes = new List<Data.SchemaIndex>()
         }
         public Data.SchemaColumn Column(string name) {
-            for (var i = 0; i < this.columns.Count; i++) {
-                Data.SchemaColumn c = this.columns[i]!Data.SchemaColumn
-                if (c.name.ToLower() == name.ToLower()) { return c }
+            for (var i = 0; i < this.Columns.Count; i++) {
+                Data.SchemaColumn c = this.Columns[i]!Data.SchemaColumn
+                if (c.Name.ToLower() == name.ToLower()) { return c }
             }
             return undefined
         }
         public Data.SchemaIndex Index(string name) {
-            for (var i = 0; i < this.indexes.Count; i++) {
-                Data.SchemaIndex x = this.indexes[i]
-                if (x.name.ToLower() == name.ToLower()) { return x }
+            for (var i = 0; i < this.Indexes.Count; i++) {
+                Data.SchemaIndex x = this.Indexes[i]
+                if (x.Name.ToLower() == name.ToLower()) { return x }
             }
             return undefined
         }
@@ -3508,10 +3508,10 @@ namespace Data {
                 string name = "" + row.Get(0)
                 if (name.ToLower() == Data.Migrations.Table()) { continue }
                 var t = new Data.SchemaTable(name)
-                foreach (c in db.Rows(d.ColumnInfoQuery(), [name])) { t.columns.Add(new Data.SchemaColumn("" + c.Get(0), ("" + c.Get(1)).ToLower(), Data.SchemaReader.Flag(c.Get(2)), Data.SchemaReader.Flag(c.Get(3)))) }
+                foreach (c in db.Rows(d.ColumnInfoQuery(), [name])) { t.Columns.Add(new Data.SchemaColumn("" + c.Get(0), ("" + c.Get(1)).ToLower(), Data.SchemaReader.Flag(c.Get(2)), Data.SchemaReader.Flag(c.Get(3)))) }
                 string iq = d.IndexesQuery()
                 if (iq != undefined) {
-                    foreach (x in db.Rows(iq, [name])) { t.indexes.Add(new Data.SchemaIndex("" + x.Get(0), "" + x.Get(1), Data.SchemaReader.Flag(x.Get(2)))) }
+                    foreach (x in db.Rows(iq, [name])) { t.Indexes.Add(new Data.SchemaIndex("" + x.Get(0), "" + x.Get(1), Data.SchemaReader.Flag(x.Get(2)))) }
                 }
                 tables.Add(take t)
             }
@@ -3520,7 +3520,7 @@ namespace Data {
         public static Data.SchemaTable Find(List tables, string name) {
             for (var i = 0; i < tables.Count; i++) {
                 Data.SchemaTable t = tables[i]!Data.SchemaTable
-                if (t.name.ToLower() == name.ToLower()) { return t }
+                if (t.Name.ToLower() == name.ToLower()) { return t }
             }
             return undefined
         }
@@ -3544,16 +3544,16 @@ namespace Data {
         public static string Text(string s) { return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"" }
         // (a column as the code of the migration: m.Key(...) / m.Column(...))
         static string Spec(Data.ColumnMap c) {
-            string kind = c.kind
-            if (c.key) {
-                if (kind == "int" && c.generated) { return "m.Key(" + Data.Differ.Text(c.column) + ")" }
-                var k = "m.Key(" + Data.Differ.Text(c.column) + ", " + Data.Differ.Text(kind) + ", false"
-                if (c.length > 0) { k = k + ", " + c.length }
+            string kind = c.Kind
+            if (c.Key) {
+                if (kind == "int" && c.Generated) { return "m.Key(" + Data.Differ.Text(c.Column) + ")" }
+                var k = "m.Key(" + Data.Differ.Text(c.Column) + ", " + Data.Differ.Text(kind) + ", false"
+                if (c.Length > 0) { k = k + ", " + c.Length }
                 return k + ")"
             }
-            var t = "m.Column(" + Data.Differ.Text(c.column) + ", " + Data.Differ.Text(kind)
-            if (c.length > 0 || c.required) { t = t + ", " + c.length }
-            if (c.required) { t = t + ", true" }
+            var t = "m.Column(" + Data.Differ.Text(c.Column) + ", " + Data.Differ.Text(kind)
+            if (c.Length > 0 || c.Required) { t = t + ", " + c.Length }
+            if (c.Required) { t = t + ", true" }
             return t + ")"
         }
 
@@ -3571,82 +3571,82 @@ namespace Data {
             for (var e = 0; e < entities.Count; e++) {
                 string typeName = entities[e]
                 var map = db.Map(typeName)
-                if (map.view != undefined) {
+                if (map.View != undefined) {
                     // (a view: made when the database has none of that name - its query is the program's; a changed query is not compared)
-                    if (db.Rows(db.Dialect.ColumnsQuery(), [map.table]).Count == 0) {
-                        viewsUp.Add("m.Sql(" + Data.Differ.Text(db.Dialect.CreateView(db.Dialect.Quote(map.table), map.view)) + ")")
-                        viewsDown.Add("m.Sql(" + Data.Differ.Text(db.Dialect.DropView(map.table)) + ")")
+                    if (db.Rows(db.Dialect.ColumnsQuery(), [map.Table]).Count == 0) {
+                        viewsUp.Add("m.Sql(" + Data.Differ.Text(db.Dialect.CreateView(db.Dialect.Quote(map.Table), map.View)) + ")")
+                        viewsDown.Add("m.Sql(" + Data.Differ.Text(db.Dialect.DropView(map.Table)) + ")")
                     }
                     continue
                 }
-                Data.SchemaTable have = Data.SchemaReader.Find(tables, map.table)
-                if (have == undefined && made.IndexOf(map.table.ToLower()) < 0) {
-                    made.Add(map.table.ToLower())
+                Data.SchemaTable have = Data.SchemaReader.Find(tables, map.Table)
+                if (have == undefined && made.IndexOf(map.Table.ToLower()) < 0) {
+                    made.Add(map.Table.ToLower())
                     var cols = ""
-                    bool special = map.check != undefined
-                    for (var i = 0; i < map.columns.Count; i++) {
-                        Data.ColumnMap c = map.columns[i]!Data.ColumnMap
+                    bool special = map.Check != undefined
+                    for (var i = 0; i < map.Columns.Count; i++) {
+                        Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
                         if (i > 0) { cols = cols + ", " }
                         cols = cols + Data.Differ.Spec(c)
-                        if (c.check != undefined || c.dbType != undefined) { special = true }
+                        if (c.Check != undefined || c.DbType != undefined) { special = true }
                     }
                     // (with [Check] or [DbType]: the CREATE TABLE of this database as it is - m.Column knows neither)
-                    if (special) { up.Add("m.Sql(" + Data.Differ.Text("CREATE TABLE " + db.Dialect.Quote(map.table) + " " + map.TableBody(db.Dialect) + db.Dialect.TableOptions()) + ")") }
-                    else { up.Add("m.CreateTable(" + Data.Differ.Text(map.table) + ", [" + cols + "])") }
-                    down.Add("m.DropTable(" + Data.Differ.Text(map.table) + ")")
+                    if (special) { up.Add("m.Sql(" + Data.Differ.Text("CREATE TABLE " + db.Dialect.Quote(map.Table) + " " + map.TableBody(db.Dialect) + db.Dialect.TableOptions()) + ")") }
+                    else { up.Add("m.CreateTable(" + Data.Differ.Text(map.Table) + ", [" + cols + "])") }
+                    down.Add("m.DropTable(" + Data.Differ.Text(map.Table) + ")")
                 } else if (have != undefined) {
-                    for (var i = 0; i < map.columns.Count; i++) {
-                        Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                        if (have.Column(c.column) != undefined) { continue }
+                    for (var i = 0; i < map.Columns.Count; i++) {
+                        Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                        if (have.Column(c.Column) != undefined) { continue }
                         // (a new column that must have a value: the rows that are there have none - it is added as it may be NULL)
                         var spec = Data.Differ.Spec(c)
-                        if (c.required && !c.key) {
+                        if (c.Required && !c.Key) {
                             spec = spec.Substring(0, spec.LastIndexOf(", true")) + ")"
-                            notes.Add("// " + map.table + "." + c.column + " is [Required]: the rows that are there have no value - fill them, then make the column NOT NULL by SQL")
+                            notes.Add("// " + map.Table + "." + c.Column + " is [Required]: the rows that are there have no value - fill them, then make the column NOT NULL by SQL")
                         }
-                        up.Add("m.AddColumn(" + Data.Differ.Text(map.table) + ", " + spec + ")")
-                        down.Add("m.DropColumn(" + Data.Differ.Text(map.table) + ", " + Data.Differ.Text(c.column) + ")")
+                        up.Add("m.AddColumn(" + Data.Differ.Text(map.Table) + ", " + spec + ")")
+                        down.Add("m.DropColumn(" + Data.Differ.Text(map.Table) + ", " + Data.Differ.Text(c.Column) + ")")
                     }
-                    for (var i = 0; i < have.columns.Count; i++) {
-                        Data.SchemaColumn sc = have.columns[i]!Data.SchemaColumn
-                        if (map.ColumnByName(sc.name) == undefined) { notes.Add("// " + map.table + "." + sc.name + " is in the database, not in the mapping: m.DropColumn(" + Data.Differ.Text(map.table) + ", " + Data.Differ.Text(sc.name) + ") would drop it") }
+                    for (var i = 0; i < have.Columns.Count; i++) {
+                        Data.SchemaColumn sc = have.Columns[i]!Data.SchemaColumn
+                        if (map.ColumnByName(sc.Name) == undefined) { notes.Add("// " + map.Table + "." + sc.Name + " is in the database, not in the mapping: m.DropColumn(" + Data.Differ.Text(map.Table) + ", " + Data.Differ.Text(sc.Name) + ") would drop it") }
                     }
                 }
                 // (the indexes of [Unique] and [Index] columns, named as Ensure names them)
-                for (var i = 0; i < map.columns.Count; i++) {
-                    Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                    if (!c.unique && !c.index) { continue }
-                    string name = "ix_" + map.table + "_" + c.column
+                for (var i = 0; i < map.Columns.Count; i++) {
+                    Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                    if (!c.Unique && !c.Index) { continue }
+                    string name = "ix_" + map.Table + "_" + c.Column
                     if (have != undefined && have.Index(name) != undefined) { continue }
-                    var line = "m.CreateIndex(" + Data.Differ.Text(name) + ", " + Data.Differ.Text(map.table) + ", " + Data.Differ.Text(c.column)
-                    if (c.unique) { line = line + ", true" }
+                    var line = "m.CreateIndex(" + Data.Differ.Text(name) + ", " + Data.Differ.Text(map.Table) + ", " + Data.Differ.Text(c.Column)
+                    if (c.Unique) { line = line + ", true" }
                     up.Add(line + ")")
-                    if (have != undefined) { down.Add("m.DropIndex(" + Data.Differ.Text(name) + ", " + Data.Differ.Text(map.table) + ")") }
+                    if (have != undefined) { down.Add("m.DropIndex(" + Data.Differ.Text(name) + ", " + Data.Differ.Text(map.Table) + ")") }
                 }
                 // (the join tables of [ManyToMany] fields)
-                for (var i = 0; i < map.relations.Count; i++) {
-                    Data.RelationMap r = map.relations[i]
-                    if (!r.join) { continue }
-                    string joinIndex = "ix_" + r.joinTable + "_" + r.thisColumn
-                    Data.SchemaTable haveJoin = Data.SchemaReader.Find(tables, r.joinTable)
-                    if (haveJoin != undefined || made.IndexOf(r.joinTable.ToLower()) >= 0) {
+                for (var i = 0; i < map.Relations.Count; i++) {
+                    Data.RelationMap r = map.Relations[i]
+                    if (!r.Join) { continue }
+                    string joinIndex = "ix_" + r.JoinTable + "_" + r.ThisColumn
+                    Data.SchemaTable haveJoin = Data.SchemaReader.Find(tables, r.JoinTable)
+                    if (haveJoin != undefined || made.IndexOf(r.JoinTable.ToLower()) >= 0) {
                         // (the join table is there or made by the other side: the index of this side when it lacks)
                         bool hasIndex = haveJoin != undefined && haveJoin.Index(joinIndex) != undefined
                         if (!hasIndex && made.IndexOf(joinIndex.ToLower()) < 0) {
                             made.Add(joinIndex.ToLower())
-                            up.Add("m.CreateIndex(" + Data.Differ.Text(joinIndex) + ", " + Data.Differ.Text(r.joinTable) + ", " + Data.Differ.Text(r.thisColumn) + ")")
-                            if (haveJoin != undefined) { down.Add("m.DropIndex(" + Data.Differ.Text(joinIndex) + ", " + Data.Differ.Text(r.joinTable) + ")") }
+                            up.Add("m.CreateIndex(" + Data.Differ.Text(joinIndex) + ", " + Data.Differ.Text(r.JoinTable) + ", " + Data.Differ.Text(r.ThisColumn) + ")")
+                            if (haveJoin != undefined) { down.Add("m.DropIndex(" + Data.Differ.Text(joinIndex) + ", " + Data.Differ.Text(r.JoinTable) + ")") }
                         }
                         continue
                     }
-                    made.Add(r.joinTable.ToLower())
+                    made.Add(r.JoinTable.ToLower())
                     made.Add(joinIndex.ToLower())
                     map.NeedKey()
-                    var target = db.Map(r.target)
+                    var target = db.Map(r.Target)
                     target.NeedKey()
-                    up.Add("m.CreateTable(" + Data.Differ.Text(r.joinTable) + ", [m.Column(" + Data.Differ.Text(r.thisColumn) + ", " + Data.Differ.Text(map.key.kind) + ", 0, true), m.Column(" + Data.Differ.Text(r.otherColumn) + ", " + Data.Differ.Text(target.key.kind) + ", 0, true)])")
-                    up.Add("m.CreateIndex(" + Data.Differ.Text("ix_" + r.joinTable + "_" + r.thisColumn) + ", " + Data.Differ.Text(r.joinTable) + ", " + Data.Differ.Text(r.thisColumn) + ")")
-                    down.Add("m.DropTable(" + Data.Differ.Text(r.joinTable) + ")")
+                    up.Add("m.CreateTable(" + Data.Differ.Text(r.JoinTable) + ", [m.Column(" + Data.Differ.Text(r.ThisColumn) + ", " + Data.Differ.Text(map.Key.Kind) + ", 0, true), m.Column(" + Data.Differ.Text(r.OtherColumn) + ", " + Data.Differ.Text(target.Key.Kind) + ", 0, true)])")
+                    up.Add("m.CreateIndex(" + Data.Differ.Text("ix_" + r.JoinTable + "_" + r.ThisColumn) + ", " + Data.Differ.Text(r.JoinTable) + ", " + Data.Differ.Text(r.ThisColumn) + ")")
+                    down.Add("m.DropTable(" + Data.Differ.Text(r.JoinTable) + ")")
                 }
             }
             // (the views after the tables their queries name; dropped first)
@@ -3715,24 +3715,24 @@ namespace Data {
             for (var i = 0; i < tables.Count; i++) {
                 Data.SchemaTable table = tables[i]
                 if (i > 0) { t = t + "\n" }
-                t = t + indent + "[Table " + Data.Differ.Text(table.name) + "]\n" + indent + "class " + Data.Importer.ClassName(table.name) + " {\n"
-                for (var c = 0; c < table.columns.Count; c++) {
-                    Data.SchemaColumn col = table.columns[c]!Data.SchemaColumn
+                t = t + indent + "[Table " + Data.Differ.Text(table.Name) + "]\n" + indent + "class " + Data.Importer.ClassName(table.Name) + " {\n"
+                for (var c = 0; c < table.Columns.Count; c++) {
+                    Data.SchemaColumn col = table.Columns[c]!Data.SchemaColumn
                     var line = ""
-                    if (col.key) { line = line + "[Key] " }
-                    else if (!col.nullable) { line = line + "[Required] " }
-                    string ft = Data.Importer.FireType(col.type)
-                    int length = Data.Importer.LengthOf(col.type)
+                    if (col.Key) { line = line + "[Key] " }
+                    else if (!col.Nullable) { line = line + "[Required] " }
+                    string ft = Data.Importer.FireType(col.Type)
+                    int length = Data.Importer.LengthOf(col.Type)
                     if (ft == "string" && length > 0) { line = line + "[Length " + length + "] " }
-                    for (var x = 0; x < table.indexes.Count; x++) {
-                        Data.SchemaIndex ix = table.indexes[x]
-                        if (ix.column.ToLower() == col.name.ToLower()) {
-                            if (ix.unique) { line = line + "[Unique] " } else { line = line + "[Index] " }
+                    for (var x = 0; x < table.Indexes.Count; x++) {
+                        Data.SchemaIndex ix = table.Indexes[x]
+                        if (ix.Column.ToLower() == col.Name.ToLower()) {
+                            if (ix.Unique) { line = line + "[Unique] " } else { line = line + "[Index] " }
                             break
                         }
                     }
-                    string field = Data.Importer.Ident(col.name)
-                    if (field != col.name) { line = line + "[Column " + Data.Differ.Text(col.name) + "] " }
+                    string field = Data.Importer.Ident(col.Name)
+                    if (field != col.Name) { line = line + "[Column " + Data.Differ.Text(col.Name) + "] " }
                     if (ft == "byte[]") { line = line + "byte " + field + "[]" } else { line = line + ft + " " + field }
                     t = t + indent + "    " + line + "\n"
                 }
@@ -3782,23 +3782,23 @@ namespace Data {
             string plain = start.Replace("_", "")
             for (var i = 0; i < tables.Count; i++) {
                 Data.SchemaTable t = tables[i]!Data.SchemaTable
-                string single = Data.ModelImporter.Singular(t.name).ToLower().Replace("_", "")
-                if (single == plain || t.name.ToLower().Replace("_", "") == plain) { return t }
+                string single = Data.ModelImporter.Singular(t.Name).ToLower().Replace("_", "")
+                if (single == plain || t.Name.ToLower().Replace("_", "") == plain) { return t }
             }
             return undefined
         }
         static Data.SchemaColumn KeyOf(Data.SchemaTable t) {
-            for (var i = 0; i < t.columns.Count; i++) {
-                Data.SchemaColumn c = t.columns[i]!Data.SchemaColumn
-                if (c.key) { return c }
+            for (var i = 0; i < t.Columns.Count; i++) {
+                Data.SchemaColumn c = t.Columns[i]!Data.SchemaColumn
+                if (c.Key) { return c }
             }
             return undefined
         }
         static bool IsJoin(List tables, Data.SchemaTable t) {
-            if (t.columns.Count != 2 || Data.ModelImporter.KeyOf(t) != undefined) { return false }
-            Data.SchemaColumn a = t.columns[0]!Data.SchemaColumn
-            Data.SchemaColumn b = t.columns[1]!Data.SchemaColumn
-            return Data.ModelImporter.Target(tables, a.name) != undefined && Data.ModelImporter.Target(tables, b.name) != undefined
+            if (t.Columns.Count != 2 || Data.ModelImporter.KeyOf(t) != undefined) { return false }
+            Data.SchemaColumn a = t.Columns[0]!Data.SchemaColumn
+            Data.SchemaColumn b = t.Columns[1]!Data.SchemaColumn
+            return Data.ModelImporter.Target(tables, a.Name) != undefined && Data.ModelImporter.Target(tables, b.Name) != undefined
         }
         static string Json(string s) { return Data.Differ.Text(s) }
         static string Lower(string s) {
@@ -3822,45 +3822,45 @@ namespace Data {
                 Data.SchemaTable t = tables[i]
                 if (Data.ModelImporter.IsJoin(tables, t)) {
                     // (a join table: a many-to-many relation of the two tables)
-                    Data.SchemaColumn a = t.columns[0]!Data.SchemaColumn
-                    Data.SchemaColumn b = t.columns[1]!Data.SchemaColumn
-                    string fromEntity = Data.ModelImporter.EntityName(Data.ModelImporter.Target(tables, a.name).name)
-                    string toEntity = Data.ModelImporter.EntityName(Data.ModelImporter.Target(tables, b.name).name)
+                    Data.SchemaColumn a = t.Columns[0]!Data.SchemaColumn
+                    Data.SchemaColumn b = t.Columns[1]!Data.SchemaColumn
+                    string fromEntity = Data.ModelImporter.EntityName(Data.ModelImporter.Target(tables, a.Name).Name)
+                    string toEntity = Data.ModelImporter.EntityName(Data.ModelImporter.Target(tables, b.Name).Name)
                     if (relations != "") { relations = relations + ",\n" }
                     relations = relations + "    { \"kind\": \"many-to-many\", \"from\": " + Data.ModelImporter.Json(fromEntity) + ", \"to\": " + Data.ModelImporter.Json(toEntity) +
                         ", \"navigation\": " + Data.ModelImporter.Json(Data.ModelImporter.Lower(Data.ModelImporter.Plural(toEntity))) + ", \"inverse\": " + Data.ModelImporter.Json(Data.ModelImporter.Lower(Data.ModelImporter.Plural(fromEntity))) +
-                        ", \"joinTable\": " + Data.ModelImporter.Json(t.name) + ", \"fromColumn\": " + Data.ModelImporter.Json(a.name) + ", \"toColumn\": " + Data.ModelImporter.Json(b.name) + " }"
+                        ", \"joinTable\": " + Data.ModelImporter.Json(t.Name) + ", \"fromColumn\": " + Data.ModelImporter.Json(a.Name) + ", \"toColumn\": " + Data.ModelImporter.Json(b.Name) + " }"
                     continue
                 }
-                string entity = Data.ModelImporter.EntityName(t.name)
+                string entity = Data.ModelImporter.EntityName(t.Name)
                 var fields = ""
-                for (var c = 0; c < t.columns.Count; c++) {
-                    Data.SchemaColumn col = t.columns[c]!Data.SchemaColumn
-                    string ft = Data.Importer.FireType(col.type)
+                for (var c = 0; c < t.Columns.Count; c++) {
+                    Data.SchemaColumn col = t.Columns[c]!Data.SchemaColumn
+                    string ft = Data.Importer.FireType(col.Type)
                     if (ft == "byte[]") { ft = "bytes" }
-                    string field = Data.Importer.Ident(col.name)
+                    string field = Data.Importer.Ident(col.Name)
                     var f = "{ \"name\": " + Data.ModelImporter.Json(field) + ", \"type\": " + Data.ModelImporter.Json(ft)
-                    if (field != col.name) { f = f + ", \"column\": " + Data.ModelImporter.Json(col.name) }
-                    if (col.key) {
+                    if (field != col.Name) { f = f + ", \"column\": " + Data.ModelImporter.Json(col.Name) }
+                    if (col.Key) {
                         f = f + ", \"key\": true"
                         if (ft != "int") { f = f + ", \"generated\": false" }
                     }
-                    else if (!col.nullable) { f = f + ", \"required\": true" }
-                    int length = Data.Importer.LengthOf(col.type)
+                    else if (!col.Nullable) { f = f + ", \"required\": true" }
+                    int length = Data.Importer.LengthOf(col.Type)
                     if (ft == "string" && length > 0) { f = f + ", \"length\": " + length }
-                    for (var x = 0; x < t.indexes.Count; x++) {
-                        Data.SchemaIndex ix = t.indexes[x]
-                        if (ix.column.ToLower() == col.name.ToLower()) {
-                            if (ix.unique) { f = f + ", \"unique\": true" } else { f = f + ", \"index\": true" }
+                    for (var x = 0; x < t.Indexes.Count; x++) {
+                        Data.SchemaIndex ix = t.Indexes[x]
+                        if (ix.Column.ToLower() == col.Name.ToLower()) {
+                            if (ix.Unique) { f = f + ", \"unique\": true" } else { f = f + ", \"index\": true" }
                             break
                         }
                     }
                     if (fields != "") { fields = fields + ",\n" }
                     fields = fields + "        " + f + " }"
                     // (a column that points to another table: a one-to-many relation)
-                    Data.SchemaTable target = Data.ModelImporter.Target(tables, col.name)
-                    if (!col.key && target != undefined && target.name != t.name && Data.ModelImporter.KeyOf(target) != undefined && !Data.ModelImporter.IsJoin(tables, target)) {
-                        string one = Data.ModelImporter.EntityName(target.name)
+                    Data.SchemaTable target = Data.ModelImporter.Target(tables, col.Name)
+                    if (!col.Key && target != undefined && target.Name != t.Name && Data.ModelImporter.KeyOf(target) != undefined && !Data.ModelImporter.IsJoin(tables, target)) {
+                        string one = Data.ModelImporter.EntityName(target.Name)
                         if (relations != "") { relations = relations + ",\n" }
                         relations = relations + "    { \"kind\": \"one-to-many\", \"from\": " + Data.ModelImporter.Json(one) + ", \"to\": " + Data.ModelImporter.Json(entity) +
                             ", \"foreignKey\": " + Data.ModelImporter.Json(field) + ", \"navigation\": " + Data.ModelImporter.Json(Data.ModelImporter.Lower(Data.ModelImporter.Plural(entity))) +
@@ -3868,7 +3868,7 @@ namespace Data {
                     }
                 }
                 if (entities != "") { entities = entities + ",\n" }
-                entities = entities + "    { \"name\": " + Data.ModelImporter.Json(entity) + ", \"table\": " + Data.ModelImporter.Json(t.name) + ",\n      \"fields\": [\n" + fields + "\n      ] }"
+                entities = entities + "    { \"name\": " + Data.ModelImporter.Json(entity) + ", \"table\": " + Data.ModelImporter.Json(t.Name) + ",\n      \"fields\": [\n" + fields + "\n      ] }"
                 if (shapes != "") { shapes = shapes + ", " }
                 shapes = shapes + Data.ModelImporter.Json(entity) + ": { \"x\": " + (40 + (placed % 4) * 280) + ", \"y\": " + (40 + (placed / 4) * 260) + " }"
                 placed++
@@ -3899,20 +3899,20 @@ namespace Data {
                 for (var i = 0; i < found.Count; i++) {
                     Data.MigrationInfo f = found[i]!Data.MigrationInfo
                     var state = "pending"
-                    if (done.IndexOf(f.version) >= 0) { state = "applied" }
-                    t = t + f.version + "  " + state + "  " + f.title + "  (" + f.typeName + ")\n"
+                    if (done.IndexOf(f.Version) >= 0) { state = "applied" }
+                    t = t + f.Version + "  " + state + "  " + f.Title + "  (" + f.TypeName + ")\n"
                 }
                 for (var i = 0; i < done.Count; i++) {
                     int v = done[i]
                     bool known = false
-                    for (var k = 0; k < found.Count; k++) { Data.MigrationInfo f = found[k]; if (f.version == v) { known = true } }
+                    for (var k = 0; k < found.Count; k++) { Data.MigrationInfo f = found[k]; if (f.Version == v) { known = true } }
                     if (!known) { t = t + v + "  applied, not in the program\n" }
                 }
                 if (t == "") { t = "no migrations" }
             } else if (command == "diff") {
                 int next = 1
                 List found = Data.Migrations.Found()
-                if (found.Count > 0) { Data.MigrationInfo last = found[found.Count - 1]; next = last.version + 1 }
+                if (found.Count > 0) { Data.MigrationInfo last = found[found.Count - 1]; next = last.Version + 1 }
                 List done = db.Applied()
                 if (done.Count > 0) { int top = done[done.Count - 1]; if (top + 1 > next) { next = top + 1 } }
                 string title = arg
@@ -3921,7 +3921,7 @@ namespace Data {
                 var pending = ""
                 for (var i = 0; i < found.Count; i++) {
                     Data.MigrationInfo f = found[i]!Data.MigrationInfo
-                    if (done.IndexOf(f.version) < 0) { pending = pending + " " + f.version }
+                    if (done.IndexOf(f.Version) < 0) { pending = pending + " " + f.Version }
                 }
                 if (pending != "") { throw new Data.StateException("forge data diff: the migrations" + pending + " have not run on this database - run forge data migrate first (the difference is what comes after them).") }
                 t = Data.Differ.Diff(db, next, title)
@@ -3945,34 +3945,34 @@ namespace Data {
             for (var n = 0; n < typeNames.length; n++) {
                 string typeName = "" + typeNames[n]
                 var map = Data.Script.MapOf(maps, typeName)
-                if (map.view != undefined) {
-                    views = views + d.CreateView(d.Quote(map.table), map.view) + ";\n"
+                if (map.View != undefined) {
+                    views = views + d.CreateView(d.Quote(map.Table), map.View) + ";\n"
                     continue
                 }
-                t = t + "CREATE TABLE " + d.Quote(map.table) + " " + map.TableBody(d) + d.TableOptions() + ";\n"
-                for (var i = 0; i < map.relations.Count; i++) {
-                    Data.RelationMap r = map.relations[i]
-                    if (!r.join) { continue }
+                t = t + "CREATE TABLE " + d.Quote(map.Table) + " " + map.TableBody(d) + d.TableOptions() + ";\n"
+                for (var i = 0; i < map.Relations.Count; i++) {
+                    Data.RelationMap r = map.Relations[i]
+                    if (!r.Join) { continue }
                     map.NeedKey()
-                    var target = Data.Script.MapOf(maps, r.target)
+                    var target = Data.Script.MapOf(maps, r.Target)
                     target.NeedKey()
                     // (the join table once - by the first class that has it -, the index of each side)
-                    if (made.IndexOf(r.joinTable.ToLower()) < 0) {
-                        made.Add(r.joinTable.ToLower())
-                        var a = new Data.ColumnMap(r.thisColumn, r.thisColumn, map.key.typeName, map.key.kind)
-                        a.required = true
-                        var b = new Data.ColumnMap(r.otherColumn, r.otherColumn, target.key.typeName, target.key.kind)
-                        b.required = true
-                        t = t + d.CreateTableIfMissing(d.Quote(r.joinTable), "(" + d.ColumnDefinition(a) + ", " + d.ColumnDefinition(b) + ")" + d.TableOptions()) + ";\n"
+                    if (made.IndexOf(r.JoinTable.ToLower()) < 0) {
+                        made.Add(r.JoinTable.ToLower())
+                        var a = new Data.ColumnMap(r.ThisColumn, r.ThisColumn, map.Key.TypeName, map.Key.Kind)
+                        a.Required = true
+                        var b = new Data.ColumnMap(r.OtherColumn, r.OtherColumn, target.Key.TypeName, target.Key.Kind)
+                        b.Required = true
+                        t = t + d.CreateTableIfMissing(d.Quote(r.JoinTable), "(" + d.ColumnDefinition(a) + ", " + d.ColumnDefinition(b) + ")" + d.TableOptions()) + ";\n"
                     }
-                    t = t + "CREATE INDEX " + d.Quote("ix_" + r.joinTable + "_" + r.thisColumn) + " ON " + d.Quote(r.joinTable) + " (" + d.Quote(r.thisColumn) + ");\n"
+                    t = t + "CREATE INDEX " + d.Quote("ix_" + r.JoinTable + "_" + r.ThisColumn) + " ON " + d.Quote(r.JoinTable) + " (" + d.Quote(r.ThisColumn) + ");\n"
                 }
-                for (var i = 0; i < map.columns.Count; i++) {
-                    Data.ColumnMap c = map.columns[i]!Data.ColumnMap
-                    if (!c.unique && !c.index) { continue }
+                for (var i = 0; i < map.Columns.Count; i++) {
+                    Data.ColumnMap c = map.Columns[i]!Data.ColumnMap
+                    if (!c.Unique && !c.Index) { continue }
                     var kind = "INDEX"
-                    if (c.unique) { kind = "UNIQUE INDEX" }
-                    t = t + "CREATE " + kind + " " + d.Quote("ix_" + map.table + "_" + c.column) + " ON " + d.Quote(map.table) + " (" + d.Quote(c.column) + ")" + d.IndexSuffix(d.Quote(c.column), c.unique) + ";\n"
+                    if (c.Unique) { kind = "UNIQUE INDEX" }
+                    t = t + "CREATE " + kind + " " + d.Quote("ix_" + map.Table + "_" + c.Column) + " ON " + d.Quote(map.Table) + " (" + d.Quote(c.Column) + ")" + d.IndexSuffix(d.Quote(c.Column), c.Unique) + ";\n"
                 }
             }
             return t + views

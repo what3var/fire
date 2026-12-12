@@ -4,16 +4,16 @@ namespace Circuits {
         public static undefined Close(Circuits.Part p) {
             if (p is of Circuits.AudioInput) {
                 Circuits.AudioInput a = p!Circuits.AudioInput
-                if (a.stream != undefined) { delete a.stream }
-                a.stream = undefined
-                a.deviceError = ""
+                if (a.Stream != undefined) { delete a.Stream }
+                a.Stream = undefined
+                a.DeviceError = ""
             } else if (p is of Circuits.AudioOutput) {
                 Circuits.AudioOutput o = p!Circuits.AudioOutput
-                if (o.stream != undefined) { delete o.stream }
-                o.stream = undefined
-                o.deviceError = ""
+                if (o.Stream != undefined) { delete o.Stream }
+                o.Stream = undefined
+                o.DeviceError = ""
             }
-            var owner = p.owner
+            var owner = p.Owner
             if (owner != undefined) { owner.Invalidate() }
         }
 
@@ -22,26 +22,26 @@ namespace Circuits {
             foreach (p in leaves) {
                 if (p is of Circuits.AudioInput) {
                     Circuits.AudioInput a = p!Circuits.AudioInput
-                    if (a.device == "" || a.index < 0) { continue }
-                    if (a.stream == undefined && a.deviceError == "") {
-                        var st = new Circuits.SignalStream(a.rate, 0)
+                    if (a.Device == "" || a.Index < 0) { continue }
+                    if (a.Stream == undefined && a.DeviceError == "") {
+                        var st = new Circuits.SignalStream(a.Rate, 0)
                         try {
-                            st.RecordFrom(a.device, a.amplitude)
-                            a.stream = take st
-                        } catch (Exception e) { a.deviceError = e.Message }
+                            st.RecordFrom(a.Device, a.AmplitudeRaw)
+                            a.Stream = take st
+                        } catch (Exception e) { a.DeviceError = e.Message }
                     }
-                    if (a.stream != undefined) { s.AddFeed(a.stream.handle, a.index) }
+                    if (a.Stream != undefined) { s.AddFeed(a.Stream.Handle, a.Index) }
                 } else if (p is of Circuits.AudioOutput) {
                     Circuits.AudioOutput o = p!Circuits.AudioOutput
-                    if (o.device == "") { continue }
-                    if (o.stream == undefined && o.deviceError == "") {
-                        var st = new Circuits.SignalStream(o.rate, 0)
+                    if (o.Device == "") { continue }
+                    if (o.Stream == undefined && o.DeviceError == "") {
+                        var st = new Circuits.SignalStream(o.Rate, 0)
                         try {
-                            st.PlayTo(o.device, o.fullScale)
-                            o.stream = take st
-                        } catch (Exception e) { o.deviceError = e.Message }
+                            st.PlayTo(o.Device, o.FullScaleRaw)
+                            o.Stream = take st
+                        } catch (Exception e) { o.DeviceError = e.Message }
                     }
-                    if (o.stream != undefined) { s.AddTap(o.stream.handle, o.A.Root().node, o.B.Root().node) }
+                    if (o.Stream != undefined) { s.AddTap(o.Stream.Handle, o.A.Root().Node, o.B.Root().Node) }
                 }
             }
         }

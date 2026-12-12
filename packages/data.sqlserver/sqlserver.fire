@@ -42,15 +42,15 @@ namespace Data {
         public override string Release(string name) { return "" }   // (a savepoint of SQL Server is not released)
         public override string RollbackTo(string name) { return "ROLLBACK TRANSACTION " + name }
         public override string ColumnType(Data.ColumnMap c) {
-            if (c.kind == "int") { return "BIGINT" }
-            if (c.kind == "bool") { return "BIT" }
-            if (c.kind == "float") { return "FLOAT" }
-            if (c.kind == "bytes") { return "VARBINARY(MAX)" }
-            if (c.kind == "time") { return "NVARCHAR(40)" }
-            if (c.kind == "enum") { return "NVARCHAR(255)" }
-            if (c.kind == "json") { return "NVARCHAR(MAX)" }
-            if (c.length > 0 && c.length <= 4000) { return "NVARCHAR(" + c.length + ")" }
-            if (c.key || c.unique || c.index) { return "NVARCHAR(450)" }   // (an index key has at most 900 bytes)
+            if (c.Kind == "int") { return "BIGINT" }
+            if (c.Kind == "bool") { return "BIT" }
+            if (c.Kind == "float") { return "FLOAT" }
+            if (c.Kind == "bytes") { return "VARBINARY(MAX)" }
+            if (c.Kind == "time") { return "NVARCHAR(40)" }
+            if (c.Kind == "enum") { return "NVARCHAR(255)" }
+            if (c.Kind == "json") { return "NVARCHAR(MAX)" }
+            if (c.Length > 0 && c.Length <= 4000) { return "NVARCHAR(" + c.Length + ")" }
+            if (c.Key || c.Unique || c.Index) { return "NVARCHAR(450)" }   // (an index key has at most 900 bytes)
             return "NVARCHAR(MAX)"
         }
         public override string Generated() { return " IDENTITY(1,1)" }

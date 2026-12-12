@@ -92,6 +92,6 @@ d.TimeStep = 10us
 var pin7 = new Gpio.Pin("sim", 7)
 pin7.Output(true)
 d.Run(1ms)
-Circuits.Led d1led = s.Find("d1").part!Circuits.Led
+Circuits.Led d1led = s.Find("d1").Part!Circuits.Led
 print("drawn: led " + d1led.IsOn + ", adc " + bus.ReadRegister(0x49, 0) + ", pins " + sr.PinCount + ", bad: " + bad.Error)
 //# name: Circuits: Attached-Bauteile in fire und Bauteile an den simulierten Geraeten (GPIO-Leitung, I2C-ADC/DAC, SPI-Schieberegister)

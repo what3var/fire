@@ -10,11 +10,11 @@ namespace Circuits {
             var layout = Circuits.Chip.Layout("PhaseComparator", 0, 0) + ";X:0:EN:3:1"
             var chip = this.Add(new Circuits.Chip("PhaseComparator", layout, 0, 0, supply))!Circuits.Chip
             var sw = this.Add(new Circuits.AnalogSwitch(Circuits.Units.Volts(supply) / 2, false, 0.1, 10000000000.0))!Circuits.AnalogSwitch
-            i1.Connect(chip.ports[0])
-            i2.Connect(chip.ports[1])
-            chip.ports[2].Connect(sw.A)
+            i1.Connect(chip.Ports()[0])
+            i2.Connect(chip.Ports()[1])
+            chip.Ports()[2].Connect(sw.A)
             sw.B.Connect(o)
-            chip.ports[3].Connect(sw.Control)
+            chip.Ports()[3].Connect(sw.Control)
             this.core = chip
         }
         public Port I1 { get { return this.ports[0] } }

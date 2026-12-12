@@ -255,18 +255,18 @@ namespace UI {
         // the point the selection turns or mirrors around: the first point of a single element, else the middle of all (on the grid)
         undefined SelectionCenter(any c) {
             Circuits.Element first = this.selection[0]
-            c[0] = first.x1
-            c[1] = first.y1
+            c[0] = first.X1
+            c[1] = first.Y1
             if (this.selection.Count > 1) {
                 var minX = 1000000
                 var minY = 1000000
                 var maxX = -1000000
                 var maxY = -1000000
                 foreach (e in this.selection) {
-                    minX = UI.M.Min(minX, UI.M.Min(e.x1, e.x2))
-                    minY = UI.M.Min(minY, UI.M.Min(e.y1, e.y2))
-                    maxX = UI.M.Max(maxX, UI.M.Max(e.x1, e.x2))
-                    maxY = UI.M.Max(maxY, UI.M.Max(e.y1, e.y2))
+                    minX = UI.M.Min(minX, UI.M.Min(e.X1, e.X2))
+                    minY = UI.M.Min(minY, UI.M.Min(e.Y1, e.Y2))
+                    maxX = UI.M.Max(maxX, UI.M.Max(e.X1, e.X2))
+                    maxY = UI.M.Max(maxY, UI.M.Max(e.Y1, e.Y2))
                 }
                 c[0] = this.Snap((minX + maxX) / 2)
                 c[1] = this.Snap((minY + maxY) / 2)
@@ -284,9 +284,9 @@ namespace UI {
             int cy = c[1]
             var s = this.Schematic
             foreach (e in this.selection) {
-                if (Circuits.Symbols.IsChip(e.type)) { continue }
-                if (ccw) { s.Move(e, cx + (e.y1 - cy), cy - (e.x1 - cx), cx + (e.y2 - cy), cy - (e.x2 - cx)) }
-                else { s.Move(e, cx - (e.y1 - cy), cy + (e.x1 - cx), cx - (e.y2 - cy), cy + (e.x2 - cx)) }
+                if (Circuits.Symbols.IsChip(e.Type)) { continue }
+                if (ccw) { s.Move(e, cx + (e.Y1 - cy), cy - (e.X1 - cx), cx + (e.Y2 - cy), cy - (e.X2 - cx)) }
+                else { s.Move(e, cx - (e.Y1 - cy), cy + (e.X1 - cx), cx - (e.Y2 - cy), cy + (e.X2 - cx)) }
             }
             this.Changed()
         }
@@ -299,7 +299,7 @@ namespace UI {
             foreach (e in this.selection) {
                 if (e.Has("flip")) {
                     if (e.Flag("flip")) { s.Set(e, "flip", "false") } else { s.Set(e, "flip", "true") }
-                } else if (!Circuits.Symbols.IsChip(e.type)) { s.Move(e, e.x2, e.y2, e.x1, e.y1) }
+                } else if (!Circuits.Symbols.IsChip(e.Type)) { s.Move(e, e.X2, e.Y2, e.X1, e.Y1) }
             }
             this.Changed()
         }
@@ -313,26 +313,26 @@ namespace UI {
             this.SelectionCenter(c)
             if (this.selection.Count == 1) {
                 Circuits.Element only = this.selection[0]
-                c[0] = this.Snap((only.x1 + only.x2) / 2)
-                c[1] = this.Snap((only.y1 + only.y2) / 2)
+                c[0] = this.Snap((only.X1 + only.X2) / 2)
+                c[1] = this.Snap((only.Y1 + only.Y2) / 2)
             }
             int cx = c[0]
             int cy = c[1]
             var s = this.Schematic
             foreach (e in this.selection) {
-                if (Circuits.Symbols.IsChip(e.type)) {
-                    var minX = UI.M.Min(e.x1, e.x2)
-                    var maxX = UI.M.Max(e.x1, e.x2)
-                    var minY = UI.M.Min(e.y1, e.y2)
-                    var maxY = UI.M.Max(e.y1, e.y2)
+                if (Circuits.Symbols.IsChip(e.Type)) {
+                    var minX = UI.M.Min(e.X1, e.X2)
+                    var maxX = UI.M.Max(e.X1, e.X2)
+                    var minY = UI.M.Min(e.Y1, e.Y2)
+                    var maxY = UI.M.Max(e.Y1, e.Y2)
                     var dx = 0
                     var dy = 0
                     if (horizontal) { dx = 2 * cx - maxX - minX } else { dy = 2 * cy - maxY - minY }
-                    s.Move(e, e.x1 + dx, e.y1 + dy, e.x2 + dx, e.y2 + dy)
+                    s.Move(e, e.X1 + dx, e.Y1 + dy, e.X2 + dx, e.Y2 + dy)
                     continue
                 }
-                if (horizontal) { s.Move(e, 2 * cx - e.x1, e.y1, 2 * cx - e.x2, e.y2) }
-                else { s.Move(e, e.x1, 2 * cy - e.y1, e.x2, 2 * cy - e.y2) }
+                if (horizontal) { s.Move(e, 2 * cx - e.X1, e.Y1, 2 * cx - e.X2, e.Y2) }
+                else { s.Move(e, e.X1, 2 * cy - e.Y1, e.X2, 2 * cy - e.Y2) }
                 if (e.Has("flip")) {
                     if (e.Flag("flip")) { s.Set(e, "flip", "false") } else { s.Set(e, "flip", "true") }
                 }
@@ -397,7 +397,7 @@ namespace UI {
                         if (value) { e.Set(key, "true") } else { e.Set(key, "false") }
                     } else { e.Set(key, "" + value) }
                 }
-                e.dirty = true
+                e.Dirty = true
                 this.selection.Add(e)
             }
             s.Changed(true)
@@ -434,8 +434,8 @@ namespace UI {
         }
 
         static bool Matches(Circuits.Element e, string lower) {
-            if (e.name.ToLower().Contains(lower) || e.type.ToLower().Contains(lower)) { return true }
-            foreach (v in e.values) {
+            if (e.Name.ToLower().Contains(lower) || e.Type.ToLower().Contains(lower)) { return true }
+            foreach (v in e.Values) {
                 string text = v
                 if (text.ToLower().Contains(lower)) { return true }
             }
@@ -450,24 +450,24 @@ namespace UI {
             var list = new List()
             foreach (e in s.Elements()) {
                 if (selectionOnly && this.selection.IndexOf(e) < 0) { continue }
-                if (UI.CircuitView.Matches(e, find.ToLower()) && (e.name.Contains(find) || UI.CircuitView.ValueContains(e, find))) { list.Add(e) }
+                if (UI.CircuitView.Matches(e, find.ToLower()) && (e.Name.Contains(find) || UI.CircuitView.ValueContains(e, find))) { list.Add(e) }
             }
             if (list.Count == 0) { return 0 }
             this.Remember()
             var changed = 0
             foreach (e in list) {
                 var any = false
-                if (e.name.Contains(find)) {
-                    any name = e.name.Replace(find, replacement)
+                if (e.Name.Contains(find)) {
+                    any name = e.Name.Replace(find, replacement)
                     if (Circuits.Schematic.IsName(name) && s.Find(name) == undefined) {
                         s.Rename(e!Circuits.Element, name)
                         any = true
                     }
                 }
-                for (int i = 0; i < e.keys.Count; i++) {
-                    string value = e.values[i]
+                for (int i = 0; i < e.Keys.Count; i++) {
+                    string value = e.Values[i]
                     if (value.Contains(find)) {
-                        s.Set(e!Circuits.Element, e.keys[i], value.Replace(find, replacement))
+                        s.Set(e!Circuits.Element, e.Keys[i], value.Replace(find, replacement))
                         any = true
                     }
                 }
@@ -478,7 +478,7 @@ namespace UI {
         }
 
         static bool ValueContains(Circuits.Element e, string find) {
-            foreach (v in e.values) {
+            foreach (v in e.Values) {
                 string text = v
                 if (text.Contains(find)) { return true }
             }
@@ -487,8 +487,8 @@ namespace UI {
 
         /// <summary>Moves the view so that the element is in the middle (the zoom stays).</summary>
         public undefined ScrollTo(Circuits.Element e) {
-            var mx = (e.x1 + e.x2) / 2.0
-            var my = (e.y1 + e.y2) / 2.0
+            var mx = (e.X1 + e.X2) / 2.0
+            var my = (e.Y1 + e.Y2) / 2.0
             this.offsetX = this.actualWidth / 2.0 - mx * this.scale
             this.offsetY = this.actualHeight / 2.0 - my * this.scale
             this.Invalidate()
@@ -502,11 +502,11 @@ namespace UI {
             var copies = new List()
             foreach (e in this.selection) {
                 var props = ""
-                for (int i = 0; i < e.keys.Count; i++) {
+                for (int i = 0; i < e.Keys.Count; i++) {
                     if (i > 0) { props = props + ";" }
-                    props = props + e.keys[i] + "=" + e.values[i]
+                    props = props + e.Keys[i] + "=" + e.Values[i]
                 }
-                copies.Add(s.Add(e.type, e.x1 + 4, e.y1 + 4, e.x2 + 4, e.y2 + 4, props))
+                copies.Add(s.Add(e.Type, e.X1 + 4, e.Y1 + 4, e.X2 + 4, e.Y2 + 4, props))
             }
             this.selection.Clear()
             foreach (c in copies) { this.selection.Add(c!Circuits.Element) }
@@ -529,13 +529,13 @@ namespace UI {
             var s = this.Schematic
             var v = value.Trim()
             if (key == "class") {
-                if (s.className == v) { return true }
+                if (s.ClassName == v) { return true }
                 this.Remember()
-                s.className = v
+                s.ClassName = v
             } else if (key == "namespace") {
-                if (s.namespaceName == v) { return true }
+                if (s.NamespaceName == v) { return true }
                 this.Remember()
-                s.namespaceName = v
+                s.NamespaceName = v
             } else if (key == "speed") {
                 // simulated seconds per second: a number ("0.01") or a fraction ("1/100")
                 any parsed = UI.CircuitView.ParseSpeed(v)
@@ -562,8 +562,8 @@ namespace UI {
 
         /// <summary>A property of the circuit itself as text: "class", "namespace", "timeStep" (with "s").</summary>
         public string CircuitProperty(string key) {
-            if (key == "class") { return this.Schematic.className }
-            if (key == "namespace") { return this.Schematic.namespaceName }
+            if (key == "class") { return this.Schematic.ClassName }
+            if (key == "namespace") { return this.Schematic.NamespaceName }
             if (key == "timeStep") { return Circuits.Schematic.Format(this.circuit.StepRaw()) + "s" }
             if (key == "speed") { return Circuits.Schematic.Trim(this.circuit.Speed) }
             return ""
@@ -593,10 +593,10 @@ namespace UI {
             var els = this.Schematic.Elements()
             for (int i = 0; i < els.Count; i++) {
                 Circuits.Element e = els[i]
-                var t = e.type
+                var t = e.Type
                 if (t == "Potentiometer") {
                     var group = e.Get("group")
-                    var name = e.name
+                    var name = e.Name
                     if (group != "") {
                         if (groups.IndexOf(group) >= 0) { continue }
                         groups.Add(group)
@@ -604,12 +604,12 @@ namespace UI {
                     }
                     lines.Add(i + "|slider|" + name + "|" + e.Get("position") + "|")
                 } else if (t == "Switch") {
-                    if (e.Get("momentary") == "true") { lines.Add(i + "|button|" + e.name + "|" + e.Get("closed") + "|") }
-                    else { lines.Add(i + "|switch|" + e.name + "|" + e.Get("closed") + "|") }
+                    if (e.Get("momentary") == "true") { lines.Add(i + "|button|" + e.Name + "|" + e.Get("closed") + "|") }
+                    else { lines.Add(i + "|switch|" + e.Name + "|" + e.Get("closed") + "|") }
                 } else if (t == "Switch2") {
-                    lines.Add(i + "|choice|" + e.name + "|" + e.Get("position") + "|" + e.Get("throws"))
+                    lines.Add(i + "|choice|" + e.Name + "|" + e.Get("position") + "|" + e.Get("throws"))
                 } else if (t == "LogicInput") {
-                    lines.Add(i + "|logic|" + e.name + "|" + e.Get("high") + "|")
+                    lines.Add(i + "|logic|" + e.Name + "|" + e.Get("high") + "|")
                 }
             }
             return lines
@@ -622,10 +622,10 @@ namespace UI {
             if (index < 0 || index >= els.Count) { return }
             Circuits.Element e = els[index]
             var key = ""
-            if (e.type == "Potentiometer") { key = "position" }
-            else if (e.type == "Switch") { key = "closed" }
-            else if (e.type == "Switch2") { key = "position" }
-            else if (e.type == "LogicInput") { key = "high" }
+            if (e.Type == "Potentiometer") { key = "position" }
+            else if (e.Type == "Switch") { key = "closed" }
+            else if (e.Type == "Switch2") { key = "position" }
+            else if (e.Type == "LogicInput") { key = "high" }
             if (key == "" || e.Get(key) == value) { return }
             this.Schematic.Set(e, key, value)
             this.Changed()
@@ -638,7 +638,7 @@ namespace UI {
             var els = this.Schematic.Elements()
             for (int i = 0; i < els.Count; i++) {
                 Circuits.Element e = els[i]
-                var t = e.type
+                var t = e.Type
                 var key = ""
                 if (t == "Pin") { key = "port" }
                 else if (t == "GpioLine") { key = "line" }
@@ -647,7 +647,7 @@ namespace UI {
                 else { continue }
                 var value = ""
                 if (key != "-") { value = e.Get(key) } else { key = "" }
-                lines.Add(i + "|" + t + "|" + e.name + "|" + key + "|" + value)
+                lines.Add(i + "|" + t + "|" + e.Name + "|" + key + "|" + value)
             }
             return lines
         }
@@ -659,7 +659,7 @@ namespace UI {
             var defs = this.Schematic.PortDefinitions()
             for (int i = 0; i < defs.Count; i++) {
                 Circuits.PortDefinition d = defs[i]
-                lines.Add(i + "|" + d.name + "|" + d.direction + "|" + d.pin + "|" + d.color + "|" + d.error)
+                lines.Add(i + "|" + d.Name + "|" + d.Direction + "|" + d.Pin + "|" + d.Color + "|" + d.Error)
             }
             return lines
         }
@@ -681,7 +681,7 @@ namespace UI {
             if (this.readOnly || index < 0 || index >= defs.Count) { return }
             Circuits.PortDefinition d = defs[index]
             var old = ""
-            if (key == "name") { old = d.name } else if (key == "direction") { old = d.direction } else if (key == "pin") { old = d.pin } else if (key == "color") { old = d.color }
+            if (key == "name") { old = d.Name } else if (key == "direction") { old = d.Direction } else if (key == "pin") { old = d.Pin } else if (key == "color") { old = d.Color }
             if (old == value) { return }
             this.Remember()
             this.Schematic.SetPortDefinition(index, key, value)
@@ -691,11 +691,11 @@ namespace UI {
         /// <summary>Makes pin `slot` (from 0) of the element an input ("input") or output ("output") of the circuit, in one step of undo: an element without a name
         /// gets one first (R1, W2, ...), since a pin is named by its element.</summary>
         public undefined BindPin(Circuits.Element e, defined int slot, string direction) {
-            if (this.readOnly || e == undefined || slot < 0 || slot >= e.pins.Count / 2) { return }
+            if (this.readOnly || e == undefined || slot < 0 || slot >= e.Pins.Count / 2) { return }
             this.Remember()
             var s = this.Schematic
-            if (e.name == "") { s.Rename(e, s.FreeName(e.type)) }
-            s.AddPortDefinition("", direction, e.name + "." + (slot + 1))
+            if (e.Name == "") { s.Rename(e, s.FreeName(e.Type)) }
+            s.AddPortDefinition("", direction, e.Name + "." + (slot + 1))
             this.SelectionChanged()
             this.Changed()
         }
@@ -711,7 +711,7 @@ namespace UI {
 
         /// <summary>Renames an element (with undo).</summary>
         public undefined RenameElement(Circuits.Element e, string name) {
-            if (e.name == name) { return }
+            if (e.Name == name) { return }
             this.Remember()
             this.Schematic.Rename(e, name)
             this.Changed()
@@ -735,11 +735,11 @@ namespace UI {
             var maxX = -1000000
             var maxY = -1000000
             foreach (e in els) {
-                minX = UI.M.Min(minX, UI.M.Min(e.x1, e.x2) - 2)
-                minY = UI.M.Min(minY, UI.M.Min(e.y1, e.y2) - 3)
-                maxX = UI.M.Max(maxX, UI.M.Max(e.x1, e.x2) + 2)
-                maxY = UI.M.Max(maxY, UI.M.Max(e.y1, e.y2) + 3)
-                if (Circuits.Symbols.IsChip(e.type)) { maxY = UI.M.Max(maxY, e.y1 + Circuits.Symbols.ChipSpacing(e) * Circuits.Symbols.ChipRows(e) + 3) }
+                minX = UI.M.Min(minX, UI.M.Min(e.X1, e.X2) - 2)
+                minY = UI.M.Min(minY, UI.M.Min(e.Y1, e.Y2) - 3)
+                maxX = UI.M.Max(maxX, UI.M.Max(e.X1, e.X2) + 2)
+                maxY = UI.M.Max(maxY, UI.M.Max(e.Y1, e.Y2) + 3)
+                if (Circuits.Symbols.IsChip(e.Type)) { maxY = UI.M.Max(maxY, e.Y1 + Circuits.Symbols.ChipSpacing(e) * Circuits.Symbols.ChipRows(e) + 3) }
             }
             var w = maxX - minX
             var h = maxY - minY
@@ -818,7 +818,7 @@ namespace UI {
 
         // ---- the frame of an element ----
 
-        undefined Frame(Circuits.Element e) { this.FrameAt(e.x1, e.y1, e.x2, e.y2) }
+        undefined Frame(Circuits.Element e) { this.FrameAt(e.X1, e.Y1, e.X2, e.Y2) }
 
         // the frame from (x1, y1) to (x2, y2) on the grid
         undefined FrameAt(defined int x1, defined int y1, defined int x2, defined int y2) {
@@ -1090,13 +1090,13 @@ namespace UI {
         /// probe what it measured (max, min, peak to peak, average, rms, frequency, period; the strongest line of a spectrum).</summary>
         public List InfoLines(Circuits.Element e) {
             var lines = new List()
-            var t = e.type
+            var t = e.Type
             if (t == "Wire" || t == "Text" || t == "Label" || t == "Ground") { return lines }
             var head = t
-            if (e.name != "") { head = head + " " + e.name }
+            if (e.Name != "") { head = head + " " + e.Name }
             lines.Add(head)
-            if (e.error != "") {
-                lines.Add("! " + e.error)
+            if (e.Error != "") {
+                lines.Add("! " + e.Error)
                 return lines
             }
             if (t == "Scope") {
@@ -1106,7 +1106,7 @@ namespace UI {
             if (t == "Probe") {
                 var v = e.PinVoltage(0) - e.PinVoltage(1)
                 lines.Add("V = " + UI.CircuitView.Show(v, "V"))
-                if (e.scope != undefined) { this.StatLines(e.scope.Stats("y"), "V", lines) }
+                if (e.Scope != undefined) { this.StatLines(e.Scope.Stats("y"), "V", lines) }
                 return lines
             }
             // the values of the kind that have a unit
@@ -1132,13 +1132,13 @@ namespace UI {
             for (int i = 0; i + 1 < this.infoProps.Count; i = i + 2) {
                 lines.Add(this.infoProps[i] + " = " + this.Pretty(e, this.infoProps[i], this.infoProps[i + 1]))
             }
-            var pins = e.pins.Count / 2
+            var pins = e.Pins.Count / 2
             if (pins == 2) {
                 var vd = e.PinVoltage(0) - e.PinVoltage(1)
                 // a source runs from its first point (-) to its second (+)
                 if (t == "Source" || t == "AudioInput") { vd = -vd }
                 lines.Add("Vd = " + UI.CircuitView.Show(vd, "V"))
-                if (e.part != undefined) {
+                if (e.Part != undefined) {
                     var cur = this.CurrentOf(e)
                     if (cur != 0.0 || t == "Resistor" || t == "Capacitor" || t == "Inductor") {
                         lines.Add("I = " + UI.CircuitView.Show(Math.Abs(cur), "A"))
@@ -1151,9 +1151,9 @@ namespace UI {
                 var n = UI.M.Min(pins, 8)
                 for (int k = 0; k < n; k++) {
                     var label = "V" + (k + 1)
-                    if (k < e.nets.Count && e.nets[k] != undefined) {
-                        var p = e.nets[k]
-                        if (p.name != "" && e.part != undefined) { label = "V(" + p.name + ")" }
+                    if (k < e.Nets.Count && e.Nets[k] != undefined) {
+                        var p = e.Nets[k]
+                        if (p.Name != "" && e.Part != undefined) { label = "V(" + p.Name + ")" }
                     }
                     lines.Add(label + " = " + UI.CircuitView.Show(e.PinVoltage(k), "V"))
                 }
@@ -1174,7 +1174,7 @@ namespace UI {
                 label = "P(" + e.Get("probe") + ")"
             }
             lines.Add(label + "  (" + e.Get("display") + ")")
-            var scope = e.scope
+            var scope = e.Scope
             if (scope == undefined || scope.Count == 0) {
                 lines.Add("no samples yet")
                 return
@@ -1233,8 +1233,8 @@ namespace UI {
         // the text of a probe: what its "measure" asks for, from what it recorded (the voltage now while there is nothing yet)
         string ProbeText(Circuits.Element e, defined float v) {
             var measure = e.Get("measure")
-            if (measure == "" || measure == "voltage" || e.scope == undefined) { return UI.CircuitView.Show(v, "V") }
-            var st = e.scope.Stats("y")
+            if (measure == "" || measure == "voltage" || e.Scope == undefined) { return UI.CircuitView.Show(v, "V") }
+            var st = e.Scope.Stats("y")
             if (st[0] < 1.0) { return UI.CircuitView.Show(v, "V") }
             if (measure == "max") { return UI.CircuitView.Show(st[2], "V") + " max" }
             if (measure == "min") { return UI.CircuitView.Show(st[1], "V") + " min" }
@@ -1298,20 +1298,20 @@ namespace UI {
         undefined DrawPortMarks(Root root) {
             var s = this.Schematic
             foreach (d in s.PortDefinitions()) {
-                if (d.slot < 0) { continue }
-                var e = s.Find(d.element)
-                if (e == undefined || d.slot * 2 + 1 >= e.pins.Count) { continue }
-                var px = this.SX(e.pins[d.slot * 2])
-                var py = this.SY(e.pins[d.slot * 2 + 1])
+                if (d.Slot < 0) { continue }
+                var e = s.Find(d.Element)
+                if (e == undefined || d.Slot * 2 + 1 >= e.Pins.Count) { continue }
+                var px = this.SX(e.Pins[d.Slot * 2])
+                var py = this.SY(e.Pins[d.Slot * 2 + 1])
                 var r = UI.M.Max(3, this.Dp(Math.Round(this.scale * 0.45)!int))
                 // (a color belongs to what it is given to: one for each)
-                this.brush.Color = UI.CircuitView.HexColor(d.color)
+                this.brush.Color = UI.CircuitView.HexColor(d.Color)
                 root.renderer.FillCircle(px, py, r, this.brush)
-                this.thin.Color = UI.CircuitView.HexColor(d.color)
+                this.thin.Color = UI.CircuitView.HexColor(d.Color)
                 root.renderer.DrawCircle(px, py, r + this.Dp(2), this.thin)
-                any label = d.name
-                if (d.direction == "output") { label = d.name + " >" } else { label = "> " + d.name }
-                this.textBrush.Color = UI.CircuitView.HexColor(d.color)
+                any label = d.Name
+                if (d.Direction == "output") { label = d.Name + " >" } else { label = "> " + d.Name }
+                this.textBrush.Color = UI.CircuitView.HexColor(d.Color)
                 this.DrawString(root, px + r + this.Dp(3), py - r - this.TextHeight(root), label, this.textBrush)
             }
         }
@@ -1363,15 +1363,15 @@ namespace UI {
 
         undefined DrawSelection(Root root, Circuits.Element e) {
             this.thin.Color = UI.Color.Rgb(90, 160, 255)
-            var x0 = this.SX(UI.M.Min(e.x1, e.x2)) - this.Dp(4)
-            var y0 = this.SY(UI.M.Min(e.y1, e.y2)) - this.Dp(4)
-            var x1 = this.SX(UI.M.Max(e.x1, e.x2)) + this.Dp(4)
-            var y1 = this.SY(UI.M.Max(e.y1, e.y2)) + this.Dp(4)
-            for (int i = 0; i < e.pins.Count / 2; i++) {
-                x0 = UI.M.Min(x0, this.SX(e.pins[i * 2]) - this.Dp(4))
-                y0 = UI.M.Min(y0, this.SY(e.pins[i * 2 + 1]) - this.Dp(4))
-                x1 = UI.M.Max(x1, this.SX(e.pins[i * 2]) + this.Dp(4))
-                y1 = UI.M.Max(y1, this.SY(e.pins[i * 2 + 1]) + this.Dp(4))
+            var x0 = this.SX(UI.M.Min(e.X1, e.X2)) - this.Dp(4)
+            var y0 = this.SY(UI.M.Min(e.Y1, e.Y2)) - this.Dp(4)
+            var x1 = this.SX(UI.M.Max(e.X1, e.X2)) + this.Dp(4)
+            var y1 = this.SY(UI.M.Max(e.Y1, e.Y2)) + this.Dp(4)
+            for (int i = 0; i < e.Pins.Count / 2; i++) {
+                x0 = UI.M.Min(x0, this.SX(e.Pins[i * 2]) - this.Dp(4))
+                y0 = UI.M.Min(y0, this.SY(e.Pins[i * 2 + 1]) - this.Dp(4))
+                x1 = UI.M.Max(x1, this.SX(e.Pins[i * 2]) + this.Dp(4))
+                y1 = UI.M.Max(y1, this.SY(e.Pins[i * 2 + 1]) + this.Dp(4))
             }
             // and what was drawn of it (the body of a part is wider than its leads)
             var k = -1
@@ -1387,16 +1387,16 @@ namespace UI {
                 y1 = UI.M.Max(y1, ay1 + this.Dp(3))
             }
             root.renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
-            if (!this.readOnly && this.selection.Count == 1 && !Circuits.Symbols.IsChip(e.type) && e.type != "Text") {
+            if (!this.readOnly && this.selection.Count == 1 && !Circuits.Symbols.IsChip(e.Type) && e.Type != "Text") {
                 this.brush.Color = UI.Color.Rgb(90, 160, 255)
                 var hs = this.Dp(3)
-                root.renderer.FillRect(this.SX(e.x1) - hs, this.SY(e.y1) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
-                root.renderer.FillRect(this.SX(e.x2) - hs, this.SY(e.y2) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
+                root.renderer.FillRect(this.SX(e.X1) - hs, this.SY(e.Y1) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
+                root.renderer.FillRect(this.SX(e.X2) - hs, this.SY(e.Y2) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
             }
         }
 
         undefined DrawElement(Root root, Circuits.Element e) {
-            var t = e.type
+            var t = e.Type
             this.Frame(e)
             var L = this.flen
             var v0 = e.PinVoltage(0)
@@ -1448,7 +1448,7 @@ namespace UI {
                 this.Dot(root, m - 1.5, 0.0, 0.25, white)
                 this.Dot(root, m + 1.5, 0.0, 0.25, white)
                 Circuits.Switch sw = undefined
-                if (e.part != undefined) { sw = e.part!Circuits.Switch }
+                if (e.Part != undefined) { sw = e.Part!Circuits.Switch }
                 if (sw != undefined && sw.Closed) { this.Seg(root, m - 1.5, 0.0, m + 1.5, 0.0, c0) } else { this.Seg(root, m - 1.5, 0.0, m + 1.3, -1.4, c0) }
             } else if (t == "Source" || t == "AudioInput" || t == "CurrentSource") {
                 this.Seg(root, 0.0, 0.0, m - 1.5, 0.0, c0)
@@ -1464,8 +1464,8 @@ namespace UI {
                     this.Wave(root, m, 0.0, 0, white)
                     var mic = e.Get("device")
                     if (mic == "") { mic = "audio" }
-                    if (e.part != undefined) {
-                        Circuits.AudioInput ai = e.part!Circuits.AudioInput
+                    if (e.Part != undefined) {
+                        Circuits.AudioInput ai = e.Part!Circuits.AudioInput
                         if (ai.DeviceError != "") { mic = mic + ": no sound" }
                     }
                     this.Label(root, m, -1.8, mic, gray)
@@ -1501,7 +1501,7 @@ namespace UI {
             } else if (t == "LogicInput") {
                 this.Seg(root, 0.0, 0.0, L - 1.0, 0.0, c0)
                 Circuits.LogicInput li = undefined
-                if (e.part != undefined) { li = e.part!Circuits.LogicInput }
+                if (e.Part != undefined) { li = e.Part!Circuits.LogicInput }
                 var high = li != undefined && li.High
                 this.Box(root, L, 0.0, 1.0, c0)
                 if (high) { this.Text(root, L, 0.0, "H", white) } else { this.Text(root, L, 0.0, "L", white) }
@@ -1509,7 +1509,7 @@ namespace UI {
                 // the line of the simulated GPIO chip: a box with its number; filled while the program drives it
                 this.Seg(root, 0.0, 0.0, L - 1.0, 0.0, c0)
                 Circuits.GpioLine gl = undefined
-                if (e.part != undefined) { gl = e.part!Circuits.GpioLine }
+                if (e.Part != undefined) { gl = e.Part!Circuits.GpioLine }
                 if (gl != undefined && gl.IsDriven(0)) {
                     this.Dot(root, L, 0.0, 1.0, c0)
                 } else {
@@ -1538,7 +1538,7 @@ namespace UI {
                 var fill = UI.Color.Rgb(30, 30, 30)
                 if (t == "Led") {
                     Circuits.Led led = undefined
-                    if (e.part != undefined) { led = e.part!Circuits.Led }
+                    if (e.Part != undefined) { led = e.Part!Circuits.Led }
                     var b = 0.0
                     if (led != undefined) { b = led.Brightness }
                     fill = this.LedColor(e.Get("color"), b)
@@ -1600,8 +1600,8 @@ namespace UI {
                 this.Seg(root, 0.0, 0.0, m - 1.5, 0.0, c0)
                 this.Seg(root, m + 1.5, 0.0, L, 0.0, c1)
                 var energized = false
-                if (e.part != undefined) {
-                    Circuits.RelayCoil coil = e.part!Circuits.RelayCoil
+                if (e.Part != undefined) {
+                    Circuits.RelayCoil coil = e.Part!Circuits.RelayCoil
                     energized = coil.Energized
                 }
                 var box = white
@@ -1615,7 +1615,7 @@ namespace UI {
                 this.Dot(root, m - 1.5, 0.0, 0.25, white)
                 this.Dot(root, m + 1.5, 0.0, 0.25, white)
                 Circuits.CoilContact contact = undefined
-                if (e.part != undefined) { contact = e.part!Circuits.CoilContact }
+                if (e.Part != undefined) { contact = e.Part!Circuits.CoilContact }
                 if (contact != undefined && contact.Closed) { this.Seg(root, m - 1.5, 0.0, m + 1.5, 0.0, c0) } else { this.Seg(root, m - 1.5, 0.0, m + 1.3, -1.4, c0) }
                 if (e.Flag("normallyClosed")) { this.Seg(root, m + 1.5, 0.0, m + 1.5, -1.3, white) }
                 this.Label(root, m, 1.6, e.Get("label"), UI.Color.Rgb(230, 200, 90))
@@ -1639,8 +1639,8 @@ namespace UI {
                 var device = e.Get("device")
                 var note = device
                 if (device == "") { note = "no device" }
-                if (e.part != undefined) {
-                    Circuits.AudioOutput speaker = e.part!Circuits.AudioOutput
+                if (e.Part != undefined) {
+                    Circuits.AudioOutput speaker = e.Part!Circuits.AudioOutput
                     if (speaker.DeviceError != "") { note = device + ": no sound" }
                 }
                 this.Label(root, m, 2.2, note, gray)
@@ -1696,15 +1696,15 @@ namespace UI {
                 var vc = this.VoltageColor(e.PinVoltage(2))
                 this.Seg(root, m, side, m, side * 0.38, vc)
             }
-            if (e.name != "" && this.showValues && t != "Label" && t != "Text" && t != "Pin" && t != "Scope") {
-                this.Label(root, m, this.NameSide(e), e.name, UI.Color.Rgb(120, 150, 200))
+            if (e.Name != "" && this.showValues && t != "Label" && t != "Text" && t != "Pin" && t != "Scope") {
+                this.Label(root, m, this.NameSide(e), e.Name, UI.Color.Rgb(120, 150, 200))
             }
-            if (e.error != "") { this.Label(root, m, this.NameSide(e) + 1.6, "! " + e.error, UI.Color.Rgb(255, 90, 90)) }
+            if (e.Error != "") { this.Label(root, m, this.NameSide(e) + 1.6, "! " + e.Error, UI.Color.Rgb(255, 90, 90)) }
         }
 
         // how far the name is from the line of the element (the other side than the values)
         defined float NameSide(Circuits.Element e) {
-            var t = e.type
+            var t = e.Type
             if (t == "Transistor" || t == "Mosfet" || t == "Jfet" || t == "Darlington") { return 3.0 }
             if (t == "Thyristor" || t == "Triac" || t == "Diac") { return 2.6 }
             if (t == "Triode" || t == "Pentode") { return 4.6 }
@@ -1882,7 +1882,7 @@ namespace UI {
         // a thyristor (a diode with a gate at its cathode) or a triac (two diodes against each other, the gate at MT1), along the main axis
         undefined DrawGated(Root root, Circuits.Element e) {
             var end = Circuits.Symbols.AxisEnd(e)
-            this.FrameAt(e.x1, e.y1, end[0], end[1])
+            this.FrameAt(e.X1, e.Y1, end[0], end[1])
             var L = this.flen
             var m = L / 2
             var va = e.PinVoltage(0)
@@ -1893,7 +1893,7 @@ namespace UI {
             var white = UI.Color.Rgb(220, 220, 220)
             this.Seg(root, 0.0, 0.0, m - 1.0, 0.0, ca)
             this.Seg(root, m + 1.0, 0.0, L, 0.0, ck)
-            if (e.type == "Thyristor") {
+            if (e.Type == "Thyristor") {
                 this.Seg(root, m - 1.0, -1.0, m - 1.0, 1.0, ca)
                 this.Seg(root, m - 1.0, -1.0, m + 1.0, 0.0, ca)
                 this.Seg(root, m - 1.0, 1.0, m + 1.0, 0.0, ca)
@@ -1912,12 +1912,12 @@ namespace UI {
             this.Seg(root, g[0], g[1], m + 1.0, g[1], cg)
             this.Seg(root, m + 1.0, g[1], m + 1.0, g[1] * 0.5, cg)
             var fired = false
-            if (e.part != undefined) {
-                if (e.type == "Thyristor") {
-                    Circuits.Thyristor th = e.part!Circuits.Thyristor
+            if (e.Part != undefined) {
+                if (e.Type == "Thyristor") {
+                    Circuits.Thyristor th = e.Part!Circuits.Thyristor
                     fired = th.IsOn
                 } else {
-                    Circuits.Triac tr = e.part!Circuits.Triac
+                    Circuits.Triac tr = e.Part!Circuits.Triac
                     fired = tr.IsOn
                 }
             }
@@ -2049,7 +2049,7 @@ namespace UI {
             var white = UI.Color.Rgb(220, 220, 220)
             this.Seg(root, 0.0, 0.0, m - 1.0, 0.0, c0)
             this.Seg(root, m + 1.0, 0.0, L, 0.0, c1)
-            if (e.type == "Diac") {
+            if (e.Type == "Diac") {
                 this.Seg(root, m - 1.0, -2.0, m - 1.0, 2.0, c0)
                 this.Seg(root, m + 1.0, -2.0, m + 1.0, 2.0, c1)
                 this.Seg(root, m - 1.0, -2.0, m + 1.0, -1.0, white)
@@ -2063,7 +2063,7 @@ namespace UI {
             this.Seg(root, m - 1.0, -1.0, m + 1.0, 0.0, c0)
             this.Seg(root, m - 1.0, 1.0, m + 1.0, 0.0, c0)
             this.Seg(root, m + 1.0, -1.0, m + 1.0, 1.0, c1)
-            if (e.type == "Varactor") {
+            if (e.Type == "Varactor") {
                 this.Seg(root, m + 1.5, -1.0, m + 1.5, 1.0, c1)
                 this.Value(root, e, "capacitance", "F", m, -1.8)
             } else {
@@ -2087,13 +2087,13 @@ namespace UI {
             this.Seg(root, 1.0, 3.0, L - 1.0, 0.0, white)
             this.Text(root, 1.8, hs, "-", white)
             this.Text(root, 1.8, -hs, "+", white)
-            if (e.type == "Comparator") { this.Text(root, L / 2, 0.0, "cmp", UI.Color.Rgb(140, 140, 140)) }
+            if (e.Type == "Comparator") { this.Text(root, L / 2, 0.0, "cmp", UI.Color.Rgb(140, 140, 140)) }
         }
 
         undefined DrawGate(Root root, Circuits.Element e, defined float L) {
-            var t = e.type
+            var t = e.Type
             var white = UI.Color.Rgb(220, 220, 220)
-            var n = e.pins.Count / 2 - 1
+            var n = e.Pins.Count / 2 - 1
             var vo = e.PinVoltage(n)
             if (t == "Not" || t == "Buffer") {
                 var m = L / 2
@@ -2154,8 +2154,8 @@ namespace UI {
             var sy = Circuits.Symbols.Int(size[1])
             float cs = Circuits.Symbols.FalstadCell(e)
             var white = UI.Color.Rgb(220, 220, 220)
-            var left = e.x1 + cs / 2.0
-            var top = e.y1 - cs / 2.0
+            var left = e.X1 + cs / 2.0
+            var top = e.Y1 - cs / 2.0
             var right = left + sx * cs
             var bottom = top + sy * cs
             this.thin.Color = white
@@ -2181,13 +2181,13 @@ namespace UI {
                 else { this.DrawString(root, this.SX(ex) - tw / 2, this.SY(ey) - this.Dp(2) - th, name, this.textBrush) }
                 i = i + 1
             }
-            if (e.type == "SevenSegment") {
+            if (e.Type == "SevenSegment") {
                 this.DrawDigit(root, e, left, top, right, bottom)
                 return
             }
-            var title = UI.CircuitView.ChipTitle(e.type)
-            if (e.type == "Counter" && e.part != undefined) {
-                Circuits.Counter counter = e.part!Circuits.Counter
+            var title = UI.CircuitView.ChipTitle(e.Type)
+            if (e.Type == "Counter" && e.Part != undefined) {
+                Circuits.Counter counter = e.Part!Circuits.Counter
                 title = "" + counter.Count
             }
             this.textBrush.Color = white
@@ -2251,10 +2251,10 @@ namespace UI {
             var rows = UI.M.Max(left.length, right.length)
             var sp = Circuits.Symbols.ChipSpacing(e)
             var white = UI.Color.Rgb(220, 220, 220)
-            var x0 = this.SX(e.x1 + 1.5)
-            var y0 = this.SY(e.y1 - 1.5)
-            var x1 = this.SX(e.x1 + width - 1.5)
-            var y1 = this.SY(e.y1 + sp * (rows - 1) + 1.5)
+            var x0 = this.SX(e.X1 + 1.5)
+            var y0 = this.SY(e.Y1 - 1.5)
+            var x1 = this.SX(e.X1 + width - 1.5)
+            var y1 = this.SY(e.Y1 + sp * (rows - 1) + 1.5)
             this.thin.Color = white
             root.renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
             this.thin.Color = white
@@ -2262,23 +2262,23 @@ namespace UI {
             var pin = 0
             for (int i = 0; i < left.length; i++) {
                 if (left[i] == "") { continue }
-                var py = e.y1 + sp * i
+                var py = e.Y1 + sp * i
                 this.pen.Color = this.VoltageColor(e.PinVoltage(pin))
                 pin = pin + 1
-                root.renderer.DrawLine(this.SX(e.x1), this.SY(py), x0, this.SY(py), this.pen)
+                root.renderer.DrawLine(this.SX(e.X1), this.SY(py), x0, this.SY(py), this.pen)
                 this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
                 this.DrawString(root, x0 + this.Dp(3), this.SY(py) - this.TextHeight(root) / 2, left[i], this.textBrush)
             }
             for (int i = 0; i < right.length; i++) {
                 if (right[i] == "") { continue }
-                var py = e.y1 + sp * i
+                var py = e.Y1 + sp * i
                 this.pen.Color = this.VoltageColor(e.PinVoltage(pin))
                 pin = pin + 1
-                root.renderer.DrawLine(x1, this.SY(py), this.SX(e.x1 + width), this.SY(py), this.pen)
+                root.renderer.DrawLine(x1, this.SY(py), this.SX(e.X1 + width), this.SY(py), this.pen)
                 this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
                 this.DrawString(root, x1 - this.Dp(3) - this.TextWidth(root, right[i]), this.SY(py) - this.TextHeight(root) / 2, right[i], this.textBrush)
             }
-            var title = e.type
+            var title = e.Type
             if (title == "Timer555") { title = "555" }
             if (title == "DFlipFlop") { title = "D-FF" }
             if (title == "SRLatch") { title = "SR" }
@@ -2287,8 +2287,8 @@ namespace UI {
             if (title == "I2cDac") { title = "DAC " + e.Get("address") }
             if (title == "SpiShiftOut") { title = "SPI 595" }
             if (title == "SpiShiftIn") { title = "SPI 165" }
-            if (e.type == "Counter" && e.part != undefined) {
-                Circuits.Counter counter = e.part!Circuits.Counter
+            if (e.Type == "Counter" && e.Part != undefined) {
+                Circuits.Counter counter = e.Part!Circuits.Counter
                 title = "" + counter.Count
             }
             this.textBrush.Color = white
@@ -2311,11 +2311,11 @@ namespace UI {
         }
 
         undefined DrawPotentiometer(Root root, Circuits.Element e) {
-            any ex = e.pins[2]
-            any ey = e.pins[3]
-            any wx = e.pins[4]
-            any wy = e.pins[5]
-            this.FrameAt(e.x1, e.y1, ex, ey)
+            any ex = e.Pins[2]
+            any ey = e.Pins[3]
+            any wx = e.Pins[4]
+            any wy = e.Pins[5]
+            this.FrameAt(e.X1, e.Y1, ex, ey)
             var L = this.flen
             var m = L / 2
             var va = e.PinVoltage(0)
@@ -2336,16 +2336,16 @@ namespace UI {
             }
             // the wiper: from its pin to the place on the resistance, with an arrow
             var pos = 0.5
-            if (e.part != undefined) {
-                Circuits.Potentiometer pot = e.part!Circuits.Potentiometer
+            if (e.Part != undefined) {
+                Circuits.Potentiometer pot = e.Part!Circuits.Potentiometer
                 pos = pot.Position
             }
             var at = m - 1.5 + 3.0 * pos
             // the side of the wiper in the frame
-            float fdx = ex - e.x1
-            float fdy = ey - e.y1
+            float fdx = ex - e.X1
+            float fdy = ey - e.Y1
             any flen = Math.Sqrt(fdx * fdx + fdy * fdy)
-            any side = ((wx - e.x1) * fdy - (wy - e.y1) * fdx) / flen
+            any side = ((wx - e.X1) * fdy - (wy - e.Y1) * fdx) / flen
             var sgn = 1.0
             if (side < 0.0) { sgn = -1.0 }
             this.Seg(root, m, side, at, side, this.VoltageColor(vw))
@@ -2357,7 +2357,7 @@ namespace UI {
 
         undefined DrawTransformer(Root root, Circuits.Element e) {
             var end = Circuits.Symbols.AxisEnd(e)
-            this.FrameAt(e.x1, e.y1, end[0], end[1])
+            this.FrameAt(e.X1, e.Y1, end[0], end[1])
             var L = this.flen
             any w = e.Get("width").TryToInt()
             if (w == undefined || w == 0) { w = 4 }
@@ -2408,8 +2408,8 @@ namespace UI {
             var vc1 = e.PinVoltage(3)
             var vc2 = e.PinVoltage(4)
             var pulled = false
-            if (e.part != undefined) {
-                Circuits.Relay relay = e.part!Circuits.Relay
+            if (e.Part != undefined) {
+                Circuits.Relay relay = e.Part!Circuits.Relay
                 pulled = relay.Energized
             }
             // the switch: common to a pivot, the blade to NC (-open) or NO (+open)
@@ -2445,8 +2445,8 @@ namespace UI {
             var white = UI.Color.Rgb(220, 220, 220)
             var n = Circuits.Symbols.Throws(e)
             var pos = 0
-            if (e.part != undefined) {
-                Circuits.Switch2 sw = e.part!Circuits.Switch2
+            if (e.Part != undefined) {
+                Circuits.Switch2 sw = e.Part!Circuits.Switch2
                 pos = sw.Position
             }
             var vcom = e.PinVoltage(0)
@@ -2472,17 +2472,17 @@ namespace UI {
             var white = UI.Color.Rgb(220, 220, 220)
             var gray = UI.Color.Rgb(140, 140, 140)
             var isOn = false
-            if (e.part != undefined) {
-                if (e.type == "AnalogSwitch") {
-                    Circuits.AnalogSwitch a = e.part!Circuits.AnalogSwitch
+            if (e.Part != undefined) {
+                if (e.Type == "AnalogSwitch") {
+                    Circuits.AnalogSwitch a = e.Part!Circuits.AnalogSwitch
                     isOn = a.IsOn
                 } else {
-                    Circuits.AnalogSwitch2 a2 = e.part!Circuits.AnalogSwitch2
+                    Circuits.AnalogSwitch2 a2 = e.Part!Circuits.AnalogSwitch2
                     isOn = a2.IsOn
                 }
             }
             var v0 = e.PinVoltage(0)
-            if (e.type == "AnalogSwitch") {
+            if (e.Type == "AnalogSwitch") {
                 var hs = -2.0
                 if (e.Flag("flip")) { hs = 2.0 }
                 this.Seg(root, 0.0, 0.0, m - 1.2, 0.0, this.VoltageColor(v0))
@@ -2507,14 +2507,14 @@ namespace UI {
 
         undefined DrawLine(Root root, Circuits.Element e) {
             var end = Circuits.Symbols.AxisEnd(e)
-            this.FrameAt(e.x1, e.y1, end[0], end[1])
+            this.FrameAt(e.X1, e.Y1, end[0], end[1])
             var L = this.flen
             any w = e.Get("width").TryToInt()
             if (w == undefined || w == 0) { w = 4 }
             var ds = 1
-            if (end[1] == e.y1) {
-                if (end[0] < e.x1) { ds = -1 }
-            } else if (end[1] > e.y1) { ds = -1 }
+            if (end[1] == e.Y1) {
+                if (end[0] < e.X1) { ds = -1 }
+            } else if (end[1] > e.Y1) { ds = -1 }
             float g = -w * ds
             var white = UI.Color.Rgb(220, 220, 220)
             var va1 = e.PinVoltage(0)
@@ -2548,7 +2548,7 @@ namespace UI {
         }
 
         undefined DrawTwoPin(Root root, Circuits.Element e, defined float L) {
-            var t = e.type
+            var t = e.Type
             var m = L / 2
             var v0 = e.PinVoltage(0)
             var v1 = e.PinVoltage(1)
@@ -2561,8 +2561,8 @@ namespace UI {
                 this.Seg(root, 0.0, 0.0, m - 1.4, 0.0, c0)
                 this.Seg(root, m + 1.4, 0.0, L, 0.0, c1)
                 var b = 0.0
-                if (e.part != undefined) {
-                    Circuits.Lamp lamp = e.part!Circuits.Lamp
+                if (e.Part != undefined) {
+                    Circuits.Lamp lamp = e.Part!Circuits.Lamp
                     b = lamp.Brightness
                 }
                 if (b > 0.0) { this.Dot(root, m, 0.0, 1.4, UI.Color.Rgb(Math.Round(60 + 195 * b)!int, Math.Round(40 + 200 * b)!int, Math.Round(20 + 120 * b)!int)) }
@@ -2574,8 +2574,8 @@ namespace UI {
                 this.Seg(root, 0.0, 0.0, m - 1.5, 0.0, c0)
                 this.Seg(root, m + 1.5, 0.0, L, 0.0, c1)
                 var blown = false
-                if (e.part != undefined) {
-                    Circuits.Fuse fuse = e.part!Circuits.Fuse
+                if (e.Part != undefined) {
+                    Circuits.Fuse fuse = e.Part!Circuits.Fuse
                     blown = fuse.Blown
                 }
                 this.Rect(root, m - 1.5, -0.6, m + 1.5, 0.6, white)
@@ -2600,8 +2600,8 @@ namespace UI {
                 this.Seg(root, m + 1.2, -0.6, m + 0.4, 0.0, c1)
                 this.Seg(root, m + 1.2, 0.6, m + 0.4, 0.0, c1)
                 var isOn = false
-                if (e.part != undefined) {
-                    Circuits.SparkGap gap = e.part!Circuits.SparkGap
+                if (e.Part != undefined) {
+                    Circuits.SparkGap gap = e.Part!Circuits.SparkGap
                     isOn = gap.IsOn
                 }
                 if (isOn) { this.Seg(root, m - 0.4, 0.0, m + 0.4, 0.0, UI.Color.Rgb(160, 200, 255)) }
@@ -2629,10 +2629,10 @@ namespace UI {
         }
 
         undefined DrawScope(Root root, Circuits.Element e) {
-            var x0 = this.SX(UI.M.Min(e.x1, e.x2))
-            var y0 = this.SY(UI.M.Min(e.y1, e.y2))
-            var x1 = this.SX(UI.M.Max(e.x1, e.x2))
-            var y1 = this.SY(UI.M.Max(e.y1, e.y2))
+            var x0 = this.SX(UI.M.Min(e.X1, e.X2))
+            var y0 = this.SY(UI.M.Min(e.Y1, e.Y2))
+            var x1 = this.SX(UI.M.Max(e.X1, e.X2))
+            var y1 = this.SY(UI.M.Max(e.Y1, e.Y2))
             var w = x1 - x0
             var h = y1 - y0
             this.brush.Color = UI.Color.Rgb(10, 18, 12)
@@ -2652,7 +2652,7 @@ namespace UI {
             } else {
                 label = "V(" + label + ")"
             }
-            var scope = e.scope
+            var scope = e.Scope
             if (scope == undefined || w < 4 || h < 4) {
                 this.textBrush.Color = UI.Color.Rgb(140, 140, 140)
                 this.DrawString(root, x0 + this.Dp(4), y0 + this.Dp(2), label, this.textBrush)
@@ -2843,9 +2843,9 @@ namespace UI {
             var ys = new List()
             var counts = new List()
             foreach (e in s.Elements()) {
-                for (int i = 0; i < e.pins.Count / 2; i++) {
-                    any x = e.pins[i * 2]
-                    any y = e.pins[i * 2 + 1]
+                for (int i = 0; i < e.Pins.Count / 2; i++) {
+                    any x = e.Pins[i * 2]
+                    any y = e.Pins[i * 2 + 1]
                     var found = -1
                     for (int k = 0; k < xs.Count; k++) {
                         if (xs[k] == x && ys[k] == y) {
@@ -2876,9 +2876,9 @@ namespace UI {
 
         // the current through an element from its first pin to its second (amperes; 0 if it has none to show)
         defined float CurrentOf(Circuits.Element e) {
-            var p = e.part
+            var p = e.Part
             if (p == undefined) { return 0.0 }
-            var t = e.type
+            var t = e.Type
             if (t == "Resistor" || t == "Capacitor" || t == "Inductor" || t == "Switch" || t == "Diode" || t == "Led" || t == "Zener" || t == "Formula" || t == "CurrentSource"
                 || t == "Lamp" || t == "Fuse" || t == "LightResistor" || t == "Thermistor" || t == "Memristor" || t == "SparkGap" || t == "RelayContact" || t == "RelayCoil"
                 || t == "Diac" || t == "Varactor" || t == "TunnelDiode" || t == "AudioOutput") {
@@ -2904,7 +2904,7 @@ namespace UI {
             var i = 0
             foreach (e in els) {
                 var cur = 0.0
-                var t = e.type
+                var t = e.Type
                 if (t == "Wire") { cur = wires[i] } else { cur = this.CurrentOf(e) }
                 if (Math.Abs(cur) > 0.000000001 && i < this.phases.Count) {
                     // the speed grows with the logarithm of the current
@@ -2958,7 +2958,7 @@ namespace UI {
 
         undefined WireTopology(List els) {
             defined int sig = 0
-            foreach (e in els) { sig = (sig * 31 + e.x1 * 7 + e.y1 * 13 + e.x2 * 17 + e.y2 * 19 + e.pins.Count) % 1000000007 }
+            foreach (e in els) { sig = (sig * 31 + e.X1 * 7 + e.Y1 * 13 + e.X2 * 17 + e.Y2 * 19 + e.Pins.Count) % 1000000007 }
             if (sig == this.wcSignature && els.Count == this.wcCount && this.wcPinPoint != undefined) { return }
             var xs = new List()
             var ys = new List()
@@ -2966,7 +2966,7 @@ namespace UI {
             this.wcPinPoint = new List<int>()
             foreach (e in els) {
                 this.wcPinStart.Add(this.wcPinPoint.Count)
-                for (int i = 0; i < e.pins.Count / 2; i++) { this.wcPinPoint.Add(this.PointIndex(xs, ys, e.pins[i * 2], e.pins[i * 2 + 1])) }
+                for (int i = 0; i < e.Pins.Count / 2; i++) { this.wcPinPoint.Add(this.PointIndex(xs, ys, e.Pins[i * 2], e.Pins[i * 2 + 1])) }
             }
             this.wcPoints = xs.Count
             this.wcWa = new List()
@@ -2974,7 +2974,7 @@ namespace UI {
             this.wcWi = new List()
             var idx = 0
             foreach (e in els) {
-                if (e.type == "Wire" && e.pins.Count == 4) {
+                if (e.Type == "Wire" && e.Pins.Count == 4) {
                     int start = this.wcPinStart[idx]
                     this.wcWa.Add(this.wcPinPoint[start])
                     this.wcWb.Add(this.wcPinPoint[start + 1])
@@ -2999,7 +2999,7 @@ namespace UI {
             var idx = 0
             foreach (e in els) {
                 result.Add(0.0)
-                any t = e.type
+                any t = e.Type
                 if (t == "Wire" || t == "Label" || t == "LogicOutput" || t == "Probe" || t == "Text" || t == "Scope") {
                     idx = idx + 1
                     continue
@@ -3008,7 +3008,7 @@ namespace UI {
                 var c = this.CurrentOf(e!Circuits.Element)
                 var unknown = (c == 0.0 && t != "Resistor" && t != "Capacitor" && t != "Inductor" && t != "Switch" && t != "Diode" && t != "Led" && t != "Zener"
                     && t != "Source" && t != "Rail" && t != "CurrentSource" && t != "AudioInput" && t != "LogicInput" && t != "Formula")
-                for (int i = 0; i < e.pins.Count / 2; i++) {
+                for (int i = 0; i < e.Pins.Count / 2; i++) {
                     int k = this.wcPinPoint[start + i]
                     if (unknown) { known[k] = false }
                     // the current enters the part at its first pin and leaves it at the second
@@ -3082,36 +3082,36 @@ namespace UI {
         }
 
         defined float Distance(Circuits.Element e, defined float ux, defined float uy) {
-            var t = e.type
+            var t = e.Type
             if (t == "Scope" || Circuits.Symbols.IsChip(t)) {
-                var x0 = UI.M.Min(e.x1, e.x2) + 0.0
-                var x1 = UI.M.Max(e.x1, e.x2) + 0.0
-                var y0 = UI.M.Min(e.y1, e.y2) + 0.0
-                var y1 = UI.M.Max(e.y1, e.y2) + 0.0
+                var x0 = UI.M.Min(e.X1, e.X2) + 0.0
+                var x1 = UI.M.Max(e.X1, e.X2) + 0.0
+                var y0 = UI.M.Min(e.Y1, e.Y2) + 0.0
+                var y1 = UI.M.Max(e.Y1, e.Y2) + 0.0
                 if (Circuits.Symbols.IsFalstadChip(e)) {
                     var size = Circuits.Symbols.FalstadLayout(e).Split("|")[0].Split(",")
                     float cs = Circuits.Symbols.FalstadCell(e)
-                    x0 = e.x1 + cs / 2.0
-                    y0 = e.y1 - cs / 2.0
+                    x0 = e.X1 + cs / 2.0
+                    y0 = e.Y1 - cs / 2.0
                     x1 = x0 + Circuits.Symbols.Int(size[0]) * cs
                     y1 = y0 + Circuits.Symbols.Int(size[1]) * cs
                 } else if (Circuits.Symbols.IsChip(t)) {
-                    x1 = e.x1 + Circuits.Symbols.ChipWidth(e) + 0.0
-                    y0 = e.y1 - 1.5
-                    y1 = e.y1 + Circuits.Symbols.ChipSpacing(e) * (Circuits.Symbols.ChipRows(e) - 1) + 1.5
+                    x1 = e.X1 + Circuits.Symbols.ChipWidth(e) + 0.0
+                    y0 = e.Y1 - 1.5
+                    y1 = e.Y1 + Circuits.Symbols.ChipSpacing(e) * (Circuits.Symbols.ChipRows(e) - 1) + 1.5
                 }
                 if (ux >= x0 && ux <= x1 && uy >= y0 && uy <= y1) { return 0.0 }
                 return 100.0
             }
             if (t == "Text" || t == "Label") {
-                var dx = ux - e.x1
-                var dy = uy - e.y1
+                var dx = ux - e.X1
+                var dy = uy - e.Y1
                 if (dx > -1.0 && dx < 6.0 && dy > -2.5 && dy < 1.5) { return 0.5 }
                 return 100.0
             }
-            var d = this.SegDistance(ux, uy, e.x1 + 0.0, e.y1 + 0.0, e.x2 + 0.0, e.y2 + 0.0)
-            for (int i = 0; i < e.pins.Count / 2; i++) {
-                var dp = this.SegDistance(ux, uy, e.pins[i * 2] + 0.0, e.pins[i * 2 + 1] + 0.0, e.x2 + 0.0, e.y2 + 0.0)
+            var d = this.SegDistance(ux, uy, e.X1 + 0.0, e.Y1 + 0.0, e.X2 + 0.0, e.Y2 + 0.0)
+            for (int i = 0; i < e.Pins.Count / 2; i++) {
+                var dp = this.SegDistance(ux, uy, e.Pins[i * 2] + 0.0, e.Pins[i * 2 + 1] + 0.0, e.X2 + 0.0, e.Y2 + 0.0)
                 if (dp < d) { d = dp }
             }
             return d
@@ -3130,45 +3130,45 @@ namespace UI {
             return Math.Sqrt(qx * qx + qy * qy)
         }
 
-        bool IsInteractive(Circuits.Element e) { return e.type == "Switch" || e.type == "Switch2" || e.type == "LogicInput" }
+        bool IsInteractive(Circuits.Element e) { return e.Type == "Switch" || e.Type == "Switch2" || e.Type == "LogicInput" }
 
         // a click on a switch or a logic input
         undefined Toggle(Circuits.Element e) {
-            if (e.part == undefined) { return }
-            if (e.type == "Switch") {
-                Circuits.Switch sw = e.part!Circuits.Switch
+            if (e.Part == undefined) { return }
+            if (e.Type == "Switch") {
+                Circuits.Switch sw = e.Part!Circuits.Switch
                 sw.Toggle()
                 // the property follows (the file keeps the position)
                 if (sw.Closed) { e.Set("closed", "true") } else { e.Set("closed", "false") }
-                e.dirty = false
-            } else if (e.type == "Switch2") {
+                e.Dirty = false
+            } else if (e.Type == "Switch2") {
                 // a switch of a group (link) moves the others of the group with it
                 var link = e.Get("link")
                 foreach (o in this.circuit.Schematic.Elements()) {
                     Circuits.Element other = o
-                    if (other.type == "Switch2" && other.part != undefined && (other == e || (link != "0" && link != "" && other.Get("link") == link))) {
-                        Circuits.Switch2 s2 = other.part!Circuits.Switch2
+                    if (other.Type == "Switch2" && other.Part != undefined && (other == e || (link != "0" && link != "" && other.Get("link") == link))) {
+                        Circuits.Switch2 s2 = other.Part!Circuits.Switch2
                         s2.Toggle()
                         other.Set("position", "" + s2.Position)
-                        other.dirty = false
+                        other.Dirty = false
                     }
                 }
-            } else if (e.type == "LogicInput") {
-                Circuits.LogicInput li = e.part!Circuits.LogicInput
+            } else if (e.Type == "LogicInput") {
+                Circuits.LogicInput li = e.Part!Circuits.LogicInput
                 li.Toggle()
                 if (li.High) { e.Set("high", "true") } else { e.Set("high", "false") }
-                e.dirty = false
+                e.Dirty = false
             }
             this.Invalidate()
         }
 
         // which end of an element (1 or 2) is near the point, 0 if none
         defined int EndAt(Circuits.Element e, defined float ux, defined float uy) {
-            if (Circuits.Symbols.IsChip(e.type) || e.type == "Text") { return 0 }
+            if (Circuits.Symbols.IsChip(e.Type) || e.Type == "Text") { return 0 }
             var r = 6.0 / this.scale
             if (r < 0.6) { r = 0.6 }
-            if (Math.Abs(ux - e.x1) <= r && Math.Abs(uy - e.y1) <= r) { return 1 }
-            if (Math.Abs(ux - e.x2) <= r && Math.Abs(uy - e.y2) <= r) { return 2 }
+            if (Math.Abs(ux - e.X1) <= r && Math.Abs(uy - e.Y1) <= r) { return 1 }
+            if (Math.Abs(ux - e.X2) <= r && Math.Abs(uy - e.Y2) <= r) { return 2 }
             return 0
         }
 
@@ -3178,9 +3178,9 @@ namespace UI {
             var r = 5.0 / this.scale
             if (r < 0.5) { r = 0.5 }
             foreach (e in this.Schematic.Elements()) {
-                if (e.type == "Scope" || e.type == "Text") { continue }
-                for (int i = 0; i < e.pins.Count / 2; i++) {
-                    if (Math.Abs(ux - e.pins[i * 2]) <= r && Math.Abs(uy - e.pins[i * 2 + 1]) <= r) {
+                if (e.Type == "Scope" || e.Type == "Text") { continue }
+                for (int i = 0; i < e.Pins.Count / 2; i++) {
+                    if (Math.Abs(ux - e.Pins[i * 2]) <= r && Math.Abs(uy - e.Pins[i * 2 + 1]) <= r) {
                         this.contextPin = i
                         return e
                     }
@@ -3193,10 +3193,10 @@ namespace UI {
             var r = 5.0 / this.scale
             if (r < 0.5) { r = 0.5 }
             foreach (e in this.Schematic.Elements()) {
-                for (int i = 0; i < e.pins.Count / 2; i++) {
-                    if (Math.Abs(ux - e.pins[i * 2]) <= r && Math.Abs(uy - e.pins[i * 2 + 1]) <= r) {
-                        this.downGX = e.pins[i * 2]
-                        this.downGY = e.pins[i * 2 + 1]
+                for (int i = 0; i < e.Pins.Count / 2; i++) {
+                    if (Math.Abs(ux - e.Pins[i * 2]) <= r && Math.Abs(uy - e.Pins[i * 2 + 1]) <= r) {
+                        this.downGX = e.Pins[i * 2]
+                        this.downGY = e.Pins[i * 2 + 1]
                         return true
                     }
                 }
@@ -3207,8 +3207,8 @@ namespace UI {
         // is there a pin at the grid point?
         bool PinAt(defined int gx, defined int gy) {
             foreach (e in this.Schematic.Elements()) {
-                for (int i = 0; i < e.pins.Count / 2; i++) {
-                    if (e.pins[i * 2] == gx && e.pins[i * 2 + 1] == gy) { return true }
+                for (int i = 0; i < e.Pins.Count / 2; i++) {
+                    if (e.Pins[i * 2] == gx && e.Pins[i * 2 + 1] == gy) { return true }
                 }
             }
             return false
@@ -3298,10 +3298,10 @@ namespace UI {
                 var dy = gy - this.lastGY
                 if (dx != 0 || dy != 0) {
                     foreach (e in this.selection) {
-                        e.x1 = e.x1 + dx
-                        e.y1 = e.y1 + dy
-                        e.x2 = e.x2 + dx
-                        e.y2 = e.y2 + dy
+                        e.X1 = e.X1 + dx
+                        e.Y1 = e.Y1 + dy
+                        e.X2 = e.X2 + dx
+                        e.Y2 = e.Y2 + dy
                         Circuits.Symbols.Pins(e)
                     }
                     this.lastGX = gx
@@ -3311,12 +3311,12 @@ namespace UI {
                 }
             } else if (this.mode == 3 || this.mode == 4) {
                 var g = this.ghost
-                if (gx != g.x1 || gy != g.y1) {
-                    g.x2 = gx
-                    g.y2 = gy
+                if (gx != g.X1 || gy != g.Y1) {
+                    g.X2 = gx
+                    g.Y2 = gy
                     // a wire goes along the grid: horizontal or vertical
                     if (this.mode == 4) {
-                        if (Math.Abs(gx - g.x1) >= Math.Abs(gy - g.y1)) { g.y2 = g.y1 } else { g.x2 = g.x1 }
+                        if (Math.Abs(gx - g.X1) >= Math.Abs(gy - g.Y1)) { g.Y2 = g.Y1 } else { g.X2 = g.X1 }
                     }
                     this.moved = true
                 }
@@ -3324,11 +3324,11 @@ namespace UI {
             } else if (this.mode == 6) {
                 Circuits.Element e = this.selection[0]
                 if (this.stretchEnd == 1) {
-                    e.x1 = gx
-                    e.y1 = gy
+                    e.X1 = gx
+                    e.Y1 = gy
                 } else {
-                    e.x2 = gx
-                    e.y2 = gy
+                    e.X2 = gx
+                    e.Y2 = gy
                 }
                 Circuits.Symbols.Pins(e)
                 this.moved = true
@@ -3373,13 +3373,13 @@ namespace UI {
 
         /// <summary>A line about an element: kind, name, the voltage across it and its current.</summary>
         public string Describe(Circuits.Element e) {
-            var text = e.type
-            if (e.name != "") { text = text + " " + e.name }
-            if (e.pins.Count >= 4) { text = text + "  V = " + UI.CircuitView.Short(e.PinVoltage(0) - e.PinVoltage(1)) + "V" }
-            else if (e.pins.Count >= 2) { text = text + "  V = " + UI.CircuitView.Short(e.PinVoltage(0)) + "V" }
+            var text = e.Type
+            if (e.Name != "") { text = text + " " + e.Name }
+            if (e.Pins.Count >= 4) { text = text + "  V = " + UI.CircuitView.Short(e.PinVoltage(0) - e.PinVoltage(1)) + "V" }
+            else if (e.Pins.Count >= 2) { text = text + "  V = " + UI.CircuitView.Short(e.PinVoltage(0)) + "V" }
             var c = this.CurrentOf(e)
             if (c != 0.0) { text = text + "  I = " + UI.CircuitView.Short(c) + "A" }
-            if (e.error != "") { text = text + "  (" + e.error + ")" }
+            if (e.Error != "") { text = text + "  (" + e.Error + ")" }
             return text
         }
 
@@ -3412,40 +3412,40 @@ namespace UI {
             }
             if (mode == 1) {
                 this.pressedElement = undefined
-                foreach (e in this.selection) { s.Move(e, e.x1, e.y1, e.x2, e.y2) }
+                foreach (e in this.selection) { s.Move(e, e.X1, e.Y1, e.X2, e.Y2) }
                 s.Changed(true)
                 this.Changed()
             } else if (mode == 3) {
                 var g = this.ghost
                 this.ghost = undefined
-                if (!this.moved || (g.x1 == g.x2 && g.y1 == g.y2)) {
-                    var len = Circuits.Symbols.DefaultLength(g.type)
-                    g.x2 = g.x1 + len
-                    g.y2 = g.y1
+                if (!this.moved || (g.X1 == g.X2 && g.Y1 == g.Y2)) {
+                    var len = Circuits.Symbols.DefaultLength(g.Type)
+                    g.X2 = g.X1 + len
+                    g.Y2 = g.Y1
                 }
                 this.Remember()
                 var props = ""
-                for (int i = 0; i < g.keys.Count; i++) {
+                for (int i = 0; i < g.Keys.Count; i++) {
                     if (i > 0) { props = props + ";" }
-                    props = props + g.keys[i] + "=" + g.values[i]
+                    props = props + g.Keys[i] + "=" + g.Values[i]
                 }
-                s.Add(g.type, g.x1, g.y1, g.x2, g.y2, props, this.NewName(g.type))
+                s.Add(g.Type, g.X1, g.Y1, g.X2, g.Y2, props, this.NewName(g.Type))
                 delete g
                 // (the new element is not selected: a press on its end then draws a wire instead of stretching it)
                 this.Changed()
             } else if (mode == 4) {
                 var g = this.ghost
                 this.ghost = undefined
-                if (g.x1 != g.x2 || g.y1 != g.y2) {
+                if (g.X1 != g.X2 || g.Y1 != g.Y2) {
                     this.Remember()
-                    s.Add("Wire", g.x1, g.y1, g.x2, g.y2)
+                    s.Add("Wire", g.X1, g.Y1, g.X2, g.Y2)
                     this.Changed()
                 }
                 delete g
             } else if (mode == 6) {
                 if (this.moved) {
                     Circuits.Element e = this.selection[0]
-                    s.Move(e, e.x1, e.y1, e.x2, e.y2)
+                    s.Move(e, e.X1, e.Y1, e.X2, e.Y2)
                     s.Changed(true)
                     this.Changed()
                 } else { this.undo.RemoveAt(this.undo.Count - 1) }
@@ -3456,7 +3456,7 @@ namespace UI {
                 var y1 = Math.Max(this.downY, this.mouseUY)
                 this.selection.Clear()
                 foreach (e in s.Elements()) {
-                    if (UI.M.Min(e.x1, e.x2) >= x0 && UI.M.Max(e.x1, e.x2) <= x1 && UI.M.Min(e.y1, e.y2) >= y0 && UI.M.Max(e.y1, e.y2) <= y1) { this.selection.Add(e) }
+                    if (UI.M.Min(e.X1, e.X2) >= x0 && UI.M.Max(e.X1, e.X2) <= x1 && UI.M.Min(e.Y1, e.Y2) >= y0 && UI.M.Max(e.Y1, e.Y2) <= y1) { this.selection.Add(e) }
                 }
                 this.SelectionChanged()
             }
@@ -3566,15 +3566,15 @@ namespace UI {
             if (pinOf != undefined && !this.readOnly) {
                 this.contextElement = pinOf
                 if (this.contextItems == undefined) { this.contextItems = new List() } else { this.contextItems.Clear() }
-                var label = pinOf.name
-                if (label == "") { label = pinOf.type }
+                var label = pinOf.Name
+                if (label == "") { label = pinOf.Type }
                 if (this.CanProbe(pinOf)) {
                     this.contextItems.Add(new UI.CircuitMenuItem("Attach Scope to Pin " + (this.contextPin + 1) + " of " + label, this, "pinscope time"))
                     this.contextItems.Add(new UI.CircuitMenuItem("Attach FFT Analyzer to Pin " + (this.contextPin + 1), this, "pinscope spectrum"))
                 }
                 // an input or output of the circuit on this pin (an element without a name gets one when it is bound)
                 var bound = this.Schematic.PortAtPin(pinOf, this.contextPin)
-                if (bound != undefined) { this.contextItems.Add(new UI.CircuitMenuItem("Remove " + bound.direction + " '" + bound.name + "'", this, "unbind")) }
+                if (bound != undefined) { this.contextItems.Add(new UI.CircuitMenuItem("Remove " + bound.Direction + " '" + bound.Name + "'", this, "unbind")) }
                 else {
                     this.contextItems.Add(new UI.CircuitMenuItem("Make Pin an Input of the Circuit", this, "bind input"))
                     this.contextItems.Add(new UI.CircuitMenuItem("Make Pin an Output of the Circuit", this, "bind output"))
@@ -3599,7 +3599,7 @@ namespace UI {
                     if (this.HasCurrent(hit)) { items.Add(new UI.CircuitMenuItem("Attach FFT Analyzer (current)", this, "scope current spectrum")) }
                     items.Add(UI.MenuItem.Separator())
                 }
-                if (hit.type == "Scope") {
+                if (hit.Type == "Scope") {
                     var asTime = new UI.CircuitMenuItem("Show Over Time", this, "display time")
                     asTime.Checkable = true
                     asTime.IsChecked = hit.Get("display") != "spectrum"
@@ -3662,13 +3662,13 @@ namespace UI {
 
         // an element whose voltage a scope can show (it has pins on the circuit)
         bool CanProbe(Circuits.Element e) {
-            var t = e.type
+            var t = e.Type
             if (t == "Scope" || t == "Text" || t == "Wire" || t == "Ground") { return false }
-            return e.pins.Count >= 2
+            return e.Pins.Count >= 2
         }
 
         // a part with two pins whose current a scope can show
-        bool HasCurrent(Circuits.Element e) { return e.part != undefined && e.pins.Count == 4 }
+        bool HasCurrent(Circuits.Element e) { return e.Part != undefined && e.Pins.Count == 4 }
 
         /// <summary>What a row of the context menu does (see ShowContextMenu): "scope <quantity> <display>", "display <how>", "edit", "rotate", ...</summary>
         public undefined MenuAction(string action) {
@@ -3715,18 +3715,18 @@ namespace UI {
             if (e == undefined || this.readOnly) { return undefined }
             this.Remember()
             var s = this.Schematic
-            if (e.name == "") { s.Rename(e, this.NewName(e.type)) }
+            if (e.Name == "") { s.Rename(e, this.NewName(e.Type)) }
             // below the circuit (like the scopes of Falstad's simulator), under the element, next to or below the scopes there already
             // a pin: "R1.2" (counted from 1) - the voltage of that pin against ground
-            var probe = e.name
-            if (pin >= 0) { probe = e.name + "." + (pin + 1) }
-            var x = UI.M.Min(e.x1, e.x2)
-            for (int i = 0; i < e.pins.Count / 2; i++) { x = UI.M.Min(x, e.pins[i * 2]) }
-            var bottom = UI.M.Max(e.y1, e.y2)
+            var probe = e.Name
+            if (pin >= 0) { probe = e.Name + "." + (pin + 1) }
+            var x = UI.M.Min(e.X1, e.X2)
+            for (int i = 0; i < e.Pins.Count / 2; i++) { x = UI.M.Min(x, e.Pins[i * 2]) }
+            var bottom = UI.M.Max(e.Y1, e.Y2)
             foreach (o in s.Elements()) {
-                if (o.type == "Scope") { continue }
-                bottom = UI.M.Max(bottom, UI.M.Max(o.y1, o.y2))
-                for (int i = 0; i < o.pins.Count / 2; i++) { bottom = UI.M.Max(bottom, o.pins[i * 2 + 1]) }
+                if (o.Type == "Scope") { continue }
+                bottom = UI.M.Max(bottom, UI.M.Max(o.Y1, o.Y2))
+                for (int i = 0; i < o.Pins.Count / 2; i++) { bottom = UI.M.Max(bottom, o.Pins[i * 2 + 1]) }
             }
             x = this.Snap(x)
             var y = this.Snap(bottom + 4)
@@ -3734,9 +3734,9 @@ namespace UI {
             while (!free) {
                 free = true
                 foreach (o in s.Elements()) {
-                    if (o.type == "Scope" && UI.M.Min(o.y1, o.y2) <= y + 10 && UI.M.Max(o.y1, o.y2) >= y && UI.M.Min(o.x1, o.x2) <= x + 24 && UI.M.Max(o.x1, o.x2) >= x) {
+                    if (o.Type == "Scope" && UI.M.Min(o.Y1, o.Y2) <= y + 10 && UI.M.Max(o.Y1, o.Y2) >= y && UI.M.Min(o.X1, o.X2) <= x + 24 && UI.M.Max(o.X1, o.X2) >= x) {
                         free = false
-                        x = UI.M.Max(o.x1, o.x2) + 2
+                        x = UI.M.Max(o.X1, o.X2) + 2
                     }
                 }
             }
@@ -3794,12 +3794,12 @@ namespace UI {
             this.grabsKeys = false
             var stack = new UI.StackPanel()
             stack.Spacing = 4
-            var title = new UI.Label(element.type, 0, 0)
+            var title = new UI.Label(element.Type, 0, 0)
             title.Color = new SolidBrush(UI.Color.Rgb(230, 230, 236))
             stack.Add(title)
-            this.nameBox = new UI.TextBox(element.name, 0, 0, 200)
+            this.nameBox = new UI.TextBox(element.Name, 0, 0, 200)
             stack.Add(this.Row("name", this.nameBox))
-            var entry = Circuits.Symbols.Entry(element.type)
+            var entry = Circuits.Symbols.Entry(element.Type)
             var props = entry.Split("|")[2]
             if (props != "") {
                 foreach (p in props.Split(";")) {

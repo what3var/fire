@@ -16,12 +16,12 @@ namespace Circuits {
             var rb2 = this.Add(new Circuits.Resistor(2518Ohm))!Circuits.Resistor
             e.Connect(d.A)
             d.B.Connect(sense.InPlus)
-            sense.InMinus.Connect(core.ports[0])
-            sense.A.Connect(core.ports[1])
-            sense.B.Connect(core.ports[2])
+            sense.InMinus.Connect(core.Ports()[0])
+            sense.A.Connect(core.Ports()[1])
+            sense.B.Connect(core.Ports()[2])
             b2.Connect(rb2.A)
-            rb2.B.Connect(core.ports[0])
-            core.ports[2].Connect(rb1.A)
+            rb2.B.Connect(core.Ports()[0])
+            core.Ports()[2].Connect(rb1.A)
             rb1.B.Connect(b1)
         }
 

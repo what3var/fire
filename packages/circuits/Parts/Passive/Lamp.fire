@@ -4,7 +4,7 @@ namespace Circuits {
     class Lamp : StateResistor {
         construct(float nominalPower : any = 100, float nominalVoltage : any = 120, float warmTime : any = 0.4, float coolTime : any = 0.4) : base("LAMP", 7,
                   Circuits.Units.Raw(nominalPower), Circuits.Units.Volts(nominalVoltage), Circuits.Units.Seconds(warmTime), Circuits.Units.Seconds(coolTime)) {
-            if (this.p0 <= 0.0 || this.p1 <= 0.0) { throw new ArgumentException("A lamp needs a nominal power and voltage above zero.") }
+            if (this.P0 <= 0.0 || this.P1 <= 0.0) { throw new ArgumentException("A lamp needs a nominal power and voltage above zero.") }
         }
 
         /// <summary>The temperature of the filament in kelvin (300 cold).</summary>

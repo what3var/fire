@@ -6,7 +6,7 @@ class Echo : Http.IWebSocketHandler {
         while (true) {
             var m = ws.Receive()
             if (m == undefined) { break }
-            if (m.binary) { ws.SendBytes(m.data) } else { ws.Send("echo(" + ws.Compressed + "): " + m.Text()) }
+            if (m.Binary) { ws.SendBytes(m.Data) } else { ws.Send("echo(" + ws.Compressed + "): " + m.Text()) }
         }
     }
 }
@@ -35,7 +35,7 @@ var bytes = new byte[3000]
 for (var i = 0; i < 3000; i++) { bytes[i] = i % 7 }
 ws.SendBytes(bytes)
 var b = ws.Receive(5000)
-print("bytes " + b.data.length + " " + b.data[2999])
+print("bytes " + b.Data.length + " " + b.Data[2999])
 ws.Close()
 var plain = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/ws", 10000, undefined, false)
 plain.Send(long)

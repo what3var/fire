@@ -6,7 +6,7 @@ Written in fire on top of `net`: a connection is a `Net.IConnection` (a `Net.Tcp
 ```
 var client = new Http.Client()
 var r = client.Get("http://example.org/")
-print(r.status + " " + r.reason + " " + r.Text())
+print(r.Status + " " + r.Reason + " " + r.Text())
 
 var server = new Http.Server("127.0.0.1", 8080)
 server.Route("GET", "/hello", func (req) => Http.Response.FromText("hello " + req.Query("name", "world")))
@@ -16,35 +16,35 @@ server.Run()                                                       // or ServeOn
 
 | class | |
 |---|---|
-| `Http.Client` | `Get(url)`, `Head`, `Delete`, `Post(url, body, contentType = undefined)`, `Put`, `Request(method, url, body, headers)`; a body is a text (UTF-8) or a byte buffer; `headers` an `Http.Headers` or undefined. Settings: `timeout` (ms, connect and every read; 30000), `followRedirects` (true), `maxRedirects` (5), `maxBodyBytes` (16 MiB), `userAgent`, `headers` (sent with every request). Redirects 301/302/303 become a GET without body, 307/308 keep method and body. Sends `Connection: close`. Understands `Content-Length`, chunked bodies (trailer fields in `response.trailers`) and bodies that end with the connection; sends no `Accept-Encoding`, so bodies come uncompressed. `Send(method, url, body, headers)` streams the body instead of reading it (below), `GetFile(url, path, headers)` writes it into a file. |
-| `Http.Response` | `status`, `reason`, `headers`, `body` (bytes), `url` (the final URL), `Ok` (2xx), `Length`, `Text()` (UTF-8), `Header(name)`; of `Send`: `stream` (the body as it arrives), `SaveTo(path)`, `ReadBody()`, `Close()`; for routes: `FromText(text, status = 200, contentType)`, `FromHtml`, `FromJson`, `Error(status, message)`, `Redirect(location, status = 302)` and `new Http.Response(status, body)` |
-| `Http.Request` (server side) | `method`, `target`, `path` (percent decoded), `version`, `headers`, `body`, `remoteHost`, `Query(name, fallback)` (percent decoded, `+` is a space), `Text()`, `Header(name)` |
+| `Http.Client` | `Get(url)`, `Head`, `Delete`, `Post(url, body, contentType = undefined)`, `Put`, `Request(method, url, body, headers)`; a body is a text (UTF-8) or a byte buffer; `headers` an `Http.Headers` or undefined. Settings: `Timeout` (ms, connect and every read; 30000), `FollowRedirects` (true), `maxRedirects` (5), `MaxBodyBytes` (16 MiB), `UserAgent`, `Headers` (sent with every request). Redirects 301/302/303 become a GET without body, 307/308 keep method and body. Sends `Connection: close`. Understands `Content-Length`, chunked bodies (trailer fields in `response.Trailers`) and bodies that end with the connection; sends no `Accept-Encoding`, so bodies come uncompressed. `Send(method, url, body, headers)` streams the body instead of reading it (below), `GetFile(url, path, headers)` writes it into a file. |
+| `Http.Response` | `Status`, `Reason`, `Headers`, `Body` (bytes), `Url` (the final URL), `Ok` (2xx), `Length`, `Text()` (UTF-8), `Header(name)`; of `Send`: `Stream` (the body as it arrives), `SaveTo(path)`, `ReadBody()`, `Close()`; for routes: `FromText(text, status = 200, contentType)`, `FromHtml`, `FromJson`, `Error(status, message)`, `Redirect(location, status = 302)` and `new Http.Response(status, body)` |
+| `Http.Request` (server side) | `Method`, `Target`, `Path` (percent decoded), `Version`, `Headers`, `Body`, `RemoteHost`, `Query(name, fallback)` (percent decoded, `+` is a space), `Text()`, `Header(name)` |
 | `Http.Server(host, port)` | host `""`: every interface - IPv6 with IPv4, or IPv4 alone without IPv6 (networking/README.md, *Every interface*); `Route(method, path, lambda)` (method `"*"` = any; a path ending in `*` matches the prefix; HEAD uses the route of GET and sends no body), `Fallback(lambda)` (default 404), `OnError(lambda)` (a route's lambda threw: the client gets a 500), `ServeOne(timeout = undefined)` (true if a connection was served), `Run()` (until `Stop()`), `Handle(connection)` (answers one request on a `Net.IConnection` you accepted yourself and closes it), `Port`, `Close()`; `readTimeout` (10 s) and `maxBodyBytes` (1 MiB) |
 | `Http.Headers` | `Get(name)` (not case sensitive), `Set`, `Add`, `Has`, `Remove`, `Count`; `Set`/`Add` return the headers |
-| `Http.Url` | `Parse(text)` (http and https, IPv6 in brackets), `scheme`, `host`, `port`, `path`, `Resolve(reference)` (RFC 3986 section 5.2: absolute, `//host/...`, `/path`, relative with `./` and `../`, `?query`, `#fragment`; the dot segments are removed - `Http.Url.Parse("http://a/b/c/d;p?q").Resolve("../../g")` is `http://a/g`), `RemoveDotSegments(path)` |
+| `Http.Url` | `Parse(text)` (http and https, IPv6 in brackets), `Scheme`, `Host`, `Port`, `Path`, `Resolve(reference)` (RFC 3986 section 5.2: absolute, `//host/...`, `/path`, relative with `./` and `../`, `?query`, `#fragment`; the dot segments are removed - `Http.Url.Parse("http://a/b/c/d;p?q").Resolve("../../g")` is `http://a/g`), `RemoveDotSegments(path)` |
 | `Http.Uri` | `Encode(text)`, `Decode(text, plus = false)` (UTF-8 percent encoding) |
 
 The server answers one connection after the other with `Connection: close`: simple and light enough for a microcontroller. For parallel requests run several servers (on different ports) in fire threads; a route's lambda
 runs in the thread of its server. A route's lambda must not fail with a *runtime error* (`x.y` on undefined ends the thread, like anywhere): throw an exception of your own class; `OnError` sees it. Errors of the library are `Http.HttpException`
-(`code`: 1 bad URL, 2 malformed message, 3 too many redirects, 4 too large, 5 not supported; for 4 `length` is what the `Content-Length` announced - `The message has 300000 bytes, more than the limit of 1000 bytes.` - and -1 when the body was cut off while it came: `The message is larger than 1000 bytes.`); network errors are the `Net.NetException`s of the net package. `https://` URLs work through the `tls` package ([TLS](tls.md)): `client.tls = options` (a `Tls.Options`) says whom to trust; `server.UseTls(certPem, keyPem)` serves HTTPS.
+(`Code`: 1 bad URL, 2 malformed message, 3 too many redirects, 4 too large, 5 not supported; for 4 `Length` is what the `Content-Length` announced - `The message has 300000 bytes, more than the limit of 1000 bytes.` - and -1 when the body was cut off while it came: `The message is larger than 1000 bytes.`); network errors are the `Net.NetException`s of the net package. `https://` URLs work through the `tls` package ([TLS](tls.md)): `client.tls = options` (a `Tls.Options`) says whom to trust; `server.UseTls(certPem, keyPem)` serves HTTPS.
 
 ## Streaming a body: `Client.Send`
 
-`Get`, `Post`, ... and `Request` keep the body of the answer in memory (up to `maxBodyBytes`). `Send` gives the response as soon as its header is
-there and leaves the body to `response.stream`, an `Http.BodyStream` (an `IO.Stream`) that reads it from the connection as it arrives - with a
+`Get`, `Post`, ... and `Request` keep the body of the answer in memory (up to `MaxBodyBytes`). `Send` gives the response as soon as its header is
+there and leaves the body to `response.Stream`, an `Http.BodyStream` (an `IO.Stream`) that reads it from the connection as it arrives - with a
 `Content-Length`, chunked or up to the end of the connection, through the redirects `Send` follows like `Request`:
 
 ```fire
 var client = new Http.Client()
 var r = client.Send("GET", "https://example.org/big.bin", undefined, headers)
 if (r.Ok) { r.SaveTo("/tmp/big.bin") }      // a piece at a time; the file is deleted when it fails
-else { r.ReadBody(); print(r.Text()) }      // or r.stream.Read(buffer, 0, buffer.length) until it gives 0, then r.Close()
+else { r.ReadBody(); print(r.Text()) }      // or r.Stream.Read(buffer, 0, buffer.length) until it gives 0, then r.Close()
 ```
 
-`maxBodyBytes` still holds: a `Content-Length` above it is refused by `Send` itself (code 4, with the announced length in `length`), a body without
+`MaxBodyBytes` still holds: a `Content-Length` above it is refused by `Send` itself (code 4, with the announced length in `Length`), a body without
 one when it grows beyond it while it is read. The stream owns the connection: `SaveTo` and `ReadBody` close it, a body that is not read to its end
 needs `r.Close()`. `client.GetFile(url, path, headers)` is `Send` with `SaveTo` for a 2xx answer (another one keeps its body in memory and writes
-nothing). For own headers per hop (a token only for one host) set `followRedirects = false` and follow the `Location` with `Url.Resolve` yourself.
+nothing). For own headers per hop (a token only for one host) set `FollowRedirects = false` and follow the `Location` with `Url.Resolve` yourself.
 
 ## Large files: `Http.Download`
 
@@ -94,7 +94,7 @@ request with `Range: bytes=a-b` for each, until `Total` is reached (a server tha
 | `Resume` (true), `PieceSize` (0), `timeout` (30000 ms), `maxRedirects` (8), `userAgent`, `tls` | settings |
 
 Errors leave the part (and its `.part.etag`) in place, so `Retry()` - or a new `Http.Download` of the same path, in a later run of the program -
-continues it. `Http.Client` decodes chunked bodies the same way; their trailer fields are in `response.trailers` (undefined for answers that were not
+continues it. `Http.Client` decodes chunked bodies the same way; their trailer fields are in `response.Trailers` (undefined for answers that were not
 chunked).
 
 ## Proxies
@@ -117,7 +117,7 @@ int port = server.Port
 fire taking port {                                      // a client in a thread of its own
     var client = new Http.Client()
     var r = client.Get("http://127.0.0.1:" + port + "/hello?name=fire")
-    print(r.status + " " + r.Text())                    // 200 hello fire
+    print(r.Status + " " + r.Text())                    // 200 hello fire
     var p = client.Post("http://127.0.0.1:" + port + "/echo", "ping", "text/plain")
     print(p.Text())                                     // ping
 }
@@ -141,13 +141,13 @@ runs through a **chain of routers**.
 class Stamp : Http.IRouter {                                    // a link of the chain: hands on and works on the answer
     public Http.Response Handle(Http.Context ctx, Http.Next next) {
         Http.Response r = next.Invoke(ctx)
-        r.headers.Set("X-Number", "" + ctx.Number)
+        r.Headers.Set("X-Number", "" + ctx.Number)
         return r
     }
 }
 class Hello : Http.IRouter {                                    // answers itself, or hands on
     public Http.Response Handle(Http.Context ctx, Http.Next next) {
-        if (ctx.Request.path == "/hello") { return Http.Response.FromText("hello " + ctx.Request.Query("name", "world")) }
+        if (ctx.Request.Path == "/hello") { return Http.Response.FromText("hello " + ctx.Request.Query("name", "world")) }
         return next.Invoke(ctx)                                 // the end of the chain: 404
     }
 }
@@ -159,7 +159,7 @@ server.Run()                                                    // until Stop() 
 | class | |
 |---|---|
 | `Http.AppServer(host, port, backlog = 128)` | `PushTo(router)` (the server owns it; returns the server), `Use(func (Http.Context ctx, Http.Next next) => ...)` (a `LambdaRouter`), `UseTls(certPem, keyPem)` (the handshake runs in the task of the connection: a client that never completes it does not hold up the others), `Run()` (until `Stop()` or the token of the running task: `await server.Run() until source.Token`), `AcceptOne(timeout)` (accepts one connection and starts its task; true if one came), `Port`, `Connections`, `Settings`, `Close()` |
-| `Http.ServerSettings` | `readTimeout` (10 s, every read and write inside a request), `keepAlive` (5 s an idle connection waits for its next request), `maxRequests` (1000 per connection), `maxBodyBytes` (1 MiB), `serverName` |
+| `Http.ServerSettings` | `ReadTimeout` (10 s, every read and write inside a request), `KeepAlive` (5 s an idle connection waits for its next request), `MaxRequests` (1000 per connection), `MaxBodyBytes` (1 MiB), `ServerName` |
 | `Http.IRouter` | `Http.Response Handle(Http.Context ctx, Http.Next next)`: answer, or `next.Invoke(ctx)` and maybe change its answer |
 | `Http.Next` | `Invoke(ctx)`: the answer of the rest of the chain (404 when nothing is left) |
 | `Http.Context` | `Request`, `Number` (the request's number on its connection), `Item(name, fallback)` / `SetItem(name, value)` (what a router notes for the ones behind it: the user, the session) |
@@ -270,7 +270,7 @@ server.PushTo(new Http.Sessions()).PushTo(new Http.Rpc("/rpc", services))
 * **Dependency injection:** `new Http.Rpc(prefix, services)` - the first constructor of the class whose parameters all come from `services` (a list; matched
   by type, a subclass or an interface) makes the instance. Actors are shared by every call; other services are copied for every connection and once for the
   home.
-* `Http.ServerSettings.showErrors` (false): a 500 of the server tells the message of what a router threw - for development.
+* `Http.ServerSettings.ShowErrors` (false): a 500 of the server tells the message of what a router threw - for development.
 
 ### WebSocket: `Http.WebSockets`, `Http.WebSocket`
 
@@ -296,7 +296,7 @@ ws.Close()
   Base64), then the task of the connection gives the connection to `handler.Serve(ws)` until it returns; a request without the upgrade gets a 426, a bad
   handshake a 400. `AllowOrigin(origin)` (any number): only pages of these origins may open it (403 otherwise) - the check against other sites; without
   one every origin may.
-* `Http.WebSocket`: `Send(text)`, `SendBytes(bytes)`, `Ping()`, `Receive(timeout = -1)` (the next `Http.WebSocketMessage` - `IsText`, `Text()`, `data`; pings are
+* `Http.WebSocket`: `Send(text)`, `SendBytes(bytes)`, `Ping()`, `Receive(timeout = -1)` (the next `Http.WebSocketMessage` - `IsText`, `Text()`, `Data`; pings are
   answered and fragments joined on the way; undefined when the other side closed it, or when `timeout` ms ran out - then `IsOpen` is still true),
   `ReceiveText(timeout)`, `Close(code = 1000, reason)`, `IsOpen`, `CloseCode`, `maxMessageBytes` (16 MiB; a longer message closes with 1009).
 * **Sending from other tasks:** a WebSocket is written by the task that owns it (over TLS the encryption is one state). `ws.Outbox` gives an end of its

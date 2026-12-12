@@ -59,6 +59,7 @@ static const char* fmBiscuitFieldType(const char* type) {
 static const char* const fmBiscuitReserved[] = {
     "name", "ports", "owner", "stepsInFire", "commitsInFire", "parts", "instruments", "ground", "dt", "time", "solver", "dirty", "external", "fireSteps", "clipped",
     "paramNames", "paramValues", "bindings", "schematic", "branch", "index",
+    "Owner", "StepsInFire", "CommitsInFire", "Dt", "Solver", "Dirty", "Stepping", "Rebuild", "OwnSpeed", "ParamNames", "ParamValues", "Branch", "Index",
     "Name", "AddPort", "PortAt", "Ports", "Branches", "Compile", "Stamp", "StampStep", "Commit", "Save", "Probe", "Reset", "CurrentRaw", "Current", "Invalidate", "Plan",
     "Ground", "Schematic", "HasSchematic", "LoadSchematic", "OnBuilt", "RemovePart", "Detach", "Add", "Parts", "Parameter", "Get", "HasParameter", "Value", "Bind",
     "ApplyBindings", "TimeStep", "Time", "TimeRaw", "IsCompiled", "Release", "Attach", "Top", "Collect", "AllPorts", "CircuitPorts", "GroundAll", "Build", "Step",
@@ -334,16 +335,16 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
         FmBiscuitPort* p = (FmBiscuitPort*)d->ports->items[i];
         /* the port of the circuit is there once the schematic bound it to its pin */
         fcBufFmt(&sb, "%s        this.%s = undefined\n", indent, p->name);
-        fcBufFmt(&sb, "%s        foreach (port in this.ports) { if (port.name == %s) { this.%s = port } }\n", indent, fmUiQuote(c, p->name), p->name);
+        fcBufFmt(&sb, "%s        foreach (port in this.Ports()) { if (port.Name == %s) { this.%s = port } }\n", indent, fmUiQuote(c, p->name), p->name);
     }
     for (i = 0; i < named->count; i++) {
         FmBiscuitElement* e = (FmBiscuitElement*)named->items[i];
         const char* type = fmBiscuitFieldType(e->type);
         const char* q = fmUiQuote(c, e->name);
         if (strcmp(type, "Circuits.Element") == 0) fcBufFmt(&sb, "%s        this.%s = s.Find(%s)\n", indent, e->name, q);
-        else if (strcmp(type, "Circuits.Scope") == 0) fcBufFmt(&sb, "%s        this.%s = s.Find(%s).scope\n", indent, e->name, q);
+        else if (strcmp(type, "Circuits.Scope") == 0) fcBufFmt(&sb, "%s        this.%s = s.Find(%s).Scope\n", indent, e->name, q);
         else {
-            fcBufFmt(&sb, "%s        var p_%s = s.Find(%s).part\n", indent, e->name, q);
+            fcBufFmt(&sb, "%s        var p_%s = s.Find(%s).Part\n", indent, e->name, q);
             fcBufFmt(&sb, "%s        if (p_%s != undefined) { this.%s = p_%s!%s } else { this.%s = undefined }\n", indent, e->name, e->name, e->name, type, e->name);
         }
     }

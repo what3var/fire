@@ -514,8 +514,8 @@ SQL Server and the in-memory database alike: `CreateTable(table, [m.Key("id"), m
 columns, so that they still do the same when the class has changed). A migration that throws is rolled back and nothing of it is recorded; on MySQL and
 MariaDB a change of a table (CREATE, ALTER, DROP) cannot be rolled back - it commits on its own -, so there the steps before the failure stay.
 
-`db.Schema()` reads the tables as the database has them: `Data.SchemaTable` (`name`, `columns` of `Data.SchemaColumn` - `name`, `type` as the
-database names it, `nullable`, `key` -, `indexes` of `Data.SchemaIndex` - `name`, `column`, `unique`).
+`db.Schema()` reads the tables as the database has them: `Data.SchemaTable` (`Name`, `Columns` of `Data.SchemaColumn` - `Name`, `Type` as the
+database names it, `Nullable`, `Key` -, `Indexes` of `Data.SchemaIndex` - `Name`, `Column`, `Unique`).
 
 ### forge data
 

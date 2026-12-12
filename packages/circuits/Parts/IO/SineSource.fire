@@ -11,15 +11,15 @@ namespace Circuits {
             this.frequency = Circuits.Units.Hertz(frequency)
             this.offset = Circuits.Units.Volts(offset)
             this.phase = phase
-            this.wave = 1
+            this.Wave = 1
             this.Numbers()
         }
 
         undefined Numbers() {
-            this.p0 = this.amplitude
-            this.p1 = this.frequency
-            this.p2 = this.offset
-            this.p3 = this.phase
+            this.P0 = this.amplitude
+            this.P1 = this.frequency
+            this.P2 = this.offset
+            this.P3 = this.phase
         }
 
         defined float:any Amplitude {

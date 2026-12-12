@@ -10,7 +10,7 @@ namespace Circuits {
         public Port Cathode { get { return this.ports[3] } }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.index = solver.AddTube(16, this.ports, this.Parameters)
+            this.Index = solver.AddTube(16, this.ports, this.Parameters)
             return true
         }
 

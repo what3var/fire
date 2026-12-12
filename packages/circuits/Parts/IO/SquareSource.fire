@@ -11,15 +11,15 @@ namespace Circuits {
             this.low = Circuits.Units.Volts(low)
             this.frequency = Circuits.Units.Hertz(frequency)
             this.duty = duty
-            this.wave = 2
+            this.Wave = 2
             this.Numbers()
         }
 
         undefined Numbers() {
-            this.p0 = this.high
-            this.p1 = this.frequency
-            this.p2 = this.low
-            this.p3 = this.duty
+            this.P0 = this.high
+            this.P1 = this.frequency
+            this.P2 = this.low
+            this.P3 = this.duty
         }
 
         defined float:any Frequency {

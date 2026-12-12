@@ -1,16 +1,16 @@
 namespace Circuits {
     // a stream bound to a circuit: an output between two ports, or an input that drives a source
     class StreamBinding {
-        public Circuits.SignalStream stream
-        public Port plus
-        public Port minus
-        public Circuits.VoltageSource source
+        public Circuits.SignalStream Stream
+        public Port Plus
+        public Port Minus
+        public Circuits.VoltageSource Source
 
         construct(Circuits.SignalStream stream) {
-            this.stream = take stream
-            this.plus = undefined
-            this.minus = undefined
-            this.source = undefined
+            this.Stream = take stream
+            this.Plus = undefined
+            this.Minus = undefined
+            this.Source = undefined
         }
     }
 }

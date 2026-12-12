@@ -10,9 +10,9 @@ namespace Circuits {
         construct(string formula1, string formula2 = "", string parameters = "") : base("F3") {
             if (Circuits.Models.Has(formula1)) {
                 var m = Circuits.Models.Of(formula1, "FORMULA3")
-                this.current1 = m.current1
-                this.current2 = m.current2
-                this.parameters = m.parameters + " " + parameters
+                this.current1 = m.Current1
+                this.current2 = m.Current2
+                this.parameters = m.Parameters + " " + parameters
             } else {
                 this.current1 = formula1
                 this.current2 = formula2

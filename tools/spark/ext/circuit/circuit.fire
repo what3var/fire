@@ -468,8 +468,8 @@ namespace SparkCircuit {
             // what the schematic itself says: an element whose part could not be made, a port that is wrong
             foreach (e in this.schematic.Schematic.Elements()) {
                 Circuits.Element el = e
-                if (el.error != "") {
-                    var m = (el.name != "" ? el.name : el.type) + ": " + el.error
+                if (el.Error != "") {
+                    var m = (el.Name != "" ? el.Name : el.Type) + ": " + el.Error
                     this.problems.Add(m)
                     diagnostics.Add(new Spark.Diagnostic(this.document.Path, 1, 1, m))
                 }
@@ -519,11 +519,11 @@ namespace SparkCircuit {
             if (sel.Count == 1) {
                 Circuits.Element e = sel[0]!Circuits.Element
                 var what = "el:" + els.IndexOf(e)
-                set = new Spark.PropertySet(e.name != "" ? e.type + " " + e.name : e.type)
-                set.Error = e.error
+                set = new Spark.PropertySet(e.Name != "" ? e.Type + " " + e.Name : e.Type)
+                set.Error = e.Error
                 var element = SparkCircuit.CircuitEditor.T("category.element")
-                this.Row(set, "name", "text", e.name, element, what, "name")
-                var entry = Circuits.Symbols.Entry(e.type)
+                this.Row(set, "name", "text", e.Name, element, what, "name")
+                var entry = Circuits.Symbols.Entry(e.Type)
                 var props = entry.Split("|")[2]
                 if (props != "") {
                     foreach (p in props.Split(";")) {
@@ -647,7 +647,7 @@ namespace SparkCircuit {
             Circuits.Element e = els[i]
             if (key == "name") {
                 var name = value.Trim()
-                if (name != "" && name != e.name && this.schematic.Schematic.Find(name) != undefined) {
+                if (name != "" && name != e.Name && this.schematic.Schematic.Find(name) != undefined) {
                     if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "props.taken", "name", name)) }
                     this.UpdateProperties()
                     return
@@ -1006,7 +1006,7 @@ namespace SparkCircuit {
         public override string Position() {
             var e = this.schematic.SelectedElement
             var n = this.schematic.Schematic.Elements().Count
-            if (e != undefined) { return I18n.Format("spark.circuit", "status.selected", "element", e.name != "" ? e.name : e.type, "count", n) }
+            if (e != undefined) { return I18n.Format("spark.circuit", "status.selected", "element", e.Name != "" ? e.Name : e.Type, "count", n) }
             return I18n.Format("spark.circuit", "status.elements", "count", n)
         }
 

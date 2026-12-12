@@ -15,7 +15,7 @@ namespace Circuits {
         // how long (clock time) the simulation has been behind, or had time to spare
         defined float slowFor = 0.0
         defined float fastFor = 0.0
-        public defined float share = 1.0
+        public defined float Share = 1.0
 
         construct(Circuits.Circuit circuit, defined float minDt, defined float maxDt) {
             this.circuit = circuit
@@ -35,16 +35,16 @@ namespace Circuits {
             this.minDt = minDt
             this.maxDt = Math.Max(maxDt, minDt)!float
             var c = this.circuit
-            var dt = Math.Min(Math.Max(c.dt, this.minDt), this.maxDt)!float
-            if (dt != c.dt) { this.SetStep(dt) }
+            var dt = Math.Min(Math.Max(c.Dt, this.minDt), this.maxDt)!float
+            if (dt != c.Dt) { this.SetStep(dt) }
             this.slowFor = 0.0
             this.fastFor = 0.0
         }
 
         undefined SetStep(defined float dt) {
             var c = this.circuit
-            if (this.stepCost > 0.0) { this.stepCost = this.stepCost * dt / c.dt }
-            c.dt = dt
+            if (this.stepCost > 0.0) { this.stepCost = this.stepCost * dt / c.Dt }
+            c.Dt = dt
             c.Invalidate()
             this.rebuilt = true
         }
@@ -60,8 +60,8 @@ namespace Circuits {
             if (wall <= 0.0) { return }
             // after a long pause (the program was busy, a window was dragged) at most a quarter of a second is made up; Speed scales the clock
             var c = this.circuit
-            var want = Math.Min(wall, 0.25)!float * c.speed
-            var dt = c.dt
+            var want = Math.Min(wall, 0.25)!float * c.OwnSpeed
+            var dt = c.Dt
             this.owed = this.owed + want
             var needed = Math.Floor(this.owed / dt)!int
             var possible = needed
@@ -90,8 +90,8 @@ namespace Circuits {
                 if (budget > 0.0 && used < budget / 3) { this.fastFor = this.fastFor + wall } else { this.fastFor = 0.0 }
             }
             if (done > 1.0) { done = 1.0 }
-            this.share = this.share * 0.8 + done * 0.2
-            if (this.share > 0.995) { this.share = 1.0 }
+            this.Share = this.Share * 0.8 + done * 0.2
+            if (this.Share > 0.995) { this.Share = 1.0 }
             if (this.slowFor > 0.3 && dt < this.maxDt) {
                 this.SetStep(Math.Min(dt * 2, this.maxDt)!float)
                 this.slowFor = 0.0

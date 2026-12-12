@@ -16,12 +16,12 @@ namespace Circuits {
         public Port G { get { return this.ports[1] } }
         public Port S { get { return this.ports[2] } }
         Circuits.Model Model { get { return this.model } }
-        bool IsPChannel { get { return this.model.kind == "PMOS" } }
+        bool IsPChannel { get { return this.model.Kind == "PMOS" } }
 
         public override bool Compile(Circuits.Solver solver) {
             var kind = 3
             if (this.IsPChannel) { kind = 4 }
-            this.index = solver.AddNonlinear(kind, this.D, this.G, this.S, this.model.p0, this.model.p1, this.model.p2, 0.0)
+            this.index = solver.AddNonlinear(kind, this.D, this.G, this.S, this.model.P0, this.model.P1, this.model.P2, 0.0)
             var m = this.model
             solver.SetCaps(this.index, m.Param("CGS"), m.Param("CGD"), 0.7, 0.0, 0.0)
             return true

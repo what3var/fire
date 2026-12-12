@@ -1,9 +1,9 @@
 namespace Circuits {
     /// <summary>A part with two ports, A and B (the positive side is A).</summary>
     class TwoTerminal : Part {
-        public defined int branch = -1
+        public defined int Branch = -1
         // its index in the tables of the kernel
-        public defined int index = -1
+        public defined int Index = -1
 
         construct(string name) : base(name) {
             this.AddPort("a")

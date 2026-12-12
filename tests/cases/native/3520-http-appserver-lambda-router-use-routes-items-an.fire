@@ -5,7 +5,7 @@ var server = new Http.AppServer("127.0.0.1", 0)
 server.Use(func (Http.Context ctx, Http.Next next) => {
     ctx.SetItem("user", "anna")
     Http.Response r = next.Invoke(ctx)
-    r.headers.Set("X-Chain", "seen " + ctx.Number)
+    r.Headers.Set("X-Chain", "seen " + ctx.Number)
     return r
 })
 var routes = new Http.Routes()
@@ -37,7 +37,7 @@ fire taking port {
     var r = client.Post("http://127.0.0.1:" + port + "/echo", "ping", "text/plain")
     var b = client.Get("http://127.0.0.1:" + port + "/boom")
     var s = client.Get("http://127.0.0.1:" + port + "/stream")
-    var t = r.status + " " + r.Text() + " | " + b.status + " | " + s.status + " " + s.Text() + " " + s.Header("Transfer-Encoding") + " " + s.Header("X-Chain")
+    var t = r.Status + " " + r.Text() + " | " + b.Status + " | " + s.Status + " " + s.Text() + " " + s.Header("Transfer-Encoding") + " " + s.Header("X-Chain")
     sync global { log = text + "\nCLIENT " + t; done = done + 2 }
 }
 while (done < 2) { server.AcceptOne(50ms); sync globals }

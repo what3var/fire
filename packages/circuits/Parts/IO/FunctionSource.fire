@@ -6,7 +6,7 @@ namespace Circuits {
         construct(any function) : base(0) {
             this.function = take function   // (the source owns its function - a lambda belongs to its owner like an object)
             // its value comes from fire every step: in real time too (no thread of the kernel)
-            this.everyStep = true
+            this.EveryStep = true
         }
 
         public override defined float Value(float t) {
@@ -15,10 +15,10 @@ namespace Circuits {
         }
 
         public override bool Compile(Circuits.Solver solver) {
-            solver.VoltageBranch(this.branch, this.A, this.B)
-            this.stepsInFire = true
+            solver.VoltageBranch(this.Branch, this.A, this.B)
+            this.StepsInFire = true
             return false
         }
-        public override undefined StampStep(Circuits.Solver solver) { solver.BranchValue(this.branch, this.Value(solver.time + solver.dt)) }
+        public override undefined StampStep(Circuits.Solver solver) { solver.BranchValue(this.Branch, this.Value(solver.StepTime + solver.Dt)) }
     }
 }

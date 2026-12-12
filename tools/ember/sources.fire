@@ -80,7 +80,7 @@ class Web {
             if (Ci.StartsWith(url, "http://") || Ci.StartsWith(url, "https://")) { throw new PackageException("'" + url + "' is not an address.") }
             return
         }
-        if (u.scheme == "http" && !Web.IsLoopback(u.host)) {
+        if (u.Scheme == "http" && !Web.IsLoopback(u.Host)) {
             throw new PackageException("'" + url + "' is plain http: ember reads packages and indexes from the web only over https (http only from this machine, localhost).")
         }
     }
@@ -88,21 +88,21 @@ class Web {
     /// <summary>A GET with the headers; `follow`: redirects are followed. The body is limited to `limit` bytes (Http.HttpException code 4 beyond).</summary>
     public static Http.Response Get(string url, Http.Headers headers, bool follow, defined int timeout, defined int limit) {
         var client = new Http.Client()
-        client.timeout = timeout
-        client.followRedirects = follow
-        client.maxBodyBytes = limit
-        client.userAgent = "ember/1"
+        client.Timeout = timeout
+        client.FollowRedirects = follow
+        client.MaxBodyBytes = limit
+        client.UserAgent = "ember/1"
         return client.Request("GET", url, undefined, headers)
     }
 
     /// <summary>A GET whose body is streamed (`response.stream`): read it with Downloads.SaveLimited or `response.ReadBody()`, or Close the response.</summary>
     public static Http.Response Send(string url, Http.Headers headers, bool follow, defined int timeout) {
         var client = new Http.Client()
-        client.timeout = timeout
-        client.followRedirects = follow
+        client.Timeout = timeout
+        client.FollowRedirects = follow
         // (the limit is the caller's: SaveLimited checks the Content-Length and counts what comes, as the C# ember does)
-        client.maxBodyBytes = 1099511627776
-        client.userAgent = "ember/1"
+        client.MaxBodyBytes = 1099511627776
+        client.UserAgent = "ember/1"
         return client.Send("GET", url, undefined, headers)
     }
 
@@ -114,7 +114,7 @@ class Web {
     }
 
     /// <summary>The message .NET's EnsureSuccessStatusCode gives.</summary>
-    public static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.status + " (" + r.reason + ")." }
+    public static string StatusText(Http.Response r) { return "Response status code does not indicate success: " + r.Status + " (" + r.Reason + ")." }
 
     static string Message(Exception e) { return e.Message }
 }
@@ -420,7 +420,7 @@ class Downloads {
         int total = 0
         try {
             while (true) {
-                int n = response.stream.Read(buffer, 0, buffer.length)
+                int n = response.Stream.Read(buffer, 0, buffer.length)
                 if (n <= 0) { break }
                 total += n
                 if (total > limit) { throw new PackageException("'" + url + "' is bigger than " + limit + " bytes - ember stopped the download.") }
@@ -448,7 +448,7 @@ class Downloads {
         if (Web.IsWeb(url)) {
             Web.CheckSecure(url)
             if (Ci.IsBlank(version.sha256)) { throw new PackageException("The index gives no sha256 for '" + url + "' - ember installs a package from the web only when it can check the file.") }
-            string path = Http.Url.Parse(url).path
+            string path = Http.Url.Parse(url).Path
             int q = path.IndexOf("?")
             if (q >= 0) { path = path.Substring(0, q) }
             string file = IO.Path.GetFileName(Http.Uri.Decode(path))

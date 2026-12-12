@@ -10,17 +10,17 @@ namespace Circuits {
             set {
                 this.amps = Circuits.Units.Amps(value)
                 var plan = this.Plan()
-                if (plan != undefined && this.index >= 0) { plan.SetSource(this.index, this.amps, 0.0, 0.0, 0.0) }
+                if (plan != undefined && this.Index >= 0) { plan.SetSource(this.Index, this.amps, 0.0, 0.0, 0.0) }
             }
         }
 
         defined float Value(float t) { return this.amps }
 
         public override bool Compile(Circuits.Solver solver) {
-            this.index = solver.AddSource(this.A, this.B, -1, 0, this.amps, 0.0, 0.0, 0.0)
+            this.Index = solver.AddSource(this.A, this.B, -1, 0, this.amps, 0.0, 0.0, 0.0)
             return true
         }
-        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 5, this.index, 0, 0.0) }
+        public override bool Probe(Circuits.Solver solver, defined int recorder, defined int channel) { return solver.AddProbe(recorder, channel, 5, this.Index, 0, 0.0) }
         public override defined float CurrentRaw() { return this.amps }
     }
 }

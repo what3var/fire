@@ -47,7 +47,7 @@ namespace Circuits {
         static Circuit CircuitOf(any source) {
             if (source is of List) { return source[0]!Port.Circuit() }
             Part part = source!Part
-            return part.owner
+            return part.Owner
         }
 
         // the probes of the channels in the plan; false if some channel is recorded in fire

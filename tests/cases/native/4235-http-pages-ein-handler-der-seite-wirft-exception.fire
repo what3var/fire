@@ -60,7 +60,7 @@ fire taking port {
     var again = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)
     out = out + "forgotten " + (again.ReceiveText(5000) == undefined) + " " + again.CloseCode + "\n"
     var r4 = c.Get("http://127.0.0.1:" + port + "/bad", h)
-    out = out + "new page " + r4.status + " same session " + (r4.Header("Set-Cookie") == undefined) + "\n"
+    out = out + "new page " + r4.Status + " same session " + (r4.Header("Set-Cookie") == undefined) + "\n"
     ws2.Send("{\"e\": 3, \"k\": \"click\"}")
     out = out + "still " + ws2.ReceiveText(5000) + "\n"
     ws2.Close()

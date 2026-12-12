@@ -1244,16 +1244,16 @@ namespace Http {
 
         public Http.Response Handle(Http.Context ctx, Http.Next next) {
             var request = ctx.Request
-            if (request.path == "/_fire/ws") { return this.socket.Handle(ctx, next) }
-            if (request.method != "GET" || !this.paths.ContainsKey(request.path)) { return next.Invoke(ctx) }
+            if (request.Path == "/_fire/ws") { return this.socket.Handle(ctx, next) }
+            if (request.Method != "GET" || !this.paths.ContainsKey(request.Path)) { return next.Invoke(ctx) }
             any current = ctx.Item("session")
             if (current == undefined) { return Http.Response.Error(500, "A page needs a session: put Http.Sessions before Http.Pages.") }
             Http.Session session = current!Http.Session
             var id = Net.SecureRandom.Hex(16)
             var ready = new Completion()
             var back = ready.Share()
-            var typeName = this.paths[request.path]
-            Http.Pages.StartCircuit(typeName, request.path, id, session.Id, this.directory, take back)
+            var typeName = this.paths[request.Path]
+            Http.Pages.StartCircuit(typeName, request.Path, id, session.Id, this.directory, take back)
             // (the page could not be made - its constructor threw: the exception of the wait is the request's, a 500; OnError has it from the circuit)
             Http.PageCircuit c = ready.Wait(30s)!Http.PageCircuit
             var d = this.directory
@@ -1263,7 +1263,7 @@ namespace Http {
                 body = await c.Html()
             } catch (e) {
                 // (the first HTML could not be made - a binding, a template threw: the circuit ends, the request gets the exception)
-                d.Failed(id, typeName, request.path, session.Id, "html", Type.Of(e).Name, "" + e.Message)
+                d.Failed(id, typeName, request.Path, session.Id, "html", Type.Of(e).Name, "" + e.Message)
                 d.Remove(id)
                 throw e
             }

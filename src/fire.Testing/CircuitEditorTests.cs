@@ -127,7 +127,7 @@ static class CircuitEditorTests
             """);
         Check("Generator: Ports werden Member mit [Colorize 0xRRGGBB] in ihrer Farbe und zeigen auf den Port der Schaltung",
             portScript.Contains("[Colorize 0xE03030]\n    Circuits.Port Out") && portScript.Contains("[Colorize 0x9040E0]\n    Circuits.Port Vin")
-            && portScript.Contains("foreach (port in this.ports) { if (port.name == \"Vin\") { this.Vin = port } }"), portScript);
+            && portScript.Contains("foreach (port in this.Ports()) { if (port.Name == \"Vin\") { this.Vin = port } }"), portScript);
         CheckLines("Ports: die erzeugte Klasse ist ein Teil einer anderen Schaltung (8 V an Vin, 4 V an Out), falsche Bindungen werden gemeldet, Umbenennen zieht mit", Run(
             portScript + "\n" +
             "var d = new Div()\n" +
@@ -280,7 +280,7 @@ static class CircuitEditorTests
             "c.Run(2ms)\n" +
             "var bad = 0\n" +
             "foreach (e in c.Schematic.Elements()) { if (e.Error != \"\") { bad = bad + 1 } }\n" +
-            "print(\"errors \" + bad + \" vcc \" + Math.Round(c.Schematic.Elements()[11].PinVoltage(0)) + \" recorded \" + (c.Schematic.Elements()[12].scope.Count > 0))\n"), new[] { "errors 0 vcc 5 recorded True" });
+            "print(\"errors \" + bad + \" vcc \" + Math.Round(c.Schematic.Elements()[11].PinVoltage(0)) + \" recorded \" + (c.Schematic.Elements()[12].Scope.Count > 0))\n"), new[] { "errors 0 vcc 5 recorded True" });
 
         // the examples of the Samples menu: every one loads, has no element with an error and no pin left open, and runs
         foreach (var sample in CircuitSamples.All)
@@ -295,8 +295,8 @@ static class CircuitEditorTests
                 "var counts = new List()\n" +
                 "foreach (e in c.Schematic.Elements()) {\n" +
                 "    if (e.Error != \"\") { bad = bad + 1 }\n" +
-                "    for (int k = 0; k < e.pins.Count / 2; k++) {\n" +
-                "        var key = e.pins[k * 2] + \",\" + e.pins[k * 2 + 1]\n" +
+                "    for (int k = 0; k < e.Pins.Count / 2; k++) {\n" +
+                "        var key = e.Pins[k * 2] + \",\" + e.Pins[k * 2 + 1]\n" +
                 "        var i = keys.IndexOf(key)\n" +
                 "        if (i < 0) { keys.Add(key)\n counts.Add(1) } else { counts[i] = counts[i] + 1 }\n" +
                 "    }\n" +
@@ -315,9 +315,9 @@ static class CircuitEditorTests
             c.LoadSchematic("{\"biscuit\": 1, \"timeStep\": \"10us\", \"elements\": [{\"type\": \"Source\", \"from\": [0, 16], \"to\": [0, 0], \"voltage\": \"5V\"}, {\"type\": \"Resistor\", \"from\": [0, 0], \"to\": [16, 0], \"resistance\": \"1k\"}, {\"type\": \"Capacitor\", \"from\": [16, 0], \"to\": [16, 16], \"capacitance\": \"1uF\"}, {\"type\": \"Wire\", \"from\": [0, 16], \"to\": [16, 16]}, {\"type\": \"Ground\", \"from\": [0, 16], \"to\": [0, 20]}, {\"type\": \"Switch\", \"from\": [16, 0], \"to\": [16, 16]}]}")
             c.Run(20ms)
             var els = c.Schematic.Elements()
-            els[5].part.Toggle()
+            els[5].Part.Toggle()
             c.Run(100us)
-            print("C " + (Math.Abs(els[2].part.CurrentRaw()) < 0.000001) + " S " + Math.Round(els[5].part.CurrentRaw() * 1000.0) + "mA")
+            print("C " + (Math.Abs(els[2].Part.CurrentRaw()) < 0.000001) + " S " + Math.Round(els[5].Part.CurrentRaw() * 1000.0) + "mA")
             """), new[] { "C True S 5mA" });
         // the scope of a schematic rolls on: it keeps the last samples and does not stop when it is full
         CheckLines("Schaltung: das Oszilloskop des Schaltplans laeuft weiter, wenn es voll ist", Run("""
@@ -325,7 +325,7 @@ static class CircuitEditorTests
             var c = new Circuits.Circuit("x")
             c.LoadSchematic("{\"biscuit\": 1, \"timeStep\": \"10us\", \"elements\": [{\"type\": \"Source\", \"name\": \"V1\", \"from\": [0, 16], \"to\": [0, 0], \"voltage\": \"5V\"}, {\"type\": \"Resistor\", \"name\": \"R1\", \"from\": [0, 0], \"to\": [0, 16]}, {\"type\": \"Ground\", \"from\": [0, 16], \"to\": [0, 20]}, {\"type\": \"Scope\", \"from\": [8, 0], \"to\": [40, 16], \"probe\": \"R1\"}]}")
             c.Run(300ms)
-            var sc = c.Schematic.Elements()[3].scope
+            var sc = c.Schematic.Elements()[3].Scope
             var t = sc.Times()
             print("full " + (sc.Count <= 8192) + " last " + Math.Round(t[t.length - 1] * 1000.0))
             """), new[] { "full True last 300" });
@@ -369,8 +369,8 @@ static class CircuitEditorTests
                 ui.Update()
             }
             var s = c.Schematic
-            foreach (e in s.Elements()) { print(e.Type + " " + e.Name + " " + e.x1 + "," + e.y1 + " " + e.x2 + "," + e.y2) }
-            Circuits.Led led = s.Find("D1").part!Circuits.Led
+            foreach (e in s.Elements()) { print(e.Type + " " + e.Name + " " + e.X1 + "," + e.Y1 + " " + e.X2 + "," + e.Y2) }
+            Circuits.Led led = s.Find("D1").Part!Circuits.Led
             print("changes " + changes + " led " + led.IsOn + " " + Math.Round(led.Current / 1mA) + " mA")
             ui.MouseDown(1, P.X(4), P.X(0))
             ui.MouseMove(P.X(4), P.X(4))
@@ -379,18 +379,18 @@ static class CircuitEditorTests
                 Sleep(40)
                 ui.Update()
             }
-            print("moved " + s.Find("R1").y1 + " led " + led.IsOn)
+            print("moved " + s.Find("R1").Y1 + " led " + led.IsOn)
             ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)
             for (int i = 0; i < 5; i++) {
                 Sleep(40)
                 ui.Update()
             }
-            led = s.Find("D1").part!Circuits.Led
-            print("ctrl+z " + s.Find("R1").y1 + " led " + led.IsOn)
+            led = s.Find("D1").Part!Circuits.Led
+            print("ctrl+z " + s.Find("R1").Y1 + " led " + led.IsOn)
             view.Select(s.Find("R1"))
             ui.KeyDown(UI.Keys.R)
             var r = s.Find("R1")
-            print("r rotates " + r.x1 + "," + r.y1 + " " + r.x2 + "," + r.y2)
+            print("r rotates " + r.X1 + "," + r.Y1 + " " + r.X2 + "," + r.Y2)
             ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)
             view.Select(s.Find("D1"))
             ui.KeyDown(UI.Keys.Delete)
@@ -403,7 +403,7 @@ static class CircuitEditorTests
             ui.MouseDown(1, P.X(24), P.X(0))
             ui.MouseUp(1, P.X(24), P.X(0))
             var sw = s.Find("S1")
-            print("switch " + sw.part!Circuits.Switch.Closed + " " + sw.Get("closed"))
+            print("switch " + sw.Part!Circuits.Switch.Closed + " " + sw.Get("closed"))
             ui.MouseDown(1, P.X(4), P.X(0))
             ui.MouseUp(1, P.X(4), P.X(0))
             ui.MouseDown(1, P.X(4), P.X(0))
@@ -414,12 +414,12 @@ static class CircuitEditorTests
             ed.nameBox.Text = "Rload"
             ed.Accept()
             ui.Update()
-            print("editor " + ui.popups.Count + " " + s.Find("Rload").Get("resistance") + " " + s.Find("Rload").part!Circuits.Resistor.Resistance)
+            print("editor " + ui.popups.Count + " " + s.Find("Rload").Get("resistance") + " " + s.Find("Rload").Part!Circuits.Resistor.Resistance)
             view.readOnly = true
             view.BeginPlace("Resistor")
             ui.MouseDown(1, P.X(24), P.X(0))
             ui.MouseUp(1, P.X(24), P.X(0))
-            print("read-only: " + s.Elements().Count + " elements, switch " + sw.part!Circuits.Switch.Closed)
+            print("read-only: " + s.Elements().Count + " elements, switch " + sw.Part!Circuits.Switch.Closed)
             ui.Draw()
             """), new[]
         {
@@ -564,9 +564,9 @@ static class CircuitEditorTests
             s.Add("Ground", 0, 8, 0, 12)
             c.TimeStep = 12.5us
             c.Run(12.5us)
-            Circuits.AudioOutput spk = s.Find("spk").part!Circuits.AudioOutput
-            Circuits.AudioInput mic = s.Find("mic").part!Circuits.AudioInput
-            Circuits.AudioOutput bad = s.Find("bad").part!Circuits.AudioOutput
+            Circuits.AudioOutput spk = s.Find("spk").Part!Circuits.AudioOutput
+            Circuits.AudioInput mic = s.Find("mic").Part!Circuits.AudioInput
+            Circuits.AudioOutput bad = s.Find("bad").Part!Circuits.AudioOutput
             print("streams " + (mic.Stream != undefined) + " " + (spk.Stream != undefined) + " " + (bad.Stream == undefined) + " " + (bad.DeviceError != ""))
             var tone = Audio.Sound.Tone(1000, 50, Audio.Wave.Sine, 50, 44100)
             mic.Stream.SimInput(tone.Data)
@@ -580,7 +580,7 @@ static class CircuitEditorTests
             s.Find("spk").Set("device", "")
             s.Apply()
             c.Run(1ms)
-            spk = s.Find("spk").part!Circuits.AudioOutput
+            spk = s.Find("spk").Part!Circuits.AudioOutput
             print("no device " + (spk.Stream == undefined) + " " + s.ToText().Contains("\"type\": \"AudioOutput\", \"name\": \"spk\""))
             """), new[] { "streams True True True True", "played True peak 0.42", "no device True True" });
 
@@ -597,21 +597,21 @@ static class CircuitEditorTests
             var r = s.Find("R1")
             view.Select(r, false)
             view.RotateSelection(true)
-            print(r.x1 + "," + r.y1 + " " + r.x2 + "," + r.y2)
+            print(r.X1 + "," + r.Y1 + " " + r.X2 + "," + r.Y2)
             view.RotateSelection()
-            print(r.x1 + "," + r.y1 + " " + r.x2 + "," + r.y2)
+            print(r.X1 + "," + r.Y1 + " " + r.X2 + "," + r.Y2)
             var q = s.Find("Q1")
             view.Select(q, false)
             view.MirrorSelection(true)
-            print(q.x1 + "," + q.y1 + " " + q.x2 + "," + q.y2 + " flip " + q.Get("flip"))
+            print(q.X1 + "," + q.Y1 + " " + q.X2 + "," + q.Y2 + " flip " + q.Get("flip"))
             view.MirrorSelection(false)
-            print(q.x1 + "," + q.y1 + " " + q.x2 + "," + q.y2 + " flip " + q.Get("flip"))
+            print(q.X1 + "," + q.Y1 + " " + q.X2 + "," + q.Y2 + " flip " + q.Get("flip"))
             view.SelectAll()
             var clip = view.SelectionText()
             print(clip)
             print(view.PasteText(clip) + " " + s.Elements().Count + " sel " + view.Selection().Count)
-            foreach (e in s.Elements()) { print(e.type + " '" + e.name + "' " + e.x1 + "," + e.y1 + " " + e.Get("resistance")) }
-            print(view.PasteText("hallo") + " " + view.FindNext("4k7") + " " + view.SelectedElement.name)
+            foreach (e in s.Elements()) { print(e.Type + " '" + e.Name + "' " + e.X1 + "," + e.Y1 + " " + e.Get("resistance")) }
+            print(view.PasteText("hallo") + " " + view.FindNext("4k7") + " " + view.SelectedElement.Name)
             print(view.ReplaceAll("4k7", "10k") + " " + s.Find("R1").Get("resistance"))
             view.Undo()
             print(s.Find("R1").Get("resistance"))

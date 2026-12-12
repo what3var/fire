@@ -11,13 +11,13 @@ namespace Circuits {
             var s = this.Add(new Circuits.GateSwitch(12, Circuits.Units.Amps(triggerCurrent), Circuits.Units.Amps(holdingCurrent), Circuits.Units.Ohms(gateResistance)))!Circuits.GateSwitch
             var d = this.Add(new Circuits.Diode())!Circuits.Diode
             var rg = this.Add(new Circuits.Resistor(gateResistance))!Circuits.Resistor
-            anode.Connect(s.ports[0])
-            s.ports[1].Connect(d.A)
+            anode.Connect(s.Ports()[0])
+            s.Ports()[1].Connect(d.A)
             d.B.Connect(cathode)
-            gate.Connect(s.ports[2])
+            gate.Connect(s.Ports()[2])
             gate.Connect(rg.A)
             rg.B.Connect(cathode)
-            cathode.Connect(s.ports[3])
+            cathode.Connect(s.Ports()[3])
             this.sw = s
         }
 

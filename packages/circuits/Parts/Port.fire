@@ -1,26 +1,25 @@
 namespace Circuits {
     /// <summary>A connection point of a part or of a circuit. Connected ports form one node; after a step every port knows the voltage of its node.</summary>
     class Port {
-        public string name
+        public string Name
         Part part
-        public Port link
+        public Port Link
         // the node of the plan (-1: ground, -2: none yet) and the voltage the node had when the circuit last changed (in volts)
-        public defined int node = -2
-        public defined float v = 0.0
+        public defined int Node = -2
+        public defined float V = 0.0
 
         construct(string name, Part part) {
-            this.name = name
+            this.Name = name
             this.part = part
-            this.link = undefined
+            this.Link = undefined
         }
 
-        string Name { get { return this.name } }
         Part Part() { return this.part }
 
         // the port that stands for the whole node
         public Port Root() {
             var p = this
-            while (p.link != undefined) { p = p.link }
+            while (p.Link != undefined) { p = p.Link }
             return p
         }
 
@@ -41,8 +40,8 @@ namespace Circuits {
                 b = swap
             }
             if (a != b) {
-                b.link = a
-                if (a.v == 0.0) { a.v = b.v }
+                b.Link = a
+                if (a.V == 0.0) { a.V = b.V }
             }
             return this
         }
@@ -51,7 +50,7 @@ namespace Circuits {
             var p = this.part
             if (p == undefined) { return undefined }
             if (p is of Circuit) { return p!Circuit }
-            return p.owner
+            return p.Owner
         }
 
         /// <summary>Is it on the same node as the other port?</summary>
@@ -63,11 +62,11 @@ namespace Circuits {
         public defined float Raw() {
             var root = this.Root()
             var c = this.Circuit()
-            if (c != undefined && root.node >= -1) {
+            if (c != undefined && root.Node >= -1) {
                 var top = c.Top()
-                if (!top.dirty && top.solver != undefined) { return top.solver.NodeVoltage(root.node) }
+                if (!top.Dirty && top.Solver != undefined) { return top.Solver.NodeVoltage(root.Node) }
             }
-            return root.v
+            return root.V
         }
     }
 }

@@ -4,8 +4,8 @@ namespace Circuits {
     class Monostable : Chip {
         construct(defined float time : any = 0.01, bool retriggerable = false, bool invertTrigger = false, defined float supply : any = 5)
             : base("Monostable", Circuits.Chip.Layout("Monostable", 0, 0), 0, Circuits.Monostable.Flags(invertTrigger, retriggerable), supply) {
-            this.p0 = Circuits.Units.Seconds(time)
-            this.initialHigh.Add(2)
+            this.P0 = Circuits.Units.Seconds(time)
+            this.InitialHigh.Add(2)
         }
         public static defined int Flags(bool invert, bool re) {
             var f = 0

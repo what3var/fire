@@ -9,7 +9,7 @@ namespace Circuits {
         public defined float:any Resistance {
             get {
                 var r = this.StateOf(1)
-                if (r == undefined) { return this.p1 * 1Ohm }
+                if (r == undefined) { return this.P1 * 1Ohm }
                 return r * 1Ohm
             }
         }

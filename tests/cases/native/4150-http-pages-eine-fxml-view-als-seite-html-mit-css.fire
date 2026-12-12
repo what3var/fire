@@ -88,7 +88,7 @@ fire taking port {
     var cookie = r.Header("Set-Cookie").Substring(0, 45)
     var at = html.IndexOf("data-circuit=\"") + 14
     var circuit = html.Substring(at, 32)
-    var out = "page " + r.status + " " + (html.IndexOf("<button data-k=\"click\" id=\"f5\"") >= 0) + " flex " + (html.IndexOf("display:flex;flex-direction:column;gap:6px") >= 0) + "\n"
+    var out = "page " + r.Status + " " + (html.IndexOf("<button data-k=\"click\" id=\"f5\"") >= 0) + " flex " + (html.IndexOf("display:flex;flex-direction:column;gap:6px") >= 0) + "\n"
     var h = new Http.Headers()
     h.Set("Cookie", cookie)
     var ws = Http.WebSocket.Connect("ws://127.0.0.1:" + port + "/_fire/ws?c=" + circuit, 5000, h)

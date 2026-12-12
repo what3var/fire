@@ -9,7 +9,7 @@ namespace Circuits {
         }
 
         public bool High {
-            get { return this.volts > this.supply / 2 }
+            get { return this.Volts > this.supply / 2 }
             set {
                 if (value) { this.Level = this.supply } else { this.Level = 0 }
             }

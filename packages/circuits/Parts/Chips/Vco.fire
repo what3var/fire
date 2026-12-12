@@ -12,12 +12,12 @@ namespace Circuits {
             var r2 = this.AddPort("r2")
             var chip = this.Add(new Circuits.Chip("Vco", Circuits.Chip.Layout("Vco", 0, 0), 0, 0, supply))!Circuits.Chip
             var leak = this.Add(new Circuits.Resistor(1000000))!Circuits.Resistor
-            vi.Connect(chip.ports[0])
-            vo.Connect(chip.ports[1])
-            c1.Connect(chip.ports[2])
-            c2.Connect(chip.ports[3])
-            r1.Connect(chip.ports[4])
-            r2.Connect(chip.ports[5])
+            vi.Connect(chip.Ports()[0])
+            vo.Connect(chip.Ports()[1])
+            c1.Connect(chip.Ports()[2])
+            c2.Connect(chip.Ports()[3])
+            r1.Connect(chip.Ports()[4])
+            r2.Connect(chip.Ports()[5])
             c1.Connect(leak.A)
             leak.B.Connect(c2)
             this.core = chip

@@ -70,14 +70,14 @@ fire {
 Sleep(300)
 var site = "http://127.0.0.1:" + port
 var client = new Http.Client()
-client.timeout = 10000
+client.Timeout = 10000
 // ---- the client
 var r = client.Get(site + "/odd")
-print("client " + r.status + " " + r.Length + " [" + r.Text().Substring(0, 17) + "] " + r.trailers.Get("x-checksum") + " " + r.trailers.Get("X-More") + " " + r.trailers.Count)
+print("client " + r.Status + " " + r.Length + " [" + r.Text().Substring(0, 17) + "] " + r.Trailers.Get("x-checksum") + " " + r.Trailers.Get("X-More") + " " + r.Trailers.Count)
 var rc = client.Get(site + "/close")
-print("client close [" + rc.Text() + "] " + (rc.trailers == undefined))
-try { client.Get(site + "/broken") } catch (Http.HttpException e) { print("client broken " + e.code) }
-try { client.Get(site + "/long") } catch (Http.HttpException e) { print("client long " + e.code + " " + e.Message) }
+print("client close [" + rc.Text() + "] " + (rc.Trailers == undefined))
+try { client.Get(site + "/broken") } catch (Http.HttpException e) { print("client broken " + e.Code) }
+try { client.Get(site + "/long") } catch (Http.HttpException e) { print("client long " + e.Code + " " + e.Message) }
 // ---- the download: chunked, oddly split, with progress while the size is not known
 var target = IO.Path.Combine(dir, "odd.bin")
 var d = new Http.Download(site + "/odd", target)

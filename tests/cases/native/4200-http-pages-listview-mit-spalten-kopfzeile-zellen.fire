@@ -39,7 +39,7 @@ class ColsPage {
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)
-server.Settings.showErrors = true
+server.Settings.ShowErrors = true
 server.PushTo(new Http.Sessions()).PushTo(new Http.Pages("Cols"))
 int port = server.Port
 int done = 0
@@ -52,7 +52,7 @@ fire taking port {
     int at = html.IndexOf("data-circuit=\"") + 14
     string circuit = html.Substring(at, 32)
     int list = html.IndexOf("class=\"f-list f-cols\"")
-    var out = "page " + r.status + " cols " + (list > 0) + "\n"
+    var out = "page " + r.Status + " cols " + (list > 0) + "\n"
     out = out + "head " + (html.IndexOf("<div class=\"f-head\"><span class=\"f-cell\" data-c=\"0\" style=\"width:120px\">Name</span><span class=\"f-cell\" data-c=\"1\" style=\"flex:1\">Age</span></div>") > 0) + "\n"
     out = out + "cells " + (html.IndexOf("data-i=\"0\"><span class=\"f-cell\" style=\"width:120px\">Ben</span><span class=\"f-cell\" style=\"flex:1\">40</span></div>") > 0) + "\n"
     int card = html.IndexOf(">Carl<")

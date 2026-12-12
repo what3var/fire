@@ -71,7 +71,7 @@ namespace Circuits {
         public static undefined Put(Circuits.Model model) {
             // a model of the same name is replaced
             for (int i = 0; i < Circuits.Models.all.Count; i++) {
-                if (Circuits.Models.all[i].name.ToUpper() == model.name.ToUpper()) {
+                if (Circuits.Models.all[i].Name.ToUpper() == model.Name.ToUpper()) {
                     Circuits.Models.all.RemoveAt(i)
                     break
                 }
@@ -91,7 +91,7 @@ namespace Circuits {
         public static Circuits.Model Get(string name) {
             Circuits.Models.Fill()
             foreach (m in Circuits.Models.all) {
-                if (m.name.ToUpper() == name.ToUpper()) { return m }
+                if (m.Name.ToUpper() == name.ToUpper()) { return m }
             }
             throw new ArgumentException("There is no model '" + name + "'.")
         }
@@ -99,7 +99,7 @@ namespace Circuits {
         public static bool Has(string name) {
             Circuits.Models.Fill()
             foreach (m in Circuits.Models.all) {
-                if (m.name.ToUpper() == name.ToUpper()) { return true }
+                if (m.Name.ToUpper() == name.ToUpper()) { return true }
             }
             return false
         }
@@ -109,7 +109,7 @@ namespace Circuits {
             Circuits.Models.Fill()
             var names = new List()
             foreach (m in Circuits.Models.all) {
-                if (kind == "" || m.kind == kind.ToUpper()) { names.Add(m.name) }
+                if (kind == "" || m.Kind == kind.ToUpper()) { names.Add(m.Name) }
             }
             return names
         }
@@ -118,7 +118,7 @@ namespace Circuits {
         public static Circuits.Model Of(any model, string kinds) {
             Circuits.Model m = undefined
             if (model is of string) { m = Circuits.Models.Get(model) } else { m = model!Circuits.Model }
-            if (!("," + kinds + ",").Contains("," + m.kind + ",")) { throw new ArgumentException("The model '" + m.name + "' is a " + m.kind + ", not a " + kinds + ".") }
+            if (!("," + kinds + ",").Contains("," + m.Kind + ",")) { throw new ArgumentException("The model '" + m.Name + "' is a " + m.Kind + ", not a " + kinds + ".") }
             return m
         }
     }

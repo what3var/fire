@@ -37,7 +37,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions und `ui.docking` sind umgestellt, der Rest (~1 640 Member) folgt Paket für Paket |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data` und `circuits` sind umgestellt, der Rest folgt Paket für Paket |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
@@ -1294,10 +1294,44 @@ Wer ein Feld von `cursor` nach `Cursor` umbenennt, ändert das Schema (der Golde
 (`hover`, `pressed`, Zeiger auf Nachbarn ...) werden beim Umbenennen mit `[NoMarkup]` markiert, sonst erscheinen sie im Markup und in der Vervollständigung. Die Abbildung (`FM_PF`) in `markupschema.c`
 entfällt für `ui`, sobald die Tabelle abgelöst ist; bis dahin bleibt `tests/ide/markup-schema-compare/expected-diff.txt` die Liste der gewollten Unterschiede.
 
-Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026), **paketweise** umbenennen - je Paket ein
+**Erledigt** (12.12.2026): `packages/http` - 44 verschiedene Namen an 52 Deklarationen (die Felder von `Http.Response`, `Request`, `Url`, `Headers`, `Client`,
+`ServerSettings`, `HttpException`, `Reader`, `WebSocketMessage` ...: `Status`, `Reason`, `Headers`, `Body`, `Stream`, `Method`, `Path`, `Scheme`, `Host`, `Port`,
+`Timeout`, `FollowRedirects`, `MaxBodyBytes`, `ShowErrors`, `Code`, `Length` ...), 542 Stellen in 16 Dateien: `http.pages`, `http.rpc`, `mcp`, `tools/ember`
+(`github.fire`, `sources.fire`), das Beispiel `Http`, 15 Fälle von `tests/cases/native`, `docs/networking/http.md`. Zwei Felder wurden nicht umbenannt, sondern
+**privat**, weil die Property in PascalCase schon da ist: `Http.Context.request` (Property `Request`) und `Http.Session.id` (Property `Id`); die Aufrufer
+nehmen die Property. Von außen per Name erreicht wird nichts davon: Header, Routen, Cookies und die JSON-Antworten von rpc/mcp stehen als Text im Code (keine
+Serialisierung von Objekten), also blieb jeder Name eines Formats, wie er war.
+
+`packages/data` (12.12.2026): 48 verschiedene Namen an 64 Deklarationen (die Zuordnungs- und Hilfsklassen: `Data.ColumnMap`, `EntityMap`, `RelationMap`, `SessionEntry`,
+`Query`, `Migrator`, `MigrationInfo`, `SchemaTable`/`SchemaColumn`/`SchemaIndex`, `Dialect`-Hilfen ...: `Field`, `Column`, `TypeName`, `Key`, `Kind`, `Table`, `Columns`,
+`Version`, `Db`, `Session`, `Target`, `Foreign`, `Name`, `Type`, `Nullable` ...), 1 111 Stellen in 6 Dateien (`data`, die Treiber `data.mysql`, `data.postgres`,
+`data.sqlite`, `data.sqlserver`, `tests/cases/native/4310`) und `docs/data/README.md`. Zwei Namen weichen ab: `SessionEntry.lent` heißt `IsLent` (die statische Methode
+`Lent(...)` gibt es schon) und das Feld `Data.Row.names` ist jetzt privat - `Row.Names()` (die Kopie) ist öffentlich geworden, der Fall 4310 nutzt sie. Die
+Felder der Entitäten des Programms sind nicht betroffen: Spalten und Beziehungen werden mit `Reflect.Get/Set` über die Namen der Felder **der Klassen des
+Benutzers** gelesen (`ColumnMap.Field` ist nur der Text), die Tabelle `_fire_migrations`, SQL, `.fdata`-Dateien und die JSON-Schlüssel des Modells bleiben, wie sie sind.
+
+`packages/circuits` (12.12.2026): 72 verschiedene Namen an 94 Deklarationen (die Felder von `Element`, `Model`, `PortDefinition`, `Port`, `Part`, `Circuit`,
+`Solver`, `Schematic`-Hilfen, der Bauteile und Chips: `Type`, `Name`, `X1`..`Y2`, `Keys`, `Values`, `Pins`, `Part`, `Scope`, `Node`, `V`, `Link`, `Owner`, `Ground`,
+`Dt`, `Solver`, `Dirty`, `Model`, `Kind`, `Index`, `Branch` ...), rund 1 450 Stellen in 62 Dateien des Pakets, dazu `circuits.ui`, `tools/spark/ext/circuit`,
+`tools/spark/app/testing/f4_circuit_tests.fire`, die Fälle 3240-3435 von `tests/cases/native`, `docs/circuits/README.md`, der Generator von `.biscuit`
+(`native/forge/biscuitgenerator.c`, sein C#-Zwilling `src/fire.UI.Markup/BiscuitGenerator.cs`, `packages/forge/native/libforge.c` neu erzeugt) und das
+C#-Skript des Editors (`CircuitEditorControl.cs`, `CircuitEditorTests.cs`). Wo schon eine reine Zugriffs-Property in PascalCase neben dem Feld stand
+(`Element.Type/Name/Part/Error`, `Model.Name/Kind`, `PortDefinition.*`, `Circuit.Ground`, `Part.Name`, `Port.Name`, `Tube.Model`, `Alongside.Circuit`,
+`AudioInput/AudioOutput.Stream/DeviceError`), entfiel die Property: das Feld trägt jetzt den Namen. Abweichende Namen: `Solver.time` heißt `StepTime`
+(`Time()` gibt es schon), `Circuit.speed` heißt `OwnSpeed` (Property `Speed`), `AudioInput.amplitude` `AmplitudeRaw` und `AudioOutput.fullScale`
+`FullScaleRaw` (Properties `Amplitude`/`FullScale` rechnen um). Nicht umbenannt, sondern **privat**: `AudioInput/AudioOutput.device` (Property `Device`),
+`Part.everyStep` (Property `EveryStep`); **protected** statt öffentlich: `Part.ports` (die Aufrufer nehmen `Ports()`; die Bauteile und der erzeugte Code
+der Schaltplan-Klassen lesen es als `this.ports`) und `Chip.bits` (Methode `Bits`). Der Generator von `.biscuit` schreibt jetzt `this.Ports()`, `port.Name`,
+`.Scope`, `.Part`; seine Liste der reservierten Namen kennt zusätzlich die neuen Namen der Member von `Circuit`/`Part` (`Owner`, `Dt`, `Solver` ...).
+Von außen erreicht wird nichts anderes: die Schlüssel der `.biscuit`-Dateien (`type`, `name`, `from`, `to`, `class`, `timeStep`, `speed`, die Eigenschaften der
+Elemente wie `resistance`), der Falstad-Import und die i18n-Schlüssel bleiben; Objekte werden nicht serialisiert (`Element.ToJson` und `Schematic` schreiben
+und lesen die Schlüssel von Hand). `Reflect`/`Member` nehmen die Member der Bauteile nicht. Das Markup-Schema (`markupschema.c`) enthält keine Felder von
+`circuits`, `tests/ide/markup-schema-consistency/expected.txt` bleibt unverändert.
+
+Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026, vor `http`, `data`, `circuits`; ohne die drei jetzt etwa 1 430), **paketweise** umbenennen - je Paket ein
 Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
-packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97),
-tools/ember (69), packages/data (65), packages/http (50); danach die kleinen Pakete. Was von außen per Name erreicht wird (JSON-Schlüssel,
+packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109),
+tools/ember (69); danach die kleinen Pakete (darunter `packages/circuits.ui`). Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
 nennt die Änderung ausdrücklich. Für `packages/ui` gilt zusätzlich: seine Felder stehen im Markup-Schema auf vielen `FM_PF`-Zeilen (`markupschema.c`,
 `MarkupSchema.cs`) - beim Umbenennen dort die Abbildung streichen, und `tests/ide/markup-schema-consistency/expected.txt` neu schreiben.
