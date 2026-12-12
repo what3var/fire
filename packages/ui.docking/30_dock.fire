@@ -5,6 +5,7 @@ namespace UI.Docking {
 
     // A tool window: a title and one element (`content`) that a DockManager shows docked at an edge, as a tab next to others, or floating above the window.
     // Show/Hide/Close/Float/DockTo move it; the user drags it by its title or tab.
+    [Markup]
     class ToolWindow : UI.Element {
         public string Title
         public UI.Geometry Icon
@@ -15,12 +16,17 @@ namespace UI.Docking {
         bool fillContent = true
         // called when the user closes the window (or Close() is called); it is hidden afterwards and can be shown again with Show()
         public lambda OnClose
+        [NoMarkup]
         public UI.Docking.DockManager Manager
         // where it was last, for Show() after Hide()/Close()
+        [NoMarkup]
         public UI.Dock LastSide = UI.Dock.Left
         // its pane's place along the edge
+        [NoMarkup]
         public defined int LastIndex = -1
+        [NoMarkup]
         public bool WasFloating = false
+        [NoMarkup]
         public UI.Docking.DockPane LastPane
         public defined int FloatX = 60
         public defined int FloatY = 60
@@ -28,6 +34,7 @@ namespace UI.Docking {
         public defined int FloatHeight = 200
         // where DockManager.Place puts it (the markup): the edge, the tool windows of the same Group there are tabs of one pane, Floating at FloatX/FloatY,
         // Hidden: not shown until Show()
+        [Markup "Side"]
         public UI.Dock DockSide = UI.Dock.Left
         public string Group = ""
         public bool Floating = false
@@ -41,6 +48,7 @@ namespace UI.Docking {
         public override string StyleKey() { return "ToolWindow" }
 
         // The element the window shows; it belongs to the window (the previous one is destroyed).
+        [Content 1]
         public undefined SetContent(UI.Element content) {
             if (this.content != undefined) {
                 var old = this.content
@@ -67,13 +75,16 @@ namespace UI.Docking {
             return undefined
         }
 
+        [NoMarkup]
         public bool IsHidden { get { return this.Pane() == undefined } }
+        [NoMarkup]
         public bool IsFloating {
             get {
                 var pane = this.Pane()
                 return pane != undefined && pane.Floating
             }
         }
+        [NoMarkup]
         public bool IsDocked {
             get {
                 var pane = this.Pane()
@@ -81,6 +92,7 @@ namespace UI.Docking {
             }
         }
         // the edge it is docked at (a UI.Dock), -1 when it floats or is hidden
+        [NoMarkup]
         public UI.Dock Side {
             get {
                 var pane = this.Pane()
@@ -818,23 +830,32 @@ namespace UI.Docking {
     // edges in panes (with splitters between them and the centre), the main element in the centre (`SetContent`), floating tool windows and toolstrips above
     // it, and an optional status bar at the bottom (`SetStatusBar`). Tool windows and strips are dragged by their caption, tab, grip or title; while a tool window
     // is dragged, guides show where it can be docked and a shaded area where it would go.
+    [Markup]
     class DockManager : UI.Element {
+        [NoMarkup]
         public UI.Element Content
+        [NoMarkup]
         public UI.Docking.ToolStripPanel TopStrips
         UI.Docking.ToolStripPanel bottomStrips
+        [NoMarkup]
         public UI.Docking.ToolStripPanel LeftStrips
         UI.Docking.ToolStripPanel rightStrips
+        [NoMarkup]
         public UI.Docking.StatusBar StatusBar
+        [NoMarkup]
         public List<UI.Docking.DockPane> LeftPanes
         List<UI.Docking.DockPane> topPanes
+        [NoMarkup]
         public List<UI.Docking.DockPane> RightPanes
         List<UI.Docking.DockPane> bottomPanes
+        [NoMarkup]
         public List<UI.Docking.FloatWindow> Floats
+        [NoMarkup]
         public List<UI.Docking.ToolWindow> Hidden
         List<UI.Docking.DockPane> sparePanes
         List<UI.Docking.FloatWindow> spareFloats
         public defined int LeftSize = 200
-        defined int topSize = 140
+        public defined int TopSize = 140
         public defined int RightSize = 200
         public defined int BottomSize = 140
         defined int splitter = 4
@@ -848,8 +869,10 @@ namespace UI.Docking {
         // the main window is not possible (the drag of the desktop does not tell the program where it is) - dock it with its button. Off (the default):
         // floating panes stay inside the manager.
         public bool SeparateWindows = false
+        [NoMarkup]
         public List<UI.Docking.FloatHost> Hosts
         // closed windows of their own: they go at the next cycle (a click in such a window may close it, and its root still handles that click)
+        [NoMarkup]
         public List<UI.Docking.FloatHost> Retired
         // the dock area (between the strip panels), the four edges (x, y, w, h each; w = 0: no pane there) and the centre, relative to the manager
         defined int areaX = 0
@@ -862,7 +885,9 @@ namespace UI.Docking {
         defined int centerW = 0
         defined int centerH = 0
         // a drag in progress: 1 a pane, 2 a strip, 3 the splitter of an edge, 4 the splitter between two panes
+        [NoMarkup]
         public defined int DragKind = 0
+        [NoMarkup]
         public bool DragStarted = false
         defined int pressX = 0
         defined int pressY = 0
@@ -883,7 +908,9 @@ namespace UI.Docking {
         defined int startLenA = 0
         defined int startLenB = 0
         // what releasing the dragged pane would do (see FindTarget), the guide under the pointer and the shaded area
+        [NoMarkup]
         public UI.Docking.Drop DropKind = UI.Docking.Drop.None
+        [NoMarkup]
         public UI.Dock DropSide = (-1)!UI.Dock   // (-1: none)
         UI.Docking.DockPane dropPane
         UI.Docking.DockPane compassPane
@@ -930,6 +957,7 @@ namespace UI.Docking {
         // ---- content, status bar, toolstrips ----
 
         // The element in the centre; it belongs to the manager (the previous one is destroyed).
+        [Content "UI.Docking.DocumentArea", 1]
         public undefined SetContent(UI.Element element) {
             if (this.Content != undefined) {
                 var old = this.Content
@@ -960,6 +988,7 @@ namespace UI.Docking {
         }
 
         // The status bar at the bottom; it belongs to the manager.
+        [Content]
         public UI.Docking.StatusBar SetStatusBar(UI.Docking.StatusBar bar) {
             if (this.StatusBar != undefined) {
                 var old = this.StatusBar
@@ -1047,7 +1076,7 @@ namespace UI.Docking {
         }
 
         defined int SizeOf(UI.Dock side) {
-            if (side == UI.Dock.Top) { return this.topSize }
+            if (side == UI.Dock.Top) { return this.TopSize }
             if (side == UI.Dock.Bottom) { return this.BottomSize }
             if (side == UI.Dock.Left) { return this.LeftSize }
             return this.RightSize
@@ -1056,7 +1085,7 @@ namespace UI.Docking {
         // The width (left, right) or height (top, bottom) of an edge's panes.
         public undefined SetSideSize(UI.Dock side, defined int size) {
             size = UI.M.Max(30, size)
-            if (side == UI.Dock.Top) { this.topSize = size }
+            if (side == UI.Dock.Top) { this.TopSize = size }
             else if (side == UI.Dock.Bottom) { this.BottomSize = size }
             else if (side == UI.Dock.Left) { this.LeftSize = size }
             else { this.RightSize = size }
@@ -1217,6 +1246,7 @@ namespace UI.Docking {
         }
 
         // Puts the window where it says (DockSide, Group, Floating, Hidden: the markup's <ToolWindow>).
+        [Content]
         public UI.Docking.ToolWindow Place(UI.Docking.ToolWindow window) {
             if (window.Floating) { this.AddFloating(window, window.FloatX, window.FloatY) }
             else {
@@ -1234,6 +1264,7 @@ namespace UI.Docking {
         }
 
         // Docks a strip at the edge and in the row it says (ToolStrip.DockSide, row: the markup's <ToolStrip>).
+        [Content]
         public UI.Docking.ToolStrip PlaceStrip(UI.Docking.ToolStrip strip) { return this.AddToolStrip(strip, strip.DockSide, strip.Row, -1) }
 
         // Adds the window as a tab to the pane of `other`.
@@ -1586,7 +1617,7 @@ namespace UI.Docking {
             var bh = 0
             gaps = 0
             if (hasT) {
-                th = this.topSize
+                th = this.TopSize
                 gaps = gaps + this.splitter
             }
             if (hasB) {

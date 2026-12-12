@@ -31,6 +31,7 @@ namespace UI.Host {
     //     var view = new UI.Host.HostView()
     //     view.Program = "examples/clock.fire"
     //     view.OnExited = (code) => print("ended: " + code)
+    [Markup]
     class HostView : UI.Element {
         public string Program = ""
         // Arguments of the program (separated by spaces).
@@ -38,10 +39,13 @@ namespace UI.Host {
         // The folder the program starts in ("" this program's current one).
         public string WorkingDirectory = ""
         // The program to start instead of forge/fire ("" those next to this program, else in PATH); it gets the arguments as they are.
+        [NoMarkup]
         public string Executable = ""
         public bool AutoStart = true
         // The picture is shown at the scale of the root (false: one pixel of the program is one pixel of the screen).
+        [Names "line"]
         public lambda<string> OnMessage
+        [Names "code"]
         public lambda<int> OnExited
         UI.Host.HostState st
 
@@ -56,18 +60,26 @@ namespace UI.Host {
 
         // ---- the program ----
 
+        [NoMarkup]
         public bool IsRunning { get { return this.st.running } }
         // The exit code of the program after it ended.
+        [NoMarkup]
         public defined int ExitCode { get { return this.st.exitCode } }
+        [NoMarkup]
         public bool HasExited { get { return this.st.exited } }
         // The display file of the program (undefined while it does not run).
+        [NoMarkup]
         public UI.Host.DisplayFile Display { get { return this.st.display } }
         // The picture the program showed last.
+        [NoMarkup]
         public Framebuffer Picture { get { return this.st.picture } }
+        [NoMarkup]
         public bool HasPicture { get { return this.st.hasPicture } }
         // Why the program could not be started by AutoStart ("" it could).
+        [NoMarkup]
         public string LastError { get { return this.st.lastError } }
         // What the program printed (also without OnMessage).
+        [NoMarkup]
         public List<string> Messages { get { return this.st.messages } }
 
         static string Exe(string name) {

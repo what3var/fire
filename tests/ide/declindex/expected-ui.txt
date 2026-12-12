@@ -375,6 +375,7 @@ class UI.ResourceDictionary  [12_style.fire]
   method public AddStyle(UI.Style style) : undefined
   method public FindStyle(string key) : UI.Style
   method private Merge(any other) : undefined
+@Markup "-"
 class UI.Element  [20_elements.fire]
   field public Left : defined int
   field public Top : defined int
@@ -387,17 +388,25 @@ class UI.Element  [20_elements.fire]
   field public Margin : UI.Thickness
   field public HorizontalAlign : UI.HAlign
   field public VerticalAlign : UI.VAlign
+  @Markup "DockPanel.Dock"
   field public Dock : UI.Dock
+  @Markup "Grid.Row"
   field public GridRow : defined int
+  @Markup "Grid.Column"
   field public GridColumn : defined int
+  @Markup "Grid.RowSpan"
   field public GridRowSpan : defined int
+  @Markup "Grid.ColumnSpan"
   field public GridColumnSpan : defined int
   field public Visible : bool
   field public Enabled : bool
   field public ClipToBounds : bool
   field public cursor : UI.Cursor
+  @NoMarkup
   field public Hover : bool
+  @NoMarkup
   field public Pressed : bool
+  @NoMarkup
   field public Focused : bool
   field private wantsFocus : bool
   field public parent : UI.Element
@@ -408,6 +417,7 @@ class UI.Element  [20_elements.fire]
   field public Font : string
   field public FontSize : defined int
   field public Ligatures : bool
+  @NoMarkup
   field public Name : string
   field private resources : UI.ResourceDictionary
   field public Style : UI.Style
@@ -511,11 +521,14 @@ class UI.Element  [20_elements.fire]
   method public DragDone(UI.Root root, UI.DragData data, UI.DropEffect effect) : undefined
   method public KeepsMouseDrag() : bool
   method public DragSnapshot() : bool
+@Markup
+@MarkupCreate 0, 0, 100, 100
 class UI.Panel : UI.Element  [20_elements.fire]
   field public children : List<UI.Element>
   field public ShowBorder : bool
   field public Filled : bool
   ctor public Panel(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  @Content
   method public Add(UI.Element child) : undefined
   method public Remove(UI.Element child) : undefined
   method public Clear() : undefined
@@ -528,9 +541,11 @@ class UI.Panel : UI.Element  [20_elements.fire]
   method public override Collect(List<UI.Element> list) : undefined
   method public override StyleKey() : string
   method public override FindName(string name) : UI.Element
+@Markup
 class UI.Canvas : UI.Panel  [20_elements.fire]
   method public override StyleKey() : string
   ctor public Canvas(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+@Markup
 class UI.StackPanel : UI.Panel  [20_elements.fire]
   method public override StyleKey() : string
   field public Horizontal : bool
@@ -543,8 +558,11 @@ class UI.StackPanel : UI.Panel  [20_elements.fire]
   method private AlongKind(UI.Element child) : defined int
   method private Distribute(defined int size, defined int free) : defined int
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+@Markup
+@MarkupCreate 0, 0, 100, 100
 class UI.Stack : UI.StackPanel  [20_elements.fire]
   ctor public Stack(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1, bool horizontal = false, defined int spacing = 4, defined int padding = 4)
+@Markup
 class UI.DockPanel : UI.Panel  [20_elements.fire]
   method public override StyleKey() : string
   field public LastChildFill : bool
@@ -553,6 +571,7 @@ class UI.DockPanel : UI.Panel  [20_elements.fire]
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method private LastVisible() : defined int
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+@Markup
 class UI.WrapPanel : UI.Panel  [20_elements.fire]
   method public override StyleKey() : string
   field public Vertical : bool
@@ -570,12 +589,15 @@ class UI.Track  [20_elements.fire]
   field public size : defined int
   ctor public Track(defined int mode, defined int value)
   method public static Parse(string text) : UI.Track
+@Markup
 class UI.Grid : UI.Panel  [20_elements.fire]
   method public override StyleKey() : string
   field public rows : List<UI.Track>
   field public columns : List<UI.Track>
   ctor public Grid(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  @Markup "Rows"
   method public SetRows(string spec) : undefined
+  @Markup "Columns"
   method public SetColumns(string spec) : undefined
   method private Fill(List<UI.Track> list, string spec) : undefined
   method private AddRow(UI.Track track) : undefined
@@ -590,12 +612,14 @@ class UI.Grid : UI.Panel  [20_elements.fire]
   method private CellSizeOther(any other, UI.Element child, bool isColumnAxis) : defined int
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
   method private Restar(List<UI.Track> list, defined int avail) : undefined
+@Markup
 class UI.Border : UI.Element  [20_elements.fire]
   field public child : UI.Element
   field public Thickness : defined int
   field public Padding : UI.Thickness
   field public CornerRadius : defined int
   ctor public Border(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  @Content 1
   method public SetChild(UI.Element element) : undefined
   method public override Poll(UI.Root root) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
@@ -605,6 +629,7 @@ class UI.Border : UI.Element  [20_elements.fire]
   method public override Collect(List<UI.Element> list) : undefined
   method public override StyleKey() : string
   method public override FindName(string name) : UI.Element
+@Markup
 class UI.Label : UI.Element  [30_controls.fire]
   field public Text : string
   field public Color : Brush
@@ -614,6 +639,7 @@ class UI.Label : UI.Element  [30_controls.fire]
   method public Lines(UI.Root root, defined int room) : List<string>
   method public override StyleKey() : string
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.Button : UI.Element  [30_controls.fire]
   field public Text : string
   lambda public OnClick() [no <>]
@@ -640,6 +666,7 @@ class UI.Button : UI.Element  [30_controls.fire]
   method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
 class UI.CheckBox : UI.Element  [30_controls.fire]
   field public Text : string
   field public IsChecked : bool
@@ -683,6 +710,7 @@ class UI.TextHistory  [30_controls.fire]
   method public TakeUndo() : UI.TextEdit
   method public TakeRedo() : UI.TextEdit
   method public Applied(string after) : undefined
+@Markup
 class UI.TextBox : UI.Element  [30_controls.fire]
   field public Text : string
   field public Hint : string
@@ -716,6 +744,7 @@ class UI.TextBox : UI.Element  [30_controls.fire]
   method public TakeEntered() : bool
   method public SetText(string value) : undefined
   prop private CanUndo : bool
+  @NoMarkup
   prop public CanRedo : bool
   method private ClearUndo() : undefined
   method public Undo() : bool
@@ -725,8 +754,10 @@ class UI.TextBox : UI.Element  [30_controls.fire]
   method public Changed() : undefined
   method private Clamp() : undefined
   method private HasSelection() : bool
+  @NoMarkup
   prop public SelectionStart : defined int
   prop private SelectionLength : defined int
+  @NoMarkup
   prop public SelectedText : string
   method public Select(defined int start, defined int length) : undefined
   method public SelectAll() : undefined
@@ -786,6 +817,7 @@ class UI.Scroller  [35_scroll.fire]
   method public Press(defined int pos, defined int track) : undefined
   method public Drag(defined int pos, defined int track) : undefined
   method public Release() : undefined
+@Markup
 class UI.ScrollViewer : UI.Element  [35_scroll.fire]
   field private content : UI.Element
   field public vbar : UI.Scroller
@@ -799,6 +831,7 @@ class UI.ScrollViewer : UI.Element  [35_scroll.fire]
   ctor public ScrollViewer(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override Poll(UI.Root root) : undefined
   method public override StyleKey() : string
+  @Content 1
   method public SetContent(UI.Element element) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method private ShownBar(bool shown) : defined int
@@ -815,9 +848,11 @@ class UI.ScrollViewer : UI.Element  [35_scroll.fire]
   method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
   method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public ScrollIntoView(defined int x, defined int y, defined int w, defined int h) : undefined
+@Markup
 class UI.Run : UI.Label  [36_flow.fire]
   ctor public Run(string text = "")
   method public override StyleKey() : string
+@Markup
 class UI.LineBreak : UI.Element  [36_flow.fire]
   ctor public LineBreak()
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
@@ -830,6 +865,7 @@ class UI.FlowPiece  [36_flow.fire]
   field public w : defined int
   field public h : defined int
   ctor public FlowPiece(UI.Element element, string text, defined int x, defined int w, defined int h)
+@Markup
 class UI.FlowPanel : UI.Panel  [36_flow.fire]
   field public LineSpacing : defined int
   field public pieces : List<UI.FlowPiece>
@@ -841,6 +877,7 @@ class UI.FlowPanel : UI.Panel  [36_flow.fire]
   method private Flow(UI.Root root, defined int limit) : undefined
   method private EndLine(defined int first, defined int top, defined int height) : defined int
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+  @NoMarkup
   prop public Text : string
 class UI.TextLines  [37_textbuffer.fire]
   field public rel : int[]
@@ -913,6 +950,7 @@ class UI.TextBuffer  [37_textbuffer.fire]
   method public FirstUnknownState(defined int from) : defined int
   method private ReplaceLines(defined int l0, defined int l1, int lens, defined int count) : undefined
   method private static LenIn(UI.TextLines block, defined int j) : defined int
+@Markup
 class UI.TextArea : UI.Element  [38_textarea.fire]
   field public buffer : UI.TextBuffer
   prop public Text : string
@@ -970,6 +1008,7 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   method private static Normalize(string text) : string
   method public SetText(string value) : undefined
   method public AppendText(string value) : undefined
+  @NoMarkup
   prop public CanUndo : bool
   prop private CanRedo : bool
   method private ClearUndo() : undefined
@@ -981,6 +1020,7 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   method private Reindex() : undefined
   prop private hasTabs : bool
   method private SetRows(int rows, defined int count) : undefined
+  @NoMarkup
   prop public LineCount : defined int
   prop private lineCount : defined int
   method public GetLine(defined int index) : string
@@ -988,7 +1028,9 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   method private static At(int index, defined int i) : defined int
   method public LineStartOf(defined int line) : defined int
   method private LineEnd(defined int line) : defined int
+  @NoMarkup
   prop public CaretLine : defined int
+  @NoMarkup
   prop public CaretColumn : int
   field private aroundStart : defined int
   method private Around(defined int offset) : string
@@ -1020,8 +1062,11 @@ class UI.TextArea : UI.Element  [38_textarea.fire]
   method private SelectionMoved() : undefined
   method private Clamp() : undefined
   method private HasSelection() : bool
+  @NoMarkup
   prop public SelectionStart : defined int
+  @NoMarkup
   prop public SelectionLength : defined int
+  @NoMarkup
   prop public SelectedText : string
   method public Select(defined int start, defined int length) : undefined
   method public SelectAll() : undefined
@@ -1082,6 +1127,7 @@ class UI.TextAreaState  [38_textarea.fire]
   field public drawnTo : defined int
   field public drawnCaret : defined int
   field public drawnAnchor : defined int
+@Markup "-"
 class UI.CollectionView  [40_items.fire]
   field public Source : List
   field public items : List
@@ -1107,12 +1153,14 @@ class UI.CollectionView  [40_items.fire]
   method private MoveCurrentToLast() : bool
   method private MoveCurrentToNext() : bool
   method private MoveCurrentToPrevious() : bool
+  @Markup "SortBy"
   method public SortBy(string member, bool descending = false) : undefined
 class UI.GridColumn  [40_items.fire]
   field public header : string
   field public member : string
   field public width : defined int
   ctor public GridColumn(string header, string member = "", defined int width = 100)
+@Markup "-"
 class UI.ItemsControl : UI.Element  [40_items.fire]
   field public items : List
   field public view : UI.CollectionView
@@ -1141,6 +1189,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   field private selecting : defined int
   ctor public ItemsControl(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
   method public Rows() : List
+  @NoMarkup
   prop public Count : int
   method public override Focusable() : bool
   method public Add(any item) : any
@@ -1148,6 +1197,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method private Clear() : undefined
   prop public ItemsSource : List
   method public SetItems(List list, bool own = true) : undefined
+  @Markup "View"
   method public SetView(UI.CollectionView source, bool own = true) : undefined
   method public Refresh() : undefined
   method public override Poll(UI.Root root) : undefined
@@ -1184,9 +1234,11 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
   method public override Collect(List<UI.Element> list) : undefined
   method public override FindName(string name) : UI.ItemsControl
+@Markup
 class UI.ListBox : UI.ItemsControl  [40_items.fire]
   ctor public ListBox(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
   method public override StyleKey() : string
+@Markup
 class UI.ListView : UI.ItemsControl  [40_items.fire]
   field public columns : List<UI.GridColumn>
   field public sortedBy : string
@@ -1200,6 +1252,7 @@ class UI.ListView : UI.ItemsControl  [40_items.fire]
   method public override DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) : undefined
   method public override HeaderClick(UI.Root root, defined int px, defined int py) : undefined
   method public SortBy(string member) : undefined
+@Markup
 class UI.TreeNode  [50_tree.fire]
   field public Text : string
   field public value : any
@@ -1214,11 +1267,13 @@ class UI.TreeNode  [50_tree.fire]
   field public pick : bool
   field public mark : bool
   ctor public TreeNode(string text = "", any value = undefined)
+  @Content
   method public Add(UI.TreeNode node) : UI.TreeNode
   method public HasChildren() : bool
   method public Depth() : defined int
   method private Expand() : undefined
   method private Collapse() : undefined
+@Markup
 class UI.TreeView : UI.Element  [50_tree.fire]
   field public nodes : List<UI.TreeNode>
   field public selected : UI.TreeNode
@@ -1255,6 +1310,7 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   ctor public TreeView(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 160)
   method public override StyleKey() : string
   method public override Focusable() : bool
+  @Content
   method public AddNode(UI.TreeNode node) : UI.TreeNode
   method public Clear() : undefined
   method private Signature() : defined int
@@ -1272,7 +1328,9 @@ class UI.TreeView : UI.Element  [50_tree.fire]
   method public SelectNode(UI.TreeNode node) : undefined
   method private Sync_() : undefined
   method public IsSelected(UI.TreeNode node) : bool
+  @NoMarkup
   prop public SelectedNodes : List<UI.TreeNode>
+  @NoMarkup
   prop public SelectedCount : defined int
   method private WalkMarked_(List<UI.TreeNode> into, UI.TreeNode node) : undefined
   method private Ordered_(List<UI.TreeNode> list) : List<UI.TreeNode>
@@ -1314,6 +1372,7 @@ enum UI.Stretch  [55_inputs.fire]
   Fill = 1
   Uniform = 2
   UniformToFill = 3
+@Markup
 class UI.RadioButtons : UI.Element  [55_inputs.fire]
   field private items : List
   field public DisplayMember : string
@@ -1353,6 +1412,7 @@ class UI.SuggestList : UI.ListBox  [55_inputs.fire]
   method public override PopupRadius(UI.Root root) : defined int
   ctor public SuggestList(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120)
   method public override PopupOutside(UI.Root root, defined int px, defined int py) : bool
+@Markup
 class UI.AutoSuggestBox : UI.TextBox  [55_inputs.fire]
   field private suggestions : List
   field public DisplayMember : string
@@ -1386,6 +1446,7 @@ class UI.ComboList : UI.ListBox  [55_inputs.fire]
   method public override PopupOutside(UI.Root root, defined int px, defined int py) : bool
   method public override Hover(UI.Root root, defined int px, defined int py) : undefined
   method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
+@Markup
 class UI.ComboBox : UI.Element  [55_inputs.fire]
   field private items : List
   field public DisplayMember : string
@@ -1401,6 +1462,7 @@ class UI.ComboBox : UI.Element  [55_inputs.fire]
   ctor public ComboBox(defined int x = 0, defined int y = 0, defined int width = 140, defined int height = 24)
   method public override StyleKey() : string
   method public override Focusable() : bool
+  @NoMarkup
   prop public Count : int
   method public Add(any item) : any
   method public Remove(any item) : undefined
@@ -1411,6 +1473,7 @@ class UI.ComboBox : UI.Element  [55_inputs.fire]
   prop public selectedItem : any
   method private SelectedRow() : any
   method private SelectedChanged() : undefined
+  @NoMarkup
   prop public Text : string
   method public Select(int index) : undefined
   method public SelectText(string text) : bool
@@ -1425,17 +1488,20 @@ class UI.ComboBox : UI.Element  [55_inputs.fire]
   method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public override WantsKey(UI.Keys key) : bool
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
 class UI.Separator : UI.Element  [55_inputs.fire]
   ctor public Separator()
   method public override StyleKey() : string
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.ToolBar : UI.StackPanel  [55_inputs.fire]
   ctor public ToolBar(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
   method private AddButton(string text, any onClick = undefined) : UI.Button
   method private AddSeparator() : UI.Separator
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.Image : UI.Element  [55_inputs.fire]
   field public Source : Framebuffer
   field public Stretch : UI.Stretch
@@ -1458,6 +1524,7 @@ class UI.InvertLightnessConverter : UI.Converter  [55_inputs.fire]
   method public override Convert(any value) : any
   method public override ConvertBack(any value) : any
   method public override ConvertFor(UI.Root root, any value) : any
+@Markup
 class UI.Slider : UI.Element  [57_range.fire]
   field public Minimum : defined float
   field public Maximum : defined float
@@ -1491,6 +1558,7 @@ class UI.Slider : UI.Element  [57_range.fire]
   method public override Dragging() : bool
   method public override WantsKey(UI.Keys key) : bool
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
 class UI.Stepper : UI.Element  [57_range.fire]
   field private items : List
   field public DisplayMember : string
@@ -1507,9 +1575,10 @@ class UI.Stepper : UI.Element  [57_range.fire]
   method public Add(any item) : any
   method private Clear() : undefined
   method private SetItems(List list, bool own = true) : undefined
-  prop private ItemsSource : List
+  prop public ItemsSource : List
   method private ItemText(any item) : string
   prop private SelectedItem : any
+  @NoMarkup
   prop public Text : string
   method private TakeChanged() : bool
   method private Select(int index) : undefined
@@ -1524,6 +1593,7 @@ class UI.Stepper : UI.Element  [57_range.fire]
   method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public override WantsKey(UI.Keys key) : bool
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
+@Markup
 class UI.ProgressBar : UI.Element  [58_progress.fire]
   field public Minimum : defined float
   field public Maximum : defined float
@@ -1541,6 +1611,7 @@ class UI.ProgressBar : UI.Element  [58_progress.fire]
   method private RunnerLength(defined int w) : defined int
   method public RunnerStart(defined int w, defined int cycle) : defined int
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.MenuItem  [60_menus.fire]
   field public Header : string
   lambda public OnClick() [no <>]
@@ -1595,6 +1666,7 @@ class UI.MenuPopup : UI.Element  [60_menus.fire]
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
   method public FirstRow() : defined int
   method private Step(defined int direction) : undefined
+@Markup
 class UI.MenuBar : UI.Element  [60_menus.fire]
   field public menus : List<UI.MenuItem>
   field public openIndex : defined int
@@ -1625,6 +1697,7 @@ class UI.ToolTipPopup : UI.Element  [60_menus.fire]
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override HitTest(defined int px, defined int py) : UI.Element
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.SplitPanel : UI.Element  [62_split.fire]
   field public first : UI.Element
   field public second : UI.Element
@@ -1646,6 +1719,7 @@ class UI.SplitPanel : UI.Element  [62_split.fire]
   method private Drop(UI.Element old) : undefined
   method public SetFirst(UI.Element element) : undefined
   method public SetSecond(UI.Element element) : undefined
+  @Content 2
   method public Add(UI.Element element) : undefined
   method private FirstLength(defined int total) : defined int
   method public override Poll(UI.Root root) : undefined
@@ -1664,15 +1738,19 @@ class UI.SplitPanel : UI.Element  [62_split.fire]
   method private Moved() : undefined
   method public override KeepsMouseDrag() : bool
   method public override Dragging() : bool
+@Markup
 class UI.TabItem  [63_tabs.fire]
   field public Header : string
+  @NoMarkup
   field public Content : UI.Element
   field public CanClose : bool
   field public IsDirty : bool
   field public ToolTip : string
   field private Tag : any
   ctor public TabItem(string header = "", UI.Element content = undefined)
+  @Content 1
   method public SetContent(UI.Element content) : undefined
+@Markup
 class UI.TabControl : UI.Element  [63_tabs.fire]
   field public tabs : List<UI.TabItem>
   field public SelectedIndex : defined int
@@ -1682,8 +1760,11 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   field private FillContent : bool
   field public MaxTabWidth : defined int
   lambda public OnSelect() [no <>]
+  @Names "tab"
   lambda public OnClosing(UI.TabItem) -> bool
+  @Names "tab"
   lambda public OnClosed(UI.TabItem)
+  @Names "from", "to"
   lambda public OnReorder(int, int)
   field public firstTab : defined int
   field public overflow : bool
@@ -1705,10 +1786,13 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   ctor public TabControl(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
   method public override Focusable() : bool
+  @NoMarkup
   prop public Count : defined int
+  @NoMarkup
   prop public SelectedTab : UI.TabItem
   method public TabAt(defined int index) : UI.TabItem
   method public IndexOf(UI.TabItem tab) : defined int
+  @Content
   method public Add(UI.TabItem tab, defined int at = -1) : UI.TabItem
   method public AddTab(string header, UI.Element content = undefined, bool canClose = false) : UI.TabItem
   method public Select(defined int index) : undefined
@@ -1759,6 +1843,7 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   method public override KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) : undefined
   method private HandleKey(UI.Keys key, UI.KeyMods mod) : bool
   method public override PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) : bool
+@Markup
 class UI.TitleBar : UI.DockPanel  [64_titlebar.fire]
   field public ShowButtons : bool
   field public ShowMinimize : bool
@@ -1845,19 +1930,23 @@ class UI.Geometry  [65_shapes.fire]
   method private static ArgCount(defined int command) : defined int
   method private Apply(defined int command, any args) : undefined
   method private ArcTo(defined int radiusX, defined int radiusY, bool large, bool sweep, defined int x, defined int y) : undefined
+@Markup "-"
 class UI.Shape : UI.Element  [65_shapes.fire]
   field public Fill : Brush
   field public Stroke : Pen
   ctor public Shape(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
+@Markup
 class UI.Rectangle : UI.Shape  [65_shapes.fire]
   ctor public Rectangle(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.Ellipse : UI.Shape  [65_shapes.fire]
   ctor public Ellipse(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.Line : UI.Shape  [65_shapes.fire]
   field public X1 : defined int
   field public Y1 : defined int
@@ -1885,19 +1974,26 @@ class UI.Icons  [65_shapes.fire]
   method public static Names() : List<string>
   method public static Glyph(string name) : UI.Geometry
   method public static Material(string name, UI.Geometry fallback) : UI.Geometry
+@Markup
 class UI.Path : UI.Shape  [65_shapes.fire]
   field private data : UI.Geometry
   ctor public Path(any data = undefined, defined int x = 0, defined int y = 0)
   method public override StyleKey() : string
+  @Markup "Data"
   method public SetData(string text) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
+@Markup
 class UI.DrawingCanvas : UI.Element  [65_shapes.fire]
   field public framebuffer : Framebuffer
   field public renderer : Renderer
+  @Names "canvas"
   lambda public OnPaint(UI.DrawingCanvas)
+  @Names "x", "y", "button"
   lambda public OnMouseDown(int, int, int)
+  @Names "x", "y"
   lambda public OnMouseMove(int, int)
+  @Names "x", "y", "button"
   lambda public OnMouseUp(int, int, int)
   field public Continuous : bool
   field public dirty : bool
@@ -1984,6 +2080,7 @@ class UI.PropertyRow : UI.Element  [66_propertygrid.fire]
   method public override MouseMove(UI.Root root, defined int px, defined int py) : undefined
   method public override MouseUp(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public override KeepsMouseDrag() : bool
+@Markup
 class UI.PropertyGrid : UI.Element  [66_propertygrid.fire]
   field public items : List<UI.PropertyItem>
   field private collapsed : List<string>
@@ -1991,7 +2088,9 @@ class UI.PropertyGrid : UI.Element  [66_propertygrid.fire]
   field private rows : UI.StackPanel
   field public NameWidth : defined int
   field public Categorized : bool
+  @Names "item"
   lambda public OnChanged(UI.PropertyItem)
+  @NoMarkup
   lambda public EditorFor(UI.PropertyItem) -> UI.Element
   field private stale : bool
   field private selectedObject : any
@@ -2032,6 +2131,7 @@ enum UI.ColumnKind  [68_datagrid.fire]
   Number = 2
   Integer = 3
   Bool = 4
+@Markup
 class UI.DataGridColumn  [68_datagrid.fire]
   field public Header : string
   field public Member : string
@@ -2039,9 +2139,11 @@ class UI.DataGridColumn  [68_datagrid.fire]
   field public MinWidth : defined int
   field public ReadOnly : bool
   field public Sortable : bool
+  @Markup "Type"
   field public Kind : UI.ColumnKind
   lambda public Format(any) -> string
   ctor public DataGridColumn(string header = "", string member = "", defined int width = 100)
+@Markup
 class UI.DataGrid : UI.Element  [68_datagrid.fire]
   field private items : List
   field public columns : List<UI.DataGridColumn>
@@ -2055,8 +2157,11 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   field public vbar : UI.Scroller
   field private hbar : UI.Scroller
   field public RowHeight : defined int
+  @Names "column", "descending"
   lambda public OnSort(UI.DataGridColumn, bool)
+  @Names "row", "column", "value"
   lambda public OnCommit(any, UI.DataGridColumn, any) -> bool
+  @Names "row", "column"
   lambda public OnCellEdited(any, UI.DataGridColumn)
   lambda public OnSelect() [no <>]
   field private viewW : defined int
@@ -2075,15 +2180,18 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   ctor public DataGrid(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
   method public override Focusable() : bool
+  @NoMarkup
   prop public Count : defined int
   method public Add(any item) : any
   prop public ItemsSource : List
   method public AddColumn(string header, string member = "", defined int width = 100) : UI.DataGridColumn
+  @Content
   method public InsertColumn(UI.DataGridColumn column) : UI.DataGridColumn
   method private static IsCheck(UI.DataGridColumn column, any value) : bool
   method private static ParseFor(UI.DataGridColumn column, any like, string text) : any
   method public Column(defined int index) : UI.DataGridColumn
   method public RowAt(defined int display) : any
+  @NoMarkup
   prop public SelectedItem : any
   method private CellValue(any row, UI.DataGridColumn column) : any
   method private CellText(any row, UI.DataGridColumn column) : string
@@ -2105,6 +2213,7 @@ class UI.DataGrid : UI.Element  [68_datagrid.fire]
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
   method private DrawRow(UI.Root root, defined int row, defined int y, defined int rh) : undefined
   method public BeginEdit(defined int row, defined int columnIndex) : bool
+  @NoMarkup
   prop public IsEditing : bool
   method public CommitEdit() : undefined
   method public CancelEdit() : undefined
@@ -2248,6 +2357,7 @@ class UI.Root  [90_root.fire]
   field private embedded : bool
   field private surfaces : List<UI.Surface>
   field private windowBackdrop : Backdrop
+  @Markup "UIRoot.WindowBackground"
   field public WindowBackground : Brush
   field private PartialPresent : bool
   field private givenBackdrop : Backdrop
@@ -2257,11 +2367,14 @@ class UI.Root  [90_root.fire]
   field private emulatedKind : defined int
   field private emulatedBack : defined int
   field private emulatedAccent : defined int
+  @Markup "UIRoot.Glass"
   prop public Glass : bool
+  @Markup "UIRoot.WindowBackdrop"
   prop public WindowBackdrop : Backdrop
   prop public BackdropEmulation : bool
   method public BackdropEmulated() : bool
   field private startupPosition : StartupPosition
+  @Markup "UIRoot.StartupPosition"
   prop public StartupPosition : StartupPosition
   field private windowClass : string
   prop public WindowHandle : int
@@ -2269,10 +2382,13 @@ class UI.Root  [90_root.fire]
   method public BackdropShown() : bool
   method public BarBack(Brush opaque, Brush translucent) : Brush
   method private BackdropWanted() : bool
+  @Markup "UIRoot.Transparency"
   prop public Transparency : bool
   prop public Scaling : defined float
   method public SetScale(defined float scale, bool resize = true) : undefined
+  @Markup "UIRoot.Dark"
   prop public Dark : bool
+  @Markup "UIRoot.Accent"
   prop public Accent : defined int
   prop public AccentForeground : defined int
   ctor public Root(Framebuffer framebuffer, Window window = undefined, bool systemScale = true)

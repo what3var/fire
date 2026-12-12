@@ -1,6 +1,6 @@
 # FXML rework - roadmap
 
-Status (12.12.2026): **Phase 0 (spikes), Phase 1 (Parse) and Phase 2 (DeclIndex, [stand phase 2](#stand-phase-2-declindex-12122026)) are done**, the rest is plan. The findings of Phase 0 are in [Appendix A](#appendix-a---assumptions-to-check-in-phase-0),
+Status (12.12.2026): **Phase 0 (spikes), Phase 1 (Parse), Phase 2 (DeclIndex, [stand phase 2](#stand-phase-2-declindex-12122026)) and Phase 3 (derived schema beside the table, [stand phase 3](#stand-phase-3-the-derived-schema-12122026)) are done**, the rest is plan. The findings of Phase 0 are in [Appendix A](#appendix-a---assumptions-to-check-in-phase-0),
 what Phase 1 built and measured in [Appendix C](#appendix-c---phase-1-parse-what-was-built). The text below was written before the spikes; where a spike changed a statement,
 the appendix says so. Statements that rest on a guess are marked *Assumption An* and listed in Appendix A. C# tooling (`src/`, including `src/fire.UI.Markup`) is obsolete and
 not part of this plan; everything below is forge-c (`native/forge`), the UI packages (`packages/ui*`, `markdown`) and the users of both
@@ -345,6 +345,33 @@ The attribute is called `[Names ...]` (decided; `Parameters` was also the test r
 (A4) measured with `forge-c declindex --stats` (-O2, includes reading and decoding the files): `ui` + `ui.docking` + `ui.code` + `markdown` (45 files, 28 700 lines) **cold 60 ms, warm 10 ms** (warm = every scan cached, the cost left is reading and hashing the text; serve has its texts in memory); the cold time is one scan per file and can run on all cores later; (A9) `#if` is handled in the scan (the active
 text is tokenized, the inactive lines blanked), not by `inactive` ranges of a document - the same evaluator.
 
+### Stand phase 3: the derived schema (12.12.2026)
+
+`native/forge/markupderive.c` (after `markupschema.c`) builds the same `FmElementDef` / `FmPropDef` / `FmEventDef` lists as the table, but from the DeclIndex of the annotated packages
+(`windows`, `ui`, `ui.docking`, `ui.code`, `ui.host`, `markdown`). **The table stays the source of truth**: `FIRE_FXML_SCHEMA=derived` makes `fmSchema` (serve, the generator, `forge-c markup`)
+use the derived schema; without it nothing changes. The sources are found through `FIRE_MARKUP_SOURCES`, else `<native root>/../packages`, else `<base>/Source`, else `./packages`.
+**Command:** `forge-c markup-schema [--legacy|--derived] [--sort] [--problems] [files]` dumps either schema as text (one block per element/target, `root` lines for `UIRoot.X`).
+**Annotations** (all in `packages/ui*`, `markdown`, `ui.host`): `[Markup]` / `[Markup "Tag"]` on a class makes it a tag (attributes are not inherited: only a class with its own `[Markup]` is one);
+`[Markup "-"]` marks a base-only class (its members count for the derived classes, no tag: `Element`, `ItemsControl`, `Shape`, `CollectionView`);
+on a member `[Markup "Name"]` renames it, makes it an attached property (`"Grid.Row"`, `"DockPanel.Dock"`), a setting of the root (`"UIRoot.Dark"`) or turns a setter method into a property (`SetRows` as `Rows`);
+`[NoMarkup]` hides a public member (state, internals); `[Content]` marks the method that takes child elements (`Add`, `SetChild`, ...), with `[Content N]` (at most N), `[Content "Type"]` (other parameter type) and `[Content "Type", N]`;
+`[MarkupCreate args...]` is the argument list of `new X(...)` where the default is wrong (`Panel`, `Stack`, `CodeEditor`); `[Names "a", "b"]` names the parameters of a lambda; `[Default x]` is read (unused so far: a `bool` result defaults to `true`, decision 8).
+Parts (`parts` / `partof` / `addcalls`) come from the content slots whose parameter type is not `UI.Element`. The style key is read from the literal `StyleKey()` returns.
+**Overlay rows kept from the table** (not derivable): `Item`, `Suggestion`, `Column`, `Menu`, `MenuSeparator`, `ContextMenu`, `Orientation` on `Stack`/`StackPanel`/`SplitPanel`, the part lists of `MenuItem`.
+**Tests:** `tests/ide/markup-schema` (golden dump of the derived schema, contains/lacks for annotation kinds, mutation check: a new public field, a renamed one and a dropped `[Markup]` each change the dump),
+`tests/ide/markup-schema-compare` (legacy table against derived: `expected-diff.txt`, reviewed, the removed lines in `expected-removed.txt`, and the generator output of all 30 `.fxml` files is identical with both schemas),
+`tests/ide/markup-schema-consistency` (the old ratchet unchanged for the table, plus `expected-derived.txt` for the derived schema: what remains is what the annotations say on purpose),
+`tests/ide/declindex` (`expected-ui.txt` now holds the attributes). Package tests of `ui` (109), `ui.docking` (29), `ui.code` (42), `markdown` (28), `ui.host` (3) pass.
+**What differs, and why it is wanted** (`expected-diff.txt`): the Element chain is complete (`AllowDrop`, `ClipToBounds`, `Cursor`, `Ligatures`, `OnDragOver/OnDragStart/OnDrop`, the members inherited by every part: `ContentAlign`, `DebugLine`, `Palette`,
+`CurrentColumn`, `Format`, `FocusPen`, `Hint`, `PasswordChar`, ...); the alignment lists contain `Auto` (decision "Auto stays default and in the overlay": the derived list is the enum, the table left it out);
+`create` strings are shorter (`new UI.Label("")` instead of `("", 0, 0)`; only `Panel`, `Stack`, `CodeEditor` carry `[MarkupCreate]`; the generator ignores the difference, checked on the corpus); `ToolStrip` / `StatusBar` are ordinary
+element containers and their items ordinary elements (the table made them parts); `FindBar` takes children; `Document` is a part of `TabControl` as well (derived from `TabItem`'s slot).
+**Findings** (stale table, fixed or noted): `Documents.OnReorder` has no lambda in `DocumentArea` (dropped); the table's `CollectionView.SortBy` field `sortBy` is gone, the method `SortBy(string, bool = false)` is used (`[Markup "SortBy"]`);
+`DocumentArea.Horizontal` / `Shortcuts`, `FindBar.WholeWord`, `Stepper.ItemsSource` were not `public` although the table listed them (now public: the generated code could not set them, TC012); `DockManager.topSize` is `TopSize` now;
+the style key of `Documents` is `DocumentArea`. `ToolWindow` has `DockSide` as the markup attribute `Side` (`[Markup "Side"]`), its property `Side` is `[NoMarkup]`.
+**Assumptions taken** are in [Appendix A](#appendix-a---assumptions-to-check-in-phase-0), A16 to A22.
+**Not done (later phases):** serve's completion and the designer still read the table unless the variable is set; the table is not generated from the code (phase 4/5 decide when the switch flips).
+
 ## 3. How the definitions arise
 
 ### 3.1 The derivation rules
@@ -647,6 +674,13 @@ namespace App {
 | A9 | `#if` regions can be skipped by the scan (the preprocessed stream in the build, `inactive` ranges in serve) | compare on `packages/ui` with and without defines | scan both branches, mark members `conditional`. **Done in phase 2** with the preprocessor's own evaluator (`-D` adds symbols; `tests/ide/declindex`); the file keeps `conditional` and the inactive line runs |
 | A14 | attributes are **not** inherited (as `[Keep]`) | declare `[Markup]` on a base class, look at the derived one in reflection | then derived classes of a `[Markup]` class are tags automatically (simplifies [3.2](#32-what-is-exposed-and-the-annotations)) |
 | A15 | elements derived from other elements need no default constructor with zero parameters in the base chain beyond what the contract says | covered by the compiler on the generated code | Bind hint |
+| A16 | a class is a tag only with its own `[Markup]` (no inheritance of tag-ness), `[Markup "-"]` marks a base-only class | **decided in Phase 3** | `Element`, `ItemsControl`, `Shape`, `CollectionView` use `"-"`; `forge-c markup-schema` shows them as `target` |
+| A17 | `[Content]` has the variants `[Content]`, `[Content N]`, `[Content "Type"]`, `[Content "Type", N]`; the nearest slot with a parameter type hides the farther ones | **decided in Phase 3** | `DockManager.SetContent` needs `[Content "UI.Docking.DocumentArea", 1]` |
+| A18 | "Auto stays default and in the overlay" is read as: the derived `HAlign`/`VAlign` choice lists contain `Auto` (the table omitted it, the enum has it) | **interpretation, to check** | the lists in `expected-diff.txt` change back with one `[NoMarkup]`-like filter |
+| A19 | a part is an element whose parent slot takes a non-`UI.Element` type (distance in the base chain decides) | **decided in Phase 3** | `Document` becomes a part of `TabControl` as well as of `Documents` |
+| A20 | `ToolStrip`, `StatusBar` and their items become ordinary element containers/elements (no part relation) | **to check**: the designer may want the part lists back | `[Content "ToolStripItem"]`-style slot |
+| A21 | `[MarkupCreate]` is needed only where the default arguments of the constructor are wrong; other `create` differences are cosmetic | checked on 30 `.fxml` files: output identical | add `[MarkupCreate]` per class |
+| A22 | the derived schema is built once per process, from files on disk (`FIRE_MARKUP_SOURCES`), not from the editor's unsaved text | **limit** of Phase 3 | phase 4 feeds the workspace's texts to the index |
 
 ### Findings of Phase 0 (12.12.2026)
 

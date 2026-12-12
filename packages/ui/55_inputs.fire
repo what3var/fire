@@ -4,6 +4,7 @@ namespace UI {
 
     // A group of options of which exactly one is chosen (at most one; -1: none): `Add("text")` (or arbitrary objects with `displayMember`),
     // `selectedIndex`/`selectedItem`, `onChange`/`TakeChanged()`; arrow keys change the choice. `horizontal` places the options side by side, `header` is a heading.
+    [Markup]
     class RadioButtons : Element {
         List items
         public string DisplayMember = ""
@@ -219,6 +220,7 @@ namespace UI {
     // A text field that shows a list of suggestions while typing: from `suggestions` (arbitrary values, `displayMember` as with ListBox; what is suggested is whatever contains the text,
     // ignoring upper/lower case) or from `provider` (a lambda with the text as parameter that returns a list). Up/Down selects, Enter or click accepts
     // (`onChosen`/`TakeChosen()`, `chosenItem`), Escape closes.
+    [Markup]
     class AutoSuggestBox : TextBox {
         List suggestions
         public string DisplayMember = ""
@@ -402,6 +404,7 @@ namespace UI {
 
     // A drop-down selection: the chosen element in a box, a click (or Alt+Down, F4, Enter, Space) opens the list of `items`. `displayMember` as with ListBox,
     // `selectedIndex`/`selectedItem`/`text`, `onSelect`/`TakeChanged()`. Closed, Up/Down select the previous/next element directly.
+    [Markup]
     class ComboBox : Element {
         List items
         public string DisplayMember = ""
@@ -426,6 +429,7 @@ namespace UI {
 
         public override bool Focusable() { return true }
 
+        [NoMarkup]
         public int Count { get { return this.items.Count } }
 
         // Appends an element; an object belongs to the box from now on (numbers and text belong to nobody).
@@ -508,6 +512,7 @@ namespace UI {
         }
 
         // The text of the selected element ("" without a selection).
+        [NoMarkup]
         public string Text {
             get {
                 any item = this.selectedItem
@@ -681,6 +686,7 @@ namespace UI {
     }
 
     // A vertical (in a horizontal bar) or horizontal line between elements.
+    [Markup]
     class Separator : Element {
         construct() : base(0, 0, -1, -1) { }
 
@@ -704,6 +710,7 @@ namespace UI {
     }
 
     // A bar with buttons and separators side by side (or below one another with `horizontal = false`): `AddButton("Text", func () => { ... })`, `AddSeparator()`.
+    [Markup]
     class ToolBar : StackPanel {
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height, true, 2, 3) {
             this.Filled = true
@@ -737,6 +744,7 @@ namespace UI {
     // Shows a framebuffer (a loaded image: `Framebuffer.FromResource(new Resource("logo.png"))`) with alpha. `stretch` (UI.Stretch): None, Fill, Uniform (default), UniformToFill.
     // `SourceConverter` (a UI.Converter, e.g. UI.InvertLightnessConverter): the picture is shown as the converter makes it (made once per source and look and
     // kept) - white symbols on a light background.
+    [Markup]
     class Image : Element {
         public Framebuffer Source
         public UI.Stretch Stretch = UI.Stretch.Uniform

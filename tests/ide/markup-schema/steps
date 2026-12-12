@@ -1,0 +1,41 @@
+title: derived markup schema (docs/ROADMAP_FXML.md phase 3) - forge-c markup-schema: golden dump of the schema derived from the annotations ([Markup], [NoMarkup], [Content], [MarkupCreate], [Names], [Default]) in packages/windows, ui, ui.docking, ui.code, ui.host and markdown; a new public field, a renamed field or a dropped [Markup] changes it
+env ROOT=$CASE/../../..
+env LC_ALL=C
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+# the golden dump (accept a change by regenerating expected.txt: FIRE_MARKUP_SOURCES=packages forge-c markup-schema --sort > tests/ide/markup-schema/expected.txt - after looking at the diff)
+sh $FORGE markup-schema --sort
+expect expected.txt
+# the elements of the classes marked [Markup], the base-only classes ([Markup "-"]) as targets
+contains "element Button  class UI.Button"
+contains "element Documents  class UI.Docking.DocumentArea"
+contains "target Element  class UI.Element"
+lacks "element Element "
+lacks "element ItemsControl "
+# renames and attached properties: [Markup "Grid.Row"], [Markup "DockPanel.Dock"], a setter method as a property ([Markup "Rows"]), the settings of UI.Root ([Markup "UIRoot.X"])
+contains "  prop Grid.Row int field=GridRow"
+contains "  prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]"
+contains "  prop Rows "
+contains "root  prop UIRoot.Dark bool"
+# [NoMarkup]: the state of the elements is not an attribute
+lacks "  prop Hover "
+lacks "  prop Pressed "
+# [Names]: the parameter names of a lambda; a lambda that returns a bool defaults to true
+contains "  event OnClosing"
+contains " -> bool default=true"
+# [Content]: the children of a container, with the maximum of a [Content N] and the type of a [Content "Type", N]
+contains "children single"
+contains "children elements"
+# nothing is reported as a problem (an annotation that names a missing member, a [Content] that is not a method, ...)
+sh test -z "$($FORGE markup-schema --problems)"
+# the legacy table is the same dump from the other source
+sh $FORGE markup-schema --legacy --sort
+contains "element Button  class UI.Button"
+# mutation check: a public field added to a [Markup] class, a renamed one and a dropped [Markup] each change the dump (the golden would fail)
+sh sh $CASE/mutate.sh $FORGE $ROOT $OUT/mut
+sh ! diff -q $CASE/expected.txt $OUT/mut/add.txt
+sh diff $CASE/expected.txt $OUT/mut/add.txt | grep -q '^> *prop Extra int'
+sh ! diff -q $CASE/expected.txt $OUT/mut/rename.txt
+sh diff $CASE/expected.txt $OUT/mut/rename.txt | grep -q '^< *prop WordWrap bool'
+sh diff $CASE/expected.txt $OUT/mut/rename.txt | grep -q '^> *prop WrapWords bool'
+sh ! diff -q $CASE/expected.txt $OUT/mut/drop.txt
+sh diff $CASE/expected.txt $OUT/mut/drop.txt | grep -q '^< element Label '

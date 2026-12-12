@@ -301,6 +301,7 @@ namespace UI {
     }
 
     // The common properties of the shapes: fill (`fill`, a Brush; undefined: do not fill) and outline (`stroke`, a Pen; undefined: no outline).
+    [Markup "-"]
     class Shape : Element {
         public Brush Fill
         public Pen Stroke
@@ -311,6 +312,7 @@ namespace UI {
     }
 
     // A rectangle of the size of the element.
+    [Markup]
     class Rectangle : Shape {
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) { }
 
@@ -324,6 +326,7 @@ namespace UI {
     }
 
     // An ellipse that fills the rectangle of the element.
+    [Markup]
     class Ellipse : Shape {
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) { }
 
@@ -342,6 +345,7 @@ namespace UI {
     }
 
     // A segment from (x1, y1) to (x2, y2) in the element (coordinates relative to its top left corner).
+    [Markup]
     class Line : Shape {
         public defined int X1 = 0
         public defined int Y1 = 0
@@ -421,6 +425,7 @@ namespace UI {
 
     // A shape from a Geometry (see above): closed figures are filled (even-odd) and outlined, open ones only drawn. The points are
     // relative to the top left corner of the element; it is as big as the Geometry.
+    [Markup]
     class Path : Shape {
         Geometry data
 
@@ -431,6 +436,7 @@ namespace UI {
         public override string StyleKey() { return "Path" }
 
         // Sets the Geometry from path data (see Geometry.Parse).
+        [Markup "Data"]
         public undefined SetData(string text) {
             this.data = UI.Geometry.Parse(text)
         }
@@ -467,12 +473,17 @@ namespace UI {
     // the drawing surface as parameter; it runs when the buffer was created anew (size change), after `Invalidate()` and - with `continuous` - in every frame. With `SetSource`
     // it instead shows a foreign framebuffer (an image, the output of another part of the program). Mouse events are reported by `onMouseDown/onMouseMove/onMouseUp` (lambda with x, y
     // relative to the surface and - for clicks - the button).
+    [Markup]
     class DrawingCanvas : Element {
         public Framebuffer framebuffer
         public Renderer renderer
+        [Names "canvas"]
         public lambda<DrawingCanvas> OnPaint
+        [Names "x", "y", "button"]
         public lambda<int, int, int> OnMouseDown
+        [Names "x", "y"]
         public lambda<int, int> OnMouseMove
+        [Names "x", "y", "button"]
         public lambda<int, int, int> OnMouseUp
         public bool Continuous = false
         public bool dirty = true

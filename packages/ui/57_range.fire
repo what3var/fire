@@ -3,6 +3,7 @@ namespace UI {
     // (one Step; the D-pad and the stick of a gamepad arrive as these), Page Up/Down (LargeStep), Home/End. Up and Down stay free for the focus, so that a
     // slider can be one row of a menu. `Value` is a field (a binding or a probe follows it); every change by the user goes through SetValue, which snaps
     // it to Step, keeps it inside the range and reports it (OnChange, TakeChanged). ShowValue writes the number on the right.
+    [Markup]
     class Slider : Element {
         public defined float Minimum = 0.0
         public defined float Maximum = 100.0
@@ -204,6 +205,7 @@ namespace UI {
     // the previous / next one, Enter, Space and a click on the text to the next. The choice of the settings of a game ("Quality: < High >"). `Add("text")`
     // (or objects with DisplayMember), `SelectedIndex`, `Text`, `OnChange`/`TakeChanged()`; `Wrap` (default true) goes from the last to the first and
     // back, without it the arrow at the end is greyed and does nothing.
+    [Markup]
     class Stepper : Element {
         List items
         public string DisplayMember = ""
@@ -249,7 +251,7 @@ namespace UI {
             this.Invalidate()
         }
 
-        List ItemsSource {
+        public List ItemsSource {
             get { return this.items }
             set { this.SetItems(value, false); this.items = value }   // (a new list - no one else has it - belongs to the control: the field claims it, SPEC 2.1)
         }
@@ -264,6 +266,7 @@ namespace UI {
         }
 
         // The text of the choice ("" without one).
+        [NoMarkup]
         public string Text {
             get {
                 any item = this.SelectedItem

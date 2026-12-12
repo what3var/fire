@@ -1,11 +1,13 @@
 namespace UI {
     // A piece of text in a FlowPanel: its own font (`Font`, `FontSize` - else that of the panel) and colour. Outside a FlowPanel it is a Label.
+    [Markup]
     class Run : Label {
         construct(string text = "") : base(text, 0, 0) { }
         public override string StyleKey() { return "Run" }
     }
 
     // The end of a line in a FlowPanel.
+    [Markup]
     class LineBreak : Element {
         construct() : base(0, 0, -1, -1) { }
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
@@ -39,6 +41,7 @@ namespace UI {
     // panel (without a width it is one line, except for the LineBreaks). In FXML the text between the elements is a Run:
     //     <FlowPanel>Hello <Run Color="#C00000">world</Run>, please <Button Text="click"/> here.</FlowPanel>
     // In the browser (http.pages) it is HTML text: the browser breaks the lines itself.
+    [Markup]
     class FlowPanel : Panel {
         // Pixels between two lines.
         public defined int LineSpacing = 0
@@ -193,6 +196,7 @@ namespace UI {
         }
 
         // The text of the panel (the Runs one after the other; a LineBreak is a new line).
+        [NoMarkup]
         public string Text {
             get {
                 var t = ""

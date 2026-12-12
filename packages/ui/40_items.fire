@@ -2,6 +2,7 @@ namespace UI {
     // A view of a list: filtered (`Filter`: lambda with one parameter, true keeps the element), sorted (by the property `sortMember` or with `Comparer`: lambda
     // with two parameters, negative/0/positive) and with a current element (`current`). The list controls show `items`. If the source changes, the view updates itself
     // at the next drawing (with the same count after a change in the element itself: Refresh()).
+    [Markup "-"]
     class CollectionView {
         public List Source
         public List items
@@ -115,6 +116,7 @@ namespace UI {
         bool MoveCurrentToPrevious() { return this.MoveCurrentTo(this.current - 1) }
 
         // Sorts by the property (while `Descending` gives the direction).
+        [Markup "SortBy"]
         public undefined SortBy(string member, bool descending = false) {
             this.sortMember = member
             this.Descending = descending
@@ -139,6 +141,7 @@ namespace UI {
     // The common basis of the lists (ListBox, ListView): elements (`items`: a list of arbitrary values, or `SetView` with a CollectionView), selection, scrolling, keyboard and mouse.
     // The text of a row is the property `displayMember` of the element (without a name: the element itself as text); with `itemTemplate` (DataTemplate) every row builds
     // an element of its own (for display only, not operable) that gets the row height.
+    [Markup "-"]
     class ItemsControl : Element {
         public List items
         public CollectionView view
@@ -190,6 +193,7 @@ namespace UI {
             return this.items
         }
 
+        [NoMarkup]
         public int Count { get { return this.Rows().Count } }
 
         public override bool Focusable() { return true }
@@ -241,6 +245,7 @@ namespace UI {
         }
 
         // Shows the elements of a CollectionView (the selection follows its `current`).
+        [Markup "View"]
         public undefined SetView(CollectionView source, bool own = true) {
             if (own) { source.TakeTo(this) }
             this.view = source
@@ -585,6 +590,7 @@ namespace UI {
     }
 
     // A simple selection list: `items` (rows), `selectedIndex`/`selectedItem`, `onSelect`/`TakeChanged()`, Enter or `Activate()` reports `onActivate`/`TakeActivated()`.
+    [Markup]
     class ListBox : ItemsControl {
         construct(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120) : base(x, y, width, height) { }
 
@@ -593,6 +599,7 @@ namespace UI {
 
     // Like the ListBox, but with columns and a header row: `AddColumn("Name", "name", 120)` shows the property `name` of the elements.
     // A click on a column title sorts the rows by it (with a CollectionView via `SortBy`, otherwise the own list).
+    [Markup]
     class ListView : ItemsControl {
         public List<GridColumn> columns
         // the column last sorted by, and the direction

@@ -69,6 +69,7 @@ namespace Markdown {
     // stay fast: a block is laid out only when it comes into view, and only what is visible is drawn.
     //     var view = new Markdown.MarkdownView(IO.File.ReadAllText("README.md"))
     //     view.OnLink = (url) => print(url)
+    [Markup]
     class MarkdownView : UI.Element {
         // The Markdown text (setting it shows the new document from the top).
         public string Text = ""
@@ -79,8 +80,10 @@ namespace Markdown {
         // Colours for fire code blocks (```fire).
         public bool HighlightCode = true
         // A link was clicked: OnLink(url).
+        [Names "url"]
         public lambda<string> OnLink
         // Images: ImageLoader(url) gives a Framebuffer (the view keeps it) or undefined.
+        [NoMarkup]
         public Framebuffer lambda<string> ImageLoader
         public UI.Scroller vbar
         public Markdown.ViewState st
@@ -99,6 +102,7 @@ namespace Markdown {
         // ---- the document ----
 
         // The tree of the text (parsed when the text changed).
+        [NoMarkup]
         public Markdown.Node Document {
             get {
                 this.EnsureParsed()
@@ -138,6 +142,7 @@ namespace Markdown {
         }
 
         // The whole text of the document as it is shown (what Ctrl+A, Ctrl+C copy).
+        [NoMarkup]
         public string PlainText {
             get {
                 this.EnsureParsed()
@@ -493,6 +498,7 @@ namespace Markdown {
         }
 
         // The first pixel row of the document that is shown.
+        [NoMarkup]
         public defined int ScrollOffset {
             get { return this.vbar.offset }
             set { this.vbar.Set(value) }
@@ -513,6 +519,7 @@ namespace Markdown {
         public undefined SelectAll() { this.Select(0, this.st.textLength) }
 
         // The text between the two ends of the selection.
+        [NoMarkup]
         public string SelectedText {
             get {
                 var a = this.SelectionStart

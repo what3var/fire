@@ -1288,6 +1288,12 @@ abgebildet; jetzt sind es einfach die gleichnamigen Felder, die Abbildung entfä
 `"left"` ...) und die i18n-Schlüssel bleiben. `tests/ide/markup-schema-consistency/expected.txt` führt die nun großgeschriebenen Felder ohne
 Markup-Attribut (Laufzeitzustand wie `Manager`, `Hosts`, `DragKind`) als `missing`.
 
+**Hinweis zu FXML Phase 3 (12.12.2026, `docs/ROADMAP_FXML.md`):** die Klassen von `packages/ui*`, `markdown` und `ui.host` tragen jetzt `[Markup]`; `forge-c markup-schema` leitet daraus ein Schema ab
+(`FIRE_FXML_SCHEMA=derived`). Für die Umstellung von `packages/ui` auf PascalCase heißt das: **jedes öffentliche Feld einer `[Markup]`-Klasse ist ein Attribut**, wenn es nicht `[NoMarkup]` trägt.
+Wer ein Feld von `cursor` nach `Cursor` umbenennt, ändert das Schema (der Golden-Test `tests/ide/markup-schema` schlägt fehl - `expected.txt` nach Durchsicht neu schreiben); innere Zustände
+(`hover`, `pressed`, Zeiger auf Nachbarn ...) werden beim Umbenennen mit `[NoMarkup]` markiert, sonst erscheinen sie im Markup und in der Vervollständigung. Die Abbildung (`FM_PF`) in `markupschema.c`
+entfällt für `ui`, sobald die Tabelle abgelöst ist; bis dahin bleibt `tests/ide/markup-schema-compare/expected-diff.txt` die Liste der gewollten Unterschiede.
+
 Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026), **paketweise** umbenennen - je Paket ein
 Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
 packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109), packages/circuits (97),

@@ -9,6 +9,7 @@ namespace UI {
     // to the outside, HorizontalAlign/VerticalAlign (Start, Center, End, Fill) say where the element sits in its space (Fill: it fills it, unless it has a fixed size - then it sits at the start).
     // x/y only apply in a Canvas (and in the Panel, which arranges like a Canvas). ax/ay is the position on the screen at the last drawing
     // (so that hit testing and drawing always mean the same).
+    [Markup "-"]
     class Element {
         public defined int Left
         public defined int Top
@@ -22,10 +23,15 @@ namespace UI {
         public UI.HAlign HorizontalAlign = UI.HAlign.Auto
         public UI.VAlign VerticalAlign = UI.VAlign.Auto
         // Attached properties of the containers: DockPanel (Dock), Grid (GridRow, GridColumn, GridRowSpan, GridColumnSpan)
+        [Markup "DockPanel.Dock"]
         public UI.Dock Dock = UI.Dock.Left
+        [Markup "Grid.Row"]
         public defined int GridRow = 0
+        [Markup "Grid.Column"]
         public defined int GridColumn = 0
+        [Markup "Grid.RowSpan"]
         public defined int GridRowSpan = 1
+        [Markup "Grid.ColumnSpan"]
         public defined int GridColumnSpan = 1
         public bool Visible = true
         public bool Enabled = true
@@ -34,8 +40,11 @@ namespace UI {
         public bool ClipToBounds = true
         // the mouse pointer over the element (UI.Cursor; -1: that of the element around it)
         public UI.Cursor cursor = UI.Cursor.Inherit
+        [NoMarkup]
         public bool Hover = false
+        [NoMarkup]
         public bool Pressed = false
+        [NoMarkup]
         public bool Focused = false
         // HasFocus was set before the element belongs to a root: it asks for the START focus (the root takes it when the element is first prepared, Prepare)
         bool wantsFocus = false
@@ -54,6 +63,7 @@ namespace UI {
         // Ligatures of a TrueType font in the text of this element (Renderer.TextLigatures; the code editor turns them off, so that every character shows as typed).
         public bool Ligatures = true
         // Name (for the parts of a template, see FindPart)
+        [NoMarkup]
         public string Name = ""
         // Own resources (undefined until you assign a ResourceDictionary) and style (undefined: the implicit style, see StyleKey)
         ResourceDictionary resources
@@ -612,6 +622,8 @@ namespace UI {
 
     // Container with children. This panel arranges them at their x/y (like a Canvas) and can draw background and frame; the other containers
     // (StackPanel, DockPanel, WrapPanel, Grid) derive from it and arrange differently.
+    [Markup]
+    [MarkupCreate 0, 0, 100, 100]
     class Panel : Element {
         public List<Element> children
         public bool ShowBorder = false
@@ -624,6 +636,7 @@ namespace UI {
         }
 
         // The child belongs to this panel from now on (it lives as long as this one).
+        [Content]
         public undefined Add(Element child) {
             child.TakeTo(this)
             child.parent = this
@@ -757,6 +770,7 @@ namespace UI {
     }
 
     // Like Panel, but transparent and without a frame: children at fixed positions (x/y).
+    [Markup]
     class Canvas : Panel {
         public override string StyleKey() { return "Canvas" }
 
@@ -768,6 +782,7 @@ namespace UI {
     // Arranges the children one after the other (below one another or, with horizontal, side by side): each gets its
     // desired size in the running direction, the whole space across it (HorizontalAlign/VerticalAlign act there; a child with Fill in the running direction takes its share of the space the others leave, see docs/ui/containers.md). `spacing` is the distance between the children, `padding` the
     // inner margin.
+    [Markup]
     class StackPanel : Panel {
         public override string StyleKey() { return "StackPanel" }
 
@@ -936,6 +951,8 @@ namespace UI {
     }
 
     // Like StackPanel, but like the elements used to be: with background and the old defaults (spacing and padding 4).
+    [Markup]
+    [MarkupCreate 0, 0, 100, 100]
     class Stack : StackPanel {
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1, bool horizontal = false, defined int spacing = 4, defined int padding = 4) : base(x, y, width, height, horizontal, spacing, padding) {
             this.Filled = true
@@ -944,6 +961,7 @@ namespace UI {
 
     // The children lie at the edges (`Dock`: Left, Top, Right, Bottom) in the order in which they were added; what is left over fills the
     // last child (lastChildFill).
+    [Markup]
     class DockPanel : Panel {
         public override string StyleKey() { return "DockPanel" }
 
@@ -1029,6 +1047,7 @@ namespace UI {
 
     // Lines up the children and starts a new row (column, if vertical) when the space is not enough. itemWidth/itemHeight (>= 0) give every child
     // this size.
+    [Markup]
     class WrapPanel : Panel {
         public override string StyleKey() { return "WrapPanel" }
 
@@ -1168,6 +1187,7 @@ namespace UI {
 
     // Rows and columns: `grid.SetColumns("100, auto, *, 2*")`, `grid.SetRows("auto, *")`; a child sits in the cell (gridRow, gridColumn) and can occupy several via
     // gridRowSpan/gridColumnSpan. Without any specification there is one row and one column with `*`.
+    [Markup]
     class Grid : Panel {
         public override string StyleKey() { return "Grid" }
 
@@ -1180,7 +1200,9 @@ namespace UI {
             this.columns = new List<Track>()
         }
 
+        [Markup "Rows"]
         public undefined SetRows(string spec) { this.Fill(this.rows, spec) }
+        [Markup "Columns"]
         public undefined SetColumns(string spec) { this.Fill(this.columns, spec) }
 
         undefined Fill(List<Track> list, string spec) {
@@ -1407,6 +1429,7 @@ namespace UI {
     }
 
     // A child with frame, background and inner margin (padding). thickness is the width of the frame in pixels (0: none).
+    [Markup]
     class Border : Element {
         public Element child
         public defined int Thickness = 1
@@ -1419,6 +1442,7 @@ namespace UI {
         }
 
         // The child belongs to the Border from now on.
+        [Content 1]
         public undefined SetChild(Element element) {
             if (this.child != undefined) { this.child.parent = undefined }
             this.child = element

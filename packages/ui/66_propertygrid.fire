@@ -428,6 +428,7 @@ namespace UI {
     // `AddNumber`, ...): grouped by category (a click on a heading folds it; `Categorized` false: one list sorted by name), a column of names whose width the
     // user drags (`NameWidth`), an editor per row (PropertyKind). Hooks: OnChanged (lambda<UI.PropertyItem>) after every edit, EditorFor (lambda
     // <UI.PropertyItem> -> UI.Element) for an editor of the program for any row (undefined: the built-in one).
+    [Markup]
     class PropertyGrid : Element {
         public List<PropertyItem> items
         List<string> collapsed
@@ -435,7 +436,9 @@ namespace UI {
         UI.StackPanel rows
         public defined int NameWidth = 120
         public bool Categorized = true
+        [Names "item"]
         public lambda<UI.PropertyItem> OnChanged
+        [NoMarkup]
         public UI.Element lambda<UI.PropertyItem> EditorFor
         bool stale = true
         any selectedObject
