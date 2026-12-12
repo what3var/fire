@@ -531,6 +531,8 @@ The owner's answers to section 7 (they override the proposals above where they d
 
 All decisions of section 7 are taken.
 
+Decision (12.12.2026): the parse problems (now `8001`-`8012`, without `E`) get their `E8xxx` names and entries in `docs/tools/errors.md` only in Phase 4, together with Bind.
+
 ## 8. Worked example: `<Stack Class="Toolbar">`
 
 Files in one project (namespace `App`): `Toolbar.fxml`, `Toolbar.fire` (code-behind), `Browser.fxml`, `Browser.fire`.
