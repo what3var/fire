@@ -1,7 +1,8 @@
 # FXML rework - roadmap
 
-Status: **plan, nothing built** (12.12.2026). Result of reading the code, not of a prototype: where a statement rests on a guess it is marked
-*Assumption An* and listed in [Appendix A](#appendix-a---assumptions-to-check-in-phase-0). C# tooling (`src/`, including `src/fire.UI.Markup`) is obsolete and
+Status (12.12.2026): **Phase 0 (spikes) and Phase 1 (Parse) are done**, the rest is plan. The findings of Phase 0 are in [Appendix A](#appendix-a---assumptions-to-check-in-phase-0),
+what Phase 1 built and measured in [Appendix C](#appendix-c---phase-1-parse-what-was-built). The text below was written before the spikes; where a spike changed a statement,
+the appendix says so. Statements that rest on a guess are marked *Assumption An* and listed in Appendix A. C# tooling (`src/`, including `src/fire.UI.Markup`) is obsolete and
 not part of this plan; everything below is forge-c (`native/forge`), the UI packages (`packages/ui*`, `markdown`) and the users of both
 (`tools/spark`, tests, docs).
 
@@ -620,6 +621,33 @@ namespace App {
 | A14 | attributes are **not** inherited (as `[Keep]`) | declare `[Markup]` on a base class, look at the derived one in reflection | then derived classes of a `[Markup]` class are tags automatically (simplifies [3.2](#32-what-is-exposed-and-the-annotations)) |
 | A15 | elements derived from other elements need no default constructor with zero parameters in the base chain beyond what the contract says | covered by the compiler on the generated code | Bind hint |
 
+### Findings of Phase 0 (12.12.2026)
+
+Experiments with the forge-c and VM of the repository at the time (sources in the scratch folder of the session, nothing of them is checked in except the
+tests of Phase 1). Corpus note: this checkout has **27** `.fxml` files, not 26 (the two templates `FXML Window` and `FXML View` hold `$class$` and
+`$namespaceAttr$`, which are not XML before they are filled in).
+
+| # | result | consequence |
+|---|---|---|
+| A1 | **A derived class may come before its base**: `class Derived : Base1 { ... }` above `class Base1 { ... }`, one file, runs in the VM and as a native program (`3`). | No ordering work for the workspace: the "markup first" rule of `pjMarkupFirst` can stay as it is and a generated class may derive from a class of the code. Not tried: base and derived in two files of a project in the two orders (the compiler collects all classes before it checks bodies, so the same). |
+| A2 | **Wrong: attributes cannot sit on enum members.** `enum Kind { Fill = 0, [NoMarkup] Auto = 2 }` is `E3134: Expected an enum member name`. | A member cannot be hidden by an annotation. Not a problem any more: decision 9 keeps `Auto` in the choice list, so the legacy overlay row for `Auto` simply goes away in Phase 3. An attribute on the enum itself (`[Markup] enum E`) was not tried. |
+| A4 | **Cold and warm cost of the token scan: about 30 to 50 ms for the whole `ui` family, not a few ms.** `fcTokenize` (the lexer `declarations`/`SvIndex` run on) over `ui`, `ui.docking`, `ui.code`, `ui.host`, `markdown`: 47 files, **29 166 lines** (the plan said about 26 000), 1.37 million UTF-16 units, **242 420 tokens**; a loop over the tokens counting `class` added to stand for the declaration walk. Eight runs in one process, `-O2`, on a machine that three other agents were using: 49.96 ms (first), then 40, 34, 33, 31, 33, 29, 28 ms - about **1 microsecond per line**, and the walk that builds members, attributes and parameter lists comes on top. | A full re-scan per request is too slow for `markupModel`/`markupCompletion` (target below 5 ms warm). **The per-file cache by content hash is a must, not a fallback**: a changed file costs its own lines only (a file of 600 lines about 0.6 ms), everything else comes from the cache. The cold start of a project with the whole `ui` family is a tenth of a second, once per server process; the disk cache of the index stays the option if that hurts. |
+| A5 | **An override may name its parameters differently**: `public undefined Handle(any sender, int x, int y)` overridden as `Handle(any sender, int px, int py)` runs in the VM and natively (`derived 5`). Types and count must match, as assumed. | The `[Parameters "url", "index"]` names of decision 8 are cosmetic for the generated handlers, as planned; the code-behind may use its own names. |
+| A9 | **`#if` can be skipped, the pieces exist; the ui family does not use it.** `declarations` over a file with `#if X ... #else ... #endif` lists the classes of both branches and says `"conditional":true`; `inactive` returns the line runs the preprocessor leaves out (`[{"start":6,"end":6}]`, also with `defines`). **No source of `ui`, `ui.docking`, `ui.code`, `ui.host`, `markdown` has an `#if`** (only `packages/ui/testing/window_class_tests.fire` and the C header of `ui.host`). | In serve: remove the members of the `inactive` runs after the scan. In the build the same on the lines the preprocessor drops, or scan the preprocessed token stream (not tried here, Phase 2). No risk for the framework packages; a user's library with `#if` around a `[Markup]` class is the case to test then. |
+| A14 | **Attributes are not inherited**: `[Markup] class B`, `class D : B` - `Type.Of("B").Attributes.Count` is 1, `Type.Of("D").Attributes.Count` is 0 (`D.Base` is `B`, which has the attribute). | As assumed for the runtime. The rule of 3.1 "a class with a `[Markup]` class in its chain is an element" is therefore a rule of the **DeclIndex** (it follows the base chain and looks for the attribute), not something reflection gives. A user class that derives from a `[Markup]` class needs its own `[Markup]` only if the index does not apply that rule - the plan applies it. |
+
+**A hand-made `Toolbar`** (the shape of [8](#8-worked-example-stack-classtoolbar), written as the generator would): `class ToolbarBase : UI.Stack` with
+`construct() : base(0, 0, 100, 100)`, `this.Horizontal = true`, `this.Spacing = 4`, `this.Add(e1)` for the children (found through the base chain), the handler
+`e1.OnClick = func () on this => { this.Back(this.backButton) }` and empty virtual handlers; `[Markup] class Toolbar : ToolbarBase` with `public lambda<string> OnNavigate`,
+a property with a body (`CanGoBack`), `[Content] public undefined AddExtra(UI.Element item)` and `public override undefined Back(any sender)`. It compiles and runs in the
+VM (headless): `bar is of UI.Stack` is true, the toolbar has 3 children (two buttons and `extra`), `bar.AddExtra(reload)` puts the third button into `extra`, the
+property sets `backButton.Enabled`, the override is called through the generated handler. Notes: (1) the compiler takes the unknown attributes `[Markup]` and
+`[Content]` as they are (it keeps them, nothing evaluates them) - no language change is needed; (2) today's generator writes the handler call without `this.`
+(`Back(this.backButton)`), both spellings work; (3) the root's boilerplate (`framebuffer`, `window`, `UIRoot`, `Run`, `Show`, `Open`) is simply absent for a non-window
+root, as 2.4 says; (4) the native build of the same program was started and stopped again (it compiles the whole `ui` package, minutes on the shared machine) - the
+VM run is the evidence, native is expected to behave the same as in A1/A5; (5) `UI.Stack` needs the creation arguments `0, 0, 100, 100` in the base call, which is the
+`[MarkupCreate]` case of 3.2 - the constructor default (-1) would give a 0-sized control.
+
 ## Appendix B - the 184 entries by cause
 
 (`tests/ide/markup-schema-consistency/expected.txt` at the commit of this plan: 62 `extra`, 97 `missing`, 25 `noelement`.)
@@ -628,3 +656,47 @@ namespace App {
 * `missing` 97 = `Element.*` 35 (21 common properties missing on parts, 5 attached names, 9 never listed) + inherited from base classes 30 + never listed 27 + `DockSide` x3 + `DataGridColumn.Kind` + `TabItem.Content`.
 * `noelement` 25 = 24 internals, popups, abstract bases, strip items + `DocumentArea` (tag `Documents`).
 * The pairs `Side`/`DockSide`, `Type`/`Kind` are the same member seen from both sides and count twice, which is why 16 entries of the table in [3.6](#36-the-184-deviations-of-the-ratchet) are 13 members.
+
+## Appendix C - Phase 1 (Parse): what was built
+
+`native/forge/markupparse.c` (about 750 lines, included after `xml.c`): `fmpParse(ctx, text, length)` returns an `FmpDoc`: the tree (`FmpNode`: element, text, comment, CDATA,
+processing instruction, declaration; spans in UTF-16 units, `line`/`col` by the rules of the XML reader, `Prefix:Local` split at the first `:`, `Owner.Member` is a plain
+name), the flat list of the elements in document order, the problems (`FmpProblem`: code, span, line, column, message; codes 8001 to 8012, no `E` in front yet - `docs/tools/errors.md`
+is not extended before Bind exists) and **where the text ended** (`state`: text, tag name, end tag, between attributes, attribute name, after the name, after `=`, in a
+value, inside a comment; the word typed so far; the start tag that is not finished; the elements still open). It never fails and never allocates outside its context. A depth
+cap of 2000 open elements (a problem, the rest is added flat) keeps recursion in the readers bounded; 100 000 nested `<a>` or 100 000 `<` take 0.1 s.
+
+Who reads it now: **`fmParse`** (`fmpToXml` makes the `FcXNode` tree `markupparser.c` read before; the first problem of a text is the error, as the first XML error was; `xml.c` is
+used only by the Falstad import any more), **`smTElements`** (a projection of the tree; the JSON of `markupModel` is the same), **`smReadInfo`** (keys of the resources, names, handlers,
+prefixes and the markup's own namespace are read from the attributes of the tree instead of patterns over the text) and **`smSuggest`** (parses the text up to the caret and reads the
+state the parser stopped in instead of its own state machine; the old one is gone). The three scanners of `serve_markup.c` are down to one parser.
+
+`forge-c markup --parse <list-file> [--tree]` prints per file the element and problem counts, the problems and the tree, and checks the rules of every tree (spans inside the text and
+inside their parent, in order, no overlap, links, counts): a violation is the line `INVARIANT ...` and exit code 1.
+
+**Tests.** `tests/ide/markup-parse`: the 27 `.fxml` files of the repository (templates with their `$...$` filled in) parse **without a problem**; `mutate.awk` makes **5 748 mutants** of
+them (the text cut before every `<`, after every `>`, after the `<` and inside the name, a stray `<` in front of a tag and one as text, a quote, a `>`, an `=`, an end tag less, a value
+without its opening quote; big files every k-th tag): all give a tree and (5 722) problems, **no crash, no violated rule**; six hand-made files with exact expectations
+(value without quotes, start tag cut by the next tag, `<` in text, CDATA, `Prefix:Local` and `Owner.Member` names, unclosed value, empty text, two roots). 300 random
+byte soups, 100 000 nested tags and 100 000 `<` were run once as well (0.26 s, no problem with the rules). `tests/ide/serve-markup-model`, `markup-ctrlclick`,
+`markup-schema-consistency`: unchanged and green; the whole group `ide` (39 cases) is green; `tests/cases/native` with `markup` in the name (7 cases, VM) too.
+
+**Measured against the old code** (old and new forge-c side by side, same inputs):
+
+* generation (`markup --list`: the script or the error text of `forge ui`) of the 27 originals and the **5 748 mutants: byte-equal** in all 5 775 files. The messages of the strict reader
+  are kept where the same mistake is found (unclosed elements, unclosed literal, wrong end tag, `<` in a name or value, unexpected token, duplicate attribute, two roots, `--` in a comment, ...);
+* `markupModel` over the same 5 775 files: **equal except 159 mutants**, all of them in `insertAt` only - an attribute value without quotes (`Text=ok`) is now one value of its attribute
+  (a problem is reported) and `insertAt` is behind it, the old scanner took the word as an attribute of its own or skipped digits, so its `insertAt` stayed behind the attribute name;
+* `markupCompletion` at **63 220 caret positions** (all positions of the 27 originals, a third of the big ones, and 40 mutants): **0 differences in the originals**, 419 in the mutants -
+  every one a text with a stray `<` or a start tag that the next `<` interrupts, where the old state machine kept reading inside the broken tag and the parser starts the next one.
+
+**Differences that are intended** (all in text that is not well formed): the cases above; a DOCTYPE with an internal subset ends at its own `>`, not at the first one; an unquoted value is a value;
+messages of rare XML details are not reproduced (a numeric reference that is not closed, `]]>` in text, an XML declaration after the first node - they are accepted or have a generic text);
+keys, names, handlers and prefixes inside comments, text or other attribute values are no longer found by `smReadInfo` (the patterns found them anywhere in the text). For text that is well
+formed nothing changes.
+
+**Questions left open.** (1) Should the parse problems get the `E8xxx` prefix and a place in `docs/tools/errors.md` now (they are internal, only `markup --parse` shows them), or with Bind (Phase 4)?
+(2) `insertAt` after an unquoted value (the new behaviour) or as before (after the attribute name)? Nobody can tell the difference in text that is well formed. (3) The roadmap counts 26 `.fxml` files, there are
+27 (the repository grew): the number in 1.2 and 5 should be corrected when the next phase touches those sections. (4) Phase 1 did not run `forge test` of `packages/ui/testing`/`ui.docking` (they need a
+`dist` built from the current packages; the generated scripts are byte-equal, so the tests see the same code).
+
