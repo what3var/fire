@@ -1,0 +1,10 @@
+#import "time"
+var t0 = DateTime.UtcNow.Ticks
+var n = @N@
+var sum = 0
+for (var i = 0; i < n; i = i + 1) {
+    sum = sum + i % 7
+}
+print(sum)
+var us = (DateTime.UtcNow.Ticks - t0) / 10
+print("kernel_us=" + us)
