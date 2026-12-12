@@ -16,6 +16,7 @@ typedef struct FmPropDef {
     const char* const* choices;
     const char* method;
     const char* def;
+    const char* const* aliases;   /* derived (markupderive.c): pairs old name, member - the enum's members with the value of an earlier member; NULL: the table of fmEnumAliases */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
 
@@ -47,6 +48,7 @@ typedef struct FmElementDef {
     const char* const* partOf;
     const char* const* addCalls;   /* pairs container tag, call; NULL-terminated */
     int maxChildren;               /* at most this many elements inside (0: no limit; SplitPanel: 2) */
+    const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui, or the table: fmElementImport) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }
@@ -79,6 +81,10 @@ static const char* const fmEnumAliases[] = { "UI.HAlign", "Stretch", "Fill", "UI
 static const char* fmEnumChoice(const FmPropDef* property, const char* text) {
     int i;
     for (i = 0; property->choices && property->choices[i]; i++) if (fmIEq(property->choices[i], text)) return property->choices[i];
+    if (property->aliases) {
+        for (i = 0; property->aliases[i]; i += 2) if (fmIEq(property->aliases[i], text)) return property->aliases[i + 1];
+        return NULL;
+    }
     for (i = 0; property->enumType && fmEnumAliases[i]; i += 3)
         if (strcmp(fmEnumAliases[i], property->enumType) == 0 && fmIEq(fmEnumAliases[i + 1], text)) return fmEnumAliases[i + 2];
     return NULL;
@@ -91,11 +97,11 @@ static const char* const fmChoicesStartupPosition[] = { "Default", "ParentCenter
 static const char* const fmChoicesSelectionMode[] = { "Single", "Multiple", NULL };
 static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "Integer", "Bool", NULL };
 
-#define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL }
-#define FM_PF(n, k, f) { n, k, f, NULL, NULL, NULL, NULL }
-#define FM_PE(n, t, ch) { n, PK_Enum, NULL, t, ch, NULL, NULL }
-#define FM_PM(n, k, m) { n, k, NULL, NULL, NULL, m, NULL }
-#define FM_PD(n, k, d) { n, k, NULL, NULL, NULL, NULL, d }
+#define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL, NULL }
+#define FM_PF(n, k, f) { n, k, f, NULL, NULL, NULL, NULL, NULL }
+#define FM_PE(n, t, ch) { n, PK_Enum, NULL, t, ch, NULL, NULL, NULL }
+#define FM_PM(n, k, m) { n, k, NULL, NULL, NULL, m, NULL, NULL }
+#define FM_PD(n, k, d) { n, k, NULL, NULL, NULL, NULL, d, NULL }
 
 static const FmPropDef fmCommon[] = {
     FM_P("Left", PK_Int), FM_P("Top", PK_Int), FM_P("Width", PK_Int), FM_P("Height", PK_Int),
@@ -109,7 +115,7 @@ static const FmPropDef fmCommon[] = {
     FM_P("Style", PK_StyleRef), FM_P("Template", PK_TemplateRef),
     FM_PF("Grid.Row", PK_Int, "GridRow"), FM_PF("Grid.Column", PK_Int, "GridColumn"),
     FM_PF("Grid.RowSpan", PK_Int, "GridRowSpan"), FM_PF("Grid.ColumnSpan", PK_Int, "GridColumnSpan"),
-    { "DockPanel.Dock", PK_Enum, "Dock", "UI.Dock", fmChoicesDock, NULL, NULL },
+    { "DockPanel.Dock", PK_Enum, "Dock", "UI.Dock", fmChoicesDock, NULL, NULL, NULL },
 };
 
 /* StateProperties */
@@ -192,7 +198,7 @@ static const FmPropDef fmPropertyGridOwn[] = { FM_P("NameWidth", PK_Int), FM_P("
 static const FmPropDef fmDataGridOwn[] = { FM_P("SelectedIndex", PK_Int), FM_P("RowHeight", PK_Int), FM_P("ItemsSource", PK_Collection) };
 static const FmPropDef fmDataGridColumnOwn[] = {
     FM_P("Header", PK_Text), FM_P("Member", PK_Text), FM_P("Width", PK_Int), FM_P("MinWidth", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("Sortable", PK_Bool),
-    { "Type", PK_Enum, "Kind", "UI.ColumnKind", fmChoicesColumnKind, NULL, NULL },
+    { "Type", PK_Enum, "Kind", "UI.ColumnKind", fmChoicesColumnKind, NULL, NULL, NULL },
 };
 /* the docking (docs/ui/docking.md) */
 static const FmPropDef fmDockManagerOwn[] = {
@@ -200,7 +206,7 @@ static const FmPropDef fmDockManagerOwn[] = {
     FM_P("SeparateWindows", PK_Bool),
 };
 static const FmPropDef fmToolWindowOwn[] = {
-    FM_P("Title", PK_Text), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Group", PK_Text),
+    FM_P("Title", PK_Text), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL, NULL }, FM_P("Group", PK_Text),
     FM_P("Floating", PK_Bool), FM_P("Hidden", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("CanFloat", PK_Bool),
     FM_P("FloatX", PK_Int), FM_P("FloatY", PK_Int), FM_P("FloatWidth", PK_Int), FM_P("FloatHeight", PK_Int),
 };
@@ -209,7 +215,7 @@ static const FmPropDef fmDocumentOwn[] = {
     FM_P("Title", PK_Text), FM_P("Path", PK_Text), FM_P("ToolTip", PK_Text), FM_P("IsDirty", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("Group", PK_Int),
 };
 static const FmPropDef fmToolStripOwn[] = {
-    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Row", PK_Int),
+    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL, NULL }, FM_P("Row", PK_Int),
     FM_P("ShowGrip", PK_Bool), FM_P("CanOverflow", PK_Bool),
 };
 static const FmPropDef fmStripButtonOwn[] = {
@@ -252,8 +258,11 @@ static const char* const fmElementImports[] = {
     "ToolStripButton", "ui.docking", "ToolStripSeparator", "ui.docking", "ToolStripLabel", "ui.docking", "ToolStripProgressBar", "ui.docking",
     NULL,
 };
+static const char* fmdElementImport(const char* tag);   /* markupderive.c: the package of a derived element (NULL: not derived mode, or ui) */
+static bool fmdActive(void);
 static const char* fmElementImport(const char* tag) {
     int i;
+    if (fmdActive()) return fmdElementImport(tag);
     for (i = 0; fmElementImports[i]; i += 2) if (fmIEq(fmElementImports[i], tag)) return fmElementImports[i + 1];
     return NULL;
 }
@@ -413,19 +422,15 @@ typedef struct FmSchema {
     FcList* elements;          /* FmElementDef* in the order of the table */
     FmElementDef* collectionView;
     FmElementDef* elementTarget;   /* FindTarget("Element") */
+    FcList* rootProps;             /* derived: FmPropDef* of the `UIRoot.` settings (NULL: the table fmRootProperties) */
 } FmSchema;
 
 static void fmAddProps(FcCtx* c, FcList* l, const FmPropDef* p, int n) { int i; for (i = 0; i < n; i++) fcListAdd(c, l, (void*)&p[i]); }
 
-static FmSchema* fmSchema(FcCtx* c) {
-    FmSchema* s = (FmSchema*)c->markupSchema;
-    size_t k;
+/* one row of the table as a definition */
+static FmElementDef* fmBuildDef(FcCtx* c, const FmElementSpec* sp) {
     int i;
-    if (s) return s;
-    s = (FmSchema*)fcAlloc(c, sizeof *s);
-    s->elements = fcListNew(c);
-    for (k = 0; k < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; k++) {
-        const FmElementSpec* sp = &fmElementSpecs[k];
+    {
         FmElementDef* d = (FmElementDef*)fcAlloc(c, sizeof *d);
         d->tag = sp->tag;
         d->cls = sp->cls ? sp->cls : fcFmt(c, "UI.%s", sp->tag);
@@ -446,8 +451,21 @@ static FmSchema* fmSchema(FcCtx* c) {
         d->partOf = sp->partOf;
         d->addCalls = sp->addCalls;
         d->maxChildren = sp->maxChildren;
-        fcListAdd(c, s->elements, d);
+        return d;
     }
+}
+static FmSchema* fmdBuildSchema(FcCtx* c);   /* markupderive.c: the schema derived from the sources (FIRE_FXML_SCHEMA=derived) */
+static bool fmdWanted(void);
+static FmSchema* fmSchema(FcCtx* c) {
+    FmSchema* s = (FmSchema*)c->markupSchema;
+    size_t k;
+    int i;
+    if (s) return s;
+    if (fmdWanted() && (s = fmdBuildSchema(c)) != NULL) { c->markupSchema = s; return s; }
+    s = (FmSchema*)fcAlloc(c, sizeof *s);
+    s->elements = fcListNew(c);
+    for (k = 0; k < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; k++) fcListAdd(c, s->elements, fmBuildDef(c, &fmElementSpecs[k]));
+    (void)i;
     s->collectionView = (FmElementDef*)fcAlloc(c, sizeof *s->collectionView);
     s->collectionView->tag = "CollectionView";
     s->collectionView->cls = "UI.CollectionView";
@@ -499,16 +517,18 @@ static const char* fmBuiltInConverterKeys = "Not, IsEmpty, NotEmpty, Text";
 
 /* RootProperties (RootPrefix "UIRoot.") */
 static const FmPropDef fmRootProperties[] = {
-    { "UIRoot.WindowBackdrop", PK_Enum, "WindowBackdrop", "Backdrop", fmChoicesBackdrop, NULL, NULL },
-    { "UIRoot.StartupPosition", PK_Enum, "StartupPosition", "StartupPosition", fmChoicesStartupPosition, NULL, NULL },
+    { "UIRoot.WindowBackdrop", PK_Enum, "WindowBackdrop", "Backdrop", fmChoicesBackdrop, NULL, NULL, NULL },
+    { "UIRoot.StartupPosition", PK_Enum, "StartupPosition", "StartupPosition", fmChoicesStartupPosition, NULL, NULL, NULL },
     FM_PF("UIRoot.WindowBackground", PK_Color, "WindowBackground"),
     FM_PF("UIRoot.Dark", PK_Bool, "Dark"),
     FM_PF("UIRoot.Accent", PK_Int, "Accent"),
     FM_PF("UIRoot.Glass", PK_Bool, "Glass"),
     FM_PF("UIRoot.Transparency", PK_Bool, "Transparency"),
 };
+static const FmPropDef* fmdRootProperty(const char* attribute);
 static const FmPropDef* fmRootProperty(const char* attribute) {
     size_t i;
+    if (fmdActive()) return fmdRootProperty(attribute);
     for (i = 0; i < sizeof fmRootProperties / sizeof fmRootProperties[0]; i++) if (fmIEq(fmRootProperties[i].name, attribute)) return &fmRootProperties[i];
     return NULL;
 }

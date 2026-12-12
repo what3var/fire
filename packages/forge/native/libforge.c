@@ -60946,6 +60946,7 @@ typedef struct FmPropDef {
     const char* const* choices;
     const char* method;
     const char* def;
+    const char* const* aliases;   /* derived (markupderive.c): pairs old name, member - the enum's members with the value of an earlier member; NULL: the table of fmEnumAliases */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
 
@@ -60977,6 +60978,7 @@ typedef struct FmElementDef {
     const char* const* partOf;
     const char* const* addCalls;   /* pairs container tag, call; NULL-terminated */
     int maxChildren;               /* at most this many elements inside (0: no limit; SplitPanel: 2) */
+    const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui, or the table: fmElementImport) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }
@@ -61009,6 +61011,10 @@ static const char* const fmEnumAliases[] = { "UI.HAlign", "Stretch", "Fill", "UI
 static const char* fmEnumChoice(const FmPropDef* property, const char* text) {
     int i;
     for (i = 0; property->choices && property->choices[i]; i++) if (fmIEq(property->choices[i], text)) return property->choices[i];
+    if (property->aliases) {
+        for (i = 0; property->aliases[i]; i += 2) if (fmIEq(property->aliases[i], text)) return property->aliases[i + 1];
+        return NULL;
+    }
     for (i = 0; property->enumType && fmEnumAliases[i]; i += 3)
         if (strcmp(fmEnumAliases[i], property->enumType) == 0 && fmIEq(fmEnumAliases[i + 1], text)) return fmEnumAliases[i + 2];
     return NULL;
@@ -61021,11 +61027,11 @@ static const char* const fmChoicesStartupPosition[] = { "Default", "ParentCenter
 static const char* const fmChoicesSelectionMode[] = { "Single", "Multiple", NULL };
 static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "Integer", "Bool", NULL };
 
-#define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL }
-#define FM_PF(n, k, f) { n, k, f, NULL, NULL, NULL, NULL }
-#define FM_PE(n, t, ch) { n, PK_Enum, NULL, t, ch, NULL, NULL }
-#define FM_PM(n, k, m) { n, k, NULL, NULL, NULL, m, NULL }
-#define FM_PD(n, k, d) { n, k, NULL, NULL, NULL, NULL, d }
+#define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL, NULL }
+#define FM_PF(n, k, f) { n, k, f, NULL, NULL, NULL, NULL, NULL }
+#define FM_PE(n, t, ch) { n, PK_Enum, NULL, t, ch, NULL, NULL, NULL }
+#define FM_PM(n, k, m) { n, k, NULL, NULL, NULL, m, NULL, NULL }
+#define FM_PD(n, k, d) { n, k, NULL, NULL, NULL, NULL, d, NULL }
 
 static const FmPropDef fmCommon[] = {
     FM_P("Left", PK_Int), FM_P("Top", PK_Int), FM_P("Width", PK_Int), FM_P("Height", PK_Int),
@@ -61039,7 +61045,7 @@ static const FmPropDef fmCommon[] = {
     FM_P("Style", PK_StyleRef), FM_P("Template", PK_TemplateRef),
     FM_PF("Grid.Row", PK_Int, "GridRow"), FM_PF("Grid.Column", PK_Int, "GridColumn"),
     FM_PF("Grid.RowSpan", PK_Int, "GridRowSpan"), FM_PF("Grid.ColumnSpan", PK_Int, "GridColumnSpan"),
-    { "DockPanel.Dock", PK_Enum, "Dock", "UI.Dock", fmChoicesDock, NULL, NULL },
+    { "DockPanel.Dock", PK_Enum, "Dock", "UI.Dock", fmChoicesDock, NULL, NULL, NULL },
 };
 
 /* StateProperties */
@@ -61122,7 +61128,7 @@ static const FmPropDef fmPropertyGridOwn[] = { FM_P("NameWidth", PK_Int), FM_P("
 static const FmPropDef fmDataGridOwn[] = { FM_P("SelectedIndex", PK_Int), FM_P("RowHeight", PK_Int), FM_P("ItemsSource", PK_Collection) };
 static const FmPropDef fmDataGridColumnOwn[] = {
     FM_P("Header", PK_Text), FM_P("Member", PK_Text), FM_P("Width", PK_Int), FM_P("MinWidth", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("Sortable", PK_Bool),
-    { "Type", PK_Enum, "Kind", "UI.ColumnKind", fmChoicesColumnKind, NULL, NULL },
+    { "Type", PK_Enum, "Kind", "UI.ColumnKind", fmChoicesColumnKind, NULL, NULL, NULL },
 };
 /* the docking (docs/ui/docking.md) */
 static const FmPropDef fmDockManagerOwn[] = {
@@ -61130,7 +61136,7 @@ static const FmPropDef fmDockManagerOwn[] = {
     FM_P("SeparateWindows", PK_Bool),
 };
 static const FmPropDef fmToolWindowOwn[] = {
-    FM_P("Title", PK_Text), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Group", PK_Text),
+    FM_P("Title", PK_Text), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL, NULL }, FM_P("Group", PK_Text),
     FM_P("Floating", PK_Bool), FM_P("Hidden", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("CanFloat", PK_Bool),
     FM_P("FloatX", PK_Int), FM_P("FloatY", PK_Int), FM_P("FloatWidth", PK_Int), FM_P("FloatHeight", PK_Int),
 };
@@ -61139,7 +61145,7 @@ static const FmPropDef fmDocumentOwn[] = {
     FM_P("Title", PK_Text), FM_P("Path", PK_Text), FM_P("ToolTip", PK_Text), FM_P("IsDirty", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("Group", PK_Int),
 };
 static const FmPropDef fmToolStripOwn[] = {
-    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Row", PK_Int),
+    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL, NULL }, FM_P("Row", PK_Int),
     FM_P("ShowGrip", PK_Bool), FM_P("CanOverflow", PK_Bool),
 };
 static const FmPropDef fmStripButtonOwn[] = {
@@ -61182,8 +61188,11 @@ static const char* const fmElementImports[] = {
     "ToolStripButton", "ui.docking", "ToolStripSeparator", "ui.docking", "ToolStripLabel", "ui.docking", "ToolStripProgressBar", "ui.docking",
     NULL,
 };
+static const char* fmdElementImport(const char* tag);   /* markupderive.c: the package of a derived element (NULL: not derived mode, or ui) */
+static bool fmdActive(void);
 static const char* fmElementImport(const char* tag) {
     int i;
+    if (fmdActive()) return fmdElementImport(tag);
     for (i = 0; fmElementImports[i]; i += 2) if (fmIEq(fmElementImports[i], tag)) return fmElementImports[i + 1];
     return NULL;
 }
@@ -61343,19 +61352,15 @@ typedef struct FmSchema {
     FcList* elements;          /* FmElementDef* in the order of the table */
     FmElementDef* collectionView;
     FmElementDef* elementTarget;   /* FindTarget("Element") */
+    FcList* rootProps;             /* derived: FmPropDef* of the `UIRoot.` settings (NULL: the table fmRootProperties) */
 } FmSchema;
 
 static void fmAddProps(FcCtx* c, FcList* l, const FmPropDef* p, int n) { int i; for (i = 0; i < n; i++) fcListAdd(c, l, (void*)&p[i]); }
 
-static FmSchema* fmSchema(FcCtx* c) {
-    FmSchema* s = (FmSchema*)c->markupSchema;
-    size_t k;
+/* one row of the table as a definition */
+static FmElementDef* fmBuildDef(FcCtx* c, const FmElementSpec* sp) {
     int i;
-    if (s) return s;
-    s = (FmSchema*)fcAlloc(c, sizeof *s);
-    s->elements = fcListNew(c);
-    for (k = 0; k < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; k++) {
-        const FmElementSpec* sp = &fmElementSpecs[k];
+    {
         FmElementDef* d = (FmElementDef*)fcAlloc(c, sizeof *d);
         d->tag = sp->tag;
         d->cls = sp->cls ? sp->cls : fcFmt(c, "UI.%s", sp->tag);
@@ -61376,8 +61381,21 @@ static FmSchema* fmSchema(FcCtx* c) {
         d->partOf = sp->partOf;
         d->addCalls = sp->addCalls;
         d->maxChildren = sp->maxChildren;
-        fcListAdd(c, s->elements, d);
+        return d;
     }
+}
+static FmSchema* fmdBuildSchema(FcCtx* c);   /* markupderive.c: the schema derived from the sources (FIRE_FXML_SCHEMA=derived) */
+static bool fmdWanted(void);
+static FmSchema* fmSchema(FcCtx* c) {
+    FmSchema* s = (FmSchema*)c->markupSchema;
+    size_t k;
+    int i;
+    if (s) return s;
+    if (fmdWanted() && (s = fmdBuildSchema(c)) != NULL) { c->markupSchema = s; return s; }
+    s = (FmSchema*)fcAlloc(c, sizeof *s);
+    s->elements = fcListNew(c);
+    for (k = 0; k < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; k++) fcListAdd(c, s->elements, fmBuildDef(c, &fmElementSpecs[k]));
+    (void)i;
     s->collectionView = (FmElementDef*)fcAlloc(c, sizeof *s->collectionView);
     s->collectionView->tag = "CollectionView";
     s->collectionView->cls = "UI.CollectionView";
@@ -61429,16 +61447,18 @@ static const char* fmBuiltInConverterKeys = "Not, IsEmpty, NotEmpty, Text";
 
 /* RootProperties (RootPrefix "UIRoot.") */
 static const FmPropDef fmRootProperties[] = {
-    { "UIRoot.WindowBackdrop", PK_Enum, "WindowBackdrop", "Backdrop", fmChoicesBackdrop, NULL, NULL },
-    { "UIRoot.StartupPosition", PK_Enum, "StartupPosition", "StartupPosition", fmChoicesStartupPosition, NULL, NULL },
+    { "UIRoot.WindowBackdrop", PK_Enum, "WindowBackdrop", "Backdrop", fmChoicesBackdrop, NULL, NULL, NULL },
+    { "UIRoot.StartupPosition", PK_Enum, "StartupPosition", "StartupPosition", fmChoicesStartupPosition, NULL, NULL, NULL },
     FM_PF("UIRoot.WindowBackground", PK_Color, "WindowBackground"),
     FM_PF("UIRoot.Dark", PK_Bool, "Dark"),
     FM_PF("UIRoot.Accent", PK_Int, "Accent"),
     FM_PF("UIRoot.Glass", PK_Bool, "Glass"),
     FM_PF("UIRoot.Transparency", PK_Bool, "Transparency"),
 };
+static const FmPropDef* fmdRootProperty(const char* attribute);
 static const FmPropDef* fmRootProperty(const char* attribute) {
     size_t i;
+    if (fmdActive()) return fmdRootProperty(attribute);
     for (i = 0; i < sizeof fmRootProperties / sizeof fmRootProperties[0]; i++) if (fmIEq(fmRootProperties[i].name, attribute)) return &fmRootProperties[i];
     return NULL;
 }
@@ -61489,6 +61509,737 @@ static bool fmIsDottedName(const char* text) {
     return fmRegexEnd(p);
 }
 /* ---- (native/forge/markupschema.c ends: native/forge/forge.c) ---- */
+/* ---- native/forge/markupderive.c ---- */
+/* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3, "derived schema, beside the table").
+ *
+ * The DeclIndex (declindex.c) of the packages ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
+ *
+ *   [Markup]               on a class: the class is an element, its public PascalCase fields/properties and `On*` lambdas are attributes and events;
+ *                          [Markup "Tag"] renames the tag, [Markup "-"] makes the class a *base only* (its members count, it is no tag: Element, Shape, ...)
+ *   [Markup] [Markup "N"]  on a member: exposes it (also in a class without [Markup]) under the name N; a dotted name is an attached property (`Grid.Row`) or a
+ *                          setting of the root (`UIRoot.Dark`); on a method with one parameter: `Name="text"` calls it (`SetRows`)
+ *   [NoMarkup]             on a member: not exposed
+ *   [Content] [Content N]  on a method with one parameter (or a field/property of an element type, or a List of them): how a child is added; at most N children
+ *   [MarkupCreate a, b]    on a class: the arguments of the constructor call that creates it
+ *   [Names "x", "y"]       on a lambda member: the names of the parameters of the generated handler (a1..aN without it)
+ *   [Default v]            on a lambda member with a result: what the generated handler gives back (true for bool, else the default of the type)
+ *
+ * and builds the same structures the table of markupschema.c builds (FmElementDef, FmPropDef, FmEventDef), so that `forge-c markup-schema` can dump either and the
+ * generator and serve can use either (FIRE_FXML_SCHEMA=derived; the table stays the source of truth until phase 4 switches). What is not a class stays in the table
+ * (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - and `Orientation`, the legacy name of the bool `Horizontal`).
+ * Included after markupschema.c. */
+
+#include <dirent.h>
+
+typedef struct FmdOverlayExtra { const char* tag; const char* const* partTags; const char* const* partOf; } FmdOverlayExtra;
+static const char* const fmdPartsItem[] = { "Item", NULL };
+static const char* const fmdPartsSuggestion[] = { "Suggestion", NULL };
+static const char* const fmdPartsListView[] = { "Column", "Item", NULL };
+static const char* const fmdPartsMenuBar[] = { "Menu", NULL };
+static const char* const fmdPartsMenu[] = { "MenuItem", "MenuSeparator", NULL };
+static const char* const fmdPartOfMenuItem[] = { "Menu", "MenuItem", "ContextMenu", NULL };
+/* the overlay rows of the table that are no classes, and what they add to the derived containers (parts of ListBox ... and the MenuItem that stands for Menu/ContextMenu) */
+static const char* const fmdOverlayTags[] = { "Item", "Suggestion", "Column", "Menu", "MenuSeparator", "ContextMenu", NULL };
+static const FmdOverlayExtra fmdOverlayExtras[] = {
+    { "ListBox", fmdPartsItem, NULL }, { "ComboBox", fmdPartsItem, NULL }, { "ListView", fmdPartsListView, NULL }, { "RadioButtons", fmdPartsItem, NULL },
+    { "Stepper", fmdPartsItem, NULL }, { "AutoSuggestBox", fmdPartsSuggestion, NULL }, { "MenuBar", fmdPartsMenuBar, NULL },
+    { "MenuItem", fmdPartsMenu, fmdPartOfMenuItem },
+};
+/* `Orientation` is the legacy spelling of the bool `Horizontal` (the value kind PK_Orientation): the tags that have a bool member `Horizontal` get the row */
+static const FmPropDef fmdOrientation = { "Orientation", PK_Orientation, "Horizontal", NULL, NULL, NULL, NULL, NULL };
+static const char* const fmdOrientationTags[] = { "Stack", "StackPanel", "SplitPanel", NULL };
+
+typedef struct FmdState {
+    FcCtx* c;               /* malloc'd, lives for the process */
+    FdxIndex* index;
+    FmSchema schema;
+    FcList* roots;          /* FmPropDef* of UIRoot.* */
+    FcList* problems;       /* const char* */
+    FcDict packageOf;       /* class name -> package */
+} FmdState;
+static FmdState* fmdState;
+static bool fmdUseLegacy;
+
+static bool fmdWanted(void) {
+    const char* e = getenv("FIRE_FXML_SCHEMA");
+    return e && strcmp(e, "derived") == 0;
+}
+static bool fmdActive(void) { return fmdState != NULL; }
+
+/* ---- reading the annotations ---- */
+static const FdxAttr* fmdAttr(const FcList* attrs, const char* name) {
+    int i;
+    if (!attrs) return NULL;
+    for (i = 0; i < attrs->count; i++) if (strcmp(((const FdxAttr*)attrs->items[i])->name, name) == 0) return (const FdxAttr*)attrs->items[i];
+    return NULL;
+}
+/* the next attribute of that name after `after` (NULL: the first) */
+static const FdxAttr* fmdAttrNext(const FcList* attrs, const char* name, const FdxAttr* after) {
+    int i;
+    bool seen = after == NULL;
+    if (!attrs) return NULL;
+    for (i = 0; i < attrs->count; i++) {
+        const FdxAttr* a = (const FdxAttr*)attrs->items[i];
+        if (!seen) { if (a == after) seen = true; continue; }
+        if (strcmp(a->name, name) == 0) return a;
+    }
+    return NULL;
+}
+/* the text of argument i of an attribute: a string literal without its quotes (else the text as it is) */
+static const char* fmdArg(FcCtx* c, const FdxAttr* a, int i) {
+    const char* t;
+    size_t n;
+    if (!a || !a->args || i >= a->args->count) return NULL;
+    t = (const char*)a->args->items[i];
+    n = strlen(t);
+    if (n >= 2 && t[0] == '"' && t[n - 1] == '"') return fcStrN(c, t + 1, n - 2);
+    return t;
+}
+/* [Markup "Name"] with a name: the name of the member; NULL when there is none */
+static const char* fmdMarkupName(FcCtx* c, const FcList* attrs) {
+    const FdxAttr* a = fmdAttr(attrs, "Markup");
+    return a ? fmdArg(c, a, 0) : NULL;
+}
+static bool fmdUpper(const char* n) { return n && n[0] >= 'A' && n[0] <= 'Z'; }
+static bool fmdIsPlainNumber(const char* t) { return t && (isdigit((unsigned char)t[0]) || ((t[0] == '-' || t[0] == '+') && isdigit((unsigned char)t[1]))); }
+
+/* ---- types ---- */
+static const FdxClass* fmdClassOf(FmdState* st, const FdxClass* from, const char* typeText) {
+    const char* q;
+    if (!typeText) return NULL;
+    q = fdxQualified(st->index, from, typeText);
+    return fdxClassGet(st->index, q);
+}
+/* is class `k` the class named `base` or derived from it (`any`: everything) */
+static bool fmdIsA(FmdState* st, const FdxClass* k, const char* base) {
+    FcList* chain;
+    int i;
+    if (strcmp(base, "any") == 0) return true;
+    if (!k) return false;
+    if (strcmp(k->name, base) == 0) return true;
+    chain = fdxChain(st->index, k, NULL);
+    for (i = 0; i < chain->count; i++) if (strcmp(((const FdxClass*)chain->items[i])->name, base) == 0) return true;
+    return false;
+}
+/* the distance of `k` from `base` (0: the same class; -1: not derived) */
+static int fmdDistance(FmdState* st, const FdxClass* k, const char* base) {
+    FcList* chain;
+    int i;
+    if (!k) return -1;
+    if (strcmp(k->name, base) == 0) return 0;
+    chain = fdxChain(st->index, k, NULL);
+    for (i = 0; i < chain->count; i++) if (strcmp(((const FdxClass*)chain->items[i])->name, base) == 0) return i + 1;
+    return strcmp(base, "any") == 0 ? 1000 : -1;
+}
+
+static const char* fmdSimpleType(const char* q) { const char* dot = strrchr(q, '.'); return dot && !strchr(q, '<') ? dot + 1 : q; }
+
+/* the value kind of a member of that type (docs/ROADMAP_FXML.md 2.7). `enumClass` is set for an enum. */
+static FmPropKind fmdKindOf(FmdState* st, const FdxClass* owner, const FdxMember* m, const FdxClass** enumClass) {
+    const char* q;
+    const FdxClass* k;
+    *enumClass = NULL;
+    if (m->lambda) return PK_Code;
+    if (m->kind == FDX_METHOD) {
+        const FdxParam* p = m->params && m->params->count > 0 ? (const FdxParam*)m->params->items[0] : NULL;
+        FdxMember tmp = *m;
+        if (!p || !p->type) return PK_Text;
+        tmp.kind = FDX_FIELD; tmp.type = p->type; tmp.isDefined = false; tmp.lambda = NULL; tmp.isArray = false;
+        return fmdKindOf(st, owner, &tmp, enumClass);
+    }
+    if (!m->type) return PK_Text;
+    if (m->isArray) return PK_Collection;
+    q = fdxQualified(st->index, owner, m->type);
+    if (!strcmp(q, "bool")) return PK_Bool;
+    if (!strcmp(q, "int") || !strcmp(q, "long") || !strcmp(q, "byte") || !strcmp(q, "word") || !strcmp(q, "char") || !strcmp(q, "short")) return PK_Int;
+    if (!strcmp(q, "float") || !strcmp(q, "double")) return PK_Number;
+    if (!strcmp(q, "string")) return PK_Text;
+    if (!strcmp(q, "Brush") || !strcmp(q, "UI.Brush")) return PK_Color;
+    if (!strcmp(q, "Pen") || !strcmp(q, "UI.Pen")) return PK_Pen;
+    if (!strcmp(q, "UI.Thickness")) return PK_Thickness;
+    if (!strcmp(q, "UI.Geometry")) return PK_Geometry;
+    if (!strcmp(q, "Framebuffer")) return PK_Image;
+    if (!strcmp(q, "UI.Style")) return PK_StyleRef;
+    if (!strcmp(q, "UI.ControlTemplate")) return PK_TemplateRef;
+    if (!strcmp(q, "UI.DataTemplate")) return PK_DataTemplateRef;
+    if (!strcmp(q, "UI.CollectionView")) return PK_ViewRef;
+    if (!strcmp(q, "List") || !strncmp(q, "List<", 5) || !strcmp(q, "any")) return PK_Collection;
+    k = fdxClassGet(st->index, q);
+    if (k && k->kind == FDX_ENUM) { *enumClass = k; return PK_Enum; }
+    return PK_Code;
+}
+
+/* ---- members of a class chain ---- */
+typedef struct FmdMember { const FdxClass* owner; const FdxMember* m; const char* name; const char* field; } FmdMember;
+
+static bool fmdClassIsMarkup(const FdxClass* k) { return fmdAttr(k->attrs, "Markup") != NULL; }
+/* the name a member goes by in the markup (NULL: not exposed) */
+static const char* fmdExposedName(FmdState* st, const FdxClass* owner, const FdxMember* m) {
+    FcCtx* c = st->c;
+    const FdxAttr* a = fmdAttr(m->attrs, "Markup");
+    if (m->access != FDX_PUBLIC || m->isStatic || m->kind == FDX_CONSTRUCTOR) return NULL;
+    if (fmdAttr(m->attrs, "NoMarkup")) return NULL;
+    if (a) { const char* n = fmdArg(c, a, 0); return n ? n : m->name; }
+    if (m->kind == FDX_METHOD) return NULL;
+    if (!fmdClassIsMarkup(owner)) return NULL;
+    if (!fmdUpper(m->name)) return NULL;
+    return m->name;
+}
+
+/* ---- content slots ---- */
+typedef struct FmdSlot { const FdxClass* owner; const FdxMember* m; const char* type; const char* call; int max; bool element; } FmdSlot;
+
+static const char* fmdSlotType(FmdState* st, const FdxClass* owner, const FdxMember* m, const char** call) {
+    FcCtx* c = st->c;
+    if (m->kind == FDX_METHOD) {
+        const FdxParam* p;
+        int required = 0, i;
+        if (!m->params || m->params->count < 1) return NULL;
+        for (i = 0; i < m->params->count; i++) if (!((const FdxParam*)m->params->items[i])->def) required++;
+        if (required > 1) return NULL;
+        p = (const FdxParam*)m->params->items[0];
+        *call = fcFmt(c, "{p}.%s({e})", m->name);
+        return p->type ? fdxQualified(st->index, owner, p->type) : "any";
+    }
+    if ((m->kind == FDX_FIELD || m->kind == FDX_PROPERTY) && m->type) {
+        const char* q = fdxQualified(st->index, owner, m->type);
+        if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') { *call = fcFmt(c, "{p}.%s.Add({e})", m->name); return fcStrN(c, q + 5, strlen(q) - 6); }
+        *call = fcFmt(c, "{p}.%s = {e}", m->name);
+        return q;
+    }
+    return NULL;
+}
+/* the content slots of a class: its own, then the base classes' (a slot of the same parameter type further down is hidden by the nearer one) */
+static FcList* fmdSlots(FmdState* st, const FdxClass* k) {
+    FcList* chain = fdxChain(st->index, k, NULL);
+    FcList* slots = fcListNew(st->c);
+    int ci, i, j;
+    for (ci = -1; ci < chain->count; ci++) {
+        const FdxClass* cls = ci < 0 ? k : (const FdxClass*)chain->items[ci];
+        for (i = 0; i < cls->members->count; i++) {
+            const FdxMember* m = (const FdxMember*)cls->members->items[i];
+            const FdxAttr* a = fmdAttr(m->attrs, "Content");
+            FmdSlot* s;
+            const char* call = NULL;
+            const char* type;
+            bool hidden = false;
+            int max = 0;
+            if (!a || m->access != FDX_PUBLIC) continue;
+            type = fmdSlotType(st, cls, m, &call);
+            if (!type) { fcListAdd(st->c, st->problems, (void*)fcFmt(st->c, "%s.%s: [Content] needs a method with one parameter, or a member of an element type or a List of them", cls->name, m->name)); continue; }
+            /* [Content], [Content N] (at most N children), [Content "Type"] (the type the slot takes where the parameter says another: UI.Element for a part),
+             * [Content "Type", N] */
+            max = 0;
+            for (j = 0; a->args && j < a->args->count; j++) {
+                const char* t = (const char*)a->args->items[j];
+                if (fmdIsPlainNumber(t)) max = atoi(t);
+                else type = fmdArg(st->c, a, j);
+            }
+            for (j = 0; j < slots->count; j++) if (!strcmp(((const FmdSlot*)slots->items[j])->type, type)) hidden = true;
+            if (hidden) continue;
+            s = (FmdSlot*)fcAlloc(st->c, sizeof *s);
+            s->owner = cls; s->m = m; s->type = type; s->call = call; s->max = max;
+            s->element = !strcmp(type, "UI.Element");
+            fcListAdd(st->c, slots, s);
+        }
+    }
+    return slots;
+}
+
+/* ---- the definition of a class ---- */
+static const char* fmdDefaultOf(const char* type) {
+    if (!type) return "undefined";
+    if (!strcmp(type, "string")) return "\"\"";
+    if (!strcmp(type, "bool")) return "false";
+    if (!strcmp(type, "int") || !strcmp(type, "long") || !strcmp(type, "byte") || !strcmp(type, "word") || !strcmp(type, "char")) return "0";
+    if (!strcmp(type, "float") || !strcmp(type, "double")) return "0.0";
+    return "undefined";
+}
+static const char* fmdCreateText(FmdState* st, const FdxClass* k) {
+    FcCtx* c = st->c;
+    const FdxAttr* mc = fmdAttr(k->attrs, "MarkupCreate");
+    FcBuf b = {0};
+    int i, n = 0;
+    fcBufFmt(&b, "new %s(", k->name);
+    if (mc) {
+        for (i = 0; mc->args && i < mc->args->count; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, (const char*)mc->args->items[i]); }
+    } else {
+        const FdxMember* best = NULL;
+        int bestRequired = 1 << 20;
+        for (i = 0; i < k->members->count; i++) {
+            const FdxMember* m = (const FdxMember*)k->members->items[i];
+            int r = 0, j;
+            if (m->kind != FDX_CONSTRUCTOR || m->access != FDX_PUBLIC) continue;
+            for (j = 0; m->params && j < m->params->count; j++) if (!((const FdxParam*)m->params->items[j])->def) r++;
+            if (r < bestRequired) { best = m; bestRequired = r; }
+        }
+        if (best)
+            for (i = 0; best->params && i < best->params->count; i++) {
+                const FdxParam* p = (const FdxParam*)best->params->items[i];
+                if (p->def) continue;
+                if (n++) fcBufStr(&b, ", ");
+                fcBufStr(&b, fmdDefaultOf(p->type ? fdxQualified(st->index, k, p->type) : NULL));
+            }
+    }
+    fcBufStr(&b, ")");
+    return fcBufDone(c, &b);
+}
+/* the literal a method StyleKey() returns (the index skips bodies: the lines of the method are read) */
+static const char* fmdStyleKey(FmdState* st, const FdxClass* k) {
+    int i;
+    for (i = 0; i < k->members->count; i++) {
+        const FdxMember* m = (const FdxMember*)k->members->items[i];
+        FcU16 text = {0};
+        const char* path;
+        FcBuf line = {0};
+        int ln = 1, at, found = 0;
+        const char* r = NULL;
+        if (m->kind != FDX_METHOD || strcmp(m->name, "StyleKey") != 0 || !m->isOverride) continue;
+        path = k->file ? k->file->path : NULL;
+        if (!path || !fcReadText(path, &text)) return NULL;
+        fcBufStr(&line, "");
+        for (at = 0; at < text.len && ln <= m->line + 3; at++) {
+            uint16_t ch = text.p[at];
+            if (ch == '\n') {
+                if (ln >= m->line && !found && line.len > 0) {
+                    const char* p = strstr(line.p, "return \"");
+                    if (p) {
+                        const char* e = strchr(p + 8, '"');
+                        if (e) { r = fcStrN(st->c, p + 8, (size_t)(e - (p + 8))); found = 1; }
+                    }
+                }
+                ln++; line.len = 0; line.p[0] = 0;
+            } else if (ch < 0x80) fcBufChar(&line, (char)ch);
+        }
+        fcBufFree(&line);
+        fcU16Free(&text);
+        return r;
+    }
+    return NULL;
+}
+
+static const char* const* fmdStrArray(FmdState* st, FcList* l) {
+    const char** a = (const char**)fcAlloc(st->c, sizeof(char*) * (size_t)(l->count + 1));
+    int i;
+    for (i = 0; i < l->count; i++) a[i] = (const char*)l->items[i];
+    a[l->count] = NULL;
+    return a;
+}
+
+static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMember* m, const char* name) {
+    FcCtx* c = st->c;
+    FmPropDef* p = (FmPropDef*)fcAlloc(c, sizeof *p);
+    const FdxClass* en = NULL;
+    p->name = name;
+    p->kind = fmdKindOf(st, owner, m, &en);
+    if (m->kind == FDX_METHOD) p->method = m->name;
+    else if (strcmp(name, m->name) != 0) p->field = m->name;
+    if (en) {
+        FcList* ch = fcListNew(c);
+        FcList* al = fcListNew(c);
+        int i;
+        for (i = 0; i < en->values->count; i++) {
+            const FdxEnumValue* v = (const FdxEnumValue*)en->values->items[i];
+            if (v->aliasOf) { fcListAdd(c, al, (void*)v->name); fcListAdd(c, al, (void*)v->aliasOf); }
+            else fcListAdd(c, ch, (void*)v->name);
+        }
+        p->enumType = en->name;
+        p->choices = fmdStrArray(st, ch);
+        p->aliases = fmdStrArray(st, al);
+    }
+    return p;
+}
+
+/* the defined name of a lambda member as an event: `On...` with a capital after it */
+static bool fmdIsEvent(const FdxMember* m) { return m->lambda && m->name[0] == 'O' && m->name[1] == 'n' && fmdUpper(m->name + 2); }
+
+static FmEventDef* fmdMakeEvent(FmdState* st, const FdxClass* owner, const FdxMember* m, const char* name) {
+    FcCtx* c = st->c;
+    FmEventDef* e = (FmEventDef*)fcAlloc(c, sizeof *e);
+    const FdxAttr* names = fmdAttr(m->attrs, "Names");
+    const FdxAttr* def = fmdAttr(m->attrs, "Default");
+    int n = m->lambda->args ? m->lambda->args->count : 0, i;
+    e->name = name;
+    if (strcmp(name, m->name) != 0) e->field = m->name;
+    if (n > 0) {
+        FcList* an = fcListNew(c);
+        FcList* at = fcListNew(c);
+        for (i = 0; i < n; i++) {
+            const char* nm = names ? fmdArg(c, names, i) : NULL;
+            fcListAdd(c, an, (void*)(nm ? nm : fcFmt(c, "a%d", i + 1)));
+            fcListAdd(c, at, (void*)fdxQualified(st->index, owner, (const char*)m->lambda->args->items[i]));
+        }
+        e->args = fmdStrArray(st, an);
+        e->argTypes = fmdStrArray(st, at);
+    }
+    if (m->lambda->ret) {
+        const char* ret = fdxQualified(st->index, owner, m->lambda->ret);
+        e->ret = ret;
+        e->retDefault = def ? fmdArg(c, def, 0) : !strcmp(ret, "bool") ? "true" : fmdDefaultOf(ret);
+    }
+    return e;
+}
+
+static const char* fmdPackageOf(FmdState* st, const FdxClass* k) {
+    void* p = fcDictGet(&st->packageOf, k->name);
+    return p ? (const char*)p : NULL;
+}
+
+/* the definition of the class k: properties, events and content of its chain (the base classes first) */
+static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char* tag, FcList* slotsOut) {
+    FcCtx* c = st->c;
+    FmElementDef* d = (FmElementDef*)fcAlloc(c, sizeof *d);
+    FcList* chain = fdxChain(st->index, k, NULL);
+    FcList* slots;
+    int ci, i, j;
+    const char* package = fmdPackageOf(st, k);
+    const char* key;
+    d->tag = tag;
+    d->cls = k->name;
+    d->package = package && strcmp(package, "ui") != 0 ? package : NULL;
+    d->properties = fcListNew(c);
+    d->events = fcListNew(c);
+    d->create = fmdCreateText(st, k);
+    key = fmdStyleKey(st, k);
+    if (!key) for (i = 0; i < chain->count && !key; i++) key = fmdStyleKey(st, (const FdxClass*)chain->items[i]);
+    if (key && strcmp(key, tag) != 0) d->styleKey = key;
+    for (ci = chain->count; ci >= 0; ci--) {
+        const FdxClass* cls = ci == 0 ? k : (const FdxClass*)chain->items[ci - 1];
+        for (i = 0; i < cls->members->count; i++) {
+            const FdxMember* m = (const FdxMember*)cls->members->items[i];
+            const char* name = fmdExposedName(st, cls, m);
+            if (!name) continue;
+            if (!strncmp(name, "UIRoot.", 7)) continue;
+            if (fmdIsEvent(m)) {
+                FmEventDef* e = fmdMakeEvent(st, cls, m, name);
+                for (j = 0; j < d->events->count; j++) if (!strcmp(((const FmEventDef*)d->events->items[j])->name, name)) break;
+                if (j < d->events->count) d->events->items[j] = e; else fcListAdd(c, d->events, e);
+                continue;
+            }
+            {
+                FmPropDef* p = fmdMakeProp(st, cls, m, name);
+                for (j = 0; j < d->properties->count; j++) if (!strcmp(((const FmPropDef*)d->properties->items[j])->name, name)) break;
+                if (j < d->properties->count) d->properties->items[j] = p; else fcListAdd(c, d->properties, p);
+            }
+        }
+    }
+    for (i = 0; fmdOrientationTags[i]; i++)
+        if (!strcmp(fmdOrientationTags[i], tag)) fcListAdd(c, d->properties, (void*)&fmdOrientation);
+    slots = fmdSlots(st, k);
+    d->addCall = "{p}.Add({e})";
+    d->children = CM_None;
+    for (i = 0; i < slots->count; i++) {
+        const FmdSlot* s = (const FmdSlot*)slots->items[i];
+        if (!s->element) continue;
+        d->addCall = s->call;
+        d->children = s->max == 1 ? CM_Single : CM_Elements;
+        if (s->max > 1) d->maxChildren = s->max;
+        break;
+    }
+    if (slotsOut) for (i = 0; i < slots->count; i++) fcListAdd(c, slotsOut, slots->items[i]);
+    return d;
+}
+
+/* ---- the whole schema ---- */
+static void fmdAddFile(FmdState* st, FdxCache* ca, const char* path, const char* package) {
+    size_t before = (size_t)st->index->order->count, i;
+    if (!fdxIndexAddPath(st->index, ca, path, NULL)) { fcListAdd(st->c, st->problems, (void*)fcFmt(st->c, "cannot read %s", path)); return; }
+    for (i = before; i < (size_t)st->index->order->count; i++) fcDictPut(&st->packageOf, ((const FdxClass*)st->index->order->items[i])->name, (void*)package);
+}
+static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", NULL };
+
+/* where the sources of the packages are: FIRE_MARKUP_SOURCES, the repository (native/../packages), a distribution (Source/ next to forge) */
+static const char* fmdSourceRoot(FcCtx* c) {
+    const char* e = getenv("FIRE_MARKUP_SOURCES");
+    const char* candidates[3];
+    int i;
+    if (e && *e) return e;
+    candidates[0] = nbCombine(c, nbCombine(c, nbNativeRoot, ".."), "packages");
+    candidates[1] = nbBaseDirectory ? nbCombine(c, nbBaseDirectory, "Source") : NULL;
+    candidates[2] = "packages";
+    for (i = 0; i < 3; i++) if (candidates[i] && nbDirExists(nbCombine(c, candidates[i], "ui")) && nbFileExists(nbCombine(c, nbCombine(c, candidates[i], "ui"), "00_core.fire"))) return candidates[i];
+    return NULL;
+}
+
+static FmdState* fmdBuild(const char* root, const FcList* extraFiles) {
+    FcCtx* c = (FcCtx*)malloc(sizeof *c);
+    FmdState* st;
+    FdxCache* ca = fdxGlobalCache();
+    FcList* slotsOf;   /* parallel to the elements: FcList* of FmdSlot */
+    int i, k, p;
+    if (!c) fbOutOfMemory();
+    fcCtxInit(c);
+    st = (FmdState*)fcAlloc(c, sizeof *st);
+    st->c = c;
+    st->index = fdxIndexNew(c);
+    st->problems = fcListNew(c);
+    st->roots = fcListNew(c);
+    fcDictInit(c, &st->packageOf, FC_KEY_STR);
+    if (extraFiles) {
+        for (i = 0; i < extraFiles->count; i++) fmdAddFile(st, ca, (const char*)extraFiles->items[i], "ui");
+    } else {
+        for (p = 0; fmdPackages[p]; p++) {
+            const char* dir = nbCombine(c, root, fmdPackages[p]);
+            FcList* files = nbSortedFiles(c, dir, false);
+            for (i = 0; i < files->count; i++) {
+                const char* f = (const char*)files->items[i];
+                if (!fcEndsWith(f, ".fire")) continue;
+                fmdAddFile(st, ca, nbCombine(c, dir, f), fmdPackages[p]);
+            }
+        }
+    }
+    st->schema.elements = fcListNew(c);
+    st->schema.rootProps = st->roots;
+    slotsOf = fcListNew(c);
+    /* the elements: classes with [Markup]; "-" is a base without a tag (and the targets of styles and the collection view) */
+    for (k = 0; k < st->index->order->count; k++) {
+        const FdxClass* cls = (const FdxClass*)st->index->order->items[k];
+        const char* tag;
+        FcList* slots;
+        FmElementDef* d;
+        if (cls->kind != FDX_CLASS) continue;
+        if (!fmdClassIsMarkup(cls)) {
+            /* members with [Markup "UIRoot.X"] of a class that is no element: the settings of the root */
+            for (i = 0; i < cls->members->count; i++) {
+                const FdxMember* m = (const FdxMember*)cls->members->items[i];
+                const char* name = fmdExposedName(st, cls, m);
+                if (name && !strncmp(name, "UIRoot.", 7)) fcListAdd(c, st->roots, fmdMakeProp(st, cls, m, name));
+            }
+            continue;
+        }
+        tag = fmdMarkupName(c, cls->attrs);
+        if (tag && strcmp(tag, "-") == 0) {
+            if (!strcmp(cls->name, "UI.CollectionView")) { st->schema.collectionView = fmdBuildElement(st, cls, "CollectionView", NULL); st->schema.collectionView->events = fcListNew(c); st->schema.collectionView->addCall = "{p}.Add({e})"; }
+            else if (!strcmp(cls->name, "UI.Element")) { st->schema.elementTarget = fmdBuildElement(st, cls, "Element", NULL); st->schema.elementTarget->styleKey = "Element"; st->schema.elementTarget->create = ""; st->schema.elementTarget->children = CM_None; }
+            continue;
+        }
+        if (!tag) tag = cls->simple;
+        slots = fcListNew(c);
+        d = fmdBuildElement(st, cls, tag, slots);
+        fcListAdd(c, st->schema.elements, d);
+        fcListAdd(c, slotsOf, slots);
+    }
+    /* parts: an element that a container takes through a slot that is not the element slot; the containers get their part tags */
+    {
+        int n = st->schema.elements->count;
+        FcList** partTags = (FcList**)fcAlloc(c, sizeof(FcList*) * (size_t)(n + 1));
+        FcList** partOf = (FcList**)fcAlloc(c, sizeof(FcList*) * (size_t)(n + 1));
+        FcList** addCalls = (FcList**)fcAlloc(c, sizeof(FcList*) * (size_t)(n + 1));
+        for (i = 0; i < n; i++) { partTags[i] = fcListNew(c); partOf[i] = fcListNew(c); addCalls[i] = fcListNew(c); }
+        for (i = 0; i < n; i++) {   /* the container */
+            FmElementDef* cd = (FmElementDef*)st->schema.elements->items[i];
+            FcList* slots = (FcList*)slotsOf->items[i];
+            for (k = 0; k < n; k++) {   /* the candidate */
+                FmElementDef* td = (FmElementDef*)st->schema.elements->items[k];
+                const FdxClass* tc = fdxClassGet(st->index, td->cls);
+                const FmdSlot* best = NULL;
+                int bestDistance = 1 << 20, s;
+                for (s = 0; s < slots->count; s++) {
+                    const FmdSlot* sl = (const FmdSlot*)slots->items[s];
+                    int dist;
+                    if (sl->element) continue;
+                    dist = fmdDistance(st, tc, sl->type);
+                    if (dist >= 0 && dist < bestDistance) { best = sl; bestDistance = dist; }
+                }
+                if (!best) continue;
+                fcListAdd(c, partTags[i], (void*)td->tag);
+                fcListAdd(c, partOf[k], (void*)cd->tag);
+                fcListAdd(c, addCalls[k], (void*)cd->tag);
+                fcListAdd(c, addCalls[k], (void*)best->call);
+            }
+        }
+        for (i = 0; i < n; i++) {
+            FmElementDef* d = (FmElementDef*)st->schema.elements->items[i];
+            int e, x;
+            for (e = 0; e < (int)(sizeof fmdOverlayExtras / sizeof fmdOverlayExtras[0]); e++) {
+                const FmdOverlayExtra* ex = &fmdOverlayExtras[e];
+                if (strcmp(ex->tag, d->tag) != 0) continue;
+                for (x = 0; ex->partTags && ex->partTags[x]; x++) fcListAdd(c, partTags[i], (void*)ex->partTags[x]);
+                for (x = 0; ex->partOf && ex->partOf[x]; x++) fcListAdd(c, partOf[i], (void*)ex->partOf[x]);
+            }
+            if (partTags[i]->count > 0) { d->partTags = fmdStrArray(st, partTags[i]); if (d->children == CM_None) d->children = CM_Parts; }
+            if (partOf[i]->count > 0) d->partOf = fmdStrArray(st, partOf[i]);
+            if (addCalls[i]->count > 0) d->addCalls = fmdStrArray(st, addCalls[i]);
+        }
+    }
+    /* the overlay: the rows of the table that are no classes */
+    for (i = 0; fmdOverlayTags[i]; i++) {
+        size_t s;
+        for (s = 0; s < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; s++)
+            if (!strcmp(fmElementSpecs[s].tag, fmdOverlayTags[i])) fcListAdd(c, st->schema.elements, fmBuildDef(c, &fmElementSpecs[s]));
+    }
+    if (!st->schema.collectionView || !st->schema.elementTarget) {
+        /* (a source set without them: the table's) */
+        FmSchema* legacy;
+        FcCtx tmp;
+        fcCtxInit(&tmp);
+        fmdUseLegacy = true;
+        legacy = fmSchema(&tmp);
+        fmdUseLegacy = false;
+        if (!st->schema.collectionView) st->schema.collectionView = legacy->collectionView;
+        if (!st->schema.elementTarget) st->schema.elementTarget = legacy->elementTarget;
+        fcListAdd(c, st->problems, (void*)"UI.CollectionView or UI.Element carries no [Markup \"-\"]: the table's definition is used");
+    }
+    return st;
+}
+
+static FmSchema* fmdBuildSchema(FcCtx* c) {
+    static bool tried;
+    const char* root;
+    if (fmdUseLegacy) return NULL;
+    if (fmdState) return &fmdState->schema;
+    if (tried) return NULL;
+    tried = true;
+    root = fmdSourceRoot(c);
+    if (!root) { fprintf(stderr, "forge-c: FIRE_FXML_SCHEMA=derived: the sources of the packages ui... were not found (FIRE_MARKUP_SOURCES); the table is used\n"); return NULL; }
+    fmdState = fmdBuild(root, NULL);
+    return &fmdState->schema;
+}
+static const char* fmdElementImport(const char* tag) {
+    int i;
+    if (!fmdState) return NULL;
+    for (i = 0; i < fmdState->schema.elements->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)fmdState->schema.elements->items[i];
+        if (fmIEq(d->tag, tag)) return d->package;
+    }
+    return NULL;
+}
+static const FmPropDef* fmdRootProperty(const char* attribute) {
+    int i;
+    if (!fmdState) return NULL;
+    for (i = 0; i < fmdState->roots->count; i++) {
+        const FmPropDef* p = (const FmPropDef*)fmdState->roots->items[i];
+        if (fmIEq(p->name, attribute)) return p;
+    }
+    return NULL;
+}
+
+/* ---- the dump: `forge-c markup-schema` ---- */
+static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code" };
+static const char* const fmdChildNames[] = { "none", "elements", "single", "parts" };
+
+static int fmdCmpStr(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
+static const char* fmdJoin(FcCtx* c, const char* const* l, const char* sep) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, "");
+    for (i = 0; l && l[i]; i++) { if (i) fcBufStr(&b, sep); fcBufStr(&b, l[i]); }
+    return fcBufDone(c, &b);
+}
+static const char* fmdSortedJoin(FcCtx* c, const char* const* l) {
+    int n = fmCount(l), i;
+    const char** copy = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 1));
+    for (i = 0; i < n; i++) copy[i] = l[i];
+    copy[n] = NULL;
+    qsort(copy, (size_t)n, sizeof(char*), fmdCmpStr);
+    return fmdJoin(c, copy, " ");
+}
+static void fmdDumpProp(FcCtx* c, FcBuf* b, const FmPropDef* p) {
+    fcBufFmt(b, "  prop %s %s", p->name, fmdKindNames[p->kind]);
+    if (p->field) fcBufFmt(b, " field=%s", p->field);
+    if (p->method) fcBufFmt(b, " method=%s", p->method);
+    if (p->enumType) fcBufFmt(b, " enum=%s [%s]", p->enumType, fmdJoin(c, p->choices, ","));
+    fcBufChar(b, '\n');
+}
+static void fmdDumpEvent(FcCtx* c, FcBuf* b, const FmEventDef* e) {
+    int n = fmArgCount(e), i;
+    fcBufFmt(b, "  event %s(", e->name);
+    for (i = 0; i < n; i++) fcBufFmt(b, "%s%s %s", i ? ", " : "", fmArgType(e, i), e->args[i]);
+    fcBufChar(b, ')');
+    if (e->field) fcBufFmt(b, " field=%s", e->field);
+    if (e->ret) fcBufFmt(b, " -> %s default=%s", e->ret, e->retDefault ? e->retDefault : "");
+    fcBufChar(b, '\n');
+    (void)c;
+}
+static int fmdCmpDefTag(const void* a, const void* b) { return strcmp((*(const FmElementDef* const*)a)->tag, (*(const FmElementDef* const*)b)->tag); }
+static int fmdCmpPropName(const void* a, const void* b) { return strcmp((*(const FmPropDef* const*)a)->name, (*(const FmPropDef* const*)b)->name); }
+static int fmdCmpEventName(const void* a, const void* b) { return strcmp((*(const FmEventDef* const*)a)->name, (*(const FmEventDef* const*)b)->name); }
+
+static void fmdDumpElement(FcCtx* c, FcBuf* b, const FmElementDef* d, bool sorted, const char* header) {
+    int i;
+    FcList* props = fcListNew(c);
+    FcList* events = fcListNew(c);
+    for (i = 0; i < d->properties->count; i++) fcListAdd(c, props, d->properties->items[i]);
+    for (i = 0; i < d->events->count; i++) fcListAdd(c, events, d->events->items[i]);
+    if (sorted) {
+        qsort(props->items, (size_t)props->count, sizeof(void*), fmdCmpPropName);
+        qsort(events->items, (size_t)events->count, sizeof(void*), fmdCmpEventName);
+    }
+    fcBufFmt(b, "%s %s  class %s  package %s\n", header, d->tag, d->cls[0] ? d->cls : "-", d->package ? d->package : fmElementImport(d->tag) ? fmElementImport(d->tag) : "-");
+    fcBufFmt(b, "  children %s", fmdChildNames[d->children]);
+    if (d->maxChildren) fcBufFmt(b, " max=%d", d->maxChildren);
+    fcBufChar(b, '\n');
+    fcBufFmt(b, "  create %s\n", d->create && d->create[0] ? d->create : "-");
+    if (d->styleKey) fcBufFmt(b, "  style %s\n", d->styleKey);
+    fcBufFmt(b, "  add %s\n", d->addCall ? d->addCall : "-");
+    if (d->partTags) fcBufFmt(b, "  parts %s\n", fmdSortedJoin(c, d->partTags));
+    if (d->partOf) fcBufFmt(b, "  partof %s\n", fmdSortedJoin(c, d->partOf));
+    if (d->addCalls) {
+        int n = fmCount(d->addCalls) / 2;
+        const char** pairs = (const char**)fcAlloc(c, sizeof(char*) * (size_t)(n + 1));
+        for (i = 0; i < n; i++) pairs[i] = fcFmt(c, "%s=%s", d->addCalls[i * 2], d->addCalls[i * 2 + 1]);
+        pairs[n] = NULL;
+        fcBufFmt(b, "  addcalls %s\n", fmdSortedJoin(c, pairs));
+    }
+    for (i = 0; i < props->count; i++) fmdDumpProp(c, b, (const FmPropDef*)props->items[i]);
+    for (i = 0; i < events->count; i++) fmdDumpEvent(c, b, (const FmEventDef*)events->items[i]);
+}
+
+static void fmdDumpSchema(FcCtx* c, FcBuf* b, FmSchema* s, bool sorted) {
+    FcList* els = fcListNew(c);
+    int i;
+    for (i = 0; i < s->elements->count; i++) fcListAdd(c, els, s->elements->items[i]);
+    if (sorted) qsort(els->items, (size_t)els->count, sizeof(void*), fmdCmpDefTag);
+    for (i = 0; i < els->count; i++) fmdDumpElement(c, b, (const FmElementDef*)els->items[i], sorted, "element");
+    if (s->collectionView) fmdDumpElement(c, b, s->collectionView, sorted, "target");
+    if (s->elementTarget) fmdDumpElement(c, b, s->elementTarget, sorted, "target");
+}
+
+FC_LATER static int fmdCommand(int argc, char** argv) {
+    bool legacy = false, sorted = false, problemsOnly = false;
+    FcCtx ctx, *c = &ctx;
+    FcList* files;
+    FcBuf out = {0};
+    FmdState* st = NULL;
+    int i;
+    fcCtxInit(c);
+    files = fcListNew(c);
+    for (i = 2; i < argc; i++) {
+        if (!strcmp(argv[i], "--legacy")) legacy = true;
+        else if (!strcmp(argv[i], "--derived")) legacy = false;
+        else if (!strcmp(argv[i], "--sort")) sorted = true;
+        else if (!strcmp(argv[i], "--problems")) problemsOnly = true;
+        else fcListAdd(c, files, argv[i]);
+    }
+    fcBufStr(&out, "");
+    if (legacy) {
+        FmSchema* s;
+        fmdUseLegacy = true;
+        s = fmSchema(c);
+        fmdDumpSchema(c, &out, s, sorted);
+    } else {
+        const char* root = NULL;
+        if (files->count == 0) {
+            root = fmdSourceRoot(c);
+            if (!root) { fprintf(stderr, "forge-c markup-schema: the sources of the packages were not found (FIRE_MARKUP_SOURCES, or files as arguments)\n"); return 2; }
+        }
+        st = fmdBuild(root, files->count > 0 ? files : NULL);
+        if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
+        else {
+            fmdDumpSchema(c, &out, &st->schema, sorted);
+            for (i = 0; i < st->roots->count; i++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, (const FmPropDef*)st->roots->items[i]); }
+            for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "problem %s\n", (const char*)st->problems->items[i]);
+        }
+    }
+    if (legacy && !problemsOnly) {
+        size_t k;
+        for (k = 0; k < sizeof fmRootProperties / sizeof fmRootProperties[0]; k++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, &fmRootProperties[k]); }
+    }
+    fwrite(out.p, 1, out.len, stdout);
+    fcBufFree(&out);
+    return 0;
+}
+/* ---- (native/forge/markupderive.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/xml.c ---- */
 /* native/forge/xml.c - what the markup generators use of System.Xml (XDocument.Load/Parse with LoadOptions.SetLineInfo, XElement.ToString with
  * SaveOptions.DisableFormatting): src/fire.UI.Markup/MarkupParser.cs and FalstadImport.cs (commit 7a594769) read their XML with it. Not a port of
@@ -96740,6 +97491,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
         free(list);
         return 0;
     }
+    if (argc >= 2 && strcmp(argv[1], "markup-schema") == 0) return fmdCommand(argc, argv);   /* docs/ROADMAP_FXML.md phase 3 */
     if (argc >= 2 && strcmp(argv[1], "declindex") == 0) return fdxCommand(argc, argv);   /* docs/ROADMAP_FXML.md phase 2 */
     if (argc >= 2) return tcUnknownCommand(argc, argv);   /* (CommandLineParser.Parse: "Unknown command ..." with the usage, Phase D 4) */
     fprintf(stderr, "usage: forge-c tokens|ast|diagnostics <file.fire> | forge-c tokens|ast|diagnostics --list <files.txt> --out <folder>\n");
