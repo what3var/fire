@@ -10697,7 +10697,7 @@ static double fdxNow(void) {
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
 
-static int fdxCommand(int argc, char** argv) {
+FC_LATER static int fdxCommand(int argc, char** argv) {
     bool lines = false, counts = false, stats = false, files = false, scan = false;
     FcCtx ctx, *c = &ctx;
     FdxCache* cache = fdxCacheNew();
