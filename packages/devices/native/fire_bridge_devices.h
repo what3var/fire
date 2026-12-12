@@ -125,6 +125,7 @@ typedef struct FireDevbDevice {
     int connected;               /* loopback, serial */
     int availability;            /* serial */
     FireDevSerialPort port;      /* serial */
+    int baud;                    /* serial: 0 = 115200 */
     FireDevbEcho* queue;         /* loopback: what comes back, and when */
     size_t queueCount, queueCap;
     int32_t handle;              /* host: the handle of the host */
@@ -172,6 +173,7 @@ static int fire_devb_testAvailability(FireDevbDevice* d) {
             FireDevSerialPort probe;
             if (d->connected) return d->availability = FIRE_DEVB_AVAILABLE;   /* a connected device holds its port: a second open would fail */
             fire_dev_serialInit(&probe);
+            fire_dev_baud = d->baud > 0 ? d->baud : 115200;
             d->availability = fire_dev_serialOpen(&probe, d->name) ? FIRE_DEVB_AVAILABLE : FIRE_DEVB_UNAVAILABLE;
             fire_dev_serialClose(&probe);
             return d->availability;
@@ -210,6 +212,7 @@ static int fire_devb_connect(FireDevbDevice* d) {
         case FIRE_DEVB_LOOPBACK: d->connected = 1; return 1;
         case FIRE_DEVB_SERIAL:
             fire_devb_disconnect(d);
+            fire_dev_baud = d->baud > 0 ? d->baud : 115200;
             if (!fire_dev_serialOpen(&d->port, d->name)) return 0;
             d->connected = 1;
             d->availability = FIRE_DEVB_AVAILABLE;
@@ -723,6 +726,13 @@ static Value fire_devices_PortName(Value handle, OwnList* list) {
 static Value fire_devices_Availability(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Int(s ? fire_devb_availability(s->device) : FIRE_DEVB_UNAVAILABLE); }
 static Value fire_devices_TestAvailability(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Int(s ? fire_devb_testAvailability(s->device) : FIRE_DEVB_UNAVAILABLE); }
 static Value fire_devices_Connect(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); return Bool(s && fire_devb_connect(s->device)); }
+/* The baud rate of the next connect of a serial port of this machine (false: a device that has none - the loopback, a device of the host). */
+static Value fire_devices_SetBaud(Value handle, Value baud) {
+    FireDevbSlot* s = fire_devb_resolve(handle);
+    if (!s || s->device->kind != FIRE_DEVB_SERIAL || baud.i < 50 || baud.i > 4000000) return Bool(false);
+    s->device->baud = (int)baud.i;
+    return Bool(true);
+}
 static Value fire_devices_Disconnect(Value handle) { FireDevbSlot* s = fire_devb_resolve(handle); if (s) fire_devb_disconnect(s->device); return Undef(); }
 /* A line: the text and a line ending, in the encoding of the device (the prelude decides between a text and a command object). */
 static Value fire_devices_DoCommand(Value handle, Value text) {

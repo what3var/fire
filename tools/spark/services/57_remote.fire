@@ -1,0 +1,195 @@
+// The connections of the debugger to a program on another machine (ROADMAP_IDE F2 "Remote", docs/spec/NATIVE_DEBUG_PROTOCOL.md "Gerahmt"): the targets that
+// are debugged over a line (boards: esp32, esp8266; old PCs: dos16, dos32, bios16, bios16-dos) and the lines to choose from - the serial ports of this machine
+// (Devices.DeviceManager), each with the baud rate of its own. The list is made so that other kinds can join it (a socket: "tcp:host:port", the entry
+// "Add connection...") without a change of the callers: a RemoteConnection has a Kind, an Id (`kind:address`) and a Label.
+#import "devices"
+
+namespace Spark.Services {
+    /// A line to a remote target: a serial port today (Kind "serial", Port `/dev/ttyUSB0`, `COM3`), a socket later (Kind "tcp").
+    class RemoteConnection {
+        public string Kind = "serial"
+        public string Port = ""
+        public defined int Baud = 115200
+        /// the line was there at the last look at the devices (a port that was unplugged stays in the list, marked, while it is chosen)
+        public bool Available = true
+        construct(string kind = "serial", string port = "", defined int baud = 115200) {
+            this.Kind = kind
+            this.Port = port
+            this.Baud = baud
+        }
+        /// `serial:/dev/ttyUSB0` - the identifier of the device manager for a serial port, and what the settings keep.
+        public string Id { get { return this.Kind + ":" + this.Port } }
+        public string Label { get { return this.Port } }
+    }
+
+    /// The remote targets, and the list of lines for them:
+    ///
+    ///     if (RemoteConnections.IsRemoteTarget("dos16")) { ... }
+    ///     var c = new RemoteConnections()
+    ///     c.Refresh()                         // the devices again (nothing detects a plugged or removed port by itself)
+    ///     c.Select("serial:/dev/ttyUSB0")     // stays chosen when the port goes away: Available is false then
+    ///     c.SetBaud("serial:/dev/ttyUSB0", 9600)
+    class RemoteConnections {
+        /// the id of the entry that adds a connection (the dialog is not there yet: a placeholder of the box)
+        public static string AddId() { return "add:" }
+
+        /// the lines that are known: the serial ports, and the chosen one even when it is gone
+        public List<RemoteConnection> Items
+        /// the id of the chosen line ("": none)
+        public string Selected = ""
+        /// (the tests) the names of the serial ports instead of the devices of the machine; undefined: DeviceManager
+        public List<string> FakePorts = undefined
+        /// the baud rates that were set, by id (a line that is not there keeps its rate for when it comes back)
+        Dictionary<string, int> bauds
+        /// how often the devices were read (the tests)
+        public defined int Reads = 0
+
+        construct() {
+            this.Items = new List<RemoteConnection>(Owns.Values)
+            this.bauds = new Dictionary<string, int>()
+        }
+
+        /// The targets that are debugged over a line: a program on a board or an old PC that the debug build talks to (docs/targets/*.md).
+        public static bool IsRemoteTarget(string target) {
+            var n = target.ToLower()
+            return n == "esp32" || n == "esp8266" || n == "dos16" || n == "dos32" || n == "bios16" || n == "bios16-dos"
+        }
+
+        /// A board takes its program from the tool (the flash); a PC does not: the program is copied to it and started by hand (it then waits for the debugger).
+        public static bool NeedsFlash(string target) {
+            var n = target.ToLower()
+            return n == "esp32" || n == "esp8266"
+        }
+
+        /// A target of forge that has a debug agent but no line yet (win16): said so rather than guessed.
+        public static bool IsUnsupportedRemote(string target) {
+            return target.ToLower() == "win16"
+        }
+
+        /// The baud rates the box offers.
+        public static List<int> Bauds() { return new List<int>([1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]) }
+
+        /// The default rate of a target: the console of a board and of the debug agent of a PC is at 115200.
+        public static defined int DefaultBaud(string target) { return 115200 }
+
+        public RemoteConnection Find(string id) {
+            foreach (c in this.Items) { if (c.Id == id) { return c } }
+            return undefined
+        }
+
+        public defined int IndexOf(string id) {
+            for (var i = 0; i < this.Items.Count; i = i + 1) { if (this.Items[i].Id == id) { return i } }
+            return -1
+        }
+
+        /// The names of the serial ports of this machine now.
+        List<string> PortNames() {
+            this.Reads = this.Reads + 1
+            if (this.FakePorts != undefined) { return this.FakePorts }
+            var names = new List<string>()
+            try {
+                DeviceManager.Refresh()
+                foreach (d in DeviceManager.Devices()) {
+                    var id = d.Identifier()
+                    if (id.StartsWith("serial:")) { names.Add(id.Substring(7)) }
+                }
+            } catch (Exception e) { }
+            return names
+        }
+
+        /// Reads the devices again: new ports appear, a port that is gone is marked unavailable - and removed unless it is the chosen one (the choice is never
+        /// changed to another line behind the user's back).
+        public undefined Refresh() {
+            var names = this.PortNames()
+            foreach (c in this.Items) { c.Available = names.Contains(c.Port) }
+            foreach (n in names) {
+                if (this.Find("serial:" + n) == undefined) {
+                    var id = "serial:" + n
+                    this.Items.Add(new RemoteConnection("serial", n, this.bauds.ContainsKey(id) ? this.bauds[id] : 115200))
+                }
+            }
+            var i = 0
+            while (i < this.Items.Count) {
+                var c = this.Items[i]
+                if (!c.Available && c.Id != this.Selected) { this.Items.RemoveAt(i) } else { i = i + 1 }
+            }
+        }
+
+        /// Chooses a line (it is added, as unavailable, when it is not in the list - the choice of an earlier session). false: not a line (the "add" entry, "").
+        public bool Select(string id) {
+            if (id == "" || id == RemoteConnections.AddId()) { return false }
+            this.Selected = id
+            if (this.Find(id) == undefined) {
+                var colon = id.IndexOf(":")
+                var c = new RemoteConnection(id.Substring(0, colon), id.Substring(colon + 1), this.bauds.ContainsKey(id) ? this.bauds[id] : 115200)
+                c.Available = false
+                this.Items.Add(c)
+            }
+            return true
+        }
+
+        public RemoteConnection Current { get { return this.Selected == "" ? undefined : this.Find(this.Selected) } }
+
+        /// The baud rate of a line (its own; 115200 when none was set).
+        public defined int Baud(string id) {
+            if (this.bauds.ContainsKey(id)) { return this.bauds[id] }
+            var c = this.Find(id)
+            return c == undefined ? 115200 : c.Baud
+        }
+
+        /// Sets the rate of a line; false when it is not a rate (1 .. 4,000,000).
+        public bool SetBaud(string id, defined int baud) {
+            if (baud < 50 || baud > 4000000) { return false }
+            this.bauds[id] = baud
+            var c = this.Find(id)
+            if (c != undefined) { c.Baud = baud }
+            return true
+        }
+
+        /// The rates for the settings: `id=baud;id=baud`.
+        public string SaveBauds() {
+            var parts = new List<string>()
+            foreach (p in this.bauds) { parts.Add(p.Key + "=" + p.Value) }
+            return ";".Join(parts)
+        }
+
+        public undefined LoadBauds(string text) {
+            foreach (part in text.Split(";")) {
+                var eq = part.LastIndexOf("=")
+                if (eq <= 0) { continue }
+                var n = 0
+                try { n = part.Substring(eq + 1).Trim().ToInt() } catch (Exception e) { n = 0 }
+                if (n > 0) { this.SetBaud(part.Substring(0, eq), n) }
+            }
+        }
+
+        /// The link of the chosen line for DebugUart (undefined: none, or of a kind that is not there yet).
+        public ISerialLink Link() {
+            var c = this.Current
+            if (c == undefined || c.Kind != "serial") { return undefined }
+            return new SerialLink(c.Port, this.Baud(c.Id))
+        }
+    }
+
+    /// What a remote run needs besides the target: the line, and for a board the ESP-IDF project it is flashed from.
+    class RemoteSession {
+        /// the target of forge: esp32, esp8266, dos16, dos32, bios16, bios16-dos
+        public string Target = ""
+        /// the serial port (`/dev/ttyUSB0`, `COM3`) and its baud rate
+        public string Port = ""
+        public defined int Baud = 115200
+        /// the ESP-IDF project of a board (undefined: a folder of spark's, next to the build; esp32 gets a CMakeLists.txt there when it has none)
+        public string IdfProject = undefined
+        /// `idf.py` (undefined: from the PATH - an ESP-IDF that was exported)
+        public string IdfPy = undefined
+        /// (the tests) the line to the board instead of the serial port
+        public ISerialLink Link = undefined
+        /// how long the program may take to say hello (ms): a board that was flashed a moment ago answers within seconds, a PC program is started by hand
+        public defined int ConnectTimeout = 0
+        construct(string target = "", string port = "", defined int baud = 115200) {
+            this.Target = target
+            this.Port = port
+            this.Baud = baud
+        }
+    }
+}

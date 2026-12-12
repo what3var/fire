@@ -949,12 +949,31 @@ Ende-zu-Ende `tests/spark/debugger`):
   Persistence und ProjectAndToolchains erweitert; auch `--engine native` 49/49), `packages/ui.code` 42 (41 + 1), `packages/ui` 34, `tools/spark/api` 4,
   `packages/process` 17, `forge conformance spark` 3, `forge conformance ide` 22.
 
+**Remote-Debug über eine serielle Schnittstelle (ESP32, ESP8266, dos16, dos32, bios16)** - umgesetzt, Hardware ungeprüft:
+
+* **Agent**: der Generator schrieb `FIRE_DEBUG_UART`/`FIRE_DEBUG_STDIO`, die Laufzeit prüft `FIRE_DEBUG_TRANSPORT_UART`/`_STDIO` - ein Debug-Build für ESP32, ESP8266 und FreeRTOS hatte
+  nie einen Transport (behoben; `tests/linkage/esp8266-project`). Neuer Transport **com** (`native/platform/std/fire_dbg_com.h`, `fire_debug.h` im Modus `DBG_POLLED`): 8250/16550 direkt,
+  Empfang per Interrupt in einen Ring, der Agent ohne Thread an den Zeilen-Haken; die Konsole des Programms läuft über dieselbe Leitung (`fire_dbgConsole`). Neuer Befehl `hello`
+  (späte Verbindung: ein Programm, das schon läuft). Der ESP8266-Debug-Build wurde gegen das echte ESP8266_RTOS_SDK v3.4 gebaut (kompiliert und linkt; dabei fiel ein Zeigertyp und
+  `sizeof` eines Zeigers statt des Puffers beim Token auf). `dos16`, `dos32` (DOSBox-X) und `bios16` (QEMU) laufen end-to-end: `retro/dos16-debug`, `retro/dos32-debug`,
+  `retro/bios16-debug` (`tests/retro/tools/dbgclient.py`).
+* **spark.services**: `Devices.SerialPort.SetBaudRate` (Linux, macOS, Windows; ein Board und DOS bleiben bei 115200), `SerialLink.Baud`, `DebugClient.AskHello` (und ein `hello` mit `again`
+  zählt nicht als Neustart), `DebugUart` mit dem Client eines Laufs, `57_remote.fire` (`RemoteConnections`: Liste der seriellen Ports aus dem Gerätemanager, Baudrate je Schnittstelle,
+  Platz für andere Arten - ein Socket -, `RemoteSession`), `DebugRun.Remote` (bauen, bei einem Board `idf.py -p PORT flash`, verbinden; `AttachRemote` nur verbinden).
+* **spark (App)**: nach dem Hasen im Build-Streifen, nur für ein Remote-Ziel sichtbar: Combobox **Schnittstelle**, Baudrate, Aktualisieren (nichts erkennt gesteckte oder entfernte
+  Ports von selbst), Button **Remote** (Name der Schaltfläche: "Remote"); "Verbindung hinzufügen..." ist ein Platzhalter. Die Auswahl bleibt, wenn der Port verschwindet
+  (als "nicht verfügbar" markiert, Remote startet dann nicht), Einstellungen `spark.remoteConnection`/`spark.remoteBauds`; `port`/`baud` des Projekts sind nur der Vorgabewert
+  (die Toolbar gewinnt und wird nicht ins Projekt zurückgeschrieben). Texte in 6 Sprachen.
+* **Offen**: `win16` hat keinen Transport (Win16-Comm-API mit Nachrichtenschleife; nicht prüfbar, siehe [Old PCs](targets/dos.md)); echte Boards, echte serielle Leitungen und echte PCs;
+  ein Upload zum PC (spark kopiert nichts); Reset des Boards über RTS (`Devices.SerialPort` kann RTS/DTR nicht setzen, das Flashen startet das Board neu); `Sleep` auf DOS fragt die Leitung nicht ab;
+  Programme mit fire-Threads unter dem COM-Transport; die Verbindung über TCP (die Liste ist dafür vorbereitet: `RemoteConnection.Kind`).
+
 **Was F2 noch fehlt:**
 
 * **ESP32**: nicht auf einem Board geprüft (hier keins, kein QEMU-Lauf des Debuggers): `SerialLink` an einem echten Port, das Flashen, ein Board. `Devices.SerialPort`
   kann RTS und DTR nicht setzen: `SerialLink.Reset` ist false - der Reset über RTS (EN) braucht ein Native in der Brücke von `devices` (posix `TIOCMBIS`/`TIOCMBIC`,
   Windows `EscapeCommFunction`) und im Gerätemanager des Hosts; bis dahin startet das Flashen das Board kurz vor dem Öffnen (ein USB-Seriell-Wandler, der beim
-  Öffnen RTS setzt, hält es im Reset). Im Rahmen (Menü, Pille) ist `DebugEsp32` noch nicht angeschlossen.
+  Öffnen RTS setzt, hält es im Reset). Im Rahmen ist jetzt der Button **Remote** angeschlossen (`DebugRun.Remote`, siehe oben); `DebugEsp32` bleibt als eigenständige Klasse mit Test.
 * **Datenhaltepunkte** (anhalten, wenn sich ein Feld oder eine Variable ändert): nicht gemacht. Im nativen Programm schreibt der erzeugte C-Code Variablen und
   Felder direkt (Locals oft in Registern); eine Änderung zu sehen hieße entweder jede Zuweisung im Debug-Build zu instrumentieren (Generator: ein Haken nach
   jedem Store - Größe und Tempo der Debug-Builds) oder bei jedem Zeilenhaken die beobachteten Werte zu vergleichen (zeilengenau, billig bei wenigen Werten, aber

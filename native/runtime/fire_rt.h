@@ -161,6 +161,19 @@ typedef double Real;
 #ifdef FIRE_DEBUG
 FIRE_RT_FN void fire_dbgExited(int code);   /* the debugger hears that the program ends (fire_debug.h) */
 #endif
+/* A debug build on a PC with a COM port (dos16, dos32: FIRE_DEBUG_TRANSPORT_COM, fire_debug.h): the console output of the program goes over the line, between the
+ * frames of the agent, once the agent is connected (bios16: its console is COM1 already). Everything the program writes to stdout or stderr goes through fire_conWrite. */
+#if defined(FIRE_DEBUG_TRANSPORT_COM) && !defined(FIRE_TARGET_BIOS16) && !defined(FIRE_TARGET_BIOS16_DOS)
+#define FIRE_DEBUG_CONSOLE_CAPTURE 1
+extern FIRE_RT_DATA volatile int g_dbgConsole;
+FIRE_RT_FN void fire_dbgConsole(const void* p, int64_t n);
+static inline size_t fire_conWrite(const void* p, size_t size, size_t n, FILE* f) {
+    if (g_dbgConsole && (f == stdout || f == stderr)) { fire_dbgConsole(p, (int64_t)size * (int64_t)n); return n; }
+    return fwrite(p, size, n, f);
+}
+#else
+#define fire_conWrite fwrite
+#endif
 #ifdef FIRE_VM
 /* The VM in C (native/vm, docs/spec/VM_SPIKE.md): what would end the process ends the running script only - the VM goes back to the code that started it
  * (ROADMAP_C_PORT L6: no exit, no fatal for the host). */
@@ -9660,13 +9673,13 @@ FIRE_FN void writeUtf16(const fire_char16* s, uint32_t n, FILE* f) {
             c = 0x10000 + ((c - 0xD800) << 10) + (s[i + 1] - 0xDC00);
             i++;
         } else if (c >= 0xD800 && c <= 0xDFFF) c = 0xFFFD;
-        if (k + 4 > sizeof buf) { fwrite(buf, 1, k, f); k = 0; }
+        if (k + 4 > sizeof buf) { fire_conWrite(buf, 1, k, f); k = 0; }
         if (c < 0x80) buf[k++] = (char)c;
         else if (c < 0x800) { buf[k++] = (char)(0xC0 | (c >> 6)); buf[k++] = (char)(0x80 | (c & 0x3F)); }
         else if (c < 0x10000) { buf[k++] = (char)(0xE0 | (c >> 12)); buf[k++] = (char)(0x80 | ((c >> 6) & 0x3F)); buf[k++] = (char)(0x80 | (c & 0x3F)); }
         else { buf[k++] = (char)(0xF0 | (c >> 18)); buf[k++] = (char)(0x80 | ((c >> 12) & 0x3F)); buf[k++] = (char)(0x80 | ((c >> 6) & 0x3F)); buf[k++] = (char)(0x80 | (c & 0x3F)); }
     }
-    if (k) fwrite(buf, 1, k, f);
+    if (k) fire_conWrite(buf, 1, k, f);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -9980,6 +9993,9 @@ FIRE_FN Value print(Value v, OwnList* list) {
     pieceOf(v, &p, list);
     if (FIRE_UNLIKELY(g_unwind.active)) return Undef();   /* ToString() threw */
     writeUtf16(p.p, p.n, stdout);
+#ifdef FIRE_DEBUG_CONSOLE_CAPTURE
+    if (g_dbgConsole) fire_conWrite("\n", 1, 1, stdout); else
+#endif
     fputc('\n', stdout);
     return Undef();
 }

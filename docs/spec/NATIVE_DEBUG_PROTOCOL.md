@@ -9,14 +9,15 @@ Ohne `FIRE_DEBUG` läuft ein Debug-Build für den Desktop ohne Agent (die Haken 
 
 ## Transport
 
-Drei Wege, eine Schnittstelle im Agenten (öffnen, Nachricht senden, Bytes empfangen, schließen; `fire_debug.h`) und in spark (`INativeDebugTransport`,
+Vier Wege, eine Schnittstelle im Agenten (öffnen, Nachricht senden, Bytes empfangen, schließen; `fire_debug.h`) und in spark (`INativeDebugTransport`,
 `src/fire.Compiler/Debugging/NativeDebugTransport.cs`):
 
 | Transport | gewählt durch | Leitung |
 |---|---|---|
 | **tcp** | `FIRE_DEBUG=tcp:127.0.0.1:PORT;token=T` (Desktop) | eine TCP-Verbindung, nur Nachrichten, eine pro Zeile |
 | **stdio** | `FIRE_DEBUG=stdio[;token=T][;wait=MS]` (Desktop, für Tests), fest `FIRE_DEBUG_TRANSPORT_STDIO` (Ziel `freertos`, der Simulator `native/sim`) | stdout/stdin des Programms, gerahmt |
-| **uart** | fest `FIRE_DEBUG_TRANSPORT_UART` (Ziel `esp32`, der Generator setzt es im Debug-Build) | die Konsolen-UART (UART0 hinter dem USB-Seriell-Chip), gerahmt |
+| **uart** | fest `FIRE_DEBUG_TRANSPORT_UART` (Ziele `esp32` und `esp8266`; der Generator setzt es im Debug-Build) | die Konsolen-UART (UART0 hinter dem USB-Seriell-Chip), gerahmt |
+| **com** | fest `FIRE_DEBUG_TRANSPORT_COM` (Ziele `dos16`, `dos32`, `bios16`, `bios16-dos`; der Generator setzt es im Debug-Build) | ein COM-Port des PCs (8250/16550 direkt), gerahmt - `hello` nennt ihn `"transport": "uart"` |
 
 * **tcp**: der Debugger lauscht auf `PORT` (nur localhost), das **Programm verbindet sich** als Client. `token` ist ein beliebiger Text ohne `;`, den das
   Programm in `hello` zurückschickt (der Debugger erkennt daran seinen Prozess). Kommt keine Verbindung zustande, schreibt das Programm
@@ -24,9 +25,11 @@ Drei Wege, eine Schnittstelle im Agenten (öffnen, Nachricht senden, Bytes empfa
 * **Eine JSON-Nachricht pro Zeile** (UTF-8, keine Zeilenumbrüche in der Nachricht). Das Programm schreibt Zeichen außerhalb von ASCII als `\uXXXX`
   (UTF-16-Einheiten, auch einzelne Surrogate - ein fire-String ist UTF-16): jede Nachricht des Programms ist reines ASCII. Der Debugger darf über TCP UTF-8
   oder `\u` schicken, gerahmt schickt spark nur ASCII.
-* `hello` nennt den Transport (`"transport": "tcp"`, `"stdio"`, `"uart"`).
+* `hello` nennt den Transport (`"transport": "tcp"`, `"stdio"`, `"uart"`; ein COM-Port eines PCs meldet sich als `"uart"` - für den Debugger ist es dieselbe gerahmte Leitung).
+* Bis 12.2026 schrieb der Generator `FIRE_DEBUG_UART`/`FIRE_DEBUG_STDIO`, die Laufzeit prüft aber `FIRE_DEBUG_TRANSPORT_UART`/`_STDIO`: ein Debug-Build für ESP32,
+  ESP8266 und FreeRTOS hatte deshalb keinen Transport. Behoben (der Generator schreibt die Namen der Laufzeit; Test `tests/linkage/esp8266-project`).
 
-### Gerahmt (stdio, uart)
+### Gerahmt (stdio, uart, com)
 
 Über **eine** Leitung laufen die Ausgabe des Programms, das Boot-Log und die Meldungen von ESP-IDF **und** die Nachrichten. Eine Nachricht ist eine Zeile für sich:
 
@@ -36,7 +39,9 @@ Drei Wege, eine Schnittstelle im Agenten (öffnen, Nachricht senden, Bytes empfa
 
 * `\x1E` (Record Separator) und `FD:` beginnen den Rahmen, `<crc>` ist die **CRC-16/CCITT-FALSE** (Polynom 0x1021, Start 0xFFFF, ohne Spiegelung und ohne
   Schluss-XOR; Prüfwert von `123456789`: `29b1`) der Bytes von `<json>`, vier Hex-Ziffern. Ein Rahmen, dessen Form oder CRC nicht stimmt (auf der Leitung
-  verfälscht), wird **verworfen** - auf beiden Seiten. `\r` vor dem `\n` wird ignoriert (ESP-IDF schreibt `\r\n`).
+  verfälscht), wird **verworfen** - auf beiden Seiten. Ein Rahmen, dessen `\x1E` auf einer seriellen Leitung verloren ging (ein Byte, das beim Öffnen des Ports
+  in den FIFO fiel), wird auch erkannt: `FD:` am Anfang einer Zeile mit richtiger CRC; stimmt die CRC nicht, ist es Eingabe des Programms (eine Eingabezeile, die mit `FD:` beginnt und
+  zufällig eine richtige CRC hat, kann ein Programm nicht lesen). `\r` vor dem `\n` wird ignoriert (ESP-IDF schreibt `\r\n`).
 * Alles andere ist **Konsole**: spark trennt (Demultiplexer) - Rahmen zum Debugger, der Rest zeilenweise ins Output-Panel; ein Rahmen mitten in einer Zeile der
   Konsole wird aus ihr herausgeschnitten. Das Programm schreibt einen Rahmen **am Stück** unter der Sperre von stdout (`flockfile`): erst wird ausgegeben, was das
   Programm vorher schrieb (`fflush`), dann der Rahmen mit einem `write` - ein `print` eines anderen Threads zerteilt ihn nie.
@@ -51,7 +56,34 @@ Drei Wege, eine Schnittstelle im Agenten (öffnen, Nachricht senden, Bytes empfa
 * Ein Board kennt kein Token und keine Umgebung: spark erkennt sein Programm an den **Hashes der Quellen** im `hello` (passen sie nicht: "das Board führt ein
   anderes Programm aus"). Ein zweites `hello` heißt: das Board ist neu gestartet (Reset, Absturz) - die Sitzung ist zu Ende.
 * `terminate` startet ein ESP32 neu (`esp_restart`; ein Board hat keinen Prozess, der endet) - das Programm wartet dann wieder 3 s und läuft ohne Debugger.
+* **`hello` als Befehl (späte Verbindung)**: ein Programm, das schon läuft, bevor die Leitung offen ist (ein DOS-Programm, das von Hand gestartet wird; ein Board, das nicht
+  neu gestartet wurde), hat sein `hello` ins Leere geschrieben. Der Befehl `hello` (ohne Felder) lässt den Agenten es noch einmal sagen: `ok`, dann `hello` mit
+  `"again": true` und - steht der Hauptthread noch an seinem Eingang - noch einmal das `stopped` mit Grund `entry`. spark (`DebugClient.AskHello`) schickt ihn jede Sekunde,
+  solange es verbunden werden will; ein `hello` mit `again` und ein zweites `stopped entry` nach der Verbindung gelten nicht als Neustart. Ein `hello` **ohne** `again` bleibt
+  der Neustart des Boards.
 * Später: TCP über WLAN, andere Chips (USB-Serial-JTAG der C3/S3) als eigene Ziele.
+
+### COM-Port eines PCs (`dos16`, `dos32`, `bios16`, `bios16-dos`)
+
+Auf einem PC ohne Threads und ohne Betriebssystem, das einen Agenten-Thread bietet, läuft der Agent **ohne Thread** (`DBG_POLLED`): was auf der Leitung ankommt, liest
+ein Interrupt in einen Ringpuffer (`native/platform/std/fire_dbg_com.h`: 8250/16550 direkt, FIFO an, IRQ 4 für COM1/COM3, IRQ 3 für COM2/COM4); der Agent holt es an den
+**Zeilen-Haken** des Programms ab (`fire_dbgLineAt`), und solange der Hauptthread an einem Haltepunkt, Schritt oder am Eingang steht, wartet er in einer Schleife, die
+die Leitung abfragt. Folgen:
+
+* **Ein Thread, alles hält an**: ein Programm mit fire-Threads ist unter dem COM-Transport nicht geprüft (alle Threads laufen in einem Programm ohne GIL).
+* **`pause` und Befehle während des Laufs** wirken erst an der nächsten Zeile des Programms - ein Programm in `Sleep` (DOS wartet in `delay`) oder in einer langen
+  Rechnung ohne Zeilenwechsel antwortet erst danach (die Zeilen-Haken sind die einzige Stelle, an der der Agent die Leitung liest).
+* **Ausgabe des Programms**: auf `dos16`/`dos32` geht sie, sobald der Agent verbunden ist, **nur** über die Leitung (als Zeilen zwischen den Rahmen; der Bildschirm bleibt
+  für den Agenten: `fire debug: waiting ...`); `bios16` schreibt seine Konsole ohnehin auf COM1 und den Bildschirm. Die **Eingabe** (`IO.Stdio.ReadLine`) kommt von der Leitung.
+* **Port und Baudrate**: Standard COM1, 115200, 8N1 (`bios16`: immer COM1, 0x3F8). Zur Übersetzungszeit `-D FIRE_DEBUG_COM=2 -D FIRE_DEBUG_BAUD=9600`, zur Laufzeit in der
+  DOS-Umgebung `FIRE_DEBUG=COM2[:9600][;wait=MS]`. Der Port gehört dem Agenten: das Programm darf ihn nicht selbst öffnen (`devices`).
+* **Warten**: nach dem Start schreibt das Programm `fire debug: waiting for the debugger on COMn (B baud), 30 s` nach stderr und wartet höchstens **30 s** (`;wait=MS`;
+  0: ohne Grenze) auf den ersten Befehl - mehr als die 3 s eines Boards, weil ein PC-Programm von Hand gestartet und der Debugger danach verbunden wird. Der Debugger fragt
+  mit `hello` (siehe oben) nach dem Gruß, bis er ihn hat.
+* `terminate` beendet das Programm (`exit`), bei `bios16` hält die Maschine an (`isa-debug-exit` in QEMU).
+* **Geprüft** mit den echten Werkzeugen (Open Watcom, DOSBox-X mit `serial1=nullmodem` an einen TCP-Port, QEMU mit `-serial tcp:`) und dem Client `tests/retro/tools/dbgclient.py`:
+  die Fälle `retro/dos16-debug`, `retro/dos32-debug`, `retro/bios16-debug` (hello, Haltepunkt in einer Funktion, Variablen, `evaluate`, Schritt, Eingabezeile, Ausgabe, `exited`).
+  **Nicht geprüft**: eine echte serielle Leitung, ein echter PC, Windows 3.x (`win16`: kein Transport, siehe [Old PCs](../targets/dos.md)).
 
 ## Nachrichten
 
@@ -167,6 +199,7 @@ Programm ohne Threads nur, solange der Hauptthread steht (sonst `ok: false`).
 | `terminate` | `code` (Standard 1) | das Programm endet sofort (`exited`) |
 | `exceptions` | `thrown` (bool, Standard false) | `ok`; mit `thrown` hält jeder Thread auch an einem `throw` an, den ein `catch` nimmt (Grund `thrown`) - additiv seit 1.12.2026, ein älteres Programm antwortet `ok: false` (unbekannter Befehl). Derselbe Wurf hält einmal. Auch die Ausnahmen, die die Runtime selbst wirft (Index außerhalb, Division durch 0, ein Zugriff auf `undefined`, ein zerstörtes Objekt, ...), halten so, wenn ein `catch` sie nimmt (VM und nativ); eine, die nichts nimmt, hält nur einmal, als `unhandled` |
 | `profile` | `on` (bool, Standard true) | `ok`; ab jetzt zählt das Programm seine Zeilen (neu von vorn), `on: false` hört auf - die Zählung kommt mit dem Ende (`profile`) |
+| `hello` | - | `ok`; danach das `hello` noch einmal (`again: true`) und ein `stopped entry`, falls der Hauptthread noch dort steht - siehe "Transport", späte Verbindung |
 | `detach` | - | alle Threads laufen weiter, die Haken sind aus, die Verbindung wird geschlossen |
 
 `continue`/`step` auf einen Thread, der wegen `unhandled` steht (ohne `resume`): die Ausnahme geht ihren Weg wie ohne Debugger (Programm- bzw. Threadende,

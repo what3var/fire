@@ -1,0 +1,82 @@
+// The lines of the debugger to a remote target (57_remote.fire): which targets are remote, the list of serial ports with a baud rate of their own,
+// the refresh (nothing detects a plugged or removed port), the choice that stays when its port is gone.
+#import "testing"
+
+class RemoteTests {
+    [Test "remote: the targets that are debugged over a line; a board is flashed, a PC is not; win16 is said to be unsupported"]
+    undefined Targets() {
+        foreach (t in ["esp32", "esp8266", "dos16", "dos32", "bios16", "bios16-dos", "ESP32"]) {
+            Testing.Assert.IsTrue(Spark.Services.RemoteConnections.IsRemoteTarget(t), t)
+        }
+        foreach (t in ["", "linux", "windows", "wasm", "freertos", "win16"]) {
+            Testing.Assert.IsFalse(Spark.Services.RemoteConnections.IsRemoteTarget(t), t)
+        }
+        Testing.Assert.IsTrue(Spark.Services.RemoteConnections.NeedsFlash("esp8266"))
+        Testing.Assert.IsFalse(Spark.Services.RemoteConnections.NeedsFlash("dos32"))
+        Testing.Assert.IsTrue(Spark.Services.RemoteConnections.IsUnsupportedRemote("win16"))
+        Testing.Assert.IsFalse(Spark.Services.RemoteConnections.IsUnsupportedRemote("dos16"))
+        Testing.Assert.AreEqual("add:", Spark.Services.RemoteConnections.AddId())
+    }
+
+    [Test "remote: Refresh reads the ports again, a chosen port that is gone stays - marked unavailable -, the others go; it comes back available"]
+    undefined Refresh() {
+        var c = new Spark.Services.RemoteConnections()
+        c.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1"])
+        c.Refresh()
+        Testing.Assert.AreEqual(2, c.Items.Count)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB0", c.Items[0].Id)
+        Testing.Assert.IsTrue(c.Items[0].Available)
+        Testing.Assert.IsTrue(c.Select("serial:/dev/ttyUSB1"))
+        // unplugged: the one that was not chosen goes, the chosen one stays, marked
+        c.FakePorts = new List<string>(["/dev/ttyUSB2"])
+        c.Refresh()
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", c.Selected, "never changed to another line")
+        Testing.Assert.AreEqual(2, c.Items.Count)
+        Testing.Assert.IsFalse(c.Find("serial:/dev/ttyUSB1").Available)
+        Testing.Assert.IsTrue(c.Find("serial:/dev/ttyUSB2").Available)
+        Testing.Assert.IsTrue(c.Find("serial:/dev/ttyUSB0") == undefined)
+        // plugged in again
+        c.FakePorts = new List<string>(["/dev/ttyUSB1", "/dev/ttyUSB2"])
+        c.Refresh()
+        Testing.Assert.IsTrue(c.Find("serial:/dev/ttyUSB1").Available)
+        Testing.Assert.AreEqual(3, c.Reads)
+        // a choice of an earlier session that is not there: an entry marked unavailable
+        var d = new Spark.Services.RemoteConnections()
+        d.FakePorts = new List<string>()
+        Testing.Assert.IsTrue(d.Select("serial:COM7"))
+        Testing.Assert.IsFalse(d.Current.Available)
+        Testing.Assert.IsFalse(d.Select("add:"))
+        Testing.Assert.IsFalse(d.Select(""))
+    }
+
+    [Test "remote: a baud rate per line, kept when the line goes and comes back, saved as text, the link carries it"]
+    undefined Baud() {
+        var c = new Spark.Services.RemoteConnections()
+        c.FakePorts = new List<string>(["COM3", "COM4"])
+        c.Refresh()
+        Testing.Assert.AreEqual(115200, c.Baud("serial:COM3"))
+        Testing.Assert.IsTrue(c.SetBaud("serial:COM3", 9600))
+        Testing.Assert.IsFalse(c.SetBaud("serial:COM3", 0))
+        Testing.Assert.IsFalse(c.SetBaud("serial:COM3", 5000000))
+        Testing.Assert.AreEqual(9600, c.Baud("serial:COM3"))
+        Testing.Assert.AreEqual(115200, c.Baud("serial:COM4"))
+        c.FakePorts = new List<string>(["COM4"])
+        c.Refresh()
+        c.FakePorts = new List<string>(["COM3", "COM4"])
+        c.Refresh()
+        Testing.Assert.AreEqual(9600, c.Find("serial:COM3").Baud)
+        Testing.Assert.AreEqual("serial:COM3=9600", c.SaveBauds())
+        var d = new Spark.Services.RemoteConnections()
+        d.LoadBauds("serial:COM3=19200;serial:COM9=57600;junk;x=")
+        d.FakePorts = new List<string>(["COM3"])
+        d.Refresh()
+        Testing.Assert.AreEqual(19200, d.Find("serial:COM3").Baud)
+        Testing.Assert.AreEqual(57600, d.Baud("serial:COM9"))
+        d.Select("serial:COM3")
+        var link = d.Link()!Spark.Services.SerialLink
+        Testing.Assert.AreEqual("COM3", link.Port)
+        Testing.Assert.AreEqual(19200, link.Baud)
+        Testing.Assert.IsTrue(new Spark.Services.RemoteConnections().Link() == undefined)
+        Testing.Assert.IsTrue(Spark.Services.RemoteConnections.Bauds().Contains(115200))
+    }
+}

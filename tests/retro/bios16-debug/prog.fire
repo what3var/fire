@@ -1,0 +1,16 @@
+// the program of the debug cases (dos16-debug, dos32-debug, bios16-debug): its input comes over the same line as the debugger's commands
+#import "io"
+class Calc {
+    public static int Add(int a, int b) {
+        var s = a + b
+        return s
+    }
+}
+print("name?")
+var name = IO.Stdio.ReadLine()
+print("hi " + name)
+var total = 0
+for (var i = 0; i < 3; i++) {
+    total = Calc.Add(total, i + 1)
+}
+print("total " + total)

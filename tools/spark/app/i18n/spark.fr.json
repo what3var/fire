@@ -1114,5 +1114,27 @@
       "models": "Modèles et documents",
       "documents": "Seulement dans « Ouvrir avec »"
     }
+  },
+  "remote": {
+    "line": "Interface pour déboguer sur la cible (port série)",
+    "baud": "Débit en bauds de cette interface",
+    "refresh": "Actualiser",
+    "refresh.tip": "Relire la liste des périphériques (les ports branchés ou retirés ne sont pas détectés tout seuls)",
+    "start": "Distant",
+    "start.tip": "Démarrer le débogage sur la cible : compiler, flasher la carte, se connecter par l'interface et déboguer comme sur cette machine",
+    "add": "Ajouter une connexion...",
+    "none": "(aucune interface)",
+    "unavailable": "{port} (indisponible)",
+    "addSoon": "D'autres types de connexion (un socket, par exemple) n'existent pas encore.",
+    "chosen": "Interface : {port}, {baud} bauds",
+    "refreshed": "Liste des périphériques actualisée : {count} interface(s) disponible(s)",
+    "notRemote": "La cible choisie n'est pas déboguée par une interface (Distant vaut pour esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "noLine": "Aucune interface choisie.",
+    "lineGone": "L'interface {port} n'est pas disponible (périphérique retiré ?). Choisissez-en une autre ou actualisez la liste.",
+    "unsupported": "La cible {target} ne peut pas encore être déboguée par une interface (voir docs/targets/dos.md).",
+    "starting": "Débogage distant de {file} pour {target} via {port}",
+    "flashing": "Flashage via {port} ...",
+    "connecting": "Connexion au programme sur {port} ({baud} bauds) ...",
+    "waiting": "En attente du programme sur la cible via {port} ({baud} bauds). Copiez {file} sur la machine et lancez-le là-bas."
   }
 }

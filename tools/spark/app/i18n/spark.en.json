@@ -1114,5 +1114,27 @@
       "models": "Models & documents",
       "documents": "Only in \"Open with\""
     }
+  },
+  "remote": {
+    "line": "Interface for debugging on the target (serial port)",
+    "baud": "Baud rate of this interface",
+    "refresh": "Refresh",
+    "refresh.tip": "Read the device list again (ports that are plugged in or removed are not detected by themselves)",
+    "start": "Remote",
+    "start.tip": "Start debugging on the target: build, flash a board, connect over the interface and debug as on this machine",
+    "add": "Add connection...",
+    "none": "(no interface found)",
+    "unavailable": "{port} (not available)",
+    "addSoon": "Other kinds of connection (a socket, for example) are not there yet.",
+    "chosen": "Interface: {port}, {baud} baud",
+    "refreshed": "Device list refreshed: {count} interface(s) available",
+    "notRemote": "The chosen target is not debugged over an interface (Remote is for esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "noLine": "No interface chosen.",
+    "lineGone": "The interface {port} is not available (device removed?). Choose another one or refresh the list.",
+    "unsupported": "The target {target} cannot be debugged over an interface yet (see docs/targets/dos.md).",
+    "starting": "Remote debug of {file} for {target} over {port}",
+    "flashing": "Flashing over {port} ...",
+    "connecting": "Connecting to the program on {port} ({baud} baud) ...",
+    "waiting": "Waiting for the program on the target over {port} ({baud} baud). Copy {file} to the machine and start it there."
   }
 }

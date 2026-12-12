@@ -369,6 +369,8 @@ tools/setup-retro.sh --forge ~/fire-forge    once (as root or with sudo): the to
 A forge-c without its distribution around it (`cc native/forge/forge.c`) does not find the standard packages: `FIRE_PACKAGES` is the *store* they are installed
 into (from `Source/` next to forge-c, `forge-c install-standard`), not the folder `packages/` of the repository - `--forge` lays that out.
 
+**Debugging over the serial line** (`retro/dos16-debug`, `retro/dos32-debug`, `retro/bios16-debug`; `needs: watcom dosbox-x python3`, QEMU for `bios16`): the debug build runs in the emulator with COM1 connected to a TCP port (`tests/retro/tools/dosbox-serial.sh`, `qemu-bios-serial.sh`) and `tests/retro/tools/dbgclient.py` is the debugger - hello, breakpoint, variables, `evaluate`, step, input line, console output, exit ([old PCs](../targets/dos.md)).
+
 The cases: the program of objects, strings, units, exceptions, `word` and a fire thread on each target (the widths of the target: `word` has 16 bits on dos16,
 win16 and bios16); DOS paths, arrays and buffers over 64 KB, scene3d, `machine`, `dos` and `xms`, `x86` (the protected mode; the long mode under FreeDOS and
 the stubs booted without DOS), the serial and the parallel port (into files of DOSBox-X), graphics (checksums of the framebuffers, PNG), `windows` in Mode 13h

@@ -275,6 +275,139 @@ class ToolbarTests {
         Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
     }
 
+    [Test "remote line: the box Interface, its baud box, the refresh and Remote show only for a remote target; refresh reads the ports again, the choice stays - marked unavailable - when its port goes; the baud is per line; the settings keep both"]
+    undefined RemoteLine() {
+        var w = SparkShots.Make("toolbars-remote")
+        SparkShots.BeginFull(w)
+        var bar = w.bar
+        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1"])
+        // next to the target box, not visible for this machine or a desktop target; the devices are not read yet
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.portBox) > ToolbarTests.At(w.stripBuild, w.toolQuick))
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.remoteButton) > ToolbarTests.At(w.stripBuild, bar.refreshButton))
+        Testing.Assert.IsFalse(bar.portBox.Visible || bar.baudBox.Visible || bar.refreshButton.Visible || bar.remoteButton.Visible)
+        Testing.Assert.IsFalse(bar.linesRead)
+        bar.SetTarget("linux")
+        Testing.Assert.IsFalse(bar.portBox.Visible)
+        Testing.Assert.IsFalse(bar.IsRemote)
+        // a remote target: the controls, the ports (read now), the placeholder entry at the end
+        bar.SetTarget("dos16")
+        Testing.Assert.IsTrue(bar.IsRemote)
+        Testing.Assert.IsTrue(bar.portBox.Visible && bar.baudBox.Visible && bar.refreshButton.Visible && bar.remoteButton.Visible)
+        Testing.Assert.IsTrue(bar.linesRead)
+        Testing.Assert.AreEqual(3, bar.portBox.Count)
+        Testing.Assert.AreEqual("Remote", bar.remoteButton.Text)
+        Testing.Assert.IsTrue(bar.portBox.ToolTip != "" && bar.baudBox.ToolTip != "" && bar.refreshButton.ToolTip != "" && bar.remoteButton.ToolTip != "")
+        Testing.Assert.AreEqual(-1, bar.portBox.SelectedIndex, "nothing is chosen for the user")
+        // a choice, with its baud
+        bar.portBox.Select(1)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.lines.Selected)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", w.settings.Get("spark", "remoteConnection", ""))
+        Testing.Assert.AreEqual("115200", bar.baudBox.Text)
+        bar.baudBox.SelectText("9600")
+        Testing.Assert.AreEqual(9600, bar.lines.Baud("serial:/dev/ttyUSB1"))
+        Testing.Assert.AreEqual(115200, bar.lines.Baud("serial:/dev/ttyUSB0"), "the baud is per line")
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1=9600", w.settings.Get("spark", "remoteBauds", ""))
+        // the port goes away: nothing detects it, so the list is as it was until the refresh - then the choice stays, marked
+        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB0"])
+        Testing.Assert.AreEqual(3, bar.portBox.Count)
+        bar.refreshButton.OnClick()
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.lines.Selected)
+        Testing.Assert.AreEqual("/dev/ttyUSB1 (not available)", bar.portBox.Text)
+        Testing.Assert.IsFalse(bar.lines.Current.Available)
+        Testing.Assert.AreEqual("9600", bar.baudBox.Text)
+        // Remote on a line that is gone does not start
+        bar.remoteButton.OnClick()
+        Testing.Assert.IsFalse(w.debugger.IsDebugging)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "not available"), w.statusText.Text)
+        // the port is back
+        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyUSB2"])
+        bar.RefreshLines(true)
+        Testing.Assert.AreEqual("/dev/ttyUSB1", bar.portBox.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "3"), w.statusText.Text)
+        // "Add connection..." is a placeholder: the choice does not change
+        bar.portBox.Select(bar.portBox.Count - 1)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.lines.Selected)
+        Testing.Assert.AreEqual("/dev/ttyUSB1", bar.portBox.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "not there yet"), w.statusText.Text)
+        // a target that no line carries (win16): said so
+        bar.SetTarget("win16")
+        Testing.Assert.IsFalse(bar.portBox.Visible)
+        bar.remoteButton.OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "win16"), w.statusText.Text)
+        // a later session: line and baud as they were
+        bar.SetTarget("esp32")
+        var again = ToolbarTests.Again(w)
+        // (the saved target esp32 read the devices of this machine when the window was made: the fake ports come with the refresh)
+        again.bar.lines.FakePorts = new List<string>(["/dev/ttyUSB1"])
+        again.bar.RefreshLines(false)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", again.bar.lines.Selected)
+        Testing.Assert.AreEqual("9600", again.bar.baudBox.Text)
+        Testing.Assert.AreEqual("/dev/ttyUSB1", again.bar.portBox.Text)
+    }
+
+    [Test "remote line: without a choice the port and baud of the project (settings.port, settings.baud) are the default; the choice in the toolbar wins and is not written into the project"]
+    undefined RemoteProjectDefault() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-remote")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        var proj = IO.Path.Combine(dir, "P.fireproj")
+        var text = "{ \"format\": 1, \"name\": \"P\", \"type\": \"exe\", \"entry\": \"main.fire\", \"settings\": { \"port\": \"/dev/ttyUSB7\", \"baud\": 57600 } }\n"
+        IO.File.WriteAllText(proj, text)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
+        var w = SparkShots.Make("toolbars-remote-project")
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.explorer.Open(proj))
+        var bar = w.bar
+        Testing.Assert.AreEqual("/dev/ttyUSB7", bar.ProjectValue("port"))
+        Testing.Assert.AreEqual("57600", bar.ProjectValue("baud"))
+        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB7", "/dev/ttyUSB8"])
+        bar.SetTarget("esp8266")
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB7", bar.lines.Selected)
+        Testing.Assert.AreEqual("/dev/ttyUSB7", bar.portBox.Text)
+        Testing.Assert.AreEqual("57600", bar.baudBox.Text)
+        Testing.Assert.AreEqual("", w.settings.Get("spark", "remoteConnection", ""), "a default is no choice: nothing is saved")
+        // the toolbar wins
+        bar.portBox.Select(1)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB8", bar.lines.Selected)
+        Testing.Assert.AreEqual("115200", bar.baudBox.Text)
+        Testing.Assert.AreEqual(text, IO.File.ReadAllText(proj), "the project is not changed")
+    }
+
+    [Test "remote line: Remote builds for the target and connects over the line of the box (here a port that does not exist: the run fails, nothing stays busy); the line and baud reach the run"]
+    undefined RemoteStart() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-remote-start")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "P.fireproj"), "{ \"format\": 1, \"name\": \"P\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
+        var w = SparkShots.Make("toolbars-remote-start")
+        SparkShots.BeginFull(w)
+        Testing.Assert.IsTrue(w.explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
+        var bar = w.bar
+        // not a remote target, no line: said so
+        w.runner.StartRemote()
+        Testing.Assert.IsFalse(w.debugger.IsDebugging)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Remote is for"), w.statusText.Text)
+        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB-none"])
+        bar.SetTarget("dos16")
+        w.runner.StartRemote()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "No interface"), w.statusText.Text)
+        bar.SelectLine("serial:/dev/ttyUSB-none")
+        bar.baudBox.SelectText("19200")
+        w.runner.StartRemote()
+        Testing.Assert.IsTrue(w.debugger.IsDebugging, "the run began")
+        var run = w.debugger.run
+        Testing.Assert.AreEqual("dos16", run.Remote.Target)
+        Testing.Assert.AreEqual("/dev/ttyUSB-none", run.Remote.Port)
+        Testing.Assert.AreEqual(19200, run.Remote.Baud)
+        Testing.Assert.IsTrue(run.Wait(240000), run.State)
+        Testing.Assert.AreEqual("failed", run.State, "no such port (or no toolchain for the build here)")
+        Testing.Assert.IsFalse(w.debugger.IsDebugging)
+        // an ordinary run afterwards is a run on this machine again
+        bar.SetTarget("")
+        Testing.Assert.IsFalse(bar.portBox.Visible)
+    }
+
     static string Names(SparkApp.BuildBar bar) {
         var out = ""
         foreach (t in bar.targets) { out = out + t.Group + ":" + t.Name + " " }

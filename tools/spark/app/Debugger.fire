@@ -173,6 +173,9 @@ namespace SparkApp {
         // Starts `target` under the debugger with the engine of the runner (0 the VM, 1 native) and the program's arguments; the build gets the overlays.
         public bool Start(string target, defined int engine, List<string> arguments, List<string> buildArguments, bool atFirstLine = false, bool profile = false) {
             if (this.run.IsBusy) { return false }
+            // (a local run: not the line of an earlier remote one - StartRemote sets it before it calls this)
+            if (!this.remoteNext) { this.run.Remote = undefined }
+            this.remoteNext = false
             this.profiling = profile
             // F10/F11 before a run: the main thread stays at its entry, then steps on to the first line of the program's own sources
             this.run.RunAtEntry = !atFirstLine
@@ -192,6 +195,17 @@ namespace SparkApp {
             this.ClearMark()
             this.ClearPanels()
             return this.run.Start(target, arguments)
+        }
+
+        // Starts `target` on a remote target (a board, an old PC) over the line of `session`: build, flash for a board, connect (DebugRun.Remote). The
+        // breakpoints, the stepping and the panels are the ones of a local run.
+        public bool StartRemote(string target, Spark.Services.RemoteSession session, List<string> buildArguments) {
+            if (this.run.IsBusy) { return false }
+            this.run.Remote = take session
+            this.remoteNext = true
+            this.run.OwnWindow = false
+            var ok = this.Start(target, 1, new List<string>(), buildArguments)
+            return ok
         }
 
         public undefined Stop() {
@@ -216,6 +230,8 @@ namespace SparkApp {
             return this.run.Attach()
         }
 
+        // StartRemote has set the line: Start keeps it
+        bool remoteNext = false
         // the session is a test run (its end is the test client's: the runner's state stays)
         bool testsAttached = false
 
@@ -276,7 +292,15 @@ namespace SparkApp {
                 this.bench.RunStateChanged()
                 return
             }
-            if (s == "building") { this.bench.runner.StateChanged("building") }
+            if (s == "flashing") {
+                this.bench.runner.StateChanged("building")
+                this.bench.Status(I18n.Format("spark", "remote.flashing", "port", this.run.Remote == undefined ? "" : this.run.Remote.Port))
+            } else if (s == "starting" && this.run.Remote != undefined) {
+                // (a board answers within seconds; a PC program is started by hand: say where the program is)
+                var r = this.run.Remote
+                this.bench.runner.StateChanged("running")
+                this.bench.Output(I18n.Format("spark", Spark.Services.RemoteConnections.NeedsFlash(r.Target) ? "remote.connecting" : "remote.waiting", "port", r.Port, "baud", r.Baud, "file", this.run.Output == undefined ? "" : this.run.Output))
+            } else if (s == "building") { this.bench.runner.StateChanged("building") }
             else if (s == "starting" || s == "debugging") { this.bench.runner.StateChanged("running") }
             else if (s == "failed") { this.bench.runner.StateChanged("failed") }
             this.bench.RunStateChanged()

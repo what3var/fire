@@ -1114,5 +1114,27 @@
       "models": "Modelos y documentos",
       "documents": "Solo en \"Abrir con\""
     }
+  },
+  "remote": {
+    "line": "Interfaz para depurar en el destino (puerto serie)",
+    "baud": "Velocidad en baudios de esta interfaz",
+    "refresh": "Actualizar",
+    "refresh.tip": "Volver a leer la lista de dispositivos (los puertos conectados o retirados no se detectan solos)",
+    "start": "Remoto",
+    "start.tip": "Iniciar la depuración en el destino: compilar, grabar la placa, conectar por la interfaz y depurar como en este equipo",
+    "add": "Añadir conexión...",
+    "none": "(no hay interfaz)",
+    "unavailable": "{port} (no disponible)",
+    "addSoon": "Otros tipos de conexión (por ejemplo un socket) todavía no existen.",
+    "chosen": "Interfaz: {port}, {baud} baudios",
+    "refreshed": "Lista de dispositivos actualizada: {count} interfaz(ces) disponible(s)",
+    "notRemote": "El destino elegido no se depura por una interfaz (Remoto vale para esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "noLine": "No se ha elegido ninguna interfaz.",
+    "lineGone": "La interfaz {port} no está disponible (¿dispositivo retirado?). Elige otra o actualiza la lista.",
+    "unsupported": "El destino {target} todavía no se puede depurar por una interfaz (véase docs/targets/dos.md).",
+    "starting": "Depuración remota de {file} para {target} por {port}",
+    "flashing": "Grabando por {port} ...",
+    "connecting": "Conectando con el programa en {port} ({baud} baudios) ...",
+    "waiting": "Esperando el programa en el destino por {port} ({baud} baudios). Copia {file} al equipo y ejecútalo allí."
   }
 }

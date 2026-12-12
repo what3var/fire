@@ -1114,5 +1114,27 @@
       "models": "Modele i dokumenty",
       "documents": "Tylko w \"Otwórz za pomocą\""
     }
+  },
+  "remote": {
+    "line": "Interfejs do debugowania na urządzeniu docelowym (port szeregowy)",
+    "baud": "Szybkość transmisji tego interfejsu (baud)",
+    "refresh": "Odśwież",
+    "refresh.tip": "Wczytaj ponownie listę urządzeń (podłączone lub odłączone porty nie są wykrywane automatycznie)",
+    "start": "Zdalnie",
+    "start.tip": "Rozpocznij debugowanie na urządzeniu docelowym: zbuduj, wgraj na płytkę, połącz przez interfejs i debuguj jak na tym komputerze",
+    "add": "Dodaj połączenie...",
+    "none": "(brak interfejsu)",
+    "unavailable": "{port} (niedostępny)",
+    "addSoon": "Inne rodzaje połączeń (np. gniazdo) jeszcze nie istnieją.",
+    "chosen": "Interfejs: {port}, {baud} baud",
+    "refreshed": "Lista urządzeń odświeżona: dostępnych interfejsów: {count}",
+    "notRemote": "Wybrany cel nie jest debugowany przez interfejs (Zdalnie dotyczy esp32, esp8266, dos16, dos32, bios16, bios16-dos).",
+    "noLine": "Nie wybrano interfejsu.",
+    "lineGone": "Interfejs {port} jest niedostępny (urządzenie odłączone?). Wybierz inny lub odśwież listę.",
+    "unsupported": "Cel {target} nie może jeszcze być debugowany przez interfejs (zob. docs/targets/dos.md).",
+    "starting": "Zdalne debugowanie {file} dla {target} przez {port}",
+    "flashing": "Wgrywanie przez {port} ...",
+    "connecting": "Łączenie z programem na {port} ({baud} baud) ...",
+    "waiting": "Czekam na program na urządzeniu docelowym przez {port} ({baud} baud). Skopiuj {file} na tamten komputer i uruchom go tam."
   }
 }

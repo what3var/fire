@@ -17,3 +17,10 @@ sh grep -q 'CONFIG_USER_KEPT=y' $OUT/a/sdkconfig.defaults
 # -o <Projekt>/main (wie spark es fuer esp32 ruft): das Projekt ist der Ordner darueber
 forge build hello.fire -t esp8266 -o $OUT/b/main
 sh test -f $OUT/b/CMakeLists.txt && test -f $OUT/b/main/fire_program.c
+# der Debug-Bau (spark: Remote): der Agent spricht ueber die Konsolen-UART - FIRE_DEBUG_TRANSPORT_UART (frueher schrieb der Generator FIRE_DEBUG_UART, das die Laufzeit nicht kennt)
+forge build hello.fire -t esp8266 -m DEBUG --debug-info -o $OUT/c
+sh grep -q '^#define FIRE_DEBUG_AGENT 1' $OUT/c/main/fire_program.c
+sh grep -q '^#define FIRE_DEBUG_TRANSPORT_UART 1' $OUT/c/main/fire_program.c
+sh test -f $OUT/c/main/fire_debug.h
+# ein Bau ohne Debug hat keinen Agenten
+sh ! grep -q 'FIRE_DEBUG_TRANSPORT_UART' $OUT/a/main/fire_program.c
