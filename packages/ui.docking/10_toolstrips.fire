@@ -51,7 +51,7 @@ namespace UI.Docking {
     }
 
     // A button of a toolstrip: text and/or symbol (`icon` a UI.Geometry such as UI.Icons.Folder(), or `image` a Framebuffer), flat until the pointer is over it.
-    // `checkable`: a click toggles `isChecked` (shown pressed). `showText = false` shows only the symbol (the text is then the name in the overflow menu).
+    // `Checkable`: a click toggles `IsChecked` (shown pressed). `ShowText = false` shows only the symbol (the text is then the name in the overflow menu).
     class ToolStripButton : UI.Element {
         public string Text
         public UI.Geometry Icon
@@ -61,11 +61,11 @@ namespace UI.Docking {
         bool clicked = false
         public bool Checkable = false
         public bool IsChecked = false
-        public bool showText = true
-        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        public bool spring = false
+        public bool ShowText = true
+        public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
+        public bool Spring = false
         // set by the strip: the item is a row of the overflow menu right now
-        public bool inOverflow = false
+        public bool InOverflow = false
 
         construct(string text = "", any onClick = undefined) : base(0, 0, -1, -1) {
             this.Text = text
@@ -76,13 +76,13 @@ namespace UI.Docking {
 
         bool HasSymbol() { return this.Icon != undefined || this.Image != undefined }
 
-        bool ShowsText() { return this.Text != "" && (this.showText || !this.HasSymbol() || this.inOverflow) }
+        bool ShowsText() { return this.Text != "" && (this.ShowText || !this.HasSymbol() || this.InOverflow) }
 
         // the width of symbol, gap and text
         defined int ContentWidth(UI.Root root) {
             var w = 0
             if (this.HasSymbol()) { w = this.IconSize }
-            if (this.Text != "" && (this.showText || !this.HasSymbol())) {
+            if (this.Text != "" && (this.ShowText || !this.HasSymbol())) {
                 if (w > 0) { w = w + 6 }
                 w = w + this.TextWidth(root, this.Text)
             }
@@ -148,11 +148,11 @@ namespace UI.Docking {
             var color = this.TextBrush(root)
             var room = this.actualWidth - this.ExtraWidth()
             var x = ax + (room - this.ContentWidth(root)) / 2
-            if (this.inOverflow) { x = ax + 5 }
+            if (this.InOverflow) { x = ax + 5 }
             var sy = ay + (this.actualHeight - this.IconSize) / 2
             if (this.HasSymbol()) { UI.Docking.Paint.Symbol(root, this.Icon, this.Image, this.IconSize, x, sy, color) }
-            else if (this.inOverflow && this.IsChecked) { UI.Docking.Paint.Check(root, x + this.IconSize / 2, ay + this.actualHeight / 2, color) }
-            if (this.HasSymbol() || this.inOverflow) { x = x + this.IconSize + 6 }
+            else if (this.InOverflow && this.IsChecked) { UI.Docking.Paint.Check(root, x + this.IconSize / 2, ay + this.actualHeight / 2, color) }
+            if (this.HasSymbol() || this.InOverflow) { x = x + this.IconSize + 6 }
             if (this.ShowsText()) { this.DrawString(root, x, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.Text, color) }
         }
 
@@ -169,12 +169,12 @@ namespace UI.Docking {
 
     // A button with an arrow on the right: the button runs `onClick`, the arrow opens a menu of MenuItem rows (`AddItem("Text", func () => { ... })`).
     class ToolStripSplitButton : UI.Docking.ToolStripButton {
-        public List<UI.MenuItem> items
+        public List<UI.MenuItem> Items
         bool arrowHot = false
         UI.MenuPopup menu
 
         construct(string text = "", any onClick = undefined) : base(text, onClick) {
-            this.items = new List<UI.MenuItem>()
+            this.Items = new List<UI.MenuItem>()
         }
 
         public override string StyleKey() { return "ToolStripSplitButton" }
@@ -182,14 +182,14 @@ namespace UI.Docking {
         // Appends a menu row; it belongs to the button.
         UI.MenuItem Add(UI.MenuItem item) {
             item.TakeTo(this)
-            this.items.Add(item)
+            this.Items.Add(item)
             return item
         }
 
         public UI.MenuItem AddItem(string header, any onClick = undefined) {
             var item = new UI.MenuItem(header, onClick)
             item.TakeTo(this)
-            this.items.Add(item)
+            this.Items.Add(item)
             return item
         }
 
@@ -209,11 +209,11 @@ namespace UI.Docking {
                 this.menu = undefined
                 return
             }
-            if (this.items.Count == 0) { return }
+            if (this.Items.Count == 0) { return }
             var strip = this.parent
-            var below = !this.inOverflow && (strip == undefined || !(strip is of UI.Docking.ToolStrip) || strip.Horizontal)
-            if (below) { this.menu = root.ShowMenu(this.items, this.ax, this.ay + this.actualHeight, this) }
-            else { this.menu = root.ShowMenu(this.items, this.ax + this.actualWidth, this.ay, this) }
+            var below = !this.InOverflow && (strip == undefined || !(strip is of UI.Docking.ToolStrip) || strip.Horizontal)
+            if (below) { this.menu = root.ShowMenu(this.Items, this.ax, this.ay + this.actualHeight, this) }
+            else { this.menu = root.ShowMenu(this.Items, this.ax + this.actualWidth, this.ay, this) }
             this.Invalidate()
         }
 
@@ -260,16 +260,16 @@ namespace UI.Docking {
             }
             this.DrawFace(root, ax, ay, this.actualWidth - extra)
             this.DrawContent(root, ax, ay)
-            if ((this.Hover || open) && !this.inOverflow) { root.renderer.DrawLine(bx, ay + 1, bx, ay + this.actualHeight - 2, theme.borderFocus) }
-            UI.Docking.Paint.Arrow(root, bx + extra / 2, ay + this.actualHeight / 2, this.inOverflow, this.TextBrush(root))
+            if ((this.Hover || open) && !this.InOverflow) { root.renderer.DrawLine(bx, ay + 1, bx, ay + this.actualHeight - 2, theme.borderFocus) }
+            UI.Docking.Paint.Arrow(root, bx + extra / 2, ay + this.actualHeight / 2, this.InOverflow, this.TextBrush(root))
         }
     }
 
-    // A text in a toolstrip or the status bar. `spring = true` makes it take all the room that is left (the strip shares it between its spring items).
+    // A text in a toolstrip or the status bar. `Spring = true` makes it take all the room that is left (the strip shares it between its spring items).
     class ToolStripLabel : UI.Label {
-        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        public bool spring = false
-        public bool inOverflow = false
+        public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
+        public bool Spring = false
+        public bool InOverflow = false
 
         construct(string text = "") : base(text, 0, 0) { }
 
@@ -289,7 +289,7 @@ namespace UI.Docking {
             if (c == undefined) { c = root.theme.text }
             if (!this.Enabled) { c = root.theme.textDisabled }
             var x = ax + 5
-            if (this.inOverflow) { x = ax + 27 }
+            if (this.InOverflow) { x = ax + 27 }
             root.PushClip(ax, ay, this.actualWidth, this.actualHeight)
             this.DrawString(root, x, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.Text, c)
             root.PopClip()
@@ -298,9 +298,9 @@ namespace UI.Docking {
 
     // A line between groups of items: across a horizontal strip, along a vertical one (and in the overflow menu).
     class ToolStripSeparator : UI.Element {
-        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        public bool spring = false
-        public bool inOverflow = false
+        public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
+        public bool Spring = false
+        public bool InOverflow = false
 
         construct() : base(0, 0, -1, -1) { }
 
@@ -311,7 +311,7 @@ namespace UI.Docking {
         // Is the line vertical (in a horizontal strip)?
         bool Upright() {
             var strip = this.parent
-            return !this.inOverflow && strip != undefined && strip is of UI.Docking.ToolStrip && strip.Horizontal
+            return !this.InOverflow && strip != undefined && strip is of UI.Docking.ToolStrip && strip.Horizontal
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
@@ -330,8 +330,8 @@ namespace UI.Docking {
 
     // A text field in a toolstrip (`width` pixels wide).
     class ToolStripTextBox : UI.TextBox {
-        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        public bool spring = false
+        public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
+        public bool Spring = false
 
         construct(string text = "", defined int width = 100) : base(text, 0, 0, width, 22) { }
 
@@ -340,8 +340,8 @@ namespace UI.Docking {
 
     // A combo box in a toolstrip (`width` pixels wide); the same as UI.ComboBox.
     class ToolStripComboBox : UI.ComboBox {
-        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        public bool spring = false
+        public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
+        public bool Spring = false
 
         construct(defined int width = 120) : base(0, 0, width, 22) { }
 
@@ -355,7 +355,7 @@ namespace UI.Docking {
     // entries only (index 0 is the first entry, not the first row).
     class ToolStripTreeComboBox : UI.Docking.ToolStripComboBox {
         // the rows of the tree: headings and entries
-        public List<UI.MenuItem> rows
+        public List<UI.MenuItem> Rows
         // the row of each entry (index of the entry -> index in rows)
         List<int> rowOf
         UI.MenuPopup tree
@@ -363,7 +363,7 @@ namespace UI.Docking {
         public lambda OnOpen
 
         construct(defined int width = 120) : base(width) {
-            this.rows = new List<UI.MenuItem>()
+            this.Rows = new List<UI.MenuItem>()
             this.rowOf = new List<int>()
         }
 
@@ -372,7 +372,7 @@ namespace UI.Docking {
             var row = new UI.MenuItem(text.Replace("_", "__"))
             row.Heading = true
             row.TakeTo(this)
-            this.rows.Add(row)
+            this.Rows.Add(row)
             return row
         }
 
@@ -382,8 +382,8 @@ namespace UI.Docking {
             var row = new UI.MenuItem(text.Replace("_", "__"), func () on this => { this.Choose(taking index) })
             row.Indent = indent
             row.TakeTo(this)
-            this.rowOf.Add(this.rows.Count)
-            this.rows.Add(row)
+            this.rowOf.Add(this.Rows.Count)
+            this.Rows.Add(row)
             this.Add(text)
             return index
         }
@@ -391,7 +391,7 @@ namespace UI.Docking {
         // Empties the tree (headings and entries).
         public undefined ClearTree() {
             this.CloseDropDown()
-            this.rows = new List<UI.MenuItem>()
+            this.Rows = new List<UI.MenuItem>()
             this.rowOf = new List<int>()
             this.Clear()
         }
@@ -407,9 +407,9 @@ namespace UI.Docking {
             if (root == undefined || this.IsDropDownOpen()) { return }
             var callback = Handler.Live(this.OnOpen)
             if (callback != undefined) { callback() }
-            if (this.rows.Count == 0) { return }
-            for (var i = 0; i < this.rowOf.Count; i = i + 1) { this.rows[this.rowOf[i]].IsChecked = i == this.SelectedIndex }
-            var menu = new UI.MenuPopup(this.rows)
+            if (this.Rows.Count == 0) { return }
+            for (var i = 0; i < this.rowOf.Count; i = i + 1) { this.Rows[this.rowOf[i]].IsChecked = i == this.SelectedIndex }
+            var menu = new UI.MenuPopup(this.Rows)
             menu.MinWidth = this.actualWidth
             if (this.SelectedIndex >= 0 && this.SelectedIndex < this.rowOf.Count) { menu.hot = this.rowOf[this.SelectedIndex] }
             menu.keyboard = false
@@ -432,12 +432,12 @@ namespace UI.Docking {
         }
     }
 
-    // A progress bar for toolstrips and the status bar: `value` of `maximum`.
+    // A progress bar for toolstrips and the status bar: `Value` of `Maximum`.
     class ToolStripProgressBar : UI.Element {
-        public defined int value = 0
-        public defined int maximum = 100
-        public UI.Docking.Overflow overflow = UI.Docking.Overflow.AsNeeded
-        public bool spring = false
+        public defined int Value = 0
+        public defined int Maximum = 100
+        public UI.Docking.Overflow Overflow = UI.Docking.Overflow.AsNeeded
+        public bool Spring = false
 
         construct(defined int width = 100) : base(0, 0, width, 14) { }
 
@@ -450,7 +450,7 @@ namespace UI.Docking {
             r.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.inputBack)
             var inner = this.actualWidth - 2
             var part = 0
-            if (this.maximum > 0) { part = inner * UI.M.Clamp(this.value, 0, this.maximum) / this.maximum }
+            if (this.Maximum > 0) { part = inner * UI.M.Clamp(this.Value, 0, this.Maximum) / this.Maximum }
             var brush = this.Foreground
             if (brush == undefined) { brush = theme.accent }
             if (part > 0) { r.FillRect(ax + 1, ay + 1, part, this.actualHeight - 2, brush) }
@@ -460,22 +460,22 @@ namespace UI.Docking {
 
     // The list of the items of a strip that did not fit (a floating element below the » button of the strip).
     class ToolStripOverflow : UI.Element {
-        public UI.Docking.ToolStrip strip
+        public UI.Docking.ToolStrip Strip
 
         construct() : base(0, 0, -1, -1) { }
 
         public override string StyleKey() { return "ToolStripOverflow" }
 
         defined int RowWidth(UI.Root root, any item) {
-            if (Reflect.Has(item, "inOverflow")) { return item.RowWidth(root) }
+            if (Reflect.Has(item, "InOverflow")) { return item.RowWidth(root) }
             return item.dw + 8
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             var w = 120
             var h = 4
-            if (this.strip != undefined) {
-                var items = this.strip.overflowItems
+            if (this.Strip != undefined) {
+                var items = this.Strip.OverflowItems
                 for (var i = 0; i < items.Count; i = i + 1) {
                     UI.Element item = items[i]
                     item.Measure(root, -1, -1)
@@ -488,8 +488,8 @@ namespace UI.Docking {
         }
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
-            if (this.strip == undefined) { return }
-            var items = this.strip.overflowItems
+            if (this.Strip == undefined) { return }
+            var items = this.Strip.OverflowItems
             var y = 2
             for (var i = 0; i < items.Count; i = i + 1) {
                 var item = items[i]
@@ -505,8 +505,8 @@ namespace UI.Docking {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var theme = root.theme
             root.PopupSurface(this, ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
-            if (this.strip == undefined) { return }
-            var items = this.strip.overflowItems
+            if (this.Strip == undefined) { return }
+            var items = this.Strip.OverflowItems
             for (var i = 0; i < items.Count; i = i + 1) {
                 var item = items[i]
                 if (item.Visible) { root.DrawChild(item, ax + item.rx, ay + item.ry) }
@@ -515,8 +515,8 @@ namespace UI.Docking {
 
         public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
-            if (this.strip != undefined) {
-                var items = this.strip.overflowItems
+            if (this.Strip != undefined) {
+                var items = this.Strip.OverflowItems
                 var i = items.Count - 1
                 while (i >= 0) {
                     var hit = items[i].HitTest(px, py)
@@ -529,7 +529,7 @@ namespace UI.Docking {
 
         // a click on the » button of the strip only closes the list (instead of opening it again right away)
         public override bool PopupOutside(UI.Root root, defined int px, defined int py) {
-            var consumed = this.strip != undefined && this.strip.OverOverflow(px, py)
+            var consumed = this.Strip != undefined && this.Strip.OverOverflow(px, py)
             root.ClosePopup(this)
             return consumed
         }
@@ -537,27 +537,27 @@ namespace UI.Docking {
 
     // A bar of items (ToolStripButton, ToolStripLabel, ToolStripSeparator, ToolStripTextBox, ToolStripComboBox, ToolStripSplitButton, ToolStripProgressBar or any
     // element). In a DockManager it can be dragged by its grip to another place, another row or edge, or out of the panels (then it floats); what does not fit goes
-    // into the menu of the » button at its end (`canOverflow`, the `overflow` of an item). `text` is its title while it floats.
+    // into the menu of the » button at its end (`CanOverflow`, the `Overflow` of an item). `text` is its title while it floats.
     class ToolStrip : UI.Panel {
         public bool Horizontal = true
         /// <summary>false (default): the items are centred across the strip at their own size; true: they fill it.</summary>
-        public bool stretchItems = false
+        public bool StretchItems = false
         public string Text = ""
-        public bool showGrip = true
-        public bool canOverflow = true
+        public bool ShowGrip = true
+        public bool CanOverflow = true
         // the row in its panel and the desired position in it (pixels from the start of the row)
-        public defined int row = 0
-        public defined int offset = 0
+        public defined int Row = 0
+        public defined int Offset = 0
         // the edge DockManager.PlaceStrip docks it at (the markup)
         public UI.Dock DockSide = UI.Dock.Top
         // the gap between two items
         defined int Spacing = 1
         // the room between the edge of the strip and its items, on each side (4: as roomy as the tool strips of the C# spark)
         public defined int Pad = 4
-        public UI.Docking.DockManager manager
-        public bool floating = false
+        public UI.Docking.DockManager Manager
+        public bool Floating = false
         List<UI.Element> shown
-        public List<UI.Element> overflowItems
+        public List<UI.Element> OverflowItems
         UI.Docking.ToolStripOverflow overflowPopup
         bool overflowHot = false
         bool dragging = false
@@ -565,9 +565,9 @@ namespace UI.Docking {
         construct(string text = "") : base(0, 0, -1, -1) {
             this.Text = text
             this.shown = new List<UI.Element>()
-            this.overflowItems = new List<UI.Element>()
+            this.OverflowItems = new List<UI.Element>()
             this.overflowPopup = new UI.Docking.ToolStripOverflow()
-            this.overflowPopup.strip = this
+            this.overflowPopup.Strip = this
         }
 
         public override string StyleKey() { return "ToolStrip" }
@@ -585,7 +585,7 @@ namespace UI.Docking {
 
         public UI.Docking.ToolStripLabel AddLabel(string text, bool spring = false) {
             var l = new UI.Docking.ToolStripLabel(text)
-            l.spring = spring
+            l.Spring = spring
             this.Add(l)
             return l
         }
@@ -625,14 +625,14 @@ namespace UI.Docking {
         // ---- layout ----
 
         public static UI.Docking.Overflow ModeOf(any item) {
-            if (Reflect.Has(item, "overflow")) { return item.overflow!UI.Docking.Overflow }
+            if (Reflect.Has(item, "Overflow")) { return item.Overflow!UI.Docking.Overflow }
             return UI.Docking.Overflow.AsNeeded
         }
 
-        public static bool SpringOf(any item) { return Reflect.Has(item, "spring") && item.spring }
+        public static bool SpringOf(any item) { return Reflect.Has(item, "Spring") && item.Spring }
 
         static undefined Flag(any item, bool inOverflow) {
-            if (Reflect.Has(item, "inOverflow") && item.inOverflow != inOverflow) { item.inOverflow = inOverflow }
+            if (Reflect.Has(item, "InOverflow") && item.InOverflow != inOverflow) { item.InOverflow = inOverflow }
         }
 
         // An item has done its work (a click): the overflow menu of its strip closes.
@@ -642,7 +642,7 @@ namespace UI.Docking {
         }
 
         defined int GripSize() {
-            if (this.showGrip && !this.floating) { return 10 }
+            if (this.ShowGrip && !this.Floating) { return 10 }
             return 0
         }
 
@@ -658,7 +658,7 @@ namespace UI.Docking {
             return e.dw
         }
 
-        bool CanOverflowNow() { return this.canOverflow && !this.floating }
+        bool CanOverflowNow() { return this.CanOverflow && !this.Floating }
 
         // The shortest length the strip can have: grip, » button and the items that never overflow.
         defined int MinLength() {
@@ -708,7 +708,7 @@ namespace UI.Docking {
             var avail = length - start - this.Pad
             // (the lists of the strip are reused: they only point to its items)
             var shown = this.shown
-            var spill = this.overflowItems
+            var spill = this.OverflowItems
             shown.Clear()
             spill.Clear()
             // does everything fit?
@@ -770,7 +770,7 @@ namespace UI.Docking {
                 var room2 = across - 2 * this.Pad
                 var off = this.Pad
                 var size = room2
-                if (!this.stretchItems && !(c is of UI.Docking.ToolStripSeparator)) {
+                if (!this.StretchItems && !(c is of UI.Docking.ToolStripSeparator)) {
                     if (this.Horizontal && c.FillsHeight()) { size = UI.M.Min(room2, c.dh) }
                     if (!this.Horizontal && c.FillsWidth()) { size = UI.M.Min(room2, c.dw) }
                     off = this.Pad + (room2 - size) / 2
@@ -781,7 +781,7 @@ namespace UI.Docking {
             }
         }
 
-        bool HasOverflow() { return this.overflowItems.Count > 0 }
+        bool HasOverflow() { return this.OverflowItems.Count > 0 }
 
         bool OverflowOpen() {
             var root = this.host
@@ -917,30 +917,30 @@ namespace UI.Docking {
                 this.ToggleOverflow(root)
                 return
             }
-            if (this.OverGrip(px, py) && this.manager != undefined) {
+            if (this.OverGrip(px, py) && this.Manager != undefined) {
                 this.dragging = true
-                this.manager.PressStrip(root, this, px, py)
+                this.Manager.PressStrip(root, this, px, py)
             }
         }
 
         public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
-            if (this.dragging && this.manager != undefined) { this.manager.DragMove(root, px, py) }
+            if (this.dragging && this.Manager != undefined) { this.Manager.DragMove(root, px, py) }
         }
 
         public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
             if (this.dragging) {
                 this.dragging = false
-                if (this.manager != undefined) { this.manager.DragEnd(root, px, py) }
+                if (this.Manager != undefined) { this.Manager.DragEnd(root, px, py) }
             }
         }
     }
 
-    // The status bar at the bottom of a window: a strip without grip and overflow menu; a label with `spring` fills the room
+    // The status bar at the bottom of a window: a strip without grip and overflow menu; a label with `Spring` fills the room
     // (`bar.AddLabel("Ready", true)`).
     class StatusBar : UI.Docking.ToolStrip {
         construct() : base("") {
-            this.showGrip = false
-            this.canOverflow = false
+            this.ShowGrip = false
+            this.CanOverflow = false
             // (the status bar stays narrow)
             this.Pad = 2
         }
@@ -958,21 +958,21 @@ namespace UI.Docking {
         }
     }
 
-    // The strips at one edge of a DockManager (`side` a UI.Dock), in rows (columns at the left and right edge); in a row each strip sits at its `offset` as far as
+    // The strips at one edge of a DockManager (`Side` a UI.Dock), in rows (columns at the left and right edge); in a row each strip sits at its `Offset` as far as
     // there is room, otherwise they are pushed together and finally shortened (their items go into the overflow menu).
     class ToolStripPanel : UI.Element {
-        public UI.Dock side
-        public List<UI.Docking.ToolStrip> strips
-        public UI.Docking.DockManager manager
+        public UI.Dock Side
+        public List<UI.Docking.ToolStrip> Strips
+        public UI.Docking.DockManager Manager
 
         construct(UI.Dock side = UI.Dock.Top) : base(0, 0, -1, -1) {
-            this.side = side
-            this.strips = new List<UI.Docking.ToolStrip>()
+            this.Side = side
+            this.Strips = new List<UI.Docking.ToolStrip>()
         }
 
         public override string StyleKey() { return "ToolStripPanel" }
 
-        public bool Horizontal() { return this.side == UI.Dock.Top || this.side == UI.Dock.Bottom }
+        public bool Horizontal() { return this.Side == UI.Dock.Top || this.Side == UI.Dock.Bottom }
 
         // Adds the strip in row `row` (-1: a new row at the end) at `offset` (-1: after the strips already in the row); it belongs to the panel.
         public UI.Docking.ToolStrip Add(UI.Docking.ToolStrip strip, defined int row = 0, defined int offset = -1) {
@@ -981,20 +981,20 @@ namespace UI.Docking {
             strip.TakeTo(this)
             strip.parent = this
             strip.Horizontal = this.Horizontal()
-            strip.floating = false
-            strip.manager = this.manager
-            strip.row = row
-            strip.offset = offset
-            this.strips.Add(strip)
+            strip.Floating = false
+            strip.Manager = this.Manager
+            strip.Row = row
+            strip.Offset = offset
+            this.Strips.Add(strip)
             this.Invalidate()
             return strip
         }
 
         // Takes the strip out of the panel (it is not destroyed).
         public undefined Remove(UI.Docking.ToolStrip strip) {
-            var index = this.strips.IndexOf(strip)
+            var index = this.Strips.IndexOf(strip)
             if (index < 0) { return }
-            this.strips.RemoveAt(index)
+            this.Strips.RemoveAt(index)
             strip.parent = undefined
             strip.CloseOverflow()
             this.Compact()
@@ -1003,16 +1003,16 @@ namespace UI.Docking {
 
         public defined int RowCount() {
             var n = 0
-            for (var i = 0; i < this.strips.Count; i = i + 1) { n = UI.M.Max(n, this.strips[i].row + 1) }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) { n = UI.M.Max(n, this.Strips[i].Row + 1) }
             return n
         }
 
         // Where the strips of a row end now (desired positions and measured lengths).
         defined int RowEnd(defined int row) {
             var end = 0
-            for (var i = 0; i < this.strips.Count; i = i + 1) {
-                var s = this.strips[i]
-                if (s.row == row) { end = UI.M.Max(end, s.offset + this.Along(s)) }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                var s = this.Strips[i]
+                if (s.Row == row) { end = UI.M.Max(end, s.Offset + this.Along(s)) }
             }
             return end
         }
@@ -1033,37 +1033,37 @@ namespace UI.Docking {
             var next = 0
             for (var r = 0; r < max; r = r + 1) {
                 var found = false
-                for (var i = 0; i < this.strips.Count; i = i + 1) {
-                    var s = this.strips[i]
-                    if (s.row == r) {
-                        s.row = -1 - next
+                for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                    var s = this.Strips[i]
+                    if (s.Row == r) {
+                        s.Row = -1 - next
                         found = true
                     }
                 }
                 if (found) { next = next + 1 }
             }
-            for (var i = 0; i < this.strips.Count; i = i + 1) {
-                var s = this.strips[i]
-                if (s.row < 0) { s.row = -1 - s.row }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                var s = this.Strips[i]
+                if (s.Row < 0) { s.Row = -1 - s.Row }
             }
         }
 
         // Makes room for a new row before `row` (the rows from there on move one further).
         public undefined InsertRow(defined int row) {
-            for (var i = 0; i < this.strips.Count; i = i + 1) {
-                var s = this.strips[i]
-                if (s.row >= row) { s.row = s.row + 1 }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                var s = this.Strips[i]
+                if (s.Row >= row) { s.Row = s.Row + 1 }
             }
         }
 
         // The strips of a row, by their position.
         public List RowStrips(defined int row) {
             var list = new List()
-            for (var i = 0; i < this.strips.Count; i = i + 1) {
-                var s = this.strips[i]
-                if (s.row != row || !s.Visible) { continue }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                var s = this.Strips[i]
+                if (s.Row != row || !s.Visible) { continue }
                 var at = list.Count
-                while (at > 0 && list[at - 1].offset > s.offset) { at = at - 1 }
+                while (at > 0 && list[at - 1].Offset > s.Offset) { at = at - 1 }
                 list.Insert(at, s)
             }
             return list
@@ -1071,9 +1071,9 @@ namespace UI.Docking {
 
         defined int RowThickness(defined int row) {
             var t = 0
-            for (var i = 0; i < this.strips.Count; i = i + 1) {
-                var s = this.strips[i]
-                if (s.row == row && s.Visible) { t = UI.M.Max(t, this.Across(s)) }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                var s = this.Strips[i]
+                if (s.Row == row && s.Visible) { t = UI.M.Max(t, this.Across(s)) }
             }
             return t
         }
@@ -1096,7 +1096,7 @@ namespace UI.Docking {
             var rows = this.RowCount()
             var thick = 0
             var longest = 0
-            for (var i = 0; i < this.strips.Count; i = i + 1) { this.strips[i].Measure(root, -1, -1) }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) { this.Strips[i].Measure(root, -1, -1) }
             for (var r = 0; r < rows; r = r + 1) {
                 thick = thick + this.RowThickness(r)
                 var row = this.RowStrips(r)
@@ -1131,7 +1131,7 @@ namespace UI.Docking {
                 var sum = 0
                 for (var i = 0; i < n; i = i + 1) {
                     lens[i] = this.Along(row[i])
-                    xs[i] = UI.M.Max(row[i].offset, end)
+                    xs[i] = UI.M.Max(row[i].Offset, end)
                     end = xs[i] + lens[i]
                     sum = sum + lens[i]
                 }
@@ -1165,7 +1165,7 @@ namespace UI.Docking {
 
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
-            for (var i = 0; i < this.strips.Count; i = i + 1) { this.strips[i].Poll(root) }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) { this.Strips[i].Poll(root) }
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
@@ -1176,17 +1176,17 @@ namespace UI.Docking {
                 if (back == undefined) { back = root.BarBack(root.theme.back, root.theme.barTray) }
                 root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
             }
-            for (var i = 0; i < this.strips.Count; i = i + 1) {
-                var s = this.strips[i]
+            for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                var s = this.Strips[i]
                 if (s.Visible) { root.DrawChild(s, ax + s.rx, ay + s.ry) }
             }
         }
 
         public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
-            var i = this.strips.Count - 1
+            var i = this.Strips.Count - 1
             while (i >= 0) {
-                var hit = this.strips[i].HitTest(px, py)
+                var hit = this.Strips[i].HitTest(px, py)
                 if (hit != undefined) { return hit }
                 i = i - 1
             }
@@ -1194,13 +1194,13 @@ namespace UI.Docking {
         }
 
         public override undefined Collect(List<UI.Element> list) {
-            for (var i = 0; i < this.strips.Count; i = i + 1) { this.strips[i].Collect(list) }
+            for (var i = 0; i < this.Strips.Count; i = i + 1) { this.Strips[i].Collect(list) }
         }
 
         public override UI.Element FindName(string name) {
             if (this.Name == name) { return this }
-            for (var i = 0; i < this.strips.Count; i = i + 1) {
-                var found = this.strips[i].FindName(name)
+            for (var i = 0; i < this.Strips.Count; i = i + 1) {
+                var found = this.Strips[i].FindName(name)
                 if (found != undefined) { return found }
             }
             return undefined

@@ -521,11 +521,11 @@ namespace SparkApp {
             Dialogs.DialogWindow.DarkMode = dark ? 1 : 0
             Dialogs.DialogWindow.SparkLook = true
             if (this.dock != undefined) {
-                foreach (h in this.dock.hosts) {
+                foreach (h in this.dock.Hosts) {
                     UI.Docking.FloatHost hosted = h
-                    if (hosted.root != undefined && hosted.root.window != undefined) {
-                        hosted.root.WindowBackdrop = material
-                        hosted.root.Invalidate()
+                    if (hosted.Root != undefined && hosted.Root.window != undefined) {
+                        hosted.Root.WindowBackdrop = material
+                        hosted.Root.Invalidate()
                     }
                 }
             }
@@ -1246,7 +1246,7 @@ namespace SparkApp {
         undefined BuildEditorStrip(OpenDocument d, Spark.Toolbar bar) {
             if (d.strip != undefined) { d.page.Remove(d.strip) }
             var strip = new UI.Docking.ToolStrip("")
-            strip.showGrip = false
+            strip.ShowGrip = false
             this.FillStrip(strip, bar.Items, true)
             strip.Dock = UI.Dock.Top
             d.page.children.Insert(0, strip)
@@ -1263,13 +1263,13 @@ namespace SparkApp {
             this.pillSelectors.Clear()
             if (tools == undefined) { return }
             var selectors = new UI.Docking.ToolStrip("")
-            selectors.showGrip = false
-            selectors.canOverflow = false
+            selectors.ShowGrip = false
+            selectors.CanOverflow = false
             selectors.Filled = false
             this.FillStrip(selectors, tools.Selectors(), false)
             if (selectors.children.Count > 0) { this.pillSelectors.Add(selectors) }
             var commands = new UI.Docking.ToolStrip("")
-            commands.showGrip = false
+            commands.ShowGrip = false
             commands.Filled = false
             this.FillStrip(commands, tools.Commands(), false)
             this.titleTools.Add(commands)
@@ -1291,7 +1291,7 @@ namespace SparkApp {
                     var b = strip.AddButton(t.Text, func () on this => { this.ToolClickedId((taking owner), (taking id)) }, SparkApp.Icons.Named(t.Icon))
                     b.ToolTip = t.ToolTip
                     // (no symbol - none given, or a name spark does not know: the text)
-                    b.showText = t.ShowText || b.Icon == undefined
+                    b.ShowText = t.ShowText || b.Icon == undefined
                     b.Enabled = t.Enabled
                     b.Checkable = t.Checkable
                     b.IsChecked = t.IsChecked
@@ -1621,7 +1621,7 @@ namespace SparkApp {
         UI.Docking.ToolStrip PanelStrip(UI.DockPanel page, UI.Docking.ToolStrip old, Spark.Toolbar bar, string owner) {
             if (old != undefined) { page.Remove(old) }
             var strip = new UI.Docking.ToolStrip("")
-            strip.showGrip = false
+            strip.ShowGrip = false
             this.FillStrip(strip, bar.Items, false, owner)
             strip.Dock = UI.Dock.Top
             page.children.Insert(0, strip)
@@ -1658,7 +1658,7 @@ namespace SparkApp {
             if (this.errorTools != undefined) { this.ErrorToolTexts(this.errorTools, nErrors, nWarnings, nMessages) }
             this.errors.Refresh()
             this.errors.Invalidate()
-            this.panelErrors.title = this.errorRows.Count == 0 ? I18n.Text("spark", "panel.errors") : I18n.Format("spark", "panel.errorsCount", "n", this.errorRows.Count)
+            this.panelErrors.Title = this.errorRows.Count == 0 ? I18n.Text("spark", "panel.errors") : I18n.Format("spark", "panel.errorsCount", "n", this.errorRows.Count)
         }
 
         // The squiggles of the open editor(s) of a path.
@@ -1709,7 +1709,7 @@ namespace SparkApp {
             }
             this.references.Refresh()
             this.references.Invalidate()
-            this.panelReferences.title = I18n.Format("spark", "panel.referencesOf", "name", name, "n", places.Count)
+            this.panelReferences.Title = I18n.Format("spark", "panel.referencesOf", "name", name, "n", places.Count)
             this.panelReferences.Show()
             this.panelReferences.Activate()
             this.Status(I18n.Format("spark", "status.references", "name", name, "n", places.Count))
@@ -1887,7 +1887,7 @@ namespace SparkApp {
             var w = new Spark.Services.JsonWriter()
             var dock = this.dock
             w.BeginObject()
-            w.Name("left").Int(dock.leftSize).Name("right").Int(dock.rightSize).Name("bottom").Int(dock.bottomSize)
+            w.Name("left").Int(dock.LeftSize).Name("right").Int(dock.RightSize).Name("bottom").Int(dock.BottomSize)
             w.Name("panels").BeginObject()
             var names = SparkApp.Workbench.PanelNames()
             var panels = this.Panels()
@@ -1895,15 +1895,15 @@ namespace SparkApp {
             var groups = new List<UI.Docking.DockPane>()
             for (var i = 0; i < panels.Count; i = i + 1) {
                 var p = panels[i]
-                w.Name(names[i]).BeginObject().Name("hidden").Bool(p.isHidden).Name("side").String(p.isHidden ? "" : (p.isFloating ? "float" : SparkApp.Workbench.SideName(p.side)))
+                w.Name(names[i]).BeginObject().Name("hidden").Bool(p.IsHidden).Name("side").String(p.IsHidden ? "" : (p.IsFloating ? "float" : SparkApp.Workbench.SideName(p.Side)))
                 // a floating panel: where its frame is (or its own window), the edge it goes back to (a double click on its caption), its group and tab
-                if (p.isFloating) {
+                if (p.IsFloating) {
                     var pane = p.Pane()
                     var place = this.FloatPlace(p)
                     if (place != undefined) { w.Name("x").Int(place[0]).Name("y").Int(place[1]).Name("width").Int(place[2]).Name("height").Int(place[3]) }
-                    w.Name("dock").String(SparkApp.Workbench.SideName(p.lastSide))
+                    w.Name("dock").String(SparkApp.Workbench.SideName(p.LastSide))
                     if (!groups.Contains(pane)) { groups.Add(pane) }
-                    w.Name("group").Int(groups.IndexOf(pane)).Name("tab").Int(pane.windows.IndexOf(p)).Name("active").Bool(pane.ActiveWindow() == p)
+                    w.Name("group").Int(groups.IndexOf(pane)).Name("tab").Int(pane.Windows.IndexOf(p)).Name("active").Bool(pane.ActiveWindow() == p)
                     w.Name("window").Bool(dock.HostOf(pane) != undefined)
                 }
                 w.EndObject()
@@ -1917,15 +1917,15 @@ namespace SparkApp {
         // undefined: it does not float.
         int[] FloatPlace(UI.Docking.ToolWindow p) {
             var pane = p.Pane()
-            if (pane == undefined || !pane.floating) { return undefined }
+            if (pane == undefined || !pane.Floating) { return undefined }
             var r = new int[4]
             var hosted = this.dock.HostOf(pane)
             if (hosted != undefined) {
                 this.dock.RefreshHost(hosted)
-                r[0] = hosted.x
-                r[1] = hosted.y
-                r[2] = hosted.root.width
-                r[3] = hosted.root.height
+                r[0] = hosted.X
+                r[1] = hosted.Y
+                r[2] = hosted.Root.width
+                r[3] = hosted.Root.height
                 return r
             }
             var f = SparkApp.Workbench.FrameOf(p)
@@ -1940,7 +1940,7 @@ namespace SparkApp {
         // The frame a floating panel is in (undefined: it does not float; a panel in a window of its own: the frame that fills that window).
         public static UI.Docking.FloatWindow FrameOf(UI.Docking.ToolWindow p) {
             var pane = p.Pane()
-            if (pane == undefined || !pane.floating) { return undefined }
+            if (pane == undefined || !pane.Floating) { return undefined }
             any f = pane.parent
             if (f != undefined && f is of UI.Docking.FloatWindow) { return f }
             return undefined
@@ -1985,13 +1985,13 @@ namespace SparkApp {
                         p.Hide()
                         continue
                     }
-                    if (p.isHidden) { p.Show() }
+                    if (p.IsHidden) { p.Show() }
                     if (side == "float") {
                         floating.Add(i)
                         continue
                     }
-                    if (p.isFloating) { p.DockTo(SparkApp.Workbench.SideOf(side)) }
-                    var want = SparkApp.Workbench.SideName(p.side)
+                    if (p.IsFloating) { p.DockTo(SparkApp.Workbench.SideOf(side)) }
+                    var want = SparkApp.Workbench.SideName(p.Side)
                     if (side == "left" && want != side) { p.DockTo(UI.Dock.Left) }
                     if (side == "right" && want != side) { p.DockTo(UI.Dock.Right) }
                     if (side == "bottom" && want != side) { p.DockTo(UI.Dock.Bottom) }
@@ -2033,9 +2033,9 @@ namespace SparkApp {
                 var first = list[sorted[0]]
                 any head = Spark.Services.J.Get(panels, names[sorted[0]])
                 var dockSide = Spark.Services.J.Str(head, "dock", "")
-                if (dockSide != "") { first.lastSide = SparkApp.Workbench.SideOf(dockSide) }
-                if (Spark.Services.J.Int(head, "width") > 0) { first.floatWidth = Spark.Services.J.Int(head, "width") }
-                if (Spark.Services.J.Int(head, "height") > 0) { first.floatHeight = Spark.Services.J.Int(head, "height") }
+                if (dockSide != "") { first.LastSide = SparkApp.Workbench.SideOf(dockSide) }
+                if (Spark.Services.J.Int(head, "width") > 0) { first.FloatWidth = Spark.Services.J.Int(head, "width") }
+                if (Spark.Services.J.Int(head, "height") > 0) { first.FloatHeight = Spark.Services.J.Int(head, "height") }
                 defined int fx = Spark.Services.J.Int(head, "x", -1)
                 defined int fy = Spark.Services.J.Int(head, "y", -1)
                 // in a window of its own as it was (the manager opens one only with SeparateWindows)
@@ -2052,7 +2052,7 @@ namespace SparkApp {
                     if (m > 0) {
                         var dockOf = Spark.Services.J.Str(entry, "dock", "")
                         this.dock.AddTabbed(p, first)
-                        if (dockOf != "") { p.lastSide = SparkApp.Workbench.SideOf(dockOf) }
+                        if (dockOf != "") { p.LastSide = SparkApp.Workbench.SideOf(dockOf) }
                     }
                     if (Spark.Services.J.Bool(entry, "active")) { active = p }
                     done.Add(sorted[m])
@@ -2068,7 +2068,7 @@ namespace SparkApp {
             dock.SetSideSize(UI.Dock.Left, 240)
             dock.SetSideSize(UI.Dock.Right, 320)
             dock.SetSideSize(UI.Dock.Bottom, 200)
-            foreach (p in this.Panels()) { if (p.isHidden) { p.Show() } }
+            foreach (p in this.Panels()) { if (p.IsHidden) { p.Show() } }
             this.panelOutput.Activate()
             this.panelSolution.Activate()
             this.panelRuntime.Activate()
@@ -2386,8 +2386,8 @@ namespace SparkApp {
                     var holds = Spark.Description.WhenHolds(when, editor)
                     // (the first cycle only notes it: a panel shown by View stays)
                     if (this.panelHolds.ContainsKey(id) && this.panelHolds[id] != holds) {
-                        if (holds && w.isHidden) { w.Show() }
-                        else if (!holds && !w.isHidden) { this.dock.HideTool(w) }
+                        if (holds && w.IsHidden) { w.Show() }
+                        else if (!holds && !w.IsHidden) { this.dock.HideTool(w) }
                     }
                     this.panelHolds[id] = holds
                 }
@@ -2460,7 +2460,7 @@ namespace SparkApp {
                     }
                     if (!this.loader.EnsureNow(x) || !this.panelWindows.ContainsKey(id)) { return false }
                     UI.Docking.ToolWindow w = this.panelWindows.Get(id)!UI.Docking.ToolWindow
-                    if (w.isHidden) { w.Show() }
+                    if (w.IsHidden) { w.Show() }
                     w.Activate()
                     return true
                 }
@@ -2589,7 +2589,7 @@ namespace SparkApp {
 
         // Shows a tool window (also a hidden one) and makes it the active one.
         protected undefined ShowPanel(UI.Docking.ToolWindow w) {
-            if (w.isHidden) { w.Show() }
+            if (w.IsHidden) { w.Show() }
             w.Activate()
         }
 

@@ -233,7 +233,7 @@ class F2Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
         Testing.Assert.AreEqual(1, w.debugger.exceptionRows.Count, w.runner.state + ": " + w.output.Text)
         Testing.Assert.IsTrue(Fixture.Has(w.debugger.exceptionRows[0], "ArgumentException") && Fixture.Has(w.debugger.exceptionRows[0], "bad value") && Fixture.Has(w.debugger.exceptionRows[0], "throws.fire:2"), w.debugger.exceptionRows[0])
-        Testing.Assert.IsFalse(w.panelExceptions.isHidden)
+        Testing.Assert.IsFalse(w.panelExceptions.IsHidden)
         Testing.Assert.AreEqual(1, t.code.DebugLine)
         // Shift+F8: ignore it - the program goes on after the throw
         w.IgnoreException(w)
@@ -541,7 +541,7 @@ class F2Tests {
         foreach (r in w.debugger.profileRows) { if (r.Line == 18) { loop = r } }
         Testing.Assert.IsTrue(loop != undefined, "line 18")
         Testing.Assert.AreEqual(3, loop.Hits)
-        Testing.Assert.IsFalse(w.panelProfile.isHidden)
+        Testing.Assert.IsFalse(w.panelProfile.IsHidden)
         Testing.Assert.IsTrue(Fixture.Has(w.profileState.Text, "lines ran"), w.profileState.Text)
         Testing.Assert.IsFalse(w.debugger.profiling)
         // F3: Run > Save Profile - a .fireprofile next to the program, opened in the profile view of spark.profile

@@ -59,7 +59,7 @@ ui.Run()
 ## The dock manager
 
 `new UI.Docking.DockManager()` - added to the root (or to a panel), it fills the space it gets; without one of its own (`width`/`height` -1, in the root) the whole window.
-From the outside in it holds: the status bar (bottom), the four **toolstrip panels** (`topStrips`, `bottomStrips`, `leftStrips`, `rightStrips`), the **edges** with the docked panes
+From the outside in it holds: the status bar (bottom), the four **toolstrip panels** (`TopStrips`, `BottomStrips`, `LeftStrips`, `RightStrips`), the **edges** with the docked panes
 (left and right over the whole height, top and bottom between them), the **centre** (`SetContent(element)`), and the floating frames above everything.
 
 | | |
@@ -71,9 +71,9 @@ From the outside in it holds: the status bar (bottom), the four **toolstrip pane
 | `Add(window, side = UI.Dock.Left)` | docks a tool window at an edge in a pane of its own (at the end of the edge) |
 | `AddTabbed(window, other)` | adds a tool window as a tab to the pane of `other` |
 | `AddFloating(window, x, y, width, height)` | lets a tool window float |
-| `SetSideSize(side, size)`, `leftSize` ... | the width (left, right) or height (top, bottom) of an edge |
+| `SetSideSize(side, size)`, `LeftSize` ... | the width (left, right) or height (top, bottom) of an edge |
 | `ToolWindows()`, `FindToolWindow(title)`, `ToolStrips()` | all tool windows (docked, floating, hidden), all strips |
-| `leftPanes` ..., `floats`, `hidden` | the panes of the edges, the floating frames, the hidden tool windows |
+| `LeftPanes` ..., `Floats`, `Hidden` | the panes of the edges, the floating frames, the hidden tool windows |
 | `Documents()` | the [document area](#documents) in the centre (made and set as the content the first time) |
 | `SeparateWindows` | floating panes in [windows of their own](#windows-of-their-own) (default false: inside the manager) |
 
@@ -86,14 +86,14 @@ it loses a fixed width and height).
 
 | | |
 |---|---|
-| `title`, `Icon` (a `UI.Geometry`, shown in the caption) | |
-| `canClose`, `canFloat` | may the user close it, let it float |
-| `onClose` | a lambda, called when it is closed (the close button, or `Close()`) |
+| `Title`, `Icon` (a `UI.Geometry`, shown in the caption) | |
+| `CanClose`, `CanFloat` | may the user close it, let it float |
+| `OnClose` | a lambda, called when it is closed (the close button, or `Close()`) |
 | `Show()` | shows a hidden window where it was: as a tab of its last pane if that still exists, otherwise in a pane of its own at its place along the edge, or floating; a visible one becomes the visible tab |
-| `Hide()`, `Close()` | hides it (Close calls `onClose` first) |
+| `Hide()`, `Close()` | hides it (Close calls `OnClose` first) |
 | `Float(x = -1, y = -1)`, `DockTo(side)` | lets it float (-1: where it floated last), docks it at an edge |
 | `Activate()` | makes it the visible tab of its pane |
-| `isDocked`, `isFloating`, `isHidden`, `side`, `Pane()` | where it is |
+| `IsDocked`, `IsFloating`, `IsHidden`, `Side`, `Pane()` | where it is |
 
 A **pane** (`UI.Docking.DockPane`) shows one or more tool windows: the caption with the title of the visible one (in the accent colour while the focus is inside), a button to
 float/dock and the close button; with several windows tabs at the bottom. A click on the caption gives the focus to the first element of the window that takes it.
@@ -112,26 +112,26 @@ float/dock and the close button; with several windows tabs at the bottom. A clic
 
 | | |
 |---|---|
-| `AddButton(text, onClick, icon)` | a `ToolStripButton`: text and/or symbol (`Icon` a UI.Geometry such as `UI.Icons.Folder()`, or `Image` a Framebuffer, `IconSize`), flat until the pointer is over it; `Checkable`/`IsChecked`; `showText = false` shows only the symbol; `OnClick`/`TakeClicked()` |
+| `AddButton(text, onClick, icon)` | a `ToolStripButton`: text and/or symbol (`Icon` a UI.Geometry such as `UI.Icons.Folder()`, or `Image` a Framebuffer, `IconSize`), flat until the pointer is over it; `Checkable`/`IsChecked`; `ShowText = false` shows only the symbol; `OnClick`/`TakeClicked()` |
 | `AddSplitButton(text, onClick, icon)` | a `ToolStripSplitButton`: the button runs `OnClick`, the arrow opens a menu: `AddItem(header, onClick)`, `Add(menuItem)` (MenuItem as in menus, also with submenus) |
 | `AddLabel(text, spring = false)` | a `ToolStripLabel`; with `spring` it takes the room that is left (several springs share it) |
 | `AddSeparator()` | a `ToolStripSeparator`: a line, across a horizontal strip, along a vertical one |
 | `AddTextBox(text, width)` | a `ToolStripTextBox` (a `UI.TextBox`) |
 | `AddComboBox(width)` | a `ToolStripComboBox` (a `UI.ComboBox`, see [controls](controls.md#combobox)) |
 | `Add(new UI.Docking.ToolStripTreeComboBox(width))` | a combo box whose list is **one tree** (a menu, no submenus): `AddEntry(text, indent = 1)` appends an entry that can be chosen (returns its index), `AddHeading(text)` a bold caption that can not be chosen (`MenuItem.Heading`), `ClearTree()` empties it. It is a `ToolStripComboBox`: closed it shows the text of the chosen entry; `Select`, `SelectedIndex`, `Text` and `OnSelect` count the **entries only**. Open (click, Alt+Down, F4, Enter, Space) the chosen entry is marked with a check mark and the pointer rests on it; Up/Down/Home/End move over the entries (headings are skipped), Enter chooses, Escape closes; closed, Up/Down choose the previous/next entry as in any combo box. `OnOpen` runs before the tree opens (it may fill it again). spark's target box is one |
-| `AddProgressBar(width)` | a `ToolStripProgressBar`: `value` of `maximum` |
+| `AddProgressBar(width)` | a `ToolStripProgressBar`: `Value` of `Maximum` |
 | `Add(element)` | any other element |
 
 **Overflow:** when the strip is shorter than its items, the ones that do not fit go into the menu of the **»** button at its end (in it, buttons show their text, split buttons
-open their menu to the side, text fields and combo boxes work as in the strip). An item's `overflow` decides: `UI.Docking.Overflow.AsNeeded` (default), `Never` (always stays in
-the strip), `Always` (only in the menu). `canOverflow = false` switches the menu off.
+open their menu to the side, text fields and combo boxes work as in the strip). An item's `Overflow` decides: `UI.Docking.Overflow.AsNeeded` (default), `Never` (always stays in
+the strip), `Always` (only in the menu). `CanOverflow = false` switches the menu off.
 
 **Moving:** a strip is dragged by its **grip** (the dots at its start): along its row, into another row (or a new one at the inner side of the panel), to another edge (at the left and
 right edge it stands upright), or out of the panels - then it floats in a small frame with its title and a close button (which hides it: `strip.Visible = true` shows it again).
-Dragged by the title back onto a panel, it docks there. In a row the strips sit at their `offset` as far as there is room; otherwise they are pushed together and finally shortened -
-their items go into the overflow menu. `showGrip = false` fixes a strip in place.
+Dragged by the title back onto a panel, it docks there. In a row the strips sit at their `Offset` as far as there is room; otherwise they are pushed together and finally shortened -
+their items go into the overflow menu. `ShowGrip = false` fixes a strip in place.
 
-`row`, `offset`, `Horizontal`, `floating` tell where a strip is; `ToolStripPanel` (`topStrips` ...) has `strips`, `RowCount()`, `RowStrips(row)`.
+`Row`, `Offset`, `Horizontal`, `Floating` tell where a strip is; `ToolStripPanel` (`TopStrips` ...) has `Strips`, `RowCount()`, `RowStrips(row)`.
 
 ## Documents
 
@@ -177,10 +177,10 @@ let go where no guide takes it - gets a window of its own (for a second monitor)
 ([several windows](windows.md)), with the look of the manager's root (dark or light, accent, the colours of the theme - `UI.SparkTheme` too -, font, materials).
 The desktop moves it (by its caption) and resizes it; its dock button or a double click on its caption docks it again at the edge it came from, its close button
 hides its tool windows (`Show()` opens the window again). A manager whose root has no window gives the pane a root without a window
-(`manager.hosts[i].root`), which the main root's `Tick` draws along - the tests drive it with `Dispatch`.
+(`manager.Hosts[i].Root`), which the main root's `Tick` draws along - the tests drive it with `Dispatch`.
 
 **Docking back by dragging.** The program moves such a window itself while its caption is dragged (a client-side drag: the mouse events of the window it
-was pressed in tell the manager where the pointer is, relative to the window, and the manager knows where it put the window - `FloatHost.x/y`, the screen
+was pressed in tell the manager where the pointer is, relative to the window, and the manager knows where it put the window - `FloatHost.X/Y`, the screen
 position of the main window and its scale). So the guides of the main window appear while it is dragged over it, and a drop on one docks it - at an edge, as
 a tab of a pane, before or after it. A tab dragged out of such a window gets a window of its own under the pointer and goes on the same way (onto a guide, or
 let go elsewhere: it stays a window). This works wherever the desktop tells and lets programs place windows (Windows, X11, macOS; `Window.Position()` and
@@ -225,7 +225,7 @@ belong to now (`UI.Root.TouchedElement`), so a tool window can move between the 
 | `ToolStripSeparator`, `ToolStripProgressBar` (`Value`, `Maximum`, `Width`) | | |
 
 The code behind them: `DockManager.Place(window)` (by `ToolWindow.DockSide`, `Group`, `Floating`, `Hidden`), `PlaceStrip(strip)` (by `ToolStrip.DockSide`,
-`row`). With a `MenuBar` above it in a `DockPanel` this is the whole main window of an IDE: `packages/ui.docking/testing/WorkbenchSample.fxml` (menus with short
+`Row`). With a `MenuBar` above it in a `DockPanel` this is the whole main window of an IDE: `packages/ui.docking/testing/WorkbenchSample.fxml` (menus with short
 keys, a tool strip with symbols, tool windows docked, tabbed and hidden, documents in two groups, a status bar), loaded without a window by
 `workbench_tests.fire` and compared with `references/workbench.png`. The markup has no separate concept of commands: a menu row and a tool strip button name
 the same handler (`OnClick="Start"`), and the short key of the menu row runs it.

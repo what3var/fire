@@ -102,7 +102,7 @@ class F2DebugTests {
         w.ToggleBreakpoint(w)
         // the Breakpoints panel
         w.ViewBreakpoints(w)
-        Testing.Assert.IsFalse(w.panelBreakpoints.isHidden)
+        Testing.Assert.IsFalse(w.panelBreakpoints.IsHidden)
         Testing.Assert.AreEqual("calc.fire:11  if total > 1  from hit 2  (disabled)|calc.fire:12  log: s={s}|calc.fire:18", "|".Join(w.debugger.breakpointRows))
         w.breakpointsList.SelectedIndex = 0
         w.ToolClickedId("breakpoints", "breakpoints.toggle")
@@ -325,19 +325,19 @@ class F2DebugTests {
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         var p = w.panelBuildLog
-        Testing.Assert.IsFalse(p.isFloating)
+        Testing.Assert.IsFalse(p.IsFloating)
         Testing.Assert.IsTrue(w.runner.buildTools.Find("build.window") != undefined, "the command in the strip")
         w.runner.ToggleBuildWindow()
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(p.isFloating)
-        Testing.Assert.IsFalse(p.isHidden)
+        Testing.Assert.IsTrue(p.IsFloating)
+        Testing.Assert.IsFalse(p.IsHidden)
         Testing.Assert.IsTrue(SparkApp.Workbench.FrameOf(p) != undefined, "a frame of its own")
         w.SaveLayoutIfChanged()
         Testing.Assert.IsTrue(Fixture.Has(w.settings.Json("spark.layout"), "\"buildLog\":{\"hidden\":false,\"side\":\"float\""), w.settings.Json("spark.layout"))
         w.runner.ToggleBuildWindow()
         SparkShots.Settle(w)
-        Testing.Assert.IsFalse(p.isFloating)
-        Testing.Assert.IsFalse(p.isHidden)
+        Testing.Assert.IsFalse(p.IsFloating)
+        Testing.Assert.IsFalse(p.IsHidden)
     }
 
     [Test "the breakpoints and watches of a workspace are saved and come back at the next start; another workspace has its own"]

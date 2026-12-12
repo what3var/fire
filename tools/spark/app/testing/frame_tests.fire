@@ -125,18 +125,18 @@ class FrameTests {
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         var dock = w.dock
-        Testing.Assert.AreEqual(4, dock.topStrips.strips.Count)
+        Testing.Assert.AreEqual(4, dock.TopStrips.Strips.Count)
         // the picture of the window (Assets/spark-64.png, from the icon of the C# spark)
         var icon = SparkApp.MainWindow.Icon()
         Testing.Assert.AreEqual(64, icon.Width())
         Testing.Assert.AreEqual(64, icon.Height())
         Testing.Assert.IsFalse(w.titleBar.Visible)
         Testing.Assert.IsTrue(w.menu.Visible)
-        Testing.Assert.IsFalse(w.panelSolution.isHidden)
-        Testing.Assert.AreEqual(UI.Dock.Bottom, w.panelOutput.side)
-        Testing.Assert.AreEqual(8, w.panelOutput.Pane().windows.Count)
-        Testing.Assert.IsTrue(w.panelWatch.isHidden && w.panelExceptions.isHidden)
-        Testing.Assert.AreEqual(2, w.panelRuntime.Pane().windows.Count)
+        Testing.Assert.IsFalse(w.panelSolution.IsHidden)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, w.panelOutput.Side)
+        Testing.Assert.AreEqual(8, w.panelOutput.Pane().Windows.Count)
+        Testing.Assert.IsTrue(w.panelWatch.IsHidden && w.panelExceptions.IsHidden)
+        Testing.Assert.AreEqual(2, w.panelRuntime.Pane().Windows.Count)
         // the welcome page is the first document
         Testing.Assert.AreEqual(1, dock.Documents().Count)
         Testing.Assert.AreEqual("Welcome", dock.Documents().TabAt(0).Header)
@@ -191,8 +191,8 @@ class FrameTests {
         Testing.Assert.IsTrue(w.titleBar.Visible)
         Testing.Assert.IsFalse(w.menu.Visible)
         foreach (strip in w.dock.ToolStrips()) { Testing.Assert.IsFalse(strip.Visible) }
-        Testing.Assert.IsTrue(w.panelSolution.isHidden)
-        Testing.Assert.IsFalse(w.panelOutput.isHidden)
+        Testing.Assert.IsTrue(w.panelSolution.IsHidden)
+        Testing.Assert.IsFalse(w.panelOutput.IsHidden)
         Testing.Assert.AreEqual(1, w.dock.Documents().Count)
         Testing.Assert.AreEqual("MyScript.fire", w.titleFile.Text)
         // the tools of the editor are in the title bar, not in its page
@@ -221,7 +221,7 @@ class FrameTests {
         w.SetSmallMode(false)
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.menu.Visible)
-        Testing.Assert.IsFalse(w.panelSolution.isHidden)
+        Testing.Assert.IsFalse(w.panelSolution.IsHidden)
         Testing.Assert.IsTrue(w.ActiveDocument.strip != undefined)
     }
 
@@ -237,7 +237,7 @@ class FrameTests {
         SparkShots.Settle(w)
         Testing.Assert.AreEqual("Datei", w.menuFile.Label())
         Testing.Assert.AreEqual("Speichern", w.menuSave.Label())
-        Testing.Assert.AreEqual("Ausgabe", w.panelOutput.title)
+        Testing.Assert.AreEqual("Ausgabe", w.panelOutput.Title)
         Testing.Assert.IsTrue(w.menuCultureDe.IsChecked)
         Testing.Assert.AreEqual("de", w.settings.Get("spark", "culture", ""))
         w.SetCulture("fr")
@@ -333,13 +333,13 @@ class FrameTests {
         Testing.Assert.AreEqual(8, bar.openIndex)
         SparkShots.Key(root, 13)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(w.panelOutput.isHidden)
+        Testing.Assert.IsTrue(w.panelOutput.IsHidden)
         Testing.Assert.IsFalse(w.menuViewOutput.IsChecked)
         // Alt+V, then the access key O of "_Output" in the open menu
         SparkShots.Key(root, 118, 0x100)
         SparkShots.Key(root, 111)
         SparkShots.Settle(w)
-        Testing.Assert.IsFalse(w.panelOutput.isHidden)
+        Testing.Assert.IsFalse(w.panelOutput.IsHidden)
         // Alt+F, R: the submenu of the recent files opens with its first row
         SparkShots.Key(root, 102, 0x100)
         SparkShots.Key(root, 114)
@@ -553,7 +553,7 @@ class FrameTests {
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(root.BackdropShown())
         // the title bar, the menu bar and the tool strips leave Mica as it is; the panel of the tool strips and the status bar are a layer over it
-        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(w.dock.topStrips.strips[0].BackBrush(root), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(w.dock.TopStrips.Strips[0].BackBrush(root), 0) >> 24) & 255)
         Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.panel, root.theme.bar), 0) >> 24) & 255)
         Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
         w.SetTheme("light")
@@ -594,7 +594,7 @@ class FrameTests {
         root.Transparency = false
         SparkShots.Settle(w)
         Testing.Assert.IsFalse(root.BackdropShown())
-        Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(w.dock.topStrips.strips[0].BackBrush(root), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(w.dock.TopStrips.Strips[0].BackBrush(root), 0) >> 24) & 255)
         Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
         w.SetSmallMode(true)
         SparkShots.Settle(w)

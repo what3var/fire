@@ -54,7 +54,7 @@ class F4Circuit {
     public static UI.Docking.ToolStripSplitButton SelectorButton(UI.Element e, List<string> choices) {
         if (e is of UI.Docking.ToolStripSplitButton) {
             UI.Docking.ToolStripSplitButton b = e!UI.Docking.ToolStripSplitButton
-            if (b.Visible && b.items.Count == choices.Count && b.items.Count > 1 && b.items[1].Header == choices[1]) { return b }
+            if (b.Visible && b.Items.Count == choices.Count && b.Items.Count > 1 && b.Items[1].Header == choices[1]) { return b }
         }
         if (!e.Visible || !(e is of UI.Panel)) { return undefined }
         UI.Panel p = e!UI.Panel
@@ -265,13 +265,13 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(box.editor == m)
         Testing.Assert.IsFalse(box.note.Visible)
         UI.Docking.ToolWindow tool = w.panelWindows.Get("circuit.toolbox")
-        Testing.Assert.IsFalse(tool.isHidden)
+        Testing.Assert.IsFalse(tool.IsHidden)
         box.palette.Select(box.palette.types.IndexOf("Capacitor"))
         Testing.Assert.IsTrue(m.schematic.status.Contains("Capacitor"), m.schematic.status)
         m.Place("")
         // closed, View shows it again (the menu has a row for it)
         tool.Hide()
-        Testing.Assert.IsTrue(tool.isHidden)
+        Testing.Assert.IsTrue(tool.IsHidden)
         var inMenu = false
         foreach (i in w.menuView.items) {
             UI.MenuItem item = i
@@ -279,7 +279,7 @@ class F4CircuitTests {
         }
         Testing.Assert.IsTrue(inMenu, "no row for the Toolbox in View")
         Testing.Assert.IsTrue(w.ShowExtensionPanel("circuit.toolbox"))
-        Testing.Assert.IsFalse(tool.isHidden)
+        Testing.Assert.IsFalse(tool.IsHidden)
         // another document: the Toolbox places nowhere and goes ("when": "editor == circuit", as the C# spark), IPanel.Hidden; back: in this
         // editor again, shown, IPanel.Shown
         SparkShots.Settle(w)
@@ -290,18 +290,18 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(box.editor == undefined)
         Testing.Assert.IsTrue(box.note.Visible)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(tool.isHidden, "the Toolbox stays without a circuit")
+        Testing.Assert.IsTrue(tool.IsHidden, "the Toolbox stays without a circuit")
         Testing.Assert.IsFalse(box.seen, "IPanel.Hidden was not called")
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.IsTrue(box.editor == m)
         SparkShots.Settle(w)
-        Testing.Assert.IsFalse(tool.isHidden)
+        Testing.Assert.IsFalse(tool.IsHidden)
         Testing.Assert.IsTrue(box.seen)
         Testing.Assert.AreEqual(shown + 1, box.shownCount)
         // closed by the user while a circuit is active, it stays closed (View brings it back)
         tool.Hide()
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(tool.isHidden)
+        Testing.Assert.IsTrue(tool.IsHidden)
         Testing.Assert.IsFalse(box.seen)
         Testing.Assert.IsTrue(w.ShowExtensionPanel("circuit.toolbox"))
         SparkShots.Settle(w)

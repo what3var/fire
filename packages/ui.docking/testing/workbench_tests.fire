@@ -33,17 +33,17 @@ class WorkbenchTests {
         var root = w.UIRoot
         root.Draw()
         var dm = w.dock
-        Testing.Assert.AreEqual(1, dm.topStrips.strips.Count)
-        Testing.Assert.IsTrue(dm.statusBar != undefined)
+        Testing.Assert.AreEqual(1, dm.TopStrips.Strips.Count)
+        Testing.Assert.IsTrue(dm.StatusBar != undefined)
         // Explorer and Git are tabs of one pane at the left, Output at the bottom, Properties hidden
-        Testing.Assert.AreEqual(1, dm.leftPanes.Count)
-        Testing.Assert.AreEqual(2, w.explorer.Pane().windows.Count)
-        Testing.Assert.AreEqual(UI.Dock.Bottom, w.output.side)
-        Testing.Assert.IsTrue(dm.FindToolWindow("Properties").isHidden)
-        Testing.Assert.AreEqual(170, dm.leftSize)
+        Testing.Assert.AreEqual(1, dm.LeftPanes.Count)
+        Testing.Assert.AreEqual(2, w.explorer.Pane().Windows.Count)
+        Testing.Assert.AreEqual(UI.Dock.Bottom, w.output.Side)
+        Testing.Assert.IsTrue(dm.FindToolWindow("Properties").IsHidden)
+        Testing.Assert.AreEqual(170, dm.LeftSize)
         // the documents in two groups
         var docs = w.documents
-        Testing.Assert.IsTrue(dm.content == docs)
+        Testing.Assert.IsTrue(dm.Content == docs)
         Testing.Assert.AreEqual(3, docs.Count)
         Testing.Assert.AreEqual(2, docs.GroupCount)
         Testing.Assert.IsTrue(docs.Find("/spark/util.fire").IsDirty)

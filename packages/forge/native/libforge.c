@@ -61126,28 +61126,28 @@ static const FmPropDef fmDataGridColumnOwn[] = {
 };
 /* the docking (docs/ui/docking.md) */
 static const FmPropDef fmDockManagerOwn[] = {
-    FM_PF("LeftSize", PK_Int, "leftSize"), FM_PF("TopSize", PK_Int, "topSize"), FM_PF("RightSize", PK_Int, "rightSize"), FM_PF("BottomSize", PK_Int, "bottomSize"),
+    FM_P("LeftSize", PK_Int), FM_P("TopSize", PK_Int), FM_P("RightSize", PK_Int), FM_P("BottomSize", PK_Int),
     FM_P("SeparateWindows", PK_Bool),
 };
 static const FmPropDef fmToolWindowOwn[] = {
-    FM_PF("Title", PK_Text, "title"), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Group", PK_Text),
-    FM_P("Floating", PK_Bool), FM_P("Hidden", PK_Bool), FM_PF("CanClose", PK_Bool, "canClose"), FM_PF("CanFloat", PK_Bool, "canFloat"),
-    FM_PF("FloatX", PK_Int, "floatX"), FM_PF("FloatY", PK_Int, "floatY"), FM_PF("FloatWidth", PK_Int, "floatWidth"), FM_PF("FloatHeight", PK_Int, "floatHeight"),
+    FM_P("Title", PK_Text), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Group", PK_Text),
+    FM_P("Floating", PK_Bool), FM_P("Hidden", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("CanFloat", PK_Bool),
+    FM_P("FloatX", PK_Int), FM_P("FloatY", PK_Int), FM_P("FloatWidth", PK_Int), FM_P("FloatHeight", PK_Int),
 };
 static const FmPropDef fmDocumentsOwn[] = { FM_P("EmptyText", PK_Text), FM_P("Horizontal", PK_Bool), FM_P("Shortcuts", PK_Bool) };
 static const FmPropDef fmDocumentOwn[] = {
     FM_P("Title", PK_Text), FM_P("Path", PK_Text), FM_P("ToolTip", PK_Text), FM_P("IsDirty", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("Group", PK_Int),
 };
 static const FmPropDef fmToolStripOwn[] = {
-    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_PF("Row", PK_Int, "row"),
-    FM_PF("ShowGrip", PK_Bool, "showGrip"), FM_PF("CanOverflow", PK_Bool, "canOverflow"),
+    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL }, FM_P("Row", PK_Int),
+    FM_P("ShowGrip", PK_Bool), FM_P("CanOverflow", PK_Bool),
 };
 static const FmPropDef fmStripButtonOwn[] = {
     FM_P("Text", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool),
-    FM_PF("ShowText", PK_Bool, "showText"), FM_PF("Spring", PK_Bool, "spring"), FM_P("Enabled", PK_Bool),
+    FM_P("ShowText", PK_Bool), FM_P("Spring", PK_Bool), FM_P("Enabled", PK_Bool),
 };
-static const FmPropDef fmStripLabelOwn[] = { FM_P("Text", PK_Text), FM_P("ToolTip", PK_Text), FM_PF("Spring", PK_Bool, "spring") };
-static const FmPropDef fmStripProgressOwn[] = { FM_PF("Value", PK_Int, "value"), FM_PF("Maximum", PK_Int, "maximum"), FM_P("Width", PK_Int) };
+static const FmPropDef fmStripLabelOwn[] = { FM_P("Text", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Spring", PK_Bool) };
+static const FmPropDef fmStripProgressOwn[] = { FM_P("Value", PK_Int), FM_P("Maximum", PK_Int), FM_P("Width", PK_Int) };
 
 /* the code editor of the package ui.code (UI.Code.CodeEditor) */
 static const FmPropDef fmCodeEditorOwn[] = {
@@ -61214,7 +61214,7 @@ static const FmEventDef fmEvOnClick = { "OnClick", NULL, NULL }, fmEvOnChange = 
     fmEvOnReorder = { "OnReorder", fmArgsFromTo, fmTypesXY }, fmEvOnChanged = { "OnChanged", fmArgsItem, fmTypesItem },
     fmEvOnCellEdited = { "OnCellEdited", fmArgsRowColumn, fmTypesRowColumn },
     fmEvOnCommit = { "OnCommit", fmArgsRowColumnValue, fmTypesRowColumnValue, "bool", "true", NULL },
-    fmEvOnSort = { "OnSort", fmArgsColumnDescending, fmTypesColumnDescending }, fmEvOnClose = { "OnClose", NULL, NULL, NULL, NULL, "onClose" };
+    fmEvOnSort = { "OnSort", fmArgsColumnDescending, fmTypesColumnDescending }, fmEvOnClose = { "OnClose", NULL, NULL };
 
 static const char* const fmPartsSuggestion[] = { "Suggestion", NULL };
 static const char* const fmPartsListView[] = { "Column", "Item", NULL };

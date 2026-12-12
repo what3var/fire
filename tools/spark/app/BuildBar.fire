@@ -74,7 +74,7 @@ namespace SparkApp {
             this.baudBox.OnSelect = func () on this => { this.BaudBoxChosen() }
             this.refreshButton = new UI.Docking.ToolStripButton(I18n.Text("spark", "remote.refresh"))
             this.refreshButton.Icon = SparkApp.Icons.Refresh()
-            this.refreshButton.showText = false
+            this.refreshButton.ShowText = false
             this.refreshButton.ToolTip = I18n.Text("spark", "remote.refresh.tip")
             this.refreshButton.OnClick = func () on this => { this.RefreshLines(true) }
             this.remoteButton = new UI.Docking.ToolStripButton(I18n.Text("spark", "remote.start"))

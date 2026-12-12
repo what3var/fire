@@ -84,7 +84,7 @@ class ServicesTests {
         Testing.Assert.AreEqual(3, row.Line)
         Testing.Assert.AreEqual(main, row.Path)
         Testing.Assert.IsTrue(t.code.diagnostics.Count >= 1)
-        Testing.Assert.IsTrue(Fixture.Has(w.panelErrors.title, "1"), w.panelErrors.title)
+        Testing.Assert.IsTrue(Fixture.Has(w.panelErrors.Title, "1"), w.panelErrors.Title)
         // a click on the row: the caret goes to its line
         t.code.SetCaret(0)
         w.ErrorChosenAt(0)
@@ -142,8 +142,8 @@ class ServicesTests {
         g.code.SetCaret(g.code.Text.IndexOf("Text()") + 1)
         SparkShots.Key(root, 1073741893, 0x1)
         Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return referenceRows.Count > 0 }, 30000), "no references")
-        Testing.Assert.IsTrue(Fixture.Has(w.panelReferences.title, "Text"), w.panelReferences.title)
-        Testing.Assert.IsFalse(w.panelReferences.isHidden)
+        Testing.Assert.IsTrue(Fixture.Has(w.panelReferences.Title, "Text"), w.panelReferences.Title)
+        Testing.Assert.IsFalse(w.panelReferences.IsHidden)
         // serve is killed: the client starts it again with the documents; the status says so, the completion works again
                 if (Environment.Platform == "windows") { return }
         Process.Run("kill", ["-9", "" + w.services.serve.ProcessId])
@@ -199,7 +199,7 @@ class ServicesTests {
         }
         Testing.Assert.AreEqual(1, passed)
         Testing.Assert.AreEqual(1, failed)
-        Testing.Assert.IsFalse(w.panelTests.isHidden)
+        Testing.Assert.IsFalse(w.panelTests.IsHidden)
         // Build: forge build --engine native (the error comes before the C compiler)
         var bad = SparkShots.Sample("badbuild.fire", "print(nothing)\n")
         w.OpenPath(bad)
@@ -776,10 +776,10 @@ class ServicesTests {
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
         again.askFirstStart = false
         SparkShots.BeginFull(again)
-        Testing.Assert.IsTrue(again.panelDevices.isHidden)
-        Testing.Assert.AreEqual(300, again.dock.leftSize)
+        Testing.Assert.IsTrue(again.panelDevices.IsHidden)
+        Testing.Assert.AreEqual(300, again.dock.LeftSize)
         again.ResetPanels()
-        Testing.Assert.IsFalse(again.panelDevices.isHidden)
+        Testing.Assert.IsFalse(again.panelDevices.IsHidden)
     }
 
     // The pictures of the documentation with the services (FIRE_SPARK_SHOTS): German, dark - the full mode with a solution and an error in the list,

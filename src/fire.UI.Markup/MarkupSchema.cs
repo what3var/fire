@@ -71,7 +71,7 @@ namespace fire.UI.Markup
     /// <summary>An event of an element: the field of the fire class (a lambda) and the parameters the lambda gets, which the handler method gets after `sender`.</summary>
     public sealed record EventDef(string Name, string[] Args)
     {
-        /// <summary>The field of the fire class (a lambda): the same name (`OnClick`), unless given (`OnClose` of a ToolWindow sets `onClose`).</summary>
+        /// <summary>The field of the fire class (a lambda): the same name (`OnClick`), unless given.</summary>
         public string FieldName => Field ?? Name;
         public string? Field { get; init; }
         /// <summary>The fire type the handler gives back (`bool` for OnClosing, OnCommit: false refuses); null: nothing (`undefined`).</summary>
@@ -334,8 +334,8 @@ namespace fire.UI.Markup
             // ---- the docking (docs/ui/docking.md) ----
             Define("DockManager", ChildMode.Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", new PropertyDef[]
             {
-                new("LeftSize", PropertyKind.Int, "leftSize"), new("TopSize", PropertyKind.Int, "topSize"), new("RightSize", PropertyKind.Int, "rightSize"),
-                new("BottomSize", PropertyKind.Int, "bottomSize"), new("SeparateWindows", PropertyKind.Bool),
+                new("LeftSize", PropertyKind.Int), new("TopSize", PropertyKind.Int), new("RightSize", PropertyKind.Int),
+                new("BottomSize", PropertyKind.Int), new("SeparateWindows", PropertyKind.Bool),
             }) with { Class = "UI.Docking.DockManager", PartTags = new[] { "ToolWindow", "Documents", "ToolStrip", "StatusBar" } },
             // the code editor of the package ui.code (generated code imports it, see ElementImports)
             Define("CodeEditor", ChildMode.None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", new PropertyDef[]
@@ -445,11 +445,11 @@ namespace fire.UI.Markup
             },
             new ElementDef("ToolWindow", "UI.Docking.ToolWindow", ChildMode.Single, "new UI.Docking.ToolWindow(\"\")", new PropertyDef[]
             {
-                new("Title", PropertyKind.Text, "title"), new("Icon", PropertyKind.Geometry), Enum("Side", "UI.Dock", "Left", "Top", "Right", "Bottom") with { Field = "DockSide" },
-                new("Group", PropertyKind.Text), new("Floating", PropertyKind.Bool), new("Hidden", PropertyKind.Bool), new("CanClose", PropertyKind.Bool, "canClose"),
-                new("CanFloat", PropertyKind.Bool, "canFloat"), new("FloatX", PropertyKind.Int, "floatX"), new("FloatY", PropertyKind.Int, "floatY"),
-                new("FloatWidth", PropertyKind.Int, "floatWidth"), new("FloatHeight", PropertyKind.Int, "floatHeight"),
-            }, new[] { new EventDef("OnClose") { Field = "onClose" } })
+                new("Title", PropertyKind.Text), new("Icon", PropertyKind.Geometry), Enum("Side", "UI.Dock", "Left", "Top", "Right", "Bottom") with { Field = "DockSide" },
+                new("Group", PropertyKind.Text), new("Floating", PropertyKind.Bool), new("Hidden", PropertyKind.Bool), new("CanClose", PropertyKind.Bool),
+                new("CanFloat", PropertyKind.Bool), new("FloatX", PropertyKind.Int), new("FloatY", PropertyKind.Int),
+                new("FloatWidth", PropertyKind.Int), new("FloatHeight", PropertyKind.Int),
+            }, new[] { new EventDef("OnClose") })
             {
                 PartOf = DockParts, AddCall = "{p}.SetContent({e})", AddCalls = new Dictionary<string, string> { ["DockManager"] = "{p}.Place({e})" },
             },
@@ -470,8 +470,8 @@ namespace fire.UI.Markup
             },
             new ElementDef("ToolStrip", "UI.Docking.ToolStrip", ChildMode.Parts, "new UI.Docking.ToolStrip(\"\")", new PropertyDef[]
             {
-                new("Text", PropertyKind.Text), Enum("Side", "UI.Dock", "Left", "Top", "Right", "Bottom") with { Field = "DockSide" }, new("Row", PropertyKind.Int, "row"),
-                new("ShowGrip", PropertyKind.Bool, "showGrip"), new("CanOverflow", PropertyKind.Bool, "canOverflow"),
+                new("Text", PropertyKind.Text), Enum("Side", "UI.Dock", "Left", "Top", "Right", "Bottom") with { Field = "DockSide" }, new("Row", PropertyKind.Int),
+                new("ShowGrip", PropertyKind.Bool), new("CanOverflow", PropertyKind.Bool),
             }, Array.Empty<EventDef>())
             {
                 PartOf = DockParts, PartTags = StripItems, AddCalls = new Dictionary<string, string> { ["DockManager"] = "{p}.PlaceStrip({e})" },
@@ -483,7 +483,7 @@ namespace fire.UI.Markup
             new ElementDef("ToolStripButton", "UI.Docking.ToolStripButton", ChildMode.None, "new UI.Docking.ToolStripButton(\"\")", new PropertyDef[]
             {
                 new("Text", PropertyKind.Text), new("ToolTip", PropertyKind.Text), new("Icon", PropertyKind.Geometry), new("Checkable", PropertyKind.Bool),
-                new("IsChecked", PropertyKind.Bool), new("ShowText", PropertyKind.Bool, "showText"), new("Spring", PropertyKind.Bool, "spring"), new("Enabled", PropertyKind.Bool),
+                new("IsChecked", PropertyKind.Bool), new("ShowText", PropertyKind.Bool), new("Spring", PropertyKind.Bool), new("Enabled", PropertyKind.Bool),
             }, new[] { new EventDef("OnClick") })
             {
                 PartOf = StripParents,
@@ -494,14 +494,14 @@ namespace fire.UI.Markup
             },
             new ElementDef("ToolStripLabel", "UI.Docking.ToolStripLabel", ChildMode.None, "new UI.Docking.ToolStripLabel(\"\")", new PropertyDef[]
             {
-                new("Text", PropertyKind.Text), new("ToolTip", PropertyKind.Text), new("Spring", PropertyKind.Bool, "spring"),
+                new("Text", PropertyKind.Text), new("ToolTip", PropertyKind.Text), new("Spring", PropertyKind.Bool),
             }, Array.Empty<EventDef>())
             {
                 PartOf = StripParents,
             },
             new ElementDef("ToolStripProgressBar", "UI.Docking.ToolStripProgressBar", ChildMode.None, "new UI.Docking.ToolStripProgressBar(100)", new PropertyDef[]
             {
-                new("Value", PropertyKind.Int, "value"), new("Maximum", PropertyKind.Int, "maximum"), new("Width", PropertyKind.Int),
+                new("Value", PropertyKind.Int), new("Maximum", PropertyKind.Int), new("Width", PropertyKind.Int),
             }, Array.Empty<EventDef>())
             {
                 PartOf = StripParents,

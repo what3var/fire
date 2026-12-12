@@ -484,8 +484,8 @@ class F1Tests {
         Testing.Assert.IsFalse(bar.Visible)
         w.runner.BuildEvent(Spark.Services.ForgeEvent.Parse("{\"type\":\"progress\",\"phase\":\"compile\",\"done\":3,\"total\":12}"))
         Testing.Assert.IsTrue(bar.Visible)
-        Testing.Assert.AreEqual(3, bar.value)
-        Testing.Assert.AreEqual(12, bar.maximum)
+        Testing.Assert.AreEqual(3, bar.Value)
+        Testing.Assert.AreEqual(12, bar.Maximum)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "3/12"), w.statusText.Text)
         SparkShots.Settle(w)
         // a phase without steps leaves the bar; the end hides it
@@ -498,7 +498,7 @@ class F1Tests {
         w.OpenPath(path)
         w.runner.RunTests()
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testsDone >= 1 }, 120000), "no result")
-        var seen = bar.maximum
+        var seen = bar.Maximum
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 2 && !services.tests.IsRunning }, 120000), "the run")
         Testing.Assert.IsTrue(seen >= 1)
         Testing.Assert.IsFalse(bar.Visible)
@@ -513,7 +513,7 @@ class F1Tests {
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
         w.panelOutline.Float(100, 120)
-        Testing.Assert.IsTrue(w.panelOutline.isFloating)
+        Testing.Assert.IsTrue(w.panelOutline.IsFloating)
         var f = SparkApp.Workbench.FrameOf(w.panelOutline)
         Testing.Assert.IsTrue(f != undefined)
         f.Width = 300
@@ -525,14 +525,14 @@ class F1Tests {
         again.askFirstStart = false
         SparkShots.BeginFull(again)
         SparkShots.Settle(again)
-        Testing.Assert.IsTrue(again.panelOutline.isFloating, again.settings.Json("spark.layout"))
+        Testing.Assert.IsTrue(again.panelOutline.IsFloating, again.settings.Json("spark.layout"))
         var g = SparkApp.Workbench.FrameOf(again.panelOutline)
         Testing.Assert.AreEqual(100, g.Left)
         Testing.Assert.AreEqual(120, g.Top)
         Testing.Assert.AreEqual(300, g.Width)
         Testing.Assert.AreEqual(220, g.Height)
-        Testing.Assert.AreEqual(UI.Dock.Left, again.panelOutline.lastSide)
-        Testing.Assert.IsFalse(again.panelSolution.isFloating)
+        Testing.Assert.AreEqual(UI.Dock.Left, again.panelOutline.LastSide)
+        Testing.Assert.IsFalse(again.panelSolution.IsFloating)
         // docked again: the next start has it at the edge
         again.panelOutline.DockTo(UI.Dock.Right)
         again.SaveLayoutIfChanged()
@@ -540,8 +540,8 @@ class F1Tests {
         var third = new SparkApp.MainWindow(new SparkApp.Settings(home))
         third.askFirstStart = false
         SparkShots.BeginFull(third)
-        Testing.Assert.IsFalse(third.panelOutline.isFloating)
-        Testing.Assert.AreEqual(UI.Dock.Right, third.panelOutline.side)
+        Testing.Assert.IsFalse(third.panelOutline.IsFloating)
+        Testing.Assert.AreEqual(UI.Dock.Right, third.panelOutline.Side)
     }
 }
 

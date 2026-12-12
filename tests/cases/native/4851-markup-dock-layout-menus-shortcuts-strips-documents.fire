@@ -18,10 +18,10 @@ var root = w.UIRoot
 root.theme.font = ""
 root.Draw()
 var dm = w.dock
-print("strips top " + dm.topStrips.strips.Count + " left " + dm.leftStrips.strips.Count + " status " + (dm.statusBar != undefined))
-print("left panes " + dm.leftPanes.Count + " tabs " + w.explorer.Pane().windows.Count + " output " + w.output.side + " sizes " + dm.leftSize + " " + dm.bottomSize)
-print("notes floating " + w.notes.isFloating + " props hidden " + w.props.isHidden)
-print("quick " + w.quick.IsChecked + " tip " + w.open.ToolTip + " busy " + w.busy.value + "/" + w.busy.maximum + " status " + w.status.Text)
+print("strips top " + dm.TopStrips.Strips.Count + " left " + dm.LeftStrips.Strips.Count + " status " + (dm.StatusBar != undefined))
+print("left panes " + dm.LeftPanes.Count + " tabs " + w.explorer.Pane().Windows.Count + " output " + w.output.Side + " sizes " + dm.LeftSize + " " + dm.BottomSize)
+print("notes floating " + w.notes.IsFloating + " props hidden " + w.props.IsHidden)
+print("quick " + w.quick.IsChecked + " tip " + w.open.ToolTip + " busy " + w.busy.Value + "/" + w.busy.Maximum + " status " + w.status.Text)
 var docs = w.docs
 print("documents " + docs.Count + " groups " + docs.GroupCount + " active " + docs.ActiveDocument.Header + " tooltip " + docs.Find("/p/main.fire").ToolTip)
 root.Dispatch([24, 115, 22, 0x40, false])
@@ -33,5 +33,5 @@ print("close main: " + docs.Close(docs.Find("/p/main.fire")))
 root.Draw()
 print("documents " + docs.Count + " groups " + docs.GroupCount)
 w.output.Close()
-print("output hidden " + w.output.isHidden)
+print("output hidden " + w.output.IsHidden)
 //# name: Markup: Hauptfenster einer IDE - Menüs mit Kurztasten, ToolStrips, ToolWindows (Group, Floating, Hidden), Documents in Gruppen, StatusBar
