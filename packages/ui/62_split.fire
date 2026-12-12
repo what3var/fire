@@ -8,7 +8,7 @@ namespace UI {
         public Element first
         public Element second
         public bool Horizontal = true
-        defined int SplitterSize = 5
+        public defined int SplitterSize = 5
         public defined int Position = -1
         public defined float Ratio = 0.5
         public defined int MinFirst = 40

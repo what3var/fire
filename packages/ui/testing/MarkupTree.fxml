@@ -1,0 +1,15 @@
+<Window Class="MarkupTree" Title="Tree" Width="300" Height="200">
+  <StackPanel>
+    <TreeView Name="multi" SelectionMode="Multiple" Indent="12" OnSelectionChanged="Changed">
+      <TreeNode Text="One" Expanded="true">
+        <TreeNode Text="A"/>
+        <TreeNode Text="B"/>
+      </TreeNode>
+      <TreeNode Text="Two"/>
+    </TreeView>
+    <TreeView Name="single">
+      <TreeNode Text="Only"/>
+    </TreeView>
+    <TreeView Name="lower" selectionmode="single"/>
+  </StackPanel>
+</Window>

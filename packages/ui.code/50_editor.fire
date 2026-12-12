@@ -31,14 +31,14 @@ namespace UI.Code {
 
         // options
         public defined int TabSize = 4
-        bool InsertSpaces = true
+        public bool InsertSpaces = true
         public bool ReadOnly = false
-        bool AutoIndent = true
-        bool ShowLineNumbers = true
-        bool ShowMarkers = true
-        bool ShowFolding = true
-        bool HighlightCurrentLine = true
-        bool MatchBrackets = true
+        public bool AutoIndent = true
+        public bool ShowLineNumbers = true
+        public bool ShowMarkers = true
+        public bool ShowFolding = true
+        public bool HighlightCurrentLine = true
+        public bool MatchBrackets = true
         // WordWrap: a line longer than the view breaks into rows (after the last space that fits; a word longer than a row where the row is full) - at the
         // width of the view, or at WrapColumn characters when that is less (0: the view). A row that goes on below has an arrow in the gutter instead of
         // the line number; the carets move by rows (Up/Down, Home/End first to the start/end of the row).
@@ -46,9 +46,9 @@ namespace UI.Code {
         public defined int WrapColumn = 0
         public UI.Code.Wrapping wrap
         // ask for completion by itself (after '.' and at the first letter of a word); Ctrl+Space always asks
-        bool AutoComplete = true
+        public bool AutoComplete = true
         // milliseconds the pointer rests before OnHover (the clock of the root)
-        defined int HoverDelay = 500
+        public defined int HoverDelay = 500
         // the line where the debugger stands (-1: none): marked in the gutter and on its background
         public defined int DebugLine = -1
         // the line of an outer frame the call stack chose (-1: none): its own background and arrow, the line of the debugger keeps its own

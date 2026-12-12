@@ -4,16 +4,16 @@ namespace UI {
     // slider can be one row of a menu. `Value` is a field (a binding or a probe follows it); every change by the user goes through SetValue, which snaps
     // it to Step, keeps it inside the range and reports it (OnChange, TakeChanged). ShowValue writes the number on the right.
     class Slider : Element {
-        defined float Minimum = 0.0
-        defined float Maximum = 100.0
+        public defined float Minimum = 0.0
+        public defined float Maximum = 100.0
         public defined float Value = 0.0
         // what a key moves; the values snap to it (0: no snapping, a key moves a hundredth of the range)
         public defined float Step = 1.0
         // what Page Up/Down move (0: a tenth of the range)
-        defined float LargeStep = 0.0
+        public defined float LargeStep = 0.0
         // the number on the right of the track, with this many digits after the point (-1: as many as Step has, at most 3)
         public bool ShowValue = false
-        defined int Decimals = -1
+        public defined int Decimals = -1
         public lambda OnChange
         bool changed = false
         // the radius of the thumb

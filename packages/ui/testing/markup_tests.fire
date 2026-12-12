@@ -2,6 +2,7 @@
 // a row runs its handler.
 #import "testing"
 #include "MarkupMenus.fxml"
+#include "MarkupFields.fxml"
 
 class MenusWindow : MarkupMenusBase {
     public List said
@@ -10,7 +11,38 @@ class MenusWindow : MarkupMenusBase {
     public override undefined Deep(any sender) { this.said.Add("deep") }
 }
 
+class FieldsWindow : MarkupFieldsBase {
+    construct() : base() { }
+}
+
 class MarkupTests {
+    // the properties the schema offers must be public fields of the elements (the generated class sets them from outside: error TC012 otherwise)
+    [Test]
+    undefined PropertiesOfTheSchemaAreSettable() {
+        var w = new FieldsWindow()
+        Testing.Assert.AreEqual(5, w.box.MaxLength)
+        Testing.Assert.AreEqual(7, w.box.UndoLimit)
+        Testing.Assert.AreEqual(9, w.area.MaxLength)
+        Testing.Assert.AreEqual(2, w.area.TabSize)
+        Testing.Assert.IsFalse(w.area.AcceptsReturn)
+        Testing.Assert.IsTrue(w.area.AcceptsTab)
+        Testing.Assert.AreEqual(3, w.area.UndoLimit)
+        Testing.Assert.AreEqual(2.0, w.slider.Minimum)
+        Testing.Assert.AreEqual(9.0, w.slider.Maximum)
+        Testing.Assert.AreEqual(3.0, w.slider.LargeStep)
+        Testing.Assert.AreEqual(1, w.slider.Decimals)
+        Testing.Assert.AreEqual(1.0, w.progress.Minimum)
+        Testing.Assert.AreEqual(5, w.progress.Speed)
+        Testing.Assert.AreEqual(30, w.progress.IndeterminateWidth)
+        Testing.Assert.IsTrue(w.scroll.VerticalScrollMode == UI.ScrollMode.Disabled)
+        Testing.Assert.IsTrue(w.scroll.HorizontalScrollMode == UI.ScrollMode.Visible)
+        Testing.Assert.IsFalse(w.tabs.AllowReorder)
+        Testing.Assert.AreEqual(90, w.tabs.MaxTabWidth)
+        Testing.Assert.AreEqual(9, w.split.SplitterSize)
+        Testing.Assert.AreEqual(4, w.flow.LineSpacing)
+        Testing.Assert.AreEqual(4, w.line.Y2)
+    }
+
     [Test]
     undefined ToolTipAndContextMenu() {
         var w = new MenusWindow()

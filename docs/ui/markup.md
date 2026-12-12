@@ -163,7 +163,7 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `ListBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
 | `ComboBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `MaxDropDownItems`, `ItemsSource` | `OnSelect` |
 | `ListView` (`<Column Header="Name" Member="name" Width="100"/>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
-| `TreeView` (`<TreeNode Text="..." Expanded="true">`, nested) | `Indent` | `OnSelect`, `OnActivate` |
+| `TreeView` (`<TreeNode Text="..." Expanded="true">`, nested) | `Indent`, `SelectionMode` (`Single Multiple`, [several nodes](lists.md#selecting-several-nodes)) | `OnSelect`, `OnActivate`, `OnSelectionChanged` |
 | `RadioButtons` (`<Item>text</Item>`) | `Header`, `Horizontal`, `Spacing`, `SelectedIndex` | `OnChange` |
 | `Slider` | `Minimum`, `Maximum`, `Value`, `Step`, `LargeStep` (numbers: `0.5`, `-10`, `100`), `ShowValue`, `Decimals` | `OnChange` |
 | `Stepper` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `Wrap`, `ItemsSource` | `OnChange` |

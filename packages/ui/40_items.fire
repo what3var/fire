@@ -5,10 +5,10 @@ namespace UI {
     class CollectionView {
         public List Source
         public List items
-        bool lambda<any> Filter
+        public bool lambda<any> Filter
         string sortMember = ""
-        bool Descending = false
-        int lambda<any, any> Comparer
+        public bool Descending = false
+        public int lambda<any, any> Comparer
         // Index of the current element in `items`, -1: none
         public defined int current = -1
         defined int sourceCount = -1

@@ -45,14 +45,14 @@ namespace UI {
         // long lines are broken at the width of the area (at spaces where possible) instead of scrolling sideways
         public bool WordWrap = false
         // Enter inserts a line break; Tab inserts a tab only with AcceptsTab (Shift+Tab and Ctrl+Tab always move the focus)
-        bool AcceptsReturn = true
-        bool AcceptsTab = false
+        public bool AcceptsReturn = true
+        public bool AcceptsTab = false
         // the user can select and copy, but not change the text (the program still can)
         public bool ReadOnly = false
         // at most this many characters (0: no limit); typed text that does not fit is not taken, pasted text is cut
-        defined int MaxLength = 0
+        public defined int MaxLength = 0
         // a tab reaches the next column that is a multiple of TabSize
-        defined int TabSize = 4
+        public defined int TabSize = 4
         // Pixels at the bottom edge in which the text fades into the background while there is more text below (not scrolled to the end); 0: none.
         public defined int FadeBottom = 0
         public lambda OnChange
@@ -90,7 +90,7 @@ namespace UI {
         defined int wordEnd = 0
         // Undo/Redo (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z): at most UndoLimit steps (0: no history); what the next ReplaceSelection is (1 typing, 2 deleting, 0 other)
         UI.TextHistory history
-        defined int UndoLimit = 100
+        public defined int UndoLimit = 100
         defined int pendingKind { get { return this.ts.pendingKind } set { this.ts.pendingKind = value } }
         // dragging the selection (see TextBox): the press was on it, the drag came from here, a drop here moved it already, where a drop would go (-1: nowhere)
         bool pressInSelection = false

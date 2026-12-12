@@ -1206,6 +1206,51 @@ Ende-zu-Ende `tests/spark/debugger`):
   ist das so gewollt? `new float[3]` hat `undefined` in den Elementen, nicht 0 (erst eine Rechnung damit scheitert). `on`, `flat`, `copy`, `word`
   sind Schlüsselwörter, keine Namen.
 
+#### Stand F4: das Markup-Schema und der UI-Code (12.12.2026)
+
+Anlass: `UI.TreeView.SelectionMode` fehlte im FXML, und jede neue UI-Property muss heute an zwei Stellen stehen (Klasse in `packages/ui*` und Tabelle in
+forge-c `markupschema.c`; der C#-Spiegel `src/fire.UI.Markup` ist obsolet). **Untersucht, ob das Schema aus dem Code ableitbar ist - Ergebnis: nicht
+vollständig und nicht ohne neue Sprachmittel, deshalb (noch) keine Generierung, sondern eine Konsistenzprüfung.**
+
+*Was das Schema trägt* (`markupschema.c`, gebraucht von `fireuigenerator.c`, `serve_markup.c` = `markupModel`/`markupAttributes`/`markupCompletion`,
+dem Designer von spark und der Doku `docs/ui/markup.md`): je Element Tag, Klasse, `create`-Ausdruck, Kindmodus (`None/Elements/Single/Parts`),
+`addCall`/`addCalls` je Container, Teile (`partOf`/`partTags`), `maxChildren`, Import-Paket (`fmElementImports`), Style-Schlüssel; je Property Name,
+Markup-Typ (`PK_*`), abweichender Feldname (`Orientation` -> `Horizontal`, `LeftSize` -> `leftSize`), Setter-Methode (`SetRows`), Auswahlliste und
+Alias-Tabelle (`fmEnumAliases`); je Event Argumente, Typen, Rückgabe. Dazu die Attached-Properties (`Grid.Row`, `DockPanel.Dock`), `UIRoot.*`,
+Konverter, reservierte Namen.
+
+*Was sich ableiten ließe:* Elementklassen (Basis `Element`, Kette), öffentliche Felder/Properties (Name, Typ -> `PK_Int/Bool/Text/Number`,
+Enum-Typ mit Mitgliedern -> `PK_Enum` samt `choices`), `public lambda OnXxx` (Event, Argumente aus `lambda<...>`, Rückgabe aus dem Lambda-Typ).
+*Was nicht:* (1) die Markup-Typen hinter `int`/`string` (`Background` ist eine Farbe, `Pen` ein Strich, `Icon` eine Geometrie, `Margin` eine
+`Thickness`, `Source` ein Bild, `ItemsSource` eine Bindung): `PK_*` ist Absicht, nicht Typ; (2) `create` (die Konstruktorargumente
+`new UI.Label("", 0, 0)`), `addCall`, Teile und Kindmodus - das ist die Form des Baums, nicht ein Feld (Menü, TabItem, DataGridColumn, Docking);
+(3) Umbenennungen und Setter (`Orientation`, `Rows`, `View`); (4) was bewusst *nicht* ins Markup soll (die meisten öffentlichen Felder: `nodes`,
+`selected`, `visibleNodes`, `scroller`; viele öffentliche Felder der UI-Klassen sollen nicht ins Markup); (5) Doku-Reihenfolge und
+Kategorien in der Vervollständigung. Die Sprache hat frei benennbare Attribute mit Argumenten (`docs/language/08-classes.md`, "Attributes"; `forge test` liest `[Test]`, der Editor
+`[Colorize]`), ein `[Markup ...]`/`[NoMarkup]` an Feld oder Klasse ist also ohne Änderung an Sprache und Compiler möglich - es löst (4), nicht (1)-(3).
+
+*Entwurf (nicht umgesetzt):* ein Schritt in `forge` (beim `package-dist`/`install-standard` und beim Laden einer referenzierten Bibliothek, wo der
+Compiler die Klassen ohnehin hat) erzeugt je Paket `markup.schema.json` (Elemente, Felder, Enums, Events, Basis); `markupschema.c` lädt die
+Dateien der referenzierten Pakete und legt die **handgepflegte Überlagerung** darüber, die nur noch enthält, was oben unter 1-3 steht (`create`,
+Teile, `PK_*` für Farbe/Strich/Geometrie/Bild/Binding, Feldumbenennungen, Aliase). Neue Felder des Typs `bool/int/float/string/Enum` wären dann ohne
+Änderung am Schema im FXML; alles andere braucht einen Eintrag in der Überlagerung. Benutzerklassen in Projekten bekämen dieselbe Ableitung (heute
+kennt das Schema nur `ui*`, `markdown` und `ui.host`). Vorbedingung ist ein stabiles Wort für "im Markup erlaubt", sonst steht jedes öffentliche Feld
+im Designer. Aufwand und Risiko (Designer, Vervollständigung, `serve`-Modell, Dist-Reihenfolge, zwei Fassungen von `libforge.c`) sind größer als der
+Nutzen, solange die Konsistenzprüfung die Doppelpflege sichtbar macht.
+
+*Umgesetzt:* `SelectionMode` (`Single`, `Multiple`) und `OnSelectionChanged` am `TreeView` im Schema (`markupschema.c`, `libforge.c` neu erzeugt;
+`TreeMarkupTests` in `packages/ui/testing/tree_tests.fire`, `docs/ui/markup.md`, `docs/ui/lists.md`). Konsistenzprüfung
+`tests/ide/markup-schema-consistency`: sie scannt `packages/ui`, `ui.docking`, `ui.code` (öffentliche Felder und Lambdas mit Großbuchstaben am Anfang),
+fragt `forge serve` (`markupAttributes`) nach jeder Klasse und vergleicht; die erlaubten Abweichungen stehen in `expected.txt` (**Ratsche**: ein neues
+öffentliches Feld ohne Schema-Eintrag, ein Schema-Eintrag ohne Feld oder ein Feld, das nicht `public` ist, macht den Fall rot, bis das Schema, der
+Code oder `expected.txt` angepasst ist). `expected.txt` ist zugleich die Liste der Lücken: `missing` (öffentlich, im Markup nicht setzbar, z.B.
+`TextBox.Hint`/`PasswordChar`, `Button.ContentAlign`, `TreeNode.Color/Bold/Icon`, `FocusPen`, die `On...`-Events von `TreeView`/`CodeEditor`),
+`extra` (im Schema, aber kein öffentliches Großbuchstaben-Feld: Umbenennung wie `Orientation`/`LeftSize`, Eigenschaften mit Rumpf, Bindungen wie
+`ItemsSource`), `noelement` (Klassen von `Element`, die kein Markup-Element sind: Popups, Zeilen, `Fluent*`, `ToolStrip*ComboBox`).
+**Fund:** 39 Schema-Einträge (Felder und Lambdas) zeigten auf Felder ohne `public` (`TextBox.MaxLength`, `Slider.Minimum/Maximum/LargeStep/Decimals`,
+`ScrollViewer.VerticalScrollMode`, `CodeEditor.ShowLineNumbers`, `Line.X1`, `ProgressBar.Minimum` ...): das erzeugte `fxP.Maximum = ...` scheiterte mit
+`TC012` (seit dem Wechsel auf "ohne Modifizierer ist privat", 30.11.2026). Jetzt `public` (`MarkupTests.PropertiesOfTheSchemaAreSettable`).
+
 ### Phase F5 - Werkzeuge (F-M5: alles, was spark heute kann)
 
 * Git (Panel, Zustand im Explorer, Repository-Ansicht, Diff, Zweige, Pull/Push - E9), Notizen und Todo, Package Manager (ember), Geräte (Panel,

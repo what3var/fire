@@ -88,7 +88,7 @@ namespace UI {
         public lambda OnClick
         bool clicked = false
         public UI.Geometry Icon
-        Framebuffer Image
+        public Framebuffer Image
         public defined int IconSize = 16
         // true: a text wider than the button breaks at spaces into several lines (the button grows in height when its height is not fixed);
         // false: one line. Whatever does not fit is cut off at the edge of the button.
@@ -515,7 +515,7 @@ namespace UI {
         // the other end of the selection (-1 or equal to caret: nothing is selected); the selection is the text between it and the caret
         defined int anchor = -1
         defined int scroll = 0
-        defined int MaxLength = 0
+        public defined int MaxLength = 0
         // the user can select and copy, but not change the text (the program still can)
         public bool ReadOnly = false
         // The outline while the box has the focus (undefined: theme.borderFocus) - a style of its own, e.g. a transparent pen with a line of its own.
@@ -530,7 +530,7 @@ namespace UI {
         defined int wordEnd = 0
         // Undo/Redo (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z): at most UndoLimit steps (0: no history)
         UI.TextHistory history
-        defined int UndoLimit = 100
+        public defined int UndoLimit = 100
         // what the next ReplaceSelection is for the history: 1 typing, 2 deleting a character, 0 anything else
         defined int pendingKind = 0
         // dragging the selection: the press was inside it (a click without moving puts the caret at pressColumn), the drag came from here (its text started at

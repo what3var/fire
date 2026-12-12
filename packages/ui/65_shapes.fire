@@ -343,10 +343,10 @@ namespace UI {
 
     // A segment from (x1, y1) to (x2, y2) in the element (coordinates relative to its top left corner).
     class Line : Shape {
-        defined int X1 = 0
-        defined int Y1 = 0
-        defined int X2 = 0
-        defined int Y2 = 0
+        public defined int X1 = 0
+        public defined int Y1 = 0
+        public defined int X2 = 0
+        public defined int Y2 = 0
 
         construct(defined int x1 = 0, defined int y1 = 0, defined int x2 = 0, defined int y2 = 0) : base(0, 0, -1, -1) {
             this.X1 = x1

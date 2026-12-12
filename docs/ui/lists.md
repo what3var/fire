@@ -121,7 +121,7 @@ closes, a click on the row selects.
 
 ### Selecting several nodes
 
-`tree.SelectionMode = UI.SelectionMode.Multiple` (`Single` is the default; in code - the markup has no attribute for it) lets the user select several nodes:
+`tree.SelectionMode = UI.SelectionMode.Multiple` (`Single` is the default; in the markup `<TreeView SelectionMode="Multiple">`) lets the user select several nodes:
 
 | Input | Selection |
 | --- | --- |

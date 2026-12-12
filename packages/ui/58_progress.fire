@@ -4,14 +4,14 @@ namespace UI {
     // `Background` (default: the scroll track of the theme), the bar `Foreground` (default: the accent). An indeterminate bar asks for a new picture in
     // every cycle of its root while it is visible (it moves with Root.cycles).
     class ProgressBar : Element {
-        defined float Minimum = 0.0
+        public defined float Minimum = 0.0
         public defined float Maximum = 100.0
         public defined float Value = 0.0
         public bool IsIndeterminate = false
         public bool ShowText = false
         // the length of the running piece of an indeterminate bar (a share of the track, in percent) and how many pixels it moves per cycle
-        defined int IndeterminateWidth = 30
-        defined int Speed = 4
+        public defined int IndeterminateWidth = 30
+        public defined int Speed = 4
 
         construct(defined float value = 0.0, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Value = value

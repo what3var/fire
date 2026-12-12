@@ -237,3 +237,29 @@ class TreeSelectionTests {
         Testing.Assert.AreEqual("a b c e", " ".Join(dragged))
     }
 }
+
+#include "MarkupTree.fxml"
+
+class TreeWindow : MarkupTreeBase {
+    public int changes = 0
+    construct() : base() { }
+    public override undefined Changed(any sender) { this.changes += 1 }
+}
+
+// SelectionMode and OnSelectionChanged in the markup (MarkupTree.fxml)
+class TreeMarkupTests {
+    [Test]
+    undefined SelectionModeFromMarkup() {
+        var w = new TreeWindow()
+        Testing.Assert.IsTrue(w.multi.SelectionMode == UI.SelectionMode.Multiple)
+        Testing.Assert.IsTrue(w.single.SelectionMode == UI.SelectionMode.Single)
+        Testing.Assert.IsTrue(w.lower.SelectionMode == UI.SelectionMode.Single)
+        Testing.Assert.AreEqual(12, w.multi.Indent)
+        // the handler is the one of the markup: a selection of several nodes calls it
+        var root = w.UIRoot
+        root.Draw()
+        w.multi.SelectAll()
+        Testing.Assert.IsTrue(w.multi.SelectedNodes.Count > 1)
+        Testing.Assert.IsTrue(w.changes > 0)
+    }
+}

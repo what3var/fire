@@ -111,8 +111,8 @@ namespace UI {
         Element content
         public Scroller vbar
         public Scroller hbar
-        UI.ScrollMode VerticalScrollMode = UI.ScrollMode.Auto
-        UI.ScrollMode HorizontalScrollMode = UI.ScrollMode.Disabled
+        public UI.ScrollMode VerticalScrollMode = UI.ScrollMode.Auto
+        public UI.ScrollMode HorizontalScrollMode = UI.ScrollMode.Disabled
         // at the last layout: visible bars and size of the section
         bool showV = false
         bool showH = false

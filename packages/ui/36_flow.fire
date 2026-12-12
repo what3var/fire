@@ -41,7 +41,7 @@ namespace UI {
     // In the browser (http.pages) it is HTML text: the browser breaks the lines itself.
     class FlowPanel : Panel {
         // Pixels between two lines.
-        defined int LineSpacing = 0
+        public defined int LineSpacing = 0
         public List<FlowPiece> pieces
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {

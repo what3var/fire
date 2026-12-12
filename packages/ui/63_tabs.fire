@@ -40,17 +40,17 @@ namespace UI {
     class TabControl : Element {
         public List<TabItem> tabs
         public defined int SelectedIndex = -1
-        bool AllowReorder = true
+        public bool AllowReorder = true
         public bool Shortcuts = true
         public bool ShowBorder = true
         // the pages fill the control (Add takes their fixed size away); false: they keep it
         bool FillContent = true
         // the widest a tab gets (its text is cut)
-        defined int MaxTabWidth = 220
+        public defined int MaxTabWidth = 220
         public lambda OnSelect
         public bool lambda<UI.TabItem> OnClosing
         public lambda<UI.TabItem> OnClosed
-        lambda<int, int> OnReorder
+        public lambda<int, int> OnReorder
         // the first tab shown (the ones before it are in the overflow menu) and whether the overflow button is there
         public defined int firstTab = 0
         public bool overflow = false

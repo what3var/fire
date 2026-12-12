@@ -88,6 +88,7 @@ static const char* const fmChoicesScroll[] = { "Disabled", "Auto", "Visible", NU
 static const char* const fmChoicesStretch[] = { "None", "Fill", "Uniform", "UniformToFill", NULL };
 static const char* const fmChoicesBackdrop[] = { "None", "Mica", "Acrylic", "Blur", "Transparent", NULL };
 static const char* const fmChoicesStartupPosition[] = { "Default", "ParentCenter", "ScreenCenter", "Minimized", "Maximized", NULL };
+static const char* const fmChoicesSelectionMode[] = { "Single", "Multiple", NULL };
 static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "Integer", "Bool", NULL };
 
 #define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL }
@@ -156,7 +157,7 @@ static const FmPropDef fmListBoxOwn[] = {
     FM_P("ItemsSource", PK_Collection), FM_P("ItemTemplate", PK_DataTemplateRef), FM_PM("View", PK_ViewRef, "SetView"),
 };
 static const FmPropDef fmComboOwn[] = { FM_P("DisplayMember", PK_Text), FM_P("SelectedIndex", PK_Int), FM_P("MaxDropDownItems", PK_Int), FM_P("ItemsSource", PK_Collection) };
-static const FmPropDef fmTreeOwn[] = { FM_P("Indent", PK_Int) };
+static const FmPropDef fmTreeOwn[] = { FM_P("Indent", PK_Int), FM_PE("SelectionMode", "UI.SelectionMode", fmChoicesSelectionMode) };
 static const FmPropDef fmRadioOwn[] = { FM_P("Header", PK_Text), FM_P("Horizontal", PK_Bool), FM_P("Spacing", PK_Int), FM_P("SelectedIndex", PK_Int) };
 static const FmPropDef fmSliderOwn[] = {
     FM_P("Minimum", PK_Number), FM_P("Maximum", PK_Number), FM_P("Value", PK_Number), FM_P("Step", PK_Number),
@@ -278,7 +279,7 @@ static const FmEventDef fmEvOnClick = { "OnClick", NULL, NULL }, fmEvOnChange = 
     fmEvOnChosen = { "OnChosen", NULL, NULL }, fmEvOnSelect = { "OnSelect", NULL, NULL }, fmEvOnActivate = { "OnActivate", NULL, NULL },
     fmEvOnPaint = { "OnPaint", fmArgsCanvas, fmTypesCanvas }, fmEvOnMouseDown = { "OnMouseDown", fmArgsXYB, fmTypesXYB },
     fmEvOnMouseMove = { "OnMouseMove", fmArgsXY, fmTypesXY }, fmEvOnMouseUp = { "OnMouseUp", fmArgsXYB, fmTypesXYB },
-    fmEvOnSplitterMoved = { "OnSplitterMoved", NULL, NULL },
+    fmEvOnSelectionChanged = { "OnSelectionChanged", NULL, NULL }, fmEvOnSplitterMoved = { "OnSplitterMoved", NULL, NULL },
     fmEvOnClosing = { "OnClosing", fmArgsTab, fmTypesTab, "bool", "true", NULL }, fmEvOnClosed = { "OnClosed", fmArgsTab, fmTypesTab },
     fmEvOnReorder = { "OnReorder", fmArgsFromTo, fmTypesXY }, fmEvOnChanged = { "OnChanged", fmArgsItem, fmTypesItem },
     fmEvOnCellEdited = { "OnCellEdited", fmArgsRowColumn, fmTypesRowColumn },
@@ -360,7 +361,7 @@ static const FmElementSpec fmElementSpecs[] = {
     { "ListBox", NULL, CM_Parts, "new UI.ListBox(0, 0, 160, 120)", true, FM_OWN(fmListBoxOwn), { &fmEvOnSelect, &fmEvOnActivate }, NULL, NULL, fmItemParts, NULL, NULL },
     { "ComboBox", NULL, CM_Parts, "new UI.ComboBox(0, 0, 140, 24)", true, FM_OWN(fmComboOwn), { &fmEvOnSelect }, NULL, NULL, fmItemParts, NULL, NULL },
     { "ListView", NULL, CM_Parts, "new UI.ListView(0, 0, 240, 140)", true, FM_OWN(fmListBoxOwn), { &fmEvOnSelect, &fmEvOnActivate }, NULL, NULL, fmPartsListView, NULL, NULL },
-    { "TreeView", NULL, CM_Parts, "new UI.TreeView(0, 0, 200, 160)", true, FM_OWN(fmTreeOwn), { &fmEvOnSelect, &fmEvOnActivate }, NULL, NULL, fmPartsTree, NULL, NULL },
+    { "TreeView", NULL, CM_Parts, "new UI.TreeView(0, 0, 200, 160)", true, FM_OWN(fmTreeOwn), { &fmEvOnSelect, &fmEvOnActivate, &fmEvOnSelectionChanged }, NULL, NULL, fmPartsTree, NULL, NULL },
     { "RadioButtons", NULL, CM_Parts, "new UI.RadioButtons(0, 0)", true, FM_OWN(fmRadioOwn), { &fmEvOnChange }, NULL, NULL, fmItemParts, NULL, NULL },
     { "Slider", NULL, CM_None, "new UI.Slider()", true, FM_OWN(fmSliderOwn), { &fmEvOnChange }, NULL, NULL, NULL, NULL, NULL },
     { "Stepper", NULL, CM_Parts, "new UI.Stepper(0, 0)", true, FM_OWN(fmStepperOwn), { &fmEvOnChange }, NULL, NULL, fmItemParts, NULL, NULL },

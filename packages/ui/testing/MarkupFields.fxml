@@ -1,0 +1,13 @@
+<Window Class="MarkupFields" Title="Fields" Width="300" Height="300">
+  <StackPanel>
+    <TextBox Name="box" MaxLength="5" UndoLimit="7"/>
+    <TextArea Name="area" MaxLength="9" TabSize="2" AcceptsReturn="false" AcceptsTab="true" UndoLimit="3"/>
+    <Slider Name="slider" Minimum="2" Maximum="9" LargeStep="3" Decimals="1"/>
+    <ProgressBar Name="progress" Minimum="1" Speed="5" IndeterminateWidth="30"/>
+    <ScrollViewer Name="scroll" VerticalScrollMode="Disabled" HorizontalScrollMode="Visible"/>
+    <TabControl Name="tabs" AllowReorder="false" MaxTabWidth="90"/>
+    <SplitPanel Name="split" SplitterSize="9"/>
+    <FlowPanel Name="flow" LineSpacing="4"/>
+    <Line Name="line" X1="1" Y1="2" X2="3" Y2="4"/>
+  </StackPanel>
+</Window>
