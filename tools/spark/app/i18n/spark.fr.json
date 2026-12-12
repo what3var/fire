@@ -128,7 +128,8 @@
     "tools": "_Outils",
     "tools.packages": "Gestionnaire de _paquets (ember)...",
     "tools.installPackage": "_Installer un fichier de paquet (.fpk)...",
-    "tools.standardSources": "Ouvrir les bibliothèques _standard (source)",
+    "tools.standardSources": "Ouvrir le dossier des _sources des paquets",
+    "tools.installSources": "Installer les sources de _paquets modifiées",
     "tools.toolchains": "Paramètres des _chaînes d’outils...",
     "tools.options": "_Options...",
     "tools.assistant": "_Assistant",
@@ -345,6 +346,9 @@
     "runtime.memorySplit": "Mémoire {value} (programme {program})"
   },
   "status": {
+    "openedMany": "{count} fichiers ouverts.",
+    "sourcesOpened": "Sources des paquets ouvertes : {folder}",
+    "sourcesMissing": "Le dossier des sources des paquets est introuvable : {folder}",
     "deletedKept": "{file} n'est plus sur le disque - Enregistrer réécrit le fichier.",
     "deletedClosed": "{file} a été supprimé et fermé.",
     "reloaded": "{file} a été relu depuis le disque.",

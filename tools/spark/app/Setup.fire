@@ -483,6 +483,13 @@ namespace SparkApp {
 
         public bool IsBusy { get { return this.job != undefined } }
 
+        // The sources of the standard packages that install-standard reads: the folder Source next to forge ("" without forge)
+        public string PackageSourcesFolder() {
+            var forge = this.bench.services.forgePath
+            if (forge == undefined) { return "" }
+            return IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Source")
+        }
+
         public undefined InstallStandard() { this.Run("install-standard", ["install-standard"], I18n.Text("spark", "progress.standard")) }
         public undefined ToolchainSetup(string name) { this.Run("toolchain-setup " + name, ["toolchain-setup", name], I18n.Format("spark", "progress.toolchain", "name", name)) }
         public undefined TestToolchain(string kind) {

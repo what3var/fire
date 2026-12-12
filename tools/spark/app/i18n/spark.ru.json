@@ -128,7 +128,8 @@
     "tools": "_Сервис",
     "tools.packages": "_Диспетчер пакетов (ember)...",
     "tools.installPackage": "_Установить файл пакета (.fpk)...",
-    "tools.standardSources": "Открыть _стандартные библиотеки (исходники)",
+    "tools.standardSources": "Открыть _папку исходников пакетов",
+    "tools.installSources": "Установить _изменённые исходники пакетов",
     "tools.toolchains": "Настройки _инструментов сборки...",
     "tools.options": "_Параметры...",
     "tools.assistant": "_Ассистент",
@@ -298,6 +299,9 @@
     "runtime.memorySplit": "Память {value} (программа {program})"
   },
   "status": {
+    "openedMany": "Открыто файлов: {count}.",
+    "sourcesOpened": "Исходники пакетов открыты: {folder}",
+    "sourcesMissing": "Папка с исходниками пакетов не найдена: {folder}",
     "ready": "Готово.",
     "position": "Стр {line}, Стлб {column}",
     "opened": "Открыт {file}.",

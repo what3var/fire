@@ -37,5 +37,6 @@
   "file.typeFile": "File",
   "file.typeExt": "{ext} File",
   "file.empty": "This folder is empty.",
-  "file.noMatch": "No items match your search."
+  "file.noMatch": "No items match your search.",
+  "file.many": "{count} files"
 }

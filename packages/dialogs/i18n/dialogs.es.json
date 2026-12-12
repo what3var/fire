@@ -37,5 +37,6 @@
   "file.typeFile": "Archivo",
   "file.typeExt": "Archivo {ext}",
   "file.empty": "Esta carpeta está vacía.",
-  "file.noMatch": "Ningún elemento coincide con la búsqueda."
+  "file.noMatch": "Ningún elemento coincide con la búsqueda.",
+  "file.many": "{count} archivos"
 }

@@ -37,5 +37,6 @@
   "file.typeFile": "Fichier",
   "file.typeExt": "Fichier {ext}",
   "file.empty": "Ce dossier est vide.",
-  "file.noMatch": "Aucun élément ne correspond à votre recherche."
+  "file.noMatch": "Aucun élément ne correspond à votre recherche.",
+  "file.many": "{count} fichiers"
 }

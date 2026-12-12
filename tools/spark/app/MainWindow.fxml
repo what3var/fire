@@ -219,7 +219,8 @@
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
         <MenuItem Header="{I18n spark:menu.tools.packages}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.tools.installPackage}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.tools.standardSources}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallStandard"/>
+        <MenuItem Header="{I18n spark:menu.tools.standardSources}" Icon="{Expr SparkApp.Icons.Folder()}" OnClick="OpenPackageSources"/>
+        <MenuItem Header="{I18n spark:menu.tools.installSources}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallStandard"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.tools.toolchains}" Icon="{Expr SparkApp.Icons.Tools()}" OnClick="Toolchains"/>
         <MenuItem Header="{I18n spark:menu.tools.extensions}" Icon="{Expr SparkApp.Icons.Extension()}" OnClick="ViewExtensions"/>

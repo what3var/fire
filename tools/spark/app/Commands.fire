@@ -43,9 +43,23 @@ namespace SparkApp {
         public override undefined NewBlocks(any sender) { this.NewDocument(".fblocks") }
         public override undefined NewMesh(any sender) { this.NewDocument(".fmesh") }
 
+        // File > Open: one file or several (Ctrl/Shift+click, Ctrl+A in the dialog), each in its own tab; the tests answer with a path or a List<string> of them
         public override undefined OpenFile(any sender) {
-            string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show(take allFileFilters)
-            if (path != undefined) { this.OpenPath(path) }
+            var paths = new List<string>()
+            if (this.answer is of string) { paths.Add(this.answer) }
+            else if (this.answer is of List) { foreach (p in this.answer) { paths.Add(p) } }
+            else {
+                var d = new Dialogs.OpenFileDialog()
+                d.MultiSelect = true
+                d.Filter = allFileFilters
+                if (d.ShowDialog() == Dialogs.DialogResult.OK) { paths = d.FileNames }
+            }
+            var opened = 0
+            foreach (p in paths) {
+                string path = p
+                if (this.OpenPath(path)) { opened = opened + 1 }
+            }
+            if (opened > 1) { this.Status(I18n.Format("spark", "status.openedMany", "count", opened)) }
         }
 
         // a folder, a project or a solution: the full mode (E4), the solution explorer from its plan (forge plan --json)
@@ -217,6 +231,21 @@ namespace SparkApp {
             this.Status(I18n.Text("spark", "project.needsProject"))
         }
         public override undefined Toolchains(any sender) { this.ShowDialog(new ToolchainDialog(this)) }
+        // Tools > Open the Package Sources Folder: the folder of forge's standard package sources (Source/ next to forge) in the file manager
+        public override undefined OpenPackageSources(any sender) {
+            var folder = this.setup.PackageSourcesFolder()
+            if (folder == "") {
+                this.Status(I18n.Text("spark", "build.noForge"))
+                return
+            }
+            if (!IO.Directory.Exists(folder)) {
+                this.Status(I18n.Format("spark", "status.sourcesMissing", "folder", folder))
+                return
+            }
+            this.Status(I18n.Format("spark", "status.sourcesOpened", "folder", folder))
+            this.explorer.menu.OpenFolder(folder)
+        }
+        // Tools > Install Changed Package Sources: forge install-standard (the packages of Source/ that changed are packed and installed), in the progress popup
         public override undefined InstallStandard(any sender) { this.setup.InstallStandard() }
         public override undefined RunTests(any sender) { this.runner.RunTests() }
         public override undefined StopTests(any sender) { this.runner.StopTests() }

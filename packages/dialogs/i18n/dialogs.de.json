@@ -37,5 +37,6 @@
   "file.typeFile": "Datei",
   "file.typeExt": "{ext}-Datei",
   "file.empty": "Dieser Ordner ist leer.",
-  "file.noMatch": "Keine Elemente entsprechen der Suche."
+  "file.noMatch": "Keine Elemente entsprechen der Suche.",
+  "file.many": "{count} Dateien"
 }

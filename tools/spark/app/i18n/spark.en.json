@@ -128,7 +128,8 @@
     "tools": "T_ools",
     "tools.packages": "_Package Manager (ember)...",
     "tools.installPackage": "_Install Package File (.fpk)...",
-    "tools.standardSources": "Open the _Standard Libraries (Source)",
+    "tools.standardSources": "Open the Package _Sources Folder",
+    "tools.installSources": "Install _Changed Package Sources",
     "tools.toolchains": "_Toolchain Settings...",
     "tools.options": "_Options...",
     "tools.assistant": "_Assistant",
@@ -298,6 +299,9 @@
     "runtime.memorySplit": "Memory {value} (program {program})"
   },
   "status": {
+    "openedMany": "Opened {count} files.",
+    "sourcesOpened": "Opened the package sources: {folder}",
+    "sourcesMissing": "The folder of the package sources is not there: {folder}",
     "ready": "Ready.",
     "position": "Ln {line}, Col {column}",
     "opened": "Opened {file}.",

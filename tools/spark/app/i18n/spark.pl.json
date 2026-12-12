@@ -128,7 +128,8 @@
     "tools": "_Narzędzia",
     "tools.packages": "_Menedżer pakietów (ember)...",
     "tools.installPackage": "_Zainstaluj plik pakietu (.fpk)...",
-    "tools.standardSources": "Otwórz _biblioteki standardowe (źródła)",
+    "tools.standardSources": "Otwórz folder _źródeł pakietów",
+    "tools.installSources": "Zainstaluj zmi_enione źródła pakietów",
     "tools.toolchains": "Ustawienia _narzędzi kompilacji...",
     "tools.options": "_Opcje...",
     "tools.assistant": "_Asystent",
@@ -298,6 +299,9 @@
     "runtime.memorySplit": "Pamięć {value} (program {program})"
   },
   "status": {
+    "openedMany": "Otwarto pliki: {count}.",
+    "sourcesOpened": "Otwarto źródła pakietów: {folder}",
+    "sourcesMissing": "Brak folderu ze źródłami pakietów: {folder}",
     "ready": "Gotowe.",
     "position": "Wrs {line}, Kol {column}",
     "opened": "Otwarto {file}.",
