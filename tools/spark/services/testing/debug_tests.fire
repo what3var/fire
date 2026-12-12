@@ -801,6 +801,51 @@ class DebugTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "the remote run of a board: a project keeps its ESP-IDF project in native/out/<target>/idf (the same folder every run, the .gitignore gets the line), a single file a folder of the temporary folder, an IdfProject of the session wins"]
+    undefined RemoteIdfFolder() {
+        var dir = FakeServe.Folder()
+        var file = DebugTests.Program(dir)
+        var project = IO.Path.Combine(dir, "P.fireproj")
+        IO.File.WriteAllText(project, "{ \"format\": 1, \"name\": \"P\", \"type\": \"exe\", \"entry\": \"calc.fire\" }\n")
+        var idf = IO.Path.Combine(IO.Path.Combine(dir, "native", "out"), "esp32", "idf")
+        var first = new Spark.Services.DebugRun()
+        first.Remote = new Spark.Services.RemoteSession("esp32", "/dev/ttyUSB-none", 115200)
+        first.Remote.OutputProject = project
+        Testing.Assert.IsTrue(first.Start(file))
+        Testing.Assert.AreEqual(idf, first.IdfProject)
+        Testing.Assert.IsTrue(IO.Directory.Exists(idf))
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")).Contains("/native/out/"))
+        first.Stop()
+        first.Wait(240000)
+        // a file that is in the folder stays for the next run (idf.py builds on)
+        IO.File.WriteAllText(IO.Path.Combine(idf, "sdkconfig"), "CONFIG_X=y\n")
+        var second = new Spark.Services.DebugRun()
+        second.Remote = new Spark.Services.RemoteSession("esp32", "/dev/ttyUSB-none", 115200)
+        second.Remote.OutputProject = project
+        Testing.Assert.IsTrue(second.Start(file))
+        Testing.Assert.AreEqual(idf, second.IdfProject)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(idf, "sdkconfig")))
+        second.Stop()
+        second.Wait(240000)
+        // a single file: the temporary folder
+        var loose = new Spark.Services.DebugRun()
+        loose.Remote = new Spark.Services.RemoteSession("esp32", "/dev/ttyUSB-none", 115200)
+        Testing.Assert.IsTrue(loose.Start(file))
+        Testing.Assert.IsTrue(loose.IdfProject.StartsWith(IO.Path.GetTempPath()) && loose.IdfProject.EndsWith("-idf"), loose.IdfProject)
+        loose.Stop()
+        loose.Wait(240000)
+        // a folder named by the session wins
+        var own = new Spark.Services.DebugRun()
+        own.Remote = new Spark.Services.RemoteSession("esp8266", "/dev/ttyUSB-none", 115200)
+        own.Remote.OutputProject = project
+        own.Remote.IdfProject = IO.Path.Combine(dir, "mine")
+        Testing.Assert.IsTrue(own.Start(file))
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "mine"), own.IdfProject)
+        own.Stop()
+        own.Wait(240000)
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "the remote run: a program that runs on the target already says hello again when asked (late connect), debugging as on this machine, the commands of build and flash"]
     undefined RemoteRun() {
         var dir = FakeServe.Folder()

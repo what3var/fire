@@ -1242,7 +1242,10 @@ namespace Spark.Services {
             var output = ""
             if (RemoteConnections.NeedsFlash(r.Target)) {
                 // (a board: the ESP-IDF project, forge writes the component into it - the project of an esp8266 around it too)
-                this.idfProject = r.IdfProject != undefined ? r.IdfProject : IO.Path.Combine(dir, stem + "-idf")
+                // (a project: one folder that stays - native/out/<target>/idf, so idf.py builds on from the last time and sdkconfig stays; a single file: a folder of its own in the temp folder)
+                if (r.IdfProject != undefined) { this.idfProject = r.IdfProject }
+                else if (r.OutputProject != undefined) { this.idfProject = FolderEditor.PrepareBuildOutput(r.OutputProject, IO.Path.Combine(r.Target.ToLower(), "idf")) }
+                else { this.idfProject = IO.Path.Combine(dir, stem + "-idf") }
                 if (!IO.Directory.Exists(this.idfProject)) { IO.Directory.CreateDirectory(this.idfProject) }
                 if (r.Target.ToLower() == "esp32") {
                     var cmake = IO.Path.Combine(this.idfProject, "CMakeLists.txt")

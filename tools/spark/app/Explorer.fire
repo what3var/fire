@@ -239,7 +239,7 @@ namespace SparkApp {
             var offset = tree.scroller.offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
-            this.model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"))
+            this.model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"))
             foreach (row in this.model) { tree.AddNode(this.NodeOf(row)) }
             if (chosenAll.Count > 1) { this.ReselectMany(tree, chosenAll, chosen) }
             else { this.Reselect(tree, tree.nodes, chosen) }

@@ -516,6 +516,7 @@
     "refresh": "Relire la solution",
     "openWith": "Ouvrir avec...",
     "references": "Références",
+    "buildOutput": "Sortie de build",
     "pathCopied": "{path} copié",
     "newFileIn": "Le nom dans {folder} :",
     "import.title": "Importer un existant",

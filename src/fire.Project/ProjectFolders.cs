@@ -34,6 +34,8 @@ namespace fire.Projects
         Gitignore,
         /// <summary>Excluded: a folder no project reads (`bin`, `obj`, `.git`, `.vs`, `node_modules`, a name with a dot).</summary>
         Hidden,
+        /// <summary>Excluded: `native/out`, the generated code and build output of the project (ESP-IDF projects, build trees) - never source, not entered.</summary>
+        BuildOutput,
     }
 
     /// <summary>The state of one folder (relative to the project, with `/`); `Entry` is the entry of the project file (or the line of the `.gitignore`) that decided it, if any.</summary>
@@ -42,7 +44,7 @@ namespace fire.Projects
         /// <summary>What the explorer writes behind the row: "excluded", "ignored by .gitignore", "undecided" - empty for an included folder.</summary>
         public string Label => State switch
         {
-            FolderState.Excluded => Reason == FolderReason.Gitignore ? "ignored by .gitignore" : "excluded",
+            FolderState.Excluded => Reason == FolderReason.Gitignore ? "ignored by .gitignore" : Reason == FolderReason.BuildOutput ? "build output" : "excluded",
             FolderState.Undecided => "undecided",
             _ => "",
         };
@@ -57,6 +59,8 @@ namespace fire.Projects
     /// </summary>
     public sealed class ProjectFolderMap
     {
+        /// <summary>The folder of generated code and build output (forge: PJ_BUILD_OUTPUT): excluded by itself, and not one of the natives.</summary>
+        public const string BuildOutputFolder = "native/out";
         private static readonly string[] SkippedFolders = { "bin", "obj", ".git", ".vs", "node_modules" };
         private static readonly string[] NativeExtensions = { ".h", ".hpp", ".hh", ".c", ".cc", ".cpp", ".cxx" };
 
@@ -172,6 +176,11 @@ namespace fire.Projects
                     if (nestedProject || ProjectFiles.IsPublishFolder(sub)) continue;   // the folder of another project, a folder Publish copies into: not this project's
                     string subRel = rel.Length == 0 ? name : rel + "/" + name;
                     map._order.Add(subRel);
+                    if (ProjectFiles.PathComparer.Equals(subRel, BuildOutputFolder))
+                    {
+                        map._folders[subRel] = new FolderInfo(subRel, FolderState.Excluded, FolderReason.BuildOutput);
+                        continue;
+                    }
                     if (Matching(project.ExcludedDirectories, subRel) is { } excluded)
                     {
                         map._folders[subRel] = new FolderInfo(subRel, FolderState.Excluded, FolderReason.Listed, excluded);

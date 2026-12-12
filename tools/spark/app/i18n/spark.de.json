@@ -430,6 +430,7 @@
     "drop.exists": "In {folder} gibt es schon {count} Element(e) mit gleichem Namen: {names}. Ersetzen?",
     "openWith": "Öffnen mit...",
     "references": "Verweise",
+    "buildOutput": "Build-Ausgabe",
     "pathCopied": "{path} kopiert",
     "newFileIn": "Der Name in {folder}:",
     "import.title": "Vorhandene importieren",

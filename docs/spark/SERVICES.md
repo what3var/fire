@@ -248,7 +248,7 @@ parsed value back), `J` (reading what `Json.Parse` gives without checks at each 
 Without a window, tested without one (`testing/explorer_tests.fire`): `ExplorerModel.Build(plan, showExcluded, solutionText, referencesText)` makes the rows of the
 Solution Explorer (`ExplorerRow`: kind, text, value, symbol name, pale, heavy, state/reason of a folder; folders before files; the files of the plan plus those on the
 disk in the folders that are not excluded; no project or solution files); `ExplorerIcons`; `ProjectFolderLists` (reads `includedDirectories`, `excludedDirectories`,
-`syncGitignore`); `FolderEditor` (`Include`, `RemoveFromIncludeList`, `Exclude`, `RemoveExclusion` - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
+`syncGitignore`); `FolderEditor` (`Include`, `RemoveFromIncludeList`, `Exclude`, `RemoveExclusion`, `PrepareBuildOutput` (the folder `native/out/<sub>` and its `.gitignore` line) - the project file by `JsonText`, `RemoveFromArray`, and the `.gitignore`);
 `ExplorerMenus.For(ExplorerContext)` (the entries of a context menu as `MenuEntry`: id, symbol, shortcut, enabled, checked, submenu); `WatchPlan.Of(plan, file)` (what
 `PlanClient` watches: the trees - the folder of the solution, a project folder outside it - and the skip list for `IO.FileWatcher.Skip`: the folders the plan excludes or does
 not know, `bin`, `obj`, `.git`, `node_modules`). `PlanClient.Watched` says how many watchers run (one per tree). `PlanFolder.Entry` and `PlanProject.SyncGitignore` are what forge

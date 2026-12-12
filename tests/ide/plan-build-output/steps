@@ -1,0 +1,13 @@
+title: forge plan --json: native/out (erzeugter Code, Build-Ausgaben) ist kein Quellcode - weder im Standard noch bei native/** - und als Ordner "excluded" mit dem Grund BuildOutput
+# der Standard von native.sources (native/**/*.c ...)
+forge plan --json App.fireproj --relative
+contains "native/own.c"
+lacks "native/out/gen.c"
+lacks "idf.c"
+contains "\"path\": \"native/out\",\n          \"state\": \"excluded\",\n          \"reason\": \"BuildOutput\",\n          \"entry\": null"
+# ein Muster, das native/out treffen wuerde
+forge plan --json Pat.fireproj --relative
+contains "native/own.c"
+lacks "native/out/gen.c"
+lacks "idf.c"
+contains "\"reason\": \"BuildOutput\""

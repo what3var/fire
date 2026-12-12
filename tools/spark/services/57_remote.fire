@@ -231,7 +231,10 @@ namespace Spark.Services {
         /// how long the program waits for the debugger's first command (ms; 0: without a limit; -1: the target's own, nothing is passed to the build) - the build
         /// carries it as `-D FIRE_DEBUG_WAIT_MS=<ms>` (the agent reads it at its start: neither a board nor a PC program of spark has an environment to read it from)
         public defined int WaitMs = -1
-        /// the ESP-IDF project of a board (undefined: a folder of spark's, next to the build; esp32 gets a CMakeLists.txt there when it has none)
+        /// the project file of the program (undefined: a single file): the ESP-IDF project of a board is then kept in its `native/out/<target>/idf`, so idf.py builds on from
+        /// the last time (sdkconfig and the build tree stay); without a project it is a folder of the temporary folder, new for every run
+        public string OutputProject = undefined
+        /// the ESP-IDF project of a board (undefined: see OutputProject, else a folder of spark's, next to the build; esp32 gets a CMakeLists.txt there when it has none)
         public string IdfProject = undefined
         /// `idf.py` (undefined: from the PATH - an ESP-IDF that was exported)
         public string IdfPy = undefined

@@ -127,7 +127,8 @@ syntax colours.
   **Remote**. For another target they are hidden. Nothing detects a plugged or removed port by itself, so the list is read when the first remote target is chosen and again by the
   refresh button; the chosen interface stays chosen - marked *(not available)* when its port is gone - and is never changed to another one behind your back (*Remote* then says so
   instead of starting). **Remote** builds the program for the target as a debug build (`forge build -t <target> -m DEBUG --debug-info`), flashes a board (`idf.py -p <port> flash` in an
-  ESP-IDF project spark writes next to the build; ESP-IDF must be exported), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
+  ESP-IDF project - of a project in its folder `native/out/<target>/idf` (the same every time, so `idf.py` builds on from the last time and `sdkconfig` stays; spark writes `/native/out/` into the `.gitignore`
+  once, with *Sync .gitignore* on), of a single file in a new folder of the temporary folder; ESP-IDF must be exported), opens the line, connects and debugs **as on this machine**: breakpoints, step over/into/out, the Scope, Call Stack and
   Watch panels, `evaluate`, Stop; what the program writes goes to the Output panel, the input field sends its standard input over the same line ([protocol](../spec/NATIVE_DEBUG_PROTOCOL.md)).
   For a PC target there is no upload: the program is built to a temporary `.exe` (the Output panel names it), you copy it to the PC and start it; spark waits for it and connects ([old PCs](../targets/dos.md)).
   **Wait for the debugger:** the box after the baud rate is how many seconds the program waits for the debugger's first command after it started (a board 3, a PC 30 - the
@@ -229,7 +230,8 @@ open solution, stay normal files of their folder).
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
 `excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.
 *Show Excluded Folders* (a switch in the context menu, kept in the settings, off by default) shows the ones the project file or `.gitignore` excluded - pale,
-with the symbol of an excluded folder, without their files.
+with the symbol of an excluded folder, without their files. The one exception is **`native/out`**, the generated code and build output of the project ([projects](projects.md#folders-included-undecided-excluded)):
+forge excludes it by itself, and the tree shows it always - pale, "Build output" behind the name, without its files - instead of hiding it.
 
 **The context menu** by node (an entry that cannot be used now is disabled, not hidden; shortcuts are shown where a command has one):
 

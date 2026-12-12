@@ -430,6 +430,7 @@
     "drop.exists": "{count} item(s) with the same name are in {folder} already: {names}. Replace them?",
     "openWith": "Open With...",
     "references": "References",
+    "buildOutput": "Build output",
     "pathCopied": "Copied {path}",
     "newFileIn": "The name in {folder}:",
     "import.title": "Import existing",

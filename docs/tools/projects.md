@@ -57,7 +57,7 @@ it is compiled ([Resources: files inside the program](../stdlib/resources.md): t
 **Natives.** A project with `"native": {}` has C++ natives in its folder `native/` ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md)): every `inline Value name(Value a, ...)` in a file there is the fire function
 `__name`; with `"native": { "language": "c" }` they are C (C99, the recommended choice - the template *Native Library (C)*), and every `static inline Value name(Value a, ...)` is one (a last parameter `OwnList* list` says that the function allocates its result and returns it). A library project wraps them in classes; programs that reference the library use
 them (in the virtual machine a shared library is built from the C++ for the machine; a native build puts the C++ into the generated file), and the package that is packed carries the C++.
-`native` can also name `sources` (files and patterns, default `native/**`), `platformSources`, `platforms`, `linkLibraries`, `exceptions`, `reset` and `functions` (to say more about a function,
+`native` can also name `sources` (files and patterns, default `native/**`; the folder `native/out` is [build output](#folders-included-undecided-excluded) and is never taken by a pattern), `platformSources`, `platforms`, `linkLibraries`, `exceptions`, `reset` and `functions` (to say more about a function,
 like `returnsReference`) - the same as in a package. An entry of `sources`/`platformSources` can have a **build order**, `{ "file": "native/x.h", "order": -10 }` (for a pattern: each of its files):
 the sources are put into one file sorted by it (smaller first; without one 0, equal ones in list order, the platform sources first), and a source that `#include`s a later source of the project
 is an error with file and line ([Writing the natives of a package (C or C++) and connecting them to the prelude](../packages/natives.md), "Build order"). The editor sets it in the *Properties* of the file (below). `"discover": false` takes only the named `functions` (no search for `inline Value` functions in the files). `"standard": true` (top
@@ -181,6 +181,13 @@ Every folder below the project file is in one of three states (`ProjectFolderMap
 3. **Undecided**: none of that - no code, nothing names it (`assets/`, `docs/`, an empty folder, `src/images` below a code folder). Its files are shown, but they are no part of
    the build: they do not count for Publish's check whether something changed. A file's **own build action still counts** there (`"assets/logo.png": "copy"` or a pattern
    such as `"assets/**": "copy"` copies it) - you said so explicitly; inside an excluded folder it never does. `new Resource("...")` embeds what the code names, wherever it is.
+
+**Build output: `native/out`.** The folder `native/out` of a project is where generated code and build products go (spark keeps the ESP-IDF project of a board in `native/out/<target>/idf`, so `idf.py`
+builds on from the last time and `sdkconfig` stays). forge treats it as **excluded by itself** (reason `BuildOutput` in `forge plan --json`; first in the order above, so also `includedDirectories`
+does not take it back): it is not entered, nothing in it is source, and a pattern of `native.sources` / `native.platformSources` (also the default `native/**`) never takes a file from it - the C that
+`native/out` holds is not a native of the project. A file that is named there by its exact path (`"native/out/x.c"`) is still taken, as that is said explicitly. Other folders for generated files are
+`excludedDirectories` as before. spark shows the folder pale with "Build output" behind its name even when excluded folders are hidden, and writes `/native/out/` into the `.gitignore` when it
+creates it (with *Sync .gitignore* on; the comment is `# spark: build output of <project>`; *Remove Exclusion* does not touch it).
 
 A project file without the two lists behaves as before: the folders with code are included, all others are undecided, which changes nothing for a build (only the
 explorer shows them pale: [spark](spark.md#the-solution-explorer-spark-in-fire)). forge only *reads* the two lists and the `.gitignore`; changing them (Include in Project, Exclude from Project, Remove Exclusion, the `.gitignore` lines) is spark's: `Spark.Services.FolderEditor`. `exclude` stays what it was - patterns of *files* that are not compiled; `excludedDirectories` is about whole folders.

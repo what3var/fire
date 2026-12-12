@@ -223,6 +223,55 @@ class ExplorerTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "native/out is build output: forge excludes it by itself (reason BuildOutput), the explorer shows it pale with its note instead of hiding it, and Prepare writes it into the .gitignore once"]
+    undefined BuildOutput() {
+        var dir = ExplorerTests.Make()
+        var app = IO.Path.Combine(dir, "App")
+        var project = IO.Path.Combine(app, "App.fireproj")
+        var folder = Spark.Services.FolderEditor.PrepareBuildOutput(project, IO.Path.Combine("esp32", "idf"))
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.Combine(app, "native", "out"), "esp32", "idf"), folder)
+        Testing.Assert.IsTrue(IO.Directory.Exists(folder))
+        IO.File.WriteAllText(IO.Path.Combine(folder, "gen.c"), "int x;\n")
+        // the .gitignore beside the project (no repository), once
+        var ignore = IO.Path.Combine(app, ".gitignore")
+        Testing.Assert.AreEqual("# spark: build output of App.fireproj\n/native/out/\n", IO.File.ReadAllText(ignore))
+        Spark.Services.FolderEditor.PrepareBuildOutput(project, IO.Path.Combine("esp32", "idf"))
+        Testing.Assert.AreEqual("# spark: build output of App.fireproj\n/native/out/\n", IO.File.ReadAllText(ignore), "a second time writes nothing")
+        // forge's plan: excluded, with the reason
+        var plan = ExplorerTests.Plan(dir)
+        var out = undefined
+        foreach (f in plan.Projects[1].Folders) { if (f.Path == "native/out") { out = f } }
+        Testing.Assert.IsNotUndefined(out)
+        Testing.Assert.AreEqual("excluded", out.State)
+        Testing.Assert.AreEqual("BuildOutput", out.Reason)
+        // the explorer: shown although excluded folders are not (pale, "Build output" behind the name), nothing of what is in it
+        var top = Spark.Services.ExplorerModel.Build(plan, false, "Solution App", "References", "Build output")
+        var rowApp = top[0].Children[1]
+        var native = undefined
+        foreach (c in rowApp.Children) { if (c.Text == "native") { native = c } }
+        Testing.Assert.IsNotUndefined(native)
+        Testing.Assert.AreEqual(1, native.Children.Count)
+        var row = native.Children[0]
+        Testing.Assert.AreEqual("out  (Build output)", row.Text)
+        Testing.Assert.AreEqual("excluded", row.State)
+        Testing.Assert.AreEqual("BuildOutput", row.Reason)
+        Testing.Assert.IsTrue(row.Faded)
+        Testing.Assert.AreEqual(0, row.Children.Count)
+        Testing.Assert.IsFalse(top[0].Dump().Contains("gen.c"))
+        // without the text of the note the name stays as it is
+        var plain = Spark.Services.ExplorerModel.Build(plan, false, "Solution App", "References")
+        Testing.Assert.IsTrue(plain[0].Dump().Contains("out"))
+        // syncGitignore false: the folder is made, the .gitignore is left alone
+        IO.File.Delete(ignore)
+        IO.Directory.Delete(IO.Path.Combine(app, "native"), true)
+        var text = IO.File.ReadAllText(project)
+        IO.File.WriteAllText(project, text.Replace("\"type\": \"exe\",", "\"type\": \"exe\", \"syncGitignore\": false,"))
+        Spark.Services.FolderEditor.PrepareBuildOutput(project, "esp8266")
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(app, "native", "out", "esp8266")))
+        Testing.Assert.IsFalse(IO.File.Exists(ignore))
+        IO.Directory.Delete(dir, true)
+    }
+
     static string Menu(Spark.Services.ExplorerContext c) {
         var parts = new List<string>()
         foreach (e in Spark.Services.ExplorerMenus.For(c)) { parts.Add(e.Describe()) }

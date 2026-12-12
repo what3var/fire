@@ -71255,9 +71255,11 @@ static const char* pjGitMatch(FcCtx* c, const PjGitIgnore* g, const char* fullPa
 
 /* ---- ProjectFolderMap ---- */
 enum { PJ_FS_INCLUDED, PJ_FS_UNDECIDED, PJ_FS_EXCLUDED };
-enum { PJ_FR_ROOT, PJ_FR_LISTED, PJ_FR_INSIDELISTED, PJ_FR_CODE, PJ_FR_NOTES, PJ_FR_NONE, PJ_FR_GITIGNORE, PJ_FR_HIDDEN };
+enum { PJ_FR_ROOT, PJ_FR_LISTED, PJ_FR_INSIDELISTED, PJ_FR_CODE, PJ_FR_NOTES, PJ_FR_NONE, PJ_FR_GITIGNORE, PJ_FR_HIDDEN, PJ_FR_BUILDOUTPUT };
 static const char* const pjFolderStates[] = { "included", "undecided", "excluded" };
-static const char* const pjFolderReasons[] = { "Root", "Listed", "InsideListed", "Code", "Notes", "None", "Gitignore", "Hidden" };
+static const char* const pjFolderReasons[] = { "Root", "Listed", "InsideListed", "Code", "Notes", "None", "Gitignore", "Hidden", "BuildOutput" };
+/* the folder of generated code and build output of a project (docs/tools/projects.md "Build output"): excluded by itself, and not one of the natives */
+#define PJ_BUILD_OUTPUT "native/out"
 typedef struct PjFolderInfo { const char* path; int state; int reason; const char* entry; } PjFolderInfo;
 typedef struct PjFolderMap { const char* directory; FcDict* folders; FcList* order; FcList* files; } PjFolderMap;
 static PjFolderInfo* pjFolderInfo(FcCtx* c, const char* path, int state, int reason, const char* entry) {
@@ -71359,6 +71361,11 @@ static bool pjScanVisit(PjScan* s, const char* full, const char* rel, PjGitIgnor
         if (pjHasFileWith(c, sub, ".fireproj") || pjIsPublishFolder(c, sub)) continue;
         subRel = *rel ? fcFmt(c, "%s/%s", rel, name) : name;
         fcListAdd(c, s->map->order, (void*)subRel);
+        if (streq0(subRel, PJ_BUILD_OUTPUT)) {
+            /* `native/out`: what spark and forge generate (ESP-IDF projects, build trees) - never source, not entered (a build tree has thousands of files) */
+            fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_BUILDOUTPUT, NULL));
+            continue;
+        }
         if ((excluded = pjFolderMatching(c, s->p->excludedDirectories, subRel)) != NULL) {
             fcDictPut(s->map->folders, subRel, pjFolderInfo(c, subRel, PJ_FS_EXCLUDED, PJ_FR_LISTED, excluded));
             continue;
@@ -71515,7 +71522,9 @@ static FcList* pjExpand(FcCtx* c, const char* directory, const FcList* patterns,
             pjStableSort(matches, pjCmpExpandOrder);
             pjExpandRank = NULL;
             for (k = 0; k < matches->count; k++) {
-                const char* full = pjFull(c, (const char*)matches->items[k], directory);
+                const char* full;
+                if (fcStartsWith((const char*)matches->items[k], PJ_BUILD_OUTPUT "/")) continue;   /* (generated: `native/**` does not take it) */
+                full = pjFull(c, (const char*)matches->items[k], directory);
                 if (fcSetAdd(seen, full)) { fcListAdd(c, result, (void*)full); if (entryOf) fcListAdd(c, entryOf, FC_IVAL(i)); }
             }
         } else {

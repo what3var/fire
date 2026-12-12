@@ -430,6 +430,7 @@
     "drop.exists": "W {folder} już istnieje {count} element(ów) o tej samej nazwie: {names}. Zastąpić je?",
     "openWith": "Otwórz za pomocą...",
     "references": "Odwołania",
+    "buildOutput": "Wynik kompilacji",
     "pathCopied": "Skopiowano {path}",
     "newFileIn": "Nazwa w {folder}:",
     "import.title": "Importuj istniejący",

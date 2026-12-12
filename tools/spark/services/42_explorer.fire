@@ -113,7 +113,7 @@ namespace Spark.Services {
     /// knows and those that are in it on the disk (a file of a pale folder is no part of the project, but it is there and opens).</summary>
     class ExplorerModel {
         /// The rows of a plan. `solutionText` is the text of the solution row, `referencesText` that of the references of a project.
-        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText) {
+        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText, string buildOutputText = "") {
             var rows = new List<ExplorerRow>(Owns.Values)
             ExplorerRow top = undefined
             if (plan.SolutionPath != undefined) {
@@ -124,7 +124,7 @@ namespace Spark.Services {
             if (plan.SolutionPath != undefined) { hidden[plan.SolutionPath.Replace("\\", "/")] = true }
             foreach (p in plan.Projects) { hidden[p.Path.Replace("\\", "/")] = true }
             foreach (p in plan.Projects) {
-                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden)
+                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden, buildOutputText)
                 if (top != undefined) { top.Children.Add(row) } else { rows.Add(row) }
             }
             if (top != undefined) { rows.Add(top) }
@@ -132,7 +132,7 @@ namespace Spark.Services {
         }
 
         /// One project: its project file, its references, its folders and files.
-        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText, Dictionary<string, bool> hidden = undefined) {
+        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText, Dictionary<string, bool> hidden = undefined, string buildOutputText = "") {
             var row = new ExplorerRow("project", p.Name, "project:" + p.Path, ExplorerIcons.OfProject(p, startup))
             row.Strong = startup
             var dir = p.Directory.Replace("\\", "/")
@@ -155,9 +155,11 @@ namespace Spark.Services {
                     if (!folders.ContainsKey(up)) { continue }
                     parent = folders[up]
                 }
-                if (f.State == "excluded" && !showExcluded) { continue }
+                // (the generated code and build output of the project - native/out - is not hidden with the excluded folders: pale, "Build output" behind its name)
+                var output = f.Reason == "BuildOutput"
+                if (f.State == "excluded" && !showExcluded && !output) { continue }
                 var name = cut >= 0 ? path.Substring(cut + 1) : path
-                var fr = new ExplorerRow("folder", name, "dir:" + full, f.State == "excluded" ? "FolderOff" : "FolderClosed")
+                var fr = new ExplorerRow("folder", output && buildOutputText != "" ? name + "  (" + buildOutputText + ")" : name, "dir:" + full, f.State == "excluded" ? "FolderOff" : "FolderClosed")
                 fr.IconOpen = f.State == "excluded" ? "" : "Folder"
                 fr.State = f.State
                 fr.Reason = f.Reason
@@ -377,6 +379,40 @@ namespace Spark.Services {
                 r.Error = e.Message
             }
             return r
+        }
+
+        // ---- the build output of a project: native/out ----
+
+        /// The folder of generated code and build output beside the project file (`native/out`; forge excludes it by itself: docs/tools/projects.md "Build output").
+        public static string BuildOutputFolder(string project) {
+            return IO.Path.Combine(IO.Path.GetDirectoryName(IO.Path.GetFullPath(project)), "native", "out")
+        }
+
+        /// Makes the folder `native/out/<sub>` of the project (the ESP-IDF project of a board: `esp32/idf`) and, unless "syncGitignore" is false, writes `native/out/` into
+        /// the .gitignore (a line that says the same is not written again; the comment says it is build output, so "Remove Exclusion" leaves it alone). Returns the folder.
+        public static string PrepareBuildOutput(string project, string sub, PlanProject plan = undefined) {
+            var folder = IO.Path.Combine(FolderEditor.BuildOutputFolder(project), sub)
+            var made = !IO.Directory.Exists(FolderEditor.BuildOutputFolder(project))
+            if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+            if (made) {
+                try {
+                    if (FolderEditor.Syncs(ProjectFolderLists.Read(project), plan)) { FolderEditor.IgnoreBuildOutput(project) }
+                } catch (Exception e) { }
+            }
+            return folder
+        }
+
+        /// The line `native/out/` (relative to the .gitignore) with the comment "# spark: build output of <project>".
+        public static undefined IgnoreBuildOutput(string project) {
+            var file = FolderEditor.GitignoreOf(project)
+            var line = FolderEditor.LineOf(file, FolderEditor.BuildOutputFolder(project))
+            var text = IO.File.Exists(file) ? IO.File.ReadAllText(file) : ""
+            foreach (l in text.Replace("\r\n", "\n").Split("\n")) {
+                if (l.Trim() == line) { return }
+            }
+            var eol = text.Contains("\r\n") ? "\r\n" : "\n"
+            if (text != "" && !text.EndsWith("\n")) { text = text + eol }
+            IO.File.WriteAllText(file, text + "# spark: build output of " + IO.Path.GetFileName(project) + eol + line + eol)
         }
 
         // ---- .gitignore ----

@@ -130,7 +130,7 @@ namespace fire.Projects
                     walked ??= (List<string>)[.. (map ??= ProjectFolderMap.Scan(project)).Files];
                     var regex = PatternToRegex(entry);
                     // markup files first: the classes generated from them are there before the scripts use them
-                    foreach (var rel in walked.Where(r => regex.IsMatch(r)).OrderBy(r => FireProject.IsMarkupFile(r) ? 0 : 1).ThenBy(r => r, StringComparer.OrdinalIgnoreCase).ThenBy(r => r, StringComparer.Ordinal))
+                    foreach (var rel in walked.Where(r => regex.IsMatch(r) && !r.StartsWith(ProjectFolderMap.BuildOutputFolder + "/", StringComparison.OrdinalIgnoreCase)).OrderBy(r => FireProject.IsMarkupFile(r) ? 0 : 1).ThenBy(r => r, StringComparer.OrdinalIgnoreCase).ThenBy(r => r, StringComparer.Ordinal))
                     {
                         if (Excluded(rel)) continue;
                         // the folder `templates/` holds what the project offers as templates (docs/tools/templates.md): files with placeholders, not code of the project - unless the files are named

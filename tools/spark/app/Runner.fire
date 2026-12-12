@@ -287,6 +287,8 @@ namespace SparkApp {
             this.stats.VmBaseline = false
             var session = new Spark.Services.RemoteSession(kind, line.Port, baud)
             // (the wait for the debugger of the toolbar goes into the build when it was changed from the target's own)
+            // (a project keeps the ESP-IDF project of a board in native/out/<target>/idf; a single file has none)
+            if (b.explorer.IsOpen && b.explorer.StartupProject != undefined) { session.OutputProject = b.explorer.StartupProject.Path }
             if (b.bar.lines.WaitIsSet(kind)) { session.WaitMs = b.bar.lines.Wait(kind) }
             b.debugger.StartRemote(program, take session, overlays)
         }
