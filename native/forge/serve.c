@@ -116,7 +116,7 @@ static char* svDup(const char* s) { size_t n; char* r; if (!s) return NULL; n = 
 /* ---- documents and projects ---- */
 typedef struct SvPFile { char* path; SvText* text; } SvPFile;
 typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; } SvPLib;
-typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; } SvProject;
+typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */ } SvProject;
 
 #define SV_REMEMBERED 4
 
@@ -686,6 +686,8 @@ static void svProjectFree(SvProject* p) {
         free(l->names); free(l->requires); free(l->import); free(l->name); free(l->ns); free(l->projectFile);
         svFreeFiles(l->files, l->nfiles);
     }
+    for (i = 0; i < p->npackages; i++) free(p->packages[i]);
+    free(p->packages);
     free(p->libs); free(p->key); free(p->ownImport); free(p->projectFile);
     free(p);
 }
@@ -701,6 +703,25 @@ static char** svStrArray(FcJson* arr, int* n) {
         if (v->kind == FJ_STR) r[(*n)++] = svDup(v->s);
     }
     return r;
+}
+
+/* the package references of a `project` message (`packages`: names, `name@version`, `github:owner/repo`; or the objects of a plan: {"package","version"}) added to the project's */
+static void svAddPackages(SvProject* p, FcJson* arr) {
+    int i;
+    if (!arr || arr->kind != FJ_ARR) return;
+    for (i = 0; i < arr->items->count; i++) {
+        FcJson* v = (FcJson*)arr->items->items[i];
+        const char* name = v->kind == FJ_STR ? v->s : v->kind == FJ_OBJ ? svJStr(v, "package") : NULL;
+        const char* version = v->kind == FJ_OBJ ? svJStr(v, "version") : NULL;
+        char* spec;
+        int k;
+        if (!name || !*name) continue;
+        if (version && *version && !strchr(name, '@')) { spec = (char*)malloc(strlen(name) + strlen(version) + 2); sprintf(spec, "%s@%s", name, version); } else spec = svDup(name);
+        for (k = 0; k < p->npackages; k++) if (strcmp(p->packages[k], spec) == 0) break;
+        if (k < p->npackages) { free(spec); continue; }
+        p->packages = (char**)realloc(p->packages, sizeof(char*) * (size_t)(p->npackages + 1));
+        p->packages[p->npackages++] = spec;
+    }
 }
 
 /* every document of the project (or every document) is checked again */
@@ -936,6 +957,11 @@ static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const 
             fcListAdd(t, list, src);
         }
     }
+    if (p->npackages > 0) {   /* (the classes of the installed packages the project references: `<g:Gauge>`) */
+        FcList* specs = fcListNew(t);
+        for (i = 0; i < p->npackages; i++) fcListAdd(t, specs, p->packages[i]);
+        pjPackageSources(t, list, specs, pjStoreRoot);
+    }
     return list;
 }
 /* the project of a request about a document: the open document's, else `key` (a project sent with `project`) */
@@ -1070,6 +1096,9 @@ static SvProject* svProjectCopy(const SvProject* p) {
     SvProject* r = (SvProject*)calloc(1, sizeof *r);
     int i, k;
     r->key = svDup(p->key); r->strict = p->strict; r->ownImport = svDup(p->ownImport); r->projectFile = svDup(p->projectFile); r->stamp = p->stamp;
+    r->packages = (char**)calloc((size_t)p->npackages + 1, sizeof(char*));
+    for (i = 0; i < p->npackages; i++) r->packages[i] = svDup(p->packages[i]);
+    r->npackages = p->npackages;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
     for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); }
     r->nfiles = p->nfiles;
@@ -1568,6 +1597,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->projectFile = svDup(svJStr(params, "projectFile"));
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
+                svAddPackages(p, fcJsonGet(params, "packages"));
                 if (libs && libs->kind == FJ_ARR) {
                     p->libs = (SvPLib*)calloc((size_t)libs->items->count + 1, sizeof(SvPLib));
                     for (k = 0; k < libs->items->count; k++) {
@@ -1583,6 +1613,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         if (pl->nnames == 0) { free(pl->names); pl->names = (char**)calloc(2, sizeof(char*)); pl->names[0] = svDup(pl->import); pl->nnames = 1; }
                         pl->requires = svStrArray(fcJsonGet(l, "requires"), &pl->nrequires);
                         svFileList(&mc, fcJsonGet(l, "files"), &pl->files, &pl->nfiles);
+                        svAddPackages(p, fcJsonGet(l, "packages"));
                         p->nlibs++;
                     }
                 }

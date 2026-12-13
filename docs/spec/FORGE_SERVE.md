@@ -81,7 +81,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `open` | Mitteilung | `path`, `version`, `text`, `kind?` (`fire`; `fxml`: nur Markup-Vervollständigung, keine Analyse), `project?` (Schlüssel), `base?` (Ordner für `#include`, Standard: der von `path`), `includes?` |
 | `change` | Mitteilung | `path`, `version`, **entweder** `text` (der ganze Text) **oder** `edits`: `[{"offset":o,"removed":n,"text":"..."}]` (der Reihe nach, jeder auf den Text nach dem vorigen); `includes?`, `project?` |
 | `close` | Mitteilung | `path` |
-| `project` | Mitteilung | `key`, `files`, `libraries?`, `typeChecking?` (`lax`/`strict`), `library?` + `projectImport?` (das Projekt ist selbst eine Bibliothek: sein eigener Import), `projectFile?` (die `.fireproj` des Projekts: seine Natives) |
+| `project` | Mitteilung | `key`, `files`, `libraries?`, `typeChecking?` (`lax`/`strict`), `library?` + `projectImport?` (das Projekt ist selbst eine Bibliothek: sein eigener Import), `projectFile?` (die `.fireproj` des Projekts: seine Natives), `packages?` (die Pakete, die das Projekt referenziert - Namen, `name@version` oder die Objekte `{"package","version"}` des Plans; die der `libraries` (`packages` dort) kommen dazu: der Server bindet das Markup auch gegen die `[Markup]`-Klassen der installierten Pakete, die nicht zur ui-Familie gehören) |
 | `dropProject` | Mitteilung | `key` |
 
 * Passt ein Edit nicht in den Text, verwirft der Server ihn und schickt `{"method":"resync","params":{"path":...}}` - der Client schickt den

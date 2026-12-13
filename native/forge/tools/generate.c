@@ -71,6 +71,7 @@ static void gxSetFolders(const char* prelude, const char* store) {
     gxPreludePath = prelude ? fcStr(&gxArena, prelude) : NULL;
     if (!store || !gxStorePath || !streq0(store, gxStorePath)) gxScannedStore = NULL;
     gxStorePath = store ? fcStr(&gxArena, store) : NULL;
+    pjStoreRoot = gxStorePath;   /* (the sources of the packages a markup file names: project/linkplan.c) */
     gxUnlock();
 }
 /* the installed packages changed (serve: `invalidate`) */
@@ -1142,6 +1143,7 @@ static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, F
             for (k = 0; k < lib->sources->count; k++) fcListAdd(c, files, (void*)((const PjSource*)lib->sources->items[k])->path);
         }
         pjContextAdd(c, (FcList*)sources, *held, seen, files);
+        pjPackageSources(c, (FcList*)sources, pjPackageSpecs(c, plan->packages, plan->libraries), pjStoreRoot);   /* (the classes of the packages it references) */
     } FC_CATCH(c) {
         pjPlanNoGenerate = false;
         gxUnlock();

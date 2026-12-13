@@ -283,6 +283,100 @@ static const char* pjLockedPackage(FcCtx* c, const char* storeRoot, const char* 
     return NULL;
 }
 
+/* ---- the sources of installed packages for the markup (docs/ROADMAP_FXML.md phase 7) ----
+ * `<g:Gauge>` names a `[Markup]` class of a package that is not of the ui family (those come from the sources of the packages: markupderive.c): the classes of an
+ * installed package are in the prelude files of its imports. A project hands them to Bind next to its own sources (the packages it references, and those of the libraries it
+ * needs, with the imports they require). The store is read once (until its folder changes), the texts once (until the file changes): serve asks for them with every request. */
+typedef struct PjPkgText { char* path; int64_t stamp; FcU16 text; } PjPkgText;
+static PjPkgText* pjPkgTexts;
+static int pjPkgTextCount, pjPkgTextCap;
+static FcCtx* pjStoreCtx;
+static FcStore pjStoreCached;
+static int64_t pjStoreStamp;
+static int64_t pjFileStamp(const char* path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return (int64_t)st.st_mtime * 4099 + (int64_t)st.st_size;
+}
+static const FcU16* pjPkgText(const char* path) {
+    int64_t stamp = pjFileStamp(path);
+    int i;
+    PjPkgText* t;
+    if (stamp < 0) return NULL;
+    for (i = 0; i < pjPkgTextCount; i++)
+        if (strcmp(pjPkgTexts[i].path, path) == 0) {
+            if (pjPkgTexts[i].stamp == stamp) return &pjPkgTexts[i].text;
+            fcU16Free(&pjPkgTexts[i].text);
+            memset(&pjPkgTexts[i].text, 0, sizeof pjPkgTexts[i].text);
+            if (!fcReadText(path, &pjPkgTexts[i].text)) return NULL;
+            pjPkgTexts[i].stamp = stamp;
+            return &pjPkgTexts[i].text;
+        }
+    if (pjPkgTextCount == pjPkgTextCap) { pjPkgTextCap = pjPkgTextCap ? pjPkgTextCap * 2 : 8; pjPkgTexts = (PjPkgText*)realloc(pjPkgTexts, sizeof(PjPkgText) * (size_t)pjPkgTextCap); }
+    t = &pjPkgTexts[pjPkgTextCount];
+    memset(t, 0, sizeof *t);
+    if (!fcReadText(path, &t->text)) return NULL;
+    t->path = strdup(path);
+    t->stamp = stamp;
+    pjPkgTextCount++;
+    return &t->text;
+}
+static const FcStore* pjSourcesStore(const char* root) {
+    int64_t stamp = pjFileStamp(root);
+    if (stamp < 0) return NULL;
+    if (!pjStoreCtx || stamp != pjStoreStamp || !pjStoreCached.root || strcmp(pjStoreCached.root, root) != 0) {
+        if (pjStoreCtx) { fcCtxFree(pjStoreCtx); free(pjStoreCtx); }
+        pjStoreCtx = (FcCtx*)malloc(sizeof *pjStoreCtx);
+        fcCtxInit(pjStoreCtx);
+        memset(&pjStoreCached, 0, sizeof pjStoreCached);
+        pjStoreCached.root = fcStr(pjStoreCtx, root);
+        pjStoreStamp = stamp;
+        fcStoreLoad(pjStoreCtx, &pjStoreCached);
+    }
+    return &pjStoreCached;
+}
+/* `specs`: the references of a project (`name`, `name@version`, `github:owner/repo`); `sources` (FmdSource*) gets the preludes of their imports that are no standard package's, and of the imports those require */
+static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, const char* storeRoot) {
+    const FcStore* store;
+    FcList* wanted = fcListNew(c);   /* the import names to add: first those of the packages, then what they require */
+    FcList* added = fcListNew(c);
+    int i, m, q;
+    if (!storeRoot || !specs || !(store = pjSourcesStore(storeRoot))) return;
+    for (i = 0; i < specs->count; i++) {
+        const char* name = (const char*)specs->items[i];
+        const char* at = strchr(name, '@');
+        if (strlen(name) >= 7 && pjIEq(fcStrN(c, name, 7), "github:")) {
+            const char* repository = pjGitHubRepository(c, name);
+            name = repository ? pjLockedPackage(c, storeRoot, repository) : NULL;
+        } else if (at && at > name) name = fcStrN(c, name, (size_t)(at - name));
+        if (!name) continue;
+        for (m = 0; m < store->imports->count; m++) {
+            const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[m];
+            if (pi->packageName && pjIEq(pi->packageName, name)) fcListAdd(c, wanted, (void*)pi->name);
+        }
+    }
+    for (q = 0; q < wanted->count; q++)
+        for (m = 0; m < store->imports->count; m++) {
+            const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[m];
+            const FcU16* text;
+            const char* path;
+            FmdSource* src;
+            int r;
+            if (!pjIEq(pi->name, (const char*)wanted->items[q]) || pi->standard || !pi->prelude || !pi->dir) continue;
+            path = fcFmt(c, "%s/%s", pi->dir, pi->prelude);
+            for (r = 0; r < added->count; r++) if (strcmp((const char*)added->items[r], path) == 0) break;
+            if (r < added->count) continue;
+            fcListAdd(c, added, (void*)path);
+            for (r = 0; r < pi->requires->count; r++) fcListAdd(c, wanted, pi->requires->items[r]);
+            if (!(text = pjPkgText(path))) continue;
+            src = (FmdSource*)fcAlloc(c, sizeof *src);
+            src->path = path;
+            src->text = text->p;
+            src->len = text->len;
+            fcListAdd(c, sources, src);
+        }
+}
+
 /* What a link with a plan is asked for: the engine `vm` (target NULL) or `native` for a target (FgOptions of gen/native.c) */
 typedef struct PjLinkIn {
     PjPlan* plan;

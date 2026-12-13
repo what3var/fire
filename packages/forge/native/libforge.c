@@ -54687,6 +54687,12 @@ static void nbDeleteTree(FcCtx* c, const char* path) {
             const char* full;
             if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
             full = nbCombine(c, path, e->d_name);
+#ifndef _WIN32
+            {   /* (a link is removed, not followed: Directory.Delete(recursive) of .NET leaves what a link points to alone) */
+                struct stat ls;
+                if (lstat(full, &ls) == 0 && S_ISLNK(ls.st_mode)) { remove(full); continue; }
+            }
+#endif
             if (nbDirExists(full)) nbDeleteTree(c, full); else remove(full);
         }
         closedir(d);
@@ -75921,19 +75927,32 @@ static int pjMarkupBindingOf(const PjSettings* s) {
     if (fcProcessTypes >= 0) return fcProcessTypes;
     return s && s->typeChecking && pjIEq(s->typeChecking, "strict") ? 1 : 0;
 }
-static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context);
-static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings) {
+static const char* pjStoreRoot;   /* the folder of the installed packages (tools/generate.c gxSetFolders): the sources of the classes a markup file can name */
+static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, const char* storeRoot);   /* (linkplan.c) */
+/* the package references of a project, and those of the libraries it needs, as the specs `pjPackageSources` takes */
+static FcList* pjPackageSpecs(FcCtx* c, const FcList* references, const FcList* libraries) {
+    FcList* r = fcListNew(c);
+    int i, k;
+    for (i = 0; references && i < references->count; i++) fcListAdd(c, r, (void*)((const PjReference*)references->items[i])->package);
+    for (i = 0; libraries && i < libraries->count; i++) {
+        const PjLibrary* lib = (const PjLibrary*)libraries->items[i];
+        for (k = 0; k < lib->packages->count; k++) fcListAdd(c, r, (void*)((const PjReference*)lib->packages->items[k])->package);
+    }
+    return r;
+}
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages);
+static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings, const FcList* packages) {
     int savedBinding = fmBindingDefault;
     fmBindingDefault = pjMarkupBindingOf(settings);
     FC_TRY(c) {
-        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context);
+        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context, packages);
     } FC_CATCH(c) {
         fmBindingDefault = savedBinding;
         fcRethrow(c);
     } FC_END_TRY;
     fmBindingDefault = savedBinding;
 }
-static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages) {
     PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
     bool anyMarkup = false;
     int i;
@@ -75947,6 +75966,7 @@ static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const
         FcList* held = fcListNew(c);
         FcList* old;
         pjContextAdd(c, sources, held, fcDictNew(c, FC_KEY_STR), context);
+        if (packages && packages->count > 0) pjPackageSources(c, sources, packages, pjStoreRoot);   /* (the `[Markup]` classes of the installed packages: `<g:Gauge>`) */
         old = fmbSetContext(sources);
         FC_TRY(c) {
             for (i = 0; i < files->count; i++) if (pjIsMarkupFile((const char*)files->items[i])) slot[i] = pjTryReadSource(c, (const char*)files->items[i], projectName, errors, prefix);
@@ -76027,7 +76047,7 @@ static PjLibrary* pjPlanOf(PjPlanning* x, PjLoaded* lib) {
                 for (r = 0; r < other->requires->count; r++) fcListAdd(c, needed, other->requires->items[r]);
             }
         }
-        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w));
+        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w), pjPackageSpecs(c, plan->packages, NULL));
     }
     plan->importName = pjImportName(c, lib->project);
     plan->project = lib;
@@ -76068,7 +76088,7 @@ static PjPlan* pjPlanCreate(PjWorkspace* w, PjLoaded* project, bool tests) {
             const PjLibrary* other = (const PjLibrary*)x.libraries->items[q];
             for (f = 0; f < other->project->files->count; f++) fcListAdd(c, context, other->project->files->items[f]);
         }
-        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w));
+        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w), pjPackageSpecs(c, plan->packages, x.libraries));
     }
     if (plan->sources->count == 0 && project->project->type == PJ_EXE && x.errors->count == 0) fcListAdd(c, x.errors, (void*)fcFmt(c, "The project '%s' has no files.", project->project->name));
     plan->project = project;
@@ -76748,6 +76768,100 @@ static const char* pjLockedPackage(FcCtx* c, const char* storeRoot, const char* 
         if (r && pjIEq(r, repository)) return fcJsonStr(e, "package") ? fcJsonStr(e, "package") : "";
     }
     return NULL;
+}
+
+/* ---- the sources of installed packages for the markup (docs/ROADMAP_FXML.md phase 7) ----
+ * `<g:Gauge>` names a `[Markup]` class of a package that is not of the ui family (those come from the sources of the packages: markupderive.c): the classes of an
+ * installed package are in the prelude files of its imports. A project hands them to Bind next to its own sources (the packages it references, and those of the libraries it
+ * needs, with the imports they require). The store is read once (until its folder changes), the texts once (until the file changes): serve asks for them with every request. */
+typedef struct PjPkgText { char* path; int64_t stamp; FcU16 text; } PjPkgText;
+static PjPkgText* pjPkgTexts;
+static int pjPkgTextCount, pjPkgTextCap;
+static FcCtx* pjStoreCtx;
+static FcStore pjStoreCached;
+static int64_t pjStoreStamp;
+static int64_t pjFileStamp(const char* path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return (int64_t)st.st_mtime * 4099 + (int64_t)st.st_size;
+}
+static const FcU16* pjPkgText(const char* path) {
+    int64_t stamp = pjFileStamp(path);
+    int i;
+    PjPkgText* t;
+    if (stamp < 0) return NULL;
+    for (i = 0; i < pjPkgTextCount; i++)
+        if (strcmp(pjPkgTexts[i].path, path) == 0) {
+            if (pjPkgTexts[i].stamp == stamp) return &pjPkgTexts[i].text;
+            fcU16Free(&pjPkgTexts[i].text);
+            memset(&pjPkgTexts[i].text, 0, sizeof pjPkgTexts[i].text);
+            if (!fcReadText(path, &pjPkgTexts[i].text)) return NULL;
+            pjPkgTexts[i].stamp = stamp;
+            return &pjPkgTexts[i].text;
+        }
+    if (pjPkgTextCount == pjPkgTextCap) { pjPkgTextCap = pjPkgTextCap ? pjPkgTextCap * 2 : 8; pjPkgTexts = (PjPkgText*)realloc(pjPkgTexts, sizeof(PjPkgText) * (size_t)pjPkgTextCap); }
+    t = &pjPkgTexts[pjPkgTextCount];
+    memset(t, 0, sizeof *t);
+    if (!fcReadText(path, &t->text)) return NULL;
+    t->path = strdup(path);
+    t->stamp = stamp;
+    pjPkgTextCount++;
+    return &t->text;
+}
+static const FcStore* pjSourcesStore(const char* root) {
+    int64_t stamp = pjFileStamp(root);
+    if (stamp < 0) return NULL;
+    if (!pjStoreCtx || stamp != pjStoreStamp || !pjStoreCached.root || strcmp(pjStoreCached.root, root) != 0) {
+        if (pjStoreCtx) { fcCtxFree(pjStoreCtx); free(pjStoreCtx); }
+        pjStoreCtx = (FcCtx*)malloc(sizeof *pjStoreCtx);
+        fcCtxInit(pjStoreCtx);
+        memset(&pjStoreCached, 0, sizeof pjStoreCached);
+        pjStoreCached.root = fcStr(pjStoreCtx, root);
+        pjStoreStamp = stamp;
+        fcStoreLoad(pjStoreCtx, &pjStoreCached);
+    }
+    return &pjStoreCached;
+}
+/* `specs`: the references of a project (`name`, `name@version`, `github:owner/repo`); `sources` (FmdSource*) gets the preludes of their imports that are no standard package's, and of the imports those require */
+static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, const char* storeRoot) {
+    const FcStore* store;
+    FcList* wanted = fcListNew(c);   /* the import names to add: first those of the packages, then what they require */
+    FcList* added = fcListNew(c);
+    int i, m, q;
+    if (!storeRoot || !specs || !(store = pjSourcesStore(storeRoot))) return;
+    for (i = 0; i < specs->count; i++) {
+        const char* name = (const char*)specs->items[i];
+        const char* at = strchr(name, '@');
+        if (strlen(name) >= 7 && pjIEq(fcStrN(c, name, 7), "github:")) {
+            const char* repository = pjGitHubRepository(c, name);
+            name = repository ? pjLockedPackage(c, storeRoot, repository) : NULL;
+        } else if (at && at > name) name = fcStrN(c, name, (size_t)(at - name));
+        if (!name) continue;
+        for (m = 0; m < store->imports->count; m++) {
+            const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[m];
+            if (pi->packageName && pjIEq(pi->packageName, name)) fcListAdd(c, wanted, (void*)pi->name);
+        }
+    }
+    for (q = 0; q < wanted->count; q++)
+        for (m = 0; m < store->imports->count; m++) {
+            const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[m];
+            const FcU16* text;
+            const char* path;
+            FmdSource* src;
+            int r;
+            if (!pjIEq(pi->name, (const char*)wanted->items[q]) || pi->standard || !pi->prelude || !pi->dir) continue;
+            path = fcFmt(c, "%s/%s", pi->dir, pi->prelude);
+            for (r = 0; r < added->count; r++) if (strcmp((const char*)added->items[r], path) == 0) break;
+            if (r < added->count) continue;
+            fcListAdd(c, added, (void*)path);
+            for (r = 0; r < pi->requires->count; r++) fcListAdd(c, wanted, pi->requires->items[r]);
+            if (!(text = pjPkgText(path))) continue;
+            src = (FmdSource*)fcAlloc(c, sizeof *src);
+            src->path = path;
+            src->text = text->p;
+            src->len = text->len;
+            fcListAdd(c, sources, src);
+        }
 }
 
 /* What a link with a plan is asked for: the engine `vm` (target NULL) or `native` for a target (FgOptions of gen/native.c) */
@@ -89721,6 +89835,7 @@ static void gxSetFolders(const char* prelude, const char* store) {
     gxPreludePath = prelude ? fcStr(&gxArena, prelude) : NULL;
     if (!store || !gxStorePath || !streq0(store, gxStorePath)) gxScannedStore = NULL;
     gxStorePath = store ? fcStr(&gxArena, store) : NULL;
+    pjStoreRoot = gxStorePath;   /* (the sources of the packages a markup file names: project/linkplan.c) */
     gxUnlock();
 }
 /* the installed packages changed (serve: `invalidate`) */
@@ -90792,6 +90907,7 @@ static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, F
             for (k = 0; k < lib->sources->count; k++) fcListAdd(c, files, (void*)((const PjSource*)lib->sources->items[k])->path);
         }
         pjContextAdd(c, (FcList*)sources, *held, seen, files);
+        pjPackageSources(c, (FcList*)sources, pjPackageSpecs(c, plan->packages, plan->libraries), pjStoreRoot);   /* (the classes of the packages it references) */
     } FC_CATCH(c) {
         pjPlanNoGenerate = false;
         gxUnlock();
@@ -95342,7 +95458,7 @@ static char* svDup(const char* s) { size_t n; char* r; if (!s) return NULL; n = 
 /* ---- documents and projects ---- */
 typedef struct SvPFile { char* path; SvText* text; } SvPFile;
 typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; } SvPLib;
-typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; } SvProject;
+typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */ } SvProject;
 
 #define SV_REMEMBERED 4
 
@@ -95912,6 +96028,8 @@ static void svProjectFree(SvProject* p) {
         free(l->names); free(l->requires); free(l->import); free(l->name); free(l->ns); free(l->projectFile);
         svFreeFiles(l->files, l->nfiles);
     }
+    for (i = 0; i < p->npackages; i++) free(p->packages[i]);
+    free(p->packages);
     free(p->libs); free(p->key); free(p->ownImport); free(p->projectFile);
     free(p);
 }
@@ -95927,6 +96045,25 @@ static char** svStrArray(FcJson* arr, int* n) {
         if (v->kind == FJ_STR) r[(*n)++] = svDup(v->s);
     }
     return r;
+}
+
+/* the package references of a `project` message (`packages`: names, `name@version`, `github:owner/repo`; or the objects of a plan: {"package","version"}) added to the project's */
+static void svAddPackages(SvProject* p, FcJson* arr) {
+    int i;
+    if (!arr || arr->kind != FJ_ARR) return;
+    for (i = 0; i < arr->items->count; i++) {
+        FcJson* v = (FcJson*)arr->items->items[i];
+        const char* name = v->kind == FJ_STR ? v->s : v->kind == FJ_OBJ ? svJStr(v, "package") : NULL;
+        const char* version = v->kind == FJ_OBJ ? svJStr(v, "version") : NULL;
+        char* spec;
+        int k;
+        if (!name || !*name) continue;
+        if (version && *version && !strchr(name, '@')) { spec = (char*)malloc(strlen(name) + strlen(version) + 2); sprintf(spec, "%s@%s", name, version); } else spec = svDup(name);
+        for (k = 0; k < p->npackages; k++) if (strcmp(p->packages[k], spec) == 0) break;
+        if (k < p->npackages) { free(spec); continue; }
+        p->packages = (char**)realloc(p->packages, sizeof(char*) * (size_t)(p->npackages + 1));
+        p->packages[p->npackages++] = spec;
+    }
 }
 
 /* every document of the project (or every document) is checked again */
@@ -96162,6 +96299,11 @@ static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const 
             fcListAdd(t, list, src);
         }
     }
+    if (p->npackages > 0) {   /* (the classes of the installed packages the project references: `<g:Gauge>`) */
+        FcList* specs = fcListNew(t);
+        for (i = 0; i < p->npackages; i++) fcListAdd(t, specs, p->packages[i]);
+        pjPackageSources(t, list, specs, pjStoreRoot);
+    }
     return list;
 }
 /* the project of a request about a document: the open document's, else `key` (a project sent with `project`) */
@@ -96296,6 +96438,9 @@ static SvProject* svProjectCopy(const SvProject* p) {
     SvProject* r = (SvProject*)calloc(1, sizeof *r);
     int i, k;
     r->key = svDup(p->key); r->strict = p->strict; r->ownImport = svDup(p->ownImport); r->projectFile = svDup(p->projectFile); r->stamp = p->stamp;
+    r->packages = (char**)calloc((size_t)p->npackages + 1, sizeof(char*));
+    for (i = 0; i < p->npackages; i++) r->packages[i] = svDup(p->packages[i]);
+    r->npackages = p->npackages;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
     for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); }
     r->nfiles = p->nfiles;
@@ -96794,6 +96939,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->projectFile = svDup(svJStr(params, "projectFile"));
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
+                svAddPackages(p, fcJsonGet(params, "packages"));
                 if (libs && libs->kind == FJ_ARR) {
                     p->libs = (SvPLib*)calloc((size_t)libs->items->count + 1, sizeof(SvPLib));
                     for (k = 0; k < libs->items->count; k++) {
@@ -96809,6 +96955,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         if (pl->nnames == 0) { free(pl->names); pl->names = (char**)calloc(2, sizeof(char*)); pl->names[0] = svDup(pl->import); pl->nnames = 1; }
                         pl->requires = svStrArray(fcJsonGet(l, "requires"), &pl->nrequires);
                         svFileList(&mc, fcJsonGet(l, "files"), &pl->files, &pl->nfiles);
+                        svAddPackages(p, fcJsonGet(l, "packages"));
                         p->nlibs++;
                     }
                 }

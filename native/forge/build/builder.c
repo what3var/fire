@@ -1170,6 +1170,12 @@ static void nbDeleteTree(FcCtx* c, const char* path) {
             const char* full;
             if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
             full = nbCombine(c, path, e->d_name);
+#ifndef _WIN32
+            {   /* (a link is removed, not followed: Directory.Delete(recursive) of .NET leaves what a link points to alone) */
+                struct stat ls;
+                if (lstat(full, &ls) == 0 && S_ISLNK(ls.st_mode)) { remove(full); continue; }
+            }
+#endif
             if (nbDirExists(full)) nbDeleteTree(c, full); else remove(full);
         }
         closedir(d);
