@@ -327,7 +327,7 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
         const char* part = comma ? comma + 1 : rest;
         const char* equals;
         int partStart;
-        static const char* const options[] = { "Mode=", "Converter=", "ElementName=", "Path=" };
+        static const char* const options[] = { "Mode=", "Converter=", "ElementName=", "RelativeSource=", "Path=" };
         FcList* items;
         while (*part == ' ') part++;
         partStart = fc8Units(fcStrN(t, rest, (size_t)(part - rest)));
@@ -348,10 +348,24 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
                 for (i = 0; fmBuiltInConverters[i]; i += 2) smAddOnce(t, keys, fmBuiltInConverters[i]);
                 smWordList(t, values, keys, "converter");
             } else if (fmIEq(option, "elementname")) smWordList(t, values, info->names, "element");
+            else if (fmIEq(option, "relativesource")) {
+                /* Self, Parent, TemplatedParent, and Ancestor:Tag of every element (`Ancestor:ListBox:2` - the level - is typed after it) */
+                FcList* words = fcListNew(t);
+                FmSchema* sch = fmSchema(m->sc);
+                fcListAdd(t, words, (void*)"Self");
+                fcListAdd(t, words, (void*)"Parent");
+                fcListAdd(t, words, (void*)"TemplatedParent");
+                for (i = 0; i < sch->elements->count; i++) {
+                    const FmElementDef* d = (const FmElementDef*)sch->elements->items[i];
+                    if (!d->custom && !fmIsPart(d) && d->cls[0]) fcListAdd(t, words, (void*)fcFmt(t, "Ancestor:%s", d->tag));
+                }
+                fcListAdd(t, words, (void*)"Ancestor:ItemsControl");
+                smWordList(t, values, words, "relative source");
+            }
             return smResult(restStart + partStart + fc8Units(fcStrN(t, part, (size_t)(equals - part))) + 1, smRank(t, values, value));
         }
         items = fcListNew(t);
-        for (i = 0; i < 4; i++) fcListAdd(t, items, smItem(t, options[i], MK_EXTENSION, "binding option", 0, NULL));
+        for (i = 0; i < 5; i++) fcListAdd(t, items, smItem(t, options[i], MK_EXTENSION, "binding option", 0, NULL));
         return smResult(restStart + partStart, partStart == 0 && !part[0] ? items : smRank(t, items, part));
     }
     if (fmIEq(keyword, "templatebinding")) {
@@ -591,8 +605,9 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     lines = fcListNew(&t);
     FC_TRY(&t) {
         FmDocument* doc = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
-        if (doc->diagnostics->count > 0) problems = doc->diagnostics;
+        if (fmDiagsHaveErrors(doc->diagnostics)) problems = doc->diagnostics;
         else {
+            problems = doc->diagnostics;   /* (the warnings only: the script is made all the same) */
             /* (the program's script first: its mistakes are the ones of the file; the preview leaves out what it would not run) */
             fmUiGenerateScript(&t, doc, path);
             if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) {
@@ -638,6 +653,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
         if (i) fcBufChar(b, ',');
         fcBufFmt(b, "{\"line\":%d,", d->line);
         if (d->code) fcBufFmt(b, "\"column\":%d,\"code\":\"E%d\",", d->col, d->code);
+        if (d->warning) fcBufStr(b, "\"severity\":\"warning\",");
         fcBufStr(b, "\"message\":");
         svJsonEsc(b, d->message);
         fcBufChar(b, '}');

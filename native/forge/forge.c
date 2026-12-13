@@ -222,7 +222,15 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
             FmFalstadResult r = fmFalstadConvert(&ctx, fc8FromU16(&ctx, text.p, text.len), "");
             for (i = 0; i < r.warnings->count; i++) { fcOut8(err, fcBaseName(path)); fcBufStr(err, ": "); fcOut8(err, (const char*)r.warnings->items[i]); fcBufChar(err, '\n'); }
             fcOut8(out, r.biscuit);
-        } else fcOut8(out, fmGenerateScript(&ctx, path, text.p, text.len));
+        } else {
+            fmbLastWarnings = NULL;
+            fcOut8(out, fmGenerateScript(&ctx, path, text.p, text.len));
+            if (fmbLastWarnings) for (i = 0; i < fmbLastWarnings->count; i++) {
+                fcOut8(err, fcBaseName(path));
+                fcOut8(err, fmDiagText(&ctx, (const FmDiag*)fmbLastWarnings->items[i]));
+                fcBufChar(err, '\n');
+            }
+        }
     } FC_CATCH(&ctx) {
         if (ctx.err.kind == FC_ERR_MARKUP) {
             for (i = 0; i < ctx.err.list->count; i++) {

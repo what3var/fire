@@ -1230,8 +1230,8 @@ static void fmbValidateResources(FmbCtx* b) {
             if (e->handlers->count > 0) fmbP(b, FMB_E_BINDING, e->line, e->col, "Event handlers are not available inside a ControlTemplate (react to the control itself).");
             for (m = 0; m < e->attributes->count; m++) {
                 FmAttr* attribute = (FmAttr*)e->attributes->items[m];
-                if (attribute->value->kind == FM_BINDING)
-                    fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{Binding ...}' is not available inside a ControlTemplate; use '{TemplateBinding Property}'.");
+                if (attribute->value->kind == FM_BINDING && !attribute->value->elementName && attribute->value->relative == FM_REL_NONE)
+                    fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{Binding ...}' needs a source inside a ControlTemplate: 'RelativeSource=TemplatedParent' (the control), 'ElementName=...' or another RelativeSource; or use '{TemplateBinding Property}'.");
                 if (attribute->value->kind == FM_TEMPLATEBINDING && !fmProperty(target, attribute->value->text) && !fmStateProperty(attribute->value->text))
                     fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "'%s' has no property '%s' to bind to.", template->target, attribute->value->text));
             }
@@ -1274,8 +1274,8 @@ static void fmbValidateResources(FmbCtx* b) {
                 const FmValue* binding = attribute->value;
                 if (binding->kind == FM_TEMPLATEBINDING) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate.");
                 if (binding->kind != FM_BINDING) continue;
-                if (binding->elementName) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'ElementName' is not available inside a DataTemplate: a binding goes to the item.");
-                if (binding->path[0] == 0 && binding->mode == FM_TWOWAY) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding to the item itself is read only (Mode=OneWay or OneTime).");
+                if (binding->path[0] == 0 && binding->mode == FM_TWOWAY && !binding->elementName && binding->relative == FM_REL_NONE)
+                    fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding to the item itself is read only (Mode=OneWay or OneTime).");
                 fmbCheckConverter(b, binding, attribute->line, attribute->col);
             }
         }
@@ -1289,6 +1289,210 @@ static void fmbValidateResources(FmbCtx* b) {
                 FmSetter* setter = (FmSetter*)trigger->setters->items[m];
                 if (setter->target) fmbP(b, FMB_E_STYLE, setter->line, setter->col, "'Target' is only for the setters of a ControlTemplate.");
             }
+        }
+    }
+}
+
+
+/* ---- where a binding reads from besides the data context: ElementName, RelativeSource (docs/ui/markup.md, "RelativeSource") ---- */
+/* the class `Ancestor:Type` names, qualified: an element of the default namespaces by its tag, `prefix:Tag` of a bound namespace, or a class of ui that is no tag (`ItemsControl`,
+ * `Element`); it must derive from UI.Element. NULL: there is none (the problem is told) */
+static const char* fmbAncestorClass(FmbCtx* b, const char* type, int line, int col) {
+    FcCtx* c = b->c;
+    const char* colon = strchr(type, ':');
+    const char* q = NULL;
+    const FmElementDef* def;
+    const FdxClass* k;
+    if (colon) {
+        const char* prefix = fcStrN(c, type, (size_t)(colon - type));
+        q = fmbQualified(b, prefix, colon + 1);
+        if (!q) {
+            fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(c, "The binding names the type '%s', but the prefix '%s' is not bound: namespace:%s=\"...\" on the root.", type, prefix, prefix));
+            return NULL;
+        }
+        if ((def = fmbFindClass(b, q)) != NULL) return def->cls;
+        {
+            /* the tag a class of a package has without a prefix (`dock:Documents` is DocumentArea) */
+            const char* dotq = strrchr(q, '.');
+            size_t nl = dotq ? (size_t)(dotq - q) : 0;
+            int i;
+            for (i = 0; i < b->schema->elements->count; i++) {
+                const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+                const char* dd = strrchr(d->cls, '.');
+                if (d->custom || !d->cls[0] || !dd || (size_t)(dd - d->cls) != nl || strncmp(d->cls, q, nl) != 0) continue;
+                if (fmIEq(d->tag, colon + 1)) return d->cls;
+            }
+        }
+    } else {
+        if ((def = fmbFindTag(b, type)) != NULL && def->cls[0]) return def->cls;
+        q = fcFmt(c, "UI.%s", type);
+    }
+    k = b->st ? fdxClassGet(b->st->index, q) : NULL;
+    if (k && k->kind == FDX_CLASS && fmdIsA(b->st, k, "UI.Element")) return k->name;
+    if (!b->st && !colon && (strcmp(type, "Element") == 0 || strcmp(type, "ItemsControl") == 0)) return q;
+    {
+        FcList* names = fcListNew(c);
+        int i;
+        for (i = 0; i < b->schema->elements->count; i++) {
+            const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+            if (!d->custom && !fmIsPart(d) && d->cls[0]) fcListAdd(c, names, (void*)d->tag);
+        }
+        fmbP(b, FMB_E_REFERENCE, line, col, fmbWithHint(c, fcFmt(c, "The binding names the type '%s', which is no element%s.", type, colon ? "" : " (give the tag of an element or a class of ui: ListBox, ItemsControl, Panel)"), colon ? NULL : fmbNearest(type, names)));
+    }
+    return NULL;
+}
+/* the key of the class in UI.Element.StyleKeys at run time: a class of ui (or markdown) by its simple name, any other by its qualified name */
+static const char* fmbStyleKeyOfClass(FcCtx* c, const char* cls) {
+    if (fcStartsWith(cls, "UI.") || fcStartsWith(cls, "Markdown.")) return fcFmt(c, "%s", strrchr(cls, '.') + 1);
+    return cls;
+}
+/* has the class (or one it derives from) a member of that name - a field, a property, a method, one of any access? `get_X`/`set_X` stand for the property X. `complete`: the whole chain
+ * of base classes is known and none of them is made from markup (a class made from markup has the fields of its named elements, the code-behind has more): only then does a name
+ * that is not there say something */
+static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* complete) {
+    const FdxClass* k;
+    FcList* chain;
+    const char* unknown = NULL;
+    const char* getter;
+    const char* setter;
+    int i, m;
+    *complete = false;
+    if (!b->st) return true;
+    k = fdxClassGet(b->st->index, cls);
+    if (!k) return true;
+    getter = fcFmt(b->c, "get_%s", name);
+    setter = fcFmt(b->c, "set_%s", name);
+    chain = fdxChain(b->st->index, k, &unknown);
+    {
+        /* the top of the chain: no base written, or only interfaces - else a base that the index does not know ends it (another module) */
+        const FdxClass* top = chain->count > 0 ? (const FdxClass*)chain->items[chain->count - 1] : k;
+        bool closed = !unknown;
+        for (m = 0; m < top->bases->count && closed; m++) {
+            const char* full = (const char*)top->bases->items[m];
+            const char* lt = strchr(full, '<');
+            const FdxClass* bk = fdxFind(b->st->index, top, lt ? fcStrN(b->c, full, (size_t)(lt - full)) : full);
+            if (!bk || bk->kind != FDX_INTERFACE) closed = false;
+        }
+        *complete = closed;
+    }
+    for (i = -1; i < chain->count; i++) {
+        const FdxClass* x = i < 0 ? k : (const FdxClass*)chain->items[i];
+        if (x->generated) *complete = false;
+        for (m = 0; m < x->members->count; m++) {
+            const FdxMember* mem = (const FdxMember*)x->members->items[m];
+            if (mem->kind == FDX_CONSTRUCTOR) continue;
+            if (strcmp(mem->name, name) == 0 || strcmp(mem->name, getter) == 0 || strcmp(mem->name, setter) == 0) return true;
+        }
+    }
+    return false;
+}
+static bool fmbStrictMode(const FmbCtx* b) { return b->doc->binding ? b->doc->binding == 2 : fmBindingDefault == 1; }
+
+/* the checks of one binding that has an ElementName or a RelativeSource: `where` 0 an element of the markup, 1 a ControlTemplate, 2 a DataTemplate, 3 a CollectionView; `ancestors` (where 0): the elements
+ * around it in the file, the outermost first; `names`: the named elements of the markup, `named` their list */
+static void fmbCheckSource(FmbCtx* b, FmAttr* attribute, FmElement* element, int where, FcList* ancestors, FcList* names, FcList* named, bool checkName) {
+    FcCtx* c = b->c;
+    FmValue* v = attribute->value;
+    const char* cls = NULL;          /* the class the binding reads from, when it is known */
+    bool exact = false;              /* the object is of exactly this class (a derived one could have more members) */
+    const char* first;
+    int line = attribute->line, col = attribute->col;
+    if (v->kind != FM_BINDING) return;
+    if (v->elementName && checkName && !fcListHasStr(names, v->elementName))
+        fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", v->elementName));
+    if (v->relative != FM_REL_NONE && where == 3) {
+        fmbP(b, FMB_E_BINDING, line, col, "A 'CollectionView' is no element: its source has no RelativeSource (use the data context or ElementName).");
+        return;
+    }
+    if (v->relative == FM_REL_TEMPLATED && where != 1) {
+        fmbP(b, FMB_E_BINDING, line, col, "'RelativeSource=TemplatedParent' is only for the elements inside a ControlTemplate (the control that the template is for).");
+        return;
+    }
+    if (v->path[0] == 0 && v->mode == FM_TWOWAY) {
+        fmbP(b, FMB_E_BINDING, line, col, "A binding without a path reads the source itself and is read only (Mode=OneWay or OneTime).");
+    }
+    if (v->relative == FM_REL_ANCESTOR) {
+        cls = fmbAncestorClass(b, v->relType, line, col);
+        if (!cls) return;
+        v->relKey = fmbStyleKeyOfClass(c, cls);
+        /* an ancestor of that class in the tree of the file (a window knows the top of its tree; a view or an element root is put into other trees later: it cannot be told) */
+        if (where == 0 && b->doc->kind == FM_WINDOW && b->st) {
+            int found = 0, i;
+            const FdxClass* top = fdxClassGet(b->st->index, "UI.Panel");
+            for (i = 0; i < ancestors->count; i++) {
+                const FmElement* a = (const FmElement*)ancestors->items[i];
+                if (a->def && a->def->cls[0] && fmbDerivesFrom(b, a->def, cls)) found++;
+            }
+            if (top && fmdIsA(b->st, top, cls)) found++;   /* (the panel the window puts its elements into) */
+            if (found < v->relLevel)
+                fcListAdd(b->c, b->problems, fmDiagWarn(c, FMB_E_REFERENCE, line, col, fcFmt(c,
+                    "The binding looks for %s of type '%s' above this element, and there %s none in this file (a binding of an element that is put into another tree later is fine).",
+                    v->relLevel > 1 ? fcFmt(c, "the ancestor number %d", v->relLevel) : "an ancestor", v->relType, found == 0 ? "is" : "are fewer than that: there are")));
+        }
+    } else if (v->relative == FM_REL_SELF) {
+        if (where != 3 && element && element->def && element->def->cls[0] && element != b->doc->root) { cls = element->def->cls; exact = true; }
+    } else if (v->elementName) {
+        int i;
+        for (i = 0; i < named->count; i++) {
+            const FmElement* n = (const FmElement*)named->items[i];
+            if (n->name && strcmp(n->name, v->elementName) == 0) {
+                if (n->def && n->def->cls[0] && n != b->doc->root) { cls = n->def->cls; exact = true; }
+                break;
+            }
+        }
+    }
+    /* the first step of the path against the members of the class: a name that is not there is a mistake in the markup - a warning, and an error in the strict mode (decision of
+     * 13.12.2026, docs/ROADMAP_FXML.md 7a); only when the class is known completely, and for an ancestor only as a warning (the element can be of a derived class) */
+    if (cls && v->path[0]) {
+        const char* dot = strchr(v->path, '.');
+        bool complete = false;
+        first = dot ? fcStrN(c, v->path, (size_t)(dot - v->path)) : v->path;
+        if (!fmbMemberKnown(b, cls, first, &complete) && complete) {
+            const char* message = fcFmt(c, "'%s' has no member '%s' (the binding reads it from %s).", cls, first,
+                v->relative == FM_REL_ANCESTOR ? fcFmt(c, "the ancestor of type '%s'", v->relType) : v->relative == FM_REL_SELF ? "the element itself" : fcFmt(c, "the element '%s'", v->elementName));
+            if (exact && fmbStrictMode(b)) fmbP(b, FMB_E_REFERENCE, line, col, message);
+            else fcListAdd(c, b->problems, fmDiagWarn(c, FMB_E_REFERENCE, line, col, message));
+        }
+    }
+}
+
+/* walks the elements of a tree, the elements around each one on `ancestors` */
+static void fmbWalkSources(FmbCtx* b, FmElement* e, int where, FcList* ancestors, FcList* names, FcList* named, bool checkName) {
+    int k;
+    for (k = 0; k < e->attributes->count; k++) {
+        FmAttr* attribute = (FmAttr*)e->attributes->items[k];
+        if (attribute->value->kind == FM_BINDING && (attribute->value->elementName || attribute->value->relative != FM_REL_NONE))
+            fmbCheckSource(b, attribute, e, where, ancestors, names, named, checkName);
+    }
+    fcListAdd(b->c, ancestors, e);
+    for (k = 0; k < e->children->count; k++) fmbWalkSources(b, (FmElement*)e->children->items[k], where, ancestors, names, named, checkName);
+    ancestors->count--;
+}
+static void fmbCheckSources(FmbCtx* b, FcList* all) {
+    FmDocument* document = b->doc;
+    FcList* named = fcListNew(b->c);
+    FcList* names = fcListNew(b->c);
+    FcList* ancestors = fcListNew(b->c);
+    int i, k;
+    for (i = 0; i < all->count; i++) {
+        FmElement* e = (FmElement*)all->items[i];
+        if (e->name) { fcListAdd(b->c, named, e); fcListAdd(b->c, names, (void*)e->name); }
+    }
+    for (i = 0; i < document->children->count; i++) fmbWalkSources(b, (FmElement*)document->children->items[i], 0, ancestors, names, named, false);
+    /* (the check of the name of an element of the markup itself is in Validate) */
+    for (i = 0; i < document->templates->count; i++) {
+        FmTemplate* t = (FmTemplate*)document->templates->items[i];
+        if (t->root) fmbWalkSources(b, t->root, 1, ancestors, names, named, true);
+    }
+    for (i = 0; i < document->dataTemplates->count; i++) {
+        FmDataTemplate* t = (FmDataTemplate*)document->dataTemplates->items[i];
+        if (t->root) fmbWalkSources(b, t->root, 2, ancestors, names, named, true);
+    }
+    for (i = 0; i < document->views->count; i++) {
+        FmView* view = (FmView*)document->views->items[i];
+        for (k = 0; k < view->element->attributes->count; k++) {
+            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
+            if (attribute->value->kind == FM_BINDING && attribute->value->relative != FM_REL_NONE) fmbCheckSource(b, attribute, NULL, 3, ancestors, names, named, false);
         }
     }
 }
@@ -1346,6 +1550,7 @@ static void fmbValidate(FmbCtx* b) {
     fmbValidateHandlers(b, all);
 
     fmbValidateResources(b);
+    fmbCheckSources(b, all);
 
     for (i = 0; i < document->views->count; i++) {
         FmView* view = (FmView*)document->views->items[i];
@@ -1363,7 +1568,8 @@ static void fmbValidate(FmbCtx* b) {
             const FmValue* binding = attribute->value;
             if (binding->kind == FM_TEMPLATEBINDING) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate.");
             if (binding->kind != FM_BINDING) continue;
-            if (binding->path[0] == 0) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate).");
+            if (binding->path[0] == 0 && !binding->elementName && binding->relative == FM_REL_NONE)
+                fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate, or has a source: ElementName or RelativeSource).");
             if (binding->elementName && !fcListHasStr(names, binding->elementName))
                 fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", binding->elementName));
             if (binding->converter && !fmbHasConverter(document, binding->converter) && !fmBuiltInConverter(binding->converter))
@@ -1373,7 +1579,15 @@ static void fmbValidate(FmbCtx* b) {
 }
 
 /* the script of a markup file by the Bind and Emit steps (an FC_ERR_MARKUP with the problems when there are any) */
+static FcList* fmbLastWarnings;   /* the warnings of the last file that was translated (`forge ui` prints them; there is no other way to say them to a build) */
 static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     FmDocument* document = fmbBind(c, text, n);
-    return fmUiGenerateScript(c, document, path);
+    const char* script = fmUiGenerateScript(c, document, path);
+    {
+        FcList* warnings = fcListNew(c);
+        int i;
+        for (i = 0; i < document->diagnostics->count; i++) if (((const FmDiag*)document->diagnostics->items[i])->warning) fcListAdd(c, warnings, document->diagnostics->items[i]);
+        fmbLastWarnings = warnings;
+    }
+    return script;
 }

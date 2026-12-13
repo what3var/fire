@@ -716,7 +716,7 @@ static bool svInDataTemplate(const uint16_t* s, int n, int pos) {
     return depth > 0;
 }
 /* the edits of `{Binding a.b.c ...}` for a renamed field or property: the path is walked from the type of the data context of the markup (the types of
- * the members on the way); with `ElementName=` or inside a data template the type is not known, so the place stays a hint */
+ * the members on the way); with `ElementName=`, `RelativeSource=` or inside a data template the type is not known, so the place stays a hint */
 static void svBindingEdits(FcCtx* t, const char* path, const SvText* text, SvMkTarget* tg, const char* ctxKey, FcList* edits) {
     const uint16_t* s = text->p;
     int n = text->len, i;
@@ -733,6 +733,8 @@ static void svBindingEdits(FcCtx* t, const char* path, const SvText* text, SvMkT
         a = i + 8;
         while (a < closeAt && (s[a] == ' ' || s[a] == '\t' || s[a] == '\n' || s[a] == '\r')) a++;
         for (e = a; e + 11 <= closeAt; e++) if (s[e] == 'E' && s[e + 1] == 'l' && svSegEq(s, e, e + 11, "ElementName")) element = true;
+        /* (`RelativeSource=`: the path starts at the element it names - itself, its parent, an ancestor - not at the data context) */
+        for (e = a; e + 14 <= closeAt; e++) if (s[e] == 'R' && s[e + 1] == 'e' && svSegEq(s, e, e + 14, "RelativeSource")) element = true;
         if (element || svInDataTemplate(s, n, i)) { i = closeAt; continue; }
         e = a;
         while (e < closeAt && (svMkId(s[e]) || s[e] == '.')) e++;
