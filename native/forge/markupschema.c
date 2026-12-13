@@ -543,7 +543,7 @@ static const FmPropDef* fmRootProperty(const char* attribute) {
 }
 
 /* ReservedNames (ordinal) */
-static const char* const fmReservedNames[] = { "framebuffer", "Window", "UIRoot", "view", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
+static const char* const fmReservedNames[] = { "Framebuffer", "Window", "UIRoot", "View", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
 static bool fmIsReserved(const char* name) { int i; for (i = 0; fmReservedNames[i]; i++) if (strcmp(fmReservedNames[i], name) == 0) return true; return false; }
 
 static bool fmAsciiLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; }

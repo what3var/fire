@@ -2,12 +2,12 @@ var b = new App.Browser()
 print("children " + b.bar.Children.Count + " " + b.bar.CanGoBack)
 b.bar.Back(undefined)
 // a window is UI.Markup.Window, a view UI.Markup.View
-print((b is of UI.Markup.Window) + " " + (b.UIRoot is of UI.Root) + " " + b.framebuffer.Width())
+print((b is of UI.Markup.Window) + " " + (b.UIRoot is of UI.Root) + " " + b.Framebuffer.Width())
 // the root is the element: a Stack
 print((b.bar is of UI.Stack) + " " + (b.bar is of App.ToolbarBase))
 // visual inheritance: SearchBar is a Toolbar with a text box
 var p = new App.Page()
-print((p is of UI.Markup.View) + " " + (p.search is of App.Toolbar) + " " + p.search.query.Width + " " + p.search.Spacing + " " + p.view.Children.Count)
+print((p is of UI.Markup.View) + " " + (p.search is of App.Toolbar) + " " + p.search.query.Width + " " + p.search.Spacing + " " + p.View.Children.Count)
 p.search.Forward(undefined)
 var t = new App.Title()
 print(t.Text + " " + t.FontSize)

@@ -29,12 +29,12 @@ forge ui $CASE/window.fxml
 contains "class WinBase : UI.Markup.Window {"
 contains "construct() : base(300, 200, \"Win\") {"
 contains "this.UIRoot.Add(e0)"
-lacks "public Framebuffer framebuffer"
+lacks "public Framebuffer Framebuffer"
 lacks "public undefined Run("
 forge ui $CASE/view.fxml
 contains "class ViewBase : UI.Markup.View {"
 contains "construct() : base(200, 100) {"
-contains "this.view.Add(e0)"
+contains "this.View.Add(e0)"
 # the problems of a root: no [Markup] on the class of the code-behind, a name on the root, a part as the root, a markup that contains itself or derives from itself (through other markup files)
 sh cp -r $CASE/broken $OUT/broken
 forge! build $OUT/broken/broken.fireproj

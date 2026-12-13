@@ -1,11 +1,11 @@
 #import "http.pages"
 [Page "/ask"]
 class AskPage {
-    public UI.Panel view
+    public UI.Panel View
     UI.Label result
     public Http.Browser browser
     construct() {
-        this.view = new UI.Panel(0, 0, 300, 200)
+        this.View = new UI.Panel(0, 0, 300, 200)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var r = new UI.Label("no result")
         this.result = r
@@ -16,7 +16,7 @@ class AskPage {
         var later = new UI.Button("Later")
         later.OnClick = func () on this => { this.browser.Call("add", [1, 1], func (any v) on this => { this.result.Text = "callback " + v }) }
         stack.Add(take later)
-        this.view.Add(take stack)
+        this.View.Add(take stack)
     }
     undefined Ask() {
         this.result.Text = "asking"

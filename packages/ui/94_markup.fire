@@ -19,15 +19,15 @@ namespace UI.Markup {
 
     // A window with its framebuffer and its UI.Root: what a markup with the root `Window` is. `UIRoot` is where the elements go; `Run()` / `Show()` open it.
     class Window {
-        public Framebuffer framebuffer
+        public Framebuffer Framebuffer
         public global.Window Window
         public UI.Root UIRoot
 
         // The window of `width` x `height` pixels (the size of its framebuffer) with its title; the root calls OnTick() once per cycle.
         construct(defined int width = 640, defined int height = 480, string title = "fire") {
-            this.framebuffer = new Framebuffer(width, height)
-            this.Window = new global.Window(this.framebuffer, title)
-            this.UIRoot = new UI.Root(this.framebuffer, this.Window)
+            this.Framebuffer = new Framebuffer(width, height)
+            this.Window = new global.Window(this.Framebuffer, title)
+            this.UIRoot = new UI.Root(this.Framebuffer, this.Window)
             this.UIRoot.OnTick = func () on this => { this.OnTick() }
         }
 
@@ -76,30 +76,30 @@ namespace UI.Markup {
 
     // A panel that is added to a container: what a markup with the root `View` is (a part of a window that several windows can use).
     class View {
-        public UI.Panel view
+        public UI.Panel View
 
         construct(defined int width = 640, defined int height = 480) {
             var panel = new ViewPanel(width, height)
             panel.Owner = this
-            this.view = take panel
+            this.View = take panel
         }
 
         /// <summary>The data context of the bindings of the view: its own (SetDataContext) or, without one, the one of the container it is attached to.</summary>
         public any DataContext {
-            get { return this.view.DataContext }
+            get { return this.View.DataContext }
         }
 
         // sets the object that the bindings of the view read from and connects them; undefined: the view follows the context of its container again
         public undefined SetDataContext(any context) {
-            try context??.TakeTo(this.view)
-            this.view.SetDataContext(context)
+            try context??.TakeTo(this.View)
+            this.View.SetDataContext(context)
         }
 
         // the generated class (with bindings) overrides it: the context changed (SetDataContext, or the container of the view has another one now)
         public undefined OnDataContextChanged() { }
 
         // adds the view to a container (UI.Root.content, a Panel or a Stack)
-        public undefined Attach(any container) { container.Add(this.view) }
+        public undefined Attach(any container) { container.Add(this.View) }
     }
 
     // the panel of a View: it tells the view when its data context changes (it was attached to a container that has one, or the container's changed)

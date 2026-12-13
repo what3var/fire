@@ -81,7 +81,7 @@ class MarkupRootTests {
     [Test]
     undefined AWindowWithoutMarkup() {
         var w = new PlainWindow()
-        Testing.Assert.AreEqual(200, w.framebuffer.Width())
+        Testing.Assert.AreEqual(200, w.Framebuffer.Width())
         Testing.Assert.AreEqual("plain", w.Window.Title)
         Testing.Assert.IsTrue(w.Ok.Parent != undefined)
         Testing.Assert.AreEqual(0, w.Ticks)
@@ -92,7 +92,7 @@ class MarkupRootTests {
     [Test]
     undefined AViewWithoutMarkup() {
         var v = new PlainView()
-        Testing.Assert.AreEqual(120, v.view.Width)
+        Testing.Assert.AreEqual(120, v.View.Width)
         var host = new UI.Panel(0, 0, 200, 100)
         v.Attach(host)
         Testing.Assert.AreEqual(1, host.Children.Count)

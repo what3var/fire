@@ -3,11 +3,11 @@
 class Boom : Exception { construct(string m) : base(m) { } }
 [Page "/bad"]
 class BadPage {
-    public UI.Panel view
+    public UI.Panel View
     UI.Label title
     int n = 0
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 300)
+        this.View = new UI.Panel(0, 0, 400, 300)
         var s = new UI.StackPanel(0, 0, -1, -1)
         var l = new UI.Label("zero", 0, 0)
         s.Add(l)
@@ -21,7 +21,7 @@ class BadPage {
         var worse = new UI.Button("worse", 0, 0)
         worse.OnClick = func () on this => { any nothing = undefined; this.title.Text = nothing.name }
         s.Add(worse)
-        this.view.Add(s)
+        this.View.Add(s)
     }
 }
 class Seen { public List lines = new List() }

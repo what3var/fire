@@ -617,7 +617,7 @@ namespace Http {
             this.Root = new UI.Root(this.framebuffer, this.window)
             Type t = Type.Named(typeName)
             this.page = t.New(new any[0])
-            UI.Element view = this.page.view!UI.Element
+            UI.Element view = this.page.View!UI.Element
             this.Root.Content.Add(view)
             this.elements = new List<UI.Element>()
             this.props = new List()
@@ -658,7 +658,7 @@ namespace Http {
         // The HTML of the page (its view; the sizes of the panels with places from the layout of the UI library).
         public string Html() {
             this.Layout()
-            UI.Element view = this.page.view!UI.Element
+            UI.Element view = this.page.View!UI.Element
             this.elements = new List<UI.Element>()
             Http.PageHtml.Collect(view, this.elements)
             this.props = new List()
@@ -803,7 +803,7 @@ namespace Http {
         // What changed since the browser got the last state.
         string Changes() {
             this.Layout()
-            UI.Element view = this.page.view!UI.Element
+            UI.Element view = this.page.View!UI.Element
             var now = new List<UI.Element>()
             Http.PageHtml.Collect(view, now)
             var same = now.Count == this.elements.Count

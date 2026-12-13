@@ -3,12 +3,12 @@ class Person { public string name
     construct(string n) { this.name = n } }
 [Page "/list"]
 class ListPage {
-    public UI.Panel view
+    public UI.Panel View
     UI.ListBox people
     UI.Label chosen
     UI.Image picture
     construct() {
-        this.view = new UI.Panel(0, 0, 300, 300)
+        this.View = new UI.Panel(0, 0, 300, 300)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var lb = new UI.ListBox(0, 0, 160, 80)
         lb.DisplayMember = "name"
@@ -25,7 +25,7 @@ class ListPage {
         img.Source = new Framebuffer(8, 8)
         this.picture = img
         stack.Add(take img)
-        this.view.Add(take stack)
+        this.View.Add(take stack)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)

@@ -1085,7 +1085,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
 
     /* ---- fields ---- */
     if (preview) {
-        fmLine(g, "public Framebuffer framebuffer");
+        fmLine(g, "public Framebuffer Framebuffer");
         fmLine(g, "public Window Window");
         fmLine(g, "public UI.Root UIRoot");
     }
@@ -1147,9 +1147,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     else fmLineF(g, "construct() : base(%d, %d, %s) {", document->width, document->height, fmUiQuote(c, document->title));
     g->indent++;
     if (preview) {
-        fmLineF(g, "this.framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
-        fmLineF(g, "this.Window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
-        fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.Window)");
+        fmLineF(g, "this.Framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
+        fmLineF(g, "this.Window = new Window(this.Framebuffer, %s)", fmUiQuote(c, document->title));
+        fmLine(g, "this.UIRoot = new UI.Root(this.Framebuffer, this.Window)");
     }
     if (document->kind == FM_WINDOW || preview) {
         /* UIRoot.WindowBackdrop="Acrylic", ...: the properties of the root (the design view draws no material of the desktop behind it) */
@@ -1163,16 +1163,16 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         }
     }
     if (document->kind == FM_VIEW && preview) {
-        fmLineF(g, "this.view = new UI.Panel(0, 0, %d, %d)", document->width, document->height);
-        fmLine(g, "this.UIRoot.Add(this.view)");
+        fmLineF(g, "this.View = new UI.Panel(0, 0, %d, %d)", document->width, document->height);
+        fmLine(g, "this.UIRoot.Add(this.View)");
     }
     if (preview) fmLine(g, "this.fxAll = new List()");
     if (!preview && anyInTemplate) fmLine(g, "this.fxTemplateEls = new List()");
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "this.fxConv_%s = new %s()", (const char*)conv.keys->items[i], (const char*)conv.types->items[i]);
     for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxHandles%d = new List()", ((FmBinding*)bindings->items[i])->index);
 
-    container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.view";
-    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.view.Resources()");
+    container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.View";
+    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.View.Resources()");
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
     g->indent--;
@@ -1214,7 +1214,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     if (preview) {
         fmLine(g, "// where every element ended up, for the design view");
         fmLine(g, "public undefined FxDump() {");
-        fmLine(g, "    print(\"@fb \" + this.framebuffer.Id)");
+        fmLine(g, "    print(\"@fb \" + this.Framebuffer.Id)");
         fmLine(g, "    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
         fmLine(g, "        any e = this.fxAll[i]");
         fmLine(g, "        print(\"@\" + i + \" \" + e.Ax + \" \" + e.Ay + \" \" + e.ActualWidth + \" \" + e.ActualHeight)");
