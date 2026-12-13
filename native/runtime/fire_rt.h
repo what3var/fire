@@ -7007,8 +7007,8 @@ FIRE_FN Value accessDenied(const char* text) {
  * --------------------------------------------------------------------------------------------------------------------- */
 #define TICKS_PER_MS ((int64_t)10000)
 
-/* The `Ticks` of a TimeSpan (any class with a whole number field `Ticks`, the descriptor of the class); false for another object (and for every object when the
- * program has none). */
+/* The `Ticks` of a TimeSpan or a DateTime (only these two classes of the package `time`, found by their names - the descriptor of the class holds the slot;
+ * a class of a program that merely has a field `Ticks` is none); false for another object (and for every object when the program has none). */
 FIRE_RT_FN bool timeObjTicks(Value v, int64_t* ticks);
 
 /* Is the unit a unit of time (the dimension `s` and nothing else)? `factor` is then its size in seconds. */

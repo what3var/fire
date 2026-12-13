@@ -1054,7 +1054,10 @@ static void vmDescribeClass(Vm* vm, VmClass* c, FireClassDesc* d) {
     d->messageIndex = vmFieldIndex(c, message);
     if (d->messageIndex < 0) d->messageIndex = vmFieldIndex(c, vmName(p, "_AutoMessage"));
     if (d->messageIndex < 0) d->messageIndex = vmFieldIndex(c, vmName(p, "Message"));
-    d->ticksIndex = vmFieldIndex(c, vmName(p, "Ticks"));   /* (a TimeSpan for the waits: a class with a field `Ticks`, fire_rt.h timeObjTicks) */
+    /* (the time classes for the waits - fire_rt.h timeObjTicks: only the classes TimeSpan and DateTime of the package `time`, by their names, never another
+     * class that merely has a field `Ticks`) */
+    d->ticksIndex = -1;
+    if (strcmp(c->name, "TimeSpan") == 0 || strcmp(c->name, "DateTime") == 0) d->ticksIndex = vmFieldIndex(c, vmName(p, "Ticks"));
     d->destroy = c->hasDtor ? vmDestroyObj : NULL;
     d->toString = vmHasMethodNamed(c, toString) ? vmToString : NULL;
     /* the catch types an object of the class is: every class of its chain (the catch type of class k is its id + 1; FIRE_EXC_ANY is 0) */
