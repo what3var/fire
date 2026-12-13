@@ -29381,6 +29381,7 @@ struct FgGen {
     FcList* strings;            /* fc8 */
     FcDict* stringIndex;        /* text -> index + 1 */
     FcDict* globals;            /* HashSet<int> */
+    FcDict* writtenGlobals;     /* HashSet<int>: the slots of the program's globals that a function other than the main program writes (or takes the address of) */
     FcDict* promotedGlobals;    /* HashSet<int>: the slots fire_main took as variables of its own (the ones in sharedGlobals are not any more) */
     FcDict* sharedGlobals;      /* HashSet<int>: the slots of the program's globals that some function other than the main program reads or writes (the others live in C variables of fire_main) */
     FcDict* funcByProto;        /* FcProto* -> FgFunc* */
@@ -35589,6 +35590,10 @@ static const char* SectionEnd(FgGen* g, const char* variable) { return *SectionF
 
 /* (not in a debug build - the debugger reads the globals by address - nor where the main program is not the program's: a library, a plugin) */
 static bool PromotableGlobals(FgGen* g) { return !DebugBuild && g->role == 0 && !g->openWorld && g->main != NULL && g->cur == g->main; }
+/* A function other than the main program writes (or takes the address of) a global: the main program's reads of it are no longer safe without a count of their own. */
+static void NoteGlobalWrite(FgGen* g, int slot) {
+    if (g->cur != g->main && fgISetAdd(g->c, g->writtenGlobals, slot)) g->version++;
+}
 static const char* GlobalVar(FgGen* g, int slot, FcDict* locals) {
     FgFunc* f = g->cur;
     /* (a library: the slots of a fire body of its own are its thread's variables - only a slot of the program's globals is not possible) */
@@ -43738,7 +43743,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* key;
             Need(1);
             id = st->scopes[st->scopeCount - 1].id; declared = st->scopes[st->scopeCount - 1].declared;
-            if (id == GlobalScope) v = GlobalVar(g, declared, locals);
+            if (id == GlobalScope) { v = GlobalVar(g, declared, locals); NoteGlobalWrite(g, declared); }
             else {
                 v = id == FunctionScope ? fcFmt(g->c, "P%d", declared) : fcFmt(g->c, "B%d_%d", id, declared);
                 fcSetAdd(locals, v);
@@ -43781,6 +43786,9 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         }
         case OP_LoadGlobal: {
             const char* gv = GlobalVar(g, ins->a[0], locals);
+            /* (what a call can not change under the caller: a global that no function but the main program writes is not overwritten while the main program waits for a
+             * call, and not while another function waits for one either - unless a thread runs besides the main program: then only the main program's own reads count) */
+            if (gv[0] != 'B' && !DebugBuild && !fgISetHas(g->c, g->writtenGlobals, ins->a[0]) && (f->kind == FK_Main || !g->usesThreads)) g->noBorrow = true;
             if (gv[0] == 'B') {   /* (a global of the main program that only it uses: a variable of fire_main, as OpCode.LoadLocal reads one - no call can overwrite it) */
                 const char* v = gv;
                 g->noBorrow = true;
@@ -43803,6 +43811,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* gv;
             Need(1);
             gv = GlobalVar(g, ins->a[0], locals);
+            NoteGlobalWrite(g, ins->a[0]);
             StoreVar(gv, d - 1);
             JoinVarType(g, VarKey(g, f, gv), Ty(d - 1)); g->kindsKept = true;
             if (gv[0] == 'B') { g->neutralAfter = true; if (!ScalarVar(gv)) xKnowArray(x, gv, d - 1); }   /* (as OpCode.StoreLocal: the other typed arrays stay known) */
@@ -43819,7 +43828,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* k;
             int mode, varType, constType, varKind, constKind, varUnit, constUnit;
             if (local) { v = Var(g, st, ins->a[0], ins->a[1], locals); constant = fgConst(x->chunk, ins->a[2]); mode = ins->a[3]; }
-            else { v = GlobalVar(g, ins->a[0], locals); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; if (v[0] == 'B') local = true; }
+            else { v = GlobalVar(g, ins->a[0], locals); NoteGlobalWrite(g, ins->a[0]); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; if (v[0] == 'B') local = true; }
             subtract = (mode & 1) != 0;
             stepMode = (mode & 2) != 0;
             key = VarKey(g, f, v);
@@ -47514,6 +47523,7 @@ static FgStep StepCore4(FgSC* x) {
         }
         case OP_AddressOfGlobal: {
             const char* gv;
+            NoteGlobalWrite(g, ins->a[0]);
             if (fgISetAdd(g->c, g->sharedGlobals, ins->a[0])) g->version++;   /* (a pointer to it: the variable stays a global of the program, not a variable of fire_main) */
             gv = GlobalVar(g, ins->a[0], locals);
             MarkVarRef(g, VarKey(g, f, gv));
@@ -52077,7 +52087,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     fcListAdd(c, g->units, FC_UNITLESS);
 #define FG_D(field) g->field = fcDictNew(c, FC_KEY_STR)
 #define FG_P(field) g->field = fcDictNew(c, FC_KEY_PTR)
-    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
+    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(writtenGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
     FG_D(specFuncs); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
     FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");

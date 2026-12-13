@@ -243,6 +243,7 @@ struct FgGen {
     FcList* strings;            /* fc8 */
     FcDict* stringIndex;        /* text -> index + 1 */
     FcDict* globals;            /* HashSet<int> */
+    FcDict* writtenGlobals;     /* HashSet<int>: the slots of the program's globals that a function other than the main program writes (or takes the address of) */
     FcDict* promotedGlobals;    /* HashSet<int>: the slots fire_main took as variables of its own (the ones in sharedGlobals are not any more) */
     FcDict* sharedGlobals;      /* HashSet<int>: the slots of the program's globals that some function other than the main program reads or writes (the others live in C variables of fire_main) */
     FcDict* funcByProto;        /* FcProto* -> FgFunc* */

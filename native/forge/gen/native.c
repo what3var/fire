@@ -256,7 +256,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     fcListAdd(c, g->units, FC_UNITLESS);
 #define FG_D(field) g->field = fcDictNew(c, FC_KEY_STR)
 #define FG_P(field) g->field = fcDictNew(c, FC_KEY_PTR)
-    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
+    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(writtenGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
     FG_D(specFuncs); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
     FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");

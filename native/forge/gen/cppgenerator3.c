@@ -74,6 +74,10 @@ static const char* SectionEnd(FgGen* g, const char* variable) { return *SectionF
 
 /* (not in a debug build - the debugger reads the globals by address - nor where the main program is not the program's: a library, a plugin) */
 static bool PromotableGlobals(FgGen* g) { return !DebugBuild && g->role == 0 && !g->openWorld && g->main != NULL && g->cur == g->main; }
+/* A function other than the main program writes (or takes the address of) a global: the main program's reads of it are no longer safe without a count of their own. */
+static void NoteGlobalWrite(FgGen* g, int slot) {
+    if (g->cur != g->main && fgISetAdd(g->c, g->writtenGlobals, slot)) g->version++;
+}
 static const char* GlobalVar(FgGen* g, int slot, FcDict* locals) {
     FgFunc* f = g->cur;
     /* (a library: the slots of a fire body of its own are its thread's variables - only a slot of the program's globals is not possible) */
