@@ -279,4 +279,39 @@ class OverviewTests {
         Testing.Assert.AreEqual(60, again.Container("signal").X())
         Testing.Assert.AreEqual(0, again.Problems.Count)
     }
+
+    [Test "colours: stroke= and fill= of a shape or a line, color= of a text are set (in place or at the end), changed and taken out again; a path keeps its data, a title its quotes; the file parses again"]
+    undefined Colours() {
+        Testing.Assert.AreEqual("[rect]: <0 0 10 10 stroke=#E5484D>", OverviewTests.Set("[rect]: <0 0 10 10>", new List<string>(["stroke", "#E5484D"])))
+        Testing.Assert.AreEqual("[rect]: <0 0 10 10 stroke=#147AD0 fill=#F5A623>", OverviewTests.Set(OverviewTests.Set("[rect]: <0 0 10 10 stroke=#fff>", new List<string>(["stroke", "#147AD0"])), new List<string>(["fill", "#F5A623"])))
+        Testing.Assert.AreEqual("[text]: <10 280 color=#A371F7> \"drawing\"", OverviewTests.Set("[text]: <10 280> \"drawing\"", new List<string>(["color", "#A371F7"])))
+        Testing.Assert.AreEqual("[path]: <M 1 2 L 3 4 arrow=end stroke=#3FB950>", OverviewTests.Set("[path]: <M 1 2 L 3 4 arrow=end>", new List<string>(["stroke", "#3FB950"])))
+        Testing.Assert.AreEqual("[line]: <from=a to=b arrow=end stroke=#E5484D> \"a \\\"b\\\"\"", OverviewTests.Set("[line]: <from=a to=b arrow=end> \"a \\\"b\\\"\"", new List<string>(["stroke", "#E5484D"])))
+        Testing.Assert.AreEqual("[text]: <10 280> \"drawing\"", Spark.Services.OverviewSource.RemoveAttribute("[text]: <10 280 color=#A371F7> \"drawing\"", "color"))
+        Testing.Assert.AreEqual("[path]: <M 1 2 L 3 4 arrow=end>", Spark.Services.OverviewSource.RemoveAttribute("[path]: <M 1 2 L 3 4 arrow=end stroke=#3FB950>", "stroke"))
+        // taking out what is not there changes nothing
+        Testing.Assert.AreEqual("[rect]: <0 0 10 10>", Spark.Services.OverviewSource.RemoveAttribute("[rect]: <0 0 10 10>", "fill"))
+        // the title of a line: a new one, none
+        Testing.Assert.AreEqual("[line]: <from=a to=b> \"flow\"", Spark.Services.OverviewSource.SetTitle("[line]: <from=a to=b> \"old\"", "flow"))
+        var head = Spark.Services.OvDef.Scan("[line]: <from=a to=b> \"old\"")
+        Testing.Assert.AreEqual("[line]: <from=a to=b>", "[line]: <from=a to=b> \"old\"".Substring(0, head.DestEnd + 1))
+        // all of it in a file: the result parses without problems and the colours are read
+        var text = "# T\n\n[container]: <x=0 y=0 w=100> \"a\"\n[/]: <>\n\n[container]: <x=200 y=0 w=100> \"b\"\n[/]: <>\n\n[sketch]: <>\n[rect]: <0 0 10 10>\n[text]: <5 5> \"t\"\n[/]: <>\n\n[line]: <from=a to=b>\n"
+        var lines = OverviewTests.Lines(text)
+        var doc = Spark.Services.OverviewParser.Parse(text)
+        var shapes = Spark.Services.OverviewSource.AllSketches(doc.Children)[0].Shapes
+        lines[shapes[0].Line] = OverviewTests.Set(OverviewTests.Set(lines[shapes[0].Line], new List<string>(["stroke", "#147AD0"])), new List<string>(["fill", "#F5A623"]))
+        lines[shapes[1].Line] = OverviewTests.Set(lines[shapes[1].Line], new List<string>(["color", "#E5484D"]))
+        lines[doc.Lines[0].Line] = OverviewTests.Set(lines[doc.Lines[0].Line], new List<string>(["stroke", "#8B949E"]))
+        var after = Spark.Services.OverviewParser.Parse(OverviewTests.Text(lines))
+        Testing.Assert.AreEqual(0, after.Problems.Count)
+        var rect = Spark.Services.OverviewSource.AllSketches(after.Children)[0].Shapes
+        Testing.Assert.AreEqual("#147AD0", rect[0].Attributes.Get("stroke"))
+        Testing.Assert.AreEqual("#F5A623", rect[0].Attributes.Get("fill"))
+        Testing.Assert.AreEqual("#E5484D", rect[1].Attributes.Get("color"))
+        Testing.Assert.AreEqual("t", rect[1].Name)
+        Testing.Assert.AreEqual("#8B949E", after.Lines[0].Attributes.Get("stroke"))
+    }
+
+    static string Set(string line, List<string> values) { return Spark.Services.OverviewSource.SetAttributes(line, values) }
 }

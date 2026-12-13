@@ -31,7 +31,7 @@ class MarkdownFormatTests {
         var w = Ext.Window("fmtbuttons")
         var m = FormatUi.Open(w, "fmtbuttons.md", "one two three\n")
         var bar = m.Tools()
-        Testing.Assert.AreEqual(3, bar.Selectors().Count)
+        Testing.Assert.AreEqual(5, bar.Selectors().Count)
         Testing.Assert.IsTrue(bar.Find("markdown.mode") != undefined)
         foreach (name in ["bold", "italic", "strike", "code", "bullets", "numbers", "tasks", "quote", "outdent", "indent", "link", "codeblock", "rule"]) {
             var item = bar.Find("format." + name)

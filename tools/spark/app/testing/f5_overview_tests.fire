@@ -190,6 +190,45 @@ class F5OverviewTests {
         Testing.Assert.IsTrue(e.Code.Text.StartsWith("typed "))
     }
 
+    [Test "a Markdown document that was never saved and became a canvas in memory: its first Save As proposes .xmd and explains it in the title of the dialog; saved so, it is a canvas file"]
+    undefined SaveAsCanvas() {
+        var w = Ext.Window("f5-ov-saveas")
+        var d = w.NewDocument(".md")
+        SparkShots.Settle(w)
+        var e = F5Overview.Editor(w)
+        Testing.Assert.AreEqual("", d.Doc.Path)
+        // a plain Markdown document is saved as it is: .fire / Markdown first, no hint
+        w.Answer = IO.Path.Combine(IO.Path.GetTempPath(), "f5-ov-saveas-plain.md")
+        Testing.Assert.IsTrue(w.SaveDocument(d, true))
+        Testing.Assert.IsTrue(w.SaveFilter.StartsWith("fire|"), w.SaveFilter)
+        Testing.Assert.AreEqual("", w.SaveTitle)
+        IO.File.Delete(w.Answer)
+        // the first canvas tool in the new document: Yes makes it a canvas in memory
+        d = w.NewDocument(".md")
+        SparkShots.Settle(w)
+        e = F5Overview.Editor(w)
+        w.Answer = undefined
+        e.Tools().Find("canvas.tool").Choose(1)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog, "no question")
+        w.OpenDialog.Press("b0")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(e.Canvas.IsCanvas())
+        Testing.Assert.AreEqual("", d.Doc.Path)
+        F5Overview.Drag(w, 100.0, 300.0, 300.0, 380.0)
+        var target = IO.Path.Combine(IO.Path.GetTempPath(), "f5-ov-saveas-canvas.xmd")
+        if (IO.File.Exists(target)) { IO.File.Delete(target) }
+        w.Answer = target
+        Testing.Assert.IsTrue(w.SaveDocument(d, false))
+        w.Answer = undefined
+        Testing.Assert.IsTrue(w.SaveName.EndsWith(".xmd"), w.SaveName)
+        Testing.Assert.IsTrue(w.SaveFilter.StartsWith("xmd|*.xmd|"), w.SaveFilter)
+        Testing.Assert.IsTrue(w.SaveTitle.IndexOf(".xmd") >= 0, w.SaveTitle)
+        Testing.Assert.AreEqual(target, d.Doc.Path)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(target).IndexOf("[container]:") >= 0)
+        Testing.Assert.IsTrue(e.Canvas.IsCanvas())
+        IO.File.Delete(target)
+    }
+
     [Test "a click selects a container, dragging moves it on the raster of 10 (Alt: free) and writes only its line; Ctrl+Z takes the move back, Ctrl+Y brings it again"]
     undefined MoveAndUndo() {
         var w = F5Overview.Open("f5-ov-move")
@@ -585,6 +624,189 @@ class F5OverviewTests {
         e.Code.SelectAll()
         e.Format.Run("bold")
         Testing.Assert.IsTrue(e.Code.Text.StartsWith("# **Fuzz"), e.Code.Text.Substring(0, 10))
+    }
+
+    [Test "the Text tool: a click opens a field, Enter writes [text]: <x y> \"...\" (into the container it was clicked in, else into the overview), Escape drops it; one step, the tool goes back to Select"]
+    undefined TextTool() {
+        var w = F5Overview.Open("f5-ov-text")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        var before = e.Code.Text
+        e.Tools().Find("canvas.tool").Choose(6)
+        Testing.Assert.AreEqual("text", s.Tool)
+        F5Overview.Click(w, 33.0, 83.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.AreEqual("newtext", s.FieldKind)
+        Testing.Assert.IsFalse(bold(e).Visible, "plain text: no format tools")
+        Fixture.Type(root, "a note")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.AreEqual("select", s.Tool)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[text]: <30 80> \"a note\""), e.Code.Text)
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
+        Testing.Assert.AreEqual("shape", s.SelKind)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // Escape: nothing
+        s.SetTool("text")
+        F5Overview.Click(w, 33.0, 83.0)
+        Fixture.Type(root, "never")
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        Testing.Assert.AreEqual("select", s.Tool)
+        // an empty text writes nothing
+        s.SetTool("text")
+        F5Overview.Click(w, 33.0, 83.0)
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // in the container "tone" (420, 140): relative to it, in a sketch of its own; with the colour that is chosen
+        e.Tools().Find("canvas.color").Choose(1)
+        s.SetTool("text")
+        F5Overview.Click(w, 470.0, 200.0)
+        Fixture.Type(root, "inside")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[text]: <50 60 color=#E5484D> \"inside\""), e.Code.Text)
+        Testing.Assert.AreEqual(1, s.Doc.Container("tone").Sketches().Count)
+    }
+
+    public static Spark.ToolItem bold(SparkMarkdown.MarkdownEditor e) { return e.Tools().Find("format.bold") }
+
+    [Test "Color and Fill: what is drawn next gets stroke= (a text color=) and fill=; the selected shape or line gets it too, Default takes it out again; one step each"]
+    undefined ColorAndFill() {
+        var w = F5Overview.Open("f5-ov-color")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var before = e.Code.Text
+        var color = e.Tools().Find("canvas.color")
+        var fill = e.Tools().Find("canvas.fill")
+        Testing.Assert.IsTrue(color.Visible && fill.Visible && color.Enabled && fill.Enabled)
+        Testing.Assert.IsTrue(color.SelectedText().IndexOf("Color") == 0, color.SelectedText())
+        // what is drawn next
+        color.Choose(5)
+        fill.Choose(2)
+        s.SetTool("rect")
+        F5Overview.Drag(w, 100.0, 460.0, 180.0, 500.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[rect]: <100 460 80 40 stroke=#147AD0 fill=#F5A623>"), e.Code.Text)
+        s.SetTool("arrow")
+        F5Overview.Drag(w, 100.0, 540.0, 300.0, 540.0)
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("[path]: <M 100 540 L 300 540 arrow=end stroke=#147AD0>") >= 0, e.Code.Text)
+        e.Undo()
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // the selected rect of the sketch: the colour changes, Default takes it away
+        s.Select(s.Doc.Sketches()[0].Shapes[0].Line, "shape")
+        color.Choose(2)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[rect]: <0 300 200 60 stroke=#F5A623>"), e.Code.Text)
+        fill.Choose(4)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[rect]: <0 300 200 60 stroke=#F5A623 fill=#3FB950>"), e.Code.Text)
+        color.Choose(0)
+        fill.Choose(0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[rect]: <0 300 200 60>"), e.Code.Text)
+        Testing.Assert.AreEqual(4, e.Canvas.UndoStack.Count)
+        // a text takes color=, a fill is not for it
+        var t = s.Doc.Sketches()[0].Shapes[3]
+        Testing.Assert.AreEqual("text", t.Kind)
+        s.Select(t.Line, "shape")
+        color.Choose(6)
+        fill.Choose(3)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[text]: <10 280 color=#A371F7> \"drawing\""), e.Code.Text)
+        Testing.Assert.IsFalse(e.Code.Text.IndexOf("fill=#E8C547") >= 0)
+        // the line between containers: select, colour, delete
+        s.Select(-1, "")
+        var link = s.Doc.Lines[0]
+        // (the middle of the line between "signal" and "tone")
+        F5Overview.Click(w, 370.0, 200.0)
+        Testing.Assert.AreEqual("line", s.SelKind)
+        Testing.Assert.AreEqual(link.Line, s.SelLine)
+        color.Choose(1)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[line]: <from=signal to=tone arrow=end stroke=#E5484D> \"audio\""), e.Code.Text)
+        e.Undo()
+        Testing.Assert.IsFalse(e.Code.Text.IndexOf("stroke=#E5484D") >= 0, e.Code.Text)
+    }
+
+    [Test "a line between containers: a click selects it (thicker, accent), a double click edits its label in place, Delete removes the line only"]
+    undefined LinkSelection() {
+        var w = F5Overview.Open("f5-ov-link")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        var before = e.Code.Text
+        F5Overview.Click(w, 370.0, 200.0)
+        Testing.Assert.AreEqual("line", s.SelKind)
+        Testing.Assert.IsTrue(e.Tools().Find("canvas.delete").Enabled)
+        // the label
+        F5Overview.Dbl(w, 370.0, 200.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.AreEqual("line", s.FieldKind)
+        Testing.Assert.AreEqual("audio", s.Field.Text)
+        s.Field.SetText("signal flow")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[line]: <from=signal to=tone arrow=end> \"signal flow\""), e.Code.Text)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // an empty label takes the title away
+        F5Overview.Dbl(w, 370.0, 200.0)
+        s.Field.SetText("")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[line]: <from=signal to=tone arrow=end>"), e.Code.Text)
+        e.Undo()
+        // Delete: the line, not the containers
+        F5Overview.Click(w, 370.0, 200.0)
+        Testing.Assert.AreEqual("line", s.SelKind)
+        Testing.Assert.IsTrue(s.DeleteSelection())
+        Testing.Assert.AreEqual(0, s.Doc.Lines.Count)
+        Testing.Assert.AreEqual(3, s.Doc.Containers().Count)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+    }
+
+    [Test "Embed...: the file dialog of spark (the tests answer with a path) gives a container with src= (relative to the document) at the upper left of what is visible; one step"]
+    undefined EmbedFile() {
+        var w = F5Overview.Open("f5-ov-embed")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var folder = IO.Path.GetDirectoryName(w.ActiveDocument.Doc.Path)
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder, "docs"))
+        IO.File.WriteAllText(IO.Path.Combine(folder, "docs", "notes.md"), "# Notes\n\n- [ ] first\n")
+        var before = e.Code.Text
+        var embed = e.Tools().Find("canvas.embed")
+        Testing.Assert.IsTrue(embed.Visible && embed.Enabled)
+        w.Answer = IO.Path.Combine(folder, "docs", "notes.md")
+        embed.Run()
+        SparkShots.Settle(w)
+        w.Answer = undefined
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("w=300 src=\"docs/notes.md\"> \"notes\"") >= 0, w.output.Text + e.Code.Text)
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
+        Testing.Assert.AreEqual("container", s.SelKind)
+        var c = s.Doc.Container("notes")
+        Testing.Assert.AreEqual("docs/notes.md", c.Src())
+        // the page of the file is what the container shows
+        SparkShots.Settle(w)
+        var shown = false
+        foreach (b in s.Boxes) { if (b.C.Name == "notes") { shown = b.Kind == "page" && b.Text.IndexOf("first") >= 0 } }
+        Testing.Assert.IsTrue(shown)
+        // a second one gets its own name
+        w.Answer = IO.Path.Combine(folder, "docs", "notes.md")
+        embed.Run()
+        SparkShots.Settle(w)
+        w.Answer = undefined
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("> \"notes2\"") >= 0, e.Code.Text)
+        e.Undo()
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // cancelled: nothing
+        w.Answer = ""
+        embed.Run()
+        SparkShots.Settle(w)
+        w.Answer = undefined
+        Testing.Assert.AreEqual(before, e.Code.Text)
     }
 
     [Test "the picture of the surface: the text at the top left, containers with their names, the sketch with its shapes and arrow, the line with its label, the selected container with its handles"]

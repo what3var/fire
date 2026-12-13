@@ -144,7 +144,7 @@ namespace SparkMarkdown {
         // the selection: the line (0-based) of the definition of a container ("container") or of a shape ("shape"); -1: none
         public defined int SelLine = -1
         public string SelKind = ""
-        // select, container, rect, ellipse, arrow, pen, connect
+        // select, container, rect, ellipse, arrow, pen, text, connect
         public string Tool = "select"
         // what changed the text: (the text before, the text after) - one step to undo
         public lambda<string, string> OnEdit
@@ -183,6 +183,15 @@ namespace SparkMarkdown {
         string fieldOld = ""
         // the field opened or closed (the editor gives its format tools to the field): the field, or undefined
         public lambda<SparkMarkdown.FormatCode> OnField
+        // the colour of what is drawn next (#rrggbb; "": none written, the default) and the filling of the next rect or ellipse
+        public string Ink = ""
+        public string FillColor = ""
+        // the Text tool: where the text goes (in the container of the line `newScope`, -1: the overview) - relative to it, and on the canvas
+        defined int newScope = -1
+        defined float newX = 0.0
+        defined float newY = 0.0
+        defined float newAbsX = 0.0
+        defined float newAbsY = 0.0
 
         construct() : base(0, 0, -1, -1) {
             this.Boxes = new List<CanvasBox>(Owns.Values)
@@ -256,9 +265,17 @@ namespace SparkMarkdown {
             return undefined
         }
 
+        /// The selected line between containers.
+        public Spark.Services.OvLine SelectedLine() {
+            if (this.SelKind != "line") { return undefined }
+            foreach (l in this.Doc.Lines) { if (l.Line == this.SelLine) { return l } }
+            return undefined
+        }
+
         Spark.Services.OvElement Find() {
             if (this.SelKind == "container") { return this.Doc.ContainerAt(this.SelLine) }
             if (this.SelKind == "shape") { return this.SelectedShape() }
+            if (this.SelKind == "line") { return this.SelectedLine() }
             return undefined
         }
 
@@ -720,21 +737,46 @@ namespace SparkMarkdown {
             return r
         }
 
-        undefined DrawLink(UI.Root root, Spark.Services.OvLine line) {
+        // The ends of a line between containers on the canvas (x0, y0, x1, y1); undefined when it goes to a name that is not there.
+        List<float> LineEnds(Spark.Services.OvLine line) {
             var a = this.Doc.Container(line.From())
             var b = this.Doc.Container(line.To())
-            if (a == undefined || b == undefined) { return }
+            if (a == undefined || b == undefined) { return undefined }
             var ba = this.BoxOf(a)
             var bb = this.BoxOf(b)
-            if (ba == undefined || bb == undefined) { return }
+            if (ba == undefined || bb == undefined) { return undefined }
             var p0 = this.Edge(ba, bb.X + bb.W / 2.0, bb.Y + bb.H / 2.0)
             var p1 = this.Edge(bb, ba.X + ba.W / 2.0, ba.Y + ba.H / 2.0)
-            var rgb = CanvasSurface.Rgb(line.Attributes.Get("stroke"), this.FaintRgb(root))
-            var pw = UI.M.Max(1, (CanvasSurface.LineWidth(line) * this.Zoom)!int)
-            var x0 = this.SX(p0[0])
-            var y0 = this.SY(p0[1])
-            var x1 = this.SX(p1[0])
-            var y1 = this.SY(p1[1])
+            var r = new List<float>()
+            r.Add(p0[0])
+            r.Add(p0[1])
+            r.Add(p1[0])
+            r.Add(p1[1])
+            return r
+        }
+
+        /// The line between containers near a place of the canvas (undefined: none).
+        public Spark.Services.OvLine LinkAt(defined float cx, defined float cy) {
+            defined float reach = 6.0 / this.Zoom
+            Spark.Services.OvLine found = undefined
+            foreach (line in this.Doc.Lines) {
+                var e = this.LineEnds(line)
+                if (e == undefined) { continue }
+                if (CanvasSurface.SegmentDistance(cx, cy, e[0], e[1], e[2], e[3]) <= reach) { found = line }
+            }
+            return found
+        }
+
+        undefined DrawLink(UI.Root root, Spark.Services.OvLine line) {
+            var e = this.LineEnds(line)
+            if (e == undefined) { return }
+            var selected = this.SelKind == "line" && this.SelLine == line.Line
+            var rgb = selected ? this.AccentRgb(root) : CanvasSurface.Rgb(line.Attributes.Get("stroke"), this.FaintRgb(root))
+            var pw = UI.M.Max(1, (CanvasSurface.LineWidth(line) * this.Zoom)!int) + (selected ? 2 : 0)
+            var x0 = this.SX(e[0])
+            var y0 = this.SY(e[1])
+            var x1 = this.SX(e[2])
+            var y1 = this.SY(e[3])
             root.Renderer.DrawLine(x0!int, y0!int, x1!int, y1!int, this.brushes.PenOf(rgb, pw))
             var arrow = line.Arrow()
             if (arrow == "end" || arrow == "both") { this.Head(root, x0, y0, x1, y1, rgb, pw) }
@@ -978,6 +1020,12 @@ namespace SparkMarkdown {
                 this.RememberSelection()
                 return
             }
+            var link = this.LinkAt(cx, cy)
+            if (link != undefined) {
+                this.Select(link.Line, "line")
+                this.drag = ""
+                return
+            }
             var box = this.BoxAt(cx, cy)
             if (box != undefined) {
                 this.Select(box.C.Line, "container")
@@ -1025,6 +1073,12 @@ namespace SparkMarkdown {
                 } else if (f != undefined) { f(shape.Line, undefined) }
                 return
             }
+            var link = this.LinkAt(cx, cy)
+            if (link != undefined) {
+                this.Select(link.Line, "line")
+                if (!this.ReadOnly) { this.BeginField(root, "line", link.Line, link.Name == undefined ? "" : link.Name, -1) }
+                return
+            }
             var box = this.BoxAt(cx, cy)
             if (box != undefined) {
                 this.Select(box.C.Line, "container")
@@ -1062,6 +1116,12 @@ namespace SparkMarkdown {
         /// A text field is open.
         public bool Editing { get { return this.Field != undefined } }
 
+        // The fields of Markdown (the text of a container, of the overview); the others are one line of plain text (a text of a sketch, the label of a line).
+        bool IsMarkdownKind(string kind) { return kind == "container" || kind == "overview" }
+
+        /// The open field is one of Markdown (the format tools act on it).
+        public bool FieldIsMarkdown() { return this.Field != undefined && this.IsMarkdownKind(this.FieldKind) }
+
         /// Opens the field over a text; `caret` the offset in it (-1: all of it selected, for a one line text).
         public undefined BeginField(UI.Root root, string kind, defined int line, string text, defined int caret) {
             this.EndField(true)
@@ -1073,7 +1133,7 @@ namespace SparkMarkdown {
             f.HighlightCurrentLine = false
             f.MatchBrackets = false
             f.AutoComplete = false
-            f.WordWrap = kind != "shape"
+            f.WordWrap = this.IsMarkdownKind(kind)
             f.TakeTo(this)
             f.Parent = this
             this.Field = f
@@ -1091,7 +1151,7 @@ namespace SparkMarkdown {
 
         // A key of the field before the field handles it: Enter ends the text of a sketch; in the Markdown of a container the format keys (lists, bold...).
         bool FieldKey(UI.Keys key, UI.KeyMods mod) {
-            if (this.FieldKind == "shape") {
+            if (!this.IsMarkdownKind(this.FieldKind)) {
                 if (key == UI.Keys.Enter) {
                     this.EndField(true)
                     return true
@@ -1115,8 +1175,9 @@ namespace SparkMarkdown {
             var line = this.FieldLine
             var old = this.fieldOld
             this.CloseField()
-            if (!keep) { return }
-            this.WriteField(kind, line, old, text)
+            if (keep) { this.WriteField(kind, line, old, text) }
+            // (the Text tool makes one text)
+            if (kind == "newtext") { this.SetTool("select") }
         }
 
         // The field goes without a trace (the focus returns to the surface).
@@ -1143,6 +1204,34 @@ namespace SparkMarkdown {
         // The text of the field goes into the lines it comes from.
         undefined WriteField(string kind, defined int line, string old, string text) {
             var before = this.Text
+            if (kind == "newtext") {
+                var written = text.Replace("\r", "").Replace("\n", " ").Trim()
+                if (written.Length == 0) { return }
+                var scope = this.newScope >= 0 ? this.Doc.ContainerAt(this.newScope) : undefined
+                var def = "[text]: <" + CanvasSurface.N(this.newX) + " " + CanvasSurface.N(this.newY) + "> \"" + written.Replace("\"", "\\\"") + "\""
+                if (this.Ink != "") { def = Spark.Services.OverviewSource.SetAttributes(def, new List<string>(["color", this.Ink])) }
+                var made = Spark.Services.OverviewSource.AddShape(this.Lines, this.Doc, scope, def)
+                this.Commit(before, Spark.Services.OverviewSource.Apply(this.Lines, made))
+                this.Select(made.Line, "shape")
+                return
+            }
+            if (kind == "line") {
+                Spark.Services.OvLine link = undefined
+                foreach (l in this.Doc.Lines) { if (l.Line == line) { link = l } }
+                if (link == undefined) { return }
+                var label = text.Replace("\r", "").Replace("\n", " ").Trim()
+                if (label == old) { return }
+                var rows = new List<string>()
+                foreach (l in this.Lines) { rows.Add(l) }
+                if (label.Length == 0) {
+                    var head = Spark.Services.OvDef.Scan(rows[line])
+                    rows[line] = rows[line].Substring(0, head.DestEnd + 1)
+                } else {
+                    rows[line] = Spark.Services.OverviewSource.SetTitle(rows[line], label)
+                }
+                this.Commit(before, rows)
+                return
+            }
             if (kind == "shape") {
                 Spark.Services.OvShape shape = undefined
                 foreach (sk in Spark.Services.OverviewSource.AllSketches(this.Doc.Children)) {
@@ -1198,6 +1287,23 @@ namespace SparkMarkdown {
                 y = -4.0
                 w = CanvasSurface.TopWidth() + 8.0
                 h = Math.Max(this.TopHeight + 24.0, 72.0)
+            } else if (this.FieldKind == "newtext") {
+                x = this.newAbsX - 3.0
+                y = this.newAbsY - 3.0
+                w = 160.0
+                h = 13.0 * 1.5 + 8.0
+            } else if (this.FieldKind == "line") {
+                Spark.Services.OvLine link = undefined
+                foreach (l in this.Doc.Lines) { if (l.Line == this.FieldLine) { link = l } }
+                var ends = link == undefined ? undefined : this.LineEnds(link)
+                if (ends == undefined) {
+                    this.CloseField()
+                    return
+                }
+                x = (ends[0] + ends[2]) / 2.0
+                y = (ends[1] + ends[3]) / 2.0 - 22.0
+                w = 160.0
+                h = 13.0 * 1.5 + 8.0
             } else {
                 Spark.Services.OvShape shape = undefined
                 foreach (sk in Spark.Services.OverviewSource.AllSketches(this.Doc.Children)) {
@@ -1269,7 +1375,7 @@ namespace SparkMarkdown {
             var f = this.Field
             if (f == undefined || !f.Focused) { return false }
             if (key == UI.Keys.Escape) {
-                this.EndField(this.FieldKind != "shape")
+                this.EndField(this.IsMarkdownKind(this.FieldKind))
                 return true
             }
             return false
@@ -1388,6 +1494,17 @@ namespace SparkMarkdown {
             Spark.Services.OvChange change = undefined
             var kind = "container"
             var select = -1
+            if (tool == "text") {
+                // (a click: a field opens at that place; what is typed becomes the text when the field closes)
+                this.stroke = new List<float>()
+                this.newScope = scope == undefined ? -1 : scope.Line
+                this.newX = CanvasSurface.Snap(x0 - ox, free)
+                this.newY = CanvasSurface.Snap(y0 - oy, free)
+                this.newAbsX = ox + this.newX
+                this.newAbsY = oy + this.newY
+                this.BeginField(root, "newtext", -1, "", 0)
+                return
+            }
             if (tool == "container") {
                 defined float w = Math.Abs(x1 - x0) < 8.0 ? 300.0 : CanvasSurface.Snap(Math.Abs(x1 - x0), free)
                 var block = new List<string>()
@@ -1399,6 +1516,7 @@ namespace SparkMarkdown {
                 defined float w = Math.Max(10.0, CanvasSurface.Snap(Math.Abs(x1 - x0), free))
                 defined float h = Math.Max(10.0, CanvasSurface.Snap(Math.Abs(y1 - y0), free))
                 var shape = "[" + tool + "]: <" + CanvasSurface.N(CanvasSurface.Snap(Math.Min(x0, x1) - ox, free)) + " " + CanvasSurface.N(CanvasSurface.Snap(Math.Min(y0, y1) - oy, free)) + " " + CanvasSurface.N(w) + " " + CanvasSurface.N(h) + ">"
+                shape = this.Colored(shape, true)
                 change = Spark.Services.OverviewSource.AddShape(lines, this.Doc, scope, shape)
                 select = change.Line
                 kind = "shape"
@@ -1418,7 +1536,7 @@ namespace SparkMarkdown {
                         first = false
                     }
                 }
-                change = Spark.Services.OverviewSource.AddShape(lines, this.Doc, scope, "[path]: <" + data + ">")
+                change = Spark.Services.OverviewSource.AddShape(lines, this.Doc, scope, this.Colored("[path]: <" + data + ">", false))
                 select = change.Line
                 kind = "shape"
             } else if (tool == "connect") {
@@ -1441,7 +1559,7 @@ namespace SparkMarkdown {
                     lines[b.Line] = Spark.Services.OverviewSource.SetTitle(lines[b.Line], nameB)
                 }
                 var block = new List<string>()
-                block.Add("[line]: <from=" + nameA + " to=" + nameB + " arrow=end>")
+                block.Add(this.Colored("[line]: <from=" + nameA + " to=" + nameB + " arrow=end>", false))
                 change = Spark.Services.OverviewSource.Insert(lines, undefined, block)
                 select = -1
             }
@@ -1453,7 +1571,61 @@ namespace SparkMarkdown {
             this.stroke = new List<float>()
         }
 
-        // Deletes the selected container or shape.
+        // The definition with the colour (`stroke`) and, for a rect or an ellipse (`fillable`), the filling that are chosen.
+        string Colored(string def, bool fillable) {
+            var r = def
+            if (this.Ink != "") { r = Spark.Services.OverviewSource.SetAttributes(r, new List<string>(["stroke", this.Ink])) }
+            if (fillable && this.FillColor != "") { r = Spark.Services.OverviewSource.SetAttributes(r, new List<string>(["fill", this.FillColor])) }
+            return r
+        }
+
+        // One attribute of the line of a shape or a line between containers is set (`value` "": taken out), as one step.
+        undefined ChangeAttribute(defined int line, string key, string value) {
+            var rows = new List<string>()
+            foreach (l in this.Lines) { rows.Add(l) }
+            if (line < 0 || line >= rows.Count) { return }
+            var before = this.Text
+            if (value == "") { rows[line] = Spark.Services.OverviewSource.RemoveAttribute(rows[line], key) }
+            else { rows[line] = Spark.Services.OverviewSource.SetAttributes(rows[line], new List<string>([key, value])) }
+            if (rows[line] == this.Lines[line]) { return }
+            this.Commit(before, rows)
+        }
+
+        /// The colour of what is drawn next (#rrggbb, "": the default); the selected shape or line gets it, too.
+        public undefined SetInk(string rgb) {
+            this.Ink = rgb
+            if (this.ReadOnly) { return }
+            var s = this.SelectedShape()
+            var link = this.SelectedLine()
+            if (s != undefined) { this.ChangeAttribute(s.Line, s.Kind == "text" ? "color" : "stroke", rgb) }
+            else if (link != undefined) { this.ChangeAttribute(link.Line, "stroke", rgb) }
+        }
+
+        /// The filling of the next rect or ellipse (#rrggbb, "": none); a selected rect or ellipse gets it, too.
+        public undefined SetFillColor(string rgb) {
+            this.FillColor = rgb
+            if (this.ReadOnly) { return }
+            var s = this.SelectedShape()
+            if (s != undefined && (s.Kind == "rect" || s.Kind == "ellipse")) { this.ChangeAttribute(s.Line, "fill", rgb) }
+        }
+
+        /// A container that shows the file `src` (relative to the document; `name` its name) at the upper left of what is visible.
+        public bool EmbedFile(string src, string name) {
+            if (this.ReadOnly) { return false }
+            var free = false
+            var x = CanvasSurface.Snap(Math.Max(0.0, this.CX(this.Ax + 24)), free)
+            var y = CanvasSurface.Snap(Math.Max(0.0, this.CY(this.Ay + 24)), free)
+            var unique = Spark.Services.OverviewSource.UniqueName(this.Doc, name)
+            var block = new List<string>()
+            block.Add("[container]: <x=" + CanvasSurface.N(x) + " y=" + CanvasSurface.N(y) + " w=300 src=\"" + src.Replace("\"", "\\\"") + "\"> \"" + unique + "\"")
+            var before = this.Text
+            var change = Spark.Services.OverviewSource.Insert(this.Lines, undefined, block)
+            this.Commit(before, Spark.Services.OverviewSource.Apply(this.Lines, change))
+            this.Select(change.Line, "container")
+            return true
+        }
+
+        // Deletes the selected container, shape or line.
         public bool DeleteSelection() {
             if (this.ReadOnly) { return false }
             var c = this.SelectedContainer()
@@ -1461,6 +1633,8 @@ namespace SparkMarkdown {
             if (c != undefined) { change = Spark.Services.OverviewSource.Remove(this.Lines, c) }
             var s = this.SelectedShape()
             if (s != undefined) { change = Spark.Services.OverviewSource.RemoveShape(this.Lines, this.Doc, s) }
+            var link = this.SelectedLine()
+            if (link != undefined) { change = Spark.Services.OverviewSource.Remove(this.Lines, link) }
             if (change == undefined) { return false }
             var before = this.Text
             this.Select(-1, "")
@@ -1513,7 +1687,7 @@ namespace SparkMarkdown {
         undefined FieldChanged(SparkMarkdown.FormatCode field) {
             var format = this.Editor.Format
             var mode = this.Editor.Mode
-            if (field != undefined && this.Surface.FieldKind != "shape") {
+            if (field != undefined && this.Surface.FieldIsMarkdown()) {
                 field.OnCaret = func () on this => { this.Editor.Format.Sync() }
                 format.SetTarget(new SparkMarkdown.CodeTarget(field))
                 format.SetShown(true)
@@ -1530,7 +1704,19 @@ namespace SparkMarkdown {
         public undefined Flush() { this.Surface.EndField(true) }
 
         static string T(string key) { return I18n.Text("spark.markdown", key) }
-        public static List<string> ToolNames() { return new List<string>(["select", "container", "rect", "ellipse", "arrow", "pen", "connect"]) }
+        public static List<string> ToolNames() { return new List<string>(["select", "container", "rect", "ellipse", "arrow", "pen", "text", "connect"]) }
+
+        // The colours of the Color and Fill tools (#rrggbb; "" the default: nothing is written) and the keys of their names
+        public static List<string> Colors() { return new List<string>(["", "#E5484D", "#F5A623", "#E8C547", "#3FB950", "#147AD0", "#A371F7", "#8B949E", "#FFFFFF"]) }
+        public static List<string> ColorNames() { return new List<string>(["default", "red", "orange", "yellow", "green", "blue", "purple", "gray", "white"]) }
+        // The choices of Color and Fill: the first one (nothing written) carries the name of the tool, so that the closed selector says what it is for
+        static string ColorList(string tool) {
+            var names = new List<string>()
+            foreach (n in SparkMarkdown.CanvasPart.ColorNames()) {
+                names.Add(n == "default" ? SparkMarkdown.CanvasPart.T("canvas." + tool) + " (" + SparkMarkdown.CanvasPart.T("canvas.default") + ")" : SparkMarkdown.CanvasPart.T("canvas." + n))
+            }
+            return "|".Join(names)
+        }
 
         /// A canvas: a `.xmd`, a Markdown document with a container, sketch or line, or one that was made a canvas in memory.
         public bool IsCanvas() {
@@ -1543,7 +1729,10 @@ namespace SparkMarkdown {
         public undefined AddTools(Spark.Toolbar bar) {
             this.bar = bar
             bar.AddSeparator()
-            bar.AddSelector("canvas.tool", SparkMarkdown.CanvasPart.T("canvas.tool"), SparkMarkdown.CanvasPart.T("canvas.select") + "|" + SparkMarkdown.CanvasPart.T("canvas.container") + "|" + SparkMarkdown.CanvasPart.T("canvas.rect") + "|" + SparkMarkdown.CanvasPart.T("canvas.ellipse") + "|" + SparkMarkdown.CanvasPart.T("canvas.arrow") + "|" + SparkMarkdown.CanvasPart.T("canvas.pen") + "|" + SparkMarkdown.CanvasPart.T("canvas.connect"), 0, func (int i) on this => { this.ChooseTool(SparkMarkdown.CanvasPart.ToolNames()[i]) })
+            bar.AddSelector("canvas.tool", SparkMarkdown.CanvasPart.T("canvas.tool"), SparkMarkdown.CanvasPart.T("canvas.select") + "|" + SparkMarkdown.CanvasPart.T("canvas.container") + "|" + SparkMarkdown.CanvasPart.T("canvas.rect") + "|" + SparkMarkdown.CanvasPart.T("canvas.ellipse") + "|" + SparkMarkdown.CanvasPart.T("canvas.arrow") + "|" + SparkMarkdown.CanvasPart.T("canvas.pen") + "|" + SparkMarkdown.CanvasPart.T("canvas.text") + "|" + SparkMarkdown.CanvasPart.T("canvas.connect"), 0, func (int i) on this => { this.ChooseTool(SparkMarkdown.CanvasPart.ToolNames()[i]) })
+            bar.AddCommand("canvas.embed", SparkMarkdown.CanvasPart.T("canvas.embed"), "File", SparkMarkdown.CanvasPart.T("canvas.embed.tip"), func () on this => { this.ChooseTool("embed") })
+            bar.AddSelector("canvas.color", SparkMarkdown.CanvasPart.T("canvas.color.tip"), SparkMarkdown.CanvasPart.ColorList("color"), 0, func (int i) on this => { this.Surface.SetInk(SparkMarkdown.CanvasPart.Colors()[i]) })
+            bar.AddSelector("canvas.fill", SparkMarkdown.CanvasPart.T("canvas.fill.tip"), SparkMarkdown.CanvasPart.ColorList("fill"), 0, func (int i) on this => { this.Surface.SetFillColor(SparkMarkdown.CanvasPart.Colors()[i]) })
             bar.AddCommand("canvas.delete", SparkMarkdown.CanvasPart.T("canvas.delete"), "Delete", SparkMarkdown.CanvasPart.T("canvas.delete.tip"), func () on this => { this.Surface.DeleteSelection() })
             bar.AddCommand("canvas.fit", SparkMarkdown.CanvasPart.T("canvas.fit"), "Fit", SparkMarkdown.CanvasPart.T("canvas.fit.tip"), func () on this => { this.Surface.Fit() })
         }
@@ -1573,6 +1762,8 @@ namespace SparkMarkdown {
             tool.Visible = shown
             this.bar.Find("canvas.delete").Visible = shown
             this.bar.Find("canvas.fit").Visible = shown
+            foreach (id in new List<string>(["canvas.embed", "canvas.color", "canvas.fill"])) { this.bar.Find(id).Visible = shown }
+            foreach (id in new List<string>(["canvas.embed", "canvas.color", "canvas.fill"])) { this.bar.SetEnabled(id, editable || (this.Editor.Mode == 1 && !this.Editor.Document.ReadOnly)) }
             tool.Enabled = editable || (this.Editor.Mode == 1 && !this.Editor.Document.ReadOnly)
             this.bar.SetEnabled("canvas.delete", editable && this.Surface.HasSelection())
             this.bar.SetEnabled("canvas.fit", this.Surface.Visible)
@@ -1583,6 +1774,10 @@ namespace SparkMarkdown {
 
         /// A tool was chosen. The first one in a Markdown document asks whether it becomes a canvas (and is renamed to `.xmd`).
         undefined ChooseTool(string name) {
+            if (name == "embed" && this.IsCanvas()) {
+                this.Embed()
+                return
+            }
             if (name != "select" && !this.IsCanvas()) {
                 var doc = this.Editor.Document
                 var file = doc.Path == "" ? doc.Title : IO.Path.GetFileName(doc.Path)
@@ -1602,6 +1797,8 @@ namespace SparkMarkdown {
             var path = doc.Path
             if (path == "") {
                 this.Forced = true
+                // (Save As proposes .xmd: the file is a canvas)
+                this.Editor.Host.SuggestSave(doc, ".xmd", SparkMarkdown.CanvasPart.T("canvas.save.hint"))
             } else {
                 var ext = IO.Path.GetExtension(path)
                 var target = path.Substring(0, path.Length - ext.Length) + ".xmd"
@@ -1614,8 +1811,30 @@ namespace SparkMarkdown {
                 }
                 this.Editor.Host.Status(I18n.Format("spark.markdown", "canvas.convert.done", "file", IO.Path.GetFileName(target)))
             }
-            this.Surface.SetTool(tool)
             this.Apply(this.Editor.Mode)
+            if (tool == "embed") { this.Embed() } else { this.Surface.SetTool(tool) }
+        }
+
+        /// Embed...: a file is chosen (spark's file dialog) and a container that shows it comes into the visible part of the surface.
+        public undefined Embed() {
+            if (this.Editor.Document.ReadOnly) { return }
+            var path = this.Editor.Document.Path
+            var folder = path == "" ? "" : IO.Path.GetDirectoryName(path)
+            this.Editor.Host.ChooseFile(SparkMarkdown.CanvasPart.T("canvas.embed.title"), "", folder, func (string file) on this => { this.Embedded(file) })
+        }
+
+        // The file that was chosen: its path as the document sees it (relative to its folder, with /), its name without the extension as the name of the container.
+        public undefined Embedded(string file) {
+            if (file == "") { return }
+            var path = this.Editor.Document.Path
+            var src = file
+            if (path != "") {
+                src = IO.Path.GetRelativePath(IO.Path.GetDirectoryName(path), file).Replace("\\", "/")
+            }
+            var name = IO.Path.GetFileNameWithoutExtension(file)
+            if (name == "") { name = "file" }
+            if (this.Editor.Mode == 0 || this.Editor.Mode == 2) { this.Editor.SetMode(3) }
+            if (this.Surface.EmbedFile(src, name)) { this.Editor.Host.Status(I18n.Format("spark.markdown", "canvas.embed.done", "file", src)) }
         }
 
         /// The text changed (typed in the code editor, read from the disk): the surface reads it again, its own steps start anew.
