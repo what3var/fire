@@ -10,6 +10,8 @@
  *                                 builds), vm/ and base/ (the sources of the VM, built on a machine without one next to forge)
  *   <folder>/Source/              the standard packages as projects (packages/ of the repository: StandardSources.EnsureInstalled installs them)
  *   <folder>/Templates/           the templates that ship with fire (templates/ of the repository: `forge templates`, the TemplateCatalog of spark)
+ *   <folder>/Samples/             the sample projects (Help > Samples; src/fire.Project/Samples of the repository: a folder with a project file is a sample, one
+ *                                 without is a category, `sample.json` gives title, description and the files to open - docs/tools/templates.md)
  *   <folder>/Prebuilt/<package>/<rid>/   the libraries of their natives for this machine (`prebuild-standard`)
  *   <folder>/libfireforge.so, libfirevm.so (+ .key; fireforge.dll, firevm.dll)   libforge and libfirevm (`build-embed`, Phase D 8): the package script loads
  *                                 libfirevm, a C host may link both. Built here from the sources of this forge-c (native/forge is not in the folder) and
@@ -194,6 +196,18 @@ static int pdPackageDistMain(int argc, char** argv) {
             int n = pdCopyTree(c, from, nbCombine(c, folder, "Templates"), NULL, true, dry, &b);
             if (n < 0) { fcCtxFree(c); return 1; }
             printf("  %-34s %4d files, %6lld KB (from %s)\n", "Templates/", n, (b + 1023) / 1024, from);
+            total += n; bytes += b;
+        }
+    }
+    /* Samples/: the sample projects of Help > Samples (src/fire.Project/Samples of the repository - the place the C# spark's build copies them from too) */
+    {
+        long long b = 0;
+        const char* from = nbCombine(c, nbCombine(c, nbCombine(c, fcDirectoryName(c, nbNativeRoot), "src"), "fire.Project"), "Samples");
+        if (!nbDirExists(from) && nbBaseDirectory) from = nbCombine(c, nbBaseDirectory, "Samples");
+        if (nbDirExists(from)) {
+            int n = pdCopyTree(c, from, nbCombine(c, folder, "Samples"), NULL, true, dry, &b);
+            if (n < 0) { fcCtxFree(c); return 1; }
+            printf("  %-34s %4d files, %6lld KB (from %s)\n", "Samples/", n, (b + 1023) / 1024, from);
             total += n; bytes += b;
         }
     }
