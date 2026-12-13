@@ -33,6 +33,11 @@ forge-c markup --parse <dateien.txt> [--tree]       (der tolerante Parser der .f
 Umgebung `FIRE_FXML=legacy|derived`                  (`.fxml`: `derived`, der Standard ab ROADMAP_FXML.md Phase 4, liest mit Bind (native/forge/markupbind.c) gegen das aus dem Code abgeleitete Schema
                                                      (markupderive.c) und meldet jedes Problem mit Code, Zeile und Spalte: `Datei.fxml(3,4) E8032 ...`, docs/tools/errors.md E8xxx; `legacy` ist der alte Weg (Tabelle, `fmParse`)
                                                      bis Phase 8. `derived` braucht die Quellen der Pakete (FIRE_MARKUP_SOURCES, <native>/../packages, <forge>/Source), sonst gilt `legacy`; FIRE_FXML_SCHEMA=derived|table schaltet nur das Schema)
+                                                     Phase 6 (ROADMAP_FXML.md): Property-Elemente `<Owner.Member>` (E8070/E8071; Zuweisen, `List<T>.Add`, Methode; die Objekte mit `take`), Konverter `static T Parse(string)`
+                                                     (wirft) / `TryParse` (gibt `undefined`; bei beiden gilt `Parse`) im Index strukturell gefunden, Text im `[Content]`-Textmitglied; `Target="local:Klasse"` bei Style und
+                                                     ControlTemplate (`FmStyle.def`/`FmTemplate.def`, Klassenkette im Laufzeitpaket ui: die abgeleitete Klasse gewinnt); das Attribut `DataContext` eines inneren Elements
+                                                     (`{Binding}`/`{Expr}`/`[Type]`, Quelle ist der Kontext des Elternelements, danach `fxBind...` der abhängigen Bindungen; ein Literal ist E8052, zweiseitig ein Generatorfehler);
+                                                     `UI.Markup.Window`/`View` heißen `Window` und `DataContext` (Groß geschrieben, Color-Color-Regel)
 forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log <datei>]   (die Sprachdienste, JSON-Zeilen über stdio: FORGE_SERVE.md;
                                                      -lpthread auf POSIX)
 tests/compare-frontend.sh <forge> <forge-c> [tokens|ast|both|diag|fbc|markup|all] [<ordner>]   (FRONTEND_MUTANTS=n: dazu n beschädigte Kopien je Quelle;

@@ -249,6 +249,45 @@ A text that starts with `[` and a name is written `{}[like this]`.
 **Handlers:** `OnClick="Ok"` calls the method `undefined Ok(any sender)` of the object. The generated base class defines it empty, so a derived class overrides it - and a handler you do not
 override does nothing. Mark the handler `override` (`public override undefined Ok(any sender) { ... }`, SPEC 5.1 - without it the type checker warns, `TC014`). (The method has to be declared with exactly the parameters of the generated one: a different parameter list would be an overload, not an override - with `override` that is the error `TC015`.)
 
+## Members of your own classes: property elements, converters, text
+
+A class of your project (or of a package) with `[Markup]` is an element by its prefix (`<local:Chart>`), and its public fields and properties are attributes. Three things go beyond
+a plain attribute.
+
+**Property elements.** A member can be written as a child element `<Owner.Member>`, as in XAML - for a value that is too big for an attribute, or one that is an element itself:
+
+```xml
+<local:Chart Name="c">
+  <local:Chart.Items>              <!-- List<Series>: every element of the content is added -->
+    <local:Series Title="a"/>
+    <local:Series Title="b"/>
+  </local:Chart.Items>
+  <local:Chart.Header>             <!-- one object (a field of type UI.Element, or a class): exactly one element -->
+    <Label Text="head"/>
+  </local:Chart.Header>
+  <local:Chart.Level>high</local:Chart.Level>   <!-- text: the same as Level="high" -->
+</local:Chart>
+<Button><Button.Text>Click me</Button.Text></Button>
+```
+
+- `Owner` is the element itself or one of its base classes (`<Button.Text>` inside a `Button`); the prefix is the one of the owner. The tag has no attributes, and a member is given once
+  (as an attribute or as a property element).
+- A member of type `List<T>` takes any number of elements of `T` (each is added, `Add`); any other member that holds an object takes exactly one element of its class; a member that holds a
+  text, a number, a colour and so on takes the text of the element (trimmed), read as the attribute would be.
+- The generated code makes the objects with `take` (the objects of a property element are owned by the element, [ownership](../language/13-ownership.md)).
+- The problems are `E8070` (the tag cannot be a property element: wrong owner, no such member, attributes, given twice) and `E8071` (the content does not fit the member: empty, text
+  and elements together, more than one element, an element of the wrong class), each with line and column ([error codes](../tools/errors.md)).
+
+**Converters.** A class that has `public static T Parse(string)` is a value type of the markup: an attribute (or the text of a property element) of that type is converted by the call - `Level="high"` generates
+`this.c.Level = Level.Parse("high")`. `Parse` may throw (the exception comes out when the window is made); a class with only `public static T TryParse(string)` gives `undefined` for a text it cannot read. With both,
+`Parse` is used. `Path.Data` is converted this way (`UI.Geometry.Parse`).
+
+**Text content.** The text between the tags of an element goes to the member marked `[Content]` that is a text (`[Content] public string Caption`: `<local:Chart>hello</local:Chart>`), or, without one, to the
+text property of the element (`<Button>OK</Button>` is `Text="OK"`).
+
+Names that stay overlays and are no fields: `Orientation` of a stack (the field is `Horizontal`), `Rows` and `Columns` of a `Grid` (setter methods marked `[Markup "Rows"]`), the attached
+properties `Grid.Row` and `DockPanel.Dock`. `Path.Data` is a real property (`Geometry`; `SetData("...")` is still there).
+
 ## Styles, triggers and templates
 
 In `<Resources>` (next to the converters):
@@ -330,7 +369,11 @@ or, with `ElementName`, to a property of another named element. It is built on `
   is added to the parent, and again whenever the parent's context changes later (`Panel.Add`, `Border.SetChild`, `ScrollViewer.SetContent`, `SplitPanel` and `TabControl` pass it on; `OnDataContextChanged()` is called on every element
   that follows). So a control written in markup (`<Stack Class="Toolbar">`, bindings inside it) works with the context of the window it is put into, and a context of its own (`toolbar.SetDataContext(other)`) overrides it for the
   element and what is inside; `SetDataContext(undefined)` gives it up again. A window's or view's `this.DataContext` (read) is the context of its root panel; a view that is attached to a container follows the container's.
-  Not yet followed: elements added through the docking containers of `ui.docking`; a `DataContext` attribute on an inner element of a markup is not read.
+  **The `DataContext` attribute** of an inner element gives that element (and what is inside) another context: `<Stack DataContext="{Binding Selected}">`. It takes `{Binding path}` (the path starts at the
+  context of the parent; `{Expr ...}` and `[Type ...]` give the object itself), no literal text, and it is one-way. The bindings inside follow it, also those of a custom element. A path that breaks gives back the
+  context of the parent. The context reaches the containers of `ui.docking` (`DockManager`, tool windows, panes, floating windows, strips, document groups) and the rows of a list (`ListBox`, `ComboBox`, ...,
+  the `Element`s of an `ItemsControl`); the row is not given the item as its context (it follows the context of the list). The nodes of a `TreeView` are no elements and have none.
+  A control template's elements follow the control, not the data context.
 - **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the
   old value. The converter gets `undefined` (write it so that it copes: `return value?.ToUpper()`; the built-in ones do - `Not` passes it on, `IsEmpty` gives `true`, `NotEmpty`
