@@ -955,8 +955,10 @@ supported.
 members, parameters and locals are usually camelCase (`message`, `count`). This is a convention of style - an unwritten law the prelude, the standard
 packages and the documentation keep -, **not a rule of the language**: the compiler does not check it and reports nothing (no error, no warning, no
 diagnostic in any mode), and a lowercase public member works as before. Since December 2026 the exceptions of the prelude follow it (7.1:
-`Exception.Message`, `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line`);
-other lowercase public members of the prelude and the packages are renamed step by step.
+`Exception.Message`, `IndexOutOfBoundsException.Index`/`Length`, `UnitMismatchException.ExpectedUnit`/`ActualUnit`, `StackFrame.Function`/`File`/`Line`), and so do the
+public members of the standard packages, the tools and the examples (December 2026). What stays lowercase is not a public member of the code: the object name that
+`Name="..."` gives an element in markup (it names an object, not a member of the class), the keys of data formats (JSON, SQL columns, i18n keys), and
+protected or private fields (`Exception.message`, which the runtime reads by name).
 
 ### 5.2 Constructor
 
