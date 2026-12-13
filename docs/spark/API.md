@@ -243,7 +243,7 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
   panel lists every extension with its kind, version, state and message.
 * **When.** An extension is loaded when one of its file types opens (or *Open With...* chooses one of its editors), one of its commands runs, a
   language of it is asked for, or the settings dialog shows one of its pages.
-* **Built in (static).** Every extension of `tools/spark/ext` - `markdown`, `stats`, `profile`, `packets`, `pixel`, `markup`, `datamodel`,
+* **Built in (static).** Every extension of `tools/spark/ext` - `markdown`, `overview`, `stats`, `profile`, `packets`, `pixel`, `markup`, `datamodel`,
   `circuit`, `blocks`, `mesh`, `hex`, `image` - is a library project that spark references (`tools/spark/app/spark.fireproj`, `BuiltIns.All()`):
   one program, no `Library.Load`, the same `Register`. Their texts are embedded and added at the start. Their folder, found again under
   `tools/spark/ext`, adds nothing (the name comes once).
@@ -286,7 +286,8 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
 
 | Extension | Kind | Files | What |
 |---|---|---|---|
-| `spark.markdown` | built in | `*.md`, `*.markdown`, `*.mdown`, `*.xmd` | text, preview or both (selector), links followed in the preview with back/forward; the help: *Help > Documentation* (F1) opens `docs/README.md` (`FIRE_DOCS`, or `docs/` next to spark) in the preview |
+| `spark.markdown` | built in | `*.md`, `*.markdown`, `*.mdown` | text, preview or both (selector), links followed in the preview with back/forward; the help: *Help > Documentation* (F1) opens `docs/README.md` (`FIRE_DOCS`, or `docs/` next to spark) in the preview |
+| `spark.overview` | built in (F5) | `*.xmd` | the project overview ([docs/tools/notes.md](../tools/notes.md)): a canvas of text, containers, drawings and lines read by `Spark.Services.OverviewParser`; views Surface, Split (text beside it), Code and View; containers and shapes selected, moved and sized on a raster of 10 (Alt: free), the tools Container, Rect, Ellipse, Arrow, Pen and Connect, Delete, Ctrl+wheel zoom (25-400 %) and Fit; every change is a change of the lines concerned (`OverviewSource`) and one undo step; a double click shows the text at that line, or opens the document of a container with `src=` |
 | `spark.stats` | built in | `*.stats.json` | the statistics of a native build (`--stats`) as a report: size, code and data by origin, typing by module, the biggest functions, no C interface, helpers; reload, copy |
 | `spark.profile` | built in | `*.fireprofile` | a profiled run: the lines that cost the most, every file's lines with code (never ran marked), a line opens its file; *Run > Save Profile* writes one from the Profile panel |
 | `spark.packets` | built in | `*.fplog` | a packet recording: time, direction, device, length, hex, text; filtered by direction, copied |

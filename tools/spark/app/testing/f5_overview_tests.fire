@@ -1,0 +1,330 @@
+// F5: the overview editor (spark.overview, .xmd): the four views, the surface drawn from the text, selecting, moving and sizing on the raster of 10 (Alt: free),
+// the tools (container, rect, ellipse, arrow, pen, connect), deleting, one undo step for each change, zoom and Fit, a double click, and the text kept in step with
+// the surface. Headless, against the real forge; the parser and the line-wise changes are tested in spark.services (OverviewTests).
+#import "testing"
+#import "filesystem"
+
+class F5Overview {
+    public static string Text() {
+        return "# Fuzz pedal\n\nGoal: a distortion that runs on the ESP32.\n\n"
+            + "[container]: <x=40 y=140 w=300 h=120> \"signal\"\n## Signal path\nInput to Clipper\n\n[/]: <>\n\n"
+            + "[container]: <x=420 y=140 w=240 h=120> \"tone\"\nTone stage\n\n[/]: <>\n\n"
+            + "[container]: <x=420 y=300 w=240 src=\"todo.md\"> \"todos\"\n\n"
+            + "[sketch]: <>\n[rect]: <0 300 200 60 stroke=#147AD0>\n[ellipse]: <220 300 120 60>\n[path]: <M 360 330 L 520 330 arrow=end stroke=#ff4070 width=2>\n[text]: <10 280> \"drawing\"\n[/]: <>\n\n"
+            + "[line]: <from=signal to=tone arrow=end> \"audio\"\n"
+    }
+
+    public static SparkApp.MainWindow Open(string name, string text = undefined) {
+        var w = Ext.Window(name)
+        var path = SparkShots.Sample(name + ".xmd", text == undefined ? F5Overview.Text() : text)
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("spark.overview", w.ActiveDocument.Extension, w.output.Text)
+        return w
+    }
+
+    public static SparkOverview.OverviewEditor Editor(SparkApp.MainWindow w) { return w.ActiveDocument.Editor!SparkOverview.OverviewEditor }
+
+    // the screen position of a place of the canvas
+    public static int Px(SparkOverview.OverviewSurface s, defined float cx) { return s.Ax + s.OffX + (cx * s.Zoom)!int }
+    public static int Py(SparkOverview.OverviewSurface s, defined float cy) { return s.Ay + s.OffY + (cy * s.Zoom)!int }
+
+    // a drag with the mouse from one place of the canvas to another
+    public static undefined Drag(SparkApp.MainWindow w, defined float x0, defined float y0, defined float x1, defined float y1) {
+        var s = F5Overview.Editor(w).Surface
+        var root = w.UIRoot
+        s.MouseDown(root, 1, F5Overview.Px(s, x0), F5Overview.Py(s, y0))
+        s.MouseMove(root, F5Overview.Px(s, (x0 + x1) / 2.0), F5Overview.Py(s, (y0 + y1) / 2.0))
+        s.MouseMove(root, F5Overview.Px(s, x1), F5Overview.Py(s, y1))
+        s.MouseUp(root, 1, F5Overview.Px(s, x1), F5Overview.Py(s, y1))
+        SparkShots.Settle(w)
+    }
+
+    public static bool Has(SparkOverview.OverviewEditor e, string line) {
+        return Spark.Services.OverviewSource.LinesOf(e.Code.Text).Contains(line)
+    }
+}
+
+class F5OverviewTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "a .xmd opens in the overview editor (spark.overview, built in), a .md still in the Markdown editor; the surface shows the containers, the views switch"]
+    undefined OpensAndViews() {
+        var w = F5Overview.Open("f5-ov-open")
+        Testing.Assert.AreEqual("spark.overview", w.ActiveDocument.Extension)
+        var e = F5Overview.Editor(w)
+        Testing.Assert.AreEqual(0, e.Mode)
+        Testing.Assert.IsFalse(e.Code.Visible)
+        Testing.Assert.IsTrue(e.Surface.Visible)
+        Testing.Assert.AreEqual(3, e.Surface.Boxes.Count)
+        Testing.Assert.AreEqual(0, e.Surface.Doc.Problems.Count)
+        Testing.Assert.AreEqual("100 %", e.Position())
+        var bar = e.Tools()
+        Testing.Assert.AreEqual("Surface", bar.Find("overview.view").SelectedText())
+        Testing.Assert.AreEqual("Select", bar.Find("overview.tool").SelectedText())
+        e.SetMode(1)
+        Testing.Assert.IsTrue(e.Code.Visible && e.Surface.Visible)
+        Testing.Assert.AreEqual("Line 1, column 1", e.Position())
+        e.SetMode(2)
+        Testing.Assert.IsTrue(e.Code.Visible && !e.Surface.Visible)
+        e.SetMode(3)
+        Testing.Assert.IsTrue(!e.Code.Visible && e.Surface.Visible && e.Surface.ReadOnly)
+        Testing.Assert.IsFalse(bar.Find("overview.tool").Enabled)
+        e.SetMode(0)
+        Testing.Assert.IsFalse(e.Surface.ReadOnly)
+        Testing.Assert.IsTrue(bar.Find("overview.tool").Enabled)
+        // Markdown stays with .md
+        var md = SparkShots.Sample("f5-ov-plain.md", "# Notes\n")
+        Testing.Assert.IsTrue(w.OpenPath(md))
+        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension)
+    }
+
+    [Test "a click selects a container, dragging moves it on the raster of 10 (Alt: free) and writes only its line; Ctrl+Z takes the move back, Ctrl+Y brings it again"]
+    undefined MoveAndUndo() {
+        var w = F5Overview.Open("f5-ov-move")
+        var e = F5Overview.Editor(w)
+        var s = e.Surface
+        var before = e.Code.Text
+        F5Overview.Drag(w, 190.0, 200.0, 227.0, 223.0)
+        Testing.Assert.AreEqual("container", s.SelKind)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=80 y=160 w=300 h=120> \"signal\""), e.Code.Text)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        // only that line changed
+        var a = Spark.Services.OverviewSource.LinesOf(before)
+        var b = Spark.Services.OverviewSource.LinesOf(e.Code.Text)
+        Testing.Assert.AreEqual(a.Count, b.Count)
+        var differ = 0
+        for (var i = 0; i < a.Count; i = i + 1) { if (a[i] != b[i]) { differ = differ + 1 } }
+        Testing.Assert.AreEqual(1, differ)
+        Testing.Assert.AreEqual(80.0, s.Boxes[0].X)
+        Testing.Assert.IsTrue(e.CanUndo)
+        e.Undo()
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        Testing.Assert.AreEqual(40.0, s.Boxes[0].X)
+        Testing.Assert.IsTrue(e.CanRedo)
+        e.Redo()
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=80 y=160 w=300 h=120> \"signal\""))
+        // free with Alt
+        w.UIRoot.Modifiers = UI.KeyMods.LeftAlt
+        F5Overview.Drag(w, 230.0, 220.0, 233.0, 227.0)
+        w.UIRoot.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=83 y=167 w=300 h=120> \"signal\""), e.Code.Text)
+        // one step each: two undos are back at the start
+        e.Undo()
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+    }
+
+    [Test "the handle at the lower right corner changes the size (w and h, a container without h gets one); a click on the empty surface and Esc clear the selection"]
+    undefined Resize() {
+        var w = F5Overview.Open("f5-ov-resize")
+        var e = F5Overview.Editor(w)
+        var s = e.Surface
+        F5Overview.Drag(w, 190.0, 200.0, 190.0, 200.0)
+        Testing.Assert.AreEqual("container", s.SelKind)
+        F5Overview.Drag(w, 340.0, 260.0, 394.0, 291.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=40 y=140 w=350 h=150> \"signal\""), e.Code.Text)
+        // the line between the two follows (its end moved with the container)
+        Testing.Assert.AreEqual(350.0, s.Boxes[0].W)
+        // a container without h
+        F5Overview.Drag(w, 540.0, 380.0, 540.0, 380.0)
+        Testing.Assert.AreEqual("todos", s.SelectedContainer().Name)
+        F5Overview.Drag(w, 660.0, s.Boxes[2].Y + s.Boxes[2].H, 700.0, s.Boxes[2].Y + s.Boxes[2].H + 40.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=420 y=300 w=280 src=todo.md h=160> \"todos\"") || e.Code.Text.IndexOf("w=280") >= 0, e.Code.Text)
+        // the empty surface
+        F5Overview.Drag(w, 900.0, 700.0, 900.0, 700.0)
+        Testing.Assert.IsFalse(s.HasSelection())
+        F5Overview.Drag(w, 190.0, 200.0, 190.0, 200.0)
+        Testing.Assert.IsTrue(s.HasSelection())
+        s.KeyDown(w.UIRoot, UI.Keys.Escape, UI.KeyMods.None)
+        Testing.Assert.IsFalse(s.HasSelection())
+    }
+
+    [Test "the tools: a container (a click makes it 300 wide) goes into the container it starts in, rect, ellipse, arrow and pen into its first sketch (a new one if there is none); every one is one step and the tool goes back to Select (the pen stays)"]
+    undefined Tools() {
+        var w = F5Overview.Open("f5-ov-tools")
+        var e = F5Overview.Editor(w)
+        var s = e.Surface
+        var before = e.Code.Text
+        // a container on the empty surface
+        s.SetTool("container")
+        F5Overview.Drag(w, 500.0, 500.0, 700.0, 580.0)
+        Testing.Assert.AreEqual("select", s.Tool)
+        Testing.Assert.AreEqual(4, s.Boxes.Count)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=500 y=500 w=200>"), e.Code.Text)
+        Testing.Assert.AreEqual("container", s.SelKind)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // a click: 300 wide
+        s.SetTool("container")
+        F5Overview.Drag(w, 500.0, 500.0, 502.0, 501.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=500 y=500 w=300>"), e.Code.Text)
+        e.Undo()
+        // a rect in the container "tone" (it has no sketch yet): relative to its place (420, 140)
+        s.SetTool("rect")
+        F5Overview.Drag(w, 440.0, 190.0, 520.0, 230.0)
+        var tone = s.Doc.Container("tone")
+        Testing.Assert.AreEqual(1, tone.Sketches().Count)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[rect]: <20 50 80 40>"), e.Code.Text)
+        Testing.Assert.AreEqual("shape", s.SelKind)
+        // an ellipse into the same sketch
+        s.SetTool("ellipse")
+        F5Overview.Drag(w, 540.0, 190.0, 600.0, 230.0)
+        Testing.Assert.AreEqual(2, s.Doc.Container("tone").Sketches()[0].Shapes.Count)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[ellipse]: <120 50 60 40>"), e.Code.Text)
+        // an arrow on the overview itself (the first sketch there)
+        s.SetTool("arrow")
+        F5Overview.Drag(w, 100.0, 600.0, 300.0, 600.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[path]: <M 100 600 L 300 600 arrow=end>"), e.Code.Text)
+        // the pen stays after a stroke
+        s.SetTool("pen")
+        F5Overview.Drag(w, 100.0, 650.0, 140.0, 680.0)
+        Testing.Assert.AreEqual("pen", s.Tool)
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("[path]: <M 100 650") >= 0, e.Code.Text)
+        s.SetTool("select")
+        // five steps back
+        for (var i = 0; i < 5; i = i + 1) { e.Undo() }
+        Testing.Assert.AreEqual(before, e.Code.Text)
+    }
+
+    [Test "Connect: dragging from one container to another writes a line between them; a container without a name gets one (box, box2)"]
+    undefined Connect() {
+        var w = F5Overview.Open("f5-ov-connect")
+        var e = F5Overview.Editor(w)
+        var s = e.Surface
+        s.SetTool("container")
+        F5Overview.Drag(w, 500.0, 500.0, 700.0, 580.0)
+        s.SetTool("container")
+        F5Overview.Drag(w, 800.0, 500.0, 900.0, 580.0)
+        var before = e.Code.Text
+        s.SetTool("connect")
+        F5Overview.Drag(w, 600.0, 540.0, 850.0, 540.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[line]: <from=box to=box2 arrow=end>"), e.Code.Text)
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("w=200> \"box\"") >= 0, e.Code.Text)
+        Testing.Assert.AreEqual(2, s.Doc.Lines.Count)
+        // from a named one to a named one
+        s.SetTool("connect")
+        F5Overview.Drag(w, 100.0, 200.0, 500.0, 200.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[line]: <from=signal to=tone arrow=end>"), e.Code.Text)
+        e.Undo()
+        e.Undo()
+        Testing.Assert.AreEqual(before.Replace(" \"box\"", "").Replace(" \"box2\"", ""), e.Code.Text.Replace(" \"box\"", "").Replace(" \"box2\"", "")) 
+    }
+
+    [Test "Delete (the key and the tool bar) deletes the selected container with everything in it, or the selected shape (the last shape of a sketch takes the sketch); one undo step each"]
+    undefined Delete() {
+        var w = F5Overview.Open("f5-ov-delete")
+        var e = F5Overview.Editor(w)
+        var s = e.Surface
+        var before = e.Code.Text
+        // a shape of the sketch (the ellipse at 220, 300 on the overview)
+        F5Overview.Drag(w, 280.0, 300.0, 280.0, 300.0)
+        Testing.Assert.AreEqual("shape", s.SelKind)
+        Testing.Assert.IsTrue(s.SelectedShape().Kind == "ellipse", s.SelectedShape().Kind)
+        s.KeyDown(w.UIRoot, UI.Keys.Delete, UI.KeyMods.None)
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("[ellipse]") < 0)
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("[rect]") >= 0)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // a container: with the text and what is in it
+        F5Overview.Drag(w, 540.0, 200.0, 540.0, 200.0)
+        Testing.Assert.AreEqual("tone", s.SelectedContainer().Name)
+        Testing.Assert.IsTrue(e.Tools().Find("overview.delete").Enabled)
+        e.Tools().Find("overview.delete").Run()
+        Testing.Assert.IsTrue(e.Code.Text.IndexOf("Tone stage") < 0)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, s.Boxes.Count)
+        Testing.Assert.IsFalse(s.HasSelection())
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+    }
+
+    [Test "Ctrl+wheel zooms between 25 % and 400 %, the wheel scrolls, Fit zooms the whole canvas into the window; the text of the document and the surface stay in step (Reload, the code editor, Save)"]
+    undefined ZoomFitAndText() {
+        var w = F5Overview.Open("f5-ov-zoom")
+        var e = F5Overview.Editor(w)
+        var s = e.Surface
+        var root = w.UIRoot
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        s.MouseWheel(root, 0, 1)
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.IsTrue(s.Zoom > 1.05 && s.Zoom < 1.15, "" + s.Zoom)
+        Testing.Assert.AreEqual("110 %", e.Position())
+        root.Modifiers = UI.KeyMods.LeftCtrl
+        for (var i = 0; i < 60; i = i + 1) { s.MouseWheel(root, 0, -1) }
+        root.Modifiers = UI.KeyMods.None
+        Testing.Assert.AreEqual(0.25, s.Zoom)
+        var y = s.OffY
+        s.MouseWheel(root, 0, 1)
+        Testing.Assert.IsTrue(s.OffY > y)
+        e.Tools().Find("overview.fit").Run()
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(s.Zoom >= 0.25 && s.Zoom <= 4.0)
+        // everything inside the view
+        foreach (b in s.Boxes) {
+            Testing.Assert.IsTrue(F5Overview.Px(s, b.X) >= s.Ax && F5Overview.Px(s, b.X + b.W) <= s.Ax + s.ActualWidth, "x of " + b.C.Name)
+            Testing.Assert.IsTrue(F5Overview.Py(s, b.Y + b.H) <= s.Ay + s.ActualHeight, "y of " + b.C.Name)
+        }
+        // the document changed from outside: the surface reads it again
+        var doc = w.ActiveDocument.Doc
+        doc.SetText("# Only text\n\n[container]: <x=10 y=10 w=100>\nhi\n\n[/]: <>\n")
+        e.Reload(doc)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, s.Boxes.Count)
+        // the text typed in the code editor: the surface follows, the steps of the surface start anew
+        F5Overview.Drag(w, 0.0, 0.0, 0.0, 0.0)
+        e.SetMode(1)
+        e.Code.GoTo(5, 0)
+        e.Code.TextInput(root, "[container]: <x=200 y=10 w=100>\nthere\n\n[/]: <>\n\n")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(2, s.Boxes.Count)
+        Testing.Assert.AreEqual(e.Code.Text, e.Surface.Text)
+        Testing.Assert.IsTrue(e.Save(doc))
+        Testing.Assert.AreEqual(e.Code.Text, doc.Text())
+    }
+
+    [Test "a double click on a container with src= opens that file; on another container or a shape it shows the text at its line (Split)"]
+    undefined DoubleClick() {
+        var w = F5Overview.Open("f5-ov-dbl")
+        var e = F5Overview.Editor(w)
+        var s = e.Surface
+        var root = w.UIRoot
+        var folder = IO.Path.GetDirectoryName(w.ActiveDocument.Doc.Path)
+        IO.File.WriteAllText(IO.Path.Combine(folder, "todo.md"), "# Todo\n\n- [ ] one\n")
+        var x = F5Overview.Px(s, 540.0)
+        var y = F5Overview.Py(s, 360.0)
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("todo.md", IO.Path.GetFileName(w.ActiveDocument.Doc.Path))
+        // back to the overview
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(folder, "f5-ov-dbl.xmd")))
+        e = F5Overview.Editor(w)
+        s = e.Surface
+        SparkShots.Settle(w)
+        x = F5Overview.Px(s, 540.0)
+        y = F5Overview.Py(s, 200.0)
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(1, e.Mode)
+        Testing.Assert.IsTrue(e.Code.Visible)
+        Testing.Assert.AreEqual(10, e.Code.CaretLine)
+    }
+
+    [Test "the picture of the surface: the text at the top left, containers with their names, the sketch with its shapes and arrow, the line with its label, the selected container with its handles"]
+    undefined Picture() {
+        var w = F5Overview.Open("f5-ov-shot")
+        var e = F5Overview.Editor(w)
+        F5Overview.Drag(w, 190.0, 200.0, 190.0, 200.0)
+        SparkShots.Check(w, "f5-overview")
+    }
+}

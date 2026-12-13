@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "spark.overview",
+  "type": "library",
+  "import": "spark.overview",
+  "references": [ { "project": "../../api/spark.api.fireproj" }, { "project": "../../services/services.fireproj" } ],
+  "settings": {
+    "version": "1.0.0",
+    "author": "fire",
+    "license": "fire",
+    "description": "The overview editor of spark (.xmd, docs/tools/notes.md): a canvas of text, containers, drawings and lines - the surface, the text, both side by side, or the surface alone to look at; containers moved and sized on a raster, drawn with the tools, lines between containers, zoom and Fit."
+  },
+  "spark": {
+    "api": "1",
+    "entry": "SparkOverview.Extension",
+    "title": "@title",
+    "editors": [ { "id": "overview", "class": "SparkOverview.Factory", "files": ["*.xmd"], "title": "@editor" } ]
+  }
+}

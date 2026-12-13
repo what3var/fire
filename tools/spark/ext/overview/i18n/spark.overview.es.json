@@ -1,0 +1,32 @@
+{
+  "title": "Resumen",
+  "editor": "Editor de resumen",
+  "tool": {
+    "view": "Vista",
+    "tool": "Herramienta",
+    "select": "Seleccionar",
+    "container": "Contenedor",
+    "rect": "Rectángulo",
+    "ellipse": "Elipse",
+    "arrow": "Flecha",
+    "pen": "Lápiz",
+    "connect": "Conectar",
+    "delete": "Eliminar",
+    "delete.tip": "Eliminar la selección (Supr)",
+    "fit": "Ajustar",
+    "fit.tip": "Ajustar todo a la ventana"
+  },
+  "view": {
+    "surface": "Superficie",
+    "split": "Texto y superficie",
+    "code": "Texto",
+    "view": "Lectura"
+  },
+  "link": {
+    "missing": "El archivo no existe: {file}"
+  },
+  "status": {
+    "zoom": "{zoom} %",
+    "position": "Línea {line}, columna {column}"
+  }
+}

@@ -1,5 +1,6 @@
 #import "spark.api"
 #import "spark.markdown"
+#import "spark.overview"
 #import "spark.stats"
 #import "spark.profile"
 #import "spark.packets"
@@ -22,6 +23,7 @@ namespace SparkApp {
         public static List<BuiltIn> All() {
             var out = new List<BuiltIn>(Owns.Values)
             out.Add(new BuiltIn(SparkMarkdown.Extension.Manifest(), func () => { return new SparkMarkdown.Extension() }, func () => { SparkMarkdown.Extension.AddTexts() }))
+            out.Add(new BuiltIn(SparkOverview.Extension.Manifest(), func () => { return new SparkOverview.Extension() }, func () => { SparkOverview.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkStats.Extension.Manifest(), func () => { return new SparkStats.Extension() }, func () => { SparkStats.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkProfile.Extension.Manifest(), func () => { return new SparkProfile.Extension() }, func () => { SparkProfile.Extension.AddTexts() }))
             out.Add(new BuiltIn(SparkPackets.Extension.Manifest(), func () => { return new SparkPackets.Extension() }, func () => { SparkPackets.Extension.AddTexts() }))
