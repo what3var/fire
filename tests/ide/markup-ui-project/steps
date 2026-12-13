@@ -1,0 +1,17 @@
+title: forge ui and forge generate with --project (docs/ROADMAP_FXML.md phase 7): the markup file is bound against the sources of the project, so `local:` classes and DataType are known; without it the file is bound alone
+env FIRE_FXML=derived
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh cp -r $CASE/app $OUT/app
+# on its own the file knows the packages only
+forge! ui $OUT/app/Page.fxml
+err-contains "Page.fxml(3,6) E8030 Unknown element 'local:Title'."
+# with the project: the class of the tag, the paths of the bindings against DataType (a warning of the lax mode)
+forge ui $OUT/app/Page.fxml --project $OUT/app/app.fireproj
+err-contains "Page.fxml(4,12) warning E8056 'App.Person' has no member 'Nmae'"
+contains "public App.Title t"
+forge generate $OUT/app/Page.fxml --project $OUT/app/app.fireproj
+err-contains "Page.fxml(4,12): warning E8056: 'App.Person' has no member 'Nmae'"
+contains "public App.Title t"
+# a project that cannot be read: the file is bound alone
+forge! ui $OUT/app/Page.fxml --project $OUT/app/missing.fireproj
+err-contains "Page.fxml(3,6) E8030 Unknown element 'local:Title'."

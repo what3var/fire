@@ -1,0 +1,29 @@
+title: forge serve - the markup of a project is bound against the sources of the project (docs/ROADMAP_FXML.md phase 7): markupModel, generate and checkProject know `local:` classes and DataType of the project, markupCompletion offers its elements and the classes of DataType, markupAttributes knows the attributes of a prefixed tag; without a project nothing of it is known
+env FIRE_DISPLAY=headless
+env FIRE_FXML=derived
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh cp -r $CASE/app $OUT/app
+# the project the client sends (key k1) and the document of it that is open (its text is the editor's)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"method":"project","params":{"key":"k1","files":[{"path":"$OUT/app/model.fire"},{"path":"$OUT/app/Title.fxml"},{"path":"$OUT/app/Title.fxml.fire"},{"path":"$OUT/app/Page.fxml"},{"path":"$OUT/app/main.fire"}]}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml","key":"k1"}}' '{"id":3,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml"}}' '{"id":4,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml","key":"k1","preview":true}}' '{"id":5,"method":"generate","params":{"path":"$OUT/app/Page.fxml","key":"k1"}}' '{"id":6,"method":"generate","params":{"path":"$OUT/app/Page.fxml"}}' '{"id":7,"method":"checkProject","params":{"key":"k1"}}' '{"method":"open","params":{"path":"$OUT/app/Page.fxml","version":1,"project":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"local:Person\">\n  <local:Ti"}}' '{"id":8,"method":"markupCompletion","params":{"path":"$OUT/app/Page.fxml","offset":71}}' '{"id":9,"method":"markupCompletion","params":{"path":"$OUT/app/Other.fxml","key":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"local:Pe","offset":53}}' '{"id":10,"method":"markupCompletion","params":{"path":"$OUT/app/Other.fxml","key":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"lo","offset":47}}' '{"id":11,"method":"markupAttributes","params":{"tag":"local:Title","path":"$OUT/app/Page.fxml"}}' '{"id":12,"method":"markupAttributes","params":{"tag":"local:Title"}}' '{"id":13,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+# markupModel with the project: the class of the tag is known, the path of the binding is checked against DataType (a warning of the lax mode)
+contains "\"code\":\"E8056\",\"severity\":\"warning\",\"message\":\"'App.Person' has no member 'Nmae' (the binding path 'Nmae' reads the data context (DataType=\\\"local:Person\\\"))."
+# the completion: the elements of the namespace of the markup (not the base class a markup file generates), the classes after `DataType="local:`, the prefixes
+contains "{\"id\":8,\"result\":{\"replaceStart\":63,\"items\":[{\"text\":\"local:Title\",\"kind\":\"element\",\"caretBack\":0,\"detail\":\"App.Title\"}]}}"
+contains "{\"id\":9,\"result\":{\"replaceStart\":51,\"items\":[{\"text\":\"Person\",\"kind\":\"value\",\"caretBack\":0,\"detail\":\"App.Person\"}]}}"
+contains "{\"id\":10,\"result\":{\"replaceStart\":45,\"items\":[{\"text\":\"local:\",\"kind\":\"namespace\",\"caretBack\":0,\"detail\":\"App\"}]}}"
+# the attributes of a prefixed tag (the properties of its class chain); without the document that binds the prefix: unknown
+contains "{\"id\":11,\"result\":{\"known\":true,\"attributes\":[{\"name\":\"Name\""
+contains "{\"name\":\"Text\",\"kind\":\"text\""
+contains "{\"id\":12,\"result\":{\"known\":false,\"attributes\":[]}}"
+# without the project: the class is not known, as before; the design view and generate draw and make the class of the project
+contains "\"line\":3,\"column\":6,\"severity\":\"error\",\"code\":\"E8030\",\"message\":\"Unknown element 'local:Title'."
+sh grep '^{"id":2,' $OUT/serve.out | grep -qv "Unknown element"
+sh grep '^{"id":3,' $OUT/serve.out | grep -q "Unknown element 'local:Title'"
+sh grep '^{"id":4,' $OUT/serve.out | grep -q 'new App.Title()'
+sh grep '^{"id":5,' $OUT/serve.out | grep -q '"ok":true'
+sh grep '^{"id":5,' $OUT/serve.out | grep -q 'App.Title'
+sh grep '^{"id":7,' $OUT/serve.out | grep -q "E8056"
+sh grep '^{"id":7,' $OUT/serve.out | grep -qv "Unknown element"
+sh test ! -s $OUT/serve.err
