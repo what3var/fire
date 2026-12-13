@@ -487,7 +487,7 @@ proposed as the solution folder; a folder of the solution (*New Folder* on the s
   open their properties, a `.fxml` or `.biscuit` its designer, the notes folder (always shown, pale until it exists; [Notes: todo lists and project overviews](notes.md)) the overview. The context menus add a new file, an existing file, a resource (the file is *copied* into a folder of the project), a folder, native
   code (C++), a reference, set the start project, *Start Debugging*, *Build* and *Clean* of a project (*Build Solution* and *Clean Solution* of the solution), pack, reveal in the file manager, remove, and open the project's properties; a file can also be opened *as text*, *as hex* or - a
   picture - in the *pixel editor*. The markup of an interface (`Name.fxml`) opens like a folder: its first row **Designer** opens the markup editor (as a double click on the
-  file does), below it is the code-behind `Name.fire` of the same folder.
+  file does), below it is the code-behind of the same folder (`Name.fxml.fire`, as the templates make it; `Name.fire` for older projects).
 * **Folders in the Solution Explorer** (see "Folders"): an included folder looks as always, an undecided one (and its files) pale and *italic*; an excluded one is only shown with
   not shown at all - only with *Show All Files* does it appear, pale with "excluded" or "ignored by .gitignore" behind it, like the folders a project never reads (`bin`, `obj`) and like a file with the build action
   *Ignore* ("ignored"). The context menu of a folder has *Exclude from Project* (every folder that is not excluded), *Include in Project* (an undecided folder, and an
