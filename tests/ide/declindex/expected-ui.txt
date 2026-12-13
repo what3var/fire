@@ -520,6 +520,7 @@ class UI.Element  [20_elements.fire]
   field private fxContextLive : bool
   prop public DataContext : any
   method public SetDataContext(any context) : undefined
+  method public SetOwnDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
   method public ContextChildren() : List<UI.Element>
   method private fxPropagateContext() : undefined
@@ -1234,6 +1235,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   field public Activated : bool
   @NoMarkup
   field public RowElements : List<UI.Element>
+  field private rowItems : List
   @NoMarkup
   field public BuiltCount : defined int
   field private seenCount : defined int
@@ -1263,6 +1265,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public Refresh() : undefined
   method public override Poll(UI.Root root) : undefined
   method public DropRows() : undefined
+  method private DropRow(defined int index) : undefined
   method public ItemText(any item) : string
   @NoMarkup
   prop public SelectedItem : any
@@ -1277,6 +1280,8 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
   method public override ContextChildren() : List<UI.Element>
+  method public PrepareRows(List rows) : undefined
+  method public MakeRow(defined int index, any item) : UI.Element
   method private BuildRows(UI.Root root, List rows) : undefined
   method public DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) : undefined
   method public DrawHeader(UI.Root root, defined int x, defined int y, defined int w) : undefined
@@ -1703,6 +1708,7 @@ class UI.MenuItem  [60_menus.fire]
   field public IsChecked : bool
   field public Enabled : bool
   field public Shortcut : string
+  field public ToolTip : string
   field public Icon : UI.Geometry
   field public Heading : bool
   field public Indent : defined int
@@ -1738,6 +1744,11 @@ class UI.MenuPopup : UI.Element  [60_menus.fire]
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method private RowAt(UI.Root root, defined int py) : defined int
   method private RowTop(UI.Root root, defined int index) : defined int
+  method public TipRowAt(UI.Root root, defined int py) : defined int
+  method public TipOfRow(defined int index) : string
+  method public TipLeft(UI.Root root) : defined int
+  method public TipTop(UI.Root root, defined int index) : defined int
+  method public TipAbove(UI.Root root, defined int index, defined int height) : defined int
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
   method private CloseSub(UI.Root root) : undefined
   method private OpenSub(UI.Root root, defined int index) : undefined
@@ -1775,7 +1786,7 @@ class UI.MenuBar : UI.Element  [60_menus.fire]
   method public override MouseDown(UI.Root root, defined int button, defined int px, defined int py) : undefined
   method public override Hover(UI.Root root, defined int px, defined int py) : undefined
 class UI.ToolTipPopup : UI.Element  [60_menus.fire]
-  field private Text : string
+  field public Text : string
   ctor public ToolTipPopup(string text)
   method public override StyleKey() : string
   method public override PopupRadius(UI.Root root) : defined int
@@ -2422,6 +2433,7 @@ class UI.Root  [90_root.fire]
   field private toolTipDelay : defined int
   field public TipElement : UI.Element
   field private tipSince : defined int
+  field private tipRow : defined int
   field private tipPopup : UI.ToolTipPopup
   field public Dirty : bool
   field private textsVersion : defined int
@@ -2549,6 +2561,7 @@ class UI.Root  [90_root.fire]
   method public ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
   method private ToolTipOf(UI.Element element) : UI.Element
   method public ToolTipMove(UI.Element hit) : undefined
+  method private ToolTipByKeys() : undefined
   method private ToolTipTick() : undefined
   method public HideToolTip() : undefined
   method private UpdateAndSay() : undefined
@@ -2713,8 +2726,11 @@ class UI.MessageBox  [93_dialogwindow.fire]
   method public static DefaultCaption() : string
   method public static Build(string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) : UI.DialogWindow
   method public static Fill(UI.DialogWindow dialog, string text, UI.MessageButtons buttons, UI.MessageIcon kind) : undefined
+class UI.Markup.Conversion  [94_markup.fire]
+  method public static Required(any value, string type, string text) : any
+  method public static Lax(any parse) : any
 class UI.Markup.Window  [94_markup.fire]
-  field public framebuffer : Framebuffer
+  field public Framebuffer : Framebuffer
   field public Window : global.Window
   field public UIRoot : UI.Root
   ctor public Window(defined int width = 640, defined int height = 480, string title = "fire")
@@ -2727,7 +2743,7 @@ class UI.Markup.Window  [94_markup.fire]
   method public ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
   method public Open(any other) : undefined
 class UI.Markup.View  [94_markup.fire]
-  field public view : UI.Panel
+  field public View : UI.Panel
   ctor public View(defined int width = 640, defined int height = 480)
   prop public DataContext : any
   method public SetDataContext(any context) : undefined

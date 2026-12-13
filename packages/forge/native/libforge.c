@@ -28960,6 +28960,8 @@ static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries) 
 /* ---- stack traces (docs/spec/STACKTRACE.md section 7, Linker.CompileAndLink and ExceptionTrace.DisplayFiles) ---- */
 /* `--stacktrace` (Linker.ProcessStackTrace): -1 none, else STM_* */
 static int fcProcessStackTrace = -1;
+/* `--types` of the command line (process-wide, like --stacktrace): -1 none, 0 lax, 1 strict. Besides the compiler it is the default of the markup binding mode (docs/ui/markup.md "Converters: lax and strict") */
+static int fcProcessTypes = -1;
 /* StackTraceModes.Parse: the name trimmed, any case - STM_*, -1: none */
 static int fcStackTraceParse(const char* text) {
     char low[16];
@@ -56962,6 +56964,7 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
             const char* v = NB_VALUE();
             if (!v || !(fcAsciiIEq(v, "lax") || fcAsciiIEq(v, "strict"))) { fprintf(stderr, "--types must be followed by lax or strict.\n"); return 2; }
             args.strict = fcAsciiIEq(v, "strict");
+            fcProcessTypes = args.strict ? 1 : 0;
         }
         else if (streq0(a, "--split")) {
             const char* v = NB_VALUE();
@@ -60955,6 +60958,7 @@ typedef struct FmDocument {
     FcList* nsValues;
     FcList* imports;           /* the packages the namespaces of the markup come from (`namespace:dock="UI.Docking"` imports ui.docking): const char* - Bind (the derived path) fills it */
     int width, height;
+    int binding;               /* the binding mode the root asked for (`Binding="lax|strict"`): 0 none (the default of the project), 1 lax, 2 strict */
     FcList* rootAttributes;    /* FmAttr* */
     FcList* converters;
     FcList* styles;
@@ -61039,7 +61043,8 @@ typedef struct FmPropDef {
     const char* const* aliases;   /* derived (markupderive.c): pairs old name, member - the enum's members with the value of an earlier member; NULL: the table of fmEnumAliases */
     const char* typeName;         /* derived: the qualified type of the member when it is a class (what an object given as a property element must be; PK_Parse: the type that is parsed) */
     const char* itemType;         /* derived: a `List<T>` member: T (the elements of a property element are added to it) */
-    const char* parse;            /* derived, PK_Parse: the static method that makes the value from the text: "Parse" (throws) or "TryParse" (undefined for a text that is no value) */
+    const char* parse;            /* derived, PK_Parse: the static method that makes the value from the text: "Parse" (throws) or "TryParse" (undefined for a text that is no value); both: "Parse" (the name shown) */
+    bool hasParse, hasTryParse;   /* derived, PK_Parse: which of the two the class has (the binding mode of the markup decides, fireuigenerator.c fmConvert) */
     bool context;                 /* derived: the data context of the element (set by SetDataContext; a binding to it follows the context of the parent) */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
@@ -61561,7 +61566,7 @@ static const FmPropDef* fmRootProperty(const char* attribute) {
 }
 
 /* ReservedNames (ordinal) */
-static const char* const fmReservedNames[] = { "framebuffer", "Window", "UIRoot", "view", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
+static const char* const fmReservedNames[] = { "Framebuffer", "Window", "UIRoot", "View", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
 static bool fmIsReserved(const char* name) { int i; for (i = 0; fmReservedNames[i]; i++) if (strcmp(fmReservedNames[i], name) == 0) return true; return false; }
 
 static bool fmAsciiLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; }
@@ -61941,11 +61946,12 @@ static const char* const* fmdStrArray(FmdState* st, FcList* l) {
 }
 
 /* the converter of a class: `public static T Parse(string)` (throws) or `public static T TryParse(string)` (undefined for a text that is no value); both are found by their
- * shape, no annotation (docs/ROADMAP_FXML.md decision 2). The name of the one to call: Parse when there is one, else TryParse; NULL: none. */
-static const char* fmdParseMethod(const FdxClass* k) {
-    const char* found = NULL;
+ * shape, no annotation (docs/ROADMAP_FXML.md decision 2). The result: 1 a Parse, 2 a TryParse (both: 3), 0 none; the binding mode decides which one the generator calls
+ * (docs/ui/markup.md "Converters"). */
+static int fmdParseMethods(const FdxClass* k) {
+    int found = 0;
     int i;
-    if (!k || k->kind != FDX_CLASS) return NULL;
+    if (!k || k->kind != FDX_CLASS) return 0;
     for (i = 0; i < k->members->count; i++) {
         const FdxMember* m = (const FdxMember*)k->members->items[i];
         const FdxParam* p;
@@ -61955,8 +61961,7 @@ static const char* fmdParseMethod(const FdxClass* k) {
         p = (const FdxParam*)m->params->items[0];
         if (!p->type || strcmp(p->type, "string") != 0) continue;
         if (m->params->count > 1 && !((const FdxParam*)m->params->items[1])->def) continue;
-        if (strcmp(m->name, "Parse") == 0) return "Parse";
-        found = "TryParse";
+        found |= strcmp(m->name, "Parse") == 0 ? 1 : 2;
     }
     return found;
 }
@@ -61986,8 +61991,8 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
             if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') p->itemType = fcStrN(c, q + 5, strlen(q) - 6);
             if (p->kind == PK_Code) {
                 const FdxClass* k = fdxClassGet(st->index, q);
-                const char* parse = fmdParseMethod(k);
-                if (parse) { p->kind = PK_Parse; p->parse = parse; }
+                int parse = fmdParseMethods(k);
+                if (parse) { p->kind = PK_Parse; p->hasParse = (parse & 1) != 0; p->hasTryParse = (parse & 2) != 0; p->parse = p->hasParse ? "Parse" : "TryParse"; }
             }
         }
         p->context = !strcmp(owner->name, "UI.Element") && !strcmp(name, "DataContext");
@@ -65766,6 +65771,10 @@ static bool fmParseNumber(const char* t, double* out) {
 
 /* ---- the generator ---- */
 
+/* the binding mode that a markup file gets when its root says none (`Binding="lax|strict"`): 0 lax, 1 strict. The project sets it while its markup is generated
+ * (project/workspace.c: settings.markupBinding, else `--types` of the command line, else typeChecking). docs/ui/markup.md "Converters" */
+static int fmBindingDefault = 0;
+
 typedef struct FmInfo {
     FmElement* element;
     const FmElementDef* def;
@@ -65797,6 +65806,8 @@ typedef struct FmGen {
     FcBuf text;                 /* Writer */
     int indent;
     const FmElement* self;      /* an element root (not in the design view): the generated class is this element, its object is `this` */
+    bool strict;                /* the binding mode of the document: strict (a text a converter cannot read is an exception) or lax (it gives undefined, the property keeps its default) */
+    int parseCount;             /* the variables fxP1, fxP2, ... of the lax conversions that are assigned only when they have a value */
 } FmGen;
 
 static FmInfo* fmInfoOf(FmGen* g, const FmElement* e) {
@@ -65991,9 +66002,18 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
         case PK_TemplateRef: return fcFmt(c, "this.fxTemplate_%s", trimmed);
         case PK_DataTemplateRef: return fcFmt(c, "this.fxData_%s", trimmed);
         case PK_ViewRef: return fcFmt(c, "this.fxView_%s, false", trimmed);   /* the view belongs to the window, not to the list (SetView(view, own)) */
-        case PK_Parse:
-            /* a class with `static T Parse(string)` (or TryParse): the text is handed to it at run time (the generator cannot run fire code) */
-            return fcFmt(c, "%s.%s(%s)", property->typeName, property->parse, fmUiQuote(c, text));
+        case PK_Parse: {
+            /* a class with `static T Parse(string)` and/or `static T TryParse(string)`: the text is handed to it at run time (the generator cannot run fire code). The binding mode
+             * of the document says which: strict - Parse (it throws); a class with only TryParse: an `undefined` is an exception (UI.Markup.Conversion.Required) -,
+             * lax - TryParse (undefined); a class with only Parse: its exception is caught (UI.Markup.Conversion.Lax) and gives undefined. An undefined is not assigned (EmitElement) */
+            const char* quoted = fmUiQuote(c, text);
+            if (g->strict) {
+                if (property->hasParse) return fcFmt(c, "%s.Parse(%s)", property->typeName, quoted);
+                return fcFmt(c, "UI.Markup.Conversion.Required(%s.TryParse(%s), %s, %s)!%s", property->typeName, quoted, fmUiQuote(c, property->typeName), quoted, property->typeName);
+            }
+            if (property->hasTryParse) return fcFmt(c, "%s.TryParse(%s)", property->typeName, quoted);
+            return fcFmt(c, "UI.Markup.Conversion.Lax(func () => { return %s.Parse(%s) })!%s", property->typeName, quoted, property->typeName);
+        }
         case PK_Collection:
         case PK_Code:
             fmError(g, line, fcFmt(c, "'%s' needs {Binding ...} or {Expr ...}.", property->name));
@@ -66141,6 +66161,12 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         value = fmValueCode(g, property, attribute->value, attribute->line);
         if (!value) continue;
         if (property->method) fmLineF(g, "%s.%s(%s)", local, property->method, value);
+        else if (property->kind == PK_Parse && attribute->value->kind == FM_LITERAL && !g->strict) {
+            /* lax: a text the converter cannot read gives undefined, and the property keeps what it had */
+            const char* v = fcFmt(c, "fxP%d", ++g->parseCount);
+            fmLineF(g, "%s %s = %s", property->typeName, v, value);
+            fmLineF(g, "if (%s != undefined) { %s.%s = take %s }", v, local, fmFieldName(property), v);
+        }
         else fmLineF(g, "%s.%s = %s", local, fmFieldName(property), value);
     }
 
@@ -66560,6 +66586,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     bool anyInTemplate = false;
     memset(g, 0, sizeof *g);
     g->c = c;
+    g->strict = document->binding ? document->binding == 2 : fmBindingDefault == 1;
     g->preview = preview;
     g->previewLines = previewLines;
     g->errors = fcListCopy(c, document->diagnostics);
@@ -66717,7 +66744,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
 
     /* ---- fields ---- */
     if (preview) {
-        fmLine(g, "public Framebuffer framebuffer");
+        fmLine(g, "public Framebuffer Framebuffer");
         fmLine(g, "public Window Window");
         fmLine(g, "public UI.Root UIRoot");
     }
@@ -66779,9 +66806,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     else fmLineF(g, "construct() : base(%d, %d, %s) {", document->width, document->height, fmUiQuote(c, document->title));
     g->indent++;
     if (preview) {
-        fmLineF(g, "this.framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
-        fmLineF(g, "this.Window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
-        fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.Window)");
+        fmLineF(g, "this.Framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
+        fmLineF(g, "this.Window = new Window(this.Framebuffer, %s)", fmUiQuote(c, document->title));
+        fmLine(g, "this.UIRoot = new UI.Root(this.Framebuffer, this.Window)");
     }
     if (document->kind == FM_WINDOW || preview) {
         /* UIRoot.WindowBackdrop="Acrylic", ...: the properties of the root (the design view draws no material of the desktop behind it) */
@@ -66795,16 +66822,16 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         }
     }
     if (document->kind == FM_VIEW && preview) {
-        fmLineF(g, "this.view = new UI.Panel(0, 0, %d, %d)", document->width, document->height);
-        fmLine(g, "this.UIRoot.Add(this.view)");
+        fmLineF(g, "this.View = new UI.Panel(0, 0, %d, %d)", document->width, document->height);
+        fmLine(g, "this.UIRoot.Add(this.View)");
     }
     if (preview) fmLine(g, "this.fxAll = new List()");
     if (!preview && anyInTemplate) fmLine(g, "this.fxTemplateEls = new List()");
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "this.fxConv_%s = new %s()", (const char*)conv.keys->items[i], (const char*)conv.types->items[i]);
     for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxHandles%d = new List()", ((FmBinding*)bindings->items[i])->index);
 
-    container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.view";
-    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.view.Resources()");
+    container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.View";
+    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.View.Resources()");
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
     g->indent--;
@@ -66846,7 +66873,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     if (preview) {
         fmLine(g, "// where every element ended up, for the design view");
         fmLine(g, "public undefined FxDump() {");
-        fmLine(g, "    print(\"@fb \" + this.framebuffer.Id)");
+        fmLine(g, "    print(\"@fb \" + this.Framebuffer.Id)");
         fmLine(g, "    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
         fmLine(g, "        any e = this.fxAll[i]");
         fmLine(g, "        print(\"@\" + i + \" \" + e.Ax + \" \" + e.Ay + \" \" + e.ActualWidth + \" \" + e.ActualHeight)");
@@ -67594,7 +67621,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         int line = attribute->line, col = attribute->pos;
         const FmEventDef* eventDef;
         const FmPropDef* property;
-        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace"))))) continue;   /* (the document's, read above) */
+        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace") || fmIEq(name, "Binding"))))) continue;   /* (the document's, read above) */
         if (attribute->prefix[0]) {
             fmbP(b, FMB_E_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, attribute->name));
             continue;
@@ -67788,7 +67815,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     const char* className = NULL;
     const char* baseName = NULL;
     const char* title = NULL;
-    int width = 640, height = 480;
+    int width = 640, height = 480, binding = 0;
     FcList* rootAttributes = fcListNew(c);
     FcList* attrs;
     FcList* children;
@@ -67849,6 +67876,13 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             else scope->own = fmTrim(c, attribute->value);
         } else if (strcmp(lower, "class") == 0) className = attribute->value;
         else if (strcmp(lower, "base") == 0) baseName = attribute->value;
+        else if (strcmp(lower, "binding") == 0) {
+            /* Binding="lax|strict": how a converter of a class (Parse/TryParse) treats a text it cannot read (the default is the one of the project: settings.markupBinding, else typeChecking) */
+            const char* mode = fmToLower(c, fmTrim(c, attribute->value));
+            if (strcmp(mode, "lax") == 0) binding = 1;
+            else if (strcmp(mode, "strict") == 0) binding = 2;
+            else fmbP(b, FMB_E_VALUE, line, col, fcFmt(c, "'%s' is not a binding mode (Binding needs lax or strict).", attribute->value));
+        }
         else if (kind == FM_ELEMENT) continue;   /* (the attributes of the element: read with it, below) */
         else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
         else if (strcmp(lower, "width") == 0) width = fmbReadSize(b, attribute, width);
@@ -67867,7 +67901,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         } else {
             FcList* names = fcListNew(c);
             size_t k;
-            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
+            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Binding"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
             if (kind == FM_WINDOW) {
                 fcListAdd(c, names, (void*)"Title");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
@@ -67886,6 +67920,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     else if (!fmIsIdentifier(baseName)) fmbPN(b, FMB_E_CLASS, root, fcFmt(c, "'%s' is not a valid class name.", baseName));
 
     document->kind = kind;
+    document->binding = binding;
     document->className = className;
     document->baseName = baseName;
     document->title = title ? title : className;
@@ -72389,6 +72424,7 @@ typedef struct PjSettings {
     const char* stackGuard;        /* "auto", "on", "off": the native stack guard (linker.c fcLinkStackGuard) */
     FcList* arguments;             /* NULL: not set */
     const char* port; int baud;
+    const char* markupBinding;     /* "lax" or "strict": the binding mode of the markup (.fxml) - how a converter of a class (Parse/TryParse) treats a text it cannot read; not set: the one of typeChecking */
     const char* windowClass;       /* "shared" (the default: the program's name) or "instance" (the name and two random numbers) - Window.DefaultClass */
     const char* versionAutoIncrement;   /* "build" or "patch": publish and pack raise that number of `version` and write it back (pjAutoVersion) */
     const char* defaultNamespace;       /* the namespace of new code files (`forge new`, spark); not set: the name of the project (pjDefaultNamespace) */
@@ -72759,6 +72795,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
     s->port = pjStr(j, v, "port", path);
     s->baud = pjInt(j, v, "baud", path, FC_NULL_INT);
     s->windowClass = pjStr(j, v, "windowClass", path);
+    s->markupBinding = pjStr(j, v, "markupBinding", path);
     s->versionAutoIncrement = pjStr(j, v, "versionAutoIncrement", path);
     s->defaultNamespace = pjStr(j, v, "defaultNamespace", path);
     return s;
@@ -72766,7 +72803,7 @@ static PjSettings* pjReadSettings(PjJson* j, const FjValue* v, const char* path)
 static FC_LATER bool pjSettingsEmpty(const PjSettings* s) {
     return !s->subsystem && !s->mode && s->floatWidth == FC_NULL_INT && s->intWidth == FC_NULL_INT && !s->name && !s->codename && !s->description && !s->author && !s->license
         && !s->comments && !s->icon && !s->version && !s->fileVersion && (!s->defines || s->defines->count == 0) && !s->engine && !s->target && !s->toolchain && !s->linkage
-        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass
+        && !s->stripping && !s->optimize && !s->output && !s->typeChecking && !s->globalJobs && !s->stackTrace && !s->stackGuard && !s->arguments && !s->port && s->baud == FC_NULL_INT && !s->windowClass && !s->markupBinding
         && !s->versionAutoIncrement && !s->defaultNamespace;
 }
 
@@ -72780,7 +72817,7 @@ static PjSettings* pjSettingsMerge(FcCtx* c, const PjSettings* high, const PjSet
     PJ_PICK(subsystem); PJ_PICK(mode); PJ_PICKI(floatWidth); PJ_PICKI(intWidth); PJ_PICK(name); PJ_PICK(codename); PJ_PICK(description); PJ_PICK(author);
     PJ_PICK(license); PJ_PICK(comments); PJ_PICK(icon); PJ_PICK(version); PJ_PICK(fileVersion); PJ_PICK(engine); PJ_PICK(target); PJ_PICK(toolchain);
     PJ_PICK(linkage); PJ_PICK(stripping); PJ_PICK(optimize); PJ_PICK(output); PJ_PICK(typeChecking); PJ_PICK(globalJobs); PJ_PICK(stackTrace); PJ_PICK(stackGuard); PJ_PICK(arguments); PJ_PICK(port); PJ_PICKI(baud);
-    PJ_PICK(windowClass); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
+    PJ_PICK(windowClass); PJ_PICK(markupBinding); PJ_PICK(versionAutoIncrement); PJ_PICK(defaultNamespace);
     for (k = 0; k < 2; k++) {
         const PjSettings* s = k == 0 ? high : low;
         if (s && s->defines) for (i = 0; i < s->defines->count; i++) if (!fcListHasStr(defines, (const char*)s->defines->items[i])) fcListAdd(c, defines, s->defines->items[i]);
@@ -72861,6 +72898,7 @@ static void pjSettingsValidate(FcCtx* c, const PjSettings* s, FcList* problems) 
     if (s->floatWidth != FC_NULL_INT && s->floatWidth != 32 && s->floatWidth != 64) fcListAdd(c, problems, (void*)"settings.floatWidth must be 32 or 64.");
     if (s->intWidth != FC_NULL_INT && s->intWidth != 16 && s->intWidth != 32 && s->intWidth != 64) fcListAdd(c, problems, (void*)"settings.intWidth must be 16, 32 or 64.");
     if (s->typeChecking && !streq0(s->typeChecking, "lax") && !streq0(s->typeChecking, "strict")) fcListAdd(c, problems, (void*)"settings.typeChecking must be lax or strict.");
+    if (s->markupBinding && !streq0(s->markupBinding, "lax") && !streq0(s->markupBinding, "strict")) fcListAdd(c, problems, (void*)"settings.markupBinding must be lax or strict.");
     if (s->globalJobs && !pjIn(pjGlobalJobsModes, 3, pjLower(c, s->globalJobs))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.globalJobs '%s' is not one of: %s.", s->globalJobs, pjNames(c, pjGlobalJobsModes, 3)));
     if (s->stackTrace && !pjIn(pjStackTraceModes, 3, pjLower(c, s->stackTrace))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.stackTrace '%s' is not one of: %s.", s->stackTrace, pjNames(c, pjStackTraceModes, 3)));
     if (s->stackGuard && !pjIn(pjStackGuardModes, 3, pjLower(c, s->stackGuard))) fcListAdd(c, problems, (void*)fcFmt(c, "settings.stackGuard '%s' is not one of: %s.", s->stackGuard, pjNames(c, pjStackGuardModes, 3)));
@@ -74929,7 +74967,25 @@ static void pjContextAdd(FcCtx* c, FcList* sources, FcList* held, FcDict* seen, 
 }
 /* the sources of `files`, in their order: first those that are no markup (pass 1: their text is read and the declarations are there), then the markup files, bound against
  * the declarations of `context` (the files of the project and of its libraries) */
-static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
+/* the binding mode of the markup of a project (docs/ui/markup.md "Converters"): settings.markupBinding, else the type checking of the project (`--types` of the command line before settings.typeChecking) */
+static int pjMarkupBindingOf(const PjSettings* s) {
+    if (s && s->markupBinding) return pjIEq(s->markupBinding, "strict") ? 1 : 0;
+    if (fcProcessTypes >= 0) return fcProcessTypes;
+    return s && s->typeChecking && pjIEq(s->typeChecking, "strict") ? 1 : 0;
+}
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context);
+static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings) {
+    int savedBinding = fmBindingDefault;
+    fmBindingDefault = pjMarkupBindingOf(settings);
+    FC_TRY(c) {
+        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context);
+    } FC_CATCH(c) {
+        fmBindingDefault = savedBinding;
+        fcRethrow(c);
+    } FC_END_TRY;
+    fmBindingDefault = savedBinding;
+}
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
     PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
     bool anyMarkup = false;
     int i;
@@ -75023,7 +75079,7 @@ static PjLibrary* pjPlanOf(PjPlanning* x, PjLoaded* lib) {
                 for (r = 0; r < other->requires->count; r++) fcListAdd(c, needed, other->requires->items[r]);
             }
         }
-        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context);
+        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w));
     }
     plan->importName = pjImportName(c, lib->project);
     plan->project = lib;
@@ -75064,7 +75120,7 @@ static PjPlan* pjPlanCreate(PjWorkspace* w, PjLoaded* project, bool tests) {
             const PjLibrary* other = (const PjLibrary*)x.libraries->items[q];
             for (f = 0; f < other->project->files->count; f++) fcListAdd(c, context, other->project->files->items[f]);
         }
-        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context);
+        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w));
     }
     if (plan->sources->count == 0 && project->project->type == PJ_EXE && x.errors->count == 0) fcListAdd(c, x.errors, (void*)fcFmt(c, "The project '%s' has no files.", project->project->name));
     plan->project = project;
@@ -75328,9 +75384,10 @@ static void pjFlatAdd(PjFlat* f, const char* path, const char* text, FcList* cha
         }
     }
 }
-static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcList* resourceKeys, FcList* resourceValues, const char* baseDirectory) {
+static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcList* resourceKeys, FcList* resourceValues, const char* baseDirectory, const PjSettings* settings) {
     PjFlat f;
     int i;
+    fmBindingDefault = pjMarkupBindingOf(settings);   /* (a `#include` of a markup file in a source is generated here again: with the binding mode of the project) */
     memset(&f, 0, sizeof f);
     f.c = c; f.done = fcDictNew(c, FC_KEY_STR); f.imports = imports; f.resourceKeys = resourceKeys; f.resourceValues = resourceValues; f.baseDirectory = baseDirectory;
     fcBufStr(&f.sb, "");
@@ -75340,6 +75397,7 @@ static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcL
         fcListAdd(c, chain, (void*)pjFull(c, s->path, "."));
         pjFlatAdd(&f, s->path, s->text, chain);
     }
+    fmBindingDefault = 0;
     return fcBufDone(c, &f.sb);
 }
 
@@ -77753,7 +77811,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
     nbMkdirs(c, workDir);
     FC_TRY(c) {
         preludePath = nbCombine(c, workDir, fcFmt(c, "%s.fire", import));
-        nbWriteText(c, preludePath, pjFlatten(c, plan->sources, imports, resourceKeys, resourceValues, project->project->directory));
+        nbWriteText(c, preludePath, pjFlatten(c, plan->sources, imports, resourceKeys, resourceValues, project->project->directory, plan->settings));
         manifest = pkManifestNew(c);
         manifest->name = project->project->name;
         manifest->version = version;
@@ -79303,7 +79361,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
-    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
+    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("markupBinding", s->markupBinding); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
     PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
@@ -79441,7 +79499,7 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         pjDumpLine(d, "  ", "packagePath", pjDumpPath(d, pjPackagePathFor(c, plan, NULL)));
         pjDumpLine(d, "  ", "packageVersion", pjPackageVersion(c, plan->settings->version));
         FC_TRY(c) {
-            flat = pjFlatten(c, plan->sources, imports, keys, values, p->project->directory);
+            flat = pjFlatten(c, plan->sources, imports, keys, values, p->project->directory, plan->settings);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
             pjDumpLine(d, "  ", "flatten-exception", c->err.message);
@@ -79604,7 +79662,7 @@ static void pnSettings(PnOut* o, const char* name, const PjSettings* s) {
     if (s->icon) pnPathProp(o, "icon", s->icon);
     PN_S("version", s->version); PN_S("fileVersion", s->fileVersion);
     if (s->defines) pnStrs(o, "defines", s->defines);
-    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("defaultNamespace", s->defaultNamespace); PN_S("stripping", s->stripping);
+    PN_S("engine", s->engine); PN_S("target", s->target); PN_S("toolchain", s->toolchain); PN_S("linkage", s->linkage); PN_S("windowClass", s->windowClass); PN_S("markupBinding", s->markupBinding); PN_S("versionAutoIncrement", s->versionAutoIncrement); PN_S("defaultNamespace", s->defaultNamespace); PN_S("stripping", s->stripping);
     PN_S("optimize", s->optimize);
     if (s->output) pnPathProp(o, "output", s->output);
     PN_S("typeChecking", s->typeChecking); PN_S("globalJobs", s->globalJobs); PN_S("stackTrace", s->stackTrace); PN_S("stackGuard", s->stackGuard);
@@ -82395,6 +82453,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     const char* cmd = argc >= 2 ? argv[1] : "";
     int i;
     o->files = fcListNew(c); o->defines = fcListNew(c); o->overlays = fcListNew(c);
+    fcProcessTypes = -1;
     o->mode = -1; o->types = -1; o->globalJobs = -1; o->stripping = o->optimize = o->quick = o->split = -1;
     if (argc < 2 || streq0(cmd, "-h") || streq0(cmd, "--help") || streq0(cmd, "/?") || streq0(cmd, "help") || streq0(cmd, "-?")) { o->command = TC_HELP; return o; }
     if (fcAsciiIEq(cmd, "run")) o->command = TC_RUN;
@@ -82536,6 +82595,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             const char* v = TC_NEXT(inl);
             if (!v || !(fcAsciiIEq(tcUnquote(c, v), "lax") || fcAsciiIEq(tcUnquote(c, v), "strict"))) TC_FAIL("--types must be followed by lax or strict.");
             o->types = fcAsciiIEq(tcUnquote(c, v), "strict") ? 1 : 0;
+            fcProcessTypes = o->types;
         } else if (tcTryOption(arg, "--global-jobs", "--global-jobs", &inl)) {
             const char* v = TC_NEXT(inl);
             o->globalJobs = v ? nbGlobalJobsParse(c, tcUnquote(c, v)) : -1;
@@ -98756,6 +98816,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         smAddAttr(t, items, "Class", "the class of the code-behind");
         smAddAttr(t, items, "Base", "the name of the generated base class");
         smAddAttr(t, items, "namespace", "the namespace of the markup (local:)");
+        smAddAttr(t, items, "Binding", "lax or strict: a text that a converter (Parse/TryParse) cannot read gives undefined or throws");
         if (fmIEq(tag, "Window")) smAddAttr(t, items, "Title", "the title of the window");
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");

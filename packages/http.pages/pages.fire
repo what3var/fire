@@ -241,19 +241,11 @@ namespace Http {
                 UI.ItemsControl ic = e
                 if (ic.ItemTemplate == undefined) { return }
                 var rows = ic.Rows()
-                if (ic.BuiltCount != rows.Count) {
-                    ic.DropRows()
-                    for (var i = 0; i < rows.Count; i++) { ic.RowElements.Add(undefined) }
-                    ic.BuiltCount = rows.Count
-                }
-                var tpl = ic.ItemTemplate
+                ic.PrepareRows(rows)
                 for (var i = 0; i < rows.Count; i++) {
-                    any row = ic.RowElements[i]
-                    if (row == undefined) {
-                        row = tpl.Build(rows[i])
-                        row.TakeTo(ic)
-                        row.Parent = ic
-                        ic.RowElements[i] = row!UI.Element
+                    bool fresh = ic.RowElements[i] == undefined
+                    UI.Element row = ic.MakeRow(i, rows[i])   // (its data context is its item)
+                    if (fresh) {
                         row.Poll(root)
                         row.Measure(root, -1, -1)
                     }
@@ -625,7 +617,7 @@ namespace Http {
             this.Root = new UI.Root(this.framebuffer, this.window)
             Type t = Type.Named(typeName)
             this.page = t.New(new any[0])
-            UI.Element view = this.page.view!UI.Element
+            UI.Element view = this.page.View!UI.Element
             this.Root.Content.Add(view)
             this.elements = new List<UI.Element>()
             this.props = new List()
@@ -666,7 +658,7 @@ namespace Http {
         // The HTML of the page (its view; the sizes of the panels with places from the layout of the UI library).
         public string Html() {
             this.Layout()
-            UI.Element view = this.page.view!UI.Element
+            UI.Element view = this.page.View!UI.Element
             this.elements = new List<UI.Element>()
             Http.PageHtml.Collect(view, this.elements)
             this.props = new List()
@@ -811,7 +803,7 @@ namespace Http {
         // What changed since the browser got the last state.
         string Changes() {
             this.Layout()
-            UI.Element view = this.page.view!UI.Element
+            UI.Element view = this.page.View!UI.Element
             var now = new List<UI.Element>()
             Http.PageHtml.Collect(view, now)
             var same = now.Count == this.elements.Count

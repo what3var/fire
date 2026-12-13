@@ -1,12 +1,12 @@
 #import "http.pages"
 [Page "/tree"]
 class TreePage {
-    public UI.Panel view
+    public UI.Panel View
     UI.TreeView tree
     UI.Label said
     UI.MenuItem bold
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 400)
+        this.View = new UI.Panel(0, 0, 400, 400)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var bar = new UI.MenuBar()
         var file = new UI.MenuItem("File")
@@ -42,7 +42,7 @@ class TreePage {
         var l = new UI.Label("none")
         this.said = l
         stack.Add(take l)
-        this.view.Add(take stack)
+        this.View.Add(take stack)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)

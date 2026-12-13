@@ -74,9 +74,8 @@ class DataContextTests {
         Testing.Assert.AreEqual("top", w.innerLabel.Text)
     }
 
-    [Test]
-    undefined TheRowsOfAListFollowTheContextOfTheList() {
-        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+    // a list of `scopes` whose rows are ContextProbes (the template remembers them in `built`), in a root that has been laid out
+    UI.ListBox ProbeList(UI.Root root, List<Scope> scopes) {
         var list = new UI.ListBox(0, 0, 150, 80)
         this.built = new List<ContextProbe>()
         list.ItemTemplate = new UI.DataTemplate(func (any item) on this => {
@@ -84,22 +83,130 @@ class DataContextTests {
             this.built.Add(probe)
             return probe
         })
-        list.Items.Add("a")
-        list.Items.Add("b")
+        for (var i = 0; i < scopes.Count; i = i + 1) { list.Items.Add(scopes[i]) }
         root.Add(list)
+        return list
+    }
+
+    [Test]
+    undefined TheRowOfAListHasItsItemAsContext() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var scopes = new List<Scope>()
+        scopes.Add(new Scope("a"))
+        scopes.Add(new Scope("b"))
+        var list = this.ProbeList(root, scopes)
         var model = new Scope("m")
         list.SetDataContext(model)
         root.Update()
         root.Update()
-        Testing.Assert.IsTrue(this.built.Count >= 1)
-        for (var i = 0; i < this.built.Count; i = i + 1) { Testing.Assert.IsTrue(this.built[i].DataContext == model) }
-        // (told when it was added: a custom element as a row connects its bindings)
+        Testing.Assert.AreEqual(2, this.built.Count)
+        // (not the context of the list: the item of the row)
+        Testing.Assert.IsTrue(this.built[0].DataContext == list.Items[0])
+        Testing.Assert.IsTrue(this.built[1].DataContext == list.Items[1])
+        Testing.Assert.IsTrue(list.DataContext == model)
+        // (told when it was made: a custom element as a row connects its bindings)
         Testing.Assert.IsTrue(this.built[0].Changes > 0)
+        // another context of the list: the rows keep their items
         var changes = this.built[0].Changes
-        // another context: the rows that exist follow it
-        var other = new Scope("o")
-        list.SetDataContext(other)
-        Testing.Assert.IsTrue(this.built[0].DataContext == other)
-        Testing.Assert.IsTrue(this.built[0].Changes > changes)
+        list.SetDataContext(new Scope("o"))
+        Testing.Assert.IsTrue(this.built[0].DataContext == list.Items[0])
+        Testing.Assert.AreEqual(changes, this.built[0].Changes)
+    }
+
+    [Test]
+    undefined TheBindingsOfARowReadItsItem() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var list = new UI.ListBox(0, 0, 150, 80)
+        // a custom element with bindings as the row: {Binding Title} is the title of the item (not of the list's context)
+        list.ItemTemplate = new UI.DataTemplate(func (any item) => { return new MarkupCard() })
+        var first = new Scope("first")
+        list.Items.Add(first)
+        list.Items.Add(new Scope("second"))
+        root.Add(list)
+        list.SetDataContext(new Scope("list"))
+        root.Update()
+        root.Update()
+        MarkupCard row0 = list.RowElements[0]!MarkupCard
+        MarkupCard row1 = list.RowElements[1]!MarkupCard
+        Testing.Assert.AreEqual("first", row0.title.Text)
+        Testing.Assert.AreEqual("second", row1.title.Text)
+        // a change inside the item reaches the row (the binder watches the item)
+        first.Title = "renamed"
+        Testing.Assert.AreEqual("renamed", row0.title.Text)
+        // and two-way: the row writes into its item
+        row1.edit.Text = "typed"
+        Scope second = list.Items[1]!Scope
+        Testing.Assert.AreEqual("typed", second.Title)
+    }
+
+    [Test]
+    undefined AnItemThatIsUndefinedGivesTheRowNoContext() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var scopes = new List<Scope>()
+        scopes.Add(new Scope("a"))
+        var list = this.ProbeList(root, scopes)
+        list.Items.Add(undefined)
+        list.SetDataContext(new Scope("m"))
+        root.Update()
+        root.Update()
+        Testing.Assert.AreEqual(2, this.built.Count)
+        Testing.Assert.IsTrue(this.built[0].DataContext == list.Items[0])
+        // the row of the undefined item does not follow the list: it has none
+        Testing.Assert.IsTrue(this.built[1].DataContext == undefined)
+    }
+
+    [Test]
+    undefined TheRowsFollowTheItemsThatAreAddedRemovedAndReplaced() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var scopes = new List<Scope>()
+        scopes.Add(new Scope("a"))
+        scopes.Add(new Scope("b"))
+        var list = this.ProbeList(root, scopes)
+        root.Update()
+        root.Update()
+        Testing.Assert.AreEqual(2, list.RowElements.Count)
+        // added: the rows are made again, each for its item
+        var c = new Scope("c")
+        list.Items.Add(c)
+        root.Update()
+        root.Update()
+        Testing.Assert.AreEqual(3, list.RowElements.Count)
+        Testing.Assert.IsTrue(list.RowElements[2].DataContext == c)
+        Testing.Assert.IsTrue(list.RowElements[0].DataContext == list.Items[0])
+        // replaced (the same number of rows): the row of that place is made for the new item
+        var d = new Scope("d")
+        list.Items[1] = d
+        root.Update()
+        root.Update()
+        Testing.Assert.IsTrue(list.RowElements[1].DataContext == d)
+        Testing.Assert.IsTrue(list.RowElements[2].DataContext == c)
+        // removed
+        list.Items.RemoveAt(0)
+        root.Update()
+        root.Update()
+        Testing.Assert.AreEqual(2, list.RowElements.Count)
+        Testing.Assert.IsTrue(list.RowElements[0].DataContext == d)
+        Testing.Assert.IsTrue(list.RowElements[1].DataContext == c)
+    }
+
+    [Test]
+    undefined AnotherListGivesTheRowsOtherContexts() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var scopes = new List<Scope>()
+        scopes.Add(new Scope("a"))
+        var list = this.ProbeList(root, scopes)
+        root.Update()
+        root.Update()
+        Testing.Assert.IsTrue(list.RowElements[0].DataContext == list.Items[0])
+        // ItemsSource: another list of the model
+        var second = new List<Scope>()
+        second.Add(new Scope("x"))
+        second.Add(new Scope("y"))
+        list.ItemsSource = second
+        root.Update()
+        root.Update()
+        Testing.Assert.AreEqual(2, list.RowElements.Count)
+        Testing.Assert.IsTrue(list.RowElements[0].DataContext == second[0])
+        Testing.Assert.IsTrue(list.RowElements[1].DataContext == second[1])
     }
 }

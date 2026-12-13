@@ -124,6 +124,7 @@ static int nbBuildMain(int argc, char** argv, const char* prelude, const char* s
             const char* v = NB_VALUE();
             if (!v || !(fcAsciiIEq(v, "lax") || fcAsciiIEq(v, "strict"))) { fprintf(stderr, "--types must be followed by lax or strict.\n"); return 2; }
             args.strict = fcAsciiIEq(v, "strict");
+            fcProcessTypes = args.strict ? 1 : 0;
         }
         else if (streq0(a, "--split")) {
             const char* v = NB_VALUE();

@@ -332,11 +332,12 @@ static const char* const* fmdStrArray(FmdState* st, FcList* l) {
 }
 
 /* the converter of a class: `public static T Parse(string)` (throws) or `public static T TryParse(string)` (undefined for a text that is no value); both are found by their
- * shape, no annotation (docs/ROADMAP_FXML.md decision 2). The name of the one to call: Parse when there is one, else TryParse; NULL: none. */
-static const char* fmdParseMethod(const FdxClass* k) {
-    const char* found = NULL;
+ * shape, no annotation (docs/ROADMAP_FXML.md decision 2). The result: 1 a Parse, 2 a TryParse (both: 3), 0 none; the binding mode decides which one the generator calls
+ * (docs/ui/markup.md "Converters"). */
+static int fmdParseMethods(const FdxClass* k) {
+    int found = 0;
     int i;
-    if (!k || k->kind != FDX_CLASS) return NULL;
+    if (!k || k->kind != FDX_CLASS) return 0;
     for (i = 0; i < k->members->count; i++) {
         const FdxMember* m = (const FdxMember*)k->members->items[i];
         const FdxParam* p;
@@ -346,8 +347,7 @@ static const char* fmdParseMethod(const FdxClass* k) {
         p = (const FdxParam*)m->params->items[0];
         if (!p->type || strcmp(p->type, "string") != 0) continue;
         if (m->params->count > 1 && !((const FdxParam*)m->params->items[1])->def) continue;
-        if (strcmp(m->name, "Parse") == 0) return "Parse";
-        found = "TryParse";
+        found |= strcmp(m->name, "Parse") == 0 ? 1 : 2;
     }
     return found;
 }
@@ -377,8 +377,8 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
             if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') p->itemType = fcStrN(c, q + 5, strlen(q) - 6);
             if (p->kind == PK_Code) {
                 const FdxClass* k = fdxClassGet(st->index, q);
-                const char* parse = fmdParseMethod(k);
-                if (parse) { p->kind = PK_Parse; p->parse = parse; }
+                int parse = fmdParseMethods(k);
+                if (parse) { p->kind = PK_Parse; p->hasParse = (parse & 1) != 0; p->hasTryParse = (parse & 2) != 0; p->parse = p->hasParse ? "Parse" : "TryParse"; }
             }
         }
         p->context = !strcmp(owner->name, "UI.Element") && !strcmp(name, "DataContext");

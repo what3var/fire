@@ -1,4 +1,4 @@
-title: markup members (docs/ROADMAP_FXML.md phase 6) - property elements (`<local:Chart.Items>` with a list of elements, `<local:Chart.Header>` with one object, `<Button.Text>` with a text), a converter by the class (`static T Parse(string)` throws, `static T TryParse(string)` gives undefined), the text of the element in a [Content] string; the problems of a property element (E8070, E8071)
+title: markup members (docs/ROADMAP_FXML.md phase 6) - the binding mode lax/strict of the converters (project setting markupBinding, typeChecking, `--types`, `Binding="..."` on the root), property elements (`<local:Chart.Items>` with a list of elements, `<local:Chart.Header>` with one object, `<Button.Text>` with a text), a converter by the class (`static T Parse(string)` throws, `static T TryParse(string)` gives undefined), the text of the element in a [Content] string; the problems of a property element (E8070, E8071)
 env ROOT=$CASE/../../..
 env FIRE_DISPLAY=headless
 env FIRE_FXML=derived
@@ -10,7 +10,7 @@ contains "levels 3 4 tmp 1 True"
 contains "items 2 ab 0"
 contains "header True True"
 contains "button Click me"
-# the text of a converted attribute is handed to Parse when the window is made: what Parse throws is thrown there
+# the text of a converted attribute is handed to Parse when the window is made: in the mode strict what Parse throws is thrown there
 sh cp -r $CASE/throws $OUT/throws
 forge run $OUT/throws/app.fireproj
 contains "caught no level: bad"
@@ -30,3 +30,37 @@ contains "win.fxml(20,8) E8071 'local:Chart.Tmp' contains text and elements: wri
 # the generated code: a text in a property element is the attribute, the element of an object is assigned and taken over, the list takes its elements with `take`
 forge ui $CASE/window.fxml
 contains "e1.Text = \"Click me\""
+# the binding mode: a class with both Parse and TryParse, with only Parse, with only TryParse; a text no converter can read ("bad"); the mode of the root (Lax*, Strict*) or of the project (Plain*)
+sh cp -r $CASE/modes $OUT/modes
+# the default (no setting): lax - undefined, the property keeps its default; what the root says wins
+forge run $OUT/modes/lax.fireproj
+contains "PlainA ok A=default B=default C=default"
+contains "PlainB ok A=default B=default C=default"
+contains "PlainC ok A=default B=default C=default"
+contains "LaxC ok A=default B=default C=default"
+contains "StrictA throws no Dual: bad"
+contains "StrictB throws no ParseOnly: bad"
+contains "StrictC throws 'bad' is not a App.TryOnly"
+# a text that can be read: lax takes TryParse where there is one, strict takes Parse
+contains "LaxGood ok A=try:x B=parse:y C=try:z"
+contains "StrictGood ok A=parse:x B=parse:y C=try:z"
+# `--types strict` of the command line is the default of the markup as well
+forge run --types strict $OUT/modes/lax.fireproj
+contains "PlainA throws no Dual: bad"
+contains "LaxA ok A=default B=default C=default"
+# the project: typeChecking strict gives strict, markupBinding is its own setting and wins over typeChecking
+forge run $OUT/modes/strict-types.fireproj
+contains "PlainB throws no ParseOnly: bad"
+contains "PlainC throws 'bad' is not a App.TryOnly"
+contains "LaxB ok A=default B=default C=default"
+forge run $OUT/modes/binding-strict.fireproj
+contains "PlainA throws no Dual: bad"
+forge run $OUT/modes/override.fireproj
+contains "PlainA ok A=default B=default C=default"
+contains "StrictC throws 'bad' is not a App.TryOnly"
+forge! build $OUT/modes/bad.fireproj
+contains "settings.markupBinding must be lax or strict."
+# a root that asks for a mode that does not exist
+sh cp -r $CASE/badroot $OUT/badroot
+forge! build $OUT/badroot/badroot.fireproj
+contains "win.fxml(1,21) E8050 'sloppy' is not a binding mode (Binding needs lax or strict)."

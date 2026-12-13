@@ -2,11 +2,11 @@
 #import "ui"
 [Page "/menu"]
 class MenuPage {
-    public UI.Panel view
+    public UI.Panel View
     UI.Label status
     UI.Button go
     construct() {
-        this.view = new UI.Panel(0, 0, 300, 200)
+        this.View = new UI.Panel(0, 0, 300, 200)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var label = new UI.Label("ready", 0, 0)
         var menu = new List()
@@ -25,7 +25,7 @@ class MenuPage {
         button.Style = take style
         stack.Add(button)
         this.go = button
-        this.view.Add(stack)
+        this.View.Add(stack)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)

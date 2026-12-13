@@ -4,12 +4,12 @@ class Person { public string name
     construct(string n, int a) { this.name = n; this.age = a } }
 [Page "/cols"]
 class ColsPage {
-    public UI.Panel view
+    public UI.Panel View
     UI.ListView table
     UI.ListBox cards
     UI.Label chosen
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 400)
+        this.View = new UI.Panel(0, 0, 400, 400)
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var lv = new UI.ListView(0, 0, 240, 100)
         lv.AddColumn("Name", "name", 120)
@@ -35,7 +35,7 @@ class ColsPage {
         var l = new UI.Label("none")
         this.chosen = l
         stack.Add(take l)
-        this.view.Add(take stack)
+        this.View.Add(take stack)
     }
 }
 var server = new Http.AppServer("127.0.0.1", 0)

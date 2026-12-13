@@ -1145,6 +1145,7 @@ element Menu  class UI.MenuItem  package -
   partof MenuBar
   prop Enabled bool
   prop Header text
+  prop ToolTip text
 element MenuBar  class UI.MenuBar  package -
   children parts
   create new UI.MenuBar()
@@ -1199,6 +1200,7 @@ element MenuItem  class UI.MenuItem  package -
   prop Indent int
   prop IsChecked bool
   prop Shortcut text
+  prop ToolTip text
   event OnClick()
 element MenuSeparator  class -  package -
   children none

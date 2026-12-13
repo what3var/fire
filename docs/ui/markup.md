@@ -115,17 +115,20 @@ on `this` in the constructor, which calls the constructor of the element (`base(
 and the class made from a root can be the root of another markup (visual inheritance); a class that contains itself or derives from itself is `E8037`.
 The generated base class carries `[Markup]` itself, the derived class needs its own (markup that uses it without is `E8032`).
 
+The attributes of a root are `Class` (the code-behind), `Base` (the name of the generated class), `namespace` and `namespace:prefix` ([namespaces](#namespaces)), `Binding` (`lax` or `strict`, the
+[mode of the converters](#converters-lax-and-strict)), for a window `Title`, `Width`, `Height` and the `UIRoot.` properties; the root of another element has the properties of that element as well.
+
 ## The generated class
 
 For `<Window Class="Greeter">` the script defines `class GreeterBase` (`Base="..."` chooses another name). The boilerplate of a window or a view is not generated: it lives in two classes of the
-library that are always there, `UI.Markup.Window` (`framebuffer`, `Window`, `UIRoot`, `Run`, `Show`, `ShowMessage`, `Open`, `OnTick`) and `UI.Markup.View` (`view`, `Attach`). `GreeterBase` derives from
+library that are always there, `UI.Markup.Window` (`Framebuffer`, `Window`, `UIRoot`, `Run`, `Show`, `ShowMessage`, `Open`, `OnTick`) and `UI.Markup.View` (`View`, `Attach`). `GreeterBase` derives from
 one of them (a program can use them without markup as well). `GreeterBase` has
 
 | member | |
 |---|---|
 | a field per element with `name="..."` | typed with the class of the element: `UI.TextBox nameBox` |
-| `framebuffer`, `Window`, `UIRoot` | a `Window`: the framebuffer, the window and the `UI.Root` that is created for it (`Title`, `Width`, `Height` and the `UIRoot.` attributes from the root element, below) |
-| `view` | a `View` (below) instead of the three above: a `UI.Panel` |
+| `Framebuffer`, `Window`, `UIRoot` | a `Window`: the framebuffer, the window and the `UI.Root` that is created for it (`Title`, `Width`, `Height` and the `UIRoot.` attributes from the root element, below) |
+| `View` | a `View` (below) instead of the three above: a `UI.Panel` |
 | one method per handler name | `undefined Ok(any sender) { }` - empty; the derived class overrides it. `sender` is the element |
 | `Run(other = undefined)`, `OnTick()` | a window: `Run()` is the start of the program - it runs the window's manager ([Grafik – Framebuffer, Zeichnen und Fenster](../spec/GRAPHICS_LAYER.md), *Window managers*) on this thread until the windows are closed (if it already runs, the window is only shown there) and calls `OnTick()` once per cycle (override it for a loop of your own); `Run(other)` opens another window first (below) |
 | `Show(modal = false)` | a window: shows it and goes on - a window manager that nobody runs yet gets a thread of its own, the program handles the events at its safe points and waits at its end until the window is closed. `Show(true)`: modal - returns when the window is closed, the other windows of the manager take no input meanwhile |
@@ -134,7 +137,7 @@ one of them (a program can use them without markup as well). `GreeterBase` has
 | `Attach(container)` | a view: adds the panel to a container (the `UIRoot` of a window itself, a `Panel` or a `Stack`) |
 | `DataContext`, `SetDataContext(obj)` | only with bindings, see below |
 
-The names of the generated members start with `fx`, plus `framebuffer Window UIRoot view DataContext SetDataContext Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them.
+The names of the generated members start with `fx`, plus `Framebuffer Window UIRoot View DataContext SetDataContext Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them.
 
 `<View Class="Settings" Width="300" Height="200">` is the root of a part of an interface: no window of its own, but a panel that a window adds with `Attach` - the same markup language, so
 that a window can be composed of views.
@@ -278,15 +281,43 @@ a plain attribute.
 - The problems are `E8070` (the tag cannot be a property element: wrong owner, no such member, attributes, given twice) and `E8071` (the content does not fit the member: empty, text
   and elements together, more than one element, an element of the wrong class), each with line and column ([error codes](../tools/errors.md)).
 
-**Converters.** A class that has `public static T Parse(string)` is a value type of the markup: an attribute (or the text of a property element) of that type is converted by the call - `Level="high"` generates
-`this.c.Level = Level.Parse("high")`. `Parse` may throw (the exception comes out when the window is made); a class with only `public static T TryParse(string)` gives `undefined` for a text it cannot read. With both,
-`Parse` is used. `Path.Data` is converted this way (`UI.Geometry.Parse`).
+**Converters.** A class that has `public static T Parse(string)` and/or `public static T TryParse(string)` is a value type of the markup: an attribute (or the text of a property element) of that type is converted by the call -
+`Level="high"` generates `this.c.Level = Level.Parse("high")`. `Parse` throws for a text it cannot read, `TryParse` gives `undefined`; which of the two the markup calls is the **binding mode**
+([below](#converters-lax-and-strict)). `Path.Data` is converted by `UI.Geometry.Parse` (it is no class of your own: always the same).
 
 **Text content.** The text between the tags of an element goes to the member marked `[Content]` that is a text (`[Content] public string Caption`: `<local:Chart>hello</local:Chart>`), or, without one, to the
 text property of the element (`<Button>OK</Button>` is `Text="OK"`).
 
 Names that stay overlays and are no fields: `Orientation` of a stack (the field is `Horizontal`), `Rows` and `Columns` of a `Grid` (setter methods marked `[Markup "Rows"]`), the attached
 properties `Grid.Row` and `DockPanel.Dock`. `Path.Data` is a real property (`Geometry`; `SetData("...")` is still there).
+
+### Converters: lax and strict
+
+The binding mode of the markup is `lax` or `strict` and says what happens to a text that the converter of a class cannot read (a typo in an attribute: `Level="hgih"`):
+
+| mode | a class with `Parse` and `TryParse` | with only `Parse` | with only `TryParse` | a text it cannot read |
+|---|---|---|---|---|
+| `strict` | `Parse` | `Parse` | `TryParse`, an `undefined` is an `ArgumentException` (`'hgih' is not a Level`) | an **exception** when the window is made (`new Window()`) |
+| `lax` | `TryParse` | `Parse`, what it throws is caught | `TryParse` | `undefined` is **not assigned**: the property keeps the value it had (its default) |
+
+So a class that has both is read by the one that fits the mode, and one that has only one of them is used in both modes, with the other mode's rule for a text it cannot read: `strict` makes
+a `TryParse` that gives nothing an exception, `lax` catches the exception of a `Parse` (every exception that the call throws) and goes on without the property. In `lax` the markup never throws
+for a text of a converter - the program starts with the default, in `strict` it stops at the first mistake. (A style or trigger with `<Setter Property="Level" Value="hgih"/>` gets the `undefined` in `lax`:
+the setter is made with it and the property is set to `undefined` when it applies.)
+
+The text is read when the window is made, so the generator cannot know it is bad: there is no warning at translation time for a class of the program (the markup of the
+built-in kinds - numbers, colours, enumerations - is checked when it is translated, in both modes: `E8050`).
+
+**Where the mode comes from**, the first that is given:
+
+1. `Binding="lax"` or `Binding="strict"` on the **root** of the markup file (`<Window Class="Main" Binding="strict">`; like `Class`, `Base` and `namespace` it is a name of the root, not a property of the element)
+   - it decides for that file. Another word is `E8050`.
+2. The project setting **`markupBinding`** (`"lax"` or `"strict"` in `settings` of the `.fireproj`, [projects](../tools/projects.md)) - for all the markup files of the project (and of a library, its own).
+3. The **type checking** of the project: `--types strict` of the command line, else `typeChecking: "strict"`, gives `strict`; `lax` (the default of both) gives `lax`. So a project that is checked strictly
+   is also strict about its markup without another setting.
+
+`#strict` / `#lax` at the top of a code file apply to that file only (the code-behind); a markup file has `Binding` for the same purpose, because a converter is only found in a project (it is a class of the
+project, `local:`), and a markup file included by a script without a project has none.
 
 ## Styles, triggers and templates
 
@@ -372,7 +403,7 @@ or, with `ElementName`, to a property of another named element. It is built on `
   **The `DataContext` attribute** of an inner element gives that element (and what is inside) another context: `<Stack DataContext="{Binding Selected}">`. It takes `{Binding path}` (the path starts at the
   context of the parent; `{Expr ...}` and `[Type ...]` give the object itself), no literal text, and it is one-way. The bindings inside follow it, also those of a custom element. A path that breaks gives back the
   context of the parent. The context reaches the containers of `ui.docking` (`DockManager`, tool windows, panes, floating windows, strips, document groups) and the rows of a list (`ListBox`, `ComboBox`, ...,
-  the `Element`s of an `ItemsControl`); the row is not given the item as its context (it follows the context of the list). The nodes of a `TreeView` are no elements and have none.
+  the `Element`s of an `ItemsControl`). **The row of a list has its item as its context** (`ListBox`, `ListView`, `DataGrid`): `{Binding Name}` in a row follows the item, an undefined item gives an undefined context; the row without a template is text as before, `SelectedItem` is unchanged. A row cannot reach the context of the list from inside a data template. The nodes of a `TreeView` are no elements and have none.
   A control template's elements follow the control, not the data context.
 - **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.Name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the

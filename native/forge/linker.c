@@ -610,6 +610,8 @@ static void fcPackageNativesOf(FcLinker* L, FcList** names, FcList** libraries) 
 /* ---- stack traces (docs/spec/STACKTRACE.md section 7, Linker.CompileAndLink and ExceptionTrace.DisplayFiles) ---- */
 /* `--stacktrace` (Linker.ProcessStackTrace): -1 none, else STM_* */
 static int fcProcessStackTrace = -1;
+/* `--types` of the command line (process-wide, like --stacktrace): -1 none, 0 lax, 1 strict. Besides the compiler it is the default of the markup binding mode (docs/ui/markup.md "Converters: lax and strict") */
+static int fcProcessTypes = -1;
 /* StackTraceModes.Parse: the name trimmed, any case - STM_*, -1: none */
 static int fcStackTraceParse(const char* text) {
     char low[16];

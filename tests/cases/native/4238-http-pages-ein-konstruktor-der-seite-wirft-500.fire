@@ -3,18 +3,18 @@
 class Boom : Exception { construct(string m) : base(m) { } }
 [Page "/broken"]
 class BrokenPage {
-    UI.Panel view
+    UI.Panel View
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 300)
+        this.View = new UI.Panel(0, 0, 400, 300)
         throw new Boom("no page today")
     }
 }
 [Page "/fine"]
 class FinePage {
-    public UI.Panel view
+    public UI.Panel View
     UI.Label title
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 300)
+        this.View = new UI.Panel(0, 0, 400, 300)
         var s = new UI.StackPanel(0, 0, -1, -1)
         var l = new UI.Label("fine", 0, 0)
         s.Add(l)
@@ -22,7 +22,7 @@ class FinePage {
         var odd = new UI.Button("odd", 0, 0)
         odd.OnClick = func () on this => { any f = undefined; f(1) }
         s.Add(odd)
-        this.view.Add(s)
+        this.View.Add(s)
     }
 }
 class Seen { public List lines = new List() }

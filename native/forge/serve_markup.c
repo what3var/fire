@@ -196,6 +196,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         smAddAttr(t, items, "Class", "the class of the code-behind");
         smAddAttr(t, items, "Base", "the name of the generated base class");
         smAddAttr(t, items, "namespace", "the namespace of the markup (local:)");
+        smAddAttr(t, items, "Binding", "lax or strict: a text that a converter (Parse/TryParse) cannot read gives undefined or throws");
         if (fmIEq(tag, "Window")) smAddAttr(t, items, "Title", "the title of the window");
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");

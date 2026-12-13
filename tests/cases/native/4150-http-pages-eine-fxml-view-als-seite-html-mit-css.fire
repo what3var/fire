@@ -4,7 +4,7 @@
 #import "ui"
 
 class HelloBase {
-    public UI.Panel view
+    public UI.Panel View
     public UI.Label title
     public UI.TextBox nameBox
     public UI.CheckBox loud
@@ -13,7 +13,7 @@ class HelloBase {
     public UI.Run count
 
     construct() {
-        this.view = new UI.Panel(0, 0, 400, 300)
+        this.View = new UI.Panel(0, 0, 400, 300)
         var e0 = new UI.StackPanel(0, 0, -1, -1)
         e0.Spacing = 6
         e0.Padding = 10
@@ -52,7 +52,7 @@ class HelloBase {
         e5.Add(e9)
         this.count = e9
         e0.Add(e5)
-        this.view.Add(e0)
+        this.View.Add(e0)
     }
 
     // the handler of an event in the markup - override it in the derived class
@@ -61,7 +61,7 @@ class HelloBase {
     public undefined More(any sender) { }
 
     // adds the view to a container (UI.Root.content, a Panel or a Stack)
-    undefined Attach(any container) { container.Add(this.view) }
+    undefined Attach(any container) { container.Add(this.View) }
 }
 [Page "/hello"]
 class HelloPage : HelloBase {

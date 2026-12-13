@@ -1,0 +1,49 @@
+namespace App {
+    // both: Parse throws for "bad", TryParse gives undefined for it
+    class Dual {
+        public string V
+        public static Dual Parse(string text) {
+            if (text == "bad") { throw new ArgumentException("no Dual: " + text) }
+            var d = new Dual()
+            d.V = "parse:" + text
+            return d
+        }
+        public static Dual TryParse(string text) {
+            if (text == "bad") { return undefined }
+            var d = new Dual()
+            d.V = "try:" + text
+            return d
+        }
+    }
+    // only Parse
+    class ParseOnly {
+        public string V
+        public static ParseOnly Parse(string text) {
+            if (text == "bad") { throw new ArgumentException("no ParseOnly: " + text) }
+            var d = new ParseOnly()
+            d.V = "parse:" + text
+            return d
+        }
+    }
+    // only TryParse
+    class TryOnly {
+        public string V
+        public static TryOnly TryParse(string text) {
+            if (text == "bad") { return undefined }
+            var d = new TryOnly()
+            d.V = "try:" + text
+            return d
+        }
+    }
+    [Markup]
+    class Probe : UI.Element {
+        public Dual A = new Dual()
+        public ParseOnly B = new ParseOnly()
+        public TryOnly C = new TryOnly()
+        construct() : base() {
+            this.A.V = "default"
+            this.B.V = "default"
+            this.C.V = "default"
+        }
+    }
+}

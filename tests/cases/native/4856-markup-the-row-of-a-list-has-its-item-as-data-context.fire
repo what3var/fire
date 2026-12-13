@@ -1,0 +1,59 @@
+#include "markup/Card4856.fxml"
+// The data context of the row of a list is its item (not the context of the list): a custom element as the row binds to the item, follows a change inside it,
+// is made again for an item that is added, replaced or removed, and has no context for an item that is undefined.
+class Card : Card4856Base { }
+
+class Person {
+    public string Name
+    public int Level = 1
+    construct(string name) { this.Name = name }
+}
+class Model {
+    public string Name = "the list's model"
+    public List<Person> People = new List<Person>()
+}
+
+var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+var list = new UI.ListBox(0, 0, 150, 80)
+list.ItemTemplate = new UI.DataTemplate(func (any item) => { return new Card() })
+var model = new Model()
+var ann = new Person("Ann")
+model.People.Add(ann)
+model.People.Add(new Person("Bob"))
+list.ItemsSource = model.People
+root.Add(list)
+list.SetDataContext(model)
+
+var show = func (string what) => {
+    root.Update()
+    root.Update()
+    var t = what + ":"
+    for (var i = 0; i < list.RowElements.Count; i = i + 1) {
+        var row = list.RowElements[i]
+        if (row == undefined) { t = t + " -"; continue }
+        Card c = row!Card
+        t = t + " [" + c.name.Text + "/" + c.level.Text + "]"
+    }
+    print(t)
+}
+show("start")
+print("list context is the model: " + (list.DataContext == model) + ", row 0 context is its item: " + (list.RowElements[0].DataContext == ann))
+ann.Name = "Anna"
+ann.Level = 5
+show("changed")
+model.People.Add(new Person("Cyd"))
+show("added")
+model.People[1] = new Person("Dee")
+show("replaced")
+model.People.RemoveAt(0)
+show("removed")
+model.People.Add(undefined)
+show("undefined item")
+print("row of the undefined item has no context: " + (list.RowElements[2].DataContext == undefined))
+var other = new Model()
+other.People.Add(new Person("Eve"))
+list.ItemsSource = other.People
+show("other list")
+list.SetDataContext(other)
+show("other context")
+//# name: Markup: die Zeile einer Liste hat ihr Item als DataContext

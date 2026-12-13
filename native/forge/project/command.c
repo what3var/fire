@@ -170,7 +170,7 @@ static const char* pjPackLibrary(FcCtx* c, PjOut* out, PjPlan* plan, const char*
     nbMkdirs(c, workDir);
     FC_TRY(c) {
         preludePath = nbCombine(c, workDir, fcFmt(c, "%s.fire", import));
-        nbWriteText(c, preludePath, pjFlatten(c, plan->sources, imports, resourceKeys, resourceValues, project->project->directory));
+        nbWriteText(c, preludePath, pjFlatten(c, plan->sources, imports, resourceKeys, resourceValues, project->project->directory, plan->settings));
         manifest = pkManifestNew(c);
         manifest->name = project->project->name;
         manifest->version = version;

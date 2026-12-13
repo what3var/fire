@@ -1,0 +1,3 @@
+<Window Class="Win" Binding="sloppy" Width="100" Height="60">
+  <Label Text="x"/>
+</Window>
