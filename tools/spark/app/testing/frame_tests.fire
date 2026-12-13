@@ -172,7 +172,7 @@ class FrameTests {
         Testing.Assert.IsFalse(d.Doc.IsDirty)
         Testing.Assert.IsTrue(IO.File.ReadAllText(path).StartsWith("// more"))
         // the recent files
-        Testing.Assert.AreEqual(path, w.Settings.recent[0])
+        Testing.Assert.AreEqual(path, w.Settings.Recent[0])
         Testing.Assert.IsTrue(w.menuRecent.Items.Count >= 3)
         // opening it again activates the tab
         Testing.Assert.IsTrue(w.OpenPath(path))
@@ -397,8 +397,8 @@ class FrameTests {
         Testing.Assert.IsTrue(x.Bool("pixel.grid", false))
         Testing.Assert.AreEqual(4, x.Int("pixel.zoom", 1))
         Testing.Assert.AreEqual("none", x.Text("pixel.missing", "none"))
-        Testing.Assert.AreEqual(2, again.recent.Count)
-        Testing.Assert.AreEqual("/a.fire", again.recent[0])
+        Testing.Assert.AreEqual(2, again.Recent.Count)
+        Testing.Assert.AreEqual("/a.fire", again.Recent[0])
         Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(home, "settings.json")).IndexOf("\"zoom\": 4") >= 0)
     }
 

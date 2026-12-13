@@ -2145,19 +2145,19 @@ namespace SparkApp {
         public undefined FillRecent() {
             var m = this.menuRecent
             m.Items.Clear()
-            var solutions = this.Settings.recentSolutions
+            var solutions = this.Settings.RecentSolutions
             for (var k = 0; k < solutions.Count; k = k + 1) {
                 string sln = solutions[k]
                 m.Add(new UI.MenuItem(sln.Replace("_", "__"), func () on this => { this.Explorer.Open(taking sln) }))
             }
             if (solutions.Count > 0) { m.Add(UI.MenuItem.Separator()) }
-            if (this.Settings.recent.Count == 0) {
+            if (this.Settings.Recent.Count == 0) {
                 var none = new UI.MenuItem(I18n.Text("spark", "menu.file.recent.none"))
                 none.Enabled = false
                 m.Add(none)
                 return
             }
-            var files = this.Settings.recent
+            var files = this.Settings.Recent
             for (var i = 0; i < files.Count; i = i + 1) {
                 string path = files[i]
                 var label = (i < 9 ? "_" + (i + 1) + " " : "") + path.Replace("_", "__")
@@ -2174,9 +2174,9 @@ namespace SparkApp {
 
         string WelcomeText() {
             var recent = ""
-            var solutions = this.Settings.recentSolutions
+            var solutions = this.Settings.RecentSolutions
             for (var k = 0; k < solutions.Count && k < 4; k = k + 1) { recent = recent + "- `" + solutions[k] + "`\n" }
-            var files = this.Settings.recent
+            var files = this.Settings.Recent
             for (var i = 0; i < files.Count && i < 8; i = i + 1) { recent = recent + "- `" + files[i] + "`\n" }
             if (recent == "") { recent = I18n.Text("spark", "welcome.noRecent") }
             return I18n.Text("spark", "welcome.text").Replace("{recent}", recent)

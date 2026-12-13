@@ -173,8 +173,8 @@ namespace SparkApp {
 
         // ---- the recent files and solutions: the newest first, each once ----
 
-        public List<string> recent { get { return this.files.Items() } }
-        public List<string> recentSolutions { get { return this.solutions.Items() } }
+        public List<string> Recent { get { return this.files.Items() } }
+        public List<string> RecentSolutions { get { return this.solutions.Items() } }
 
         public undefined AddRecent(string path) { this.files.Add(path) }
         public undefined AddRecentSolution(string path) { this.solutions.Add(path) }

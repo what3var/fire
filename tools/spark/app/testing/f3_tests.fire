@@ -190,7 +190,7 @@ class F3Tests {
         Testing.Assert.AreEqual("building", yx.State)
         Testing.Assert.IsTrue(F3.Built(y))
         Testing.Assert.AreEqual(1, y.Loader.Builds)
-        Testing.Assert.IsTrue(y.Loader.ReadStamp(yx).api == Spark.Api.Text())
+        Testing.Assert.IsTrue(y.Loader.ReadStamp(yx).Api == Spark.Api.Text())
     }
 
     [Test "spark.api of a description: a newer main version is refused with the reason (listed, never loaded: its files open as text)"]
