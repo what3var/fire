@@ -644,7 +644,7 @@ Bewusst nicht geändert (Semantik oder Größe, Vorschläge in BENCHMARKS.md): d
 
 Was die Runtime über eine Klasse wissen muss - ihr Name (`className`), die Destruktoren ihrer Kette (`runDestructors`), `ToString()` (`userToString`), das Feld
 der Nachricht einer Ausnahme, die nichts fängt (`excMessageIndex`: das geschützte (protected) Feld `message` hinter der Property `Message` von Exception; eine eigene Klasse
-Exception des Programms darf sie auch in einer Auto-Property oder einem Feld `Message` halten), das ganzzahlige Feld `ticks` eines TimeSpan (`timeObjTicks`) und welche `catch`-Typen ein Objekt ist
+Exception des Programms darf sie auch in einer Auto-Property oder einem Feld `Message` halten), das ganzzahlige Feld `Ticks` eines TimeSpan (`timeObjTicks`) und welche `catch`-Typen ein Objekt ist
 (`excMatches`) -, steht in einer Tabelle `FireClassDesc kClassDescs[]` (eine Zeile je Klassen-Id, `fire_init` setzt `g_classDescs`), nicht mehr in je einer generierten
 Funktion mit einem `switch` über die Klassen-Ids. Die Funktionen sind jetzt Teil der Runtime (`fire_rt.h`, am Ende). Der `catch`-Typ `Exception` hat immer die Id 0
 (`FIRE_EXC_ANY`), jede Klasse listet die Ids der übrigen `catch`-Typen, die sie ist. Das ist die Voraussetzung dafür, dass Module ihre Klassen selbst beschreiben
@@ -1986,7 +1986,7 @@ einmal laufen; ein zweites `Load`, während ein anderer Thread `init` laufen lä
   Namen, bedient seine eigenen Klassen selbst. Was das Programm sonst für eine Library festlegt, legt es selbst an und füllt es beim Registrieren: `fire_mb_<p>`
   (die Id seiner ersten Klasse), `fire_exct_<p>` (seine Typen von `catch`, nach Namen), `fire_enums_<p>` (seine Enums, nach Namen), `fire_units_<p>` (seine
   Einheiten: eine Zeile `UnitInit` je Einheit über die Namen ihrer Dimensionen - `kPlDims` -, die Umrechnungsfunktionen der Einheiten mit `coerce to`/`from`, ob eine
-  davon zu einer Einheit des Plugins selbst gehört, und die Einheiten, die ein Text nennen darf - die von fire, des Plugins und seiner Libraries). Dazu schreibt es die Deskriptoren seiner Klassen (wie das Programm: Destruktoren der Kette, ToString, `message`/`ticks`, die
+  davon zu einer Einheit des Plugins selbst gehört, und die Einheiten, die ein Text nennen darf - die von fire, des Plugins und seiner Libraries). Dazu schreibt es die Deskriptoren seiner Klassen (wie das Programm: Destruktoren der Kette, ToString, `message`/`Ticks`, die
   Namen der Kette und der Interfaces, die Tabellen der Member - seine eigenen und die exportierten `fire_mem_<m>_<Klasse>` der Module seiner Basisklassen -, die
   Funktion der Typargumente), seine Reflection-Zeilen (mit Reflect.New: `RfClass.make`; die Metadaten seiner Klassen - `ClassMeta`: Typen, Parameter, Attribute -
   legt der Compiler für ein Plugin immer an, auch wenn es `reflection` nicht selbst importiert: das Programm erreicht seine Klassen per Reflection, `Linker.ClassMeta`), eine Funktion mit den statischen Initialisierern seiner Klassen (was sie

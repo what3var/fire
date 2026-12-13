@@ -35373,7 +35373,7 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
         FieldPlace(g, cls->rc, i, &slot, &half);
         message = slot;
     }
-    if (g->needsTimeObj && (i = fgFieldIndexOf(g, cls->rc, "ticks")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); ticks = slot; }
+    if (g->needsTimeObj && (i = fgFieldIndexOf(g, cls->rc, "Ticks")) >= 0) { FieldPlace(g, cls->rc, i, &slot, &half); ticks = slot; }
     if (g->usesExceptions && excTypes) {
         FcList* ids = fcListNew(g->c);
         for (i = 1; i < g->excTypes->count; i++) if (ClassIs(cls->rc, (const char*)g->excTypes->items[i])) fcListAdd(g->c, ids, (void*)fcFmt(g->c, "%d", i));
