@@ -27,6 +27,8 @@ and natively, on every target; the debugger steps into library files; nothing ha
 - A program **references** it (`"references": [ { "project": "../Core/Core.fireproj" } ]`) to make it available and **imports** it (`#import "Core"`)
   to switch it on. The same `#import` finds an installed package of that name - a solution project and its package are interchangeable.
 - Libraries can reference libraries and packages; the ones others need come first; cycles are an error.
+- A library is checked together with what it uses, in one go. If it uses a member of a class of another library or package that this version of that one does not have - typically a package of the store that is older than
+  the library - the build ends with `E6003` (file, line, the module and the way out: `forge install-standard`), not at run time ([errors](../tools/errors.md#the-link-check-e6003)).
 
 ## Binary libraries: linkage
 

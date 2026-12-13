@@ -373,6 +373,30 @@ configuration of the native build, a toolchain that is missing).
 | `E6000` | Another error while the program and its libraries are put together (general) |
 | `E6001` | The library '…' is not available on the target '…' (available: …). |
 | `E6002` | The native function '…' of a package is written in C++: it is only available in a native build (`fire native`), not in the virtual machine. |
+| `E6003` | '…' uses a member of a class of another module that this version of the module does not have: the field or property, the method (its name or its number of arguments) or the constructor (its number of arguments) - with the module, the class and the member, and where to look (a package of the store older than the source that uses it: `forge install-standard`). See [the link check](#the-link-check-e6003). |
+
+#### The link check (`E6003`)
+
+A program is checked in one go with everything it uses - the prelude, the packages it imports, the libraries of the project - but the type checker reports only the errors of
+the program's own files: the rest was checked when it was built. That holds while the libraries and packages are of one build. It does not when a package of the store is older
+(or newer) than the library that uses it - typically `spark.circuit` of a checkout, which writes `this.Schematic.ReadOnly = x` on a `UI.CircuitView`, with a `circuits.ui` in the
+store from before the member was renamed (`readOnly`). The build used to go through and the program ended at the first use with `Field 'ReadOnly' does not exist on an instance of
+'UI.CircuitView' (and there is no 'set_ReadOnly' property either)`.
+
+Now the build ends: **`E6003`**, in lax mode too (it is no judgment about types - the program would be wrong whatever one thinks of its types), in the VM and natively, with `source`,
+`static` and `shared`, with the file and line of the **first** use, one error for each module, class and member:
+
+```
+spark.circuit/circuit.fire(267): error E6003: 'spark.circuit' assigns the field or property 'ReadOnly' of 'UI.CircuitView' (module circuits.ui), which this version of circuits.ui does not have - the installed package is probably older than the source it was built against: run 'forge install-standard' (or 'forge install <folder>')
+```
+
+What is checked is what the type checker says of a source of one module about a class (or interface) of **another** module: a field or property that the class - or one of its base classes,
+also in a third module - does not have (read or assigned), a method of a name it does not have, a method or a constructor that takes other numbers of arguments than the use gives.
+The static type of the receiver decides, as in a single script. What is not checked: `any` and values whose type is not known (the run time decides, as before), `Reflect.*`, JSON,
+markup bindings, expression trees, and the sources of one module among themselves. The message names the module and what to do: for a package of the store, to install the current
+one (`forge install-standard` for a standard package; when forge has a `Source/` folder next to it the message says that this folder can be older than the checkout, or that it
+differs from what is installed); for a library project of the solution, that the two do not fit and one of them has to change; for the prelude, that this forge is older than the sources.
+A missing static member is `E4056` of the resolver, as before.
 
 ### E7xxx - Native build
 

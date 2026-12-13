@@ -39,6 +39,7 @@ Leitlinien:
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
 | 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data`, `circuits`, `ui.code`, `markdown`, `ui`, spark, ember und die kleinen Pakete sind umgestellt (die letzten Reste `ticks`, `SystemTheme` ... am 13.12.2026) |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ~~ein Grenzfall der Namenssuche (Korrektheit)~~ (erledigt) und später eine globale Einstellung für die Größe |
+| 0 | ~~[Prüfung über Modulgrenzen (E6003)](#24-prüfung-über-modulgrenzen-e6003)~~ (umgesetzt) | - | ein Paket im Store, das älter ist als die Bibliothek, die es benutzt, ließ den Bau durch und scheiterte erst zur Laufzeit (`MissingMemberException`) |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
 
@@ -1459,3 +1460,29 @@ Seit die Reflection des nativen Backends in Tabellen steht (docs/spec/NATIVE_BAC
   **global** einstellbare Option (für das ganze Programm), nicht als Annotation je Klasse.
 * **Entschieden, nicht machen:** `rf_call` nicht auf Namen beschränken, die als Literal im Programm stehen (fxml-Handler über `Member.Call`
   bilden Namen zur Laufzeit); die Attribut- und Parameterlisten von `RfMember` nicht weglassen (spark fragt sie ab, kein Gewinn).
+
+## 24. Prüfung über Modulgrenzen (E6003)
+
+Ausgangspunkt (13.12.2026): `spark.circuit` (Checkout) schreibt `this.Schematic.ReadOnly = x` auf einer `UI.CircuitView`, das installierte `circuits.ui` im Store hatte noch `readOnly` -
+forge baute ohne Meldung, spark scheiterte beim ersten Zugriff mit `Field 'ReadOnly' does not exist on an instance of 'UI.CircuitView'`. Im Einzelskript wäre es `TC008` gewesen.
+
+* **Befund:** Bibliotheken, Pakete und das Programm werden **nie getrennt** typgeprüft - in jeder Linkage (`source`, `static`, `shared`, `plugin`, VM) liest forge alle Quellen in
+  einem Lauf (`fcParseMultiple`, `fcResolve`, `fcTypeCheck`), der Generator teilt das Ergebnis erst danach in Module. Der Typprüfer sah den Fehler also; er meldete ihn nicht, weil er nur die
+  Quellen ab `firstUserSource` meldet (die der Bibliotheken und Pakete gelten als beim Bau dieser geprüft). Ein Protokoll je Einheit im Artefakt (`.fireiface`, `.fbc`, `.fireplugin`) wäre
+  deshalb nur eine zweite Abschrift derselben Tabelle; es ist nicht gebaut. Was an Artefakten getrennt geprüft wird, deckt schon die Schnittstelle ab: `shared` prüft `fire_abi_<modul>` beim Start,
+  ein Plugin beim `Library.Load` die ABI-Hashes der Module (Exitcode 70 bzw. `LibraryException`: „built against another interface of the module“) - dort geht es um Gestalt (Felder, Layout, Signaturen) eines
+  fertigen Moduls, hier um den Namen eines Mitglieds, den eine Quelle braucht.
+* **Gebaut:** `LinkMiss` (typechecker1.c) hebt auf, was der Typprüfer für eine Quelle **vor** `reportFrom` gemeldet hätte, wenn die Klasse (oder das Interface) aus einem **anderen Modul** ist
+  (`FcProcessed.module`, das Prelude ist `core`): fehlendes Feld/Property (lesen, schreiben, `copy x with { .f = }`), fehlende Methode, andere Zahl der Argumente einer Methode, ein Konstruktor
+  mit anderer Zahl. Die Regeln sind die des Einzelskripts (vollständig bekannte Klasse, statischer Typ des Empfängers, Basisklassen-Kette über Modulgrenzen, `get_X`/`set_X`, Selektoren und
+  Ausdrucksbäume ausgenommen). `fcCheckLinks` (linker.c; aufgerufen nach `fcTypeCheckRun` in linker.c, project/linkplan.c, gen/native.c) macht daraus **E6003**, strict wie lax, ein Fehler je
+  Modul, Klasse und Mitglied (der erste Zugriff mit Datei und Zeile), mit dem Weg: Paket im Store → `forge install-standard` (und, wenn es von `Source/` neben forge kommt, dass dieser Ordner älter
+  als der Checkout sein kann: `nsStaleNote`, project/standard.c); Bibliothek des Projekts → die beiden passen nicht zueinander; Prelude → dieser forge ist älter als die Quellen.
+  Fehler des Typprüfers in den eigenen Quellen kommen zuerst. `forge serve` bleibt unverändert (der Editor meldet nur das Dokument).
+* **Nicht geprüft:** `any` und Empfänger ohne statischen Typ, `Reflect.*`, `Type`/`Member`, JSON, Bindungen im Markup (Laufzeit mit eigenen Meldungen); ein Mitglied, das nur eine **Unterklasse**
+  hat, bei statischem Typ der Basis (wie im Einzelskript ein Fehler); Zugriffsrechte (`private`/`protected` über Module: `TC012` wird dort ebenfalls nicht gemeldet); Quellen desselben Moduls
+  untereinander; Signaturtypen von Überladungen (nur Name und Zahl der Argumente). Ein fehlendes statisches Mitglied meldet schon der Resolver (`E4056`).
+* **Kosten:** keine messbare - der Typprüfer läuft ohnehin über alle Quellen, `LinkMiss` wird nur dort gerufen, wo er sonst still einen Fehler verworfen hätte.
+* **Tests:** `tests/linkage/member-links` (Feld lesen/schreiben, Property, Methode, Argumentzahl, Konstruktor, Basisklasse eines dritten Moduls, `any`/Reflect - VM, `source`, `static`, `shared`),
+  `tests/linkage/stale-package` (ein Standardpaket im Store älter als die Bibliothek, die es benutzt, mit dem Hinweis auf `Source/`; nach `install-standard` geht der Bau durch). Falsche Positive:
+  alle 104 Projekte und 531 Skripte mit `#import` des Repositorys und ein Programm mit allen 62 Importen bauen ohne E6003.
