@@ -468,7 +468,10 @@ instances only (not an `int`, a `string`, an array or a lambda); `undefined` goe
 `any value`): `var` is for local variables, because their type comes from the initializer (error `E4059`/`E4060`). That type is fixed for good, at run time
 too (`var n = 0; n += 0.5` is `TC001` and an `ArgumentException`; `var n = 0.` is a float) - **also for an array**: `var a = new int[n]` is an `int[]` at run time, typed
 exactly as `int a[] = new int[n]` is, so `a[0] = "x"` is the `ArgumentException` of an element of the wrong type (`An element of an array of int must be an int (or undefined), not String.`),
-in the VM and in the native build, for a local `var` and for one at the top level (since December 2026: before, the array of a `var` stayed open and took any value, with the warning `TC001` only);
+in the VM and in the native build, for a local `var` and for one at the top level (since December 2026: before, the array of a `var` stayed open and took any value, with the warning `TC001` only) - **and in every other
+place a `new T[n]` can be**: `any a = new int[n]`, an argument (`f(new int[n])`), a return value, a field, an element of another array, a temporary are the same closed array. The *array* is closed, the *variable* `any` is not: `any a = new int[3]`
+may hold `[1, "two"]`, `new any[2]` or `new float[2]` afterwards, and `a[0] = "x"` on the array it holds now is the `ArgumentException` (checked at run time against the element type; where the checker knows
+the array's type - a `var`, a typed variable, a field, a parameter, a return value, `(new int[2])[0] = "x"` - it is `TC001` on the store, a warning in lax mode and an error in strict mode);
 an initializer that says no type (`undefined`, a value of a type
 the compiler does not know) is `TC019`, a type taken from the first assignment or an `any` by accident `TC020` (docs/spec/TYPES.md, "Decisions"). A parameter without a type is taken as `any` and said so (`TC004`: a warning in lax
 mode, an error in strict mode). **A method says what it returns** (`int Area()`, `Shape[] Parts()`, `undefined Draw()`): a method without a return type is taken as returning `any` and said so
@@ -2363,7 +2366,10 @@ that is typed already stays as it is if the types agree, an array of another ele
 A parameter types what it receives the same way (`int a[]`: the array given to it becomes typed, in place - one with an element that does not fit
 is the exception, undefined passes; anything else but an array is the exception). A copy (`copy`, `flat`, `taking`, `sync`) of a typed array is typed.
 Multidimensional declarations (`int m[3][4]`) type the innermost arrays. `any`, lambdas, type parameters with a non-number
-type argument and pointers declare no element type - such an array takes any value, as before (`any a = new int[3]` stays an open array that remembers only that it was made as `int[]`).
+type argument and pointers declare no element type - such an array takes any value, as before (the array of `any` is `new any[3]` or a literal `[1, "two"]`). **`new int[3]` (also `new float[n]`, `new bool[n]`, `new char[n]`, `new int[n][m]`) is an array of
+that element type wherever it goes, also where no declaration types it** (`any a = new int[3]`, `f(new int[3])`, a returned or stored one): its elements are checked like those of `int a[]` (`a[0] = "x"` is the `ArgumentException` above, a float into an array of int too, a number with a unit
+a `UnitMismatchException`), through any reference, in the VM and natively. The *variable* `any` stays free - it may be given another array or value later. Only the width and the unit are open until a declaration takes the array
+(next paragraph).
 A `var` takes the type of its initializer (3.1): `var a = new int[n]` (also `new float[n]`, `new bool[n]`, `new char[n]`, `new int[n][m]`) is typed like `int a[] = new int[n]`, of the program's `int`
 (64 bits by default, no unit) - an element of another type is the `ArgumentException` above, a number with a unit a `UnitMismatchException`, and such an array no longer goes where another width or unit is
 declared (`int[8] b[] = a` is `An array of int cannot be stored where an array of int[8] is declared.`: write `int[8] a[] = new int[n]` when the width matters). The array of `var a = [1, 2]` (a literal, whose
@@ -2377,7 +2383,7 @@ typed with another class does not go into such a declaration (`An array of Dog c
 derived class does go where one of its base class or of an interface it implements is declared (`Animal all[] = pets`): it keeps the element type
 it was given, so `all[0] = cat` is still the `ArgumentException` of the Dog array. The other direction (an Animal array into `Dog d[]`) is refused (TC001 where the checker knows both types). `new Dog[n]` starts with
 n `undefined` elements and is an array of Dog from the start, also where no declaration types it (`any d = new Dog[2]`: `Cat c[] = d` is that
-`ArgumentException`); an array of numbers (`new int[n]`, `new float[n]`, `new bool[n]`, `new char[n]`) takes its width and unit from the first declaration it is stored in, but it remembers its kind: `new int[n]` goes where ints of any width and unit are declared (`int[8] a[]`, `int:cm a[]`) or floats (a whole number goes into a float), not where a class, a string, bools or chars are (`any d = new int[2]; Cat c[] = d` is `An array of int cannot be stored where an array of Cat is declared.`), and `new float[n]` not where ints are - `TC001` where the type checker knows both. `defined` works for them too: `defined string s[] = new string[n]` starts with `""`, `defined Color c[] = new Color[n]`
+`ArgumentException`); an array of numbers (`new int[n]`, `new float[n]`, `new bool[n]`, `new char[n]`) is an array of its kind from the start and takes its width and unit from the first declaration it is stored in (once - it is closed then; the elements are converted): `new int[n]` goes where ints of any width and unit are declared (`int[8] a[]`, `int:cm a[]`) or floats (a whole number goes into a float), not where a class, a string, bools or chars are (`any d = new int[2]; Cat c[] = d` is `An array of int cannot be stored where an array of Cat is declared.`), and `new float[n]` not where ints are - `TC001` where the type checker knows both. `defined` works for them too: `defined string s[] = new string[n]` starts with `""`, `defined Color c[] = new Color[n]`
 with the first value of the enum; `defined Dog d[]` has no zero, so it only takes an array whose elements are all given (`[new Dog("a")]`) -
 `new Dog[2]` there is an `ArgumentException` (`An element of a defined array of Dog cannot be undefined.`). VM and native backend behave the
 same (ArrayElem.Class, natively E_CLASS/TU_CLASS with a table of checks, g_arrClasses). JSON types what it reads for such a field like any other
@@ -2468,6 +2474,10 @@ class List : IEnumerable {
 }
 ```
 
+- **`foreach` over a `List` and over a class derived from it** gives the elements as `list[i]` does: the enumerator of a `List` (and of a `List<int>`, ...) reads the array behind the list itself (fast), but only for an object whose class is
+  `List` exactly - a derived class (it may override `operator[]`: `class Doubled : List { override any operator[](int i) { ... } }`) is enumerated through `operator[]`, so `foreach` calls the override as `d[i]` does, in the VM and natively
+  (`List.GetEnumerator` asks the runtime, `__EnvCall(14, this, "List")`; `-D listgeneric` makes every list go through `operator[]`, the variant before the fast path of docs/BENCHMARKS.md). The loop runs over the elements the list had when it started
+  (`Count` at that moment); a derived class that does not override `operator[]` gives the same elements either way.
 - A class still has at most **one** base class (`class Foo : Bar`),
   but can additionally implement **several** interfaces
   (`class Foo : Bar, IEnumerable, IComparable`) – the inheritance model remains
