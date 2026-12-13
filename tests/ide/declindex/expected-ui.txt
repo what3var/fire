@@ -74,8 +74,9 @@ class UI.M  [00_core.fire]
   method public static Cos(defined int degrees) : defined int
   method public static IsPlain(any value) : bool
   method public static Member(any item, string name) : any
+  method public static Step(any item, string name) : any
   method public static PathGet(any item, string path) : any
-  method public static PathHas(any item, string path) : bool
+  method public static PathHas(any item, string path, bool strict = false) : bool
   method public static PathSet(any item, string path, any value) : undefined
   method public static Text(any value) : string
   method public static CompareText(string a, string b) : defined int
@@ -371,6 +372,7 @@ class UI.Binding  [12_style.fire]
   field private relClass : string
   field private relLevel : int
   field private relVersion : int
+  field public Strict : bool
   ctor public Binding(UI.Element target, string targetProperty, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false)
   method public SetRelation(int relation, string relClass, int relLevel) : undefined
   method private FindSource() : undefined
@@ -500,7 +502,7 @@ class UI.Element  [20_elements.fire]
   method private FindResource(string key) : any
   method public Resources() : UI.ResourceDictionary
   method public AddTrigger(UI.Trigger trigger) : undefined
-  method public Bind(string property, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1) : UI.Binding
+  method public Bind(string property, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1, bool strict = false) : UI.Binding
   method private ClearStyle() : undefined
   method private BuildTemplate() : undefined
   method public Invalidate() : undefined
