@@ -236,7 +236,7 @@ static bool fmTryParseColor(const char* text, int* r, int* g, int* b) {
     return true;
 }
 
-/* the element a bound element stands for (Bind sets it; the legacy reader leaves it to the tag) */
+/* the element a bound element stands for (Bind sets it; without, the tag finds it) */
 static const FmElementDef* fmElDef(FcCtx* c, const FmElement* e) { return e->def ? e->def : fmFindDef(c, e->tag); }
 static void fmError(FmGen* g, int line, const char* message) { fcListAdd(g->c, g->errors, fmDiag(g->c, line, message)); }
 
@@ -388,7 +388,7 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
     }
 }
 
-/* the member an attribute was bound to (Bind knows it; the legacy reader finds it by the name) */
+/* the member an attribute was bound to (Bind knows it; without, it is found by the name) */
 static const FmPropDef* fmAttrProp(const FmElementDef* def, const FmAttr* a) { return a->prop ? a->prop : fmProperty(def, a->name); }
 
 /* has the element a `DataContext="{Binding ...}"`? */

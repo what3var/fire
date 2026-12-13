@@ -109,7 +109,7 @@ typedef struct FmElement {
     const char* tag;
     int line;
     int col;
-    const struct FmElementDef* def;   /* the Bind step: the class the tag stands for (NULL on the old path: fmFindDef(tag)) */
+    const struct FmElementDef* def;   /* the Bind step: the class the tag stands for (NULL: fmFindDef(tag) finds it) */
     const char* name;
     FcList* attributes;   /* FmAttr* */
     FcList* handlers;     /* FmHandler* */
@@ -229,7 +229,7 @@ typedef struct FmConverter { const char* key; const char* type; int line; int co
 typedef struct FmSetter { const char* property; FmValue* value; const char* target; int line; int col; } FmSetter;
 typedef struct FmCondition { const char* property; FmValue* value; const char* source; int line; int col; } FmCondition;
 typedef struct FmTrigger { int line; int col; FcList* conditions; FcList* setters; } FmTrigger;
-typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: the legacy reader, found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
+typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
 typedef struct FmTemplate { const char* key; const char* target; const struct FmElementDef* def; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
 typedef struct FmDataTemplate {
     const char* key; int line; int col; FmElement* root;

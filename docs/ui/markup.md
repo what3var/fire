@@ -81,7 +81,7 @@ The root element says which namespace the markup belongs to and which other name
 - **The elements of the other packages are written with a prefix** (`ui` is the namespace of the elements without one): `namespace:dock="UI.Docking"` makes `<dock:DockManager>`,
   `<dock:ToolWindow>`, `<dock:Documents>`; `namespace:code="UI.Code"` the `<code:CodeEditor>` and `<code:FindBar>`; `namespace:host="UI.Host"` the `<host:HostView>`;
   `namespace:md="Markdown"` the `<md:MarkdownView>`. The binding is the import: the generated script gets the `#import` of the package by itself (`#import "ui.docking"`), the markup
-  needs no more. An element of such a package without its prefix is the problem `E8036` that names the prefix to write; the old way (`FIRE_FXML=legacy`) still reads such files.
+  needs no more. An element of such a package without its prefix is the problem `E8036` that names the prefix to write.
 - A type name without a prefix (a converter, `[Type ...]`) is looked up in the namespace of the markup first and then in all bound namespaces (the generated script carries a `#using` for
   each). As long as only one of them has the name, that is enough; when two bound namespaces have it, the compiler reports the name as ambiguous (`E4062`) - write it with its prefix.
 - `{Enum ...}` and `{Static ...}` are fire code, and fire reaches a static member or an enum only by its full name (`#using` applies to type names): write them with a prefix (`{Enum m:Colors.Red}`) or fully qualified.
@@ -162,6 +162,16 @@ The attributes `UIRoot.Name` of `<Window>` set a property of its `UI.Root` (the 
 
 The field is called `UIRoot`, not `UI`: `UI` is the namespace of the library, and a field of that name would hide it in the code of the class and of the code-behind
 (`UI.Color.Rgb(...)` would mean the field).
+
+## Where forge reads the elements from
+
+The elements, their properties and events are not a table in forge: they are the annotated classes of the packages `windows`, `ui`, `ui.docking`, `ui.code`, `ui.host` and `markdown`
+(`[Markup]`, [the generated reference](markup_reference.md) lists them), read from their **sources** when a markup file is translated. forge finds the sources in `FIRE_MARKUP_SOURCES`
+(a folder with `ui/`, `ui.docking/`, ...; when it is set it is the only place), else in the `packages/` of the repository next to `native/`, else in `Source/` next to forge (`package-dist` and
+the installers ship it), else in a `packages/` folder of the working directory. **Where none of them has the packages forge translates no markup**: every `.fxml` gives
+`Name.fxml(1,1) E8090 The sources of the packages windows, ui, ... were not found: put them in Source/ next to forge, or set FIRE_MARKUP_SOURCES ...` ([errors](../tools/errors.md)) - in `forge ui`,
+`forge generate`, the build of a project, `forge run`, the editor (the error list; nothing is offered then) and `forge markup-schema`. There is no older reader or table to fall back to. A program
+without `.fxml` files is not affected.
 
 ## Elements and properties
 
@@ -524,7 +534,7 @@ class of the project up: it says nothing and checks nothing - `DataType="UI.Labe
 
 In the **strict** mode the generated class checks the object that is given as the data context too: `SetDataContext(other)` with an object that is no `Cart` throws an `ArgumentException` ("The data context of 'Shop' is declared as
 DataType="local:Cart" (App.Cart), not ...") - also when the window follows the context of its parent. An `undefined` is fine. In the lax mode any object is accepted, as without the declaration. Nothing else changes: the context is
-assigned by the code as before, a document without `DataType` is bound and generated exactly as before (`FIRE_FXML=legacy` does not know the attribute).
+assigned by the code as before, a document without `DataType` is bound and generated exactly as before.
 
 ## The editor
 
@@ -550,4 +560,4 @@ The problems that `markupModel` reports carry `line`, `column` (from 1: where th
 `E8062`, [errors](../tools/errors.md)); the editor shows them: a **squiggle under the name** the problem is about (the attribute with its value for a mistake in a value,
 `E8042`, `E8043`, `E8050` to `E8054`), not the whole line, the **hover** over it with the code and the message, the list under the text (`line 3, column 20: E8050 ...`) and the *Error List*
 (its *Code* column; a click goes to the line **and the column**), and a choice in either list puts the caret on the name.
-A problem without a column (the old reader, `FIRE_FXML=legacy`: `line n: ...`) marks its line.
+A problem without a column marks its line.

@@ -59,7 +59,7 @@ static void svThreadStart(SvThread* t, void* (*fn)(void*), void* arg) { pthread_
 #define SV_THREAD_RET return NULL
 #endif
 
-/* the markup schema (markupschema.c, Phase C step 5) is part of the program: the completion of markup files, too */
+/* the markup schema (markupdefs.c and markupderive.c) is part of the program: the completion of markup files, too */
 #ifdef FM_P
 #define SV_HAVE_MARKUP
 #endif

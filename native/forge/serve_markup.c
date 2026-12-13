@@ -1,8 +1,8 @@
 /* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: src/fire.UI.Markup/MarkupCompletion.cs (commit 1c549476:
  * Suggest, Rank, ElementsIn, AttributesFor, Describe, Values, TargetOf, ValuesOf, Prefixes, ExtensionValues, DocumentInfo), method for method, on the
- * markup schema in C (markupschema.c, Phase C step 5: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
+ * markup schema in C (markupdefs.c and markupderive.c: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
  * text up to the caret (it is being typed: not well formed); what the document declares (keys, names, handlers, prefixes) is read with patterns.
- * Included by serve.c when markupschema.c is part of the program (FM_P defined). */
+ * Included by serve.c when markupdefs.c is part of the program (FM_P defined). */
 
 typedef enum SmKind { MK_ELEMENT, MK_ATTRIBUTE, MK_VALUE, MK_EXTENSION, MK_NAMESPACE } SmKind;
 static const char* const smKindNames[] = { "element", "attribute", "value", "extension", "namespace" };

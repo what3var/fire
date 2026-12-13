@@ -86,7 +86,7 @@ struct FcCtx {
     /* Linker.TestDriver (`forge test`, Phase D 4, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
     void* testDriverState;
-    /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupschema.c) */
+    /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
     void* markupSchema;
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
