@@ -424,9 +424,9 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
         /* (a member that a fully known class or interface does not have is always an error, read or assigned - an object has exactly the members its class
          * declares, and an interface type reaches only what the interface declares; only through 'any' is a member looked up at run time) */
-        if (FullyKnown(t, target) && use == MU_Write) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
-        else if (FullyKnown(t, target)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
-        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) ReportError(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
+        if (FullyKnown(t, target) && use == MU_Write) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line); LinkMiss(t, target->cls, LW_Write, m->name, 0, NULL, m->h.line); }
+        else if (FullyKnown(t, target)) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line); LinkMiss(t, target->cls, LW_Read, m->name, 0, NULL, m->h.line); }
+        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) { ReportError(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line); LinkMiss(t, target->cls, LW_Read, m->name, 0, NULL, m->h.line); }
     }
     /* (so on a value of another known type - a string, a number, an array, a lambda: only what IsKnownValueType's kinds have) */
     if (IsKnownValueType(target) && !ValueHasMember(t, target, m->name)) {
@@ -688,12 +688,13 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
             for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
         }
-        if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); return; }
+        if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); LinkMiss(t, target->cls, LW_Method, name, argc, NULL, line); return; }
         for (i = 0; i < sigs->count; i++) if (Fits(((FcInterfaceMethodSig*)sigs->items[i])->params, argc)) anyFits = true;
         if (!anyFits) {
             FcList* texts = fcListNew(TC_);
             for (i = 0; i < sigs->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcInterfaceMethodSig*)sigs->items[i])->params));
             report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
+            LinkMiss(t, target->cls, LW_Arity, name, argc, fcJoinDistinct(t, texts, " or "), line);
         }
         return;
     }
@@ -708,12 +709,13 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
             if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)) fcListAdd(TC_, named, m);
         }
     }
-    if (named->count == 0) { report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), name), line); return; }
+    if (named->count == 0) { report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), name), line); LinkMiss(t, target->cls, LW_Method, name, argc, NULL, line); return; }
     for (i = 0; i < named->count; i++) if (Fits(((FcMethodDecl*)named->items[i])->params, argc)) anyFits = true;
     if (!anyFits) {
         FcList* texts = fcListNew(TC_);
         for (i = 0; i < named->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcMethodDecl*)named->items[i])->params));
         report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
+        LinkMiss(t, target->cls, LW_Arity, name, argc, fcJoinDistinct(t, texts, " or "), line);
     }
 }
 
@@ -837,7 +839,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
             const FcST* member;
             CheckAccess(t, source, set->name, MU_Write, 0, set->line, false, false);
             if ((member = FindMember(t, source, set->name)) != NULL) target = member;
-            else if (FullyKnown(t, source)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line);
+            else if (FullyKnown(t, source)) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line); LinkMiss(t, source->cls, LW_Write, set->name, 0, NULL, set->line); }
         }
         value = InferExpected(t, set->value, target);
         CheckAssignable(t, value, target, set->line, TF(t, "'%s'", set->name), TC_AssignCode, set->value);
@@ -1970,7 +1972,10 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
             if (m->kind == SK_ConstructorDecl) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcConstructorDecl*)m)->params));
         }
         if (texts->count == 0 && n->args->count > 0) fcListAdd(TC_, texts, (void*)"0");
-        if (texts->count > 0) ReportError(t, TC_ArgumentCode, TF(t, "No constructor of '%s' takes %d argument(s) - it takes %s", PlainName(t, plain), n->args->count, fcJoinDistinct(t, texts, " or ")), n->h.line);
+        if (texts->count > 0) {
+            ReportError(t, TC_ArgumentCode, TF(t, "No constructor of '%s' takes %d argument(s) - it takes %s", PlainName(t, plain), n->args->count, fcJoinDistinct(t, texts, " or ")), n->h.line);
+            LinkMiss(t, plain, LW_Constructor, "new", n->args->count, fcJoinDistinct(t, texts, " or "), n->h.line);
+        }
         if (texts->count > 0) { for (i = 0; i < n->args->count; i++) Infer(t, (FcExpr*)n->args->items[i]); return stClassOf(TC_, plain, typeArgs); }
     }
     if (n->argNames) {

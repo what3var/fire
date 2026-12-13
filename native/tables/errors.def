@@ -324,3 +324,4 @@ FIRE_ERROR(E5021, COMPILER, "'&' can only be applied to variables or object fiel
 FIRE_ERROR(E5022, COMPILER, "Coercion target {*} is not supported.")
 FIRE_ERROR(E6001, LINKER, "The library '{*}' is not available on the target '{*}' (available: {*}).")
 FIRE_ERROR(E6002, LINKER, "The native function '{*}' of a package is written in C++: it is only available in a native build (`fire native`), not in the virtual machine.")
+FIRE_ERROR(E6003, LINKER, "'{*}' {*} (module {*}){*} - {*}")

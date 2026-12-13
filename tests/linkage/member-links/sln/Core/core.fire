@@ -1,0 +1,7 @@
+namespace Core {
+    class Shape {
+        public int Id = 7
+        public static int Max = 9
+        public string Kind() { return "shape" }
+    }
+}

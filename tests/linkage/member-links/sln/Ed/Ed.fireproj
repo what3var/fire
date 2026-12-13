@@ -1,0 +1,1 @@
+{ "name": "Ed", "type": "library", "import": "Ed", "references": [ { "project": "../Widgets/Widgets.fireproj" }, { "project": "../Core/Core.fireproj" } ] }

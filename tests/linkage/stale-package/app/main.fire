@@ -1,0 +1,6 @@
+#import "Ed"
+var e = new Ed.Editor()
+e.Load(true)
+print("ro " + e.Try())
+e.Load(false)
+print("rw " + e.Try())

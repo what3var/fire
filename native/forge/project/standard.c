@@ -124,6 +124,38 @@ static void nsSaveStamps(FcCtx* c, const char* root, const NsStamps* s) {
     fcBufFree(&b);
 }
 
+/* what the error E6003 (a package of the store older than the source that uses it, linker.c fcCheckLinks) adds when the package is a standard one: where it came
+ * from. A standard package is installed from the Source/ folder next to forge (nsEnsureInstalledIn: its stamp in the store is the hash of that folder's project),
+ * and Source/ of a distribution can be older than the checkout the program is built from. NULL: nothing to say (no Source/ next to forge, the package was not
+ * installed from it, or the folder cannot be read). */
+static const char* nsStaleNote(FcCtx* c, const char* storeRoot, const char* packageName) {
+    FcCtx step;
+    const char* volatile note = NULL;
+    const char* folder = nbCombine(c, nbBaseDirectory, "Source");
+    const char* solution = nbCombine(c, folder, "Packages.firesln");
+    if (!nbFileExists(solution)) return NULL;
+    fcCtxInit(&step);
+    FC_TRY(&step) {
+        NsStamps stamps = nsLoadStamps(&step, storeRoot);
+        const char* known = nsStampOf(&stamps, packageName);
+        PjWorkspace* w = known ? pjWorkspaceOpen(&step, solution) : NULL;
+        int i;
+        for (i = 0; w && i < w->members->count; i++) {
+            const PjLoaded* p = (const PjLoaded*)w->members->items[i];
+            if (!pjIEq(p->project->name, packageName)) continue;
+            if (streq0(known, nsHashOf(&step, p)))
+                note = fcStr(c, fcFmt(&step, "it is the one of the Source/ folder next to forge (%s), which can be older than your checkout: copy the checkout's packages there, or install them from the checkout", folder));
+            else
+                note = fcStr(c, fcFmt(&step, "the Source/ folder next to forge (%s) has another version of it than the installed one - forge installs it when it starts (see the message there)", folder));
+            break;
+        }
+    } FC_CATCH(&step) {
+        note = NULL;
+    } FC_END_TRY;
+    fcCtxFree(&step);
+    return note;
+}
+
 /* PackageStore.Install: the package file into the store (in place of an installed package of the same name); an import of another package is an error */
 static void nsStoreInstall(FcCtx* c, const char* root, const char* fpk) {
     PkManifest* m = pkReadManifest(c, fpk);

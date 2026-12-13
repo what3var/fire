@@ -55,6 +55,7 @@ typedef struct FcResolveResult {
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
     FcDict* methodRefs;            /* MemberExpr* -> FcMethodRef*: a method used as a value (`obj.Method`, `Class.StaticMethod`; the type checker, SPEC 4.2.2) */
+    FcList* linkProblems;          /* FcLinkProblem*: what the sources of one module use of a class of another module that the class does not have (the type checker, typechecker1.c LinkMiss) */
 } FcResolveResult;
 /* A method reference (SPEC 4.2.2): the lambda `(params of the target) => target.name(params)` bound with `on` to the target (an instance method; through
  * `base` the base class's method, not virtual), or `(params) => className.name(params)` (a static one - also through an object, which is evaluated and

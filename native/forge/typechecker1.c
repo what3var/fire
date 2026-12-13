@@ -185,6 +185,54 @@ static void ReportError(FcTC* t, const char* code, const char* message, int line
     if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
+/* ---- the link check: a member that a source of one module uses on a class of another module, which the class does not have ----
+ * The whole program is checked in one go, but the errors of the sources behind the program's own (the prelude, the packages, the libraries of the project) are
+ * not reported: they were checked when they were built. That holds when the library and the one it uses are of the same build - not when a package of the
+ * store is older (or newer) than the source that uses it: `this.Schematic.ReadOnly = x` of one module on a class of another, which has `readOnly` only. Such an
+ * access was always an error at run time (MissingMemberException). So what the check would have reported is kept here when the class is of another module than
+ * the source (what the type checker says: a fully known class or interface without the member, a method name or number of arguments it has not, a constructor
+ * that takes other arguments - always an error, strict or lax); fcCheckLinks (linker.c) makes error E6003 of it. A source of the same module, an expression
+ * tree, any and Reflect are not in it. */
+typedef enum FcLinkWhat { LW_Read, LW_Write, LW_Method, LW_Arity, LW_Constructor } FcLinkWhat;
+typedef struct FcLinkProblem {
+    const char* userModule;      /* the module of the source that uses it */
+    int source, line;            /* the first use: its source and its line (of the text after the preprocessor: fcDiagAt) */
+    const char* cls;             /* the class or interface */
+    const char* declModule;      /* the module it is declared in */
+    FcLinkWhat what;
+    const char* member;
+    int argc;                    /* LW_Arity, LW_Constructor: the number of arguments of the use */
+    const char* takes;           /* what the declaration takes ("1 or 2") */
+} FcLinkProblem;
+static const char* ModuleOfSource(const FcCtx* c, int source) {
+    if (source == 0) return "core";
+    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || !c->lineSources[source]) return NULL;
+    return c->lineSources[source]->module;
+}
+static void LinkMiss(FcTC* t, const char* cls, FcLinkWhat what, const char* member, int argc, const char* takes, int line) {
+    const FcStmt* decl;
+    const char* userModule;
+    const char* declModule;
+    FcLinkProblem* p;
+    int i;
+    if (t->source >= t->reportFrom || t->treeTypes != NULL || cls == NULL) return;
+    decl = (const FcStmt*)fcDictGet(t->classes, cls);
+    if (!decl) decl = (const FcStmt*)fcDictGet(&t->interfaces, cls);
+    if (!decl) return;
+    userModule = ModuleOfSource(TC_, t->source);
+    declModule = ModuleOfSource(TC_, decl->source);
+    if (!userModule || !declModule || streq0(userModule, declModule)) return;
+    if (!t->rr->linkProblems) t->rr->linkProblems = fcListNew(TC_);
+    for (i = 0; i < t->rr->linkProblems->count; i++) {
+        const FcLinkProblem* q = (const FcLinkProblem*)t->rr->linkProblems->items[i];
+        if (streq0(q->userModule, userModule) && streq0(q->cls, cls) && streq0(q->member, member) && (q->what == LW_Arity || q->what == LW_Constructor) == (what == LW_Arity || what == LW_Constructor)) return;
+    }
+    p = (FcLinkProblem*)fcAlloc(TC_, sizeof *p);
+    p->userModule = userModule; p->source = t->source; p->line = line; p->cls = cls; p->declModule = declModule;
+    p->what = what; p->member = member; p->argc = argc; p->takes = takes;
+    fcListAdd(TC_, t->rr->linkProblems, p);
+}
+
 static const FcST* Infer(FcTC* t, FcExpr* expr);
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected);
 static bool Assignable(FcTC* t, const FcST* value, const FcST* target);

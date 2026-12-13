@@ -1911,6 +1911,14 @@ Programm dort gebaut hat: bei `shared` (die Bibliotheken behalten ihre ganze Sch
 Bibliotheken für das Programm gebaut (ihr Schlüssel enthält, was es erreicht, "Größe des Programms"): es bekommt sein eigenes core, mit seiner `Exception`.
 `ember cache` zeigt Ort und Größe, `ember cache clean` leert den Cache.
 
+**Prüfung über Modulgrenzen (E6003).** Die Module entstehen erst nach dem Frontend: forge liest das Programm mit allen Libraries und Paketen in einem Lauf (Parser, Resolver, Typprüfer)
+und teilt dann die C-Dateien. Ein Zugriff einer Library auf ein Mitglied einer Klasse eines anderen Moduls, das es in dieser Fassung des Moduls nicht gibt (ein Paket im Store, das älter als die
+Library ist, die es benutzt: `this.V.ReadOnly = x` gegen ein `readOnly`), fiel dabei nicht auf, weil der Typprüfer die Fehler der Quellen vor dem Programm nicht meldet - erst `MissingMemberException`
+zur Laufzeit. Jetzt hebt der Typprüfer sie auf (`LinkMiss`) und der Bau endet mit **E6003** (Datei:Zeile des ersten Zugriffs, Modul, Klasse, Mitglied, der Weg: `forge install-standard`), mit
+`source`, `static` und `shared` und in der VM gleich - vor dem Generator, also bevor eine Library gebaut wird. Ein eigenes Protokoll in der Schnittstelle (`.fireiface`) braucht das nicht: die Liste
+stünde dort nur als zweite Abschrift derselben Tabelle, und was an einem fertigen Modul geprüft werden muss (Felder, Layout, Signaturen), prüft der ABI-Hash (`fire_abi_<modul>` beim Start,
+`Library.Load`). Nicht geprüft: `any`, `Reflect.*`, JSON, Markup-Bindungen, Zugriffsrechte, Typen von Überladungen. docs/tools/errors.md „The link check“, docs/ROADMAP.md 24.
+
 ### Ziele
 
 * **Desktop** (gcc, clang, TinyCC mit `tcc -ar`, MinGW mit `x86_64-w64-mingw32-ar`, msvc mit `lib`): das Programm wird mit den Bibliotheken gebunden, eine Library vor

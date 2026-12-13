@@ -1,0 +1,9 @@
+#import "Widgets"
+namespace Ed {
+    class Editor {
+        public Widgets.View V
+        construct() { this.V = new Widgets.View() }
+        public undefined Load(bool broken) { this.V.ReadOnly = broken }
+        public bool Try() { return this.V.Edit() }
+    }
+}
