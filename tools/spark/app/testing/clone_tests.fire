@@ -1,0 +1,99 @@
+// Git > Clone Repository (Clone.fire, services 71_gitclone.fire): the dialog checks the address and the folder, the clone of a local repository runs in the
+// background with the git of the system and the project in it opens. Left out where there is no git. Headless.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class CloneTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static string Git() {
+        var found = Setup.Tools.Find("git")
+        return found == undefined ? undefined : found.Path
+    }
+
+    static undefined Run(string git, string args[]) {
+        var list = new List<string>()
+        foreach (a in args) { list.Add(a) }
+        var j = new Spark.Services.Job(git, list)
+        Testing.Assert.IsTrue(j.Start() && j.Wait(60000) && j.ExitCode == 0, j.Error + j.Output)
+    }
+
+    [Test "Git > Clone Repository: the dialog asks for an address and a folder and refuses a target that is not empty; the clone runs in the background, then the project in it opens"]
+    undefined CloneDialogTest() {
+        var git = CloneTests.Git()
+        var baseDir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-clone")
+        if (IO.Directory.Exists(baseDir)) { IO.Directory.Delete(baseDir, true) }
+        IO.Directory.CreateDirectory(baseDir)
+        var w = SparkShots.Make("clone")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        UI.MenuItem row = undefined
+        foreach (r in w.menuGit.Items) { if (!r.IsSeparator && r.Header == I18n.Text("spark", "menu.git.clone")) { row = r } }
+        Testing.Assert.IsTrue(row != undefined, "the row")
+        Testing.Assert.AreEqual(I18n.Text("spark", "menu.git.clone.tip"), row.ToolTip)
+        row.OnClick()
+        SparkApp.CloneDialog d = w.OpenDialog!SparkApp.CloneDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog")
+        // nothing entered: it says so and stays
+        d.FolderBox.Text = ""
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.AreEqual(I18n.Text("spark", "clone.noUrl"), d.Problem.Text)
+        d.UrlBox.Text = "https://example.com/jane/kit.git"
+        d.Press("ok")
+        Testing.Assert.AreEqual(I18n.Text("spark", "clone.noFolder"), d.Problem.Text)
+        // the folder: through the browse button (the tests answer), the target is shown
+        w.Answer = baseDir
+        d.Browse()
+        w.Answer = undefined
+        Testing.Assert.AreEqual(IO.Path.Combine(baseDir, "kit"), d.TargetFolder)
+        Testing.Assert.IsTrue(Fixture.Has(d.Target.Text, IO.Path.Combine(baseDir, "kit")), d.Target.Text)
+        // a target that is not empty
+        IO.Directory.CreateDirectory(IO.Path.Combine(baseDir, "kit"))
+        IO.File.WriteAllText(IO.Path.Combine(baseDir, "kit", "x.txt"), "x")
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.IsTrue(Fixture.Has(d.Problem.Text, "not empty"), d.Problem.Text)
+        d.Press("cancel")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        if (git == undefined) { return }
+        // a local repository with a project
+        var source = IO.Path.Combine(baseDir, "origin", "proj")
+        IO.Directory.CreateDirectory(IO.Path.Combine(source, "App"))
+        IO.File.WriteAllText(IO.Path.Combine(source, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(source, "App", "main.fire"), "print(1)\n")
+        CloneTests.Run(git, ["init", "-q", source])
+        CloneTests.Run(git, ["-C", source, "add", "."])
+        CloneTests.Run(git, ["-C", source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"])
+        w.Answer = baseDir
+        row.OnClick()
+        d = w.OpenDialog!SparkApp.CloneDialog
+        d.UrlBox.Text = source
+        d.Browse()
+        w.Answer = undefined
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(baseDir, w.Settings.Get("spark", "cloneFolder", ""))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.IsOpen && !this.Services.Clone.IsRunning }, 120000), "the project did not open: " + w.statusText.Text)
+        Testing.Assert.AreEqual(IO.Path.Combine(baseDir, "proj", "App", "App.fireproj"), w.Explorer.Workspace)
+        Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "Cloned into"), w.output.Text)
+        // a second clone into the same folder is refused by the dialog
+        row.OnClick()
+        d = w.OpenDialog!SparkApp.CloneDialog
+        d.UrlBox.Text = source
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.IsTrue(Fixture.Has(d.Problem.Text, "not empty"), d.Problem.Text)
+        d.Press("cancel")
+        // a repository that is not there: the status bar and the Output panel say why, nothing opens
+        row.OnClick()
+        d = w.OpenDialog!SparkApp.CloneDialog
+        d.UrlBox.Text = IO.Path.Combine(baseDir, "no-such-repository.git")
+        d.Press("ok")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Clone.IsRunning }, 60000))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Clone failed"), w.statusText.Text)
+        Testing.Assert.AreEqual(IO.Path.Combine(baseDir, "proj", "App", "App.fireproj"), w.Explorer.Workspace)
+    }
+}

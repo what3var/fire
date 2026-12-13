@@ -242,6 +242,7 @@
     "test.scopeFile.tip": "Las pruebas se ejecutan solo en el archivo activo: las de las clases que contiene.",
     "tools.installPackage.tip": "Instala en el almacén de paquetes un archivo de paquete (.fpk) que elijas (forge install).",
     "tools.packages.tip": "Busca en las fuentes de paquetes (ember), muestra lo instalado e instala, actualiza o quita paquetes.",
+    "git.clone.tip": "Clona un repositorio desde su dirección en una carpeta propia (con el git del sistema) y abre la solución o el proyecto que contiene.",
     "tools.standardSources.tip": "Abre en el administrador de archivos la carpeta con las fuentes de los paquetes estándar (Source junto a forge).",
     "tools.installSources.tip": "Instala los paquetes estándar cuyas fuentes de la carpeta Source junto a forge han cambiado (forge install-standard).",
     "tools.installProjectSources.tip": "Muestra las bibliotecas de la solución abierta que difieren del almacén de paquetes; las que marques se empaquetan e instalan.",
@@ -1369,5 +1370,20 @@
     "removing": "Quitando {name}...",
     "finished": "Hecho.",
     "failed": "Error."
+  },
+  "clone": {
+    "title": "Clonar repositorio",
+    "url": "Dirección del repositorio (https://..., git@...)",
+    "folder": "Carpeta que recibe el repositorio (dentro se crea una carpeta propia)",
+    "browse": "Examinar...",
+    "browseTitle": "Carpeta para el repositorio",
+    "into": "Clona en {folder}",
+    "clone": "Clonar",
+    "noUrl": "Escriba la dirección del repositorio.",
+    "noFolder": "Elija la carpeta que recibe el repositorio.",
+    "starting": "Clonando {url} en {folder} ...",
+    "running": "Clonando {url}...",
+    "done": "Clonado en {folder}.",
+    "failed": "Error al clonar: {reason}"
   }
 }

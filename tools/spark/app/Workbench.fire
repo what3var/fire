@@ -1454,6 +1454,35 @@ namespace SparkApp {
             try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.Active, e.Message) }
         }
 
+        // ---- Git > Clone Repository ----
+
+        // Starts the clone of `url` into `target` (the dialog checked that the folder can take it).
+        public undefined StartClone(string url, string target) {
+            if (this.Services.Clone.IsRunning) {
+                this.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.Output(I18n.Format("spark", "clone.starting", "url", url, "folder", target))
+            this.Status(I18n.Format("spark", "clone.running", "url", url))
+            this.Services.Clone.Start(url, target)
+        }
+
+        // A line git wrote while it clones: the last one is in the status bar.
+        public undefined CloneProgress(string line) { this.Status(line) }
+
+        // The clone ended: the solution or project in it opens (else the folder), a failure is said in the status bar and the Output panel.
+        public undefined Cloned(string error, string folder) {
+            if (error != "") {
+                this.Output(error)
+                this.Status(I18n.Format("spark", "clone.failed", "reason", error))
+                return
+            }
+            this.Output(I18n.Format("spark", "clone.done", "folder", folder))
+            this.Status(I18n.Format("spark", "clone.done", "folder", folder))
+            var open = Spark.Services.GitClone.FindWorkspace(folder)
+            this.Explorer.Open(open != undefined ? open : folder)
+        }
+
         // Test > Scope: the check mark is on the scope of the runner
         public undefined SyncTestScope() {
             this.menuScopeSolution.IsChecked = this.Runner.TestScope == 0

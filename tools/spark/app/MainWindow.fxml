@@ -139,7 +139,7 @@
       </Menu>
       <Menu Name="menuGit" Header="{I18n spark:menu.git}">
         <MenuItem Header="{I18n spark:menu.git.init}" Icon="{Expr SparkApp.Icons.Git()}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.clone}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.git.clone}" ToolTip="{I18n spark:menu.git.clone.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="GitClone"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.git.commit}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.git.pull}" OnClick="NotYet"/>

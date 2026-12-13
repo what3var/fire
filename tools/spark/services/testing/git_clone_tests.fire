@@ -1,0 +1,93 @@
+// GitClone (71_gitclone.fire, Git > Clone Repository): the folder of a repository from its address, what a clone opens, and a clone of a local repository
+// with the git of the system (the clone tests are left out where there is no git).
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class GitCloneTests {
+    [Test "the name of the clone: the last part of the address without .git, also for ssh and local addresses; nothing: repository"]
+    undefined Names() {
+        Testing.Assert.AreEqual("kit", Spark.Services.GitClone.NameOf("https://github.com/jane/kit.git"))
+        Testing.Assert.AreEqual("kit", Spark.Services.GitClone.NameOf("  https://github.com/jane/kit/  "))
+        Testing.Assert.AreEqual("kit", Spark.Services.GitClone.NameOf("git@github.com:jane/kit.git"))
+        Testing.Assert.AreEqual("kit", Spark.Services.GitClone.NameOf("C:\\work\\kit.GIT"))
+        Testing.Assert.AreEqual("kit", Spark.Services.GitClone.NameOf("kit"))
+        Testing.Assert.AreEqual("repository", Spark.Services.GitClone.NameOf("/"))
+        Testing.Assert.AreEqual(IO.Path.Combine("parent", "kit"), Spark.Services.GitClone.TargetOf("parent", "https://x/kit.git"))
+    }
+
+    [Test "the target: free or an empty folder is fine, a folder with files, and a file, are not; the workspace to open: the first solution, else the first project, not in .git"]
+    undefined Target() {
+        var dir = FakeServe.Folder()
+        Testing.Assert.AreEqual("", Spark.Services.GitClone.CheckTarget(IO.Path.Combine(dir, "free")))
+        var empty = IO.Path.Combine(dir, "empty")
+        IO.Directory.CreateDirectory(empty)
+        Testing.Assert.AreEqual("", Spark.Services.GitClone.CheckTarget(empty))
+        var full = IO.Path.Combine(dir, "full")
+        IO.Directory.CreateDirectory(full)
+        IO.File.WriteAllText(IO.Path.Combine(full, "a.txt"), "x")
+        Testing.Assert.IsTrue(Spark.Services.GitClone.CheckTarget(full).Contains("not empty"))
+        Testing.Assert.IsTrue(Spark.Services.GitClone.CheckTarget(IO.Path.Combine(full, "a.txt")).Contains("is a file"))
+        Testing.Assert.IsTrue(Spark.Services.GitClone.FindWorkspace(full) == undefined)
+        IO.Directory.CreateDirectory(IO.Path.Combine(full, ".git"))
+        IO.File.WriteAllText(IO.Path.Combine(full, ".git", "x.fireproj"), "{}")
+        IO.Directory.CreateDirectory(IO.Path.Combine(full, "sub", "deep"))
+        IO.File.WriteAllText(IO.Path.Combine(full, "sub", "deep", "Z.fireproj"), "{}")
+        Testing.Assert.AreEqual(IO.Path.Combine(full, "sub", "deep", "Z.fireproj"), Spark.Services.GitClone.FindWorkspace(full))
+        IO.File.WriteAllText(IO.Path.Combine(full, "sub", "S.firesln"), "{}")
+        Testing.Assert.AreEqual(IO.Path.Combine(full, "sub", "S.firesln"), Spark.Services.GitClone.FindWorkspace(full))
+    }
+
+    static string Git() {
+        var found = Setup.Tools.Find("git")
+        return found == undefined ? undefined : found.Path
+    }
+
+    [Test "a clone of a local repository with git: the files are there, progress lines come, the end says nothing wrong; a repository that is not there fails with git's message, a missing git says so"]
+    undefined Clone() {
+        var git = GitCloneTests.Git()
+        if (git == undefined) { return }
+        var dir = FakeServe.Folder()
+        var source = IO.Path.Combine(dir, "source")
+        IO.Directory.CreateDirectory(source)
+        IO.File.WriteAllText(IO.Path.Combine(source, "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\" }\n")
+        var c = new Spark.Services.Job(git, ["init", "-q", source])
+        Testing.Assert.IsTrue(c.Start() && c.Wait(60000) && c.ExitCode == 0, c.Error)
+        foreach (step in [["add", "."], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"]]) {
+            var args = new List<string>(["-C", source])
+            foreach (x in step) { args.Add(x) }
+            var j = new Spark.Services.Job(git, args)
+            Testing.Assert.IsTrue(j.Start() && j.Wait(60000) && j.ExitCode == 0, j.Error + j.Output)
+        }
+        var clone = new Spark.Services.GitClone()
+        var lines = new List<string>()
+        string ended = undefined
+        string where = undefined
+        clone.OnProgress = func (string line) on lines => { Add(line) }
+        clone.OnEnd = func (string error, string folder) on lines => { Add("end:" + error + "|" + folder) }
+        var target = Spark.Services.GitClone.TargetOf(IO.Path.Combine(dir, "work"), "https://example.com/dir/source.git")
+        Testing.Assert.AreEqual(IO.Path.Combine(dir, "work", "source"), target)
+        Testing.Assert.IsTrue(clone.Start(source, target))
+        Testing.Assert.IsFalse(clone.Start(source, target), "one at a time")
+        Testing.Assert.IsTrue(clone.Wait(120000))
+        Testing.Assert.AreEqual("end:|" + target, lines[lines.Count - 1], ",".Join(lines))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(target, "App.fireproj")))
+        Testing.Assert.AreEqual(IO.Path.Combine(target, "App.fireproj"), Spark.Services.GitClone.FindWorkspace(target))
+        Testing.Assert.IsTrue(lines.Count >= 2, "progress: " + ",".Join(lines))
+        // a repository that is not there
+        lines.Clear()
+        Testing.Assert.IsTrue(clone.Start(IO.Path.Combine(dir, "no-such-repository"), IO.Path.Combine(dir, "work", "nothing")))
+        Testing.Assert.IsTrue(clone.Wait(120000))
+        var last = lines[lines.Count - 1]
+        Testing.Assert.IsTrue(last.StartsWith("end:") && last != "end:|" + IO.Path.Combine(dir, "work", "nothing"), last)
+        Testing.Assert.IsTrue(last.Contains("fatal") || last.Contains("not exist") || last.Contains("does not"), last)
+        // no git
+        var none = new Spark.Services.GitClone()
+        none.Program = IO.Path.Combine(dir, "no-such-git")
+        lines.Clear()
+        none.OnEnd = func (string error, string folder) on lines => { Add(error) }
+        none.Start(source, IO.Path.Combine(dir, "work", "x"))
+        Testing.Assert.IsTrue(none.Wait(30000))
+        Testing.Assert.IsTrue(lines[0].Contains("did not start"), lines[0])
+    }
+}

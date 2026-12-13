@@ -94,12 +94,12 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Git
 
-0 erledigt, 15 NotYet.
+1 erledigt, 14 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
 | Create Repository... |  | yes | NotYet | - |
-| Clone Repository... |  | yes | NotYet | - |
+| Clone Repository... |  | yes | erledigt | CloneTests, GitCloneTests |
 | Commit... |  | yes | NotYet | - |
 | Pull |  | yes | NotYet | - |
 | Push |  | yes | NotYet | - |

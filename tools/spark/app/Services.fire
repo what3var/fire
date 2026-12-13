@@ -19,6 +19,8 @@ namespace SparkApp {
         public Spark.Services.TestClient Tests
         // the package manager ember (Tools > Package Manager)
         public Spark.Services.EmberClient Ember
+        // Git > Clone Repository (the git of the system)
+        public Spark.Services.GitClone Clone
         // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
         public string ForgePath
         bool serveStarted = false
@@ -69,6 +71,10 @@ namespace SparkApp {
             this.Ember = new Spark.Services.EmberClient()
             this.Ember.ForgePath = this.ForgePath
             this.Ember.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Clone = new Spark.Services.GitClone()
+            this.Clone.OnProgress = func (string line) on this => { this.bench.CloneProgress(line) }
+            this.Clone.OnEnd = func (string error, string folder) on this => { this.bench.Cloned(error, folder) }
+            this.Clone.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.Dispatcher.Add(this.Serve)
             this.Dispatcher.Add(this.Check)
             this.Dispatcher.Add(this.Plans)
@@ -76,6 +82,7 @@ namespace SparkApp {
             this.Dispatcher.Add(this.Build)
             this.Dispatcher.Add(this.Tests)
             this.Dispatcher.Add(this.Ember)
+            this.Dispatcher.Add(this.Clone)
         }
 
         destruct() { this.Shutdown() }
@@ -142,11 +149,13 @@ namespace SparkApp {
                 this.Dispatcher.Remove(this.Build)
                 this.Dispatcher.Remove(this.Tests)
                 this.Dispatcher.Remove(this.Ember)
+                this.Dispatcher.Remove(this.Clone)
                 this.Plans.Close()
                 this.Run.Stop()
                 this.Build.Cancel()
                 this.Tests.Cancel()
                 this.Ember.Cancel()
+                this.Clone.Cancel()
                 if (this.Serve.IsRunning) { this.Serve.Shutdown(2000) }
                 foreach (j in this.Jobs) { j.job.Kill() }
             } catch (Exception e) { }

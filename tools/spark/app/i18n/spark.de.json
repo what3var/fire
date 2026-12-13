@@ -242,6 +242,7 @@
     "test.scopeFile.tip": "Die Tests laufen nur für die aktive Datei: die Tests der Klassen darin.",
     "tools.installPackage.tip": "Installiert eine Paketdatei (.fpk), die Sie wählen, in den Paketspeicher (forge install).",
     "tools.packages.tip": "Durchsucht die Paketquellen (ember), zeigt das Installierte und installiert, aktualisiert oder entfernt Pakete.",
+    "git.clone.tip": "Klont ein Repository von seiner Adresse in einen eigenen Ordner (mit dem git des Systems) und öffnet die Solution oder das Projekt darin.",
     "tools.standardSources.tip": "Öffnet den Ordner mit den Quellen der Standardpakete (Source neben forge) im Dateimanager.",
     "tools.installSources.tip": "Installiert die Standardpakete, deren Quellen im Ordner Source neben forge sich geändert haben (forge install-standard).",
     "tools.installProjectSources.tip": "Listet die Bibliotheken der geöffneten Solution, die vom Paketspeicher abweichen; die angehakten werden gepackt und installiert.",
@@ -1369,5 +1370,20 @@
     "removing": "{name} wird entfernt...",
     "finished": "Fertig.",
     "failed": "Fehlgeschlagen."
+  },
+  "clone": {
+    "title": "Repository klonen",
+    "url": "Adresse des Repositorys (https://..., git@...)",
+    "folder": "Ordner, der das Repository bekommt (darin entsteht ein eigener Ordner)",
+    "browse": "Durchsuchen...",
+    "browseTitle": "Ordner für das Repository",
+    "into": "Klont nach {folder}",
+    "clone": "Klonen",
+    "noUrl": "Die Adresse des Repositorys eintragen.",
+    "noFolder": "Den Ordner für das Repository wählen.",
+    "starting": "Klone {url} nach {folder} ...",
+    "running": "Klone {url}...",
+    "done": "Nach {folder} geklont.",
+    "failed": "Klonen fehlgeschlagen: {reason}"
   }
 }

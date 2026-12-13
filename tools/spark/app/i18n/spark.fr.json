@@ -242,6 +242,7 @@
     "test.scopeFile.tip": "Les tests s’exécutent uniquement sur le fichier actif : les tests des classes qu’il contient.",
     "tools.installPackage.tip": "Installe un fichier de paquet (.fpk) de votre choix dans le magasin de paquets (forge install).",
     "tools.packages.tip": "Recherche dans les sources de paquets (ember), montre ce qui est installé et installe, met à jour ou supprime des paquets.",
+    "git.clone.tip": "Clone un dépôt depuis son adresse dans un dossier propre (avec le git du système) et ouvre la solution ou le projet qu’il contient.",
     "tools.standardSources.tip": "Ouvre dans le gestionnaire de fichiers le dossier des sources des paquets standard (Source à côté de forge).",
     "tools.installSources.tip": "Installe les paquets standard dont les sources du dossier Source à côté de forge ont changé (forge install-standard).",
     "tools.installProjectSources.tip": "Liste les bibliothèques de la solution ouverte qui diffèrent du magasin de paquets ; celles que vous cochez sont empaquetées et installées.",
@@ -1369,5 +1370,20 @@
     "removing": "Suppression de {name}...",
     "finished": "Terminé.",
     "failed": "Échec."
+  },
+  "clone": {
+    "title": "Cloner un dépôt",
+    "url": "Adresse du dépôt (https://..., git@...)",
+    "folder": "Dossier qui reçoit le dépôt (un dossier propre y est créé)",
+    "browse": "Parcourir...",
+    "browseTitle": "Dossier pour le dépôt",
+    "into": "Clone dans {folder}",
+    "clone": "Cloner",
+    "noUrl": "Saisissez l’adresse du dépôt.",
+    "noFolder": "Choisissez le dossier qui reçoit le dépôt.",
+    "starting": "Clonage de {url} dans {folder} ...",
+    "running": "Clonage de {url}...",
+    "done": "Cloné dans {folder}.",
+    "failed": "Échec du clonage : {reason}"
   }
 }

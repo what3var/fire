@@ -1491,6 +1491,12 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
   *Entfernen* (zweimal drücken statt Rückfrage-Fenster: `ShowDialog` hält nur einen Dialog), *Aus Datei...*, `github:owner/repo[@ref]` als eine Zeile; Fehler von ember unter der Tabelle. Dienst-Tests
   `EmberTests` (4, Parser und Zeilen ohne Programm, Client gegen ein Fake-ember `testing/fake/fake_ember.fire.txt`), `PackageManagerTests` (2, dasselbe Fake). Nicht übernommen: die Rückfrage "gleiche Version ist
   schon installiert - ersetzen?" beim Installieren einer Datei (ember entscheidet).
+* **Git > Repository klonen** (`Clone.fire`, Dienst `GitClone` in `71_gitclone.fire`): Dialog mit Adresse und Ordner (Vorgabe: die letzte Wahl, Einstellung `spark.cloneFolder`, sonst das Home-Verzeichnis); das
+  Repository kommt in einen eigenen Ordner darin (Name aus der Adresse, `NameOf`), ein nicht leeres Ziel verweigert der Dialog. Geklont wird mit dem Programm `git` des Systems (`git clone --progress`,
+  `GIT_TERMINAL_PROMPT=0`, ohne Warten: ein `Job`, den das Fenster pumpt, `Services.Clone`); danach öffnet der Explorer die erste `.firesln`, sonst die erste `.fireproj` im Klon, sonst den Ordner. Fehler und
+  Fortschritt stehen in Statuszeile und Output. Es gibt kein libgit2 in fire und keinen Dialog für Zugangsdaten (nur, was git selbst findet: Credential-Helper, SSH-Agent). Entscheidung für den Nutzer (E9):
+  Prozess `git` oder libgit2 als C-Native - Empfehlung Prozess `git` für Klonen und das Git-Panel; der Commit ist abgetrennt und lässt sich verwerfen. Tests `CloneTests` (app), `GitCloneTests` (3, Dienst; echter
+  Klon eines lokalen Repositorys, ohne `git` übersprungen).
 
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 

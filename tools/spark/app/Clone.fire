@@ -1,0 +1,84 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // Git > Clone Repository: the address of the repository and the folder that gets it (a folder of its own is made inside, named like the repository); the
+    // clone runs in the background with the git of the system (Spark.Services.GitClone: the progress is in the status bar), and when it is done the solution
+    // or project in it is opened.
+    class CloneDialog : SparkDialog {
+        public UI.TextBox UrlBox
+        public UI.TextBox FolderBox
+        public UI.Label Target
+        public UI.Label Problem
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "clone.title"), 600, 330) {
+            this.AddLabel(I18n.Text("spark", "clone.url"))
+            this.UrlBox = new UI.TextBox("", 0, 0, -1, 28)
+            this.UrlBox.OnChange = func () on this => { this.ShowTarget() }
+            this.AddElement(this.UrlBox)
+            this.AddLabel(I18n.Text("spark", "clone.folder"))
+            var row = new UI.DockPanel(0, 0, -1, 30)
+            var browse = new UI.Button(I18n.Text("spark", "clone.browse"), 0, 0, 110, 28)
+            browse.Dock = UI.Dock.Right
+            browse.Margin = new UI.Thickness(8, 0, 0, 0)
+            browse.OnClick = func () on this => { this.Browse() }
+            row.Add(browse)
+            var parent = bench.Settings.Get("spark", "cloneFolder", "")
+            if (parent == "") { parent = IO.Directory.GetHomeDirectory() }
+            this.FolderBox = new UI.TextBox(parent, 0, 0, -1, 28)
+            this.FolderBox.OnChange = func () on this => { this.ShowTarget() }
+            row.Add(this.FolderBox)
+            this.AddElement(row)
+            this.Target = this.AddLabel("", true)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "clone.clone"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.ShowTarget()
+        }
+
+        // The folder the clone will be in: below the folder of the box, named like the repository ("": no address yet).
+        public string TargetFolder {
+            get {
+                var url = this.UrlBox.Text.Trim()
+                var parent = this.FolderBox.Text.Trim()
+                if (url == "" || parent == "") { return "" }
+                return Spark.Services.GitClone.TargetOf(parent, url)
+            }
+        }
+
+        undefined ShowTarget() {
+            var t = this.TargetFolder
+            this.Target.Text = t == "" ? "" : I18n.Format("spark", "clone.into", "folder", t)
+        }
+
+        // The folder chooser (the tests answer with a path).
+        public undefined Browse() {
+            string parent = this.Bench.Answer is of string ? this.Bench.Answer : Dialogs.FolderBrowserDialog.Show(I18n.Text("spark", "clone.browseTitle"), this.FolderBox.Text)
+            if (parent == undefined || parent == "") { return }
+            this.FolderBox.Text = parent
+            this.ShowTarget()
+        }
+
+        public override bool Accept(string result) {
+            if (result != "ok") { return true }
+            var why = ""
+            if (this.UrlBox.Text.Trim() == "") { why = I18n.Text("spark", "clone.noUrl") }
+            else if (this.FolderBox.Text.Trim() == "") { why = I18n.Text("spark", "clone.noFolder") }
+            else {
+                var problem = Spark.Services.GitClone.CheckTarget(this.TargetFolder)
+                if (problem != "") { why = problem }
+            }
+            this.Problem.Text = why
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            this.Bench.Settings.Set("spark", "cloneFolder", this.FolderBox.Text.Trim())
+            this.Bench.StartClone(this.UrlBox.Text.Trim(), this.TargetFolder)
+        }
+    }
+}

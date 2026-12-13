@@ -362,6 +362,8 @@ namespace SparkApp {
             this.Setup.InstallSources(names)
         }
         // Tools > Install Package File (.fpk)...: a file dialog, then forge install <file>.fpk (the tests answer with the path)
+        // Git > Clone Repository: the address and the folder; the clone runs in the background, then the solution in it opens
+        public override undefined GitClone(any sender) { this.ShowDialog(new CloneDialog(this)) }
         // Tools > Package Manager: search the package sources, install, update and remove packages with ember
         public override undefined PackageManager(any sender) { this.ShowDialog(new PackageManagerDialog(this)) }
         public override undefined InstallPackageFile(any sender) {

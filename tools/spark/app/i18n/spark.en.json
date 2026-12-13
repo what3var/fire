@@ -242,6 +242,7 @@
     "test.scopeFile.tip": "The tests run on the active file only: the tests of the classes in it.",
     "tools.installPackage.tip": "Installs a package file (.fpk) that you choose into the package store (forge install).",
     "tools.packages.tip": "Searches the package sources (ember), shows what is installed and installs, updates or removes packages.",
+    "git.clone.tip": "Clones a repository from its address into a folder of its own (with the git of the system) and opens the solution or project in it.",
     "tools.standardSources.tip": "Opens the folder with the sources of the standard packages (Source next to forge) in the file manager.",
     "tools.installSources.tip": "Installs the standard packages whose sources in the Source folder next to forge have changed (forge install-standard).",
     "tools.installProjectSources.tip": "Lists the libraries of the open solution that differ from the package store; the ones you tick are packed and installed.",
@@ -1369,5 +1370,20 @@
     "removing": "Removing {name}...",
     "finished": "Done.",
     "failed": "Failed."
+  },
+  "clone": {
+    "title": "Clone Repository",
+    "url": "Address of the repository (https://..., git@...)",
+    "folder": "Folder that gets the repository (a folder of its own is made inside)",
+    "browse": "Browse...",
+    "browseTitle": "Folder that gets the repository",
+    "into": "Clones into {folder}",
+    "clone": "Clone",
+    "noUrl": "Enter the address of the repository.",
+    "noFolder": "Choose the folder that gets the repository.",
+    "starting": "Cloning {url} into {folder} ...",
+    "running": "Cloning {url}...",
+    "done": "Cloned into {folder}.",
+    "failed": "Clone failed: {reason}"
   }
 }
