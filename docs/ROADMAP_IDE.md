@@ -1486,6 +1486,11 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
 * **Hilfe > Über spark** (`About.fire`, Dienst `AboutInfo` in `70_about.fire`): Bild, Version (`alpha-2611`, die des Installers `setup-fire.iss` - `AboutTests.Version` vergleicht beide), Copyright, System, die Werke,
   mit denen spark in fire gebaut ist (libschrift, pcface, Material Design Icons, Raven, Falstad - nicht die Pakete des C#-spark wie Avalonia), vier Lizenztexte (`Assets/licenses`, Kopien der Dateien aus dem
   Repository; ein `Resource` wird nur eingebettet, wenn sein Name im Code ausgeschrieben steht) und *Info kopieren*. Die Adressen sind Text (kein Link: es gibt keinen "URL öffnen"-Dienst). Test `AboutTests` (2).
+* **Werkzeuge > Paketverwaltung** (`PackageManager.fire`, Dienst `EmberClient` in `69_ember.fire`): wie im C#-spark über das Programm `ember` (`find --json`, `list --json`, `install`, `remove`), aber ohne Warten: ein
+  `Job`, den das Fenster pumpt (`Services.Ember`), Antworten in Lambdas. Suchtext, Tabelle (Paket, Version, Installiert, Autor, Beschreibung; die Installierten ohne Quelle auch), *Installieren/Aktualisieren*,
+  *Entfernen* (zweimal drücken statt Rückfrage-Fenster: `ShowDialog` hält nur einen Dialog), *Aus Datei...*, `github:owner/repo[@ref]` als eine Zeile; Fehler von ember unter der Tabelle. Dienst-Tests
+  `EmberTests` (4, Parser und Zeilen ohne Programm, Client gegen ein Fake-ember `testing/fake/fake_ember.fire.txt`), `PackageManagerTests` (2, dasselbe Fake). Nicht übernommen: die Rückfrage "gleiche Version ist
+  schon installiert - ersetzen?" beim Installieren einer Datei (ember entscheidet).
 
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 

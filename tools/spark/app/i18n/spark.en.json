@@ -241,6 +241,7 @@
     "test.scopeProject.tip": "The tests run on the project of the active document (else the selected or the startup project).",
     "test.scopeFile.tip": "The tests run on the active file only: the tests of the classes in it.",
     "tools.installPackage.tip": "Installs a package file (.fpk) that you choose into the package store (forge install).",
+    "tools.packages.tip": "Searches the package sources (ember), shows what is installed and installs, updates or removes packages.",
     "tools.standardSources.tip": "Opens the folder with the sources of the standard packages (Source next to forge) in the file manager.",
     "tools.installSources.tip": "Installs the standard packages whose sources in the Source folder next to forge have changed (forge install-standard).",
     "tools.installProjectSources.tip": "Lists the libraries of the open solution that differ from the package store; the ones you tick are packed and installed.",
@@ -1344,5 +1345,29 @@
     "copy": "Copy Info",
     "copied": "Version and system copied to the clipboard.",
     "licenseMissing": "(The text of the license is missing: {file})"
+  },
+  "pkgman": {
+    "title": "Package Manager (ember)",
+    "search": "Search",
+    "searchHint": "Part of a name or description; empty: everything; github:owner/repo[@ref]: a package straight from GitHub.",
+    "column.name": "Package",
+    "column.version": "Version",
+    "column.installed": "Installed",
+    "column.author": "Author",
+    "column.description": "Description",
+    "install": "Install",
+    "update": "Update",
+    "remove": "Remove",
+    "removeSure": "Remove {name}? Press again",
+    "fromFile": "From file...",
+    "close": "Close",
+    "searching": "Searching...",
+    "count": "{count} package(s)",
+    "sourcesFailed": "Some sources could not be read: {why}",
+    "listFailed": "The packages could not be listed.",
+    "installing": "Installing {name}...",
+    "removing": "Removing {name}...",
+    "finished": "Done.",
+    "failed": "Failed."
   }
 }

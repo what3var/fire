@@ -182,11 +182,11 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Tools
 
-14 erledigt, 3 NotYet.
+15 erledigt, 2 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
-| Package Manager (ember)... |  | yes | NotYet | - |
+| Package Manager (ember)... |  | yes | erledigt | PackageManagerTests |
 | Install Package File (.fpk)... |  | yes | erledigt | InstallTests |
 | Open the Package Sources Folder |  | yes | erledigt | - |
 | Install Changed Package Sources |  | yes | erledigt | F2Tests |
@@ -287,7 +287,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | New project / template dialog, *Copy Template*, *My Templates* | erledigt | ServicesTests, TemplatesTests; services: UserTemplatesTests |
 | Samples dialog | erledigt (F5) | F5SamplesTests; services: SamplesTests |
 | Pack dialog (*Publish*) | erledigt | F2Tests |
-| Package manager dialog | NotYet (Tools > Package Manager, Install Package) | - |
+| Package manager dialog | erledigt (F5: search, table, install/update/remove, from file, GitHub spec; not ported: the question before replacing the same version) | PackageManagerTests; services: EmberTests |
 | Git dialogs (commit, clone, push, server) | NotYet | - |
 | New image dialog | erledigt (name, size 1-4096, background; PNG only: the pixel editor writes PNG, the C# dialog also had BMP and went to 8192) | NewImageTests |
 | Circuit dialog and circuit find | erledigt (as questions of spark and the editor's own find) | F4CircuitTests |

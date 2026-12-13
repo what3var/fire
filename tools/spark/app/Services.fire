@@ -17,6 +17,8 @@ namespace SparkApp {
         public Spark.Services.RunClient Run
         public Spark.Services.BuildClient Build
         public Spark.Services.TestClient Tests
+        // the package manager ember (Tools > Package Manager)
+        public Spark.Services.EmberClient Ember
         // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
         public string ForgePath
         bool serveStarted = false
@@ -64,12 +66,16 @@ namespace SparkApp {
             this.Tests.OnResult = func (Spark.Services.TestCase c) on this => { this.bench.Runner.TestResult(c) }
             this.Tests.OnLog = func (string line) on this => { this.bench.Runner.Log(line) }
             this.Tests.OnEnd = func (Spark.Services.TestRun r) on this => { this.bench.Runner.TestsEnded(r) }
+            this.Ember = new Spark.Services.EmberClient()
+            this.Ember.ForgePath = this.ForgePath
+            this.Ember.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
             this.Dispatcher.Add(this.Serve)
             this.Dispatcher.Add(this.Check)
             this.Dispatcher.Add(this.Plans)
             this.Dispatcher.Add(this.Run)
             this.Dispatcher.Add(this.Build)
             this.Dispatcher.Add(this.Tests)
+            this.Dispatcher.Add(this.Ember)
         }
 
         destruct() { this.Shutdown() }
@@ -135,10 +141,12 @@ namespace SparkApp {
                 this.Dispatcher.Remove(this.Run)
                 this.Dispatcher.Remove(this.Build)
                 this.Dispatcher.Remove(this.Tests)
+                this.Dispatcher.Remove(this.Ember)
                 this.Plans.Close()
                 this.Run.Stop()
                 this.Build.Cancel()
                 this.Tests.Cancel()
+                this.Ember.Cancel()
                 if (this.Serve.IsRunning) { this.Serve.Shutdown(2000) }
                 foreach (j in this.Jobs) { j.job.Kill() }
             } catch (Exception e) { }

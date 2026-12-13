@@ -241,6 +241,7 @@
     "test.scopeProject.tip": "Las pruebas se ejecutan en el proyecto del documento activo (si no, el seleccionado o el de inicio).",
     "test.scopeFile.tip": "Las pruebas se ejecutan solo en el archivo activo: las de las clases que contiene.",
     "tools.installPackage.tip": "Instala en el almacén de paquetes un archivo de paquete (.fpk) que elijas (forge install).",
+    "tools.packages.tip": "Busca en las fuentes de paquetes (ember), muestra lo instalado e instala, actualiza o quita paquetes.",
     "tools.standardSources.tip": "Abre en el administrador de archivos la carpeta con las fuentes de los paquetes estándar (Source junto a forge).",
     "tools.installSources.tip": "Instala los paquetes estándar cuyas fuentes de la carpeta Source junto a forge han cambiado (forge install-standard).",
     "tools.installProjectSources.tip": "Muestra las bibliotecas de la solución abierta que difieren del almacén de paquetes; las que marques se empaquetan e instalan.",
@@ -1344,5 +1345,29 @@
     "copy": "Copiar información",
     "copied": "Versión y sistema copiados al portapapeles.",
     "licenseMissing": "(Falta el texto de la licencia: {file})"
+  },
+  "pkgman": {
+    "title": "Administrador de paquetes (ember)",
+    "search": "Buscar",
+    "searchHint": "Parte de un nombre o descripción; vacío: todo; github:owner/repo[@ref]: un paquete directamente de GitHub.",
+    "column.name": "Paquete",
+    "column.version": "Versión",
+    "column.installed": "Instalado",
+    "column.author": "Autor",
+    "column.description": "Descripción",
+    "install": "Instalar",
+    "update": "Actualizar",
+    "remove": "Quitar",
+    "removeSure": "¿Quitar {name}? Pulse de nuevo",
+    "fromFile": "Desde archivo...",
+    "close": "Cerrar",
+    "searching": "Buscando...",
+    "count": "{count} paquete(s)",
+    "sourcesFailed": "Algunas fuentes no se pudieron leer: {why}",
+    "listFailed": "No se pudieron listar los paquetes.",
+    "installing": "Instalando {name}...",
+    "removing": "Quitando {name}...",
+    "finished": "Hecho.",
+    "failed": "Error."
   }
 }

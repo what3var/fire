@@ -362,6 +362,8 @@ namespace SparkApp {
             this.Setup.InstallSources(names)
         }
         // Tools > Install Package File (.fpk)...: a file dialog, then forge install <file>.fpk (the tests answer with the path)
+        // Tools > Package Manager: search the package sources, install, update and remove packages with ember
+        public override undefined PackageManager(any sender) { this.ShowDialog(new PackageManagerDialog(this)) }
         public override undefined InstallPackageFile(any sender) {
             string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "packages.fileFilter"))
             if (path == undefined || path == "") { return }

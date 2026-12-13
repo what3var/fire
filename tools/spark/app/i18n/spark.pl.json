@@ -241,6 +241,7 @@
     "test.scopeProject.tip": "Testy są uruchamiane dla projektu aktywnego dokumentu (inaczej wybranego lub startowego).",
     "test.scopeFile.tip": "Testy są uruchamiane tylko dla aktywnego pliku: testy klas w nim zawartych.",
     "tools.installPackage.tip": "Instaluje wybrany plik pakietu (.fpk) w magazynie pakietów (forge install).",
+    "tools.packages.tip": "Przeszukuje źródła pakietów (ember), pokazuje zainstalowane i instaluje, aktualizuje lub usuwa pakiety.",
     "tools.standardSources.tip": "Otwiera w menedżerze plików folder ze źródłami pakietów standardowych (Source obok forge).",
     "tools.installSources.tip": "Instaluje pakiety standardowe, których źródła w folderze Source obok forge uległy zmianie (forge install-standard).",
     "tools.installProjectSources.tip": "Wyświetla biblioteki otwartego rozwiązania, które różnią się od magazynu pakietów; zaznaczone są pakowane i instalowane.",
@@ -1344,5 +1345,29 @@
     "copy": "Kopiuj informacje",
     "copied": "Wersję i system skopiowano do schowka.",
     "licenseMissing": "(Brak tekstu licencji: {file})"
+  },
+  "pkgman": {
+    "title": "Menedżer pakietów (ember)",
+    "search": "Szukaj",
+    "searchHint": "Fragment nazwy lub opisu; puste: wszystko; github:owner/repo[@ref]: pakiet prosto z GitHub.",
+    "column.name": "Pakiet",
+    "column.version": "Wersja",
+    "column.installed": "Zainstalowano",
+    "column.author": "Autor",
+    "column.description": "Opis",
+    "install": "Zainstaluj",
+    "update": "Aktualizuj",
+    "remove": "Usuń",
+    "removeSure": "Usunąć {name}? Naciśnij ponownie",
+    "fromFile": "Z pliku...",
+    "close": "Zamknij",
+    "searching": "Szukanie...",
+    "count": "Pakiety: {count}",
+    "sourcesFailed": "Niektórych źródeł nie można odczytać: {why}",
+    "listFailed": "Nie można wyświetlić pakietów.",
+    "installing": "Instalowanie {name}...",
+    "removing": "Usuwanie {name}...",
+    "finished": "Gotowe.",
+    "failed": "Niepowodzenie."
   }
 }

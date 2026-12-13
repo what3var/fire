@@ -241,6 +241,7 @@
     "test.scopeProject.tip": "Les tests s’exécutent sur le projet du document actif (sinon le projet sélectionné ou de démarrage).",
     "test.scopeFile.tip": "Les tests s’exécutent uniquement sur le fichier actif : les tests des classes qu’il contient.",
     "tools.installPackage.tip": "Installe un fichier de paquet (.fpk) de votre choix dans le magasin de paquets (forge install).",
+    "tools.packages.tip": "Recherche dans les sources de paquets (ember), montre ce qui est installé et installe, met à jour ou supprime des paquets.",
     "tools.standardSources.tip": "Ouvre dans le gestionnaire de fichiers le dossier des sources des paquets standard (Source à côté de forge).",
     "tools.installSources.tip": "Installe les paquets standard dont les sources du dossier Source à côté de forge ont changé (forge install-standard).",
     "tools.installProjectSources.tip": "Liste les bibliothèques de la solution ouverte qui diffèrent du magasin de paquets ; celles que vous cochez sont empaquetées et installées.",
@@ -1344,5 +1345,29 @@
     "copy": "Copier les infos",
     "copied": "Version et système copiés dans le presse-papiers.",
     "licenseMissing": "(Le texte de la licence est absent : {file})"
+  },
+  "pkgman": {
+    "title": "Gestionnaire de paquets (ember)",
+    "search": "Rechercher",
+    "searchHint": "Une partie d’un nom ou d’une description ; vide : tout ; github:owner/repo[@ref] : un paquet directement depuis GitHub.",
+    "column.name": "Paquet",
+    "column.version": "Version",
+    "column.installed": "Installé",
+    "column.author": "Auteur",
+    "column.description": "Description",
+    "install": "Installer",
+    "update": "Mettre à jour",
+    "remove": "Supprimer",
+    "removeSure": "Supprimer {name} ? Appuyer encore",
+    "fromFile": "Depuis un fichier...",
+    "close": "Fermer",
+    "searching": "Recherche...",
+    "count": "{count} paquet(s)",
+    "sourcesFailed": "Certaines sources n’ont pas pu être lues : {why}",
+    "listFailed": "Les paquets n’ont pas pu être listés.",
+    "installing": "Installation de {name}...",
+    "removing": "Suppression de {name}...",
+    "finished": "Terminé.",
+    "failed": "Échec."
   }
 }

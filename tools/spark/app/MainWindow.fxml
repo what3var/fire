@@ -221,7 +221,7 @@
         <MenuItem Header="{I18n spark:menu.devices.loopback}" Checkable="true" OnClick="NotYet"/>
       </Menu>
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
-        <MenuItem Header="{I18n spark:menu.tools.packages}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.tools.packages}" ToolTip="{I18n spark:menu.tools.packages.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="PackageManager"/>
         <MenuItem Header="{I18n spark:menu.tools.installPackage}" ToolTip="{I18n spark:menu.tools.installPackage.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="InstallPackageFile"/>
         <MenuItem Header="{I18n spark:menu.tools.standardSources}" ToolTip="{I18n spark:menu.tools.standardSources.tip}" Icon="{Expr SparkApp.Icons.Folder()}" OnClick="OpenPackageSources"/>
         <MenuItem Header="{I18n spark:menu.tools.installSources}" ToolTip="{I18n spark:menu.tools.installSources.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallStandard"/>

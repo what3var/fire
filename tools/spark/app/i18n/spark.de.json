@@ -241,6 +241,7 @@
     "test.scopeProject.tip": "Die Tests laufen für das Projekt des aktiven Dokuments (sonst das gewählte oder das Startprojekt).",
     "test.scopeFile.tip": "Die Tests laufen nur für die aktive Datei: die Tests der Klassen darin.",
     "tools.installPackage.tip": "Installiert eine Paketdatei (.fpk), die Sie wählen, in den Paketspeicher (forge install).",
+    "tools.packages.tip": "Durchsucht die Paketquellen (ember), zeigt das Installierte und installiert, aktualisiert oder entfernt Pakete.",
     "tools.standardSources.tip": "Öffnet den Ordner mit den Quellen der Standardpakete (Source neben forge) im Dateimanager.",
     "tools.installSources.tip": "Installiert die Standardpakete, deren Quellen im Ordner Source neben forge sich geändert haben (forge install-standard).",
     "tools.installProjectSources.tip": "Listet die Bibliotheken der geöffneten Solution, die vom Paketspeicher abweichen; die angehakten werden gepackt und installiert.",
@@ -1344,5 +1345,29 @@
     "copy": "Info kopieren",
     "copied": "Version und System in die Zwischenablage kopiert.",
     "licenseMissing": "(Der Lizenztext fehlt: {file})"
+  },
+  "pkgman": {
+    "title": "Paketverwaltung (ember)",
+    "search": "Suchen",
+    "searchHint": "Teil eines Namens oder einer Beschreibung; leer: alles; github:owner/repo[@ref]: ein Paket direkt von GitHub.",
+    "column.name": "Paket",
+    "column.version": "Version",
+    "column.installed": "Installiert",
+    "column.author": "Autor",
+    "column.description": "Beschreibung",
+    "install": "Installieren",
+    "update": "Aktualisieren",
+    "remove": "Entfernen",
+    "removeSure": "{name} entfernen? Nochmals drücken",
+    "fromFile": "Aus Datei...",
+    "close": "Schließen",
+    "searching": "Suche läuft...",
+    "count": "{count} Paket(e)",
+    "sourcesFailed": "Einige Quellen konnten nicht gelesen werden: {why}",
+    "listFailed": "Die Pakete konnten nicht aufgelistet werden.",
+    "installing": "{name} wird installiert...",
+    "removing": "{name} wird entfernt...",
+    "finished": "Fertig.",
+    "failed": "Fehlgeschlagen."
   }
 }
