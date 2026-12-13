@@ -374,7 +374,8 @@
     "newProject": "Nowy projekt...",
     "open": "Otwórz folder, projekt lub rozwiązanie...",
     "continue": "Kontynuuj bez kodu",
-    "showAtStart": "Pokazuj przy starcie"
+    "showAtStart": "Pokazuj przy starcie",
+    "samples": "Przykłady..."
   },
   "settings": {
     "theme": "Motyw",
@@ -1209,5 +1210,18 @@
     "overviewText": "O czym jest ten projekt.",
     "noWorkspace": "Otwórz projekt lub rozwiązanie: jego przegląd to notes/overview.xmd.",
     "writeFailed": "Nie można utworzyć przeglądu: {reason}"
+  },
+  "samples": {
+    "title": "Przykłady",
+    "about": "Projekty przykładowe dołączone do fire: kopia powstaje w twoim folderze i zostaje otwarta.",
+    "all": "Wszystkie",
+    "folder": "Folder na kopię",
+    "browse": "Wybierz...",
+    "browseTitle": "Folder na kopię przykładu",
+    "copy": "Kopiuj i otwórz",
+    "choose": "Wybierz przykład.",
+    "noFolder": "Podaj folder kopii.",
+    "copied": "Przykład {title} skopiowano do {folder}.",
+    "none": "Obok programu nie znaleziono przykładów."
   }
 }

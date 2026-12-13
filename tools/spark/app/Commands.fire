@@ -384,6 +384,8 @@ namespace SparkApp {
         public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
         public override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
+        // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened
+        public override undefined HelpSamples(any sender) { SamplesActions.Show(this) }
 
         // ---- the title bar ----
 

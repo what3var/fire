@@ -1523,6 +1523,16 @@ namespace SparkApp {
             go.Pen = new Pen(UI.Theme.ColorOf(this.Background, 0), 1)
             go.Dock = UI.Dock.Right
             foot.Add(go)
+            // (the samples: a link beside it - the project is copied and opened, as File > Open Project does)
+            var samples = new DialogButton(I18n.Text("spark", "welcome.samples"), this, "samples")
+            samples.Width = -1
+            samples.Height = 30
+            samples.FontSize = 15
+            samples.Background = this.Background
+            samples.Pen = new Pen(UI.Theme.ColorOf(this.Background, 0), 1)
+            samples.Dock = UI.Dock.Right
+            samples.Margin = new UI.Thickness(0, 0, 8, 0)
+            foot.Add(samples)
             this.Restyle(band, foot)
             this.AddRow(I18n.Text("spark", "welcome.open"), "Open", "open")
             var shown = 0
@@ -1562,6 +1572,7 @@ namespace SparkApp {
             if (result == "script") { b.NewScript(b) }
             else if (result == "circuit") { b.NewDocument(".biscuit") }
             else if (result == "project") { b.NewProject(b) }
+            else if (result == "samples") { SamplesActions.Show(b) }
             else if (result == "open") {
                 string path = b.Answer is of string ? b.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
                 if (path != undefined) { WelcomeDialog.OpenChosen(b, path) }

@@ -374,7 +374,8 @@
     "newProject": "Neues Projekt ...",
     "open": "Ordner, Projekt oder Projektmappe öffnen ...",
     "continue": "Ohne Code fortfahren",
-    "showAtStart": "Beim Start zeigen"
+    "showAtStart": "Beim Start zeigen",
+    "samples": "Beispiele..."
   },
   "settings": {
     "theme": "Design",
@@ -1209,5 +1210,18 @@
     "overviewText": "Worum es in diesem Projekt geht.",
     "noWorkspace": "Öffne ein Projekt oder eine Projektmappe: die Übersicht ist notes/overview.xmd.",
     "writeFailed": "Die Übersicht kann nicht angelegt werden: {reason}"
+  },
+  "samples": {
+    "title": "Beispiele",
+    "about": "Die Beispielprojekte von fire: eine Kopie entsteht in einem Ordner von dir und wird geöffnet.",
+    "all": "Alle",
+    "folder": "Ordner für die Kopie",
+    "browse": "Wählen...",
+    "browseTitle": "Ordner für die Kopie des Beispiels",
+    "copy": "Kopieren und öffnen",
+    "choose": "Wähle ein Beispiel.",
+    "noFolder": "Gib den Ordner für die Kopie an.",
+    "copied": "Beispiel {title} nach {folder} kopiert.",
+    "none": "Neben dem Programm wurden keine Beispiele gefunden."
   }
 }

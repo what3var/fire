@@ -374,7 +374,8 @@
     "newProject": "New project...",
     "open": "Open a folder, project or solution...",
     "continue": "Continue without code",
-    "showAtStart": "Show at start"
+    "showAtStart": "Show at start",
+    "samples": "Samples..."
   },
   "settings": {
     "theme": "Theme",
@@ -1209,5 +1210,18 @@
     "overviewText": "What this project is about.",
     "noWorkspace": "Open a project or a solution: its overview is notes/overview.xmd.",
     "writeFailed": "The overview cannot be made: {reason}"
+  },
+  "samples": {
+    "title": "Samples",
+    "about": "The sample projects that ship with fire: a copy is made in a folder of yours and opened.",
+    "all": "All",
+    "folder": "Folder for the copy",
+    "browse": "Choose...",
+    "browseTitle": "Folder for the copy of the sample",
+    "copy": "Copy and Open",
+    "choose": "Choose a sample.",
+    "noFolder": "Enter the folder for the copy.",
+    "copied": "Sample {title} copied to {folder}.",
+    "none": "No samples were found next to the program."
   }
 }

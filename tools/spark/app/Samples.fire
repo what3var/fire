@@ -1,0 +1,243 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // Help > Samples (ROADMAP_IDE F5, the direction of spark-fire's design): the sample projects that ship with fire (Spark.Services.SampleCatalog) as big
+    // tiles - the categories (the folders of the samples) as rows at the left, "All" first, the samples of the chosen one as tiles at the right, the chosen
+    // tile in the accent colour with its description below; the folder for the copy (proposed: <home>/spark/samples/<name>, with a button to choose another
+    // one) and "Copy and Open". The shipped files stay as they are: the sample is copied (Spark.Services.SampleCatalog.CopyTo; a folder that is not empty is
+    // refused with the reason, the dialog stays open), then the project is opened as a solution or project is (Explorer.Open) and the files the sample names
+    // ("open" of its sample.json) open in their editors. A window of its own, as the welcome dialog.
+    class SamplesDialog : SparkDialog {
+        public List<Spark.Services.SampleInfo> All
+        // the category rows (the first is "All") and the category chosen ("": all)
+        public List<UI.Button> CategoryRows
+        public List<string> CategoryNames
+        public string Category = ""
+        // the samples that are shown, their tiles, the one chosen (an index of Shown; -1: none)
+        public List<Spark.Services.SampleInfo> Shown
+        public List<UI.Button> Tiles
+        public defined int Selected = -1
+        public UI.Label Description
+        public UI.TextBox Folder
+        public UI.Label Problem
+        UI.StackPanel tileRows
+        UI.StackPanel categoryColumn
+        UI.ScrollViewer scroll
+        // what was copied (the project file of the copy), and the sample
+        public string Project = ""
+        public Spark.Services.SampleInfo Copied
+        static defined int Columns = 2
+        static defined int TileWidth = 262
+
+        construct(Workbench bench, List<Spark.Services.SampleInfo> samples) : base(bench, I18n.Text("spark", "samples.title"), 840, 650) {
+            // (a window of its own, with the desktop's frame: DialogHost)
+            this.OwnWindow = true
+            this.All = try take samples
+            this.CategoryRows = new List<UI.Button>()
+            this.CategoryNames = new List<string>()
+            this.Shown = new List<Spark.Services.SampleInfo>()
+            this.Tiles = new List<UI.Button>()
+            var dark = bench.UIRoot.Dark
+            var band = new UI.Border(0, 0, -1, -1)
+            band.Background = new SolidBrush(UI.Theme.FromRgb(dark ? 0x332D39 : 0xE4DEE8))
+            band.Thickness = 0
+            band.Padding = new UI.Thickness(20, 16, 20, 18)
+            var head = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
+            var title = new UI.Label(I18n.Text("spark", "samples.title"))
+            title.FontSize = 34
+            head.Add(title)
+            var about = new UI.Label(I18n.Text("spark", "samples.about"))
+            about.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            head.Add(about)
+            band.SetChild(head)
+            var foot = new UI.DockPanel(0, 0, -1, -1)
+            foot.LastChildFill = false
+            var go = new DialogButton(I18n.Text("spark", "samples.copy"), this, "ok")
+            go.Width = 190
+            go.Height = 34
+            go.FontSize = 15
+            SparkDialog.Paint(go, 0xB70052, 0xFFFFFF)
+            go.Dock = UI.Dock.Right
+            foot.Add(go)
+            var cancel = new DialogButton(I18n.Text("spark", "dialog.cancel"), this, "cancel")
+            cancel.Width = 110
+            cancel.Height = 34
+            cancel.FontSize = 15
+            cancel.Dock = UI.Dock.Right
+            cancel.Margin = new UI.Thickness(0, 0, 10, 0)
+            foot.Add(cancel)
+            this.Restyle(band, foot)
+            // the categories at the left, the tiles at the right
+            var main = new UI.DockPanel(0, 0, -1, 320)
+            this.categoryColumn = new UI.StackPanel(0, 0, 200, -1, false, 6, 0)
+            this.categoryColumn.Dock = UI.Dock.Left
+            this.categoryColumn.Margin = new UI.Thickness(0, 0, 14, 0)
+            this.AddCategory("", I18n.Text("spark", "samples.all"))
+            foreach (c in Spark.Services.SampleCatalog.Categories(samples)) { this.AddCategory(c, c) }
+            main.Add(this.categoryColumn)
+            this.scroll = new UI.ScrollViewer(0, 0, -1, -1)
+            this.tileRows = new UI.StackPanel(0, 0, -1, -1, false, 10, 0)
+            this.scroll.SetContent(this.tileRows)
+            main.Add(this.scroll)
+            this.AddElement(main)
+            // the description of the chosen one
+            this.Description = new UI.Label("")
+            this.Description.WordWrap = true
+            this.Description.Height = 54
+            this.AddElement(this.Description)
+            // the folder of the copy
+            this.AddLabel(I18n.Text("spark", "samples.folder"), true)
+            var row = new UI.DockPanel(0, 0, -1, 30)
+            var browse = new UI.Button(I18n.Text("spark", "samples.browse"), 0, 0, 110, 28)
+            browse.Dock = UI.Dock.Right
+            browse.Margin = new UI.Thickness(8, 0, 0, 0)
+            browse.OnClick = func () on this => { this.Browse() }
+            row.Add(browse)
+            this.Folder = new UI.TextBox("", 0, 0, -1, 28)
+            row.Add(this.Folder)
+            this.AddElement(row)
+            this.Problem = this.AddLabel("", true)
+            this.Problem.Color = new SolidBrush(UI.Theme.FromRgb(0xE06060))
+            this.ChooseCategory("")
+        }
+
+        // The symbol of a category's tiles (a name of SparkApp.Icons).
+        public static string IconOf(string category) {
+            var first = category
+            var cut = first.IndexOf(" / ")
+            if (cut >= 0) { first = first.Substring(0, cut) }
+            if (first == "Circuits") { return "Circuit" }
+            if (first == "Graphics and UI") { return "Palette" }
+            if (first == "Language") { return "Code" }
+            if (first == "Network and Devices") { return "Console" }
+            if (first == "Sound") { return "PlaySpeed" }
+            if (first == "Threads and Actors") { return "Animation" }
+            return "Samples"
+        }
+
+        undefined AddCategory(string name, string text) {
+            var b = new UI.Button(text, 0, 0, 200, 40)
+            b.ContentAlign = UI.HAlign.Start
+            b.FontSize = 14
+            SparkDialog.SetIcon(b, name == "" ? "Samples" : SamplesDialog.IconOf(name))
+            string key = name
+            b.OnClick = func () on this => { this.ChooseCategory((taking key)) }
+            this.categoryColumn.Add(b)
+            this.CategoryRows.Add(b)
+            this.CategoryNames.Add(name)
+        }
+
+        // Shows the samples of a category ("": all) as tiles; the first one is chosen.
+        public undefined ChooseCategory(string category) {
+            this.Category = category
+            for (var i = 0; i < this.CategoryRows.Count; i = i + 1) {
+                var chosen = this.CategoryNames[i] == category
+                SparkDialog.Paint(this.CategoryRows[i], chosen ? this.TileBack(true) : -1, chosen ? 0xFFFFFF : -1)
+            }
+            this.Shown = Spark.Services.SampleCatalog.Of(this.All, category)
+            this.tileRows.Clear()
+            this.Tiles = new List<UI.Button>()
+            UI.StackPanel row = undefined
+            for (var i = 0; i < this.Shown.Count; i = i + 1) {
+                if (i % SamplesDialog.Columns == 0) {
+                    row = new UI.StackPanel(0, 0, -1, -1, true, 10, 0)
+                    this.tileRows.Add(row)
+                }
+                var s = this.Shown[i]
+                var tile = SparkDialog.Tile(s.Title, SamplesDialog.IconOf(s.Category), SamplesDialog.TileWidth, 64, -1, -1)
+                tile.FontSize = 13
+                tile.WordWrap = true
+                defined int k = i
+                tile.OnClick = func () on this => { this.Select(k) }
+                row.Add(tile)
+                this.Tiles.Add(tile)
+            }
+            this.Select(this.Shown.Count > 0 ? 0 : -1)
+        }
+
+        // The tile `index` of the ones shown is chosen: its colour, its description, the folder proposed for its copy.
+        public undefined Select(defined int index) {
+            this.Selected = index
+            for (var j = 0; j < this.Tiles.Count; j = j + 1) {
+                var chosen = j == index
+                SparkDialog.Paint(this.Tiles[j], this.TileBack(chosen), chosen ? 0xFFFFFF : -1)
+            }
+            this.Problem.Text = ""
+            if (index < 0 || index >= this.Shown.Count) {
+                this.Description.Text = ""
+                return
+            }
+            var s = this.Shown[index]
+            this.Description.Text = s.Description + (s.Category != "" ? "\n" + s.Category : "")
+            this.Folder.Text = Spark.Services.SampleCatalog.ProposeTarget(s)
+            this.Invalidate()
+        }
+
+        // The sample that is chosen (undefined: none).
+        public Spark.Services.SampleInfo Chosen() {
+            if (this.Selected < 0 || this.Selected >= this.Shown.Count) { return undefined }
+            return this.Shown[this.Selected]
+        }
+
+        // "Choose...": a folder; the copy goes into a folder of the sample's name in it.
+        public undefined Browse() {
+            var s = this.Chosen()
+            if (s == undefined) { return }
+            string parent = this.Bench.Answer is of string ? this.Bench.Answer : Dialogs.FolderBrowserDialog.Show(I18n.Text("spark", "samples.browseTitle"), "")
+            if (parent == undefined || parent == "") { return }
+            this.Folder.Text = Spark.Services.SampleCatalog.ProposeTarget(s, parent)
+        }
+
+        // Copy and Open: the copy is made here, so that a folder that cannot take it is said in the dialog.
+        public override bool Accept(string result) {
+            if (result != "ok") { return true }
+            var s = this.Chosen()
+            if (s == undefined) {
+                this.Problem.Text = I18n.Text("spark", "samples.choose")
+                return false
+            }
+            var target = this.Folder.Text.Trim()
+            if (target == "") {
+                this.Problem.Text = I18n.Text("spark", "samples.noFolder")
+                return false
+            }
+            try {
+                this.Project = Spark.Services.SampleCatalog.CopyTo(s, target)
+            } catch (Exception e) {
+                this.Problem.Text = e.Message
+                return false
+            }
+            this.Copied = s
+            return true
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok" || this.Copied == undefined) { return }
+            var b = this.Bench
+            var sample = this.Copied
+            var folder = IO.Path.GetDirectoryName(this.Project)
+            b.Explorer.Open(this.Project)
+            foreach (f in sample.Open) {
+                var path = IO.Path.Combine(folder, f)
+                if (IO.File.Exists(path)) { b.OpenPath(path) }
+            }
+            b.Status(I18n.Format("spark", "samples.copied", "title", sample.Title, "folder", folder))
+        }
+    }
+
+    // Help > Samples: the samples that ship with fire, or a message when there are none next to the program.
+    class SamplesActions {
+        public static undefined Show(Workbench b) {
+            var samples = Spark.Services.SampleCatalog.Load(Spark.Services.SampleCatalog.BuiltinRoot(b.Services.ForgePath))
+            if (samples.Count == 0) {
+                b.Status(I18n.Text("spark", "samples.none"))
+                return
+            }
+            b.ShowDialog(new SamplesDialog(b, take samples))
+        }
+    }
+}

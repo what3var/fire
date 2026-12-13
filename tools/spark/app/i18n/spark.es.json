@@ -628,7 +628,8 @@
     "newProject": "Nuevo proyecto...",
     "open": "Abrir una carpeta, un proyecto o una solución...",
     "continue": "Continuar sin código",
-    "showAtStart": "Mostrar al iniciar"
+    "showAtStart": "Mostrar al iniciar",
+    "samples": "Ejemplos..."
   },
   "first": {
     "title": "Bienvenido a spark",
@@ -1209,5 +1210,18 @@
     "overviewText": "De qué trata este proyecto.",
     "noWorkspace": "Abre un proyecto o una solución: su resumen es notes/overview.xmd.",
     "writeFailed": "No se puede crear el resumen: {reason}"
+  },
+  "samples": {
+    "title": "Ejemplos",
+    "about": "Los proyectos de ejemplo que acompañan a fire: se hace una copia en una carpeta tuya y se abre.",
+    "all": "Todos",
+    "folder": "Carpeta de la copia",
+    "browse": "Elegir...",
+    "browseTitle": "Carpeta para la copia del ejemplo",
+    "copy": "Copiar y abrir",
+    "choose": "Elige un ejemplo.",
+    "noFolder": "Indica la carpeta de la copia.",
+    "copied": "Ejemplo {title} copiado en {folder}.",
+    "none": "No se encontraron ejemplos junto al programa."
   }
 }

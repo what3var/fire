@@ -628,7 +628,8 @@
     "newProject": "Nouveau projet...",
     "open": "Ouvrir un dossier, un projet ou une solution...",
     "continue": "Continuer sans code",
-    "showAtStart": "Afficher au démarrage"
+    "showAtStart": "Afficher au démarrage",
+    "samples": "Exemples..."
   },
   "first": {
     "title": "Bienvenue dans spark",
@@ -1209,5 +1210,18 @@
     "overviewText": "De quoi parle ce projet.",
     "noWorkspace": "Ouvrez un projet ou une solution : sa vue d'ensemble est notes/overview.xmd.",
     "writeFailed": "La vue d'ensemble ne peut pas être créée : {reason}"
+  },
+  "samples": {
+    "title": "Exemples",
+    "about": "Les projets d'exemple fournis avec fire : une copie est créée dans un dossier à vous et ouverte.",
+    "all": "Tous",
+    "folder": "Dossier de la copie",
+    "browse": "Choisir...",
+    "browseTitle": "Dossier pour la copie de l'exemple",
+    "copy": "Copier et ouvrir",
+    "choose": "Choisissez un exemple.",
+    "noFolder": "Indiquez le dossier de la copie.",
+    "copied": "Exemple {title} copié dans {folder}.",
+    "none": "Aucun exemple n'a été trouvé à côté du programme."
   }
 }

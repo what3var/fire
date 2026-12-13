@@ -287,7 +287,7 @@
         <MenuItem Header="{I18n spark:menu.help.firstSteps}" Icon="{Expr SparkApp.Icons.Help()}" Shortcut="F1" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.help.language}" OnClick="NotYet"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="HelpSamples"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.about}" OnClick="NotYet"/>
       </Menu>
