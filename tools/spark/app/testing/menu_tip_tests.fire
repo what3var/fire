@@ -1,0 +1,135 @@
+// The tooltips of the menu rows of spark (MainWindow.fxml: ToolTip="{I18n spark:menu...tip}"): the pointer rests on a row of an open menu - the install rows
+// of Project and Tools among them - and after the delay its hint appears next to it, in the language of the window; a row that is not there yet has none.
+// Headless, no window (FIRE_DISPLAY=headless).
+#import "testing"
+
+class TipClock { public static defined int Now = 1000 }
+
+class MenuTipTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // the menu of the bar opened with Alt+`accessKey`, the pointer on its row `row`
+    static UI.MenuPopup Hover(SparkApp.MainWindow w, defined int accessKey, UI.MenuItem row) {
+        var root = w.UIRoot
+        SparkShots.Key(root, accessKey, 0x100)
+        SparkShots.Settle(w)
+        var menu = w.menu.OpenMenu
+        Testing.Assert.IsTrue(menu != undefined, "the menu is open")
+        var at = -1
+        for (var i = 0; i < menu.Entries.Count; i = i + 1) {
+            if (menu.Entries[i] == row) { at = i }
+        }
+        Testing.Assert.IsTrue(at >= 0, "the row is in the menu")
+        root.Dispatch([9, menu.Ax + 30, menu.TipTop(root, at) - 5])
+        return menu
+    }
+
+    static undefined Wait(SparkApp.MainWindow w, defined int steps) {
+        for (var i = 0; i < steps; i = i + 1) {
+            TipClock.Now = TipClock.Now + 20
+            w.UIRoot.Tick()
+        }
+    }
+
+    static string Shown(UI.Root root) {
+        if (root.Popups.Count == 0) { return "" }
+        var top = root.Popups[root.Popups.Count - 1]
+        if (top is of UI.ToolTipPopup) { return top!UI.ToolTipPopup.Text }
+        return ""
+    }
+
+    static UI.MenuItem MenuOf(SparkApp.MainWindow w, string key) {
+        if (key.StartsWith("menu.run")) { return w.menuRun }
+        if (key.StartsWith("menu.project")) { return w.menuProject }
+        return w.menuTools
+    }
+
+    static UI.MenuItem Row(UI.MenuItem menu, string key) {
+        foreach (r in menu.Items) {
+            if (r.Header == I18n.Text("spark", key)) { return r }
+        }
+        return undefined
+    }
+
+    [Test "the pointer on Project > Install Library shows what it does after the delay, in the language of the window; the menu stays open and the tooltip goes with the row"]
+    undefined InstallLibraryHasATip() {
+        var w = SparkShots.Make("menu-tip-install")
+        SparkShots.BeginFull(w)
+        var root = w.UIRoot
+        root.Clock = func () => { return TipClock.Now }
+        SparkShots.Settle(w)
+        var row = MenuTipTests.Row(w.menuProject, "menu.project.install")
+        Testing.Assert.IsTrue(row != undefined)
+        Testing.Assert.AreEqual(I18n.Text("spark", "menu.project.install.tip"), row.ToolTip)
+        var menu = MenuTipTests.Hover(w, 112, row)
+        MenuTipTests.Wait(w, 10)
+        Testing.Assert.AreEqual("", MenuTipTests.Shown(root), "(not before the delay)")
+        MenuTipTests.Wait(w, 25)
+        var text = MenuTipTests.Shown(root)
+        Testing.Assert.IsTrue(Fixture.Has(text, "package store"), text)
+        Testing.Assert.IsTrue(root.IsPopup(menu), "(the menu is still open)")
+        // another row of the same menu: the hint goes (Add Reference... is not there yet and has none)
+        var other = MenuTipTests.Row(w.menuProject, "menu.project.addReference")
+        Testing.Assert.AreEqual("", other.ToolTip)
+        var at = -1
+        for (var i = 0; i < menu.Entries.Count; i = i + 1) { if (menu.Entries[i] == other) { at = i } }
+        root.Dispatch([9, menu.Ax + 30, menu.TipTop(root, at) - 5])
+        Testing.Assert.AreEqual("", MenuTipTests.Shown(root))
+        MenuTipTests.Wait(w, 40)
+        Testing.Assert.AreEqual("", MenuTipTests.Shown(root))
+        // Escape closes the menu
+        SparkShots.Key(root, 27)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.menu.OpenMenu == undefined)
+        Testing.Assert.AreEqual("", MenuTipTests.Shown(root))
+        // German: the same row, the text of the culture
+        I18n.Culture = "de"
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(Fixture.Has(row.ToolTip, "Paketspeicher"), row.ToolTip)
+        I18n.Culture = "en"
+    }
+
+    [Test "Tools: the three install rows say what they install - a package file, the standard packages, the changed libraries of the solution - and the rows that are not there yet have no tooltip"]
+    undefined ToolsInstallRows() {
+        var w = SparkShots.Make("menu-tip-tools")
+        SparkShots.BeginFull(w)
+        var root = w.UIRoot
+        root.Clock = func () => { return TipClock.Now }
+        SparkShots.Settle(w)
+        var file = MenuTipTests.Row(w.menuTools, "menu.tools.installPackage")
+        var standard = MenuTipTests.Row(w.menuTools, "menu.tools.installSources")
+        var solution = MenuTipTests.Row(w.menuTools, "menu.tools.installProjectSources")
+        Testing.Assert.IsTrue(Fixture.Has(file.ToolTip, ".fpk"), file.ToolTip)
+        Testing.Assert.IsTrue(Fixture.Has(standard.ToolTip, "install-standard") && Fixture.Has(standard.ToolTip, "standard packages"), standard.ToolTip)
+        Testing.Assert.IsTrue(Fixture.Has(solution.ToolTip, "solution") && Fixture.Has(solution.ToolTip, "tick"), solution.ToolTip)
+        // the pointer on "Install Changed Package Sources" (the second): its own hint, not its neighbour's
+        var menu = MenuTipTests.Hover(w, 111, standard)
+        MenuTipTests.Wait(w, 35)
+        Testing.Assert.AreEqual(standard.ToolTip, MenuTipTests.Shown(root))
+        // Package Manager is not there yet: no tooltip
+        Testing.Assert.AreEqual("", MenuTipTests.Row(w.menuTools, "menu.tools.packages").ToolTip)
+        Testing.Assert.AreEqual("", MenuTipTests.Row(w.menuTools, "menu.tools.assistant").ToolTip)
+        SparkShots.Key(root, 27)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("", MenuTipTests.Shown(root))
+    }
+
+    [Test "the menu of Run: Build, Build virtual, Clean and Publish have a hint; every hint is one sentence in each of the six languages"]
+    undefined RunRowsAndLanguages() {
+        var w = SparkShots.Make("menu-tip-run")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains"]
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            SparkShots.Settle(w)
+            foreach (key in keys) {
+                var row = MenuTipTests.Row(MenuTipTests.MenuOf(w, key), key)
+                Testing.Assert.IsTrue(row != undefined, c + " " + key)
+                Testing.Assert.IsTrue(row.ToolTip != "" && row.ToolTip != "menu." + key + ".tip", c + " " + key + ": " + row.ToolTip)
+            }
+        }
+        I18n.Culture = "en"
+    }
+}

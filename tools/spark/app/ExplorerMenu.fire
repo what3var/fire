@@ -246,6 +246,8 @@ namespace SparkApp {
                 item.Enabled = e.Enabled
                 item.Checkable = e.Checkable
                 item.IsChecked = e.Checked
+                // (a hint of the entry, when the texts have one: explorer.menu.<id>.tip)
+                if (e.Text == undefined && I18n.Has("spark", "explorer.menu." + e.Id + ".tip")) { item.ToolTip = I18n.Text("spark", "explorer.menu." + e.Id + ".tip") }
                 holder.Add(item)
                 if (e.Items.Count > 0) { this.Convert(e.Items, item, value) }
             }

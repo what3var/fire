@@ -1380,6 +1380,15 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   Fortschritt, Sprachen; `ServicesTests`: der Assistent, der Willkommen-Dialog; `ExtTests`: die Schlüssel aller sechs Sprachen; die Referenzbilder
   mit den neuen Symbolen).
 
+* **Tooltips der Menüeinträge** (Wunsch des Benutzers): `UI.MenuItem.ToolTip` (`""` = keiner; im Markup `ToolTip="{I18n spark:menu...tip}"` an `<MenuItem>` und
+  `<Menu>`): ein Eintrag eines offenen Menüs (Menüleiste, Untermenü, Kontextmenü) zeigt nach `Root.toolTipDelay` den Hinweis unter (bei zu wenig Platz über)
+  der Zeile - mit dem Zeiger wie mit der Tastaturauswahl; das Menü bleibt offen und behält seine Auswahl (der Hinweis ist für den Zeiger durchsichtig),
+  er geht beim Wechsel der Zeile, mit Klick und Taste und mit dem Menü (`Root.ToolTipMove/ToolTipByKeys`, `MenuPopup.TipRowAt/TipOfRow`). spark: Hinweise
+  `menu.<...>.tip` in allen sechs Sprachen für die Einträge, deren Wirkung die Beschriftung nicht sagt (Bibliothek installieren, Paketdatei installieren,
+  Standardpakete und geänderte Pakete der Solution installieren, Virtuell bauen, Bereinigen, Veröffentlichen, Packen, Profil, Refactoring, die Modi ...;
+  nicht die, die noch `NotYet` sind) und `explorer.menu.<id>.tip` für das Kontextmenü des Solution Explorers (`ExplorerMenu.Convert`). Tests: `packages/ui`
+  `MenuTooltipTests` (VM und nativ, Bild `menu_tooltip`), spark `MenuTipTests`, `ExtTests`, Konformanzfall 4853.
+
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
 * Installer (`setup-fire.iss` packt das native spark aus `spark-fire/`, `setup-sharp.iss` das C#-spark), Prüfung unter Windows und macOS, die Dokumentation (`docs/tools/spark.md`, die Bilder).
