@@ -1,0 +1,271 @@
+// The format tools of the Markdown editor (ext/markdown/format.fire, the work is Spark.Services.TextFormat): the buttons of its toolbar, their keys, Tab and
+// Enter in lists, the state of the buttons, the mode and the undo - driven without a window by the root's events, as the keys of a user do.
+#import "testing"
+#import "filesystem"
+
+class FormatUi {
+    public static SparkMarkdown.MarkdownEditor Open(SparkApp.MainWindow w, string name, string text) {
+        var path = SparkShots.Sample(name, text)
+        Testing.Assert.IsTrue(w.OpenPath(path), path)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        SparkShots.Settle(w)
+        w.UIRoot.SetFocus(m.Code)
+        return m
+    }
+
+    // a key with Ctrl (0x40) and Shift (0x1) as the display reports it
+    public static undefined Key(SparkApp.MainWindow w, int code, int mods) {
+        w.UIRoot.Dispatch([24, code, 0, mods, false])
+        w.UIRoot.Dispatch([25, code, 0, 0])
+    }
+
+    public static bool Checked(SparkMarkdown.MarkdownEditor m, string name) { return m.Tools().Find("format." + name).IsChecked }
+}
+
+class MarkdownFormatTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "the toolbar: the heading choice, bold, italic, strikethrough, code, the lists, the quote, the indentation, link, code block and rule - each with a symbol of the font and a tooltip with its key; the choice of the view is still there"]
+    undefined Buttons() {
+        var w = Ext.Window("fmtbuttons")
+        var m = FormatUi.Open(w, "fmtbuttons.md", "one two three\n")
+        var bar = m.Tools()
+        Testing.Assert.AreEqual(2, bar.Selectors().Count)
+        Testing.Assert.IsTrue(bar.Find("markdown.mode") != undefined)
+        foreach (name in ["bold", "italic", "strike", "code", "bullets", "numbers", "tasks", "quote", "outdent", "indent", "link", "codeblock", "rule"]) {
+            var item = bar.Find("format." + name)
+            Testing.Assert.IsTrue(item != undefined, name)
+            Testing.Assert.IsTrue(SparkApp.Icons.Named(item.Icon) != undefined, name + " has a symbol")
+            Testing.Assert.IsTrue(item.ToolTip != "", name + " has a tooltip")
+            Testing.Assert.IsTrue(item.Enabled, name)
+        }
+        Testing.Assert.AreEqual("Bold (Ctrl+B)", bar.Find("format.bold").ToolTip)
+        Testing.Assert.AreEqual("Italic (Ctrl+I)", bar.Find("format.italic").ToolTip)
+        Testing.Assert.AreEqual("Link (Ctrl+K)", bar.Find("format.link").ToolTip)
+        Testing.Assert.IsTrue(bar.Find("format.bold").Checkable)
+        Testing.Assert.IsFalse(bar.Find("format.indent").Checkable)
+        var heading = bar.Find("format.heading")
+        Testing.Assert.AreEqual(7, heading.Choices.Count)
+        Testing.Assert.AreEqual("Paragraph", heading.Choices[0])
+        Testing.Assert.AreEqual("Heading 3", heading.Choices[3])
+        Testing.Assert.AreEqual("Paragraph", heading.SelectedText())
+        // the tools of the editor are still in their places: the choice of the view comes first
+        Testing.Assert.AreEqual("markdown.mode", bar.Items[0].Id)
+        Testing.Assert.IsTrue(bar.Find("markdown.back") != undefined && bar.Find("markdown.help") != undefined)
+    }
+
+    [Test "a button works on the selection as one step of the undo: the markers, the selection on the text, undo and redo; the pressed look follows the caret"]
+    undefined ButtonsWork() {
+        var w = Ext.Window("fmtwork")
+        var m = FormatUi.Open(w, "fmtwork.md", "one two three")
+        var bar = m.Tools()
+        m.Code.Select(4, 3)
+        Testing.Assert.IsFalse(FormatUi.Checked(m, "bold"))
+        Testing.Assert.IsTrue(bar.Find("format.bold").Run())
+        Testing.Assert.AreEqual("one **two** three", m.Code.Text)
+        Testing.Assert.AreEqual("two", m.Code.SelectedText)
+        Testing.Assert.IsTrue(FormatUi.Checked(m, "bold"))
+        Testing.Assert.IsFalse(FormatUi.Checked(m, "italic"))
+        // (the preview follows the text)
+        Testing.Assert.AreEqual("one **two** three", m.Preview.Text)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        // the same again: off
+        bar.Find("format.bold").Run()
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        Testing.Assert.IsFalse(FormatUi.Checked(m, "bold"))
+        // one undo step each
+        Testing.Assert.IsTrue(m.Code.CanUndo)
+        m.Code.Undo()
+        Testing.Assert.AreEqual("one **two** three", m.Code.Text)
+        m.Code.Undo()
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        Testing.Assert.IsFalse(m.Code.CanUndo)
+        Testing.Assert.AreEqual("two", m.Code.SelectedText)
+        m.Code.Redo()
+        Testing.Assert.AreEqual("one **two** three", m.Code.Text)
+        // the caret in the bold word: pressed; out of it: not
+        m.Code.SetCaret(6)
+        Testing.Assert.IsTrue(FormatUi.Checked(m, "bold"))
+        m.Code.SetCaret(1)
+        Testing.Assert.IsFalse(FormatUi.Checked(m, "bold"))
+        // lists and the heading choice: one step each, the state shown
+        m.Code.SetText("alpha\nbeta\n")
+        m.Code.Select(0, 10)
+        Testing.Assert.IsTrue(bar.Find("format.bullets").Run())
+        Testing.Assert.AreEqual("- alpha\n- beta\n", m.Code.Text)
+        Testing.Assert.IsTrue(FormatUi.Checked(m, "bullets"))
+        Testing.Assert.IsFalse(FormatUi.Checked(m, "numbers"))
+        m.Code.Undo()
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+        m.Code.SetCaret(2)
+        bar.Find("format.heading").Choose(2)
+        Testing.Assert.AreEqual("## alpha\nbeta\n", m.Code.Text)
+        Testing.Assert.AreEqual("Heading 2", bar.Find("format.heading").SelectedText())
+        // (a choice of the level it has leaves it)
+        bar.Find("format.heading").Choose(2)
+        Testing.Assert.AreEqual("## alpha\nbeta\n", m.Code.Text)
+        bar.Find("format.heading").Choose(0)
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+        Testing.Assert.AreEqual("Paragraph", bar.Find("format.heading").SelectedText())
+        // a code block: no inline formats in it (and the buttons do not change a thing)
+        m.Code.SetText("```\ncode\n```\n")
+        m.Code.Select(4, 4)
+        bar.Find("format.bold").Run()
+        Testing.Assert.AreEqual("```\ncode\n```\n", m.Code.Text)
+        Testing.Assert.IsFalse(FormatUi.Checked(m, "bold"))
+    }
+
+    [Test "the keys: Ctrl+B, Ctrl+I, Ctrl+K, Ctrl+` and Ctrl+E, Ctrl+Shift+X, the headings with Ctrl+0 to Ctrl+6, the lists, the quote, the indentation and the code block"]
+    undefined Keys() {
+        var w = Ext.Window("fmtkeys")
+        var m = FormatUi.Open(w, "fmtkeys.md", "one two three")
+        var ctrl = 0x40
+        var shift = 0x1
+        m.Code.Select(4, 3)
+        FormatUi.Key(w, 98, ctrl)
+        Testing.Assert.AreEqual("one **two** three", m.Code.Text)
+        FormatUi.Key(w, 98, ctrl)
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        FormatUi.Key(w, 105, ctrl)
+        Testing.Assert.AreEqual("one *two* three", m.Code.Text)
+        FormatUi.Key(w, 105, ctrl)
+        FormatUi.Key(w, 120, ctrl | shift)
+        Testing.Assert.AreEqual("one ~~two~~ three", m.Code.Text)
+        FormatUi.Key(w, 120, ctrl | shift)
+        FormatUi.Key(w, 96, ctrl)
+        Testing.Assert.AreEqual("one `two` three", m.Code.Text)
+        FormatUi.Key(w, 101, ctrl)
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        FormatUi.Key(w, 107, ctrl)
+        Testing.Assert.AreEqual("one [two]() three", m.Code.Text)
+        // (the caret stands in the parentheses: the address is typed there)
+        Fixture.Type(w.UIRoot, "http://x")
+        Testing.Assert.AreEqual("one [two](http://x) three", m.Code.Text)
+        FormatUi.Key(w, 107, ctrl)
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        // lines
+        m.Code.SetText("alpha\nbeta\n")
+        m.Code.Select(0, 10)
+        FormatUi.Key(w, 55, ctrl | shift)
+        Testing.Assert.AreEqual("1. alpha\n2. beta\n", m.Code.Text)
+        FormatUi.Key(w, 56, ctrl | shift)
+        Testing.Assert.AreEqual("- alpha\n- beta\n", m.Code.Text)
+        FormatUi.Key(w, 108, ctrl | shift)
+        Testing.Assert.AreEqual("- [ ] alpha\n- [ ] beta\n", m.Code.Text)
+        FormatUi.Key(w, 108, ctrl | shift)
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+        FormatUi.Key(w, 113, ctrl | shift)
+        Testing.Assert.AreEqual("> alpha\n> beta\n", m.Code.Text)
+        FormatUi.Key(w, 113, ctrl | shift)
+        FormatUi.Key(w, 93, ctrl)
+        Testing.Assert.AreEqual("  alpha\n  beta\n", m.Code.Text)
+        FormatUi.Key(w, 91, ctrl)
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+        FormatUi.Key(w, 107, ctrl | shift)
+        Testing.Assert.AreEqual("```\nalpha\nbeta\n```\n", m.Code.Text)
+        FormatUi.Key(w, 107, ctrl | shift)
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+        m.Code.SetCaret(2)
+        FormatUi.Key(w, 50, ctrl)
+        Testing.Assert.AreEqual("## alpha\nbeta\n", m.Code.Text)
+        FormatUi.Key(w, 51, ctrl)
+        Testing.Assert.AreEqual("### alpha\nbeta\n", m.Code.Text)
+        FormatUi.Key(w, 51, ctrl)
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+        FormatUi.Key(w, 50, ctrl)
+        FormatUi.Key(w, 48, ctrl)
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+        // each key one step: undo takes the last one away
+        FormatUi.Key(w, 98, ctrl)
+        Testing.Assert.AreEqual("**alpha**\nbeta\n", m.Code.Text)
+        FormatUi.Key(w, 122, ctrl)
+        Testing.Assert.AreEqual("alpha\nbeta\n", m.Code.Text)
+    }
+
+    [Test "Tab and Shift+Tab indent in a list item and stay what they were elsewhere; Enter goes on with the list (numbers counted on, tasks open), an empty item ends it, and elsewhere it is the ordinary line break"]
+    undefined Lists() {
+        var w = Ext.Window("fmtlists")
+        var m = FormatUi.Open(w, "fmtlists.md", "- a\n- b")
+        var shift = 0x1
+        m.Code.SetCaret(m.Code.Text.Length)
+        FormatUi.Key(w, 9, 0)
+        Testing.Assert.AreEqual("- a\n  - b", m.Code.Text)
+        FormatUi.Key(w, 9, shift)
+        Testing.Assert.AreEqual("- a\n- b", m.Code.Text)
+        // not in a list: the editor's Tab (spaces to the next tab stop)
+        m.Code.SetText("abc")
+        m.Code.SetCaret(3)
+        FormatUi.Key(w, 9, 0)
+        Testing.Assert.AreEqual("abc ", m.Code.Text)
+        // Enter
+        m.Code.SetText("- a")
+        m.Code.SetCaret(3)
+        FormatUi.Key(w, 13, 0)
+        Testing.Assert.AreEqual("- a\n- ", m.Code.Text)
+        Fixture.Type(w.UIRoot, "b")
+        FormatUi.Key(w, 13, 0)
+        Testing.Assert.AreEqual("- a\n- b\n- ", m.Code.Text)
+        FormatUi.Key(w, 13, 0)
+        Testing.Assert.AreEqual("- a\n- b\n", m.Code.Text)
+        Testing.Assert.AreEqual(m.Code.Text.Length, m.Code.Caret)
+        // (one undo step each: the empty marker is back)
+        m.Code.Undo()
+        Testing.Assert.AreEqual("- a\n- b\n- ", m.Code.Text)
+        m.Code.SetText("1. one\n2. two")
+        m.Code.SetCaret(6)
+        FormatUi.Key(w, 13, 0)
+        Testing.Assert.AreEqual("1. one\n2. \n3. two", m.Code.Text)
+        m.Code.SetText("- [x] done")
+        m.Code.SetCaret(10)
+        FormatUi.Key(w, 13, 0)
+        Testing.Assert.AreEqual("- [x] done\n- [ ] ", m.Code.Text)
+        // elsewhere: the ordinary line break (with the indentation of the line)
+        m.Code.SetText("  abc")
+        m.Code.SetCaret(5)
+        FormatUi.Key(w, 13, 0)
+        Testing.Assert.AreEqual("  abc\n  ", m.Code.Text)
+    }
+
+    [Test "the tools are on in the text and in the text-and-preview view, off in the preview (and back); the right click has the Format rows; the texts follow the culture"]
+    undefined ModesAndTexts() {
+        var w = Ext.Window("fmtmodes")
+        var m = FormatUi.Open(w, "fmtmodes.md", "one two three")
+        var bar = m.Tools()
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(bar.Find("format.bold").Enabled)
+        bar.Find("markdown.mode").Choose(2)
+        foreach (item in bar.Items) { Testing.Assert.IsTrue(item.Id == "" || !item.Id.StartsWith("format.") || !item.Enabled, item.Id) }
+        Testing.Assert.IsFalse(bar.Find("format.bold").Enabled)
+        Testing.Assert.IsFalse(bar.Find("format.heading").Enabled)
+        Testing.Assert.IsTrue(bar.Find("markdown.back") != undefined)
+        m.Code.Select(4, 3)
+        Testing.Assert.IsFalse(m.Format.Run("bold"))
+        Testing.Assert.AreEqual("one two three", m.Code.Text)
+        bar.Find("markdown.mode").Choose(0)
+        Testing.Assert.IsTrue(bar.Find("format.bold").Enabled)
+        Testing.Assert.IsTrue(bar.Find("format.heading").Enabled)
+        bar.Find("markdown.mode").Choose(1)
+        Testing.Assert.IsTrue(bar.Find("format.italic").Enabled)
+        // the rows of the right click
+        var holder = new UI.MenuItem("")
+        m.Format.AddMenu(holder)
+        Testing.Assert.AreEqual(1, holder.Items.Count)
+        Testing.Assert.AreEqual("Format", holder.Items[0].Header)
+        Testing.Assert.IsTrue(holder.Items[0].Items.Count >= 12)
+        Testing.Assert.AreEqual("Bold", holder.Items[0].Items[0].Header)
+        Testing.Assert.AreEqual("Ctrl+B", holder.Items[0].Items[0].Shortcut)
+        holder.Items[0].Items[0].OnClick()
+        Testing.Assert.AreEqual("one **two** three", m.Code.Text)
+        // German
+        I18n.Culture = "de"
+        var de = new SparkMarkdown.MarkdownEditor(w.ActiveDocument.Doc, w.Host)
+        Testing.Assert.AreEqual("Fett (Strg+B)", de.Tools().Find("format.bold").ToolTip)
+        Testing.Assert.AreEqual("Durchgestrichen (Strg+Umschalt+X)", de.Tools().Find("format.strike").ToolTip)
+        Testing.Assert.AreEqual("Überschrift 2", de.Tools().Find("format.heading").Choices[2])
+        Testing.Assert.AreEqual("Absatz", de.Tools().Find("format.heading").Choices[0])
+        I18n.Culture = "en"
+        // a target of its own: the same buttons act on another text field
+        Testing.Assert.IsTrue(m.Format.Target != undefined)
+    }
+}

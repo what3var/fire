@@ -79,6 +79,8 @@ namespace SparkMarkdown {
     class MarkdownEditor : Spark.EditorBase {
         protected UI.DockPanel view
         public UI.Code.CodeEditor Code
+        // the format buttons, keys and menu rows (format.fire) - they act on the text view
+        public SparkMarkdown.FormatBar Format
         public Markdown.MarkdownView Preview
         // the surface of a canvas (canvas.fire): the view Surface, and beside the text in Split of a canvas
         public SparkMarkdown.CanvasPart Canvas
@@ -92,7 +94,7 @@ namespace SparkMarkdown {
             this.History = new List<string>()
             this.History.Add(doc.Path)
             this.view = new UI.DockPanel(0, 0, -1, -1)
-            this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, 560, -1)
+            this.Code = new SparkMarkdown.FormatCode(doc.Text(), 0, 0, 560, -1)
             this.Code.Dock = UI.Dock.Left
             this.Code.ReadOnly = doc.ReadOnly
             this.Code.OnChange = func () on this => { this.Edited() }
@@ -113,11 +115,22 @@ namespace SparkMarkdown {
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("markdown.mode", SparkMarkdown.MarkdownEditor.T("tool.mode"), SparkMarkdown.MarkdownEditor.T("mode.edit") + "|" + SparkMarkdown.MarkdownEditor.T("mode.split") + "|" + SparkMarkdown.MarkdownEditor.T("mode.preview") + "|" + SparkMarkdown.MarkdownEditor.T("mode.surface"), m, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSeparator()
+            this.Format = new SparkMarkdown.FormatBar(this.tools, new SparkMarkdown.CodeTarget(this.Code))
+            this.Format.Build()
+            this.HookFormat()
             this.tools.AddCommand("markdown.back", SparkMarkdown.MarkdownEditor.T("tool.back"), "Back", SparkMarkdown.MarkdownEditor.T("tool.back.tip"), func () on this => { this.Back() })
             this.tools.AddCommand("markdown.forward", SparkMarkdown.MarkdownEditor.T("tool.forward"), "Forward", SparkMarkdown.MarkdownEditor.T("tool.forward.tip"), func () on this => { this.Forward() })
             this.tools.AddCommand("markdown.help", SparkMarkdown.MarkdownEditor.T("tool.help"), "Help", SparkMarkdown.MarkdownEditor.T("tool.help.tip"), func () on this => { new SparkMarkdown.HelpCommand().Run(this.Host) })
             this.Canvas.AddTools(this.tools)
             this.SetMode(m)
+        }
+
+        // the keys, the caret and the right click of the text view reach the format tools
+        undefined HookFormat() {
+            var code = this.Code!SparkMarkdown.FormatCode
+            code.OnFormatKey = func (UI.Keys key, UI.KeyMods mod) on this => { return this.Format.Key(key, mod) }
+            code.OnCaret = func () on this => { this.Format.Sync() }
+            code.OnEditMenu = func (UI.MenuItem holder) on this => { this.Format.AddMenu(holder) }
         }
 
         static List<string> Modes() { return new List<string>(["edit", "split", "preview"]) }
@@ -132,6 +145,7 @@ namespace SparkMarkdown {
         public undefined SetMode(defined int m) {
             this.Mode = m
             this.Code.Visible = m == 0 || m == 1
+            this.Format.SetActive(m == 0 || m == 1)
             this.Canvas.Apply(m)
             this.Preview.Visible = (m == 1 || m == 2) && !this.Canvas.Surface.Visible
             this.Code.Width = m == 1 ? 560 : -1

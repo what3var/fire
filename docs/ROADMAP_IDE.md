@@ -1423,6 +1423,21 @@ Gebaut ist der Teil von F5, der Notizen, Todo-Liste und Beispiele betrifft; Form
   * Festgelegt ohne Rückfrage: das Todo-Fenster sitzt in der Gruppe der Eigenschaften (rechts, anfangs versteckt); *Todo-Liste* aus der Notizen-Zeile hält das Projekt fest, bis ein anderes Dokument aktiv wird;
     der Beispiele-Dialog ist ein Fenster für sich wie der Willkommen-Dialog und kopiert erst in *Kopieren/Öffnen*.
 
+#### Stand: Formatbuttons Markdown-Editor (13.12.2026)
+
+* **Formatbuttons im Markdown-Editor** (`tools/spark/ext/markdown`): Überschrift (Auswahl Absatz, 1-6), fett, kursiv, durchgestrichen, Code, Aufzählung,
+  Nummerierung, Aufgabenliste, Zitat, Einrücken/Ausrücken, Link, Codeblock, Linie - mit Symbol (13 neue Zeichen in `spark-icons.ttf`, erzeugt mit
+  `Assets/icons/make-icons.py`, `Icons.Order` ergänzt) und Tooltip mit Taste in allen sechs Sprachen; aktiv in Text und Text+Vorschau, aus in der
+  Vorschau und bei schreibgeschütztem Text; der gedrückte Zustand folgt dem Cursor. Tasten: Strg+B/I/K/E/`, Strg+Umschalt+X/7/8/L/Q/K, Strg+0..6,
+  Strg+[ und ]; Tab/Umschalt+Tab nur in Listenzeilen, Enter setzt eine Liste fort und beendet sie auf einem leeren Marker; dieselben Befehle im
+  Kontextmenü *Format*. Jede Operation ist **ein** Undo-Schritt.
+* **Aufbau**: die Textoperationen sind der Dienst `TextFormat` (`tools/spark/services/46_format.fire`, kennt kein Steuerelement, Ergebnis: eine Ersetzung
+  plus neue Auswahl); `format.fire` im Markdown-Editor hat `IFormatTarget` (Text, Auswahl, Anwenden, Fokus; `CodeTarget` für den Quelltext) und
+  `FormatBar` (die Befehle auf dem **aktiven Textziel**, `SetTarget`/`SetActive`). Tests: `FormatTests` (19, services), `MarkdownFormatTests` (5: Knöpfe,
+  Tasten, Undo, Tab/Enter, Modi, Kontextmenü, Deutsch); `ExtTests`: das Markdown-Werkzeug hat nun zwei Auswahlen.
+* **Folgeschritt (nicht Teil dieser Arbeit)**: die Übersichtsfläche (`.xmd`) bekommt als weitere Ansicht desselben Editors dieselben Funktionen, sobald ihre
+  Erweiterung gemerged ist - mit einem `IFormatTarget` für das Textfeld eines Elements; `46_format.fire` bleibt dafür unverändert.
+
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
 * Installer (`setup-fire.iss` packt das native spark aus `spark-fire/`, `setup-sharp.iss` das C#-spark), Prüfung unter Windows und macOS, die Dokumentation (`docs/tools/spark.md`, die Bilder).

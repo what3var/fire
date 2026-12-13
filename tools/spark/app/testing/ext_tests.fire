@@ -89,7 +89,7 @@ class ExtTests {
         Testing.Assert.IsTrue(m.Code.Visible && m.Preview.Visible)
         Testing.Assert.AreEqual("Ln 1, Col 1", m.Position())
         var bar = m.Tools()
-        Testing.Assert.AreEqual(2, bar.Selectors().Count)
+        Testing.Assert.AreEqual(3, bar.Selectors().Count)
         Testing.Assert.AreEqual("Select", bar.Find("canvas.tool").SelectedText())
         Testing.Assert.AreEqual("Text and Preview", bar.Find("markdown.mode").SelectedText())
         SparkShots.Settle(w)

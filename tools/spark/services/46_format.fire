@@ -1,0 +1,1543 @@
+// TextFormat (spark.services): Markdown formatting as pure text operations - bold, italic, strike, code, headings, lists, quotes, indentation, code
+// blocks, links, rules. Every operation takes the text and the selection (two offsets, UTF-16 units as in every fire string; a caret is start == end)
+// and gives a FormatResult: ONE replacement of the old text (Start, Removed, Inserted - so an editor makes one undo step of it) and the new selection.
+// No editor control is involved: the Markdown editor of spark and any other text field (the canvas) use the same functions. Line breaks "\n" and
+// "\r\n" stay as they are; inside a fenced code block nothing but indentation and the code block itself changes.
+namespace Spark.Services {
+    /// <summary>What a format operation did: one replacement of the old text and the selection afterwards (in the new text). `Changed` is false when the
+    /// operation does not apply (nothing is replaced; the selection is the one given).</summary>
+    class FormatResult {
+        public bool Changed = false
+        /// Where the old text changes, how many characters go, and what takes their place.
+        public int Start = 0
+        public int Removed = 0
+        public string Inserted = ""
+        /// The selection in the new text (a caret when both are equal).
+        public int SelStart = 0
+        public int SelEnd = 0
+
+        construct() { }
+
+        /// The text `text` (the one the operation was asked about) after the change.
+        public string Apply(string text) {
+            if (!this.Changed) { return text }
+            return TextFormat.Sub(text, 0, this.Start) + this.Inserted + TextFormat.Sub(text, this.Start + this.Removed, text.Length)
+        }
+    }
+
+    /// <summary>What the format buttons show for a selection: is the caret in bold text, in a heading, in a list, ...</summary>
+    class FormatState {
+        public bool Bold = false
+        public bool Italic = false
+        public bool Strike = false
+        public bool Code = false
+        public bool Link = false
+        public bool Quote = false
+        /// 0: not a heading, else the level 1..6
+        public int Heading = 0
+        /// 0: not a list, 1 bullets, 2 numbers, 3 tasks
+        public int List = 0
+        /// Inside a fenced code block (nothing but the block itself can be formatted there).
+        public bool InCodeBlock = false
+        construct() { }
+    }
+
+    /// <summary>Replacements of a text, in order and not overlapping: applies them and maps offsets of the old text to the new one.</summary>
+    class TextEdits {
+        public List<int> Starts
+        public List<int> Counts
+        public List<string> Values
+
+        construct() {
+            this.Starts = new List<int>()
+            this.Counts = new List<int>()
+            this.Values = new List<string>()
+        }
+
+        /// Replaces `count` characters from `start` by `value`.
+        public undefined Add(int start, int count, string value) {
+            var at = this.Starts.Count
+            // (sorted by start; an insertion goes before a removal that starts at the same place)
+            while (at > 0 && (this.Starts[at - 1] > start || (this.Starts[at - 1] == start && count == 0 && this.Counts[at - 1] > 0))) { at = at - 1 }
+            this.Starts.Insert(at, start)
+            this.Counts.Insert(at, count)
+            this.Values.Insert(at, value)
+        }
+
+        public string Apply(string text) {
+            var sb = new StringBuilder()
+            var pos = 0
+            for (var i = 0; i < this.Starts.Count; i = i + 1) {
+                var st = this.Starts[i]
+                if (st < pos) { continue }
+                sb.Append(TextFormat.Sub(text, pos, st))
+                sb.Append(this.Values[i])
+                pos = st + this.Counts[i]
+            }
+            sb.Append(TextFormat.Sub(text, pos, text.Length))
+            return sb.ToString()
+        }
+
+        /// Where the offset `pos` of the old text is in the new one. At a place where text was only inserted, `after` puts it behind the new text, else
+        /// before; inside (or at the start of, with `after`) a replacement it goes behind the replacement.
+        public int Map(int pos, bool after, bool jump = false) {
+            var delta = 0
+            for (var i = 0; i < this.Starts.Count; i = i + 1) {
+                var st = this.Starts[i]
+                var ct = this.Counts[i]
+                var ln = this.Values[i].Length
+                if (ct == 0) {
+                    if (st < pos || (st == pos && after)) { delta = delta + ln } else { break }
+                } else if (st + ct <= pos) {
+                    delta = delta + ln - ct
+                } else if (st < pos || (st == pos && after && jump)) {
+                    return st + delta + ln
+                } else {
+                    break
+                }
+            }
+            return pos + delta
+        }
+    }
+
+    /// <summary>A text after one step of an operation, with the selection and how much of it is untouched at both ends (for the one replacement).</summary>
+    class FormatStage {
+        public string Text = ""
+        public int SelStart = 0
+        public int SelEnd = 0
+        /// The text before this offset is as before; the last `Tail` characters are as before.
+        public int Lo = 0
+        public int Tail = 0
+        construct() { }
+    }
+
+    /// <summary>A span of inline Markdown on one line: its two markers and what they enclose.</summary>
+    class InlineSpan {
+        /// 1 italic, 2 bold, 3 strike, 4 code
+        public int Kind = 0
+        public int OpenStart = 0
+        public int OpenLen = 0
+        public int CloseStart = 0
+        public int CloseLen = 0
+        /// a code span with one space inside at both ends (`` ` x ` ``): the spaces belong to the markers
+        public int Pad = 0
+        construct() { }
+        public int ContentStart { get { return this.OpenStart + this.OpenLen + this.Pad } }
+        public int ContentEnd { get { return this.CloseStart - this.Pad } }
+        public int End { get { return this.CloseStart + this.CloseLen } }
+    }
+
+    /// <summary>One line of the text taken apart: the quote marks, the indentation, a heading or a list marker (and a task box), and where the content starts.</summary>
+    class FormatLine {
+        public int Start = 0
+        public int End = 0
+        public string Quote = ""
+        public int QuoteDepth = 0
+        public string Indent = ""
+        public int Heading = 0
+        public string HeadingMark = ""
+        /// 0 none, 1 bullet, 2 number
+        public int MarkerKind = 0
+        public string Marker = ""
+        public int Number = 0
+        public int NumberLen = 0
+        public string Task = ""
+        /// where the content starts (behind everything above)
+        public int Content = 0
+        public bool Blank = true
+        public bool InCode = false
+        construct() { }
+
+        /// 0 none, 1 bullet, 2 number, 3 task
+        public int ListKind() {
+            if (this.MarkerKind == 1 && this.Task != "") { return 3 }
+            return this.MarkerKind
+        }
+
+        /// The indentation in columns (a tab goes to the next multiple of 4).
+        public int IndentWidth() { return TextFormat.Width(this.Indent) }
+
+        /// The prefix as text: what stands in front of the content.
+        public string Prefix(string text) { return TextFormat.Sub(text, this.Start, this.Content) }
+    }
+
+    /// <summary>A fenced code block: from its opening line to its closing line (unclosed: to the end of the text).</summary>
+    class CodeRegion {
+        public int Start = 0
+        public int OpenEnd = 0
+        /// where the closing line starts (-1: the block is not closed)
+        public int CloseStart = -1
+        public int End = 0
+        construct() { }
+    }
+
+    class FenceInfo {
+        public string Char = ""
+        public int Len = 0
+        /// nothing after the fence (what a closing fence needs)
+        public bool Bare = true
+        construct() { }
+    }
+
+    /// <summary>Markdown formatting of a text and a selection (see the head of this file). All members are static.
+    ///
+    ///     var r = Spark.Services.TextFormat.Bold("one two", 4, 7)   // **two**
+    ///     text = r.Apply(text)                                          // r.SelStart, r.SelEnd: "two" without the markers
+    /// </summary>
+    class TextFormat {
+        // ---- small helpers ----
+
+        /// The text from `a` up to (not including) `b`, clamped ("" when empty).
+        public static string Sub(string t, int a, int b) {
+            if (a < 0) { a = 0 }
+            if (b > t.Length) { b = t.Length }
+            if (b <= a) { return "" }
+            return t.Substring(a, b - a)
+        }
+
+        public static bool IsSpace(char c) { return c == ' ' || c == '\t' }
+        public static bool IsWs(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c.IsWhiteSpace() }
+        public static bool IsPunct(char c) { return !TextFormat.IsWs(c) && !c.IsLetterOrDigit() }
+        /// Letters, digits, `_`, and the halves of a surrogate pair (an emoji is never cut).
+        public static bool IsWordChar(char c) {
+            var code = c.ToInt()
+            return c == '_' || c.IsLetterOrDigit() || (code >= 0xD800 && code <= 0xDFFF)
+        }
+
+        public static string Rep(string s, int n) {
+            var sb = new StringBuilder()
+            for (var i = 0; i < n; i = i + 1) { sb.Append(s) }
+            return sb.ToString()
+        }
+
+        /// The columns of a run of spaces and tabs (a tab goes to the next multiple of 4).
+        public static int Width(string ws) {
+            var w = 0
+            for (var i = 0; i < ws.Length; i = i + 1) {
+                if (ws[i] == '\t') { w = (w / 4 + 1) * 4 } else { w = w + 1 }
+            }
+            return w
+        }
+
+        static int Run(string t, int i, int le, char c) {
+            var n = 0
+            while (i + n < le && t[i + n] == c) { n = n + 1 }
+            return n
+        }
+
+        /// "\r\n" when the text has such line breaks (the first one counts), else "\n".
+        public static string Eol(string t) {
+            var n = t.IndexOf("\n")
+            if (n > 0 && t[n - 1] == '\r') { return "\r\n" }
+            return "\n"
+        }
+
+        /// The indentation a text uses: a tab when its indented lines start with tabs, else two spaces.
+        public static string IndentUnit(string t) {
+            var tabs = 0
+            var spaces = 0
+            var ls = 0
+            while (ls >= 0 && ls < t.Length) {
+                if (t[ls] == '\t') { tabs = tabs + 1 } else if (t[ls] == ' ' && ls + 1 < t.Length && t[ls + 1] == ' ') { spaces = spaces + 1 }
+                ls = TextFormat.NextStart(t, TextFormat.LineEnd(t, ls))
+            }
+            if (tabs > spaces) { return "\t" }
+            return "  "
+        }
+
+        /// The start of the line that holds `pos`.
+        public static int LineStart(string t, int pos) {
+            if (pos <= 0) { return 0 }
+            if (pos > t.Length) { pos = t.Length }
+            return t.LastIndexOf("\n", pos - 1) + 1
+        }
+
+        /// The end of the text of the line that starts at `ls` (before "\n" or "\r\n").
+        public static int LineEnd(string t, int ls) {
+            var n = ls < t.Length ? t.IndexOf("\n", ls) : -1
+            if (n < 0) { return t.Length }
+            if (n > ls && t[n - 1] == '\r') { return n - 1 }
+            return n
+        }
+
+        /// The start of the line after the one that ends at `le` (-1: it was the last).
+        public static int NextStart(string t, int le) {
+            if (le >= t.Length) { return -1 }
+            var n = t.IndexOf("\n", le)
+            if (n < 0) { return -1 }
+            return n + 1
+        }
+
+        /// The start of the line before the one that starts at `ls` (-1: none).
+        public static int PrevStart(string t, int ls) {
+            if (ls <= 0) { return -1 }
+            if (ls == 1) { return 0 }
+            return t.LastIndexOf("\n", ls - 2) + 1
+        }
+
+        static bool BlankRange(string t, int a, int b) {
+            for (var i = a; i < b; i = i + 1) { if (!TextFormat.IsWs(t[i])) { return false } }
+            return true
+        }
+
+        // ---- taking a line apart ----
+
+        // where the quote marks of the line at `ls` end
+        static int SkipQuote(string t, int ls, int le) {
+            var p = ls
+            while (true) {
+                var q = p
+                var sp = 0
+                while (q < le && t[q] == ' ' && sp < 3) {
+                    q = q + 1
+                    sp = sp + 1
+                }
+                if (q < le && t[q] == '>') {
+                    q = q + 1
+                    if (q < le && t[q] == ' ') { q = q + 1 }
+                    p = q
+                } else {
+                    break
+                }
+            }
+            return p
+        }
+
+        public static FormatLine ParseLine(string t, int ls, int le) {
+            var f = new FormatLine()
+            f.Start = ls
+            f.End = le
+            var p = TextFormat.SkipQuote(t, ls, le)
+            f.Quote = TextFormat.Sub(t, ls, p)
+            for (var k = 0; k < f.Quote.Length; k = k + 1) { if (f.Quote[k] == '>') { f.QuoteDepth = f.QuoteDepth + 1 } }
+            var i = p
+            while (i < le && TextFormat.IsSpace(t[i])) { i = i + 1 }
+            f.Indent = TextFormat.Sub(t, p, i)
+            p = i
+            if (p < le && t[p] == '#') {
+                var h = p
+                while (h < le && t[h] == '#') { h = h + 1 }
+                if (h - p <= 6 && (h == le || TextFormat.IsSpace(t[h]))) {
+                    f.Heading = h - p
+                    var hm = h
+                    if (hm < le) { hm = hm + 1 }
+                    f.HeadingMark = TextFormat.Sub(t, p, hm)
+                    p = hm
+                }
+            } else if (p < le) {
+                var c = t[p]
+                if ((c == '-' || c == '*' || c == '+') && (p + 1 == le || TextFormat.IsSpace(t[p + 1]))) {
+                    f.MarkerKind = 1
+                    var m = p + 1
+                    if (m < le) { m = m + 1 }
+                    f.Marker = TextFormat.Sub(t, p, m)
+                    p = m
+                } else if (c >= '0' && c <= '9') {
+                    var d = p
+                    while (d < le && t[d] >= '0' && t[d] <= '9' && d - p < 9) { d = d + 1 }
+                    if (d < le && (t[d] == '.' || t[d] == ')') && (d + 1 == le || TextFormat.IsSpace(t[d + 1]))) {
+                        f.MarkerKind = 2
+                        f.NumberLen = d - p
+                        f.Number = TextFormat.Sub(t, p, d).ToInt()
+                        var m2 = d + 1
+                        if (m2 < le) { m2 = m2 + 1 }
+                        f.Marker = TextFormat.Sub(t, p, m2)
+                        p = m2
+                    }
+                }
+                if (f.MarkerKind != 0 && p + 2 < le && t[p] == '[' && t[p + 2] == ']') {
+                    var mark = t[p + 1]
+                    if ((mark == ' ' || mark == '/' || mark == '#' || mark == 'x' || mark == 'X') && (p + 3 == le || TextFormat.IsSpace(t[p + 3]))) {
+                        var tk = p + 3
+                        if (tk < le) { tk = tk + 1 }
+                        f.Task = TextFormat.Sub(t, p, tk)
+                        p = tk
+                    }
+                }
+            }
+            f.Content = p
+            f.Blank = TextFormat.BlankRange(t, ls, le)
+            return f
+        }
+
+        // ---- fenced code blocks ----
+
+        public static FenceInfo Fence(string t, int ls, int le) {
+            var p = TextFormat.SkipQuote(t, ls, le)
+            while (p < le && TextFormat.IsSpace(t[p])) { p = p + 1 }
+            if (p >= le || (t[p] != '`' && t[p] != '~')) { return undefined }
+            var n = TextFormat.Run(t, p, le, t[p])
+            if (n < 3) { return undefined }
+            var rest = TextFormat.Sub(t, p + n, le)
+            if (t[p] == '`' && rest.IndexOf("`") >= 0) { return undefined }
+            var f = new FenceInfo()
+            f.Char = "" + t[p]
+            f.Len = n
+            f.Bare = rest.Trim() == ""
+            return f
+        }
+
+        /// The fenced code blocks of the text, in order.
+        public static List<CodeRegion> Regions(string t) {
+            var regions = new List<CodeRegion>(Owns.Values)
+            var open = -1
+            var openLen = 0
+            var openChar = ""
+            var openEnd = 0
+            var ls = 0
+            while (ls >= 0) {
+                var le = TextFormat.LineEnd(t, ls)
+                var fi = TextFormat.Fence(t, ls, le)
+                if (open < 0) {
+                    if (fi != undefined) {
+                        open = ls
+                        openLen = fi.Len
+                        openChar = fi.Char
+                        openEnd = le
+                    }
+                } else if (fi != undefined && fi.Char == openChar && fi.Len >= openLen && fi.Bare) {
+                    var r = new CodeRegion()
+                    r.Start = open
+                    r.OpenEnd = openEnd
+                    r.CloseStart = ls
+                    r.End = le
+                    regions.Add(r)
+                    open = -1
+                }
+                ls = TextFormat.NextStart(t, le)
+            }
+            if (open >= 0) {
+                var u = new CodeRegion()
+                u.Start = open
+                u.OpenEnd = openEnd
+                u.CloseStart = -1
+                u.End = t.Length
+                regions.Add(u)
+            }
+            return regions
+        }
+
+        static bool Overlaps(List<CodeRegion> regions, int s, int e) {
+            foreach (r in regions) { if (s <= r.End && e >= r.Start) { return true } }
+            return false
+        }
+
+        static bool InRegion(List<CodeRegion> regions, int pos) { return TextFormat.Overlaps(regions, pos, pos) }
+
+        // ---- inline spans ----
+
+        static bool InMask(List<int> mask, int i) {
+            for (var k = 0; k < mask.Count; k = k + 2) { if (i >= mask[k] && i < mask[k + 1]) { return true } }
+            return false
+        }
+
+        /// The inline spans of the line [ls, le): code, bold, italic (`*` and `_`) and strike - found as CommonMark does, without its finer rules.
+        public static List<InlineSpan> Scan(string t, int ls, int le) {
+            var spans = new List<InlineSpan>(Owns.Values)
+            var mask = new List<int>()
+            var i = ls
+            while (i < le) {
+                var c = t[i]
+                if (c == '\\') {
+                    i = i + 2
+                    continue
+                }
+                if (c != '`') {
+                    i = i + 1
+                    continue
+                }
+                var n = TextFormat.Run(t, i, le, '`')
+                var j = i + n
+                var found = -1
+                while (j < le) {
+                    if (t[j] == '`') {
+                        var m = TextFormat.Run(t, j, le, '`')
+                        if (m == n) {
+                            found = j
+                            break
+                        }
+                        j = j + m
+                    } else {
+                        j = j + 1
+                    }
+                }
+                if (found < 0) {
+                    i = i + n
+                    continue
+                }
+                var sp = new InlineSpan()
+                sp.Kind = 4
+                sp.OpenStart = i
+                sp.OpenLen = n
+                sp.CloseStart = found
+                sp.CloseLen = n
+                var inner = TextFormat.Sub(t, i + n, found)
+                if (inner.Length >= 2 && inner[0] == ' ' && inner[inner.Length - 1] == ' ' && inner.Trim() != "") { sp.Pad = 1 }
+                spans.Add(sp)
+                mask.Add(i)
+                mask.Add(found + n)
+                i = found + n
+            }
+            TextFormat.Pair(t, ls, le, '*', mask, spans)
+            TextFormat.Pair(t, ls, le, '_', mask, spans)
+            TextFormat.Pair(t, ls, le, '~', mask, spans)
+            return spans
+        }
+
+        static undefined Pair(string t, int ls, int le, char ch, List<int> mask, List<InlineSpan> spans) {
+            var rs = new List<int>()
+            var rl = new List<int>()
+            var ro = new List<int>()
+            var rc = new List<int>()
+            var i = ls
+            while (i < le) {
+                if (TextFormat.InMask(mask, i)) {
+                    i = i + 1
+                    continue
+                }
+                if (t[i] == '\\') {
+                    i = i + 2
+                    continue
+                }
+                if (t[i] != ch) {
+                    i = i + 1
+                    continue
+                }
+                var n = TextFormat.Run(t, i, le, ch)
+                var prev = i > ls ? t[i - 1] : ' '
+                var next = i + n < le ? t[i + n] : ' '
+                var left = !TextFormat.IsWs(next) && (!TextFormat.IsPunct(next) || TextFormat.IsWs(prev) || TextFormat.IsPunct(prev))
+                var right = !TextFormat.IsWs(prev) && (!TextFormat.IsPunct(prev) || TextFormat.IsWs(next) || TextFormat.IsPunct(next))
+                var canOpen = left
+                var canClose = right
+                if (ch == '_') {
+                    canOpen = left && (!right || TextFormat.IsPunct(prev))
+                    canClose = right && (!left || TextFormat.IsPunct(next))
+                }
+                if (ch == '~' && n != 2) {
+                    canOpen = false
+                    canClose = false
+                }
+                rs.Add(i)
+                rl.Add(n)
+                ro.Add(canOpen ? 1 : 0)
+                rc.Add(canClose ? 1 : 0)
+                i = i + n
+            }
+            var rem = new List<int>()
+            var used = new List<int>()
+            for (var k = 0; k < rs.Count; k = k + 1) {
+                rem.Add(rl[k])
+                used.Add(0)
+            }
+            var stack = new List<int>()
+            for (var r = 0; r < rs.Count; r = r + 1) {
+                if (rc[r] == 1) {
+                    while (rem[r] > 0 && stack.Count > 0) {
+                        var o = stack[stack.Count - 1]
+                        if (rem[o] == 0) {
+                            stack.RemoveAt(stack.Count - 1)
+                            continue
+                        }
+                        var width = 1
+                        if (rem[o] >= 2 && rem[r] >= 2) { width = 2 }
+                        if (ch == '~' && width != 2) { break }
+                        var sp = new InlineSpan()
+                        sp.Kind = ch == '~' ? 3 : width
+                        sp.OpenStart = rs[o] + rem[o] - width
+                        sp.OpenLen = width
+                        sp.CloseStart = rs[r] + used[r]
+                        sp.CloseLen = width
+                        spans.Add(sp)
+                        rem[o] = rem[o] - width
+                        rem[r] = rem[r] - width
+                        used[r] = used[r] + width
+                        if (rem[o] == 0) { stack.RemoveAt(stack.Count - 1) }
+                    }
+                }
+                if (rem[r] > 0 && ro[r] == 1) { stack.Add(r) }
+            }
+        }
+
+        static List<InlineSpan> OfKind(List<InlineSpan> spans, int kind) {
+            var out = new List<InlineSpan>(Owns.Values)
+            // (copies: the spans of the list `spans` stay with it)
+            foreach (s in spans) {
+                if (s.Kind == kind) {
+                    var c = new InlineSpan()
+                    c.Kind = s.Kind
+                    c.OpenStart = s.OpenStart
+                    c.OpenLen = s.OpenLen
+                    c.CloseStart = s.CloseStart
+                    c.CloseLen = s.CloseLen
+                    c.Pad = s.Pad
+                    out.Add(c)
+                }
+            }
+            return out
+        }
+
+        // the innermost span that holds [a, b] in its content, or that is exactly [a, b] with its markers (then a and b are moved to its content)
+        static InlineSpan Enclosing(List<InlineSpan> spans, List<int> range) {
+            var a = range[0]
+            var b = range[1]
+            InlineSpan best = undefined
+            foreach (s in spans) {
+                if (s.OpenStart == a && s.End == b) {
+                    range[0] = s.ContentStart
+                    range[1] = s.ContentEnd
+                    return s
+                }
+                if (s.ContentStart <= a && b <= s.ContentEnd && (best == undefined || s.OpenStart > best.OpenStart)) { best = s }
+            }
+            return best
+        }
+
+        static string MarkerOf(int kind) {
+            if (kind == 1) { return "*" }
+            if (kind == 2) { return "**" }
+            if (kind == 3) { return "~~" }
+            return "`"
+        }
+
+        // ---- results ----
+
+        static FormatResult Unchanged(int s, int e) {
+            var r = new FormatResult()
+            r.SelStart = s
+            r.SelEnd = e
+            return r
+        }
+
+        // `jump`: a selection that starts where a replacement starts goes behind it (the caret at the start of a line goes behind the new marker)
+        static FormatStage Stage(string t, TextEdits ed, int s, int e, bool jump = false) {
+            var st = new FormatStage()
+            st.Text = ed.Apply(t)
+            st.SelStart = ed.Map(s, true, jump)
+            st.SelEnd = s == e ? st.SelStart : ed.Map(e, false)
+            if (st.SelEnd < st.SelStart) { st.SelEnd = st.SelStart }
+            if (ed.Starts.Count == 0) {
+                st.Lo = t.Length
+                st.Tail = t.Length
+            } else {
+                st.Lo = ed.Starts[0]
+                var last = ed.Starts.Count - 1
+                st.Tail = t.Length - (ed.Starts[last] + ed.Counts[last])
+                for (var i = 0; i < ed.Starts.Count; i = i + 1) {
+                    var end = ed.Starts[i] + ed.Counts[i]
+                    if (t.Length - end < st.Tail) { st.Tail = t.Length - end }
+                }
+            }
+            return st
+        }
+
+        static FormatStage Chain(FormatStage a, FormatStage b) {
+            var st = new FormatStage()
+            st.Text = b.Text
+            st.SelStart = b.SelStart
+            st.SelEnd = b.SelEnd
+            st.Lo = a.Lo < b.Lo ? a.Lo : b.Lo
+            st.Tail = a.Tail < b.Tail ? a.Tail : b.Tail
+            return st
+        }
+
+        // the one replacement from the old text to the stage's text
+        static FormatResult Finish(string old, FormatStage st) {
+            var r = new FormatResult()
+            r.SelStart = st.SelStart
+            r.SelEnd = st.SelEnd
+            var n = st.Text
+            if (n == old) { return r }
+            var pre = st.Lo
+            if (pre > old.Length) { pre = old.Length }
+            if (pre > n.Length) { pre = n.Length }
+            while (pre < old.Length && pre < n.Length && old[pre] == n[pre]) { pre = pre + 1 }
+            var suf = st.Tail
+            if (suf > old.Length - pre) { suf = old.Length - pre }
+            if (suf > n.Length - pre) { suf = n.Length - pre }
+            while (suf < old.Length - pre && suf < n.Length - pre && old[old.Length - 1 - suf] == n[n.Length - 1 - suf]) { suf = suf + 1 }
+            // (never in the middle of a surrogate pair)
+            if (pre > 0 && old[pre - 1].ToInt() >= 0xD800 && old[pre - 1].ToInt() <= 0xDBFF) { pre = pre - 1 }
+            if (suf > 0 && n[n.Length - suf].ToInt() >= 0xDC00 && n[n.Length - suf].ToInt() <= 0xDFFF) { suf = suf - 1 }
+            r.Changed = true
+            r.Start = pre
+            r.Removed = old.Length - pre - suf
+            r.Inserted = TextFormat.Sub(n, pre, n.Length - suf)
+            return r
+        }
+
+        static List<int> Normal(string t, int s, int e) {
+            var r = new List<int>()
+            if (s > e) {
+                var x = s
+                s = e
+                e = x
+            }
+            if (s < 0) { s = 0 }
+            if (e > t.Length) { e = t.Length }
+            if (s > e) { s = e }
+            r.Add(s)
+            r.Add(e)
+            return r
+        }
+
+        // ---- inline: bold, italic, strike, code ----
+
+        /// **bold** on or off (the word at the caret without a selection, markers with the caret between them in a place without a word).
+        public static FormatResult Bold(string t, int s, int e) { return TextFormat.Inline(t, s, e, 2) }
+        /// *italic* on or off.
+        public static FormatResult Italic(string t, int s, int e) { return TextFormat.Inline(t, s, e, 1) }
+        /// ~~strike~~ on or off.
+        public static FormatResult Strike(string t, int s, int e) { return TextFormat.Inline(t, s, e, 3) }
+        /// `code` on or off.
+        public static FormatResult Code(string t, int s, int e) { return TextFormat.Inline(t, s, e, 4) }
+
+        // the part of the selection on each line: pairs (a, b) with the line's start and end behind them - four numbers per segment
+        static List<int> Segments(string t, int s, int e) {
+            var seg = new List<int>()
+            var ls = TextFormat.LineStart(t, s)
+            var first = ls
+            while (ls >= 0 && (ls < e || ls == first)) {
+                var le = TextFormat.LineEnd(t, ls)
+                var f = TextFormat.ParseLine(t, ls, le)
+                var a = s > f.Content ? s : f.Content
+                var b = e < le ? e : le
+                while (a < b && TextFormat.IsSpace(t[a])) { a = a + 1 }
+                while (b > a && TextFormat.IsSpace(t[b - 1])) { b = b - 1 }
+                if (a < b) {
+                    seg.Add(a)
+                    seg.Add(b)
+                    seg.Add(ls)
+                    seg.Add(le)
+                }
+                ls = TextFormat.NextStart(t, le)
+            }
+            return seg
+        }
+
+        static bool InCodeSpan(List<InlineSpan> spans, int a, int b) {
+            foreach (c in spans) { if (c.Kind == 4 && a < c.End && b > c.OpenStart) { return true } }
+            return false
+        }
+
+        static FormatResult Inline(string t, int s, int e, int kind) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var regions = TextFormat.Regions(t)
+            if (TextFormat.Overlaps(regions, s, e)) { return TextFormat.Unchanged(s, e) }
+            if (s == e) { return TextFormat.InlineCaret(t, s, kind) }
+            var seg = TextFormat.Segments(t, s, e)
+            if (seg.Count == 0) { return TextFormat.Unchanged(s, e) }
+            var ed = new TextEdits()
+            // which segments are formatted already (a span of the kind holds them)
+            var everything = true
+            var count = seg.Count / 4
+            var ranges = new List<List<int>>(Owns.Values)
+            var holders = new List<List<InlineSpan>>(Owns.Values)
+            for (var k = 0; k < count; k = k + 1) {
+                var spans = TextFormat.Scan(t, seg[k * 4 + 2], seg[k * 4 + 3])
+                var ofKind = TextFormat.OfKind(spans, kind)
+                var range = new List<int>()
+                range.Add(seg[k * 4])
+                range.Add(seg[k * 4 + 1])
+                if (TextFormat.Enclosing(ofKind, range) == undefined) { everything = false }
+                // (a third number: the segment is inside a code span, which takes no other formatting)
+                if (kind != 4 && TextFormat.InCodeSpan(TextFormat.OfKind(spans, 4), seg[k * 4], seg[k * 4 + 1])) { range.Add(1) }
+                ranges.Add(range)
+                holders.Add(ofKind)
+            }
+            var selA = -1
+            var selB = -1
+            for (var k = 0; k < count; k = k + 1) {
+                var range = ranges[k]
+                var spans = holders[k]
+                if (range.Count > 2) { continue }
+                var hit = TextFormat.Enclosing(spans, range)
+                var a = range[0]
+                var b = range[1]
+                if (everything) {
+                    TextFormat.RemoveSpan(ed, t, hit, a, b)
+                } else if (hit == undefined) {
+                    var u = new List<int>()
+                    u.Add(a)
+                    u.Add(b)
+                    TextFormat.AddSpan(ed, t, spans, kind, u)
+                    a = u[0]
+                    b = u[1]
+                }
+                if (selA < 0) { selA = a }
+                selB = b
+            }
+            if (selA < 0) { return TextFormat.Unchanged(s, e) }
+            return TextFormat.Finish(t, TextFormat.Stage(t, ed, selA, selB))
+        }
+
+        static bool OnlyDelims(string t, int a, int b) {
+            for (var i = a; i < b; i = i + 1) {
+                var c = t[i]
+                if (!TextFormat.IsSpace(c) && c != '*' && c != '_' && c != '~') { return false }
+            }
+            return true
+        }
+
+        // the markers of `hit` go from [a, b]: all of its content (it goes), or the rest on each side stays formatted
+        static undefined RemoveSpan(TextEdits ed, string t, InlineSpan hit, int a, int b) {
+            var la = a
+            while (la > hit.ContentStart && TextFormat.IsSpace(t[la - 1])) { la = la - 1 }
+            // (what is left of the selection counts when it is more than spaces and the markers of another emphasis around it: ***x*** and x)
+            var hasLeft = la > hit.ContentStart && (hit.Kind == 4 || !TextFormat.OnlyDelims(t, hit.ContentStart, la))
+            var rb = b
+            while (rb < hit.ContentEnd && TextFormat.IsSpace(t[rb])) { rb = rb + 1 }
+            var hasRight = rb < hit.ContentEnd && (hit.Kind == 4 || !TextFormat.OnlyDelims(t, rb, hit.ContentEnd))
+            var open = TextFormat.Sub(t, hit.OpenStart, hit.OpenStart + hit.OpenLen)
+            var close = TextFormat.Sub(t, hit.CloseStart, hit.CloseStart + hit.CloseLen)
+            if (hasLeft) { ed.Add(la, 0, close) } else { ed.Add(hit.OpenStart, hit.ContentStart - hit.OpenStart, "") }
+            if (hasRight) { ed.Add(rb, 0, open) } else { ed.Add(hit.ContentEnd, hit.End - hit.ContentEnd, "") }
+        }
+
+        // [u0, u1] gets the markers of `kind`; the spans of that kind inside it lose theirs, those it touches are taken in (u grows)
+        static undefined AddSpan(TextEdits ed, string t, List<InlineSpan> spans, int kind, List<int> u) {
+            var again = true
+            while (again) {
+                again = false
+                foreach (sp in spans) {
+                    if (sp.OpenStart < u[1] && sp.End > u[0] && (sp.OpenStart < u[0] || sp.End > u[1])) {
+                        if (sp.OpenStart < u[0]) { u[0] = sp.OpenStart }
+                        if (sp.End > u[1]) { u[1] = sp.End }
+                        again = true
+                    }
+                }
+            }
+            var inner = new StringBuilder()
+            foreach (sp in spans) {
+                if (sp.OpenStart >= u[0] && sp.End <= u[1]) {
+                    ed.Add(sp.OpenStart, sp.ContentStart - sp.OpenStart, "")
+                    ed.Add(sp.ContentEnd, sp.End - sp.ContentEnd, "")
+                }
+            }
+            // (the content without the markers that go, for the length of a code span's marker)
+            for (var i = u[0]; i < u[1]; i = i + 1) {
+                var skip = false
+                foreach (sp in spans) {
+                    if (sp.OpenStart >= u[0] && sp.End <= u[1] && ((i >= sp.OpenStart && i < sp.ContentStart) || (i >= sp.ContentEnd && i < sp.End))) { skip = true }
+                }
+                if (!skip) { inner.Append(t[i]) }
+            }
+            var open = TextFormat.MarkerOf(kind)
+            var close = open
+            if (kind == 4) {
+                var text = inner.ToString()
+                var runs = new List<int>()
+                var k = 0
+                while (k < text.Length) {
+                    if (text[k] == '`') {
+                        var n = TextFormat.Run(text, k, text.Length, '`')
+                        runs.Add(n)
+                        k = k + n
+                    } else {
+                        k = k + 1
+                    }
+                }
+                var len = 1
+                while (runs.IndexOf(len) >= 0) { len = len + 1 }
+                open = TextFormat.Rep("`", len)
+                close = open
+                if (text.Length > 0 && (text[0] == '`' || text[text.Length - 1] == '`')) {
+                    open = open + " "
+                    close = " " + close
+                }
+            }
+            ed.Add(u[0], 0, open)
+            ed.Add(u[1], 0, close)
+        }
+
+        static FormatResult InlineCaret(string t, int pos, int kind) {
+            var ls = TextFormat.LineStart(t, pos)
+            var le = TextFormat.LineEnd(t, ls)
+            var f = TextFormat.ParseLine(t, ls, le)
+            if (pos < f.Content) { pos = f.Content }
+            if (pos > le) { pos = le }
+            var spans = TextFormat.Scan(t, ls, le)
+            var ofKind = TextFormat.OfKind(spans, kind)
+            var ed = new TextEdits()
+            // inside a span of this kind: its markers go
+            InlineSpan best = undefined
+            foreach (sp in ofKind) {
+                if (sp.ContentStart <= pos && pos <= sp.ContentEnd && (best == undefined || sp.OpenStart > best.OpenStart)) { best = sp }
+            }
+            if (best != undefined) {
+                ed.Add(best.OpenStart, best.ContentStart - best.OpenStart, "")
+                ed.Add(best.ContentEnd, best.End - best.ContentEnd, "")
+                return TextFormat.Finish(t, TextFormat.Stage(t, ed, pos, pos))
+            }
+            // between the two markers of an empty pair that was put there: they go
+            var mk = TextFormat.MarkerOf(kind)
+            var mc = mk[0]
+            var before = 0
+            while (pos - before > ls && t[pos - before - 1] == mc) { before = before + 1 }
+            var behind = TextFormat.Run(t, pos, le, mc)
+            if (before == behind && (before == mk.Length || (kind == 4 && before > 0))) {
+                ed.Add(pos - before, before + behind, "")
+                return TextFormat.Finish(t, TextFormat.Stage(t, ed, pos, pos))
+            }
+            // in code (another kind): nothing
+            var codes = TextFormat.OfKind(spans, 4)
+            if (kind != 4 && TextFormat.InCodeSpan(codes, pos, pos + 1)) {
+                foreach (c in codes) { if (c.ContentStart <= pos && pos <= c.ContentEnd) { return TextFormat.Unchanged(pos, pos) } }
+            }
+            var ws = pos
+            while (ws > f.Content && TextFormat.IsWordChar(t[ws - 1])) { ws = ws - 1 }
+            var we = pos
+            while (we < le && TextFormat.IsWordChar(t[we])) { we = we + 1 }
+            if (ws < we) {
+                var u = new List<int>()
+                u.Add(ws)
+                u.Add(we)
+                TextFormat.AddSpan(ed, t, ofKind, kind, u)
+                var st = TextFormat.Stage(t, ed, pos, pos)
+                // the caret stays where it was in the word (before the closing marker at the end of it)
+                st.SelStart = ed.Map(pos, pos == u[0])
+                st.SelEnd = st.SelStart
+                return TextFormat.Finish(t, st)
+            }
+            var marker = TextFormat.MarkerOf(kind)
+            ed.Add(pos, 0, marker + marker)
+            var st2 = TextFormat.Stage(t, ed, pos, pos)
+            st2.SelStart = pos + marker.Length
+            st2.SelEnd = st2.SelStart
+            return TextFormat.Finish(t, st2)
+        }
+
+        // ---- the lines of a selection ----
+
+        // the lines the selection touches (the one it ends at the start of is not one, unless the selection is a caret)
+        static List<FormatLine> Lines(string t, int s, int e, List<CodeRegion> regions) {
+            var lines = new List<FormatLine>(Owns.Values)
+            var ls = TextFormat.LineStart(t, s)
+            var first = ls
+            while (ls >= 0 && (ls < e || ls == first)) {
+                var le = TextFormat.LineEnd(t, ls)
+                var f = TextFormat.ParseLine(t, ls, le)
+                f.InCode = TextFormat.InRegion(regions, ls)
+                lines.Add(f)
+                ls = TextFormat.NextStart(t, le)
+            }
+            return lines
+        }
+
+        // the lines an operation changes: not in a code block, and not blank (a single line may be)
+        static List<FormatLine> Active(List<FormatLine> lines) {
+            var out = new List<FormatLine>()
+            foreach (f in lines) {
+                if (!f.InCode && (!f.Blank || lines.Count == 1)) { out.Add(f) }
+            }
+            return out
+        }
+
+        static string Hashes(int n) { return TextFormat.Rep("#", n) + " " }
+
+        // ---- headings ----
+
+        /// A heading of `level` (1..6) on the lines; the same level again takes it off; 0 makes a paragraph.
+        public static FormatResult Heading(string t, int s, int e, int level) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var lines = TextFormat.Lines(t, s, e, TextFormat.Regions(t))
+            var active = TextFormat.Active(lines)
+            if (active.Count == 0) { return TextFormat.Unchanged(s, e) }
+            var same = true
+            foreach (f in active) { if (f.Heading != level) { same = false } }
+            var target = same ? 0 : level
+            var ed = new TextEdits()
+            foreach (f in active) {
+                var prefix = f.Prefix(t)
+                var made = prefix
+                if (target > 0) { made = f.Quote + TextFormat.Hashes(target) } else if (f.Heading > 0) { made = f.Quote + f.Indent }
+                if (made != prefix) { ed.Add(f.Start, f.Content - f.Start, made) }
+            }
+            if (ed.Starts.Count == 0) { return TextFormat.Unchanged(s, e) }
+            return TextFormat.Finish(t, TextFormat.Stage(t, ed, s, e, true))
+        }
+
+        // ---- lists ----
+
+        /// A bullet list (`- `) on the lines; on a bullet list it takes the marks off.
+        public static FormatResult Bullets(string t, int s, int e) { return TextFormat.ListOp(t, s, e, 1) }
+        /// A numbered list (`1. `, counted on) on the lines.
+        public static FormatResult Numbers(string t, int s, int e) { return TextFormat.ListOp(t, s, e, 2) }
+        /// A task list (`- [ ] `: the marks `[ ] [/] [#] [x]`, docs/tools/notes.md) on the lines.
+        public static FormatResult Tasks(string t, int s, int e) { return TextFormat.ListOp(t, s, e, 3) }
+
+        static string BulletMarker(FormatLine f) {
+            if (f.MarkerKind == 1) { return TextFormat.WithSpace(f.Marker) }
+            return "- "
+        }
+
+        static string WithSpace(string marker) {
+            if (marker.Length > 0 && TextFormat.IsSpace(marker[marker.Length - 1])) { return marker }
+            return marker + " "
+        }
+
+        static FormatResult ListOp(string t, int s, int e, int kind) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var lines = TextFormat.Lines(t, s, e, TextFormat.Regions(t))
+            var active = TextFormat.Active(lines)
+            if (active.Count == 0) { return TextFormat.Unchanged(s, e) }
+            var same = true
+            foreach (f in active) { if (f.ListKind() != kind) { same = false } }
+            var target = same ? 0 : kind
+            var ed = new TextEdits()
+            // numbers: counted per indentation, on from the item above the first line when it is of the same level
+            var widths = new List<int>()
+            var counts = new List<int>()
+            var touchedNumbers = target == 2
+            var delimiter = "."
+            foreach (f in active) { if (f.MarkerKind == 2 && f.Marker.IndexOf(")") >= 0) { delimiter = ")" } }
+            for (var i = 0; i < active.Count; i = i + 1) {
+                var f = active[i]
+                if (f.MarkerKind == 2) { touchedNumbers = true }
+                var marker = ""
+                var task = ""
+                if (target == 1) { marker = TextFormat.BulletMarker(f) }
+                else if (target == 3) {
+                    marker = TextFormat.BulletMarker(f)
+                    task = f.Task != "" ? f.Task : "[ ] "
+                } else if (target == 2) {
+                    var w = f.IndentWidth()
+                    while (widths.Count > 0 && widths[widths.Count - 1] > w) {
+                        widths.RemoveAt(widths.Count - 1)
+                        counts.RemoveAt(counts.Count - 1)
+                    }
+                    if (widths.Count > 0 && widths[widths.Count - 1] == w) {
+                        counts[counts.Count - 1] = counts[counts.Count - 1] + 1
+                    } else {
+                        widths.Add(w)
+                        var begin = 1
+                        var pv = TextFormat.PrevStart(t, f.Start)
+                        if (i == 0 && pv >= 0) {
+                            var pf = TextFormat.ParseLine(t, pv, TextFormat.LineEnd(t, pv))
+                            if (pf.MarkerKind == 2 && pf.IndentWidth() == w && !pf.Blank) { begin = pf.Number + 1 }
+                        }
+                        counts.Add(begin)
+                    }
+                    marker = counts[counts.Count - 1] + delimiter + " "
+                }
+                var made = f.Quote + f.Indent + marker + task + f.HeadingMark
+                if (made != f.Prefix(t)) { ed.Add(f.Start, f.Content - f.Start, made) }
+            }
+            if (ed.Starts.Count == 0) { return TextFormat.Unchanged(s, e) }
+            var stage = TextFormat.Stage(t, ed, s, e, true)
+            if (touchedNumbers) { stage = TextFormat.Chain(stage, TextFormat.Renumber(stage.Text, stage.SelStart, stage.SelEnd)) }
+            return TextFormat.Finish(t, stage)
+        }
+
+        /// The numbers of the list the selection is in counted anew (the first stays, on to the end of the list; a list that counts 1. 1. 1. keeps that).
+        static FormatStage Renumber(string t, int s, int e, int touchedLo = -1, int touchedHi = -1, bool restart = false) {
+            var regions = TextFormat.Regions(t)
+            var first = TextFormat.LineStart(t, s)
+            while (first > 0) {
+                var p = TextFormat.PrevStart(t, first)
+                if (TextFormat.BlankRange(t, p, TextFormat.LineEnd(t, p))) { break }
+                first = p
+            }
+            var last = TextFormat.LineStart(t, e)
+            while (true) {
+                var nx = TextFormat.NextStart(t, TextFormat.LineEnd(t, last))
+                if (nx < 0 || TextFormat.BlankRange(t, nx, TextFormat.LineEnd(t, nx))) { break }
+                last = nx
+            }
+            var ed = new TextEdits()
+            var lw = new List<int>()
+            var lk = new List<int>()
+            var ll = new List<int>()
+            var lc = new List<int>()
+            var ls2 = new List<int>()
+            var ls = first
+            while (ls >= 0 && ls <= last) {
+                var le = TextFormat.LineEnd(t, ls)
+                var f = TextFormat.ParseLine(t, ls, le)
+                if (!TextFormat.InRegion(regions, ls) && f.MarkerKind != 0) {
+                    var w = f.IndentWidth()
+                    while (lw.Count > 0 && lw[lw.Count - 1] > w) {
+                        lw.RemoveAt(lw.Count - 1)
+                        lk.RemoveAt(lk.Count - 1)
+                        ll.RemoveAt(ll.Count - 1)
+                        lc.RemoveAt(lc.Count - 1)
+                        ls2.RemoveAt(ls2.Count - 1)
+                    }
+                    var top = lw.Count - 1
+                    if (top >= 0 && lw[top] == w) {
+                        if (f.MarkerKind == 2) {
+                            if (lk[top] == 2) {
+                                // (the second item tells whether the list counts on or repeats its number)
+                                if (lc[top] == 1) { ls2[top] = f.Number == ll[top] && !(f.Start >= touchedLo && f.Start <= touchedHi) ? 0 : 1 }
+                                var want = ll[top] + ls2[top]
+                                if (f.Number != want) { ed.Add(f.Start + f.Quote.Length + f.Indent.Length, f.NumberLen, "" + want) }
+                                ll[top] = want
+                                lc[top] = lc[top] + 1
+                            } else {
+                                lk[top] = 2
+                                ll[top] = f.Number
+                                lc[top] = 1
+                                ls2[top] = 1
+                            }
+                        } else {
+                            lk[top] = 1
+                            ll[top] = 0
+                            lc[top] = 1
+                            ls2[top] = 1
+                        }
+                    } else {
+                        lw.Add(w)
+                        lk.Add(f.MarkerKind)
+                        // (the first item of a level that an indentation made counts from 1)
+                        if (restart && f.MarkerKind == 2 && f.Start >= touchedLo && f.Start <= touchedHi && f.Number != 1) {
+                            ed.Add(f.Start + f.Quote.Length + f.Indent.Length, f.NumberLen, "1")
+                            ll.Add(1)
+                        } else {
+                            ll.Add(f.Number)
+                        }
+                        lc.Add(1)
+                        ls2.Add(1)
+                    }
+                }
+                ls = TextFormat.NextStart(t, le)
+            }
+            return TextFormat.Stage(t, ed, s, e)
+        }
+
+        // ---- quotes ----
+
+        /// A quote (`> `) on the lines; on quoted lines one level goes.
+        public static FormatResult Quote(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var regions = TextFormat.Regions(t)
+            var lines = TextFormat.Lines(t, s, e, regions)
+            var lo = lines[0].Start
+            var hi = lines[lines.Count - 1].End
+            var pick = new List<FormatLine>()
+            foreach (f in lines) {
+                var skip = false
+                if (f.InCode) {
+                    // (a block of code goes with the quote only when it is whole inside the selection)
+                    skip = true
+                    foreach (r in regions) { if (f.Start >= r.Start && f.Start <= r.End && r.Start >= lo && r.End <= hi) { skip = false } }
+                }
+                if (!skip) { pick.Add(f) }
+            }
+            var same = true
+            var anyText = false
+            foreach (f in pick) {
+                if (!f.Blank) {
+                    anyText = true
+                    if (f.QuoteDepth == 0) { same = false }
+                }
+            }
+            if (!anyText && pick.Count != 1) { return TextFormat.Unchanged(s, e) }
+            if (!anyText) { same = false }
+            var ed = new TextEdits()
+            foreach (f in pick) {
+                if (same) {
+                    if (f.QuoteDepth > 0) {
+                        var q = f.Start
+                        var sp = 0
+                        while (q < f.End && t[q] == ' ' && sp < 3) {
+                            q = q + 1
+                            sp = sp + 1
+                        }
+                        q = q + 1
+                        if (q < f.End && t[q] == ' ') { q = q + 1 }
+                        ed.Add(f.Start, q - f.Start, "")
+                    }
+                } else if (f.QuoteDepth == 0) {
+                    ed.Add(f.Start, 0, f.Blank && pick.Count > 1 ? ">" : "> ")
+                }
+            }
+            if (ed.Starts.Count == 0) { return TextFormat.Unchanged(s, e) }
+            return TextFormat.Finish(t, TextFormat.Stage(t, ed, s, e))
+        }
+
+        // ---- indentation ----
+
+        /// Is the first line of the selection a list item (outside a code block)? What Tab and Shift+Tab ask before they change the indentation.
+        public static bool InList(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            var ls = TextFormat.LineStart(t, nr[0])
+            var f = TextFormat.ParseLine(t, ls, TextFormat.LineEnd(t, ls))
+            return f.MarkerKind != 0 && !TextFormat.InRegion(TextFormat.Regions(t), ls)
+        }
+
+        // the nearest list item above `ls` (in the same block of lines) that satisfies `deeper`: its indentation is less than `width` (a parent)
+        // or at most `width` (what a line nests under)
+        static FormatLine ItemAbove(string t, int ls, int width, bool strictlyLess) {
+            var p = TextFormat.PrevStart(t, ls)
+            while (p >= 0) {
+                var le = TextFormat.LineEnd(t, p)
+                if (TextFormat.BlankRange(t, p, le)) { return undefined }
+                var f = TextFormat.ParseLine(t, p, le)
+                if (f.MarkerKind != 0) {
+                    var w = f.IndentWidth()
+                    if (strictlyLess ? w < width : w <= width) { return f }
+                }
+                p = TextFormat.PrevStart(t, p)
+            }
+            return undefined
+        }
+
+        /// One level further in: lists nest under the item above (by the width of its marker; with tabs one tab), other lines get two spaces (a tab).
+        public static FormatResult Indent(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var lines = TextFormat.Lines(t, s, e, TextFormat.Regions(t))
+            var unit = TextFormat.IndentUnit(t)
+            var delta = unit
+            var first = lines[0]
+            if (first.MarkerKind != 0 && unit != "\t") {
+                var above = TextFormat.ItemAbove(t, first.Start, first.IndentWidth(), false)
+                if (above != undefined) {
+                    var content = above.IndentWidth() + above.Marker.Length
+                    var at = first.IndentWidth()
+                    if (at < content) { delta = TextFormat.Rep(" ", content - at) }
+                    else if (at < content + 3) { delta = TextFormat.Rep(" ", 2 < content + 3 - at ? 2 : content + 3 - at) }
+                    else { delta = "" }
+                } else {
+                    delta = TextFormat.Rep(" ", first.Marker.Length)
+                }
+            }
+            if (delta == "") { return TextFormat.Unchanged(s, e) }
+            var ed = new TextEdits()
+            foreach (f in lines) {
+                if (f.Blank) { continue }
+                ed.Add(f.Start + f.Quote.Length, 0, delta)
+            }
+            if (ed.Starts.Count == 0) { return TextFormat.Unchanged(s, e) }
+            var stage = TextFormat.Stage(t, ed, s, e)
+            stage = TextFormat.Chain(stage, TextFormat.Renumber(stage.Text, stage.SelStart, stage.SelEnd, first.Start, ed.Map(lines[lines.Count - 1].Start, false), true))
+            return TextFormat.Finish(t, stage)
+        }
+
+        /// One level back out: a list item goes to the level of its parent's item, other lines lose two spaces (a tab).
+        public static FormatResult Outdent(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var lines = TextFormat.Lines(t, s, e, TextFormat.Regions(t))
+            var unit = TextFormat.IndentUnit(t)
+            var remove = unit == "\t" ? 4 : 2
+            var first = lines[0]
+            if (first.MarkerKind != 0) {
+                var w = first.IndentWidth()
+                if (w == 0) { return TextFormat.Unchanged(s, e) }
+                var parent = TextFormat.ItemAbove(t, first.Start, w, true)
+                remove = parent != undefined ? w - parent.IndentWidth() : w
+            }
+            var ed = new TextEdits()
+            foreach (f in lines) {
+                if (f.Blank) { continue }
+                var at0 = f.Start + f.Quote.Length
+                var q = at0
+                var cols = 0
+                while (q < f.End && cols < remove && TextFormat.IsSpace(t[q])) {
+                    if (t[q] == '\t') { cols = cols + 4 } else { cols = cols + 1 }
+                    q = q + 1
+                }
+                if (q > at0) { ed.Add(at0, q - at0, "") }
+            }
+            if (ed.Starts.Count == 0) { return TextFormat.Unchanged(s, e) }
+            var stage = TextFormat.Stage(t, ed, s, e)
+            stage = TextFormat.Chain(stage, TextFormat.Renumber(stage.Text, stage.SelStart, stage.SelEnd, first.Start, ed.Map(lines[lines.Count - 1].Start, false)))
+            return TextFormat.Finish(t, stage)
+        }
+
+        // ---- Enter in a list ----
+
+        /// Enter at the caret in a list item (or a quote line): a new item with the next marker, the text behind the caret in it; on an empty item the
+        /// marker goes and the list ends. Not changed (the editor makes its ordinary line break) when the caret is no list or quote line, in front of the
+        /// marker, or in a code block.
+        public static FormatResult Enter(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            if (nr[0] != nr[1]) { return TextFormat.Unchanged(nr[0], nr[1]) }
+            var pos = nr[0]
+            var ls = TextFormat.LineStart(t, pos)
+            var le = TextFormat.LineEnd(t, ls)
+            var f = TextFormat.ParseLine(t, ls, le)
+            if ((f.MarkerKind == 0 && f.QuoteDepth == 0) || f.Heading > 0 || TextFormat.InRegion(TextFormat.Regions(t), ls) || pos < f.Content) { return TextFormat.Unchanged(pos, pos) }
+            var ed = new TextEdits()
+            if (f.MarkerKind == 0 && f.QuoteDepth > 0 && f.Content == le && pos == le) {
+                // an empty quote line ends the quote
+                ed.Add(ls, le - ls, "")
+                return TextFormat.Finish(t, TextFormat.Stage(t, ed, pos, pos))
+            }
+            if (f.MarkerKind != 0 && TextFormat.BlankRange(t, f.Content, le) && pos == le) {
+                // an empty item ends the list (a nested one first goes a level out)
+                ed.Add(ls + f.Quote.Length, le - ls - f.Quote.Length, "")
+                return TextFormat.Finish(t, TextFormat.Stage(t, ed, pos, pos))
+            }
+            var next = f.Quote + f.Indent
+            if (f.MarkerKind == 1) { next = next + TextFormat.WithSpace(f.Marker) }
+            else if (f.MarkerKind == 2) {
+                var delimiter = f.Marker.IndexOf(")") >= 0 ? ")" : "."
+                next = next + (f.Number + 1) + delimiter + " "
+            }
+            if (f.Task != "") { next = next + "[ ] " }
+            ed.Add(pos, 0, TextFormat.Eol(t) + next)
+            var stage = TextFormat.Stage(t, ed, pos, pos)
+            stage.SelStart = pos + TextFormat.Eol(t).Length + next.Length
+            stage.SelEnd = stage.SelStart
+            if (f.MarkerKind == 2) { stage = TextFormat.Chain(stage, TextFormat.Renumber(stage.Text, stage.SelStart, stage.SelEnd)) }
+            return TextFormat.Finish(t, stage)
+        }
+
+        // ---- code blocks ----
+
+        /// The lines in a fenced code block (```), or the block around them taken off again.
+        public static FormatResult CodeBlock(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var regions = TextFormat.Regions(t)
+            var eol = TextFormat.Eol(t)
+            // inside a block: the block goes
+            foreach (r in regions) {
+                if (s <= r.End && e >= r.Start) {
+                    var ed = new TextEdits()
+                    var openNext = TextFormat.NextStart(t, r.OpenEnd)
+                    if (r.CloseStart < 0) {
+                        ed.Add(r.Start, (openNext < 0 ? t.Length : openNext) - r.Start, "")
+                    } else if (openNext == r.CloseStart) {
+                        var after = r.End < t.Length ? TextFormat.NextStart(t, r.End) : -1
+                        ed.Add(r.Start, (after < 0 ? t.Length : after) - r.Start, "")
+                    } else {
+                        ed.Add(r.Start, openNext - r.Start, "")
+                        var before = TextFormat.PrevStart(t, r.CloseStart)
+                        var beforeEnd = TextFormat.LineEnd(t, before)
+                        ed.Add(beforeEnd, r.End - beforeEnd, "")
+                    }
+                    return TextFormat.Finish(t, TextFormat.Stage(t, ed, s, e))
+                }
+            }
+            var lines = TextFormat.Lines(t, s, e, regions)
+            var head = lines[0]
+            var tail = lines[lines.Count - 1]
+            var width = 3
+            foreach (f in lines) {
+                var p = f.Start + f.Quote.Length
+                while (p < f.End && TextFormat.IsSpace(t[p])) { p = p + 1 }
+                var n = TextFormat.Run(t, p, f.End, '`')
+                if (n >= width) { width = n + 1 }
+            }
+            var fence = head.Quote + head.Indent + TextFormat.Rep("`", width)
+            var ed2 = new TextEdits()
+            if (lines.Count == 1 && head.Blank) {
+                // an empty line: the fences around it, the caret in it
+                ed2.Add(head.Start, 0, fence + eol)
+                ed2.Add(head.End, 0, eol + fence)
+                var st = TextFormat.Stage(t, ed2, s, e)
+                st.SelStart = head.End + fence.Length + eol.Length
+                st.SelEnd = st.SelStart
+                return TextFormat.Finish(t, st)
+            }
+            ed2.Add(head.Start, 0, fence + eol)
+            ed2.Add(tail.End, 0, eol + fence)
+            var st6 = TextFormat.Stage(t, ed2, s, e)
+            // (a caret at the end of the last line stays in front of the closing fence)
+            st6.SelStart = ed2.Map(s, s == head.Start)
+            st6.SelEnd = s == e ? st6.SelStart : ed2.Map(e, false)
+            return TextFormat.Finish(t, st6)
+        }
+
+        // ---- link ----
+
+        // the links of the line [ls, le): their start (the "!" of an image), the label, the closing bracket, and the end behind the ")" - four numbers each
+        static List<int> Links(string t, int ls, int le) {
+            var out = new List<int>()
+            var i = ls
+            while (i < le) {
+                if (t[i] == '\\') {
+                    i = i + 2
+                    continue
+                }
+                if (t[i] != '[') {
+                    i = i + 1
+                    continue
+                }
+                var depth = 1
+                var j = i + 1
+                while (j < le && depth > 0) {
+                    if (t[j] == '\\') { j = j + 1 } else if (t[j] == '[') { depth = depth + 1 } else if (t[j] == ']') { depth = depth - 1 }
+                    j = j + 1
+                }
+                // j is behind the closing bracket
+                if (depth == 0 && j < le && t[j] == '(') {
+                    var d = 1
+                    var k = j + 1
+                    while (k < le && d > 0) {
+                        if (t[k] == '\\') { k = k + 1 } else if (t[k] == '(') { d = d + 1 } else if (t[k] == ')') { d = d - 1 }
+                        k = k + 1
+                    }
+                    if (d == 0) {
+                        out.Add(i > ls && t[i - 1] == '!' ? i - 1 : i)
+                        out.Add(i + 1)
+                        out.Add(j - 1)
+                        out.Add(k)
+                        i = k
+                        continue
+                    }
+                }
+                i = i + 1
+            }
+            return out
+        }
+
+        static bool LooksLikeUrl(string x) {
+            return x.StartsWith("http://") || x.StartsWith("https://") || x.StartsWith("ftp://") || x.StartsWith("mailto:") || x.StartsWith("www.")
+        }
+
+        /// A link `[text](url)`: the selected text becomes the label with the caret in the empty parentheses (a selected address becomes the target, the
+        /// caret in the empty label; the word at the caret is taken without a selection; an empty place gets `[]()`); inside a link it takes the link off.
+        public static FormatResult Link(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            if (TextFormat.Overlaps(TextFormat.Regions(t), s, e)) { return TextFormat.Unchanged(s, e) }
+            var ls = TextFormat.LineStart(t, s)
+            var le = TextFormat.LineEnd(t, ls)
+            var links = TextFormat.Links(t, ls, le)
+            for (var k = 0; k < links.Count; k = k + 4) {
+                if (links[k] <= s && e <= links[k + 3]) {
+                    var ed = new TextEdits()
+                    ed.Add(links[k], links[k + 1] - links[k], "")
+                    ed.Add(links[k + 2], links[k + 3] - links[k + 2], "")
+                    var st = TextFormat.Stage(t, ed, links[k + 1], links[k + 2])
+                    return TextFormat.Finish(t, st)
+                }
+            }
+            var ed2 = new TextEdits()
+            if (s == e) {
+                var f = TextFormat.ParseLine(t, ls, le)
+                var pos = s < f.Content ? f.Content : s
+                var ws = pos
+                while (ws > f.Content && TextFormat.IsWordChar(t[ws - 1])) { ws = ws - 1 }
+                var we = pos
+                while (we < le && TextFormat.IsWordChar(t[we])) { we = we + 1 }
+                if (ws == we) {
+                    ed2.Add(pos, 0, "[]()")
+                    var st2 = TextFormat.Stage(t, ed2, pos, pos)
+                    st2.SelStart = pos + 1
+                    st2.SelEnd = st2.SelStart
+                    return TextFormat.Finish(t, st2)
+                }
+                ed2.Add(ws, 0, "[")
+                ed2.Add(we, 0, "]()")
+                var st3 = TextFormat.Stage(t, ed2, pos, pos)
+                st3.SelStart = we + 3
+                st3.SelEnd = st3.SelStart
+                return TextFormat.Finish(t, st3)
+            }
+            var label = TextFormat.Sub(t, s, e)
+            if (TextFormat.LooksLikeUrl(label.Trim())) {
+                ed2.Add(s, 0, "[](")
+                ed2.Add(e, 0, ")")
+                var st4 = TextFormat.Stage(t, ed2, s, s)
+                st4.SelStart = s + 1
+                st4.SelEnd = st4.SelStart
+                return TextFormat.Finish(t, st4)
+            }
+            ed2.Add(s, 0, "[")
+            ed2.Add(e, 0, "]()")
+            var st5 = TextFormat.Stage(t, ed2, s, s)
+            st5.SelStart = e + 3
+            st5.SelEnd = st5.SelStart
+            return TextFormat.Finish(t, st5)
+        }
+
+        // ---- rule ----
+
+        /// A horizontal rule (`---`) below the last selected line (on an empty line: there), with the caret behind it.
+        public static FormatResult Rule(string t, int s, int e) {
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            if (TextFormat.Overlaps(TextFormat.Regions(t), s, e)) { return TextFormat.Unchanged(s, e) }
+            var eol = TextFormat.Eol(t)
+            var ls = TextFormat.LineStart(t, e > s && e == TextFormat.LineStart(t, e) ? e - 1 : e)
+            var le = TextFormat.LineEnd(t, ls)
+            var ed = new TextEdits()
+            var insert = ""
+            var caret = 0
+            if (TextFormat.BlankRange(t, ls, le)) {
+                var pv = TextFormat.PrevStart(t, ls)
+                var lead = pv >= 0 && !TextFormat.BlankRange(t, pv, TextFormat.LineEnd(t, pv)) ? eol : ""
+                insert = lead + "---"
+                ed.Add(ls, le - ls, insert)
+                caret = ls + insert.Length
+            } else {
+                insert = eol + eol + "---"
+                ed.Add(le, 0, insert)
+                caret = le + insert.Length
+            }
+            var more = TextFormat.NextStart(t, le)
+            if (more < 0) {
+                ed.Add(t.Length, 0, eol)
+                caret = caret + eol.Length
+            } else {
+                caret = caret + eol.Length
+            }
+            var st = TextFormat.Stage(t, ed, s, e)
+            st.SelStart = caret
+            st.SelEnd = caret
+            return TextFormat.Finish(t, st)
+        }
+
+        // ---- what the buttons show ----
+
+        /// The formatting at the selection (its first line for the line formats): for the pressed look of the buttons.
+        public static FormatState State(string t, int s, int e) {
+            var st = new FormatState()
+            var nr = TextFormat.Normal(t, s, e)
+            s = nr[0]
+            e = nr[1]
+            var regions = TextFormat.Regions(t)
+            var ls = TextFormat.LineStart(t, s)
+            var le = TextFormat.LineEnd(t, ls)
+            var f = TextFormat.ParseLine(t, ls, le)
+            if (TextFormat.Overlaps(regions, s, e)) {
+                st.InCodeBlock = true
+                return st
+            }
+            st.Heading = f.Heading
+            st.List = f.ListKind()
+            st.Quote = f.QuoteDepth > 0
+            var spans = TextFormat.Scan(t, ls, le)
+            var a = s < f.Content ? f.Content : s
+            var b = e < le ? e : le
+            if (e > le) { b = le }
+            if (a > b) { b = a }
+            for (var kind = 1; kind <= 4; kind = kind + 1) {
+                var ofKind = TextFormat.OfKind(spans, kind)
+                var lit = false
+                if (a == b) {
+                    foreach (sp in ofKind) { if (sp.ContentStart <= a && a <= sp.ContentEnd) { lit = true } }
+                } else {
+                    var range = new List<int>()
+                    range.Add(a)
+                    range.Add(b)
+                    lit = TextFormat.Enclosing(ofKind, range) != undefined
+                }
+                if (kind == 1) { st.Italic = lit } else if (kind == 2) { st.Bold = lit } else if (kind == 3) { st.Strike = lit } else { st.Code = lit }
+            }
+            var links = TextFormat.Links(t, ls, le)
+            for (var k = 0; k < links.Count; k = k + 4) {
+                if (links[k] <= s && e <= links[k + 3]) { st.Link = true }
+            }
+            return st
+        }
+    }
+}

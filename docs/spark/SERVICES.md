@@ -235,6 +235,18 @@ others stay - spark's project properties); `Text` is the result. Comments (`//`,
 stay; a comment behind the last member stays on its line (the comma goes before it). spark writes `startup`, `references`, `entry` and the
 `projects` of a solution this way.
 
+## TextFormat (`46_format.fire`)
+
+Markdown formatting as pure text operations, for any text field: every operation takes `(text, selectionStart, selectionEnd)` (UTF-16 offsets) and gives a
+`FormatResult` - **one** replacement (`Start`, `Removed`, `Inserted`) and the new selection (`SelStart`, `SelEnd`); `Changed` is false when nothing is to be
+done, `Apply(text)` gives the new text. Line ends (`\r\n`) are kept. The operations: `Bold`, `Italic`, `Strike`, `Code` (toggle on the selection or the
+word at the caret; a partial toggle splits a span; `*`, `_`, `~~` and backticks are recognized the CommonMark way), `Heading(t, s, e, level)`
+(0 = paragraph), `Bullets`, `Numbers`, `Tasks`, `Quote` (toggle per line), `Indent`, `Outdent` (nested lists by the marker width, a tab when the file uses
+tabs; numbers renumbered), `Enter` (continues a list or quote; an empty marker ends it), `CodeBlock`, `Link`, `Rule`. `InList(t, s, e)` says whether Tab is
+for the list; `State(t, s, e)` gives a `FormatState` (`Bold`, `Italic`, `Strike`, `Code`, `Link`, `Quote`, `Heading` 0-6, `List` 0-3, `InCodeBlock`) for the
+pressed look of the tools. Fenced code blocks are left alone. Tests: `FormatTests` (19); the editor side is `tools/spark/ext/markdown/format.fire`
+(`FormatBar` on an `IFormatTarget`, tests `MarkdownFormatTests`).
+
 ## Tools (`00_core.fire`)
 
 `Tools.Forge()` (`FIRE_FORGE`, next to the running program, PATH) and `Tools.Vm(forge?)` (`FIRE_VM`, next to forge, the program itself when it is
