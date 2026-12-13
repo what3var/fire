@@ -39,13 +39,13 @@ namespace SparkBlocks {
     // of the editor.
     class TickPanel : UI.StackPanel {
         public lambda OnTick
-        public UI.DockPanel content
-        public UI.StackPanel under
+        public UI.DockPanel Content
+        public UI.StackPanel Under
         construct() : base(0, 0, -1, -1, false, 0, 0) {
-            this.content = new UI.DockPanel(0, 0, -1, -1)
-            this.Add(this.content)
-            this.under = new UI.StackPanel(0, 0, -1, -1, false, 4, 6)
-            this.Add(this.under)
+            this.Content = new UI.DockPanel(0, 0, -1, -1)
+            this.Add(this.Content)
+            this.Under = new UI.StackPanel(0, 0, -1, -1, false, 4, 6)
+            this.Add(this.Under)
         }
         public override undefined Poll(UI.Root root) {
             var f = this.OnTick
@@ -60,85 +60,85 @@ namespace SparkBlocks {
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             var p = this.Padding
             var iw = UI.M.Max(0, w - p * 2)
-            var below = this.under.Visible ? this.under.dh : 0
+            var below = this.Under.Visible ? this.Under.dh : 0
             var top = UI.M.Max(0, h - p * 2 - below)
-            this.content.Arrange(root, p, p, iw, top)
-            if (below > 0) { this.under.Arrange(root, p, p + top, iw, below) }
+            this.Content.Arrange(root, p, p, iw, top)
+            if (below > 0) { this.Under.Arrange(root, p, p + top, iw, below) }
         }
     }
 
     // What the model editors share: the undo of snapshots (the text of the model), the preview from forge, the export, the problems.
     class ModelEditor : Spark.EditorBase {
-        public SparkBlocks.TickPanel view
-        public SparkBlocks.PreviewView preview
-        public UI.DockPanel previewPane
-        public UI.ComboBox clipBox
+        public SparkBlocks.TickPanel Panel
+        public SparkBlocks.PreviewView Preview
+        public UI.DockPanel PreviewPane
+        public UI.ComboBox ClipBox
         // the text of a file that is no model (kept as it is; the editor is read-only until it is replaced) and why
-        public string broken = ""
+        public string Broken = ""
         string keptText = ""
-        public List<string> undoStack
-        public List<string> redoStack
+        public List<string> UndoStack
+        public List<string> RedoStack
         // the text before the stroke that is going on ("" none)
         string before = ""
-        public defined int version = 0
-        public defined int answered = -1
-        public defined int due = 0
-        public List<string> problems
+        public defined int Version = 0
+        public defined int Answered = -1
+        public defined int Due = 0
+        public List<string> Problems
         // the export: how it ended ("" running or none) and its output
-        public string exportResult = ""
-        public List<string> exportLines
-        public bool active = false
+        public string ExportResult = ""
+        public List<string> ExportLines
+        public bool Active = false
         // the colour and the part new things get, the animation and the time whose keys the Properties panel shows (-1: none)
-        public defined int color = 1
-        public defined int part = 0
-        public defined int animation = -1
-        public defined float time = 0.0
-        public SparkBlocks.PaletteView palette
+        public defined int Color = 1
+        public defined int Part = 0
+        public defined int Animation = -1
+        public defined float Time = 0.0
+        public SparkBlocks.PaletteView Palette
         // the sets shown in the Properties panel (the last one; the one before lives until the panel has the new one)
-        public List<Spark.PropertySet> sets
-        public Spark.PropertySet shown { get { return this.sets.Count > 0 ? this.sets[this.sets.Count - 1] : undefined } }
+        public List<Spark.PropertySet> Sets
+        public Spark.PropertySet Shown { get { return this.Sets.Count > 0 ? this.Sets[this.Sets.Count - 1] : undefined } }
         string extensionId = ""
 
         construct(Spark.IDocument doc, Spark.IEditorHost host, string extensionId) : base(doc, host) {
             this.extensionId = extensionId
-            this.undoStack = new List<string>()
-            this.redoStack = new List<string>()
-            this.problems = new List<string>()
-            this.exportLines = new List<string>()
-            this.sets = new List<Spark.PropertySet>(Owns.Values)
-            this.view = new SparkBlocks.TickPanel()
-            this.view.OnTick = func () on this => { this.Tick() }
+            this.UndoStack = new List<string>()
+            this.RedoStack = new List<string>()
+            this.Problems = new List<string>()
+            this.ExportLines = new List<string>()
+            this.Sets = new List<Spark.PropertySet>(Owns.Values)
+            this.Panel = new SparkBlocks.TickPanel()
+            this.Panel.OnTick = func () on this => { this.Tick() }
             // the preview at the right (the tool "Preview")
-            this.previewPane = new UI.DockPanel(0, 0, 340, -1)
-            this.previewPane.Dock = UI.Dock.Right
-            this.previewPane.Visible = false
+            this.PreviewPane = new UI.DockPanel(0, 0, 340, -1)
+            this.PreviewPane.Dock = UI.Dock.Right
+            this.PreviewPane.Visible = false
             var head = new UI.StackPanel(0, 0, -1, 34, true, 6, 4)
             head.Dock = UI.Dock.Top
             head.Add(new UI.Label(SparkBlocks.ModelEditor.T("preview.animation")))
-            this.clipBox = new UI.ComboBox(0, 0, 180, 24)
-            this.clipBox.OnSelect = func () on this => { this.PlayClip() }
-            head.Add(this.clipBox)
-            this.previewPane.Add(head)
-            this.preview = new SparkBlocks.PreviewView()
-            this.previewPane.Add(this.preview)
-            this.view.content.Add(this.previewPane)
+            this.ClipBox = new UI.ComboBox(0, 0, 180, 24)
+            this.ClipBox.OnSelect = func () on this => { this.PlayClip() }
+            head.Add(this.ClipBox)
+            this.PreviewPane.Add(head)
+            this.Preview = new SparkBlocks.PreviewView()
+            this.PreviewPane.Add(this.Preview)
+            this.Panel.Content.Add(this.PreviewPane)
         }
 
         public static string T(string key) { return I18n.Text("spark.blocks", key) }
         public static defined int Now() { return (DateTime.UtcNow.Ticks / 10000)!int }
 
-        public override UI.Element View() { return this.view }
+        public override UI.Element View() { return this.Panel }
 
         // The colour palette under the editor (its title, the colours the width of the view); after the model is there.
         public undefined AddPalette(string text) {
             var title = new UI.Label(text)
             title.WordWrap = true
-            this.view.under.Add(title)
-            this.palette = new SparkBlocks.PaletteView(this.Data())
-            this.palette.Chosen = this.color
-            this.palette.OnChoose = func (int i) on this => { this.ChooseColor(i) }
-            this.palette.OnEdit = func (int i) on this => { this.AskColor(i) }
-            this.view.under.Add(this.palette)
+            this.Panel.Under.Add(title)
+            this.Palette = new SparkBlocks.PaletteView(this.Data())
+            this.Palette.Chosen = this.Color
+            this.Palette.OnChoose = func (int i) on this => { this.ChooseColor(i) }
+            this.Palette.OnEdit = func (int i) on this => { this.AskColor(i) }
+            this.Panel.Under.Add(this.Palette)
         }
 
         // ---- what an editor of a kind of model has ----
@@ -158,18 +158,18 @@ namespace SparkBlocks {
         public float[] Meters() { return SparkBlocks.ModelData.Three(1.0) }
 
         // The text of the document: the model's, or the text as it was while it is no model.
-        public string Text() { return this.broken != "" ? this.keptText : this.ModelText() }
+        public string Text() { return this.Broken != "" ? this.keptText : this.ModelText() }
 
-        public bool ReadOnly { get { return this.broken != "" || this.Document.ReadOnly } }
+        public bool ReadOnly { get { return this.Broken != "" || this.Document.ReadOnly } }
 
         // The model of a text: a text that is no model is kept (and said); the editor is read-only until it is one.
         public undefined Load(string text) {
-            this.broken = ""
+            this.Broken = ""
             this.keptText = text
             try {
                 this.LoadModel(text)
             } catch (Exception e) {
-                this.broken = e.Message
+                this.Broken = e.Message
                 this.LoadModel("")
             }
         }
@@ -184,8 +184,8 @@ namespace SparkBlocks {
             var old = this.before
             this.before = ""
             if (old == this.ModelText()) { return }
-            this.undoStack.Add(old)
-            this.redoStack.Clear()
+            this.UndoStack.Add(old)
+            this.RedoStack.Clear()
             this.Changed()
         }
 
@@ -197,33 +197,33 @@ namespace SparkBlocks {
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.undoStack.Count > 0 } }
-        public override bool CanRedo { get { return this.redoStack.Count > 0 } }
+        public override bool CanUndo { get { return this.UndoStack.Count > 0 } }
+        public override bool CanRedo { get { return this.RedoStack.Count > 0 } }
         public override undefined Undo() {
-            if (this.undoStack.Count == 0) { return }
-            this.redoStack.Add(this.ModelText())
-            this.LoadModel(this.undoStack.TakeAt(this.undoStack.Count - 1))
+            if (this.UndoStack.Count == 0) { return }
+            this.RedoStack.Add(this.ModelText())
+            this.LoadModel(this.UndoStack.TakeAt(this.UndoStack.Count - 1))
             this.Changed()
         }
         public override undefined Redo() {
-            if (this.redoStack.Count == 0) { return }
-            this.undoStack.Add(this.ModelText())
-            this.LoadModel(this.redoStack.TakeAt(this.redoStack.Count - 1))
+            if (this.RedoStack.Count == 0) { return }
+            this.UndoStack.Add(this.ModelText())
+            this.LoadModel(this.RedoStack.TakeAt(this.RedoStack.Count - 1))
             this.Changed()
         }
 
         // The model changed (an edit, undo, a reload): the document, the views, a new preview a moment later.
         public undefined Changed() {
-            this.version = this.version + 1
+            this.Version = this.Version + 1
             this.Document.MarkChanged()
-            this.due = SparkBlocks.ModelEditor.Now() + 300
+            this.Due = SparkBlocks.ModelEditor.Now() + 300
             this.ModelChanged()
-            this.view.Invalidate()
-            if (this.active) { this.ShowPropertiesNow() }
+            this.Panel.Invalidate()
+            if (this.Active) { this.ShowPropertiesNow() }
         }
 
         public undefined Tick() {
-            if (this.due > 0 && SparkBlocks.ModelEditor.Now() >= this.due) { this.Refresh() }
+            if (this.Due > 0 && SparkBlocks.ModelEditor.Now() >= this.Due) { this.Refresh() }
         }
 
         // ---- forge: the problems and the model file of the preview ----
@@ -235,19 +235,19 @@ namespace SparkBlocks {
 
         // Asks forge what a build makes of the model (serve's generate with the text: the model file, or the problems).
         public undefined Refresh() {
-            this.due = 0
+            this.Due = 0
             if (this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
-            defined int v = this.version
+            defined int v = this.Version
             this.Host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
         }
 
         public undefined Generated(string result, string error, defined int v) {
-            if (v != this.version) { return }
-            this.answered = v
-            this.problems.Clear()
+            if (v != this.Version) { return }
+            this.Answered = v
+            this.Problems.Clear()
             var diagnostics = new List<Spark.Diagnostic>(Owns.Values)
             if (error != "") {
-                this.problems.Add(error)
+                this.Problems.Add(error)
             } else {
                 var root = JsonNode.Parse(result)
                 var items = root.Get("items")
@@ -256,20 +256,20 @@ namespace SparkBlocks {
                         var x = items.At(i)
                         var line = x.Get("line") == undefined ? 1 : x.Get("line").AsInt()
                         var message = x.Get("message").AsString()
-                        this.problems.Add(message)
+                        this.Problems.Add(message)
                         diagnostics.Add(new Spark.Diagnostic(this.Document.Path, line > 0 ? line : 1, 1, message))
                     }
                 }
             }
-            if (this.broken != "") {
-                this.problems.Add(this.broken)
-                diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, this.broken))
+            if (this.Broken != "") {
+                this.Problems.Add(this.Broken)
+                diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, this.Broken))
             }
             var size = this.Meters()
-            this.preview.SizeW = Math.Max(0.1, size[0])
-            this.preview.SizeH = Math.Max(0.1, size[1])
-            this.preview.SizeD = Math.Max(0.1, size[2])
-            this.preview.ShowGenerated(result, error)
+            this.Preview.SizeW = Math.Max(0.1, size[0])
+            this.Preview.SizeH = Math.Max(0.1, size[1])
+            this.Preview.SizeD = Math.Max(0.1, size[2])
+            this.Preview.ShowGenerated(result, error)
             this.FillClips()
             if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, this.extensionId, diagnostics) }
         }
@@ -278,22 +278,22 @@ namespace SparkBlocks {
         undefined FillClips() {
             var names = new List<string>()
             names.Add(SparkBlocks.ModelEditor.T("preview.rest"))
-            foreach (c in this.preview.Clips) { names.Add(c) }
-            var was = this.preview.Animation
-            this.clipBox.SetItems(names)
-            var at = this.preview.Clips.IndexOf(was)
-            this.clipBox.SelectedIndex = at >= 0 ? at + 1 : 0
-            if (at < 0 && was != "") { this.preview.Play("") }
+            foreach (c in this.Preview.Clips) { names.Add(c) }
+            var was = this.Preview.Animation
+            this.ClipBox.SetItems(names)
+            var at = this.Preview.Clips.IndexOf(was)
+            this.ClipBox.SelectedIndex = at >= 0 ? at + 1 : 0
+            if (at < 0 && was != "") { this.Preview.Play("") }
         }
 
         undefined PlayClip() {
-            var i = this.clipBox.SelectedIndex
-            this.preview.Play(i > 0 && i <= this.preview.Clips.Count ? this.preview.Clips[i - 1] : "")
+            var i = this.ClipBox.SelectedIndex
+            this.Preview.Play(i > 0 && i <= this.Preview.Clips.Count ? this.Preview.Clips[i - 1] : "")
         }
 
         // The preview at the right (the tool "Preview").
         public undefined ShowPreview(bool show) {
-            this.previewPane.Visible = show
+            this.PreviewPane.Visible = show
             if (this.tools != undefined) { this.tools.SetChecked("model.preview", show) }
             if (show) { this.Refresh() }
         }
@@ -307,13 +307,13 @@ namespace SparkBlocks {
                 return
             }
             var output = target != "" ? target : IO.Path.ChangeExtension(this.Document.Path, ".f3d")
-            this.exportResult = ""
-            this.exportLines.Clear()
+            this.ExportResult = ""
+            this.ExportLines.Clear()
             this.Host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Exported(result, error, (taking output)) })
         }
 
         undefined Exported(string result, string error, string output) {
-            if (error != "") { this.exportLines.Add(error) }
+            if (error != "") { this.ExportLines.Add(error) }
             else {
                 var root = JsonNode.Parse(result)
                 var b64 = root.Get("base64")
@@ -321,30 +321,30 @@ namespace SparkBlocks {
                     try {
                         IO.File.WriteAllBytes(output, SparkBlocks.Base64.Decode(b64.AsString()))
                     } catch (Exception e) {
-                        this.exportLines.Add(e.Message)
+                        this.ExportLines.Add(e.Message)
                     }
                 } else {
                     var items = root.Get("items")
                     if (items != undefined && items.IsArray) {
-                        for (var i = 0; i < items.Count; i = i + 1) { this.exportLines.Add(items.At(i).Get("message").AsString()) }
+                        for (var i = 0; i < items.Count; i = i + 1) { this.ExportLines.Add(items.At(i).Get("message").AsString()) }
                     }
-                    if (this.exportLines.Count == 0) { this.exportLines.Add("forge made no model file") }
+                    if (this.ExportLines.Count == 0) { this.ExportLines.Add("forge made no model file") }
                 }
             }
-            this.exportResult = this.exportLines.Count == 0 ? "ok" : "failed"
-            if (this.exportLines.Count == 0) {
+            this.ExportResult = this.ExportLines.Count == 0 ? "ok" : "failed"
+            if (this.ExportLines.Count == 0) {
                 this.Host.Status(I18n.Format("spark.blocks", "export.done", "file", IO.Path.GetFileName(output)))
             } else {
-                foreach (l in this.exportLines) { this.Host.Output(l) }
-                this.Host.Message(SparkBlocks.ModelEditor.T("export.title"), I18n.Format("spark.blocks", "export.failed", "lines", "\n".Join(this.exportLines)))
+                foreach (l in this.ExportLines) { this.Host.Output(l) }
+                this.Host.Message(SparkBlocks.ModelEditor.T("export.title"), I18n.Format("spark.blocks", "export.failed", "lines", "\n".Join(this.ExportLines)))
             }
         }
 
         // Shows a set in the Properties panel.
         public undefined Present(Spark.PropertySet set) {
-            this.sets.Add(take set)
-            this.Host.ShowProperties(this.shown)
-            while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
+            this.Sets.Add(take set)
+            this.Host.ShowProperties(this.Shown)
+            while (this.Sets.Count > 1) { this.Sets.RemoveAt(0) }
         }
 
         // ---- the palette, the parts, the animations and their keys ----
@@ -375,21 +375,21 @@ namespace SparkBlocks {
         }
 
         public undefined ChooseColor(defined int i) {
-            this.color = UI.M.Clamp(i, 0, this.Data().Palette.Count - 1)
-            this.palette.Chosen = this.color
-            this.palette.Invalidate()
+            this.Color = UI.M.Clamp(i, 0, this.Data().Palette.Count - 1)
+            this.Palette.Chosen = this.Color
+            this.Palette.Invalidate()
             this.ColorChosen()
         }
 
         public undefined ChoosePart(defined int i) {
-            this.part = UI.M.Clamp(i, 0, this.Data().Parts.Count - 1)
+            this.Part = UI.M.Clamp(i, 0, this.Data().Parts.Count - 1)
             this.PartChosen()
             this.ShowPropertiesNow()
         }
 
         public undefined ChooseAnimation(defined int i) {
-            this.animation = i >= 0 && i < this.Data().Animations.Count ? i : -1
-            this.time = 0.0
+            this.Animation = i >= 0 && i < this.Data().Animations.Count ? i : -1
+            this.Time = 0.0
             this.ShowPropertiesNow()
         }
 
@@ -409,7 +409,7 @@ namespace SparkBlocks {
             if (index >= 0 && index < this.Data().Palette.Count) { this.Data().Palette[index] = c }
             else {
                 this.Data().Palette.Add(c)
-                this.color = this.Data().Palette.Count - 1
+                this.Color = this.Data().Palette.Count - 1
             }
             this.EndStroke()
         }
@@ -434,8 +434,8 @@ namespace SparkBlocks {
             if (this.PartNameProblem(name, -1) != "") { return }
             if (!this.Begin()) { return }
             var pv = this.NewPivot()
-            this.Data().Parts.Add(new SparkBlocks.Part(name.Trim(), this.part, pv[0], pv[1], pv[2]))
-            this.part = this.Data().Parts.Count - 1
+            this.Data().Parts.Add(new SparkBlocks.Part(name.Trim(), this.Part, pv[0], pv[1], pv[2]))
+            this.Part = this.Data().Parts.Count - 1
             this.EndStroke()
         }
 
@@ -458,8 +458,8 @@ namespace SparkBlocks {
             if (this.AnimationNameProblem(name) != "") { return }
             if (!this.Begin()) { return }
             this.Data().Animations.Add(new SparkBlocks.Animation(name.Trim(), 1.0, true))
-            this.animation = this.Data().Animations.Count - 1
-            this.time = 0.0
+            this.Animation = this.Data().Animations.Count - 1
+            this.Time = 0.0
             this.EndStroke()
         }
 
@@ -494,20 +494,20 @@ namespace SparkBlocks {
         }
 
         public undefined RenamePart(string v) {
-            if (this.PartNameProblem(v, this.part) != "") {
+            if (this.PartNameProblem(v, this.Part) != "") {
                 this.ShowPropertiesNow()
                 return
             }
             if (!this.Begin()) { return }
-            this.Data().Parts[this.part].Name = v.Trim()
+            this.Data().Parts[this.Part].Name = v.Trim()
             this.EndStroke()
         }
 
         public undefined SetParent(string v) {
             var parent = -1
-            for (var i = 0; i < this.part; i = i + 1) { if (this.Data().Parts[i].Name == v) { parent = i } }
+            for (var i = 0; i < this.Part; i = i + 1) { if (this.Data().Parts[i].Name == v) { parent = i } }
             if (!this.Begin()) { return }
-            this.Data().Parts[this.part].Parent = parent
+            this.Data().Parts[this.Part].Parent = parent
             this.EndStroke()
         }
 
@@ -518,18 +518,18 @@ namespace SparkBlocks {
                 return
             }
             if (!this.Begin()) { return }
-            for (var i = 0; i < 3; i = i + 1) { this.Data().Parts[this.part].Pivot[i] = p[i] }
+            for (var i = 0; i < 3; i = i + 1) { this.Data().Parts[this.Part].Pivot[i] = p[i] }
             this.EndStroke()
         }
 
         public undefined SetAnimation(string what, string v) {
-            if (this.animation < 0) { return }
+            if (this.Animation < 0) { return }
             if (what == "length" && (!SparkBlocks.ModelEditor.Number(v) || v.ToFloat() <= 0.0)) {
                 this.ShowPropertiesNow()
                 return
             }
             if (!this.Begin()) { return }
-            var a = this.Data().Animations[this.animation]
+            var a = this.Data().Animations[this.Animation]
             if (what == "length") { a.Length = v.ToFloat() }
             else { a.Loop = v == "true" }
             this.EndStroke()
@@ -537,20 +537,20 @@ namespace SparkBlocks {
 
         public undefined SetTime(string v) {
             if (!SparkBlocks.ModelEditor.Number(v)) { return }
-            this.time = Math.Max(0.0, v.ToFloat())
+            this.Time = Math.Max(0.0, v.ToFloat())
             this.ShowPropertiesNow()
         }
 
         // The key of the part chosen at the time chosen (made when there is none): rotate (degrees), move (cells), scale.
         public undefined SetKey(string what, string v) {
-            if (this.animation < 0) { return }
+            if (this.Animation < 0) { return }
             var values = SparkBlocks.ModelEditor.ParseThree(v)
             if (values == undefined) {
                 this.ShowPropertiesNow()
                 return
             }
             if (!this.Begin()) { return }
-            var key = this.Data().SetKey(this.Data().Animations[this.animation], this.part, this.time)
+            var key = this.Data().SetKey(this.Data().Animations[this.Animation], this.Part, this.Time)
             for (var i = 0; i < 3; i = i + 1) {
                 if (what == "rotate") { key.Rotate[i] = values[i] }
                 else if (what == "move") { key.Move[i] = values[i] }
@@ -561,28 +561,28 @@ namespace SparkBlocks {
 
         // The rows of the part chosen and of its key at the time of the animation chosen.
         public undefined AddPartRows(Spark.PropertySet set) {
-            if (this.part < this.Data().Parts.Count) {
+            if (this.Part < this.Data().Parts.Count) {
                 var cp = SparkBlocks.ModelEditor.T("props.part")
-                var p = this.Data().Parts[this.part]
+                var p = this.Data().Parts[this.Part]
                 var name = set.Add(SparkBlocks.ModelEditor.T("props.name"), "text", p.Name, cp)
                 name.OnSet = func (string v) on this => { this.RenamePart(v) }
                 var parent = set.Add(SparkBlocks.ModelEditor.T("props.parent"), "choice", p.Parent >= 0 ? this.Data().Parts[p.Parent].Name : SparkBlocks.ModelEditor.T("props.noParent"), cp)
                 parent.Choices.Add(SparkBlocks.ModelEditor.T("props.noParent"))
-                for (var i = 0; i < this.part; i = i + 1) { parent.Choices.Add(this.Data().Parts[i].Name) }
+                for (var i = 0; i < this.Part; i = i + 1) { parent.Choices.Add(this.Data().Parts[i].Name) }
                 parent.OnSet = func (string v) on this => { this.SetParent(v) }
                 var pivot = set.Add(SparkBlocks.ModelEditor.T("props.pivot"), "text", SparkBlocks.ModelData.N(p.Pivot[0]) + " " + SparkBlocks.ModelData.N(p.Pivot[1]) + " " + SparkBlocks.ModelData.N(p.Pivot[2]), cp)
                 pivot.OnSet = func (string v) on this => { this.SetPivot(v) }
             }
-            if (this.animation >= 0 && this.animation < this.Data().Animations.Count) {
+            if (this.Animation >= 0 && this.Animation < this.Data().Animations.Count) {
                 var ca = SparkBlocks.ModelEditor.T("props.animation")
-                var a = this.Data().Animations[this.animation]
+                var a = this.Data().Animations[this.Animation]
                 var length = set.Add(SparkBlocks.ModelEditor.T("props.length"), "number", SparkBlocks.ModelData.N(a.Length), ca)
                 length.OnSet = func (string v) on this => { this.SetAnimation("length", v) }
                 var loop = set.Add(SparkBlocks.ModelEditor.T("props.loop"), "bool", a.Loop ? "true" : "false", ca)
                 loop.OnSet = func (string v) on this => { this.SetAnimation("loop", v) }
-                var t = set.Add(SparkBlocks.ModelEditor.T("props.time"), "number", SparkBlocks.ModelData.N(this.time), ca)
+                var t = set.Add(SparkBlocks.ModelEditor.T("props.time"), "number", SparkBlocks.ModelData.N(this.Time), ca)
                 t.OnSet = func (string v) on this => { this.SetTime(v) }
-                var key = a.KeyAt(this.part, this.time)
+                var key = a.KeyAt(this.Part, this.Time)
                 var ck = SparkBlocks.ModelEditor.T("props.key")
                 var rot = set.Add(SparkBlocks.ModelEditor.T("props.rotate"), "text", key == undefined ? "0 0 0" : SparkBlocks.ModelEditor.Three(key.Rotate), ck)
                 rot.OnSet = func (string v) on this => { this.SetKey("rotate", v) }
@@ -596,13 +596,13 @@ namespace SparkBlocks {
         // ---- IEditor ----
 
         public override undefined Activate() {
-            this.active = true
+            this.Active = true
             this.ShowPropertiesNow()
-            if (this.answered < 0) { this.Refresh() }
+            if (this.Answered < 0) { this.Refresh() }
         }
 
         public override undefined Deactivate() {
-            this.active = false
+            this.Active = false
             if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
@@ -613,32 +613,32 @@ namespace SparkBlocks {
 
         public override undefined Reload(Spark.IDocument doc) {
             this.Load(doc.Text())
-            this.undoStack.Clear()
-            this.redoStack.Clear()
-            this.version = this.version + 1
+            this.UndoStack.Clear()
+            this.RedoStack.Clear()
+            this.Version = this.Version + 1
             this.ModelChanged()
             this.Refresh()
-            if (this.active) { this.ShowPropertiesNow() }
+            if (this.Active) { this.ShowPropertiesNow() }
         }
 
         public override undefined Dispose() {
-            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
-            this.active = false
+            if (this.Active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
+            this.Active = false
             if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, this.extensionId, new List<Spark.Diagnostic>(Owns.Values)) }
         }
     }
 
     // The block editor.
     class BlockEditor : SparkBlocks.ModelEditor, SparkBlocks.IBlockTarget {
-        public SparkBlocks.BlockModel model
-        public SparkBlocks.BlockView blockView
-        public SparkBlocks.LayerView layerView
-        public UI.Label layerLabel
+        protected SparkBlocks.BlockModel model
+        public SparkBlocks.BlockView BlockView
+        public SparkBlocks.LayerView LayerView
+        public UI.Label LayerLabel
         // the tool (0 pencil, 1 paint, 2 fill, 3 erase), the layer, mirror x
-        public defined int tool = 0
-        public defined int layer = 0
-        public bool mirror = false
-        public string hover = ""
+        public defined int Tool = 0
+        protected defined int layer = 0
+        public bool Mirror = false
+        public string Hover = ""
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host, "spark.blocks") {
             this.model = SparkBlocks.BlockModel.CreateDefault()
@@ -648,14 +648,14 @@ namespace SparkBlocks {
             side.Dock = UI.Dock.Left
             var top = new UI.StackPanel(0, 0, -1, -1, false, 6, 6)
             top.Dock = UI.Dock.Top
-            this.layerLabel = new UI.Label("")
-            top.Add(this.layerLabel)
+            this.LayerLabel = new UI.Label("")
+            top.Add(this.LayerLabel)
             side.Add(top)
-            this.layerView = new SparkBlocks.LayerView(this)
-            side.Add(this.layerView)
-            this.view.content.Add(side)
-            this.blockView = new SparkBlocks.BlockView(this)
-            this.view.content.Add(this.blockView)
+            this.LayerView = new SparkBlocks.LayerView(this)
+            side.Add(this.LayerView)
+            this.Panel.Content.Add(side)
+            this.BlockView = new SparkBlocks.BlockView(this)
+            this.Panel.Content.Add(this.BlockView)
             this.AddPalette(SparkBlocks.ModelEditor.T("palette.title"))
             // the toolbar
             this.tools = new Spark.Toolbar()
@@ -664,10 +664,10 @@ namespace SparkBlocks {
             names.Add(SparkBlocks.ModelEditor.T("tool.paint"))
             names.Add(SparkBlocks.ModelEditor.T("tool.fill"))
             names.Add(SparkBlocks.ModelEditor.T("tool.erase"))
-            this.tools.AddSelector("blocks.tool", SparkBlocks.ModelEditor.T("tool.tool"), names, 0, func (int i) on this => { this.tool = i })
+            this.tools.AddSelector("blocks.tool", SparkBlocks.ModelEditor.T("tool.tool"), names, 0, func (int i) on this => { this.Tool = i })
             this.tools.AddCommand("blocks.layerDown", SparkBlocks.ModelEditor.T("tool.layerDown"), "LayerDown", SparkBlocks.ModelEditor.T("tool.layerDown"), func () on this => { this.SetLayer(this.layer - 1) })
             this.tools.AddCommand("blocks.layerUp", SparkBlocks.ModelEditor.T("tool.layerUp"), "LayerUp", SparkBlocks.ModelEditor.T("tool.layerUp"), func () on this => { this.SetLayer(this.layer + 1) })
-            var mirrorTool = this.tools.AddCommand("blocks.mirror", SparkBlocks.ModelEditor.T("tool.mirror"), "FlipHorizontal", SparkBlocks.ModelEditor.T("tool.mirror.tip"), func () on this => { this.SetMirror(!this.mirror) })
+            var mirrorTool = this.tools.AddCommand("blocks.mirror", SparkBlocks.ModelEditor.T("tool.mirror"), "FlipHorizontal", SparkBlocks.ModelEditor.T("tool.mirror.tip"), func () on this => { this.SetMirror(!this.Mirror) })
             mirrorTool.Checkable = true
             this.tools.AddSeparator()
             this.tools.AddSelector("blocks.part", SparkBlocks.ModelEditor.T("tool.part"), this.PartNames(), 0, func (int i) on this => { this.ChoosePart(i) })
@@ -678,7 +678,7 @@ namespace SparkBlocks {
             this.tools.AddSelector("blocks.animation", SparkBlocks.ModelEditor.T("tool.animation"), this.AnimationNames(), 0, func (int i) on this => { this.ChooseAnimation(i - 1) })
             this.tools.AddCommand("blocks.addAnimation", SparkBlocks.ModelEditor.T("tool.addAnimation"), "Animation", SparkBlocks.ModelEditor.T("tool.addAnimation"), func () on this => { this.AskAnimation() })
             this.tools.AddSeparator()
-            var previewTool = this.tools.AddCommand("model.preview", SparkBlocks.ModelEditor.T("tool.preview"), "Preview", SparkBlocks.ModelEditor.T("tool.preview.tip"), func () on this => { this.ShowPreview(!this.previewPane.Visible) })
+            var previewTool = this.tools.AddCommand("model.preview", SparkBlocks.ModelEditor.T("tool.preview"), "Preview", SparkBlocks.ModelEditor.T("tool.preview.tip"), func () on this => { this.ShowPreview(!this.PreviewPane.Visible) })
             previewTool.Checkable = true
             this.tools.AddCommand("model.export", SparkBlocks.ModelEditor.T("tool.export"), "Export", SparkBlocks.ModelEditor.T("tool.export.tip"), func () on this => { this.Export() })
             this.ModelChanged()
@@ -695,29 +695,29 @@ namespace SparkBlocks {
             var cy = y
             var cz = z
             // the pencil in 3D puts the block next to the face it pointed at (the floor: the cell on it)
-            if (!erase && this.tool == 0 && face >= 0) {
+            if (!erase && this.Tool == 0 && face >= 0) {
                 cx = x + SparkBlocks.BlockModel.DirX(face)
                 cy = y + SparkBlocks.BlockModel.DirY(face)
                 cz = z + SparkBlocks.BlockModel.DirZ(face)
             }
             if (cy < 0) { return }
             this.ApplyOne(cx, cy, cz, erase)
-            if (this.mirror) { this.ApplyOne(this.model.SizeX - 1 - cx, cy, cz, erase) }
+            if (this.Mirror) { this.ApplyOne(this.model.SizeX - 1 - cx, cy, cz, erase) }
             this.ModelChanged()
-            this.view.Invalidate()
+            this.Panel.Invalidate()
         }
 
         undefined ApplyOne(defined int x, defined int y, defined int z, bool erase) {
-            if (erase || this.tool == 3) { this.model.Remove(x, y, z) }
-            else if (this.tool == 0) { this.model.Set(x, y, z, this.color, this.part) }
-            else if (this.tool == 1) { if (this.model.Has(x, y, z)) { this.model.Set(x, y, z, this.color, this.model.PartAt(x, y, z)) } }
-            else if (this.tool == 2) { this.model.FloodFillLayer(x, y, z, this.color, this.part) }
+            if (erase || this.Tool == 3) { this.model.Remove(x, y, z) }
+            else if (this.Tool == 0) { this.model.Set(x, y, z, this.Color, this.Part) }
+            else if (this.Tool == 1) { if (this.model.Has(x, y, z)) { this.model.Set(x, y, z, this.Color, this.model.PartAt(x, y, z)) } }
+            else if (this.Tool == 2) { this.model.FloodFillLayer(x, y, z, this.Color, this.Part) }
         }
 
         public undefined Hovered(defined int x, defined int y, defined int z) {
             var h = I18n.Format("spark.blocks", "status.cell", "x", x, "y", y, "z", z)
-            if (h != this.hover) {
-                this.hover = h
+            if (h != this.Hover) {
+                this.Hover = h
                 if (this.Host != undefined) { this.Host.Status(h) }
             }
         }
@@ -744,30 +744,30 @@ namespace SparkBlocks {
         }
 
         public override undefined ModelChanged() {
-            this.color = UI.M.Clamp(this.color, 0, UI.M.Max(0, this.model.Palette.Count - 1))
-            this.part = UI.M.Clamp(this.part, 0, UI.M.Max(0, this.model.Parts.Count - 1))
+            this.Color = UI.M.Clamp(this.Color, 0, UI.M.Max(0, this.model.Palette.Count - 1))
+            this.Part = UI.M.Clamp(this.Part, 0, UI.M.Max(0, this.model.Parts.Count - 1))
             this.layer = UI.M.Clamp(this.layer, 0, this.model.SizeY - 1)
-            if (this.animation >= this.model.Animations.Count) { this.animation = -1 }
-            if (this.palette != undefined) {
-                this.palette.model = this.model
-                this.palette.Chosen = this.color
-                this.palette.Colors = this.model.Palette.Count
+            if (this.Animation >= this.model.Animations.Count) { this.Animation = -1 }
+            if (this.Palette != undefined) {
+                this.Palette.Model = this.Model
+                this.Palette.Chosen = this.Color
+                this.Palette.Colors = this.model.Palette.Count
             }
-            if (this.layerLabel != undefined) { this.layerLabel.Text = I18n.Format("spark.blocks", "layer.label", "layer", this.layer, "count", this.model.SizeY, "blocks", this.model.Count) }
+            if (this.LayerLabel != undefined) { this.LayerLabel.Text = I18n.Format("spark.blocks", "layer.label", "layer", this.layer, "count", this.model.SizeY, "blocks", this.model.Count) }
             if (this.tools != undefined) {
-                this.SetChoices("blocks.part", this.PartNames(), this.part)
-                this.SetChoices("blocks.animation", this.AnimationNames(), this.animation + 1)
+                this.SetChoices("blocks.part", this.PartNames(), this.Part)
+                this.SetChoices("blocks.animation", this.AnimationNames(), this.Animation + 1)
             }
         }
 
         public undefined SetLayer(defined int y) {
             this.layer = UI.M.Clamp(y, 0, this.model.SizeY - 1)
             this.ModelChanged()
-            this.view.Invalidate()
+            this.Panel.Invalidate()
         }
 
         public undefined SetMirror(bool value) {
-            this.mirror = value
+            this.Mirror = value
             this.tools.SetChecked("blocks.mirror", value)
         }
 
@@ -820,7 +820,7 @@ namespace SparkBlocks {
         public override undefined ShowPropertiesNow() {
             if (this.Host == undefined) { return }
             var set = new Spark.PropertySet(SparkBlocks.ModelEditor.T("props.title"))
-            if (this.broken != "") { set.Error = this.broken }
+            if (this.Broken != "") { set.Error = this.Broken }
             var cm = SparkBlocks.ModelEditor.T("props.model")
             var size = set.Add(SparkBlocks.ModelEditor.T("props.size"), "text", "" + this.model.SizeX + " " + this.model.SizeY + " " + this.model.SizeZ, cm)
             size.OnSet = func (string v) on this => { this.SetSize(v) }

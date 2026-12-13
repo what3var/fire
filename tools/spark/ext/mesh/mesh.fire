@@ -41,7 +41,7 @@ namespace SparkMesh {
 
     // The model turned around its middle: the faces drawn back to front (both sides, shaded by how they face the light), the chosen ones framed.
     class MeshView : UI.Element {
-        public SparkMesh.IMeshTarget target
+        public SparkMesh.IMeshTarget Target
         public defined float Yaw = 35.0
         public defined float Pitch = 25.0
         public defined float Zoom = 1.0
@@ -56,7 +56,7 @@ namespace SparkMesh {
         bool turning = false
 
         construct(SparkMesh.IMeshTarget target) : base(0, 0, -1, -1) {
-            this.target = target
+            this.Target = target
             this.brushes = new SparkBlocks.Brushes()
             this.gridPen = new Pen(UI.Theme.FromRgb(0x4A4452), 1)
             this.selectedPen = new Pen(UI.Theme.FromRgb(0xFFC040), 2)
@@ -67,7 +67,7 @@ namespace SparkMesh {
 
         // the middle of the model and its size (with the floor of 2 m at least)
         float[] Middle() {
-            var b = this.target.Mesh.Bounds()
+            var b = this.Target.Mesh.Bounds()
             var m = new float[4]
             for (var a = 0; a < 3; a = a + 1) { m[a] = (b[a] + b[3 + a]) / 2.0 }
             defined float dx = b[3] - b[0]
@@ -119,7 +119,7 @@ namespace SparkMesh {
             var s = this.Scale(mid[3])
             defined float x1 = (lx - this.actualWidth / 2.0) / s
             defined float y2 = (this.actualHeight / 2.0 - ly) / s
-            return this.target.Mesh.Raycast(this.Unproject(x1, y2, 1000.0, mid, false), this.Unproject(0.0, 0.0, -1.0, mid, true))
+            return this.Target.Mesh.Raycast(this.Unproject(x1, y2, 1000.0, mid, false), this.Unproject(0.0, 0.0, -1.0, mid, true))
         }
 
         // the light on a face: its normal against the light from above and the front (both sides lit)
@@ -131,7 +131,7 @@ namespace SparkMesh {
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             root.Box(ax, ay, this.actualWidth, this.actualHeight, this.brushes.Of(0x1E1B22), undefined)
-            var mesh = this.target.Mesh
+            var mesh = this.Target.Mesh
             var mid = this.Middle()
             // the floor: a grid of half meters on y = 0
             for (var i = -4; i <= 4; i = i + 1) {
@@ -160,7 +160,7 @@ namespace SparkMesh {
                 }
                 defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] : 0xFF00FF
                 root.renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(mesh.Normal(idx[j])))))
-                var pen = this.target.IsSelected(idx[j]) ? this.selectedPen : this.edgePen
+                var pen = this.Target.IsSelected(idx[j]) ? this.selectedPen : this.edgePen
                 for (var k = 0; k < face.V.Count; k = k + 1) {
                     var k2 = (k + 1) % face.V.Count
                     root.renderer.DrawLine(pts[k * 2]!int, pts[k * 2 + 1]!int, pts[k2 * 2]!int, pts[k2 * 2 + 1]!int, pen)
@@ -200,7 +200,7 @@ namespace SparkMesh {
             this.button = button
             this.turning = false
             if (button == 1) {
-                this.target.Clicked(this.Pick(px - this.ax, py - this.ay), UI.Keyboard.Shift(root.modifiers))
+                this.Target.Clicked(this.Pick(px - this.ax, py - this.ay), UI.Keyboard.Shift(root.modifiers))
                 this.Invalidate()
             }
         }
@@ -245,19 +245,19 @@ namespace SparkMesh {
     }
 
     class MeshEditor : SparkBlocks.ModelEditor, SparkMesh.IMeshTarget {
-        public SparkMesh.MeshModel model
-        public SparkMesh.MeshView meshView
+        public SparkMesh.MeshModel Model
+        public SparkMesh.MeshView MeshView
         // the faces chosen (by their index)
-        public List<int> selection
+        public List<int> Selection
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host, "spark.mesh") {
-            this.model = SparkMesh.MeshModel.CreateDefault()
-            this.selection = new List<int>()
-            this.color = 9
+            this.Model = SparkMesh.MeshModel.CreateDefault()
+            this.Selection = new List<int>()
+            this.Color = 9
             this.Load(doc.Text())
             // the view the width of the editor, the palette under it (the outer stack of the view)
-            this.meshView = new SparkMesh.MeshView(this)
-            this.view.content.Add(this.meshView)
+            this.MeshView = new SparkMesh.MeshView(this)
+            this.Panel.Content.Add(this.MeshView)
             this.AddPalette(SparkMesh.MeshEditor.T("palette.title"))
             // the toolbar
             this.tools = new Spark.Toolbar()
@@ -282,7 +282,7 @@ namespace SparkMesh {
             this.tools.AddSelector("blocks.animation", SparkBlocks.ModelEditor.T("tool.animation"), this.AnimationNames(), 0, func (int i) on this => { this.ChooseAnimation(i - 1) })
             this.tools.AddCommand("blocks.addAnimation", SparkBlocks.ModelEditor.T("tool.addAnimation"), "Animation", SparkBlocks.ModelEditor.T("tool.addAnimation"), func () on this => { this.AskAnimation() })
             this.tools.AddSeparator()
-            var previewTool = this.tools.AddCommand("model.preview", SparkBlocks.ModelEditor.T("tool.preview"), "Preview", SparkBlocks.ModelEditor.T("tool.preview.tip"), func () on this => { this.ShowPreview(!this.previewPane.Visible) })
+            var previewTool = this.tools.AddCommand("model.preview", SparkBlocks.ModelEditor.T("tool.preview"), "Preview", SparkBlocks.ModelEditor.T("tool.preview.tip"), func () on this => { this.ShowPreview(!this.PreviewPane.Visible) })
             previewTool.Checkable = true
             this.tools.AddCommand("model.export", SparkBlocks.ModelEditor.T("tool.export"), "Export", SparkBlocks.ModelEditor.T("tool.export.tip"), func () on this => { this.Export() })
             this.ModelChanged()
@@ -291,45 +291,45 @@ namespace SparkMesh {
         public static string T(string key) { return I18n.Text("spark.mesh", key) }
 
         // ---- IMeshTarget ----
-        public SparkMesh.MeshModel Mesh { get { return this.model } }
-        public bool IsSelected(defined int face) { return this.selection.IndexOf(face) >= 0 }
+        public SparkMesh.MeshModel Mesh { get { return this.Model } }
+        public bool IsSelected(defined int face) { return this.Selection.IndexOf(face) >= 0 }
 
         public undefined Clicked(defined int face, bool add) {
-            if (!add) { this.selection.Clear() }
+            if (!add) { this.Selection.Clear() }
             if (face >= 0) {
-                var at = this.selection.IndexOf(face)
-                if (at >= 0 && add) { this.selection.RemoveAt(at) }
-                else if (at < 0) { this.selection.Add(face) }
+                var at = this.Selection.IndexOf(face)
+                if (at >= 0 && add) { this.Selection.RemoveAt(at) }
+                else if (at < 0) { this.Selection.Add(face) }
                 // (the colour and the part of the face become the ones of the editor)
-                this.color = this.model.Faces[face].Color
-                this.part = this.model.Faces[face].Part
-                this.palette.Chosen = this.color
+                this.Color = this.Model.Faces[face].Color
+                this.Part = this.Model.Faces[face].Part
+                this.Palette.Chosen = this.Color
             }
             this.ModelChanged()
             this.ShowPropertiesNow()
-            this.view.Invalidate()
+            this.Panel.Invalidate()
         }
 
         public undefined SelectAll() {
-            this.selection.Clear()
-            for (var f = 0; f < this.model.Faces.Count; f = f + 1) { this.selection.Add(f) }
+            this.Selection.Clear()
+            for (var f = 0; f < this.Model.Faces.Count; f = f + 1) { this.Selection.Add(f) }
             this.ShowPropertiesNow()
-            this.view.Invalidate()
+            this.Panel.Invalidate()
         }
 
         // ---- the model ----
 
-        public override string ModelText() { return this.model.ToJson() }
+        public override string ModelText() { return this.Model.ToJson() }
         public override undefined LoadModel(string text) {
-            this.model = SparkMesh.MeshModel.Parse(text)
-            if (this.selection != undefined) {
-                for (var i = this.selection.Count - 1; i >= 0; i = i - 1) { if (this.selection[i] >= this.model.Faces.Count) { this.selection.RemoveAt(i) } }
+            this.Model = SparkMesh.MeshModel.Parse(text)
+            if (this.Selection != undefined) {
+                for (var i = this.Selection.Count - 1; i >= 0; i = i - 1) { if (this.Selection[i] >= this.Model.Faces.Count) { this.Selection.RemoveAt(i) } }
             }
         }
         public override string FileExtension() { return ".fmesh" }
-        public override SparkBlocks.ModelData Data() { return this.model }
+        public override SparkBlocks.ModelData Data() { return this.Model }
         public override float[] Meters() {
-            var b = this.model.Bounds()
+            var b = this.Model.Bounds()
             var r = new float[3]
             r[0] = b[3] - b[0]
             r[1] = b[4] - b[1]
@@ -338,33 +338,33 @@ namespace SparkMesh {
         }
 
         public override undefined ModelChanged() {
-            this.color = UI.M.Clamp(this.color, 0, UI.M.Max(0, this.model.Palette.Count - 1))
-            this.part = UI.M.Clamp(this.part, 0, UI.M.Max(0, this.model.Parts.Count - 1))
-            if (this.animation >= this.model.Animations.Count) { this.animation = -1 }
-            if (this.palette != undefined) {
-                this.palette.model = this.model
-                this.palette.Chosen = this.color
-                this.palette.Colors = this.model.Palette.Count
+            this.Color = UI.M.Clamp(this.Color, 0, UI.M.Max(0, this.Model.Palette.Count - 1))
+            this.Part = UI.M.Clamp(this.Part, 0, UI.M.Max(0, this.Model.Parts.Count - 1))
+            if (this.Animation >= this.Model.Animations.Count) { this.Animation = -1 }
+            if (this.Palette != undefined) {
+                this.Palette.Model = this.Model
+                this.Palette.Chosen = this.Color
+                this.Palette.Colors = this.Model.Palette.Count
             }
             if (this.tools != undefined) {
-                this.SetChoices("blocks.part", this.PartNames(), this.part)
-                this.SetChoices("blocks.animation", this.AnimationNames(), this.animation + 1)
+                this.SetChoices("blocks.Part", this.PartNames(), this.Part)
+                this.SetChoices("blocks.Animation", this.AnimationNames(), this.Animation + 1)
             }
         }
 
         // A colour chosen in the palette: the faces chosen take it.
         public override undefined ColorChosen() {
-            if (this.selection.Count == 0 || this.ReadOnly) { return }
+            if (this.Selection.Count == 0 || this.ReadOnly) { return }
             if (!this.Begin()) { return }
-            foreach (f in this.selection) { this.model.Faces[f].Color = this.color }
+            foreach (f in this.Selection) { this.Model.Faces[f].Color = this.Color }
             this.EndStroke()
         }
 
         // A part chosen: the faces chosen belong to it.
         public override undefined PartChosen() {
-            if (this.selection.Count == 0 || this.ReadOnly) { return }
+            if (this.Selection.Count == 0 || this.ReadOnly) { return }
             if (!this.Begin()) { return }
-            foreach (f in this.selection) { this.model.Faces[f].Part = this.part }
+            foreach (f in this.Selection) { this.Model.Faces[f].Part = this.Part }
             this.EndStroke()
         }
 
@@ -381,15 +381,15 @@ namespace SparkMesh {
 
         public undefined AddShape(defined int kind) {
             if (!this.Begin()) { return }
-            var b = this.model.Bounds()
-            defined float x = this.model.VertexCount == 0 ? 0.0 : b[3] + 0.75
+            var b = this.Model.Bounds()
+            defined float x = this.Model.VertexCount == 0 ? 0.0 : b[3] + 0.75
             var faces = new List<int>()
-            if (kind == 1) { faces = this.model.AddBox(SparkMesh.MeshModel.P(x - 0.5, 0.0, -0.5), SparkMesh.MeshModel.P(x + 0.5, 1.0, 0.5), this.color, this.part) }
-            else if (kind == 2) { faces = this.model.AddCylinder(SparkMesh.MeshModel.P(x, 0.0, 0.0), 0.5, 1.0, 16, this.color, this.part) }
-            else if (kind == 3) { faces = this.model.AddSphere(SparkMesh.MeshModel.P(x, 0.5, 0.0), 0.5, 16, 8, this.color, this.part) }
-            else { faces = this.model.AddPlane(SparkMesh.MeshModel.P(x, 0.0, 0.0), 1.0, 1.0, this.color, this.part) }
-            this.selection.Clear()
-            foreach (f in faces) { this.selection.Add(f) }
+            if (kind == 1) { faces = this.Model.AddBox(SparkMesh.MeshModel.P(x - 0.5, 0.0, -0.5), SparkMesh.MeshModel.P(x + 0.5, 1.0, 0.5), this.Color, this.Part) }
+            else if (kind == 2) { faces = this.Model.AddCylinder(SparkMesh.MeshModel.P(x, 0.0, 0.0), 0.5, 1.0, 16, this.Color, this.Part) }
+            else if (kind == 3) { faces = this.Model.AddSphere(SparkMesh.MeshModel.P(x, 0.5, 0.0), 0.5, 16, 8, this.Color, this.Part) }
+            else { faces = this.Model.AddPlane(SparkMesh.MeshModel.P(x, 0.0, 0.0), 1.0, 1.0, this.Color, this.Part) }
+            this.Selection.Clear()
+            foreach (f in faces) { this.Selection.Add(f) }
             this.EndStroke()
         }
 
@@ -399,7 +399,7 @@ namespace SparkMesh {
         // "rotate" (an axis x, y or z and degrees, around their middle).
         public undefined AskNumbers(string what, string value) {
             if (this.ReadOnly || this.Host == undefined) { return }
-            if (this.selection.Count == 0) {
+            if (this.Selection.Count == 0) {
                 this.Host.Status(SparkMesh.MeshEditor.T("status.nothing"))
                 return
             }
@@ -426,46 +426,46 @@ namespace SparkMesh {
 
         // Does an operation (the text as the dialog gave it).
         public undefined Operate(string what, string text) {
-            if (SparkMesh.MeshEditor.NumbersProblem(what, text) != "" || this.selection.Count == 0) { return }
+            if (SparkMesh.MeshEditor.NumbersProblem(what, text) != "" || this.Selection.Count == 0) { return }
             if (!this.Begin()) { return }
-            var corners = this.model.VerticesOf(this.selection)
-            var mid = this.model.CenterOf(corners)
+            var corners = this.Model.VerticesOf(this.Selection)
+            var mid = this.Model.CenterOf(corners)
             if (what == "extrude") {
                 // (the faces of the region stay the selection: the first ones of the result)
-                var region = this.selection.Count
-                var faces = this.model.Extrude(this.selection, text.Trim().ToFloat())
-                this.selection.Clear()
-                for (var i = 0; i < faces.Count && i < region; i = i + 1) { this.selection.Add(faces[i]) }
+                var region = this.Selection.Count
+                var faces = this.Model.Extrude(this.Selection, text.Trim().ToFloat())
+                this.Selection.Clear()
+                for (var i = 0; i < faces.Count && i < region; i = i + 1) { this.Selection.Add(faces[i]) }
             } else if (what == "move") {
-                this.model.Move(corners, SparkBlocks.ModelEditor.ParseThree(text))
+                this.Model.Move(corners, SparkBlocks.ModelEditor.ParseThree(text))
             } else if (what == "scale") {
-                this.model.Scale(corners, mid, SparkBlocks.ModelEditor.ParseThree(text))
+                this.Model.Scale(corners, mid, SparkBlocks.ModelEditor.ParseThree(text))
             } else {
                 var t = text.Trim().ToLower()
-                this.model.Rotate(corners, mid, "xyz".IndexOf(t.Substring(0, 1)), t.Substring(1, t.Length - 1).Trim().ToFloat())
+                this.Model.Rotate(corners, mid, "xyz".IndexOf(t.Substring(0, 1)), t.Substring(1, t.Length - 1).Trim().ToFloat())
             }
             this.EndStroke()
         }
 
         // The faces chosen mirrored at x = 0 as copies (the halves share the corners on the plane); the copies become the selection.
         public undefined MirrorX() {
-            if (this.selection.Count == 0 || !this.Begin()) { return }
-            var copies = this.model.Mirror(this.selection, 0, 0.0)
-            this.selection.Clear()
-            foreach (f in copies) { this.selection.Add(f) }
+            if (this.Selection.Count == 0 || !this.Begin()) { return }
+            var copies = this.Model.Mirror(this.Selection, 0, 0.0)
+            this.Selection.Clear()
+            foreach (f in copies) { this.Selection.Add(f) }
             this.EndStroke()
         }
 
         public undefined FlipSelection() {
-            if (this.selection.Count == 0 || !this.Begin()) { return }
-            this.model.Flip(this.selection)
+            if (this.Selection.Count == 0 || !this.Begin()) { return }
+            this.Model.Flip(this.Selection)
             this.EndStroke()
         }
 
         public undefined DeleteSelection() {
-            if (this.selection.Count == 0 || !this.Begin()) { return }
-            this.model.DeleteFaces(this.selection)
-            this.selection.Clear()
+            if (this.Selection.Count == 0 || !this.Begin()) { return }
+            this.Model.DeleteFaces(this.Selection)
+            this.Selection.Clear()
             this.EndStroke()
         }
 
@@ -474,18 +474,18 @@ namespace SparkMesh {
         public override undefined ShowPropertiesNow() {
             if (this.Host == undefined) { return }
             var set = new Spark.PropertySet(SparkMesh.MeshEditor.T("props.title"))
-            if (this.broken != "") { set.Error = this.broken }
+            if (this.Broken != "") { set.Error = this.Broken }
             var cm = SparkMesh.MeshEditor.T("props.model")
-            var corners = set.Add(SparkMesh.MeshEditor.T("props.corners"), "integer", "" + this.model.VertexCount, cm)
+            var corners = set.Add(SparkMesh.MeshEditor.T("props.corners"), "integer", "" + this.Model.VertexCount, cm)
             corners.ReadOnly = true
-            var faces = set.Add(SparkMesh.MeshEditor.T("props.faces"), "integer", "" + this.model.Faces.Count, cm)
+            var faces = set.Add(SparkMesh.MeshEditor.T("props.faces"), "integer", "" + this.Model.Faces.Count, cm)
             faces.ReadOnly = true
-            var triangles = set.Add(SparkMesh.MeshEditor.T("props.triangles"), "integer", "" + this.model.TriangleCount(), cm)
+            var triangles = set.Add(SparkMesh.MeshEditor.T("props.triangles"), "integer", "" + this.Model.TriangleCount(), cm)
             triangles.ReadOnly = true
-            var chosen = set.Add(SparkMesh.MeshEditor.T("props.selected"), "integer", "" + this.selection.Count, SparkMesh.MeshEditor.T("props.selection"))
+            var chosen = set.Add(SparkMesh.MeshEditor.T("props.selected"), "integer", "" + this.Selection.Count, SparkMesh.MeshEditor.T("props.selection"))
             chosen.ReadOnly = true
-            if (this.selection.Count > 0) {
-                var c = this.model.CenterOf(this.model.VerticesOf(this.selection))
+            if (this.Selection.Count > 0) {
+                var c = this.Model.CenterOf(this.Model.VerticesOf(this.Selection))
                 var at = set.Add(SparkMesh.MeshEditor.T("props.center"), "text", SparkMesh.MeshModel.R(c[0]) + " " + SparkMesh.MeshModel.R(c[1]) + " " + SparkMesh.MeshModel.R(c[2]), SparkMesh.MeshEditor.T("props.selection"))
                 at.OnSet = func (string v) on this => { this.MoveTo(v) }
             }
@@ -496,14 +496,14 @@ namespace SparkMesh {
         // The middle of the faces chosen to a place ("x y z").
         public undefined MoveTo(string v) {
             var p = SparkBlocks.ModelEditor.ParseThree(v)
-            if (p == undefined || this.selection.Count == 0) {
+            if (p == undefined || this.Selection.Count == 0) {
                 this.ShowPropertiesNow()
                 return
             }
             if (!this.Begin()) { return }
-            var corners = this.model.VerticesOf(this.selection)
-            var c = this.model.CenterOf(corners)
-            this.model.Move(corners, SparkMesh.MeshModel.Sub(p, c))
+            var corners = this.Model.VerticesOf(this.Selection)
+            var c = this.Model.CenterOf(corners)
+            this.Model.Move(corners, SparkMesh.MeshModel.Sub(p, c))
             this.EndStroke()
         }
 
@@ -511,7 +511,7 @@ namespace SparkMesh {
 
         public override bool CanEdit(string command) {
             if (command == "selectAll") { return true }
-            return command == "delete" && this.selection.Count > 0 && !this.ReadOnly
+            return command == "delete" && this.Selection.Count > 0 && !this.ReadOnly
         }
 
         public override bool Edit(string command) {
@@ -521,6 +521,6 @@ namespace SparkMesh {
             return true
         }
 
-        public override string Position() { return I18n.Format("spark.mesh", "status.position", "faces", this.model.Faces.Count, "selected", this.selection.Count) }
+        public override string Position() { return I18n.Format("spark.mesh", "status.position", "faces", this.Model.Faces.Count, "selected", this.Selection.Count) }
     }
 }

@@ -37,7 +37,7 @@ class F4Circuit {
         return w.services.RunUntil(func () on w => {
             UIRoot.Update()
             SparkCircuit.CircuitEditor e = ActiveDocument.editor
-            return e.circuit.Time / 1s > (taking seconds)
+            return e.Circuit.Time / 1s > (taking seconds)
         }, 30000)
     }
 
@@ -46,7 +46,7 @@ class F4Circuit {
         return w.services.RunUntil(func () on w => {
             UIRoot.Update()
             SparkCircuit.CircuitEditor e = ActiveDocument.editor
-            return e.due == 0 && e.answered == e.version
+            return e.Due == 0 && e.Answered == e.Version
         }, 60000)
     }
 
@@ -104,90 +104,90 @@ class F4CircuitTests {
         var path = IO.Path.Combine(F4Circuit.Folder(), "Rc.biscuit")
         IO.File.WriteAllText(path, F4Circuit.Rc())
         var m = F4Circuit.Open(w, path)
-        Testing.Assert.AreEqual(7, m.schematic.Schematic.Elements().Count)
-        Testing.Assert.IsFalse(m.schematic.readOnly)
-        Testing.Assert.IsTrue(m.schematic.running)
+        Testing.Assert.AreEqual(7, m.Schematic.Schematic.Elements().Count)
+        Testing.Assert.IsFalse(m.Schematic.readOnly)
+        Testing.Assert.IsTrue(m.Schematic.running)
         SparkShots.Settle(w)
         // it simulates in spark's process: the time goes on, the capacitor charges
         Testing.Assert.IsTrue(F4Circuit.Simulated(w, 0.002), "the simulation did not run")
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("c1").PinVoltage(0) > 0.5)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("c1").PinVoltage(0) > 0.5)
         // the run tool pauses it
         m.Tools().Find("circuit.run").Run()
-        Testing.Assert.IsFalse(m.schematic.running)
+        Testing.Assert.IsFalse(m.Schematic.running)
         Testing.Assert.IsFalse(m.Tools().Find("circuit.run").IsChecked)
         m.Tools().Find("circuit.run").Run()
-        Testing.Assert.IsTrue(m.schematic.running)
+        Testing.Assert.IsTrue(m.Schematic.running)
         // forge: no problems, the script of the class
         Testing.Assert.IsTrue(F4Circuit.Answered(w), "forge did not answer")
-        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
-        Testing.Assert.IsTrue(m.code.Contains("class Rc"), m.code)
+        Testing.Assert.AreEqual(0, m.Problems.Count, ", ".Join(m.Problems))
+        Testing.Assert.IsTrue(m.Code.Contains("class Rc"), m.Code)
         m.Tools().Find("circuit.script").Run()
-        Testing.Assert.IsTrue(m.bottom.Visible)
-        Testing.Assert.IsTrue(m.script.Text.Contains("class Rc"))
+        Testing.Assert.IsTrue(m.Bottom.Visible)
+        Testing.Assert.IsTrue(m.Script.Text.Contains("class Rc"))
         // nothing selected: the circuit
         Testing.Assert.IsTrue(w.shownSet != undefined && w.shownSet.Title == "Circuit", "the properties of the circuit")
         Testing.Assert.AreEqual("10us", w.shownSet.Find("timeStep").Value)
         // an element: found (and selected) by its name, its properties
-        Testing.Assert.IsTrue(m.schematic.FindNext("r1", false))
+        Testing.Assert.IsTrue(m.Schematic.FindNext("r1", false))
         Testing.Assert.AreEqual("Resistor r1", w.shownSet.Title)
         Testing.Assert.AreEqual("1k", w.shownSet.Find("resistance").Value)
         Testing.Assert.IsTrue(w.shownSet.Find("resistance").Description.Contains("Ohm"))
         SparkApp.Workbench.SetProperty(w.shownSet.Find("resistance"), "2.2k")
-        Testing.Assert.AreEqual("2.2k", m.schematic.Schematic.Find("r1").Get("resistance"))
+        Testing.Assert.AreEqual("2.2k", m.Schematic.Schematic.Find("r1").Get("resistance"))
         Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
         Testing.Assert.IsTrue(m.Text().Contains("2.2k"))
         Testing.Assert.IsTrue(m.CanUndo)
         m.Undo()
-        Testing.Assert.AreEqual("1k", m.schematic.Schematic.Find("r1").Get("resistance"))
+        Testing.Assert.AreEqual("1k", m.Schematic.Schematic.Find("r1").Get("resistance"))
         m.Redo()
-        Testing.Assert.AreEqual("2.2k", m.schematic.Schematic.Find("r1").Get("resistance"))
+        Testing.Assert.AreEqual("2.2k", m.Schematic.Schematic.Find("r1").Get("resistance"))
         // a name that is taken is refused, a free one is taken
-        Testing.Assert.IsTrue(m.schematic.FindNext("r1", false))
+        Testing.Assert.IsTrue(m.Schematic.FindNext("r1", false))
         SparkApp.Workbench.SetProperty(w.shownSet.Find("name"), "c1")
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("r1") != undefined)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("r1") != undefined)
         SparkApp.Workbench.SetProperty(w.shownSet.Find("name"), "rLoad")
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("rLoad") != undefined)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("rLoad") != undefined)
         Testing.Assert.AreEqual("Resistor rLoad", w.shownSet.Title)
         // copy and paste: one more resistor
         Testing.Assert.IsTrue(m.CanEdit("copy"))
         Testing.Assert.IsTrue(m.Edit("copy"))
         Testing.Assert.IsTrue(Clipboard.GetText().Contains("Resistor"))
         Testing.Assert.IsTrue(m.Edit("paste"))
-        Testing.Assert.AreEqual(8, m.schematic.Schematic.Elements().Count)
+        Testing.Assert.AreEqual(8, m.Schematic.Schematic.Elements().Count)
         m.Edit("delete")
-        Testing.Assert.AreEqual(7, m.schematic.Schematic.Elements().Count)
+        Testing.Assert.AreEqual(7, m.Schematic.Schematic.Elements().Count)
         // the palette (in spark's Toolbox): filtered, a row starts placing that part
-        var box = m.toolbox
-        box.filter.Text = "resis"
-        box.filter.OnChange()
-        Testing.Assert.IsTrue(box.palette.types.Contains("Resistor"))
-        Testing.Assert.IsFalse(box.palette.types.Contains("Capacitor"))
-        box.palette.Select(box.palette.types.IndexOf("Resistor"))
-        Testing.Assert.IsTrue(m.schematic.status.Contains("Resistor"), m.schematic.status)
+        var box = m.Toolbox
+        box.Filter.Text = "resis"
+        box.Filter.OnChange()
+        Testing.Assert.IsTrue(box.Palette.Types.Contains("Resistor"))
+        Testing.Assert.IsFalse(box.Palette.Types.Contains("Capacitor"))
+        box.Palette.Select(box.Palette.Types.IndexOf("Resistor"))
+        Testing.Assert.IsTrue(m.Schematic.status.Contains("Resistor"), m.Schematic.status)
         m.Place("")
         // the speed (saved with the circuit, with undo)
         m.Tools().Find("circuit.speed").Choose(3)
-        Testing.Assert.AreEqual("0.01", m.schematic.CircuitProperty("speed"))
+        Testing.Assert.AreEqual("0.01", m.Schematic.CircuitProperty("speed"))
         Testing.Assert.IsTrue(m.Text().Contains("\"speed\""))
         m.Undo()
         Testing.Assert.AreEqual(1, m.Tools().Find("circuit.speed").Selected)
         // a wrong value: forge says so
-        Testing.Assert.IsTrue(m.schematic.FindNext("c1", false))
+        Testing.Assert.IsTrue(m.Schematic.FindNext("c1", false))
         SparkApp.Workbench.SetProperty(w.shownSet.Find("capacitance"), "lots")
         Testing.Assert.IsTrue(F4Circuit.Answered(w))
-        Testing.Assert.IsTrue(m.problems.Count > 0, m.code)
+        Testing.Assert.IsTrue(m.Problems.Count > 0, m.Code)
         m.Undo()
         Testing.Assert.IsTrue(F4Circuit.Answered(w))
-        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
+        Testing.Assert.AreEqual(0, m.Problems.Count, ", ".Join(m.Problems))
         // saved: the file is the schematic
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
         Testing.Assert.IsTrue(IO.File.ReadAllText(path).Contains("rLoad"))
         // another document: the simulation pauses; back: it runs again
         var other = SparkShots.Sample("other.md", "# Other\n")
         Testing.Assert.IsTrue(w.OpenPath(other))
-        Testing.Assert.IsFalse(m.schematic.running)
+        Testing.Assert.IsFalse(m.Schematic.running)
         Testing.Assert.IsTrue(w.OpenPath(path))
-        Testing.Assert.IsTrue(m.schematic.running)
+        Testing.Assert.IsTrue(m.Schematic.running)
     }
 
     [Test "the circuit editor: with nothing selected the Properties panel shows the circuit - a position operated there (a switch closed), an input added and bound to a pin -, and a circuit of Falstad's simulator imported through forge falstad (Undo brings the old one back)"]
@@ -204,42 +204,42 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(s1 != undefined, "a row for the switch")
         Testing.Assert.AreEqual("bool", s1.Kind)
         SparkApp.Workbench.SetProperty(s1, "true")
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("s1").Flag("closed"))
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("s1").Flag("closed"))
         Testing.Assert.AreEqual("slider", w.shownSet.Find("p1").Kind)
         // an input of the circuit, bound to the first pin of r1
         m.AddPort("input")
-        Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
+        Testing.Assert.AreEqual(1, m.Schematic.PortLines().Count)
         var port = w.shownSet.Find("In1 (input)")
-        Testing.Assert.IsTrue(port != undefined, m.schematic.PortLines()[0])
+        Testing.Assert.IsTrue(port != undefined, m.Schematic.PortLines()[0])
         Testing.Assert.IsTrue(port.Choices.Contains("r1.1"), ", ".Join(port.Choices))
         SparkApp.Workbench.SetProperty(port, "r1.1")
-        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|r1.1|"), m.schematic.PortLines()[0])
+        Testing.Assert.IsTrue(m.Schematic.PortLines()[0].Contains("|r1.1|"), m.Schematic.PortLines()[0])
         Testing.Assert.IsTrue(F4Circuit.Answered(w))
-        Testing.Assert.IsTrue(m.code.Contains("In1"), m.code)
+        Testing.Assert.IsTrue(m.Code.Contains("In1"), m.Code)
         // a circuit of Falstad's simulator from a file
         var falstad = IO.Path.Combine(dir, "rc.txt")
         IO.File.WriteAllText(falstad, "$ 1 0.000005 10.20027730826997 50 5 50\nv 112 368 112 48 0 0 40 5 0 0 0.5\nr 112 48 336 48 0 1000\nc 336 48 336 368 0 0.00001 0\nw 112 368 336 368 0\n")
         m.AskImport(true)
-        Testing.Assert.IsTrue(m.importBar.Visible)
-        m.importPath.Text = falstad
+        Testing.Assert.IsTrue(m.ImportBar.Visible)
+        m.ImportPath.Text = falstad
         m.RunImport()
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return importResult != "" }, 120000), "the import did not end")
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return ImportResult != "" }, 120000), "the import did not end")
         // (spark.api 1.3) a drawn circuit is replaced after a question of spark's (Replace / Cancel)
-        Testing.Assert.AreEqual("asking", m.importResult, m.importOutput)
+        Testing.Assert.AreEqual("asking", m.ImportResult, m.ImportOutput)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog, "no question before the import replaces the circuit")
         w.OpenDialog.Press("b0")
-        Testing.Assert.AreEqual("ok", m.importResult, m.importOutput)
-        Testing.Assert.IsFalse(m.importBar.Visible)
-        Testing.Assert.AreEqual(4, m.schematic.Schematic.Elements().Count)
-        Testing.Assert.AreEqual("5us", m.schematic.CircuitProperty("timeStep"))
+        Testing.Assert.AreEqual("ok", m.ImportResult, m.ImportOutput)
+        Testing.Assert.IsFalse(m.ImportBar.Visible)
+        Testing.Assert.AreEqual(4, m.Schematic.Schematic.Elements().Count)
+        Testing.Assert.AreEqual("5us", m.Schematic.CircuitProperty("timeStep"))
         m.Undo()
-        Testing.Assert.AreEqual(7, m.schematic.Schematic.Elements().Count)
+        Testing.Assert.AreEqual(7, m.Schematic.Schematic.Elements().Count)
         // a file that is no circuit: an error
         m.AskImport(true)
-        m.importPath.Text = IO.Path.Combine(dir, "missing.txt")
+        m.ImportPath.Text = IO.Path.Combine(dir, "missing.txt")
         m.RunImport()
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return importResult != "" }, 120000))
-        Testing.Assert.AreEqual("error", m.importResult)
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return ImportResult != "" }, 120000))
+        Testing.Assert.AreEqual("error", m.ImportResult)
     }
 
     [Test "the circuit editor: the Toolbox is a panel of spark (View shows it again) - the palette with the pictures of the parts places them in the active editor -, the examples load (Undo brings the circuit back), a potentiometer is a slider and a push button is held in the Properties panel, which keeps its rows while they are operated"]
@@ -260,14 +260,14 @@ class F4CircuitTests {
         // the Toolbox: a tool window of spark, the palette places in the active editor
         Testing.Assert.IsTrue(w.panels.ContainsKey("circuit.toolbox"))
         SparkCircuit.Toolbox box = w.panels.Get("circuit.toolbox")
-        Testing.Assert.IsTrue(m.toolbox == box)
-        Testing.Assert.IsTrue(m.ownBox == undefined)
-        Testing.Assert.IsTrue(box.editor == m)
-        Testing.Assert.IsFalse(box.note.Visible)
+        Testing.Assert.IsTrue(m.Toolbox == box)
+        Testing.Assert.IsTrue(m.OwnBox == undefined)
+        Testing.Assert.IsTrue(box.Editor == m)
+        Testing.Assert.IsFalse(box.Note.Visible)
         UI.Docking.ToolWindow tool = w.panelWindows.Get("circuit.toolbox")
         Testing.Assert.IsFalse(tool.IsHidden)
-        box.palette.Select(box.palette.types.IndexOf("Capacitor"))
-        Testing.Assert.IsTrue(m.schematic.status.Contains("Capacitor"), m.schematic.status)
+        box.Palette.Select(box.Palette.Types.IndexOf("Capacitor"))
+        Testing.Assert.IsTrue(m.Schematic.status.Contains("Capacitor"), m.Schematic.status)
         m.Place("")
         // closed, View shows it again (the menu has a row for it)
         tool.Hide()
@@ -283,32 +283,32 @@ class F4CircuitTests {
         // another document: the Toolbox places nowhere and goes ("when": "editor == circuit", as the C# spark), IPanel.Hidden; back: in this
         // editor again, shown, IPanel.Shown
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(box.seen, "IPanel.Shown was not called")
-        var shown = box.shownCount
+        Testing.Assert.IsTrue(box.Seen, "IPanel.Shown was not called")
+        var shown = box.ShownCount
         var other = SparkShots.Sample("other3.md", "# Other\n")
         Testing.Assert.IsTrue(w.OpenPath(other))
-        Testing.Assert.IsTrue(box.editor == undefined)
-        Testing.Assert.IsTrue(box.note.Visible)
+        Testing.Assert.IsTrue(box.Editor == undefined)
+        Testing.Assert.IsTrue(box.Note.Visible)
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(tool.IsHidden, "the Toolbox stays without a circuit")
-        Testing.Assert.IsFalse(box.seen, "IPanel.Hidden was not called")
+        Testing.Assert.IsFalse(box.Seen, "IPanel.Hidden was not called")
         Testing.Assert.IsTrue(w.OpenPath(path))
-        Testing.Assert.IsTrue(box.editor == m)
+        Testing.Assert.IsTrue(box.Editor == m)
         SparkShots.Settle(w)
         Testing.Assert.IsFalse(tool.IsHidden)
-        Testing.Assert.IsTrue(box.seen)
-        Testing.Assert.AreEqual(shown + 1, box.shownCount)
+        Testing.Assert.IsTrue(box.Seen)
+        Testing.Assert.AreEqual(shown + 1, box.ShownCount)
         // closed by the user while a circuit is active, it stays closed (View brings it back)
         tool.Hide()
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(tool.IsHidden)
-        Testing.Assert.IsFalse(box.seen)
+        Testing.Assert.IsFalse(box.Seen)
         Testing.Assert.IsTrue(w.ShowExtensionPanel("circuit.toolbox"))
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(box.seen)
+        Testing.Assert.IsTrue(box.Seen)
         // the explanation of the inputs and outputs is a label that breaks into the lines of its panel (UI.Label.WordWrap), no tooltip
-        Testing.Assert.IsTrue(m.portsAbout.WordWrap)
-        Testing.Assert.IsTrue(box.note.WordWrap)
+        Testing.Assert.IsTrue(m.PortsAbout.WordWrap)
+        Testing.Assert.IsTrue(box.Note.WordWrap)
         // the pictures: every part has lines in the box of 32 x 20 (curves and arcs as lines); the rows draw them
         var own = 0
         var paths = SparkCircuit.Icons.Paths()
@@ -335,7 +335,7 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(round.Count > 16)
         Testing.Assert.IsTrue(Math.Abs(round[round.Count - 2] - 9.0) < 0.01 && Math.Abs(round[round.Count - 1] - 10.0) < 0.01)
         Testing.Assert.IsTrue(Math.Abs(round[round.Count / 2 - 1] - 23.0) < 0.01, "the half arc ends at the right: " + round[round.Count / 2 - 1])
-        Testing.Assert.AreEqual(24, box.palette.RowHeight(w.UIRoot))
+        Testing.Assert.AreEqual(24, box.Palette.RowHeight(w.UIRoot))
         SparkShots.Settle(w)
         // the positions: the potentiometer a slider (0 .. 1), the push button held
         Testing.Assert.AreEqual("Circuit", w.shownSet.Title)
@@ -349,7 +349,7 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(editor is of SparkApp.PropertySlider)
         SparkApp.PropertySlider slider = editor
         slider.SetValue(0.75)
-        Testing.Assert.AreEqual("0.75", m.schematic.Schematic.Find("p1").Get("position"))
+        Testing.Assert.AreEqual("0.75", m.Schematic.Schematic.Find("p1").Get("position"))
         Testing.Assert.IsTrue(w.shownSet == set, "the rows were made anew while the slider moved")
         Testing.Assert.AreEqual("0.75", p1.Value)
         Testing.Assert.AreEqual("0.3333", SparkApp.PropertySlider.Text(1.0 / 3.0))
@@ -362,33 +362,33 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(made is of SparkApp.PropertyHoldButton)
         SparkApp.PropertyHoldButton hold = made
         hold.Hold(true)
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("s2").Flag("closed"))
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("s2").Flag("closed"))
         Testing.Assert.IsTrue(w.shownSet == set, "the rows were made anew while the button was held")
         hold.Hold(false)
-        Testing.Assert.IsFalse(m.schematic.Schematic.Find("s2").Flag("closed"))
+        Testing.Assert.IsFalse(m.Schematic.Schematic.Find("s2").Flag("closed"))
         // a change of the circuit itself makes the rows anew
-        Testing.Assert.IsTrue(m.schematic.FindNext("r1", false))
+        Testing.Assert.IsTrue(m.Schematic.FindNext("r1", false))
         Testing.Assert.IsTrue(w.shownSet != set)
         // the examples: each loads without a problem of its elements; the tool goes back to its title, Undo brings the circuit back
         Testing.Assert.AreEqual(11, m.Tools().Find("circuit.samples").Choices.Count)
         m.Tools().Find("circuit.samples").Choose(1)
         Testing.Assert.AreEqual(0, m.Tools().Find("circuit.samples").Selected)
         // (a question first: Cancel - or Escape - keeps the circuit, Replace loads the example)
-        Testing.Assert.IsTrue(m.asking)
+        Testing.Assert.IsTrue(m.Asking)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog, "no question before the example replaces the circuit")
         w.OpenDialog.Press("cancel")
-        Testing.Assert.IsFalse(m.asking)
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("p1") != undefined)
+        Testing.Assert.IsFalse(m.Asking)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("p1") != undefined)
         m.Tools().Find("circuit.samples").Choose(1)
         w.OpenDialog.Press("b0")
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("R1") != undefined)
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("p1") == undefined)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("R1") != undefined)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("p1") == undefined)
         m.Undo()
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("p1") != undefined)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("p1") != undefined)
         for (var n = 0; n < SparkCircuit.Samples.Ids().Count; n = n + 1) {
             Testing.Assert.IsTrue(m.LoadSample(n))
-            var els = m.schematic.Schematic.Elements()
+            var els = m.Schematic.Schematic.Elements()
             Testing.Assert.IsTrue(els.Count > 3, SparkCircuit.Samples.Ids()[n])
             foreach (e in els) {
                 Circuits.Element el = e
@@ -396,8 +396,8 @@ class F4CircuitTests {
             }
         }
         Testing.Assert.IsTrue(F4Circuit.Answered(w))
-        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
-        Testing.Assert.IsTrue(m.code.Contains("class Ops"), m.code)
+        Testing.Assert.AreEqual(0, m.Problems.Count, ", ".Join(m.Problems))
+        Testing.Assert.IsTrue(m.Code.Contains("class Ops"), m.Code)
     }
 
     [Test "the circuit editor: the panel of the inputs and outputs - a row each with its colour (the palette of the colours or #RRGGBB, with undo), its name, input or output, its pin, remove"]
@@ -408,27 +408,27 @@ class F4CircuitTests {
         var m = F4Circuit.Open(w, path)
         SparkShots.Settle(w)
         m.Tools().Find("circuit.ports").Run()
-        Testing.Assert.IsTrue(m.portsBar.Visible)
+        Testing.Assert.IsTrue(m.PortsBar.Visible)
         Testing.Assert.IsTrue(m.Tools().Find("circuit.ports").IsChecked)
         // none yet: a line says how to add one
-        Testing.Assert.AreEqual(1, m.portRows.children.Count)
+        Testing.Assert.AreEqual(1, m.PortRows.children.Count)
         m.AddPort("input")
         m.Tick()
-        Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
-        UI.StackPanel row = m.portRows.children[0]!UI.StackPanel
+        Testing.Assert.AreEqual(1, m.Schematic.PortLines().Count)
+        UI.StackPanel row = m.PortRows.children[0]!UI.StackPanel
         Testing.Assert.AreEqual(5, row.children.Count)
         SparkCircuit.Swatch swatch = row.children[0]!SparkCircuit.Swatch
         var first = swatch.Color
         Testing.Assert.AreEqual("#E03030", first)
         // (bound to no pin: its row says so below it)
-        var plain = m.portRows.children.Count
+        var plain = m.PortRows.children.Count
         Testing.Assert.AreEqual(2, plain)
         // the colours: a click on the swatch shows the palette under the row, a colour of it is taken (with undo)
         swatch.OnClick()
         m.Tick()
-        Testing.Assert.AreEqual(0, m.choosing)
-        Testing.Assert.AreEqual(plain + 1, m.portRows.children.Count)
-        UI.StackPanel colors = m.portRows.children[plain]!UI.StackPanel
+        Testing.Assert.AreEqual(0, m.Choosing)
+        Testing.Assert.AreEqual(plain + 1, m.PortRows.children.Count)
+        UI.StackPanel colors = m.PortRows.children[plain]!UI.StackPanel
         Testing.Assert.AreEqual(9, colors.children.Count)
         SparkCircuit.Swatch red = colors.children[0]!SparkCircuit.Swatch
         SparkCircuit.Swatch green = colors.children[4]!SparkCircuit.Swatch
@@ -436,48 +436,48 @@ class F4CircuitTests {
         Testing.Assert.IsFalse(green.Marked)
         green.OnClick()
         m.Tick()
-        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|#20A050|"), m.schematic.PortLines()[0])
-        Testing.Assert.AreEqual(-1, m.choosing)
-        Testing.Assert.AreEqual(plain, m.portRows.children.Count)
+        Testing.Assert.IsTrue(m.Schematic.PortLines()[0].Contains("|#20A050|"), m.Schematic.PortLines()[0])
+        Testing.Assert.AreEqual(-1, m.Choosing)
+        Testing.Assert.AreEqual(plain, m.PortRows.children.Count)
         m.Undo()
-        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|" + first + "|"))
+        Testing.Assert.IsTrue(m.Schematic.PortLines()[0].Contains("|" + first + "|"))
         Testing.Assert.IsTrue(m.SetPortColor(0, "#123abc"))
-        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|#123ABC|"))
+        Testing.Assert.IsTrue(m.Schematic.PortLines()[0].Contains("|#123ABC|"))
         Testing.Assert.IsFalse(m.SetPortColor(0, "green"))
         Testing.Assert.AreEqual(0x123ABC, SparkCircuit.Swatch.Parse("#123abc"))
         Testing.Assert.AreEqual(-1, SparkCircuit.Swatch.Parse("#12"))
         m.Tick()
         // the name, the direction, the pin
-        row = m.portRows.children[0]!UI.StackPanel
+        row = m.PortRows.children[0]!UI.StackPanel
         UI.TextBox name = row.children[1]!UI.TextBox
         name.Text = "Vin"
         name.OnEnter()
         m.Tick()
-        Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|input|"), m.schematic.PortLines()[0])
-        row = m.portRows.children[0]!UI.StackPanel
+        Testing.Assert.IsTrue(m.Schematic.PortLines()[0].StartsWith("0|Vin|input|"), m.Schematic.PortLines()[0])
+        row = m.PortRows.children[0]!UI.StackPanel
         UI.ComboBox pin = row.children[3]!UI.ComboBox
-        pin.Select(m.schematic.PinNames().IndexOf("r1.1") + 1)
+        pin.Select(m.Schematic.PinNames().IndexOf("r1.1") + 1)
         m.Tick()
-        Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|r1.1|"), m.schematic.PortLines()[0])
-        row = m.portRows.children[0]!UI.StackPanel
+        Testing.Assert.IsTrue(m.Schematic.PortLines()[0].Contains("|r1.1|"), m.Schematic.PortLines()[0])
+        row = m.PortRows.children[0]!UI.StackPanel
         UI.ComboBox direction = row.children[2]!UI.ComboBox
         direction.Select(1)
         m.Tick()
-        Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|output|"), m.schematic.PortLines()[0])
+        Testing.Assert.IsTrue(m.Schematic.PortLines()[0].StartsWith("0|Vin|output|"), m.Schematic.PortLines()[0])
         Testing.Assert.IsTrue(F4Circuit.Answered(w))
-        Testing.Assert.IsTrue(m.code.Contains("Vin"), m.code)
+        Testing.Assert.IsTrue(m.Code.Contains("Vin"), m.Code)
         // a second one; remove takes the first away
         m.AddPort("output")
         m.Tick()
-        Testing.Assert.AreEqual(2, m.schematic.PortLines().Count)
-        row = m.portRows.children[0]!UI.StackPanel
+        Testing.Assert.AreEqual(2, m.Schematic.PortLines().Count)
+        row = m.PortRows.children[0]!UI.StackPanel
         UI.Button remove = row.children[4]!UI.Button
         remove.OnClick()
         m.Tick()
-        Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
-        Testing.Assert.IsFalse(m.schematic.PortLines()[0].Contains("Vin"))
+        Testing.Assert.AreEqual(1, m.Schematic.PortLines().Count)
+        Testing.Assert.IsFalse(m.Schematic.PortLines()[0].Contains("Vin"))
         m.ShowPorts(false)
-        Testing.Assert.IsFalse(m.portsBar.Visible)
+        Testing.Assert.IsFalse(m.PortsBar.Visible)
         Testing.Assert.IsFalse(m.Tools().Find("circuit.ports").IsChecked)
     }
 
@@ -495,42 +495,42 @@ class F4CircuitTests {
         Testing.Assert.AreEqual("", w.ActiveDocument.doc.Path)
         SparkCircuit.CircuitEditor m = w.ActiveDocument.editor!SparkCircuit.CircuitEditor
         // an empty schematic, not a text that is none
-        Testing.Assert.AreEqual("", m.broken)
-        Testing.Assert.IsFalse(m.schematic.readOnly)
-        Testing.Assert.AreEqual(0, m.schematic.Schematic.Elements().Count)
+        Testing.Assert.AreEqual("", m.Broken)
+        Testing.Assert.IsFalse(m.Schematic.readOnly)
+        Testing.Assert.AreEqual(0, m.Schematic.Schematic.Elements().Count)
         SparkCircuit.Toolbox box = w.panels.Get("circuit.toolbox")
-        Testing.Assert.IsTrue(box.editor == m)
-        Testing.Assert.IsTrue(box.palette.Enabled, "the palette of a new circuit is disabled")
-        Testing.Assert.IsFalse(box.note.Visible)
+        Testing.Assert.IsTrue(box.Editor == m)
+        Testing.Assert.IsTrue(box.Palette.Enabled, "the palette of a new circuit is disabled")
+        Testing.Assert.IsFalse(box.Note.Visible)
         Testing.Assert.IsFalse(w.ActiveDocument.doc.IsDirty)
         // an example from the Samples of the title bar, clicked: loaded at once
         F4Circuit.ClickChoice(w, "circuit.samples", 1)
-        Testing.Assert.IsFalse(m.asking)
+        Testing.Assert.IsFalse(m.Asking)
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
-        Testing.Assert.IsTrue(m.schematic.Schematic.Find("R1") != undefined, "the example was not loaded")
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Find("R1") != undefined, "the example was not loaded")
         Testing.Assert.AreEqual(0, m.Tools().Find("circuit.samples").Selected)
         Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
-        Testing.Assert.IsTrue(box.palette.Enabled)
+        Testing.Assert.IsTrue(box.Palette.Enabled)
         // another one: now a question first (Replace)
         var first = m.Text()
         F4Circuit.ClickChoice(w, "circuit.samples", 3)
-        Testing.Assert.IsTrue(m.asking)
+        Testing.Assert.IsTrue(m.Asking)
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog)
         w.OpenDialog.Press("b0")
         SparkShots.Settle(w)
-        Testing.Assert.IsFalse(m.asking)
+        Testing.Assert.IsFalse(m.Asking)
         Testing.Assert.IsTrue(m.Text() != first, "the second example was not loaded")
-        Testing.Assert.IsTrue(m.schematic.Schematic.Elements().Count > 3)
+        Testing.Assert.IsTrue(m.Schematic.Schematic.Elements().Count > 3)
         m.Undo()
         Testing.Assert.AreEqual(first, m.Text())
         // the palette places a part in the new circuit
-        box.palette.Select(box.palette.types.IndexOf("Resistor"))
-        Testing.Assert.IsTrue(m.schematic.status.Contains("Resistor"), m.schematic.status)
+        box.Palette.Select(box.Palette.Types.IndexOf("Resistor"))
+        Testing.Assert.IsTrue(m.Schematic.status.Contains("Resistor"), m.Schematic.status)
         m.Place("")
         // its text is a schematic; forge answers for it
         Testing.Assert.IsTrue(m.Text().Contains("\"elements\""), m.Text())
         Testing.Assert.IsTrue(F4Circuit.Answered(w), "forge did not answer")
-        Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
+        Testing.Assert.AreEqual(0, m.Problems.Count, ", ".Join(m.Problems))
     }
 
     [Test "the circuit editor: a choice of the selected element chosen in its row of the Properties panel (a scope from the time to the spectrum) - the change shows the element anew, which clears the rows while the row is still at work: no fault, the editor stays"]
@@ -548,7 +548,7 @@ class F4CircuitTests {
         IO.File.WriteAllText(path, s.ToText())
         var m = F4Circuit.Open(w, path)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(m.schematic.FindNext("sc1", false))
+        Testing.Assert.IsTrue(m.Schematic.FindNext("sc1", false))
         SparkShots.Settle(w)
         Testing.Assert.AreEqual("Scope sc1", w.shownSet.Title)
         var item = w.properties.Find("display")
@@ -563,14 +563,14 @@ class F4CircuitTests {
         combo.Choose(spectrum)
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.ActiveDocument.editor == m, "the editor was closed: " + w.output.Text)
-        Testing.Assert.AreEqual("spectrum", m.schematic.Schematic.Find("sc1").Get("display"))
+        Testing.Assert.AreEqual("spectrum", m.Schematic.Schematic.Find("sc1").Get("display"))
         Testing.Assert.IsTrue(w.shownSet != set, "the element is shown anew")
         Testing.Assert.AreEqual("spectrum", w.shownSet.Find("display").Value)
         Testing.Assert.IsTrue(w.ActiveDocument.editor == m, "the editor was closed")
         Testing.Assert.IsFalse(w.failures.ContainsKey("spark.circuit"), "a failure of the extension")
         // and back, with undo
         m.Undo()
-        Testing.Assert.AreEqual("time", m.schematic.Schematic.Find("sc1").Get("display"))
+        Testing.Assert.AreEqual("time", m.Schematic.Schematic.Find("sc1").Get("display"))
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.ActiveDocument.editor == m)
     }

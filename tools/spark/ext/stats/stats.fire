@@ -85,9 +85,9 @@ namespace SparkStats {
     // The report: a heading with the target and the size, the code and data by origin (bars), the typing by module, the biggest functions,
     // the reasons for no C interface and the generated helpers - each a table.
     class StatsView : Spark.EditorBase {
-        public Markdown.MarkdownView view
-        public string report = ""
-        public bool valid = false
+        protected Markdown.MarkdownView view
+        public string ReportText = ""
+        public bool Valid = false
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.view = new Markdown.MarkdownView("", 0, 0, -1, -1)
@@ -104,10 +104,10 @@ namespace SparkStats {
 
         // The report of the JSON text (a text that is no report says so).
         public undefined Show(string json) {
-            this.report = SparkStats.StatsView.Report(json)
-            this.valid = this.report != ""
-            if (!this.valid) { this.report = "# " + SparkStats.StatsView.T("title") + "\n\n" + SparkStats.StatsView.T("none") + "\n" }
-            this.view.Text = this.report
+            this.ReportText = SparkStats.StatsView.Report(json)
+            this.Valid = this.ReportText != ""
+            if (!this.Valid) { this.ReportText = "# " + SparkStats.StatsView.T("title") + "\n\n" + SparkStats.StatsView.T("none") + "\n" }
+            this.view.Text = this.ReportText
         }
 
         public static string Report(string json) {
@@ -186,13 +186,13 @@ namespace SparkStats {
         }
 
         undefined CopyText() {
-            Clipboard.SetText(this.report)
+            Clipboard.SetText(this.ReportText)
             this.Host.Status(SparkStats.StatsView.T("copied"))
         }
 
         public override undefined Reload(Spark.IDocument doc) { this.Show(doc.Text()) }
-        public override string SelectedText() { return this.report }
-        public override string Position() { return this.valid ? SparkStats.StatsView.T("status") : "" }
+        public override string SelectedText() { return this.ReportText }
+        public override string Position() { return this.Valid ? SparkStats.StatsView.T("status") : "" }
         public override bool CanEdit(string command) { return command == "copy" }
         public override bool Edit(string command) {
             if (command != "copy") { return false }

@@ -549,8 +549,8 @@ class F2Tests {
         Testing.Assert.IsTrue(saved.EndsWith("prof.fireprofile"), saved)
         Testing.Assert.AreEqual("spark.profile", w.ActiveDocument.extension)
         SparkProfile.ProfileView view = w.ActiveDocument.editor!SparkProfile.ProfileView
-        Testing.Assert.IsTrue(view.valid, view.report)
-        Testing.Assert.IsTrue(view.report.IndexOf("prof.fire:18") >= 0, view.report)
+        Testing.Assert.IsTrue(view.Valid, view.ReportText)
+        Testing.Assert.IsTrue(view.ReportText.IndexOf("prof.fire:18") >= 0, view.ReportText)
     }
 
     [Test "Debug in the Test Explorer: the selected test runs under the debugger (its VM connects through forge test), a breakpoint in it stops, F5 lets it end with its result"]

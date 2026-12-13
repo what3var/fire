@@ -3,28 +3,28 @@
 // a colour (the inputs and outputs) and the examples of src/fire.UI.Markup/CircuitSamples.
 namespace SparkCircuit {
     class Toolbox : Spark.PanelBase {
-        public UI.DockPanel view
-        public UI.Label note
-        public UI.TextBox filter
-        public SparkCircuit.PartList palette
+        protected UI.DockPanel view
+        public UI.Label Note
+        public UI.TextBox Filter
+        public SparkCircuit.PartList Palette
         // the editor whose parts it places (undefined: no circuit is active)
-        public SparkCircuit.CircuitEditor editor
+        public SparkCircuit.CircuitEditor Editor
 
         construct() : base(undefined) {
             this.view = new UI.DockPanel(0, 0, -1, -1)
-            this.note = new UI.Label(SparkCircuit.CircuitEditor.T("toolbox.none"))
-            this.note.Dock = UI.Dock.Top
-            this.note.WordWrap = true
-            this.note.Margin = new UI.Thickness(4)
-            this.view.Add(this.note)
-            this.filter = new UI.TextBox("", 0, 0, -1, 24)
-            this.filter.Dock = UI.Dock.Top
-            this.filter.Hint = SparkCircuit.CircuitEditor.T("palette.filter")
-            this.filter.OnChange = func () on this => { this.Fill() }
-            this.view.Add(this.filter)
-            this.palette = new SparkCircuit.PartList()
-            this.palette.OnSelect = func () on this => { this.Chosen() }
-            this.view.Add(this.palette)
+            this.Note = new UI.Label(SparkCircuit.CircuitEditor.T("toolbox.none"))
+            this.Note.Dock = UI.Dock.Top
+            this.Note.WordWrap = true
+            this.Note.Margin = new UI.Thickness(4)
+            this.view.Add(this.Note)
+            this.Filter = new UI.TextBox("", 0, 0, -1, 24)
+            this.Filter.Dock = UI.Dock.Top
+            this.Filter.Hint = SparkCircuit.CircuitEditor.T("palette.filter")
+            this.Filter.OnChange = func () on this => { this.Fill() }
+            this.view.Add(this.Filter)
+            this.Palette = new SparkCircuit.PartList()
+            this.Palette.OnSelect = func () on this => { this.Chosen() }
+            this.view.Add(this.Palette)
             this.Fill()
             this.Attach(undefined)
         }
@@ -33,22 +33,22 @@ namespace SparkCircuit {
 
         // The editor that is active now (undefined: none - the palette waits).
         public undefined Attach(SparkCircuit.CircuitEditor e) {
-            this.editor = e
-            this.note.Visible = e == undefined
-            this.palette.Enabled = e != undefined && !e.schematic.readOnly
+            this.Editor = e
+            this.Note.Visible = e == undefined
+            this.Palette.Enabled = e != undefined && !e.Schematic.readOnly
             this.view.Invalidate()
         }
 
         // An editor that is left or closed: it is no longer the one the parts go to.
         public undefined Detach(SparkCircuit.CircuitEditor e) {
-            if (this.editor == e) { this.Attach(undefined) }
+            if (this.Editor == e) { this.Attach(undefined) }
         }
 
         // The rows: a category as a header, then its parts (with the filter: the parts whose name holds it).
         public undefined Fill() {
-            var f = this.filter.Text.Trim().ToLower()
+            var f = this.Filter.Text.Trim().ToLower()
             var rows = new List()
-            var types = this.palette.types
+            var types = this.Palette.Types
             types.Clear()
             var category = ""
             foreach (line in Circuits.Symbols.Catalog()) {
@@ -65,45 +65,45 @@ namespace SparkCircuit {
                 rows.Add(t)
                 types.Add(t)
             }
-            this.palette.SetItems(rows)
+            this.Palette.SetItems(rows)
         }
 
         // A part: the next press on the schematic of the active editor places it (the selection of the row goes, so the same part can be chosen again).
         undefined Chosen() {
-            var i = this.palette.SelectedIndex
-            if (i < 0 || i >= this.palette.types.Count) { return }
-            var type = this.palette.types[i]
-            if (type == "" || this.editor == undefined) { return }
-            this.editor.Place(type)
+            var i = this.Palette.SelectedIndex
+            if (i < 0 || i >= this.Palette.Types.Count) { return }
+            var type = this.Palette.Types[i]
+            if (type == "" || this.Editor == undefined) { return }
+            this.Editor.Place(type)
         }
 
         // (spark.api 1.3) spark says whether the panel can be seen; it shows itself while a circuit is active ("when" of its description)
-        public bool seen = false
-        public defined int shownCount = 0
+        public bool Seen = false
+        public defined int ShownCount = 0
         public override undefined Shown() {
-            this.seen = true
-            this.shownCount = this.shownCount + 1
+            this.Seen = true
+            this.ShownCount = this.ShownCount + 1
         }
-        public override undefined Hidden() { this.seen = false }
+        public override undefined Hidden() { this.Seen = false }
 
-        public override undefined Dispose() { this.editor = undefined }
+        public override undefined Dispose() { this.Editor = undefined }
     }
 
     // The rows of the palette: a part with its picture (SparkCircuit.Icons) and its name, a category as a dim header.
     class PartList : UI.ListBox {
         // the part of each row ("" for a header)
-        public List<string> types
+        public List<string> Types
         Dictionary<string, string> paths
 
         construct() : base(0, 0, -1, -1) {
-            this.types = new List<string>()
+            this.Types = new List<string>()
             this.paths = SparkCircuit.Icons.Paths()
         }
 
         public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 24) }
 
         public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
-            string type = index >= 0 && index < this.types.Count ? this.types[index] : ""
+            string type = index >= 0 && index < this.Types.Count ? this.Types[index] : ""
             var ty = y + (h - this.TextHeight(root)) / 2
             if (type == "") {
                 this.DrawString(root, x + 4, ty, this.ItemText(item), root.theme.textDisabled)

@@ -30,46 +30,46 @@ namespace SparkImage {
     }
 
     class ImageViewer : Spark.EditorBase {
-        public UI.DrawingCanvas canvas
-        public Framebuffer image
-        public string problem = ""
+        public UI.DrawingCanvas Canvas
+        public Framebuffer Image
+        public string Problem = ""
         // 0: fit; else the zoom in percent
-        public defined int zoom = 0
+        public defined int Zoom = 0
 
         static List<int> Zooms() { return new List<int>([0, 25, 50, 100, 200, 400, 800]) }
         static string T(string key) { return I18n.Text("spark.image", key) }
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.Load(doc.Bytes())
-            this.canvas = new UI.DrawingCanvas(0, 0, -1, -1)
-            this.canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
+            this.Canvas = new UI.DrawingCanvas(0, 0, -1, -1)
+            this.Canvas.OnPaint = func (UI.DrawingCanvas c) on this => { this.Paint(c) }
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("image.zoom", SparkImage.ImageViewer.T("tool.zoom"), SparkImage.ImageViewer.T("zoom.fit") + "|25 %|50 %|100 %|200 %|400 %|800 %", 0, func (int i) on this => { this.SetZoom(SparkImage.ImageViewer.Zooms()[i]) })
             this.tools.AddCommand("image.actual", SparkImage.ImageViewer.T("tool.actual"), "ActualSize", SparkImage.ImageViewer.T("tool.actual.tip"), func () on this => { this.SetZoom(100) })
         }
 
         undefined Load(byte data[]) {
-            this.problem = ""
+            this.Problem = ""
             Framebuffer fb = undefined
-            try { fb = Framebuffer.FromImage(data, 0) } catch (Exception e) { this.problem = e.Message }
-            replace this.image = take fb
+            try { fb = Framebuffer.FromImage(data, 0) } catch (Exception e) { this.Problem = e.Message }
+            replace this.Image = take fb
         }
 
-        public override UI.Element View() { return this.canvas }
+        public override UI.Element View() { return this.Canvas }
 
         public undefined SetZoom(defined int z) {
-            this.zoom = z
+            this.Zoom = z
             var sel = this.tools.Find("image.zoom")
             var i = SparkImage.ImageViewer.Zooms().IndexOf(z)
             if (sel != undefined && i >= 0 && sel.Selected != i) {
                 sel.Selected = i
                 this.tools.Changed()
             }
-            this.canvas.Invalidate()
+            this.Canvas.Invalidate()
         }
 
-        public defined int Width() { return this.image == undefined ? 0 : this.image.Width() }
-        public defined int Height() { return this.image == undefined ? 0 : this.image.Height() }
+        public defined int Width() { return this.Image == undefined ? 0 : this.Image.Width() }
+        public defined int Height() { return this.Image == undefined ? 0 : this.Image.Height() }
 
         // Where the picture goes on the canvas (x, y, w, h).
         public List<int> Place(defined int cw, defined int ch) {
@@ -78,7 +78,7 @@ namespace SparkImage {
             if (w == 0 || h == 0) { return new List<int>([0, 0, 0, 0]) }
             var dw = w
             var dh = h
-            if (this.zoom == 0) {
+            if (this.Zoom == 0) {
                 // fitted (never larger than it is)
                 dw = UI.M.Min(w, cw - 16)
                 dh = h * dw / w
@@ -87,8 +87,8 @@ namespace SparkImage {
                     dw = w * dh / h
                 }
             } else {
-                dw = w * this.zoom / 100
-                dh = h * this.zoom / 100
+                dw = w * this.Zoom / 100
+                dh = h * this.Zoom / 100
             }
             dw = UI.M.Max(1, dw)
             dh = UI.M.Max(1, dh)
@@ -100,8 +100,8 @@ namespace SparkImage {
             var cw = c.framebuffer.Width()
             var ch = c.framebuffer.Height()
             r.FillRect(0, 0, cw, ch, new SolidBrush(UI.Theme.FromRgb(0x2A2530)))
-            if (this.image == undefined) {
-                r.DrawText(12, 12, I18n.Format("spark.image", "problem", "reason", this.problem), new SolidBrush(UI.Theme.FromRgb(0xF0E0F0)))
+            if (this.Image == undefined) {
+                r.DrawText(12, 12, I18n.Format("spark.image", "problem", "reason", this.Problem), new SolidBrush(UI.Theme.FromRgb(0xF0E0F0)))
                 return
             }
             var p = this.Place(cw, ch)
@@ -111,16 +111,16 @@ namespace SparkImage {
                     r.FillRect(p[0] + x, p[1] + y, UI.M.Min(8, p[2] - x), UI.M.Min(8, p[3] - y), new SolidBrush(UI.Theme.FromRgb(light ? 0xCCCCCC : 0x999999)))
                 }
             }
-            r.BlitScaled(this.image, 0, 0, this.Width(), this.Height(), p[0], p[1], p[2], p[3], 2)
+            r.BlitScaled(this.Image, 0, 0, this.Width(), this.Height(), p[0], p[1], p[2], p[3], 2)
         }
 
         public override undefined Reload(Spark.IDocument doc) {
             this.Load(doc.Bytes())
-            this.canvas.Invalidate()
+            this.Canvas.Invalidate()
         }
 
         public override string Position() {
-            if (this.image == undefined) { return SparkImage.ImageViewer.T("none") }
+            if (this.Image == undefined) { return SparkImage.ImageViewer.T("none") }
             return I18n.Format("spark.image", "status", "width", this.Width(), "height", this.Height(), "bytes", this.Document.Bytes().length)
         }
     }

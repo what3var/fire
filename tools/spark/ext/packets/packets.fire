@@ -45,10 +45,10 @@ namespace SparkPackets {
 
     // A recording read: its packets, or the problem of a line.
     class PacketLog {
-        public List<SparkPackets.Packet> packets
-        public string problem = ""
+        public List<SparkPackets.Packet> Packets
+        public string Problem = ""
 
-        construct() { this.packets = new List<SparkPackets.Packet>(Owns.Values) }
+        construct() { this.Packets = new List<SparkPackets.Packet>(Owns.Values) }
 
         public static SparkPackets.PacketLog Parse(string text) {
             var log = new SparkPackets.PacketLog()
@@ -59,12 +59,12 @@ namespace SparkPackets {
                 if (line.Trim() == "" || line.StartsWith("#")) { continue }
                 var cols = line.Split("\t")
                 if (cols.length < 3) {
-                    log.problem = I18n.Format("spark.packets", "problem.columns", "line", n)
+                    log.Problem = I18n.Format("spark.packets", "problem.columns", "line", n)
                     return log
                 }
                 var dir = cols[1].Trim().ToUpper()
                 if (dir != "H2D" && dir != "D2H") {
-                    log.problem = I18n.Format("spark.packets", "problem.direction", "line", n, "text", cols[1])
+                    log.Problem = I18n.Format("spark.packets", "problem.direction", "line", n, "text", cols[1])
                     return log
                 }
                 var p = new SparkPackets.Packet()
@@ -79,7 +79,7 @@ namespace SparkPackets {
                         if (t == "") { continue }
                         var b = ("0x" + t).TryToInt()
                         if (b == undefined || t.Length > 2) {
-                            log.problem = I18n.Format("spark.packets", "problem.bytes", "line", n)
+                            log.Problem = I18n.Format("spark.packets", "problem.bytes", "line", n)
                             return log
                         }
                         count = count + 1
@@ -89,7 +89,7 @@ namespace SparkPackets {
                 p.Hex = hex.ToUpper()
                 p.Length = count
                 p.Text = text
-                log.packets.Add(p)
+                log.Packets.Add(p)
             }
             return log
         }
@@ -97,28 +97,28 @@ namespace SparkPackets {
 
     // The table: time, direction, device, length, hex, text; the selector of its toolbar shows all packets or one direction.
     class PacketView : Spark.EditorBase {
-        public UI.DockPanel view
-        public UI.Label info
-        public UI.DataGrid grid
-        public SparkPackets.PacketLog log
-        public List<SparkPackets.Packet> rows
-        public defined int filter = 0
+        protected UI.DockPanel view
+        public UI.Label Info
+        public UI.DataGrid Grid
+        public SparkPackets.PacketLog Log
+        public List<SparkPackets.Packet> Rows
+        public defined int Filter = 0
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
-            this.rows = new List<SparkPackets.Packet>()
+            this.Rows = new List<SparkPackets.Packet>()
             this.view = new UI.DockPanel(0, 0, -1, -1)
-            this.info = new UI.Label("")
-            this.info.Dock = UI.Dock.Top
-            this.info.Margin = new UI.Thickness(6, 2, 6, 2)
-            this.view.Add(this.info)
-            this.grid = new UI.DataGrid(0, 0, -1, -1)
-            this.grid.AddColumn(SparkPackets.PacketView.T("col.time"), "Time", 190)
-            this.grid.AddColumn("", "Direction", 30)
-            this.grid.AddColumn(SparkPackets.PacketView.T("col.device"), "Device", 120)
-            this.grid.AddColumn(SparkPackets.PacketView.T("col.length"), "Length", 70)
-            this.grid.AddColumn(SparkPackets.PacketView.T("col.hex"), "Hex", 360)
-            this.grid.AddColumn(SparkPackets.PacketView.T("col.text"), "Text", 200)
-            this.view.Add(this.grid)
+            this.Info = new UI.Label("")
+            this.Info.Dock = UI.Dock.Top
+            this.Info.Margin = new UI.Thickness(6, 2, 6, 2)
+            this.view.Add(this.Info)
+            this.Grid = new UI.DataGrid(0, 0, -1, -1)
+            this.Grid.AddColumn(SparkPackets.PacketView.T("col.time"), "Time", 190)
+            this.Grid.AddColumn("", "Direction", 30)
+            this.Grid.AddColumn(SparkPackets.PacketView.T("col.device"), "Device", 120)
+            this.Grid.AddColumn(SparkPackets.PacketView.T("col.length"), "Length", 70)
+            this.Grid.AddColumn(SparkPackets.PacketView.T("col.hex"), "Hex", 360)
+            this.Grid.AddColumn(SparkPackets.PacketView.T("col.text"), "Text", 200)
+            this.view.Add(this.Grid)
             this.tools = new Spark.Toolbar()
             this.tools.AddSelector("packets.filter", SparkPackets.PacketView.T("tool.filter"),
                 SparkPackets.PacketView.T("filter.all") + "|" + SparkPackets.PacketView.T("filter.h2d") + "|" + SparkPackets.PacketView.T("filter.d2h"), 0, func (int i) on this => { this.SetFilter(i) })
@@ -131,51 +131,51 @@ namespace SparkPackets {
         public override UI.Element View() { return this.view }
 
         public undefined Read(string text) {
-            replace this.log = SparkPackets.PacketLog.Parse(text)
+            replace this.Log = SparkPackets.PacketLog.Parse(text)
             this.Fill()
         }
 
         // 0 all, 1 from the host, 2 from the device.
         public undefined SetFilter(defined int f) {
-            this.filter = f
+            this.Filter = f
             this.Fill()
         }
 
         undefined Fill() {
-            this.rows.Clear()
+            this.Rows.Clear()
             var h2d = 0
             var d2h = 0
-            foreach (p in this.log.packets) {
+            foreach (p in this.Log.Packets) {
                 if (p.Direction == "→") { h2d = h2d + 1 } else { d2h = d2h + 1 }
-                if (this.filter == 1 && p.Direction != "→") { continue }
-                if (this.filter == 2 && p.Direction != "←") { continue }
-                this.rows.Add(p)
+                if (this.Filter == 1 && p.Direction != "→") { continue }
+                if (this.Filter == 2 && p.Direction != "←") { continue }
+                this.Rows.Add(p)
             }
-            this.grid.ItemsSource = this.rows
-            this.grid.Refresh()
-            if (this.log.problem != "") { this.info.Text = this.log.problem }
-            else { this.info.Text = I18n.Format("spark.packets", "info", "n", this.log.packets.Count, "h2d", h2d, "d2h", d2h) }
+            this.Grid.ItemsSource = this.Rows
+            this.Grid.Refresh()
+            if (this.Log.Problem != "") { this.Info.Text = this.Log.Problem }
+            else { this.Info.Text = I18n.Format("spark.packets", "info", "n", this.Log.Packets.Count, "h2d", h2d, "d2h", d2h) }
         }
 
         // The rows shown, as lines of text (tab separated).
         public string AsText() {
             var lines = new List<string>()
-            foreach (p in this.rows) { lines.Add(p.Time + "\t" + p.Direction + "\t" + p.Device + "\t" + p.Length + "\t" + p.Hex + "\t" + p.Text) }
+            foreach (p in this.Rows) { lines.Add(p.Time + "\t" + p.Direction + "\t" + p.Device + "\t" + p.Length + "\t" + p.Hex + "\t" + p.Text) }
             return "\n".Join(lines)
         }
 
         undefined CopyText() {
             Clipboard.SetText(this.AsText())
-            this.Host.Status(I18n.Format("spark.packets", "copied", "n", this.rows.Count))
+            this.Host.Status(I18n.Format("spark.packets", "copied", "n", this.Rows.Count))
         }
 
         public override undefined Reload(Spark.IDocument doc) { this.Read(doc.Text()) }
         public override string SelectedText() {
-            var p = this.grid.SelectedItem
+            var p = this.Grid.SelectedItem
             if (p == undefined) { return "" }
             return p.Hex
         }
-        public override string Position() { return I18n.Format("spark.packets", "status", "n", this.rows.Count) }
+        public override string Position() { return I18n.Format("spark.packets", "status", "n", this.Rows.Count) }
         public override bool CanEdit(string command) { return command == "copy" }
         public override bool Edit(string command) {
             if (command != "copy") { return false }

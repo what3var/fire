@@ -77,29 +77,29 @@ namespace SparkMarkdown {
     // document's (its own undo: the code editor's); the preview follows it. A link in the preview: "#anchor" scrolls, another Markdown file opens in
     // the same tab in Preview (back and forward), anything else opens in spark.
     class MarkdownEditor : Spark.EditorBase {
-        public UI.DockPanel view
-        public UI.Code.CodeEditor code
-        public Markdown.MarkdownView preview
-        public defined int mode = 1
+        protected UI.DockPanel view
+        public UI.Code.CodeEditor Code
+        public Markdown.MarkdownView Preview
+        public defined int Mode = 1
         bool loading = false
         // the files shown in the preview by following links (the document's own first), and where it is
-        public List<string> history
-        public defined int at = 0
+        public List<string> History
+        public defined int At = 0
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
-            this.history = new List<string>()
-            this.history.Add(doc.Path)
+            this.History = new List<string>()
+            this.History.Add(doc.Path)
             this.view = new UI.DockPanel(0, 0, -1, -1)
-            this.code = new UI.Code.CodeEditor(doc.Text(), 0, 0, 560, -1)
-            this.code.Dock = UI.Dock.Left
-            this.code.ReadOnly = doc.ReadOnly
-            this.code.OnChange = func () on this => { this.Edited() }
-            this.view.Add(this.code)
-            this.preview = new Markdown.MarkdownView(doc.Text(), 0, 0, -1, -1)
-            this.preview.Padding = 20
-            if (doc.Path != "") { this.preview.BasePath = IO.Path.GetDirectoryName(doc.Path) }
-            this.preview.OnLink = func (string url) on this => { this.Link(url) }
-            this.view.Add(this.preview)
+            this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, 560, -1)
+            this.Code.Dock = UI.Dock.Left
+            this.Code.ReadOnly = doc.ReadOnly
+            this.Code.OnChange = func () on this => { this.Edited() }
+            this.view.Add(this.Code)
+            this.Preview = new Markdown.MarkdownView(doc.Text(), 0, 0, -1, -1)
+            this.Preview.Padding = 20
+            if (doc.Path != "") { this.Preview.BasePath = IO.Path.GetDirectoryName(doc.Path) }
+            this.Preview.OnLink = func (string url) on this => { this.Link(url) }
+            this.view.Add(this.Preview)
             string chosen = "split"
             if (host != undefined) { chosen = host.Settings("spark.markdown").Text("markdown.mode", "split") }
             var m = SparkMarkdown.MarkdownEditor.Modes().IndexOf(chosen)
@@ -124,10 +124,10 @@ namespace SparkMarkdown {
 
         // 0 Edit, 1 Split, 2 Preview.
         public undefined SetMode(defined int m) {
-            this.mode = m
-            this.code.Visible = m != 2
-            this.preview.Visible = m != 0
-            this.code.Width = m == 1 ? 560 : -1
+            this.Mode = m
+            this.Code.Visible = m != 2
+            this.Preview.Visible = m != 0
+            this.Code.Width = m == 1 ? 560 : -1
             var sel = this.tools.Find("markdown.mode")
             if (sel != undefined && sel.Selected != m) { sel.Selected = m }
             this.Sync()
@@ -136,8 +136,8 @@ namespace SparkMarkdown {
 
         undefined Sync() {
             var back = this.tools.Find("markdown.back")
-            back.Enabled = this.at > 0
-            this.tools.Find("markdown.forward").Enabled = this.at < this.history.Count - 1
+            back.Enabled = this.At > 0
+            this.tools.Find("markdown.forward").Enabled = this.At < this.History.Count - 1
             this.tools.Changed()
         }
 
@@ -145,12 +145,12 @@ namespace SparkMarkdown {
             if (this.loading) { return }
             this.Document.MarkChanged()
             // (the preview shows the text of the document while it is not on another file of its history)
-            if (this.at == 0) { this.preview.Text = this.code.Text }
+            if (this.At == 0) { this.Preview.Text = this.Code.Text }
         }
 
         public undefined Link(string url) {
             if (url.StartsWith("#")) {
-                this.preview.ScrollToAnchor(url.Substring(1, url.Length - 1))
+                this.Preview.ScrollToAnchor(url.Substring(1, url.Length - 1))
                 return
             }
             if (url.StartsWith("http:") || url.StartsWith("https:") || url.StartsWith("mailto:")) {
@@ -160,18 +160,18 @@ namespace SparkMarkdown {
             var target = SparkMarkdown.MarkdownEditor.Unescape(url)
             var hash = target.IndexOf("#")
             if (hash >= 0) { target = target.Substring(0, hash) }
-            var folder = this.preview.BasePath
+            var folder = this.Preview.BasePath
             var full = IO.Path.GetFullPath(folder == "" ? target : IO.Path.Combine(folder, target))
             if (!IO.File.Exists(full)) {
                 this.Host.Status(I18n.Format("spark.markdown", "link.missing", "file", url))
                 return
             }
             var ext = IO.Path.GetExtension(full).ToLower()
-            if (this.mode == 2 && (ext == ".md" || ext == ".markdown")) {
+            if (this.Mode == 2 && (ext == ".md" || ext == ".markdown")) {
                 // in the preview: the same tab, with history
-                while (this.history.Count > this.at + 1) { this.history.RemoveAt(this.history.Count - 1) }
-                this.history.Add(full)
-                this.at = this.history.Count - 1
+                while (this.History.Count > this.At + 1) { this.History.RemoveAt(this.History.Count - 1) }
+                this.History.Add(full)
+                this.At = this.History.Count - 1
                 this.ShowAt()
                 return
             }
@@ -179,27 +179,27 @@ namespace SparkMarkdown {
         }
 
         undefined ShowAt() {
-            var path = this.history[this.at]
-            if (this.at == 0) {
-                this.preview.Text = this.code.Text
-                this.preview.BasePath = path == "" ? "" : IO.Path.GetDirectoryName(path)
+            var path = this.History[this.At]
+            if (this.At == 0) {
+                this.Preview.Text = this.Code.Text
+                this.Preview.BasePath = path == "" ? "" : IO.Path.GetDirectoryName(path)
             } else {
-                this.preview.Text = IO.File.ReadAllText(path)
-                this.preview.BasePath = IO.Path.GetDirectoryName(path)
+                this.Preview.Text = IO.File.ReadAllText(path)
+                this.Preview.BasePath = IO.Path.GetDirectoryName(path)
             }
             this.Host.Status(path == "" ? this.Document.Title : IO.Path.GetFileName(path))
             this.Sync()
         }
 
         public undefined Back() {
-            if (this.at == 0) { return }
-            this.at = this.at - 1
+            if (this.At == 0) { return }
+            this.At = this.At - 1
             this.ShowAt()
         }
 
         public undefined Forward() {
-            if (this.at >= this.history.Count - 1) { return }
-            this.at = this.at + 1
+            if (this.At >= this.History.Count - 1) { return }
+            this.At = this.At + 1
             this.ShowAt()
         }
 
@@ -225,49 +225,49 @@ namespace SparkMarkdown {
         }
 
         // The file the preview shows now (the document's own, or one of the history).
-        public string Showing() { return this.history[this.at] }
+        public string Showing() { return this.History[this.At] }
 
         public override bool Save(Spark.IDocument doc) {
-            doc.SetText(this.code.Text)
+            doc.SetText(this.Code.Text)
             return true
         }
 
         public override undefined Reload(Spark.IDocument doc) {
             this.loading = true
-            this.code.SetText(doc.Text())
+            this.Code.SetText(doc.Text())
             this.loading = false
-            if (this.at == 0) { this.preview.Text = doc.Text() }
+            if (this.At == 0) { this.Preview.Text = doc.Text() }
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.code.CanUndo } }
-        public override bool CanRedo { get { return this.code.CanRedo } }
-        public override undefined Undo() { this.code.Undo() }
-        public override undefined Redo() { this.code.Redo() }
+        public override bool CanUndo { get { return this.Code.CanUndo } }
+        public override bool CanRedo { get { return this.Code.CanRedo } }
+        public override undefined Undo() { this.Code.Undo() }
+        public override undefined Redo() { this.Code.Redo() }
 
         public override bool CanEdit(string command) {
             if (command == "copy" || command == "selectAll" || command == "goToLine") { return true }
-            if (command == "cut" || command == "paste" || command == "delete") { return !this.code.ReadOnly && this.mode != 2 }
+            if (command == "cut" || command == "paste" || command == "delete") { return !this.Code.ReadOnly && this.Mode != 2 }
             return false
         }
 
         public override bool Edit(string command) {
-            if (command == "cut") { this.code.Cut() }
-            else if (command == "copy") { this.code.Copy() }
-            else if (command == "paste") { this.code.Paste() }
-            else if (command == "selectAll") { this.code.SelectAll() }
+            if (command == "cut") { this.Code.Cut() }
+            else if (command == "copy") { this.Code.Copy() }
+            else if (command == "paste") { this.Code.Paste() }
+            else if (command == "selectAll") { this.Code.SelectAll() }
             else { return false }
             return true
         }
 
         public override string Position() {
-            if (this.mode == 2) { return I18n.Text("spark.markdown", "status.preview") }
-            return I18n.Format("spark.markdown", "status.position", "line", this.code.CaretLine + 1, "column", this.code.CaretColumn + 1)
+            if (this.Mode == 2) { return I18n.Text("spark.markdown", "status.preview") }
+            return I18n.Format("spark.markdown", "status.position", "line", this.Code.CaretLine + 1, "column", this.Code.CaretColumn + 1)
         }
 
         public override undefined GoTo(defined int line, defined int column) {
-            if (this.mode == 2) { this.SetMode(1) }
-            this.code.GoTo(line - 1, UI.M.Max(0, column - 1))
+            if (this.Mode == 2) { this.SetMode(1) }
+            this.Code.GoTo(line - 1, UI.M.Max(0, column - 1))
         }
     }
 }

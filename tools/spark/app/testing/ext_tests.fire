@@ -85,21 +85,21 @@ class ExtTests {
         Testing.Assert.AreEqual("loaded", w.loader.Named("spark.markdown").state, w.loader.Named("spark.markdown").message + w.output.Text)
         Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.extension)
         SparkMarkdown.MarkdownEditor m = w.ActiveDocument.editor!SparkMarkdown.MarkdownEditor
-        Testing.Assert.AreEqual(1, m.mode)
-        Testing.Assert.IsTrue(m.code.Visible && m.preview.Visible)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(m.Code.Visible && m.Preview.Visible)
         Testing.Assert.AreEqual("Ln 1, Col 1", m.Position())
         var bar = m.Tools()
         Testing.Assert.AreEqual(1, bar.Selectors().Count)
         Testing.Assert.AreEqual("Text and Preview", bar.Find("markdown.mode").SelectedText())
         SparkShots.Settle(w)
-        w.UIRoot.SetFocus(m.code)
-        m.code.SetCaret(m.code.Text.Length)
+        w.UIRoot.SetFocus(m.Code)
+        m.Code.SetCaret(m.Code.Text.Length)
         Fixture.Type(w.UIRoot, "More.")
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
-        Testing.Assert.IsTrue(m.preview.Text.EndsWith("More."))
+        Testing.Assert.IsTrue(m.Preview.Text.EndsWith("More."))
         bar.Find("markdown.mode").Choose(2)
-        Testing.Assert.IsFalse(m.code.Visible)
+        Testing.Assert.IsFalse(m.Code.Visible)
         Testing.Assert.AreEqual("Preview", m.Position())
         w.answer = undefined
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
@@ -117,7 +117,7 @@ class ExtTests {
         Testing.Assert.IsTrue(w.RunExtensionCommand("markdown.help"))
         Testing.Assert.IsTrue(w.ActiveDocument.doc.Path.EndsWith("README.md"))
         SparkMarkdown.MarkdownEditor m = w.ActiveDocument.editor!SparkMarkdown.MarkdownEditor
-        Testing.Assert.AreEqual(2, m.mode)
+        Testing.Assert.AreEqual(2, m.Mode)
         var readme = m.Showing()
         // a link of the page (relative): followed in the tab
         var target = ""
@@ -155,16 +155,16 @@ class ExtTests {
         Testing.Assert.IsTrue(w.OpenPath(stats))
         Testing.Assert.AreEqual("spark.stats", w.ActiveDocument.extension)
         SparkStats.StatsView s = w.ActiveDocument.editor!SparkStats.StatsView
-        Testing.Assert.IsTrue(s.valid)
-        Testing.Assert.IsTrue(s.report.IndexOf("Build statistics: linux") >= 0, s.report)
-        Testing.Assert.IsTrue(s.report.IndexOf("123 456") >= 0)
-        Testing.Assert.IsTrue(s.report.IndexOf("| libc | 3 000 | 75.0 %") >= 0, s.report)
-        Testing.Assert.IsTrue(s.report.IndexOf("`f_main`") >= 0)
+        Testing.Assert.IsTrue(s.Valid)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("Build statistics: linux") >= 0, s.ReportText)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("123 456") >= 0)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("| libc | 3 000 | 75.0 %") >= 0, s.ReportText)
+        Testing.Assert.IsTrue(s.ReportText.IndexOf("`f_main`") >= 0)
         Testing.Assert.IsTrue(s.Tools().Find("stats.reload") != undefined && s.Tools().Find("stats.copy") != undefined)
         var bad = SparkShots.Sample("bad.stats.json", "{ \"x\": 1 }")
         Testing.Assert.IsTrue(w.OpenPath(bad))
         SparkStats.StatsView b = w.ActiveDocument.editor!SparkStats.StatsView
-        Testing.Assert.IsFalse(b.valid)
+        Testing.Assert.IsFalse(b.Valid)
         // the profile: a file with three lines of code, one never ran
         var src = SparkShots.Sample("calc-prof.fire", "var a = 1\nvar b = 2\nif (a > 5) { print(b) }\nprint(a)\n")
         var prof = SparkShots.Sample("run.fireprofile", "{ \"What\": \"calc-prof.fire\", \"Seconds\": 0.5, \"Instructions\": 300, \"Measure\": \"instructions\", \"Files\": [ { \"SourceIndex\": 1, \"Path\": \""
@@ -174,12 +174,12 @@ class ExtTests {
         Testing.Assert.IsTrue(w.OpenPath(prof))
         Testing.Assert.AreEqual("spark.profile", w.ActiveDocument.extension)
         SparkProfile.ProfileView p = w.ActiveDocument.editor!SparkProfile.ProfileView
-        Testing.Assert.IsTrue(p.valid, p.report)
-        Testing.Assert.IsTrue(p.report.IndexOf("2 of 3 lines with code ran, 1 never") >= 0, p.report)
-        Testing.Assert.IsTrue(p.report.IndexOf("Never ran: lines 2") >= 0)
+        Testing.Assert.IsTrue(p.Valid, p.ReportText)
+        Testing.Assert.IsTrue(p.ReportText.IndexOf("2 of 3 lines with code ran, 1 never") >= 0, p.ReportText)
+        Testing.Assert.IsTrue(p.ReportText.IndexOf("Never ran: lines 2") >= 0)
         // the top line is line 3 (150)
-        var top = p.report.IndexOf("calc-prof.fire:3")
-        Testing.Assert.IsTrue(top >= 0 && top < p.report.IndexOf("calc-prof.fire:1"), p.report)
+        var top = p.ReportText.IndexOf("calc-prof.fire:3")
+        Testing.Assert.IsTrue(top >= 0 && top < p.ReportText.IndexOf("calc-prof.fire:1"), p.ReportText)
         p.Link("line:0")
         Testing.Assert.IsTrue(w.ActiveDocument.doc.Path.EndsWith("calc-prof.fire"))
         Testing.Assert.AreEqual("Ln 3, Col 1", w.ActiveDocument.editor.Position())
@@ -187,8 +187,8 @@ class ExtTests {
         p.Tools().Find("profile.fallow").Run()
         p.Tools().Find("profile.fallow").Run()
         p.Tools().Find("profile.fallow").Run()
-        Testing.Assert.IsTrue(p.onlyFallow)
-        Testing.Assert.IsTrue(p.report.IndexOf("calc-prof.fire:3") < 0)
+        Testing.Assert.IsTrue(p.OnlyFallow)
+        Testing.Assert.IsTrue(p.ReportText.IndexOf("calc-prof.fire:3") < 0)
     }
 
     [Test "the packet recordings (.fplog): a table of the packets, filtered by direction; a line that is no packet says why"]
@@ -198,18 +198,18 @@ class ExtTests {
         Testing.Assert.IsTrue(w.OpenPath(log))
         Testing.Assert.AreEqual("spark.packets", w.ActiveDocument.extension)
         SparkPackets.PacketView v = w.ActiveDocument.editor!SparkPackets.PacketView
-        Testing.Assert.AreEqual(3, v.rows.Count)
-        Testing.Assert.AreEqual("Hi", v.rows[0].Text)
-        Testing.Assert.AreEqual(4, v.rows[1].Length)
-        Testing.Assert.AreEqual("OK..", v.rows[1].Text)
-        Testing.Assert.IsTrue(v.info.Text.IndexOf("3 packets: 1 to the device, 2 from it") >= 0, v.info.Text)
+        Testing.Assert.AreEqual(3, v.Rows.Count)
+        Testing.Assert.AreEqual("Hi", v.Rows[0].Text)
+        Testing.Assert.AreEqual(4, v.Rows[1].Length)
+        Testing.Assert.AreEqual("OK..", v.Rows[1].Text)
+        Testing.Assert.IsTrue(v.Info.Text.IndexOf("3 packets: 1 to the device, 2 from it") >= 0, v.Info.Text)
         v.Tools().Find("packets.filter").Choose(2)
-        Testing.Assert.AreEqual(2, v.rows.Count)
+        Testing.Assert.AreEqual(2, v.Rows.Count)
         Testing.Assert.IsTrue(v.AsText().IndexOf("4F 4B 0D 0A") >= 0)
         var bad = SparkShots.Sample("bad.fplog", "2026-12-01T10:00:00Z\tUP\tdev\t00\n")
         Testing.Assert.IsTrue(w.OpenPath(bad))
         SparkPackets.PacketView b = w.ActiveDocument.editor!SparkPackets.PacketView
-        Testing.Assert.IsTrue(b.info.Text.IndexOf("'UP'") >= 0, b.info.Text)
+        Testing.Assert.IsTrue(b.Info.Text.IndexOf("'UP'") >= 0, b.Info.Text)
     }
 
     // A small picture: 3 x 2, the top left red.
@@ -283,12 +283,12 @@ class ExtTests {
         Testing.Assert.IsTrue(w.OpenWith(png, "spark.pixel:pixel", false))
         Testing.Assert.AreEqual("spark.pixel", w.ActiveDocument.extension)
         SparkPixel.PixelEditor p = w.ActiveDocument.editor!SparkPixel.PixelEditor
-        Testing.Assert.AreEqual(3, p.width)
+        Testing.Assert.AreEqual(3, p.Width)
         Testing.Assert.AreEqual(0xFFFF0000, p.Pixel(0, 0) & 0xFFFFFFFF)
         Testing.Assert.AreEqual(3, p.Tools().Selectors().Count)
         // paint the pixel (1, 1) blue: the colour of the palette, the pencil, one stroke
         p.Tools().Find("pixel.color").Choose(12)
-        p.Click(1 * p.zoom + 1, 1 * p.zoom + 1)
+        p.Click(1 * p.Zoom + 1, 1 * p.Zoom + 1)
         Testing.Assert.AreEqual(0xFF3F48CC, p.Pixel(1, 1) & 0xFFFFFFFF)
         Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
         p.Undo()
@@ -297,7 +297,7 @@ class ExtTests {
         // fill the white with green
         p.Tools().Find("pixel.color").Choose(8)
         p.Tools().Find("pixel.tool").Choose(2)
-        p.Click(2 * p.zoom + 1, 0)
+        p.Click(2 * p.Zoom + 1, 0)
         Testing.Assert.AreEqual(0xFF22B14C, p.Pixel(2, 1) & 0xFFFFFFFF)
         Testing.Assert.AreEqual(0xFFFF0000, p.Pixel(0, 0) & 0xFFFFFFFF)
         SparkShots.Settle(w)

@@ -80,39 +80,39 @@ class F4MeshTests {
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(original, m.Text())
         // the palette under the editor: an outer vertical StackPanel - the editor on top, the colours underneath across its width, in one row
-        Testing.Assert.IsTrue(m.view is of UI.StackPanel)
-        Testing.Assert.IsFalse(m.view.Horizontal)
-        Testing.Assert.IsTrue(m.palette.ay >= m.meshView.ay + m.meshView.actualHeight, "the palette is not under the view")
-        Testing.Assert.IsTrue(m.palette.ay + m.palette.actualHeight <= m.view.ay + m.view.actualHeight, "the palette is cut off")
-        Testing.Assert.IsTrue(m.palette.actualWidth >= m.view.actualWidth - 20, "the palette is not as wide as the editor")
-        Testing.Assert.IsTrue(m.palette.actualHeight < 40, "the palette has more than one row")
-        Testing.Assert.IsTrue(m.meshView.actualHeight > m.view.actualHeight / 2, "the view has not the height the palette leaves")
-        Testing.Assert.AreEqual(7, m.meshView.Drawn)
+        Testing.Assert.IsTrue(m.Panel is of UI.StackPanel)
+        Testing.Assert.IsFalse(m.Panel.Horizontal)
+        Testing.Assert.IsTrue(m.Palette.ay >= m.MeshView.ay + m.MeshView.actualHeight, "the palette is not under the view")
+        Testing.Assert.IsTrue(m.Palette.ay + m.Palette.actualHeight <= m.Panel.ay + m.Panel.actualHeight, "the palette is cut off")
+        Testing.Assert.IsTrue(m.Palette.actualWidth >= m.Panel.actualWidth - 20, "the palette is not as wide as the editor")
+        Testing.Assert.IsTrue(m.Palette.actualHeight < 40, "the palette has more than one row")
+        Testing.Assert.IsTrue(m.MeshView.actualHeight > m.Panel.actualHeight / 2, "the view has not the height the palette leaves")
+        Testing.Assert.AreEqual(7, m.MeshView.Drawn)
         Testing.Assert.AreEqual("Mesh model", w.shownSet.Title)
         Testing.Assert.AreEqual("7", w.shownSet.Find("Faces").Value)
         // a click in the middle of the view chooses the face there
-        var v = m.meshView
+        var v = m.MeshView
         var root = w.UIRoot
         var face = v.Pick(v.actualWidth / 2, v.actualHeight / 2)
         Testing.Assert.IsTrue(face >= 0, "the middle of the view shows the house")
         v.MouseDown(root, 1, v.ax + v.actualWidth / 2, v.ay + v.actualHeight / 2)
         v.MouseUp(root, 1, v.ax + v.actualWidth / 2, v.ay + v.actualHeight / 2)
-        Testing.Assert.AreEqual(1, m.selection.Count)
-        Testing.Assert.AreEqual(face, m.selection[0])
+        Testing.Assert.AreEqual(1, m.Selection.Count)
+        Testing.Assert.AreEqual(face, m.Selection[0])
         Testing.Assert.AreEqual("1", w.shownSet.Find("Chosen").Value)
         // the colour of the palette colours it - and undo
-        var was = m.model.Faces[face].Color
+        var was = m.Model.Faces[face].Color
         m.ChooseColor(7)
-        Testing.Assert.AreEqual(7, m.model.Faces[face].Color)
+        Testing.Assert.AreEqual(7, m.Model.Faces[face].Color)
         Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
         m.Undo()
-        Testing.Assert.AreEqual(was, m.model.Faces[face].Color)
+        Testing.Assert.AreEqual(was, m.Model.Faces[face].Color)
         // a box beside the house: it becomes the selection
         m.Tools().Find("mesh.add").Choose(1)
         Testing.Assert.AreEqual(0, m.Tools().Find("mesh.add").Selected)
-        Testing.Assert.AreEqual(13, m.model.Faces.Count)
-        Testing.Assert.AreEqual(6, m.selection.Count)
-        Testing.Assert.AreEqual(2.25, m.model.Bounds()[3])
+        Testing.Assert.AreEqual(13, m.Model.Faces.Count)
+        Testing.Assert.AreEqual(6, m.Selection.Count)
+        Testing.Assert.AreEqual(2.25, m.Model.Bounds()[3])
         // extrude its faces through spark's dialog (a wrong number is refused under the field)
         m.Tools().Find("mesh.extrude").Run()
         SparkApp.ExtensionDialog ask = w.OpenDialog!SparkApp.ExtensionDialog
@@ -123,10 +123,10 @@ class F4MeshTests {
         ask.field.Text = "0.25"
         ask.Press("ok")
         // (a closed box: every corner moves out along all three of its faces)
-        Testing.Assert.AreEqual(2.5, m.model.Bounds()[3])
-        Testing.Assert.AreEqual(6, m.selection.Count)
+        Testing.Assert.AreEqual(2.5, m.Model.Bounds()[3])
+        Testing.Assert.AreEqual(6, m.Selection.Count)
         // (chosen whole it has no border: no walls, no bottom inside it)
-        Testing.Assert.AreEqual(13, m.model.Faces.Count)
+        Testing.Assert.AreEqual(13, m.Model.Faces.Count)
         // move it up by half a meter
         m.Tools().Find("mesh.move").Run()
         SparkApp.ExtensionDialog move = w.OpenDialog!SparkApp.ExtensionDialog
@@ -139,10 +139,10 @@ class F4MeshTests {
         // delete it (the Edit menu): the house again; undo brings the box back
         Testing.Assert.IsTrue(m.CanEdit("delete"))
         m.Edit("delete")
-        Testing.Assert.AreEqual(7, m.model.Faces.Count)
-        Testing.Assert.AreEqual(10, m.model.VertexCount)
+        Testing.Assert.AreEqual(7, m.Model.Faces.Count)
+        Testing.Assert.AreEqual(10, m.Model.VertexCount)
         m.Undo()
-        Testing.Assert.AreEqual(13, m.model.Faces.Count)
+        Testing.Assert.AreEqual(13, m.Model.Faces.Count)
         // saved, read back the same
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
         var saved = IO.File.ReadAllText(path)
@@ -151,18 +151,18 @@ class F4MeshTests {
         // the preview: forge's model file of the text, drawn by scene3d
         m.Tools().Find("model.preview").Run()
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
-        Testing.Assert.AreEqual("", m.preview.Problem, ", ".Join(m.problems))
-        Testing.Assert.IsTrue(m.preview.HasModel)
-        Testing.Assert.AreEqual("nod", ",".Join(m.preview.Clips))
+        Testing.Assert.AreEqual("", m.Preview.Problem, ", ".Join(m.Problems))
+        Testing.Assert.IsTrue(m.Preview.HasModel)
+        Testing.Assert.AreEqual("nod", ",".Join(m.Preview.Clips))
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(m.preview.Frames > 0, "the preview drew no picture")
+        Testing.Assert.IsTrue(m.Preview.Frames > 0, "the preview drew no picture")
         // the export of the sample: the same model file as forge makes of the original file
         w.ActiveDocument.doc.SetText(original)
         m.Reload(w.ActiveDocument.doc)
         var target = IO.Path.Combine(dir, "house.f3d")
         m.Export(target)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return exportResult != "" }, 120000), "the export did not end")
-        Testing.Assert.AreEqual("ok", m.exportResult, ", ".Join(m.exportLines))
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return ExportResult != "" }, 120000), "the export did not end")
+        Testing.Assert.AreEqual("ok", m.ExportResult, ", ".Join(m.ExportLines))
         Testing.Assert.IsTrue(F4Blocks.Same(IO.File.ReadAllBytes(target), F4Blocks.Generated(w, F4Blocks.Sample("house.fmesh"), IO.File.ReadAllText(F4Blocks.Sample("house.fmesh")))), "the export is another model file")
     }
 
@@ -177,7 +177,7 @@ class F4MeshTests {
         m.Clicked(2, false)
         m.ShowPreview(true)
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
-        Testing.Assert.IsTrue(m.preview.HasModel, m.preview.Problem)
+        Testing.Assert.IsTrue(m.Preview.HasModel, m.Preview.Problem)
         SparkShots.Check(w, "f4-mesh")
     }
 }
