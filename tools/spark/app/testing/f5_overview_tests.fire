@@ -1,4 +1,4 @@
-// F5: the overview editor (spark.overview, .xmd): the four views, the surface drawn from the text, selecting, moving and sizing on the raster of 10 (Alt: free),
+// F5: the canvas of the Markdown editor (spark.markdown, canvas.fire; .xmd): the views, the surface drawn from the text, selecting, moving and sizing on the raster of 10 (Alt: free),
 // the tools (container, rect, ellipse, arrow, pen, connect), deleting, one undo step for each change, zoom and Fit, a double click, and the text kept in step with
 // the surface. Headless, against the real forge; the parser and the line-wise changes are tested in spark.services (OverviewTests).
 #import "testing"
@@ -19,19 +19,19 @@ class F5Overview {
         var path = SparkShots.Sample(name + ".xmd", text == undefined ? F5Overview.Text() : text)
         Testing.Assert.IsTrue(w.OpenPath(path))
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual("spark.overview", w.ActiveDocument.Extension, w.output.Text)
+        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension, w.output.Text)
         return w
     }
 
-    public static SparkOverview.OverviewEditor Editor(SparkApp.MainWindow w) { return w.ActiveDocument.Editor!SparkOverview.OverviewEditor }
+    public static SparkMarkdown.MarkdownEditor Editor(SparkApp.MainWindow w) { return w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor }
 
     // the screen position of a place of the canvas
-    public static int Px(SparkOverview.OverviewSurface s, defined float cx) { return s.Ax + s.OffX + (cx * s.Zoom)!int }
-    public static int Py(SparkOverview.OverviewSurface s, defined float cy) { return s.Ay + s.OffY + (cy * s.Zoom)!int }
+    public static int Px(SparkMarkdown.CanvasSurface s, defined float cx) { return s.Ax + s.OffX + (cx * s.Zoom)!int }
+    public static int Py(SparkMarkdown.CanvasSurface s, defined float cy) { return s.Ay + s.OffY + (cy * s.Zoom)!int }
 
     // a drag with the mouse from one place of the canvas to another
     public static undefined Drag(SparkApp.MainWindow w, defined float x0, defined float y0, defined float x1, defined float y1) {
-        var s = F5Overview.Editor(w).Surface
+        var s = F5Overview.Editor(w).Canvas.Surface
         var root = w.UIRoot
         s.MouseDown(root, 1, F5Overview.Px(s, x0), F5Overview.Py(s, y0))
         s.MouseMove(root, F5Overview.Px(s, (x0 + x1) / 2.0), F5Overview.Py(s, (y0 + y1) / 2.0))
@@ -40,7 +40,7 @@ class F5Overview {
         SparkShots.Settle(w)
     }
 
-    public static bool Has(SparkOverview.OverviewEditor e, string line) {
+    public static bool Has(SparkMarkdown.MarkdownEditor e, string line) {
         return Spark.Services.OverviewSource.LinesOf(e.Code.Text).Contains(line)
     }
 }
@@ -49,42 +49,98 @@ class F5OverviewTests {
     [PrepareTesting]
     undefined Headless() { SparkShots.Headless() }
 
-    [Test "a .xmd opens in the overview editor (spark.overview, built in), a .md still in the Markdown editor; the surface shows the containers, the views switch"]
+    [Test "a .xmd opens in the Markdown editor in the view Surface (also a .md that has a container); the views: Text, Text and Preview (the surface beside the text of a canvas), Preview (the surface to look at), Surface"]
     undefined OpensAndViews() {
         var w = F5Overview.Open("f5-ov-open")
-        Testing.Assert.AreEqual("spark.overview", w.ActiveDocument.Extension)
+        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension)
         var e = F5Overview.Editor(w)
-        Testing.Assert.AreEqual(0, e.Mode)
+        Testing.Assert.AreEqual(3, e.Mode)
         Testing.Assert.IsFalse(e.Code.Visible)
-        Testing.Assert.IsTrue(e.Surface.Visible)
-        Testing.Assert.AreEqual(3, e.Surface.Boxes.Count)
-        Testing.Assert.AreEqual(0, e.Surface.Doc.Problems.Count)
+        Testing.Assert.IsFalse(e.Preview.Visible)
+        Testing.Assert.IsTrue(e.Canvas.Surface.Visible)
+        Testing.Assert.AreEqual(3, e.Canvas.Surface.Boxes.Count)
+        Testing.Assert.AreEqual(0, e.Canvas.Surface.Doc.Problems.Count)
         Testing.Assert.AreEqual("100 %", e.Position())
         var bar = e.Tools()
-        Testing.Assert.AreEqual("Surface", bar.Find("overview.view").SelectedText())
-        Testing.Assert.AreEqual("Select", bar.Find("overview.tool").SelectedText())
+        Testing.Assert.AreEqual("Surface", bar.Find("markdown.mode").SelectedText())
+        Testing.Assert.AreEqual("Select", bar.Find("canvas.tool").SelectedText())
+        Testing.Assert.IsTrue(bar.Find("canvas.tool").Enabled)
         e.SetMode(1)
-        Testing.Assert.IsTrue(e.Code.Visible && e.Surface.Visible)
-        Testing.Assert.AreEqual("Line 1, column 1", e.Position())
-        e.SetMode(2)
-        Testing.Assert.IsTrue(e.Code.Visible && !e.Surface.Visible)
-        e.SetMode(3)
-        Testing.Assert.IsTrue(!e.Code.Visible && e.Surface.Visible && e.Surface.ReadOnly)
-        Testing.Assert.IsFalse(bar.Find("overview.tool").Enabled)
+        Testing.Assert.IsTrue(e.Code.Visible && e.Canvas.Surface.Visible && !e.Preview.Visible)
+        Testing.Assert.IsFalse(e.Canvas.Surface.ReadOnly)
+        Testing.Assert.AreEqual("Ln 1, Col 1", e.Position())
         e.SetMode(0)
-        Testing.Assert.IsFalse(e.Surface.ReadOnly)
-        Testing.Assert.IsTrue(bar.Find("overview.tool").Enabled)
-        // Markdown stays with .md
-        var md = SparkShots.Sample("f5-ov-plain.md", "# Notes\n")
+        Testing.Assert.IsTrue(e.Code.Visible && !e.Canvas.Surface.Visible && !e.Preview.Visible)
+        Testing.Assert.IsFalse(bar.Find("canvas.tool").Enabled)
+        e.SetMode(2)
+        Testing.Assert.IsTrue(!e.Code.Visible && e.Canvas.Surface.Visible && e.Canvas.Surface.ReadOnly)
+        Testing.Assert.IsFalse(bar.Find("canvas.tool").Enabled)
+        e.SetMode(3)
+        Testing.Assert.IsFalse(e.Canvas.Surface.ReadOnly)
+        Testing.Assert.IsTrue(bar.Find("canvas.tool").Enabled)
+        // a plain .md: the text and its preview as before; the view Surface shows its text on the surface
+        var md = SparkShots.Sample("f5-ov-plain.md", "# Notes\n\nSome text.\n")
         Testing.Assert.IsTrue(w.OpenPath(md))
-        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension)
+        var p = F5Overview.Editor(w)
+        Testing.Assert.AreEqual(1, p.Mode)
+        Testing.Assert.IsTrue(p.Preview.Visible && !p.Canvas.Surface.Visible)
+        Testing.Assert.IsFalse(p.Canvas.IsCanvas())
+        p.SetMode(3)
+        Testing.Assert.IsTrue(p.Canvas.Surface.Visible && !p.Preview.Visible && !p.Code.Visible)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual("Notes", p.Canvas.Surface.Doc.Markdown.Substring(2, 5))
+        // a .md that has a container is a canvas at once
+        var canvas = SparkShots.Sample("f5-ov-inside.md", "# Notes\n\n[container]: <x=10 y=10 w=100>\nhi\n\n[/]: <>\n")
+        Testing.Assert.IsTrue(w.OpenPath(canvas))
+        var c = F5Overview.Editor(w)
+        Testing.Assert.IsTrue(c.Canvas.IsCanvas())
+        Testing.Assert.AreEqual(3, c.Mode)
+    }
+
+    [Test "the first canvas tool in a Markdown document asks whether it becomes a canvas: Yes renames name.md to name.xmd (the open document follows, its content stays, the tool is chosen), No leaves it Markdown"]
+    undefined ConvertQuestion() {
+        var w = Ext.Window("f5-ov-convert")
+        var path = SparkShots.Sample("f5-ov-convert.md", "# Plain\n\nSome text.\n")
+        var xmd = SparkShots.Sample("f5-ov-convert.xmd", "x")
+        IO.File.Delete(xmd)
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        var e = F5Overview.Editor(w)
+        e.SetMode(3)
+        // the tool Container: a question; No
+        e.Tools().Find("canvas.tool").Choose(1)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog, "no question")
+        w.OpenDialog.Press("b1")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(path, w.ActiveDocument.Doc.Path)
+        Testing.Assert.AreEqual("select", e.Canvas.Surface.Tool)
+        Testing.Assert.AreEqual("Select", e.Tools().Find("canvas.tool").SelectedText())
+        Testing.Assert.IsTrue(IO.File.Exists(path))
+        Testing.Assert.IsFalse(e.Canvas.IsCanvas())
+        // Yes: the file is renamed, the document follows, the text stays
+        e.Code.TextInput(w.UIRoot, "typed ")
+        e.Tools().Find("canvas.tool").Choose(1)
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog)
+        w.OpenDialog.Press("b0")
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(xmd, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsTrue(IO.File.Exists(xmd))
+        Testing.Assert.IsFalse(IO.File.Exists(path))
+        Testing.Assert.IsTrue(e.Canvas.IsCanvas())
+        Testing.Assert.AreEqual("container", e.Canvas.Surface.Tool)
+        Testing.Assert.IsTrue(e.Code.Text.StartsWith("typed "))
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        // the tool works now (the text of the file kept, the container added)
+        F5Overview.Drag(w, 100.0, 300.0, 300.0, 380.0)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[container]: <x=100 y=300 w=200>"), e.Code.Text)
+        Testing.Assert.IsTrue(e.Code.Text.StartsWith("typed "))
     }
 
     [Test "a click selects a container, dragging moves it on the raster of 10 (Alt: free) and writes only its line; Ctrl+Z takes the move back, Ctrl+Y brings it again"]
     undefined MoveAndUndo() {
         var w = F5Overview.Open("f5-ov-move")
         var e = F5Overview.Editor(w)
-        var s = e.Surface
+        var s = e.Canvas.Surface
         var before = e.Code.Text
         F5Overview.Drag(w, 190.0, 200.0, 227.0, 223.0)
         Testing.Assert.AreEqual("container", s.SelKind)
@@ -121,7 +177,7 @@ class F5OverviewTests {
     undefined Resize() {
         var w = F5Overview.Open("f5-ov-resize")
         var e = F5Overview.Editor(w)
-        var s = e.Surface
+        var s = e.Canvas.Surface
         F5Overview.Drag(w, 190.0, 200.0, 190.0, 200.0)
         Testing.Assert.AreEqual("container", s.SelKind)
         F5Overview.Drag(w, 340.0, 260.0, 394.0, 291.0)
@@ -146,7 +202,7 @@ class F5OverviewTests {
     undefined Tools() {
         var w = F5Overview.Open("f5-ov-tools")
         var e = F5Overview.Editor(w)
-        var s = e.Surface
+        var s = e.Canvas.Surface
         var before = e.Code.Text
         // a container on the empty surface
         s.SetTool("container")
@@ -193,7 +249,7 @@ class F5OverviewTests {
     undefined Connect() {
         var w = F5Overview.Open("f5-ov-connect")
         var e = F5Overview.Editor(w)
-        var s = e.Surface
+        var s = e.Canvas.Surface
         s.SetTool("container")
         F5Overview.Drag(w, 500.0, 500.0, 700.0, 580.0)
         s.SetTool("container")
@@ -217,7 +273,7 @@ class F5OverviewTests {
     undefined Delete() {
         var w = F5Overview.Open("f5-ov-delete")
         var e = F5Overview.Editor(w)
-        var s = e.Surface
+        var s = e.Canvas.Surface
         var before = e.Code.Text
         // a shape of the sketch (the ellipse at 220, 300 on the overview)
         F5Overview.Drag(w, 280.0, 300.0, 280.0, 300.0)
@@ -231,8 +287,8 @@ class F5OverviewTests {
         // a container: with the text and what is in it
         F5Overview.Drag(w, 540.0, 200.0, 540.0, 200.0)
         Testing.Assert.AreEqual("tone", s.SelectedContainer().Name)
-        Testing.Assert.IsTrue(e.Tools().Find("overview.delete").Enabled)
-        e.Tools().Find("overview.delete").Run()
+        Testing.Assert.IsTrue(e.Tools().Find("canvas.delete").Enabled)
+        e.Tools().Find("canvas.delete").Run()
         Testing.Assert.IsTrue(e.Code.Text.IndexOf("Tone stage") < 0)
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(2, s.Boxes.Count)
@@ -245,7 +301,7 @@ class F5OverviewTests {
     undefined ZoomFitAndText() {
         var w = F5Overview.Open("f5-ov-zoom")
         var e = F5Overview.Editor(w)
-        var s = e.Surface
+        var s = e.Canvas.Surface
         var root = w.UIRoot
         root.Modifiers = UI.KeyMods.LeftCtrl
         s.MouseWheel(root, 0, 1)
@@ -259,7 +315,7 @@ class F5OverviewTests {
         var y = s.OffY
         s.MouseWheel(root, 0, 1)
         Testing.Assert.IsTrue(s.OffY > y)
-        e.Tools().Find("overview.fit").Run()
+        e.Tools().Find("canvas.fit").Run()
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(s.Zoom >= 0.25 && s.Zoom <= 4.0)
         // everything inside the view
@@ -280,7 +336,7 @@ class F5OverviewTests {
         e.Code.TextInput(root, "[container]: <x=200 y=10 w=100>\nthere\n\n[/]: <>\n\n")
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(2, s.Boxes.Count)
-        Testing.Assert.AreEqual(e.Code.Text, e.Surface.Text)
+        Testing.Assert.AreEqual(e.Code.Text, e.Canvas.Surface.Text)
         Testing.Assert.IsTrue(e.Save(doc))
         Testing.Assert.AreEqual(e.Code.Text, doc.Text())
     }
@@ -289,7 +345,7 @@ class F5OverviewTests {
     undefined DoubleClick() {
         var w = F5Overview.Open("f5-ov-dbl")
         var e = F5Overview.Editor(w)
-        var s = e.Surface
+        var s = e.Canvas.Surface
         var root = w.UIRoot
         var folder = IO.Path.GetDirectoryName(w.ActiveDocument.Doc.Path)
         IO.File.WriteAllText(IO.Path.Combine(folder, "todo.md"), "# Todo\n\n- [ ] one\n")
@@ -305,7 +361,7 @@ class F5OverviewTests {
         // back to the overview
         Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(folder, "f5-ov-dbl.xmd")))
         e = F5Overview.Editor(w)
-        s = e.Surface
+        s = e.Canvas.Surface
         SparkShots.Settle(w)
         x = F5Overview.Px(s, 540.0)
         y = F5Overview.Py(s, 200.0)

@@ -22,13 +22,33 @@
   "mode": {
     "edit": "Text",
     "split": "Text und Vorschau",
-    "preview": "Vorschau"
+    "preview": "Vorschau",
+    "surface": "Fläche"
   },
   "link": {
     "missing": "Der Link führt ins Leere: {file}"
   },
   "status": {
     "preview": "Vorschau",
-    "position": "Z {line}, Sp {column}"
+    "position": "Z {line}, Sp {column}",
+    "zoom": "{zoom} %"
+  },
+  "canvas": {
+    "tool": "Werkzeug",
+    "select": "Auswählen",
+    "container": "Container",
+    "rect": "Rechteck",
+    "ellipse": "Ellipse",
+    "arrow": "Pfeil",
+    "pen": "Stift",
+    "connect": "Verbinden",
+    "delete": "Löschen",
+    "delete.tip": "Das Gewählte löschen (Entf)",
+    "fit": "Einpassen",
+    "fit.tip": "Alles in das Fenster einpassen",
+    "convert.title": "Leinwand",
+    "convert.text": "Container, Zeichnungen und Linien machen \"{name}\" zu einer Leinwand. Die Datei wird in .xmd umbenannt: spark öffnet sie als Leinwand, andere Programme zeigen ihren Text.\n\nZur Leinwand machen?",
+    "convert.done": "Umbenannt in {file}: es ist jetzt eine Leinwand.",
+    "convert.failed": "\"{file}\" lässt sich nicht umbenennen: {reason}"
   }
 }

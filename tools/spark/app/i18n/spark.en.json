@@ -695,7 +695,9 @@
     "confirm": "Rename {name} to {newName}: {n} place(s) in {files} file(s)?",
     "disk": "These files are not open and are overwritten on the disk: {files}",
     "stale": "These files changed since they were read and stay as they are: {files}",
-    "done": "{name} is now {newName} ({files} file(s))."
+    "done": "{name} is now {newName} ({files} file(s)).",
+    "neverSaved": "The document was never saved.",
+    "exists": "\"{file}\" exists already."
   },
   "reference": {
     "of": "What {project} uses: a library of the solution",

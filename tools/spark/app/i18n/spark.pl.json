@@ -695,7 +695,9 @@
     "confirm": "Zmienić nazwę {name} na {newName}: miejsca: {n}, pliki: {files}?",
     "disk": "Te pliki nie są otwarte i zostaną nadpisane na dysku: {files}",
     "stale": "Te pliki zmieniły się od odczytu i pozostają bez zmian: {files}",
-    "done": "{name} nazywa się teraz {newName} (pliki: {files})."
+    "done": "{name} nazywa się teraz {newName} (pliki: {files}).",
+    "neverSaved": "Dokument nigdy nie był zapisany.",
+    "exists": "„{file}” już istnieje."
   },
   "reference": {
     "of": "Czego używa {project}: biblioteki z rozwiązania",

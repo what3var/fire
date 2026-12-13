@@ -695,7 +695,9 @@
     "confirm": "{name} in {newName} umbenennen: {n} Stelle(n) in {files} Datei(en)?",
     "disk": "Diese Dateien sind nicht offen und werden auf der Platte überschrieben: {files}",
     "stale": "Diese Dateien haben sich geändert, seit sie gelesen wurden, und bleiben, wie sie sind: {files}",
-    "done": "{name} heißt jetzt {newName} ({files} Datei(en))."
+    "done": "{name} heißt jetzt {newName} ({files} Datei(en)).",
+    "neverSaved": "Das Dokument wurde noch nie gespeichert.",
+    "exists": "\"{file}\" gibt es schon."
   },
   "reference": {
     "of": "Was {project} benutzt: eine Bibliothek der Solution",

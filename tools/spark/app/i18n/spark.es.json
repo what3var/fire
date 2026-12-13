@@ -483,7 +483,9 @@
     "confirm": "¿Cambiar {name} por {newName}: {n} lugar(es) en {files} archivo(s)?",
     "disk": "Estos archivos no están abiertos y se sobrescriben en el disco: {files}",
     "stale": "Estos archivos cambiaron desde que se leyeron y se quedan como están: {files}",
-    "done": "{name} ahora se llama {newName} ({files} archivo(s))."
+    "done": "{name} ahora se llama {newName} ({files} archivo(s)).",
+    "neverSaved": "El documento nunca se guardó.",
+    "exists": "«{file}» ya existe."
   },
   "explorer": {
     "open": "Abrir",

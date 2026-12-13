@@ -1767,6 +1767,22 @@ namespace SparkApp {
             this.Debugger.Renamed(from, to)
         }
 
+        // IEditorHost.RenameDocument: the file of an open document gets another name (a Markdown document that becomes a canvas); the document, the explorer's
+        // project files and the debugger follow. "" when done, else why not.
+        public string RenameDocument(Spark.IDocument doc, string newPath) {
+            var from = doc.Path
+            if (from == "") { return I18n.Text("spark", "rename.neverSaved") }
+            if (IO.File.Exists(newPath) || IO.Directory.Exists(newPath)) { return I18n.Format("spark", "rename.exists", "file", IO.Path.GetFileName(newPath)) }
+            try {
+                if (IO.File.Exists(from)) { IO.File.Move(from, newPath) }
+            } catch (Exception e) {
+                return e.Message
+            }
+            this.Renamed(from, newPath)
+            if (this.Explorer != undefined) { this.Explorer.FollowRename(from, newPath) }
+            return ""
+        }
+
         // ---- the outline of the active document ----
 
         undefined RefreshOutline() {

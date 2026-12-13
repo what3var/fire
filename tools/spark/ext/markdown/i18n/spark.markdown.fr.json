@@ -22,13 +22,33 @@
   "mode": {
     "edit": "Texte",
     "split": "Texte et aperçu",
-    "preview": "Aperçu"
+    "preview": "Aperçu",
+    "surface": "Surface"
   },
   "link": {
     "missing": "Le lien ne mène nulle part : {file}"
   },
   "status": {
     "preview": "Aperçu",
-    "position": "Ln {line}, Col {column}"
+    "position": "Ln {line}, Col {column}",
+    "zoom": "{zoom} %"
+  },
+  "canvas": {
+    "tool": "Outil",
+    "select": "Sélectionner",
+    "container": "Conteneur",
+    "rect": "Rectangle",
+    "ellipse": "Ellipse",
+    "arrow": "Flèche",
+    "pen": "Crayon",
+    "connect": "Relier",
+    "delete": "Supprimer",
+    "delete.tip": "Supprimer la sélection (Suppr)",
+    "fit": "Ajuster",
+    "fit.tip": "Tout faire tenir dans la fenêtre",
+    "convert.title": "Canevas",
+    "convert.text": "Les conteneurs, dessins et lignes font de \"{name}\" un canevas. Il est renommé en .xmd : spark l'ouvre comme canevas, les autres programmes montrent son texte.\n\nEn faire un canevas ?",
+    "convert.done": "Renommé en {file} : c'est maintenant un canevas.",
+    "convert.failed": "« {file} » ne peut pas être renommé : {reason}"
   }
 }
