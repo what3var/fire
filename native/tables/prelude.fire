@@ -868,17 +868,21 @@ class ListIter<T> : IEnumerator<T> {
 // The enumerator of a List: reads the array of the list itself (`items`, typed by the type argument like the list's own - no call through `any`
 // for each element); when the list has grown meanwhile (Grow replaces the array and destroys the old one) it asks the list for the new one.
 // (`-D listgeneric` selects the variant that reads every element through the list - `this.list[this.index]` - instead.)
+// A list of a subclass of List (it may override `operator[]`: `foreach` has to call it, as `list[i]` does) has no array of its own for the enumerator: `through` - it reads every
+// element through the list, as `-D listgeneric` does for every list (List.GetEnumerator decides).
 class ListIter<T> : IEnumerator<T> {
     any list
     T items[]
     int count
     int index
+    bool through
 
     construct(any list, int count, any items) {
         this.list = list
         this.items = items
         this.count = count
         this.index = -1
+        this.through = items == undefined
     }
 
     public bool MoveNext() {
@@ -887,7 +891,10 @@ class ListIter<T> : IEnumerator<T> {
     }
 
     public T GetCurrent() {
-        if (!(this.items is alive)) { this.items = this.list.__Items() }
+        if (!(this.items is alive)) {
+            if (this.through) { return this.list[this.index] }
+            this.items = this.list.__Items()
+        }
         return this.items[this.index]
     }
 }
@@ -1099,7 +1106,9 @@ class List<T> : IEnumerable<T> {
 #if listgeneric
         return new ListIter<T>(this, this.count)
 #else
-        return new ListIter<T>(this, this.count, this.items)
+        // (the enumerator reads the array itself only for a List: the class of a subclass may override `operator[]`, which `foreach` has to call - SPEC 8.4.2)
+        if (__EnvCall(14, this, "List")) { return new ListIter<T>(this, this.count, this.items) }
+        return new ListIter<T>(this, this.count, undefined)
 #endif
     }
 
