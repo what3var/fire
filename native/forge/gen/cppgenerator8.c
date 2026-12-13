@@ -1129,7 +1129,10 @@ static FgStep StepCore4(FgSC* x) {
             SetR(d, false); d++; return Next();
         }
         case OP_AddressOfGlobal: {
-            const char* gv = GlobalVar(g, ins->a[0], locals);
+            const char* gv;
+            NoteGlobalWrite(g, ins->a[0]);
+            if (fgISetAdd(g->c, g->sharedGlobals, ins->a[0])) g->version++;   /* (a pointer to it: the variable stays a global of the program, not a variable of fire_main) */
+            gv = GlobalVar(g, ins->a[0], locals);
             MarkVarRef(g, VarKey(g, f, gv));
             JoinVarType(g, VarKey(g, f, gv), TypeUnknown);
             E("%s = PtrV(&%s);", S(d), gv);

@@ -72,11 +72,95 @@ static void UseThreads(FgGen* g) {
 static const char* SectionFor(FgGen* g, const char* variable) { return g->usesThreads && (fcStartsWith(variable, "G") || fcStartsWith(variable, "SF")) ? "bool ss_ = sectionScopeEnter(true); " : ""; }
 static const char* SectionEnd(FgGen* g, const char* variable) { return *SectionFor(g, variable) ? "sectionScopeExit(ss_); " : ""; }
 
+/* A peephole on the text of a function: `sN = X; sN = fM(sN);` (the argument slot loaded and the call right after it, on one line or on two) is `sN = fM(X);`.
+ * X is a plain expression (a name, `Undef()`, a cast number, a parenthesised value: no operator, no string) that does not use sN, and the call has the one argument, so
+ * the order of evaluation and what is owned are the same; the C compiler folds it at -O2, the text is shorter and -O0 (debug builds) does one store less. */
+static bool fgPeepSimple(const char* a, const char* b) {
+    const char* q;
+    for (q = a; q < b; q++) if (!(isalnum((unsigned char)*q) || *q == '_' || *q == '(' || *q == ')' || *q == ' ')) return false;
+    return b > a;
+}
+static bool fgPeepUses(const char* a, const char* b, const char* v, size_t n) {
+    const char* q;
+    for (q = a; q + n <= b; q++)
+        if (memcmp(q, v, n) == 0 && !(q > a && (isalnum((unsigned char)q[-1]) || q[-1] == '_')) && !(q + n < b && (isalnum((unsigned char)q[n]) || q[n] == '_'))) return true;
+    return false;
+}
+static void FgPeepholeCalls(FgGen* g, FcBuf* code) {
+    FcBuf out = {0};
+    const char* s = code->p;
+    size_t n = code->len, i = 0, last = 0;
+    if (!s || n == 0) return;
+    fcBufStr(&out, "");
+    while (i < n) {
+        /* (a statement of the form `sN = X;` or `sN_n = X;` that begins after a blank or a line start) */
+        if (s[i] == 's' && i + 1 < n && isdigit((unsigned char)s[i + 1]) && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '\n')) {
+            size_t v0 = i, v1 = i + 1, x0, x1, c0, c1, k;
+            size_t vn;
+            while (v1 < n && isdigit((unsigned char)s[v1])) v1++;
+            if (v1 + 1 < n && s[v1] == '_' && s[v1 + 1] == 'n') v1 += 2;
+            vn = v1 - v0;
+            if (v1 + 3 < n && s[v1] == ' ' && s[v1 + 1] == '=' && s[v1 + 2] == ' ') {
+                x0 = v1 + 3; x1 = x0;
+                while (x1 < n && s[x1] != ';' && s[x1] != '\n') x1++;
+                if (x1 < n && s[x1] == ';' && fgPeepSimple(s + x0, s + x1) && !fgPeepUses(s + x0, s + x1, s + v0, vn)) {
+                    k = x1 + 1;
+                    if (k < n && s[k] == ' ') k++;
+                    else if (k < n && s[k] == '\n') { k++; while (k < n && s[k] == ' ') k++; }
+                    else k = n;
+                    if (k + vn + 3 < n && memcmp(s + k, s + v0, vn) == 0 && s[k + vn] == ' ' && s[k + vn + 1] == '=' && s[k + vn + 2] == ' ' && s[k + vn + 3] == 'f') {
+                        c0 = k + vn + 3; c1 = c0 + 1;
+                        while (c1 < n && isdigit((unsigned char)s[c1])) c1++;
+                        if (c1 > c0 + 1) {
+                            if (c1 + 1 < n && s[c1] == '_' && s[c1 + 1] == 'c') c1 += 2;
+                            if (c1 + vn + 3 <= n && s[c1] == '(' && memcmp(s + c1 + 1, s + v0, vn) == 0 && s[c1 + 1 + vn] == ')' && s[c1 + 2 + vn] == ';') {
+                                /* the one statement `sN = fM(X);` */
+                                fcBufPut(&out, s + last, v1 + 3 - last);   /* (up to and with `sN = `) */
+                                fcBufPut(&out, s + c0, c1 - c0);
+                                fcBufStr(&out, "(");
+                                fcBufPut(&out, s + x0, x1 - x0);
+                                fcBufStr(&out, ");");
+                                i = last = c1 + vn + 3;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i++;
+    }
+    (void)g;
+    if (last == 0) { fcBufFree(&out); return; }
+    fcBufPut(&out, s + last, n - last);
+    fcBufFree(code);
+    *code = out;
+}
+
+/* (not in a debug build - the debugger reads the globals by address - nor where the main program is not the program's: a library, a plugin) */
+static bool PromotableGlobals(FgGen* g) { return !DebugBuild && g->role == 0 && !g->openWorld && g->main != NULL && g->cur == g->main; }
+/* A function other than the main program writes (or takes the address of) a global: the main program's reads of it are no longer safe without a count of their own. */
+static void NoteGlobalWrite(FgGen* g, int slot) {
+    if (g->cur != g->main && fgISetAdd(g->c, g->writtenGlobals, slot)) g->version++;
+}
 static const char* GlobalVar(FgGen* g, int slot, FcDict* locals) {
     FgFunc* f = g->cur;
     /* (a library: the slots of a fire body of its own are its thread's variables - only a slot of the program's globals is not possible) */
     if (LibraryRole && (f->kind != FK_FireBody || slot < f->globalSlotCount)) FG_NOTSUP("the library module '%s' uses a global variable of the program", g->self->name);
-    if (f->kind != FK_FireBody || slot < f->globalSlotCount) { fgISetAdd(g->c, g->globals, slot); return fcFmt(g->c, "G%d", slot); }
+    if (f->kind != FK_FireBody || slot < f->globalSlotCount) {
+        /* A global that only the main program uses is a variable of fire_main (a C variable the C compiler can keep in a register, a scalar when its type is a
+         * number, a typed array cached like a local's): the slots some other function (a method, a lambda, a `fire` body) touches are decided by the rounds of
+         * the fixpoint - the main program is generated first, the others add to sharedGlobals, and the next round has it right (never back: the set only grows). */
+        if (f->kind == FK_Main && PromotableGlobals(g) && !fgISetHas(g->c, g->sharedGlobals, slot)) {
+            const char* name = fcFmt(g->c, "BG%d", slot);
+            fcSetAdd(locals, name);
+            fgISetAdd(g->c, g->promotedGlobals, slot);
+            return name;
+        }
+        if (f->kind != FK_Main && fgISetAdd(g->c, g->sharedGlobals, slot)) g->version++;
+        fgISetAdd(g->c, g->globals, slot);
+        return fcFmt(g->c, "G%d", slot);
+    }
     fgISetAdd(g->c, f->threadVars, slot);
     fcSetAdd(locals, fcFmt(g->c, "T%d", slot));
     return fcFmt(g->c, "T%d", slot);
@@ -858,6 +942,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     fcBufStr(&sb, "");
     if (dbg) fcBufStr(&sb, DebugTables(g, f, dbg));
     /* stack traces: a function that cannot throw has no frame (its positions go); the others push theirs at the start */
+    FgPeepholeCalls(g, &f->root->code);
     traced = traceFiles != NULL;
     if (traced && !framed) {
         FcBuf all = {0};
@@ -1375,8 +1460,22 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
     EmitLeave(g, f, GlobalScope, emit);
     if (g->openWorld) EMITS(emit, "firePluginsEnd();");   /* (then the scopes of the plugins it loaded, in their order - docs/spec/PLUGINS.md) */
-    items = fgISetItems(g->c, g->globals, true, &n);
-    for (i = 0; i < n; i++) if (VarRef(g, fcFmt(g->c, "G%d", items[i]))) EMIT(emit, "release(G%d);", items[i]);
+    {
+        /* (the globals in the order of their slots: the main program's own variables among them, as before they were the variables of the program) */
+        int pn, *promoted = fgISetItems(g->c, g->promotedGlobals, true, &pn), p = 0;
+        items = fgISetItems(g->c, g->globals, true, &n);
+        i = 0;
+        while (i < n || p < pn) {
+            bool takePromoted = p < pn && (i >= n || promoted[p] < items[i]);
+            if (takePromoted) {
+                if (!fgISetHas(g->c, g->sharedGlobals, promoted[p]) && VarRef(g, VarKey(g, f, fcFmt(g->c, "BG%d", promoted[p])))) EMIT(emit, "release(BG%d);", promoted[p]);
+                p++;
+            } else {
+                if (VarRef(g, fcFmt(g->c, "G%d", items[i]))) EMIT(emit, "release(G%d);", items[i]);
+                i++;
+            }
+        }
+    }
     {
         FcList* byIndex = fgByValue(g, g->staticFields);
         for (i = 0; i < byIndex->count; i++) {
@@ -1712,6 +1811,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     selfAliveBefore = st->selfAlive;
     g->selfAliveAfter = -1;
     g->neutralAfter = false;
+    g->noBorrow = false;
     neutralHere = (selfAliveBefore || st->arrayCount > 0) && SelfNeutralHere(ins->op, st->types, before);
     arraysNeutralHere = (st->arrayCount > 0 && ins->op == OP_ArraySet && before >= 3 && before <= 64
             && (st->types[before - 3] & TypeNone) == 0 && BaseKindOfType(st->types[before - 3]) == KindArr
@@ -1720,7 +1820,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         || (st->arrayCount > 0 && ins->op == OP_NewArray);
     result = StepCore(g, f, chunk, ins, st, sb, locals);
     st->borrowed &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
-    if (result.fallsThrough && MarksBorrowed(ins->op) && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
+    if (result.fallsThrough && MarksBorrowed(ins->op) && !g->noBorrow && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
         st->borrowed |= 1ULL << (st->depth - 1);
     if (st->arrayCount > 0 && (ins->op == OP_TypeArray || ins->op == OP_TypeArrayOfParam) && result.fallsThrough) {
         for (k = 0; k < st->arrayCount; k++) if (sb) fcBufFmt(sb, "    %s\n", ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));

@@ -1,5 +1,6 @@
-// generic element access on arrays whose type the code does not know (top-level `var`, `any`): the same results and errors for every kind of array and index
-var a = new int[4]
+// generic element access on arrays whose type the code does not know (`any`, a literal, a top-level `var`): the same results and errors for every kind of array and index
+// (`var a = new int[4]` is typed since the type of a `var` is its initializer's: tests/cases/native/5110; `any a = new int[4]` stays an open array)
+any a = new int[4]
 var f = new float[2]
 var s = [1, "two", 3.5, undefined]
 var m = [[1, 2], [3, 4]]

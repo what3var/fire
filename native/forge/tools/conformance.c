@@ -61,6 +61,8 @@ typedef struct CfRunner {
     const char* spark;       /* --spark: a native spark the step `spark` runs instead of its bytecode in the VM (NULL: the VM) */
     const char* cache;       /* the program files and native programs */
     const char* toolchain;   /* --toolchain of the native builds (NULL: the one forge chooses) */
+    const char* defines[8];  /* -D name: conditional-compilation symbols for every case (`forge bytecode|build -D name`), e.g. the prelude's `listgeneric` */
+    int defineCount;
     const char* config;      /* --sanitize, --werror, --wine: the fire.native.json of the native builds (its toolchain "conformance"), NULL: none */
     const char* sanitize;    /* --sanitize address|thread (NULL: none) */
     bool werror;             /* --werror: the generated C with -Wall -Wextra -Werror */
@@ -509,14 +511,15 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
         size_t outLen;
         /* the program file: written again only when the case or this forge-c is newer than it (--cache) */
         if (codeTime < 0 || cfMtime(k->file) > codeTime || R->selfTime > codeTime) {
-            char* argv[10];
-            int a = 0;
+            char* argv[24];
+            int a = 0, d;
             CfRun compile;
             FILE* f;
             remove(fbc);
             argv[a++] = (char*)R->self; argv[a++] = "bytecode"; argv[a++] = name; argv[a++] = "-o"; argv[a++] = fbc;
             if (strcmp(mode, "default") != 0) { argv[a++] = "-m"; argv[a++] = (char*)mode; }
             if (k->types) { argv[a++] = "--types"; argv[a++] = (char*)k->types; }
+            for (d = 0; d < R->defineCount; d++) { argv[a++] = "-D"; argv[a++] = (char*)R->defines[d]; }
             argv[a] = NULL;
             cfSpawn(R->self, argv, k->dir, R->compileTimeout, &compile);
             if ((f = fopen(cerrPath, "wb")) != NULL) { fwrite(compile.err.p, 1, compile.err.len, f); fclose(f); }
@@ -872,10 +875,10 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
     char* name = cfPrintf("%s.fire", k->id);
     char* exe = cfPrintf("%s/native-bin/%s%s", R->cache, k->id, R->wine ? ".exe" : NV_EXTENSION);
-    char* argv[32];
+    char* argv[48];
     CfRun build, run;
     FcBuf expected, actual;
-    int a = 0;
+    int a = 0, dd;
     argv[a++] = (char*)R->self; argv[a++] = "build"; argv[a++] = name; argv[a++] = "--engine"; argv[a++] = "native"; argv[a++] = "-m"; argv[a++] = "release";
     argv[a++] = "-o"; argv[a++] = exe;
     if (k->types) { argv[a++] = "--types"; argv[a++] = (char*)k->types; }
@@ -883,6 +886,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     if (R->config) { argv[a++] = "--config"; argv[a++] = (char*)R->config; argv[a++] = "--toolchain"; argv[a++] = "conformance"; }
     else if (R->toolchain) { argv[a++] = "--toolchain"; argv[a++] = (char*)R->toolchain; }
     if (R->wine) { argv[a++] = "-t"; argv[a++] = "windows"; }
+    for (dd = 0; dd < R->defineCount; dd++) { argv[a++] = "-D"; argv[a++] = (char*)R->defines[dd]; }
     { int b; for (b = 0; b < k->buildCount; b++) argv[a++] = k->build[b]; }   /* (`//# build: ...`) */
     argv[a] = NULL;
     remove(exe);
@@ -952,9 +956,12 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     if (k->varies) {
         /* (an output that differs from machine to machine: the native program against the VM, as the test program compares them) */
         char* fbc = cfPrintf("%s/native-bin/%s.fbc", R->cache, k->id);
-        char* cargv[8];
+        char* cargv[24];
         CfRun compile, vm;
-        cargv[0] = (char*)R->self; cargv[1] = "bytecode"; cargv[2] = name; cargv[3] = "-o"; cargv[4] = fbc; cargv[5] = "-m"; cargv[6] = "release"; cargv[7] = NULL;
+        int cn = 7, cd;
+        cargv[0] = (char*)R->self; cargv[1] = "bytecode"; cargv[2] = name; cargv[3] = "-o"; cargv[4] = fbc; cargv[5] = "-m"; cargv[6] = "release";
+        for (cd = 0; cd < R->defineCount; cd++) { cargv[cn++] = "-D"; cargv[cn++] = (char*)R->defines[cd]; }
+        cargv[cn] = NULL;
         cfSpawn(R->self, cargv, k->dir, R->compileTimeout, &compile);
         cargv[0] = (char*)R->fire; cargv[1] = fbc; cargv[2] = NULL;
         if (compile.code == 0) { cfSpawn(R->fire, cargv, k->dir, R->vmTimeout, &vm); fcBufPut(&expected, vm.out.p, vm.out.len); cfRunFree(&vm); }
@@ -1157,6 +1164,9 @@ static const char* const cfUsage =
     "-j        jobs at a time (default: half the cores, at most 4)\n"
     "--fire    the VM (its variants fire-i32, fire-f32, ... next to it; default: built from the sources of this forge-c into the user's cache);\n"
     "          with --wine: fire.exe (default: built with MinGW from the sources of this forge-c)\n"
+    "-D name   a conditional-compilation symbol for every case (`forge bytecode|build -D name`; several allowed; not for the steps of the suites). The prelude\n"
+    "          has one: `-D listgeneric` makes List's enumerator read every element through the list (the variant before the fast path of docs/BENCHMARKS.md\n"
+    "          \"Teil 2\"); run a group with and without it to test both. Do not mix with --cache (its program files do not know the symbols).\n"
     "--toolchain  the compiler of the native builds (gcc, clang, tcc, msvc, or one of fire.native.json; default: the one forge chooses)\n"
     "--sanitize address  the native builds with AddressSanitizer, UBSan and LeakSanitizer (gcc): a report is wrong; thread: the cases \"Threads:\" with\n"
     "          ThreadSanitizer, a data race is wrong (their output is not compared)\n"
@@ -1249,6 +1259,10 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
         else if (streq0(a, "--cases") && i + 1 < argc) casesArg = argv[++i];
         else if (streq0(a, "--cache") && i + 1 < argc) cacheArg = argv[++i];
         else if (streq0(a, "--toolchain") && i + 1 < argc) R.toolchain = argv[++i];
+        else if ((streq0(a, "-D") || streq0(a, "--define")) && i + 1 < argc) {
+            if (R.defineCount == 8) { fprintf(stderr, "At most 8 -D symbols.\n"); fcCtxFree(c); return 2; }
+            R.defines[R.defineCount++] = argv[++i];
+        }
         else if (streq0(a, "--sanitize") && i + 1 < argc) {
             R.sanitize = argv[++i];
             if (!streq0(R.sanitize, "address") && !streq0(R.sanitize, "thread")) { fprintf(stderr, "'%s' is no sanitizer (address, thread).\n%s", R.sanitize, cfUsage); fcCtxFree(c); return 2; }

@@ -243,6 +243,9 @@ struct FgGen {
     FcList* strings;            /* fc8 */
     FcDict* stringIndex;        /* text -> index + 1 */
     FcDict* globals;            /* HashSet<int> */
+    FcDict* writtenGlobals;     /* HashSet<int>: the slots of the program's globals that a function other than the main program writes (or takes the address of) */
+    FcDict* promotedGlobals;    /* HashSet<int>: the slots fire_main took as variables of its own (the ones in sharedGlobals are not any more) */
+    FcDict* sharedGlobals;      /* HashSet<int>: the slots of the program's globals that some function other than the main program reads or writes (the others live in C variables of fire_main) */
     FcDict* funcByProto;        /* FcProto* -> FgFunc* */
     FcList* funcs;              /* FgFunc* */
     FcDict* specFuncs;          /* "proto-pointer\x01key" -> FgFunc* */
@@ -312,6 +315,7 @@ struct FgGen {
     bool kindsKept;
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */
     bool neutralAfter;
+    bool noBorrow;              /* the load of this step reads a global that nothing runs while a call is on (cppgenerator3 Step): no holdTemp */
     FcDict* standardNativesWritten;   /* HashSet<string> OrdinalIgnoreCase (lower case keys) */
     FcDict* knownArrayElem;     /* "funcptr\x01var" -> elem + 1 */
     FcDict* needsDefaults;      /* "name\x01argc" -> 1/2 */

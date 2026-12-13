@@ -841,7 +841,9 @@ class ListEnumerator : IEnumerator {
     }
 }
 
+#if listgeneric
 // The enumerator of a List: reads through the list, so it stays valid when the list grows (its backing array is replaced).
+// (The generic variant, `-D listgeneric`: the one before the fast path below, kept to compare and to test with - docs/BENCHMARKS.md "Teil 2".)
 class ListIter<T> : IEnumerator<T> {
     any list
     int count
@@ -862,6 +864,34 @@ class ListIter<T> : IEnumerator<T> {
         return this.list[this.index]
     }
 }
+#else
+// The enumerator of a List: reads the array of the list itself (`items`, typed by the type argument like the list's own - no call through `any`
+// for each element); when the list has grown meanwhile (Grow replaces the array and destroys the old one) it asks the list for the new one.
+// (`-D listgeneric` selects the variant that reads every element through the list - `this.list[this.index]` - instead.)
+class ListIter<T> : IEnumerator<T> {
+    any list
+    T items[]
+    int count
+    int index
+
+    construct(any list, int count, any items) {
+        this.list = list
+        this.items = items
+        this.count = count
+        this.index = -1
+    }
+
+    public bool MoveNext() {
+        this.index = this.index + 1
+        return this.index < this.count
+    }
+
+    public T GetCurrent() {
+        if (!(this.items is alive)) { this.items = this.list.__Items() }
+        return this.items[this.index]
+    }
+}
+#endif
 
 // `List<int>`: a list whose elements are `int`s (for the type checker - at runtime every list holds any value); `List` alone is a list of `any`
 class List<T> : IEnumerable<T> {
@@ -870,6 +900,11 @@ class List<T> : IEnumerable<T> {
     private T items[]
     private defined int count
     private Owns owns = Owns.Explicit
+
+#if !listgeneric
+    // (the array behind the list: the enumerator reads it directly and asks again after a Grow)
+    public any __Items() { return this.items }
+#endif
 
     /// The number of elements.
     public defined int Count { get { return this.count } }
@@ -1061,7 +1096,11 @@ class List<T> : IEnumerable<T> {
     }
 
     public ListIter<T> GetEnumerator() {
+#if listgeneric
         return new ListIter<T>(this, this.count)
+#else
+        return new ListIter<T>(this, this.count, this.items)
+#endif
     }
 
     // sorts the elements by `<` (numbers, texts, a class with operator<); stable: equal elements keep their order

@@ -24664,8 +24664,16 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
             else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitCheckUnitIfNeeded(cm, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             if ((classArrayCode = ClassArrayCode(cm, vd->type, vd->arrayRanks->count, cm->enclosingClass, &classArrayText)) != 0) EmitWidthIfNeeded(cm, classArrayCode, classArrayText);
-            else EmitWidthIfNeeded(cm, vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
-                vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
+            else {
+                int widthCode = vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0);
+                /* `var a = new int[n]` has the type of its initializer, for good, at run time too: the array is typed as `int a[] = new int[n]` is (it is not an
+                   open array that takes any value; an element of another type is the ArgumentException of a declared array) - SPEC 3.1, TYPES.md */
+                if (widthCode == 0 && vd->initializer != NULL && vd->initializer->kind == EK_NewArrayExpr && vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type))) {
+                    FcNewArrayExpr* na = (FcNewArrayExpr*)vd->initializer;
+                    if (na->elementType != NULL && na->elementType->arrayRank == 0 && na->sizeExprs->count > 0) widthCode = fcTrArrayWidthCode(na->elementType, na->sizeExprs->count);
+                }
+                EmitWidthIfNeeded(cm, widthCode, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
+            }
             if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
             fcChunkMarkDeclaredName(c, CH_, E_here(cm), vd->name);
             E_op(cm, OP_DeclareLocal);
@@ -29541,6 +29549,9 @@ struct FgGen {
     FcList* strings;            /* fc8 */
     FcDict* stringIndex;        /* text -> index + 1 */
     FcDict* globals;            /* HashSet<int> */
+    FcDict* writtenGlobals;     /* HashSet<int>: the slots of the program's globals that a function other than the main program writes (or takes the address of) */
+    FcDict* promotedGlobals;    /* HashSet<int>: the slots fire_main took as variables of its own (the ones in sharedGlobals are not any more) */
+    FcDict* sharedGlobals;      /* HashSet<int>: the slots of the program's globals that some function other than the main program reads or writes (the others live in C variables of fire_main) */
     FcDict* funcByProto;        /* FcProto* -> FgFunc* */
     FcList* funcs;              /* FgFunc* */
     FcDict* specFuncs;          /* "proto-pointer\x01key" -> FgFunc* */
@@ -29610,6 +29621,7 @@ struct FgGen {
     bool kindsKept;
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */
     bool neutralAfter;
+    bool noBorrow;              /* the load of this step reads a global that nothing runs while a call is on (cppgenerator3 Step): no holdTemp */
     FcDict* standardNativesWritten;   /* HashSet<string> OrdinalIgnoreCase (lower case keys) */
     FcDict* knownArrayElem;     /* "funcptr\x01var" -> elem + 1 */
     FcDict* needsDefaults;      /* "name\x01argc" -> 1/2 */
@@ -35744,11 +35756,95 @@ static void UseThreads(FgGen* g) {
 static const char* SectionFor(FgGen* g, const char* variable) { return g->usesThreads && (fcStartsWith(variable, "G") || fcStartsWith(variable, "SF")) ? "bool ss_ = sectionScopeEnter(true); " : ""; }
 static const char* SectionEnd(FgGen* g, const char* variable) { return *SectionFor(g, variable) ? "sectionScopeExit(ss_); " : ""; }
 
+/* A peephole on the text of a function: `sN = X; sN = fM(sN);` (the argument slot loaded and the call right after it, on one line or on two) is `sN = fM(X);`.
+ * X is a plain expression (a name, `Undef()`, a cast number, a parenthesised value: no operator, no string) that does not use sN, and the call has the one argument, so
+ * the order of evaluation and what is owned are the same; the C compiler folds it at -O2, the text is shorter and -O0 (debug builds) does one store less. */
+static bool fgPeepSimple(const char* a, const char* b) {
+    const char* q;
+    for (q = a; q < b; q++) if (!(isalnum((unsigned char)*q) || *q == '_' || *q == '(' || *q == ')' || *q == ' ')) return false;
+    return b > a;
+}
+static bool fgPeepUses(const char* a, const char* b, const char* v, size_t n) {
+    const char* q;
+    for (q = a; q + n <= b; q++)
+        if (memcmp(q, v, n) == 0 && !(q > a && (isalnum((unsigned char)q[-1]) || q[-1] == '_')) && !(q + n < b && (isalnum((unsigned char)q[n]) || q[n] == '_'))) return true;
+    return false;
+}
+static void FgPeepholeCalls(FgGen* g, FcBuf* code) {
+    FcBuf out = {0};
+    const char* s = code->p;
+    size_t n = code->len, i = 0, last = 0;
+    if (!s || n == 0) return;
+    fcBufStr(&out, "");
+    while (i < n) {
+        /* (a statement of the form `sN = X;` or `sN_n = X;` that begins after a blank or a line start) */
+        if (s[i] == 's' && i + 1 < n && isdigit((unsigned char)s[i + 1]) && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '\n')) {
+            size_t v0 = i, v1 = i + 1, x0, x1, c0, c1, k;
+            size_t vn;
+            while (v1 < n && isdigit((unsigned char)s[v1])) v1++;
+            if (v1 + 1 < n && s[v1] == '_' && s[v1 + 1] == 'n') v1 += 2;
+            vn = v1 - v0;
+            if (v1 + 3 < n && s[v1] == ' ' && s[v1 + 1] == '=' && s[v1 + 2] == ' ') {
+                x0 = v1 + 3; x1 = x0;
+                while (x1 < n && s[x1] != ';' && s[x1] != '\n') x1++;
+                if (x1 < n && s[x1] == ';' && fgPeepSimple(s + x0, s + x1) && !fgPeepUses(s + x0, s + x1, s + v0, vn)) {
+                    k = x1 + 1;
+                    if (k < n && s[k] == ' ') k++;
+                    else if (k < n && s[k] == '\n') { k++; while (k < n && s[k] == ' ') k++; }
+                    else k = n;
+                    if (k + vn + 3 < n && memcmp(s + k, s + v0, vn) == 0 && s[k + vn] == ' ' && s[k + vn + 1] == '=' && s[k + vn + 2] == ' ' && s[k + vn + 3] == 'f') {
+                        c0 = k + vn + 3; c1 = c0 + 1;
+                        while (c1 < n && isdigit((unsigned char)s[c1])) c1++;
+                        if (c1 > c0 + 1) {
+                            if (c1 + 1 < n && s[c1] == '_' && s[c1 + 1] == 'c') c1 += 2;
+                            if (c1 + vn + 3 <= n && s[c1] == '(' && memcmp(s + c1 + 1, s + v0, vn) == 0 && s[c1 + 1 + vn] == ')' && s[c1 + 2 + vn] == ';') {
+                                /* the one statement `sN = fM(X);` */
+                                fcBufPut(&out, s + last, v1 + 3 - last);   /* (up to and with `sN = `) */
+                                fcBufPut(&out, s + c0, c1 - c0);
+                                fcBufStr(&out, "(");
+                                fcBufPut(&out, s + x0, x1 - x0);
+                                fcBufStr(&out, ");");
+                                i = last = c1 + vn + 3;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i++;
+    }
+    (void)g;
+    if (last == 0) { fcBufFree(&out); return; }
+    fcBufPut(&out, s + last, n - last);
+    fcBufFree(code);
+    *code = out;
+}
+
+/* (not in a debug build - the debugger reads the globals by address - nor where the main program is not the program's: a library, a plugin) */
+static bool PromotableGlobals(FgGen* g) { return !DebugBuild && g->role == 0 && !g->openWorld && g->main != NULL && g->cur == g->main; }
+/* A function other than the main program writes (or takes the address of) a global: the main program's reads of it are no longer safe without a count of their own. */
+static void NoteGlobalWrite(FgGen* g, int slot) {
+    if (g->cur != g->main && fgISetAdd(g->c, g->writtenGlobals, slot)) g->version++;
+}
 static const char* GlobalVar(FgGen* g, int slot, FcDict* locals) {
     FgFunc* f = g->cur;
     /* (a library: the slots of a fire body of its own are its thread's variables - only a slot of the program's globals is not possible) */
     if (LibraryRole && (f->kind != FK_FireBody || slot < f->globalSlotCount)) FG_NOTSUP("the library module '%s' uses a global variable of the program", g->self->name);
-    if (f->kind != FK_FireBody || slot < f->globalSlotCount) { fgISetAdd(g->c, g->globals, slot); return fcFmt(g->c, "G%d", slot); }
+    if (f->kind != FK_FireBody || slot < f->globalSlotCount) {
+        /* A global that only the main program uses is a variable of fire_main (a C variable the C compiler can keep in a register, a scalar when its type is a
+         * number, a typed array cached like a local's): the slots some other function (a method, a lambda, a `fire` body) touches are decided by the rounds of
+         * the fixpoint - the main program is generated first, the others add to sharedGlobals, and the next round has it right (never back: the set only grows). */
+        if (f->kind == FK_Main && PromotableGlobals(g) && !fgISetHas(g->c, g->sharedGlobals, slot)) {
+            const char* name = fcFmt(g->c, "BG%d", slot);
+            fcSetAdd(locals, name);
+            fgISetAdd(g->c, g->promotedGlobals, slot);
+            return name;
+        }
+        if (f->kind != FK_Main && fgISetAdd(g->c, g->sharedGlobals, slot)) g->version++;
+        fgISetAdd(g->c, g->globals, slot);
+        return fcFmt(g->c, "G%d", slot);
+    }
     fgISetAdd(g->c, f->threadVars, slot);
     fcSetAdd(locals, fcFmt(g->c, "T%d", slot));
     return fcFmt(g->c, "T%d", slot);
@@ -36530,6 +36626,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     fcBufStr(&sb, "");
     if (dbg) fcBufStr(&sb, DebugTables(g, f, dbg));
     /* stack traces: a function that cannot throw has no frame (its positions go); the others push theirs at the start */
+    FgPeepholeCalls(g, &f->root->code);
     traced = traceFiles != NULL;
     if (traced && !framed) {
         FcBuf all = {0};
@@ -37047,8 +37144,22 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
     EmitLeave(g, f, GlobalScope, emit);
     if (g->openWorld) EMITS(emit, "firePluginsEnd();");   /* (then the scopes of the plugins it loaded, in their order - docs/spec/PLUGINS.md) */
-    items = fgISetItems(g->c, g->globals, true, &n);
-    for (i = 0; i < n; i++) if (VarRef(g, fcFmt(g->c, "G%d", items[i]))) EMIT(emit, "release(G%d);", items[i]);
+    {
+        /* (the globals in the order of their slots: the main program's own variables among them, as before they were the variables of the program) */
+        int pn, *promoted = fgISetItems(g->c, g->promotedGlobals, true, &pn), p = 0;
+        items = fgISetItems(g->c, g->globals, true, &n);
+        i = 0;
+        while (i < n || p < pn) {
+            bool takePromoted = p < pn && (i >= n || promoted[p] < items[i]);
+            if (takePromoted) {
+                if (!fgISetHas(g->c, g->sharedGlobals, promoted[p]) && VarRef(g, VarKey(g, f, fcFmt(g->c, "BG%d", promoted[p])))) EMIT(emit, "release(BG%d);", promoted[p]);
+                p++;
+            } else {
+                if (VarRef(g, fcFmt(g->c, "G%d", items[i]))) EMIT(emit, "release(G%d);", items[i]);
+                i++;
+            }
+        }
+    }
     {
         FcList* byIndex = fgByValue(g, g->staticFields);
         for (i = 0; i < byIndex->count; i++) {
@@ -37384,6 +37495,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     selfAliveBefore = st->selfAlive;
     g->selfAliveAfter = -1;
     g->neutralAfter = false;
+    g->noBorrow = false;
     neutralHere = (selfAliveBefore || st->arrayCount > 0) && SelfNeutralHere(ins->op, st->types, before);
     arraysNeutralHere = (st->arrayCount > 0 && ins->op == OP_ArraySet && before >= 3 && before <= 64
             && (st->types[before - 3] & TypeNone) == 0 && BaseKindOfType(st->types[before - 3]) == KindArr
@@ -37392,7 +37504,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         || (st->arrayCount > 0 && ins->op == OP_NewArray);
     result = StepCore(g, f, chunk, ins, st, sb, locals);
     st->borrowed &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
-    if (result.fallsThrough && MarksBorrowed(ins->op) && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
+    if (result.fallsThrough && MarksBorrowed(ins->op) && !g->noBorrow && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
         st->borrowed |= 1ULL << (st->depth - 1);
     if (st->arrayCount > 0 && (ins->op == OP_TypeArray || ins->op == OP_TypeArrayOfParam) && result.fallsThrough) {
         for (k = 0; k < st->arrayCount; k++) if (sb) fcBufFmt(sb, "    %s\n", ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
@@ -43865,7 +43977,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* key;
             Need(1);
             id = st->scopes[st->scopeCount - 1].id; declared = st->scopes[st->scopeCount - 1].declared;
-            if (id == GlobalScope) v = GlobalVar(g, declared, locals);
+            if (id == GlobalScope) { v = GlobalVar(g, declared, locals); NoteGlobalWrite(g, declared); }
             else {
                 v = id == FunctionScope ? fcFmt(g->c, "P%d", declared) : fcFmt(g->c, "B%d_%d", id, declared);
                 fcSetAdd(locals, v);
@@ -43876,7 +43988,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             else if (R(d - 1)) { MarkVarRef(g, key); E("%s = %s; retain(%s);", v, SR(d - 1), v); }
             else E("%s = %s;", v, SR(d - 1));
             JoinVarType(g, key, Ty(d - 1));
-            if (id != GlobalScope && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
+            if ((id != GlobalScope || v[0] == 'B') && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
             st->scopes[st->scopeCount - 1].declared = declared + 1;
             g->kindsKept = true;
             d--; return Next();
@@ -43908,6 +44020,23 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         }
         case OP_LoadGlobal: {
             const char* gv = GlobalVar(g, ins->a[0], locals);
+            /* (what a call can not change under the caller: a global that no function but the main program writes is not overwritten while the main program waits for a
+             * call, and not while another function waits for one either - unless a thread runs besides the main program: then only the main program's own reads count) */
+            if (gv[0] != 'B' && !DebugBuild && !fgISetHas(g->c, g->writtenGlobals, ins->a[0]) && (f->kind == FK_Main || !g->usesThreads)) g->noBorrow = true;
+            if (gv[0] == 'B') {   /* (a global of the main program that only it uses: a variable of fire_main, as OpCode.LoadLocal reads one - no call can overwrite it) */
+                const char* v = gv;
+                g->noBorrow = true;
+                if (ScalarVar(v)) {
+                    if (SlotScalars()) SetScalar(d, xLoadType(x, v), v);
+                    else { E("%s = %s;", S(d), ScalarValueOf(g, KindOfType(xLoadType(x, v)), UnitOfType(xLoadType(x, v)), v)); SetR(d, false); SetT(d, xLoadType(x, v)); g->kindsKept = true; }
+                    d++; return Next();
+                }
+                if (AliasOn(g, f) && d < 64) st->alias[d] = v;
+                else E("%s = %s;", S(d), v);
+                SetR(d, VarRef(g, VarKey(g, f, v)));
+                SetT(d, xLoadType(x, v)); g->kindsKept = true;
+                d++; return Next();
+            }
             if (g->usesThreads && f->kind == FK_FireBody && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
@@ -43916,8 +44045,10 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* gv;
             Need(1);
             gv = GlobalVar(g, ins->a[0], locals);
+            NoteGlobalWrite(g, ins->a[0]);
             StoreVar(gv, d - 1);
             JoinVarType(g, VarKey(g, f, gv), Ty(d - 1)); g->kindsKept = true;
+            if (gv[0] == 'B') { g->neutralAfter = true; if (!ScalarVar(gv)) xKnowArray(x, gv, d - 1); }   /* (as OpCode.StoreLocal: the other typed arrays stay known) */
             if (ins->op == OP_StoreGlobalPop) d--;
             return Next();
         }
@@ -43931,7 +44062,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* k;
             int mode, varType, constType, varKind, constKind, varUnit, constUnit;
             if (local) { v = Var(g, st, ins->a[0], ins->a[1], locals); constant = fgConst(x->chunk, ins->a[2]); mode = ins->a[3]; }
-            else { v = GlobalVar(g, ins->a[0], locals); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; }
+            else { v = GlobalVar(g, ins->a[0], locals); NoteGlobalWrite(g, ins->a[0]); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; if (v[0] == 'B') local = true; }
             subtract = (mode & 1) != 0;
             stepMode = (mode & 2) != 0;
             key = VarKey(g, f, v);
@@ -47625,7 +47756,10 @@ static FgStep StepCore4(FgSC* x) {
             SetR(d, false); d++; return Next();
         }
         case OP_AddressOfGlobal: {
-            const char* gv = GlobalVar(g, ins->a[0], locals);
+            const char* gv;
+            NoteGlobalWrite(g, ins->a[0]);
+            if (fgISetAdd(g->c, g->sharedGlobals, ins->a[0])) g->version++;   /* (a pointer to it: the variable stays a global of the program, not a variable of fire_main) */
+            gv = GlobalVar(g, ins->a[0], locals);
             MarkVarRef(g, VarKey(g, f, gv));
             JoinVarType(g, VarKey(g, f, gv), TypeUnknown);
             E("%s = PtrV(&%s);", S(d), gv);
@@ -52188,7 +52322,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     fcListAdd(c, g->units, FC_UNITLESS);
 #define FG_D(field) g->field = fcDictNew(c, FC_KEY_STR)
 #define FG_P(field) g->field = fcDictNew(c, FC_KEY_PTR)
-    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_P(funcByProto); g->funcs = fcListNew(c);
+    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(writtenGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
     FG_D(specFuncs); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
     FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");
@@ -86710,6 +86844,8 @@ typedef struct CfRunner {
     const char* spark;       /* --spark: a native spark the step `spark` runs instead of its bytecode in the VM (NULL: the VM) */
     const char* cache;       /* the program files and native programs */
     const char* toolchain;   /* --toolchain of the native builds (NULL: the one forge chooses) */
+    const char* defines[8];  /* -D name: conditional-compilation symbols for every case (`forge bytecode|build -D name`), e.g. the prelude's `listgeneric` */
+    int defineCount;
     const char* config;      /* --sanitize, --werror, --wine: the fire.native.json of the native builds (its toolchain "conformance"), NULL: none */
     const char* sanitize;    /* --sanitize address|thread (NULL: none) */
     bool werror;             /* --werror: the generated C with -Wall -Wextra -Werror */
@@ -87158,14 +87294,15 @@ static void cfVmCase(CfRunner* R, CfJob* j) {
         size_t outLen;
         /* the program file: written again only when the case or this forge-c is newer than it (--cache) */
         if (codeTime < 0 || cfMtime(k->file) > codeTime || R->selfTime > codeTime) {
-            char* argv[10];
-            int a = 0;
+            char* argv[24];
+            int a = 0, d;
             CfRun compile;
             FILE* f;
             remove(fbc);
             argv[a++] = (char*)R->self; argv[a++] = "bytecode"; argv[a++] = name; argv[a++] = "-o"; argv[a++] = fbc;
             if (strcmp(mode, "default") != 0) { argv[a++] = "-m"; argv[a++] = (char*)mode; }
             if (k->types) { argv[a++] = "--types"; argv[a++] = (char*)k->types; }
+            for (d = 0; d < R->defineCount; d++) { argv[a++] = "-D"; argv[a++] = (char*)R->defines[d]; }
             argv[a] = NULL;
             cfSpawn(R->self, argv, k->dir, R->compileTimeout, &compile);
             if ((f = fopen(cerrPath, "wb")) != NULL) { fwrite(compile.err.p, 1, compile.err.len, f); fclose(f); }
@@ -87521,10 +87658,10 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     CfCase* k = j->kase;
     char* name = cfPrintf("%s.fire", k->id);
     char* exe = cfPrintf("%s/native-bin/%s%s", R->cache, k->id, R->wine ? ".exe" : NV_EXTENSION);
-    char* argv[32];
+    char* argv[48];
     CfRun build, run;
     FcBuf expected, actual;
-    int a = 0;
+    int a = 0, dd;
     argv[a++] = (char*)R->self; argv[a++] = "build"; argv[a++] = name; argv[a++] = "--engine"; argv[a++] = "native"; argv[a++] = "-m"; argv[a++] = "release";
     argv[a++] = "-o"; argv[a++] = exe;
     if (k->types) { argv[a++] = "--types"; argv[a++] = (char*)k->types; }
@@ -87532,6 +87669,7 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     if (R->config) { argv[a++] = "--config"; argv[a++] = (char*)R->config; argv[a++] = "--toolchain"; argv[a++] = "conformance"; }
     else if (R->toolchain) { argv[a++] = "--toolchain"; argv[a++] = (char*)R->toolchain; }
     if (R->wine) { argv[a++] = "-t"; argv[a++] = "windows"; }
+    for (dd = 0; dd < R->defineCount; dd++) { argv[a++] = "-D"; argv[a++] = (char*)R->defines[dd]; }
     { int b; for (b = 0; b < k->buildCount; b++) argv[a++] = k->build[b]; }   /* (`//# build: ...`) */
     argv[a] = NULL;
     remove(exe);
@@ -87601,9 +87739,12 @@ static void cfNativeCase(CfRunner* R, CfJob* j) {
     if (k->varies) {
         /* (an output that differs from machine to machine: the native program against the VM, as the test program compares them) */
         char* fbc = cfPrintf("%s/native-bin/%s.fbc", R->cache, k->id);
-        char* cargv[8];
+        char* cargv[24];
         CfRun compile, vm;
-        cargv[0] = (char*)R->self; cargv[1] = "bytecode"; cargv[2] = name; cargv[3] = "-o"; cargv[4] = fbc; cargv[5] = "-m"; cargv[6] = "release"; cargv[7] = NULL;
+        int cn = 7, cd;
+        cargv[0] = (char*)R->self; cargv[1] = "bytecode"; cargv[2] = name; cargv[3] = "-o"; cargv[4] = fbc; cargv[5] = "-m"; cargv[6] = "release";
+        for (cd = 0; cd < R->defineCount; cd++) { cargv[cn++] = "-D"; cargv[cn++] = (char*)R->defines[cd]; }
+        cargv[cn] = NULL;
         cfSpawn(R->self, cargv, k->dir, R->compileTimeout, &compile);
         cargv[0] = (char*)R->fire; cargv[1] = fbc; cargv[2] = NULL;
         if (compile.code == 0) { cfSpawn(R->fire, cargv, k->dir, R->vmTimeout, &vm); fcBufPut(&expected, vm.out.p, vm.out.len); cfRunFree(&vm); }
@@ -88524,6 +88665,9 @@ static const char* const cfUsage =
     "-j        jobs at a time (default: half the cores, at most 4)\n"
     "--fire    the VM (its variants fire-i32, fire-f32, ... next to it; default: built from the sources of this forge-c into the user's cache);\n"
     "          with --wine: fire.exe (default: built with MinGW from the sources of this forge-c)\n"
+    "-D name   a conditional-compilation symbol for every case (`forge bytecode|build -D name`; several allowed; not for the steps of the suites). The prelude\n"
+    "          has one: `-D listgeneric` makes List's enumerator read every element through the list (the variant before the fast path of docs/BENCHMARKS.md\n"
+    "          \"Teil 2\"); run a group with and without it to test both. Do not mix with --cache (its program files do not know the symbols).\n"
     "--toolchain  the compiler of the native builds (gcc, clang, tcc, msvc, or one of fire.native.json; default: the one forge chooses)\n"
     "--sanitize address  the native builds with AddressSanitizer, UBSan and LeakSanitizer (gcc): a report is wrong; thread: the cases \"Threads:\" with\n"
     "          ThreadSanitizer, a data race is wrong (their output is not compared)\n"
@@ -88616,6 +88760,10 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
         else if (streq0(a, "--cases") && i + 1 < argc) casesArg = argv[++i];
         else if (streq0(a, "--cache") && i + 1 < argc) cacheArg = argv[++i];
         else if (streq0(a, "--toolchain") && i + 1 < argc) R.toolchain = argv[++i];
+        else if ((streq0(a, "-D") || streq0(a, "--define")) && i + 1 < argc) {
+            if (R.defineCount == 8) { fprintf(stderr, "At most 8 -D symbols.\n"); fcCtxFree(c); return 2; }
+            R.defines[R.defineCount++] = argv[++i];
+        }
         else if (streq0(a, "--sanitize") && i + 1 < argc) {
             R.sanitize = argv[++i];
             if (!streq0(R.sanitize, "address") && !streq0(R.sanitize, "thread")) { fprintf(stderr, "'%s' is no sanitizer (address, thread).\n%s", R.sanitize, cfUsage); fcCtxFree(c); return 2; }

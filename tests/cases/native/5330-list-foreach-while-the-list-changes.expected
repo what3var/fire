@@ -1,0 +1,20 @@
+typed int 100 count 5
+grow: seen 7 count 147 last 119 second 1
+strings: abc count 33
+1,2.5,t,True,Box7,undefined,
+shrink: 1;2;4;5;6;undefined; count 5
+clear: 1;2;undefined;undefined; count 0
+pairs 10
+10 0
+10 0
+20
+v 1
+destroyed: Access to a destroyed object.
+   at ListIter.GetCurrent (prelude)
+   at <main> (5330-list-foreach-while-the-list-changes.fire:80)
+boxes 6
+box 1
+box 2
+box: Access to a destroyed object.
+nested 9
+floats 40

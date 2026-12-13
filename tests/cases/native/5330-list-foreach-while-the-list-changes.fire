@@ -1,0 +1,106 @@
+// foreach over a List (ListIter): the elements come as they are in the list at the moment they are read, whether the list grows during the loop (its
+// array is replaced and the old one destroyed), shrinks, is cleared, is destroyed - the same with the enumerator that reads through the list
+// (`-D listgeneric`) and with the one that reads the array itself.
+class Box {
+    public int v = 0
+    construct(int v) { this.v = v }
+}
+
+List<int> nums = new List<int>()
+for (var i = 0; i < 5; i = i + 1) { nums.Add(i * 10) }
+int sum = 0
+foreach (n in nums) { sum = sum + n }
+print("typed int " + sum + " count " + nums.Count)
+
+// grows while it is enumerated: the loop runs over the 5 elements it had, the array behind the list is replaced several times
+List<int> grow = new List<int>()
+for (var i = 0; i < 7; i = i + 1) { grow.Add(i) }
+int seen = 0
+foreach (g in grow) {
+    seen = seen + 1
+    for (var k = 0; k < 20; k = k + 1) { grow.Add(100 + k) }
+}
+print("grow: seen " + seen + " count " + grow.Count + " last " + grow[grow.Count - 1] + " second " + grow[1])
+
+// the values it reads after the growth are the ones of the list
+List<string> words = new List<string>()
+words.Add("a"); words.Add("b"); words.Add("c")
+string joined = ""
+foreach (w in words) {
+    joined = joined + w
+    if (w == "a") { for (var k = 0; k < 30; k = k + 1) { words.Add("x" + k) } }
+}
+print("strings: " + joined + " count " + words.Count)
+
+// an untyped list with numbers, text, objects, undefined
+var any1 = new List()
+any1.Add(1); any1.Add(2.5); any1.Add("t"); any1.Add(true); any1.Add(new Box(7)); any1.Add(undefined)
+string line = ""
+foreach (x in any1) { line = line + (x is of Box ? "Box" + x.v : "" + x) + "," }
+print(line)
+
+// removing while enumerating: the loop reads the slots of the array (a removed element's slot is undefined)
+List<int> shrink = new List<int>()
+for (var i = 0; i < 6; i = i + 1) { shrink.Add(i + 1) }
+string rd = ""
+foreach (s in shrink) {
+    rd = rd + s + ";"
+    if (s == 2) { shrink.RemoveAt(0) }
+}
+print("shrink: " + rd + " count " + shrink.Count)
+
+// Clear while enumerating
+List<int> cl = new List<int>()
+for (var i = 0; i < 4; i = i + 1) { cl.Add(i + 1) }
+string cs = ""
+foreach (c in cl) {
+    cs = cs + c + ";"
+    if (c == 2) { cl.Clear() }
+}
+print("clear: " + cs + " count " + cl.Count)
+
+// break, nested loops over the same list, two enumerators at once
+int pairs = 0
+foreach (a in nums) { foreach (b in nums) { if (b > a) { pairs = pairs + 1 } } }
+print("pairs " + pairs)
+foreach (a in nums) { if (a == 20) { break } }
+var e1 = nums.GetEnumerator()
+var e2 = nums.GetEnumerator()
+e1.MoveNext(); e1.MoveNext(); e2.MoveNext()
+print(e1.GetCurrent() + " " + e2.GetCurrent())
+for (var k = 0; k < 40; k = k + 1) { nums.Add(k) }
+print(e1.GetCurrent() + " " + e2.GetCurrent())
+e1.MoveNext()
+print(e1.GetCurrent())
+
+// the list is destroyed during the loop
+List<int> gone = new List<int>()
+gone.Add(1); gone.Add(2); gone.Add(3)
+try {
+    foreach (v in gone) { print("v " + v); delete gone }
+} catch (e) { print("destroyed: " + e.Message); print(e.StackTrace) }
+
+// objects the list owns: destroying one while the loop is on
+List<Box> boxes = new List<Box>(Owns.Values)
+boxes.Add(new Box(1)); boxes.Add(new Box(2)); boxes.Add(new Box(3))
+int bs = 0
+foreach (b in boxes) { bs = bs + b.v }
+print("boxes " + bs)
+try {
+    foreach (b in boxes) {
+        if (b.v == 1) { delete boxes[2] }
+        print("box " + b.v)
+    }
+} catch (e) { print("box: " + e.Message) }
+
+// a list of lists, and a typed float list
+List<List<int>> outer = new List<List<int>>(Owns.Values)
+for (var i = 0; i < 3; i = i + 1) { var inner = new List<int>(); inner.Add(i); inner.Add(i * 2); outer.Add(inner) }
+int tot = 0
+foreach (l in outer) { foreach (q in l) { tot = tot + q } }
+print("nested " + tot)
+List<float> fl = new List<float>()
+for (var i = 0; i < 20; i = i + 1) { fl.Add(i / 4) }
+float fs = 0
+foreach (f in fl) { fs = fs + f }
+print("floats " + fs)

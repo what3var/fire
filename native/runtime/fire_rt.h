@@ -4296,7 +4296,7 @@ FIRE_FN Value callLamV(Value callee, int argc, const Value* args, OwnList* list)
 #ifdef FIRE_THREADS
 FIRE_FN Value lamCallAtHome(Value lam, int argc, const Value* args, OwnList* list);
 #endif
-FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list) {
+FIRE_FN Value callLamUSlow(Value callee, int argc, const Value* args, OwnList* list) {
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && (lamOf(callee)->o.flags & 1))) return destroyedError(callee);
 #ifdef FIRE_THREADS
     /* (bound to an object that lives elsewhere: the body runs there - docs/ROADMAP_TASKS.md step 8 (e)) */
@@ -4305,6 +4305,19 @@ FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list)
     /* (bound with `on` to an object that is destroyed: the call is the DestroyedException of the object - SPEC 4.2; the VM: OP_Call) */
     if (FIRE_UNLIKELY(callee.kind == K_Lambda && lamOf(callee)->on.kind == K_Class && !leafAlive(lamOf(callee)->on))) return destroyedError(lamOf(callee)->on);
     return callLamV(callee, argc, args, list);
+}
+/* (the call of the generated code, the common case at the call site: a lambda that lives, with the number of arguments it takes, bound to no object - the three tests
+ * of callLamUSlow in one place, and the call itself; everything else is callLamUSlow, the same checks in the same order, the same exceptions) */
+FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list) {
+    if (FIRE_LIKELY(callee.kind == K_Lambda)) {
+        Lam* l = lamOf(callee);
+        if (FIRE_LIKELY(!(l->o.flags & 1) && l->nparams == (uint32_t)argc && l->on.kind != K_Class
+#ifdef FIRE_THREADS
+            && l->home == 0
+#endif
+            )) return l->fn(callee, args);
+    }
+    return callLamUSlow(callee, argc, args, list);
 }
 /* A lambda that the runtime calls itself (a probe's handler, a callback of a native) bound with `on` to an object that is destroyed: it is skipped - not
  * called at all, its result undefined, no exception (SPEC 4.2; the VM the same, it goes through probeRun and fire_cbCall too). */
