@@ -278,6 +278,39 @@ namespace SparkApp {
             }
             this.ShowDialog(new SourceInstallDialog(this, list, sources.StoreRoot))
         }
+        // Project > Install Library: the library that is chosen (the Solution Explorer's selection, else the active document's project, else the only library) is
+        // checked, packed and installed with forge install - in the progress popup with Cancel and the Build Log; a version raised by versionAutoIncrement is written back
+        public override undefined InstallLibrary(any sender) {
+            var plan = this.Explorer.Plan
+            if (!this.Explorer.IsOpen || plan == undefined) {
+                this.Status(I18n.Text("spark", "packages.needsSolution"))
+                return
+            }
+            var libraries = 0
+            foreach (p in plan.Projects) { if (p.IsLibrary) { libraries = libraries + 1 } }
+            if (libraries == 0) {
+                this.Status(I18n.Text("spark", "packages.noLibraries"))
+                return
+            }
+            var chosen = this.Runner.InstallCandidate(plan)
+            if (chosen == undefined) {
+                this.Status(I18n.Text("spark", "packages.chooseLibrary"))
+                return
+            }
+            if (!chosen.IsLibrary) {
+                this.Status(I18n.Format("spark", "packages.notLibrary", "name", chosen.Name))
+                return
+            }
+            var names = new List<string>()
+            names.Add(chosen.Name)
+            this.Setup.InstallSources(names)
+        }
+        // Tools > Install Package File (.fpk)...: a file dialog, then forge install <file>.fpk (the tests answer with the path)
+        public override undefined InstallPackageFile(any sender) {
+            string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "packages.fileFilter"))
+            if (path == undefined || path == "") { return }
+            this.Setup.InstallFile(path)
+        }
         public override undefined RunTests(any sender) { this.Runner.RunTests() }
         public override undefined StopTests(any sender) { this.Runner.StopTests() }
         public override undefined DebugTest(any sender) { this.Runner.DebugSelectedTest() }

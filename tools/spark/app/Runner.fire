@@ -656,6 +656,30 @@ namespace SparkApp {
             return undefined
         }
 
+        // The project Project > Install Library works on: the one of the selected node of the Solution Explorer (a project or what it holds - a program is told),
+        // else the one of the active document if that is a library, else the only library of the solution; undefined when none of these says.
+        public Spark.Services.PlanProject InstallCandidate(Spark.Services.SolutionPlan plan) {
+            var v = this.bench.Explorer.Selected
+            if (v != "" && !v.StartsWith("solution:")) {
+                var chosen = this.bench.Explorer.Menu.ProjectHolding(SparkApp.Explorer.PathOf(v))
+                if (chosen != undefined) { return chosen }
+            }
+            var d = this.bench.Active
+            if (d != undefined && d.Doc.Path != "") {
+                var held = this.bench.Explorer.Menu.ProjectHolding(d.Doc.Path)
+                if (held != undefined && held.IsLibrary) { return held }
+            }
+            Spark.Services.PlanProject only = undefined
+            var count = 0
+            foreach (p in plan.Projects) {
+                if (p.IsLibrary) {
+                    only = p
+                    count = count + 1
+                }
+            }
+            return count == 1 ? only : undefined
+        }
+
         // Pack: a library project of the solution as a package (forge build <project> -o <folder>): the dialog asks the version and the folder; the
         // version is written into the project (its "settings.version", comments stay).
         public undefined Pack() {

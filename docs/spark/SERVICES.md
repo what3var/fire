@@ -105,19 +105,21 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
 The libraries of a plan against a package store - which are not installed, changed since or have another version. `new PackageSources(forge?, store?)`:
 `StoreRoot` (FIRE_PACKAGES, else `Packages` next to forge - the store forge and ember use), `Scan(plan)` -> the `PackageSource`s of the library projects in the
 order of the build (`Name`, `Path`, `Directory`, `Version`, `InstalledVersion` - undefined when it is not installed -, `Hash`, `State`, `IsDue`), `Installed()`
-(name -> version of the store), `Mark(list)`. `State` is `new` (not installed), `changed` (the folder hashes to neither mark), `version` (another
+(name -> version of the store). `State` is `new` (not installed), `changed` (the folder hashes to another value than its mark), `version` (another
 version than the installed one and no mark), `unknown` (the same version and no mark: nothing tells), `same` (the folder is what was installed); `IsDue` is
 new, changed or version.
 
 `HashOf(folder)` is **the hash `forge install-standard` makes** (native/forge/project/standard.c): SHA-256 over the files of the folder - not `testing/` on top,
-`bin/`, `obj/` - in the order of their paths (ordinal, with `/`), each as the path, a newline and its bytes. The marks of the store: `.source-stamps.json` is
-forge's (written for the standard packages: spark only reads it), `.spark-source-stamps.json` is spark's - what `Mark` wrote after it installed a package; a
-package is `same` when its folder hashes to one of them. `Tools.Ember(forge?)` finds ember (`FIRE_EMBER`, next to forge, PATH).
+`bin/`, `obj/` - in the order of their paths (ordinal, with `/`), each as the path, a newline and its bytes. The marks of the store are `.source-stamps.json`:
+forge writes it - `install-standard` for the standard packages, `forge install <library>` for the folder of a library it installed (after the version of
+`versionAutoIncrement` was written back); spark only reads it. A package is `same` when its folder hashes to its mark; a package file installed over it
+(`forge install <file>.fpk`) takes the mark away. `Tools.Ember(forge?)` finds ember (`FIRE_EMBER`, next to forge, PATH) for the Package Manager.
 
-There is no forge command that installs a library of any solution (`install-standard` reads `Source/` next to forge only); the way is the one of every
-library: `forge build <library.fireproj> -o <folder>` packs it (docs/tools/projects.md; with `versionAutoIncrement` it raises the version in the project
-file), `ember install <folder>/<name>-<version>.fpk` puts it into the store. The frame (`SetupActions.InstallSources`) runs the two as the steps of a `SetupRun`
-(progress popup with Cancel, lines into the Build Log) and calls `Mark` for the packages whose install step went through.
+The way a library gets into the store is `forge install` (docs/tools/forge.md): it checks, packs and installs it, raises the version of a project with
+`versionAutoIncrement` once the package is in, and marks the folder. The frame (`SetupActions.InstallSources(names)`, `InstallFile(path)`) runs it as the steps of a
+`SetupRun` - one `forge install <solution> -p <library>` (or `<project>`) per library, `forge install <file>.fpk` for a package file - (progress popup with Cancel,
+lines into the Build Log); `Project > Install Library` and `Tools > Install Package File...` start the same run for one library / one file, with
+`Runner.InstallCandidate(plan)` choosing the library (the Solution Explorer's selection, else the project of the active document, else the only library).
 
 ## ClassSplitter (`66_split.fire`): Refactor > Split into class files
 

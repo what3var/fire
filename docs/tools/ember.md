@@ -24,6 +24,8 @@ and so is spark's use of the library: spark's *Package Manager* runs ember (`emb
 | `ember index Folder [BaseUrl]` | writes `Folder/index.json` for the `.fpk` files of the folder |
 | `ember cache [clean]` | the user-wide cache of the static libraries of native builds: where it is and how big; `clean` empties it |
 
+`forge install <file>.fpk | <library project, solution or folder>` ([forge](forge.md)) does the one thing of `ember install path/to/package.fpk` and of `forge build <library> -o <folder>` together without ember: a package file, or a library that is checked, packed and installed from its project - it fetches no dependencies (a missing one is a warning), which `ember install` does from the package sources. spark's *Install Library*, *Install Package File* and *Install Changed Packages of the Solution* use it.
+
 Exit codes: 0 done, 1 an error of the package manager (`ember: <message>` on the error output), 2 a wrong command line (the usage on the error output;
 `ember` without arguments prints the usage and ends with 2, `ember help` with 0).
 

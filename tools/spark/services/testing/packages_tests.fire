@@ -1,5 +1,5 @@
 // PackageSources (68_packages.fire): the libraries of a plan against a package store - not installed, changed, another version, not compared, up to date -,
-// the hash of a project folder as `forge install-standard` makes it (against the marks of the store of the forge that runs the test), the marks of spark.
+// the hash of a project folder as `forge install-standard` makes it (against the marks of the store of the forge that runs the test), the marks of the store.
 #import "testing"
 #import "filesystem"
 
@@ -20,7 +20,7 @@ class PackageTests {
         return undefined
     }
 
-    [Test "package sources: the libraries of a plan are new, changed, another version, not compared or up to date against the store; Mark makes what was installed up to date"]
+    [Test "package sources: the libraries of a plan are new, changed, another version, not compared or up to date against the store (its marks, .source-stamps.json)"]
     undefined States() {
         var dir = FakeServe.Folder()
         var store = IO.Path.Combine(dir, "store")
@@ -41,13 +41,13 @@ class PackageTests {
         var client = new Spark.Services.PlanClient()
         var plan = client.LoadNow(IO.Path.Combine(dir, "All.firesln"))
         Testing.Assert.IsNotUndefined(plan, client.LastError)
-        // the marks: LibSame is what is installed (spark's mark), LibChanged had other sources, LibUnknown has none
+        // the marks: LibSame is what is installed, LibChanged had other sources, LibUnknown has none
         var sources = new Spark.Services.PackageSources(undefined, store)
         Testing.Assert.AreEqual(store, sources.StoreRoot)
         var same = Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibSame"))
         Testing.Assert.AreEqual(64, same.Length)
         Testing.Assert.AreEqual(same.ToUpper(), same)
-        IO.File.WriteAllText(IO.Path.Combine(store, ".spark-source-stamps.json"), "{ \"LibSame\": \"" + same + "\", \"LibChanged\": \"" + Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibNew")) + "\" }")
+        IO.File.WriteAllText(IO.Path.Combine(store, ".source-stamps.json"), "{ \"LibSame\": \"" + same + "\", \"LibChanged\": \"" + Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibNew")) + "\" }")
         var list = sources.Scan(plan)
         // (only libraries; in the order of the build)
         Testing.Assert.AreEqual(5, list.Count)
@@ -71,25 +71,15 @@ class PackageTests {
         Testing.Assert.AreEqual(before, Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibSame")))
         IO.File.WriteAllText(IO.Path.Combine(dir, "LibSame", "more.fire"), "class More { }\n")
         Testing.Assert.AreEqual("changed", PackageTests.Find(sources.Scan(plan), "LibSame").State)
-        // Mark: what was installed is up to date (the marks of the others stay)
-        var done = new List<Spark.Services.PackageSource>(Owns.Values)
-        var s1 = new Spark.Services.PackageSource()
-        s1.Name = "LibChanged"
-        s1.Directory = PackageTests.Find(list, "LibChanged").Directory
-        done.Add(s1)
-        var s2 = new Spark.Services.PackageSource()
-        s2.Name = "LibUnknown"
-        s2.Directory = PackageTests.Find(list, "LibUnknown").Directory
-        done.Add(s2)
-        Testing.Assert.IsTrue(sources.Mark(done))
+        // what forge installs from a folder marks it (`forge install`): the state follows the mark
+        var marks = sources.ForgeStamps()
+        Testing.Assert.AreEqual(2, marks.Count)
+        IO.File.WriteAllText(IO.Path.Combine(store, ".source-stamps.json"), "{ \"LibSame\": \"" + Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibSame")) + "\", \"LibUnknown\": \"" + Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibUnknown")) + "\" }")
         var again = sources.Scan(plan)
-        Testing.Assert.AreEqual("same", PackageTests.Find(again, "LibChanged").State)
+        Testing.Assert.AreEqual("same", PackageTests.Find(again, "LibSame").State)
         Testing.Assert.AreEqual("same", PackageTests.Find(again, "LibUnknown").State)
-        Testing.Assert.AreEqual("changed", PackageTests.Find(again, "LibSame").State)
+        Testing.Assert.AreEqual("unknown", PackageTests.Find(again, "LibChanged").State)   // (no mark any more: the same version, nothing to compare)
         Testing.Assert.AreEqual("new", PackageTests.Find(again, "LibNew").State)
-        // forge's marks count as well (the standard packages: install-standard wrote them)
-        IO.File.WriteAllText(IO.Path.Combine(store, ".source-stamps.json"), "{ \"LibSame\": \"" + Spark.Services.PackageSources.HashOf(IO.Path.Combine(dir, "LibSame")) + "\" }")
-        Testing.Assert.AreEqual("same", PackageTests.Find(sources.Scan(plan), "LibSame").State)
         // the installed packages of the store
         var installed = sources.Installed()
         Testing.Assert.AreEqual(4, installed.Count)

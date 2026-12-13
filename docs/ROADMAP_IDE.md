@@ -878,10 +878,14 @@ Ende-zu-Ende `tests/spark/debugger`):
 * **Extras > Geänderte Pakete der Lösung installieren...**: die Bibliotheken der geöffneten Lösung gegen den Paketspeicher (`Spark.Services.PackageSources`,
   `68_packages.fire`: nicht installiert, geändert - Hash des Projektordners wie bei `forge install-standard` gegen die Marke des Speichers -, andere Version,
   nicht verglichen, aktuell) in einer CheckList, die fälligen angehakt; *Installieren* packt jede angehakte mit `forge build <Bibliothek> -o <Ordner>` und
-  installiert sie mit `ember install <Datei>.fpk` (Reihenfolge des Builds, Schritte eines `SetupRun` im Fortschrittsfenster mit Abbrechen, Zeilen im
-  Build-Log), danach markiert spark sie als aktuell (`.spark-source-stamps.json` im Speicher). Lücke: forge hat keinen Befehl, der eine Bibliothek
-  beliebiger Quelle in den Speicher installiert (`install-standard` liest nur `Source/` neben forge) - der kleinste vorhandene Weg ist Packen + ember;
-  ohne ember neben forge startet nichts. Tests `PackageTests.*` (services), `DialogCommandTests.InstallSolutionPackages`.
+  installiert sie mit `forge install` (Reihenfolge des Builds, Schritte eines `SetupRun` im Fortschrittsfenster mit Abbrechen, Zeilen im
+  Build-Log); forge markiert den Ordner als aktuell (`.source-stamps.json` im Speicher). Tests `PackageTests.*` (services), `DialogCommandTests.InstallSolutionPackages`.
+* **forge install** (`native/forge/project/install.c`, docs/tools/forge.md): eine `.fpk`, ein Bibliotheksprojekt, eine Lösung (`-p`) oder ein Ordner in den
+  Paketspeicher - geprüft, gepackt, installiert in einem Schritt (statt `forge build` + `ember install`); `versionAutoIncrement` hebt die Version erst nach
+  der Installation an, eine fertige `.fpk` hebt nichts an; Exit-Codes 0/1/2 wie `build` (docs/tools/errors.md). Test `tests/ide/install-package`.
+* **Projekt > Bibliothek installieren** und **Extras > Paketdatei installieren (.fpk)...** (vorher "NotYet"): `forge install` für die gewählte Bibliothek
+  (Auswahl im Solution Explorer, sonst das Projekt des aktiven Dokuments, sonst die einzige Bibliothek) bzw. die gewählte Datei, mit Fortschrittsfenster, Abbrechen und
+  Build-Log wie die Aktion für die Lösung. Tests `InstallTests.*` (`tools/spark/app/testing/install_tests.fire`).
 * **Markup-Probleme mit Spalte und Code** (`tools/spark/ext/markup/markup.fire`): `markupModel` liefert `line`, `column` und `code` (`E8xxx`, nur bei den Problemen
   des gebundenen Dokuments; der alte Leser nur `line`); der Designer zeigt die Schlangenlinie **unter dem Namen** an der Spalte (bei einem Fehler im Wert das
   Attribut samt Wert), nicht die ganze Zeile, den Hover mit Code und Text, die Liste unter dem Text mit Zeile, Spalte und Code, die Fehlerliste von spark mit dem Code (und der

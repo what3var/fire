@@ -56,9 +56,8 @@ namespace SparkApp {
         // a step failed: Retry or Skip
         public bool Waiting = false
         public bool Popup = false
-        // what the run is for ("": a preparation; "sources": the install of the packages of a solution - SetupActions.InstallSources) and its folder of work
+        // what the run is for ("": a preparation; "sources": the install of packages - SetupActions.InstallSources, InstallFile)
         public string Purpose = ""
-        public string WorkFolder = ""
         // whether SetupActions has seen the end of the run (the end of a "sources" run is reported once)
         public bool Reported = false
         // the steps in the progress popup have a Cancel button that stops the whole run
@@ -196,21 +195,7 @@ namespace SparkApp {
                 this.End(s, -1, I18n.Text("spark", "build.noForge"))
                 return
             }
-            // (an argument "fpk:<folder>" is the package file that an earlier step packed into the folder - its name has the version)
-            var arguments = new List<string>()
-            foreach (a in s.Arguments) {
-                if (a.StartsWith("fpk:")) {
-                    var folder = a.Substring(4)
-                    var found = new List()
-                    if (IO.Directory.Exists(folder)) { found = IO.Directory.GetFiles(folder, "*.fpk") }
-                    if (found.Count == 0) {
-                        this.End(s, -1, I18n.Format("spark", "packages.noFile", "folder", folder))
-                        return
-                    }
-                    arguments.Add("" + found[0])
-                } else { arguments.Add(a) }
-            }
-            this.job = new Spark.Services.Job(program, arguments)
+            this.job = new Spark.Services.Job(program, s.Arguments)
             foreach (pair in s.Variables) { this.job.Variables[pair.Key] = pair.Value }
             this.job.KeepOutput = false
             this.job.MergeError = true

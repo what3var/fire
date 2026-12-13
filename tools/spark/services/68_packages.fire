@@ -3,10 +3,9 @@
 #import "hash"
 
 // The libraries of a solution as packages (Tools > Install Changed Packages of the Solution): which of them are not in the package store yet or changed since
-// they were installed. forge has `install-standard` for the standard packages (the folder Source next to it); for the libraries of any other solution the
-// way is the one a library takes to a package everywhere - `forge build <library> -o <folder>` packs it, `ember install <file>.fpk` puts it into the store -
-// and this class tells which of them are due. The comparison is the one of `forge install-standard` (project/standard.c): a hash of the folder of the
-// project against the mark that was made when it was installed.
+// they were installed. forge has `install-standard` for the standard packages (the folder Source next to it) and `forge install <library>` for any other
+// library (it checks, packs and installs it); this class tells which of them are due. The comparison is the one of `forge install-standard`
+// (project/standard.c): a hash of the folder of the project against the mark that was made when it was installed - by `install-standard` or `forge install`.
 namespace Spark.Services {
     /// <summary>A library of the plan as a package: what it is, what is installed of it and whether its sources are the installed ones (`State`).</summary>
     class PackageSource {
@@ -19,7 +18,7 @@ namespace Spark.Services {
         public string Version = ""
         /// The version in the store (undefined: the package is not installed).
         public string InstalledVersion = undefined
-        /// "new" (not installed), "changed" (its folder is not what was installed - a mark says so), "version" (another version than the installed one, no mark to
+        /// "new" (not installed), "changed" (its folder is not what was installed - the mark says so), "version" (another version than the installed one, no mark to
         /// compare with), "unknown" (the same version, no mark: nothing tells whether it changed), "same" (the folder is what was installed).
         public string State = "same"
         /// The hash of its folder as forge makes it ("" when it could not be read).
@@ -34,11 +33,10 @@ namespace Spark.Services {
     ///
     ///     var sources = new Spark.Services.PackageSources(forge)          // the store next to forge, or FIRE_PACKAGES
     ///     foreach (p in sources.Scan(plan)) { print(p.Name + " " + p.State) }
-    ///     // ... pack and install the due ones ...
-    ///     sources.Mark(list)                                               // remembers what was installed
+    ///     // ... `forge install <library>` for the due ones (it marks them in the store) ...
     ///
-    /// The marks: `.source-stamps.json` of the store is forge's (the standard packages: forge writes it, spark only reads it); what spark installs is
-    /// marked in `.spark-source-stamps.json` of the store. A package is `same` when its folder hashes to one of the two.</summary>
+    /// The marks: `.source-stamps.json` of the store is forge's (`forge install-standard` and `forge install` write it, spark only reads it). A package is `same` when
+    /// its folder hashes to its mark.</summary>
     class PackageSources {
         /// The folder of the store.
         public string StoreRoot = ""
@@ -103,13 +101,8 @@ namespace Spark.Services {
             return d
         }
 
-        /// The forge's marks of the store.
+        /// The marks of the store (what forge installed from a folder: the hash of the folder).
         public Dictionary<string, string> ForgeStamps() { return PackageSources.ReadStamps(IO.Path.Combine(this.StoreRoot, ".source-stamps.json")) }
-
-        /// The marks of what spark installed.
-        public Dictionary<string, string> SparkStamps() { return PackageSources.ReadStamps(this.SparkStampsFile()) }
-
-        public string SparkStampsFile() { return IO.Path.Combine(this.StoreRoot, ".spark-source-stamps.json") }
 
         /// The installed packages of the store: name -> version (a folder with a package.json).
         public Dictionary<string, string> Installed() {
@@ -135,8 +128,7 @@ namespace Spark.Services {
             var list = new List<PackageSource>(Owns.Values)
             if (plan == undefined) { return list }
             var installed = this.Installed()
-            var forgeMarks = this.ForgeStamps()
-            var sparkMarks = this.SparkStamps()
+            var marks = this.ForgeStamps()
             var names = new List<string>()
             foreach (n in plan.BuildOrder) { names.Add(n) }
             foreach (p in plan.Projects) { if (!names.Contains(p.Name)) { names.Add(p.Name) } }
@@ -150,46 +142,18 @@ namespace Spark.Services {
                 s.Version = p.Version
                 s.Hash = PackageSources.HashOf(p.Directory)
                 if (installed.ContainsKey(p.Name)) { s.InstalledVersion = installed[p.Name] }
-                s.State = PackageSources.StateOf(s, forgeMarks, sparkMarks)
+                s.State = PackageSources.StateOf(s, marks)
                 list.Add(s)
             }
             return list
         }
 
         /// The state of a package (see PackageSource.State).
-        public static string StateOf(PackageSource s, Dictionary<string, string> forgeMarks, Dictionary<string, string> sparkMarks) {
+        public static string StateOf(PackageSource s, Dictionary<string, string> marks) {
             if (s.InstalledVersion == undefined) { return "new" }
             if (s.Hash == "") { return "unknown" }
-            var marked = false
-            if (forgeMarks.ContainsKey(s.Name)) {
-                marked = true
-                if (forgeMarks[s.Name] == s.Hash) { return "same" }
-            }
-            if (sparkMarks.ContainsKey(s.Name)) {
-                marked = true
-                if (sparkMarks[s.Name] == s.Hash) { return "same" }
-            }
-            if (marked) { return "changed" }
+            if (marks.ContainsKey(s.Name)) { return marks[s.Name] == s.Hash ? "same" : "changed" }
             return s.Version != s.InstalledVersion ? "version" : "unknown"
-        }
-
-        /// Remembers that the packages are installed as their folders are now (call it after the installation: packing may have raised a version in
-        /// the project file - versionAutoIncrement - so the hash is made again). `false` when the file could not be written.
-        public bool Mark(List<PackageSource> installed) {
-            var marks = this.SparkStamps()
-            foreach (s in installed) {
-                var hash = PackageSources.HashOf(s.Directory)
-                if (hash != "") { marks[s.Name] = hash }
-            }
-            var w = new JsonWriter()
-            w.BeginObject()
-            foreach (pair in marks) { w.Name(pair.Key).String(pair.Value) }
-            w.EndObject()
-            try {
-                if (!IO.Directory.Exists(this.StoreRoot)) { IO.Directory.CreateDirectory(this.StoreRoot) }
-                IO.File.WriteAllText(this.SparkStampsFile(), w.ToString())
-            } catch (Exception e) { return false }
-            return true
         }
     }
 }

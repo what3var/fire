@@ -1,0 +1,189 @@
+// Project > Install Library and Tools > Install Package File (.fpk)...: forge install - the library that is chosen (the Solution Explorer's selection, the active
+// document's project, the only library) checked, packed and installed, a package file installed as it is; the progress popup with Cancel, the Build Log, the status
+// bar; versionAutoIncrement raises the version of the project file after the install (comments stay), a package file raises nothing. Headless, against the real
+// forge and a copy of its package store.
+#import "testing"
+#import "filesystem"
+#import "process"
+
+class InstallTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static UI.MenuItem Row(UI.MenuItem menu, string header) {
+        foreach (r in menu.Items) {
+            if (r.Header == header) { return r }
+        }
+        return undefined
+    }
+
+    // A solution of the test: Alpha (a library with versionAutoIncrement "patch" and a comment), Beta (a library), App (a program).
+    static string Solution(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        foreach (n in ["Alpha", "Beta", "App"]) { IO.Directory.CreateDirectory(IO.Path.Combine(dir, n)) }
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Alpha", "Alpha.fireproj"), "{\n  \"format\": 1,\n  \"name\": \"SparkInstAlpha\",\n  \"type\": \"library\",\n  \"import\": \"SparkInstAlpha\",\n  // the patch goes up with every install\n  \"settings\": { \"version\": \"1.0.0\", \"versionAutoIncrement\": \"patch\" }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Alpha", "alpha.fire"), "namespace SparkInstAlpha {\n    class One {\n        public static int Value() { return 1 }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Beta", "Beta.fireproj"), "{ \"format\": 1, \"name\": \"SparkInstBeta\", \"type\": \"library\", \"import\": \"SparkInstBeta\", \"settings\": { \"version\": \"2.0.0\" } }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Beta", "beta.fire"), "namespace SparkInstBeta {\n    class Two {\n        public static int Value() { return 2 }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"entry\": \"main.fire\" }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "All.firesln"), "{ \"format\": 1, \"name\": \"All\", \"projects\": [\"Alpha/Alpha.fireproj\", \"Beta/Beta.fireproj\", \"App/App.fireproj\"], \"startup\": \"App\" }")
+        return IO.Path.Combine(dir, "All.firesln")
+    }
+
+    // The window with the solution open and a copy of the package store of forge (what is in it is installed already): nothing of the test goes into the real one.
+    static SparkApp.MainWindow Open(string name, string sln) {
+        var w = SparkShots.Make(name)
+        w.Begin(new string[0])
+        var store = IO.Path.Combine(IO.Path.GetDirectoryName(sln), "store")
+        DialogCommandTests.CopyTree(Spark.Services.PackageSources.StoreOf(w.Services.ForgePath), store)
+        w.Setup.PackageStore = store
+        w.Explorer.Open(sln)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan != undefined && this.Explorer.Plan.Projects.Count == 3 }, 30000), "plan")
+        return w
+    }
+
+    static undefined Select(SparkApp.MainWindow w, string project) {
+        var node = ExplorerMenuTests.Find(w.solutionTree.Nodes, project)
+        Testing.Assert.IsTrue(node != undefined, project)
+        w.solutionTree.SelectNode(node)
+    }
+
+    static undefined Finish(SparkApp.MainWindow w) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Setup.CurrentRun.Finished && this.Setup.CurrentRun.Reported }, 240000), "the run")
+    }
+
+    [Test "Project: Install Library installs the library that is selected in the Solution Explorer with forge install - progress popup with Cancel, Build Log, status; versionAutoIncrement raises the version in the project file after the install (comments stay), the dialog of the solution says up to date; a program, nothing chosen with several libraries and no solution are told"]
+    undefined InstallLibrary() {
+        var w = SparkShots.Make("install-library-none")
+        w.Begin(new string[0])
+        var row = InstallTests.Row(w.menuProject, "_Install Library (pack and install)")
+        Testing.Assert.IsTrue(row != undefined)
+        Testing.Assert.IsTrue(InstallTests.Row(w.menuTools, "_Install Package File (.fpk)...") != undefined)
+        // no solution: told
+        row.OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "needs an open solution"), w.statusText.Text)
+        if (w.Services.ForgePath == undefined) { return }
+        var sln = InstallTests.Solution("install-library")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var wi = InstallTests.Open("install-library", sln)
+        var store = wi.Setup.PackageStore
+        row = InstallTests.Row(wi.menuProject, "_Install Library (pack and install)")
+        // two libraries and nothing that chooses one: told, nothing starts
+        wi.solutionTree.SelectNode(wi.solutionTree.Nodes[0])
+        row.OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(wi.statusText.Text, "Select the library to install"), wi.statusText.Text)
+        Testing.Assert.IsTrue(wi.Setup.CurrentRun == undefined || !wi.Setup.CurrentRun.Running)
+        // a program that is selected: told
+        InstallTests.Select(wi, "App")
+        row.OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(wi.statusText.Text, "App is a program"), wi.statusText.Text)
+        // the library that is selected
+        InstallTests.Select(wi, "SparkInstAlpha")
+        row.OnClick()
+        Testing.Assert.IsTrue(wi.Setup.CurrentRun != undefined && wi.Setup.CurrentRun.Purpose == "sources", "the run")
+        Testing.Assert.IsTrue(wi.Setup.CurrentRun.Cancellable)
+        Testing.Assert.AreEqual("install:SparkInstAlpha", ",".Join(DialogCommandTests.Keys(wi.Setup.CurrentRun)))
+        Testing.Assert.IsTrue(wi.Progress != undefined && wi.Progress.Work("run:install:SparkInstAlpha") != undefined, "no progress popup")
+        Testing.Assert.IsTrue(wi.Progress.Work("run:install:SparkInstAlpha").Cancel.Visible, "no Cancel button")
+        InstallTests.Finish(wi)
+        var run = wi.Setup.CurrentRun
+        Testing.Assert.IsTrue(run.Succeeded, ",".Join(run.Log))
+        Testing.Assert.IsTrue(Fixture.Has(wi.statusText.Text, "1 package(s) installed"), wi.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(wi.buildLog.Text, "Installed SparkInstAlpha 1.0.1 (imports: SparkInstAlpha)."), wi.buildLog.Text)
+        // the package has the next version (patch), the project file too - the comment and the form stay
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(store, "SparkInstAlpha", "package.json")), "1.0.1"))
+        var project = IO.File.ReadAllText(IO.Path.Combine(dir, "Alpha", "Alpha.fireproj"))
+        Testing.Assert.IsTrue(Fixture.Has(project, "\"version\": \"1.0.1\", \"versionAutoIncrement\": \"patch\""), project)
+        Testing.Assert.IsTrue(Fixture.Has(project, "  // the patch goes up with every install\n"), project)
+        // nothing else was installed; the dialog of the solution: Alpha is up to date (forge marked the folder as it is after the new version), Beta is new
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.Combine(store, "SparkInstBeta")))
+        wi.Explorer.Refresh()
+        Testing.Assert.IsTrue(F1.Until(wi, func () on wi => { return this.Explorer.Plan != undefined && this.Explorer.Plan.Project("SparkInstAlpha") != undefined && this.Explorer.Plan.Project("SparkInstAlpha").Version == "1.0.1" }, 30000), "plan again")
+        wi.InstallSources(wi)
+        var d = wi.OpenDialog!SparkApp.SourceInstallDialog
+        Testing.Assert.AreEqual("same,new", d.Packages[0].State + "," + d.Packages[1].State)
+        Testing.Assert.AreEqual("SparkInstBeta", ",".Join(d.Names()))
+        d.Press("cancel")
+        // the library of the active document, the only one then: Beta (its file is open)
+        Testing.Assert.IsTrue(wi.OpenPath(IO.Path.Combine(dir, "Beta", "beta.fire")))
+        wi.solutionTree.SelectNode(wi.solutionTree.Nodes[0])
+        row.OnClick()
+        Testing.Assert.AreEqual("install:SparkInstBeta", ",".Join(DialogCommandTests.Keys(wi.Setup.CurrentRun)))
+        InstallTests.Finish(wi)
+        Testing.Assert.IsTrue(wi.Setup.CurrentRun.Succeeded, ",".Join(wi.Setup.CurrentRun.Log))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(store, "SparkInstBeta", "package.json")))
+        // no versionAutoIncrement: the project file is as it was
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "Beta", "Beta.fireproj")), "\"version\": \"2.0.0\" }"))
+        // a library that does not compile: the run says so, nothing is installed, the version stays
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Alpha", "alpha.fire"), "namespace SparkInstAlpha {\n    class One {\n        public static int Value() { return nothing }\n    }\n}\n")
+        InstallTests.Select(wi, "SparkInstAlpha")
+        row.OnClick()
+        InstallTests.Finish(wi)
+        Testing.Assert.IsFalse(wi.Setup.CurrentRun.Succeeded)
+        Testing.Assert.IsTrue(Fixture.Has(wi.statusText.Text, "1 failed"), wi.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "Alpha", "Alpha.fireproj")), "\"version\": \"1.0.1\""))
+        // the texts (the six languages have the same keys: ExtTests.TextsComplete)
+        Testing.Assert.IsTrue(I18n.Has("spark", "packages.fileFilter") && I18n.Has("spark", "packages.notLibrary") && I18n.Has("spark", "packages.chooseLibrary"))
+        wi.Setup.PackageStore = undefined
+        IO.Directory.Delete(dir, true)
+    }
+
+    [Test "Tools: Install Package File (.fpk)... asks for a file and runs forge install on it - the package is installed as it is (no version is raised, the mark of its folder goes), a file that is not there or not a package is told"]
+    undefined InstallPackageFile() {
+        var w0 = SparkShots.Make("install-file-none")
+        w0.Begin(new string[0])
+        if (w0.Services.ForgePath == undefined) { return }
+        var sln = InstallTests.Solution("install-file")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = InstallTests.Open("install-file", sln)
+        var store = w.Setup.PackageStore
+        var forge = w.Services.ForgePath
+        var row = InstallTests.Row(w.menuTools, "_Install Package File (.fpk)...")
+        // the package of a library, as forge build makes it (a project with versionAutoIncrement: the project file is packed as it is)
+        var made = IO.Path.Combine(dir, "made")
+        var packed = Process.Run(forge, ["build", IO.Path.Combine(dir, "Alpha", "Alpha.fireproj"), "-o", made], undefined, 300000)
+        Testing.Assert.AreEqual(0, packed.ExitCode, packed.Output + packed.Error)
+        var fpk = IO.Directory.GetFiles(made, "*.fpk")[0]
+        // (the pack raised the version: 1.0.0 -> 1.0.1)
+        Testing.Assert.IsTrue(Fixture.Has(IO.Path.GetFileName(fpk), "1.0.1"), fpk)
+        var project = IO.File.ReadAllText(IO.Path.Combine(dir, "Alpha", "Alpha.fireproj"))
+        Testing.Assert.IsTrue(Fixture.Has(project, "\"version\": \"1.0.1\""), project)
+        // a package file that is not there: told, nothing starts
+        w.Answer = IO.Path.Combine(dir, "nothing.fpk")
+        row.OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "nothing.fpk"), w.statusText.Text)
+        Testing.Assert.IsTrue(w.Setup.CurrentRun == undefined || !w.Setup.CurrentRun.Running)
+        // the file: installed as it is, the project file is not touched
+        w.Answer = fpk
+        row.OnClick()
+        Testing.Assert.IsTrue(w.Setup.CurrentRun != undefined && w.Setup.CurrentRun.Purpose == "sources", "the run")
+        Testing.Assert.IsTrue(w.Setup.CurrentRun.Cancellable)
+        Testing.Assert.AreEqual(1, w.Setup.CurrentRun.Steps.Count)
+        Testing.Assert.IsTrue(w.Progress != undefined && w.Progress.Work("run:install:" + IO.Path.GetFileName(fpk)) != undefined, "no progress popup")
+        InstallTests.Finish(w)
+        Testing.Assert.IsTrue(w.Setup.CurrentRun.Succeeded, ",".Join(w.Setup.CurrentRun.Log))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "1 package(s) installed"), w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "Installed SparkInstAlpha 1.0.1"), w.buildLog.Text)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(store, "SparkInstAlpha", "package.json")), "1.0.1"))
+        Testing.Assert.AreEqual(project, IO.File.ReadAllText(IO.Path.Combine(dir, "Alpha", "Alpha.fireproj")))
+        // a file that is no package: the step fails, the run says so, the installed one stays
+        var broken = IO.Path.Combine(dir, "broken.fpk")
+        IO.File.WriteAllText(broken, "not a package")
+        w.Answer = broken
+        row.OnClick()
+        InstallTests.Finish(w)
+        Testing.Assert.IsFalse(w.Setup.CurrentRun.Succeeded)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "1 failed"), w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "is not a package file (.fpk)."), w.buildLog.Text)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(store, "SparkInstAlpha", "package.json")))
+        // nothing chosen in the dialog: no run, no change
+        w.Answer = ""
+        row.OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "1 failed"), w.statusText.Text)
+        w.Answer = undefined
+        w.Setup.PackageStore = undefined
+        IO.Directory.Delete(dir, true)
+    }
+}

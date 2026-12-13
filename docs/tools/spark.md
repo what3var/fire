@@ -447,12 +447,15 @@ the popup alone.
 - *Tools > Install Changed Packages of the Solution...* does the same for the **libraries of the open solution** (or project) - the `packages/` of the fire
   repository, a solution of your own libraries: a dialog lists them with what the package store has of each (*not installed*, *changed since it was installed*,
   *another version is installed*, *same version, not compared*, *up to date*) and ticks the ones that are due (*Only changed* ticks them again, *All*, *None*, a filter).
-  *Install* packs each ticked library with forge (`forge build <library> -o <folder>`, the package `.fpk`) and installs it with ember (`ember install <file>.fpk`) -
-  a library after the ones it needs - in the progress popup (with a **Cancel** button that stops the run) and the Build Log; the status bar says how many were
-  installed. ember has to be next to forge (`FIRE_EMBER` names another). A library is compared by the hash of its folder with what was installed
-  (`forge install-standard`'s mark for the standard packages, spark's own mark for what it installs itself); one that was installed some other way and has the same
-  version is *not compared* and stays unticked. A project with `versionAutoIncrement` gets its version raised by the packing, as with *Pack*
+  *Install* checks, packs and installs each ticked library with `forge install` ([forge](forge.md)) - a library after the ones it needs - in the progress popup
+  (with a **Cancel** button that stops the run) and the Build Log; the status bar says how many were installed. A library is compared by the hash of its folder
+  with what was installed (the mark `forge install-standard` and `forge install` make in the store); one that was installed some other way and has the same
+  version is *not compared* and stays unticked. A project with `versionAutoIncrement` gets its version raised by the install, as with *Pack*
   ([projects](projects.md#the-version)). ([spark.services](../spark/SERVICES.md#packagesources-68_packagesfire-tools--install-changed-packages-of-the-solution))
+- *Project > Install Library* installs **one library** the same way - the one selected in the Solution Explorer (a project, or a file or folder of it), else the
+  project of the active document, else the only library of the solution - with the same progress popup, Cancel and Build Log; a selected program, or several
+  libraries with none chosen, are told in the status bar. *Tools > Install Package File (.fpk)...* asks for a package file and installs it as it is
+  (`forge install <file>.fpk`: nothing is built, no version is raised; the package of the same name is replaced).
 - *File > Open* (Ctrl+O) can open **several files** at once: Ctrl/Shift+click or Ctrl+A in the dialog ([dialogs](../ui/dialogs.md#the-file-dialogs)), each file in
   its own tab, the last one active; the status bar says `Opened 3 files.` *Save As* chooses one file.
 - The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; its codecs and drawing area are `src/fire.Imaging`, the images of

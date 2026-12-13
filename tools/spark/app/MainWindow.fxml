@@ -130,7 +130,7 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.setStartup}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.project.pack}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="Pack"/>
-        <MenuItem Header="{I18n spark:menu.project.install}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.install}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallLibrary"/>
         <MenuItem Header="{I18n spark:menu.project.reload}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="ReloadProject"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.todo}" OnClick="NotYet"/>
@@ -222,7 +222,7 @@
       </Menu>
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
         <MenuItem Header="{I18n spark:menu.tools.packages}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.tools.installPackage}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.tools.installPackage}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="InstallPackageFile"/>
         <MenuItem Header="{I18n spark:menu.tools.standardSources}" Icon="{Expr SparkApp.Icons.Folder()}" OnClick="OpenPackageSources"/>
         <MenuItem Header="{I18n spark:menu.tools.installSources}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallStandard"/>
         <MenuItem Header="{I18n spark:menu.tools.installProjectSources}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="InstallSources"/>
