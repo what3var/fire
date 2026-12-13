@@ -1131,9 +1131,16 @@ static void fdxDumpFiles(const FdxIndex* x, FcBuf* b) {
 
 /* ---- `forge-c declindex [--lines] [--counts] [--files] [--scan] [--stats] [-D NAME] <files>` ---- */
 static double fdxNow(void) {
+#ifdef _WIN32
+    LARGE_INTEGER freq, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart * 1000.0 / (double)freq.QuadPart;
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+#endif
 }
 
 FC_LATER static int fdxCommand(int argc, char** argv) {

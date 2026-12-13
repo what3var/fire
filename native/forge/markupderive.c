@@ -17,8 +17,6 @@
  * (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - and `Orientation`, the legacy name of the bool `Horizontal`).
  * Included after markupschema.c. */
 
-#include <dirent.h>
-
 typedef struct FmdOverlayExtra { const char* tag; const char* const* partTags; const char* const* partOf; } FmdOverlayExtra;
 static const char* const fmdPartsItem[] = { "Item", NULL };
 static const char* const fmdPartsSuggestion[] = { "Suggestion", NULL };

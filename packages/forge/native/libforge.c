@@ -10692,9 +10692,16 @@ static void fdxDumpFiles(const FdxIndex* x, FcBuf* b) {
 
 /* ---- `forge-c declindex [--lines] [--counts] [--files] [--scan] [--stats] [-D NAME] <files>` ---- */
 static double fdxNow(void) {
+#ifdef _WIN32
+    LARGE_INTEGER freq, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart * 1000.0 / (double)freq.QuadPart;
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+#endif
 }
 
 FC_LATER static int fdxCommand(int argc, char** argv) {
@@ -61556,8 +61563,6 @@ static bool fmIsDottedName(const char* text) {
  * generator and serve can use either (FIRE_FXML_SCHEMA=derived; the table stays the source of truth until phase 4 switches). What is not a class stays in the table
  * (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - and `Orientation`, the legacy name of the bool `Horizontal`).
  * Included after markupschema.c. */
-
-#include <dirent.h>
 
 typedef struct FmdOverlayExtra { const char* tag; const char* const* partTags; const char* const* partOf; } FmdOverlayExtra;
 static const char* const fmdPartsItem[] = { "Item", NULL };
