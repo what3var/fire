@@ -1,0 +1,4 @@
+<!-- Binding="strict": a typo in the path of an element is an exception when the data context is set. -->
+<Window Class="StrictTypo4860" Binding="strict" Title="Strict" Width="200" Height="150">
+  <Label Name="a" Text="{Binding Nmae}"/>
+</Window>

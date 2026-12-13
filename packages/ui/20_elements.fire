@@ -324,10 +324,12 @@ namespace UI {
         // `relation` says where the source comes from (UI.BindingSource): the object `source` (the data item of a row, a named element, the control of a template), the element
         // itself (Self), its parent (Parent) or its nearest ancestor of the class `relClass` - `relLevel` counts the ones of that class (2: the second nearest). A source that is
         // found from the element follows it when it is moved to another parent. The path starts at the source object itself.
-        public UI.Binding Bind(string property, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1) {
+        // `strict`: a step of the path that names a member the source does not have is a MissingMemberException when the binding synchronises (lax: the binding shows nothing).
+        public UI.Binding Bind(string property, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1, bool strict = false) {
             if (this.bindings == undefined) { this.bindings = new List<Binding>() }
             var binding = new Binding(this, property, source, sourceProperty, twoWay, converter, once)
             binding.SetRelation(relation, relClass, relLevel)
+            binding.Strict = strict
             binding.TakeTo(this)
             this.bindings.Add(binding)
             return binding

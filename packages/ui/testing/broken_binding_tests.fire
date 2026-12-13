@@ -1,0 +1,196 @@
+// Broken bindings (docs/ui/markup.md, "Broken bindings: what happens"): a binding path that names a member the object does not have (a typo) is silent in the lax binding mode
+// and a MissingMemberException in the strict one; an `undefined` on the way is fine in both. The same for the elements of a markup, the rows of a data template and a binding
+// made in code (Element.Bind with `strict`).
+#import "testing"
+#include "MarkupBrokenLax.fxml"
+#include "MarkupBrokenGood.fxml"
+#include "MarkupBrokenTypo.fxml"
+#include "MarkupBrokenNested.fxml"
+#include "MarkupBrokenParent.fxml"
+#include "MarkupBrokenContext.fxml"
+#include "MarkupBrokenRow.fxml"
+
+class BrokenInner {
+    public string Name = "inner"
+}
+
+class BrokenModel {
+    public string Name = "the model"
+    public BrokenInner Inner = new BrokenInner()
+    public BrokenInner Missing
+}
+
+class LaxWindow : MarkupBrokenLaxBase { }
+class GoodWindow : MarkupBrokenGoodBase { }
+class TypoWindow : MarkupBrokenTypoBase { }
+class NestedWindow : MarkupBrokenNestedBase { }
+class ParentWindow : MarkupBrokenParentBase { }
+class ContextWindow : MarkupBrokenContextBase { }
+class RowWindow : MarkupBrokenRowBase { }
+
+class LaxBindingTests {
+    LaxWindow Make() {
+        var w = new LaxWindow()
+        w.list.Items.Add(new BrokenModel())
+        w.SetDataContext(new BrokenModel())
+        w.UIRoot.Update()
+        w.UIRoot.Update()
+        return w
+    }
+
+    [Test]
+    undefined ATypoShowsNothingAndThrowsNothing() {
+        var w = this.Make()
+        Testing.Assert.AreEqual("the model", w.ok.Text)
+        Testing.Assert.AreEqual("", w.typo.Text)
+        Testing.Assert.AreEqual("", w.nested.Text)
+        Testing.Assert.AreEqual("", w.deep.Text)
+        // an undefined on the way: the same, in both modes
+        Testing.Assert.AreEqual("", w.gone.Text)
+        Testing.Assert.AreEqual("", w.conv.Text)
+    }
+
+    [Test]
+    undefined TheSourcesOfABindingAreSilentToo() {
+        var w = this.Make()
+        Testing.Assert.AreEqual("", w.elem.Text)
+        Testing.Assert.AreEqual("", w.me.Text)
+        Testing.Assert.AreEqual("", w.up.Text)
+        Testing.Assert.AreEqual("", w.anc.Text)
+        // a DataContext that breaks gives back the context of the parent
+        Testing.Assert.AreEqual("the model", w.viaContext.Text)
+    }
+
+    [Test]
+    undefined ATwoWayTypoDoesNotWriteAnywhere() {
+        var w = this.Make()
+        w.box.Text = "typed"
+        w.UIRoot.Update()
+        Testing.Assert.AreEqual("typed", w.box.Text)
+        var model = new BrokenModel()
+        w.SetDataContext(model)
+        Testing.Assert.AreEqual("the model", model.Name)
+    }
+
+    [Test]
+    undefined TheRowsOfADataTemplateAreSilent() {
+        var w = this.Make()
+        UI.StackPanel row = w.list.RowElements[0]!UI.StackPanel
+        var texts = new List<string>()
+        for (var k = 0; k < row.Children.Count; k = k + 1) { UI.Label cell = row.Children[k]!UI.Label; texts.Add(cell.Text) }
+        Testing.Assert.AreEqual("the model|||header|||", "|".Join(texts))
+    }
+
+    [Test]
+    undefined TheContextCanBeTakenAwayAndGivenAgain() {
+        var w = this.Make()
+        w.SetDataContext(undefined)
+        Testing.Assert.AreEqual("", w.ok.Text)
+        w.SetDataContext(new BrokenModel())
+        Testing.Assert.AreEqual("the model", w.ok.Text)
+        Testing.Assert.AreEqual("", w.typo.Text)
+    }
+
+    [Test]
+    undefined ABindingMadeInCodeIsLaxUnlessItIsStrict() {
+        var root = new UI.Root(new Framebuffer(100, 60), systemScale: false)
+        var label = new UI.Label("")
+        root.Add(label)
+        var model = new BrokenModel()
+        var binding = label.Bind("Text", model, "Nmae")
+        binding.Sync()
+        Testing.Assert.AreEqual("", label.Text)
+        var strictLabel = new UI.Label("")
+        root.Add(strictLabel)
+        var strict = strictLabel.Bind("Text", model, "Nmae", false, undefined, false, 0, "", 1, true)
+        Testing.Assert.IsTrue(strict.Strict)
+        try {
+            strict.Sync()
+            Testing.Assert.Fail("a path with a member that is not there is an exception in the strict mode")
+        } catch (e) {
+            Testing.Assert.IsTrue(e is of MissingMemberException, e.Message)
+            Testing.Assert.IsTrue(e.Message.Contains("Nmae"), e.Message)
+        }
+    }
+
+    [Test]
+    undefined PathStepsAndPathHas() {
+        var m = new BrokenModel()
+        Testing.Assert.AreEqual("the model", UI.M.Step(m, "Name"))
+        Testing.Assert.AreEqual(undefined, UI.M.Step(m, "Nmae"))
+        Testing.Assert.AreEqual(undefined, UI.M.Step(undefined, "Name"))
+        Testing.Assert.AreEqual(undefined, UI.M.Step("a text", "Name"))
+        Testing.Assert.IsTrue(UI.M.PathHas(m, "Inner.Name"))
+        Testing.Assert.IsFalse(UI.M.PathHas(m, "Inner.Nmae"))
+        // an undefined on the way is no mistake, in the strict mode too
+        Testing.Assert.IsFalse(UI.M.PathHas(m, "Missing.Name", true))
+        Testing.Assert.IsTrue(UI.M.PathHas(m, "Inner.Name", true))
+        try {
+            UI.M.PathHas(m, "Inner.Nmae", true)
+            Testing.Assert.Fail("strict: a member that is not there is an exception")
+        } catch (e) {
+            Testing.Assert.IsTrue(e is of MissingMemberException, e.Message)
+        }
+    }
+}
+
+class StrictBindingTests {
+    string Thrown(any run) {
+        try {
+            run()
+        } catch (e) {
+            return (e is of MissingMemberException ? "MissingMemberException: " : "other: ") + e.Message
+        }
+        return ""
+    }
+
+    [Test]
+    undefined PathsThatAreRightAndAnUndefinedOnTheWayAreFine() {
+        var w = new GoodWindow()
+        w.SetDataContext(new BrokenModel())
+        Testing.Assert.AreEqual("the model", w.a.Text)
+        Testing.Assert.AreEqual("inner", w.b.Text)
+        Testing.Assert.AreEqual("", w.c.Text)
+        Testing.Assert.AreEqual("the model", w.d.Text)
+    }
+
+    [Test]
+    undefined ATypoOfAnElementIsAnException() {
+        var w = new TypoWindow()
+        var text = this.Thrown(func () => { w.SetDataContext(new BrokenModel()) })
+        Testing.Assert.IsTrue(text.StartsWith("MissingMemberException: "), text)
+        Testing.Assert.IsTrue(text.Contains("Nmae"), text)
+    }
+
+    [Test]
+    undefined ANestedTypoAndAContextTypoAreExceptions() {
+        var nested = new NestedWindow()
+        var text = this.Thrown(func () => { nested.SetDataContext(new BrokenModel()) })
+        Testing.Assert.IsTrue(text.StartsWith("MissingMemberException: "), text)
+        Testing.Assert.IsTrue(text.Contains("Nmae"), text)
+        var context = new ContextWindow()
+        text = this.Thrown(func () => { context.SetDataContext(new BrokenModel()) })
+        Testing.Assert.IsTrue(text.StartsWith("MissingMemberException: "), text)
+        Testing.Assert.IsTrue(text.Contains("Chlid"), text)
+    }
+
+    [Test]
+    undefined ASourceThatIsFoundAtRunTimeIsAnExceptionToo() {
+        var text = this.Thrown(func () => { var w = new ParentWindow(); w.SetDataContext(new BrokenModel()) })
+        Testing.Assert.IsTrue(text.StartsWith("MissingMemberException: "), text)
+        Testing.Assert.IsTrue(text.Contains("Nmae"), text)
+    }
+
+    [Test]
+    undefined ATypoInARowIsAnExceptionWhenTheRowIsSynchronised() {
+        var w = new RowWindow()
+        w.good.Items.Add(new BrokenModel())
+        w.UIRoot.Update()
+        UI.StackPanel row = w.good.RowElements[0]!UI.StackPanel
+        Testing.Assert.AreEqual("the model", (row.Children[0]!UI.Label).Text)
+        Testing.Assert.AreEqual("", (row.Children[1]!UI.Label).Text)
+        var text = this.Thrown(func () => { w.bad.Items.Add(new BrokenModel()); w.UIRoot.Update() })
+        Testing.Assert.IsTrue(text.StartsWith("MissingMemberException: "), text)
+        Testing.Assert.IsTrue(text.Contains("Nmae"), text)
+    }
+}

@@ -487,8 +487,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
                     if (shown->relative != FM_REL_NONE || shown->elementName) {
                         if (shown->relative == FM_REL_SELF || shown->relative == FM_REL_PARENT || shown->relative == FM_REL_ANCESTOR) object = "undefined";
                     }
-                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s%s)", local, fmUiQuote(c, fmFieldName(bound)), object, fmUiQuote(c, shown->path),
-                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false", relation);
+                    /* (the strict mode of the document is the last argument: a step of the path that names a member the source does not have is an exception; lax: it shows nothing) */
+                    if (g->strict && !relation[0]) relation = ", UI.BindingSource.Object, \"\", 1";
+                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s%s%s)", local, fmUiQuote(c, fmFieldName(bound)), object, fmUiQuote(c, shown->path),
+                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false", relation, g->strict ? ", true" : "");
                 }
             }
             continue;   /* made by the binding */
@@ -856,9 +858,9 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             if (n > 0) fmLineF(g, "any o0 = %s", b->source);
             for (s = 0; s < n; s++) {
                 const char* handler = s == n - 1 ? fcFmt(c, "fxUpdate%d()", x) : fcFmt(c, "fxBind%d()", x);
-                /* (a source that is found at run time may be of another class than the markup knows - an Ancestor can be a derived class, or none of the right one: in the lax mode a step
-                 * it has no member for is a broken path, not an exception; the strict mode keeps the exception of the probe) */
-                if (b->found && !g->strict) fmLineF(g, "if (o%d != undefined && Reflect.Has(o%d, \"%s\")) {", s, s, (const char*)path->items[s]);
+                /* (a step that names a member the object does not have - a typo, or a source that is found at run time and is of another class than the markup knows: an Ancestor can be a derived
+                 * class - is in the lax mode a broken path: no probe, no message; the strict mode keeps the MissingMemberException of the probe, docs/ui/markup.md "Broken bindings") */
+                if (!g->strict) fmLineF(g, "if (o%d != undefined && Reflect.Has(o%d, \"%s\")) {", s, s, (const char*)path->items[s]);
                 else fmLineF(g, "if (o%d != undefined) {", s);
                 g->indent++;
                 fmLineF(g, "var f%d = func (any o, any v) on this => { %s }", s, handler);
@@ -893,7 +895,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLine(g, "}");
         }
         fmLineF(g, "any v = %s", b->source);
-        if (b->found && !g->strict && n > 0) fmLineF(g, "v = UI.M.PathGet(v, %s)", fmUiQuote(c, b->value->path));
+        if (!g->strict) for (s = 0; s < n; s++) fmLineF(g, "v = UI.M.Step(v, \"%s\")", (const char*)path->items[s]);   /* (lax: a member that is not there gives undefined) */
         else for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
         if (b->converterField) fmLineF(g, "v = this.%s.Convert(v)", b->converterField);
         if (b->property->kind == PK_Text) fmLine(g, "if (v == undefined) { v = \"\" }");
@@ -920,7 +922,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLineF(g, "if (this.fxBusy%d) { return }", x);
             fmLineF(g, "any o = %s", b->source);
             fmLine(g, "if (o == undefined) { return }");
-            if (b->found && !g->strict) {
+            if (!g->strict) {
                 fmLineF(g, "if (!UI.M.PathHas(o, %s)) { return }", fmUiQuote(c, b->value->path));
                 if (n > 1) fmLineF(g, "o = UI.M.PathGet(o, %s)", fmUiQuote(c, fcFmt(c, "%.*s", (int)(strrchr(b->value->path, '.') - b->value->path), b->value->path)));
             } else

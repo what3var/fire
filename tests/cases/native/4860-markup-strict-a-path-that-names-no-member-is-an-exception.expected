@@ -1,0 +1,7 @@
+good: [the model] [inner] [] [the model]
+typo: MissingMemberException - 'Model' has no member 'Nmae' - no probe can be registered there.
+nested: MissingMemberException - 'Inner' has no member 'Nmae' - no probe can be registered there.
+parent: MissingMemberException - 'UI.Stack' has no member 'Nmae' - no probe can be registered there.
+context: MissingMemberException - 'Model' has no member 'Chlid' - no probe can be registered there.
+row: [the model] []
+row: MissingMemberException - 'Model' has no member 'Nmae' (the path 'Nmae' of a binding)

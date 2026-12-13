@@ -1,0 +1,34 @@
+#include "markup/Lax4859.fxml"
+// Binding="lax": a typo in a binding path - first step, nested, through an undefined member, ElementName, RelativeSource, DataContext, TwoWay, converter, row of a list - is silent:
+// no exception, the bound property keeps its default (a text is ""). An `undefined` on the way (Missing) is the same, in both modes.
+class Lax : Lax4859Base { }
+
+class Inner {
+    public string Name = "inner"
+}
+class Model {
+    public string Name = "the model"
+    public Inner Inner = new Inner()
+    public Inner Missing
+}
+
+var w = new Lax()
+w.list.Items.Add(new Model())
+w.SetDataContext(new Model())
+w.UIRoot.Update()
+w.UIRoot.Update()
+print("ok: [" + w.ok.Text + "]")
+print("typo: [" + w.typo.Text + "] nested: [" + w.nested.Text + "] deep: [" + w.deep.Text + "] gone: [" + w.gone.Text + "]")
+print("elem: [" + w.elem.Text + "] self: [" + w.me.Text + "] parent: [" + w.up.Text + "] anc: [" + w.anc.Text + "]")
+print("context: [" + w.viaContext.Text + "] conv: [" + w.conv.Text + "]")
+w.box.Text = "typed"
+w.UIRoot.Update()
+print("box: [" + w.box.Text + "]")
+UI.StackPanel row = w.list.RowElements[0]!UI.StackPanel
+var t = "row:"
+for (var k = 0; k < row.Children.Count; k = k + 1) { UI.Label cell = row.Children[k]!UI.Label; t = t + " [" + cell.Text + "]" }
+print(t)
+w.SetDataContext(new Model())
+w.SetDataContext(undefined)
+print("end")
+//# name: Markup: lax - ein Pfad ohne dieses Mitglied ist still
