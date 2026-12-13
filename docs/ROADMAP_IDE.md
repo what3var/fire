@@ -1483,6 +1483,9 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
   aktiven Dokuments, sonst des gewählten Knotens, sonst das Startprojekt; Datei: in einem Projekt die Klassen der Datei als `--filter` (`TestScan.ClassesOf`, liest die Zeilen: `class X`, `[Test]`; ohne forge
   serve, ohne vorherigen Lauf), ohne Projekt die Datei selbst. Der Test Explorer des C#-spark entdeckt die Tests vor dem Lauf (Baum mit nicht gelaufenen Tests); der Baum in fire zeigt nur Ergebnisse - das
   bleibt offen (siehe Bericht). Tests `TestScopeTests` (3), `TestScanTests` (2, Dienst), `MenuTipTests`.
+* **Hilfe > Über spark** (`About.fire`, Dienst `AboutInfo` in `70_about.fire`): Bild, Version (`alpha-2611`, die des Installers `setup-fire.iss` - `AboutTests.Version` vergleicht beide), Copyright, System, die Werke,
+  mit denen spark in fire gebaut ist (libschrift, pcface, Material Design Icons, Raven, Falstad - nicht die Pakete des C#-spark wie Avalonia), vier Lizenztexte (`Assets/licenses`, Kopien der Dateien aus dem
+  Repository; ein `Resource` wird nur eingebettet, wenn sein Name im Code ausgeschrieben steht) und *Info kopieren*. Die Adressen sind Text (kein Link: es gibt keinen "URL öffnen"-Dienst). Test `AboutTests` (2).
 
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 

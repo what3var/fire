@@ -51,6 +51,7 @@ class TemplatesTests {
         Testing.Assert.IsTrue(d.Templates[0].IsProject)
         d.List.SelectedIndex = at
         d.Chosen()
+        Prep.Shot(w, d, "templates")
         Testing.Assert.AreEqual(d.Templates[at].Description, d.Description.Text)
         var t = d.Templates[at]
         var before = w.Open.Count

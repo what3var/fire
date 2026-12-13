@@ -480,6 +480,8 @@ namespace SparkApp {
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
         // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened
         public override undefined HelpSamples(any sender) { SamplesActions.Show(this) }
+        // Help > About spark: the version, what spark is built with, the license texts
+        public override undefined HelpAbout(any sender) { this.ShowDialog(new AboutDialog(this)) }
 
         // ---- the title bar ----
 

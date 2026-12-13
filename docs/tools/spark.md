@@ -355,6 +355,8 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   Markdown and `src=` documents as page, picture or link. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
+- **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
+  is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
 ## The markup designer
 

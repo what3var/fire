@@ -1,0 +1,102 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "graphics"
+#import "i18n"
+
+namespace SparkApp {
+    // Help > About spark: the picture, the version, the copyright and the system, what spark is built with (the works with their authors, licenses and
+    // addresses) and the license texts. Copy Info puts the version and the system on the clipboard (the dialog stays open).
+    class AboutDialog : SparkDialog {
+        public UI.Label VersionLabel
+        public UI.Label Details
+        public UI.ScrollViewer Scroll
+        // the heading of each license text shown, and its text
+        public List<string> LicenseHeaders
+        public List<string> LicenseTexts
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "about.title"), 640, 600) {
+            var head = new UI.DockPanel(0, 0, -1, 72)
+            var logo = new UI.Image(SparkApp.Workbench.Icon(), 0, 0, 64, 64)
+            logo.Dock = UI.Dock.Left
+            head.Add(logo)
+            var titles = new UI.StackPanel(0, 0, -1, -1, false, 2, 0)
+            titles.Margin = new UI.Thickness(16, 0, 0, 0)
+            var name = new UI.Label("spark")
+            name.FontSize = 30
+            titles.Add(name)
+            var tagline = new UI.Label(I18n.Text("spark", "about.tagline"))
+            tagline.WordWrap = true
+            titles.Add(tagline)
+            this.VersionLabel = new UI.Label(I18n.Format("spark", "about.version", "version", Spark.Services.AboutInfo.Version))
+            this.VersionLabel.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            titles.Add(this.VersionLabel)
+            head.Add(titles)
+            this.AddElement(head)
+            this.Details = this.AddLabel(Spark.Services.AboutInfo.Copyright, true)
+            this.AddLabel(Spark.Services.AboutInfo.RuntimeText(), true)
+            this.Scroll = new UI.ScrollViewer(0, 0, -1, 340)
+            var list = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
+            list.Margin = new UI.Thickness(0, 0, 12, 0)
+            list.Add(AboutDialog.Heading(I18n.Text("spark", "about.builtWith")))
+            foreach (c in Spark.Services.AboutInfo.Credits()) {
+                list.Add(AboutDialog.Line(c.Name + (c.License != "" ? "  " + c.License : ""), false))
+                list.Add(AboutDialog.Line(c.Authors + " - " + c.Use, true))
+                list.Add(AboutDialog.Line(c.Url, true))
+            }
+            this.LicenseHeaders = new List<string>()
+            this.LicenseTexts = new List<string>()
+            list.Add(AboutDialog.Heading(I18n.Text("spark", "about.licenses")))
+            foreach (l in AboutDialog.Licenses()) {
+                this.LicenseHeaders.Add(l[0])
+                this.LicenseTexts.Add(l[1])
+                list.Add(AboutDialog.Line(l[0], false))
+                list.Add(AboutDialog.Line(this.LicenseTexts[this.LicenseTexts.Count - 1], true))
+            }
+            this.Scroll.SetContent(list)
+            this.AddElement(this.Scroll)
+            this.AddButton(I18n.Text("spark", "about.copy"), "copy")
+            this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
+            this.DefaultResult = "ok"
+        }
+
+        // The license texts that are shown in full: their headings and the texts (files of Assets/licenses; a resource is embedded where its name is
+        // written out in the code, so each file is named here).
+        static List<List<string>> Licenses() {
+            var l = new List<List<string>>()
+            l.Add(new List<string>(["fire (MIT)", AboutDialog.Read("LICENSE-fire.txt", func () => { return new Resource("Assets/licenses/LICENSE-fire.txt").Text() })]))
+            l.Add(new List<string>(["libschrift - the TrueType renderer (ISC)", AboutDialog.Read("LICENSE-libschrift.txt", func () => { return new Resource("Assets/licenses/LICENSE-libschrift.txt").Text() })]))
+            l.Add(new List<string>(["pcface - the glyphs of the console font (MIT)", AboutDialog.Read("LICENSE-pcface.txt", func () => { return new Resource("Assets/licenses/LICENSE-pcface.txt").Text() })]))
+            l.Add(new List<string>(["Material Design Icons - the symbols (Apache 2.0)", AboutDialog.Read("LICENSE-MaterialDesignIcons.txt", func () => { return new Resource("Assets/licenses/LICENSE-MaterialDesignIcons.txt").Text() })]))
+            return l
+        }
+
+        // The text a lambda reads from a resource (a note when it is not there).
+        static string Read(string file, string lambda read) {
+            try { return read().Trim() } catch (Exception e) { return I18n.Format("spark", "about.licenseMissing", "file", file) }
+        }
+
+        static UI.Label Heading(string text) {
+            var l = new UI.Label(text)
+            l.FontSize = 16
+            l.Margin = new UI.Thickness(0, 6, 0, 0)
+            return l
+        }
+
+        static UI.Label Line(string text, bool dim) {
+            var l = new UI.Label(text)
+            l.WordWrap = true
+            if (dim) { l.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8)) }
+            return l
+        }
+
+        public override bool Accept(string result) {
+            if (result != "copy") { return true }
+            var text = Spark.Services.AboutInfo.InfoText()
+            this.Bench.Said.Add("copy " + text)
+            try { Clipboard.SetText(text) } catch (Exception e) { }
+            this.Bench.Status(I18n.Text("spark", "about.copied"))
+            return false
+        }
+    }
+}

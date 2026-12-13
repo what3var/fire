@@ -1,4 +1,5 @@
 #import "ui"
+#import "graphics"
 #import "spark.api"
 #import "spark.services"
 #import "filesystem"
@@ -98,7 +99,11 @@ namespace SparkApp {
             this.actions = actions
             this.toCopy = toCopy
             this.Templates = try take templates
-            this.AddLabel(I18n.Text("spark", toCopy ? "templates.copyHint" : "templates.openHint"), true)
+            var hint = new UI.Label(I18n.Text("spark", toCopy ? "templates.copyHint" : "templates.openHint"))
+            hint.WordWrap = true
+            hint.Height = 40
+            hint.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.AddElement(hint)
             this.List = new UI.ListBox(0, 0, -1, 200)
             foreach (t in templates) {
                 var kind = I18n.Text("spark", t.IsProject ? "templates.kind.project" : "templates.kind.code")
@@ -107,7 +112,11 @@ namespace SparkApp {
             }
             this.AddElement(this.List)
             this.List.OnSelect = func () on this => { this.Chosen() }
-            this.Description = this.AddLabel("", true)
+            this.Description = new UI.Label("")
+            this.Description.WordWrap = true
+            this.Description.Height = 54
+            this.Description.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.AddElement(this.Description)
             this.AddButton(I18n.Text("spark", toCopy ? "templates.copy" : "templates.open"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
             this.List.SelectedIndex = 0

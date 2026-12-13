@@ -166,6 +166,7 @@
     "help.language": "The fire _Language",
     "help.samples": "_Samples...",
     "help.about": "_About spark...",
+    "help.about.tip": "Shows the version of spark, what it is built with and the license texts; Copy Info puts the version and the system on the clipboard.",
     "edit.findReferences": "Find _References",
     "view.references": "_References",
     "view.outline": "O_utline",
@@ -1333,5 +1334,15 @@
     "opened": "Template '{title}' opened",
     "noFiles": "The template '{title}' has no files to open.",
     "folderFailed": "Could not make the folder of your templates: {reason}"
+  },
+  "about": {
+    "title": "About spark",
+    "tagline": "the development environment of the fire language - with forge (the compiler) and ember (the packages)",
+    "version": "Version {version}",
+    "builtWith": "Built with",
+    "licenses": "Licenses",
+    "copy": "Copy Info",
+    "copied": "Version and system copied to the clipboard.",
+    "licenseMissing": "(The text of the license is missing: {file})"
   }
 }

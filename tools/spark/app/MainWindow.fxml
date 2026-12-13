@@ -289,7 +289,7 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="HelpSamples"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.help.about}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.about}" ToolTip="{I18n spark:menu.help.about.tip}" Icon="{Expr SparkApp.Icons.Help()}" OnClick="HelpAbout"/>
       </Menu>
     </MenuBar>
     <dock:DockManager Name="dock" LeftSize="240" RightSize="320" BottomSize="200">

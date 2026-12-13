@@ -166,6 +166,7 @@
     "help.language": "_Język fire",
     "help.samples": "_Przykłady...",
     "help.about": "_O programie spark...",
+    "help.about.tip": "Pokazuje wersję spark, z czego jest zbudowany i teksty licencji; Kopiuj informacje wkłada wersję i system do schowka.",
     "edit.findReferences": "Znajdź _odwołania",
     "view.references": "_Odwołania",
     "view.outline": "_Konspekt",
@@ -1333,5 +1334,15 @@
     "opened": "Otwarto szablon „{title}”",
     "noFiles": "Szablon „{title}” nie ma plików do otwarcia.",
     "folderFailed": "Nie można utworzyć folderu Twoich szablonów: {reason}"
+  },
+  "about": {
+    "title": "O programie spark",
+    "tagline": "środowisko programistyczne języka fire - z forge (kompilatorem) i ember (pakietami)",
+    "version": "Wersja {version}",
+    "builtWith": "Zbudowano z",
+    "licenses": "Licencje",
+    "copy": "Kopiuj informacje",
+    "copied": "Wersję i system skopiowano do schowka.",
+    "licenseMissing": "(Brak tekstu licencji: {file})"
   }
 }

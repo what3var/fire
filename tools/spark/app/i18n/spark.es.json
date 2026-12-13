@@ -166,6 +166,7 @@
     "help.language": "El _lenguaje fire",
     "help.samples": "_Ejemplos...",
     "help.about": "_Acerca de spark...",
+    "help.about.tip": "Muestra la versión de spark, con qué está construido y los textos de las licencias; Copiar información pone la versión y el sistema en el portapapeles.",
     "edit.findReferences": "Buscar _referencias",
     "view.references": "_Referencias",
     "view.outline": "_Esquema",
@@ -1333,5 +1334,15 @@
     "opened": "Plantilla «{title}» abierta",
     "noFiles": "La plantilla «{title}» no tiene archivos que abrir.",
     "folderFailed": "No se pudo crear la carpeta de sus plantillas: {reason}"
+  },
+  "about": {
+    "title": "Acerca de spark",
+    "tagline": "el entorno de desarrollo del lenguaje fire - con forge (el compilador) y ember (los paquetes)",
+    "version": "Versión {version}",
+    "builtWith": "Construido con",
+    "licenses": "Licencias",
+    "copy": "Copiar información",
+    "copied": "Versión y sistema copiados al portapapeles.",
+    "licenseMissing": "(Falta el texto de la licencia: {file})"
   }
 }

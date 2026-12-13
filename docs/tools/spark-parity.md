@@ -241,7 +241,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### ?
 
-3 erledigt, 3 NotYet.
+4 erledigt, 2 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -250,7 +250,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | First Steps | F1 | yes | NotYet | - |
 | The fire Language |  | yes | NotYet | - |
 | Samples... |  | yes | erledigt | F5SamplesTests |
-| About spark... |  | yes | NotYet | - |
+| About spark... |  | yes | erledigt | AboutTests |
 
 ## Panels and windows
 
@@ -295,7 +295,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Reference dialog, Open With, deleted-file question, input and confirm dialogs | erledigt | F1Tests, F3Tests, F1bTests, ServicesTests |
 | Refactoring dialog (rename, move to namespace, split into class files) | erledigt | RefactorTests, SplitTests |
 | Device terminal window | NotYet | - |
-| About window | NotYet | - |
+| About window | erledigt (F5: version, credits, license texts, Copy Info; the addresses are text, not links) | AboutTests |
 | Build progress window | erledigt (the progress popup and the Build Log) | SplitTests |
 
 ## Editors

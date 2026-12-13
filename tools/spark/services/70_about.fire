@@ -1,0 +1,51 @@
+namespace Spark.Services {
+    /// <summary>A work spark is built with (Help > About): its name, what it is used for, its authors, its license ("" when there is none) and where it is.</summary>
+    class Credit {
+        public string Name = ""
+        public string Use = ""
+        public string Authors = ""
+        public string License = ""
+        public string Url = ""
+        construct(string name, string use, string authors, string license, string url) {
+            this.Name = name
+            this.Use = use
+            this.Authors = authors
+            this.License = license
+            this.Url = url
+        }
+    }
+
+    /// <summary>What Help > About says: the version, the copyright and the works spark in fire is built with. `AboutInfo.Version` is the version of the installer
+    /// (`MyAppVersion` of setup-fire.iss; a test keeps both the same), the credits are what the fire libraries and spark use (the C# spark's list names Avalonia and
+    /// the other packages it was made of, which this one does not use).
+    ///
+    ///     var text = Spark.Services.AboutInfo.InfoText()    // "spark alpha-2611" and the system, what Copy Info copies
+    /// </summary>
+    class AboutInfo {
+        /// The version as it is shown.
+        public static string Version = "alpha-2611"
+        /// The copyright of fire (LICENSE).
+        public static string Copyright = "Copyright (c) 2026 David Müller - MIT License"
+
+        /// The works spark is built with, in the order they are shown (keep them in step with packages/graphics/native and the assets of spark).
+        public static List<Credit> Credits() {
+            var list = new List<Credit>()
+            list.Add(new Credit("libschrift", "the TrueType renderer of the graphics library (ported to C)", "Thomas Oltmann and contributors", "ISC", "https://github.com/tomolt/libschrift"))
+            list.Add(new Credit("pcface", "the 8x8 and 8x14 glyphs of the console font", "Susam Pal", "MIT", "https://github.com/susam/pcface"))
+            list.Add(new Credit("Material Design Icons", "the symbols of the menus and tool strips (spark-icons.ttf)", "Pictogrammers and Google", "Apache 2.0", "https://pictogrammers.com/library/mdi"))
+            list.Add(new Credit("Raven", "inspiration for fire's own platform layer and its glass and acrylic materials (no code taken over)", "oscar-soirey", "Apache 2.0", "https://github.com/oscar-soirey/Raven"))
+            list.Add(new Credit("Falstad's circuit simulator", "the model the circuit simulation follows (no code taken over); the import reads its text format", "Paul Falstad", "", "https://www.falstad.com/circuit"))
+            return list
+        }
+
+        /// The system spark runs on (for bug reports).
+        public static string RuntimeText() {
+            return "fire (" + (Environment.Platform) + ")"
+        }
+
+        /// What Copy Info puts on the clipboard.
+        public static string InfoText() {
+            return "spark " + AboutInfo.Version + "\n" + AboutInfo.RuntimeText()
+        }
+    }
+}

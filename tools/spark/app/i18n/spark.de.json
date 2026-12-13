@@ -166,6 +166,7 @@
     "help.language": "Die Sprache _fire",
     "help.samples": "_Beispiele...",
     "help.about": "Über _spark...",
+    "help.about.tip": "Zeigt die Version von spark, womit es gebaut ist und die Lizenztexte; Info kopieren legt Version und System in die Zwischenablage.",
     "edit.findReferences": "_Verweise suchen",
     "view.references": "_Verweise",
     "view.outline": "_Gliederung",
@@ -1333,5 +1334,15 @@
     "opened": "Vorlage „{title}“ geöffnet",
     "noFiles": "Die Vorlage „{title}“ hat keine Dateien zum Öffnen.",
     "folderFailed": "Der Ordner Ihrer Vorlagen konnte nicht angelegt werden: {reason}"
+  },
+  "about": {
+    "title": "Über spark",
+    "tagline": "die Entwicklungsumgebung der Sprache fire - mit forge (dem Compiler) und ember (den Paketen)",
+    "version": "Version {version}",
+    "builtWith": "Gebaut mit",
+    "licenses": "Lizenzen",
+    "copy": "Info kopieren",
+    "copied": "Version und System in die Zwischenablage kopiert.",
+    "licenseMissing": "(Der Lizenztext fehlt: {file})"
   }
 }

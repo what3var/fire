@@ -166,6 +166,7 @@
     "help.language": "Le _langage fire",
     "help.samples": "_Exemples...",
     "help.about": "À _propos de spark...",
+    "help.about.tip": "Affiche la version de spark, ce avec quoi il est construit et les textes des licences ; Copier les infos met la version et le système dans le presse-papiers.",
     "edit.findReferences": "Rechercher les _références",
     "view.references": "_Références",
     "view.outline": "_Plan",
@@ -1333,5 +1334,15 @@
     "opened": "Modèle « {title} » ouvert",
     "noFiles": "Le modèle « {title} » n’a aucun fichier à ouvrir.",
     "folderFailed": "Impossible de créer le dossier de vos modèles : {reason}"
+  },
+  "about": {
+    "title": "À propos de spark",
+    "tagline": "l’environnement de développement du langage fire - avec forge (le compilateur) et ember (les paquets)",
+    "version": "Version {version}",
+    "builtWith": "Construit avec",
+    "licenses": "Licences",
+    "copy": "Copier les infos",
+    "copied": "Version et système copiés dans le presse-papiers.",
+    "licenseMissing": "(Le texte de la licence est absent : {file})"
   }
 }
