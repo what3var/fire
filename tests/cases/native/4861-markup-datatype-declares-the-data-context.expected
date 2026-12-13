@@ -1,0 +1,5 @@
+title=[the model] best=[bob] gone=[] call=[7] inner=[3]
+row=[ann] [7]
+stat rows=1
+undefined: []
+ArgumentException: The data context of 'DataType4861' is declared as DataType="local:Model" (Model), not <object Other>

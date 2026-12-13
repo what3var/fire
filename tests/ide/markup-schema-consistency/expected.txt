@@ -19,6 +19,7 @@ extra Converter.Type
 extra DataGrid.HasFocus
 extra DataGrid.ItemsSource
 extra DataGridColumn.Type
+extra DataTemplate.DataType
 extra DataTemplate.Key
 extra DockManager.HasFocus
 extra DockPanel.HasFocus

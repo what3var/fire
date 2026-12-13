@@ -1,0 +1,9 @@
+<!-- Binding="strict" and DataType: a path that names no member of the declared class is an error of the markup (the row of the list: the element type of its ItemsSource). -->
+<Window Class="DataTypeTypo4862" Binding="strict" DataType="local:Model" Title="Typo" Width="200" Height="100">
+  <Resources>
+    <DataTemplate Key="Row">
+      <Label Text="{Binding Nmae}"/>
+    </DataTemplate>
+  </Resources>
+  <ListBox ItemTemplate="Row" ItemsSource="{Binding People}"/>
+</Window>

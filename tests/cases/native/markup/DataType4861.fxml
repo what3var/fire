@@ -1,0 +1,29 @@
+<!-- DataType="local:Model": the declared class of the data context; the paths of the bindings are checked against it while translating, the strict mode also checks the object that is given. -->
+<Window Class="DataType4861" Binding="strict" DataType="local:Model" Title="DataType" Width="300" Height="300">
+  <Resources>
+    <DataTemplate Key="Row">
+      <StackPanel Horizontal="true">
+        <Label Text="{Binding Name}"/>
+        <Label Text="{Binding Stats.Hp}"/>
+        <ListBox ItemTemplate="Friend" ItemsSource="{Binding Friends}"/>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate Key="Friend">
+      <Label Text="{Binding Name}"/>
+    </DataTemplate>
+    <DataTemplate Key="Stat" DataType="local:Stats">
+      <Label Text="{Binding Hp}"/>
+    </DataTemplate>
+  </Resources>
+  <Stack>
+    <Label Name="title" Text="{Binding Title}"/>
+    <Label Name="best" Text="{Binding Best.Name}"/>
+    <Label Name="gone" Text="{Binding Gone.Name}"/>
+    <Label Name="call" Text="{Binding Stats.Hp}"/>
+    <ListBox Name="people" Height="60" ItemTemplate="Row" ItemsSource="{Binding People}"/>
+    <ListBox Name="stats" Height="30" ItemTemplate="Stat"/>
+    <Stack DataContext="{Binding Best}">
+      <Label Name="inner" Text="{Binding Stats.Hp}"/>
+    </Stack>
+  </Stack>
+</Window>
