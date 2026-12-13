@@ -418,8 +418,7 @@ classes of a package outside the `ui` family (`Packages/*.fpk`) are not indexed 
 
 **`UI.Markup.Window` and `UI.Markup.View`** (`packages/ui/94_markup.fire`, always there, usable without markup): the boilerplate that every generated window or view had (`framebuffer`, `Window`, `UIRoot`, `OnTick`, `Run`, `Show`, `ShowMessage`, `Open` / `view`, `Attach`) lives there; the generator writes
 `class CBase : UI.Markup.Window` with `construct() : base(width, height, "title")` and no longer the boilerplate. The design view (`FxPreview`) stays self-contained. The names were chosen in this phase (`UI.Markup.Window`, not `UI.MarkupWindow`: the namespace keeps them apart from `UI.Window`-like names; inside it the global `Window` is `global.Window`).
-**The concrete class is never generated:** `Class` names the hand-written class (`Name.fxml.fire`); the 27 files and the templates already work like that. **Project explorer:** nesting `xyz.fxml.fire` under the `.fxml` is **not done** (Phase 7, with the explorer/designer work of spark: the tree is built in `tools/spark/services/42_explorer.fire` from the plan; a file-name rule `X.fxml.fire` belongs to `X.fxml` is small, but the node with two children - Designer and code-behind - is
-a designer change).
+**The concrete class is never generated:** `Class` names the hand-written class (`Name.fxml.fire`); the 27 files and the templates already work like that. **Project explorer:** nesting `xyz.fxml.fire` under the `.fxml` is done in [phase 7c](#stand-phase-7c-the-explorer-nests-the-code-behind-13122026).
 
 **Data context per element (decision 11).** `UI.Element` has `DataContext` (own, else the parent's), `SetDataContext(object)` (an own context; `undefined` gives it up again) and `OnDataContextChanged()`; an element that has no context of its own takes the one of the parent **when it is added** (`Panel.Add`, `Border.SetChild`,
 `ScrollViewer.SetContent`, `SplitPanel.SetFirst/SetSecond`, `TabControl.Add` call `child.ParentChanged()`) and gives it up when it is removed. **Re-propagation (the open point of decision 11):** a change of a context (own or the one that an ancestor gives) walks the elements below that follow it (`ContextChildren()`: containers override it; the ones with an own context stop the walk)
@@ -550,6 +549,15 @@ The second item of phase 7: `<g:Gauge>` of an installed package that is not of t
 * **Class kinds:** the classes of a package are in the context as project classes (`custom`: found by prefix and qualified name, no tag of their own); an `#import "Vendor"` in the program is still needed to link the package, as for any package (the generator writes `#using` for the namespace).
 * **A fix on the way:** the tree delete of the build (`nbDeleteTree`, which the conformance runner uses for its folders) followed symbolic links and emptied what they pointed to - a test that links the installed packages into a store wiped them. It removes the link now (the behaviour of .NET's recursive delete).
 * **Tests.** `tests/ide/markup-package-classes` (a package `Vendor` with a `[Markup]` element in a store of links: `forge run` of the project, `forge ui` with and without `--project`, serve with `packages`: the model, the completion `v:`, the attributes of `v:Gauge`).
+
+### Stand phase 7c: the explorer nests the code-behind (13.12.2026)
+
+Decision 3 of section 7a: in the project explorer `X.fxml.fire` is **nested under `X.fxml`**, which has two children, *Designer* and the code-behind; a double click on the `.fxml` still opens the designer.
+
+* **Model** (`tools/spark/services/42_explorer.fire`): `ExplorerModel.NestCodeBehind` (a name rule: `A.fxml.fire` belongs to `A.fxml` in the same folder, compared without regard to case) takes the code-behind row out of its folder and puts it under the markup row, after a new row of kind `designer` (value `designer:<path of the .fxml>`, symbol `View`, text from the new parameter `designerText`, in spark `explorer.designer` in the six languages). A code-behind without its markup file stays a file row. The rows are made in `Project` after all files are in (the plan's and those on the disk), before the sort.
+* **App** (`tools/spark/app/Explorer.fire`): a `designer:` row opens the markup file (`OpenPath`: the designer), is no file for Delete/Rename (they test `file:`/`dir:`), and a new file goes into its folder. A double click on the `.fxml` row opens the document and opens/closes the row (`TreeView`'s own behaviour: "expands/collapses it and activates it").
+* **Tests.** `ExplorerTests.CodeBehindNested` (services: the nesting, the orphan, the values), `ExplorerMenuTests.CodeBehind` (the app: the tree, both rows open, nothing to delete on the designer row, the target folder). Docs: `docs/tools/spark.md`.
+* **Not changed:** drag and drop, rename and delete of an `.fxml` do not take its code-behind along (as before: they work on the selected file); that would be a feature of its own (renaming the pair `Win.fxml` / `Win.fxml.fire` together with the class) - open; no decision needed to start; recommended: rename the pair together after a question.
 
 ## 3. How the definitions arise
 
