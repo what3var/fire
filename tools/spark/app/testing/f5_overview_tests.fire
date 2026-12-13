@@ -4,6 +4,8 @@
 #import "testing"
 #import "filesystem"
 
+class F5Clock { public static defined int Now = 1000 }
+
 class F5Overview {
     public static string Text() {
         return "# Fuzz pedal\n\nGoal: a distortion that runs on the ESP32.\n\n"
@@ -37,6 +39,37 @@ class F5Overview {
         s.MouseMove(root, F5Overview.Px(s, (x0 + x1) / 2.0), F5Overview.Py(s, (y0 + y1) / 2.0))
         s.MouseMove(root, F5Overview.Px(s, x1), F5Overview.Py(s, y1))
         s.MouseUp(root, 1, F5Overview.Px(s, x1), F5Overview.Py(s, y1))
+        SparkShots.Settle(w)
+    }
+
+    // a click at a place of the canvas, as the display reports it (the click count too)
+    public static undefined Click(SparkApp.MainWindow w, defined float cx, defined float cy) {
+        var s = F5Overview.Editor(w).Canvas.Surface
+        var root = w.UIRoot
+        var x = F5Overview.Px(s, cx)
+        var y = F5Overview.Py(s, cy)
+        root.Clock = func () => { return F5Clock.Now }
+        F5Clock.Now = F5Clock.Now + 1000
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        SparkShots.Settle(w)
+    }
+
+    // a double click at a place of the canvas
+    public static undefined Dbl(SparkApp.MainWindow w, defined float cx, defined float cy) {
+        var s = F5Overview.Editor(w).Canvas.Surface
+        var root = w.UIRoot
+        var x = F5Overview.Px(s, cx)
+        var y = F5Overview.Py(s, cy)
+        // (the clicks before are over: a double click is the first and the second one only)
+        root.Clock = func () => { return F5Clock.Now }
+        F5Clock.Now = F5Clock.Now + 1000
+        root.Dispatch([9, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
+        root.Dispatch([8, 1, x, y])
+        root.Dispatch([11, 1, x, y])
         SparkShots.Settle(w)
     }
 
@@ -362,39 +395,196 @@ class F5OverviewTests {
         Testing.Assert.AreEqual(e.Code.Text, doc.Text())
     }
 
-    [Test "a double click on a container with src= opens that file; on another container or a shape it shows the text at its line (Split)"]
+    [Test "a double click on a container with src= opens that file; on a drawing shape (not a text) it shows the text at its line (Split)"]
     undefined DoubleClick() {
         var w = F5Overview.Open("f5-ov-dbl")
         var e = F5Overview.Editor(w)
         var s = e.Canvas.Surface
-        var root = w.UIRoot
         var folder = IO.Path.GetDirectoryName(w.ActiveDocument.Doc.Path)
         IO.File.WriteAllText(IO.Path.Combine(folder, "todo.md"), "# Todo\n\n- [ ] one\n")
-        var x = F5Overview.Px(s, 540.0)
-        var y = F5Overview.Py(s, 360.0)
-        root.Dispatch([9, x, y])
-        root.Dispatch([8, 1, x, y])
-        root.Dispatch([11, 1, x, y])
-        root.Dispatch([8, 1, x, y])
-        root.Dispatch([11, 1, x, y])
-        SparkShots.Settle(w)
+        F5Overview.Dbl(w, 540.0, 360.0)
         Testing.Assert.AreEqual("todo.md", IO.Path.GetFileName(w.ActiveDocument.Doc.Path))
         // back to the overview
         Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(folder, "f5-ov-dbl.xmd")))
         e = F5Overview.Editor(w)
         s = e.Canvas.Surface
         SparkShots.Settle(w)
-        x = F5Overview.Px(s, 540.0)
-        y = F5Overview.Py(s, 200.0)
-        root.Dispatch([9, x, y])
-        root.Dispatch([8, 1, x, y])
-        root.Dispatch([11, 1, x, y])
-        root.Dispatch([8, 1, x, y])
-        root.Dispatch([11, 1, x, y])
-        SparkShots.Settle(w)
+        // the rect of the sketch (at its outline): the text at its line
+        F5Overview.Dbl(w, 100.0, 300.0)
+        Testing.Assert.IsFalse(s.Editing)
         Testing.Assert.AreEqual(1, e.Mode)
         Testing.Assert.IsTrue(e.Code.Visible)
-        Testing.Assert.AreEqual(10, e.Code.CaretLine)
+        Testing.Assert.AreEqual(e.Canvas.Surface.SelLine, e.Code.CaretLine)
+    }
+
+    // how many lines differ between two texts of the same number of lines (-1: another number of lines)
+    public static int Differ(string before, string after) {
+        var a = before.Split("\n")
+        var b = after.Split("\n")
+        if (a.Length != b.Length) { return -1 }
+        var n = 0
+        for (var i = 0; i < a.Length; i = i + 1) { if (a[i] != b[i]) { n = n + 1 } }
+        return n
+    }
+
+    [Test "a double click on the text of a container opens a field on the surface: it writes only the lines of its text, one undo step; a click outside closes it, Escape too"]
+    undefined EditContainerText() {
+        var w = F5Overview.Open("f5-ov-edit")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        var before = e.Code.Text
+        F5Overview.Dbl(w, 540.0, 190.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.AreEqual("container", s.FieldKind)
+        Testing.Assert.AreEqual("Tone stage", s.Field.Text)
+        Testing.Assert.AreEqual(3, e.Mode)
+        Testing.Assert.IsFalse(e.Code.Visible)
+        // (the caret at the end of the block that was clicked)
+        Testing.Assert.AreEqual("Tone stage".Length, s.Field.SelectionStart)
+        Fixture.Type(root, " and more")
+        // nothing is written before the field closes
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // a click outside (on nothing) closes it and writes the lines
+        F5Overview.Click(w, 450.0, 100.0)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "Tone stage and more"), e.Code.Text)
+        // (only the line of the text of the container differs)
+        Testing.Assert.AreEqual(1, F5OverviewTests.Differ(before, e.Code.Text), e.Code.Text)
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
+        // one step back
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // Escape closes it and keeps the text; the text of a container with elements in it keeps them
+        F5Overview.Dbl(w, 540.0, 190.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Fixture.Type(root, "!")
+        Testing.Assert.IsTrue(s.Field.Focused, "focused")
+        Testing.Assert.AreEqual("Tone stage!", s.Field.Text)
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "Tone stage!"), e.Code.Text)
+        e.Undo()
+        // without a change nothing is written and nothing is to undo
+        F5Overview.Dbl(w, 540.0, 190.0)
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        Testing.Assert.AreEqual(0, e.Canvas.UndoStack.Count)
+        // a second double click while one is open: the first is written
+        F5Overview.Dbl(w, 540.0, 190.0)
+        Fixture.Type(root, "1")
+        F5Overview.Dbl(w, 100.0, 190.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "Tone stage1"), e.Code.Text)
+        Testing.Assert.IsTrue(s.Field.Text.StartsWith("## Signal path"), s.Field.Text)
+        s.EndField(false)
+        Testing.Assert.IsFalse(s.Editing)
+    }
+
+    [Test "the text of the overview itself and the text of a sketch are edited in place too: Enter ends a sketch text, Escape drops it, an empty one deletes the shape"]
+    undefined EditOverviewAndSketchText() {
+        var w = F5Overview.Open("f5-ov-edit2")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        var before = e.Code.Text
+        // the text on the overview
+        F5Overview.Dbl(w, 100.0, 12.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.AreEqual("overview", s.FieldKind)
+        Testing.Assert.IsTrue(s.Field.Text.StartsWith("# Fuzz pedal"), s.Field.Text)
+        s.Field.SetText("# Fuzz\n\nGoal: low gain.")
+        F5Overview.Click(w, 450.0, 100.0)
+        Testing.Assert.IsTrue(e.Code.Text.StartsWith("# Fuzz\n\nGoal: low gain.\n\n[container]: <x=40"), e.Code.Text)
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // the text "drawing" of the sketch (single line: Enter ends it)
+        F5Overview.Dbl(w, 30.0, 286.0)
+        Testing.Assert.IsTrue(s.Editing, "text of the sketch")
+        Testing.Assert.AreEqual("shape", s.FieldKind)
+        Testing.Assert.AreEqual("drawing", s.Field.Text)
+        Testing.Assert.AreEqual(3, e.Mode)
+        s.Field.SetText("sketch")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(s.Editing)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "[text]: <10 280> \"sketch\""), e.Code.Text)
+        Testing.Assert.AreEqual(1, F5OverviewTests.Differ(before, e.Code.Text), e.Code.Text)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // Escape drops what was typed
+        F5Overview.Dbl(w, 30.0, 286.0)
+        s.Field.SetText("never")
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // an empty text removes the text of the sketch
+        F5Overview.Dbl(w, 30.0, 286.0)
+        s.Field.SetText("")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(F5Overview.Has(e, "[text]: <10 280>"), e.Code.Text)
+        e.Undo()
+        Testing.Assert.AreEqual(before, e.Code.Text)
+        // a read only view does not open a field
+        e.SetMode(2)
+        F5Overview.Dbl(w, 540.0, 190.0)
+        Testing.Assert.IsFalse(s.Editing)
+    }
+
+    [Test "format tools on the field: in the view Surface they are there only while a field of Markdown is open, and act on its text; the keys too"]
+    undefined FormatOnTheField() {
+        var w = F5Overview.Open("f5-ov-fmt")
+        var e = F5Overview.Editor(w)
+        var s = e.Canvas.Surface
+        var root = w.UIRoot
+        var bold = e.Tools().Find("format.bold")
+        var heading = e.Tools().Find("format.heading")
+        Testing.Assert.IsFalse(bold.Visible)
+        F5Overview.Dbl(w, 540.0, 190.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.IsTrue(bold.Visible)
+        Testing.Assert.IsTrue(bold.Enabled)
+        Testing.Assert.IsTrue(heading.Visible)
+        // the tools are there in the strip
+        Testing.Assert.IsTrue(F5Overview.Tips(w).IndexOf("Bold") >= 0)
+        s.Field.SelectAll()
+        e.Format.Run("bold")
+        Testing.Assert.AreEqual("**Tone stage**", s.Field.Text)
+        Testing.Assert.IsTrue(bold.IsChecked)
+        // the key Ctrl+B on the field
+        FormatUi.Key(w, 98, 0x40)
+        Testing.Assert.AreEqual("Tone stage", s.Field.Text)
+        e.Format.Run("bullets")
+        Testing.Assert.AreEqual("- Tone stage", s.Field.Text)
+        // nothing of it reached the text of the document before the field closes
+        Testing.Assert.IsFalse(F5Overview.Has(e, "- Tone stage"), e.Code.Text)
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Overview.Has(e, "- Tone stage"), e.Code.Text)
+        Testing.Assert.AreEqual(1, e.Canvas.UndoStack.Count)
+        // closed: the tools are gone again, the target is the text view
+        Testing.Assert.IsFalse(bold.Visible)
+        // text of a sketch: no format tools
+        F5Overview.Dbl(w, 30.0, 286.0)
+        Testing.Assert.IsTrue(s.Editing)
+        Testing.Assert.IsFalse(bold.Visible)
+        s.EndField(false)
+        // the text of a field of the Split view: the tools act on the field and back on the text after it
+        e.SetMode(1)
+        Testing.Assert.IsTrue(bold.Visible)
+        F5Overview.Dbl(w, 540.0, 190.0)
+        Testing.Assert.IsTrue(s.Editing)
+        s.Field.SelectAll()
+        e.Format.Run("italic")
+        Testing.Assert.IsTrue(s.Field.Text.IndexOf("*") >= 0)
+        s.EndField(false)
+        e.Code.SelectAll()
+        e.Format.Run("bold")
+        Testing.Assert.IsTrue(e.Code.Text.StartsWith("# **Fuzz"), e.Code.Text.Substring(0, 10))
     }
 
     [Test "the picture of the surface: the text at the top left, containers with their names, the sketch with its shapes and arrow, the line with its label, the selected container with its handles"]
@@ -403,5 +593,17 @@ class F5OverviewTests {
         var e = F5Overview.Editor(w)
         F5Overview.Drag(w, 190.0, 200.0, 190.0, 200.0)
         SparkShots.Check(w, "f5-overview")
+    }
+
+    [Test "the picture of a text edited in place: the field lies over the text of the container, the tools of the Markdown format are in the strip"]
+    undefined EditPicture() {
+        var w = F5Overview.Open("f5-ov-shot2")
+        F5Overview.Dbl(w, 540.0, 190.0)
+        var e = F5Overview.Editor(w)
+        Testing.Assert.IsTrue(e.Canvas.Surface.Editing)
+        e.Canvas.Surface.Field.SelectAll()
+        e.Format.Run("bold")
+        SparkShots.Settle(w)
+        SparkShots.Check(w, "f5-overview-edit")
     }
 }
