@@ -99,15 +99,15 @@ class SemanticVersion {
 /// <summary>The list of native sources (`native.sources`, one list of `native.platformSources`): paths in order, an entry may have a build order
 /// (`{ "file": "native/x.h", "order": -10 }`); a plain string stays a plain string when the list is written again.</summary>
 class NativeSourceList {
-    public List<string> files = new List<string>()
+    public List<string> Files = new List<string>()
     Dictionary<string, int> orders = new Dictionary<string, int>()
 
-    public defined int Count { get { return this.files.Count } }
+    public defined int Count { get { return this.Files.Count } }
 
     public any OrderOf(string entry) { return this.orders.Get(entry, undefined) }
 
     public undefined Add(string file, any order = undefined) {
-        this.files.Add(file)
+        this.Files.Add(file)
         if (order != undefined) { this.orders[file] = order }
     }
 
@@ -139,7 +139,7 @@ class NativeSourceList {
 
     public JsonNode ToNode() {
         var n = JsonNode.MakeArray()
-        foreach (f in this.files) {
+        foreach (f in this.Files) {
             any o = this.OrderOf(f)
             if (o != undefined) { n.Push(JsonNode.MakeRaw("{ \"file\": " + Json2.Quote(f, true) + ", \"order\": " + o + " }")) }
             else { n.Push(JsonNode.MakeText(f)) }
@@ -191,9 +191,9 @@ class NativeUse {
 }
 
 class PackageNativeFunction {
-    public string name = ""
-    public int arguments = 0
-    public string cpp = ""
+    public string Name = ""
+    public int Arguments = 0
+    public string Cpp = ""
     string c = undefined
     bool needsList = false
     bool returnsReference = false
@@ -203,15 +203,15 @@ class PackageNativeFunction {
 
     public string Symbol() {
         if (this.c != undefined && this.c.Length > 0) { return this.c }
-        return this.cpp
+        return this.Cpp
     }
 
     public static PackageNativeFunction Read(JsonNode v, string path) {
         if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageNativeFunction", path) }
         var f = new PackageNativeFunction()
-        f.name = Json2.Str(v, "name", path, f.name)
-        f.arguments = Json2.IntOf(v, "arguments", path, f.arguments)
-        f.cpp = Json2.Str(v, "cpp", path, f.cpp)
+        f.Name = Json2.Str(v, "name", path, f.Name)
+        f.Arguments = Json2.IntOf(v, "arguments", path, f.Arguments)
+        f.Cpp = Json2.Str(v, "cpp", path, f.Cpp)
         f.c = Json2.Str(v, "c", path, undefined)
         f.needsList = Json2.BoolOf(v, "needsList", path, false)
         f.returnsReference = Json2.BoolOf(v, "returnsReference", path, false)
@@ -223,9 +223,9 @@ class PackageNativeFunction {
 
     public JsonNode ToNode() {
         var n = JsonNode.MakeObject()
-        if (this.name != undefined) { n.Put("name", JsonNode.MakeText(this.name)) }
-        n.Put("arguments", JsonNode.MakeInt(this.arguments))
-        if (this.cpp != undefined) { n.Put("cpp", JsonNode.MakeText(this.cpp)) }
+        if (this.Name != undefined) { n.Put("name", JsonNode.MakeText(this.Name)) }
+        n.Put("arguments", JsonNode.MakeInt(this.Arguments))
+        if (this.Cpp != undefined) { n.Put("cpp", JsonNode.MakeText(this.Cpp)) }
         if (this.c != undefined) { n.Put("c", JsonNode.MakeText(this.c)) }
         n.Put("needsList", JsonNode.MakeBool(this.needsList))
         n.Put("returnsReference", JsonNode.MakeBool(this.returnsReference))
@@ -238,23 +238,23 @@ class PackageNativeFunction {
 
 /// <summary>The natives of an import (C or C++ for the native backend).</summary>
 class PackageNative {
-    public string language = undefined
-    public NativeSourceList sources = new NativeSourceList()
-    public Dictionary<string, NativeSourceList> platformSources = new Dictionary<string, NativeSourceList>(Owns.Values)
+    public string Language = undefined
+    public NativeSourceList Sources = new NativeSourceList()
+    public Dictionary<string, NativeSourceList> PlatformSources = new Dictionary<string, NativeSourceList>(Owns.Values)
     List<string> platforms = new List<string>()
-    public Dictionary<string, string> libraries = new Dictionary<string, string>()
+    public Dictionary<string, string> Libraries = new Dictionary<string, string>()
     Dictionary<string, List<string>> linkLibraries = new Dictionary<string, List<string>>(Owns.Values)
-    public List<PackageNativeFunction> functions = new List<PackageNativeFunction>(Owns.Values)
+    public List<PackageNativeFunction> Functions = new List<PackageNativeFunction>(Owns.Values)
     List<PackageNativeFunction> bridge = new List<PackageNativeFunction>(Owns.Values)
     List<string> exceptions = new List<string>()
     bool threadSafe = false
     string reset = undefined
     List<NativeUse> uses = new List<NativeUse>(Owns.Values)
-    public List<string> headers = new List<string>()
+    public List<string> Headers = new List<string>()
 
-    public bool IsC() { return this.language == "c" }
+    public bool IsC() { return this.Language == "c" }
 
-    static List<PackageNativeFunction> Functions(JsonNode v, string key, string path) {
+    static List<PackageNativeFunction> ReadFunctions(JsonNode v, string key, string path) {
         var x = v.Get(key)
         if (x == undefined || x.kind == JsonKind.Null) { return undefined }
         if (x.kind != JsonKind.Array) { throw Json2.Mismatch(x, "System.Collections.Generic.List`1[fire.Package.Manager.PackageNativeFunction]", path + "." + key) }
@@ -266,18 +266,18 @@ class PackageNative {
     public static PackageNative Read(JsonNode v, string path) {
         if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageNative", path) }
         var n = new PackageNative()
-        n.language = Json2.Str(v, "language", path, undefined)
+        n.Language = Json2.Str(v, "language", path, undefined)
         var s = v.Get("sources")
-        if (s != undefined && s.kind != JsonKind.Null) { n.sources = NativeSourceList.Read(s, path + ".sources") }
+        if (s != undefined && s.kind != JsonKind.Null) { n.Sources = NativeSourceList.Read(s, path + ".sources") }
         var ps = v.Get("platformSources")
         if (ps != undefined && ps.kind != JsonKind.Null) {
             if (ps.kind != JsonKind.Object) { throw Json2.Mismatch(ps, "System.Collections.Generic.Dictionary`2[System.String,fire.Package.Manager.NativeSourceList]", path + ".platformSources") }
-            for (int i = 0; i < ps.keys.Count; i++) { n.platformSources[ps.keys[i]] = NativeSourceList.Read(ps.items[i], path + ".platformSources." + ps.keys[i]) }
+            for (int i = 0; i < ps.keys.Count; i++) { n.PlatformSources[ps.keys[i]] = NativeSourceList.Read(ps.items[i], path + ".platformSources." + ps.keys[i]) }
         }
         var platforms = Json2.StrList(v, "platforms", path)
         if (platforms != undefined) { n.platforms = take platforms }
         var libraries = Json2.StrMap(v, "libraries", path)
-        if (libraries != undefined) { n.libraries = take libraries }
+        if (libraries != undefined) { n.Libraries = take libraries }
         var ll = v.Get("linkLibraries")
         if (ll != undefined && ll.kind != JsonKind.Null) {
             if (ll.kind != JsonKind.Object) { throw Json2.Mismatch(ll, "System.Collections.Generic.Dictionary`2[System.String,System.Collections.Generic.List`1[System.String]]", path + ".linkLibraries") }
@@ -287,9 +287,9 @@ class PackageNative {
                 n.linkLibraries[ll.keys[i]] = libs
             }
         }
-        var functions = PackageNative.Functions(v, "functions", path)
-        if (functions != undefined) { n.functions = take functions }
-        var bridge = PackageNative.Functions(v, "bridge", path)
+        var functions = PackageNative.ReadFunctions(v, "functions", path)
+        if (functions != undefined) { n.Functions = take functions }
+        var bridge = PackageNative.ReadFunctions(v, "bridge", path)
         if (bridge != undefined) { n.bridge = take bridge }
         var exceptions = Json2.StrList(v, "exceptions", path)
         if (exceptions != undefined) { n.exceptions = take exceptions }
@@ -301,24 +301,24 @@ class PackageNative {
             foreach (u in uses.items) { n.uses.Add(NativeUse.Read(u)) }
         }
         var headers = Json2.StrList(v, "headers", path)
-        if (headers != undefined) { n.headers = take headers }
+        if (headers != undefined) { n.Headers = take headers }
         return n
     }
 
     public JsonNode ToNode() {
         var n = JsonNode.MakeObject()
-        if (this.language != undefined) { n.Put("language", JsonNode.MakeText(this.language)) }
-        n.Put("sources", this.sources.ToNode())
+        if (this.Language != undefined) { n.Put("language", JsonNode.MakeText(this.Language)) }
+        n.Put("sources", this.Sources.ToNode())
         var ps = JsonNode.MakeObject()
-        foreach (pair in this.platformSources) { ps.Put(pair.Key, pair.Value.ToNode()) }
+        foreach (pair in this.PlatformSources) { ps.Put(pair.Key, pair.Value.ToNode()) }
         n.Put("platformSources", ps)
         n.Put("platforms", JsonNode.Strings(this.platforms))
-        n.Put("libraries", Json2.MapNode(this.libraries))
+        n.Put("libraries", Json2.MapNode(this.Libraries))
         var ll = JsonNode.MakeObject()
         foreach (pair in this.linkLibraries) { ll.Put(pair.Key, JsonNode.Strings(pair.Value)) }
         n.Put("linkLibraries", ll)
         var fs = JsonNode.MakeArray()
-        foreach (f in this.functions) { fs.Push(f.ToNode()) }
+        foreach (f in this.Functions) { fs.Push(f.ToNode()) }
         n.Put("functions", fs)
         var bs = JsonNode.MakeArray()
         foreach (f in this.bridge) { bs.Push(f.ToNode()) }
@@ -329,22 +329,22 @@ class PackageNative {
         var us = JsonNode.MakeArray()
         foreach (u in this.uses) { us.Push(u.ToNode()) }
         n.Put("uses", us)
-        n.Put("headers", JsonNode.Strings(this.headers))
+        n.Put("headers", JsonNode.Strings(this.Headers))
         return n
     }
 
     /// <summary>Every file the natives name: the sources, the platform sources, the libraries, the headers.</summary>
     public List<string> AllFiles() {
         var all = new List<string>()
-        foreach (f in this.sources.files) { all.Add(f) }
-        foreach (pair in this.platformSources) { foreach (f in pair.Value.files) { all.Add(f) } }
-        foreach (pair in this.libraries) { all.Add(pair.Value) }
-        foreach (h in this.headers) { all.Add(h) }
+        foreach (f in this.Sources.Files) { all.Add(f) }
+        foreach (pair in this.PlatformSources) { foreach (f in pair.Value.Files) { all.Add(f) } }
+        foreach (pair in this.Libraries) { all.Add(pair.Value) }
+        foreach (h in this.Headers) { all.Add(h) }
         return all
     }
 
     bool HasPlatformKey(string key) {
-        foreach (pair in this.platformSources) { if (Ci.Eq(pair.Key, key)) { return true } }
+        foreach (pair in this.PlatformSources) { if (Ci.Eq(pair.Key, key)) { return true } }
         return false
     }
 
@@ -370,9 +370,9 @@ class PackageNative {
         var orders = new List<int>()
         var seen = new HashSet<string>()
         foreach (key in keys) {
-            foreach (pair in this.platformSources) {
+            foreach (pair in this.PlatformSources) {
                 if (Ci.Eq(pair.Key, key)) {
-                    foreach (f in pair.Value.files) {
+                    foreach (f in pair.Value.Files) {
                         if (seen.Add(f)) {
                             files.Add(f)
                             any o = pair.Value.OrderOf(f)
@@ -384,10 +384,10 @@ class PackageNative {
             }
         }
         if (!layerOnly) {
-            foreach (f in this.sources.files) {
+            foreach (f in this.Sources.Files) {
                 if (seen.Add(f)) {
                     files.Add(f)
-                    any o = this.sources.OrderOf(f)
+                    any o = this.Sources.OrderOf(f)
                     if (o == undefined) { o = 0 }
                     orders.Add(o)
                 }
@@ -407,26 +407,26 @@ class PackageNative {
 }
 
 class PackageImport {
-    public string name = ""
-    public bool standard = false
-    public string prelude = undefined
+    public string Name = ""
+    public bool Standard = false
+    public string Prelude = undefined
     List<string> requires = new List<string>()
-    public PackageNative native = undefined
-    public Dictionary<string, string> resources = undefined
+    public PackageNative Native = undefined
+    public Dictionary<string, string> Resources = undefined
     List<string> drivers = undefined
     any serializable = undefined
 
     public static PackageImport Read(JsonNode v, string path) {
         if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageImport", path) }
         var i = new PackageImport()
-        i.name = Json2.Str(v, "name", path, i.name)
-        i.standard = Json2.BoolOf(v, "standard", path, false)
-        i.prelude = Json2.Str(v, "prelude", path, undefined)
+        i.Name = Json2.Str(v, "name", path, i.Name)
+        i.Standard = Json2.BoolOf(v, "standard", path, false)
+        i.Prelude = Json2.Str(v, "prelude", path, undefined)
         var requires = Json2.StrList(v, "requires", path)
         if (requires != undefined) { i.requires = take requires }
         var native = v.Get("native")
-        if (native != undefined && native.kind != JsonKind.Null) { i.native = PackageNative.Read(native, path + ".native") }
-        i.resources = Json2.StrMap(v, "resources", path)
+        if (native != undefined && native.kind != JsonKind.Null) { i.Native = PackageNative.Read(native, path + ".native") }
+        i.Resources = Json2.StrMap(v, "resources", path)
         i.drivers = Json2.StrList(v, "drivers", path)
         i.serializable = Json2.BoolOf(v, "serializable", path, undefined)
         return i
@@ -434,12 +434,12 @@ class PackageImport {
 
     public JsonNode ToNode() {
         var n = JsonNode.MakeObject()
-        if (this.name != undefined) { n.Put("name", JsonNode.MakeText(this.name)) }
-        n.Put("standard", JsonNode.MakeBool(this.standard))
-        if (this.prelude != undefined) { n.Put("prelude", JsonNode.MakeText(this.prelude)) }
+        if (this.Name != undefined) { n.Put("name", JsonNode.MakeText(this.Name)) }
+        n.Put("standard", JsonNode.MakeBool(this.Standard))
+        if (this.Prelude != undefined) { n.Put("prelude", JsonNode.MakeText(this.Prelude)) }
         n.Put("requires", JsonNode.Strings(this.requires))
-        if (this.native != undefined) { n.Put("native", this.native.ToNode()) }
-        if (this.resources != undefined) { n.Put("resources", Json2.MapNode(this.resources)) }
+        if (this.Native != undefined) { n.Put("native", this.Native.ToNode()) }
+        if (this.Resources != undefined) { n.Put("resources", Json2.MapNode(this.Resources)) }
         if (this.drivers != undefined) { n.Put("drivers", JsonNode.Strings(this.drivers)) }
         if (this.serializable != undefined) { n.Put("serializable", JsonNode.MakeBool(this.serializable)) }
         return n
@@ -456,19 +456,19 @@ interface IFiles {
 /// <summary>The `package.json` of a package (paths relative to its root) or the description `ember forge` reads (absolute paths, or relative to the file).</summary>
 class PackageManifest {
     int format = 1
-    public string name = ""
-    public string version = ""
-    public string author = ""
-    public string description = ""
-    public string license = ""
-    public string homepage = ""
-    public List<string> dependencies = new List<string>()
-    public List<PackageImport> imports = new List<PackageImport>(Owns.Values)
-    public string templates = undefined
-    public List<string> documents = undefined
+    public string Name = ""
+    public string Version = ""
+    public string Author = ""
+    public string Description = ""
+    public string License = ""
+    public string Homepage = ""
+    public List<string> Dependencies = new List<string>()
+    public List<PackageImport> Imports = new List<PackageImport>(Owns.Values)
+    public string Templates = undefined
+    public List<string> Documents = undefined
     /// <summary>`generators` and `spark` as JSON text (undefined: none) - what the package adds to forge and spark (class Extensions).</summary>
-    public string generatorsJson = undefined
-    public string sparkJson = undefined
+    public string GeneratorsJson = undefined
+    public string SparkJson = undefined
 
     static string[] Reserved() {
         return ["print", "graphics", "windows", "devices", "io", "filesystem", "dialogs", "ui", "linq", "reflection", "time", "random", "testing", "net", "process", "setup", "hash", "compression", "tls", "http", "gpio", "i2c", "spi", "wifi", "audio", "usb", "tracker", "scene3d", "scene3d.terrain", "scene3d.effects", "scene3d.physics", "ui.docking", "ui.code", "markdown", "ui.host", "i18n", "json", "circuits", "circuits.ui", "console", "machine", "dos", "xms", "x86"]
@@ -512,25 +512,25 @@ class PackageManifest {
         if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageManifest", "$") }
         var m = new PackageManifest()
         m.format = Json2.IntOf(v, "format", "$", 1)
-        m.name = Json2.Str(v, "name", "$", "")
-        m.version = Json2.Str(v, "version", "$", "")
-        m.author = Json2.Str(v, "author", "$", "")
-        m.description = Json2.Str(v, "description", "$", "")
-        m.license = Json2.Str(v, "license", "$", "")
-        m.homepage = Json2.Str(v, "homepage", "$", "")
+        m.Name = Json2.Str(v, "name", "$", "")
+        m.Version = Json2.Str(v, "version", "$", "")
+        m.Author = Json2.Str(v, "author", "$", "")
+        m.Description = Json2.Str(v, "description", "$", "")
+        m.License = Json2.Str(v, "license", "$", "")
+        m.Homepage = Json2.Str(v, "homepage", "$", "")
         var deps = Json2.StrList(v, "dependencies", "$")
-        if (deps != undefined) { m.dependencies = take deps }
+        if (deps != undefined) { m.Dependencies = take deps }
         var imports = v.Get("imports")
         if (imports != undefined && imports.kind != JsonKind.Null) {
             if (imports.kind != JsonKind.Array) { throw Json2.Mismatch(imports, "System.Collections.Generic.List`1[fire.Package.Manager.PackageImport]", "$.imports") }
-            for (int i = 0; i < imports.items.Count; i++) { m.imports.Add(PackageImport.Read(imports.items[i], "$.imports[" + i + "]")) }
+            for (int i = 0; i < imports.items.Count; i++) { m.Imports.Add(PackageImport.Read(imports.items[i], "$.imports[" + i + "]")) }
         }
-        m.templates = Json2.Str(v, "templates", "$", undefined)
-        m.documents = Json2.StrList(v, "documents", "$")
+        m.Templates = Json2.Str(v, "templates", "$", undefined)
+        m.Documents = Json2.StrList(v, "documents", "$")
         var generators = v.Get("generators")
-        if (generators != undefined && generators.kind != JsonKind.Null) { m.generatorsJson = Json2.Write(generators, true) }
+        if (generators != undefined && generators.kind != JsonKind.Null) { m.GeneratorsJson = Json2.Write(generators, true) }
         var spark = v.Get("spark")
-        if (spark != undefined && spark.kind != JsonKind.Null) { m.sparkJson = Json2.Write(spark, true) }
+        if (spark != undefined && spark.kind != JsonKind.Null) { m.SparkJson = Json2.Write(spark, true) }
         return m
     }
 
@@ -545,20 +545,20 @@ class PackageManifest {
     JsonNode ToNode() {
         var n = JsonNode.MakeObject()
         n.Put("format", JsonNode.MakeInt(this.format))
-        if (this.name != undefined) { n.Put("name", JsonNode.MakeText(this.name)) }
-        if (this.version != undefined) { n.Put("version", JsonNode.MakeText(this.version)) }
-        if (this.author != undefined) { n.Put("author", JsonNode.MakeText(this.author)) }
-        if (this.description != undefined) { n.Put("description", JsonNode.MakeText(this.description)) }
-        if (this.license != undefined) { n.Put("license", JsonNode.MakeText(this.license)) }
-        if (this.homepage != undefined) { n.Put("homepage", JsonNode.MakeText(this.homepage)) }
-        n.Put("dependencies", JsonNode.Strings(this.dependencies))
+        if (this.Name != undefined) { n.Put("name", JsonNode.MakeText(this.Name)) }
+        if (this.Version != undefined) { n.Put("version", JsonNode.MakeText(this.Version)) }
+        if (this.Author != undefined) { n.Put("author", JsonNode.MakeText(this.Author)) }
+        if (this.Description != undefined) { n.Put("description", JsonNode.MakeText(this.Description)) }
+        if (this.License != undefined) { n.Put("license", JsonNode.MakeText(this.License)) }
+        if (this.Homepage != undefined) { n.Put("homepage", JsonNode.MakeText(this.Homepage)) }
+        n.Put("dependencies", JsonNode.Strings(this.Dependencies))
         var list = JsonNode.MakeArray()
-        foreach (i in this.imports) { list.Push(i.ToNode()) }
+        foreach (i in this.Imports) { list.Push(i.ToNode()) }
         n.Put("imports", list)
-        if (this.templates != undefined) { n.Put("templates", JsonNode.MakeText(this.templates)) }
-        if (this.documents != undefined) { n.Put("documents", JsonNode.Strings(this.documents)) }
-        if (this.generatorsJson != undefined) { n.Put("generators", JsonReader.Parse(this.generatorsJson)) }
-        if (this.sparkJson != undefined) { n.Put("spark", JsonReader.Parse(this.sparkJson)) }
+        if (this.Templates != undefined) { n.Put("templates", JsonNode.MakeText(this.Templates)) }
+        if (this.Documents != undefined) { n.Put("documents", JsonNode.Strings(this.Documents)) }
+        if (this.GeneratorsJson != undefined) { n.Put("generators", JsonReader.Parse(this.GeneratorsJson)) }
+        if (this.SparkJson != undefined) { n.Put("spark", JsonReader.Parse(this.SparkJson)) }
         return n
     }
 
@@ -576,7 +576,7 @@ class PackageManifest {
     /// <summary>The names of the imports, joined with ", ".</summary>
     public string ImportNames() {
         var names = new List<string>()
-        foreach (i in this.imports) { names.Add(i.name) }
+        foreach (i in this.Imports) { names.Add(i.Name) }
         return ", ".Join(names)
     }
 
@@ -584,25 +584,25 @@ class PackageManifest {
     public List<string> Validate(IFiles files) {
         var problems = new List<string>()
         if (this.format != 1) { problems.Add("Unknown format " + this.format + " (this version of ember reads 1).") }
-        if (!PackageManifest.IsName(this.name)) { problems.Add("'name' is missing or has characters other than letters, digits, '.', '_' and '-'.") }
-        if (!SemanticVersion.IsValid(this.version)) { problems.Add("'version' is missing or not a version (1.2.3).") }
-        if (this.imports.Count == 0) { problems.Add("The package needs at least one entry in 'imports'.") }
+        if (!PackageManifest.IsName(this.Name)) { problems.Add("'name' is missing or has characters other than letters, digits, '.', '_' and '-'.") }
+        if (!SemanticVersion.IsValid(this.Version)) { problems.Add("'version' is missing or not a version (1.2.3).") }
+        if (this.Imports.Count == 0) { problems.Add("The package needs at least one entry in 'imports'.") }
         var seen = new HashSet<string>()
-        foreach (import in this.imports) {
-            string iname = import.name
+        foreach (import in this.Imports) {
+            string iname = import.Name
             if (iname == undefined) { iname = "" }
             string at = "Import '" + iname + "': "
             if (!PackageManifest.IsImportName(iname)) {
                 problems.Add("Import name '" + iname + "' is not a name (letters, digits and '_', starting with a letter; parts may be joined by dots).")
                 continue
             }
-            if (!import.standard && PackageManifest.IsReservedImport(iname)) { problems.Add(at + "this name belongs to the compiler.") }
+            if (!import.Standard && PackageManifest.IsReservedImport(iname)) { problems.Add(at + "this name belongs to the compiler.") }
             if (!seen.Add(iname.ToUpper())) { problems.Add(at + "the name is used twice.") }
-            if (Ci.IsBlank(import.prelude) && import.native == undefined) { problems.Add(at + "needs a 'prelude' and/or a 'native' part.") }
-            if (!Ci.IsBlank(import.prelude) && files != undefined && !files.Exists(import.prelude)) { problems.Add(at + "the prelude '" + import.prelude + "' does not exist.") }
-            if (import.resources != undefined) {
-                foreach (pair in import.resources) {
-                    if (Ci.IsBlank(import.prelude)) {
+            if (Ci.IsBlank(import.Prelude) && import.Native == undefined) { problems.Add(at + "needs a 'prelude' and/or a 'native' part.") }
+            if (!Ci.IsBlank(import.Prelude) && files != undefined && !files.Exists(import.Prelude)) { problems.Add(at + "the prelude '" + import.Prelude + "' does not exist.") }
+            if (import.Resources != undefined) {
+                foreach (pair in import.Resources) {
+                    if (Ci.IsBlank(import.Prelude)) {
                         problems.Add(at + "has resources but no prelude that uses them.")
                         break
                     }
@@ -612,36 +612,36 @@ class PackageManifest {
                     else if (files != undefined && !files.Exists(pair.Value)) { problems.Add(at + "the resource '" + pair.Key + "' ('" + pair.Value + "') does not exist.") }
                 }
             }
-            if (import.native != undefined) {
-                var native = import.native
-                if (native.sources.Count == 0 && native.platformSources.Count == 0 && native.libraries.Count == 0) { problems.Add(at + "'native' needs at least one file in 'sources' (or in 'platformSources' or 'libraries').") }
+            if (import.Native != undefined) {
+                var native = import.Native
+                if (native.Sources.Count == 0 && native.PlatformSources.Count == 0 && native.Libraries.Count == 0) { problems.Add(at + "'native' needs at least one file in 'sources' (or in 'platformSources' or 'libraries').") }
                 foreach (src in native.AllFiles()) {
                     if (files != undefined && !files.Exists(src)) { problems.Add(at + "the file '" + src + "' does not exist.") }
                 }
-                if (native.language != undefined && native.language != "c" && native.language != "c++") { problems.Add(at + "'native.language' is '" + native.language + "' (c or c++).") }
+                if (native.Language != undefined && native.Language != "c" && native.Language != "c++") { problems.Add(at + "'native.Language' is '" + native.Language + "' (c or c++).") }
                 var functions = new HashSet<string>()
-                foreach (fn in native.functions) {
-                    if (Ci.IsBlank(fn.name) || Ci.IsBlank(fn.Symbol())) {
+                foreach (fn in native.Functions) {
+                    if (Ci.IsBlank(fn.Name) || Ci.IsBlank(fn.Symbol())) {
                         string which = "cpp"
                         if (native.IsC()) { which = "c" }
                         problems.Add(at + "a native function needs 'name' and '" + which + "'.")
-                    } else if (!functions.Add(fn.name)) { problems.Add(at + "the native function '" + fn.name + "' is declared twice.") }
-                    if (fn.arguments < 0 || fn.arguments > 16) { problems.Add(at + "the native function '" + fn.name + "' takes " + fn.arguments + " arguments (0-16).") }
+                    } else if (!functions.Add(fn.Name)) { problems.Add(at + "the native function '" + fn.Name + "' is declared twice.") }
+                    if (fn.Arguments < 0 || fn.Arguments > 16) { problems.Add(at + "the native function '" + fn.Name + "' takes " + fn.Arguments + " arguments (0-16).") }
                 }
             }
         }
-        if (this.documents != undefined) {
-            foreach (document in this.documents) {
+        if (this.Documents != undefined) {
+            foreach (document in this.Documents) {
                 if (Ci.IsBlank(document)) { problems.Add("'documents' has an empty entry.") }
                 else if (files != undefined && !files.Exists(document)) { problems.Add("The document '" + document + "' does not exist.") }
             }
         }
-        if (this.generatorsJson != undefined) {
+        if (this.GeneratorsJson != undefined) {
             var names = new List<string>()
-            foreach (i in this.imports) { names.Add(i.name) }
-            Extensions.CheckGenerators(JsonReader.Parse(this.generatorsJson), problems, names)
+            foreach (i in this.Imports) { names.Add(i.Name) }
+            Extensions.CheckGenerators(JsonReader.Parse(this.GeneratorsJson), problems, names)
         }
-        if (this.sparkJson != undefined) { Extensions.CheckSpark(JsonReader.Parse(this.sparkJson), problems, files) }
+        if (this.SparkJson != undefined) { Extensions.CheckSpark(JsonReader.Parse(this.SparkJson), problems, files) }
         return problems
     }
 }
@@ -704,7 +704,7 @@ class NativeSourceOrder {
         var problems = new List<string>()
         var keys = new List<string>()
         keys.Add(undefined)
-        foreach (pair in native.platformSources) { keys.Add(pair.Key) }
+        foreach (pair in native.PlatformSources) { keys.Add(pair.Key) }
         foreach (key in keys) {
             var platformKeys = new List<string>()
             if (key != undefined) { platformKeys.Add(key) }

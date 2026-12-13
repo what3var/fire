@@ -105,9 +105,9 @@ class Fpk {
         var disk = new DiskFiles(baseDir)
         var problems = manifest.Validate(disk)
         if (problems.Count == 0) {
-            foreach (import in manifest.imports) {
-                if (import.native != undefined) {
-                    foreach (p in NativeSourceOrder.CheckAllPlatforms(import.native, disk)) { problems.Add("Import '" + import.name + "': " + p) }
+            foreach (import in manifest.Imports) {
+                if (import.Native != undefined) {
+                    foreach (p in NativeSourceOrder.CheckAllPlatforms(import.Native, disk)) { problems.Add("Import '" + import.Name + "': " + p) }
                 }
             }
         }
@@ -115,72 +115,72 @@ class Fpk {
 
         // the forge copy: the same file with every path absolute
         var forgeCopy = manifest.Clone()
-        foreach (import in forgeCopy.imports) {
-            if (!Ci.IsBlank(import.prelude)) { import.prelude = disk.Absolute(import.prelude) }
-            if (import.resources != undefined) {
+        foreach (import in forgeCopy.Imports) {
+            if (!Ci.IsBlank(import.Prelude)) { import.Prelude = disk.Absolute(import.Prelude) }
+            if (import.Resources != undefined) {
                 var abs = new Dictionary<string, string>()
-                foreach (pair in import.resources) { abs[pair.Key] = disk.Absolute(pair.Value) }
-                import.resources = take abs
+                foreach (pair in import.Resources) { abs[pair.Key] = disk.Absolute(pair.Value) }
+                import.Resources = take abs
             }
-            if (import.native != undefined) {
-                var n = import.native
-                n.sources = Fpk.MapList(n.sources, disk, undefined)
+            if (import.Native != undefined) {
+                var n = import.Native
+                n.Sources = Fpk.MapList(n.Sources, disk, undefined)
                 var ps = new Dictionary<string, NativeSourceList>(Owns.Values)
-                foreach (pair in n.platformSources) { ps[pair.Key] = Fpk.MapList(pair.Value, disk, undefined) }
-                n.platformSources = take ps
+                foreach (pair in n.PlatformSources) { ps[pair.Key] = Fpk.MapList(pair.Value, disk, undefined) }
+                n.PlatformSources = take ps
                 var libs = new Dictionary<string, string>()
-                foreach (pair in n.libraries) { libs[pair.Key] = disk.Absolute(pair.Value) }
-                n.libraries = take libs
+                foreach (pair in n.Libraries) { libs[pair.Key] = disk.Absolute(pair.Value) }
+                n.Libraries = take libs
                 var headers = new List<string>()
-                foreach (h in n.headers) { headers.Add(disk.Absolute(h)) }
-                n.headers = take headers
+                foreach (h in n.Headers) { headers.Add(disk.Absolute(h)) }
+                n.Headers = take headers
             }
         }
 
         // the templates: a folder next to the forge file (or the one the description names) goes into the package as `templates/`
         string templatesDir = undefined
-        if (!Ci.IsBlank(manifest.templates)) {
-            templatesDir = disk.Absolute(manifest.templates)
-            if (!IO.Directory.Exists(templatesDir)) { throw new PackageException("The templates folder '" + manifest.templates + "' does not exist.") }
+        if (!Ci.IsBlank(manifest.Templates)) {
+            templatesDir = disk.Absolute(manifest.Templates)
+            if (!IO.Directory.Exists(templatesDir)) { throw new PackageException("The templates folder '" + manifest.Templates + "' does not exist.") }
         } else if (IO.Directory.Exists(IO.Path.Combine(baseDir, Fpk.TemplatesEntry))) { templatesDir = IO.Path.Combine(baseDir, Fpk.TemplatesEntry) }
 
         // the package: every file below a folder of its import; the package.json names them relative to the root
         var packaged = manifest.Clone()
         var placer = new Placer(disk)
-        foreach (import in packaged.imports) {
-            if (!Ci.IsBlank(import.prelude)) { import.prelude = placer.Place(import.name, import.prelude) }
-            if (import.resources != undefined && import.resources.Count > 0) {
+        foreach (import in packaged.Imports) {
+            if (!Ci.IsBlank(import.Prelude)) { import.Prelude = placer.Place(import.Name, import.Prelude) }
+            if (import.Resources != undefined && import.Resources.Count > 0) {
                 string folder = ""
-                if (import.prelude.IndexOf("/") >= 0) { folder = import.prelude.Substring(0, import.prelude.LastIndexOf("/") + 1) }
+                if (import.Prelude.IndexOf("/") >= 0) { folder = import.Prelude.Substring(0, import.Prelude.LastIndexOf("/") + 1) }
                 var placed = new Dictionary<string, string>()
-                foreach (pair in import.resources) {
+                foreach (pair in import.Resources) {
                     string entry = folder + pair.Key.Replace("\\", "/")
-                    if (!placer.used.Add(entry.ToUpper())) { throw new PackageException("The resource '" + pair.Key + "' of '" + import.name + "' collides with another file of the package ('" + entry + "').") }
-                    placer.sources.Add(disk.Absolute(pair.Value))
-                    placer.entries.Add(entry)
+                    if (!placer.Used.Add(entry.ToUpper())) { throw new PackageException("The resource '" + pair.Key + "' of '" + import.Name + "' collides with another file of the package ('" + entry + "').") }
+                    placer.Sources.Add(disk.Absolute(pair.Value))
+                    placer.Entries.Add(entry)
                     placed[pair.Key] = entry
                 }
-                import.resources = take placed
+                import.Resources = take placed
             }
-            if (import.native != undefined) {
-                var n = import.native
-                n.sources = Fpk.MapList(n.sources, disk, placer, import.name)
+            if (import.Native != undefined) {
+                var n = import.Native
+                n.Sources = Fpk.MapList(n.Sources, disk, placer, import.Name)
                 var ps = new Dictionary<string, NativeSourceList>(Owns.Values)
-                foreach (pair in n.platformSources) { ps[pair.Key] = Fpk.MapList(pair.Value, disk, placer, import.name) }
-                n.platformSources = take ps
+                foreach (pair in n.PlatformSources) { ps[pair.Key] = Fpk.MapList(pair.Value, disk, placer, import.Name) }
+                n.PlatformSources = take ps
                 var libs = new Dictionary<string, string>()
-                foreach (pair in n.libraries) { libs[pair.Key] = placer.Place(import.name, pair.Value) }
-                n.libraries = take libs
+                foreach (pair in n.Libraries) { libs[pair.Key] = placer.Place(import.Name, pair.Value) }
+                n.Libraries = take libs
                 var headers = new List<string>()
-                foreach (h in n.headers) { headers.Add(placer.Place(import.name, h)) }
-                n.headers = take headers
+                foreach (h in n.Headers) { headers.Add(placer.Place(import.Name, h)) }
+                n.Headers = take headers
             }
         }
 
         // the documents (readme, licence, notices): the ones the description names, or those next to the forge file; in the package in its root
         var documents = new List<string>()
-        if (manifest.documents != undefined && manifest.documents.Count > 0) {
-            foreach (d in manifest.documents) { documents.Add(disk.Absolute(d)) }
+        if (manifest.Documents != undefined && manifest.Documents.Count > 0) {
+            foreach (d in manifest.Documents) { documents.Add(disk.Absolute(d)) }
         } else {
             var next = new List<string>()
             foreach (f in IO.Directory.GetFiles(baseDir)) { if (PackageManifest.IsDocumentName(IO.Path.GetFileName(f))) { next.Add(f) } }
@@ -190,26 +190,26 @@ class Fpk {
         if (documents.Count > 0) {
             var copyDocs = new List<string>()
             foreach (d in documents) { copyDocs.Add(d) }
-            forgeCopy.documents = take copyDocs
-            packaged.documents = new List<string>()
+            forgeCopy.Documents = take copyDocs
+            packaged.Documents = new List<string>()
             foreach (document in documents) {
                 string entry = IO.Path.GetFileName(document)
-                if (!placer.used.Add(entry.ToUpper())) { throw new PackageException("The document '" + document + "' has the name of another file of the package ('" + entry + "').") }
-                placer.sources.Add(document)
-                placer.entries.Add(entry)
-                packaged.documents.Add(entry)
+                if (!placer.Used.Add(entry.ToUpper())) { throw new PackageException("The document '" + document + "' has the name of another file of the package ('" + entry + "').") }
+                placer.Sources.Add(document)
+                placer.Entries.Add(entry)
+                packaged.Documents.Add(entry)
             }
         }
 
         if (templatesDir != undefined) {
-            forgeCopy.templates = templatesDir
-            packaged.templates = Fpk.TemplatesEntry
+            forgeCopy.Templates = templatesDir
+            packaged.Templates = Fpk.TemplatesEntry
             var files = new List<string>()
             foreach (f in IO.Directory.GetFiles(templatesDir, "*", IO.SearchOption.AllDirectories)) { files.Add(f) }
             files.Sort((string a, string b) => a.CompareTo(b))
             foreach (file in files) {
-                placer.sources.Add(file)
-                placer.entries.Add(Fpk.TemplatesEntry + "/" + IO.Path.GetRelativePath(templatesDir, file).Replace("\\", "/"))
+                placer.Sources.Add(file)
+                placer.Entries.Add(Fpk.TemplatesEntry + "/" + IO.Path.GetRelativePath(templatesDir, file).Replace("\\", "/"))
             }
         }
 
@@ -217,13 +217,13 @@ class Fpk {
         if (outputDirectory == undefined) { outDir = IO.Path.GetFullPath(IO.Path.Combine(baseDir, "build")) }
         else { outDir = IO.Path.GetFullPath(outputDirectory) }
         IO.Directory.CreateDirectory(outDir)
-        string baseName = manifest.name + "-" + manifest.version
+        string baseName = manifest.Name + "-" + manifest.Version
         string fpk = IO.Path.Combine(outDir, baseName + Fpk.Extension)
         if (IO.File.Exists(fpk)) { IO.File.Delete(fpk) }
         var zip = Zip.Archive.Create(fpk)
         try {
             zip.Add(Fpk.ManifestEntry, packaged.ToJson(), 9)
-            for (int i = 0; i < placer.entries.Count; i++) { zip.AddFile(placer.entries[i], placer.sources[i], 9) }
+            for (int i = 0; i < placer.Entries.Count; i++) { zip.AddFile(placer.Entries[i], placer.Sources[i], 9) }
         } finally { zip.Close() }
         string jsonDir = IO.Path.Combine(outDir, "json")
         IO.Directory.CreateDirectory(jsonDir)
@@ -235,7 +235,7 @@ class Fpk {
     /// <summary>A list of sources with every entry mapped (to an absolute path, or - with a placer - to its place in the package), the orders kept.</summary>
     static NativeSourceList MapList(NativeSourceList list, DiskFiles disk, Placer placer, string importName = "") {
         var result = new NativeSourceList()
-        foreach (entry in list.files) {
+        foreach (entry in list.Files) {
             string mapped = undefined
             if (placer == undefined) { mapped = disk.Absolute(entry) } else { mapped = placer.Place(importName, entry) }
             result.Add(mapped, list.OrderOf(entry))
@@ -247,14 +247,14 @@ class Fpk {
 /// <summary>Where the files of a forge file go in the package: `import/file`, `import/2_file` for a second file of the same name.</summary>
 class Placer {
     DiskFiles disk
-    public List<string> sources = new List<string>()
-    public List<string> entries = new List<string>()
-    public HashSet<string> used = new HashSet<string>()
+    public List<string> Sources = new List<string>()
+    public List<string> Entries = new List<string>()
+    public HashSet<string> Used = new HashSet<string>()
     Dictionary<string, string> byFile = new Dictionary<string, string>()
 
     construct(DiskFiles disk) {
         this.disk = disk
-        this.used.Add("PACKAGE.JSON")
+        this.Used.Add("PACKAGE.JSON")
     }
 
     public string Place(string importName, string source) {
@@ -263,10 +263,10 @@ class Placer {
         if (this.byFile.ContainsKey(key)) { return this.byFile[key] }
         string file = IO.Path.GetFileName(abs)
         string entry = importName + "/" + file
-        for (int k = 2; !this.used.Add(entry.ToUpper()); k++) { entry = importName + "/" + k + "_" + file }
+        for (int k = 2; !this.Used.Add(entry.ToUpper()); k++) { entry = importName + "/" + k + "_" + file }
         this.byFile[key] = entry
-        this.sources.Add(abs)
-        this.entries.Add(entry)
+        this.Sources.Add(abs)
+        this.Entries.Add(entry)
         return entry
     }
 }
