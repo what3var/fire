@@ -67,3 +67,18 @@ forge! new Terminal $OUT --name "a/b"
 err-contains "has characters that a file or folder name cannot have."
 forge! new "No Such Template" $OUT
 err-contains "There is no template 'No Such Template'"
+# FXML-Fenster und -View: der Code-behind heisst Name.fxml.fire und traegt [Markup] (die Klasse darf dann als Element im Markup stehen)
+forge new "FXML Window" $OUT/Hello --name Main
+contains "/Hello/Main.fxml.fire"
+sh cat $OUT/Hello/Main.fxml.fire
+contains "    [Markup]\n    class Main : MainBase {"
+forge new "FXML View" $OUT/Hello --name SettingsView --json
+contains "/Hello/SettingsView.fxml.fire\""
+sh cat $OUT/Hello/SettingsView.fxml.fire
+contains "    [Markup]\n    class SettingsView : SettingsViewBase {"
+sh cat $OUT/Hello/SettingsView.fxml
+contains "<View Class=\"SettingsView\""
+# das Projekt mit beiden baut und die Klassen laufen
+sh printf 'var w = new Hello.Main()\nprint("made")\n' > $OUT/Hello/main.fire
+forge run $OUT/Hello/Hello.fireproj
+contains "made"

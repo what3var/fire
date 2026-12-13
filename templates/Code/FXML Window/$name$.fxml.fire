@@ -1,10 +1,11 @@
 // $class$: the code-behind of $name$.fxml. The markup defines the class $class$Base (the window, its elements and the empty handlers);
-// this class derives from it and fills in what the window does.
+// this class derives from it and fills in what the window does. [Markup] makes it a class that markup may use as an element.
 //
 //     var window = new $class$()
 //     window.Show()      // shows the window and goes on (or window.Run(): runs until it is closed)
 
 $namespaceBegin$
+[Markup]
 class $class$ : $class$Base {
     // OnClick="Ok" in the markup
     public override undefined Ok(any sender) {

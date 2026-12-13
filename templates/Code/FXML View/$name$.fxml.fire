@@ -1,9 +1,11 @@
 // $class$: the code-behind of $name$.fxml. The markup defines the class $class$Base (the view and its elements); this class derives from it.
+// [Markup] makes it a class that markup may use as an element.
 //
 //     var view = new $class$()
 //     view.Attach(window.UIRoot)   // adds the view to a window (a UI.Root, a Panel or a Stack)
 
 $namespaceBegin$
+[Markup]
 class $class$ : $class$Base {
 }
 $namespaceEnd$

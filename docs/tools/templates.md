@@ -17,7 +17,7 @@ a folder of it                    Fire Class / FXML Window / FXML View    only t
 ```
 
 The name is typed in a box, and the extension of the template is shown behind it and added automatically (`Greeter` + `.fire`; a typed `.fire` is not doubled). **FXML Window** and
-**FXML View** make two files: the markup `Name.fxml` and its code-behind `Name.fire` (`class Name : NameBase { ... }`, [UI markup (.fxml)](../ui/markup.md)); the markup opens in the editor. A project or a solution also
+**FXML View** make two files: the markup `Name.fxml` and its code-behind `Name.fxml.fire` (`[Markup] class Name : NameBase { ... }`; the attribute `[Markup]` is in it from the start, [E8032](errors.md) otherwise when markup uses the class; [UI markup (.fxml)](../ui/markup.md)); the markup opens in the editor. A project or a solution also
 asks for the folder. **Markdown** makes `Name.md` with a heading; spark's *Add markdown* (context menu of a project or folder in the Solution Explorer) uses `Code/Markdown`, as *Add class*, *Add view* and *Add biscuit* use `Code/Fire Class`, `Code/FXML View` and `Code/Circuit`.
 
 ## Where templates are
