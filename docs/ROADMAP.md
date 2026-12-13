@@ -1486,3 +1486,14 @@ forge baute ohne Meldung, spark scheiterte beim ersten Zugriff mit `Field 'ReadO
 * **Tests:** `tests/linkage/member-links` (Feld lesen/schreiben, Property, Methode, Argumentzahl, Konstruktor, Basisklasse eines dritten Moduls, `any`/Reflect - VM, `source`, `static`, `shared`),
   `tests/linkage/stale-package` (ein Standardpaket im Store älter als die Bibliothek, die es benutzt, mit dem Hinweis auf `Source/`; nach `install-standard` geht der Bau durch). Falsche Positive:
   alle 104 Projekte und 531 Skripte mit `#import` des Repositorys und ein Programm mit allen 62 Importen bauen ohne E6003.
+
+## 25. Geschlossene Arrays: Offenes (Stand 13.12.2026)
+
+`new T[n]` ist in jeder Stelle ein geschlossenes, getyptes Array (DECISIONS, Nachtrag Dezember 2026; SPEC 3.1 und 8.4.2). Was daran noch offen ist:
+
+* **Fraglich - Flussverfolgung bei `any`:** `any a = new int[3]; a[0] = "x"` ist heute erst zur Laufzeit ein Fehler (`ArgumentException`), weil die Variable `any` keinen statischen Typ hat. Wäre
+  `a` nie neu zugewiesen, könnte der Typprüfer den Typ des Arrays für diese Variable verfolgen und den Fehler schon beim Übersetzen melden. Vorerst reicht die Laufzeitprüfung; der Besitzer überlegt
+  sich das Feature noch (Entscheidung vom 13.12.2026: als *fraglich* aufnehmen, nichts bauen).
+* **Offen (Entscheidung des Besitzers ausstehend):** ein statisch bekannt falscher Wert in einem Array (`TC001`, heute eine Warnung in lax, ein Fehler in strict) soll in **beiden** Varianten ein
+  Fehler sein, oder lax übersetzt ihn automatisch - Umfang (nur Array-Elemente oder jede Zuweisung mit statisch bekannt falschem Typ) noch zu klären.
+* **Offen (Entscheidung des Besitzers ausstehend):** darf eine Deklaration ein vorhandenes Array noch einmal umtypisieren (`int[8] c[] = o`; der Test 2224 verlangt es heute)?
