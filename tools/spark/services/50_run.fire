@@ -66,7 +66,7 @@ namespace Spark.Services {
     }
 
     /// <summary>Diagnostics in the text forge prints for people ("error E4022: Unknown identifier 'y' (line 3)", "lib: a.fire(96): error E3046: ...",
-    /// "warning TC020: ... (line 17)") - for output that has no report (forge run, forge test, an old forge).</summary>
+    /// "warning TC020: ... (line 17)", "win.fxml(3,12): warning E8053: ...") - for output that has no report (forge run, forge test, an old forge).</summary>
     class DiagnosticText {
         /// The diagnostic of a line, undefined when the line is none.
         public static Diagnostic Parse(string line) {
@@ -85,6 +85,7 @@ namespace Spark.Services {
             if (!DiagnosticText.IsCode(code)) { return undefined }
             var message = rest.Substring(colon + 2)
             var number = 0
+            var column = 0
             var tail = message.LastIndexOf(" (line ")
             if (tail >= 0 && message.EndsWith(")")) {
                 number = message.Substring(tail + 7, message.Length - tail - 8).Trim().ToInt()
@@ -96,7 +97,14 @@ namespace Spark.Services {
                 head = head.Substring(0, head.Length - 1)
                 var paren = head.LastIndexOf("(")
                 if (paren > 0 && head.EndsWith(")")) {
-                    number = head.Substring(paren + 1, head.Length - paren - 2).ToInt()
+                    // ("file(12)" or, for a markup file, "file(12,5)": the line and the column)
+                    var place = head.Substring(paren + 1, head.Length - paren - 2)
+                    var comma = place.IndexOf(",")
+                    if (comma > 0) {
+                        column = place.Substring(comma + 1).Trim().ToInt()
+                        place = place.Substring(0, comma)
+                    }
+                    number = place.ToInt()
                     head = head.Substring(0, paren)
                 }
                 var space = head.LastIndexOf(": ")
@@ -104,7 +112,7 @@ namespace Spark.Services {
                 if (head != "") { file = head }
             }
             if (number == undefined) { number = 0 }
-            return new Diagnostic(number, message, severity, code, file, 0)
+            return new Diagnostic(number, message, severity, code, file, column == undefined ? 0 : column)
         }
 
         private static bool IsCode(string code) {

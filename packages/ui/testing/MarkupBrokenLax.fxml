@@ -1,0 +1,34 @@
+<!-- Binding="lax": a binding path that names a member the object does not have (a typo) is silent - the binding shows nothing (the property keeps its default) - at every kind of source and place. -->
+<Window Class="MarkupBrokenLax" Binding="lax" Title="Lax" Width="300" Height="300">
+  <Resources>
+    <DataTemplate Key="Row">
+      <StackPanel Horizontal="true">
+        <Label Text="{Binding Name}"/>
+        <Label Text="{Binding Nmae}"/>
+        <Label Text="{Binding Inner.Nmae}"/>
+        <Label Text="{Binding Text, ElementName=head}"/>
+        <Label Text="{Binding Nmae, ElementName=head}"/>
+        <Label Text="{Binding Nmae, RelativeSource=Ancestor:ListBox}"/>
+        <Label Text="{Binding Nmae, RelativeSource=Self}"/>
+      </StackPanel>
+    </DataTemplate>
+  </Resources>
+  <Stack Name="top" Width="280" Height="280">
+    <Label Name="head" Text="header"/>
+    <Label Name="ok" Text="{Binding Name}"/>
+    <Label Name="typo" Text="{Binding Nmae}"/>
+    <Label Name="nested" Text="{Binding Inner.Nmae}"/>
+    <Label Name="deep" Text="{Binding Innre.Name}"/>
+    <Label Name="gone" Text="{Binding Missing.Name}"/>
+    <Label Name="elem" Text="{Binding Nmae, ElementName=head}"/>
+    <Label Name="me" Text="{Binding Nmae, RelativeSource=Self}"/>
+    <Label Name="up" Text="{Binding Nmae, RelativeSource=Parent}"/>
+    <Label Name="anc" Text="{Binding Nmae, RelativeSource=Ancestor:Stack}"/>
+    <Stack Name="inner" DataContext="{Binding Chlid}">
+      <Label Name="viaContext" Text="{Binding Name}"/>
+    </Stack>
+    <TextBox Name="box" Text="{Binding Nmae, Mode=TwoWay}"/>
+    <Label Name="conv" Text="{Binding Nmae, Converter=Text}"/>
+    <ListBox Name="list" Height="60" ItemTemplate="Row"/>
+  </Stack>
+</Window>

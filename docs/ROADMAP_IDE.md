@@ -891,6 +891,11 @@ Ende-zu-Ende `tests/spark/debugger`):
   Attribut samt Wert), nicht die ganze Zeile, den Hover mit Code und Text, die Liste unter dem Text mit Zeile, Spalte und Code, die Fehlerliste von spark mit dem Code (und der
   Spalte für den Sprung); der Sprung geht zu Zeile **und Spalte**. Test `F4Tests.ProblemColumns`. Offen: eine Spalte "Sp." im Raster der Fehlerliste (ändert `MainWindow.fxml` und die
   Referenzbilder des Hauptfensters).
+* **Warnungen des Markup-Binders sichtbar** (13.12.2026, docs/ROADMAP_FXML.md "Stand phase 6d"): `markupModel` meldete sie schon mit `severity: "warning"`, der Markup-Editor
+  (`ext/markup/markup.fire`) zeigte sie aber als **Fehler** (rote Schlangenlinie, Fehler in der Fehlerliste); jetzt gelbe Schlangenlinie und Warnung in der Fehlerliste
+  (`SparkMarkup.Problem.Warning`). Der Build eines Projekts (`forge build`/`run`/`test`) gab sie gar nicht aus; jetzt `win.fxml(5,23): warning E8053: ...` im Text und
+  mit `severity`/`line`/`column` im Bericht (`--report json`) - also in der Fehlerliste nach einem Build; `DiagnosticText` (services) liest `Datei(Zeile,Spalte)`. Die
+  Schlangenlinien selbst (`UI.Code.Diagnostics`, rot/gelb nach Schwere) gab es schon. Test `F4Tests.BindingWarnings`.
 * **Projekteigenschaften: `windowClass`** (Seite Ausführen): die Fensterklasse - Standard, `shared` oder `instance` (`Window.DefaultClass`, docs/ui/windows.md) -
   mit Tooltip und Hinweis darunter, wie die anderen Einstellungen an Ort und Stelle gespeichert (Standard nimmt sie aus der Datei); aus (der Wert bleibt, der
   Hinweis nennt den Grund), solange das Ziel keine Desktop-Fenster hat (`wasm`, Boards, DOS/Win3, macOS). Texte in allen sechs Sprachen, Test

@@ -488,15 +488,36 @@ in the hot path), and the ancestor again only when `Element.TreeVersion` changed
 **Cost.** 400 visible rows with an ancestor binding in the second label against 400 with a binding to the item: about 0.6-0.8 s each for build and 20 cycles (`BindingSourceTests.ManyRowsWithAnAncestorCost...`, machine under load); no measurable difference.
 
 **C. Translator.** `markupparser.c` reads the option (shared by the binder: `E8051` for an unknown form, a bad level, both sources); `markupbind.c` resolves `Ancestor:Type` to a class (unknown = `E8053`), `E8054` for `TemplatedParent` outside a control template, `RelativeSource` on a `CollectionView` and `TwoWay` without a path.
-**Warnings** are new in the binder (`FmDiag.warning`; printed by `forge ui`, `severity: "warning"` in `markupModel`, they do not stop the build and are not shown by a project build): no ancestor of that type in a window file; the first step of the path is no member of the class when it is completely known (no unknown base, no generated class; `get_X`/`set_X` count) -
+**Warnings** are new in the binder (`FmDiag.warning`; printed by `forge ui`, `severity: "warning"` in `markupModel`, they do not stop the build; a project build and the editor show them since phase 6d): no ancestor of that type in a window file; the first step of the path is no member of the class when it is completely known (no unknown base, no generated class; `get_X`/`set_X` count) -
 for `Self` and `ElementName` an error `E8053` in the strict mode (`Binding="strict"`, project `markupBinding`, `--types`). `Ancestor` is only a warning (the ancestor may be a class that derives). `fireuigenerator.c`: `local.Bind(..., UI.BindingSource.X, "Key", n)` in templates, `FindAncestor`/`Parent` in the probe code, `fxWatchTree()`. In the lax mode a source that is found at run time is read with
 `Reflect.Has` / `UI.M.PathGet` (a typo gives `undefined`, not the `MissingMemberException` of a probe); the strict mode keeps the exception. Serve: completion of `RelativeSource=` (`Self`, `Parent`, `TemplatedParent`, `Ancestor:<Tag>`), the rename leaves such bindings alone (a hint).
 
 **D. Broken bindings.** The behaviour **today** was measured (docs/ui/markup.md, "Broken bindings: what happens"). Finding: the statement "a typo in a path is silent in lax mode" holds for the rows of a data template (`UI.M.PathHas/PathGet`) but **not for the elements of the markup**: their probes throw `MissingMemberException` (`'P' has no member 'Nmae' - no probe can be registered there.`) when the context is set, in both modes;
-an unknown `ElementName` member too, when the window is made. Decided (see section 7a) and **not built** besides the check of the first step above: lax silent, strict error.
+an unknown `ElementName` member too, when the window is made. Decided (see section 7a) and built in [phase 6d](#stand-phase-6d-broken-bindings-and-the-visibility-of-binder-warnings-13122026): lax silent, strict error.
 
 **Tests.** Package: `BindingSourceTests` (9: ancestor of the list, base classes, Self/Parent, level, moved element, TwoWay, ElementName for rows, TemplatedParent, many rows) and `MarkupSourceTests` (6, `MarkupSources.fxml`: markup with all sources, broken path, move, TwoWay, control template) in `packages/ui/testing`; native cases `4857` (VM and `--engine native`) and `4858` (`E8053`); `tests/ide/markup-bind` (errors, warnings, strict, `markupModel` severity), `serve-markup-model` (completion), `serve-rename-source` (rename); goldens: `declindex/expected-ui.txt`; `markup-schema-compare/parity.sh` leaves the files with `RelativeSource` out (the old reader has none).
 **Limits.** `TemplatedParent` is for control templates only; `ElementName` in a control template reads an element of the file; a data template still has no names or handlers. The legacy reader (`FIRE_FXML=legacy`) refuses `RelativeSource` and keeps its old rule for `ElementName` in a template.
+
+### Stand phase 6d: broken bindings and the visibility of binder warnings (13.12.2026)
+
+Built what 7a ("Broken bindings") decided, and found out first what of the visibility of the warnings (decision: build output, Error List, underline) existed.
+
+**A. Broken bindings.** The rule of the table in `docs/ui/markup.md` ("Broken bindings: what happens") holds for every binding: `undefined` on the way is a normal state (both modes); a **typo** (a step that names a member the object does not have) is **silent in lax** and an **error in strict** (`E8053` when translating where the class is exactly known - `Self`, `ElementName`, as before -, else a `MissingMemberException` at run time); unknown names and bad syntax are errors in both (`E8053`, `E8051`); `Ancestor` with a missing member stays a warning in both modes.
+Generator (`fireuigenerator.c`): in a lax document every step of a path is guarded with `Reflect.Has` before its probe is registered, the value is read with `UI.M.Step(v, "Name")` (`undefined` for a missing member) and a `TwoWay` write uses `UI.M.PathHas`/`PathGet`; in a strict document the probe and the member access are as before (the probe throws `MissingMemberException`), rows get `Element.Bind(..., strict: true)`. Runtime (`packages/ui`): `UI.M.Step`, `UI.M.PathHas(item, path, strict)`, `UI.Binding.Strict`, the last parameter `strict` of `Element.Bind`. **Behaviour change:** a typo in the path of an element of the markup was a `MissingMemberException` in both modes; it is silent in lax now.
+Compile-time errors of strict mode: only where a class is exactly known (`Self`, `ElementName`); the data context is set by the code-behind and has no static type (there is no typed view), so a typo there is the run-time exception. Nothing else was found that is "fully known" - the check could grow with a declared context type (open).
+
+**B. Visibility of the binder warnings** - what existed, what was missing:
+
+| Place | Before | Now |
+|---|---|---|
+| `forge ui`, `markupModel` of serve (`severity: "warning"`, line, column, code) | there | unchanged |
+| project build (`forge build`, `run`, `test`; the text output and `--report json`) | **missing**: the warnings of the binder were dropped when the project was planned | printed as `win.fxml(5,23): warning E8053: ...` (with the column, like the errors of markup) and in the report with `severity`, `code`, `file`, `line`, `column`; the build is not stopped. `FcDiagnostic.showColumn`, `PjSource.warnings`, `pjCollectSourceWarnings` |
+| spark Error List, build diagnostics (`--report json`, text of forge run/test) | the list and the squiggles of an open file handle severity and column | the text parser of spark (`DiagnosticText`) reads `file(line,column)` too |
+| spark markup editor (`spark.markup`): problems of `markupModel` | **shown as errors** (the editor ignored `severity`: red squiggle, error in the Error List) | a warning is a yellow squiggle and a warning in the Error List (`SparkMarkup.Problem.Warning`) |
+
+The squiggle mechanism (`UI.Code.Diagnostics` of the code editor, red/yellow by severity, hover with code and message, the Error List with the Column) existed for scripts and for markup; nothing new was needed for it.
+
+**Tests.** Package: `LaxBindingTests` (6) and `StrictBindingTests` (5), `packages/ui/testing/broken_binding_tests.fire` with `MarkupBroken*.fxml`; native cases `4859` (lax) and `4860` (strict), VM and `--engine native`; `tests/ide/markup-warnings` (build output, report, lax and strict projects); spark `F4Tests` (a binding warning in the markup editor: yellow squiggle, warning row in the Error List).
 
 ## 3. How the definitions arise
 
@@ -684,7 +705,7 @@ The owner's answers to section 7 (they override the proposals above where they d
 
 All decisions of section 7 are taken.
 
-**Broken bindings (decision of 13.12.2026, not built yet).** The binding mode (`Binding="lax|strict"`, Phase 6b) will also steer what a binding that cannot be resolved does:
+**Broken bindings (decision of 13.12.2026, built the same day: [Stand phase 6d](#stand-phase-6d-broken-bindings-and-the-visibility-of-binder-warnings-13122026)).** The binding mode (`Binding="lax|strict"`, Phase 6b) also steers what a binding that cannot be resolved does:
 
 * An `undefined` **on the way** of a path (no data context yet, nothing selected, a `Player` set to `undefined`, an `ElementName` or `RelativeSource` element that is not there *yet*) stays allowed **in both modes**: it is a normal state, the value is `undefined` and the property gets its default (as documented in `docs/ui/markup.md`, "A broken path"). No diagnostic.
 * A path step that names a **member the object does not have** (a typo, `{Binding Nmae}`) is a **bug**: in **`lax`** it stays silent as today (the binding is broken like an `undefined` path); in **`strict`** it is an **error** - at compile time where the type of the source is known (the data context of a typed view, `Self`, `Ancestor:<Type>`, `ElementName`; only when the class is completely known, no false alarms for dynamic members), and a runtime `MissingMemberException` where it is only known at run time.

@@ -323,6 +323,33 @@ class F4Tests {
         I18n.Culture = "en"
     }
 
+    [Test "markup with a warning of the binder (a path of ElementName that names no member): a yellow squiggle (severity warning) under the attribute, the hover with the code, a warning - no error - in the error list with line, column and code"]
+    undefined BindingWarnings() {
+        var w = Ext.Window("f4bindingwarning")
+        var text = "<Window Class=\"W\" Title=\"x\">\n  <Stack>\n    <Label Name=\"a\" Text=\"a\"/>\n    <Label Text=\"{Binding Texxt, ElementName=a}\"/>\n  </Stack>\n</Window>\n"
+        var m = F4.Open(w, "Warned.fxml", text)
+        Testing.Assert.IsTrue(F4.Modelled(w, m))
+        var ps = m.Model.Problems
+        Testing.Assert.AreEqual(1, ps.Count, "" + ps.Count)
+        Testing.Assert.IsTrue(ps[0].Warning)
+        Testing.Assert.AreEqual("4,12,E8053", "" + ps[0].Line + "," + ps[0].Column + "," + ps[0].Code)
+        // the squiggle: a warning (2), under the attribute with its value
+        Testing.Assert.AreEqual(1, m.Code.Diagnostics.Count)
+        var d = m.Code.Diagnostics.Get(0)
+        Testing.Assert.AreEqual(2, d.Severity)
+        Testing.Assert.AreEqual("Text=\"{Binding Texxt, ElementName=a}\"", m.Code.GetLine(3).Substring(d.Column, d.EndColumn - d.Column))
+        Testing.Assert.IsTrue(Fixture.Has(m.Code.Diagnostics.MessageAt(3, 14), "E8053 'UI.Label' has no member 'Texxt'"), m.Code.Diagnostics.MessageAt(3, 14))
+        // the error list of spark: a warning, not an error (the strip counts them apart)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ErrorRows.Count >= 1 }, 10000), "not in the error list")
+        var row = w.ErrorRows[0]
+        Testing.Assert.AreEqual("E8053", row.Code)
+        Testing.Assert.AreEqual("4,12", "" + row.Line + "," + row.Column)
+        Testing.Assert.AreEqual("Errors (0)", w.ErrorTools.Find("errors.errors").Text)
+        Testing.Assert.AreEqual("Warnings (1)", w.ErrorTools.Find("errors.warnings").Text)
+        // the script of the design view is made all the same (a warning does not stop the translation)
+        Testing.Assert.IsTrue(m.Model.Preview != undefined)
+    }
+
     [Test "completion in markup (serve's markupCompletion with the unsaved text): elements after '<', attributes in a tag - Name=\"\" puts the caret into the quotes; the Insert selector puts a snippet at the caret"]
     undefined Completion() {
         var w = Ext.Window("f4completion")

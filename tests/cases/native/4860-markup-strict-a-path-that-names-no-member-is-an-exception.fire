@@ -1,0 +1,47 @@
+#include "markup/StrictGood4860.fxml"
+#include "markup/StrictTypo4860.fxml"
+#include "markup/StrictNested4860.fxml"
+#include "markup/StrictParent4860.fxml"
+#include "markup/StrictContext4860.fxml"
+#include "markup/StrictRow4860.fxml"
+// Binding="strict": a binding path that names a member the object does not have (a typo) is a MissingMemberException - when the context is set for an element of the markup, when
+// the list is laid out for a row of a data template -, where the markup cannot know it while translating. An `undefined` on the way and a good path are fine, as in lax.
+class Good : StrictGood4860Base { }
+class Typo : StrictTypo4860Base { }
+class Nested : StrictNested4860Base { }
+class ParentOf : StrictParent4860Base { }
+class Context : StrictContext4860Base { }
+class Rows : StrictRow4860Base { }
+
+class Inner {
+    public string Name = "inner"
+}
+class Model {
+    public string Name = "the model"
+    public Inner Inner = new Inner()
+    public Inner Missing
+}
+
+var attempt = func (string what, any run) => {
+    try {
+        run()
+        print(what + ": no exception")
+    } catch (e) {
+        print(what + ": " + (e is of MissingMemberException ? "MissingMemberException" : "other") + " - " + e.Message)
+    }
+}
+
+var good = new Good()
+good.SetDataContext(new Model())
+print("good: [" + good.a.Text + "] [" + good.b.Text + "] [" + good.c.Text + "] [" + good.d.Text + "]")
+attempt("typo", func () => { var w = new Typo(); w.SetDataContext(new Model()) })
+attempt("nested", func () => { var w = new Nested(); w.SetDataContext(new Model()) })
+attempt("parent", func () => { var w = new ParentOf(); w.SetDataContext(new Model()) })
+attempt("context", func () => { var w = new Context(); w.SetDataContext(new Model()) })
+var rows = new Rows()
+rows.good.Items.Add(new Model())
+rows.UIRoot.Update()
+UI.StackPanel row = rows.good.RowElements[0]!UI.StackPanel
+print("row: [" + (row.Children[0]!UI.Label).Text + "] [" + (row.Children[1]!UI.Label).Text + "]")
+attempt("row", func () => { rows.bad.Items.Add(new Model()); rows.UIRoot.Update() })
+//# name: Markup: strict - ein Pfad ohne dieses Mitglied ist eine Ausnahme

@@ -257,6 +257,8 @@ namespace UI {
         string relClass = ""
         int relLevel = 1
         int relVersion = -1
+        // the strict binding mode (docs/ui/markup.md "Broken bindings"): a step of the path that names a member the source does not have is a MissingMemberException; lax (the default): a broken path
+        public bool Strict = false
 
         construct(Element target, string targetProperty, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false) {
             this.target = target
@@ -291,7 +293,7 @@ namespace UI {
             if (this.once && this.synced) { return }
             if (this.relation != 0) { this.FindSource() }
             if (!Reflect.Has(this.target, this.targetProperty)) { return }
-            bool present = UI.M.PathHas(this.source, this.sourceProperty)
+            bool present = UI.M.PathHas(this.source, this.sourceProperty, this.Strict)
             if (this.once && !present) { return }
             any s = UI.M.PathGet(this.source, this.sourceProperty)
             any t = Reflect.Get(this.target, this.targetProperty)

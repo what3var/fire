@@ -146,6 +146,14 @@ namespace UI {
             return undefined
         }
 
+        // One step of a path in the lax binding mode (the code generated from a markup): the member `name` of `item`; undefined when `item` is undefined, a simple value or has no such member
+        // (a typo in a binding path is silent there, docs/ui/markup.md "Broken bindings").
+        public static any Step(any item, string name) {
+            if (item == undefined) { return undefined }
+            if (Reflect.Has(item, name)) { return Reflect.Get(item, name) }
+            return undefined
+        }
+
         // The value behind a path "a.b.c" (each part a property); an empty path is the object itself, undefined if something is missing on the way.
         public static any PathGet(any item, string path) {
             if (path == "") { return item }
@@ -161,8 +169,9 @@ namespace UI {
             return current
         }
 
-        // Does the path exist (all parts up to the last are objects, the last part a property)?
-        public static bool PathHas(any item, string path) {
+        // Does the path exist (all parts up to the last are objects, the last part a property)? `strict` (the strict binding mode): a part that an object does not have is a
+        // MissingMemberException, not a `false` - only an undefined on the way (or a simple value) is a path that does not exist.
+        public static bool PathHas(any item, string path, bool strict = false) {
             if (path == "") { return item != undefined }
             any current = item
             var start = 0
@@ -170,7 +179,10 @@ namespace UI {
                 if (i == path.Length || path.CharAt(i).ToInt() == 46) {
                     if (current == undefined || UI.M.IsPlain(current)) { return false }
                     var name = path.Substring(start, i - start)
-                    if (!Reflect.Has(current, name)) { return false }
+                    if (!Reflect.Has(current, name)) {
+                        if (strict) { throw new MissingMemberException("'" + Type.Of(current).Name + "' has no member '" + name + "' (the path '" + path + "' of a binding)") }
+                        return false
+                    }
                     if (i < path.Length) { current = Reflect.Get(current, name) }
                     start = i + 1
                 }

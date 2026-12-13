@@ -1579,7 +1579,13 @@ static void fmbValidate(FmbCtx* b) {
 }
 
 /* the script of a markup file by the Bind and Emit steps (an FC_ERR_MARKUP with the problems when there are any) */
-static FcList* fmbLastWarnings;   /* the warnings of the last file that was translated (`forge ui` prints them; there is no other way to say them to a build) */
+static FcList* fmbLastWarnings;   /* the warnings of the last file that was translated (`forge ui` prints them; a project plan takes them into the PjSource of the file, a build prints them) */
+/* the warnings of a markup file as the diagnostics of a build (`file(line,column): warning E8053: ...`; the report gives the severity and the column to the Error List) */
+static FcDiagnostic* fmbWarningDiagnostic(FcCtx* c, const char* path, const FmDiag* w) {
+    FcDiagnostic* d = fcDiagNew(c, w->line, w->message, FC_SEV_WARNING, fcFmt(c, "E%d", w->code), path, w->col);
+    d->showColumn = true;
+    return d;
+}
 static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     FmDocument* document = fmbBind(c, text, n);
     const char* script = fmUiGenerateScript(c, document, path);
@@ -1588,6 +1594,8 @@ static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t*
         int i;
         for (i = 0; i < document->diagnostics->count; i++) if (((const FmDiag*)document->diagnostics->items[i])->warning) fcListAdd(c, warnings, document->diagnostics->items[i]);
         fmbLastWarnings = warnings;
+        /* (a context that collects the warnings of the build - a file that a script includes: they are the build's; a project plan takes them from fmbLastWarnings) */
+        if (c->collecting) for (i = 0; i < warnings->count; i++) fcCollect(c, fmbWarningDiagnostic(c, path, (const FmDiag*)warnings->items[i]));
     }
     return script;
 }
