@@ -152,19 +152,19 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Test
 
-4 erledigt, 5 NotYet.
+9 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
 | Test Explorer |  | yes | erledigt | F1Tests |
 | Run All Tests (of the Explorer's scope) | Ctrl+R | yes | erledigt | F1Tests, ServicesTests |
 | Debug the Selected Test |  | yes | erledigt | - |
-| Run Tests of This File |  | yes | NotYet | - |
-| Run Failed Tests |  | yes | NotYet | - |
+| Run Tests of This File |  | yes | erledigt | TestScopeTests |
+| Run Failed Tests |  | yes | erledigt | TestScopeTests |
 | Stop Test Run |  | yes | erledigt | - |
-| Scope: Solution |  | yes | NotYet | - |
-| Scope: Project |  | yes | NotYet | - |
-| Scope: Current File |  | yes | NotYet | - |
+| Scope: Solution |  | yes | erledigt | TestScopeTests |
+| Scope: Project |  | yes | erledigt | TestScopeTests |
+| Scope: Current File |  | yes | erledigt | TestScopeTests |
 
 ### Devices
 
@@ -260,7 +260,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Solution Explorer: the notes row (C#: the Notes folder) | erledigt (F5) | F5NotesTests; services: ExplorerTests |
 | Output panel with the input line | erledigt | ServicesTests |
 | Build log, Error List (symbol column for error / warning / message, filters, a click opens the place) | erledigt | F1Tests, ServicesTests |
-| Test Explorer (tree of tests, run, results) | teilweise: the panel runs and shows; *Run File*, *Run Failed*, the scope choice and the debug entry are NotYet | F1bTests, ServicesTests |
+| Test Explorer (tree of tests, run, results) | teilweise: the panel runs and shows, *Run File*, *Run Failed*, the scope choice and the debug entry are there; the tree has results only - the C# explorer also lists the tests that have not run (discovery by forge serve `tests`) | F1bTests, ServicesTests, TestScopeTests |
 | Debugger panels: Threads, Call Stack, Scope, Watch, Exceptions, Breakpoints | erledigt | F2Tests, F2DebugTests |
 | Profile panel | erledigt | F2Tests |
 | Runtime panel (CPU, memory, events) | erledigt | FrameTests |

@@ -81,6 +81,12 @@ namespace SparkApp {
         string Target() {
             if (this.forcedTarget != undefined) { return this.forcedTarget }
             if (this.bench.Explorer.IsOpen) { return this.bench.Explorer.Workspace }
+            return this.ActiveFile()
+        }
+
+        // The file of the active document (one without a file is written to the temporary folder), saved into the editor's document first; undefined:
+        // no document.
+        string ActiveFile() {
             var d = this.bench.Active
             if (d == undefined) { return undefined }
             d.Editor.Save(d.Doc)
@@ -1162,6 +1168,68 @@ namespace SparkApp {
             this.RunTests(filter, true)
         }
 
+        // ---- the scope of the tests (Test > Scope, Run Tests of This File, Run Failed Tests) ----
+
+        // What a run of the tests covers: 0 the solution (or the project, or the file that is open), 1 the project of the active document (else of the
+        // explorer's selection, else the startup project), 2 the active file - the tests of the classes in it when the project holds it.
+        public defined int TestScope = 0
+
+        // The classes of the active file for `--filter` and the reason when there is no run (set by ScopeTarget).
+        string scopeFilter = undefined
+        string scopeProblem = ""
+
+        public undefined SetTestScope(defined int scope) {
+            this.TestScope = scope
+            this.bench.SyncTestScope()
+            this.bench.Status(I18n.Text("spark", scope == 0 ? "tests.scope.solution" : (scope == 1 ? "tests.scope.project" : "tests.scope.file")))
+        }
+
+        // Test > Run Tests of This File: the scope becomes the file, the tests run.
+        public undefined RunFileTests() {
+            this.SetTestScope(2)
+            this.RunTests()
+        }
+
+        // Test > Run Failed Tests: the tests of the last results that failed or ended in an error (Class.Method, forge test --filter), again.
+        public undefined RunFailedTests() {
+            var names = new List<string>()
+            foreach (r in this.TestRows) {
+                if ((r.Status == "failed" || r.Status == "error") && r.Class != "" && !names.Contains(r.Class + "." + r.Method)) { names.Add(r.Class + "." + r.Method) }
+            }
+            if (names.Count == 0) {
+                this.bench.Status(I18n.Text("spark", "tests.noFailed"))
+                return
+            }
+            this.RunTests(",".Join(names))
+        }
+
+        // The project file or file the tests run on in this scope (undefined: nothing; ScopeProblem says why when it is more than "nothing to run").
+        // scopeFilter gets the classes of the active file when a project holds it.
+        string ScopeTarget() {
+            this.scopeFilter = undefined
+            this.scopeProblem = ""
+            if (this.forcedTarget != undefined || this.TestScope == 0) { return this.Target() }
+            var d = this.bench.Active
+            var explorer = this.bench.Explorer
+            Spark.Services.PlanProject project = undefined
+            if (explorer.IsOpen && explorer.Plan != undefined) {
+                if (d != undefined && d.Doc.Path != "") { project = explorer.Menu.ProjectHolding(d.Doc.Path) }
+                if (project == undefined && this.TestScope == 1) { project = explorer.CommandProject() }
+            }
+            if (this.TestScope == 1 && project != undefined) { return project.Path }
+            // (the file; no project: the project scope is the file, too)
+            var path = this.ActiveFile()
+            if (path == undefined) { return undefined }
+            if (project == undefined) { return path }
+            var classes = Spark.Services.TestScan.ClassesOf(d.Doc.Text())
+            if (classes.Count == 0) {
+                this.scopeProblem = I18n.Format("spark", "tests.noneInFile", "file", d.Doc.Title)
+                return undefined
+            }
+            this.scopeFilter = ",".Join(classes)
+            return project.Path
+        }
+
         public undefined RunTests(string filter = undefined, bool debug = false) {
             var tests = this.bench.Services.Tests
             if (tests.IsRunning || this.bench.Debugger.IsDebugging) {
@@ -1170,20 +1238,22 @@ namespace SparkApp {
             }
             this.DropOverlays()
             var overlays = this.Overlays()
-            var target = this.Target()
+            var target = this.ScopeTarget()
             if (target == undefined) {
-                this.bench.Status(I18n.Text("spark", "run.nothing"))
+                this.bench.Status(this.scopeProblem != "" ? this.scopeProblem : I18n.Text("spark", "run.nothing"))
                 return
             }
+            if (filter == undefined) { filter = this.scopeFilter }
             tests.Arguments.Clear()
             foreach (o in overlays) { tests.Arguments.Add(o) }
             if (filter == undefined) { this.TestRows.Clear() }
             else {
                 // the rows of what runs again go; the others stay
+                var chosen = new List<string>(filter.Split(","))
                 var i = this.TestRows.Count - 1
                 while (i >= 0) {
                     var r = this.TestRows[i]
-                    if (r.Class == "" || r.Class == filter || r.Class + "." + r.Method == filter) { this.TestRows.RemoveAt(i) }
+                    if (r.Class == "" || chosen.Contains(r.Class) || chosen.Contains(r.Class + "." + r.Method)) { this.TestRows.RemoveAt(i) }
                     i = i - 1
                 }
             }

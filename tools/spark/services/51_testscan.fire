@@ -1,0 +1,58 @@
+namespace Spark.Services {
+    /// <summary>The classes of a text that have tests ([Test] methods), found by reading the lines - what the Test menu needs to run "the tests of this file"
+    /// in a project (forge test `--filter` takes classes) without a run before and without forge serve. A class is a line with `class Name` (modifiers and
+    /// a base class are fine), a test is a line that begins with `[Test]`, `[Test "..."]` or `[Test(...)]` after the class; comments and nested classes
+    /// are not told apart (a test belongs to the last class named before it).
+    ///
+    ///     var classes = Spark.Services.TestScan.ClassesOf(IO.File.ReadAllText(path))    // ["MathTests", "ParseTests"]
+    /// </summary>
+    class TestScan {
+        static bool IsNameChar(string c) {
+            var ch = c[0]
+            return ch == '_' || ch.IsLetterOrDigit()
+        }
+
+        // The name that follows `class ` in the line (undefined: the line declares none).
+        static string ClassNameIn(string line) {
+            var at = 0
+            while (true) {
+                at = line.IndexOf("class ", at)
+                if (at < 0) { return undefined }
+                // (the word, not the end of another: `subclass `)
+                if (at == 0 || !TestScan.IsNameChar(line.Substring(at - 1, 1))) {
+                    var i = at + 6
+                    while (i < line.Length && line.Substring(i, 1) == " ") { i = i + 1 }
+                    var start = i
+                    while (i < line.Length && TestScan.IsNameChar(line.Substring(i, 1))) { i = i + 1 }
+                    if (i > start) { return line.Substring(start, i - start) }
+                    return undefined
+                }
+                at = at + 6
+            }
+        }
+
+        static bool IsTestLine(string t) {
+            if (!t.StartsWith("[Test")) { return false }
+            if (t.Length == 5) { return false }
+            var c = t.Substring(5, 1)
+            return c == "]" || c == " " || c == "("
+        }
+
+        /// The classes with tests, in the order of their first test, each once.
+        public static List<string> ClassesOf(string text) {
+            var found = new List<string>()
+            string current = undefined
+            foreach (raw in text.Split("\n")) {
+                var line = raw.Trim()
+                if (line == "" || line.StartsWith("//")) { continue }
+                if (TestScan.IsTestLine(line)) {
+                    if (current != undefined && !found.Contains(current)) { found.Add(current) }
+                    continue
+                }
+                var name = TestScan.ClassNameIn(line)
+                if (name != undefined) { current = name }
+            }
+            return found
+        }
+    }
+}

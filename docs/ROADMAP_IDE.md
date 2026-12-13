@@ -1478,6 +1478,11 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
   Vorlage der Installation oder eines Pakets fragt zuerst (*Kopieren und öffnen*, *Hier öffnen*, Abbrechen), wie das C#-spark. *Vorlage nach Meine Vorlagen kopieren...* kopiert den Ordner nach
   `~/spark/templates/Code|Project/<Titel>` (ungültige Zeichen werden `-`), setzt den Titel auf "<Titel> (copy)", behält die Beschreibung, verweigert eine vorhandene Kopie und öffnet die Kopie; *Meine Vorlagen
   öffnen* legt `Code` und `Project` an und zeigt den Ordner im Dateimanager. Tests `TemplatesTests` (3), `UserTemplatesTests` (6, Dienst), `MenuTipTests`.
+* **Test > Bereich** (`Runner.TestScope`, `RunFileTests`, `RunFailedTests`): *Bereich: Solution / Projekt / Aktuelle Datei* (Haken im Menü; Solution ist der Standard und das bisherige Verhalten), *Tests dieser Datei
+  ausführen* (setzt den Bereich Datei und läuft) und *Fehlgeschlagene Tests ausführen* (`Class.Method` der gescheiterten Ergebnisse als `--filter`, die übrigen Ergebnisse bleiben). Projekt: das Projekt des
+  aktiven Dokuments, sonst des gewählten Knotens, sonst das Startprojekt; Datei: in einem Projekt die Klassen der Datei als `--filter` (`TestScan.ClassesOf`, liest die Zeilen: `class X`, `[Test]`; ohne forge
+  serve, ohne vorherigen Lauf), ohne Projekt die Datei selbst. Der Test Explorer des C#-spark entdeckt die Tests vor dem Lauf (Baum mit nicht gelaufenen Tests); der Baum in fire zeigt nur Ergebnisse - das
+  bleibt offen (siehe Bericht). Tests `TestScopeTests` (3), `TestScanTests` (2, Dienst), `MenuTipTests`.
 
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 

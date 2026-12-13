@@ -200,13 +200,13 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.test.runAll}" Icon="{Expr SparkApp.Icons.Test()}" Shortcut="Ctrl+R" OnClick="RunTests"/>
         <MenuItem Header="{I18n spark:menu.test.debug}" ToolTip="{I18n spark:menu.test.debug.tip}" Icon="{Expr SparkApp.Icons.Debug()}" OnClick="DebugTest"/>
-        <MenuItem Header="{I18n spark:menu.test.runFile}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.test.runFailed}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.test.runFile}" ToolTip="{I18n spark:menu.test.runFile.tip}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="RunFileTests"/>
+        <MenuItem Header="{I18n spark:menu.test.runFailed}" ToolTip="{I18n spark:menu.test.runFailed.tip}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="RunFailedTests"/>
         <MenuItem Header="{I18n spark:menu.test.stop}" Icon="{Expr SparkApp.Icons.Stop()}" OnClick="StopTests"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.test.scopeSolution}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.test.scopeProject}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.test.scopeFile}" OnClick="NotYet"/>
+        <MenuItem Name="menuScopeSolution" Header="{I18n spark:menu.test.scopeSolution}" ToolTip="{I18n spark:menu.test.scopeSolution.tip}" Checkable="true" IsChecked="true" OnClick="TestScopeSolution"/>
+        <MenuItem Name="menuScopeProject" Header="{I18n spark:menu.test.scopeProject}" ToolTip="{I18n spark:menu.test.scopeProject.tip}" Checkable="true" OnClick="TestScopeProject"/>
+        <MenuItem Name="menuScopeFile" Header="{I18n spark:menu.test.scopeFile}" ToolTip="{I18n spark:menu.test.scopeFile.tip}" Checkable="true" OnClick="TestScopeFile"/>
       </Menu>
       <Menu Name="menuDevices" Header="{I18n spark:menu.devices}">
         <MenuItem Header="{I18n spark:menu.devices.search}" OnClick="NotYet"/>

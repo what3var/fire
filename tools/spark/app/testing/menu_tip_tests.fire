@@ -43,6 +43,7 @@ class MenuTipTests {
         if (key.StartsWith("menu.run")) { return w.menuRun }
         if (key.StartsWith("menu.project")) { return w.menuProject }
         if (key.StartsWith("menu.file")) { return w.menuFile }
+        if (key.StartsWith("menu.test")) { return w.menuTest }
         return w.menuTools
     }
 
@@ -123,7 +124,7 @@ class MenuTipTests {
         var w = SparkShots.Make("menu-tip-run")
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
-        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup", "menu.file.templates.open", "menu.file.templates.copy", "menu.file.templates.folder"]
+        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup", "menu.file.templates.open", "menu.file.templates.copy", "menu.file.templates.folder", "menu.test.runFile", "menu.test.runFailed", "menu.test.scopeSolution", "menu.test.scopeProject", "menu.test.scopeFile"]
         foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
             I18n.Culture = c
             SparkShots.Settle(w)

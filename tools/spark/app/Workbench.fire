@@ -1454,6 +1454,13 @@ namespace SparkApp {
             try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.Active, e.Message) }
         }
 
+        // Test > Scope: the check mark is on the scope of the runner
+        public undefined SyncTestScope() {
+            this.menuScopeSolution.IsChecked = this.Runner.TestScope == 0
+            this.menuScopeProject.IsChecked = this.Runner.TestScope == 1
+            this.menuScopeFile.IsChecked = this.Runner.TestScope == 2
+        }
+
         public undefined Choose(Spark.ToolItem t, defined int index) {
             t.Choose(index)
             if (t.Id == "run.mode") { this.Bar.SetMode(index) }

@@ -195,6 +195,13 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
   ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back.
 
+## Tests
+
+*Test > Run All Tests* (Ctrl+R) runs the tests of the scope that *Test > Scope* sets: *Solution* (the default: the open solution, else the open project or file), *Project* (the project of the
+active document, else of the selected node, else the startup project; no project: the file) and *Current File* (in a project the classes of the file - found by `Spark.Services.TestScan` -
+as `--filter`, else the file as a program of its own). *Run Tests of This File* sets that scope and runs; a file of a project without a test says so in the status bar. *Run Failed Tests*
+runs the failed tests of the results again (`Class.Method` as `--filter`; the other results stay). The check mark of the menu and `Runner.TestScope` say which scope is set.
+
 ## Live errors
 
 While you type, spark checks the document in the background - nothing of it runs on the keystroke itself:

@@ -1,0 +1,19 @@
+// The classes with tests of a text (51_testscan.fire): what Test > Run Tests of This File gives forge as the filter.
+#import "testing"
+
+class TestScanTests {
+    [Test "classes with tests: each once in the order of their first test; a class without a test, a comment and `subclass ` are not taken"]
+    undefined Classes() {
+        var text = "#import \"testing\"\n// class Commented\n[Test]\nundefined Before() { }\nclass Plain { undefined X() { } }\n"
+        text = text + "static class MathTests : Base {\n    [Test \"adds\"]\n    undefined Add() { }\n    [Test(\"x\")]\n    undefined Sub() { }\n}\n"
+        text = text + "// [Test]\nclass subclass Odd { }\npublic class ParseTests {\n    [PrepareTesting]\n    undefined Prepare() { }\n    [Test]\n    undefined One() { }\n    [TestHelper]\n    undefined Two() { }\n}\n"
+        var found = Spark.Services.TestScan.ClassesOf(text)
+        Testing.Assert.AreEqual("MathTests,ParseTests", ",".Join(found))
+    }
+
+    [Test "no tests: an empty list"]
+    undefined None() {
+        Testing.Assert.AreEqual(0, Spark.Services.TestScan.ClassesOf("class A { }\n").Count)
+        Testing.Assert.AreEqual(0, Spark.Services.TestScan.ClassesOf("").Count)
+    }
+}
