@@ -1453,6 +1453,16 @@ Geschlossen sind die Lücken, die der Abschnitt "Stand F5: Notizen, Todo, Beispi
   * Festgelegt ohne Rückfrage: `ChooseFile`/`SuggestSave` stehen in Revision 5 (1.5) von `spark.api` (noch nicht veröffentlicht), nicht in 1.6; *Todo-Liste* aus der Notizen-Zeile wählt das Projekt (bleibt gewählt, bis
     *Aktives Projekt* gewählt wird) - die frühere Regel "hält fest, bis ein anderes Dokument aktiv wird" gilt nicht mehr; Esc schließt Markdown-Felder mit Schreiben, einzeilige Felder verwerfen.
 
+#### Stand F5: Menüpunkte und Fehlerliste (13.12.2026)
+
+Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die noch `NotYet` waren, einzeln mit Test.
+
+* **Fehlerliste mit Symbolspalte** (Entscheidung des Nutzers "Wäre schön"): vor der Datei steht ein Symbol für Fehler, Warnung oder Meldung (die Zeichen `Error`, `Warning`, `Info` der Symbolschrift - sie waren schon da, die alten
+  Zeichen blieben unverändert -, rot, gelb, blau; in einer gewählten Zeile in der Farbe des Textes). Die Spalte sortiert wie die anderen (Klick auf die Kopfzeile, nach Schwere); die Filter mit Zahlen und die Spalte *Spalte* bleiben.
+  Dafür bekam `UI.DataGridColumn` `Icon` (`lambda<any>` -> `UI.Geometry`) und `IconBrush` (`lambda<any>` -> `Brush`), nur im Code ([ui/workbench.md](ui/workbench.md#datagrid)); `ErrorRow.Severity` (1, 2, 3).
+  Die Kopfzeile der Spalte ist leer (keine neuen Texte). Tests: `DataGridTests.IconColumn` (ui), `F1Tests.SeveritySymbols` mit Referenzbild `f5-errors`, `F4Tests` (Spaltenfolge); die Goldenen von `ide/declindex` und
+  `ide/markup-schema-consistency` (zwei neue Zeilen je Liste) sind nachgezogen.
+
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 
 * **Formatbuttons im Markdown-Editor** (`tools/spark/ext/markdown`): Überschrift (Auswahl Absatz, 1-6), fett, kursiv, durchgestrichen, Code, Aufzählung,

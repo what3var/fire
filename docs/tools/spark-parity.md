@@ -259,7 +259,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Solution Explorer: tree from the plan, symbols, context menu by node, filter, drag and drop, tool bar, *Show All Files* | erledigt | ExplorerMenuTests, F1Tests; services: ExplorerTests |
 | Solution Explorer: the notes row (C#: the Notes folder) | erledigt (F5) | F5NotesTests; services: ExplorerTests |
 | Output panel with the input line | erledigt | ServicesTests |
-| Build log, Error List (filters, a click opens the place) | erledigt | F1Tests, ServicesTests |
+| Build log, Error List (symbol column for error / warning / message, filters, a click opens the place) | erledigt | F1Tests, ServicesTests |
 | Test Explorer (tree of tests, run, results) | teilweise: the panel runs and shows; *Run File*, *Run Failed*, the scope choice and the debug entry are NotYet | F1bTests, ServicesTests |
 | Debugger panels: Threads, Call Stack, Scope, Watch, Exceptions, Breakpoints | erledigt | F2Tests, F2DebugTests |
 | Profile panel | erledigt | F2Tests |

@@ -126,6 +126,8 @@ missing DataGrid.ShowV
 missing DataGrid.SortDescending
 missing DataGrid.Vbar
 missing DataGridColumn.Format
+missing DataGridColumn.Icon
+missing DataGridColumn.IconBrush
 missing DataGridColumn.Kind
 missing DockManager.Content
 missing DockManager.DragKind

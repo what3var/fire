@@ -390,6 +390,7 @@
         <!-- the strip of the filters is data (Workbench.errorTools): made in the code at the top of this page -->
         <DockPanel Name="errorsPage">
         <DataGrid Name="errors" OnSelect="ErrorChosen">
+          <DataGridColumn Header="" Member="Severity" Width="28" Type="Integer" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.file}" Member="File" Width="160" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.column}" Member="Column" Width="70" Type="Integer" ReadOnly="true"/>

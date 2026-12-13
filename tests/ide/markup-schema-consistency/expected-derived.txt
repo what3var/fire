@@ -169,6 +169,8 @@ missing DataGrid.DrawnRows
 missing DataGrid.Editor
 missing DataGrid.ShowV
 missing DataGrid.Vbar
+missing DataGridColumn.Icon
+missing DataGridColumn.IconBrush
 missing DataGridColumn.Kind
 missing DockManager.Content
 missing DockManager.DragKind

@@ -221,8 +221,10 @@ namespace SparkApp {
             }
             this.Resized(root.Width, root.Height)
             this.errors.ItemsSource = this.ErrorRows
-            // (the column of a problem that has none - 0 - is no number to show)
-            this.errors.Columns[2].Format = func (any v) => { return v is of int && v!int > 0 ? "" + v : "" }
+            // (the severity column: the symbol of the kind, in the colour of the kind; the column of a problem that has none - 0 - is no number to show)
+            this.errors.Columns[0].Icon = func (any v) => { return SparkApp.Workbench.SeverityIcon(v is of int ? v!int : 0) }
+            this.errors.Columns[0].IconBrush = func (any v) => { return SparkApp.Workbench.SeverityBrush(v is of int ? v!int : 0) }
+            this.errors.Columns[3].Format = func (any v) => { return v is of int && v!int > 0 ? "" + v : "" }
             this.ErrorTools = this.MakeErrorTools()
             this.Notes = new NotesActions(this)
             this.Todo = new TodoWindow(this)
@@ -1728,6 +1730,7 @@ namespace SparkApp {
                     row.Path = d.Path
                     row.Column = d.Column
                     row.Code = d.Code
+                    row.Severity = kind!int
                     this.ErrorRows.Add(row)
                 }
             }
@@ -1735,6 +1738,21 @@ namespace SparkApp {
             this.errors.Refresh()
             this.errors.Invalidate()
             this.panelErrors.Title = this.ErrorRows.Count == 0 ? I18n.Text("spark", "panel.errors") : I18n.Format("spark", "panel.errorsCount", "n", this.ErrorRows.Count)
+        }
+
+        // The symbol and the colour of the severity of a problem in the Error List (1 error, 2 warning, 3 message; the same glyphs as the strip's filters).
+        public static UI.Geometry SeverityIcon(defined int severity) {
+            if (severity == 1) { return SparkApp.Icons.Error() }
+            if (severity == 2) { return SparkApp.Icons.Warning() }
+            if (severity == 3) { return SparkApp.Icons.Info() }
+            return undefined
+        }
+
+        public static Brush SeverityBrush(defined int severity) {
+            if (severity == 1) { return new SolidBrush(UI.Theme.FromRgb(0xE06C75)) }
+            if (severity == 2) { return new SolidBrush(UI.Theme.FromRgb(0xE5C07B)) }
+            if (severity == 3) { return new SolidBrush(UI.Theme.FromRgb(0x61AFEF)) }
+            return undefined
         }
 
         // The squiggles of the open editor(s) of a path.
@@ -2752,6 +2770,8 @@ namespace SparkApp {
         public defined int Line
         public string Message
         public string Code = ""
+        // 1 error, 2 warning, 3 message, 0 none (the symbol column of the Error List sorts by it)
+        public defined int Severity = 0
         // where it is (the full path; the column from 1, 0 not known)
         public string Path = ""
         public defined int Column = 0

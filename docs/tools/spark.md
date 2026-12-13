@@ -209,7 +209,7 @@ While you type, spark checks the document in the background - nothing of it runs
   read once while they do not change.
 - **Where errors show:** a squiggle under the line (red for an error, amber for a warning; the mouse over it shows the message), a bar in the
   margin next to the line number, the *Error List* (every open document, the files of the solution that are not open, and what the last build
-  reported beyond that; columns file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
+  reported beyond that; columns symbol (error, warning or message, in its colour; a click on the header sorts by it), file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
 - **The files that are not open:** each project is checked with one request to `forge serve`, `checkProject` ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)):
   the server makes the plan as the build does (a project of a solution through the solution, so its settings count) and checks every file, the open
   documents with their unsaved text. A server without that capability is asked file by file (`diagnose`), as before. Problems of the plan (a

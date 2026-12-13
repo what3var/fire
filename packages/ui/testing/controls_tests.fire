@@ -583,6 +583,39 @@ class DataGridTests {
         Testing.Assert.AreEqual("y", grid.RowAt(0).Name)
     }
 
+    [Test "a column of symbols: Icon draws the geometry of a value in the colour IconBrush (only there, not in the text columns), the column sorts by its member"]
+    undefined IconColumn() {
+        var root = Shots.Root(300, 140)
+        var grid = new UI.DataGrid(0, 0, 300, 140)
+        var sym = grid.AddColumn("", "Age", 30)
+        sym.Icon = func (any v) => { return v!int > 30 ? UI.Geometry.Parse("M 1 1 L 15 1 L 15 15 L 1 15 Z") : undefined }
+        sym.IconBrush = func (any v) => { return new SolidBrush(UI.Color.Rgb(255, 0, 0)) }
+        grid.AddColumn("Name", "Name", 120)
+        grid.Add(new Person("Carol", 41))
+        grid.Add(new Person("Alice", 33, false))
+        grid.Add(new Person("Bob", 27))
+        root.Add(grid)
+        root.Draw()
+        var r = new Renderer(root.Framebuffer)
+        var red = UI.Color.Rgb(255, 0, 0) & 0xFFFFFF
+        // red pixels per row of the grid: the two rows with an age over 30 have the symbol (inside the symbol column), the third has none, the text column has none
+        var inSymbols = 0
+        var outside = 0
+        for (var y = 20; y < 140; y = y + 1) {
+            for (var x = 1; x < 300; x = x + 1) {
+                if ((r.GetPixel(x, y) & 0xFFFFFF) == red) {
+                    if (x < 30) { inSymbols = inSymbols + 1 } else { outside = outside + 1 }
+                }
+            }
+        }
+        Testing.Assert.IsTrue(inSymbols > 2 * 100, "the symbols are drawn: " + inSymbols)
+        Testing.Assert.AreEqual(0, outside)
+        // sorted by the member of the symbol column
+        grid.Sort(0, false)
+        Testing.Assert.AreEqual("Bob", grid.RowAt(0).Name)
+        Testing.Assert.AreEqual("Carol", grid.RowAt(2).Name)
+    }
+
     [Test]
     undefined ResizeColumn() {
         var root = Shots.Root(300, 140)
