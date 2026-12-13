@@ -216,6 +216,10 @@ instructions (more fused ones, or registers instead of the stack) - a step of it
   (or a conflict it reported, a warning in lax mode) is guarded like one into a declared local (`GuardTop`/`GuardTopType`), so `var x = 0; x += 0.5`
   is TC001 and an `ArgumentException`, never a float in an int. `0.` is a float literal (the fraction digits may be left out), `0` an int.
   Where the type does not come from the initializer:
+  - **An array made by `new T[n]` is typed at run time too** (December 2026): `var a = new int[n]` (a local or a top-level `var`) is an `int[]` for good, the array is typed as the one of `int a[] = new int[n]`
+    (SPEC 8.4.2), so `a[i] = "x"` is the `ArgumentException` of a declared array (before it was an *open* array - only the kind it was made as was remembered, `arrMarkOpen` - that took any value after the warning
+    `TC001`); the backends need no escape analysis for it: the element type is a fact (the native build reads and writes the elements of such an array of a top-level `var` unboxed, with the array and the
+    counters in C variables when only the main program uses them). `any a = new int[n]` and the literal `[1, 2]` stay untyped.
   - `var x = undefined` takes the type of its first assignment (in the order of the source) - `TC020`, always a warning: the declaration should say it;
   - an initializer whose type the checker does not know (an `any[i]`, a call on an `any`), or `undefined` that no assignment types, is `TC019`: an
     error in strict mode, in lax mode a loud warning and the variable is `any`;

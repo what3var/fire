@@ -1,0 +1,71 @@
+// `var a = new int[n]` (SPEC 3.1, 8.4.2): a `var` has the type of its initializer for good, at run time too - the array is typed as the one of `int a[] = new int[n]`
+// is: an element of another type is the ArgumentException of a declared array, in a local `var` and in a top-level `var`, in the VM and in the native build.
+// (`any a = new int[n]` and the literal `[1, 2]` say no element type: they take anything.)
+var top = new int[4]
+var topFloat = new float[2]
+var topFlags = new bool[2]
+var topText = new char[2]
+var grid = new int[2][2]
+var total = 0
+for (var i = 0; i < 4; i = i + 1) { top[i] = i * 3 }
+for (var i = 0; i < 4; i = i + 1) { total = total + top[i] }
+print(total)
+topFloat[0] = 1
+topFloat[1] = topFloat[0] / 2
+print(topFloat[0] + " " + topFloat[1])
+grid[1][0] = 7
+print(grid[1][0])
+topFlags[1] = true
+print(topFlags[1])
+topText[0] = 'x'
+print(topText[0])
+any str = "now a string"
+any fl = 2.5
+try { top[1] = str } catch (e) { print("top: " + e.Message) }
+try { top[2] = fl } catch (e) { print("top: " + e.Message) }
+try { topFloat[0] = str } catch (e) { print("float: " + e.Message) }
+try { topFlags[0] = 1 } catch (e) { print("bool: " + e.Message) }
+try { topText[1] = 65 } catch (e) { print("char: " + e.Message) }
+try { grid[0][1] = str } catch (e) { print("grid: " + e.Message) }
+print(top[1] + " " + top[2] + " " + total)
+// the loop that wrote the wrong value stops where the exception is
+var i2 = 0
+try {
+    for (i2 = 0; i2 < 4; i2 = i2 + 1) { if (i2 == 2) { top[i2] = str } else { top[i2] = i2 } }
+} catch (e) { print("loop stopped at " + i2) }
+// a function's local `var`, passed on, shared by every reference
+class K {
+    public static int Sum(any items) {
+        var s = 0
+        for (var i = 0; i < items.length; i = i + 1) { s = s + items[i] }
+        return s
+    }
+    public static int Run() {
+        var a = new int[3]
+        var b = a
+        a[0] = 1
+        b[1] = 2
+        try { b[2] = "three" } catch (e) { print("local: " + e.Message) }
+        a[2] = 3
+        var f = new float[2]
+        try { f[1] = "x" } catch (e) { print("local float: " + e.Message) }
+        return K.Sum(a)
+    }
+}
+print(K.Run())
+print(K.Sum(top))
+// the untyped ones stay untyped
+any open = new int[2]
+open[0] = "text"
+open[1] = 2.5
+print(open[0] + " " + open[1])
+var lit = [1, "two"]
+lit[0] = "one"
+print(lit[0] + " " + lit[1])
+// an array made for ints does not go where other kinds are declared
+try { var ints = new int[2]; string names[] = ints } catch (e) { print("kind: " + e.Message) }
+// the program's `int` has no width or unit: a declared width or unit asks for a declaration with it
+try { var plain = new int[2]; int[8] small[] = plain } catch (e) { print("width: " + e.Message) }
+int[8] small2[] = new int[2]
+small2[0] = 300
+print(small2[0])

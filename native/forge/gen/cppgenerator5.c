@@ -148,7 +148,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             else if (R(d - 1)) { MarkVarRef(g, key); E("%s = %s; retain(%s);", v, SR(d - 1), v); }
             else E("%s = %s;", v, SR(d - 1));
             JoinVarType(g, key, Ty(d - 1));
-            if (id != GlobalScope && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
+            if ((id != GlobalScope || v[0] == 'B') && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
             st->scopes[st->scopeCount - 1].declared = declared + 1;
             g->kindsKept = true;
             d--; return Next();
@@ -180,6 +180,20 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         }
         case OP_LoadGlobal: {
             const char* gv = GlobalVar(g, ins->a[0], locals);
+            if (gv[0] == 'B') {   /* (a global of the main program that only it uses: a variable of fire_main, as OpCode.LoadLocal reads one - no call can overwrite it) */
+                const char* v = gv;
+                g->noBorrow = true;
+                if (ScalarVar(v)) {
+                    if (SlotScalars()) SetScalar(d, xLoadType(x, v), v);
+                    else { E("%s = %s;", S(d), ScalarValueOf(g, KindOfType(xLoadType(x, v)), UnitOfType(xLoadType(x, v)), v)); SetR(d, false); SetT(d, xLoadType(x, v)); g->kindsKept = true; }
+                    d++; return Next();
+                }
+                if (AliasOn(g, f) && d < 64) st->alias[d] = v;
+                else E("%s = %s;", S(d), v);
+                SetR(d, VarRef(g, VarKey(g, f, v)));
+                SetT(d, xLoadType(x, v)); g->kindsKept = true;
+                d++; return Next();
+            }
             if (g->usesThreads && f->kind == FK_FireBody && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
@@ -190,6 +204,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             gv = GlobalVar(g, ins->a[0], locals);
             StoreVar(gv, d - 1);
             JoinVarType(g, VarKey(g, f, gv), Ty(d - 1)); g->kindsKept = true;
+            if (gv[0] == 'B') { g->neutralAfter = true; if (!ScalarVar(gv)) xKnowArray(x, gv, d - 1); }   /* (as OpCode.StoreLocal: the other typed arrays stay known) */
             if (ins->op == OP_StoreGlobalPop) d--;
             return Next();
         }
@@ -203,7 +218,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* k;
             int mode, varType, constType, varKind, constKind, varUnit, constUnit;
             if (local) { v = Var(g, st, ins->a[0], ins->a[1], locals); constant = fgConst(x->chunk, ins->a[2]); mode = ins->a[3]; }
-            else { v = GlobalVar(g, ins->a[0], locals); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; }
+            else { v = GlobalVar(g, ins->a[0], locals); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; if (v[0] == 'B') local = true; }
             subtract = (mode & 1) != 0;
             stepMode = (mode & 2) != 0;
             key = VarKey(g, f, v);

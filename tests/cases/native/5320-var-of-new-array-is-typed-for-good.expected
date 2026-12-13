@@ -1,0 +1,22 @@
+18
+1 0.5
+7
+True
+x
+top: An element of an array of int must be an int (or undefined), not String.
+top: An element of an array of int must be an int (or undefined), not Float.
+float: An element of an array of float must be a number (or undefined), not String.
+bool: An element of an array of bool must be a bool (or undefined), not Int.
+char: An element of an array of char must be a char (or undefined), not Int.
+grid: An element of an array of int must be an int (or undefined), not String.
+3 6 18
+loop stopped at 2
+local: An element of an array of int must be an int (or undefined), not String.
+local float: An element of an array of float must be a number (or undefined), not String.
+6
+16
+text 2.5
+one two
+kind: An array of int cannot be stored where an array of string is declared.
+width: An array of int cannot be stored where an array of int[8] is declared.
+44

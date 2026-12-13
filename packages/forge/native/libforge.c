@@ -24559,8 +24559,16 @@ static void CompileStmtCore(FcComp* cm, FcStmt* stmt) {
             else EmitLoadConst(cm, fcMakeUndefined(c));
             EmitCheckUnitIfNeeded(cm, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
             if ((classArrayCode = ClassArrayCode(cm, vd->type, vd->arrayRanks->count, cm->enclosingClass, &classArrayText)) != 0) EmitWidthIfNeeded(cm, classArrayCode, classArrayText);
-            else EmitWidthIfNeeded(cm, vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0),
-                vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
+            else {
+                int widthCode = vd->arrayRanks->count == 0 ? (vd->type ? fcTrWidthCode(vd->type) : 0) : (vd->type ? fcTrArrayWidthCode(vd->type, vd->arrayRanks->count) : 0);
+                /* `var a = new int[n]` has the type of its initializer, for good, at run time too: the array is typed as `int a[] = new int[n]` is (it is not an
+                   open array that takes any value; an element of another type is the ArgumentException of a declared array) - SPEC 3.1, TYPES.md */
+                if (widthCode == 0 && vd->initializer != NULL && vd->initializer->kind == EK_NewArrayExpr && vd->arrayRanks->count == 0 && (vd->type == NULL || fcTrIsInferred(vd->type))) {
+                    FcNewArrayExpr* na = (FcNewArrayExpr*)vd->initializer;
+                    if (na->elementType != NULL && na->elementType->arrayRank == 0 && na->sizeExprs->count > 0) widthCode = fcTrArrayWidthCode(na->elementType, na->sizeExprs->count);
+                }
+                EmitWidthIfNeeded(cm, widthCode, vd->type ? fcUnitDemandOf(c, vd->type) : NULL);
+            }
             if (vd->initializer != NULL ? MayBeUnclaimed(cm, vd->initializer) : autoArrayAlloc) EmitClaimToScope(cm, 0, true, false);
             fcChunkMarkDeclaredName(c, CH_, E_here(cm), vd->name);
             E_op(cm, OP_DeclareLocal);
@@ -29373,6 +29381,8 @@ struct FgGen {
     FcList* strings;            /* fc8 */
     FcDict* stringIndex;        /* text -> index + 1 */
     FcDict* globals;            /* HashSet<int> */
+    FcDict* promotedGlobals;    /* HashSet<int>: the slots fire_main took as variables of its own (the ones in sharedGlobals are not any more) */
+    FcDict* sharedGlobals;      /* HashSet<int>: the slots of the program's globals that some function other than the main program reads or writes (the others live in C variables of fire_main) */
     FcDict* funcByProto;        /* FcProto* -> FgFunc* */
     FcList* funcs;              /* FgFunc* */
     FcDict* specFuncs;          /* "proto-pointer\x01key" -> FgFunc* */
@@ -29442,6 +29452,7 @@ struct FgGen {
     bool kindsKept;
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */
     bool neutralAfter;
+    bool noBorrow;              /* the load of this step reads a global that nothing runs while a call is on (cppgenerator3 Step): no holdTemp */
     FcDict* standardNativesWritten;   /* HashSet<string> OrdinalIgnoreCase (lower case keys) */
     FcDict* knownArrayElem;     /* "funcptr\x01var" -> elem + 1 */
     FcDict* needsDefaults;      /* "name\x01argc" -> 1/2 */
@@ -35576,11 +35587,26 @@ static void UseThreads(FgGen* g) {
 static const char* SectionFor(FgGen* g, const char* variable) { return g->usesThreads && (fcStartsWith(variable, "G") || fcStartsWith(variable, "SF")) ? "bool ss_ = sectionScopeEnter(true); " : ""; }
 static const char* SectionEnd(FgGen* g, const char* variable) { return *SectionFor(g, variable) ? "sectionScopeExit(ss_); " : ""; }
 
+/* (not in a debug build - the debugger reads the globals by address - nor where the main program is not the program's: a library, a plugin) */
+static bool PromotableGlobals(FgGen* g) { return !DebugBuild && g->role == 0 && !g->openWorld && g->main != NULL && g->cur == g->main; }
 static const char* GlobalVar(FgGen* g, int slot, FcDict* locals) {
     FgFunc* f = g->cur;
     /* (a library: the slots of a fire body of its own are its thread's variables - only a slot of the program's globals is not possible) */
     if (LibraryRole && (f->kind != FK_FireBody || slot < f->globalSlotCount)) FG_NOTSUP("the library module '%s' uses a global variable of the program", g->self->name);
-    if (f->kind != FK_FireBody || slot < f->globalSlotCount) { fgISetAdd(g->c, g->globals, slot); return fcFmt(g->c, "G%d", slot); }
+    if (f->kind != FK_FireBody || slot < f->globalSlotCount) {
+        /* A global that only the main program uses is a variable of fire_main (a C variable the C compiler can keep in a register, a scalar when its type is a
+         * number, a typed array cached like a local's): the slots some other function (a method, a lambda, a `fire` body) touches are decided by the rounds of
+         * the fixpoint - the main program is generated first, the others add to sharedGlobals, and the next round has it right (never back: the set only grows). */
+        if (f->kind == FK_Main && PromotableGlobals(g) && !fgISetHas(g->c, g->sharedGlobals, slot)) {
+            const char* name = fcFmt(g->c, "BG%d", slot);
+            fcSetAdd(locals, name);
+            fgISetAdd(g->c, g->promotedGlobals, slot);
+            return name;
+        }
+        if (f->kind != FK_Main && fgISetAdd(g->c, g->sharedGlobals, slot)) g->version++;
+        fgISetAdd(g->c, g->globals, slot);
+        return fcFmt(g->c, "G%d", slot);
+    }
     fgISetAdd(g->c, f->threadVars, slot);
     fcSetAdd(locals, fcFmt(g->c, "T%d", slot));
     return fcFmt(g->c, "T%d", slot);
@@ -36879,8 +36905,22 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
     EmitLeave(g, f, GlobalScope, emit);
     if (g->openWorld) EMITS(emit, "firePluginsEnd();");   /* (then the scopes of the plugins it loaded, in their order - docs/spec/PLUGINS.md) */
-    items = fgISetItems(g->c, g->globals, true, &n);
-    for (i = 0; i < n; i++) if (VarRef(g, fcFmt(g->c, "G%d", items[i]))) EMIT(emit, "release(G%d);", items[i]);
+    {
+        /* (the globals in the order of their slots: the main program's own variables among them, as before they were the variables of the program) */
+        int pn, *promoted = fgISetItems(g->c, g->promotedGlobals, true, &pn), p = 0;
+        items = fgISetItems(g->c, g->globals, true, &n);
+        i = 0;
+        while (i < n || p < pn) {
+            bool takePromoted = p < pn && (i >= n || promoted[p] < items[i]);
+            if (takePromoted) {
+                if (!fgISetHas(g->c, g->sharedGlobals, promoted[p]) && VarRef(g, VarKey(g, f, fcFmt(g->c, "BG%d", promoted[p])))) EMIT(emit, "release(BG%d);", promoted[p]);
+                p++;
+            } else {
+                if (VarRef(g, fcFmt(g->c, "G%d", items[i]))) EMIT(emit, "release(G%d);", items[i]);
+                i++;
+            }
+        }
+    }
     {
         FcList* byIndex = fgByValue(g, g->staticFields);
         for (i = 0; i < byIndex->count; i++) {
@@ -37216,6 +37256,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     selfAliveBefore = st->selfAlive;
     g->selfAliveAfter = -1;
     g->neutralAfter = false;
+    g->noBorrow = false;
     neutralHere = (selfAliveBefore || st->arrayCount > 0) && SelfNeutralHere(ins->op, st->types, before);
     arraysNeutralHere = (st->arrayCount > 0 && ins->op == OP_ArraySet && before >= 3 && before <= 64
             && (st->types[before - 3] & TypeNone) == 0 && BaseKindOfType(st->types[before - 3]) == KindArr
@@ -37224,7 +37265,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
         || (st->arrayCount > 0 && ins->op == OP_NewArray);
     result = StepCore(g, f, chunk, ins, st, sb, locals);
     st->borrowed &= st->depth >= 64 ? ~0ULL : (1ULL << (st->depth > 0 ? st->depth : 0)) - 1;
-    if (result.fallsThrough && MarksBorrowed(ins->op) && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
+    if (result.fallsThrough && MarksBorrowed(ins->op) && !g->noBorrow && st->depth >= 1 && st->depth <= 64 && ((st->refs >> (st->depth - 1)) & 1ULL) != 0 && ((st->scalar >> (st->depth - 1)) & 1ULL) == 0)
         st->borrowed |= 1ULL << (st->depth - 1);
     if (st->arrayCount > 0 && (ins->op == OP_TypeArray || ins->op == OP_TypeArrayOfParam) && result.fallsThrough) {
         for (k = 0; k < st->arrayCount; k++) if (sb) fcBufFmt(sb, "    %s\n", ArrayCheckText(g, st->arrays[k], fgKnownArrayElem(g, f, st->arrays[k])));
@@ -43708,7 +43749,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             else if (R(d - 1)) { MarkVarRef(g, key); E("%s = %s; retain(%s);", v, SR(d - 1), v); }
             else E("%s = %s;", v, SR(d - 1));
             JoinVarType(g, key, Ty(d - 1));
-            if (id != GlobalScope && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
+            if ((id != GlobalScope || v[0] == 'B') && !ScalarVar(v)) xKnowArray(x, v, d - 1); else xForgetArray(x, v);
             st->scopes[st->scopeCount - 1].declared = declared + 1;
             g->kindsKept = true;
             d--; return Next();
@@ -43740,6 +43781,20 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         }
         case OP_LoadGlobal: {
             const char* gv = GlobalVar(g, ins->a[0], locals);
+            if (gv[0] == 'B') {   /* (a global of the main program that only it uses: a variable of fire_main, as OpCode.LoadLocal reads one - no call can overwrite it) */
+                const char* v = gv;
+                g->noBorrow = true;
+                if (ScalarVar(v)) {
+                    if (SlotScalars()) SetScalar(d, xLoadType(x, v), v);
+                    else { E("%s = %s;", S(d), ScalarValueOf(g, KindOfType(xLoadType(x, v)), UnitOfType(xLoadType(x, v)), v)); SetR(d, false); SetT(d, xLoadType(x, v)); g->kindsKept = true; }
+                    d++; return Next();
+                }
+                if (AliasOn(g, f) && d < 64) st->alias[d] = v;
+                else E("%s = %s;", S(d), v);
+                SetR(d, VarRef(g, VarKey(g, f, v)));
+                SetT(d, xLoadType(x, v)); g->kindsKept = true;
+                d++; return Next();
+            }
             if (g->usesThreads && f->kind == FK_FireBody && gv[0] == 'G') E("FIRE_DOM_LOAD(%s, %s);", S(d), gv); else E("%s = %s;", S(d), gv);
             SetR(d, VarRef(g, VarKey(g, f, gv))); SetT(d, xLoadType(x, gv)); g->kindsKept = true; d++; return Next();
         }
@@ -43750,6 +43805,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             gv = GlobalVar(g, ins->a[0], locals);
             StoreVar(gv, d - 1);
             JoinVarType(g, VarKey(g, f, gv), Ty(d - 1)); g->kindsKept = true;
+            if (gv[0] == 'B') { g->neutralAfter = true; if (!ScalarVar(gv)) xKnowArray(x, gv, d - 1); }   /* (as OpCode.StoreLocal: the other typed arrays stay known) */
             if (ins->op == OP_StoreGlobalPop) d--;
             return Next();
         }
@@ -43763,7 +43819,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* k;
             int mode, varType, constType, varKind, constKind, varUnit, constUnit;
             if (local) { v = Var(g, st, ins->a[0], ins->a[1], locals); constant = fgConst(x->chunk, ins->a[2]); mode = ins->a[3]; }
-            else { v = GlobalVar(g, ins->a[0], locals); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; }
+            else { v = GlobalVar(g, ins->a[0], locals); constant = fgConst(x->chunk, ins->a[1]); mode = ins->a[2]; if (v[0] == 'B') local = true; }
             subtract = (mode & 1) != 0;
             stepMode = (mode & 2) != 0;
             key = VarKey(g, f, v);
@@ -47457,7 +47513,9 @@ static FgStep StepCore4(FgSC* x) {
             SetR(d, false); d++; return Next();
         }
         case OP_AddressOfGlobal: {
-            const char* gv = GlobalVar(g, ins->a[0], locals);
+            const char* gv;
+            if (fgISetAdd(g->c, g->sharedGlobals, ins->a[0])) g->version++;   /* (a pointer to it: the variable stays a global of the program, not a variable of fire_main) */
+            gv = GlobalVar(g, ins->a[0], locals);
             MarkVarRef(g, VarKey(g, f, gv));
             JoinVarType(g, VarKey(g, f, gv), TypeUnknown);
             E("%s = PtrV(&%s);", S(d), gv);
@@ -52019,7 +52077,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     fcListAdd(c, g->units, FC_UNITLESS);
 #define FG_D(field) g->field = fcDictNew(c, FC_KEY_STR)
 #define FG_P(field) g->field = fcDictNew(c, FC_KEY_PTR)
-    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_P(funcByProto); g->funcs = fcListNew(c);
+    FG_D(unitConverters); g->strings = fcListNew(c); FG_D(stringIndex); FG_D(globals); FG_D(sharedGlobals); FG_D(promotedGlobals); FG_P(funcByProto); g->funcs = fcListNew(c);
     FG_D(specFuncs); FG_D(classes); g->classList = fcListNew(c); FG_D(dispatchers); FG_D(interfaceDispatchers); FG_D(operators); FG_D(isOfTypes);
     FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");

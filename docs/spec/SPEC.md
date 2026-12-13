@@ -466,7 +466,10 @@ return value, `undefined!Type`); `var x` without an initializer is an error (dec
 **`any`** is the type that accepts every value (also in strict mode); use it where every type is really allowed - everywhere else a declaration says what it holds. **`class`** holds object
 instances only (not an `int`, a `string`, an array or a lambda); `undefined` goes to every type (it is the typed null). **A field and a property always have a type** (`int count`, `lambda<int> onTick`,
 `any value`): `var` is for local variables, because their type comes from the initializer (error `E4059`/`E4060`). That type is fixed for good, at run time
-too (`var n = 0; n += 0.5` is `TC001` and an `ArgumentException`; `var n = 0.` is a float); an initializer that says no type (`undefined`, a value of a type
+too (`var n = 0; n += 0.5` is `TC001` and an `ArgumentException`; `var n = 0.` is a float) - **also for an array**: `var a = new int[n]` is an `int[]` at run time, typed
+exactly as `int a[] = new int[n]` is, so `a[0] = "x"` is the `ArgumentException` of an element of the wrong type (`An element of an array of int must be an int (or undefined), not String.`),
+in the VM and in the native build, for a local `var` and for one at the top level (since December 2026: before, the array of a `var` stayed open and took any value, with the warning `TC001` only);
+an initializer that says no type (`undefined`, a value of a type
 the compiler does not know) is `TC019`, a type taken from the first assignment or an `any` by accident `TC020` (docs/spec/TYPES.md, "Decisions"). A parameter without a type is taken as `any` and said so (`TC004`: a warning in lax
 mode, an error in strict mode). **A method says what it returns** (`int Area()`, `Shape[] Parts()`, `undefined Draw()`): a method without a return type is taken as returning `any` and said so
 (`TC005`, a warning in lax mode, an error in strict mode; constructors, destructors and operators need none). A method that returns nothing is declared `undefined`; one that sometimes returns a
@@ -2357,8 +2360,12 @@ assignment to the variable or field. Its elements are converted then; one that d
 that is typed already stays as it is if the types agree, an array of another element type is an `ArgumentException`.
 A parameter types what it receives the same way (`int a[]`: the array given to it becomes typed, in place - one with an element that does not fit
 is the exception, undefined passes; anything else but an array is the exception). A copy (`copy`, `flat`, `taking`, `sync`) of a typed array is typed.
-Multidimensional declarations (`int m[3][4]`) type the innermost arrays. `var`, `any`, lambdas, type parameters with a non-number
-type argument and pointers declare no element type - such an array takes any value, as before.
+Multidimensional declarations (`int m[3][4]`) type the innermost arrays. `any`, lambdas, type parameters with a non-number
+type argument and pointers declare no element type - such an array takes any value, as before (`any a = new int[3]` stays an open array that remembers only that it was made as `int[]`).
+A `var` takes the type of its initializer (3.1): `var a = new int[n]` (also `new float[n]`, `new bool[n]`, `new char[n]`, `new int[n][m]`) is typed like `int a[] = new int[n]`, of the program's `int`
+(64 bits by default, no unit) - an element of another type is the `ArgumentException` above, a number with a unit a `UnitMismatchException`, and such an array no longer goes where another width or unit is
+declared (`int[8] b[] = a` is `An array of int cannot be stored where an array of int[8] is declared.`: write `int[8] a[] = new int[n]` when the width matters). The array of `var a = [1, 2]` (a literal, whose
+elements say no type) stays untyped.
 
 **Arrays of classes, interfaces, records, strings and enums.** `Dog pets[]`, `IShape shapes[]`, `Pt ps[]`, `string names[]`, `Color cs[]`
 (variable, field, parameter, global) type the array the same way: an element takes an object of that class (or of a class derived from it), of a
