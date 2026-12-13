@@ -24,7 +24,7 @@
         else {
             sub(/[ \t]+$/, "", pre)
             m = split(pre, w, /[ \t]+/)
-            nm = w[m]
+            nm = w[m]; sub(/\[[^\]]*\]$/, "", nm)   # (an array: `public int Start[]`)
             if (nm ~ /^[A-Z][A-Za-z0-9_]*$/ && m >= 2) {
                 if (pre ~ /(^|[ \t])lambda([<][^ ]*)?[ \t]/ || w[m - 1] ~ /^lambda/) print (vis == "public" ? "E" : "Q"), cls, nm
                 else print (vis == "public" ? "P" : "N"), cls, nm

@@ -82,7 +82,7 @@ class F1Tests {
         // Ctrl+click on "Greeter" in main.fire: greeter.fire opens at the class
         var c = t.code
         var at = c.Text.IndexOf("Greeter") + 2
-        var x = c.textLeft() + c.XInRow(root, at) - c.hbar.offset + 1
+        var x = c.TextLeft() + c.XInRow(root, at) - c.Hbar.offset + 1
         var y = c.RowY(0) + 3
         root.modifiers = UI.KeyMods.LeftCtrl
         root.Dispatch([8, 1, x, y])

@@ -7,16 +7,19 @@ namespace UI.Code {
     // `<FindBar Target="{Expr this.code}"/>` in markup) - then the editor's Ctrl+F opens that one.
     [Markup]
     class FindBar : UI.StackPanel {
-        public UI.Code.CodeEditor target
-        public UI.TextBox findBox
-        public UI.TextBox replaceBox
+        UI.Code.CodeEditor target
+        [NoMarkup]
+        public UI.TextBox FindBox
+        [NoMarkup]
+        public UI.TextBox ReplaceBox
         UI.CheckBox caseBox
         UI.CheckBox wordBox
         UI.CheckBox regexBox
         UI.Label countLabel
         UI.StackPanel replaceRow
         // shown over the editor as a popup (the editor's own bar) instead of in a panel of the program
-        public bool floating = false
+        [NoMarkup]
+        public bool Floating = false
         // after Escape or the close button
         public lambda OnClose
         // I18n.Subscribe: the count is written again in a new culture
@@ -29,7 +32,7 @@ namespace UI.Code {
             var find = new UI.TextBox("", 0, 0, 200, 24)
             UI.Code.Texts.Bind(find, "Hint", "find.hint")
             find.OnChange = func () on this => { this.Search() }
-            this.findBox = find
+            this.FindBox = find
             top.Add(find)
             var mc = new UI.CheckBox("Aa", 0, 0, false)
             UI.Code.Texts.Bind(mc, "ToolTip", "find.matchCase")
@@ -67,7 +70,7 @@ namespace UI.Code {
             var bottom = new UI.StackPanel(0, 0, -1, -1, true, 4, 0)
             var rbox = new UI.TextBox("", 0, 0, 200, 24)
             UI.Code.Texts.Bind(rbox, "Hint", "replace.hint")
-            this.replaceBox = rbox
+            this.ReplaceBox = rbox
             bottom.Add(rbox)
             var one = new UI.Button("", 0, 0, -1, 24)
             UI.Code.Texts.Bind(one, "Text", "replace.one")
@@ -95,13 +98,13 @@ namespace UI.Code {
             get { return this.target }
             set {
                 this.target = value
-                if (value != undefined && value.finder != this) { value.finder = this }
+                if (value != undefined && value.Finder != this) { value.Finder = this }
             }
         }
 
         [NoMarkup]
-        public string FindText { get { return this.findBox.Text } }
-        string ReplaceText { get { return this.replaceBox.Text } }
+        public string FindText { get { return this.FindBox.Text } }
+        string ReplaceText { get { return this.ReplaceBox.Text } }
         public bool MatchCase { get { return this.caseBox.IsChecked } set { this.caseBox.IsChecked = value } }
         public bool WholeWord { get { return this.wordBox.IsChecked } set { this.wordBox.IsChecked = value } }
         public bool UseRegex { get { return this.regexBox.IsChecked } set { this.regexBox.IsChecked = value } }
@@ -115,11 +118,11 @@ namespace UI.Code {
         public undefined Open(bool replacing, string text = "") {
             this.replaceRow.Visible = replacing
             this.Visible = true
-            if (text != "") { this.findBox.SetText(text) }
-            this.findBox.SelectAll()
+            if (text != "") { this.FindBox.SetText(text) }
+            this.FindBox.SelectAll()
             var root = this.host
             if (root == undefined && this.target != undefined) { root = this.target.host }
-            if (root != undefined) { root.SetFocus(this.findBox) }
+            if (root != undefined) { root.SetFocus(this.FindBox) }
             this.Search()
         }
 
@@ -129,8 +132,8 @@ namespace UI.Code {
             if (t != undefined) {
                 t.ClearSearch()
                 var root = t.host
-                if (this.floating && root != undefined && root.IsPopup(this)) { root.ClosePopup(this) }
-                else if (!this.floating) { this.Visible = false }
+                if (this.Floating && root != undefined && root.IsPopup(this)) { root.ClosePopup(this) }
+                else if (!this.Floating) { this.Visible = false }
                 if (root != undefined) { root.SetFocus(t) }
             }
             var callback = Handler.Live(this.OnClose)
@@ -141,12 +144,12 @@ namespace UI.Code {
         public undefined Search() {
             var t = this.target
             if (t == undefined) { return }
-            if (this.findBox.Text == "") {
+            if (this.FindBox.Text == "") {
                 t.ClearSearch()
                 this.ShowCount()
                 return
             }
-            t.Find(this.findBox.Text, this.caseBox.IsChecked, this.wordBox.IsChecked, this.regexBox.IsChecked)
+            t.Find(this.FindBox.Text, this.caseBox.IsChecked, this.wordBox.IsChecked, this.regexBox.IsChecked)
             this.ShowCount()
         }
 
@@ -154,7 +157,7 @@ namespace UI.Code {
         undefined ShowCount() {
             var t = this.target
             var label = ""
-            if (t != undefined && this.findBox.Text != "") {
+            if (t != undefined && this.FindBox.Text != "") {
                 var n = t.MatchCount
                 if (t.SearchError != "") { label = UI.Code.Texts.Get("find.error") }
                 else if (n == 0) { label = UI.Code.Texts.Get("find.none") }
@@ -179,12 +182,12 @@ namespace UI.Code {
         }
         undefined ReplaceOne() {
             if (this.target == undefined) { return }
-            this.target.ReplaceCurrent(this.replaceBox.Text)
+            this.target.ReplaceCurrent(this.ReplaceBox.Text)
             this.ShowCount()
         }
         undefined ReplaceEvery() {
             if (this.target == undefined) { return }
-            this.target.ReplaceAll(this.replaceBox.Text)
+            this.target.ReplaceAll(this.ReplaceBox.Text)
             this.ShowCount()
         }
 
@@ -202,7 +205,7 @@ namespace UI.Code {
                 this.Close()
                 return true
             }
-            if (key == UI.Keys.F3 || (key == UI.Keys.Enter && root.focusElement == this.findBox)) {
+            if (key == UI.Keys.F3 || (key == UI.Keys.Enter && root.focusElement == this.FindBox)) {
                 if (shift) { this.Previous() } else { this.Next() }
                 return true
             }
@@ -210,7 +213,7 @@ namespace UI.Code {
                 this.ReplaceEvery()
                 return true
             }
-            if (key == UI.Keys.Enter && root.focusElement == this.replaceBox) {
+            if (key == UI.Keys.Enter && root.focusElement == this.ReplaceBox) {
                 this.ReplaceOne()
                 return true
             }
@@ -225,7 +228,7 @@ namespace UI.Code {
             }
             if (ctrl && key == 104) {
                 this.Open(true)
-                if (root != undefined) { root.SetFocus(this.replaceBox) }
+                if (root != undefined) { root.SetFocus(this.ReplaceBox) }
                 return true
             }
             return false

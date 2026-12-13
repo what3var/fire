@@ -383,10 +383,10 @@ namespace Markdown {
                     state = lexer.Lex(line, state, this.spans)
                     var col = 0
                     for (var s = 0; s < this.spans.Count; s = s + 1) {
-                        var ss = this.spans.start[s]
-                        var sl = this.spans.length[s]
+                        var ss = this.spans.Start[s]
+                        var sl = this.spans.Length[s]
                         if (ss > col) { this.CodeRun(line, col, ss - col, lineStart, st.codeText, font, size, lh, left, right) }
-                        this.CodeRun(line, ss, sl, lineStart, this.view.KindBrush(this.spans.kind[s]), font, size, lh, left, right)
+                        this.CodeRun(line, ss, sl, lineStart, this.view.KindBrush(this.spans.Kind[s]), font, size, lh, left, right)
                         col = ss + sl
                     }
                     if (col < line.Length) { this.CodeRun(line, col, line.Length - col, lineStart, st.codeText, font, size, lh, left, right) }

@@ -11,15 +11,15 @@ namespace UI.Code {
     // The pieces of one line as a lexer found them: from `start`, `length` characters of `kind` (in order, without gaps between them they need not be:
     // what no span covers is Plain). Kept and refilled for every line - no object per piece.
     class Spans {
-        public int start[]
-        public int length[]
-        public int kind[]
+        public int Start[]
+        public int Length[]
+        public int Kind[]
         public defined int Count = 0
 
         construct() {
-            this.start = new int[64]
-            this.length = new int[64]
-            this.kind = new int[64]
+            this.Start = new int[64]
+            this.Length = new int[64]
+            this.Kind = new int[64]
         }
 
         public undefined Clear() { this.Count = 0 }
@@ -28,43 +28,43 @@ namespace UI.Code {
             if (length <= 0) { return }
             var n = this.Count
             // the same kind right behind the last one: it grows
-            if (n > 0 && this.kind[n - 1] == kind && this.start[n - 1] + this.length[n - 1] == start) {
-                this.length[n - 1] = this.length[n - 1] + length
+            if (n > 0 && this.Kind[n - 1] == kind && this.Start[n - 1] + this.Length[n - 1] == start) {
+                this.Length[n - 1] = this.Length[n - 1] + length
                 return
             }
-            if (n >= this.start.length) {
+            if (n >= this.Start.length) {
                 var size = n * 2
                 var ns = new int[size]
                 var nl = new int[size]
                 var nk = new int[size]
                 for (var i = 0; i < n; i = i + 1) {
-                    ns[i] = this.start[i]
-                    nl[i] = this.length[i]
-                    nk[i] = this.kind[i]
+                    ns[i] = this.Start[i]
+                    nl[i] = this.Length[i]
+                    nk[i] = this.Kind[i]
                 }
-                var os = this.start
-                var ol = this.length
-                var ok = this.kind
-                this.start = ns
+                var os = this.Start
+                var ol = this.Length
+                var ok = this.Kind
+                this.Start = ns
                 ns.TakeTo(this)
-                this.length = nl
+                this.Length = nl
                 nl.TakeTo(this)
-                this.kind = nk
+                this.Kind = nk
                 nk.TakeTo(this)
                 delete os
                 delete ol
                 delete ok
             }
-            this.start[n] = start
-            this.length[n] = length
-            this.kind[n] = kind
+            this.Start[n] = start
+            this.Length[n] = length
+            this.Kind[n] = kind
             this.Count = n + 1
         }
 
         // The kind at a column (Plain where no span is).
         public defined int KindAt(defined int column) {
             for (var i = 0; i < this.Count; i = i + 1) {
-                if (column >= this.start[i] && column < this.start[i] + this.length[i]) { return this.kind[i] }
+                if (column >= this.Start[i] && column < this.Start[i] + this.Length[i]) { return this.Kind[i] }
             }
             return 0
         }
@@ -90,39 +90,39 @@ namespace UI.Code {
     // gives a light or a dark one, whichever fits the background of the theme's text fields; every brush can be changed.
     class Palette {
         List<Brush> kinds
-        public Brush gutterBack
-        public Brush gutterText
-        public Brush currentLineNumber
-        public Brush currentLineBack
+        public Brush GutterBack
+        public Brush GutterText
+        public Brush CurrentLineNumber
+        public Brush CurrentLineBack
         // the background of selected text (the text keeps its colours)
-        public Brush selection
-        public Brush debugLineBack
-        public Brush debugArrow
+        public Brush Selection
+        public Brush DebugLineBack
+        public Brush DebugArrow
         // the line of a frame the call stack chose (not the innermost one): its background and its arrow
-        public Brush debugFrameBack
-        public Brush debugFrameArrow
-        public Brush breakpoint
+        public Brush DebugFrameBack
+        public Brush DebugFrameArrow
+        public Brush Breakpoint
         Brush error
         Brush warning
-        public Brush info
-        public Brush match
-        public Brush matchCurrent
+        public Brush Info
+        public Brush Match
+        public Brush MatchCurrent
         // the places of the symbol at the caret (CodeEditor.SetSymbolHighlights)
-        public Brush symbol
-        public Brush bracket
-        public Brush foldMarker
-        public Brush foldedBack
+        public Brush Symbol
+        public Brush Bracket
+        public Brush FoldMarker
+        public Brush FoldedBack
         Brush compositionLine
         // the text of the lines that #if/#else leave out (CodeEditor.SetInactiveRegions)
-        public Brush inactive
+        public Brush Inactive
         // the parameter being typed in the signature box
-        public Brush activeParameter
-        public Pen errorPen
+        public Brush ActiveParameter
+        public Pen ErrorPen
         Pen warningPen
         Pen infoPen
-        public Pen foldPen
-        public Pen compositionPen
-        public Pen bracketPen
+        public Pen FoldPen
+        public Pen CompositionPen
+        public Pen BracketPen
         bool dark = false
 
         construct(bool dark = false) {
@@ -132,45 +132,45 @@ namespace UI.Code {
             if (dark) { rgb = UI.Code.Palette.DarkColors() }
             for (var i = 0; i < rgb.length; i = i + 1) { this.kinds.Add(new SolidBrush(UI.Code.Palette.C(rgb[i]))) }
             if (dark) {
-                this.gutterBack = new SolidBrush(UI.Code.Palette.C(0x1E1E1E))
-                this.gutterText = new SolidBrush(UI.Code.Palette.C(0x858585))
-                this.currentLineNumber = new SolidBrush(UI.Code.Palette.C(0xC6C6C6))
-                this.currentLineBack = new SolidBrush(UI.Code.Palette.C(0x282828))
-                this.debugLineBack = new SolidBrush(UI.Code.Palette.C(0x4B4B18))
-                this.debugFrameBack = new SolidBrush(UI.Code.Palette.C(0x1F3B2A))
-                this.match = new SolidBrush(UI.Code.Palette.C(0x613214))
-                this.matchCurrent = new SolidBrush(UI.Code.Palette.C(0x515C6A))
-                this.foldedBack = new SolidBrush(UI.Code.Palette.C(0x3A3D41))
+                this.GutterBack = new SolidBrush(UI.Code.Palette.C(0x1E1E1E))
+                this.GutterText = new SolidBrush(UI.Code.Palette.C(0x858585))
+                this.CurrentLineNumber = new SolidBrush(UI.Code.Palette.C(0xC6C6C6))
+                this.CurrentLineBack = new SolidBrush(UI.Code.Palette.C(0x282828))
+                this.DebugLineBack = new SolidBrush(UI.Code.Palette.C(0x4B4B18))
+                this.DebugFrameBack = new SolidBrush(UI.Code.Palette.C(0x1F3B2A))
+                this.Match = new SolidBrush(UI.Code.Palette.C(0x613214))
+                this.MatchCurrent = new SolidBrush(UI.Code.Palette.C(0x515C6A))
+                this.FoldedBack = new SolidBrush(UI.Code.Palette.C(0x3A3D41))
             } else {
-                this.gutterBack = new SolidBrush(UI.Code.Palette.C(0xF7F7F7))
-                this.gutterText = new SolidBrush(UI.Code.Palette.C(0x8A8A8A))
-                this.currentLineNumber = new SolidBrush(UI.Code.Palette.C(0x202020))
-                this.currentLineBack = new SolidBrush(UI.Code.Palette.C(0xF2F6FC))
-                this.debugLineBack = new SolidBrush(UI.Code.Palette.C(0xFFF3A8))
-                this.debugFrameBack = new SolidBrush(UI.Code.Palette.C(0xD4EDDA))
-                this.match = new SolidBrush(UI.Code.Palette.C(0xF8D9A8))
-                this.matchCurrent = new SolidBrush(UI.Code.Palette.C(0xF2A93B))
-                this.foldedBack = new SolidBrush(UI.Code.Palette.C(0xE4E4E4))
+                this.GutterBack = new SolidBrush(UI.Code.Palette.C(0xF7F7F7))
+                this.GutterText = new SolidBrush(UI.Code.Palette.C(0x8A8A8A))
+                this.CurrentLineNumber = new SolidBrush(UI.Code.Palette.C(0x202020))
+                this.CurrentLineBack = new SolidBrush(UI.Code.Palette.C(0xF2F6FC))
+                this.DebugLineBack = new SolidBrush(UI.Code.Palette.C(0xFFF3A8))
+                this.DebugFrameBack = new SolidBrush(UI.Code.Palette.C(0xD4EDDA))
+                this.Match = new SolidBrush(UI.Code.Palette.C(0xF8D9A8))
+                this.MatchCurrent = new SolidBrush(UI.Code.Palette.C(0xF2A93B))
+                this.FoldedBack = new SolidBrush(UI.Code.Palette.C(0xE4E4E4))
             }
-            this.selection = new SolidBrush(UI.Code.Palette.C(dark ? 0x264F78 : 0xADD6FF))
-            this.debugArrow = new SolidBrush(UI.Code.Palette.C(0xE8B000))
-            this.debugFrameArrow = new SolidBrush(UI.Code.Palette.C(0x3C9A5F))
-            this.breakpoint = new SolidBrush(UI.Code.Palette.C(0xE51400))
+            this.Selection = new SolidBrush(UI.Code.Palette.C(dark ? 0x264F78 : 0xADD6FF))
+            this.DebugArrow = new SolidBrush(UI.Code.Palette.C(0xE8B000))
+            this.DebugFrameArrow = new SolidBrush(UI.Code.Palette.C(0x3C9A5F))
+            this.Breakpoint = new SolidBrush(UI.Code.Palette.C(0xE51400))
             this.error = new SolidBrush(UI.Code.Palette.C(0xE51400))
             this.warning = new SolidBrush(UI.Code.Palette.C(0xD49A00))
-            this.info = new SolidBrush(UI.Code.Palette.C(0x1A85FF))
-            this.bracket = new SolidBrush(UI.Code.Palette.C(dark ? 0x3F4A57 : 0xD8E6F5))
-            this.symbol = new SolidBrush(UI.Code.Palette.C(dark ? 0x3A3D41 : 0xE4E8EC))
-            this.foldMarker = new SolidBrush(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
+            this.Info = new SolidBrush(UI.Code.Palette.C(0x1A85FF))
+            this.Bracket = new SolidBrush(UI.Code.Palette.C(dark ? 0x3F4A57 : 0xD8E6F5))
+            this.Symbol = new SolidBrush(UI.Code.Palette.C(dark ? 0x3A3D41 : 0xE4E8EC))
+            this.FoldMarker = new SolidBrush(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
             this.compositionLine = new SolidBrush(UI.Code.Palette.C(dark ? 0xD4D4D4 : 0x202020))
-            this.inactive = new SolidBrush(UI.Code.Palette.C(dark ? 0x6A6A6A : 0xA8A8A8))
-            this.activeParameter = new SolidBrush(UI.Code.Palette.C(dark ? 0x4FC1FF : 0x0058C0))
-            this.errorPen = new Pen(UI.Code.Palette.C(0xE51400))
+            this.Inactive = new SolidBrush(UI.Code.Palette.C(dark ? 0x6A6A6A : 0xA8A8A8))
+            this.ActiveParameter = new SolidBrush(UI.Code.Palette.C(dark ? 0x4FC1FF : 0x0058C0))
+            this.ErrorPen = new Pen(UI.Code.Palette.C(0xE51400))
             this.warningPen = new Pen(UI.Code.Palette.C(0xD49A00))
             this.infoPen = new Pen(UI.Code.Palette.C(0x1A85FF))
-            this.foldPen = new Pen(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
-            this.compositionPen = new Pen(UI.Code.Palette.C(dark ? 0xD4D4D4 : 0x202020))
-            this.bracketPen = new Pen(UI.Code.Palette.C(dark ? 0x888888 : 0x9A9A9A))
+            this.FoldPen = new Pen(UI.Code.Palette.C(dark ? 0xA0A0A0 : 0x707070))
+            this.CompositionPen = new Pen(UI.Code.Palette.C(dark ? 0xD4D4D4 : 0x202020))
+            this.BracketPen = new Pen(UI.Code.Palette.C(dark ? 0x888888 : 0x9A9A9A))
         }
 
         // 0xRRGGBB as a colour of the renderer
@@ -202,10 +202,10 @@ namespace UI.Code {
         public Brush SeverityBrush(defined int severity) {
             if (severity == 1) { return this.error }
             if (severity == 2) { return this.warning }
-            return this.info
+            return this.Info
         }
         public Pen SeverityPen(defined int severity) {
-            if (severity == 1) { return this.errorPen }
+            if (severity == 1) { return this.ErrorPen }
             if (severity == 2) { return this.warningPen }
             return this.infoPen
         }

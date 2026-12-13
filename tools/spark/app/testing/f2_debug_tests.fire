@@ -74,12 +74,12 @@ class F2DebugTests {
         Testing.Assert.AreEqual("total > 1", b.Condition)
         Testing.Assert.AreEqual(2, b.HitCount)
         Testing.Assert.AreEqual("ge", b.HitOp)
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t.code.markers.At(10))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t.code.Markers.At(10))
         // on a breakpoint: settings, disable, delete
         Testing.Assert.AreEqual("Breakpoint Settings...|Disable Breakpoint|Delete Breakpoint", "|".Join(F2Debug.Menu(w, 11)))
         F2Debug.Choose(w, 11, 1)
         Testing.Assert.IsFalse(w.debugger.BreakpointAt(path, 11).Enabled)
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointConditional, t.code.markers.At(10))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointConditional, t.code.Markers.At(10))
         Testing.Assert.AreEqual("Breakpoint Settings...|Enable Breakpoint|Delete Breakpoint", "|".Join(F2Debug.Menu(w, 11)))
         // a tracepoint on line 12: the dialog comes with a message
         F2Debug.Choose(w, 12, 2)
@@ -88,7 +88,7 @@ class F2DebugTests {
         d2.message.Text = "s={s}"
         d2.Press("ok")
         Testing.Assert.AreEqual("s={s}", w.debugger.BreakpointAt(path, 12).Log)
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointLog, t.code.markers.At(11))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointLog, t.code.Markers.At(11))
         // the settings again: the dialog shows what it has
         F2Debug.Choose(w, 11, 0)
         SparkApp.BreakpointDialog d3 = w.OpenDialog!SparkApp.BreakpointDialog
@@ -111,10 +111,10 @@ class F2DebugTests {
         w.breakpointsList.SelectedIndex = 1
         w.ToolClickedId("breakpoints", "breakpoints.delete")
         Testing.Assert.AreEqual("11,18", ",".Join(w.debugger.BreakpointsOf(path)))
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.None, t.code.markers.At(11))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.None, t.code.Markers.At(11))
         w.ToolClickedId("breakpoints", "breakpoints.disableAll")
         Testing.Assert.IsFalse(w.debugger.BreakpointAt(path, 18).Enabled)
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled, t.code.markers.At(17))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled, t.code.Markers.At(17))
         w.ToolClickedId("breakpoints", "breakpoints.enableAll")
         Testing.Assert.IsTrue(w.debugger.BreakpointAt(path, 18).Enabled)
         // a double click on a row: its line
@@ -133,7 +133,7 @@ class F2DebugTests {
         Testing.Assert.AreEqual("i == 2", w.debugger.BreakpointAt(path, 19).Condition)
         w.ToolClickedId("breakpoints", "breakpoints.deleteAll")
         Testing.Assert.AreEqual(0, w.debugger.breakpointRows.Count)
-        Testing.Assert.AreEqual(0, t.code.markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint).Count)
+        Testing.Assert.AreEqual(0, t.code.Markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint).Count)
     }
 
     [Test "a conditional breakpoint stops only when it holds, a tracepoint writes to the output; watch expressions are evaluated by the program at every stop, a changed value is highlighted, an object opens; the hover shows a value"]
@@ -267,7 +267,7 @@ class F2DebugTests {
         t.code.GoTo(0, 0)
         t.code.InsertText("// one\n// two\n")
         Testing.Assert.AreEqual(before + 1, w.debugger.linesFollowed)
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t.code.markers.At(12))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t.code.Markers.At(12))
         Testing.Assert.AreEqual("13", ",".Join(w.debugger.BreakpointsOf(path)))
         Testing.Assert.AreEqual("b >= 1", w.debugger.BreakpointAt(path, 13).Condition)
         Testing.Assert.IsTrue(Fixture.Has(w.debugger.run.Client.BreakpointsJson(), ",13,{"), w.debugger.run.Client.BreakpointsJson())
@@ -368,9 +368,9 @@ class F2DebugTests {
         Testing.Assert.AreEqual("i={i}", log.Log)
         Testing.Assert.IsFalse(log.Enabled)
         SparkApp.TextEditor t2 = again.ActiveDocument.editor!SparkApp.TextEditor
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint, t2.code.markers.At(10))
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t2.code.markers.At(11))
-        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointLog, t2.code.markers.At(17))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint, t2.code.Markers.At(10))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.Breakpoint | UI.Code.MarkerKind.BreakpointConditional, t2.code.Markers.At(11))
+        Testing.Assert.AreEqual(UI.Code.MarkerKind.BreakpointDisabled | UI.Code.MarkerKind.BreakpointLog, t2.code.Markers.At(17))
         Testing.Assert.AreEqual(2, again.debugger.watches.Count)
         Testing.Assert.AreEqual("total * 2", again.debugger.watches[0].Expression)
         Testing.Assert.AreEqual("p.x", again.debugger.watches[1].Expression)

@@ -466,9 +466,9 @@ namespace SparkApp {
 
         // The markers of an editor from the breakpoints of its file.
         undefined ShowMarkers(TextEditor t, string full) {
-            t.code.markers.Clear(UI.Code.MarkerKind.AnyBreakpoint)
+            t.code.Markers.Clear(UI.Code.MarkerKind.AnyBreakpoint)
             if (this.breakpoints.ContainsKey(full)) {
-                foreach (b in this.breakpoints[full]) { t.code.markers.Set(b.Line - 1, SparkApp.Debugger.KindOf(b), true) }
+                foreach (b in this.breakpoints[full]) { t.code.Markers.Set(b.Line - 1, SparkApp.Debugger.KindOf(b), true) }
             }
             t.code.Invalidate()
         }
@@ -488,7 +488,7 @@ namespace SparkApp {
                 TextEditor t = d.editor!TextEditor
                 var full = IO.Path.GetFullPath(d.doc.Path)
                 var lines = new List<int>()
-                foreach (l in t.code.markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint)) { lines.Add(l + 1) }
+                foreach (l in t.code.Markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint)) { lines.Add(l + 1) }
                 var old = this.breakpoints.ContainsKey(full) ? this.breakpoints.Take(full) : new List<Spark.Services.DebugBreakpoint>(Owns.Values)
                 SparkApp.Debugger.SortByLine(old)
                 var kept = new List<Spark.Services.DebugBreakpoint>(Owns.Values)
@@ -536,7 +536,7 @@ namespace SparkApp {
         public undefined TextEdited(TextEditor t, string path) {
             if (path == undefined || path == "") { return }
             var full = IO.Path.GetFullPath(path)
-            var now = t.code.markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint)
+            var now = t.code.Markers.LinesWith(UI.Code.MarkerKind.AnyBreakpoint)
             var known = this.breakpoints.ContainsKey(full) ? this.breakpoints[full] : undefined
             if (known == undefined && now.Count == 0) { return }
             var same = known != undefined && known.Count == now.Count

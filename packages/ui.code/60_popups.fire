@@ -24,49 +24,49 @@ namespace UI.Code {
     class CompletionList : UI.Element {
         UI.Code.CodeEditor editor
         // the items that fit (references into the editor's list) and the chosen one; the first row shown
-        public List<UI.Code.CompletionItem> shown
+        public List<UI.Code.CompletionItem> Shown
         public defined int Selected = 0
-        public defined int top = 0
+        public defined int FirstRow = 0
         public defined int MaxRows = 10
-        public defined int rowH = 18
+        public defined int RowH = 18
 
         construct(UI.Code.CodeEditor editor) : base(0, 0, 200, 100) {
             this.editor = editor
-            this.shown = new List<UI.Code.CompletionItem>()
+            this.Shown = new List<UI.Code.CompletionItem>()
             this.cursor = UI.Cursor.Arrow
         }
 
         public override string StyleKey() { return "CompletionList" }
         public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
 
-        defined int Rows() { return UI.M.Min(this.shown.Count, this.MaxRows) }
+        defined int Rows() { return UI.M.Min(this.Shown.Count, this.MaxRows) }
 
         // The size for the items (in the font of the editor).
         public undefined Fit(UI.Root root) {
-            this.rowH = this.editor.TextHeight(root) + 4
+            this.RowH = this.editor.TextHeight(root) + 4
             var widest = 120
-            for (var i = 0; i < this.shown.Count && i < 200; i = i + 1) {
-                var item = this.shown[i]
+            for (var i = 0; i < this.Shown.Count && i < 200; i = i + 1) {
+                var item = this.Shown[i]
                 var w = this.editor.TextWidth(root, item.Label) + 24
                 if (item.Detail != "") { w = w + this.editor.TextWidth(root, item.Detail) + 16 }
                 if (w > widest) { widest = w }
             }
             this.Width = UI.M.Min(widest, 600)
-            this.Height = this.Rows() * this.rowH + 2
+            this.Height = this.Rows() * this.RowH + 2
             this.Invalidate()
         }
 
         public undefined Move(defined int step) {
-            if (this.shown.Count == 0) { return }
-            this.Selected = UI.M.Clamp(this.Selected + step, 0, this.shown.Count - 1)
-            if (this.Selected < this.top) { this.top = this.Selected }
-            if (this.Selected >= this.top + this.MaxRows) { this.top = this.Selected - this.MaxRows + 1 }
+            if (this.Shown.Count == 0) { return }
+            this.Selected = UI.M.Clamp(this.Selected + step, 0, this.Shown.Count - 1)
+            if (this.Selected < this.FirstRow) { this.FirstRow = this.Selected }
+            if (this.Selected >= this.FirstRow + this.MaxRows) { this.FirstRow = this.Selected - this.MaxRows + 1 }
             this.Invalidate()
         }
 
         public UI.Code.CompletionItem SelectedItem() {
-            if (this.Selected < 0 || this.Selected >= this.shown.Count) { return undefined }
-            return this.shown[this.Selected]
+            if (this.Selected < 0 || this.Selected >= this.Shown.Count) { return undefined }
+            return this.Shown[this.Selected]
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
@@ -77,29 +77,29 @@ namespace UI.Code {
             var rows = this.Rows()
             var th = this.editor.TextHeight(root)
             for (var i = 0; i < rows; i = i + 1) {
-                var index = this.top + i
-                if (index >= this.shown.Count) { break }
-                var item = this.shown[index]
-                var y = ay + 1 + i * this.rowH
+                var index = this.FirstRow + i
+                if (index >= this.Shown.Count) { break }
+                var item = this.Shown[index]
+                var y = ay + 1 + i * this.RowH
                 var color = theme.text
                 if (index == this.Selected) {
-                    r.FillRect(ax + 1, y, this.actualWidth - 2, this.rowH, theme.selection)
+                    r.FillRect(ax + 1, y, this.actualWidth - 2, this.RowH, theme.selection)
                     color = theme.selectionText
                 }
-                this.editor.DrawString(root, ax + 8, y + (this.rowH - th) / 2, item.Label, color)
+                this.editor.DrawString(root, ax + 8, y + (this.RowH - th) / 2, item.Label, color)
                 if (item.Detail != "") {
                     var dw = this.editor.TextWidth(root, item.Detail)
                     var detail = theme.textDisabled
                     if (index == this.Selected) { detail = theme.selectionText }
-                    this.editor.DrawString(root, ax + this.actualWidth - dw - 8, y + (this.rowH - th) / 2, item.Detail, detail)
+                    this.editor.DrawString(root, ax + this.actualWidth - dw - 8, y + (this.RowH - th) / 2, item.Detail, detail)
                 }
             }
             r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
         }
 
         defined int RowAt(defined int py) {
-            var i = (py - this.ay - 1) / UI.M.Max(1, this.rowH)
-            return this.top + i
+            var i = (py - this.ay - 1) / UI.M.Max(1, this.RowH)
+            return this.FirstRow + i
         }
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
@@ -107,14 +107,14 @@ namespace UI.Code {
             root.SetFocus(this.editor)
             if (button != 1) { return }
             var index = this.RowAt(py)
-            if (index < 0 || index >= this.shown.Count) { return }
+            if (index < 0 || index >= this.Shown.Count) { return }
             this.Selected = index
             this.editor.AcceptCompletion()
         }
 
         public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
             if (dy == 0) { return false }
-            this.top = UI.M.Clamp(this.top - dy, 0, UI.M.Max(0, this.shown.Count - this.MaxRows))
+            this.FirstRow = UI.M.Clamp(this.FirstRow - dy, 0, UI.M.Max(0, this.Shown.Count - this.MaxRows))
             this.Invalidate()
             return true
         }
@@ -201,7 +201,7 @@ namespace UI.Code {
                 e.DrawString(root, x, y, before, theme.text)
                 var pal = e.Palette
                 Brush mark = theme.accent
-                if (pal != undefined) { mark = pal.activeParameter }
+                if (pal != undefined) { mark = pal.ActiveParameter }
                 e.DrawString(root, x + w0, y, mid, mark)
                 r.FillRect(x + w0, y + lh - 1, w1, 1, mark)
                 e.DrawString(root, x + w0 + w1, y, after, theme.text)

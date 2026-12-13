@@ -114,17 +114,17 @@ class BufferTests {
     undefined OnLinesReportsTheEdit() {
         var b = new UI.TextBuffer("a\nb\nc")
         var log = new LinesLog()
-        b.OnLines = func (int first, int removed, int added) on log => { this.items.Add(first * 100 + removed * 10 + added) }
+        b.OnLines = func (int first, int removed, int added) on log => { this.Items.Add(first * 100 + removed * 10 + added) }
         b.Replace(2, 2, "x\ny\nz\n")
-        Testing.Assert.AreEqual(1, log.items.Count)
+        Testing.Assert.AreEqual(1, log.Items.Count)
         // the lines 1 and 2 (b, c) became four: x, y, z, c
-        Testing.Assert.AreEqual(124, log.items[0])
+        Testing.Assert.AreEqual(124, log.Items[0])
     }
 }
 
 class LinesLog {
-    public List<int> items
-    construct() { this.items = new List<int>() }
+    public List<int> Items
+    construct() { this.Items = new List<int>() }
 }
 
 class HistoryTests {
@@ -136,7 +136,7 @@ class HistoryTests {
         e.InsertText(" ", 1)
         e.InsertText("c", 1)
         Testing.Assert.AreEqual("ab c", e.Text)
-        Testing.Assert.AreEqual(2, e.history.Count)
+        Testing.Assert.AreEqual(2, e.History.Count)
         e.Undo()
         Testing.Assert.AreEqual("ab ", e.Text)
         e.Undo()
@@ -157,7 +157,7 @@ class HistoryTests {
         e.EndGroup()
         e.EndGroup()
         Testing.Assert.AreEqual("1 2 one two", e.Text)
-        Testing.Assert.AreEqual(1, e.history.Count)
+        Testing.Assert.AreEqual(1, e.History.Count)
         e.Undo()
         Testing.Assert.AreEqual("one two one two", e.Text)
         Testing.Assert.IsFalse(e.CanUndo)
@@ -288,12 +288,12 @@ class FoldingTests {
         Testing.Assert.AreEqual(3, e.RowCount())
         e.SetCaret(0)
         e.InsertText("x\ny\n", 0)
-        Testing.Assert.IsTrue(e.folding.IsCollapsed(3))
-        Testing.Assert.AreEqual(3, e.folding.regions[0].start)
-        Testing.Assert.AreEqual(6, e.folding.regions[0].end)
+        Testing.Assert.IsTrue(e.Folding.IsCollapsed(3))
+        Testing.Assert.AreEqual(3, e.Folding.Regions[0].Start)
+        Testing.Assert.AreEqual(6, e.Folding.Regions[0].End)
         // a caret that goes into the hidden lines opens them
         e.GoTo(5)
-        Testing.Assert.IsFalse(e.folding.IsCollapsed(3))
+        Testing.Assert.IsFalse(e.Folding.IsCollapsed(3))
     }
 
     [Test]
@@ -303,13 +303,13 @@ class FoldingTests {
         e.AddDiagnostic(3, 0, 3, 1, 1, "bad")
         e.SetCaret(0)
         e.InsertText("new\n", 0)
-        Testing.Assert.IsTrue(e.markers.Has(3, UI.Code.MarkerKind.Breakpoint))
-        Testing.Assert.IsFalse(e.markers.Has(2, UI.Code.MarkerKind.Breakpoint))
-        Testing.Assert.AreEqual(1, e.diagnostics.Worst(4))
-        Testing.Assert.AreEqual("bad", e.diagnostics.MessageAt(4, 0))
+        Testing.Assert.IsTrue(e.Markers.Has(3, UI.Code.MarkerKind.Breakpoint))
+        Testing.Assert.IsFalse(e.Markers.Has(2, UI.Code.MarkerKind.Breakpoint))
+        Testing.Assert.AreEqual(1, e.Diagnostics.Worst(4))
+        Testing.Assert.AreEqual("bad", e.Diagnostics.MessageAt(4, 0))
         // the line goes: the breakpoint moves onto the line where it was
-        e.Replace(e.buffer.LineStart(2), 2, "")
-        Testing.Assert.IsTrue(e.markers.Has(2, UI.Code.MarkerKind.Breakpoint))
+        e.Replace(e.Buffer.LineStart(2), 2, "")
+        Testing.Assert.IsTrue(e.Markers.Has(2, UI.Code.MarkerKind.Breakpoint))
     }
 }
 
@@ -351,18 +351,18 @@ class LexerTests {
         for (var i = 0; i < 1000; i++) { sb.Append("var a" + i + " = " + i + "\n") }
         var e = new UI.Code.CodeEditor(sb.ToString())
         e.Lexer = new UI.Code.FireLexer()
-        var h = e.highlighter
+        var h = e.Highlighter
         h.Ensure(999)
         Testing.Assert.AreEqual(999, h.Lexed)
         // typing in line 500: the states agree again right behind it
         h.Lexed = 0
-        e.SetCaret(e.buffer.LineStart(500) + 3)
+        e.SetCaret(e.Buffer.LineStart(500) + 3)
         e.InsertText("x", 1)
         h.Ensure(999)
         Testing.Assert.IsTrue(h.Lexed <= 2, "lexed " + h.Lexed)
         // a block comment opened in line 10: every line behind it changes its state
         h.Lexed = 0
-        e.SetCaret(e.buffer.LineStart(10))
+        e.SetCaret(e.Buffer.LineStart(10))
         e.InsertText("/*", 1)
         h.Ensure(20)
         Testing.Assert.AreEqual(1, h.StateAt(20))
@@ -428,10 +428,10 @@ class WrapTests {
         Testing.Assert.AreEqual(701, w.LineAtRow(704))
         // 3 lines (one of them the line of 3 rows) become one; 5 new lines at 300
         w.Shift(9, 3, 1)
-        Testing.Assert.AreEqual(998, w.count)
+        Testing.Assert.AreEqual(998, w.Count)
         Testing.Assert.AreEqual(999, w.Total)
         w.Shift(300, 0, 5)
-        Testing.Assert.AreEqual(1003, w.count)
+        Testing.Assert.AreEqual(1003, w.Count)
         Testing.Assert.AreEqual(2, w.Rows(703))
         Testing.Assert.AreEqual(1004, w.Total)
         Testing.Assert.AreEqual(703, w.LineAtRow(703))

@@ -152,7 +152,7 @@ namespace SparkApp {
                 var t = this.Editor()
                 this.Wait("completion", func () on t => { return code.CompletionOpen() })
                 var labels = new List<string>()
-                foreach (item in t.code.completionItems) { labels.Add(item.Label) }
+                foreach (item in t.code.CompletionItems) { labels.Add(item.Label) }
                 print("spark: completion " + ", ".Join(labels))
             } else if (verb == "errors") {
                 this.PrintErrors()

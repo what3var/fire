@@ -83,7 +83,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(Fixture.Has(row.Message, "nope"), row.Message)
         Testing.Assert.AreEqual(3, row.Line)
         Testing.Assert.AreEqual(main, row.Path)
-        Testing.Assert.IsTrue(t.code.diagnostics.Count >= 1)
+        Testing.Assert.IsTrue(t.code.Diagnostics.Count >= 1)
         Testing.Assert.IsTrue(Fixture.Has(w.panelErrors.Title, "1"), w.panelErrors.Title)
         // a click on the row: the caret goes to its line
         t.code.SetCaret(0)
@@ -121,7 +121,7 @@ class ServicesTests {
         Fixture.Type(root, "g.")
         Testing.Assert.IsTrue(w.services.RunUntil(func () on t => { return code.CompletionOpen() }, 30000), "the completion did not open")
         var labels = new List<string>()
-        foreach (item in t.code.completionItems) { labels.Add(item.Label) }
+        foreach (item in t.code.CompletionItems) { labels.Add(item.Label) }
         Testing.Assert.IsTrue(labels.Contains("Text"), ",".Join(labels))
         SparkShots.Key(root, 27)
         // signature help inside a call

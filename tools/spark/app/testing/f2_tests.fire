@@ -47,7 +47,7 @@ class F2Tests {
         t.code.GoTo(10, 0)
         SparkShots.Key(w.UIRoot, 1073741890)
         Testing.Assert.AreEqual("11", ",".Join(w.debugger.BreakpointsOf(path)))
-        Testing.Assert.IsTrue(t.code.markers.Has(10, UI.Code.MarkerKind.Breakpoint))
+        Testing.Assert.IsTrue(t.code.Markers.Has(10, UI.Code.MarkerKind.Breakpoint))
         // a watch before the run: not paused
         w.debugger.AddWatch("p.x")
         w.debugger.AddWatch("total")

@@ -64,18 +64,18 @@ class F4Tests {
         var state = l.Lex("<Button Text=\"{I18n a:b}\"/> <!-- a", 0, s)
         Testing.Assert.AreEqual(1, state)
         // <Button, Text, ", {I18n a:b}, ", />, <!-- a
-        Testing.Assert.AreEqual(1, s.kind[0])
-        Testing.Assert.AreEqual(7, s.length[0])
-        Testing.Assert.AreEqual(2, s.kind[1])
-        Testing.Assert.AreEqual(4, s.kind[2])
-        Testing.Assert.AreEqual(3, s.kind[3])
-        Testing.Assert.AreEqual(10, s.length[3])
-        Testing.Assert.AreEqual(5, s.kind[s.Count - 1])
+        Testing.Assert.AreEqual(1, s.Kind[0])
+        Testing.Assert.AreEqual(7, s.Length[0])
+        Testing.Assert.AreEqual(2, s.Kind[1])
+        Testing.Assert.AreEqual(4, s.Kind[2])
+        Testing.Assert.AreEqual(3, s.Kind[3])
+        Testing.Assert.AreEqual(10, s.Length[3])
+        Testing.Assert.AreEqual(5, s.Kind[s.Count - 1])
         s.Clear()
         // (a tag that goes on in the next line)
         Testing.Assert.AreEqual(2, l.Lex("still --> <Label", 1, s))
-        Testing.Assert.AreEqual(5, s.kind[0])
-        Testing.Assert.AreEqual(9, s.length[0])
+        Testing.Assert.AreEqual(5, s.Kind[0])
+        Testing.Assert.AreEqual(9, s.Length[0])
         s.Clear()
         Testing.Assert.AreEqual(3, l.Lex("<Label Text=\"over", 0, s))
     }
@@ -238,7 +238,7 @@ class F4Tests {
         Testing.Assert.AreEqual(2, m.model.Problems[0].Line)
         Testing.Assert.IsTrue(m.model.Preview == undefined)
         Testing.Assert.IsTrue(m.problemList.Visible)
-        Testing.Assert.IsTrue(m.code.diagnostics.Count > 0)
+        Testing.Assert.IsTrue(m.code.Diagnostics.Count > 0)
         Testing.Assert.IsTrue(m.designNote.Visible)
         // the error list of spark has them (Publish)
         Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return errorRows.Count > 0 }, 10000), "not in the error list")
@@ -265,13 +265,13 @@ class F4Tests {
         Fixture.Type(w.UIRoot, "<Bu")
         Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return code.CompletionOpen() }, 30000), "no completion after <")
         var found = false
-        foreach (i in m.code.completionItems) { if (i.Label == "Button") { found = true } }
+        foreach (i in m.code.CompletionItems) { if (i.Label == "Button") { found = true } }
         Testing.Assert.IsTrue(found)
-        w.UIRoot.ClosePopup(m.code.completionList)
+        w.UIRoot.ClosePopup(m.code.CompletionList)
         Fixture.Type(w.UIRoot, "tton ")
         Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return code.CompletionOpen() }, 30000), "no completion of attributes: [" + m.code.Text + "] " + m.code.Caret + " open " + m.code.CompletionOpen())
         var names = new List<string>()
-        foreach (i in m.code.completionItems) { names.Add(i.Label) }
+        foreach (i in m.code.CompletionItems) { names.Add(i.Label) }
         Testing.Assert.IsTrue(names.Contains("Text"), ", ".Join(names))
         // taken: Text="" with the caret between the quotes
         Fixture.Type(w.UIRoot, "Tex")
@@ -279,7 +279,7 @@ class F4Tests {
         Testing.Assert.IsTrue(m.code.Text.Contains("<Button Text=\"\""), m.code.Text)
         Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return code.Text.Substring(code.Caret - 1, 2) == "\"\"" }, 10000), "the caret is not in the quotes: " + m.code.Caret)
         // the Insert selector
-        w.UIRoot.ClosePopup(m.code.completionList)
+        w.UIRoot.ClosePopup(m.code.CompletionList)
         m.code.GoTo(1, 0)
         m.Tools().Find("markup.insert").Choose(1)
         Testing.Assert.IsTrue(m.code.Text.Contains("<Label Text=\"Text\"/>"), m.code.Text)
