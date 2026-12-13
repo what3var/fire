@@ -16,8 +16,8 @@ Status: built in the C# spark - the todo list, and canvases with their views, ed
 ## The folder `notes/`
 
 The notes of a project are in the folder **`notes/`** next to its `.fireproj`; the notes of a solution in `notes/` next to its `.firesln`. The folder does not exist at first: it is made
-when the first entry is written (the first task in the Todo window, the first overview). The Solution Explorer always shows the folder of a project: before it exists as a pale
-row; a double click on it opens the overview (`notes/overview.xmd`) and so makes the folder and the canvas.
+when the first entry is written (the first task in the Todo window, the first overview). The Solution Explorer always shows the folder of a project (and, below the projects, that of the solution, unless a project has the same folder): before it
+exists as a pale row; a double click on it opens the overview (`notes/overview.xmd`) and so makes the folder and the canvas.
 
 ```
 App/
@@ -84,8 +84,10 @@ spark watches the files: a change from outside (a `git pull`, another editor) is
 
 ### The Todo window
 
-**View → Todo** (and **Project → Todo List**) shows the todo list of the **project** of the active document (or of the project selected in the Solution Explorer); the box at
-the top switches to the list of the **solution**. Project lists are the usual case, a solution list is for what concerns all projects.
+**View → Todo** (and **Project → Todo List**) shows the todo list of the **active project**: the window follows the project of the active document. The box at the top of the
+window chooses otherwise: **Active project** (the first entry: follow the active document), the **solution** (for what concerns all projects) or a project by name. A project
+that is chosen stays until *Active project* is chosen again - it does not follow the active document then. **Todo List** from the notes row of a project (or of the solution)
+in the Solution Explorer chooses that project (or the solution) the same way, and shows it in the box; **Project → Todo List** goes back to following the active project.
 
 - A click on the mark of a task moves it on: open → in progress → done → open (a blocked task becomes open). **Blocked** is set in the context menu (so that it is not set by
   mistake), as are the other states.
@@ -185,13 +187,12 @@ four views, chosen in the box of its tool bar:
 
 | View | What it shows |
 |---|---|
-| **Surface** (the default) | the surface alone, edited there: the text of a plain Markdown file is the text at the top left, edited by a double click |
-| **Split** | the text and, beside it, the surface of a canvas (edited there, too) or the page of plain Markdown |
-| **Code** | the text alone |
-| **View** | the surface or the page alone, only to look at |
+| **Surface** (a canvas opens in it) | the surface alone, edited there: the text of a plain Markdown file is the text at the top left, edited by a double click |
+| **Text and Preview** | the text and, beside it, the surface of a canvas (edited there, too) or the page of plain Markdown |
+| **Text** | the text alone |
+| **Preview** | the surface or the page alone, only to look at (read only) |
 
-The button beside the box (**Ctrl+Shift+V**): in Surface it leaves the editor of a container; in Code it shows the view, in View the code (it is called *Code* there); in
-Split it shows the view alone. A read-only document starts in View.
+(The C# spark has a button beside the box, Ctrl+Shift+V, that toggles between the views; spark in fire does not have it yet.)
 
 The tools of a canvas (in Surface and Split) make a Markdown document a canvas: the first time one is chosen, spark asks, and renames `name.md` to `name.xmd`
 (a document that was never saved stays as it is until it is saved).
@@ -202,12 +203,16 @@ The surface shows the text at the top left, the containers at their places with 
 wheel** zooms (25 % to 400 %), **Fit** zooms so that everything fits into the window. What is wrong in the file - a definition that sticks to a paragraph, a container without a width, a line to a name that does not exist, an end
 too many or one missing - is listed above the surface with its line.
 
+The text of the overview and of every container is shown as **Markdown** (headings, lists, code, tables, links, the boxes of a todo list), in the colours of the editor.
+
 A container with `src=` shows its document:
 
-- a todo list (a Markdown file with tasks) as its tasks - ticked off right there, see below;
-- another overview as a surface of its own (an overview that would show itself is shown as a link instead);
-- other Markdown as its page, a picture (`.png`, `.jpg`, `.gif`, `.bmp`, `.webp`) as the picture;
-- any other file (a `.biscuit`, ...) as a link that opens it.
+- Markdown (`.md`, `.xmd`) and text as its page - a todo list therefore as the boxes of its tasks (to tick them off, use the Todo window); another overview shows its text, not
+  a surface of its own; a document that shows itself shows only its text, so it cannot nest;
+- a picture (`.png`, `.jpg`, `.gif`, `.bmp`, `.webp`) as the picture;
+- any other file (a `.biscuit`, ...) as a link that opens it; a file that is not there is shown as *missing*.
+
+The file is read when the surface is laid out (a change of the file shows when the document is shown again, or the surface changes).
 
 ### Editing
 
@@ -217,17 +222,16 @@ The surface edits the overview; every change goes into the text of the document 
 - A click selects a container: its outline turns to the accent colour and it gets its handles. **Dragging** it moves it; the handle at the lower right corner changes its size
   (width and height: a container with a height cuts off what does not fit), its right edge only its width. Positions and sizes snap to a raster of 10; with **Alt** held down
   they do not. The line of the container gets the new `x`/`y` or `w`/`h` - in their place, a new attribute at the end. Lines between containers follow at once.
-- A **double click** edits the text of the container in place: it turns into a Markdown editor of the same place and width, with the colours of the Markdown editor; the
-  cursor stands at the end of the line of the element that was double clicked (a heading, a paragraph, an item of a list). The
-  containers and sketches in it stay visible above it at **half opacity** - clearly visible, but not in the way; a double click on one of them edits that one. A click
-  outside or **Esc** ends editing. A changed text replaces the own text of the container; the elements in it follow after the text (in their order), then the lines between
-  containers that stood there.
-- A double click on the text of the overview edits that text the same way (the containers then come after it in the file).
+- A **double click** edits the text of the container in place: it turns into a Markdown editor over the text area of the container (at least 48 high), with the colours of
+  the Markdown editor and the **format buttons and shortcuts** of the Markdown editor (Bold, Italic, headings, lists ... work on the field, Ctrl+Z takes back inside the field);
+  the cursor stands at the start of the block (heading, paragraph, item) that was double clicked. A click outside or **Esc** ends editing and writes the text; the change is one undo
+  step. A changed text replaces the own text of the container; the elements in it follow after the text (in their order), then the lines between containers that stood there.
+  (The containers and sketches inside are covered by the field while it is open - the half-opacity view of the C# spark is not built.)
+- A double click on the text of the overview edits that text the same way (the containers then come after it in the file); on a text of a sketch or the label of a line it opens a
+  one-line field (Enter keeps it, Esc drops it).
 - A double click on a container that shows a document (`src=`) opens the document.
 - **Esc** clears the selection; a click on the empty surface does, too. **Delete** deletes the selected container with everything in it.
-- A todo list shown in a container is a working list: a click on the mark of a task moves it on, as in the Todo window. The change is written the same way (only that line, an
-  open document of the list is kept in step), and the Todo window and the overview pick up changes of the file from the other within a second.
-- A document that shows itself (directly or through others) is shown once and then as a link, not again.
+- A todo list shown in a container is only shown (see above); tick tasks off in the Todo window.
 
 ### Drawing
 
@@ -236,19 +240,20 @@ container it starts in - a container that shows a document does not count - or i
 
 | Tool | Mouse | What is written |
 |---|---|---|
-| **Container** | drag a frame (a click: 300 wide) | `[container]: <x y w>` and its end; its editor opens at once. The height follows the text - the corner handle fixes it |
+| **Container** | drag a frame (a click: 300 wide) | `[container]: <x y w>` and its end; the height follows the text (at least 56) - the corner handle fixes it. Double click to write into it |
 | **Rect**, **Ellipse** | drag a frame | `[rect]` / `[ellipse]` into the first sketch of the container (a new sketch if there is none) |
 | **Arrow** | drag from the start to the tip | `[path]: <M … L … arrow=end>` |
 | **Pen** | draw | `[path]` with the points of the stroke |
 | **Text** | click, type, Enter (Esc drops it) | `[text]: <x y> "…"` |
 | **Connect** | drag from one container to another | `[line]: <from to arrow=end>`; a container without a name gets one (`box`, `box2`, ...) |
-| **Embed...** | choose a file | a container showing it, in the visible part of the surface |
+| **Embed...** | choose a file (a file dialog) | `[container]: <x y w=300 src="…">` with the path relative to the document, at the top left of the visible part of the surface |
 | **Fit** | | zooms the whole canvas into the window |
 
 Rectangles and positions of containers snap to the raster of 10 (Alt: free).
 
-**Color** in the tool bar chooses the colour of what is drawn next (`stroke=`, for a text `color=`, for a line `stroke=`); *Default* (∅) leaves it out. **Fill** chooses
-the filling of the next rect or ellipse (`fill=`); *Default* means none.
+**Color** in the tool bar chooses the colour of what is drawn next (`stroke=`, for a text `color=`, for a line `stroke=`); *Default* leaves it out. **Fill** chooses
+the filling of the next rect or ellipse (`fill=`); *Default* means none. The tools are only shown in *Surface* and *Text and Preview* of a canvas, **Fit** in every view that
+shows the surface.
 
 ### Changing shapes and lines
 
@@ -267,9 +272,11 @@ Every change goes into the line of the shape or line only, as one undo step.
 
 ## Steps
 
-1. **Todo** (built): the folder `notes/`, the format with four states, writing back only what changed, the Todo window for projects and solutions.
-2. **Overview, viewing** (built): reading containers, sketches and lines; showing them in the preview; containers with documents, todo lists with ticking off; zoom.
-3. **Overview, editing** (built): selecting, moving and resizing on a raster, the editor in a container (with the inner containers at half opacity), undo, the surface alone.
+1. **Todo** (built): the folder `notes/`, the format with four states, writing back only what changed, the Todo window for projects and solutions, editing in place.
+2. **Overview, viewing** (built): reading containers, sketches and lines; showing them in the preview; Markdown in the containers; containers with documents (pages, pictures,
+   links; no ticking off, no nested surface); zoom.
+3. **Overview, editing** (built): selecting, moving and resizing on a raster, the text field in place with the format tools (no half-opacity view of the inner elements), undo,
+   the surface alone.
 4. **Drawing** (built): the tool bar of a canvas, `.xmd`, the four views; containers, shapes, pen, text, lines between containers, embedding; selecting, moving,
    sizing, deleting and colouring shapes and lines.
 5. **Fit to View** (built).
@@ -283,13 +290,13 @@ tests `notes_tests.fire`, `overview_tests.fire`); the windows are on top of them
 
 | Part | Built | Not built yet |
 |---|---|---|
-| Folder `notes/` | resolved next to the `.fireproj`/`.firesln`, the setting `"notes"`; the Solution Explorer shows it as a row of every project (pale while it does not exist; a double click makes it and opens the overview; its menu: *Open Overview*, *Todo List*) | |
-| Todo list | the window **Todo** (*View > Todo*, *Project > Todo List*; it sits with Properties, hidden at first): project or solution, the four states, a click on the box moves a task on, *Blocked*/*Delete*/*Open todo.md* from the menu, new and changed tasks through the box at the bottom, Space/F2/Delete, a change of the file from outside is read at once, an open `todo.md` with unsaved changes makes the window read-only | editing the text of a task in place (the box at the bottom does it: *Edit* puts the text there) |
-| Views | every Markdown document (`.md`, `.xmd`) has the views *Text*, *Text and Preview*, *Preview*, *Surface* (the box in its tool bar); a canvas opens in *Surface*; in a canvas the surface stands where the preview of plain Markdown does: beside the text in *Text and Preview*, alone and read only in *Preview*; the plain Markdown document in *Surface* shows its text at the top left | |
-| Canvas | **Project > Overview** makes `notes/overview.xmd` (with a title) and opens it in *Surface*; a `.md` that has a container, sketch or line opens as a canvas; the surface shows the text, containers (nested, with names), the shapes of sketches (rect, ellipse, path with arrows, text) and the lines between containers; a click selects a container or a shape; dragging moves, the corner handle sizes (raster 10, Alt: free); Delete; the tools *Container*, *Rect*, *Ellipse*, *Arrow*, *Pen*, *Connect* (names `box`, `box2`, ... for containers without one) in the tool bar (enabled in *Surface* and *Text and Preview* of a canvas); Ctrl+wheel zoom 25-400 %, the wheel scrolls, *Fit*; every change is one undo step and touches only its lines; a double click on a container with `src=` opens the document, on anything else it shows the text at that line | editing text in place on the surface (a double click shows the code instead), the *Text* tool, *Embed...*, *Color* and *Fill*, selecting and colouring a line between containers, the contents of a container with `src=` (todo list with ticking off, another overview, a page, a picture: only the file name is shown), Markdown rendered in the containers (plain text with larger headings and bullets), the format buttons of the text field of an element (a following step) |
-| Making a canvas | the first tool chosen in a Markdown document asks ("Containers, drawings and lines make '<name>' a canvas. It is renamed to .xmd ..."): *Yes* renames `name.md` to `name.xmd` (`IEditorHost.RenameDocument`: the open document, the project files and the debugger follow; the text and the undo steps stay), *No* leaves it Markdown; a document that was never saved becomes a canvas in memory and is not renamed | |
+| Folder `notes/` | resolved next to the `.fireproj`/`.firesln`, the setting `"notes"`; the Solution Explorer shows it as a row of every project and, below the projects, one for the solution (pale while the folder does not exist; a double click makes it and opens the overview; its menu: *Open Overview*, *Todo List*); symbols for the notes folder, `todo.md` and `.xmd` | |
+| Todo list | the window **Todo** (*View > Todo*, *Project > Todo List*; it sits with Properties, hidden at first): the box at the top chooses *Active project* (follows the active document), the solution or a project; the four states, a click on the box moves a task on, a double click or F2 edits the text in place (Enter keeps, Esc drops, a changed line is not overwritten), the context menu (*Edit Text*, *Move On*, *Blocked*, *Delete*, *Open todo.md*), Space/F2/Delete, a change of the file from outside is read at once, an open `todo.md` with unsaved changes makes the window read-only; the boxes of the four marks in the Markdown preview of `todo.md` | |
+| Views | every Markdown document (`.md`, `.xmd`) has the views *Text*, *Text and Preview*, *Preview*, *Surface* (the box in its tool bar); a canvas opens in *Surface*; in a canvas the surface stands where the preview of plain Markdown does: beside the text in *Text and Preview*, alone and read only in *Preview*; the plain Markdown document in *Surface* shows its text at the top left | the toggle button Ctrl+Shift+V of the C# spark |
+| Canvas | **Project > Overview** makes `notes/overview.xmd` (with a title) and opens it in *Surface*; a `.md` that has a container, sketch or line opens as a canvas; the surface shows the text and the containers (nested, with names) as Markdown, the shapes of sketches (rect, ellipse, path with arrows, text) and the lines between containers; text is **edited in place** (double click: a Markdown field with the format buttons and shortcuts; one-line field for sketch text and line labels); a click selects a container, a shape or a line; dragging moves, the corner handle sizes (raster 10, Alt: free); Delete; the tools *Container*, *Rect*, *Ellipse*, *Arrow*, *Pen*, *Text*, *Connect* (names `box`, `box2`, ... for containers without one), *Embed...*, *Color*, *Fill*; containers with `src=` show a page, a picture or a link; Ctrl+wheel zoom 25-400 %, the wheel scrolls, *Fit*; every change is one undo step and touches only its lines; a double click on a container with `src=` opens the document | the editor of a container does not open at once after the Container tool drew it (a double click does); the half-opacity view of the inner elements while editing; ticking off a todo list inside a container and a nested surface for `src="….xmd"` (both show the page); a change of a `src=` file shows only when the surface is laid out again |
+| Making a canvas | the first tool chosen in a Markdown document asks ("Containers, drawings and lines make '<name>' a canvas. It is renamed to .xmd ..."): *Yes* renames `name.md` to `name.xmd` (`IEditorHost.RenameDocument`: the open document, the project files and the debugger follow; the text and the undo steps stay), *No* leaves it Markdown; a document that was never saved becomes a canvas in memory and is saved as `.xmd`: *Save As* suggests the extension `.xmd` with a hint (`IEditorHost.SuggestSave`) | |
 | Samples | *Help > Samples...* ([templates](templates.md#samples-help--samples)) | |
 
-A `.xmd` opens in the Markdown editor (`spark.markdown` takes `*.md`, `*.markdown`, `*.mdown`, `*.xmd`). Open the text of a canvas with the view *Text* (or double click an element) to edit what the surface cannot yet.
+A `.xmd` opens in the Markdown editor (`spark.markdown` takes `*.md`, `*.markdown`, `*.mdown`, `*.xmd`). Open the text of a canvas with the view *Text* to edit what the surface does not (a double click on an element edits its text on the surface).
 
 Next ideas: showing `.xmd` as Markdown on GitHub (it shows the extension as plain text).

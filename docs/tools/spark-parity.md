@@ -268,7 +268,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Properties panel (file, element, schematic, model) | erledigt | F1Tests, F4Tests, F4CircuitTests |
 | References panel, Outline | erledigt | F1bTests, ServicesTests |
 | Git panel, repository view, diff, branches | NotYet (the panel and every *Git* menu item) | - |
-| Todo panel | erledigt (F5: the Todo window, project and solution, four states, writes back only the changed line) | F5TodoTests; services: NotesTests |
+| Todo panel | erledigt (F5: the Todo window, active project / chosen project / solution, four states, edit in place, context menu, writes back only the changed line) | F5TodoTests, F5NotesTests; services: NotesTests |
 | Extensions panel (new in spark in fire) | erledigt | F3Tests |
 | Generated Output (the code of a generator) | erledigt | F4GeneratorTests |
 | Small mode (one document), full mode, themes, layouts, reset layout | erledigt | FrameTests |
@@ -303,8 +303,8 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Editor (C#) | spark in fire | Test |
 |---|---|---|
 | Code editor (colours, folding, completion, hover, live errors, go to definition, find references) | erledigt | FrameTests, ServicesTests, F1Tests |
-| Markdown (text, preview, both; help view) and the canvas (notes/overview.xmd) | teilweise (F5): `spark.markdown` has the views Text / Text and Preview / Preview / Surface for every document; the canvas (`canvas.fire`): surface, select/move/size, tools Container/Rect/Ellipse/Arrow/Pen/Connect, Delete, zoom, Fit, undo, the question that makes a `.md` a canvas (rename to `.xmd`); NotYet: editing text on the surface, the Text tool, Embed, Color/Fill, selecting a line, the contents of `src=` containers, rendered Markdown in containers | ExtTests, F5OverviewTests; services: OverviewTests |
-| Todo list in the Markdown preview (boxes of the four marks) | NotYet (the Markdown view of spark in fire does not draw `[/]` and `[#]` boxes) | - |
+| Markdown (text, preview, both; help view) and the canvas (notes/overview.xmd) | teilweise (F5): `spark.markdown` has the views Text / Text and Preview / Preview / Surface for every document; the canvas (`canvas.fire`): surface, select/move/size, tools Container/Rect/Ellipse/Arrow/Pen/Text/Connect/Embed/Color/Fill, text edited in place with the format tools, lines selected and coloured, Markdown rendered in containers, `src=` containers (page, picture, link), Delete, zoom, Fit, undo, the question that makes a `.md` a canvas (rename to `.xmd`, Save As suggests `.xmd`); NotYet: the editor of a container opening at once after the Container tool, half-opacity inner elements while editing, ticking off a todo list in a container, a nested surface for `src=*.xmd`, the Ctrl+Shift+V toggle | ExtTests, F5OverviewTests, MarkdownFormatTests; services: OverviewTests |
+| Todo list in the Markdown preview (boxes of the four marks) | erledigt (`Markdown.MarkdownView.TaskMarks`: the boxes of `[ ]`, `[/]`, `[x]`, `[#]`; a list that has none of them stays as it is) | packages/markdown ViewTests, F5TodoTests |
 | Circuit editor (`.biscuit`) | erledigt | F4CircuitTests |
 | Block editor (`.fblocks`) | erledigt | F4BlocksTests |
 | CAD editor (`.fmesh`) | erledigt (F4MeshTests is known red: 19 pixels of a picture) | F4MeshTests |
