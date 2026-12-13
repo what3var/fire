@@ -2,6 +2,7 @@
 #import "spark.services"
 #import "ui"
 #import "ui.code"
+#import "markdown"
 #import "i18n"
 #import "filesystem"
 
@@ -10,7 +11,8 @@
 // `.xmd` or has a `[container]`, `[sketch]` or `[line]`. The format, its parser and the line-wise changes live in Spark.Services (46_overview.fire,
 // 47_overview_source.fire, headless and tested); this file is the surface on top of them: every change of the surface is a change of the lines concerned in the text of
 // the document - one undo step - and the text is parsed again. The Markdown editor (markdown.fire) holds a CanvasPart and calls it in a few places.
-// A port of the overview of the C# spark (src/fire.Editor/Notes/OverviewView.cs), without the editing in place of text (a double click shows the text at that line).
+// A port of the overview of the C# spark (src/fire.Editor/Notes/OverviewView.cs). The text of the overview and of the containers - and the file of a container
+// with `src=` - is shown by Markdown.MarkdownView (CanvasPages: one view per text, sized by the zoom), not by a layout of its own.
 namespace SparkMarkdown {
     /// A container as it lies on the surface: where (absolute, in pixels at 100 %, from the top left of the overview) and how high - what its content makes of it.
     class CanvasBox {
@@ -20,18 +22,89 @@ namespace SparkMarkdown {
         public defined float W = 0.0
         public defined float H = 0.0
         public defined int Level = 0
+        // what the box shows: "text" (its own Markdown, `Text`), "page" (the Markdown file of `src=`, `Text`), "picture" (`Image`), "link" (any other file) or "missing"
+        public string Kind = "text"
+        public string Text = ""
+        public string Full = ""
         construct() { }
     }
 
-    /// A line of text on the surface (a heading, a paragraph line, a list item), `Y` from the top of its text.
-    class CanvasRun {
-        public string Text = ""
-        public defined int Size = 13
-        public defined float Y = 0.0
-        construct(string text, defined int size, defined float y) {
-            this.Text = text
-            this.Size = size
-            this.Y = y
+    /// The Markdown of the surface as pictures of text: a Markdown.MarkdownView for each text (and size), made once and kept - the views are not in a tree, the
+    /// surface draws them where the text lies. `HeightOf` is the height a text has at a width and a font size (a measure of its own, cached), `ViewFor` the view
+    /// that draws it.
+    class CanvasPages {
+        Markdown.MarkdownView measurer
+        Dictionary<string, any> heights
+        Dictionary<string, Markdown.MarkdownView> views
+        public defined int Made = 0
+
+        construct() {
+            this.heights = new Dictionary<string, any>()
+            this.views = new Dictionary<string, Markdown.MarkdownView>(Owns.Values)
+        }
+
+        static string Key(string text, string basePath, defined int width, defined int size) { return width + "|" + size + "|" + basePath + "|" + text }
+
+        Markdown.MarkdownView Make(string text, string basePath, defined int paper, defined int ink) {
+            var v = new Markdown.MarkdownView(text, 0, 0, 100, 100)
+            v.Padding = 0
+            v.TaskMarks = true
+            v.Bordered = false
+            v.BasePath = basePath
+            v.Background = new SolidBrush(UI.Theme.FromRgb(paper))
+            v.Foreground = new SolidBrush(UI.Theme.FromRgb(ink))
+            return v
+        }
+
+        // The height of `text` laid out `width` wide at a font of `size` pixels (the pixels of that size).
+        public defined int HeightOf(UI.Root root, string text, defined int width, defined int size, string basePath, defined int paper, defined int ink) {
+            if (text.Trim().Length == 0) { return 0 }
+            var key = CanvasPages.Key(text, basePath, width, size)
+            if (this.heights.ContainsKey(key)) { return this.heights[key]!int }
+            if (this.heights.Count > 400) { this.heights = new Dictionary<string, any>() }
+            if (this.measurer == undefined) { this.measurer = this.Make("", "", paper, ink) }
+            var v = this.measurer
+            v.Text = text
+            v.BasePath = basePath
+            v.FontSize = size
+            v.Width = width + 2
+            v.Height = 100000
+            v.Measure(root, width + 2, 100000)
+            v.Arrange(root, 0, 0, width + 2, 100000)
+            defined int h = v.Vbar.Extent
+            this.heights[key] = h
+            return h
+        }
+
+        /// The view that shows `text` `width` wide at `size`, as high as its text (undefined: there is none).
+        public Markdown.MarkdownView ViewFor(UI.Root root, string text, defined int width, defined int size, string basePath, defined int paper, defined int ink) {
+            if (text.Trim().Length == 0 || width < 8) { return undefined }
+            var key = CanvasPages.Key(text, basePath, width, size) + "|" + paper
+            if (this.views.ContainsKey(key)) { return this.views[key] }
+            if (this.views.Count > 80) { this.views = new Dictionary<string, Markdown.MarkdownView>(Owns.Values) }
+            var v = this.Make(text, basePath, paper, ink)
+            v.FontSize = size
+            v.Width = width + 2
+            v.Height = 100000
+            v.Measure(root, width + 2, 100000)
+            v.Arrange(root, 0, 0, width + 2, 100000)
+            var h = UI.M.Max(4, v.Vbar.Extent)
+            v.Height = h + 2
+            v.Measure(root, width + 2, h + 2)
+            v.Arrange(root, 0, 0, width + 2, h + 2)
+            this.views[key] = v
+            this.Made = this.Made + 1
+            return this.views[key]
+        }
+
+        /// The source line (0-based, in the text the view shows) of the block at `y` of the view; -1: none.
+        public static defined int LineAt(Markdown.MarkdownView view, defined int y) {
+            var boxes = view.St.Boxes
+            defined int found = -1
+            foreach (b in boxes) {
+                if (b.Y <= y) { found = b.Node.EndLine }
+            }
+            return found
         }
     }
 
@@ -80,6 +153,8 @@ namespace SparkMarkdown {
         // the tool or the selection changed
         public lambda OnState
         CanvasBrushes brushes
+        // the pictures of the containers that show one (by file)
+        Dictionary<string, any> Pictures
         // the drag in progress: what, where it started (screen), the lines at that time and the numbers of the element then
         string drag = ""
         defined int downX = 0
@@ -104,6 +179,8 @@ namespace SparkMarkdown {
         construct() : base(0, 0, -1, -1) {
             this.Boxes = new List<CanvasBox>(Owns.Values)
             this.brushes = new CanvasBrushes()
+            this.Pages = new SparkMarkdown.CanvasPages()
+            this.Pictures = new Dictionary<string, any>()
             this.stroke = new List<float>()
             this.Lines = new List<string>()
             this.Doc = Spark.Services.OverviewParser.Parse("")
@@ -183,75 +260,57 @@ namespace SparkMarkdown {
             if (f != undefined) { f() }
         }
 
-        // ---- text runs ----
-
-        static bool IsFence(string line) { return line.Trim().StartsWith("```") }
-
-        // Markdown as lines of text: headings larger, list items with a bullet, code as it is, words wrapped at `width` (pixels at 100 %).
-        List<CanvasRun> Runs(UI.Root root, string markdown, defined float width) {
-            var runs = new List<CanvasRun>(Owns.Values)
-            var font = root.FontFor(this.FontName(root))
-            defined float y = 0.0
-            var inCode = false
-            foreach (raw in markdown.Replace("\r\n", "\n").Split("\n")) {
-                var line = raw.TrimEnd()
-                if (CanvasSurface.IsFence(line)) {
-                    inCode = !inCode
-                    continue
-                }
-                if (line.Trim().Length == 0) {
-                    y = y + 8.0
-                    continue
-                }
-                defined int size = 13
-                var text = line.Trim()
-                if (!inCode && text.StartsWith("#")) {
-                    var level = 0
-                    while (level < text.Length && text[level] == '#') { level = level + 1 }
-                    var sizes = new List<int>([22, 18, 16, 15, 14, 13])
-                    size = sizes[UI.M.Clamp(level, 1, 6) - 1]
-                    text = text.Substring(level, text.Length - level).Trim()
-                    y = y + 4.0
-                } else if (!inCode && (text.StartsWith("- ") || text.StartsWith("* ") || text.StartsWith("+ "))) {
-                    text = "• " + text.Substring(2, text.Length - 2)
-                } else if (inCode) {
-                    text = line
-                }
-                // wrapped at the words
-                var current = ""
-                foreach (word in text.Split(" ")) {
-                    var tryText = current.Length == 0 ? word : current + " " + word
-                    if (current.Length > 0 && root.Renderer.TextWidth(tryText, font, size) > width) {
-                        runs.Add(new CanvasRun(current, size, y))
-                        y = y + size + 5.0
-                        current = word
-                    } else {
-                        current = tryText
-                    }
-                }
-                if (current.Length > 0) {
-                    runs.Add(new CanvasRun(current, size, y))
-                    y = y + size + 5.0
-                }
-            }
-            // (the height of the text: a run with an empty text at the end)
-            runs.Add(new CanvasRun("", 0, y))
-            return runs
-        }
-
-        defined float RunsHeight(List<CanvasRun> runs) { return runs.Count == 0 ? 0.0 : runs[runs.Count - 1].Y }
-
         // ---- the layout ----
 
         public defined float TopHeight = 0.0
         public static defined float TopWidth() { return 600.0 }
+        // the text of the overview itself (what is not in a container) and the folder that images and `src=` are relative to
+        public string TopText = ""
+        public string BasePath = ""
+        public SparkMarkdown.CanvasPages Pages
 
         undefined Layout(UI.Root root) {
             this.Boxes = new List<CanvasBox>(Owns.Values)
-            var top = this.Runs(root, this.Doc.Markdown, CanvasSurface.TopWidth())
-            this.TopHeight = this.RunsHeight(top)
+            this.TopText = Spark.Services.OverviewSource.OwnText(this.Lines, this.Doc, undefined)
+            this.TopHeight = this.Pages.HeightOf(root, this.TopText, CanvasSurface.TopWidth()!int, 13, this.BasePath, this.PaperRgb(root), this.InkRgb(root))
             foreach (c in this.Doc.Containers()) { this.LayoutContainer(root, c, 0.0, 0.0, 0) }
             this.layoutValid = true
+        }
+
+        // The picture of a file (undefined: it cannot be read); read once.
+        Framebuffer PictureOf(string full) {
+            if (!this.Pictures.ContainsKey(full)) {
+                Framebuffer fb = undefined
+                try { fb = Framebuffer.FromFile(full) } catch (Exception e) { fb = undefined }
+                if (fb == undefined) { return undefined }
+                this.Pictures[full] = fb
+            }
+            Framebuffer r = this.Pictures[full]!Framebuffer
+            return r
+        }
+
+        // Where the file of a container with `src=` is: its full path ("" none); what it shows is decided here (a picture, a page, a link to open it).
+        undefined PrepareSource(CanvasBox b, Spark.Services.OvContainer c) {
+            var src = c.Src()
+            b.Kind = "missing"
+            b.Text = ""
+            b.Full = ""
+            if (src == undefined || src == "") { return }
+            var full = this.BasePath == "" ? src : IO.Path.Combine(this.BasePath, src)
+            b.Full = IO.Path.GetFullPath(full)
+            if (!IO.File.Exists(b.Full)) { return }
+            var ext = IO.Path.GetExtension(b.Full).ToLower()
+            if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".bmp" || ext == ".webp") {
+                b.Kind = this.PictureOf(b.Full) == undefined ? "link" : "picture"
+                return
+            }
+            if (ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".xmd" || ext == ".txt") {
+                b.Kind = "page"
+                try { b.Text = IO.File.ReadAllText(b.Full) } catch (Exception e) { b.Kind = "link" }
+                if (b.Text.Length > 20000) { b.Text = b.Text.Substring(0, 20000) }
+                return
+            }
+            b.Kind = "link"
         }
 
         // Places a container (and what is in it) at `px`, `py` + its own x/y; returns its height.
@@ -266,10 +325,13 @@ namespace SparkMarkdown {
             this.Boxes.Add(take b)
             defined float height = 0.0
             if (c.Src() != undefined) {
+                this.PrepareSource(this.Boxes[at], c)
                 height = 120.0
             } else {
-                var runs = this.Runs(root, c.Markdown, c.W() - 16.0)
-                height = 24.0 + this.RunsHeight(runs) + 8.0
+                this.Boxes[at].Text = Spark.Services.OverviewSource.OwnText(this.Lines, this.Doc, c)
+                var th = this.Pages.HeightOf(root, this.Boxes[at].Text, (c.W() - 16.0)!int, 13, this.BasePath, this.PaperRgb(root), this.InkRgb(root))
+                // (an empty container is still a box one can aim at)
+                height = Math.Max(56.0, 24.0 + th + 8.0)
                 foreach (child in c.Containers()) {
                     var ch = this.LayoutContainer(root, child, this.Boxes[at].X, this.Boxes[at].Y, level + 1)
                     height = Math.Max(height, child.Y() + ch + 8.0)
@@ -430,15 +492,16 @@ namespace SparkMarkdown {
         defined int FaintRgb(UI.Root root) { return root.Dark ? 0x77777F : 0x8A8A90 }
         defined int AccentRgb(UI.Root root) { return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, 0x0078D7)) }
 
-        undefined DrawRuns(UI.Root root, List<CanvasRun> runs, defined float ox, defined float oy, defined int rgb) {
-            var font = root.FontFor(this.FontName(root))
-            foreach (r in runs) {
-                if (r.Text.Length == 0) { continue }
-                var size = UI.M.Max(6, (r.Size * this.Zoom)!int)
-                var y = this.SY(oy + r.Y)
-                if (y + size < this.Ay || y > this.Ay + this.ActualHeight) { continue }
-                root.Renderer.DrawText(this.SX(ox)!int, y!int, r.Text, this.brushes.Of(rgb), undefined, font, size)
-            }
+        // A text as the Markdown view draws it, at a place of the canvas (`width` pixels at 100 %).
+        undefined DrawPage(UI.Root root, string text, defined float ox, defined float oy, defined float width, defined int paper) {
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            var view = this.Pages.ViewFor(root, text, (width * this.Zoom)!int, size, this.BasePath, paper, this.InkRgb(root))
+            if (view == undefined) { return }
+            var x = this.SX(ox)!int
+            var y = this.SY(oy)!int
+            if (y + view.ActualHeight < this.Ay || y > this.Ay + this.ActualHeight) { return }
+            // (the frame of the view lies outside what the box clips)
+            root.DrawChild(view, x - 1, y - 1)
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
@@ -455,7 +518,9 @@ namespace SparkMarkdown {
             root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
             this.Drawn = 0
             // the text of the overview
-            this.DrawRuns(root, this.Runs(root, this.Doc.Markdown, CanvasSurface.TopWidth()), 0.0, 0.0, ink)
+            root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
+            this.DrawPage(root, this.TopText, 0.0, 0.0, CanvasSurface.TopWidth(), this.BackRgb(root))
+            root.PopClip()
             // the sketches of the overview itself, then the containers (each with its text and sketches), then the lines
             foreach (sketch in this.Doc.Sketches()) { this.DrawSketch(root, sketch, 0.0, 0.0) }
             foreach (b in this.Boxes) { this.DrawBox(root, b) }
@@ -498,12 +563,36 @@ namespace SparkMarkdown {
             }
             root.PushClip(x + 1, y + 1, w - 2, h - 2)
             if (c.Src() != undefined) {
-                root.Renderer.DrawText(x + 10, y + 14, c.Src(), this.brushes.Of(accent), undefined, font, UI.M.Max(6, (13.0 * this.Zoom)!int))
+                this.DrawSource(root, b, x, y, w, h)
             } else {
-                this.DrawRuns(root, this.Runs(root, c.Markdown, c.W() - 16.0), b.X + 8.0, b.Y + 18.0, this.InkRgb(root))
+                this.DrawPage(root, b.Text, b.X + 8.0, b.Y + 18.0, c.W() - 16.0, this.PaperRgb(root))
                 foreach (sketch in c.Sketches()) { this.DrawSketch(root, sketch, b.X, b.Y) }
             }
             root.PopClip()
+        }
+
+        // What a container with `src=` shows: the page of a Markdown file (an excerpt), a picture, or the name of the file (accent colour: a double click opens it).
+        undefined DrawSource(UI.Root root, CanvasBox b, defined int x, defined int y, defined int w, defined int h) {
+            var accent = this.AccentRgb(root)
+            var font = root.FontFor(this.FontName(root))
+            var size = UI.M.Max(6, (13.0 * this.Zoom)!int)
+            if (b.Kind == "page") {
+                this.DrawPage(root, b.Text, b.X + 8.0, b.Y + 18.0, b.W - 16.0, this.PaperRgb(root))
+            } else if (b.Kind == "picture") {
+                var img = this.PictureOf(b.Full)
+                var iw = img.Width()
+                var ih = img.Height()
+                var availW = UI.M.Max(4, w - 8)
+                var availH = UI.M.Max(4, h - 8)
+                defined float scale = Math.Min(availW / (iw * 1.0), availH / (ih * 1.0))
+                var pw = UI.M.Max(1, (iw * scale)!int)
+                var ph = UI.M.Max(1, (ih * scale)!int)
+                root.Renderer.BlitScaled(img, 0, 0, iw, ih, x + 4, y + 4, pw, ph, BlitMode.Blend!int)
+            } else {
+                var name = b.C.Src()
+                if (b.Kind == "missing") { name = name + " (" + I18n.Text("spark.markdown", "canvas.missing") + ")" }
+                root.Renderer.DrawText(x + 10, y + 14, name, this.brushes.Of(b.Kind == "missing" ? this.FaintRgb(root) : accent), undefined, font, size)
+            }
         }
 
         undefined DrawSketch(UI.Root root, Spark.Services.OvSketch sketch, defined float ox, defined float oy) {
@@ -697,7 +786,7 @@ namespace SparkMarkdown {
             defined float y0 = 0.0
             defined float x1 = CanvasSurface.TopWidth()
             defined float y1 = this.TopHeight
-            if (this.Doc.Markdown.Trim().Length == 0) { x1 = 0.0 }
+            if (this.TopText.Trim().Length == 0) { x1 = 0.0 }
             foreach (b in this.Boxes) {
                 x0 = Math.Min(x0, b.X)
                 y0 = Math.Min(y0, b.Y)
@@ -1151,6 +1240,7 @@ namespace SparkMarkdown {
             this.Surface = new SparkMarkdown.CanvasSurface()
             this.Surface.Visible = false
             this.Surface.ReadOnly = editor.Document.ReadOnly
+            this.Surface.BasePath = editor.Document.Path == "" ? "" : IO.Path.GetDirectoryName(editor.Document.Path)
             this.Surface.Load(text)
             this.Surface.OnEdit = func (string before, string after) on this => { this.SurfaceEdited(before, after) }
             this.Surface.OnOpen = func (int line, string src) on this => { this.OpenAt(line, src) }

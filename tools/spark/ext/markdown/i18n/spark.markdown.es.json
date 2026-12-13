@@ -46,6 +46,7 @@
     "delete.tip": "Eliminar la selección (Supr)",
     "fit": "Ajustar",
     "fit.tip": "Ajustar todo a la ventana",
+    "missing": "archivo ausente",
     "convert.title": "Lienzo",
     "convert.text": "Los contenedores, dibujos y líneas convierten \"{name}\" en un lienzo. Se renombra a .xmd: spark lo abre como lienzo, otros programas muestran su texto.\n\n¿Convertirlo en lienzo?",
     "convert.done": "Renombrado a {file}: ahora es un lienzo.",

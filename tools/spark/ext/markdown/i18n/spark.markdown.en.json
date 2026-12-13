@@ -46,6 +46,7 @@
     "delete.tip": "Delete the selection (Del)",
     "fit": "Fit",
     "fit.tip": "Zoom so that everything fits into the window",
+    "missing": "missing file",
     "convert.title": "Canvas",
     "convert.text": "Containers, drawings and lines make \"{name}\" a canvas. It is renamed to .xmd: spark opens it as a canvas, other programs show its text.\n\nMake it a canvas?",
     "convert.done": "Renamed to {file}: it is a canvas now.",

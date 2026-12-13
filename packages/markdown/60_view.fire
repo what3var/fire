@@ -90,6 +90,8 @@ namespace Markdown {
         // ground a little darker than the page - "[/]" filled up to the diagonal and its text in the accent colour, "[#]" red, "[x]" filled with its text
         // dimmed and struck through. Off (the default): the task lists of GitHub, "[/]" and "[#]" are text, as GitHub shows them.
         public bool TaskMarks = false
+        // The 1 pixel frame around the view (default); a view that is a part of a bigger picture (the canvas of spark) has none.
+        public bool Bordered = true
         // A link was clicked: OnLink(url).
         [Names "url"]
         public lambda<string> OnLink
@@ -794,7 +796,7 @@ namespace Markdown {
             var pen = st.BorderPen
             if (this.Focused) { pen = root.Theme.BorderFocus }
             // (over the blocks and the bar: drawn when the view is done)
-            root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, pen, 0)
+            if (this.Bordered) { root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, pen, 0) }
             root.PushClip(ax + 1, ay + 1, st.ViewW, st.ViewH)
             var offset = this.Vbar.Offset
             var selA = this.SelectionStart

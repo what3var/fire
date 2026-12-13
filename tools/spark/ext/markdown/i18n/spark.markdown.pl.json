@@ -46,6 +46,7 @@
     "delete.tip": "Usuń zaznaczenie (Del)",
     "fit": "Dopasuj",
     "fit.tip": "Dopasuj wszystko do okna",
+    "missing": "brak pliku",
     "convert.title": "Kanwa",
     "convert.text": "Kontenery, rysunki i linie zmieniają \"{name}\" w kanwę. Plik zostanie przemianowany na .xmd: spark otworzy go jako kanwę, inne programy pokażą jego tekst.\n\nZamienić w kanwę?",
     "convert.done": "Przemianowano na {file}: to teraz kanwa.",

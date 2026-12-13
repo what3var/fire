@@ -57,6 +57,7 @@ ui.Run()
 | `OnLink(url)` | a link was clicked; without a handler a link to `#anchor` scrolls to its heading |
 | `Padding`, `HighlightCode` | the space around the document; colours for fire code blocks (```` ```fire ````, the lexer and palette of [ui.code](code.md)) |
 | `TaskMarks` | off by default: the task lists of GitHub. On, the todo lists of spark ([notes](../tools/notes.md)): `[ ]`, `[/]` (in progress), `[#]` (blocked) and `[x]` are tasks with rounded boxes (a ground a little darker than the page; `[/]` filled up to the diagonal and its text in the accent colour, `[#]` red, `[x]` filled with its text dimmed and struck through) |
+| `Bordered` | on by default: the 1 pixel frame around the view; off for a view that is a part of a bigger picture (the canvas of spark draws containers with it) |
 | `ScrollToAnchor(anchor)`, `ScrollToLine(line)`, `ScrollOffset` | move to a heading, to the block of a line of the source, to a pixel row |
 | `Select(from, to)`, `SelectAll()`, `SelectedText`, `Copy()`, `PlainText` | the selection over the text of the document (Ctrl+A, Ctrl+C, dragging, a double click selects a word) |
 

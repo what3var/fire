@@ -46,6 +46,7 @@
     "delete.tip": "Supprimer la sélection (Suppr)",
     "fit": "Ajuster",
     "fit.tip": "Tout faire tenir dans la fenêtre",
+    "missing": "fichier absent",
     "convert.title": "Canevas",
     "convert.text": "Les conteneurs, dessins et lignes font de \"{name}\" un canevas. Il est renommé en .xmd : spark l'ouvre comme canevas, les autres programmes montrent son texte.\n\nEn faire un canevas ?",
     "convert.done": "Renommé en {file} : c'est maintenant un canevas.",
