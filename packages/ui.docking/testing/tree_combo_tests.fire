@@ -3,8 +3,8 @@
 #import "testing"
 
 class Counter {
-    public defined int n = 0
-    public undefined Up() { this.n = this.n + 1 }
+    public defined int Count = 0
+    public undefined Up() { this.Count = this.Count + 1 }
 }
 
 class TreeComboTests {
@@ -63,7 +63,7 @@ class TreeComboTests {
         var chosen = new Counter()
         box.OnSelect = func () on chosen => { this.Up() }
         box.Select(1)
-        Testing.Assert.AreEqual(1, chosen.n)
+        Testing.Assert.AreEqual(1, chosen.Count)
         root.SetFocus(box)
         TreeComboTests.Key(root, UI.Keys.Enter)
         Testing.Assert.IsTrue(box.IsDropDownOpen())
@@ -85,7 +85,7 @@ class TreeComboTests {
         TreeComboTests.Key(root, UI.Keys.Escape)
         Testing.Assert.IsFalse(box.IsDropDownOpen())
         Testing.Assert.AreEqual(1, box.SelectedIndex)
-        Testing.Assert.AreEqual(1, chosen.n)
+        Testing.Assert.AreEqual(1, chosen.Count)
         // open again, wasm, Enter
         TreeComboTests.Key(root, UI.Keys.F4)
         Testing.Assert.IsTrue(box.IsDropDownOpen())
@@ -94,7 +94,7 @@ class TreeComboTests {
         Testing.Assert.IsFalse(box.IsDropDownOpen())
         Testing.Assert.AreEqual(3, box.SelectedIndex)
         Testing.Assert.AreEqual("wasm", box.Text)
-        Testing.Assert.AreEqual(2, chosen.n)
+        Testing.Assert.AreEqual(2, chosen.Count)
     }
 
     [Test "closed, Up and Down choose the previous and next entry as in a combo box"]

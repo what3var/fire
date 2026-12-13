@@ -3,7 +3,7 @@
 #import "testing"
 #import "graphics"
 
-class Model { public string name = "bound" }
+class Model { public string Name = "bound" }
 
 class StyleTests {
     static UI.Root Root() { return new UI.Root(new Framebuffer(200, 100), systemScale: false) }
@@ -14,10 +14,10 @@ class StyleTests {
         var root = StyleTests.Root()
         var b = new UI.Button("a", 0, 0, 50, 20)
         root.Add(b)
-        b.Bind("Text", m, "name")
+        b.Bind("Text", m, "Name")
         root.Update()
         Testing.Assert.AreEqual("bound", b.Text)
-        m.name = "again"
+        m.Name = "again"
         root.Update()
         Testing.Assert.AreEqual("again", b.Text)
     }
