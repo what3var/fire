@@ -94,6 +94,36 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "assets", "logo.png")))
     }
 
+    [Test "a markup file has its code-behind and a Designer row below it; both open"]
+    undefined CodeBehind() {
+        var sln = ExplorerMenuTests.Make("codebehind")
+        var src = IO.Path.Combine(IO.Path.GetDirectoryName(sln), "App", "src")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml"), "<Window Class=\"Win\" Title=\"x\" Width=\"200\" Height=\"100\"/>\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml.fire"), "class Win : WinBase { }\n")
+        var w = Fixture.Opened("expl-codebehind", sln)
+        SparkShots.Settle(w)
+        UI.TreeNode top = w.solutionTree.Nodes[0]
+        UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
+        UI.TreeNode folder = ExplorerMenuTests.Find(app.Children, "src")
+        UI.TreeNode markup = ExplorerMenuTests.Find(folder.Children, "Win.fxml")
+        Testing.Assert.IsNotUndefined(markup)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(folder.Children, "Win.fxml.fire") != undefined && ExplorerMenuTests.Find(markup.Children, "Win.fxml.fire") != undefined)
+        Testing.Assert.AreEqual(2, markup.Children.Count)
+        Testing.Assert.AreEqual(2, folder.Children.Count, "the folder has util.fire and Win.fxml only")
+        // the Designer row opens the markup file (the designer), the code-behind row its own file
+        UI.TreeNode designer = ExplorerMenuTests.Find(markup.Children, "Designer")
+        w.solutionTree.SelectNode(designer)
+        w.Explorer.Activated()
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(src, "Win.fxml")))
+        w.solutionTree.SelectNode(ExplorerMenuTests.Find(markup.Children, "Win.fxml.fire"))
+        w.Explorer.Activated()
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(src, "Win.fxml.fire")))
+        // the Designer row is no file: nothing to delete or rename there, a new file goes next to the markup file
+        w.solutionTree.SelectNode(designer)
+        Testing.Assert.IsFalse(w.Explorer.SelectionDeletable)
+        Testing.Assert.AreEqual(src, w.Explorer.TargetFolder())
+    }
+
     [Test "the context menus: the solution, a project (Build Options, Add with Add folder below it), a folder by its state, a file"]
     undefined Menus() {
         var sln = ExplorerMenuTests.Make("menus")

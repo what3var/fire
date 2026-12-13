@@ -239,7 +239,7 @@ namespace SparkApp {
             var offset = tree.Scroller.Offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
-            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"))
+            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"), I18n.Text("spark", "explorer.designer"))
             foreach (row in this.Model) { tree.AddNode(this.NodeOf(row)) }
             if (chosenAll.Count > 1) { this.ReselectMany(tree, chosenAll, chosen) }
             else { this.Reselect(tree, tree.Nodes, chosen) }
@@ -386,6 +386,8 @@ namespace SparkApp {
 
         undefined ActivateValue(string v) {
             if (v.StartsWith("file:")) { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
+            // the "Designer" child of a markup file: the markup file opens (in its designer)
+            else if (v.StartsWith("designer:")) { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
             // the notes folder of a project: its overview canvas (made, with the folder, when it is not there yet)
             else if (v.StartsWith("dir:") && this.RowOf(v) != undefined && this.RowOf(v).Notes) {
                 var folder = SparkApp.Explorer.PathOf(v)
@@ -401,7 +403,7 @@ namespace SparkApp {
             var v = this.Selected
             var path = SparkApp.Explorer.PathOf(v)
             if (v.StartsWith("dir:")) { return path }
-            if (v.StartsWith("file:") || v.StartsWith("project:") || v.StartsWith("solution:")) { return IO.Path.GetDirectoryName(path) }
+            if (v.StartsWith("file:") || v.StartsWith("designer:") || v.StartsWith("project:") || v.StartsWith("solution:")) { return IO.Path.GetDirectoryName(path) }
             var s = this.Startup
             if (s != undefined) { return s.Directory }
             if (this.Workspace != undefined) { return IO.Path.GetDirectoryName(this.Workspace) }

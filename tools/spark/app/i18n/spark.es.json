@@ -563,6 +563,7 @@
     "openWith": "Abrir con...",
     "references": "Referencias",
     "buildOutput": "Salida de compilación",
+    "designer": "Diseñador",
     "pathCopied": "Copiado {path}",
     "newFileIn": "El nombre en {folder}:",
     "import.title": "Importar existente",

@@ -476,6 +476,7 @@
     "openWith": "Otwórz za pomocą...",
     "references": "Odwołania",
     "buildOutput": "Wynik kompilacji",
+    "designer": "Projektant",
     "pathCopied": "Skopiowano {path}",
     "newFileIn": "Nazwa w {folder}:",
     "import.title": "Importuj istniejący",
