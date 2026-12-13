@@ -1092,7 +1092,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     if (preview) {
         fmLine(g, "// where every element ended up, for the design view");
         fmLine(g, "public undefined FxDump() {");
-        fmLine(g, "    print(\"@fb \" + this.framebuffer.id)");
+        fmLine(g, "    print(\"@fb \" + this.framebuffer.Id)");
         fmLine(g, "    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
         fmLine(g, "        any e = this.fxAll[i]");
         fmLine(g, "        print(\"@\" + i + \" \" + e.Ax + \" \" + e.Ay + \" \" + e.ActualWidth + \" \" + e.ActualHeight)");
