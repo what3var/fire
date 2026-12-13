@@ -116,7 +116,7 @@ and the class made from a root can be the root of another markup (visual inherit
 The generated base class carries `[Markup]` itself, the derived class needs its own (markup that uses it without is `E8032`).
 
 The attributes of a root are `Class` (the code-behind), `Base` (the name of the generated class), `namespace` and `namespace:prefix` ([namespaces](#namespaces)), `Binding` (`lax` or `strict`, the
-[mode of the converters](#converters-lax-and-strict)), for a window `Title`, `Width`, `Height` and the `UIRoot.` properties; the root of another element has the properties of that element as well.
+[mode of the converters](#converters-lax-and-strict)), `DataType` (the class of the data context, [a declared data type](#a-declared-data-type)), for a window `Title`, `Width`, `Height` and the `UIRoot.` properties; the root of another element has the properties of that element as well.
 
 ## The generated class
 
@@ -317,7 +317,8 @@ built-in kinds - numbers, colours, enumerations - is checked when it is translat
    is also strict about its markup without another setting.
 
 `#strict` / `#lax` at the top of a code file apply to that file only (the code-behind); a markup file has `Binding` for the same purpose, because a converter is only found in a project (it is a class of the
-project, `local:`), and a markup file included by a script without a project has none.
+project, `local:`), and a markup file included by a script without a project has none. (Such a file - `#include "X.fxml"` of a script that is no part of a project - looks the classes of
+`local:` and of a [`DataType`](#a-declared-data-type) up in the text of the script that includes it.)
 
 ## Styles, triggers and templates
 
@@ -474,12 +475,52 @@ A binding that cannot read its source is either a **state that can happen** (not
 | a wrong syntax of the option (`RelativeSource=Fortune`, both sources together, a binding without a path) | `E8051` / `E8054` when translating | the same |
 | a **wrong type** (a text into `Width` of type int) | an exception `Field 'Width' is an int, not String.` when the value arrives (both modes) | the same |
 | the class of the source is not known to the translator (the data context: the code-behind sets it) | nothing is checked, the member is looked for at run time (as in the first two rows) | the member is looked for at run time: a typo is the `MissingMemberException` |
+| the data context with a declared class (`DataType`, [below](#a-declared-data-type)) | a path that names no member of the class is a warning `E8056` when translating; at run time as above | an error `E8056` when translating |
 
 The translator also **warns** in both modes (`E8053`, a warning: the build goes on): the first step of a path with `Self`, `ElementName` or `Ancestor:Type` that the class has no member for - in the strict mode an error for `Self` and `ElementName` (the class is exactly known), a warning for `Ancestor` in both modes (the ancestor may be a class that derives) -, and an `Ancestor:Type` that is nowhere above the element in a window file. In the lax mode a typo of the *data context* is completely silent (nothing is known about it while translating); a `Self`/`ElementName`/`Ancestor` typo gives that warning but no exception.
 Where the warnings are shown: [binding sources](#binding-sources-the-data-context-elementname-relativesource) (output of `forge ui` and of a project build, Error List, squiggle in the editor).
 
 How it is built: the generated code of an element reads and watches a path step by step; in lax mode it asks `Reflect.Has` before it registers the probe of a step and reads with `UI.M.Step` (`undefined` for a missing member), in strict mode it uses the probe and the member access directly (the probe says `'App.Item' has no member 'Titel' - no probe can be registered there.`, a `MissingMemberException`). Rows are `UI.Binding`s: `Element.Bind(..., strict)` / `Binding.Strict` make `UI.M.PathHas(item, path, strict)` throw `MissingMemberException` instead of answering `false`; the generator passes `true` in strict documents. The cost in lax mode is one `Reflect.Has` per step when a binding is connected and when it is read; strict mode adds nothing.
 Behaviour that changed (13.12.2026): before, a typo in the path of an element of the markup was a `MissingMemberException` in **both** modes when the context was set (rows were silent); now the lax mode is silent there too. A project that relied on that exception sets `Binding="strict"`.
+
+### A declared data type
+
+The data context is set by the code (`window.SetDataContext(model)`), so the markup normally knows nothing about its class and a typo in a binding path is only found when the program runs
+(the exception of the strict mode, above). `DataType` on the **root** says which class the data context is:
+
+```xml
+<Window Class="Shop" namespace="App" Binding="strict" DataType="local:Cart" Title="Shop" Width="400" Height="300">
+  <Resources>
+    <DataTemplate Key="Line"><Label Text="{Binding Product.Name}"/></DataTemplate>         <!-- the item: the element type of Lines -->
+    <DataTemplate Key="Tag" DataType="local:Tag"><Label Text="{Binding Title}"/></DataTemplate>   <!-- the item, declared -->
+  </Resources>
+  <Stack>
+    <Label Text="{Binding Total}"/>
+    <Label Text="{Binding Totl}"/>                       <!-- E8056: 'App.Cart' has no member 'Totl' -->
+    <ListBox ItemTemplate="Line" ItemsSource="{Binding Lines}"/>
+    <Stack DataContext="{Binding Customer}"><Label Text="{Binding Adress.City}"/></Stack>
+  </Stack>
+</Window>
+```
+
+`DataType` is `local:Name` (a class of the namespace of the markup), `m:Name` (a bound prefix) or a qualified name (`App.Models.Cart`, `UI.Label`; a class of `ui` can be written without `UI.`); the class (or interface) can be
+in the project, in a library or in a package. It names a class, not a markup element: it needs no `[Markup]`. With it the translator knows, for every binding that reads the data context:
+
+- **the paths** `Total`, `Customer.Adress.City`: each step is looked up in the members of the class (fields, properties, methods; the base classes and interfaces count) and the next step in the declared type of that member;
+  a step that names no member is **`E8056`** - an *error* in the strict mode, a *warning* in the lax mode (the build goes on, the editor shows a yellow squiggle) - at the attribute that holds the binding. The check stops where it cannot be sure
+  (no false alarms): a member of type `any`, a number, a text, a generic type other than a `List<T>`, a class that is not completely known (a base that the index does not know, a class made from markup), a path with `[0]` or a method call. An `undefined` on the way
+  is a normal state, as before (the *run-time* value is not looked at).
+- **the rows of a list**: a `DataTemplate` has `DataType="..."` for its items, or - without it - the element type of the `ItemsSource` of the list that uses it (`List<Line>` or `Line[]`, also through a `CollectionView`'s `Source`).
+  A template that is used by several lists with different element types, by a list whose element type is not known, or by none, is not checked.
+- **an inner `DataContext="{Binding Path}"`**: the elements below it follow the class that the path ends at; `{Expr}` and `[Type]` end the check below them.
+- Not checked: the bindings of a control template, a style or a trigger, and the bindings with `ElementName` or `RelativeSource` (those have [their own checks](#binding-sources-the-data-context-elementname-relativesource)).
+
+A `DataType` that names no class is **`E8055`** (also an enum, or a type name the project does not have). A document that is bound without the classes of a project (`forge ui X.fxml` of a file on its own, serve's `markupModel` for now) cannot look a
+class of the project up: it says nothing and checks nothing - `DataType="UI.Label"` and the classes of `ui` are known everywhere, and `#include "X.fxml"` of a script finds the classes in the script.
+
+In the **strict** mode the generated class checks the object that is given as the data context too: `SetDataContext(other)` with an object that is no `Cart` throws an `ArgumentException` ("The data context of 'Shop' is declared as
+DataType="local:Cart" (App.Cart), not ...") - also when the window follows the context of its parent. An `undefined` is fine. In the lax mode any object is accepted, as without the declaration. Nothing else changes: the context is
+assigned by the code as before, a document without `DataType` is bound and generated exactly as before (`FIRE_FXML=legacy` does not know the attribute).
 
 ## The editor
 
