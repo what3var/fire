@@ -42,6 +42,15 @@ namespace SparkApp {
         // a model of blocks / a mesh model in its editor (spark.blocks, spark.mesh: an empty text is the model of a new file)
         public override undefined NewBlocks(any sender) { this.NewDocument(".fblocks") }
         public override undefined NewMesh(any sender) { this.NewDocument(".fmesh") }
+        public override undefined NewCircuit(any sender) { this.NewDocument(".biscuit") }
+        public override undefined NewDataModel(any sender) { this.NewDocument(".fdata") }
+        // a picture without a file: the dialog asks name, size and background, the pixel editor opens it ("Untitled 1.png", changed)
+        public override undefined NewRasterImage(any sender) { this.ShowDialog(new NewImageDialog(this, "")) }
+
+        // File > Templates: open a template's files as text, copy a template to the user's own, the folder of those
+        public override undefined TemplatesOpen(any sender) { this.Templates.Ask(false) }
+        public override undefined TemplatesCopy(any sender) { this.Templates.Ask(true) }
+        public override undefined TemplatesFolder(any sender) { this.Templates.ShowFolder() }
 
         // File > Open: one file or several (Ctrl/Shift+click, Ctrl+A in the dialog), each in its own tab; the tests answer with a path or a List<string> of them
         public override undefined OpenFile(any sender) {
@@ -71,7 +80,54 @@ namespace SparkApp {
         public override undefined CloseWorkspace(any sender) { this.Explorer.Close() }
         public override undefined NewSolution(any sender) { this.Explorer.NewProject(true) }
         public override undefined NewProject(any sender) { this.Explorer.NewProject(false) }
-        public override undefined NewProjectFile(any sender) { this.Explorer.NewFile() }
+        // ---- Project > Add: on the project of the command (selected node, else the active document, else the startup project; Explorer.CommandProject) - the
+        // same actions as the Add entries of the Solution Explorer's context menu, in the folder of the selected node or the project's folder ----
+        public override undefined NewProjectFile(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.NewFile(this.Explorer.CommandFolder(p)) }
+        }
+
+        public override undefined ProjectAddClass(any sender) { this.ProjectAddTemplate("Code/Fire Class") }
+        public override undefined ProjectAddWindow(any sender) { this.ProjectAddTemplate("Code/FXML Window") }
+        public override undefined ProjectAddView(any sender) { this.ProjectAddTemplate("Code/FXML View") }
+        public override undefined ProjectAddMarkdown(any sender) { this.ProjectAddTemplate("Code/Markdown") }
+
+        undefined ProjectAddTemplate(string template) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.Menu.AddFromTemplate(template, this.Explorer.CommandFolder(p)) }
+        }
+
+        // Add Existing File: a file of the disk is copied into the project (the projects of spark in fire have no list of files: the folder is the list)
+        public override undefined ProjectAddExisting(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.Menu.ImportExisting(this.Explorer.CommandFolder(p)) }
+        }
+
+        public override undefined ProjectAddReference(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.AddReferenceTo(p) }
+        }
+
+        // Add New > Raster Image...: the same dialog, the picture is a file of the project (its folder: as the other Add New rows)
+        public override undefined ProjectAddImage(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.ShowDialog(new NewImageDialog(this, this.Explorer.CommandFolder(p))) }
+        }
+
+        public override undefined ProjectAddProject(any sender) { this.Explorer.Menu.AddExistingProject() }
+
+        public override undefined ProjectSetStartup(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p == undefined) { return }
+            var why = this.Explorer.SetStartup(p.Name)
+            if (why != "") { this.Status(why) }
+        }
+
+        Spark.Services.PlanProject CommandProjectOrSay() {
+            var p = this.Explorer.CommandProject()
+            if (p == undefined) { this.Status(I18n.Text("spark", "project.addNeedsProject")) }
+            return p
+        }
         public override undefined ReloadProject(any sender) { this.Explorer.Refresh() }
 
         // ---- the solution explorer ----
@@ -306,6 +362,10 @@ namespace SparkApp {
             this.Setup.InstallSources(names)
         }
         // Tools > Install Package File (.fpk)...: a file dialog, then forge install <file>.fpk (the tests answer with the path)
+        // Git > Clone Repository: the address and the folder; the clone runs in the background, then the solution in it opens
+        public override undefined GitClone(any sender) { this.ShowDialog(new CloneDialog(this)) }
+        // Tools > Package Manager: search the package sources, install, update and remove packages with ember
+        public override undefined PackageManager(any sender) { this.ShowDialog(new PackageManagerDialog(this)) }
         public override undefined InstallPackageFile(any sender) {
             string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "packages.fileFilter"))
             if (path == undefined || path == "") { return }
@@ -313,6 +373,11 @@ namespace SparkApp {
         }
         public override undefined RunTests(any sender) { this.Runner.RunTests() }
         public override undefined StopTests(any sender) { this.Runner.StopTests() }
+        public override undefined RunFileTests(any sender) { this.Runner.RunFileTests() }
+        public override undefined RunFailedTests(any sender) { this.Runner.RunFailedTests() }
+        public override undefined TestScopeSolution(any sender) { this.Runner.SetTestScope(0) }
+        public override undefined TestScopeProject(any sender) { this.Runner.SetTestScope(1) }
+        public override undefined TestScopeFile(any sender) { this.Runner.SetTestScope(2) }
         public override undefined DebugTest(any sender) { this.Runner.DebugSelectedTest() }
 
         // the input line of the Output panel: a line for the program's stdin
@@ -419,6 +484,8 @@ namespace SparkApp {
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
         // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened
         public override undefined HelpSamples(any sender) { SamplesActions.Show(this) }
+        // Help > About spark: the version, what spark is built with, the license texts
+        public override undefined HelpAbout(any sender) { this.ShowDialog(new AboutDialog(this)) }
 
         // ---- the title bar ----
 

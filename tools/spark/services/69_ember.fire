@@ -1,0 +1,353 @@
+#import "json"
+
+// The package manager ember as spark's Package Manager uses it (Tools > Package Manager): through its command line - `ember find --json`, `ember list --json`,
+// `ember install <spec>`, `ember remove <name>` (docs/packages/README.md) - the same store, sources and lock file as on the command line. Nothing waits: a job
+// runs, the dispatcher pumps it, the answer comes to a lambda.
+namespace Spark.Services {
+    /// <summary>A package as the Package Manager shows it: what ember's `find` offers (`Latest`) and what is installed of it (`Installed`; "": not installed).</summary>
+    class EmberPackage {
+        public string Name = ""
+        public string Latest = ""
+        public string Installed = ""
+        public string Author = ""
+        public string Description = ""
+        public string Source = ""
+        /// What Install installs: the name, or a spec straight from GitHub (`github:owner/repo[@ref]`).
+        public string Spec = ""
+        /// The text under the table for this package.
+        public string Details = ""
+        public List<string> Versions
+        public List<string> Imports
+        /// Of an installed package from GitHub: where it came from and how it was checked (undefined: installed from a file or the sources).
+        public string Origin = undefined
+        public string Verified = undefined
+        construct() {
+            this.Versions = new List<string>()
+            this.Imports = new List<string>()
+        }
+
+        public bool IsInstalled { get { return this.Installed != "" } }
+
+        /// Whether Install (or Update) does something: there is a version to install and it is not the installed one (a GitHub spec: always).
+        public bool CanInstall { get { return this.Latest != "" && (this.Spec != "" || this.Installed != this.Latest) } }
+
+        /// The name to give ember to install: the spec of a GitHub row, else the name.
+        public string InstallSpec { get { return this.Spec != "" ? this.Spec : this.Name } }
+    }
+
+    /// <summary>The packages of an answer of ember (find, list) as rows, and the sources ember could not read.</summary>
+    class EmberList : ServeAnswer {
+        public List<EmberPackage> Packages
+        public List<string> Warnings
+        construct() {
+            this.Packages = new List<EmberPackage>(Owns.Values)
+            this.Warnings = new List<string>()
+        }
+
+        /// The package of a name (without case; undefined: none).
+        public EmberPackage Find(string name) {
+            foreach (p in this.Packages) { if (p.Name.ToLower() == name.ToLower()) { return p } }
+            return undefined
+        }
+    }
+
+    /// <summary>ember through its command line. `Search` lists what the sources offer for a text next to what is installed (a row per package: its newest version
+    /// and the installed one; installed packages no source offers - from a file - too; `github:owner/repo[@ref]` as the text: a row that installs it from
+    /// GitHub), `Install` and `Remove` change the store. One job at a time; `OnRows` and `OnDone` come from the dispatcher's pump.
+    ///
+    ///     var ember = new Spark.Services.EmberClient()
+    ///     ember.OnRows = func (Spark.Services.EmberList l) => { print(l.Packages.Count) }
+    ///     ember.Search("sensor")
+    ///     ember.Wait()
+    /// </summary>
+    class EmberClient : IPumped {
+        /// The program ember (undefined: next to forge, FIRE_EMBER before it, else on the PATH), the arguments that go before the command (a test runs a fake
+        /// under the VM) and the forge it is next to.
+        public string Command = undefined
+        public List<string> CommandArguments
+        public string ForgePath = undefined
+        /// Variables for ember (FIRE_PACKAGES: the store).
+        public Dictionary<string, string> Variables
+        public int Timeout = 180000
+
+        /// The rows of a Search.
+        public lambda<EmberList> OnRows
+        /// An Install or Remove ended: "" when it worked, else what ember said.
+        public lambda<string> OnDone
+        /// A handler threw.
+        public lambda<HandlerFault> OnFault
+
+        private Job job = undefined
+        // what the job is for: "find", "list" (a step of a search), "install", "remove"
+        private string kind = ""
+        private string query = ""
+        private EmberList found = undefined
+        // the last rows (they belong to the client: the handler of OnRows may keep the reference until the next search)
+        private EmberList shown = undefined
+        private string startProblem = ""
+        private int startedAt = 0
+
+        construct() {
+            this.CommandArguments = new List<string>()
+            this.Variables = new Dictionary<string, string>()
+        }
+
+        public bool IsRunning { get { return this.job != undefined || this.startProblem != "" } }
+
+        /// The rows of the last search (they belong to the client; undefined before the first).
+        public EmberList Last { get { return this.shown } }
+
+        // ---- reading what ember wrote ----
+
+        static string Text(any o, string key) {
+            var s = J.Str(o, key)
+            return s == undefined ? "" : s
+        }
+
+        /// `ember find --json`: {"packages": [{name, latest, installed, author, description, source, versions: [{version, yanked}]}], "warnings": [...]}.
+        public static EmberList ParseFind(string json) {
+            var l = new EmberList()
+            any o = Json.Parse(json)
+            foreach (x in J.Arr(o, "packages")) {
+                var p = new EmberPackage()
+                p.Name = EmberClient.Text(x, "name")
+                p.Latest = EmberClient.Text(x, "latest")
+                p.Installed = EmberClient.Text(x, "installed")
+                p.Author = EmberClient.Text(x, "author")
+                p.Description = EmberClient.Text(x, "description")
+                p.Source = EmberClient.Text(x, "source")
+                foreach (v in J.Arr(x, "versions")) {
+                    var version = EmberClient.Text(v, "version")
+                    if (version != "") { p.Versions.Add(J.Bool(v, "yanked") ? version + " (yanked)" : version) }
+                }
+                l.Packages.Add(p)
+            }
+            l.Warnings = J.Strings(o, "warnings")
+            return l
+        }
+
+        /// `ember list --json`: [{name, version, author, description, imports: [...], origin, verified}] - the installed packages (Installed is the version).
+        public static EmberList ParseList(string json) {
+            var l = new EmberList()
+            any o = Json.Parse(json)
+            if (!J.IsArray(o)) { return l }
+            foreach (x in o) {
+                var p = new EmberPackage()
+                p.Name = EmberClient.Text(x, "name")
+                p.Installed = EmberClient.Text(x, "version")
+                p.Author = EmberClient.Text(x, "author")
+                p.Description = EmberClient.Text(x, "description")
+                p.Imports = J.Strings(x, "imports")
+                p.Origin = J.Str(x, "origin")
+                p.Verified = J.Str(x, "verified")
+                l.Packages.Add(p)
+            }
+            return l
+        }
+
+        /// `github:owner/repo[@ref][#name]`: "owner/repo" and the reference ("" when there is none); undefined: the text is no such spec.
+        public static List<string> GitHubSpec(string text) {
+            if (!text.ToLower().StartsWith("github:")) { return undefined }
+            var rest = text.Substring(7)
+            var hash = rest.IndexOf("#")
+            if (hash >= 0) { rest = rest.Substring(0, hash) }
+            var at = rest.IndexOf("@")
+            var repo = at >= 0 ? rest.Substring(0, at) : rest
+            var reference = at >= 0 ? rest.Substring(at + 1) : ""
+            var parts = repo.Split("/")
+            if (parts.Length != 2 || parts[0] == "" || parts[1] == "") { return undefined }
+            return new List<string>([repo, reference])
+        }
+
+        /// The rows of a search: what the sources offer (`found`) with the installed version of each (`installed`), the installed packages no source offers
+        /// that fit the text, in the order of their names.
+        public static EmberList Rows(EmberList found, EmberList installed, string query) {
+            var rows = new EmberList()
+            var q = query.Trim()
+            var spec = EmberClient.GitHubSpec(q)
+            if (spec != undefined) {
+                var row = new EmberPackage()
+                row.Name = "github:" + spec[0]
+                row.Spec = q
+                row.Latest = spec[1] != "" ? spec[1] : "newest release"
+                foreach (p in installed.Packages) {
+                    if (p.Origin != undefined && p.Origin.ToLower().StartsWith("github:" + spec[0].ToLower())) { row.Installed = p.Installed }
+                }
+                row.Description = "Straight from https://github.com/" + spec[0]
+                row.Details = "Installs github:" + spec[0] + " from https://github.com/" + spec[0] + ": the .fpk of the release (checked against its checksum), or the package built from the source."
+                rows.Packages.Add(row)
+                return rows
+            }
+            var all = new List<EmberPackage>()
+            foreach (f in found.Packages) {
+                var have = installed.Find(f.Name)
+                if (have != undefined) {
+                    f.Installed = have.Installed
+                    f.Imports = have.Imports
+                }
+                f.Details = f.Name + ": versions " + ", ".Join(f.Versions) + "; from " + f.Source + (have != undefined ? "; imports: " + ", ".Join(have.Imports) : "")
+                all.Add(f)
+            }
+            foreach (p in installed.Packages) {
+                if (found.Find(p.Name) != undefined) { continue }
+                if (q != "" && !p.Name.ToLower().Contains(q.ToLower())) { continue }
+                var origin = p.Origin != undefined ? "from " + p.Origin + ", checked: " + (p.Verified != undefined ? p.Verified : "") : "installed from a file"
+                p.Details = p.Name + " " + p.Installed + " (" + origin + "); imports: " + ", ".Join(p.Imports)
+                all.Add(p)
+            }
+            all.Sort((EmberPackage a, EmberPackage b) => a.Name.ToLower().CompareTo(b.Name.ToLower()))
+            foreach (p in all) { rows.Packages.Add(p) }
+            rows.Warnings = found.Warnings
+            return rows
+        }
+
+        // ---- running ember ----
+
+        private string Program() {
+            if (this.Command != undefined) { return this.Command }
+            return Tools.Ember(this.ForgePath)
+        }
+
+        // starts ember with a command; false (the problem is reported at the next Pump) when it cannot
+        private bool Begin(string what, List<string> command) {
+            this.kind = what
+            var program = this.Program()
+            var a = new List<string>()
+            foreach (x in this.CommandArguments) { a.Add(x) }
+            foreach (x in command) { a.Add(x) }
+            if (program == undefined) {
+                this.startProblem = "ember was not found next to forge (FIRE_EMBER, the folder of forge, PATH)."
+                return false
+            }
+            this.job = new Job(program, a)
+            foreach (pair in this.Variables) { this.job.Variables[pair.Key] = pair.Value }
+            if (!this.job.Start()) {
+                this.startProblem = "ember did not start: " + this.job.StartError
+                this.job = undefined
+                return false
+            }
+            this.startedAt = Clock.Ticks()
+            return true
+        }
+
+        /// Searches the sources and lists what is installed: `OnRows` gets the rows. false: another job runs.
+        public bool Search(string text) {
+            if (this.IsRunning) { return false }
+            this.query = text.Trim()
+            this.found = undefined
+            // (a GitHub spec asks for no search: only the installed ones, to tell whether it is installed)
+            if (EmberClient.GitHubSpec(this.query) != undefined) { this.found = new EmberList() }
+            else {
+                var find = new List<string>(["find", "--json"])
+                if (this.query != "") { find.Add(this.query) }
+                this.Begin("find", find)
+                return true
+            }
+            this.Begin("list", new List<string>(["list", "--json"]))
+            return true
+        }
+
+        /// `ember install <spec>` (a name, `name@version`, a .fpk file, `github:owner/repo[@ref]`): `OnDone`.
+        public bool Install(string spec) {
+            if (this.IsRunning) { return false }
+            this.Begin("install", new List<string>(["install", spec]))
+            return true
+        }
+
+        /// `ember remove <name>`: `OnDone`.
+        public bool Remove(string name) {
+            if (this.IsRunning) { return false }
+            this.Begin("remove", new List<string>(["remove", name]))
+            return true
+        }
+
+        /// Ends the job that runs (OnDone / OnRows with the error).
+        public undefined Cancel() {
+            if (this.job != undefined) { this.job.Kill() }
+        }
+
+        // what ember said when it failed: its message without the `ember: ` in front
+        static string Why(Job j, string program) {
+            var text = (j.Error + j.Output).Trim()
+            if (text.StartsWith("ember: ")) { text = text.Substring(7) }
+            if (text == "") { text = "ember ended with exit code " + j.ExitCode + "." }
+            return text
+        }
+
+        public bool Pump() {
+            if (this.job == undefined) {
+                if (this.startProblem != "") {
+                    var why = this.startProblem
+                    this.startProblem = ""
+                    this.Ended(why)
+                    return true
+                }
+                return false
+            }
+            var busy = this.job.Pump()
+            if (!this.job.Finished) {
+                if (this.Timeout > 0 && Clock.Ticks() - this.startedAt > this.Timeout) {
+                    this.job.Kill()
+                }
+                return busy
+            }
+            var j = this.job
+            this.job = undefined
+            if (j.ExitCode != 0) {
+                this.Ended(EmberClient.Why(j, this.Program()))
+                return true
+            }
+            if (this.kind == "install" || this.kind == "remove") {
+                this.Ended("")
+                return true
+            }
+            try {
+                if (this.kind == "find") {
+                    this.found = EmberClient.ParseFind(j.Output)
+                    this.Begin("list", new List<string>(["list", "--json"]))
+                    return true
+                }
+                // the installed packages: the rows
+                var installed = EmberClient.ParseList(j.Output)
+                replace this.shown = EmberClient.Rows(this.found, installed, this.query)
+                this.found = undefined
+                this.kind = ""
+                this.Deliver(this.shown)
+            } catch (Exception e) {
+                this.Ended("ember gave an answer that is no list: " + e.Message)
+            }
+            return true
+        }
+
+        private undefined Deliver(EmberList rows) {
+            if (this.OnRows == undefined) { return }
+            try { this.OnRows(rows) } catch (Exception x) { HandlerFault.Report(this.OnFault, "ember: rows", x) }
+        }
+
+        // the job (or the start) ended with `why` ("": it worked)
+        private undefined Ended(string why) {
+            var what = this.kind
+            this.kind = ""
+            this.found = undefined
+            if (what == "install" || what == "remove") {
+                if (this.OnDone != undefined) {
+                    try { this.OnDone(why) } catch (Exception x) { HandlerFault.Report(this.OnFault, "ember: done", x) }
+                }
+                return
+            }
+            replace this.shown = new EmberList()
+            this.shown.Fail("ember", why)
+            this.Deliver(this.shown)
+        }
+
+        /// Pumps until the job ended (at most `timeoutMs`).
+        public bool Wait(int timeoutMs = 120000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.IsRunning) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            return true
+        }
+    }
+}

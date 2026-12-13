@@ -282,6 +282,7 @@ namespace SparkApp {
             else if (id == "addExisting") { this.ImportExisting() }
             else if (id == "addClass") { this.AddFromTemplate("Code/Fire Class") }
             else if (id == "addView") { this.AddFromTemplate("Code/FXML View") }
+            else if (id == "addWindow") { this.AddFromTemplate("Code/FXML Window") }
             else if (id == "addBiscuit") { this.AddFromTemplate("Code/Circuit") }
             else if (id == "addMarkdown") { this.AddFromTemplate("Code/Markdown") }
             else if (id == "addFolder") { this.explorer.NewFolder() }
@@ -433,8 +434,8 @@ namespace SparkApp {
 
         // Add class / view / biscuit / Markdown: the name is asked (the template's own is proposed), the file comes from the template of forge
         // (`forge new`, so what the templates fill in - the namespace of the project - is there) in the selected folder, the project's folder, and opens.
-        public undefined AddFromTemplate(string template) {
-            var folder = this.explorer.TargetFolder()
+        public undefined AddFromTemplate(string template, string where = undefined) {
+            var folder = where != undefined ? where : this.explorer.TargetFolder()
             var name = "New"
             foreach (t in this.explorer.TemplatesOf("code")) {
                 if (t.Id == template) { name = t.DefaultName }
@@ -445,6 +446,7 @@ namespace SparkApp {
         static string AddIdOf(string template) {
             if (template == "Code/Fire Class") { return "addClass" }
             if (template == "Code/FXML View") { return "addView" }
+            if (template == "Code/FXML Window") { return "addWindow" }
             if (template == "Code/Circuit") { return "addBiscuit" }
             return "addMarkdown"
         }
@@ -459,8 +461,8 @@ namespace SparkApp {
         }
 
         // Import existing...: a file of the disk is copied into the folder (asking when it is there already).
-        public undefined ImportExisting() {
-            var folder = this.explorer.TargetFolder()
+        public undefined ImportExisting(string where = undefined) {
+            var folder = where != undefined ? where : this.explorer.TargetFolder()
             string source = this.bench.Answer is of string ? this.bench.Answer : Dialogs.OpenFileDialog.Show("*|*.*")
             if (source == undefined || source == "") { return }
             this.ImportFile(source, folder)
@@ -495,7 +497,8 @@ namespace SparkApp {
                 return why
             }
             this.bench.Status(I18n.Format("spark", "explorer.import.done", "file", IO.Path.GetFileName(target)))
-            this.explorer.Refresh()
+            // (a project that lists its `files` gets the copy added to the list: NoteNewFiles reads the plan again)
+            this.explorer.NoteNewFiles(new List<string>([target]))
             return ""
         }
 

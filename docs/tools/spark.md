@@ -195,6 +195,13 @@ opaque; the dialogs keep acrylic, the panels in windows of their own follow the 
 - **Panels:** Output, Build log, Error list, Solution Explorer, Test Explorer ([testing](testing.md)), Todo ([notes](notes.md)), Devices
   ([devices](../devices/README.md)), Properties, Runtime. All of them dock, float or auto-hide; *View > Reset Layout* brings the start layout back.
 
+## Tests
+
+*Test > Run All Tests* (Ctrl+R) runs the tests of the scope that *Test > Scope* sets: *Solution* (the default: the open solution, else the open project or file), *Project* (the project of the
+active document, else of the selected node, else the startup project; no project: the file) and *Current File* (in a project the classes of the file - found by `Spark.Services.TestScan` -
+as `--filter`, else the file as a program of its own). *Run Tests of This File* sets that scope and runs; a file of a project without a test says so in the status bar. *Run Failed Tests*
+runs the failed tests of the results again (`Class.Method` as `--filter`; the other results stay). The check mark of the menu and `Runner.TestScope` say which scope is set.
+
 ## Live errors
 
 While you type, spark checks the document in the background - nothing of it runs on the keystroke itself:
@@ -209,7 +216,7 @@ While you type, spark checks the document in the background - nothing of it runs
   read once while they do not change.
 - **Where errors show:** a squiggle under the line (red for an error, amber for a warning; the mouse over it shows the message), a bar in the
   margin next to the line number, the *Error List* (every open document, the files of the solution that are not open, and what the last build
-  reported beyond that; columns file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
+  reported beyond that; columns symbol (error, warning or message, in its colour; a click on the header sorts by it), file, line, column, code and message - the column stays empty where the position has none) and the count in the status bar (a click shows the list). An error in a library file is listed with that file.
 - **The files that are not open:** each project is checked with one request to `forge serve`, `checkProject` ([FORGE_SERVE.md](../spec/FORGE_SERVE.md)):
   the server makes the plan as the build does (a project of a solution through the solution, so its settings count) and checks every file, the open
   documents with their unsaved text. A server without that capability is asked file by file (`diagnose`), as before. Problems of the plan (a
@@ -276,8 +283,22 @@ marked: Windows `explorer <folder>` (backslashes: `explorer` opens its default f
 and else `xdg-open <its folder>`. The command lines are `Spark.Services.FileManager` (a function per platform, tested).
 
 *Add* (project and folder): *Add new file...* (the template dialog), *Import existing...* (a file of the disk is copied into the folder; asks before it replaces
-one), - *Add class*, *Add view* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
-`Code/Circuit`, `Code/Markdown`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
+one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
+`Code/Circuit`, `Code/Markdown`, `Code/FXML Window`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
+
+The **Project menu** does the same on the project of the command, as the C# spark chooses it: the project of the selected node of the Solution Explorer (a project or what it
+holds), else the project of the active document, else the startup project. *Add New > Fire Class / FXML Window / FXML View / Markdown Document...* ask the name and make the
+file from the template in the folder of the selected node (when it is in that project), else in the project's folder; *Script...* and *Other File...* open the template dialog there.
+*Add Existing File...* copies a file into that folder (a project that lists its `files` gets the copy added to the list), *Add New > Raster Image...* asks name, size (1 to 4096 pixels
+a side) and background (transparent, white, black) and writes a PNG that opens in the pixel editor, *Add Reference...* is the dialog of the
+context menu (a library of the solution or a package), *Add Existing Project to Solution...* writes the project into the solution file and *Set as Start Project* sets `startup`
+(both only with a solution). Without a project or solution the status bar says that adding needs one.
+
+*File > Templates* works on the templates that `forge templates` lists: *Open Template...* shows all of them (the project templates first) with their description and opens the files of the
+chosen one as text - not as part of a project, so what `$name$` stands for is no error (a `.fire` file of a template has no program language). A template of the installation or of a package asks first:
+*Copy and Open*, *Open Here* or cancel. *Copy Template to My Templates...* copies the template folder to `~/spark/templates/Code/<title>` (or `Project/`), sets its title to `<title> (copy)`, refuses
+when the folder is there, and opens the copy; *Open My Templates Folder* makes `Code` and `Project` there and shows the folder in the file manager. The copy is one of the user's templates: forge lists it
+with the others from then on (services: `Spark.Services.UserTemplates`).
 
 *Include in Project* writes the folder (relative to the project file, with `/`) into `includedDirectories`, *Exclude from Project* into
 `excludedDirectories` (and takes an exact entry of the other list out); the project file is changed in place, its comments and order stay. With
@@ -334,6 +355,16 @@ sight. While the filter is on, the tree is built again as always (a new file tha
   Markdown and `src=` documents as page, picture or link. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
   is made a canvas in memory; *Save As* then suggests `.xmd`).
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
+- **Tools > Package Manager...**: a dialog with a search text (a part of a name or description; empty: everything; `github:owner/repo[@ref]`: a package straight from GitHub) and a table of what
+  the sources offer next to the installed version (and the installed packages no source offers, e.g. from a file). *Install* (*Update* when another version is installed), *Remove* (the first press changes the
+  button to "Remove x? Press again", the second removes - one dialog at a time, so no question window) and *From file...* (`.fpk`) run `ember install` / `ember remove`; the table fills again when ember is done and
+  a failure shows ember's message under the table. Nothing waits for ember: `Spark.Services.EmberClient` is a job that the window pumps. The program is found as `Tools.Ember` finds it (`FIRE_EMBER`, next to
+  forge, PATH); the store is the one of the settings (`FIRE_PACKAGES`). After a change the open scripts are checked again.
+- **Git > Clone Repository...**: a dialog with the address of the repository and the folder that gets it (the last choice, else the home folder); the clone goes into a folder of its own in it (named after the
+  address), a target that is not empty is refused. It runs the `git` of the system (`git clone --progress`, no prompts: only what git finds itself - credential helper, SSH agent) as a job that the window pumps
+  (`Spark.Services.GitClone`); then the Explorer opens the first `.firesln`, else the first `.fireproj`, else the folder. Progress and a failure show in the status bar and in the Output panel.
+- **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
+  is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
 ## The markup designer
 

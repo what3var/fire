@@ -1,0 +1,120 @@
+// File > New > Raster Image / Circuit / Data Model and Project > Add New > Raster Image (NewImage.fire, Workbench.NewImage): the dialog asks name, size and
+// background; a new picture opens in the pixel editor - without a file as "Untitled 1.png" (changed), in a project as a PNG file. Headless, against the real forge.
+#import "testing"
+#import "filesystem"
+
+class NewImageTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "File > New > Raster Image: the dialog refuses a bad name and a bad size, a picture of the size and background opens in the pixel editor as Untitled 1.png (changed); the others in the menu open their editors"]
+    undefined NewPicture() {
+        var w = SparkShots.Make("new-image")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        // the rows are there and say so (no longer "not yet")
+        foreach (key in ["menu.file.new.image", "menu.file.new.circuit", "menu.file.new.datamodel"]) {
+            var row = NewImageTests.NewRow(w, key)
+            Testing.Assert.IsTrue(row != undefined, key)
+            Testing.Assert.IsTrue(row.Enabled, key)
+        }
+        Testing.Assert.AreEqual(I18n.Text("spark", "menu.file.new.image.tip"), NewImageTests.NewRow(w, "menu.file.new.image").ToolTip)
+        NewImageTests.NewRow(w, "menu.file.new.image").OnClick()
+        SparkApp.NewImageDialog d = w.OpenDialog!SparkApp.NewImageDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog")
+        // a size that is none, a name that is none: the dialog stays open and says why
+        d.WidthBox.Text = "0"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "bad size")
+        Testing.Assert.IsTrue(Fixture.Has(d.Problem.Text, "4096"), d.Problem.Text)
+        d.WidthBox.Text = "8"
+        d.NameBox.Text = "a/b"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "bad name")
+        d.NameBox.Text = "logo.png"
+        Testing.Assert.AreEqual("logo", d.FileName)
+        d.HeightBox.Text = "4"
+        d.BackgroundChoice.SelectedIndex = 1
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "closed")
+        var open = w.ActiveDocument
+        Testing.Assert.AreEqual("spark.pixel", open.Extension)
+        Testing.Assert.AreEqual("Untitled 1.png", open.Doc.Title)
+        Testing.Assert.AreEqual("", open.Doc.Path)
+        Testing.Assert.IsTrue(open.Doc.IsDirty, "changed: closing asks")
+        SparkPixel.PixelEditor p = open.Editor!SparkPixel.PixelEditor
+        Testing.Assert.AreEqual("8x4", "" + p.Width + "x" + p.Height)
+        Testing.Assert.AreEqual(0xFFFFFFFF, p.Pixel(0, 0) & 0xFFFFFFFF)
+        Testing.Assert.AreEqual(0xFFFFFFFF, p.Pixel(7, 3) & 0xFFFFFFFF)
+        // transparent: the default
+        NewImageTests.NewRow(w, "menu.file.new.image").OnClick()
+        d = w.OpenDialog!SparkApp.NewImageDialog
+        d.Press("ok")
+        SparkPixel.PixelEditor q = w.ActiveDocument.Editor!SparkPixel.PixelEditor
+        Testing.Assert.AreEqual("64x64", "" + q.Width + "x" + q.Height)
+        Testing.Assert.AreEqual(0, (q.Pixel(3, 3) >> 24) & 255)
+        Testing.Assert.AreEqual("Untitled 2.png", w.ActiveDocument.Doc.Title)
+        // a circuit and a data model open in their editors
+        NewImageTests.NewRow(w, "menu.file.new.circuit").OnClick()
+        Testing.Assert.AreEqual("spark.circuit", w.ActiveDocument.Extension)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Title.EndsWith(".biscuit"), w.ActiveDocument.Doc.Title)
+        NewImageTests.NewRow(w, "menu.file.new.datamodel").OnClick()
+        Testing.Assert.AreEqual("spark.datamodel", w.ActiveDocument.Extension)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Title.EndsWith(".fdata"), w.ActiveDocument.Doc.Title)
+    }
+
+    // the row of File > New with the header of the key
+    static UI.MenuItem NewRow(SparkApp.MainWindow w, string key) {
+        var header = I18n.Text("spark", key)
+        foreach (r in w.menuFile.Items) {
+            foreach (x in r.Items) { if (!x.IsSeparator && x.Header == header) { return x } }
+        }
+        return undefined
+    }
+
+    [Test "Project > Add New > Raster Image: the PNG is written into the folder of the selected node (never over a file), the project's folder otherwise; it opens in the pixel editor and the explorer shows it"]
+    undefined ProjectPicture() {
+        var sln = ExplorerMenuTests.Make("new-image-project")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("new-image-project", sln)
+        SparkShots.Settle(w)
+        var row = ExplorerMenuTests.ProjectRow(w, "menu.project.addNew.image")
+        Testing.Assert.AreEqual(I18n.Text("spark", "menu.project.addNew.image.tip"), row.ToolTip)
+        w.solutionTree.SelectNode(ExplorerMenuTests.Find(w.solutionTree.Nodes, "src"))
+        row.OnClick()
+        SparkApp.NewImageDialog d = w.OpenDialog!SparkApp.NewImageDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog")
+        d.NameBox.Text = "logo"
+        d.WidthBox.Text = "6"
+        d.HeightBox.Text = "3"
+        d.BackgroundChoice.SelectedIndex = 2
+        d.Press("ok")
+        var file = IO.Path.Combine(dir, "App", "src", "logo.png")
+        Testing.Assert.IsTrue(IO.File.Exists(file), "the file")
+        var bytes = IO.File.ReadAllBytes(file)
+        Testing.Assert.AreEqual("137,80,78,71", "" + bytes[0] + "," + bytes[1] + "," + bytes[2] + "," + bytes[3])
+        var back = Framebuffer.FromFile(file)
+        Testing.Assert.AreEqual("6x3", "" + back.Width() + "x" + back.Height())
+        Testing.Assert.AreEqual("spark.pixel", w.ActiveDocument.Extension)
+        Testing.Assert.AreEqual(file, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsFalse(w.ActiveDocument.Doc.IsDirty)
+        SparkPixel.PixelEditor p = w.ActiveDocument.Editor!SparkPixel.PixelEditor
+        Testing.Assert.AreEqual(0xFF000000, p.Pixel(5, 2) & 0xFFFFFFFF)
+        // the same name again: the dialog refuses and says why
+        w.solutionTree.SelectNode(ExplorerMenuTests.Find(w.solutionTree.Nodes, "src"))
+        row.OnClick()
+        d = w.OpenDialog!SparkApp.NewImageDialog
+        d.NameBox.Text = "logo"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "exists")
+        Testing.Assert.IsTrue(Fixture.Has(d.Problem.Text, "logo.png"), d.Problem.Text)
+        d.Press("cancel")
+        // nothing selected: the folder of the startup project
+        w.solutionTree.SelectNode(undefined)
+        row.OnClick()
+        d = w.OpenDialog!SparkApp.NewImageDialog
+        d.NameBox.Text = "top"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "top.png")))
+    }
+}

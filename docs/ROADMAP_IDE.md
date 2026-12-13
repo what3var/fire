@@ -1453,6 +1453,51 @@ Geschlossen sind die Lücken, die der Abschnitt "Stand F5: Notizen, Todo, Beispi
   * Festgelegt ohne Rückfrage: `ChooseFile`/`SuggestSave` stehen in Revision 5 (1.5) von `spark.api` (noch nicht veröffentlicht), nicht in 1.6; *Todo-Liste* aus der Notizen-Zeile wählt das Projekt (bleibt gewählt, bis
     *Aktives Projekt* gewählt wird) - die frühere Regel "hält fest, bis ein anderes Dokument aktiv wird" gilt nicht mehr; Esc schließt Markdown-Felder mit Schreiben, einzeilige Felder verwerfen.
 
+#### Stand F5: Menüpunkte und Fehlerliste (13.12.2026)
+
+Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die noch `NotYet` waren, einzeln mit Test.
+
+* **Fehlerliste mit Symbolspalte** (Entscheidung des Nutzers "Wäre schön"): vor der Datei steht ein Symbol für Fehler, Warnung oder Meldung (die Zeichen `Error`, `Warning`, `Info` der Symbolschrift - sie waren schon da, die alten
+  Zeichen blieben unverändert -, rot, gelb, blau; in einer gewählten Zeile in der Farbe des Textes). Die Spalte sortiert wie die anderen (Klick auf die Kopfzeile, nach Schwere); die Filter mit Zahlen und die Spalte *Spalte* bleiben.
+  Dafür bekam `UI.DataGridColumn` `Icon` (`lambda<any>` -> `UI.Geometry`) und `IconBrush` (`lambda<any>` -> `Brush`), nur im Code ([ui/workbench.md](ui/workbench.md#datagrid)); `ErrorRow.Severity` (1, 2, 3).
+  Die Kopfzeile der Spalte ist leer (keine neuen Texte). Tests: `DataGridTests.IconColumn` (ui), `F1Tests.SeveritySymbols` mit Referenzbild `f5-errors`, `F4Tests` (Spaltenfolge); die Goldenen von `ide/declindex` und
+  `ide/markup-schema-consistency` (zwei neue Zeilen je Liste) sind nachgezogen.
+
+* **Projekt > Hinzufügen**: *Fire-Klasse*, *FXML-Fenster* (neu auch im Kontextmenü, `Code/FXML Window`), *FXML-Ansicht*, *Markdown-Dokument...*, *Andere Datei...*/*Skript...*,
+  *Vorhandene Datei...* (kopiert in den Ordner; hat das Projekt eine `files`-Liste, kommt die Kopie hinein), *Referenz...*, *Vorhandenes Projekt zur Solution...* und *Als Startprojekt festlegen* laufen über dieselben
+  Wege wie das Kontextmenü des Explorers (`ExplorerMenu.AddFromTemplate`, `ImportExisting`, `AddExistingProject`, `Explorer.SetStartup`). Das Projekt des Befehls wählt `Explorer.CommandProject` wie das C#-spark
+  (`CommandProject`): Projekt des gewählten Knotens, sonst des aktiven Dokuments, sonst das Startprojekt; der Ordner ist der des gewählten Knotens (im selben Projekt), sonst der Projektordner. Ohne Projekt sagt die
+  Statuszeile, dass Hinzufügen eines braucht. Tooltips `menu.project.*.tip` in den sechs Sprachen. Test `ExplorerMenuTests.ProjectMenuAdd`; `Install Library` und `Install Package File` waren schon gebaut
+  (`InstallTests`), die Liste führte sie noch als NotYet.
+* **Neues Rasterbild** (*Datei > Neu > Rasterbild*, *Projekt > Hinzufügen > Rasterbild...*; `NewImage.fire`, `Workbench.NewImage`): Dialog mit Name, Größe (1 bis 4096 Pixel je Seite; das C#-spark ging bis 8192) und Hintergrund
+  (durchsichtig, weiß, schwarz), immer PNG (der Pixeleditor schreibt nur PNG; das BMP des C#-Dialogs fehlt). Im Projekt wird die Datei in den Ordner des gewählten Knotens geschrieben (nie über eine vorhandene) und
+  im Pixeleditor geöffnet (ein PNG öffnet sonst im Bildbetrachter, `forcedChoice`); über das Menü *Datei > Neu* entsteht ein Bild ohne Datei ("Untitled 1.png", geändert, Speichern fragt nach der Datei). Dazu
+  *Datei > Neu > Schaltung* und *Datenmodell* (`NewDocument(".biscuit")`, `(".fdata")`). Tests `NewImageTests` (2).
+* **Datei > Vorlagen** (`Templates.fire`, Dienst `UserTemplates` in `45_templates.fire`): *Vorlage öffnen...* zeigt alle Vorlagen (Projektvorlagen zuerst, mit Beschreibung) und öffnet die Dateien der gewählten als
+  Text - nicht als Teil eines Projekts, `$name$` ist also kein Fehler (`Workbench.LanguageFor`: eine `.fire`-Datei mit `$` im Namen oder neben einer `template.json` bekommt keine Programmsprache). Eine
+  Vorlage der Installation oder eines Pakets fragt zuerst (*Kopieren und öffnen*, *Hier öffnen*, Abbrechen), wie das C#-spark. *Vorlage nach Meine Vorlagen kopieren...* kopiert den Ordner nach
+  `~/spark/templates/Code|Project/<Titel>` (ungültige Zeichen werden `-`), setzt den Titel auf "<Titel> (copy)", behält die Beschreibung, verweigert eine vorhandene Kopie und öffnet die Kopie; *Meine Vorlagen
+  öffnen* legt `Code` und `Project` an und zeigt den Ordner im Dateimanager. Tests `TemplatesTests` (3), `UserTemplatesTests` (6, Dienst), `MenuTipTests`.
+* **Test > Bereich** (`Runner.TestScope`, `RunFileTests`, `RunFailedTests`): *Bereich: Solution / Projekt / Aktuelle Datei* (Haken im Menü; Solution ist der Standard und das bisherige Verhalten), *Tests dieser Datei
+  ausführen* (setzt den Bereich Datei und läuft) und *Fehlgeschlagene Tests ausführen* (`Class.Method` der gescheiterten Ergebnisse als `--filter`, die übrigen Ergebnisse bleiben). Projekt: das Projekt des
+  aktiven Dokuments, sonst des gewählten Knotens, sonst das Startprojekt; Datei: in einem Projekt die Klassen der Datei als `--filter` (`TestScan.ClassesOf`, liest die Zeilen: `class X`, `[Test]`; ohne forge
+  serve, ohne vorherigen Lauf), ohne Projekt die Datei selbst. Der Test Explorer des C#-spark entdeckt die Tests vor dem Lauf (Baum mit nicht gelaufenen Tests); der Baum in fire zeigt nur Ergebnisse - das
+  bleibt offen (siehe Bericht). Tests `TestScopeTests` (3), `TestScanTests` (2, Dienst), `MenuTipTests`.
+* **Hilfe > Über spark** (`About.fire`, Dienst `AboutInfo` in `70_about.fire`): Bild, Version (`alpha-2611`, die des Installers `setup-fire.iss` - `AboutTests.Version` vergleicht beide), Copyright, System, die Werke,
+  mit denen spark in fire gebaut ist (libschrift, pcface, Material Design Icons, Raven, Falstad - nicht die Pakete des C#-spark wie Avalonia), vier Lizenztexte (`Assets/licenses`, Kopien der Dateien aus dem
+  Repository; ein `Resource` wird nur eingebettet, wenn sein Name im Code ausgeschrieben steht) und *Info kopieren*. Die Adressen sind Text (kein Link: es gibt keinen "URL öffnen"-Dienst). Test `AboutTests` (2).
+* **Werkzeuge > Paketverwaltung** (`PackageManager.fire`, Dienst `EmberClient` in `69_ember.fire`): wie im C#-spark über das Programm `ember` (`find --json`, `list --json`, `install`, `remove`), aber ohne Warten: ein
+  `Job`, den das Fenster pumpt (`Services.Ember`), Antworten in Lambdas. Suchtext, Tabelle (Paket, Version, Installiert, Autor, Beschreibung; die Installierten ohne Quelle auch), *Installieren/Aktualisieren*,
+  *Entfernen* (zweimal drücken statt Rückfrage-Fenster: `ShowDialog` hält nur einen Dialog), *Aus Datei...*, `github:owner/repo[@ref]` als eine Zeile; Fehler von ember unter der Tabelle. Dienst-Tests
+  `EmberTests` (4, Parser und Zeilen ohne Programm, Client gegen ein Fake-ember `testing/fake/fake_ember.fire.txt`), `PackageManagerTests` (2, dasselbe Fake). Nicht übernommen: die Rückfrage "gleiche Version ist
+  schon installiert - ersetzen?" beim Installieren einer Datei (ember entscheidet).
+* **Git > Repository klonen** (`Clone.fire`, Dienst `GitClone` in `71_gitclone.fire`): Dialog mit Adresse und Ordner (Vorgabe: die letzte Wahl, Einstellung `spark.cloneFolder`, sonst das Home-Verzeichnis); das
+  Repository kommt in einen eigenen Ordner darin (Name aus der Adresse, `NameOf`), ein nicht leeres Ziel verweigert der Dialog. Geklont wird mit dem Programm `git` des Systems (`git clone --progress`,
+  `GIT_TERMINAL_PROMPT=0`, ohne Warten: ein `Job`, den das Fenster pumpt, `Services.Clone`); danach öffnet der Explorer die erste `.firesln`, sonst die erste `.fireproj` im Klon, sonst den Ordner. Fehler und
+  Fortschritt stehen in Statuszeile und Output. Es gibt kein libgit2 in fire und keinen Dialog für Zugangsdaten (nur, was git selbst findet: Credential-Helper, SSH-Agent). Entscheidung für den Nutzer (E9):
+  Prozess `git` oder libgit2 als C-Native - Empfehlung Prozess `git` für Klonen und das Git-Panel; der Commit ist abgetrennt und lässt sich verwerfen. Tests `CloneTests` (app), `GitCloneTests` (3, Dienst; echter
+  Klon eines lokalen Repositorys, ohne `git` übersprungen).
+
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 
 * **Formatbuttons im Markdown-Editor** (`tools/spark/ext/markdown`): Überschrift (Auswahl Absatz, 1-6), fett, kursiv, durchgestrichen, Code, Aufzählung,

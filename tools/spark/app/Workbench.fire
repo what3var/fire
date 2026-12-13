@@ -106,6 +106,8 @@ namespace SparkApp {
         public TodoWindow Todo
         // Project > Overview, the notes row of the Solution Explorer (Notes.fire)
         public NotesActions Notes
+        // File > Templates
+        public TemplateActions Templates
         defined int todoToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
@@ -221,10 +223,13 @@ namespace SparkApp {
             }
             this.Resized(root.Width, root.Height)
             this.errors.ItemsSource = this.ErrorRows
-            // (the column of a problem that has none - 0 - is no number to show)
-            this.errors.Columns[2].Format = func (any v) => { return v is of int && v!int > 0 ? "" + v : "" }
+            // (the severity column: the symbol of the kind, in the colour of the kind; the column of a problem that has none - 0 - is no number to show)
+            this.errors.Columns[0].Icon = func (any v) => { return SparkApp.Workbench.SeverityIcon(v is of int ? v!int : 0) }
+            this.errors.Columns[0].IconBrush = func (any v) => { return SparkApp.Workbench.SeverityBrush(v is of int ? v!int : 0) }
+            this.errors.Columns[3].Format = func (any v) => { return v is of int && v!int > 0 ? "" + v : "" }
             this.ErrorTools = this.MakeErrorTools()
             this.Notes = new NotesActions(this)
+            this.Templates = new TemplateActions(this)
             this.Todo = new TodoWindow(this)
             this.Todo.Make(this.todoPage)
             this.SyncPanelTools()
@@ -788,6 +793,40 @@ namespace SparkApp {
             this.untitled = this.untitled + 1
             var title = I18n.Format("spark", "app.untitled", "n", this.untitled) + extension
             return this.Show(new Document("", title, Spark.DocumentKind.Text))
+        }
+
+        // A new picture (New Raster Image): `width` x `height` pixels, the background 0 transparent, 1 white, 2 black, as a PNG. In `folder` (a project's):
+        // the file `name`.png is written (never over an existing one), the explorer reads the folder and the picture opens in its editor; "" for `folder`:
+        // a picture without a file ("Untitled 1.png", changed - Save asks for the file). "" when it was made, else why not.
+        public string NewImage(string folder, string name, defined int width, defined int height, defined int background) {
+            if (width < 1 || height < 1) { return I18n.Format("spark", "image.badSize", "max", "" + SparkApp.NewImageDialog.MaxSide) }
+            var picture = new Framebuffer(width, height)
+            if (background == 1 || background == 2) {
+                var r = new Renderer(picture)
+                r.FillRect(0, 0, width, height, new SolidBrush(background == 1 ? UI.Color.Rgb(255, 255, 255) : UI.Color.Rgb(0, 0, 0)))
+            }
+            var png = picture.ToPng()
+            if (folder == "") {
+                this.untitled = this.untitled + 1
+                var doc = new Document("", I18n.Format("spark", "app.untitled", "n", this.untitled) + ".png", Spark.DocumentKind.Bytes)
+                doc.SetBytes(png)
+                doc.SetDirty(true)
+                // (a picture opens in the viewer by default: a new one is for the pixel editor)
+                this.forcedChoice = "spark.pixel:pixel"
+                var shown = this.Show(take doc)
+                this.forcedChoice = ""
+                return shown == undefined ? I18n.Format("spark", "status.fileFailed", "reason", name) : ""
+            }
+            var path = IO.Path.Combine(folder, name + ".png")
+            if (IO.File.Exists(path)) { return I18n.Format("spark", "image.exists", "file", name + ".png") }
+            try {
+                if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+                IO.File.WriteAllBytes(path, png)
+            } catch (Exception e) { return I18n.Format("spark", "status.fileFailed", "reason", e.Message) }
+            this.Explorer.NoteNewFiles(new List<string>([path]))
+            this.OpenWith(path, "spark.pixel:pixel", false)
+            this.Status(I18n.Format("spark", "image.made", "file", name + ".png", "w", "" + width, "h", "" + height))
+            return ""
         }
 
         // The settings page `id` of an extension (its description's settingsPages) - what the extension made when it was loaded.
@@ -1415,6 +1454,42 @@ namespace SparkApp {
             try { this.Choose(t, index) } catch (Exception e) { this.GuardFailed(this.Active, e.Message) }
         }
 
+        // ---- Git > Clone Repository ----
+
+        // Starts the clone of `url` into `target` (the dialog checked that the folder can take it).
+        public undefined StartClone(string url, string target) {
+            if (this.Services.Clone.IsRunning) {
+                this.Status(I18n.Text("spark", "run.busy"))
+                return
+            }
+            this.Output(I18n.Format("spark", "clone.starting", "url", url, "folder", target))
+            this.Status(I18n.Format("spark", "clone.running", "url", url))
+            this.Services.Clone.Start(url, target)
+        }
+
+        // A line git wrote while it clones: the last one is in the status bar.
+        public undefined CloneProgress(string line) { this.Status(line) }
+
+        // The clone ended: the solution or project in it opens (else the folder), a failure is said in the status bar and the Output panel.
+        public undefined Cloned(string error, string folder) {
+            if (error != "") {
+                this.Output(error)
+                this.Status(I18n.Format("spark", "clone.failed", "reason", error))
+                return
+            }
+            this.Output(I18n.Format("spark", "clone.done", "folder", folder))
+            this.Status(I18n.Format("spark", "clone.done", "folder", folder))
+            var open = Spark.Services.GitClone.FindWorkspace(folder)
+            this.Explorer.Open(open != undefined ? open : folder)
+        }
+
+        // Test > Scope: the check mark is on the scope of the runner
+        public undefined SyncTestScope() {
+            this.menuScopeSolution.IsChecked = this.Runner.TestScope == 0
+            this.menuScopeProject.IsChecked = this.Runner.TestScope == 1
+            this.menuScopeFile.IsChecked = this.Runner.TestScope == 2
+        }
+
         public undefined Choose(Spark.ToolItem t, defined int index) {
             t.Choose(index)
             if (t.Id == "run.mode") { this.Bar.SetMode(index) }
@@ -1516,7 +1591,12 @@ namespace SparkApp {
                 }
             }
             var ext = IO.Path.GetExtension(path).ToLower()
-            if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") { return this.FireLanguage }
+            if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") {
+                // (a file of a template has `$name$` in it: no program, so no errors - `$` is no name of a file, and the folder holds template.json)
+                var dir = IO.Path.GetDirectoryName(path)
+                if (IO.Path.GetFileName(path).Contains("$") || (dir != "" && IO.File.Exists(IO.Path.Combine(dir, "template.json")))) { return this.plainLanguage }
+                return this.FireLanguage
+            }
             return this.plainLanguage
         }
 
@@ -1728,6 +1808,7 @@ namespace SparkApp {
                     row.Path = d.Path
                     row.Column = d.Column
                     row.Code = d.Code
+                    row.Severity = kind!int
                     this.ErrorRows.Add(row)
                 }
             }
@@ -1735,6 +1816,21 @@ namespace SparkApp {
             this.errors.Refresh()
             this.errors.Invalidate()
             this.panelErrors.Title = this.ErrorRows.Count == 0 ? I18n.Text("spark", "panel.errors") : I18n.Format("spark", "panel.errorsCount", "n", this.ErrorRows.Count)
+        }
+
+        // The symbol and the colour of the severity of a problem in the Error List (1 error, 2 warning, 3 message; the same glyphs as the strip's filters).
+        public static UI.Geometry SeverityIcon(defined int severity) {
+            if (severity == 1) { return SparkApp.Icons.Error() }
+            if (severity == 2) { return SparkApp.Icons.Warning() }
+            if (severity == 3) { return SparkApp.Icons.Info() }
+            return undefined
+        }
+
+        public static Brush SeverityBrush(defined int severity) {
+            if (severity == 1) { return new SolidBrush(UI.Theme.FromRgb(0xE06C75)) }
+            if (severity == 2) { return new SolidBrush(UI.Theme.FromRgb(0xE5C07B)) }
+            if (severity == 3) { return new SolidBrush(UI.Theme.FromRgb(0x61AFEF)) }
+            return undefined
         }
 
         // The squiggles of the open editor(s) of a path.
@@ -2752,6 +2848,8 @@ namespace SparkApp {
         public defined int Line
         public string Message
         public string Code = ""
+        // 1 error, 2 warning, 3 message, 0 none (the symbol column of the Error List sorts by it)
+        public defined int Severity = 0
         // where it is (the full path; the column from 1, 0 not known)
         public string Path = ""
         public defined int Column = 0

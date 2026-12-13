@@ -1,0 +1,228 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "graphics"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // A row of the table of the Package Manager.
+    class PackageRow {
+        public string Name = ""
+        public string Latest = ""
+        public string Installed = ""
+        public string Author = ""
+        public string Description = ""
+        public Spark.Services.EmberPackage Package
+
+        construct(Spark.Services.EmberPackage p) {
+            this.Package = p
+            this.Name = p.Name
+            this.Latest = p.Latest
+            this.Installed = p.Installed
+            this.Author = p.Author
+            this.Description = p.Description
+        }
+    }
+
+    // Tools > Package Manager (ember): searches the package sources (a text of a name or description; empty: everything; `github:owner/repo[@ref]`: a package
+    // straight from GitHub) and shows what is installed next to what is offered; Install (Update) and Remove run `ember`, From file... installs a .fpk. Nothing
+    // waits: the table fills when ember answers (Services.Ember, pumped by the window). Remove asks again at the button before it goes ahead (a second dialog
+    // would replace this one).
+    class PackageManagerDialog : SparkDialog {
+        public UI.TextBox SearchBox
+        public UI.DataGrid Grid
+        public List<PackageRow> Rows
+        public UI.Label Details
+        public UI.Label Progress
+        public UI.Label Problem
+        public UI.Button InstallButton
+        public UI.Button RemoveButton
+        // whether ember works (the buttons wait), and what Remove waits to be confirmed for ("": nothing)
+        public bool Busy = false
+        string removing = ""
+        // something was installed or removed: the open scripts are checked again when the dialog closes
+        public bool Changed = false
+
+        construct(Workbench bench) : base(bench, I18n.Text("spark", "pkgman.title"), 800, 560) {
+            this.Rows = new List<PackageRow>(Owns.Values)
+            var row = new UI.DockPanel(0, 0, -1, 30)
+            var go = new UI.Button(I18n.Text("spark", "pkgman.search"), 0, 0, 100, 28)
+            go.Dock = UI.Dock.Right
+            go.Margin = new UI.Thickness(8, 0, 0, 0)
+            go.OnClick = func () on this => { this.Search() }
+            row.Add(go)
+            this.SearchBox = new UI.TextBox("", 0, 0, -1, 28)
+            this.SearchBox.OnEnter = func () on this => { this.Search() }
+            row.Add(this.SearchBox)
+            this.AddElement(row)
+            var hint = new UI.Label(I18n.Text("spark", "pkgman.searchHint"))
+            hint.WordWrap = true
+            hint.Height = 34
+            hint.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.AddElement(hint)
+            this.Grid = new UI.DataGrid(0, 0, -1, 290)
+            this.Grid.AddColumn(I18n.Text("spark", "pkgman.column.name"), "Name", 150)
+            this.Grid.AddColumn(I18n.Text("spark", "pkgman.column.version"), "Latest", 90)
+            this.Grid.AddColumn(I18n.Text("spark", "pkgman.column.installed"), "Installed", 90)
+            this.Grid.AddColumn(I18n.Text("spark", "pkgman.column.author"), "Author", 110)
+            this.Grid.AddColumn(I18n.Text("spark", "pkgman.column.description"), "Description", 320)
+            for (var i = 0; i < this.Grid.Columns.Count; i = i + 1) { this.Grid.Columns[i].ReadOnly = true }
+            this.Grid.ItemsSource = this.Rows
+            this.Grid.OnSelect = func () on this => { this.Selected() }
+            this.AddElement(this.Grid)
+            this.Details = new UI.Label("")
+            this.Details.WordWrap = true
+            this.Details.Height = 44
+            this.AddElement(this.Details)
+            this.Progress = this.AddLabel("", true)
+            this.Problem = this.AddLabel("", true)
+            this.InstallButton = this.AddButton(I18n.Text("spark", "pkgman.install"), "install")
+            this.RemoveButton = this.AddButton(I18n.Text("spark", "pkgman.remove"), "remove")
+            this.AddButton(I18n.Text("spark", "pkgman.fromFile"), "file")
+            this.AddButton(I18n.Text("spark", "pkgman.close"), "cancel")
+            this.DefaultResult = "cancel"
+            this.UpdateButtons()
+            var ember = bench.Services.Ember
+            ember.OnRows = func (Spark.Services.EmberList l) on this => { this.Listed(l) }
+            ember.OnDone = func (string why) on this => { this.Done(why) }
+            this.Search()
+        }
+
+        // The package of the selected row (undefined: none).
+        public Spark.Services.EmberPackage SelectedPackage {
+            get {
+                var i = this.Grid.SelectedIndex
+                if (i < 0) { return undefined }
+                PackageRow r = this.Grid.SelectedItem
+                if (r == undefined) { return undefined }
+                return r.Package
+            }
+        }
+
+        // The environment of ember: the store of the settings (tests, a portable spark), the forge it is next to.
+        Spark.Services.EmberClient Client() {
+            var ember = this.Bench.Services.Ember
+            ember.ForgePath = this.Bench.Services.ForgePath
+            if (this.Bench.Setup.PackageStore != undefined) { ember.Variables["FIRE_PACKAGES"] = this.Bench.Setup.PackageStore }
+            return ember
+        }
+
+        // Looks in the sources for the text of the box; the table fills when ember answers.
+        public undefined Search() {
+            if (this.Busy) { return }
+            this.removing = ""
+            this.Problem.Text = ""
+            this.SetBusy(true, I18n.Text("spark", "pkgman.searching"))
+            if (!this.Client().Search(this.SearchBox.Text)) { this.SetBusy(false, "") }
+        }
+
+        // The rows of a search (Services.Ember.OnRows).
+        public undefined Listed(Spark.Services.EmberList l) {
+            if (this.IsClosed) { return }
+            this.Rows.Clear()
+            if (!l.Ok) {
+                this.Grid.ItemsSource = this.Rows
+                this.Problem.Text = l.ErrorMessage
+                this.SetBusy(false, I18n.Text("spark", "pkgman.listFailed"))
+                this.Selected()
+                return
+            }
+            foreach (p in l.Packages) { this.Rows.Add(new PackageRow(p)) }
+            // (the packages of the answer belong to the client until the next search: the rows only point to them)
+            this.Grid.ItemsSource = this.Rows
+            var text = I18n.Format("spark", "pkgman.count", "count", "" + this.Rows.Count)
+            if (l.Warnings.Count > 0) { text = I18n.Format("spark", "pkgman.sourcesFailed", "why", l.Warnings[0]) }
+            this.SetBusy(false, text)
+            if (this.Rows.Count > 0) { this.Grid.SelectedIndex = 0 }
+            this.Selected()
+        }
+
+        // The result of an install or remove (Services.Ember.OnDone): "" when it worked.
+        public undefined Done(string why) {
+            if (this.IsClosed) { return }
+            if (why != "") {
+                this.Problem.Text = why
+                this.Bench.Status(why)
+                this.SetBusy(false, I18n.Text("spark", "pkgman.failed"))
+                return
+            }
+            this.Changed = true
+            this.Bench.Status(I18n.Text("spark", "pkgman.finished"))
+            this.Busy = false
+            this.Search()
+            this.Progress.Text = I18n.Text("spark", "pkgman.finished")
+        }
+
+        undefined SetBusy(bool busy, string text) {
+            this.Busy = busy
+            this.Progress.Text = text
+            this.UpdateButtons()
+        }
+
+        // The details under the table, the buttons: Install (Update when it is installed) for a version that is not the installed one, Remove for an installed one.
+        public undefined Selected() {
+            var p = this.SelectedPackage
+            this.removing = ""
+            this.Details.Text = p == undefined ? "" : p.Details
+            this.UpdateButtons()
+        }
+
+        undefined UpdateButtons() {
+            var p = this.SelectedPackage
+            this.InstallButton.Enabled = !this.Busy && p != undefined && p.CanInstall
+            this.InstallButton.Text = I18n.Text("spark", p != undefined && p.IsInstalled ? "pkgman.update" : "pkgman.install")
+            this.RemoveButton.Enabled = !this.Busy && p != undefined && p.IsInstalled
+            this.RemoveButton.Text = this.removing != "" ? I18n.Format("spark", "pkgman.removeSure", "name", this.removing) : I18n.Text("spark", "pkgman.remove")
+        }
+
+        public override bool Accept(string result) {
+            if (result == "install") { this.InstallSelected() }
+            else if (result == "remove") { this.RemoveSelected() }
+            else if (result == "file") { this.InstallFile() }
+            return false
+        }
+
+        undefined InstallSelected() {
+            var p = this.SelectedPackage
+            if (this.Busy || p == undefined || !p.CanInstall) { return }
+            this.Problem.Text = ""
+            this.SetBusy(true, I18n.Format("spark", "pkgman.installing", "name", p.Name))
+            if (!this.Client().Install(p.InstallSpec)) { this.SetBusy(false, "") }
+        }
+
+        // The first press asks (the button says so), the second removes.
+        undefined RemoveSelected() {
+            var p = this.SelectedPackage
+            if (this.Busy || p == undefined || !p.IsInstalled) { return }
+            if (this.removing != p.Name) {
+                this.removing = p.Name
+                this.UpdateButtons()
+                return
+            }
+            this.removing = ""
+            this.Problem.Text = ""
+            this.SetBusy(true, I18n.Format("spark", "pkgman.removing", "name", p.Name))
+            if (!this.Client().Remove(p.Name)) { this.SetBusy(false, "") }
+        }
+
+        // A package file (.fpk) with ember install; the tests answer with a path (Workbench.Answer).
+        undefined InstallFile() {
+            if (this.Busy) { return }
+            string path = this.Bench.Answer is of string ? this.Bench.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "packages.fileFilter"))
+            if (path == undefined || path == "") { return }
+            this.Problem.Text = ""
+            this.SetBusy(true, I18n.Format("spark", "pkgman.installing", "name", IO.Path.GetFileName(path)))
+            if (!this.Client().Install(IO.Path.GetFullPath(path))) { this.SetBusy(false, "") }
+        }
+
+        public override undefined Closed(string result) {
+            var ember = this.Bench.Services.Ember
+            ember.OnRows = undefined
+            ember.OnDone = undefined
+            if (this.Busy) { ember.Cancel() }
+            // (what was installed changes what the scripts can import: they are checked again)
+            if (this.Changed) { this.Bench.FireLanguage.Restarted() }
+        }
+    }
+}

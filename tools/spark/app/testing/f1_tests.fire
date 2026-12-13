@@ -103,6 +103,15 @@ class F1Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.ErrorRows.Count > 0 }, 60000), "no error came")
         Testing.Assert.AreEqual("Errors (1)", w.ErrorTools.Find("errors.errors").Text)
         Testing.Assert.IsTrue(w.ErrorStrip != undefined)
+        // the symbol column of the grid (first, before the file): the error symbol in the red of errors, a row of none has no symbol; it sorts by severity
+        var sym = w.errors.Columns[0]
+        Testing.Assert.AreEqual(1, w.ErrorRows[0].Severity)
+        Testing.Assert.IsTrue(sym.Icon(1) != undefined)
+        Testing.Assert.IsTrue(sym.Icon(2) != undefined)
+        Testing.Assert.IsTrue(sym.Icon(3) != undefined)
+        Testing.Assert.IsTrue(sym.Icon(0) == undefined)
+        Testing.Assert.IsTrue(sym.IconBrush(1) != undefined)
+        Testing.Assert.IsTrue(sym.Sortable)
         w.SetErrorFilter("errors", false)
         Testing.Assert.AreEqual(0, w.ErrorRows.Count)
         Testing.Assert.AreEqual("Errors (1)", w.ErrorTools.Find("errors.errors").Text)
@@ -122,6 +131,32 @@ class F1Tests {
         Testing.Assert.AreEqual(1, w.ErrorRows.Count)
         w.SetErrorFilter("current", false)
         SparkShots.Settle(w)
+    }
+
+    [Test "the Error List has a symbol column before the file (error, warning, message in their colours), sorted by a click on its header; the picture"]
+    undefined SeveritySymbols() {
+        var sln = Fixture.Solution("severity")
+        var w = Fixture.Opened("severity", sln)
+        var main = Fixture.Main(sln)
+        var items = new List<Spark.Diagnostic>()
+        items.Add(new Spark.Diagnostic(main, 2, 5, "a message of the build", Spark.Severity.Information))
+        items.Add(new Spark.Diagnostic(main, 3, 1, "a warning of the build", Spark.Severity.Warning))
+        items.Add(new Spark.Diagnostic(main, 1, 9, "an error of the build", Spark.Severity.Error))
+        w.Publish(main, "build", items)
+        // the rows: errors first, then warnings, then messages, each with its severity
+        Testing.Assert.AreEqual(3, w.ErrorRows.Count)
+        Testing.Assert.AreEqual("1,2,3", "" + w.ErrorRows[0].Severity + "," + w.ErrorRows[1].Severity + "," + w.ErrorRows[2].Severity)
+        Testing.Assert.AreEqual("Severity", w.errors.Columns[0].Member)
+        Testing.Assert.AreEqual("File", w.errors.Columns[1].Member)
+        Testing.Assert.AreEqual("Column", w.errors.Columns[3].Member)
+        // a click on the header of the symbol column sorts by it (the program's list is not changed: the grid shows its own order): the messages first, then the other way
+        w.errors.Sort(0, true)
+        Testing.Assert.AreEqual("a message of the build", w.errors.RowAt(0).Message)
+        w.errors.Sort(0, false)
+        Testing.Assert.AreEqual("an error of the build", w.errors.RowAt(0).Message)
+        w.panelErrors.Show()
+        w.panelErrors.Activate()
+        SparkShots.Check(w, "f5-errors")
     }
 
     [Test "rename a symbol: the new name is asked, the open document changes in its editor (one undo), a file that is not open on the disk after a question; a file that changed since is left"]

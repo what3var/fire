@@ -1,0 +1,204 @@
+// EmberClient (69_ember.fire) against a fake ember (testing/fake/fake_ember.fire.txt, compiled by forge and run by fire): the rows of a search, a GitHub
+// spec, install and remove changing what is installed, the failures. The parsing and the merging are tested without a program.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class EmberFake {
+    static string compiled = undefined
+
+    static string Source() {
+        var dir = IO.Path.GetFullPath(".")
+        while (dir != undefined && dir != "") {
+            var candidate = IO.Path.Combine(dir, "tools/spark/services/testing/fake/fake_ember.fire.txt")
+            if (IO.File.Exists(candidate)) { return candidate }
+            var candidate2 = IO.Path.Combine(dir, "testing/fake/fake_ember.fire.txt")
+            if (IO.File.Exists(candidate2)) { return candidate2 }
+            var up = IO.Path.GetDirectoryName(dir)
+            if (up == dir) { break }
+            dir = up
+        }
+        Testing.Assert.Fail("fake_ember.fire.txt not found from " + IO.Path.GetFullPath("."))
+        return undefined
+    }
+
+    public static string Program() {
+        if (EmberFake.compiled != undefined) { return EmberFake.compiled }
+        var folder = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-fake-ember")
+        if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+        var out = IO.Path.Combine(folder, "fake_ember.fbc")
+        var r = Process.Run(Spark.Services.Tools.Forge(), ["bytecode", EmberFake.Source(), "-o", out])
+        Testing.Assert.AreEqual(0, r.ExitCode, r.Output + r.Error)
+        EmberFake.compiled = out
+        return out
+    }
+
+    // what the sources offer: sensorkit 1.2.0 (installed 1.0.0 below), gfxkit 0.3.0 (not installed), oldkit 2.0.0 (its newest is yanked: 1.9.0 shown)
+    public static string Find() {
+        return "{\"packages\":[" +
+            "{\"name\":\"sensorkit\",\"latest\":\"1.2.0\",\"installed\":\"1.0.0\",\"author\":\"Jane\",\"description\":\"Sensors\",\"license\":\"MIT\",\"homepage\":\"\",\"source\":\"main\",\"versions\":[{\"version\":\"1.2.0\",\"yanked\":false},{\"version\":\"1.0.0\",\"yanked\":false}]}," +
+            "{\"name\":\"gfxkit\",\"latest\":\"0.3.0\",\"installed\":\"\",\"author\":\"Joe\",\"description\":\"Graphics helpers\",\"license\":\"MIT\",\"homepage\":\"\",\"source\":\"main\",\"versions\":[{\"version\":\"0.3.0\",\"yanked\":false},{\"version\":\"0.2.0\",\"yanked\":true}]}" +
+            "],\"warnings\":[\"source 'extra' could not be read\"]}"
+    }
+
+    // installed: sensorkit 1.0.0 and filepkg 0.1.0 (from a file, no source offers it)
+    public static string Installed() {
+        return "[{\"name\":\"sensorkit\",\"version\":\"1.0.0\",\"author\":\"Jane\",\"description\":\"Sensors\",\"imports\":[\"sensors\"],\"origin\":null,\"verified\":null}," +
+            "{\"name\":\"filepkg\",\"version\":\"0.1.0\",\"author\":\"Me\",\"description\":\"From a file\",\"imports\":[\"fp\"],\"origin\":null,\"verified\":null}," +
+            "{\"name\":\"ghpkg\",\"version\":\"2.0.0\",\"author\":\"Gh\",\"description\":\"From GitHub\",\"imports\":[],\"origin\":\"github:jane/ghpkg@v2\",\"verified\":\"sha256\"}]"
+    }
+
+    public static string Folder(string find, string installed) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-services-ember-" + Spark.Services.Clock.Ticks())
+        IO.Directory.CreateDirectory(dir)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "find.json"), find)
+        IO.File.WriteAllText(IO.Path.Combine(dir, "installed.json"), installed)
+        return dir
+    }
+
+    public static Spark.Services.EmberClient Client(string dir) {
+        var c = new Spark.Services.EmberClient()
+        c.Command = Spark.Services.Tools.Vm()
+        c.CommandArguments.Add("run")
+        c.CommandArguments.Add(EmberFake.Program())
+        c.CommandArguments.Add("--")
+        c.CommandArguments.Add(dir)
+        return c
+    }
+
+    public static string Log(string dir) {
+        var file = IO.Path.Combine(dir, "log.txt")
+        return IO.File.Exists(file) ? IO.File.ReadAllText(file) : ""
+    }
+}
+
+class EmberResult {
+    public bool Rows = false
+    public string Done = undefined
+    construct() { }
+}
+
+class EmberTests {
+    [Test "parsing: find gives the packages with their versions (yanked marked) and the warnings, list the installed ones with origin and imports"]
+    undefined Parsing() {
+        var found = Spark.Services.EmberClient.ParseFind(EmberFake.Find())
+        Testing.Assert.AreEqual(2, found.Packages.Count)
+        Testing.Assert.AreEqual("sensorkit", found.Packages[0].Name)
+        Testing.Assert.AreEqual("1.2.0", found.Packages[0].Latest)
+        Testing.Assert.AreEqual("0.3.0, 0.2.0 (yanked)", ", ".Join(found.Packages[1].Versions))
+        Testing.Assert.AreEqual(1, found.Warnings.Count)
+        var installed = Spark.Services.EmberClient.ParseList(EmberFake.Installed())
+        Testing.Assert.AreEqual(3, installed.Packages.Count)
+        Testing.Assert.AreEqual("1.0.0", installed.Packages[0].Installed)
+        Testing.Assert.AreEqual("sensors", installed.Packages[0].Imports[0])
+        Testing.Assert.IsTrue(installed.Packages[0].Origin == undefined)
+        Testing.Assert.AreEqual("github:jane/ghpkg@v2", installed.Packages[2].Origin)
+        Testing.Assert.AreEqual(0, Spark.Services.EmberClient.ParseList("{}").Packages.Count)
+    }
+
+    [Test "rows: the offered packages with the installed version, the installed ones nobody offers listed too (filtered by the text), sorted by name; Install is for another version only"]
+    undefined Rows() {
+        var found = Spark.Services.EmberClient.ParseFind(EmberFake.Find())
+        var installed = Spark.Services.EmberClient.ParseList(EmberFake.Installed())
+        var rows = Spark.Services.EmberClient.Rows(found, installed, "")
+        var names = new List<string>()
+        foreach (p in rows.Packages) { names.Add(p.Name) }
+        Testing.Assert.AreEqual("filepkg,gfxkit,ghpkg,sensorkit", ",".Join(names))
+        var sensor = rows.Find("sensorkit")
+        Testing.Assert.AreEqual("1.0.0", sensor.Installed)
+        Testing.Assert.IsTrue(sensor.IsInstalled)
+        Testing.Assert.IsTrue(sensor.CanInstall, "an update")
+        Testing.Assert.IsTrue(sensor.Details.Contains("versions 1.2.0, 1.0.0"), sensor.Details)
+        Testing.Assert.IsTrue(sensor.Details.Contains("imports: sensors"), sensor.Details)
+        Testing.Assert.IsFalse(rows.Find("gfxkit").IsInstalled)
+        Testing.Assert.IsTrue(rows.Find("gfxkit").CanInstall)
+        // an installed package no source offers: nothing to install
+        var file = rows.Find("filepkg")
+        Testing.Assert.IsFalse(file.CanInstall)
+        Testing.Assert.IsTrue(file.Details.Contains("installed from a file"), file.Details)
+        Testing.Assert.IsTrue(rows.Find("ghpkg").Details.Contains("from github:jane/ghpkg@v2, checked: sha256"), rows.Find("ghpkg").Details)
+        Testing.Assert.AreEqual(1, rows.Warnings.Count)
+        // the text filters the installed ones (the sources filtered their own)
+        var some = Spark.Services.EmberClient.Rows(Spark.Services.EmberClient.ParseFind("{\"packages\":[],\"warnings\":[]}"), installed, "file")
+        Testing.Assert.AreEqual(1, some.Packages.Count)
+        Testing.Assert.AreEqual("filepkg", some.Packages[0].Name)
+    }
+
+    [Test "a GitHub spec: one row that installs it (the newest release, or the reference), with the installed version when it came from there"]
+    undefined GitHub() {
+        var spec = Spark.Services.EmberClient.GitHubSpec("github:jane/ghpkg@v2#alias")
+        Testing.Assert.AreEqual("jane/ghpkg", spec[0])
+        Testing.Assert.AreEqual("v2", spec[1])
+        Testing.Assert.IsTrue(Spark.Services.EmberClient.GitHubSpec("github:jane") == undefined)
+        Testing.Assert.IsTrue(Spark.Services.EmberClient.GitHubSpec("sensor") == undefined)
+        var installed = Spark.Services.EmberClient.ParseList(EmberFake.Installed())
+        var none = new Spark.Services.EmberList()
+        var rows = Spark.Services.EmberClient.Rows(none, installed, "github:jane/ghpkg@v3")
+        Testing.Assert.AreEqual(1, rows.Packages.Count)
+        var row = rows.Packages[0]
+        Testing.Assert.AreEqual("github:jane/ghpkg", row.Name)
+        Testing.Assert.AreEqual("v3", row.Latest)
+        Testing.Assert.AreEqual("2.0.0", row.Installed)
+        Testing.Assert.AreEqual("github:jane/ghpkg@v3", row.InstallSpec)
+        Testing.Assert.IsTrue(row.CanInstall)
+        Testing.Assert.AreEqual("newest release", Spark.Services.EmberClient.Rows(none, none, "github:a/b").Packages[0].Latest)
+    }
+
+    [Test "the client: a search runs find and list and gives the rows; the text goes to ember; a GitHub spec runs list only"]
+    undefined Search() {
+        var dir = EmberFake.Folder(EmberFake.Find(), EmberFake.Installed())
+        var c = EmberFake.Client(dir)
+        var got = new EmberResult()
+        c.OnRows = func (Spark.Services.EmberList l) on got => { Rows = true }
+        Testing.Assert.IsTrue(c.Search("sensor"))
+        Testing.Assert.IsTrue(c.IsRunning)
+        Testing.Assert.IsFalse(c.Search("again"), "one job at a time")
+        Testing.Assert.IsTrue(c.Wait())
+        Testing.Assert.IsTrue(got.Rows)
+        Testing.Assert.IsTrue(c.Last.Ok, c.Last.ErrorMessage)
+        // (the fake filters by name: sensorkit; the installed ones that fit the text: none more)
+        Testing.Assert.AreEqual("sensorkit", c.Last.Packages[0].Name)
+        Testing.Assert.AreEqual("1.0.0", c.Last.Packages[0].Installed)
+        var log = EmberFake.Log(dir)
+        Testing.Assert.IsTrue(log.Contains("find --json sensor"), log)
+        Testing.Assert.IsTrue(log.Contains("list --json"), log)
+        got.Rows = false
+        c.Search("github:jane/ghpkg")
+        Testing.Assert.IsTrue(c.Wait())
+        Testing.Assert.AreEqual("github:jane/ghpkg", c.Last.Packages[0].Name)
+        Testing.Assert.AreEqual(1, FakeServe.Count(EmberFake.Log(dir), "find"), "no find for a GitHub spec")
+    }
+
+    [Test "install and remove: the installed list changes, a failure gives the message of ember without its prefix, a missing ember says so"]
+    undefined InstallRemove() {
+        var dir = EmberFake.Folder(EmberFake.Find(), EmberFake.Installed())
+        var c = EmberFake.Client(dir)
+        var got = new EmberResult()
+        c.OnDone = func (string why) on got => { Done = why }
+        Testing.Assert.IsTrue(c.Install("gfxkit"))
+        Testing.Assert.IsTrue(c.Wait())
+        Testing.Assert.AreEqual("", got.Done)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(dir, "installed.json")).Contains("gfxkit"))
+        got.Done = undefined
+        c.Remove("gfxkit")
+        Testing.Assert.IsTrue(c.Wait())
+        Testing.Assert.AreEqual("", got.Done)
+        Testing.Assert.IsFalse(IO.File.ReadAllText(IO.Path.Combine(dir, "installed.json")).Contains("gfxkit"))
+        got.Done = undefined
+        c.Install("broken")
+        Testing.Assert.IsTrue(c.Wait())
+        Testing.Assert.AreEqual("cannot install broken: the package is broken", got.Done)
+        got.Done = undefined
+        c.Remove("broken")
+        Testing.Assert.IsTrue(c.Wait())
+        Testing.Assert.IsTrue(got.Done.Contains("another package needs it"), got.Done)
+        // no ember
+        var none = new Spark.Services.EmberClient()
+        none.Command = IO.Path.Combine(dir, "no-such-ember")
+        none.OnDone = func (string why) on got => { Done = why }
+        got.Done = undefined
+        none.Install("x")
+        Testing.Assert.IsTrue(none.Wait())
+        Testing.Assert.IsTrue(got.Done.Contains("did not start"), got.Done)
+    }
+}

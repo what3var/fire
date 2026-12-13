@@ -1,0 +1,80 @@
+// A fake of the package manager ember for the tests of EmberClient and the Package Manager dialog: `fake_ember <folder> <command> ...`. The folder holds
+// find.json (what `find` answers: a text after `find --json` filters by name), installed.json (what `list` answers; install and remove change it) and log.txt
+// (one line per call). `install broken` and `remove broken` fail with a message, `install slow` waits a second.
+#import "io"
+#import "json"
+#import "filesystem"
+
+class FakeEmber {
+    static string Folder
+    static string Read(string name) {
+        var path = IO.Path.Combine(FakeEmber.Folder, name)
+        return IO.File.Exists(path) ? IO.File.ReadAllText(path) : "[]"
+    }
+    static undefined Log(string line) {
+        var path = IO.Path.Combine(FakeEmber.Folder, "log.txt")
+        var old = IO.File.Exists(path) ? IO.File.ReadAllText(path) : ""
+        IO.File.WriteAllText(path, old + line + "\n")
+    }
+
+    public static int Run(List<string> args) {
+        if (args.Count < 2) { return 2 }
+        FakeEmber.Folder = args[0]
+        var command = args[1]
+        var rest = ""
+        for (var i = 2; i < args.Count; i = i + 1) { rest = rest + (rest == "" ? "" : " ") + args[i] }
+        FakeEmber.Log(command + " " + rest)
+        if (command == "find") {
+            any all = Json.Parse(FakeEmber.Read("find.json"))
+            var query = rest.Replace("--json", "").Trim()
+            var parts = new List<string>()
+            foreach (p in all.Get("packages")) {
+                if (query == "" || ("" + p.Get("name")).Contains(query)) { parts.Add(Json.Serialize(p)) }
+            }
+            IO.Stdio.WriteLine("{\"packages\":[" + ",".Join(parts) + "],\"warnings\":" + Json.Serialize(all.Get("warnings")) + "}")
+            return 0
+        }
+        if (command == "list") {
+            IO.Stdio.WriteLine(FakeEmber.Read("installed.json"))
+            return 0
+        }
+        if (command == "install") {
+            if (rest == "broken") {
+                IO.Stdio.ErrorLine("ember: cannot install broken: the package is broken")
+                return 1
+            }
+            if (rest == "slow") { Sleep(1000) }
+            any all = Json.Parse(FakeEmber.Read("find.json"))
+            any installed = Json.Parse(FakeEmber.Read("installed.json"))
+            var parts = new List<string>()
+            foreach (p in installed) { if (("" + p.Get("name")) != rest) { parts.Add(Json.Serialize(p)) } }
+            foreach (p in all.Get("packages")) {
+                if (("" + p.Get("name")) == rest) {
+                    parts.Add("{\"name\":" + Json.Serialize(p.Get("name")) + ",\"version\":" + Json.Serialize(p.Get("latest")) + ",\"author\":" + Json.Serialize(p.Get("author")) + ",\"description\":" + Json.Serialize(p.Get("description")) + ",\"imports\":[],\"origin\":null,\"verified\":null}")
+                }
+            }
+            IO.File.WriteAllText(IO.Path.Combine(FakeEmber.Folder, "installed.json"), "[" + ",".Join(parts) + "]")
+            IO.Stdio.WriteLine("installed " + rest)
+            return 0
+        }
+        if (command == "remove") {
+            if (rest == "broken") {
+                IO.Stdio.ErrorLine("ember: cannot remove broken: another package needs it")
+                return 1
+            }
+            any installed = Json.Parse(FakeEmber.Read("installed.json"))
+            var parts = new List<string>()
+            foreach (p in installed) { if (("" + p.Get("name")) != rest) { parts.Add(Json.Serialize(p)) } }
+            IO.File.WriteAllText(IO.Path.Combine(FakeEmber.Folder, "installed.json"), "[" + ",".Join(parts) + "]")
+            IO.Stdio.WriteLine("removed " + rest)
+            return 0
+        }
+        return 2
+    }
+}
+
+var args = new List<string>()
+foreach (a in Environment.Args) { args.Add("" + a) }
+var code = FakeEmber.Run(args)
+IO.Stdio.Flush()
+terminate(code)

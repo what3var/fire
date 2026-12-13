@@ -8,7 +8,7 @@ class ExplorerMenuTests {
     undefined Headless() { SparkShots.Headless() }
 
     // S.firesln with App (src: code; assets: a picture, no code; out: excluded) and Lib
-    static string Make(string name) {
+    public static string Make(string name) {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-expl-" + name)
         if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "src"))
@@ -104,7 +104,7 @@ class ExplorerMenuTests {
         var solution = ExplorerMenuTests.Rows(w, top)
         Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
         var project = ExplorerMenuTests.Rows(w, app)
-        Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class|Add view|-|Add biscuit|-|Add markdown)|Add folder|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties|"), project)
+        Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class|Add view|Add window|-|Add biscuit|-|Add markdown)|Add folder|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties|"), project)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, app, "Set as Startup Project").Enabled)
         Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, app, "Build").Enabled)
         UI.TreeNode lib = ExplorerMenuTests.Find(top.Children, "Lib")
@@ -223,7 +223,7 @@ class ExplorerMenuTests {
         var w = Fixture.Opened("expl-add", sln)
         SparkShots.Settle(w)
         UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.Nodes, "src")
-        foreach (pair in [["Add class", "Foo", "Foo.fire"], ["Add view", "Panel", "Panel.fxml"], ["Add biscuit", "Amp", "Amp.biscuit"], ["Add markdown", "notes", "notes.md"]]) {
+        foreach (pair in [["Add class", "Foo", "Foo.fire"], ["Add view", "Panel", "Panel.fxml"], ["Add window", "Dlg", "Dlg.fxml"], ["Add biscuit", "Amp", "Amp.biscuit"], ["Add markdown", "notes", "notes.md"]]) {
             ExplorerMenuTests.Row(w, src, pair[0]).OnClick()
             SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
             Testing.Assert.IsTrue(d != undefined, pair[0])
@@ -256,6 +256,94 @@ class ExplorerMenuTests {
         Testing.Assert.AreEqual("", w.Explorer.Menu.RemoveFromSolution(w.Explorer.Plan.Project("Extra")))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Projects.Count == 2 && !this.Services.Plans.IsBusy }, 60000), "the project left the plan")
         Testing.Assert.IsFalse(Fixture.Has(IO.File.ReadAllText(sln), "Extra"), IO.File.ReadAllText(sln))
+    }
+
+    // the row of the Project menu with the header of the key (in its submenu "Add New" too)
+    public static UI.MenuItem ProjectRow(SparkApp.MainWindow w, string key) {
+        var header = I18n.Text("spark", key)
+        foreach (r in w.menuProject.Items) {
+            if (!r.IsSeparator && r.Header == header) { return r }
+            foreach (x in r.Items) { if (!x.IsSeparator && x.Header == header) { return x } }
+        }
+        return undefined
+    }
+
+    [Test "Project > Add and Set as Start Project: the project is the selected node's, else the active document's, else the startup project; the new class, window, view, Markdown go into the selected folder or the project folder; Add Existing File copies, Add Reference asks, Add Existing Project and Set as Start Project change the files; without a project a hint"]
+    undefined ProjectMenuAdd() {
+        var sln = ExplorerMenuTests.Make("projmenu")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("expl-projmenu", sln)
+        SparkShots.Settle(w)
+        // the rows are no longer "not yet": the status bar does not say so
+        foreach (key in ["menu.project.addNew.class", "menu.project.addNew.window", "menu.project.addNew.view", "menu.project.addNew.markdown", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup"]) {
+            var row = ExplorerMenuTests.ProjectRow(w, key)
+            Testing.Assert.IsTrue(row != undefined, key)
+            Testing.Assert.AreEqual(I18n.Text("spark", key + ".tip"), row.ToolTip, key)
+        }
+        // nothing selected, no document: the startup project (App) and its folder
+        w.solutionTree.SelectNode(undefined)
+        Testing.Assert.AreEqual("App", w.Explorer.CommandProject().Name)
+        ExplorerMenuTests.ProjectRow(w, "menu.project.addNew.class").OnClick()
+        SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
+        Testing.Assert.IsTrue(d != undefined, "class")
+        d.Field.Text = "Top"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "Top.fire")))
+        // a folder selected: the folder; a window and a view; Markdown
+        UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.Nodes, "src")
+        w.solutionTree.SelectNode(src)
+        foreach (pair in [["menu.project.addNew.window", "Dlg", "Dlg.fxml"], ["menu.project.addNew.view", "Panel", "Panel.fxml"], ["menu.project.addNew.markdown", "notes", "notes.md"]]) {
+            ExplorerMenuTests.ProjectRow(w, pair[0]).OnClick()
+            d = w.OpenDialog!SparkApp.InputDialog
+            Testing.Assert.IsTrue(d != undefined, pair[0])
+            d.Field.Text = pair[1]
+            d.Press("ok")
+            Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", pair[2])), pair[2])
+        }
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "Dlg.fxml.fire")), "the code of the window")
+        // a file of the other project selected: that project, its folder
+        UI.TreeNode libFile = ExplorerMenuTests.Find(w.solutionTree.Nodes, "lib.fire")
+        w.solutionTree.SelectNode(libFile)
+        Testing.Assert.AreEqual("Lib", w.Explorer.CommandProject().Name)
+        ExplorerMenuTests.ProjectRow(w, "menu.project.addNew.class").OnClick()
+        d = w.OpenDialog!SparkApp.InputDialog
+        d.Field.Text = "Extra"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Lib", "Extra.fire")))
+        // Add Existing File: copied into the project folder of the command (a project node: its folder)
+        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.Nodes, "App")
+        w.solutionTree.SelectNode(app)
+        w.Answer = IO.Path.Combine(dir, "Lib", "lib.fire")
+        ExplorerMenuTests.ProjectRow(w, "menu.project.addExisting").OnClick()
+        w.Answer = undefined
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "lib.fire")))
+        // Add Reference: the dialog of the project, the library of the solution is the candidate
+        ExplorerMenuTests.ProjectRow(w, "menu.project.addReference").OnClick()
+        SparkApp.ReferenceDialog r = w.OpenDialog!SparkApp.ReferenceDialog
+        Testing.Assert.IsTrue(r != undefined, "reference dialog")
+        Testing.Assert.AreEqual(1, r.Candidates.Count)
+        Testing.Assert.IsTrue(r.Candidates[0].EndsWith("Lib.fireproj"), r.Candidates[0])
+        r.Press("cancel")
+        // Add Existing Project: a project that is not in the solution yet
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "More"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "More", "More.fireproj"), "{ \"format\": 1, \"name\": \"More\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "More", "m.fire"), "class M { }\n")
+        w.Answer = IO.Path.Combine(dir, "More", "More.fireproj")
+        ExplorerMenuTests.ProjectRow(w, "menu.project.addProject").OnClick()
+        w.Answer = undefined
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"More/More.fireproj\""), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Projects.Count == 3 && !this.Services.Plans.IsBusy }, 60000), "the project is in the plan")
+        // Set as Start Project: the project of the selected node
+        w.solutionTree.SelectNode(ExplorerMenuTests.Find(w.solutionTree.Nodes, "Extra.fire"))
+        ExplorerMenuTests.ProjectRow(w, "menu.project.setStartup").OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"startup\": \"Lib\""), IO.File.ReadAllText(sln))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan.Startup == "Lib" }, 60000), "the plan did not follow")
+        // no solution, no project: a hint in the status bar, nothing asked
+        var empty = SparkShots.Make("expl-projmenu-none")
+        empty.Begin(new string[0])
+        ExplorerMenuTests.ProjectRow(empty, "menu.project.addNew.class").OnClick()
+        Testing.Assert.IsTrue(empty.OpenDialog == undefined)
+        Testing.Assert.AreEqual(I18n.Text("spark", "project.addNeedsProject"), empty.statusText.Text)
     }
 
     [Test "changes on the disk (a file comes, is renamed, goes - also a folder) show in the tree without a command; open folders and the selection stay"]

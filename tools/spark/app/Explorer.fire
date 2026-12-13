@@ -408,6 +408,31 @@ namespace SparkApp {
             return IO.Directory.GetCurrentDirectory()
         }
 
+        // The project a Project menu command acts on (as the C# spark): the project of the selected node (a project, or what it holds), else the project of
+        // the active document, else the startup project; undefined when no solution or project is open.
+        public Spark.Services.PlanProject CommandProject() {
+            if (!this.IsOpen || this.Plan == undefined) { return undefined }
+            var v = this.Selected
+            if (v != "" && !v.StartsWith("solution:")) {
+                var chosen = this.Menu.ProjectHolding(SparkApp.Explorer.PathOf(v))
+                if (chosen != undefined) { return chosen }
+            }
+            var d = this.bench.Active
+            if (d != undefined && d.Doc.Path != "") {
+                var held = this.Menu.ProjectHolding(d.Doc.Path)
+                if (held != undefined) { return held }
+            }
+            return this.Startup
+        }
+
+        // The folder a Project menu command puts a new or imported file into: the folder of the selected node when it is in the project (as the Add entries of the
+        // context menu), else the project's own folder.
+        public string CommandFolder(Spark.Services.PlanProject project) {
+            var v = this.Selected
+            if (v != "" && !v.StartsWith("solution:") && this.Menu.ProjectHolding(SparkApp.Explorer.PathOf(v)) == project) { return this.TargetFolder() }
+            return project.Directory
+        }
+
         // ---- files and folders ----
 
         // "" when the name can be a file name, else why not.
@@ -424,8 +449,8 @@ namespace SparkApp {
             this.bench.ShowDialog(new InputDialog(this.bench, I18n.Text("spark", "explorer.newFolder"), I18n.Format("spark", "explorer.newFolderIn", "folder", folder), "", "newFolder", folder))
         }
 
-        public undefined NewFile() {
-            var folder = this.TargetFolder()
+        public undefined NewFile(string where = undefined) {
+            var folder = where != undefined ? where : this.TargetFolder()
             this.bench.ShowDialog(new TemplateDialog(this.bench, "code", folder, this.ProjectKeyOf(IO.Path.Combine(folder, "x.fire"))))
         }
 
@@ -660,8 +685,10 @@ namespace SparkApp {
             return ""
         }
 
-        public undefined AddReferenceSelected() {
-            var p = this.SelectedProject
+        public undefined AddReferenceSelected() { this.AddReferenceTo(this.SelectedProject) }
+
+        // The dialog of a reference (a library of the solution or a package) for a project.
+        public undefined AddReferenceTo(Spark.Services.PlanProject p) {
             if (p == undefined) { return }
             this.bench.ShowDialog(new ReferenceDialog(this.bench, p.Path, this.ReferenceCandidates(p.Path)))
         }
@@ -906,6 +933,9 @@ namespace SparkApp {
             }
             return this.templates.OfScope(scope)
         }
+
+        // The next dialog asks forge again (a template was added: Copy Template).
+        public undefined ForgetTemplates() { this.templates = undefined }
 
         // `forge new`: "" when it worked (the file opens; a new project or solution is opened), else why not.
         public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution) {

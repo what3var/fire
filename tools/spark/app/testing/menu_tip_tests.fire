@@ -1,5 +1,5 @@
 // The tooltips of the menu rows of spark (MainWindow.fxml: ToolTip="{I18n spark:menu...tip}"): the pointer rests on a row of an open menu - the install rows
-// of Project and Tools among them - and after the delay its hint appears next to it, in the language of the window; a row that is not there yet has none.
+// of Project and Tools among them - and after the delay its hint appears next to it, in the language of the window; a row that has no hint (New Project...) shows none.
 // Headless, no window (FIRE_DISPLAY=headless).
 #import "testing"
 
@@ -42,12 +42,18 @@ class MenuTipTests {
     static UI.MenuItem MenuOf(SparkApp.MainWindow w, string key) {
         if (key.StartsWith("menu.run")) { return w.menuRun }
         if (key.StartsWith("menu.project")) { return w.menuProject }
+        if (key.StartsWith("menu.file")) { return w.menuFile }
+        if (key.StartsWith("menu.test")) { return w.menuTest }
+        if (key.StartsWith("menu.help")) { return w.menuHelp }
+        if (key.StartsWith("menu.git")) { return w.menuGit }
         return w.menuTools
     }
 
     static UI.MenuItem Row(UI.MenuItem menu, string key) {
         foreach (r in menu.Items) {
             if (r.Header == I18n.Text("spark", key)) { return r }
+            // (a row of a submenu: File > Templates)
+            foreach (x in r.Items) { if (!x.IsSeparator && x.Header == I18n.Text("spark", key)) { return x } }
         }
         return undefined
     }
@@ -69,8 +75,8 @@ class MenuTipTests {
         var text = MenuTipTests.Shown(root)
         Testing.Assert.IsTrue(Fixture.Has(text, "package store"), text)
         Testing.Assert.IsTrue(root.IsPopup(menu), "(the menu is still open)")
-        // another row of the same menu: the hint goes (Add Reference... is not there yet and has none)
-        var other = MenuTipTests.Row(w.menuProject, "menu.project.addReference")
+        // another row of the same menu: the hint goes (New Project... has none)
+        var other = MenuTipTests.Row(w.menuProject, "menu.project.newProject")
         Testing.Assert.AreEqual("", other.ToolTip)
         var at = -1
         for (var i = 0; i < menu.Entries.Count; i = i + 1) { if (menu.Entries[i] == other) { at = i } }
@@ -90,7 +96,7 @@ class MenuTipTests {
         I18n.Culture = "en"
     }
 
-    [Test "Tools: the three install rows say what they install - a package file, the standard packages, the changed libraries of the solution - and the rows that are not there yet have no tooltip"]
+    [Test "Tools: the three install rows say what they install - a package file, the standard packages, the changed libraries of the solution - and a row that is not there yet has no tooltip"]
     undefined ToolsInstallRows() {
         var w = SparkShots.Make("menu-tip-tools")
         SparkShots.BeginFull(w)
@@ -107,20 +113,19 @@ class MenuTipTests {
         var menu = MenuTipTests.Hover(w, 111, standard)
         MenuTipTests.Wait(w, 35)
         Testing.Assert.AreEqual(standard.ToolTip, MenuTipTests.Shown(root))
-        // Package Manager is not there yet: no tooltip
-        Testing.Assert.AreEqual("", MenuTipTests.Row(w.menuTools, "menu.tools.packages").ToolTip)
+        // a row that is not there yet has no tooltip
         Testing.Assert.AreEqual("", MenuTipTests.Row(w.menuTools, "menu.tools.assistant").ToolTip)
         SparkShots.Key(root, 27)
         SparkShots.Settle(w)
         Testing.Assert.AreEqual("", MenuTipTests.Shown(root))
     }
 
-    [Test "the menu of Run: Build, Build virtual, Clean and Publish have a hint; every hint is one sentence in each of the six languages"]
+    [Test "the menu of Run: Build, Build virtual, Clean, Publish and the Add rows of Project have a hint; every hint is one sentence in each of the six languages"]
     undefined RunRowsAndLanguages() {
         var w = SparkShots.Make("menu-tip-run")
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
-        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains"]
+        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup", "menu.file.templates.open", "menu.file.templates.copy", "menu.file.templates.folder", "menu.test.runFile", "menu.test.runFailed", "menu.test.scopeSolution", "menu.test.scopeProject", "menu.test.scopeFile", "menu.help.about", "menu.tools.packages", "menu.git.clone"]
         foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
             I18n.Culture = c
             SparkShots.Settle(w)

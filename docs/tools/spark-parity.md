@@ -15,7 +15,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### File
 
-15 erledigt, 6 NotYet.
+21 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -23,17 +23,17 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | New > Project... |  | yes | erledigt | - |
 | New > Script... | Ctrl+N | yes | erledigt | SparkTitleBarTests |
 | New > Markdown | Ctrl+Shift+N | yes | erledigt | - |
-| New > Raster Image |  | yes | NotYet | - |
-| New > Circuit |  | yes | NotYet | - |
+| New > Raster Image |  | yes | erledigt | NewImageTests |
+| New > Circuit |  | yes | erledigt | NewImageTests |
 | New > Block Model |  | yes | erledigt | - |
 | New > Mesh Model (CAD) |  | yes | erledigt | - |
-| New > Data Model |  | yes | NotYet | - |
+| New > Data Model |  | yes | erledigt | NewImageTests |
 | Open... | Ctrl+O | yes | erledigt | DialogCommandTests |
 | Open With... |  | yes | erledigt | - |
 | Open Project or Solution... | Ctrl+Shift+O | yes | erledigt | - |
-| Templates > Open Template... |  | yes | NotYet | - |
-| Templates > Copy Template to My Templates... |  | yes | NotYet | - |
-| Templates > Open My Templates Folder |  | yes | NotYet | - |
+| Templates > Open Template... |  | yes | erledigt | TemplatesTests |
+| Templates > Copy Template to My Templates... |  | yes | erledigt | TemplatesTests |
+| Templates > Open My Templates Folder |  | yes | erledigt | TemplatesTests |
 | Close Solution / Project |  | yes | erledigt | - |
 | Save | Ctrl+S | yes | erledigt | F1Tests, F1bTests, F5OverviewTests |
 | Save As... |  | yes | erledigt | - |
@@ -69,24 +69,24 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Project
 
-8 erledigt, 10 NotYet.
+18 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
-| Add New > Script... |  | yes | erledigt | - |
-| Add New > Fire Class |  | yes | NotYet | - |
-| Add New > FXML Window |  | yes | NotYet | - |
-| Add New > FXML View |  | yes | NotYet | - |
-| Add New > Markdown Document... |  | yes | NotYet | - |
-| Add New > Raster Image... |  | yes | NotYet | - |
-| Add New > Other File... |  | yes | erledigt | - |
-| Add Existing File... |  | yes | NotYet | - |
-| Add Reference... |  | yes | NotYet | - |
+| Add New > Script... |  | yes | erledigt | ExplorerMenuTests |
+| Add New > Fire Class |  | yes | erledigt | ExplorerMenuTests |
+| Add New > FXML Window |  | yes | erledigt | ExplorerMenuTests |
+| Add New > FXML View |  | yes | erledigt | ExplorerMenuTests |
+| Add New > Markdown Document... |  | yes | erledigt | ExplorerMenuTests |
+| Add New > Raster Image... |  | yes | erledigt | NewImageTests |
+| Add New > Other File... |  | yes | erledigt | ExplorerMenuTests |
+| Add Existing File... |  | yes | erledigt | ExplorerMenuTests |
+| Add Reference... |  | yes | erledigt | ExplorerMenuTests |
 | New Project in Solution... |  | yes | erledigt | - |
-| Add Existing Project to Solution... |  | yes | NotYet | - |
-| Set as Start Project |  | yes | NotYet | - |
+| Add Existing Project to Solution... |  | yes | erledigt | ExplorerMenuTests |
+| Set as Start Project |  | yes | erledigt | ExplorerMenuTests, F1bTests |
 | Pack Library as Package (.fpk)... |  | yes | erledigt | F2Tests |
-| Install Library (pack and install) |  | yes | NotYet | - |
+| Install Library (pack and install) |  | yes | erledigt | InstallTests, MenuTipTests |
 | Reload Project (read the folder again) |  | yes | erledigt | - |
 | Todo List |  | yes | erledigt | F5NotesTests, F5TodoTests |
 | Overview |  | yes | erledigt | F5NotesTests |
@@ -94,12 +94,12 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Git
 
-0 erledigt, 15 NotYet.
+1 erledigt, 14 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
 | Create Repository... |  | yes | NotYet | - |
-| Clone Repository... |  | yes | NotYet | - |
+| Clone Repository... |  | yes | erledigt | CloneTests, GitCloneTests |
 | Commit... |  | yes | NotYet | - |
 | Pull |  | yes | NotYet | - |
 | Push |  | yes | NotYet | - |
@@ -152,19 +152,19 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Test
 
-4 erledigt, 5 NotYet.
+9 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
 | Test Explorer |  | yes | erledigt | F1Tests |
 | Run All Tests (of the Explorer's scope) | Ctrl+R | yes | erledigt | F1Tests, ServicesTests |
 | Debug the Selected Test |  | yes | erledigt | - |
-| Run Tests of This File |  | yes | NotYet | - |
-| Run Failed Tests |  | yes | NotYet | - |
+| Run Tests of This File |  | yes | erledigt | TestScopeTests |
+| Run Failed Tests |  | yes | erledigt | TestScopeTests |
 | Stop Test Run |  | yes | erledigt | - |
-| Scope: Solution |  | yes | NotYet | - |
-| Scope: Project |  | yes | NotYet | - |
-| Scope: Current File |  | yes | NotYet | - |
+| Scope: Solution |  | yes | erledigt | TestScopeTests |
+| Scope: Project |  | yes | erledigt | TestScopeTests |
+| Scope: Current File |  | yes | erledigt | TestScopeTests |
 
 ### Devices
 
@@ -182,12 +182,12 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Tools
 
-13 erledigt, 4 NotYet.
+15 erledigt, 2 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
-| Package Manager (ember)... |  | yes | NotYet | - |
-| Install Package File (.fpk)... |  | yes | NotYet | - |
+| Package Manager (ember)... |  | yes | erledigt | PackageManagerTests |
+| Install Package File (.fpk)... |  | yes | erledigt | InstallTests |
 | Open the Package Sources Folder |  | yes | erledigt | - |
 | Install Changed Package Sources |  | yes | erledigt | F2Tests |
 | Install Changed Packages of the Solution... |  | yes | erledigt | DialogCommandTests |
@@ -241,7 +241,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### ?
 
-3 erledigt, 3 NotYet.
+4 erledigt, 2 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -250,7 +250,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | First Steps | F1 | yes | NotYet | - |
 | The fire Language |  | yes | NotYet | - |
 | Samples... |  | yes | erledigt | F5SamplesTests |
-| About spark... |  | yes | NotYet | - |
+| About spark... |  | yes | erledigt | AboutTests |
 
 ## Panels and windows
 
@@ -259,8 +259,8 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Solution Explorer: tree from the plan, symbols, context menu by node, filter, drag and drop, tool bar, *Show All Files* | erledigt | ExplorerMenuTests, F1Tests; services: ExplorerTests |
 | Solution Explorer: the notes row (C#: the Notes folder) | erledigt (F5) | F5NotesTests; services: ExplorerTests |
 | Output panel with the input line | erledigt | ServicesTests |
-| Build log, Error List (filters, a click opens the place) | erledigt | F1Tests, ServicesTests |
-| Test Explorer (tree of tests, run, results) | teilweise: the panel runs and shows; *Run File*, *Run Failed*, the scope choice and the debug entry are NotYet | F1bTests, ServicesTests |
+| Build log, Error List (symbol column for error / warning / message, filters, a click opens the place) | erledigt | F1Tests, ServicesTests |
+| Test Explorer (tree of tests, run, results) | teilweise: the panel runs and shows, *Run File*, *Run Failed*, the scope choice and the debug entry are there; the tree has results only - the C# explorer also lists the tests that have not run (discovery by forge serve `tests`) | F1bTests, ServicesTests, TestScopeTests |
 | Debugger panels: Threads, Call Stack, Scope, Watch, Exceptions, Breakpoints | erledigt | F2Tests, F2DebugTests |
 | Profile panel | erledigt | F2Tests |
 | Runtime panel (CPU, memory, events) | erledigt | FrameTests |
@@ -284,18 +284,18 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Splash window | erledigt | FrameTests |
 | Options (General, Editors, extension pages, file types, language) | erledigt | F1Tests, F3Tests, FrameTests |
 | Project properties and the native build options (compiler, targets, defines) | erledigt | F2Tests, SplitTests |
-| New project / template dialog, *Copy Template*, *My Templates* | teilweise: the dialog is there; *Open Template*, *Copy Template*, *My Templates Folder* are NotYet | ServicesTests |
+| New project / template dialog, *Copy Template*, *My Templates* | erledigt | ServicesTests, TemplatesTests; services: UserTemplatesTests |
 | Samples dialog | erledigt (F5) | F5SamplesTests; services: SamplesTests |
 | Pack dialog (*Publish*) | erledigt | F2Tests |
-| Package manager dialog | NotYet (Tools > Package Manager, Install Package) | - |
+| Package manager dialog | erledigt (F5: search, table, install/update/remove, from file, GitHub spec; not ported: the question before replacing the same version) | PackageManagerTests; services: EmberTests |
 | Git dialogs (commit, clone, push, server) | NotYet | - |
-| New image dialog | NotYet (*File > New > Raster Image*) | - |
+| New image dialog | erledigt (name, size 1-4096, background; PNG only: the pixel editor writes PNG, the C# dialog also had BMP and went to 8192) | NewImageTests |
 | Circuit dialog and circuit find | erledigt (as questions of spark and the editor's own find) | F4CircuitTests |
 | Breakpoint conditions and tracepoints | erledigt | F2DebugTests |
 | Reference dialog, Open With, deleted-file question, input and confirm dialogs | erledigt | F1Tests, F3Tests, F1bTests, ServicesTests |
 | Refactoring dialog (rename, move to namespace, split into class files) | erledigt | RefactorTests, SplitTests |
 | Device terminal window | NotYet | - |
-| About window | NotYet | - |
+| About window | erledigt (F5: version, credits, license texts, Copy Info; the addresses are text, not links) | AboutTests |
 | Build progress window | erledigt (the progress popup and the Build Log) | SplitTests |
 
 ## Editors

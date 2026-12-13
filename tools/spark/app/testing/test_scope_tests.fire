@@ -1,0 +1,142 @@
+// Test > Scope (Solution, Project, Current File), Run Tests of This File and Run Failed Tests (Runner.TestScope, RunFileTests, RunFailedTests): which
+// project or file forge test runs on and with which --filter. Headless, against the real forge and its VM.
+#import "testing"
+#import "filesystem"
+
+class TestScopeTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // A solution with two projects: App with testing/a_tests.fire (ATests: Good) and testing/b_tests.fire (BTests: Fine, Bad - fails) and a main.fire
+    // without tests, Lib with testing/c_tests.fire (CTests: Good).
+    static string Make(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-scope-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "testing"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "testing"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\", \"Lib/Lib.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "testing", "a_tests.fire"), "#import \"testing\"\nclass ATests {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "testing", "b_tests.fire"), "#import \"testing\"\nclass BTests {\n    [Test]\n    undefined Fine() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Bad() { Testing.Assert.AreEqual(1, 2) }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "lib.fire"), "class Lib { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "testing", "c_tests.fire"), "#import \"testing\"\nclass CTests {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(2, 2) }\n}\n")
+        return IO.Path.Combine(dir, "S.firesln")
+    }
+
+    static UI.MenuItem Row(SparkApp.MainWindow w, string key) {
+        var header = I18n.Text("spark", key)
+        foreach (r in w.menuTest.Items) { if (!r.IsSeparator && r.Header == header) { return r } }
+        return undefined
+    }
+
+    // the run that was started ends, with at least `rows` rows of results
+    static undefined Done(SparkApp.MainWindow w, defined int rows) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Runner.TestRows.Count >= (taking rows) && !this.Services.Tests.IsRunning }, 180000), "rows: " + w.Runner.TestRows.Count + " " + w.statusText.Text)
+    }
+
+    static string Classes(SparkApp.MainWindow w) {
+        var names = new List<string>()
+        foreach (r in w.Runner.TestRows) { if (r.Class != "" && !names.Contains(r.Class)) { names.Add(r.Class) } }
+        names.Sort()
+        return ",".Join(names)
+    }
+
+    [Test "Test > Scope and Run Tests of This File: the scope is a check mark; the file runs the classes in it in its project, the project all its tests, the solution all of them"]
+    undefined Scopes() {
+        var sln = TestScopeTests.Make("scopes")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("scope-tests", sln)
+        SparkShots.Settle(w)
+        foreach (key in ["menu.test.runFile", "menu.test.runFailed", "menu.test.scopeSolution", "menu.test.scopeProject", "menu.test.scopeFile"]) {
+            var row = TestScopeTests.Row(w, key)
+            Testing.Assert.IsTrue(row != undefined, key)
+            Testing.Assert.AreEqual(I18n.Text("spark", key + ".tip"), row.ToolTip, key)
+        }
+        // the solution is the scope at first
+        Testing.Assert.IsTrue(w.menuScopeSolution.IsChecked)
+        Testing.Assert.AreEqual(0, w.Runner.TestScope)
+        // no results yet: nothing to run again
+        TestScopeTests.Row(w, "menu.test.runFailed").OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "No failed tests"), w.statusText.Text)
+        Testing.Assert.IsFalse(w.Services.Tests.IsRunning)
+        // Run Tests of This File with a.tests active: the scope is the file, only its class runs, in its project
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "App", "testing", "a_tests.fire")))
+        SparkShots.Settle(w)
+        TestScopeTests.Row(w, "menu.test.runFile").OnClick()
+        Testing.Assert.AreEqual(2, w.Runner.TestScope)
+        Testing.Assert.IsTrue(w.menuScopeFile.IsChecked)
+        Testing.Assert.IsFalse(w.menuScopeSolution.IsChecked)
+        Testing.Assert.AreEqual("ATests", w.Services.Tests.Filter)
+        TestScopeTests.Done(w, 1)
+        Testing.Assert.AreEqual("ATests", TestScopeTests.Classes(w))
+        // the project: all of App (no filter), the tests of Lib are not in it
+        TestScopeTests.Row(w, "menu.test.scopeProject").OnClick()
+        Testing.Assert.IsTrue(w.menuScopeProject.IsChecked)
+        Testing.Assert.IsFalse(w.menuScopeFile.IsChecked)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Project"), w.statusText.Text)
+        w.Runner.RunTests()
+        Testing.Assert.IsTrue(w.Services.Tests.Filter == undefined)
+        TestScopeTests.Done(w, 3)
+        Testing.Assert.AreEqual("ATests,BTests", TestScopeTests.Classes(w))
+        // the solution: both projects
+        TestScopeTests.Row(w, "menu.test.scopeSolution").OnClick()
+        Testing.Assert.IsTrue(w.menuScopeSolution.IsChecked)
+        w.Runner.RunTests()
+        TestScopeTests.Done(w, 4)
+        Testing.Assert.AreEqual("ATests,BTests,CTests", TestScopeTests.Classes(w))
+        // Run Failed Tests: only BTests.Bad runs again, the other results stay
+        TestScopeTests.Row(w, "menu.test.runFailed").OnClick()
+        Testing.Assert.AreEqual("BTests.Bad", w.Services.Tests.Filter)
+        TestScopeTests.Done(w, 4)
+        Testing.Assert.AreEqual(4, w.Runner.TestRows.Count)
+        Testing.Assert.AreEqual("ATests,BTests,CTests", TestScopeTests.Classes(w))
+        var failed = 0
+        foreach (r in w.Runner.TestRows) { if (r.Status == "failed") { failed = failed + 1 } }
+        Testing.Assert.AreEqual(1, failed)
+    }
+
+    [Test "Test > Scope > Current File: a file the project holds without tests says so, the file of another project runs there"]
+    undefined FileScope() {
+        var sln = TestScopeTests.Make("file")
+        var dir = IO.Path.GetDirectoryName(sln)
+        var w = Fixture.Opened("scope-file", sln)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "App", "main.fire")))
+        SparkShots.Settle(w)
+        TestScopeTests.Row(w, "menu.test.scopeFile").OnClick()
+        w.Runner.RunTests()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "no tests"), w.statusText.Text)
+        Testing.Assert.IsFalse(w.Services.Tests.IsRunning)
+        // the second project: the file of Lib
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "Lib", "testing", "c_tests.fire")))
+        SparkShots.Settle(w)
+        w.Runner.RunTests()
+        Testing.Assert.AreEqual("CTests", w.Services.Tests.Filter)
+        TestScopeTests.Done(w, 1)
+        Testing.Assert.AreEqual("CTests", TestScopeTests.Classes(w))
+        // the project scope names the project of the active file
+        TestScopeTests.Row(w, "menu.test.scopeProject").OnClick()
+        Testing.Assert.IsTrue(w.Runner.TestScope == 1)
+    }
+
+    [Test "without a solution the file is the target for every scope: the tests of the active document, no filter"]
+    undefined NoProject() {
+        var w = SparkShots.Make("scope-none")
+        w.Begin(new string[0])
+        var path = SparkShots.Sample("scope_none_tests.fire", "#import \"testing\"\nclass N {\n    [Test]\n    undefined One() { Testing.Assert.AreEqual(1, 1) }\n}\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        w.Runner.SetTestScope(1)
+        w.Runner.RunTests()
+        Testing.Assert.IsTrue(w.Services.Tests.Filter == undefined)
+        TestScopeTests.Done(w, 1)
+        Testing.Assert.AreEqual("N", TestScopeTests.Classes(w))
+        w.Runner.SetTestScope(2)
+        w.Runner.RunTests()
+        Testing.Assert.IsTrue(w.Services.Tests.Filter == undefined)
+        TestScopeTests.Done(w, 1)
+        Testing.Assert.AreEqual("N", TestScopeTests.Classes(w))
+    }
+}

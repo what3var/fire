@@ -294,12 +294,13 @@ class F4Tests {
         Testing.Assert.AreEqual("E8050", row.Code)
         Testing.Assert.AreEqual(20, row.Column)
         Testing.Assert.AreEqual(3, row.Line)
-        // the grid has the column as a column of its own, after the line: its numbers, blank where the problem has no column
+        // the grid has the column as a column of its own, after the line: its numbers, blank where the problem has no column; the symbol column (severity) comes first
         var heads = new List<string>()
         foreach (c in w.errors.Columns) { heads.Add(c.Header + ":" + c.Member) }
-        Testing.Assert.AreEqual("File:File,Line:Line,Column:Column,Code:Code,Message:Message", ",".Join(heads))
-        Testing.Assert.AreEqual("20", w.errors.Columns[2].Format(20))
-        Testing.Assert.AreEqual("", w.errors.Columns[2].Format(0))
+        Testing.Assert.AreEqual(":Severity,File:File,Line:Line,Column:Column,Code:Code,Message:Message", ",".Join(heads))
+        Testing.Assert.AreEqual("20", w.errors.Columns[3].Format(20))
+        Testing.Assert.AreEqual("", w.errors.Columns[3].Format(0))
+        Testing.Assert.AreEqual(1, row.Severity)
         // a choice goes to the line and the column
         m.ProblemList.SelectedIndex = 1
         m.ProblemChosen()
@@ -343,6 +344,7 @@ class F4Tests {
         Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ErrorRows.Count >= 1 }, 10000), "not in the error list")
         var row = w.ErrorRows[0]
         Testing.Assert.AreEqual("E8053", row.Code)
+        Testing.Assert.AreEqual(2, row.Severity)
         Testing.Assert.AreEqual("4,12", "" + row.Line + "," + row.Column)
         Testing.Assert.AreEqual("Errors (0)", w.ErrorTools.Find("errors.errors").Text)
         Testing.Assert.AreEqual("Warnings (1)", w.ErrorTools.Find("errors.warnings").Text)

@@ -5,7 +5,9 @@ namespace UI {
 
     // A column of a DataGrid: the header, the member of the rows it shows and edits (a path "a.b"; "" the row itself), its width (the user drags the line at
     // its right end; not below MinWidth), ReadOnly, Sortable, and `Format` (lambda<any> -> string: the text of a value; undefined: the value as text). A
-    // column whose values are truth values shows a check mark; a click (or Space) on it toggles it.
+    // column whose values are truth values shows a check mark; a click (or Space) on it toggles it. `Icon` (lambda<any> -> UI.Geometry: the symbol of a value,
+    // undefined: the cell shows its text) makes a column of symbols - a glyph of a font of icons, drawn 16 px big and centred in the colour `IconBrush` (lambda<any>
+    // -> Brush; undefined: the colour of the text); the column still sorts by the values (`Member`).
     [Markup]
     class DataGridColumn {
         public string Header = ""
@@ -17,6 +19,10 @@ namespace UI {
         [Markup "Type"]
         public UI.ColumnKind Kind = UI.ColumnKind.Auto
         public string lambda<any> Format
+        [NoMarkup]
+        public UI.Geometry lambda<any> Icon
+        [NoMarkup]
+        public Brush lambda<any> IconBrush
 
         construct(string header = "", string member = "", defined int width = 100) {
             this.Header = header
@@ -137,7 +143,7 @@ namespace UI {
 
         // Does the column show check boxes for this value?
         static bool IsCheck(UI.DataGridColumn column, any value) {
-            if (column.Format != undefined) { return false }
+            if (column.Format != undefined || column.Icon != undefined) { return false }
             if (column.Kind == UI.ColumnKind.Bool) { return true }
             return column.Kind == UI.ColumnKind.Auto && value is of bool
         }
@@ -463,7 +469,20 @@ namespace UI {
                     if (value) { root.Box(bx + 3, by + 3, 6, 6, theme.Accent, undefined, 1) }
                 } else {
                     root.PushClip(x, y, UI.M.Max(0, column.Width - 4), rh)
-                    this.DrawString(root, x + 5, y + (rh - this.TextHeight(root)) / 2, this.CellText(item, column), text)
+                    UI.Geometry symbol = undefined
+                    var iconOf = column.Icon
+                    if (iconOf != undefined) { symbol = iconOf(value) }
+                    if (symbol != undefined) {
+                        Brush brush = text
+                        var brushOf = column.IconBrush
+                        if (brushOf != undefined && !selected) {
+                            Brush own = brushOf(value)
+                            if (own != undefined) { brush = own }
+                        }
+                        symbol.DrawSymbol(root, x + (column.Width - 16) / 2, y + (rh - 16) / 2, 16, brush)
+                    } else {
+                        this.DrawString(root, x + 5, y + (rh - this.TextHeight(root)) / 2, this.CellText(item, column), text)
+                    }
                     root.PopClip()
                 }
                 if (selected && i == this.CurrentColumn && this.Focused) { r.DrawRect(x, y, column.Width, rh, theme.BorderFocus) }

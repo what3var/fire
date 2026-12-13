@@ -2277,6 +2277,10 @@ class UI.DataGridColumn  [68_datagrid.fire]
   @Markup "Type"
   field public Kind : UI.ColumnKind
   lambda public Format(any) -> string
+  @NoMarkup
+  lambda public Icon(any) -> UI.Geometry
+  @NoMarkup
+  lambda public IconBrush(any) -> Brush
   ctor public DataGridColumn(string header = "", string member = "", defined int width = 100)
 @Markup
 class UI.DataGrid : UI.Element  [68_datagrid.fire]

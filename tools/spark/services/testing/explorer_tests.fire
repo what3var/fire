@@ -291,7 +291,7 @@ class ExplorerTests {
 
     [Test "the context menus: the entries, their order, what is enabled"]
     undefined Menus() {
-        var add = "add(addNewFile addExisting - addClass addView - addBiscuit - addMarkdown)"
+        var add = "add(addNewFile addExisting - addClass addView addWindow - addBiscuit - addMarkdown)"
         // the solution
         var s = ExplorerTests.Context("solution")
         Testing.Assert.AreEqual("buildSolution rebuildSolution cleanSolution - addProject(newProject existingProject) startupMenu(setStartupTo setStartupTo*) - openSolutionFile openFolder properties - showExcluded refresh", ExplorerTests.Menu(s))

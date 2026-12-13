@@ -55,11 +55,11 @@
           <MenuItem Header="{I18n spark:menu.file.new.script}" Icon="{Expr SparkApp.Icons.NewScript()}" Shortcut="Ctrl+N" OnClick="NewScript"/>
           <MenuSeparator/>
           <MenuItem Header="{I18n spark:menu.file.new.markdown}" Shortcut="Ctrl+Shift+N" OnClick="NewMarkdown"/>
-          <MenuItem Header="{I18n spark:menu.file.new.image}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.file.new.circuit}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.new.image}" ToolTip="{I18n spark:menu.file.new.image.tip}" OnClick="NewRasterImage"/>
+          <MenuItem Header="{I18n spark:menu.file.new.circuit}" OnClick="NewCircuit"/>
           <MenuItem Header="{I18n spark:menu.file.new.blocks}" OnClick="NewBlocks"/>
           <MenuItem Header="{I18n spark:menu.file.new.mesh}" OnClick="NewMesh"/>
-          <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NewDataModel"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.file.open}" Icon="{Expr SparkApp.Icons.Open()}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
         <MenuItem Header="{I18n spark:menu.file.openWith}" ToolTip="{I18n spark:menu.file.openWith.tip}" OnClick="OpenWithMenu"/>
@@ -69,9 +69,9 @@
           <MenuItem Header="{I18n spark:menu.file.recent.none}" Enabled="false"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.file.templates}" Icon="{Expr SparkApp.Icons.File()}">
-          <MenuItem Header="{I18n spark:menu.file.templates.open}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.file.templates.copy}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.file.templates.folder}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.templates.open}" ToolTip="{I18n spark:menu.file.templates.open.tip}" OnClick="TemplatesOpen"/>
+          <MenuItem Header="{I18n spark:menu.file.templates.copy}" ToolTip="{I18n spark:menu.file.templates.copy.tip}" OnClick="TemplatesCopy"/>
+          <MenuItem Header="{I18n spark:menu.file.templates.folder}" ToolTip="{I18n spark:menu.file.templates.folder.tip}" OnClick="TemplatesFolder"/>
         </MenuItem>
         <MenuItem Name="menuCloseWorkspace" Header="{I18n spark:menu.file.closeWorkspace}" ToolTip="{I18n spark:menu.file.closeWorkspace.tip}" Icon="{Expr SparkApp.Icons.Close()}" OnClick="CloseWorkspace"/>
         <MenuSeparator/>
@@ -114,21 +114,21 @@
         <MenuItem Header="{I18n spark:menu.project.addNew}" Icon="{Expr SparkApp.Icons.Add()}">
           <MenuItem Header="{I18n spark:menu.project.addNew.script}" Icon="{Expr SparkApp.Icons.NewFile()}" OnClick="NewProjectFile"/>
           <MenuSeparator/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.class}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.window}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.view}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.class}" ToolTip="{I18n spark:menu.project.addNew.class.tip}" OnClick="ProjectAddClass"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.window}" ToolTip="{I18n spark:menu.project.addNew.window.tip}" OnClick="ProjectAddWindow"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.view}" ToolTip="{I18n spark:menu.project.addNew.view.tip}" OnClick="ProjectAddView"/>
           <MenuSeparator/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.markdown}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.image}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.markdown}" ToolTip="{I18n spark:menu.project.addNew.markdown.tip}" OnClick="ProjectAddMarkdown"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.image}" ToolTip="{I18n spark:menu.project.addNew.image.tip}" OnClick="ProjectAddImage"/>
           <MenuItem Header="{I18n spark:menu.project.addNew.other}" Icon="{Expr SparkApp.Icons.NewFile()}" OnClick="NewProjectFile"/>
         </MenuItem>
-        <MenuItem Header="{I18n spark:menu.project.addExisting}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.addReference}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.addExisting}" ToolTip="{I18n spark:menu.project.addExisting.tip}" OnClick="ProjectAddExisting"/>
+        <MenuItem Header="{I18n spark:menu.project.addReference}" ToolTip="{I18n spark:menu.project.addReference.tip}" OnClick="ProjectAddReference"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.newProject}" Icon="{Expr SparkApp.Icons.NewProject()}" OnClick="NewProject"/>
-        <MenuItem Header="{I18n spark:menu.project.addProject}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.addProject}" ToolTip="{I18n spark:menu.project.addProject.tip}" OnClick="ProjectAddProject"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.project.setStartup}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.setStartup}" ToolTip="{I18n spark:menu.project.setStartup.tip}" OnClick="ProjectSetStartup"/>
         <MenuItem Header="{I18n spark:menu.project.pack}" ToolTip="{I18n spark:menu.project.pack.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="Pack"/>
         <MenuItem Header="{I18n spark:menu.project.install}" ToolTip="{I18n spark:menu.project.install.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallLibrary"/>
         <MenuItem Header="{I18n spark:menu.project.reload}" ToolTip="{I18n spark:menu.project.reload.tip}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="ReloadProject"/>
@@ -139,7 +139,7 @@
       </Menu>
       <Menu Name="menuGit" Header="{I18n spark:menu.git}">
         <MenuItem Header="{I18n spark:menu.git.init}" Icon="{Expr SparkApp.Icons.Git()}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.git.clone}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.git.clone}" ToolTip="{I18n spark:menu.git.clone.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="GitClone"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.git.commit}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.git.pull}" OnClick="NotYet"/>
@@ -200,13 +200,13 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.test.runAll}" Icon="{Expr SparkApp.Icons.Test()}" Shortcut="Ctrl+R" OnClick="RunTests"/>
         <MenuItem Header="{I18n spark:menu.test.debug}" ToolTip="{I18n spark:menu.test.debug.tip}" Icon="{Expr SparkApp.Icons.Debug()}" OnClick="DebugTest"/>
-        <MenuItem Header="{I18n spark:menu.test.runFile}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.test.runFailed}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.test.runFile}" ToolTip="{I18n spark:menu.test.runFile.tip}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="RunFileTests"/>
+        <MenuItem Header="{I18n spark:menu.test.runFailed}" ToolTip="{I18n spark:menu.test.runFailed.tip}" Icon="{Expr SparkApp.Icons.Test()}" OnClick="RunFailedTests"/>
         <MenuItem Header="{I18n spark:menu.test.stop}" Icon="{Expr SparkApp.Icons.Stop()}" OnClick="StopTests"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.test.scopeSolution}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.test.scopeProject}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.test.scopeFile}" OnClick="NotYet"/>
+        <MenuItem Name="menuScopeSolution" Header="{I18n spark:menu.test.scopeSolution}" ToolTip="{I18n spark:menu.test.scopeSolution.tip}" Checkable="true" IsChecked="true" OnClick="TestScopeSolution"/>
+        <MenuItem Name="menuScopeProject" Header="{I18n spark:menu.test.scopeProject}" ToolTip="{I18n spark:menu.test.scopeProject.tip}" Checkable="true" OnClick="TestScopeProject"/>
+        <MenuItem Name="menuScopeFile" Header="{I18n spark:menu.test.scopeFile}" ToolTip="{I18n spark:menu.test.scopeFile.tip}" Checkable="true" OnClick="TestScopeFile"/>
       </Menu>
       <Menu Name="menuDevices" Header="{I18n spark:menu.devices}">
         <MenuItem Header="{I18n spark:menu.devices.search}" OnClick="NotYet"/>
@@ -221,7 +221,7 @@
         <MenuItem Header="{I18n spark:menu.devices.loopback}" Checkable="true" OnClick="NotYet"/>
       </Menu>
       <Menu Name="menuTools" Header="{I18n spark:menu.tools}">
-        <MenuItem Header="{I18n spark:menu.tools.packages}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.tools.packages}" ToolTip="{I18n spark:menu.tools.packages.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="PackageManager"/>
         <MenuItem Header="{I18n spark:menu.tools.installPackage}" ToolTip="{I18n spark:menu.tools.installPackage.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="InstallPackageFile"/>
         <MenuItem Header="{I18n spark:menu.tools.standardSources}" ToolTip="{I18n spark:menu.tools.standardSources.tip}" Icon="{Expr SparkApp.Icons.Folder()}" OnClick="OpenPackageSources"/>
         <MenuItem Header="{I18n spark:menu.tools.installSources}" ToolTip="{I18n spark:menu.tools.installSources.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallStandard"/>
@@ -289,7 +289,7 @@
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="HelpSamples"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.help.about}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.about}" ToolTip="{I18n spark:menu.help.about.tip}" Icon="{Expr SparkApp.Icons.Help()}" OnClick="HelpAbout"/>
       </Menu>
     </MenuBar>
     <dock:DockManager Name="dock" LeftSize="240" RightSize="320" BottomSize="200">
@@ -390,6 +390,7 @@
         <!-- the strip of the filters is data (Workbench.errorTools): made in the code at the top of this page -->
         <DockPanel Name="errorsPage">
         <DataGrid Name="errors" OnSelect="ErrorChosen">
+          <DataGridColumn Header="" Member="Severity" Width="28" Type="Integer" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.file}" Member="File" Width="160" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.column}" Member="Column" Width="70" Type="Integer" ReadOnly="true"/>

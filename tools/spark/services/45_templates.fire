@@ -44,6 +44,13 @@ namespace Spark.Services {
             return undefined
         }
 
+        /// All templates, in the order forge listed them.
+        public List<TemplateInfo> All() {
+            var list = new List<TemplateInfo>()
+            foreach (t in this.Items) { list.Add(t) }
+            return list
+        }
+
         /// The templates of a scope ("project", "code"), in their order.
         public List<TemplateInfo> OfScope(string scope) {
             var list = new List<TemplateInfo>()
@@ -187,6 +194,98 @@ namespace Spark.Services {
                 return text
             }
             return ""
+        }
+    }
+    /// <summary>The user's own templates (File > Templates; `~/spark/templates`, with `Code` and `Project` in it - the folder `forge templates` reads as "yours"):
+    /// whether a template is one of them, a copy of any template into them (the title gets " (copy)" so that both can be told apart), the files of a
+    /// template to edit. Every function takes the root (default `UserTemplates.Root()`), so that the tests need no home folder.
+    ///
+    ///     var copy = UserTemplates.Copy(list.Find("Code/Fire Class"))    // the folder of the copy
+    ///     var files = UserTemplates.FilesOf(template, copy)              // its files and template.json, as far as they are there
+    /// </summary>
+    class UserTemplates {
+        /// `~/spark/templates`.
+        public static string Root() { return IO.Path.Combine(IO.Path.Combine(IO.Directory.GetHomeDirectory(), "spark"), "templates") }
+
+        /// Makes `Code` and `Project` below the root (and the root) when they are not there; an exception when that is not possible.
+        public static undefined EnsureFolders(string root = undefined) {
+            if (root == undefined) { root = UserTemplates.Root() }
+            IO.Directory.CreateDirectory(IO.Path.Combine(root, "Code"))
+            IO.Directory.CreateDirectory(IO.Path.Combine(root, "Project"))
+        }
+
+        static string Slashes(string path) {
+            return IO.Path.GetFullPath(path).Replace("\\", "/")
+        }
+
+        /// Is the template one of the user's - its folder below the root, and not one a package brings?
+        public static bool IsUser(TemplateInfo t, string root = undefined) {
+            if (root == undefined) { root = UserTemplates.Root() }
+            if (t.Package != undefined && t.Package != "") { return false }
+            var prefix = UserTemplates.Slashes(root)
+            if (!prefix.EndsWith("/")) { prefix = prefix + "/" }
+            var folder = UserTemplates.Slashes(t.Directory)
+            if (Environment.Platform == "windows") { return folder.ToLower().StartsWith(prefix.ToLower()) }
+            return folder.StartsWith(prefix)
+        }
+
+        /// The name of the folder of a copy: the title, a character a file name cannot have replaced by `-`.
+        public static string FolderName(string title) {
+            var out = ""
+            for (var i = 0; i < title.Length; i = i + 1) {
+                var c = title.Substring(i, 1)
+                if (c == "/" || c == "\\" || c == ":" || c == "*" || c == "?" || c == "\"" || c == "<" || c == ">" || c == "|") { out = out + "-" } else { out = out + c }
+            }
+            return out
+        }
+
+        /// The folder a copy of the template goes to: `<root>/Code/<title>` or `<root>/Project/<title>`.
+        public static string CopyFolder(TemplateInfo t, string root = undefined) {
+            if (root == undefined) { root = UserTemplates.Root() }
+            return IO.Path.Combine(IO.Path.Combine(root, t.IsProject ? "Project" : "Code"), UserTemplates.FolderName(t.Title))
+        }
+
+        /// Copies the folder of the template into the user's templates and returns the folder of the copy. The title in its `template.json` is the title
+        /// of the original and " (copy)" (a template of a package becomes one of its own); a description it has not is the original's. An exception (the
+        /// folder `...` exists already) when the copy is there already, or when the files cannot be written.
+        public static string Copy(TemplateInfo t, string root = undefined) {
+            var target = UserTemplates.CopyFolder(t, root)
+            if (IO.Directory.Exists(target) || IO.File.Exists(target)) { throw new Exception("The folder '" + target + "' exists already.") }
+            UserTemplates.CopyTree(t.Directory, target)
+            var file = IO.Path.Combine(target, "template.json")
+            var title = JsonWriter.Quote(t.Title + " (copy)")
+            if (IO.File.Exists(file)) {
+                var text = new JsonText(IO.File.ReadAllText(file))
+                if (text.SetMember("title", title)) {
+                    if (t.Description != "" && text.Member("description") == undefined) { text.SetMember("description", JsonWriter.Quote(t.Description)) }
+                    IO.File.WriteAllText(file, text.Text)
+                    return target
+                }
+            }
+            var json = "{\n  \"title\": " + title
+            if (t.Description != "") { json = json + ",\n  \"description\": " + JsonWriter.Quote(t.Description) }
+            IO.File.WriteAllText(file, json + "\n}\n")
+            return target
+        }
+
+        static undefined CopyTree(string from, string to) {
+            IO.Directory.CreateDirectory(to)
+            foreach (file in IO.Directory.GetFiles(from)) { IO.File.Copy(file, IO.Path.Combine(to, IO.Path.GetFileName(file))) }
+            foreach (dir in IO.Directory.GetDirectories(from)) { UserTemplates.CopyTree(dir, IO.Path.Combine(to, IO.Path.GetFileName(dir))) }
+        }
+
+        /// The files of the template to edit: the ones it lists (the names have `$name$` in them: as they are) and `template.json`, as far as they exist in
+        /// `folder` (default: the template's own).
+        public static List<string> FilesOf(TemplateInfo t, string folder = undefined) {
+            if (folder == undefined) { folder = t.Directory }
+            var list = new List<string>()
+            foreach (f in t.Files) {
+                var path = IO.Path.Combine(folder, Environment.Platform == "windows" ? f.Replace("/", "\\") : f)
+                if (IO.File.Exists(path)) { list.Add(path) }
+            }
+            var description = IO.Path.Combine(folder, "template.json")
+            if (IO.File.Exists(description)) { list.Add(description) }
+            return list
         }
     }
 }

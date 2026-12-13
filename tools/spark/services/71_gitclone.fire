@@ -1,0 +1,169 @@
+#import "filesystem"
+#import "setup"
+
+// Git > Clone Repository: `git clone` as a job the window pumps (no libgit2 in fire: the git program of the system - Setup.Tools.Find - does the work, with the
+// credentials the user has set up for it: a credential helper, an SSH agent; it never prompts - GIT_TERMINAL_PROMPT=0 -, so a private repository without
+// them fails with the message of git).
+namespace Spark.Services {
+    /// <summary>A clone of a repository into a folder: the address, the folder it goes into, and where git puts it.
+    ///
+    ///     var c = new Spark.Services.GitClone()
+    ///     c.OnEnd = func (string error, string folder) => { ... }
+    ///     c.Start("https://github.com/jane/kit.git", "/work")      // -> /work/kit
+    /// </summary>
+    class GitClone : IPumped {
+        /// The program git (undefined: found like Setup does).
+        public string Program = undefined
+        /// A line git wrote (its progress), for the status bar.
+        public lambda<string> OnProgress
+        /// The end: "" when it worked, else what git said - and the folder of the clone.
+        public lambda<string, string> OnEnd
+        public lambda<HandlerFault> OnFault
+        public Dictionary<string, string> Variables
+
+        private Job job = undefined
+        private string folder = ""
+        private string problem = ""
+        private string lastLine = ""
+
+        construct() { this.Variables = new Dictionary<string, string>() }
+
+        public bool IsRunning { get { return this.job != undefined || this.problem != "" } }
+        /// The folder of the clone that runs or ran last.
+        public string Folder { get { return this.folder } }
+
+        /// The name of the folder of a repository: the last part of its address without `.git` ("repository" when there is none).
+        public static string NameOf(string url) {
+            var u = url.Trim().Replace("\\", "/")
+            while (u.EndsWith("/")) { u = u.Substring(0, u.Length - 1) }
+            var cut = u.LastIndexOf("/")
+            var colon = u.LastIndexOf(":")
+            if (colon > cut) { cut = colon }
+            var name = cut >= 0 ? u.Substring(cut + 1) : u
+            if (name.ToLower().EndsWith(".git")) { name = name.Substring(0, name.Length - 4) }
+            return name == "" ? "repository" : name
+        }
+
+        /// Where the clone goes: the folder `parent` gets a folder of its own.
+        public static string TargetOf(string parent, string url) {
+            return IO.Path.Combine(parent, GitClone.NameOf(url))
+        }
+
+        /// "" when `target` can take a clone (it is not there, or an empty folder), else why not.
+        public static string CheckTarget(string target) {
+            if (IO.File.Exists(target)) { return "'" + target + "' is a file." }
+            if (IO.Directory.Exists(target) && (IO.Directory.GetFiles(target).Count > 0 || IO.Directory.GetDirectories(target).Count > 0)) { return "'" + target + "' exists and is not empty." }
+            return ""
+        }
+
+        /// What to open in a clone: the first solution (`.firesln`), else the first project (`.fireproj`) below the folder, in the order of their paths
+        /// (undefined: neither).
+        public static string FindWorkspace(string folder) {
+            var found = GitClone.Search(folder, ".firesln", 0)
+            if (found == undefined) { found = GitClone.Search(folder, ".fireproj", 0) }
+            return found
+        }
+
+        static string Search(string folder, string extension, int depth) {
+            if (depth > 6 || !IO.Directory.Exists(folder)) { return undefined }
+            var files = new List<string>()
+            foreach (f in IO.Directory.GetFiles(folder)) { files.Add(f) }
+            files.Sort((string a, string b) => a.CompareTo(b))
+            foreach (f in files) { if (f.ToLower().EndsWith(extension)) { return f } }
+            var dirs = new List<string>()
+            foreach (d in IO.Directory.GetDirectories(folder)) { dirs.Add(d) }
+            dirs.Sort((string a, string b) => a.CompareTo(b))
+            foreach (d in dirs) {
+                if (IO.Path.GetFileName(d) == ".git") { continue }
+                var inside = GitClone.Search(d, extension, depth + 1)
+                if (inside != undefined) { return inside }
+            }
+            return undefined
+        }
+
+        /// The program git: the one given, else the one Setup finds (undefined: none).
+        public string GitProgram() {
+            if (this.Program != undefined) { return this.Program }
+            var found = Setup.Tools.Find("git")
+            return found == undefined ? undefined : found.Path
+        }
+
+        /// Starts `git clone <url> <target>`; the end comes to OnEnd. false: another clone runs.
+        public bool Start(string url, string target) {
+            if (this.IsRunning) { return false }
+            this.folder = target
+            this.lastLine = ""
+            var git = this.GitProgram()
+            if (git == undefined) {
+                this.problem = "git was not found (it is needed for cloning: the program git on the PATH)."
+                return true
+            }
+            var args = new List<string>(["clone", "--progress", "--", url.Trim(), target])
+            this.job = new Job(git, args)
+            this.job.MergeError = true
+            this.job.Variables["GIT_TERMINAL_PROMPT"] = "0"
+            foreach (pair in this.Variables) { this.job.Variables[pair.Key] = pair.Value }
+            this.job.OnOutput = func (string line) on this => { this.Line(line) }
+            if (!this.job.Start()) {
+                this.problem = "git did not start: " + this.job.StartError
+                this.job = undefined
+            }
+            return true
+        }
+
+        private undefined Line(string line) {
+            var text = line.Trim()
+            if (text == "") { return }
+            this.lastLine = text
+            if (this.OnProgress != undefined) {
+                try { this.OnProgress(text) } catch (Exception x) { HandlerFault.Report(this.OnFault, "git clone: progress", x) }
+            }
+        }
+
+        /// Ends the clone that runs.
+        public undefined Cancel() {
+            if (this.job != undefined) { this.job.Kill() }
+        }
+
+        private undefined Ended(string why) {
+            if (this.OnEnd != undefined) {
+                try { this.OnEnd(why, this.folder) } catch (Exception x) { HandlerFault.Report(this.OnFault, "git clone: end", x) }
+            }
+        }
+
+        public bool Pump() {
+            if (this.job == undefined) {
+                if (this.problem != "") {
+                    var why = this.problem
+                    this.problem = ""
+                    this.Ended(why)
+                    return true
+                }
+                return false
+            }
+            var busy = this.job.Pump()
+            if (!this.job.Finished) { return busy }
+            var j = this.job
+            this.job = undefined
+            if (j.ExitCode != 0) {
+                // (git's last lines say why: "fatal: repository ... not found")
+                var text = this.lastLine
+                if (text == "") { text = "git ended with exit code " + j.ExitCode + "." }
+                this.Ended(text)
+            } else {
+                this.Ended("")
+            }
+            return true
+        }
+
+        /// Pumps until the clone ended (at most `timeoutMs`).
+        public bool Wait(int timeoutMs = 600000) {
+            var end = Clock.Ticks() + timeoutMs
+            while (this.IsRunning) {
+                if (Clock.Ticks() >= end) { return false }
+                if (!this.Pump()) { Sleep(2) }
+            }
+            return true
+        }
+    }
+}
