@@ -576,6 +576,8 @@ The designer of spark asks `markupModel`, `markupCompletion` and `generate` abou
 
 `forge markup-schema --docs` writes the list of all elements with their properties (enum choices in brackets) and events as markdown: `docs/ui/markup_reference.md` (generated, header says so; `tests/ide/markup-reference` regenerates it and diffs it with the file, so a change of the annotations that is not reflected there fails). The hand-written table of `docs/ui/markup.md` stays (it carries the prose: what an element is, how its children are written); it points to the generated page for the complete list. Replacing the hand-written table by the generated one would lose that prose - a decision for the owner (see the report).
 
+**Open (phase 8), waiting for a decision of the owner:** (1) removing the old table (`markupschema.c`), the old reader (`markupparser.c`, `fmParse`) and the switch `FIRE_FXML=legacy` means that forge can process `.fxml` only where the sources of the packages are (`Source/` of a distribution - `package-dist` ships it -, `FIRE_MARKUP_SOURCES`, or the repository's `packages/`); today a forge without them falls back to the table. Recommendation: remove it, and say so in the error (`E8xxx`: "the sources of the packages ui... were not found"); the alternative is to bake the derived schema into forge at build time. (2) `docs/ui/markup.md`: replace the hand-written element table by the generated one (loses the prose, see 8a) - recommendation: keep the prose table, the generated page is the complete list. (3) `src/fire.UI.Markup` is deleted after (1) (decision 13).
+
 ## 3. How the definitions arise
 
 ### 3.1 The derivation rules
