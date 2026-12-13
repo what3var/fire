@@ -10,7 +10,8 @@ live in the repository with the code:
 Both are Markdown that any other program shows sensibly: what spark needs on top of Markdown is written so that other renderers (GitHub, other editors) hide it. A canvas
 has the extension `.xmd`, so that spark knows it at once; its content is Markdown all the same.
 
-Status: built - the todo list, and canvases with their views, editing on the surface, the drawing tools and Fit to View (see the steps at the end).
+Status: built in the C# spark - the todo list, and canvases with their views, editing on the surface, the drawing tools and Fit to View (see the steps at the end). spark in fire
+(the program this page is about from now on) has the todo list and the canvas in part: see [spark in fire](#spark-in-fire-what-is-there-and-what-is-not).
 
 ## The folder `notes/`
 
@@ -272,5 +273,23 @@ Every change goes into the line of the shape or line only, as one undo step.
 4. **Drawing** (built): the tool bar of a canvas, `.xmd`, the four views; containers, shapes, pen, text, lines between containers, embedding; selecting, moving,
    sizing, deleting and colouring shapes and lines.
 5. **Fit to View** (built).
+
+## spark in fire: what is there and what is not
+
+The notes are a feature of spark in fire since F5 ([ROADMAP_IDE](../ROADMAP_IDE.md) "Stand F5: Notizen, Todo, Beispiele"). The format, the parsing and the line-wise
+changes are in `Spark.Services` without a user interface (`44_notes.fire` the folder and the todo list, `46_overview.fire` the canvas, `47_overview_source.fire` its changes;
+tests `notes_tests.fire`, `overview_tests.fire`); the windows are on top of them. As in the C# spark the canvas is **not an editor of its own**: it is the Markdown editor
+(`tools/spark/ext/markdown`) with the surface in `canvas.fire` and a few hooks in `markdown.fire`.
+
+| Part | Built | Not built yet |
+|---|---|---|
+| Folder `notes/` | resolved next to the `.fireproj`/`.firesln`, the setting `"notes"`; the Solution Explorer shows it as a row of every project (pale while it does not exist; a double click makes it and opens the overview; its menu: *Open Overview*, *Todo List*) | |
+| Todo list | the window **Todo** (*View > Todo*, *Project > Todo List*; it sits with Properties, hidden at first): project or solution, the four states, a click on the box moves a task on, *Blocked*/*Delete*/*Open todo.md* from the menu, new and changed tasks through the box at the bottom, Space/F2/Delete, a change of the file from outside is read at once, an open `todo.md` with unsaved changes makes the window read-only | editing the text of a task in place (the box at the bottom does it: *Edit* puts the text there) |
+| Views | every Markdown document (`.md`, `.xmd`) has the views *Text*, *Text and Preview*, *Preview*, *Surface* (the box in its tool bar); a canvas opens in *Surface*; in a canvas the surface stands where the preview of plain Markdown does: beside the text in *Text and Preview*, alone and read only in *Preview*; the plain Markdown document in *Surface* shows its text at the top left | |
+| Canvas | **Project > Overview** makes `notes/overview.xmd` (with a title) and opens it in *Surface*; a `.md` that has a container, sketch or line opens as a canvas; the surface shows the text, containers (nested, with names), the shapes of sketches (rect, ellipse, path with arrows, text) and the lines between containers; a click selects a container or a shape; dragging moves, the corner handle sizes (raster 10, Alt: free); Delete; the tools *Container*, *Rect*, *Ellipse*, *Arrow*, *Pen*, *Connect* (names `box`, `box2`, ... for containers without one) in the tool bar (enabled in *Surface* and *Text and Preview* of a canvas); Ctrl+wheel zoom 25-400 %, the wheel scrolls, *Fit*; every change is one undo step and touches only its lines; a double click on a container with `src=` opens the document, on anything else it shows the text at that line | editing text in place on the surface (a double click shows the code instead), the *Text* tool, *Embed...*, *Color* and *Fill*, selecting and colouring a line between containers, the contents of a container with `src=` (todo list with ticking off, another overview, a page, a picture: only the file name is shown), Markdown rendered in the containers (plain text with larger headings and bullets), the format buttons of the text field of an element (a following step) |
+| Making a canvas | the first tool chosen in a Markdown document asks ("Containers, drawings and lines make '<name>' a canvas. It is renamed to .xmd ..."): *Yes* renames `name.md` to `name.xmd` (`IEditorHost.RenameDocument`: the open document, the project files and the debugger follow; the text and the undo steps stay), *No* leaves it Markdown; a document that was never saved becomes a canvas in memory and is not renamed | |
+| Samples | *Help > Samples...* ([templates](templates.md#samples-help--samples)) | |
+
+A `.xmd` opens in the Markdown editor (`spark.markdown` takes `*.md`, `*.markdown`, `*.mdown`, `*.xmd`). Open the text of a canvas with the view *Text* (or double click an element) to edit what the surface cannot yet.
 
 Next ideas: showing `.xmd` as Markdown on GitHub (it shows the extension as plain text).

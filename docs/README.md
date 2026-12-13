@@ -48,7 +48,7 @@ The [language reference](language/README.md) - one page per topic, with examples
 
 ## Tools
 
-* [spark, the editor](tools/spark.md) · [spark as an MCP server](tools/spark-mcp.md)
+* [spark, the editor](tools/spark.md) · [spark as an MCP server](tools/spark-mcp.md) · [the list of equality: C# spark and spark in fire](tools/spark-parity.md)
 * [Projects and solutions](tools/projects.md) (`.fireproj`, `.firesln`)
 * [forge on the command line](tools/forge.md)
 * [Building fire](BUILDING.md) (`fire.sln`: forge-c, forge and the VM, ember, spark; Visual Studio on Windows)

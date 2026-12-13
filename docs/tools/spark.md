@@ -317,6 +317,20 @@ The **filter box** shows only the rows whose name contains the text - without re
 the first match, `Esc` (also in the tree) or the cross empties the box, and the tree folds back to how it was before the filter, with the selected row in
 sight. While the filter is on, the tree is built again as always (a new file that matches shows up).
 
+## Notes, todo list and samples (spark in fire)
+
+([notes](notes.md), [templates](templates.md#samples-help--samples))
+
+- **Solution Explorer:** every project has a row **notes** (the folder `notes/`, or the `"notes"` setting): pale while the folder does not exist. A double click (or *Enter*)
+  makes the folder and `notes/overview.xmd` and opens it; the menu of the row has *Open Overview* and *Todo List* (and *Refresh*).
+- **Project > Todo List** and **View > Todo** show the **Todo** window (docked with Properties, hidden at first): the list of the project of the active document
+  (or of the project the row was opened from), or of the solution (the box at the top). A click on the box of a task moves it on; the tool bar and the context menu
+  set *Blocked*, delete, open `todo.md` and so on; the box at the bottom adds a task (to the group of the selected one) or, after *Edit*, changes its text.
+- **Project > Overview** opens the canvas `notes/overview.xmd` of the project (made when it is not there) in the view *Surface* of the **Markdown editor**: every Markdown
+  document has the views *Text*, *Text and Preview*, *Preview* and *Surface*; the tools of a canvas (*Select, Container, Rect, Ellipse, Arrow, Pen, Connect*, *Delete*, *Fit*)
+  are in its tool bar. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd`.
+- **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
+
 ## The markup designer
 
 ![The FXML designer: markup on the left, the live design view on the right](../images/spark-designer.png)

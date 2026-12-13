@@ -1376,6 +1376,40 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
   Fortschritt, Sprachen; `ServicesTests`: der Assistent, der Willkommen-Dialog; `ExtTests`: die Schlüssel aller sechs Sprachen; die Referenzbilder
   mit den neuen Symbolen).
 
+#### Stand F5: Notizen, Todo, Beispiele (13.12.2026)
+
+Gebaut ist der Teil von F5, der Notizen, Todo-Liste und Beispiele betrifft; Format und Verhalten stehen in [notes.md](tools/notes.md) und [templates.md](tools/templates.md).
+
+* **Dienste ohne Fenster** (`tools/spark/services`, getestet ohne Fenster): `44_notes.fire` (Ordner `notes/`, `TodoList` mit den vier Marken, Schreiben nur der geänderten Zeile nach
+  Zeile und Text - eine veraltete Zeile wird abgelehnt -, Zeilenenden bleiben je Zeile erhalten), `46_overview.fire` (Parser der Leinwand: Container, Skizzen, Linien, Probleme),
+  `47_overview_source.fire` (zeilenweise Änderungen: verschieben, Größe, einfügen, löschen), `48_samples.fire` (Katalog, Kopieren). 21 neue Tests (`NotesTests` 8, `OverviewTests` 9, `SamplesTests` 4),
+  die ganze Suite der Dienste 150 von 150. `forge package-dist` liefert die Beispiele als `Samples/` neben forge aus (`native/forge/tools/dist.c`, `package-dist.sh`).
+* **Todo-Fenster** (`Todo.fire`, Panel `panelTodo` in der Gruppe der Eigenschaften, anfangs versteckt): Projekt oder Solution, die vier Zustände, Klick auf das Kästchen schaltet weiter,
+  *Blockiert* nur im Menü, neue und geänderte Aufgaben über die Eingabezeile unten (kein Bearbeiten an Ort und Stelle), Änderungen von außen werden nach höchstens 8 Zyklen gelesen,
+  ein offenes `todo.md` mit ungespeicherten Änderungen macht das Fenster schreibgeschützt (mit Hinweis). 8 Tests und ein Referenzbild (`f5-todo`).
+* **Zeile im Explorer**: jedes Projekt hat die Zeile *notes* (blass, solange der Ordner fehlt; Doppelklick erzeugt Ordner und `overview.xmd`); Menü *Übersicht öffnen*, *Todo-Liste*. Symbole sind gezeichnet
+  (die Schrift hat keine). *Projekt > Übersicht* und *Projekt > Todo-Liste* sind aus dem `NotYet` heraus, ebenso *Ansicht > Todo* und *Hilfe > Beispiele*.
+* **Beispiele-Dialog** (*Hilfe > Beispiele...*, Link im Willkommen-Dialog): Kacheln nach Kategorien, Beschreibung, Zielordner, *Kopieren* und *Öffnen* (öffnet Projekt und die Dateien aus `open`). 5 Tests, Referenzbild `f5-samples`.
+* **Canvas im Markdown-Editor** (Vorgabe des Nutzers: kein eigener Editor wie zuerst gebaut, sondern wie im C#-spark `MarkdownEditorControl`; `tools/spark/ext/markdown/canvas.fire`, kleine Haken in `markdown.fire`):
+  jedes Markdown-Dokument (`.md`, `.xmd`) hat die Ansichten Text, Text und Vorschau, Vorschau, Fläche; ein Canvas öffnet in der Fläche, dort steht die Fläche, wo bei reinem Markdown die Vorschau steht
+  (neben dem Text bzw. allein, schreibgeschützt); `.xmd` ist wieder Dateityp des Markdown-Editors. Das erste Werkzeug in einem `.md` fragt (Text wie im C#-spark), *Ja* benennt `name.md` in `name.xmd` um
+  (neu in `spark.api` 1.4: `IEditorHost.RenameDocument`; offenes Dokument, Projektdateien und Debugger folgen, Text und Undo bleiben), *Nein* lässt es Markdown; ein nie gespeichertes Dokument wird im Speicher zum Canvas
+  und nicht umbenannt; eine `.md` mit `[container]`/`[sketch]`/`[line]` öffnet gleich als Canvas. Die Fläche zeigt Text, Container (geschachtelt, mit Namen),
+  Skizzen (Rechteck, Ellipse, Pfad mit Pfeilen, Text) und Linien; Auswählen, Verschieben und Größe auf dem Raster 10 (Alt: frei) schreiben nur die eigene Zeile und sind je ein Schritt zum Rückgängigmachen;
+  die Werkzeuge Container, Rechteck, Ellipse, Pfeil, Stift und Verbinden (Container ohne Namen bekommen `box`, `box2`, ...), Löschen, Strg+Rad zoomt 25-400 %, *Einpassen*. 10 Tests (`F5OverviewTests`, Ansichten, Umwandlungsfrage), Referenzbild `f5-overview`.
+* **Liste der Gleichheit**: [tools/spark-parity.md](tools/spark-parity.md) (Menüs aus `MainWindow.fxml`, Fenster, Dialoge, Editoren; C# / spark-fire / Test).
+* **Geprüft**: gezielt - `forge test` von spark für `F5TodoTests` 8, `F5NotesTests` 4, `F5SamplesTests` 5, `F5OverviewTests` 10, `ExtTests` 7, `FrameTests` 13, `ExplorerMenuTests` 12, `F1Tests` 9, `F1bTests` 7,
+  `ServicesTests` 15, `PrepareTests` 5, `ToolbarTests` 9, `F3Tests` 7, `F4Tests` 8, `F4CircuitTests` 6, die Dienste 150 von 150. Nicht geprüft: Windows und macOS, die Oberfläche von Hand, der Cross-Build von forge nach MinGW.
+* **Offen** (Entscheidungen und Lücken):
+  * Übersicht: die Formatknöpfe (Dienst `46_format.fire` des anderen Auftrags) für das Textfeld der Elemente, Text an Ort und Stelle auf der Fläche bearbeiten (ein Doppelklick zeigt den Text an der Zeile), das Werkzeug *Text*, *Einbetten...*, *Farbe* und *Füllung*, Linien zwischen Containern
+    auswählen und färben, der Inhalt von Containern mit `src=` (Todo-Liste mit Abhaken, andere Übersicht, Seite, Bild: gezeigt wird nur der Dateiname), Markdown in den Containern gerendert (heute Text mit
+    größeren Überschriften und Punkten), eine Notiz-Zeile für die Solution im Explorer; ein nie gespeichertes `.md` wird beim ersten Werkzeug nicht umbenannt (erst beim Speichern wählt man den Namen).
+  * Die Todo-Liste in der Markdown-Vorschau von spark-fire (Kästchen für `[/]` und `[#]`) fehlt.
+  * Die Beispiele bleiben in `src/fire.Project/Samples` (kein Umzug); `libforge.c` (`packages/forge/native`) muss beim Zusammenführen zusammen mit den forge-Änderungen anderer neu erzeugt werden
+    (`FIRE_NATIVE_ROOT=<repo>/native forge amalgamate packages/forge/native/libforge.c`, dann `--check`).
+  * Festgelegt ohne Rückfrage: das Todo-Fenster sitzt in der Gruppe der Eigenschaften (rechts, anfangs versteckt); *Todo-Liste* aus der Notizen-Zeile hält das Projekt fest, bis ein anderes Dokument aktiv wird;
+    der Beispiele-Dialog ist ein Fenster für sich wie der Willkommen-Dialog und kopiert erst in *Kopieren/Öffnen*.
+
 ### Phase F6 - Ablösung (F-M6: kein .NET mehr)
 
 * Installer (`setup-fire.iss` packt das native spark aus `spark-fire/`, `setup-sharp.iss` das C#-spark), Prüfung unter Windows und macOS, die Dokumentation (`docs/tools/spark.md`, die Bilder).
@@ -1454,7 +1488,7 @@ Konfliktstellen, die einer allein hält: `spark.api` (eine Spur, Änderungen üb
   (Solution, Projekte, `fire.native.json`, `toolchain.json`, Notizen) und dieselbe MCP-Verbindungsdatei - man kann sie abwechselnd auf dieselbe
   Solution loslassen. spark-fire liest die Einstellungen des C#-spark beim ersten Start.
 * Ab F-M2 kommt spark-fire als zweites Programm in die Distribution ("spark (preview)"), ab F-M5 tauschen sie die Rollen.
-* Eine **Liste der Gleichheit** (aus [spark.md](tools/spark.md) und den Prüfungen in `fire.Testing`) hält je Funktion fest: C#, fire, Test. Das C#-spark
+* Eine **Liste der Gleichheit** ([tools/spark-parity.md](tools/spark-parity.md), aus [spark.md](tools/spark.md), `MainWindow.fxml` und den Prüfungen in `fire.Testing`) hält je Funktion fest: C#, fire, Test. Das C#-spark
   wird entfernt, wenn die Liste bis auf das, was der Benutzer ausdrücklich streicht, grün ist und spark-fire eine Version lang im Alltag lief (wie bei
   ember). Neue Funktionen kommen ab F-M2 nur noch in spark-fire.
 
