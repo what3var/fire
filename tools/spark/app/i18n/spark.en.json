@@ -820,7 +820,14 @@
     "status.running": "running",
     "status.problem": "problem",
     "debug": "Debug",
-    "debug.tip": "Run the selected class or test under the debugger (in the VM): the breakpoints stop in the tests"
+    "debug.tip": "Run the selected class or test under the debugger (in the VM): the breakpoints stop in the tests",
+    "status.notrun": "not run",
+    "runFailed": "Run the failed tests",
+    "runFailed.tip": "Run the tests of the last results that failed or ended in an error again",
+    "refresh": "Find the tests",
+    "refresh.tip": "Read the test files of the solution again (the tests are listed before a run)",
+    "found": "{count} tests found in {projects} project(s).",
+    "noneFound": "No tests found (a test is a method with [Test] in a file of the folder testing)."
   },
   "debug": {
     "notPaused": "No thread is paused.",

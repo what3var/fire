@@ -91,6 +91,7 @@ namespace SparkApp {
         defined int errorToolsShown = -1
         // the strip of the Test Explorer (run all, run the selected, stop)
         Spark.Toolbar testTools
+        public Spark.Toolbar TestTools { get { return this.testTools } }
         public UI.Docking.ToolStrip TestStrip
         defined int testToolsShown = -1
         // the strips of the debugger's panels (Exceptions, Watch) and of the build window
@@ -111,6 +112,7 @@ namespace SparkApp {
         defined int todoToolsShown = -1
         // the Git panel (Git.fire): the state of the working tree, commit, branches; its strip is data (GitWindow.Tools)
         public GitWindow GitWindow
+        public TestExplorer TestExplorer
         defined int gitToolsShown = -1
         // the language of a diff (the changes of a file, Git.fire)
         Spark.ILanguage diffLanguage
@@ -176,6 +178,7 @@ namespace SparkApp {
             this.Services = new Services(this)
             this.Explorer = new Explorer(this)
             this.Runner = new Runner(this)
+            this.TestExplorer = new TestExplorer(this)
             this.Bar = new BuildBar(this)
             this.Debugger = new Debugger(this)
             this.Generators = new Generators(this)
@@ -1061,6 +1064,7 @@ namespace SparkApp {
             this.FillRecent()
             this.Status(I18n.Format("spark", "status.saved", "file", d.Doc.Title))
             if (this.GitWindow != undefined) { this.GitWindow.Touch() }
+            if (this.TestExplorer != undefined) { this.TestExplorer.FileSaved(path) }
             return ok
         }
 

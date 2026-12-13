@@ -487,7 +487,10 @@ namespace SparkApp {
         public override undefined ViewProperties(any sender) { this.Toggle(this.panelProperties, this.menuViewProperties) }
         public override undefined ViewRuntime(any sender) { this.Toggle(this.panelRuntime, this.menuViewRuntime) }
 
-        public override undefined ViewTests(any sender) { this.ShowPanel(this.panelTests) }
+        public override undefined ViewTests(any sender) {
+            this.ShowPanel(this.panelTests)
+            if (this.TestExplorer.Catalog.Tests.Count == 0 && !this.TestExplorer.Discovery.IsBusy) { this.TestExplorer.Discover() }
+        }
         public override undefined ViewReferences(any sender) { this.ShowPanel(this.panelReferences) }
         public override undefined ViewOutline(any sender) { this.ShowPanel(this.panelOutline) }
         public override undefined ViewGenerated(any sender) { this.ShowGenerated() }

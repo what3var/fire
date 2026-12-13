@@ -820,7 +820,14 @@
     "status.running": "w toku",
     "status.problem": "problem",
     "debug": "Debuguj",
-    "debug.tip": "Uruchom wybraną klasę lub test pod debugerem (w VM): punkty przerwania zatrzymują się w testach"
+    "debug.tip": "Uruchom wybraną klasę lub test pod debugerem (w VM): punkty przerwania zatrzymują się w testach",
+    "status.notrun": "nie uruchomiony",
+    "runFailed": "Uruchom nieudane testy",
+    "runFailed.tip": "Uruchom ponownie testy z ostatnich wyników, które się nie powiodły lub zakończyły błędem",
+    "refresh": "Znajdź testy",
+    "refresh.tip": "Odczytaj ponownie pliki testów rozwiązania (testy są na liście przed uruchomieniem)",
+    "found": "Znaleziono {count} testów w {projects} projekcie(ach).",
+    "noneFound": "Nie znaleziono testów (test to metoda z [Test] w pliku w folderze testing)."
   },
   "debug": {
     "notPaused": "Żaden wątek nie jest wstrzymany.",

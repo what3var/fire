@@ -709,7 +709,14 @@
     "status.running": "en curso",
     "status.problem": "problema",
     "debug": "Depurar",
-    "debug.tip": "Ejecutar la clase o la prueba elegida con el depurador (en la VM): los puntos de interrupción se detienen en las pruebas"
+    "debug.tip": "Ejecutar la clase o la prueba elegida con el depurador (en la VM): los puntos de interrupción se detienen en las pruebas",
+    "status.notrun": "sin ejecutar",
+    "runFailed": "Ejecutar las pruebas fallidas",
+    "runFailed.tip": "Ejecutar de nuevo las pruebas de los últimos resultados que fallaron o terminaron con error",
+    "refresh": "Buscar las pruebas",
+    "refresh.tip": "Volver a leer los archivos de prueba de la solución (las pruebas se listan antes de ejecutar)",
+    "found": "{count} pruebas encontradas en {projects} proyecto(s).",
+    "noneFound": "No se encontraron pruebas (una prueba es un método con [Test] en un archivo de la carpeta testing)."
   },
   "documents": {
     "empty": "Abra un archivo (Ctrl+O) o un proyecto (Ctrl+Mayús+O)",

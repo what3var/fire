@@ -709,7 +709,14 @@
     "status.running": "en cours",
     "status.problem": "problème",
     "debug": "Déboguer",
-    "debug.tip": "Exécuter la classe ou le test choisi sous le débogueur (dans la VM) : les points d'arrêt s'arrêtent dans les tests"
+    "debug.tip": "Exécuter la classe ou le test choisi sous le débogueur (dans la VM) : les points d'arrêt s'arrêtent dans les tests",
+    "status.notrun": "pas exécuté",
+    "runFailed": "Exécuter les tests en échec",
+    "runFailed.tip": "Exécuter à nouveau les tests des derniers résultats qui ont échoué ou fini en erreur",
+    "refresh": "Chercher les tests",
+    "refresh.tip": "Relire les fichiers de test de la solution (les tests sont listés avant une exécution)",
+    "found": "{count} tests trouvés dans {projects} projet(s).",
+    "noneFound": "Aucun test trouvé (un test est une méthode avec [Test] dans un fichier du dossier testing)."
   },
   "documents": {
     "empty": "Ouvrez un fichier (Ctrl+O) ou un projet (Ctrl+Maj+O)",

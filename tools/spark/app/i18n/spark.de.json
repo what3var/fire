@@ -820,7 +820,14 @@
     "status.running": "läuft",
     "status.problem": "Problem",
     "debug": "Debuggen",
-    "debug.tip": "Die gewählte Klasse oder den gewählten Test im Debugger ausführen (in der VM): die Haltepunkte halten in den Tests"
+    "debug.tip": "Die gewählte Klasse oder den gewählten Test im Debugger ausführen (in der VM): die Haltepunkte halten in den Tests",
+    "status.notrun": "nicht gelaufen",
+    "runFailed": "Fehlgeschlagene Tests ausführen",
+    "runFailed.tip": "Die Tests der letzten Ergebnisse, die fehlgeschlagen sind oder mit einem Fehler endeten, nochmal ausführen",
+    "refresh": "Tests suchen",
+    "refresh.tip": "Die Testdateien der Solution neu lesen (die Tests stehen schon vor einem Lauf in der Liste)",
+    "found": "{count} Tests in {projects} Projekt(en) gefunden.",
+    "noneFound": "Keine Tests gefunden (ein Test ist eine Methode mit [Test] in einer Datei im Ordner testing)."
   },
   "debug": {
     "notPaused": "Kein Faden ist angehalten.",
