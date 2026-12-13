@@ -5633,15 +5633,38 @@ typedef struct RfClass {
     Value (*make)(int argc, const Value* items, OwnList* list, uint32_t caller);   /* a class of a plugin: Reflect.New (NULL: the program knows the class) */
 } RfClass;
 
-/* Is the string equal to this UTF-8 text? */
+/* The string against a UTF-8 text, both as UTF-16 units (the text as utf8ToUtf16 reads it, but the whole of it - a name has no limit): <0, 0, >0 as the order of
+ * the units, then of the lengths (the order the sorted tables of the reflection are in, gen/reflection.c). */
+FIRE_FN int strCmpUtf8(const Str* s, const char* utf8) {
+    const unsigned char* p = (const unsigned char*)utf8;
+    uint32_t i = 0, len = s->length;
+    fire_char16 low = 0;
+    bool pending = false;
+    for (;;) {
+        fire_char16 u;
+        if (pending) { u = low; pending = false; }
+        else {
+            unsigned c = *p;
+            uint32_t cp;
+            if (!c) break;
+            p++;
+            if (c < 0x80) cp = c;
+            else if ((c >> 5) == 6 && *p) cp = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+            else if ((c >> 4) == 14 && p[0] && p[1]) { cp = ((c & 0x0F) << 12) | ((p[0] & 0x3Fu) << 6) | (p[1] & 0x3Fu); p += 2; }
+            else if ((c >> 3) == 30 && p[0] && p[1] && p[2]) { cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(p[0] & 0x3F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3Fu); p += 3; }
+            else cp = 0xFFFD;
+            if (cp >= 0x10000) { cp -= 0x10000; u = (fire_char16)(0xD800 + (cp >> 10)); low = (fire_char16)(0xDC00 + (cp & 0x3FF)); pending = true; }
+            else u = (fire_char16)cp;
+        }
+        if (i >= len) return -1;
+        if (s->data[i] != u) return s->data[i] < u ? -1 : 1;
+        i++;
+    }
+    return i < len ? 1 : 0;
+}
+/* Is the string equal to this UTF-8 text (all of it: two names that differ only after the 158th unit are two names)? */
 FIRE_FN bool strIs(Value v, const char* utf8) {
-    const Str* s;
-    fire_char16 buf[160];
-    uint32_t n;
-    if (v.kind != K_String) return false;
-    s = strOf(v);
-    n = utf8ToUtf16(utf8, buf, 160);
-    return n == s->length && memcmp(buf, s->data, n * sizeof(fire_char16)) == 0;
+    return v.kind == K_String && strCmpUtf8(strOf(v), utf8) == 0;
 }
 /* A string value made from UTF-8 text (owned by the temporary pool of `list`). */
 FIRE_FN Value strFromUtf8(const char* utf8, OwnList* list) {

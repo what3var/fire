@@ -479,17 +479,18 @@ static const char* LibraryReflectionRows(FgGen* g) {
 
 /* ---- the lookups by name: sorted tables of small functions instead of one function with a test per name (docs/spec/NATIVE_BACKEND.md "Reflection
  * in Tabellen") - a C compiler (msvc /O2) pays for a function of 20 000 lines far more than for its pieces, and the split spreads the pieces over its units ---- */
-/* A name as the runtime's strIs sees it (UTF-8, then utf8ToUtf16 into 160 units): the key the tables are sorted by, in the order of rf_nameCmp. */
-typedef struct FgRfKey { uint16_t u[160]; uint32_t n; } FgRfKey;
+/* A name as the runtime's strIs sees it (UTF-8 as UTF-16 units, the whole name - there is no limit): the key the tables are sorted by, in the order of rf_nameCmp. */
+typedef struct FgRfKey { uint16_t* u; uint32_t n; } FgRfKey;
 typedef struct FgRfSorted { FgRfKey key; int argc; const void* item; } FgRfSorted;
-static void fgRfKeyOf(const char* name, FgRfKey* k) {
+static void fgRfKeyOf(FgGen* g, const char* name, FgRfKey* k) {
     FcBuf b = {0};
     const unsigned char* s;
     const unsigned char* e;
     fcOut8(&b, name);
     s = (const unsigned char*)b.p; e = s + b.len;
     k->n = 0;
-    while (s && s < e && *s && k->n + 2 < 160) {   /* (fire_rt.h utf8ToUtf16) */
+    k->u = (uint16_t*)fcAlloc(g->c, sizeof(uint16_t) * (b.len + 2));   /* (a unit is made of at least one byte: never more units than bytes) */
+    while (s && s < e && *s) {   /* (fire_rt.h utf8ToUtf16 / rf_nameCmp) */
         unsigned c = *s++;
         uint32_t cp;
         if (c < 0x80) cp = c;
@@ -512,20 +513,14 @@ static int fgRfSortedCmp(const void* pa, const void* pb) {
 }
 static FgRfSorted* fgRfSortedNew(FgGen* g, const char* name, int argc, const void* item) {
     FgRfSorted* s = (FgRfSorted*)fcAlloc(g->c, sizeof *s);
-    fgRfKeyOf(name, &s->key); s->argc = argc; s->item = item;
+    fgRfKeyOf(g, name, &s->key); s->argc = argc; s->item = item;
     return s;
 }
 static void fgRfSort(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgRfSortedCmp); }
 /* the comparison of the runtime (a string value against a text of a table: as strIs, in UTF-16 units) and the search in a sorted table of rows whose first
  * member is the name (`stride` bytes apart) */
 static const char* const fgRfLookupCode =
-    "FIRE_MAYBE_UNUSED static int rf_nameCmp(Value name, const char* utf8) {\n"
-    "    const Str* s = strOf(name);\n"
-    "    fire_char16 buf[160];\n"
-    "    uint32_t n = utf8ToUtf16(utf8, buf, 160), m = s->length < n ? s->length : n;\n"
-    "    for (uint32_t i = 0; i < m; i++) if (s->data[i] != buf[i]) return s->data[i] < buf[i] ? -1 : 1;\n"
-    "    return s->length < n ? -1 : s->length > n ? 1 : 0;\n"
-    "}\n"
+    "FIRE_MAYBE_UNUSED static int rf_nameCmp(Value name, const char* utf8) { return strCmpUtf8(strOf(name), utf8); }\n"
     "/* the row of `name` (and `argc` when the rows have one, at `argcAt`: argc -1 does not compare it) in a table sorted by both; NULL: none */\n"
     "FIRE_MAYBE_UNUSED static const void* rf_lookup(Value name, int argc, const void* rows, uint32_t count, size_t stride, size_t argcAt) {\n"
     "    if (name.kind != K_String) return NULL;\n"

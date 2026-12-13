@@ -860,7 +860,8 @@ bleiben ganz, damit ihre Variablen in Registern bleiben.
   seiner Form - Argumente, `list`, `caller` - für `rf_invoke` und die Listen der Klassen, für die er eine Instanzmethode bzw. eine statische ist: `kRfCL<i>`,
   gleiche Listen einmal), für `Reflect.New` je Klasse `rfw_<Klasse>` (ein Konstruktor je Zahl der Argumente) im Feld `make` ihrer Zeile `RfClass` (das Feld,
   über das schon die Klassen der Plugins gemacht werden), für die Proben `kRfProbeNames`/`kRfComputed` nach der Nummer der Klasse (Daten statt eines `switch`).
-  Gesucht wird binär (`rf_lookup`, `rf_nameCmp`: dieselbe Gleichheit wie `strIs`, die Tabellen sind in derselben Ordnung der UTF-16-Einheiten sortiert);
+  Gesucht wird binär (`rf_lookup`, `rf_nameCmp`: dieselbe Gleichheit wie `strIs`, die Tabellen sind in derselben Ordnung der UTF-16-Einheiten sortiert; beide vergleichen über `strCmpUtf8` den **ganzen** Namen und seine Länge -
+  früher cutte `utf8ToUtf16` den Tabellennamen auf 160 Einheiten, ein Name von mehr als rund 158 Einheiten wurde nicht gefunden, zwei Namen, die sich erst danach unterschieden, hatten denselben Schlüssel; der Sortierschlüssel `FgRfKey` von forge-c ist ebenso ohne Grenze; Fall `tests/cases/native/1237`). Messung (gcc -O2, ein Programm mit `Reflect.Get` auf fünf Namen, 2·10⁶ Aufrufe, Last etwa 4): `fire_program.c` 86 098 -> 85 844 Byte, CPU 0,35 s -> 0,30 s (der Vergleich liest den Namen der Tabelle einmal, ohne den Puffer von 160 Einheiten);
   Bedeutung, Reihenfolge der Prüfungen und Fehlermeldungen sind dieselben. Ein Programm für sich (eine Datei, keine Module, keine Plugins) erzeugt `rf_get`/`rf_set`,
   `rf_call` und `rf_new` mit ihren Tabellen nur, wenn eine seiner Funktionen sie aufruft (die Stufen oben); mit Modulen und Plugins rufen sie die Libraries und
   Plugins, dort bleiben sie immer. Kleiner wurden auch die Tabellen: gleiche Feldtabellen von JSON (`kJsonF`) stehen einmal, der Name der deklarierenden Klasse
