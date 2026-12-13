@@ -34,8 +34,8 @@ contains "#import \"testing\"\n\nnamespace Plain {\n    class PlainTests {"
 forge new "FXML View" $OUT/set --name Card
 sh cat $OUT/set/Card.fxml
 contains "<View Class=\"Card\" namespace=\"Acme.Shop\" "
-sh cat $OUT/set/Card.fire
-contains "namespace Acme.Shop {\n    class Card : CardBase {\n    }\n}"
+sh cat $OUT/set/Card.fxml.fire
+contains "namespace Acme.Shop {\n    [Markup]\n    class Card : CardBase {\n    }\n}"
 forge new "FXML Window" $OUT/loose --name Win
 sh cat $OUT/loose/Win.fxml
 lacks "namespace="

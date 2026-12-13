@@ -47,7 +47,7 @@ static _Noreturn void fmThrow1(FcCtx* c, int line, const char* message) {
 }
 
 /* MarkupRootKind, BindingMode */
-typedef enum FmRootKind { FM_WINDOW, FM_VIEW } FmRootKind;
+typedef enum FmRootKind { FM_WINDOW, FM_VIEW, FM_ELEMENT } FmRootKind;   /* FM_ELEMENT: any other root - the class is the element (docs/ROADMAP_FXML.md phase 5) */
 typedef enum FmBindingMode { FM_ONEWAY, FM_TWOWAY, FM_ONETIME } FmBindingMode;
 static const char* const fmBindingModeNames[] = { "OneWay", "TwoWay", "OneTime" };
 
@@ -215,12 +215,14 @@ typedef struct FmView { const char* key; int line; int col; FmElement* element; 
 /* MarkupDocument */
 typedef struct FmDocument {
     FmRootKind kind;
+    struct FmElement* root;    /* FM_ELEMENT: the root element (the only one of `children`): the generated class derives from its class and the element is `this` */
     const char* className;
     const char* baseName;
     const char* title;
     const char* ns;            /* NULL: none */
     FcList* nsPrefixes;        /* Namespaces: prefix -> namespace, in the order of the dictionary */
     FcList* nsValues;
+    FcList* imports;           /* the packages the namespaces of the markup come from (`namespace:dock="UI.Docking"` imports ui.docking): const char* - Bind (the derived path) fills it */
     int width, height;
     FcList* rootAttributes;    /* FmAttr* */
     FcList* converters;
@@ -239,6 +241,7 @@ static FmDocument* fmDocument(FcCtx* c) {
     d->height = 480;
     d->nsPrefixes = fcListNew(c);
     d->nsValues = fcListNew(c);
+    d->imports = fcListNew(c);
     d->rootAttributes = fcListNew(c);
     d->converters = fcListNew(c);
     d->styles = fcListNew(c);

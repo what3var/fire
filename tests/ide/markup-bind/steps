@@ -46,3 +46,29 @@ contains "{\"line\":2,\"column\":4,\"code\":\"E8030\",\"message\":\"Unknown elem
 env FIRE_FXML=legacy
 forge! ui $CASE/bad.fxml
 contains "bad.fxml: line 6: 'x' is an undeclared prefix."
+# the packages other than ui come in through the namespaces the root binds (decision P4.1 of the roadmap): the prefix is the import, the generated code brings the `#import`
+env FIRE_FXML=derived
+forge ui $CASE/package.fxml
+contains "#import \"ui.docking\""
+contains "#import \"ui.code\""
+contains "var e0 = new UI.Docking.DockManager()"
+contains "var e3 = new UI.Docking.DocumentArea()"
+# an element of such a package without its prefix is a problem that says what to write (the namespace is bound already: its prefix; else a prefix to bind)
+forge! ui $CASE/unbound.fxml
+contains "unbound.fxml(2,4) E8036 'DockManager' is an element of the package ui.docking: write <dock:DockManager> (the namespace UI.Docking is bound to 'dock')."
+contains "unbound.fxml(3,4) E8036 'CodeEditor' is an element of the package ui.code: bind its namespace on the root (namespace:code=\"UI.Code\") and write <code:CodeEditor>."
+contains "unbound.fxml(4,4) E8030 Unknown element 'dock:ToolWindw'. Did you mean 'dock:ToolWindow'?"
+# Target of a style or a template: an element of another package with its prefix; a class of the project is not a target yet, an unbound prefix says so
+forge! ui $CASE/target.fxml
+contains "target.fxml(5,6) E8061 Unknown style target 'local:Toolbar'."
+contains "target.fxml(6,6) E8061 Unknown style target 'nope:Button' (the prefix 'nope' is not bound: namespace:nope=\"...\" on the root)."
+lacks "target.fxml(3,"
+lacks "target.fxml(4,"
+forge ui $CASE/target-ok.fxml
+contains "var st0 = new UI.Style(\"DockManager\")"
+contains "this.fxTemplate_ct = tp1"
+# the old way (FIRE_FXML=legacy, until phase 8) still reads the old files: the packages are imported by their elements
+env FIRE_FXML=legacy
+forge ui $CASE/old.fxml
+contains "#import \"ui.docking\""
+contains "#import \"ui.code\""

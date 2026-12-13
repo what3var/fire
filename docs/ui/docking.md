@@ -190,33 +190,35 @@ belong to now (`UI.Root.TouchedElement`), so a tool window can move between the 
 
 ## In markup
 
+The root binds the namespace (`<Window Class="..." namespace:dock="UI.Docking" ...>`); the generated class imports `ui.docking` by itself.
+
 ```xml
-<DockManager Name="dock" LeftSize="170" BottomSize="110" SeparateWindows="true">
-  <ToolStrip Text="Standard" Side="Top" Row="0">
-    <ToolStripButton Text="Open" Icon="Folder" ShowText="false" ToolTip="Open (Ctrl+O)" OnClick="OpenFile"/>
-    <ToolStripSeparator/>
-    <ToolStripButton Text="Quick" Checkable="true"/>
-  </ToolStrip>
-  <ToolWindow Title="Explorer" Side="Left" Group="left"><TreeView/></ToolWindow>
-  <ToolWindow Title="Git" Side="Left" Group="left"><Label Text="main"/></ToolWindow>
-  <ToolWindow Title="Output" Side="Bottom" OnClose="OutputClosed"><TextArea ReadOnly="true"/></ToolWindow>
-  <ToolWindow Title="Properties" Side="Right" Hidden="true"><PropertyGrid/></ToolWindow>
-  <Documents EmptyText="Open a file" OnClosing="Closing">
-    <Document Title="main.fire" Path="/src/main.fire"><TextArea/></Document>
-    <Document Title="Errors" Group="1" CanClose="false"><DataGrid/></Document>
-  </Documents>
-  <StatusBar>
-    <ToolStripLabel Text="Ready" Spring="true"/>
-    <ToolStripProgressBar Value="30"/>
-  </StatusBar>
-</DockManager>
+<dock:DockManager Name="dock" LeftSize="170" BottomSize="110" SeparateWindows="true">
+  <dock:ToolStrip Text="Standard" Side="Top" Row="0">
+    <dock:ToolStripButton Text="Open" Icon="Folder" ShowText="false" ToolTip="Open (Ctrl+O)" OnClick="OpenFile"/>
+    <dock:ToolStripSeparator/>
+    <dock:ToolStripButton Text="Quick" Checkable="true"/>
+  </dock:ToolStrip>
+  <dock:ToolWindow Title="Explorer" Side="Left" Group="left"><TreeView/></dock:ToolWindow>
+  <dock:ToolWindow Title="Git" Side="Left" Group="left"><Label Text="main"/></dock:ToolWindow>
+  <dock:ToolWindow Title="Output" Side="Bottom" OnClose="OutputClosed"><TextArea ReadOnly="true"/></dock:ToolWindow>
+  <dock:ToolWindow Title="Properties" Side="Right" Hidden="true"><PropertyGrid/></dock:ToolWindow>
+  <dock:Documents EmptyText="Open a file" OnClosing="Closing">
+    <dock:Document Title="main.fire" Path="/src/main.fire"><TextArea/></dock:Document>
+    <dock:Document Title="Errors" Group="1" CanClose="false"><DataGrid/></dock:Document>
+  </dock:Documents>
+  <dock:StatusBar>
+    <dock:ToolStripLabel Text="Ready" Spring="true"/>
+    <dock:ToolStripProgressBar Value="30"/>
+  </dock:StatusBar>
+</dock:DockManager>
 ```
 
 | element | properties | events |
 |---|---|---|
 | `DockManager` (an element: common properties) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | |
 | `ToolWindow` (one element: its content) | `Title`, `Icon`, `Side` (`Left Top Right Bottom`), `Group` (the tool windows of one group are tabs of one pane), `Floating` with `FloatX`, `FloatY`, `FloatWidth`, `FloatHeight`, `Hidden`, `CanClose`, `CanFloat` | `OnClose` |
-| `Documents` (`<Document>`s) | `EmptyText`, `Horizontal`, `Shortcuts` | `OnSelect`, `OnClosing(tab)` -> `bool`, `OnClosed(tab)`, `OnReorder(from, to)` |
+| `Documents` (`<dock:Document>`s) | `EmptyText`, `Horizontal`, `Shortcuts` | `OnSelect`, `OnClosing(tab)` -> `bool`, `OnClosed(tab)`, `OnReorder(from, to)` |
 | `Document` (one element) | `Title`, `Path`, `ToolTip`, `IsDirty`, `CanClose`, `Group` (the group it opens in: 0, 1, ...) | |
 | `ToolStrip` (items) | `Text`, `Side`, `Row`, `ShowGrip`, `CanOverflow` | |
 | `StatusBar` (items) | | |

@@ -1,0 +1,2 @@
+<!-- A root with creation arguments (a button) and its own handler: the object is the element, `this` in its handlers. -->
+<Button Class="MarkupBadge" Text="new" FontSize="12" Background="#336699" OnClick="Pressed"/>

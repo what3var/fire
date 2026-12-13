@@ -1,0 +1,6 @@
+<Window Class="T2" namespace:dock="UI.Docking" Width="200" Height="100">
+  <Resources>
+    <Style Key="dm" Target="dock:DockManager"><Setter Property="Width" Value="5"/></Style>
+    <ControlTemplate Key="ct" Target="dock:DockManager"><Border/></ControlTemplate>
+  </Resources>
+</Window>

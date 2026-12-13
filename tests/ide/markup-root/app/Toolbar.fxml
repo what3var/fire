@@ -1,0 +1,6 @@
+<Stack Class="Toolbar" namespace="App" Horizontal="true" Spacing="4" Padding="4" Height="30">
+  <Button Name="backButton" Text="Back" OnClick="Back"/>
+  <Button Name="forwardButton" Text="Forward" OnClick="Forward"/>
+  <Separator/>
+  <Stack Name="extra" Horizontal="true" Spacing="4"/>
+</Stack>

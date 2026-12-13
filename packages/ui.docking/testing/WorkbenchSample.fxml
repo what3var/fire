@@ -1,6 +1,6 @@
 <!-- A main window of an IDE in markup: menus with short keys, tool strips with symbols, tool windows docked, tabbed and hidden, documents in two
      groups, a status bar (packages/ui.docking/testing/workbench_tests.fire loads it without a window and compares its picture). -->
-<Window Class="WorkbenchSample" Title="spark" Width="720" Height="420">
+<Window Class="WorkbenchSample" Title="spark" Width="720" Height="420" namespace:dock="UI.Docking">
   <DockPanel Width="720" Height="420">
     <MenuBar DockPanel.Dock="Top">
       <Menu Header="File">
@@ -21,50 +21,50 @@
         <MenuItem Name="showOutput" Header="Output" Checkable="true" IsChecked="true" OnClick="ToggleOutput"/>
       </Menu>
     </MenuBar>
-    <DockManager Name="dock" LeftSize="170" BottomSize="110">
-      <ToolStrip Text="Standard" Side="Top">
-        <ToolStripButton Text="New" Icon="File" ShowText="false" ToolTip="New file (Ctrl+N)" OnClick="NewFile"/>
-        <ToolStripButton Text="Open" Icon="Folder" ShowText="false" ToolTip="Open (Ctrl+O)" OnClick="OpenFile"/>
-        <ToolStripSeparator/>
-        <ToolStripButton Name="runButton" Text="Run" Icon="Forward" ToolTip="Run (F5)" OnClick="Start"/>
-        <ToolStripButton Text="Quick" Checkable="true" ToolTip="Quick build"/>
-      </ToolStrip>
-      <ToolWindow Name="explorer" Title="Explorer" Side="Left" Group="left">
+    <dock:DockManager Name="dock" LeftSize="170" BottomSize="110">
+      <dock:ToolStrip Text="Standard" Side="Top">
+        <dock:ToolStripButton Text="New" Icon="File" ShowText="false" ToolTip="New file (Ctrl+N)" OnClick="NewFile"/>
+        <dock:ToolStripButton Text="Open" Icon="Folder" ShowText="false" ToolTip="Open (Ctrl+O)" OnClick="OpenFile"/>
+        <dock:ToolStripSeparator/>
+        <dock:ToolStripButton Name="runButton" Text="Run" Icon="Forward" ToolTip="Run (F5)" OnClick="Start"/>
+        <dock:ToolStripButton Text="Quick" Checkable="true" ToolTip="Quick build"/>
+      </dock:ToolStrip>
+      <dock:ToolWindow Name="explorer" Title="Explorer" Side="Left" Group="left">
         <TreeView>
           <TreeNode Text="spark" Expanded="true">
             <TreeNode Text="main.fire"/>
             <TreeNode Text="util.fire"/>
           </TreeNode>
         </TreeView>
-      </ToolWindow>
-      <ToolWindow Title="Git" Side="Left" Group="left">
+      </dock:ToolWindow>
+      <dock:ToolWindow Title="Git" Side="Left" Group="left">
         <Label Text="main"/>
-      </ToolWindow>
-      <ToolWindow Name="output" Title="Output" Side="Bottom" OnClose="OutputClosed">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="output" Title="Output" Side="Bottom" OnClose="OutputClosed">
         <TextArea Text="Build started..." ReadOnly="true"/>
-      </ToolWindow>
-      <ToolWindow Title="Properties" Side="Right" Hidden="true">
+      </dock:ToolWindow>
+      <dock:ToolWindow Title="Properties" Side="Right" Hidden="true">
         <PropertyGrid Name="properties"/>
-      </ToolWindow>
-      <Documents Name="documents" EmptyText="Open a file" OnClosing="Closing" OnSelect="DocumentChanged">
-        <Document Title="main.fire" Path="/spark/main.fire">
+      </dock:ToolWindow>
+      <dock:Documents Name="documents" EmptyText="Open a file" OnClosing="Closing" OnSelect="DocumentChanged">
+        <dock:Document Title="main.fire" Path="/spark/main.fire">
           <TextArea Text="var x = 1"/>
-        </Document>
-        <Document Title="util.fire" Path="/spark/util.fire" IsDirty="true">
+        </dock:Document>
+        <dock:Document Title="util.fire" Path="/spark/util.fire" IsDirty="true">
           <TextArea Text="// util"/>
-        </Document>
-        <Document Title="Errors" Group="1" CanClose="false">
+        </dock:Document>
+        <dock:Document Title="Errors" Group="1" CanClose="false">
           <DataGrid Name="errors">
             <DataGridColumn Header="Line" Member="Line" Width="50" Type="Integer"/>
             <DataGridColumn Header="Message" Member="Text" Width="200"/>
           </DataGrid>
-        </Document>
-      </Documents>
-      <StatusBar>
-        <ToolStripLabel Text="Ready" Spring="true"/>
-        <ToolStripLabel Text="Ln 1, Col 1"/>
-        <ToolStripProgressBar Value="30"/>
-      </StatusBar>
-    </DockManager>
+        </dock:Document>
+      </dock:Documents>
+      <dock:StatusBar>
+        <dock:ToolStripLabel Text="Ready" Spring="true"/>
+        <dock:ToolStripLabel Text="Ln 1, Col 1"/>
+        <dock:ToolStripProgressBar Value="30"/>
+      </dock:StatusBar>
+    </dock:DockManager>
   </DockPanel>
 </Window>

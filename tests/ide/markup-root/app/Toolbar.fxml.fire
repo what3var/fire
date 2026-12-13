@@ -1,0 +1,16 @@
+namespace App {
+    [Markup]
+    class Toolbar : ToolbarBase {
+        public lambda<string> OnNavigate
+        public bool CanGoBack {
+            get { return this.backButton.Enabled }
+            set { this.backButton.Enabled = value }
+        }
+        [Content]
+        public undefined AddExtra(UI.Element item) { this.extra.Add(item) }
+        public override undefined Back(any sender) {
+            var callback = Handler.Live(this.OnNavigate)
+            if (callback != undefined) { callback("back") }
+        }
+    }
+}

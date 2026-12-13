@@ -1,0 +1,6 @@
+namespace App {
+    [Markup]
+    class SearchBar : SearchBarBase {
+        public override undefined Forward(any sender) { print("search " + this.query.Text) }
+    }
+}

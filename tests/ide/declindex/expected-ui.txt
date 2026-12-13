@@ -509,6 +509,16 @@ class UI.Element  [20_elements.fire]
   method public Draw(UI.Root root, defined int ax, defined int ay) : undefined
   method public HitTest(defined int px, defined int py) : UI.Element
   method public Collect(List<UI.Element> list) : undefined
+  field private fxContext : any
+  field private fxHasContext : bool
+  field private fxContextLive : bool
+  @NoMarkup
+  prop public DataContext : any
+  method public SetDataContext(any context) : undefined
+  method public OnDataContextChanged() : undefined
+  method public ContextChildren() : List<UI.Element>
+  method private fxPropagateContext() : undefined
+  method public ParentChanged() : undefined
   method public Contains(defined int px, defined int py) : bool
   method public MouseWheel(UI.Root root, defined int dx, defined int dy) : bool
   method public CursorAt(UI.Root root, defined int px, defined int py) : UI.Cursor
@@ -552,6 +562,7 @@ class UI.Panel : UI.Element  [20_elements.fire]
   method public Add(UI.Element child) : undefined
   method public Remove(UI.Element child) : undefined
   method public Clear() : undefined
+  method public override ContextChildren() : List<UI.Element>
   method public override Poll(UI.Root root) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
@@ -644,6 +655,7 @@ class UI.Border : UI.Element  [20_elements.fire]
   ctor public Border(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   @Content 1
   method public SetChild(UI.Element element) : undefined
+  method public override ContextChildren() : List<UI.Element>
   method public override Poll(UI.Root root) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
@@ -855,6 +867,7 @@ class UI.ScrollViewer : UI.Element  [35_scroll.fire]
   field private viewW : defined int
   field private viewH : defined int
   ctor public ScrollViewer(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
+  method public override ContextChildren() : List<UI.Element>
   method public override Poll(UI.Root root) : undefined
   method public override StyleKey() : string
   @Content 1
@@ -1785,6 +1798,7 @@ class UI.SplitPanel : UI.Element  [62_split.fire]
   ctor public SplitPanel(bool horizontal = true, defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1)
   method public override StyleKey() : string
   method private Adopt(UI.Element element) : undefined
+  method public override ContextChildren() : List<UI.Element>
   method private Drop(UI.Element old) : undefined
   method public SetFirst(UI.Element element) : undefined
   method public SetSecond(UI.Element element) : undefined
@@ -1868,6 +1882,7 @@ class UI.TabControl : UI.Element  [63_tabs.fire]
   prop public SelectedTab : UI.TabItem
   method public TabAt(defined int index) : UI.TabItem
   method public IndexOf(UI.TabItem tab) : defined int
+  method public override ContextChildren() : List<UI.Element>
   @Content
   method public Add(UI.TabItem tab, defined int at = -1) : UI.TabItem
   method public AddTab(string header, UI.Element content = undefined, bool canClose = false) : UI.TabItem
@@ -2693,3 +2708,27 @@ class UI.MessageBox  [93_dialogwindow.fire]
   method public static DefaultCaption() : string
   method public static Build(string text, string caption, UI.MessageButtons buttons, UI.MessageIcon icon) : UI.DialogWindow
   method public static Fill(UI.DialogWindow dialog, string text, UI.MessageButtons buttons, UI.MessageIcon kind) : undefined
+class UI.Markup.Window  [94_markup.fire]
+  field public framebuffer : Framebuffer
+  field public window : global.Window
+  field public UIRoot : UI.Root
+  ctor public Window(defined int width = 640, defined int height = 480, string title = "fire")
+  prop public dataContext : any
+  method public SetDataContext(any context) : undefined
+  method public OnDataContextChanged() : undefined
+  method public OnTick() : undefined
+  method public Run(any other = undefined) : undefined
+  method public Show(bool modal = false) : undefined
+  method public ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) : UI.MessageResult
+  method public Open(any other) : undefined
+class UI.Markup.View  [94_markup.fire]
+  field public view : UI.Panel
+  ctor public View(defined int width = 640, defined int height = 480)
+  prop public dataContext : any
+  method public SetDataContext(any context) : undefined
+  method public OnDataContextChanged() : undefined
+  method public Attach(any container) : undefined
+class UI.Markup.ViewPanel : UI.Panel  [94_markup.fire]
+  field public Owner : UI.Markup.View
+  ctor public ViewPanel(defined int width, defined int height)
+  method public override OnDataContextChanged() : undefined

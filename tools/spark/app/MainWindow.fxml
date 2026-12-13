@@ -1,7 +1,7 @@
 <!-- The main window of spark (docs/spark/README.md): the title bar of the small mode, the menus and tool strips of the full mode, the dock manager with
      the panels, the documents and the status bar. The code behind is MainWindow.fire (class SparkApp.MainWindow); what changes with the open documents
      (the tools of the active editor, the recent files) is filled in from there. All texts come from the i18n domain "spark" (i18n/spark.<culture>.json). -->
-<Window Class="MainWindowMarkup" namespace="SparkApp" Title="spark" Width="1280" Height="800" UIRoot.WindowBackdrop="Mica">
+<Window Class="MainWindowMarkup" namespace="SparkApp" Title="spark" Width="1280" Height="800" UIRoot.WindowBackdrop="Mica" namespace:dock="UI.Docking">
   <DockPanel Name="frame" Width="1280" Height="800">
     <!-- the small mode (E4): one bar at the top - app, menu, save/undo/redo | the pill with the selectors of the document and its name | the tools of
          the document and the buttons of the window -->
@@ -291,43 +291,43 @@
         <MenuItem Header="{I18n spark:menu.help.about}" OnClick="NotYet"/>
       </Menu>
     </MenuBar>
-    <DockManager Name="dock" LeftSize="240" RightSize="320" BottomSize="200">
+    <dock:DockManager Name="dock" LeftSize="240" RightSize="320" BottomSize="200">
       <!-- the main tool strips: only what holds for every document (the rule of the toolbars) - File, Edit, Run/Debug, Build -->
-      <ToolStrip Name="stripFile" Text="{I18n spark:tool.file}" Side="Top" Row="0">
-        <ToolStripButton Text="{I18n spark:tool.new}" Icon="{Expr SparkApp.Icons.NewFile()}" ShowText="false" ToolTip="{I18n spark:tool.new}" OnClick="NewScript"/>
-        <ToolStripButton Text="{I18n spark:tool.open}" Icon="{Expr SparkApp.Icons.Folder()}" ShowText="false" ToolTip="{I18n spark:tool.open}" OnClick="OpenFile"/>
-        <ToolStripButton Name="toolSave" Text="{I18n spark:tool.save}" Icon="{Expr SparkApp.Icons.Save()}" ShowText="false" ToolTip="{I18n spark:tool.save}" OnClick="Save"/>
-        <ToolStripButton Text="{I18n spark:tool.saveAll}" Icon="{Expr SparkApp.Icons.SaveAll()}" ShowText="false" ToolTip="{I18n spark:tool.saveAll}" OnClick="SaveAll"/>
-      </ToolStrip>
-      <ToolStrip Name="stripEdit" Text="{I18n spark:tool.edit}" Side="Top" Row="0">
-        <ToolStripButton Name="toolUndo" Text="{I18n spark:tool.undo}" Icon="{Expr SparkApp.Icons.Undo()}" ShowText="false" ToolTip="{I18n spark:tool.undo}" OnClick="Undo"/>
-        <ToolStripButton Name="toolRedo" Text="{I18n spark:tool.redo}" Icon="{Expr SparkApp.Icons.Redo()}" ShowText="false" ToolTip="{I18n spark:tool.redo}" OnClick="Redo"/>
-        <ToolStripSeparator/>
-        <ToolStripButton Text="{I18n spark:tool.cut}" Icon="{Expr SparkApp.Icons.Cut()}" ShowText="false" ToolTip="{I18n spark:tool.cut}" OnClick="Cut"/>
-        <ToolStripButton Text="{I18n spark:tool.copy}" Icon="{Expr SparkApp.Icons.Copy()}" ShowText="false" ToolTip="{I18n spark:tool.copy}" OnClick="Copy"/>
-        <ToolStripButton Text="{I18n spark:tool.paste}" Icon="{Expr SparkApp.Icons.Paste()}" ShowText="false" ToolTip="{I18n spark:tool.paste}" OnClick="Paste"/>
-        <ToolStripButton Text="{I18n spark:tool.find}" Icon="{Expr SparkApp.Icons.Find()}" ShowText="false" ToolTip="{I18n spark:tool.find}" OnClick="FindReplace"/>
-      </ToolStrip>
-      <ToolStrip Name="stripRun" Text="{I18n spark:tool.run}" Side="Top" Row="0">
-        <ToolStripButton Name="toolStart" Text="{I18n spark:tool.start}" Icon="{Expr SparkApp.Icons.Play()}" ToolTip="{I18n spark:tool.start.tip}" OnClick="Start"/>
-        <ToolStripButton Text="{I18n spark:tool.restart}" Icon="{Expr SparkApp.Icons.Restart()}" ShowText="false" ToolTip="{I18n spark:tool.restart}" OnClick="Restart"/>
-        <ToolStripButton Name="toolStop" Text="{I18n spark:tool.stop}" Icon="{Expr SparkApp.Icons.Stop()}" ShowText="false" ToolTip="{I18n spark:tool.stop}" OnClick="Stop"/>
-        <ToolStripSeparator/>
-        <ToolStripButton Text="{I18n spark:tool.stepOver}" Icon="{Expr SparkApp.Icons.StepOver()}" ShowText="false" ToolTip="{I18n spark:tool.stepOver}" OnClick="StepOver"/>
-        <ToolStripButton Text="{I18n spark:tool.stepInto}" Icon="{Expr SparkApp.Icons.StepInto()}" ShowText="false" ToolTip="{I18n spark:tool.stepInto}" OnClick="StepInto"/>
-        <ToolStripButton Text="{I18n spark:tool.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" ShowText="false" ToolTip="{I18n spark:tool.stepOut}" OnClick="StepOut"/>
-        <ToolStripButton Text="{I18n spark:tool.breakpoint}" Icon="{Expr SparkApp.Icons.Breakpoint()}" ShowText="false" ToolTip="{I18n spark:tool.breakpoint}" OnClick="ToggleBreakpoint"/>
-        <ToolStripSeparator/>
-        <ToolStripButton Name="toolConsole" Text="{I18n spark:tool.console}" Icon="{Expr SparkApp.Icons.Console()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.console.tip}" OnClick="ToggleConsole"/>
-      </ToolStrip>
-      <ToolStrip Name="stripBuild" Text="{I18n spark:tool.build}" Side="Top" Row="0">
+      <dock:ToolStrip Name="stripFile" Text="{I18n spark:tool.file}" Side="Top" Row="0">
+        <dock:ToolStripButton Text="{I18n spark:tool.new}" Icon="{Expr SparkApp.Icons.NewFile()}" ShowText="false" ToolTip="{I18n spark:tool.new}" OnClick="NewScript"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.open}" Icon="{Expr SparkApp.Icons.Folder()}" ShowText="false" ToolTip="{I18n spark:tool.open}" OnClick="OpenFile"/>
+        <dock:ToolStripButton Name="toolSave" Text="{I18n spark:tool.save}" Icon="{Expr SparkApp.Icons.Save()}" ShowText="false" ToolTip="{I18n spark:tool.save}" OnClick="Save"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.saveAll}" Icon="{Expr SparkApp.Icons.SaveAll()}" ShowText="false" ToolTip="{I18n spark:tool.saveAll}" OnClick="SaveAll"/>
+      </dock:ToolStrip>
+      <dock:ToolStrip Name="stripEdit" Text="{I18n spark:tool.edit}" Side="Top" Row="0">
+        <dock:ToolStripButton Name="toolUndo" Text="{I18n spark:tool.undo}" Icon="{Expr SparkApp.Icons.Undo()}" ShowText="false" ToolTip="{I18n spark:tool.undo}" OnClick="Undo"/>
+        <dock:ToolStripButton Name="toolRedo" Text="{I18n spark:tool.redo}" Icon="{Expr SparkApp.Icons.Redo()}" ShowText="false" ToolTip="{I18n spark:tool.redo}" OnClick="Redo"/>
+        <dock:ToolStripSeparator/>
+        <dock:ToolStripButton Text="{I18n spark:tool.cut}" Icon="{Expr SparkApp.Icons.Cut()}" ShowText="false" ToolTip="{I18n spark:tool.cut}" OnClick="Cut"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.copy}" Icon="{Expr SparkApp.Icons.Copy()}" ShowText="false" ToolTip="{I18n spark:tool.copy}" OnClick="Copy"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.paste}" Icon="{Expr SparkApp.Icons.Paste()}" ShowText="false" ToolTip="{I18n spark:tool.paste}" OnClick="Paste"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.find}" Icon="{Expr SparkApp.Icons.Find()}" ShowText="false" ToolTip="{I18n spark:tool.find}" OnClick="FindReplace"/>
+      </dock:ToolStrip>
+      <dock:ToolStrip Name="stripRun" Text="{I18n spark:tool.run}" Side="Top" Row="0">
+        <dock:ToolStripButton Name="toolStart" Text="{I18n spark:tool.start}" Icon="{Expr SparkApp.Icons.Play()}" ToolTip="{I18n spark:tool.start.tip}" OnClick="Start"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.restart}" Icon="{Expr SparkApp.Icons.Restart()}" ShowText="false" ToolTip="{I18n spark:tool.restart}" OnClick="Restart"/>
+        <dock:ToolStripButton Name="toolStop" Text="{I18n spark:tool.stop}" Icon="{Expr SparkApp.Icons.Stop()}" ShowText="false" ToolTip="{I18n spark:tool.stop}" OnClick="Stop"/>
+        <dock:ToolStripSeparator/>
+        <dock:ToolStripButton Text="{I18n spark:tool.stepOver}" Icon="{Expr SparkApp.Icons.StepOver()}" ShowText="false" ToolTip="{I18n spark:tool.stepOver}" OnClick="StepOver"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.stepInto}" Icon="{Expr SparkApp.Icons.StepInto()}" ShowText="false" ToolTip="{I18n spark:tool.stepInto}" OnClick="StepInto"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.stepOut}" Icon="{Expr SparkApp.Icons.StepOut()}" ShowText="false" ToolTip="{I18n spark:tool.stepOut}" OnClick="StepOut"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.breakpoint}" Icon="{Expr SparkApp.Icons.Breakpoint()}" ShowText="false" ToolTip="{I18n spark:tool.breakpoint}" OnClick="ToggleBreakpoint"/>
+        <dock:ToolStripSeparator/>
+        <dock:ToolStripButton Name="toolConsole" Text="{I18n spark:tool.console}" Icon="{Expr SparkApp.Icons.Console()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.console.tip}" OnClick="ToggleConsole"/>
+      </dock:ToolStrip>
+      <dock:ToolStrip Name="stripBuild" Text="{I18n spark:tool.build}" Side="Top" Row="0">
         <!-- the target box (a tree of the targets of forge) comes before the hare, from the code (BuildBar) - the markup has no box; the debug configuration box likewise at the start of the Run strip -->
-        <ToolStripButton Name="toolQuick" Text="{I18n spark:menu.run.quickBuild}" Icon="{Expr SparkApp.Icons.Rabbit()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.quick}" OnClick="QuickBuildTool"/>
-        <ToolStripButton Text="{I18n spark:tool.build}" Icon="{Expr SparkApp.Icons.Build()}" ToolTip="{I18n spark:tool.buildNative}" OnClick="Build"/>
-        <ToolStripButton Text="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" ShowText="false" ToolTip="{I18n spark:tool.publish}" OnClick="Publish"/>
-      </ToolStrip>
+        <dock:ToolStripButton Name="toolQuick" Text="{I18n spark:menu.run.quickBuild}" Icon="{Expr SparkApp.Icons.Rabbit()}" ShowText="false" Checkable="true" ToolTip="{I18n spark:tool.quick}" OnClick="QuickBuildTool"/>
+        <dock:ToolStripButton Text="{I18n spark:tool.build}" Icon="{Expr SparkApp.Icons.Build()}" ToolTip="{I18n spark:tool.buildNative}" OnClick="Build"/>
+        <dock:ToolStripButton Text="{I18n spark:menu.run.publish}" Icon="{Expr SparkApp.Icons.Publish()}" ShowText="false" ToolTip="{I18n spark:tool.publish}" OnClick="Publish"/>
+      </dock:ToolStrip>
       <!-- the panels -->
-      <ToolWindow Name="panelSolution" Title="{I18n spark:panel.solution}" Side="Left" Group="left">
+      <dock:ToolWindow Name="panelSolution" Title="{I18n spark:panel.solution}" Side="Left" Group="left">
         <DockPanel>
           <StackPanel Name="solutionTools" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="2" Margin="4">
             <Button Name="solutionNewFile" Icon="{Expr SparkApp.Icons.NewFile()}" Width="28" Height="26" ToolTip="{I18n spark:explorer.newFile}" OnClick="ExplorerNewFile"/>
@@ -339,11 +339,11 @@
           <FlowPanel Name="solutionHint" DockPanel.Dock="Top" Margin="10" Filled="false"><Run Text="{I18n spark:panel.solution.empty}" Color="#A094A8"/></FlowPanel>
           <TreeView Name="solutionTree" Width="-1" Height="-1" OnActivate="SolutionActivated"/>
         </DockPanel>
-      </ToolWindow>
-      <ToolWindow Name="panelOutline" Title="{I18n spark:panel.outline}" Side="Left" Group="left">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelOutline" Title="{I18n spark:panel.outline}" Side="Left" Group="left">
         <TreeView Name="outline" Width="-1" Height="-1" OnActivate="OutlineActivated"/>
-      </ToolWindow>
-      <ToolWindow Name="panelRuntime" Title="{I18n spark:panel.runtime}" Side="Right" Group="right">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelRuntime" Title="{I18n spark:panel.runtime}" Side="Right" Group="right">
         <StackPanel Orientation="Vertical" Spacing="6" Padding="10">
           <Label Name="runtimeState" Text="{I18n spark:panel.runtime.idle}" FontSize="17"/>
           <FlowPanel Name="runtimeHint" Filled="false"><Run Text="{I18n spark:panel.runtime.hint}" Color="#A094A8"/></FlowPanel>
@@ -352,11 +352,11 @@
           <Label Name="runtimeMemory" Text="{I18n spark:panel.runtime.memory}" Color="#A094A8"/>
           <DrawingCanvas Name="memoryGraph" Width="-1" Height="70" OnPaint="PaintMemory"/>
         </StackPanel>
-      </ToolWindow>
-      <ToolWindow Name="panelDevices" Title="{I18n spark:panel.devices}" Side="Right" Group="right">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelDevices" Title="{I18n spark:panel.devices}" Side="Right" Group="right">
         <Label Text="{I18n spark:panel.devices.none}" Margin="10" Color="#A094A8"/>
-      </ToolWindow>
-      <ToolWindow Name="panelProperties" Title="{I18n spark:panel.properties}" Side="Right" Group="properties">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelProperties" Title="{I18n spark:panel.properties}" Side="Right" Group="properties">
         <DockPanel>
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlign="Right" Spacing="4" Margin="6">
             <Button Name="propertiesCategories" Text="{I18n spark:panel.properties.categories}" OnClick="PropertiesCategorized"/>
@@ -367,8 +367,8 @@
           <Label Name="propertiesNote" DockPanel.Dock="Top" Margin="10,0,10,6" Visible="false"/>
           <PropertyGrid Name="properties"/>
         </DockPanel>
-      </ToolWindow>
-      <ToolWindow Name="panelOutput" Title="{I18n spark:panel.output}" Side="Bottom" Group="bottom">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelOutput" Title="{I18n spark:panel.output}" Side="Bottom" Group="bottom">
         <DockPanel>
           <DockPanel Name="inputRow" DockPanel.Dock="Bottom" Height="30" Margin="4,2,4,2">
             <Label Text="&gt;" DockPanel.Dock="Left" Margin="2,0,6,0" VerticalAlign="Center" Color="#A094A8"/>
@@ -377,15 +377,15 @@
           </DockPanel>
           <TextArea Name="output" Width="-1" Height="-1" ReadOnly="true"/>
         </DockPanel>
-      </ToolWindow>
+      </dock:ToolWindow>
       <!-- the build window: the log of the last build with its strip (data, Runner.buildTools: build, cancel, clear) -->
-      <ToolWindow Name="panelBuildLog" Title="{I18n spark:panel.buildLog}" Side="Bottom" Group="bottom">
+      <dock:ToolWindow Name="panelBuildLog" Title="{I18n spark:panel.buildLog}" Side="Bottom" Group="bottom">
         <DockPanel Name="buildPage">
           <Label Name="buildState" DockPanel.Dock="Top" Text="" Margin="6,2,6,2" Color="#A094A8"/>
           <TextArea Name="buildLog" Width="-1" Height="-1" ReadOnly="true"/>
         </DockPanel>
-      </ToolWindow>
-      <ToolWindow Name="panelErrors" Title="{I18n spark:panel.errors}" Side="Bottom" Group="bottom">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelErrors" Title="{I18n spark:panel.errors}" Side="Bottom" Group="bottom">
         <!-- the strip of the filters is data (Workbench.errorTools): made in the code at the top of this page -->
         <DockPanel Name="errorsPage">
         <DataGrid Name="errors" OnSelect="ErrorChosen">
@@ -395,32 +395,32 @@
           <DataGridColumn Header="{I18n spark:panel.errors.message}" Member="Message" Width="520" ReadOnly="true"/>
         </DataGrid>
         </DockPanel>
-      </ToolWindow>
-      <ToolWindow Name="panelReferences" Title="{I18n spark:panel.references}" Side="Bottom" Group="bottom">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelReferences" Title="{I18n spark:panel.references}" Side="Bottom" Group="bottom">
         <DataGrid Name="references" OnSelect="ReferenceChosen">
           <DataGridColumn Header="{I18n spark:panel.errors.file}" Member="File" Width="160" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.references.text}" Member="Message" Width="560" ReadOnly="true"/>
         </DataGrid>
-      </ToolWindow>
-      <ToolWindow Name="panelTests" Title="{I18n spark:panel.tests}" Side="Bottom" Group="bottom">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelTests" Title="{I18n spark:panel.tests}" Side="Bottom" Group="bottom">
         <!-- the Test Explorer: a tree of the classes and their tests; its strip is data (Workbench.testTools), made in the code at the top -->
         <DockPanel Name="testsPage">
           <TreeView Name="testTree" Width="-1" Height="-1" OnActivate="TestActivated"/>
         </DockPanel>
-      </ToolWindow>
+      </dock:ToolWindow>
       <!-- the debugger: the threads, the call stack, the scope of the current thread (a node opens: the fields come from the program), the watch
            expressions (evaluated by the program at every stop), the exceptions; the strips of Watch and Exceptions are data (Debugger.watchTools, exceptionTools) -->
-      <ToolWindow Name="panelThreads" Title="{I18n spark:panel.threads}" Side="Bottom" Group="bottom">
+      <dock:ToolWindow Name="panelThreads" Title="{I18n spark:panel.threads}" Side="Bottom" Group="bottom">
         <ListBox Name="threads" OnActivate="ThreadActivated"/>
-      </ToolWindow>
-      <ToolWindow Name="panelStack" Title="{I18n spark:panel.stack}" Side="Bottom" Group="bottom">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelStack" Title="{I18n spark:panel.stack}" Side="Bottom" Group="bottom">
         <ListBox Name="callStack" OnActivate="FrameActivated"/>
-      </ToolWindow>
-      <ToolWindow Name="panelScope" Title="{I18n spark:panel.scope}" Side="Bottom" Group="bottom">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelScope" Title="{I18n spark:panel.scope}" Side="Bottom" Group="bottom">
         <TreeView Name="scope" Width="-1" Height="-1"/>
-      </ToolWindow>
-      <ToolWindow Name="panelWatch" Title="{I18n spark:panel.watch}" Side="Bottom" Group="bottom" Hidden="true">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelWatch" Title="{I18n spark:panel.watch}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel Name="watchPage">
           <DockPanel DockPanel.Dock="Top" Height="30" Margin="4,2,4,2">
             <Button Name="watchAdd" DockPanel.Dock="Right" Text="{I18n spark:watch.add}" Width="80" Height="26" OnClick="AddWatch"/>
@@ -428,9 +428,9 @@
           </DockPanel>
           <TreeView Name="watchTree" Width="-1" Height="-1"/>
         </DockPanel>
-      </ToolWindow>
+      </dock:ToolWindow>
       <!-- the profile of the last run with Run > Profile (the lines of the program by their time, the protocol's `profile`); a double click: the line -->
-      <ToolWindow Name="panelProfile" Title="{I18n spark:panel.profile}" Side="Bottom" Group="bottom" Hidden="true">
+      <dock:ToolWindow Name="panelProfile" Title="{I18n spark:panel.profile}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel>
           <Label Name="profileState" DockPanel.Dock="Top" Text="{I18n spark:profile.none}" Margin="6,2,6,2" Color="#A094A8"/>
           <DataGrid Name="profileGrid" OnSelect="ProfileChosen">
@@ -441,21 +441,21 @@
             <DataGridColumn Header="{I18n spark:profile.share}" Member="Share" Width="80" ReadOnly="true"/>
           </DataGrid>
         </DockPanel>
-      </ToolWindow>
+      </dock:ToolWindow>
       <!-- every breakpoint (file:line, condition, hit count, message, disabled); a double click: its line; the strip is data (Debugger.breakpointTools) -->
-      <ToolWindow Name="panelBreakpoints" Title="{I18n spark:panel.breakpoints}" Side="Bottom" Group="bottom" Hidden="true">
+      <dock:ToolWindow Name="panelBreakpoints" Title="{I18n spark:panel.breakpoints}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel Name="breakpointsPage">
           <ListBox Name="breakpointsList" OnActivate="BreakpointActivated"/>
         </DockPanel>
-      </ToolWindow>
-      <ToolWindow Name="panelExceptions" Title="{I18n spark:panel.exceptions}" Side="Bottom" Group="bottom" Hidden="true">
+      </dock:ToolWindow>
+      <dock:ToolWindow Name="panelExceptions" Title="{I18n spark:panel.exceptions}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel Name="exceptionsPage">
           <ListBox Name="exceptionsList"/>
         </DockPanel>
-      </ToolWindow>
+      </dock:ToolWindow>
       <!-- the extensions (Extensions.fire): every one spark found, its version, kind, state and message; the strip is data (Workbench.extensionTools:
            enable, disable, rebuild, open its folder, the log of its build) -->
-      <ToolWindow Name="panelExtensions" Title="{I18n spark:panel.extensions}" Side="Bottom" Group="bottom" Hidden="true">
+      <dock:ToolWindow Name="panelExtensions" Title="{I18n spark:panel.extensions}" Side="Bottom" Group="bottom" Hidden="true">
         <DockPanel Name="extensionsPage">
           <Label Name="extensionInfo" DockPanel.Dock="Bottom" Text="" Margin="6,2,6,2" Color="#A094A8"/>
           <DataGrid Name="extensionsGrid" OnSelect="ExtensionChosen">
@@ -466,14 +466,14 @@
             <DataGridColumn Header="{I18n spark:ext.column.message}" Member="Message" Width="420" ReadOnly="true"/>
           </DataGrid>
         </DockPanel>
-      </ToolWindow>
-      <Documents Name="documents" EmptyText="{I18n spark:documents.empty}" OnSelect="DocumentSelected" OnClosing="DocumentClosing" OnClosed="DocumentClosed"/>
-      <StatusBar>
-        <ToolStripLabel Name="statusText" Text="{I18n spark:status.ready}" Spring="true"/>
-        <ToolStripProgressBar Name="statusProgress" Width="160"/>
-        <ToolStripLabel Name="statusContext" Text=""/>
-        <ToolStripLabel Name="statusPosition" Text=""/>
-      </StatusBar>
-    </DockManager>
+      </dock:ToolWindow>
+      <dock:Documents Name="documents" EmptyText="{I18n spark:documents.empty}" OnSelect="DocumentSelected" OnClosing="DocumentClosing" OnClosed="DocumentClosed"/>
+      <dock:StatusBar>
+        <dock:ToolStripLabel Name="statusText" Text="{I18n spark:status.ready}" Spring="true"/>
+        <dock:ToolStripProgressBar Name="statusProgress" Width="160"/>
+        <dock:ToolStripLabel Name="statusContext" Text=""/>
+        <dock:ToolStripLabel Name="statusPosition" Text=""/>
+      </dock:StatusBar>
+    </dock:DockManager>
   </DockPanel>
 </Window>
