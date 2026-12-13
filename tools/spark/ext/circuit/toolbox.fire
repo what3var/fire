@@ -106,7 +106,7 @@ namespace SparkCircuit {
             string type = index >= 0 && index < this.types.Count ? this.types[index] : ""
             var ty = y + (h - this.TextHeight(root)) / 2
             if (type == "") {
-                this.DrawString(root, x + 4, ty, this.ItemText(item), root.theme.textDisabled)
+                this.DrawString(root, x + 4, ty, this.ItemText(item), root.Theme.TextDisabled)
                 return
             }
             defined float scale = (h - 6) / 20.0
@@ -126,7 +126,7 @@ namespace SparkCircuit {
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var fill = new SolidBrush(SparkCircuit.Swatch.Rgb(this.Color))
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, fill, this.Marked ? root.theme.borderFocus : root.theme.border, 3)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, fill, this.Marked ? root.Theme.BorderFocus : root.Theme.Border, 3)
         }
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {

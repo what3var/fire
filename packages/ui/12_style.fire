@@ -5,13 +5,13 @@ namespace UI {
 
     // Gives a property a value. `target`: name of a part of the element's template (empty: the element itself).
     class Setter {
-        public string property
-        public any value
+        public string Property
+        public any Value
         string target = ""
 
         construct(string property, any value, string target = "") {
-            this.property = property
-            this.value = try take value
+            this.Property = property
+            this.Value = try take value
             this.target = target
             UI.M.Own(this, value)
         }
@@ -25,18 +25,18 @@ namespace UI {
         public undefined Apply(Element owner) {
             var element = this.Find(owner)
             if (element == undefined) { return }
-            if (Reflect.Has(element, this.property)) { Reflect.Set(element, this.property, this.value) }
+            if (Reflect.Has(element, this.Property)) { Reflect.Set(element, this.Property, this.Value) }
         }
     }
 
     // A condition of a trigger: the property has the value. `source`: name of a part of the template (empty: the element itself).
     class Condition {
-        public string property
+        public string Property
         any value
         string source = ""
 
         construct(string property, any value, string source = "") {
-            this.property = property
+            this.Property = property
             this.value = try take value
             this.source = source
         }
@@ -45,38 +45,38 @@ namespace UI {
             var element = owner
             if (this.source != "") { element = owner.FindPart(this.source) }
             if (element == undefined) { return false }
-            if (!Reflect.Has(element, this.property)) { return false }
-            return Reflect.Get(element, this.property) == this.value
+            if (!Reflect.Has(element, this.Property)) { return false }
+            return Reflect.Get(element, this.Property) == this.value
         }
     }
 
     // As long as all conditions hold, the setters set their values; afterwards the old ones return.
     // `new Trigger("Hover", true)` - further conditions with And(...), the values with Set(...).
     class Trigger {
-        public List<Condition> conditions
-        public List<Setter> setters
+        public List<Condition> Conditions
+        public List<Setter> Setters
 
         construct(string property, any value, string source = "") {
-            this.conditions = new List<Condition>()
-            this.setters = new List<Setter>()
+            this.Conditions = new List<Condition>()
+            this.Setters = new List<Setter>()
             this.And(property, value, source)
         }
 
         undefined And(string property, any value, string source = "") {
             var condition = new Condition(property, value, source)
             condition.TakeTo(this)
-            this.conditions.Add(condition)
+            this.Conditions.Add(condition)
         }
 
         public undefined Set(string property, any value, string target = "") {
             var setter = new Setter(property, value, target)
             setter.TakeTo(this)
-            this.setters.Add(setter)
+            this.Setters.Add(setter)
         }
 
         public bool Holds(Element owner) {
-            for (var i = 0; i < this.conditions.Count; i = i + 1) {
-                if (!this.conditions[i].Holds(owner)) { return false }
+            for (var i = 0; i < this.Conditions.Count; i = i + 1) {
+                if (!this.Conditions[i].Holds(owner)) { return false }
             }
             return true
         }
@@ -84,42 +84,42 @@ namespace UI {
 
     // A value that is reset when a trigger ends.
     class Saved {
-        public Element element
-        public string property
-        public any value
+        public Element Element
+        public string Property
+        public any Value
     }
 
     // The state of a trigger on ONE element (style and template are shared by many elements).
     class TriggerState {
-        public Trigger trigger
-        public bool active = false
+        public Trigger Trigger
+        public bool Active = false
         List<Saved> saved
 
         construct(Trigger trigger) {
-            this.trigger = try take trigger
+            this.Trigger = try take trigger
             this.saved = new List<Saved>()
         }
 
         public undefined Update(Element owner) {
-            var holds = this.trigger.Holds(owner)
-            if (holds && !this.active) { this.Activate(owner) }
-            else if (!holds && this.active) { this.Deactivate() }
+            var holds = this.Trigger.Holds(owner)
+            if (holds && !this.Active) { this.Activate(owner) }
+            else if (!holds && this.Active) { this.Deactivate() }
         }
 
         undefined Activate(Element owner) {
-            this.active = true
-            for (var i = 0; i < this.trigger.setters.Count; i = i + 1) {
-                Setter setter = this.trigger.setters[i]
+            this.Active = true
+            for (var i = 0; i < this.Trigger.Setters.Count; i = i + 1) {
+                Setter setter = this.Trigger.Setters[i]
                 var element = setter.Find(owner)
                 if (element == undefined) { continue }
-                if (!Reflect.Has(element, setter.property)) { continue }
+                if (!Reflect.Has(element, setter.Property)) { continue }
                 var s = new Saved()
-                s.element = element
-                s.property = setter.property
-                s.value = Reflect.Get(element, setter.property)
+                s.Element = element
+                s.Property = setter.Property
+                s.Value = Reflect.Get(element, setter.Property)
                 s.TakeTo(this)
                 this.saved.Add(s)
-                Reflect.Set(element, setter.property, setter.value)
+                Reflect.Set(element, setter.Property, setter.Value)
             }
         }
 
@@ -127,12 +127,12 @@ namespace UI {
             var i = this.saved.Count - 1
             while (i >= 0) {
                 Saved s = this.saved[i]
-                Reflect.Set(s.element, s.property, s.value)
+                Reflect.Set(s.Element, s.Property, s.Value)
                 i = i - 1
             }
             for (var j = 0; j < this.saved.Count; j = j + 1) { delete this.saved[j] }
             this.saved.Clear()
-            this.active = false
+            this.Active = false
         }
     }
 
@@ -141,13 +141,13 @@ namespace UI {
     // with `element.style = ...`. `basedOn`: a style this one builds on.
     // A style applies at the first layout of the element and overrides there what the constructor or code set beforehand.
     class Style {
-        public string target
+        public string Target
         Style basedOn
         List<Setter> setters
         List<Trigger> triggers
 
         construct(string target = "") {
-            this.target = target
+            this.Target = target
             this.setters = new List<Setter>()
             this.triggers = new List<Trigger>()
         }
@@ -173,14 +173,14 @@ namespace UI {
 
     // Binds the property of a part of the template to a property of the element that owns the template.
     class TemplateBinding {
-        public string part
-        public string partProperty
-        public string ownerProperty
+        public string Part
+        public string PartProperty
+        public string OwnerProperty
 
         construct(string part, string partProperty, string ownerProperty) {
-            this.part = part
-            this.partProperty = partProperty
-            this.ownerProperty = ownerProperty
+            this.Part = part
+            this.PartProperty = partProperty
+            this.OwnerProperty = ownerProperty
         }
     }
 
@@ -189,25 +189,25 @@ namespace UI {
     // AddTrigger(...) changes it under a condition (setters with `target` = name of the part).
     // Without a template the control draws itself.
     class ControlTemplate {
-        public lambda<Element> factory
-        public List<TemplateBinding> bindings
-        public List<Trigger> triggers
+        public lambda<Element> Factory
+        public List<TemplateBinding> Bindings
+        public List<Trigger> Triggers
 
         construct(lambda<Element> factory) {
-            this.factory = take factory
-            this.bindings = new List<TemplateBinding>()
-            this.triggers = new List<Trigger>()
+            this.Factory = take factory
+            this.Bindings = new List<TemplateBinding>()
+            this.Triggers = new List<Trigger>()
         }
 
         public undefined Bind(string part, string partProperty, string ownerProperty) {
             var binding = new TemplateBinding(part, partProperty, ownerProperty)
             binding.TakeTo(this)
-            this.bindings.Add(binding)
+            this.Bindings.Add(binding)
         }
 
         public undefined AddTrigger(Trigger trigger) {
             trigger.TakeTo(this)
-            this.triggers.Add(trigger)
+            this.Triggers.Add(trigger)
         }
     }
 
@@ -333,7 +333,7 @@ namespace UI {
         public undefined AddStyle(Style style) {
             style.TakeTo(this)
             for (var i = 0; i < this.styles.Count; i = i + 1) {
-                if (this.styles[i].target == style.target) {
+                if (this.styles[i].Target == style.Target) {
                     this.styles[i] = style
                     return
                 }
@@ -343,7 +343,7 @@ namespace UI {
 
         public UI.Style FindStyle(string key) {
             for (var i = 0; i < this.styles.Count; i = i + 1) {
-                if (this.styles[i].target == key) { return this.styles[i] }
+                if (this.styles[i].Target == key) { return this.styles[i] }
             }
             return undefined
         }
@@ -363,7 +363,7 @@ namespace UI {
                 Style style = other.styles[j]!UI.Style
                 var found = false
                 for (var k = 0; k < this.styles.Count; k = k + 1) {
-                    if (this.styles[k].target == style.target) {
+                    if (this.styles[k].Target == style.Target) {
                         this.styles[k] = style
                         found = true
                     }

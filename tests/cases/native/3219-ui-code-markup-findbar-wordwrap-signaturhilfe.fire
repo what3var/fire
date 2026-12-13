@@ -30,7 +30,7 @@ class EditBase {
         e0.Add(e2)
         this.code = e2
         this.UIRoot.Add(e0)
-        this.UIRoot.onTick = func () on this => { this.OnTick() }
+        this.UIRoot.OnTick = func () on this => { this.OnTick() }
     }
 
     // the handler of an event in the markup - override it in the derived class
@@ -85,11 +85,11 @@ w.UIRoot.Draw()
 print("signature: asked " + w.asked + ", open " + w.code.SignatureOpen() + ", active '" + w.code.SignatureBox.ActiveText + "'")
 w.UIRoot.Dispatch([24, 102, 0, 64, false])
 w.UIRoot.Dispatch([25, 102, 0, 0])
-print("Ctrl+F: the focus in the bar " + (w.UIRoot.focusElement == w.find.FindBox))
+print("Ctrl+F: the focus in the bar " + (w.UIRoot.FocusedElement == w.find.FindBox))
 w.UIRoot.Dispatch([3, "p"])
 w.UIRoot.Dispatch([3, "r"])
 w.UIRoot.Draw()
 print("found: " + w.code.MatchCount + " (" + w.find.CountText + ")")
 w.UIRoot.Dispatch([24, 27, 0, 0, false])
 w.UIRoot.Dispatch([25, 27, 0, 0])
-print("Escape: visible " + w.find.Visible + ", closed " + w.closed + ", places " + w.code.MatchCount + ", the focus back " + (w.UIRoot.focusElement == w.code))
+print("Escape: visible " + w.find.Visible + ", closed " + w.closed + ", places " + w.code.MatchCount + ", the focus back " + (w.UIRoot.FocusedElement == w.code))

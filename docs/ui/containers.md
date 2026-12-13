@@ -48,7 +48,7 @@ window.Run()
 The root places what it gets like a `Canvas`: an element at the top of a window gets the size it asks for, not the size of the window - the default
 `Fill` does not apply there. Say `HorizontalAlign="Fill" VerticalAlign="Fill"` (from `Left`/`Top`, which are 0 for the top element) and it takes the
 size of the window, or give the top container the size of the window (`<DockPanel Width="520" Height="320">`, as above). The size is set when the window
-is laid out; `ui.onResize = func (int w, int h) => { panel.Width = w; panel.Height = h }` is still the way for a fixed size that follows the window. (The
+is laid out; `ui.OnResize = func (int w, int h) => { panel.Width = w; panel.Height = h }` is still the way for a fixed size that follows the window. (The
 `DockManager` of [docking](docking.md) fills the window by itself. Filling the window by default is planned, see the [roadmap](../ROADMAP.md).)
 
 ## What every element has
@@ -106,7 +106,7 @@ The top element of a window is a child of the root's `Panel`: it follows the `Pa
 ## Panel and Canvas
 
 A `Panel` places its children at their `Left`/`Top` and draws a background (`Filled`, `Background`; the theme's panel colour by default) and, with
-`ShowBorder`, a frame (`Pen`). A `Canvas` is the same without background and frame. The root's own top element (`ui.content`) is such a panel, which
+`ShowBorder`, a frame (`Pen`). A `Canvas` is the same without background and frame. The root's own top element (`ui.Content`) is such a panel, which
 is why `ui.Add(new UI.Button("OK", 20, 40))` places the button at (20, 40).
 
 ```xml
@@ -116,7 +116,7 @@ is why `ui.Add(new UI.Button("OK", 20, 40))` places the button at (20, 40).
 </Canvas>
 ```
 
-`panel.Add(child)`, `panel.Remove(child)` (not destroyed: it still belongs to the panel), `panel.Clear()` (destroys all children), `panel.children`.
+`panel.Add(child)`, `panel.Remove(child)` (not destroyed: it still belongs to the panel), `panel.Clear()` (destroys all children), `panel.Children`.
 
 ## StackPanel
 
@@ -244,5 +244,5 @@ When the focus moves into an element that is hidden (Tab, arrow keys), the viewe
 ## Own containers
 
 A container derives from `UI.Panel` (or `UI.Element`) and overrides `MeasureCore(root, availableWidth, availableHeight)` - measure the children with
-`child.Measure(root, w, h)` and set `this.cw`/`this.ch` to the content size - and `ArrangeCore(root, w, h)` - place each child with
+`child.Measure(root, w, h)` and set `this.Cw`/`this.Ch` to the content size - and `ArrangeCore(root, w, h)` - place each child with
 `child.Arrange(root, x, y, w, h)`. `-1` as available size means unlimited. The panels in `packages/ui/20_elements.fire` are short examples.

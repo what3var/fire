@@ -657,7 +657,7 @@ namespace SparkData {
         public List<SparkData.Box> Boxes() {
             var out = new List<SparkData.Box>(Owns.Values)
             var places = this.model.DiagramOf(this.diagram)
-            var root = this.canvas.host
+            var root = this.canvas.Host
             foreach (e in this.model.Entities) {
                 if (!this.model.Shows(this.diagram, e.Name)) { continue }
                 var b = new SparkData.Box()
@@ -724,7 +724,7 @@ namespace SparkData {
 
         defined int TextWidth(UI.Root root, string text) {
             if (root == undefined) { return text.Length * 7 }
-            return root.renderer.TextWidth(text, root.FontFor(this.canvas.FontName(root)), this.canvas.FontPixels(root))
+            return root.Renderer.TextWidth(text, root.FontFor(this.canvas.FontName(root)), this.canvas.FontPixels(root))
         }
 
         // A field as a row of its box: `* id : int` (the key), `fullName : string(100) !` (required).
@@ -790,11 +790,11 @@ namespace SparkData {
         static Brush Solid(defined int rgb) { return new SolidBrush(UI.Theme.FromRgb(rgb)) }
 
         undefined Paint(UI.DrawingCanvas c) {
-            var r = c.renderer
-            var w = c.framebuffer.Width()
-            var h = c.framebuffer.Height()
+            var r = c.Renderer
+            var w = c.Framebuffer.Width()
+            var h = c.Framebuffer.Height()
             r.FillRect(0, 0, w, h, SparkData.DataModelEditor.Solid(0x1F1B24))
-            var root = c.host
+            var root = c.Host
             if (root == undefined) { return }
             var font = root.FontFor(c.FontName(root))
             var size = c.FontPixels(root)

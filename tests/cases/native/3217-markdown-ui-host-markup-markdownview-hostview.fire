@@ -35,7 +35,7 @@ class HelpBase {
         e0.Add(e2)
         this.preview = e2
         this.UIRoot.Add(e0)
-        this.UIRoot.onTick = func () on this => { this.OnTick() }
+        this.UIRoot.OnTick = func () on this => { this.OnTick() }
     }
 
     // the handler of an event in the markup - override it in the derived class
@@ -78,6 +78,6 @@ class Help : HelpBase {
 var w = new Help()
 w.UIRoot.Draw()
 print("document: " + w.doc.Document.Count + " blocks, heading " + w.doc.Document.Children[0].Anchor() + ", base " + w.doc.BasePath + ", padding " + w.doc.Padding)
-print("width " + w.doc.actualWidth + ", text: " + w.doc.PlainText.Replace("\n", "|"))
+print("width " + w.doc.ActualWidth + ", text: " + w.doc.PlainText.Replace("\n", "|"))
 w.doc.FollowLink("docs.md")
 print("preview: " + w.preview.Program + " " + w.preview.Arguments + ", running " + w.preview.IsRunning + ", auto " + w.preview.AutoStart)

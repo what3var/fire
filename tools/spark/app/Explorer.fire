@@ -232,19 +232,19 @@ namespace SparkApp {
 
         undefined Fill(Spark.Services.SolutionPlan plan) {
             var tree = this.bench.solutionTree
-            this.Remember(tree.nodes)
+            this.Remember(tree.Nodes)
             // (the selection and the scroll position stay: the tree is made anew at every plan)
-            string chosen = tree.selected == undefined ? "" : tree.selected.value
+            string chosen = tree.Selected == undefined ? "" : tree.Selected.Value
             var chosenAll = this.SelectedValues
-            var offset = tree.scroller.offset
+            var offset = tree.Scroller.Offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
             this.model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"))
             foreach (row in this.model) { tree.AddNode(this.NodeOf(row)) }
             if (chosenAll.Count > 1) { this.ReselectMany(tree, chosenAll, chosen) }
-            else { this.Reselect(tree, tree.nodes, chosen) }
+            else { this.Reselect(tree, tree.Nodes, chosen) }
             tree.Invalidate()
-            tree.scroller.Set(offset)
+            tree.Scroller.Set(offset)
         }
 
         // The node of a row: its symbol, pale or heavy, open as it was.
@@ -262,12 +262,12 @@ namespace SparkApp {
         undefined Reselect(UI.TreeView tree, List nodes, string value) {
             if (value == "") { return }
             foreach (n in nodes) {
-                string v = n.value
+                string v = n.Value
                 if (v == value) {
                     tree.SelectNode(n)
                     return
                 }
-                this.Reselect(tree, n.children, value)
+                this.Reselect(tree, n.Children, value)
             }
         }
 
@@ -275,9 +275,9 @@ namespace SparkApp {
         undefined ReselectMany(UI.TreeView tree, List<string> values, string current) {
             var found = new List<UI.TreeNode>()
             UI.TreeNode now = undefined
-            this.CollectByValue(tree.nodes, values, found)
+            this.CollectByValue(tree.Nodes, values, found)
             foreach (n in found) {
-                string v = n.value
+                string v = n.Value
                 if (v == current) { now = n }
             }
             tree.SetSelection(found, now)
@@ -285,9 +285,9 @@ namespace SparkApp {
 
         undefined CollectByValue(List nodes, List<string> values, List<UI.TreeNode> found) {
             foreach (n in nodes) {
-                string v = n.value
+                string v = n.Value
                 if (values.IndexOf(v) >= 0) { found.Add(n!UI.TreeNode) }
-                this.CollectByValue(n.children, values, found)
+                this.CollectByValue(n.Children, values, found)
             }
         }
 
@@ -310,11 +310,11 @@ namespace SparkApp {
 
         undefined Remember(List nodes) {
             foreach (n in nodes) {
-                string v = n.value
+                string v = n.Value
                 var i = this.expanded.IndexOf(v)
                 if (n.Expanded && i < 0) { this.expanded.Add(v) }
                 if (!n.Expanded && i >= 0) { this.expanded.RemoveAt(i) }
-                this.Remember(n.children)
+                this.Remember(n.Children)
             }
         }
 
@@ -326,9 +326,9 @@ namespace SparkApp {
         // The value of the selected node ("file:/p/a.fire", "dir:...", "project:...", "solution:...") - "" none.
         public string Selected {
             get {
-                var n = this.bench.solutionTree.selected
+                var n = this.bench.solutionTree.Selected
                 if (n == undefined) { return "" }
-                return n.value
+                return n.Value
             }
         }
 
@@ -337,7 +337,7 @@ namespace SparkApp {
             get {
                 var list = new List<string>()
                 foreach (n in this.bench.solutionTree.SelectedNodes) {
-                    string v = n.value
+                    string v = n.Value
                     list.Add(v)
                 }
                 return list
@@ -728,7 +728,7 @@ namespace SparkApp {
         public UI.DragData DragOfNodes(List<UI.TreeNode> nodes) {
             var paths = new List<string>()
             foreach (n in nodes) {
-                string v = n.value
+                string v = n.Value
                 if (!SparkApp.Explorer.Draggable(v)) { return undefined }
                 paths.Add(SparkApp.Explorer.PathOf(v))
             }
@@ -743,7 +743,7 @@ namespace SparkApp {
         // The folder a drop onto a node goes into: a folder, or the folder of a project (undefined: none - not a file, the solution, a reference).
         static string FolderOf(UI.TreeNode node) {
             if (node == undefined) { return undefined }
-            string v = node.value
+            string v = node.Value
             var path = SparkApp.Explorer.PathOf(v)
             if (v.StartsWith("dir:")) { return path }
             if (v.StartsWith("project:")) { return IO.Path.GetDirectoryName(path) }
@@ -776,7 +776,7 @@ namespace SparkApp {
         }
 
         // Is Ctrl held (the drop copies instead of moving)?
-        bool CopyKey { get { return UI.Keyboard.Shortcut(this.bench.UIRoot.modifiers) } }
+        bool CopyKey { get { return UI.Keyboard.Shortcut(this.bench.UIRoot.Modifiers) } }
 
         // What a drop would do: what is dragged in the tree moves into the folder (with Ctrl: is copied), files of another program are copied; not into
         // itself, not where it is, only onto folders and projects.

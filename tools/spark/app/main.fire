@@ -41,7 +41,7 @@ if (play != "") {
         window.Cycle()
         window.UIRoot.Draw()
     }
-    IO.File.WriteAllBytes(picture, window.UIRoot.framebuffer.ToPng())
+    IO.File.WriteAllBytes(picture, window.UIRoot.Framebuffer.ToPng())
     print("spark: " + (window.IsSmall ? "small" : "full") + " mode, " + window.dock.Documents().Count + " document(s), picture " + picture)
 } else {
     // (the main window's first frame is up before the splash goes)

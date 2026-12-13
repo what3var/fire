@@ -20,13 +20,13 @@ class TreeSelectionTests {
         return tree
     }
 
-    static defined int RowY(UI.TreeView tree, UI.Root root, defined int row) { return tree.ay + 1 + row * tree.RowHeight(root) + 3 }
+    static defined int RowY(UI.TreeView tree, UI.Root root, defined int row) { return tree.Ay + 1 + row * tree.RowHeight(root) + 3 }
 
     static undefined Click(UI.Root root, UI.TreeView tree, defined int row, UI.KeyMods mods = UI.KeyMods.None, defined int button = 1) {
-        root.modifiers = mods
+        root.Modifiers = mods
         root.Dispatch([8, button, 60, TreeSelectionTests.RowY(tree, root, row)])
         root.Dispatch([11, button, 60, TreeSelectionTests.RowY(tree, root, row)])
-        root.modifiers = UI.KeyMods.None
+        root.Modifiers = UI.KeyMods.None
     }
 
     static string Names(UI.TreeView tree) {
@@ -47,13 +47,13 @@ class TreeSelectionTests {
         TreeSelectionTests.Click(root, tree, 5, UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual("d", TreeSelectionTests.Names(tree))
         Testing.Assert.AreEqual(1, tree.SelectedCount)
-        Testing.Assert.IsTrue(tree.IsSelected(tree.selected))
+        Testing.Assert.IsTrue(tree.IsSelected(tree.Selected))
         tree.SelectAll()
         Testing.Assert.AreEqual("d", TreeSelectionTests.Names(tree))
         Testing.Assert.AreEqual(3, changes.Count)
         tree.ClearSelection()
         Testing.Assert.AreEqual(0, tree.SelectedNodes.Count)
-        Testing.Assert.IsTrue(tree.selected == undefined)
+        Testing.Assert.IsTrue(tree.Selected == undefined)
     }
 
     [Test "Ctrl+click toggles a node, a plain click selects only it, Shift+click selects from the anchor, Ctrl+Shift+click adds the range"]
@@ -68,19 +68,19 @@ class TreeSelectionTests {
         Testing.Assert.AreEqual("a", TreeSelectionTests.Names(tree))
         TreeSelectionTests.Click(root, tree, 3, UI.KeyMods.LeftCtrl)
         Testing.Assert.AreEqual("a c", TreeSelectionTests.Names(tree))
-        Testing.Assert.AreEqual("c", tree.selected.Text)
+        Testing.Assert.AreEqual("c", tree.Selected.Text)
         TreeSelectionTests.Click(root, tree, 6, UI.KeyMods.RightCtrl)
         Testing.Assert.AreEqual("a c e", TreeSelectionTests.Names(tree))
         // Ctrl+click on a selected node takes it out again
         TreeSelectionTests.Click(root, tree, 1, UI.KeyMods.LeftCtrl)
         Testing.Assert.AreEqual("c e", TreeSelectionTests.Names(tree))
-        Testing.Assert.IsFalse(tree.IsSelected(tree.nodes[0].children[0]))
+        Testing.Assert.IsFalse(tree.IsSelected(tree.Nodes[0].Children[0]))
         // a plain click: only that node (and the anchor)
         TreeSelectionTests.Click(root, tree, 2)
         Testing.Assert.AreEqual("b", TreeSelectionTests.Names(tree))
         TreeSelectionTests.Click(root, tree, 5, UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual("b c r2 d", TreeSelectionTests.Names(tree))
-        Testing.Assert.AreEqual("d", tree.selected.Text)
+        Testing.Assert.AreEqual("d", tree.Selected.Text)
         // the range goes the other way round, from the same anchor
         TreeSelectionTests.Click(root, tree, 1, UI.KeyMods.LeftShift)
         Testing.Assert.AreEqual("a b", TreeSelectionTests.Names(tree))
@@ -114,7 +114,7 @@ class TreeSelectionTests {
         Testing.Assert.AreEqual("a", TreeSelectionTests.Names(tree))
         root.Dispatch([24, UI.Keys.A, 0, 0x40, false])
         Testing.Assert.AreEqual(7, tree.SelectedCount)
-        Testing.Assert.AreEqual("a", tree.selected.Text)
+        Testing.Assert.AreEqual("a", tree.Selected.Text)
         // Enter activates the current node
         var activated = new List<string>()
         tree.OnActivate = func () on activated => { this.Add("x") }
@@ -136,7 +136,7 @@ class TreeSelectionTests {
         TreeSelectionTests.Click(root, tree, 3, UI.KeyMods.LeftCtrl)
         TreeSelectionTests.Click(root, tree, 2, UI.KeyMods.None, 3)
         Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
-        Testing.Assert.AreEqual("b", tree.selected.Text)
+        Testing.Assert.AreEqual("b", tree.Selected.Text)
         Testing.Assert.AreEqual("b", seen[0])
         root.Dispatch([24, UI.Keys.Escape, 0, 0, false])
         TreeSelectionTests.Click(root, tree, 5, UI.KeyMods.None, 3)
@@ -149,15 +149,15 @@ class TreeSelectionTests {
     undefined HiddenAndCode() {
         var root = Shots.Root(240, 200)
         var tree = TreeSelectionTests.Make(root, true)
-        UI.TreeNode r1 = tree.nodes[0]
-        UI.TreeNode r2 = tree.nodes[1]
+        UI.TreeNode r1 = tree.Nodes[0]
+        UI.TreeNode r2 = tree.Nodes[1]
         var want = new List<UI.TreeNode>()
-        want.Add(r2.children[1])
-        want.Add(r1.children[0])
-        want.Add(r1.children[2])
-        tree.SetSelection(want, r1.children[2])
+        want.Add(r2.Children[1])
+        want.Add(r1.Children[0])
+        want.Add(r1.Children[2])
+        tree.SetSelection(want, r1.Children[2])
         Testing.Assert.AreEqual("a c e", TreeSelectionTests.Names(tree))
-        Testing.Assert.AreEqual("c", tree.selected.Text)
+        Testing.Assert.AreEqual("c", tree.Selected.Text)
         r2.Expanded = false
         tree.Poll(root)
         Testing.Assert.AreEqual("a c", TreeSelectionTests.Names(tree))
@@ -168,9 +168,9 @@ class TreeSelectionTests {
         r1.Expanded = true
         tree.Poll(root)
         tree.Flatten()
-        tree.SelectRange(r1.children[0], r1.children[1])
+        tree.SelectRange(r1.Children[0], r1.Children[1])
         Testing.Assert.AreEqual("a b", TreeSelectionTests.Names(tree))
-        tree.ToggleNode(r1.children[2])
+        tree.ToggleNode(r1.Children[2])
         Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
         tree.ClearSelection()
         Testing.Assert.AreEqual(0, tree.SelectedCount)
@@ -218,21 +218,21 @@ class TreeSelectionTests {
         var y = TreeSelectionTests.RowY(tree, root, 2)
         root.Dispatch([8, 1, 60, y])
         Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
-        Testing.Assert.AreEqual("b", tree.selected.Text)
+        Testing.Assert.AreEqual("b", tree.Selected.Text)
         root.Dispatch([9, 70, y + 12])
         root.Dispatch([9, 70, TreeSelectionTests.RowY(tree, root, 4)])
         Testing.Assert.IsTrue(root.IsDragging, "no drag")
         Testing.Assert.AreEqual("a b c", " ".Join(dragged))
-        Testing.Assert.IsTrue(tree.dropNode != undefined && tree.dropNode.Text == "r2")
+        Testing.Assert.IsTrue(tree.DropNode != undefined && tree.DropNode.Text == "r2")
         root.Dispatch([11, 1, 70, TreeSelectionTests.RowY(tree, root, 4)])
         Testing.Assert.AreEqual("r2:test.nodes:3", dropped[0])
-        Testing.Assert.IsTrue(tree.dropNode == undefined)
+        Testing.Assert.IsTrue(tree.DropNode == undefined)
         Testing.Assert.AreEqual("a b c", TreeSelectionTests.Names(tree))
         // a drop where the hook says no: no drop, no frame
         root.Dispatch([8, 1, 60, TreeSelectionTests.RowY(tree, root, 6)])
         root.Dispatch([9, 70, TreeSelectionTests.RowY(tree, root, 6) + 12])
         root.Dispatch([9, 70, TreeSelectionTests.RowY(tree, root, 5)])
-        Testing.Assert.IsTrue(tree.dropNode == undefined)
+        Testing.Assert.IsTrue(tree.DropNode == undefined)
         root.Dispatch([11, 1, 70, TreeSelectionTests.RowY(tree, root, 5)])
         Testing.Assert.AreEqual(1, dropped.Count)
         // (the node that was not selected: only it was dragged)
@@ -241,7 +241,7 @@ class TreeSelectionTests {
 
     // 30 rows in a small tree (rows 0 .. 29: "n0" .. "n29"), every 5th one ("n0", "n5", ...) has a closed child
     static UI.TreeView Long(UI.Root root) {
-        root.clock = func () => { return TreeClock.now }
+        root.Clock = func () => { return TreeClock.now }
         var tree = new UI.TreeView(0, 0, 240, 120)
         for (var i = 0; i < 30; i = i + 1) {
             var n = tree.AddNode(new UI.TreeNode("n" + i, "n" + i))
@@ -274,37 +274,37 @@ class TreeSelectionTests {
         var root = Shots.Root(240, 200)
         TreeClock.now = 1000
         var tree = TreeSelectionTests.Long(root)
-        root.Dispatch([8, 1, 60, tree.ay + 8])
-        root.Dispatch([9, 60, tree.ay + 20])
+        root.Dispatch([8, 1, 60, tree.Ay + 8])
+        root.Dispatch([9, 60, tree.Ay + 20])
         Testing.Assert.IsTrue(root.IsDragging, "no drag")
         // in the middle: nothing moves
-        root.Dispatch([9, 60, tree.ay + 60])
+        root.Dispatch([9, 60, tree.Ay + 60])
         TreeSelectionTests.Wait(root, 20)
-        Testing.Assert.AreEqual(0, tree.scroller.offset)
+        Testing.Assert.AreEqual(0, tree.Scroller.Offset)
         // at the bottom edge it runs on, although the pointer rests
-        var bottom = tree.ay + 120 - 1
+        var bottom = tree.Ay + 120 - 1
         root.Dispatch([9, 60, bottom])
         TreeSelectionTests.Wait(root, 1)
         TreeSelectionTests.Wait(root, 25)
-        var fast = tree.scroller.offset
+        var fast = tree.Scroller.Offset
         Testing.Assert.IsTrue(fast > 100, "no scroll at the edge: " + fast)
         // further from the edge (inside the zone): slower
-        var o = tree.scroller.offset
+        var o = tree.Scroller.Offset
         root.Dispatch([9, 60, bottom - tree.RowHeight(root) - 4])
         TreeSelectionTests.Wait(root, 25)
-        var slow = tree.scroller.offset - o
+        var slow = tree.Scroller.Offset - o
         Testing.Assert.IsTrue(slow > 0 && slow < fast - 20, "not slower: " + slow + " vs " + fast)
         // the top edge scrolls back
-        root.Dispatch([9, 60, tree.ay + 2])
-        o = tree.scroller.offset
+        root.Dispatch([9, 60, tree.Ay + 2])
+        o = tree.Scroller.Offset
         TreeSelectionTests.Wait(root, 25)
-        Testing.Assert.IsTrue(tree.scroller.offset < o, "no scroll up")
+        Testing.Assert.IsTrue(tree.Scroller.Offset < o, "no scroll up")
         // off
         tree.DragAutoScroll = false
-        o = tree.scroller.offset
+        o = tree.Scroller.Offset
         TreeSelectionTests.Wait(root, 25)
-        Testing.Assert.AreEqual(o, tree.scroller.offset)
-        root.Dispatch([11, 1, 60, tree.ay + 2])
+        Testing.Assert.AreEqual(o, tree.Scroller.Offset)
+        root.Dispatch([11, 1, 60, tree.Ay + 2])
         Testing.Assert.IsTrue(!root.IsDragging)
     }
 
@@ -321,47 +321,47 @@ class TreeSelectionTests {
         Testing.Assert.IsTrue(root.IsDragging, "no drag")
         // not yet: 400 ms
         TreeSelectionTests.Wait(root, 20)
-        Testing.Assert.IsTrue(!tree.nodes[0].Expanded)
+        Testing.Assert.IsTrue(!tree.Nodes[0].Expanded)
         // moving to another node starts the time anew
         root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, 1)])
         TreeSelectionTests.Wait(root, 30)
-        Testing.Assert.IsTrue(!tree.nodes[0].Expanded)
+        Testing.Assert.IsTrue(!tree.Nodes[0].Expanded)
         root.Dispatch([9, 60, TreeSelectionTests.RowY(tree, root, 0)])
         TreeSelectionTests.Wait(root, 25)
-        Testing.Assert.IsTrue(!tree.nodes[0].Expanded, "too early")
+        Testing.Assert.IsTrue(!tree.Nodes[0].Expanded, "too early")
         TreeSelectionTests.Wait(root, 15)
-        Testing.Assert.IsTrue(tree.nodes[0].Expanded, "not opened")
-        Testing.Assert.AreEqual(31, tree.visibleNodes.Count)
+        Testing.Assert.IsTrue(tree.Nodes[0].Expanded, "not opened")
+        Testing.Assert.AreEqual(31, tree.VisibleNodes.Count)
         // a cancel (Escape) does not close it
         root.KeyDown(UI.Keys.Escape)
         Testing.Assert.IsTrue(!root.IsDragging)
-        Testing.Assert.IsTrue(tree.nodes[0].Expanded)
+        Testing.Assert.IsTrue(tree.Nodes[0].Expanded)
         TreeSelectionTests.Wait(root, 60)
-        Testing.Assert.IsTrue(tree.nodes[0].Expanded)
+        Testing.Assert.IsTrue(tree.Nodes[0].Expanded)
         // DragExpandDelay = 0: nothing opens
-        tree.nodes[0].Expanded = false
+        tree.Nodes[0].Expanded = false
         tree.DragExpandDelay = 0
         TreeSelectionTests.DragOnto(root, tree, 0)
         TreeSelectionTests.Wait(root, 100)
-        Testing.Assert.IsTrue(!tree.nodes[0].Expanded)
+        Testing.Assert.IsTrue(!tree.Nodes[0].Expanded)
         root.Dispatch([11, 1, 60, TreeSelectionTests.RowY(tree, root, 0)])
         // after a drop the opened node stays open as well
         tree.DragExpandDelay = 500
         TreeSelectionTests.DragOnto(root, tree, 0)
         TreeSelectionTests.Wait(root, 40)
-        Testing.Assert.IsTrue(tree.nodes[0].Expanded, "not opened (2)")
+        Testing.Assert.IsTrue(tree.Nodes[0].Expanded, "not opened (2)")
         root.Dispatch([11, 1, 60, TreeSelectionTests.RowY(tree, root, 0)])
         Testing.Assert.IsTrue(!root.IsDragging)
-        Testing.Assert.IsTrue(tree.nodes[0].Expanded)
+        Testing.Assert.IsTrue(tree.Nodes[0].Expanded)
     }
 }
 
 #include "MarkupTree.fxml"
 
 class TreeWindow : MarkupTreeBase {
-    public int changes = 0
+    public int Changes = 0
     construct() : base() { }
-    public override undefined Changed(any sender) { this.changes += 1 }
+    public override undefined Changed(any sender) { this.Changes += 1 }
 }
 
 // SelectionMode and OnSelectionChanged in the markup (MarkupTree.fxml)
@@ -378,6 +378,6 @@ class TreeMarkupTests {
         root.Draw()
         w.multi.SelectAll()
         Testing.Assert.IsTrue(w.multi.SelectedNodes.Count > 1)
-        Testing.Assert.IsTrue(w.changes > 0)
+        Testing.Assert.IsTrue(w.Changes > 0)
     }
 }

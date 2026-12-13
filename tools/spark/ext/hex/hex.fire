@@ -59,19 +59,19 @@ namespace SparkHex {
 
         public defined int RowHeight(UI.Root root) { return this.TextHeight(root) + 2 }
 
-        public defined int VisibleRows(UI.Root root) { return UI.M.Max(1, this.actualHeight / UI.M.Max(1, this.RowHeight(root))) }
+        public defined int VisibleRows(UI.Root root) { return UI.M.Max(1, this.ActualHeight / UI.M.Max(1, this.RowHeight(root))) }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var e = this.editor
-            var r = root.renderer
-            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.inputBack)
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.InputBack)
             var rh = this.RowHeight(root)
             var cw = UI.M.Max(1, this.TextWidth(root, "0"))
             var cols = e.columns
             var rows = this.VisibleRows(root)
-            var dim = root.theme.textDisabled
-            root.PushClip(ax, ay, this.actualWidth, this.actualHeight)
+            var dim = root.Theme.TextDisabled
+            root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
             for (var i = 0; i <= rows; i = i + 1) {
                 var row = this.top + i
                 var start = row * cols
@@ -84,15 +84,15 @@ namespace SparkHex {
                     var x = ax + 4 + cw * (10 + k * 3)
                     if (at >= e.bytes.length) { break }
                     if (at == e.caret) {
-                        r.FillRect(x - 1, y, cw * 2 + 2, rh, root.theme.selection)
-                        r.FillRect(x + cw * e.nibble, y + rh - 2, cw, 2, root.theme.accent)
+                        r.FillRect(x - 1, y, cw * 2 + 2, rh, root.Theme.Selection)
+                        r.FillRect(x + cw * e.nibble, y + rh - 2, cw, 2, root.Theme.Accent)
                     }
-                    if (at >= e.found && at < e.found + e.foundLength) { r.FillRect(x - 1, y, cw * 2 + 2, rh, root.theme.accent) }
-                    this.DrawString(root, x, y, SparkHex.HexEditor.Hex(e.bytes[at], 2), e.changed.IndexOf(at) >= 0 ? root.theme.accent : root.theme.text)
+                    if (at >= e.found && at < e.found + e.foundLength) { r.FillRect(x - 1, y, cw * 2 + 2, rh, root.Theme.Accent) }
+                    this.DrawString(root, x, y, SparkHex.HexEditor.Hex(e.bytes[at], 2), e.changed.IndexOf(at) >= 0 ? root.Theme.Accent : root.Theme.Text)
                     var b = e.bytes[at]
                     text = text + (b >= 32 && b < 127 ? "" + (b!char) : ".")
                 }
-                this.DrawString(root, ax + 4 + cw * (11 + cols * 3), y, text, root.theme.text)
+                this.DrawString(root, ax + 4 + cw * (11 + cols * 3), y, text, root.Theme.Text)
             }
             root.PopClip()
         }
@@ -101,8 +101,8 @@ namespace SparkHex {
             root.SetFocus(this)
             var rh = this.RowHeight(root)
             var cw = UI.M.Max(1, this.TextWidth(root, "0"))
-            var row = this.top + (py - this.ay) / rh
-            var col = ((px - this.ax - 4) / cw - 10) / 3
+            var row = this.top + (py - this.Ay) / rh
+            var col = ((px - this.Ax - 4) / cw - 10) / 3
             if (col < 0 || col >= this.editor.columns) { return }
             this.editor.MoveTo(row * this.editor.columns + col)
         }

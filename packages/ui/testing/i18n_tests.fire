@@ -9,10 +9,10 @@ class UiTextTests {
     }
 
     static string Headers(UI.Root root) {
-        any popup = root.popups[root.popups.Count - 1]
+        any popup = root.Popups[root.Popups.Count - 1]
         var sb = new StringBuilder()
-        foreach (row in popup.entries) {
-            if (row.separator) { continue }
+        foreach (row in popup.Entries) {
+            if (row.IsSeparator) { continue }
             if (sb.Length > 0) { sb.Append("|") }
             sb.Append(row.Header)
         }
@@ -53,12 +53,12 @@ class UiTextTests {
         root.Add(ok)
         root.Update()
         Testing.Assert.AreEqual("Cancel", ok.Text)
-        var before = ok.actualWidth
+        var before = ok.ActualWidth
         I18n.Culture = "es-MX"
         Testing.Assert.AreEqual("Cancelar", ok.Text)
         root.Update()
         // the root laid itself out again: the button is as wide as its new text
-        Testing.Assert.IsTrue(ok.actualWidth > before)
+        Testing.Assert.IsTrue(ok.ActualWidth > before)
         I18n.Culture = "de-AT"
         Testing.Assert.AreEqual("Abbrechen", ok.Text)
         I18n.Culture = "en"

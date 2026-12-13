@@ -291,7 +291,7 @@ or, with `ElementName`, to a property of another named element. It is built on `
   deriving from `UI.Converter` supplies the identity for the one you do not write. Declare them in `<Resources><Converter Key="Upper" Type="UpperConverter"/></Resources>`; these come with the library
   and need no declaration: `Not`, `IsEmpty`, `NotEmpty`, `Text` (`UI.NotConverter`, ...).
 - `SetDataContext(obj)` disconnects the old context and connects the new one; `SetDataContext(undefined)` disconnects it, and the bound properties go back to their defaults (a broken path, below).
-- **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding selectedItem.name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
+- **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the
   old value. The converter gets `undefined` (write it so that it copes: `return value?.ToUpper()`; the built-in ones do - `Not` passes it on, `IsEmpty` gives `true`, `NotEmpty`
   `false`, `Text` `""`), and what reaches the property is:

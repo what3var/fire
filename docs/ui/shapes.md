@@ -27,11 +27,11 @@ Vector shapes are elements like any other: they take part in the layout, can be 
 
 class ShapesWindow : ShapesBase {
     public override undefined PaintWave(any sender, UI.DrawingCanvas canvas) {
-        var r = canvas.renderer
+        var r = canvas.Renderer
         r.ClearTo(UI.Color.Rgb(250, 250, 250))
         var pen = new Pen(UI.Color.Rgb(200, 40, 40), 2)
-        var w = canvas.framebuffer.Width()
-        var h = canvas.framebuffer.Height()
+        var w = canvas.Framebuffer.Width()
+        var h = canvas.Framebuffer.Height()
         var lastY = h / 2
         for (var x = 1; x < w; x++) {
             var y = h / 2 - Math.Round(Math.Sin(x / 12.0) * (h / 3))!int
@@ -122,11 +122,11 @@ var down = false
 var pen = new Pen(UI.Color.Rgb(30, 30, 30), 3)
 var lastX = 0
 var lastY = 0
-canvas.OnPaint = func (UI.DrawingCanvas c) => { c.renderer.ClearTo(UI.Color.Rgb(255, 255, 255)) }
+canvas.OnPaint = func (UI.DrawingCanvas c) => { c.Renderer.ClearTo(UI.Color.Rgb(255, 255, 255)) }
 canvas.OnMouseDown = func (int x, int y, int button) => { down = true; lastX = x; lastY = y }
 canvas.OnMouseMove = func (int x, int y) => {
     if (!down) { return }
-    canvas.renderer.DrawLine(lastX, lastY, x, y, pen)
+    canvas.Renderer.DrawLine(lastX, lastY, x, y, pen)
     lastX = x
     lastY = y
     canvas.Invalidate()

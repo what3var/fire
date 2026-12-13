@@ -11,28 +11,28 @@ namespace UI {
     class LineBreak : Element {
         construct() : base(0, 0, -1, -1) { }
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = 0
-            this.ch = 0
+            this.Cw = 0
+            this.Ch = 0
         }
         public override string StyleKey() { return "LineBreak" }
     }
 
     // One piece of the flow: a part of a Run (with the space after it) or an element, where it stands.
     class FlowPiece {
-        public UI.Element element
-        public string text
-        public defined int x
-        public defined int y
-        public defined int w
-        public defined int h
+        public UI.Element Element
+        public string Text
+        public defined int X
+        public defined int Y
+        public defined int W
+        public defined int H
 
         construct(UI.Element element, string text, defined int x, defined int w, defined int h) {
-            this.element = element
-            this.text = text
-            this.x = x
-            this.y = 0
-            this.w = w
-            this.h = h
+            this.Element = element
+            this.Text = text
+            this.X = x
+            this.Y = 0
+            this.W = w
+            this.H = h
         }
     }
 
@@ -45,11 +45,12 @@ namespace UI {
     class FlowPanel : Panel {
         // Pixels between two lines.
         public defined int LineSpacing = 0
-        public List<FlowPiece> pieces
+        [NoMarkup]
+        public List<FlowPiece> Pieces
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Filled = false
-            this.pieces = new List<FlowPiece>()
+            this.Pieces = new List<FlowPiece>()
         }
 
         public override string StyleKey() { return "FlowPanel" }
@@ -63,8 +64,8 @@ namespace UI {
         }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 child.Measure(root, -1, -1)
             }
             var limit = aw
@@ -74,32 +75,32 @@ namespace UI {
 
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
             this.Flow(root, w)
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 if (child is of UI.Run || child is of UI.LineBreak) { child.Arrange(root, 0, 0, 0, 0) }
             }
-            for (var i = 0; i < this.pieces.Count; i = i + 1) {
-                UI.FlowPiece p = this.pieces[i]
-                if (p.element != undefined && p.text == undefined) { p.element.Arrange(root, p.x, p.y, p.w, p.h) }
+            for (var i = 0; i < this.Pieces.Count; i = i + 1) {
+                UI.FlowPiece p = this.Pieces[i]
+                if (p.Element != undefined && p.Text == undefined) { p.Element.Arrange(root, p.X, p.Y, p.W, p.H) }
             }
         }
 
         // Breaks the children into lines `limit` pixels wide (-1: no limit); sets the pieces and the size of the content.
         undefined Flow(Root root, defined int limit) {
-            this.pieces = new List<FlowPiece>()
+            this.Pieces = new List<FlowPiece>()
             var x = 0
             var lineTop = 0
             var lineHeight = 0
             var lineStart = 0
             var widest = 0
             var emptyHeight = this.TextHeight(root)
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                Element child = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                Element child = this.Children[i]
                 if (!child.Visible) { continue }
                 if (child is of UI.LineBreak) {
                     if (lineHeight == 0) { lineHeight = emptyHeight }
                     lineTop = this.EndLine(lineStart, lineTop, lineHeight)
-                    lineStart = this.pieces.Count
+                    lineStart = this.Pieces.Count
                     widest = UI.M.Max(widest, x)
                     x = 0
                     lineHeight = 0
@@ -124,45 +125,45 @@ namespace UI {
                         var ww = run.TextWidth(root, part)
                         if (x > 0 && limit >= 0 && x + ww > limit) {
                             lineTop = this.EndLine(lineStart, lineTop, lineHeight)
-                            lineStart = this.pieces.Count
+                            lineStart = this.Pieces.Count
                             widest = UI.M.Max(widest, x)
                             x = 0
                             lineHeight = 0
                             if (part.Length == 0) { continue }
                         }
                         var tw = run.TextWidth(root, token)
-                        this.pieces.Add(new UI.FlowPiece(run, token, x, tw, th))
+                        this.Pieces.Add(new UI.FlowPiece(run, token, x, tw, th))
                         x = x + tw
                         lineHeight = UI.M.Max(lineHeight, th)
                     }
                     continue
                 }
-                int w = child.dw
-                int h = child.dh
+                int w = child.Dw
+                int h = child.Dh
                 if (x > 0 && limit >= 0 && x + w > limit) {
                     lineTop = this.EndLine(lineStart, lineTop, lineHeight)
-                    lineStart = this.pieces.Count
+                    lineStart = this.Pieces.Count
                     widest = UI.M.Max(widest, x)
                     x = 0
                     lineHeight = 0
                 }
                 var piece = new UI.FlowPiece(child, undefined, x, w, h)
-                this.pieces.Add(take piece)
+                this.Pieces.Add(take piece)
                 x = x + w
                 lineHeight = UI.M.Max(lineHeight, h)
             }
-            if (this.pieces.Count > lineStart) { lineTop = this.EndLine(lineStart, lineTop, lineHeight) }
+            if (this.Pieces.Count > lineStart) { lineTop = this.EndLine(lineStart, lineTop, lineHeight) }
             else if (lineTop > 0) { lineTop = lineTop - this.LineSpacing }
             widest = UI.M.Max(widest, x)
-            this.cw = widest
-            this.ch = lineTop
+            this.Cw = widest
+            this.Ch = lineTop
         }
 
         // (the pieces of a line stand on its bottom; returns the top of the next line)
         defined int EndLine(defined int first, defined int top, defined int height) {
-            for (var i = first; i < this.pieces.Count; i = i + 1) {
-                UI.FlowPiece p = this.pieces[i]
-                p.y = top + height - p.h
+            for (var i = first; i < this.Pieces.Count; i = i + 1) {
+                UI.FlowPiece p = this.Pieces[i]
+                p.Y = top + height - p.H
             }
             return top + height + this.LineSpacing
         }
@@ -171,26 +172,26 @@ namespace UI {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.Filled || this.Background != undefined) {
                 var brush = this.Background
-                if (brush == undefined) { brush = root.theme.panel }
-                root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, brush)
+                if (brush == undefined) { brush = root.Theme.Panel }
+                root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, brush)
             }
             if (this.ShowBorder) {
                 var pen = this.Pen
-                if (pen == undefined) { pen = root.theme.border }
-                root.Frame(ax, ay, this.actualWidth, this.actualHeight, pen, 0)
+                if (pen == undefined) { pen = root.Theme.Border }
+                root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, pen, 0)
             }
-            for (var i = 0; i < this.pieces.Count; i = i + 1) {
-                UI.FlowPiece p = this.pieces[i]
-                if (p.text != undefined) {
-                    UI.Run run = p.element!UI.Run
+            for (var i = 0; i < this.Pieces.Count; i = i + 1) {
+                UI.FlowPiece p = this.Pieces[i]
+                if (p.Text != undefined) {
+                    UI.Run run = p.Element!UI.Run
                     var c = run.Color
                     if (c == undefined) { c = run.Foreground }
                     if (c == undefined) { c = this.Foreground }
-                    if (c == undefined) { c = root.theme.text }
-                    if (!this.Enabled || !run.Enabled) { c = root.theme.textDisabled }
-                    run.DrawString(root, ax + p.x, ay + p.y, p.text, c)
-                } else if (p.element.Visible) {
-                    root.DrawChild(p.element, ax + p.element.rx, ay + p.element.ry)
+                    if (c == undefined) { c = root.Theme.Text }
+                    if (!this.Enabled || !run.Enabled) { c = root.Theme.TextDisabled }
+                    run.DrawString(root, ax + p.X, ay + p.Y, p.Text, c)
+                } else if (p.Element.Visible) {
+                    root.DrawChild(p.Element, ax + p.Element.Rx, ay + p.Element.Ry)
                 }
             }
         }
@@ -200,8 +201,8 @@ namespace UI {
         public string Text {
             get {
                 var t = ""
-                for (var i = 0; i < this.children.Count; i = i + 1) {
-                    any child = this.children[i]
+                for (var i = 0; i < this.Children.Count; i = i + 1) {
+                    any child = this.Children[i]
                     if (child is of UI.Run) { t = t + child.Text }
                     else if (child is of UI.LineBreak) { t = t + "\n" }
                 }

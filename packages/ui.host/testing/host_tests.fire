@@ -48,9 +48,9 @@ class HostTests {
             "var win = new Window(fb, \"child\")\n" +
             "var ui = new UI.Root(fb, win, false)\n" +
             "ui.Dark = false\n" +
-            "ui.theme.font = \"\"\n" +
-            "ui.theme.glass = false\n" +
-            "ui.theme.transparency = false\n" +
+            "ui.Theme.Font = \"\"\n" +
+            "ui.Theme.Glass = false\n" +
+            "ui.Theme.Transparency = false\n" +
             "var c = new UI.Canvas()\n" +
             "var b = new UI.Button(\"Click me\", 20, 20, 120, 40)\n" +
             "c.Add(b)\n" +

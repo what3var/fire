@@ -14,15 +14,15 @@ namespace UI {
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             if (!this.WordWrap) {
-                this.cw = this.TextWidth(root, this.Text)
-                this.ch = this.TextHeight(root)
+                this.Cw = this.TextWidth(root, this.Text)
+                this.Ch = this.TextHeight(root)
                 return
             }
             var lines = this.Lines(root, aw)
             defined int w = 0
             foreach (l in lines) { w = UI.M.Max(w, this.TextWidth(root, l)) }
-            this.cw = w
-            this.ch = UI.M.Max(1, lines.Count) * this.TextHeight(root)
+            this.Cw = w
+            this.Ch = UI.M.Max(1, lines.Count) * this.TextHeight(root)
         }
 
         // The lines the label shows in `room` pixels (-1: as wide as it wants - only the "\n" break then): with WordWrap broken at spaces, else the text.
@@ -67,15 +67,15 @@ namespace UI {
             if (this.DrawTemplate(root, ax, ay)) { return }
             var c = this.Color
             if (c == undefined) { c = this.Foreground }
-            if (c == undefined) { c = root.theme.text }
-            if (!this.Enabled) { c = root.theme.textDisabled }
+            if (c == undefined) { c = root.Theme.Text }
+            if (!this.Enabled) { c = root.Theme.TextDisabled }
             if (!this.WordWrap) {
                 this.DrawString(root, ax, ay, this.Text, c)
                 return
             }
             var h = this.TextHeight(root)
             var y = ay
-            foreach (l in this.Lines(root, this.actualWidth)) {
+            foreach (l in this.Lines(root, this.ActualWidth)) {
                 this.DrawString(root, ax, y, l, c)
                 y = y + h
             }
@@ -122,13 +122,13 @@ namespace UI {
 
         // Without a fixed size (width/height = -1) as big as the symbol and the text plus margin
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = this.ContentWidth(root) + 24
+            this.Cw = this.ContentWidth(root) + 24
             defined int lines = 1
             if (this.WordWrap && aw > 0) {
-                this.cw = UI.M.Min(this.cw, aw)
+                this.Cw = UI.M.Min(this.Cw, aw)
                 lines = this.Lines(root, this.TextRoom(root, aw)).Count
             }
-            this.ch = UI.M.Max(lines * this.TextHeight(root), this.HasSymbol() ? this.IconSize : 0) + 12
+            this.Ch = UI.M.Max(lines * this.TextHeight(root), this.HasSymbol() ? this.IconSize : 0) + 12
         }
 
         bool HasSymbol() { return this.Icon != undefined || this.Image != undefined }
@@ -193,7 +193,7 @@ namespace UI {
                         dh = size
                         dw = sw * size / sh
                     }
-                    root.renderer.BlitScaled(picture, 0, 0, sw, sh, x + (size - dw) / 2, y + (size - dh) / 2, UI.M.Max(1, dw), UI.M.Max(1, dh), 2)
+                    root.Renderer.BlitScaled(picture, 0, 0, sw, sh, x + (size - dw) / 2, y + (size - dh) / 2, UI.M.Max(1, dw), UI.M.Max(1, dh), 2)
                 }
                 return
             }
@@ -218,42 +218,42 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
-            var theme = root.theme
-            var face = theme.face
-            if (!this.Enabled) { face = theme.faceDisabled }
+            var theme = root.Theme
+            var face = theme.Face
+            if (!this.Enabled) { face = theme.FaceDisabled }
             else if (this.Background != undefined) {
                 face = this.Background
                 // (a face of its own answers the pointer as well: lighter on a dark one, darker on a light one - a flat button in a title bar, a tile)
                 if (this.Hover) { face = this.Tinted(face, this.Pressed ? 0.22 : 0.12) }
             }
-            else if (this.Pressed && this.Hover) { face = theme.facePressed }
-            else if (this.Hover) { face = theme.faceHover }
-            var border = theme.border
+            else if (this.Pressed && this.Hover) { face = theme.FacePressed }
+            else if (this.Hover) { face = theme.FaceHover }
+            var border = theme.Border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = theme.borderFocus }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, face, border)
+            if (this.Focused) { border = theme.BorderFocus }
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, face, border)
 
-            var color = theme.text
+            var color = theme.Text
             if (this.Foreground != undefined) { color = this.Foreground }
-            if (!this.Enabled) { color = theme.textDisabled }
+            if (!this.Enabled) { color = theme.TextDisabled }
             // (what does not fit is cut off at the edge, inside the border)
-            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.actualWidth - 2), UI.M.Max(0, this.actualHeight - 2))
-            var lines = this.Lines(root, this.TextRoom(root, this.actualWidth))
+            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.ActualWidth - 2), UI.M.Max(0, this.ActualHeight - 2))
+            var lines = this.Lines(root, this.TextRoom(root, this.ActualWidth))
             var widest = 0
             for (var i = 0; i < lines.Count; i = i + 1) { widest = UI.M.Max(widest, this.TextWidth(root, lines[i])) }
             var content = widest
             if (this.HasSymbol()) { content = widest > 0 ? this.IconSize + 6 + widest : this.IconSize }
             // (centred while it fits; wider: from a small margin at the left, cut at the right)
-            var tx = ax + (this.actualWidth - content) / 2
-            if (content > this.actualWidth) { tx = ax + 6 }
+            var tx = ax + (this.ActualWidth - content) / 2
+            if (content > this.ActualWidth) { tx = ax + 6 }
             if (this.ContentAlign == UI.HAlign.Start) { tx = ax + 12 }
             if (this.HasSymbol()) {
-                this.DrawSymbol(root, tx, ay + (this.actualHeight - this.IconSize) / 2, color)
+                this.DrawSymbol(root, tx, ay + (this.ActualHeight - this.IconSize) / 2, color)
                 tx = tx + this.IconSize + 6
             }
             if (this.Text != undefined && this.Text != "") {
                 var lh = this.TextHeight(root)
-                var ty = ay + (this.actualHeight - lines.Count * lh) / 2
+                var ty = ay + (this.ActualHeight - lines.Count * lh) / 2
                 for (var i = 0; i < lines.Count; i = i + 1) {
                     // (each line centred in the room of the text)
                     var lx = tx + (widest - this.TextWidth(root, lines[i])) / 2
@@ -310,8 +310,8 @@ namespace UI {
 
         // the box, 6 pixels of spacing, the text
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = 14 + 6 + this.TextWidth(root, this.Text)
-            this.ch = UI.M.Max(this.TextHeight(root), 14)
+            this.Cw = 14 + 6 + this.TextWidth(root, this.Text)
+            this.Ch = UI.M.Max(this.TextHeight(root), 14)
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
@@ -319,26 +319,26 @@ namespace UI {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
 
-            var theme = root.theme
-            var by = ay + (this.actualHeight - box) / 2
-            var back = theme.inputBack
-            if (!this.Enabled) { back = theme.faceDisabled }
+            var theme = root.Theme
+            var by = ay + (this.ActualHeight - box) / 2
+            var back = theme.InputBack
+            if (!this.Enabled) { back = theme.FaceDisabled }
             else if (this.Background != undefined) { back = this.Background }
-            else if (this.Hover) { back = theme.faceHover }
-            var border = theme.border
+            else if (this.Hover) { back = theme.FaceHover }
+            var border = theme.Border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = theme.borderFocus }
-            var corner = UI.M.Min(theme.radius, 3)
+            if (this.Focused) { border = theme.BorderFocus }
+            var corner = UI.M.Min(theme.Radius, 3)
             root.Box(ax, by, box, box, back, border, corner)
             if (this.IsChecked) {
-                var mark = theme.accent
-                if (!this.Enabled) { mark = theme.textDisabled }
+                var mark = theme.Accent
+                if (!this.Enabled) { mark = theme.TextDisabled }
                 root.Box(ax + 3, by + 3, box - 6, box - 6, mark, undefined, UI.M.Min(corner, 2))
             }
-            var color = theme.text
+            var color = theme.Text
             if (this.Foreground != undefined) { color = this.Foreground }
-            if (!this.Enabled) { color = theme.textDisabled }
-            this.DrawString(root, ax + box + 6, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.Text, color)
+            if (!this.Enabled) { color = theme.TextDisabled }
+            this.DrawString(root, ax + box + 6, ay + (this.ActualHeight - this.TextHeight(root)) / 2, this.Text, color)
         }
 
         public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
@@ -359,24 +359,24 @@ namespace UI {
     // One step of the undo history of a text field: at `start` the text `removed` was replaced by `inserted`; where the caret and the other end of the
     // selection were before and after. `kind`: 1 typing, 2 deleting single characters (Backspace/Delete), 0 anything else (never merged with a step around it).
     class TextEdit {
-        public defined int start
-        public string removed
-        public string inserted
-        public defined int caretBefore
-        public defined int anchorBefore
-        public defined int caretAfter = 0
-        public defined int anchorAfter = -1
-        public defined int kind
-        public defined int time
+        public defined int Start
+        public string Removed
+        public string Inserted
+        public defined int CaretBefore
+        public defined int AnchorBefore
+        public defined int CaretAfter = 0
+        public defined int AnchorAfter = -1
+        public defined int Kind
+        public defined int Time
 
         construct(defined int start, string removed, string inserted, defined int caretBefore, defined int anchorBefore, defined int kind, defined int time) {
-            this.start = start
-            this.removed = removed
-            this.inserted = inserted
-            this.caretBefore = caretBefore
-            this.anchorBefore = anchorBefore
-            this.kind = kind
-            this.time = time
+            this.Start = start
+            this.Removed = removed
+            this.Inserted = inserted
+            this.CaretBefore = caretBefore
+            this.AnchorBefore = anchorBefore
+            this.Kind = kind
+            this.Time = time
         }
     }
 
@@ -436,39 +436,39 @@ namespace UI {
             }
             if (kind != 0 && this.done > 0 && !this.sealed) {
                 TextEdit step = this.steps[this.done - 1]
-                if (step.kind == kind && now - step.time <= this.pause) {
-                    if (kind == 1 && removed == "" && start == step.start + step.inserted.Length &&
-                        !(step.inserted.Length > 0 && UI.TextHistory.IsSpace(step.inserted, step.inserted.Length - 1) && inserted.Length > 0 && !UI.TextHistory.IsSpace(inserted, 0))) {
-                        step.inserted = step.inserted + inserted
-                        step.caretAfter = caretAfter
-                        step.anchorAfter = anchorAfter
-                        step.time = now
+                if (step.Kind == kind && now - step.Time <= this.pause) {
+                    if (kind == 1 && removed == "" && start == step.Start + step.Inserted.Length &&
+                        !(step.Inserted.Length > 0 && UI.TextHistory.IsSpace(step.Inserted, step.Inserted.Length - 1) && inserted.Length > 0 && !UI.TextHistory.IsSpace(inserted, 0))) {
+                        step.Inserted = step.Inserted + inserted
+                        step.CaretAfter = caretAfter
+                        step.AnchorAfter = anchorAfter
+                        step.Time = now
                         return
                     }
-                    if (kind == 2 && inserted == "" && step.inserted == "") {
+                    if (kind == 2 && inserted == "" && step.Inserted == "") {
                         var merged = false
-                        if (start + removed.Length == step.start) {
+                        if (start + removed.Length == step.Start) {
                             // Backspace: the removed text grows to the front
-                            step.start = start
-                            step.removed = removed + step.removed
+                            step.Start = start
+                            step.Removed = removed + step.Removed
                             merged = true
-                        } else if (start == step.start) {
+                        } else if (start == step.Start) {
                             // Delete: it grows to the back
-                            step.removed = step.removed + removed
+                            step.Removed = step.Removed + removed
                             merged = true
                         }
                         if (merged) {
-                            step.caretAfter = caretAfter
-                            step.anchorAfter = anchorAfter
-                            step.time = now
+                            step.CaretAfter = caretAfter
+                            step.AnchorAfter = anchorAfter
+                            step.Time = now
                             return
                         }
                     }
                 }
             }
             var edit = new UI.TextEdit(start, removed, inserted, caretBefore, anchorBefore, kind, now)
-            edit.caretAfter = caretAfter
-            edit.anchorAfter = anchorAfter
+            edit.CaretAfter = caretAfter
+            edit.AnchorAfter = anchorAfter
             this.steps.Add(take edit)
             this.done = this.steps.Count
             this.sealed = false
@@ -483,8 +483,8 @@ namespace UI {
         public undefined SetAfter(defined int caret, defined int anchor) {
             if (this.done == 0) { return }
             var step = this.steps[this.done - 1]
-            step.caretAfter = caret
-            step.anchorAfter = anchor
+            step.CaretAfter = caret
+            step.AnchorAfter = anchor
         }
 
         // The step that Undo takes back (undefined: none) - the history counts it as undone; the field puts `removed` back and sets `text` afterwards.
@@ -544,10 +544,11 @@ namespace UI {
         bool dragOwn = false
         defined int dragFrom = 0
         bool dragMovedHere = false
-        public defined int dropPos = -1
+        [NoMarkup]
+        public defined int DropPos = -1
 
         construct(string text, defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 24) : base(x, y, width, height) {
-            this.cursor = UI.Cursor.IBeam
+            this.Cursor = UI.Cursor.IBeam
             this.Text = text
             this.caret = text.Length
             this.history = new UI.TextHistory(text)
@@ -604,13 +605,13 @@ namespace UI {
         public bool Undo() {
             if (!this.CanUndo) { return false }
             var step = this.history.TakeUndo()
-            this.Apply(step.start, step.inserted.Length, step.removed, step.caretBefore, step.anchorBefore)
+            this.Apply(step.Start, step.Inserted.Length, step.Removed, step.CaretBefore, step.AnchorBefore)
             return true
         }
         public bool Redo() {
             if (!this.CanRedo) { return false }
             var step = this.history.TakeRedo()
-            this.Apply(step.start, step.removed.Length, step.inserted, step.caretAfter, step.anchorAfter)
+            this.Apply(step.Start, step.Removed.Length, step.Inserted, step.CaretAfter, step.AnchorAfter)
             return true
         }
         undefined Apply(defined int start, defined int count, string value, defined int caret, defined int anchor) {
@@ -634,7 +635,7 @@ namespace UI {
             this.caret = start + value.Length
             this.anchor = -1
             var now = 0
-            if (this.host != undefined) { now = this.host.ClickTime() }
+            if (this.Host != undefined) { now = this.Host.ClickTime() }
             this.history.Record(start, removed, value, caretBefore, anchorBefore, this.caret, -1, kind, now, this.UndoLimit, this.Text)
             this.Changed()
         }
@@ -738,8 +739,8 @@ namespace UI {
 
         // How many characters, from `scroll` on, fit into the field?
         defined int Fit(Root root) {
-            var room = this.actualWidth - 8
-            if (this.Plain(root)) { return room / root.cw }
+            var room = this.ActualWidth - 8
+            if (this.Plain(root)) { return room / root.Cw }
             var count = 0
             while (this.scroll + count < this.Text.Length && this.Span(root, this.scroll, count + 1) <= room) { count = count + 1 }
             return count
@@ -748,20 +749,20 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             this.Clamp()
-            var theme = root.theme
-            var back = theme.inputBack
-            if (!this.Enabled) { back = theme.faceDisabled }
+            var theme = root.Theme
+            var back = theme.InputBack
+            if (!this.Enabled) { back = theme.FaceDisabled }
             else if (this.Background != undefined) { back = this.Background }
-            var border = theme.border
+            var border = theme.Border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = this.FocusPen != undefined ? this.FocusPen : theme.borderFocus }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, back, border)
+            if (this.Focused) { border = this.FocusPen != undefined ? this.FocusPen : theme.BorderFocus }
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, back, border)
 
             // the caret stays visible: the visible section moves along
-            var room = this.actualWidth - 8
+            var room = this.ActualWidth - 8
             if (this.caret < this.scroll) { this.scroll = this.caret }
             if (this.Plain(root)) {
-                var fit = room / root.cw
+                var fit = room / root.Cw
                 if (this.caret > this.scroll + fit) { this.scroll = this.caret - fit }
             } else {
                 while (this.scroll < this.caret && this.Span(root, this.scroll, this.caret - this.scroll) > room) { this.scroll = this.scroll + 1 }
@@ -772,19 +773,19 @@ namespace UI {
             var fits = this.Fit(root)
             if (count > fits) { count = fits }
             if (count < 0) { count = 0 }
-            var color = theme.text
+            var color = theme.Text
             if (this.Foreground != undefined) { color = this.Foreground }
-            if (!this.Enabled) { color = theme.textDisabled }
-            var ty = ay + (this.actualHeight - this.TextHeight(root)) / 2
+            if (!this.Enabled) { color = theme.TextDisabled }
+            var ty = ay + (this.ActualHeight - this.TextHeight(root)) / 2
             // the visible part in up to three pieces: before the selection, the selection (on its own background), after it
             var s0 = UI.M.Clamp(this.SelectionStart, this.scroll, this.scroll + count)
             var s1 = UI.M.Clamp(this.SelectionStart + this.SelectionLength, this.scroll, this.scroll + count)
             if (s1 > s0 && this.Enabled) {
                 var x0 = ax + 4 + this.Span(root, this.scroll, s0 - this.scroll)
                 var x1 = ax + 4 + this.Span(root, this.scroll, s1 - this.scroll)
-                root.renderer.FillRect(x0, ay + 3, x1 - x0, this.actualHeight - 6, theme.selection)
+                root.Renderer.FillRect(x0, ay + 3, x1 - x0, this.ActualHeight - 6, theme.Selection)
                 if (s0 > this.scroll) { this.DrawString(root, ax + 4, ty, this.Shown(this.scroll, s0 - this.scroll), color) }
-                this.DrawString(root, x0, ty, this.Shown(s0, s1 - s0), theme.selectionText)
+                this.DrawString(root, x0, ty, this.Shown(s0, s1 - s0), theme.SelectionText)
                 if (this.scroll + count > s1) { this.DrawString(root, x1, ty, this.Shown(s1, this.scroll + count - s1), color) }
             } else if (count > 0) {
                 this.DrawString(root, ax + 4, ty, this.Shown(this.scroll, count), color)
@@ -792,17 +793,17 @@ namespace UI {
                 var hint = this.Hint
                 var fitHint = hint.Length
                 while (fitHint > 0 && this.TextWidth(root, hint.Substring(0, fitHint)) > room) { fitHint = fitHint - 1 }
-                this.DrawString(root, ax + 4, ty, hint.Substring(0, fitHint), theme.textDisabled)
+                this.DrawString(root, ax + 4, ty, hint.Substring(0, fitHint), theme.TextDisabled)
             }
-            if (this.Focused && this.dropPos < 0) {
+            if (this.Focused && this.DropPos < 0) {
                 var cx = ax + 4 + this.Span(root, this.scroll, this.caret - this.scroll)
-                root.renderer.DrawLine(cx, ay + 3, cx, ay + this.actualHeight - 4, theme.caret)
+                root.Renderer.DrawLine(cx, ay + 3, cx, ay + this.ActualHeight - 4, theme.Caret)
             }
             // where a drop would go: a caret of its own
-            var drop = this.dropPos
+            var drop = this.DropPos
             if (drop >= this.scroll && drop <= this.scroll + count) {
                 var dx = ax + 4 + this.Span(root, this.scroll, drop - this.scroll)
-                root.renderer.DrawLine(dx, ay + 3, dx, ay + this.actualHeight - 4, theme.caret)
+                root.Renderer.DrawLine(dx, ay + 3, dx, ay + this.ActualHeight - 4, theme.Caret)
             }
         }
 
@@ -810,31 +811,31 @@ namespace UI {
         defined int ColumnAt(Root root, defined int px) {
             var column = 0
             if (this.Plain(root)) {
-                column = (px - (this.ax + 4) + root.cw / 2) / root.cw
+                column = (px - (this.Ax + 4) + root.Cw / 2) / root.Cw
             } else {
                 var rest = this.Text.Length - this.scroll
                 var before = 0
                 while (column < rest) {
                     var edge = this.Span(root, this.scroll, column + 1)
-                    if (this.ax + 4 + edge > px) {
-                        if (px - (this.ax + 4 + before) >= this.ax + 4 + edge - px) { column = column + 1 }
+                    if (this.Ax + 4 + edge > px) {
+                        if (px - (this.Ax + 4 + before) >= this.Ax + 4 + edge - px) { column = column + 1 }
                         break
                     }
                     before = edge
                     column = column + 1
                 }
             }
-            if (px < this.ax + 4) { column = 0 }
+            if (px < this.Ax + 4) { column = 0 }
             return UI.M.Clamp(this.scroll + column, 0, this.Text.Length)
         }
 
         // The character under the point (not the boundary next to it, see ColumnAt); the last one beyond the end of the text.
         defined int CharIndexAt(Root root, defined int px) {
-            var x = px - (this.ax + 4)
+            var x = px - (this.Ax + 4)
             if (x < 0) { return UI.M.Clamp(this.scroll - 1, 0, UI.M.Max(0, this.Text.Length - 1)) }
             var index = 0
             if (this.Plain(root)) {
-                index = this.scroll + x / root.cw
+                index = this.scroll + x / root.Cw
             } else {
                 index = this.scroll
                 while (index < this.Text.Length && this.Span(root, this.scroll, index + 1 - this.scroll) <= x) { index = index + 1 }
@@ -846,7 +847,7 @@ namespace UI {
         // (letters, digits and _; on spaces or punctuation the run of them), a triple click everything (Root.clickCount).
         public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             if (button != 1) { return }
-            var clicks = root.clickCount
+            var clicks = root.ClickCount
             if (clicks >= 3 || (clicks == 2 && this.PasswordChar != "")) {
                 this.selectMode = 3
                 this.SelectAll()
@@ -881,7 +882,7 @@ namespace UI {
             var at = this.CharIndexAt(root, px)
             if (at < s || at >= e) { return false }
             // (beyond the end of the text CharIndexAt says the last character)
-            return px < this.ax + 4 + this.Span(root, this.scroll, UI.M.Max(0, e - this.scroll))
+            return px < this.Ax + 4 + this.Span(root, this.scroll, UI.M.Max(0, e - this.scroll))
         }
         public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             if (this.pressInSelection) {
@@ -1004,7 +1005,7 @@ namespace UI {
             var moved = this.dragMovedHere
             this.dragOwn = false
             this.dragMovedHere = false
-            this.dropPos = -1
+            this.DropPos = -1
             if (own && effect == UI.DropEffect.Move && !moved && !this.ReadOnly) {
                 // the other side took it away: it goes here (if it is still where it was)
                 var n = data.Text.Length
@@ -1027,8 +1028,8 @@ namespace UI {
             var effect = this.DropEffectAt(root, data, px)
             var at = -1
             if (effect != UI.DropEffect.None) { at = this.ColumnAt(root, px) }
-            if (at != this.dropPos) {
-                this.dropPos = at
+            if (at != this.DropPos) {
+                this.DropPos = at
                 this.Invalidate()
             }
             return effect
@@ -1041,7 +1042,7 @@ namespace UI {
                 var at = this.ColumnAt(root, px)
                 var s = this.SelectionStart
                 if (at >= s && at <= s + this.SelectionLength) { return UI.DropEffect.None }
-                if (UI.Keyboard.Shortcut(root.modifiers)) {
+                if (UI.Keyboard.Shortcut(root.Modifiers)) {
                     if (this.MaxLength > 0 && this.Text.Length + this.SelectionLength > this.MaxLength) { return UI.DropEffect.None }
                     return UI.DropEffect.Copy
                 }
@@ -1051,14 +1052,14 @@ namespace UI {
             return UI.DropEffect.None
         }
         public override undefined DragLeave(Root root) {
-            if (this.dropPos >= 0) {
-                this.dropPos = -1
+            if (this.DropPos >= 0) {
+                this.DropPos = -1
                 this.Invalidate()
             }
             base.DragLeave(root)
         }
         public override UI.DropEffect Drop(Root root, UI.DragData data, defined int px, defined int py) {
-            this.dropPos = -1
+            this.DropPos = -1
             this.Invalidate()
             if (this.OnDrop != undefined) { return base.Drop(root, data, px, py)!UI.DropEffect }
             var effect = this.DropEffectAt(root, data, px)

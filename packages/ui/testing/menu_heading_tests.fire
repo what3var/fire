@@ -2,21 +2,21 @@
 #import "testing"
 
 class Hits {
-    public List<string> list
+    public List<string> List
     // (the rows of a menu are a field of their owner while it is open)
-    public List<UI.MenuItem> rows
+    public List<UI.MenuItem> Rows
     construct() {
-        this.list = new List<string>(Owns.Values)
-        this.rows = new List<UI.MenuItem>(Owns.Values)
+        this.List = new List<string>(Owns.Values)
+        this.Rows = new List<UI.MenuItem>(Owns.Values)
     }
-    public undefined Add(string what) { this.list.Add(what) }
+    public undefined Add(string what) { this.List.Add(what) }
 }
 
 class MenuHeadingTests {
     [Test "a heading can not be chosen, the keys and the pointer pass it by, the rows below it are moved to the right"]
     undefined HeadingsAreSkipped() {
         var hits = new Hits()
-        var rows = hits.rows
+        var rows = hits.Rows
         var head = new UI.MenuItem("Group")
         head.Heading = true
         rows.Add(head)
@@ -36,15 +36,15 @@ class MenuHeadingTests {
         root.Draw()
         Testing.Assert.AreEqual(1, menu.FirstRow())
         head.Activate()
-        Testing.Assert.AreEqual(0, hits.list.Count)
+        Testing.Assert.AreEqual(0, hits.List.Count)
         root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
-        Testing.Assert.AreEqual(1, menu.hot)
+        Testing.Assert.AreEqual(1, menu.Hot)
         root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
-        Testing.Assert.AreEqual(3, menu.hot, "(the second heading is skipped)")
+        Testing.Assert.AreEqual(3, menu.Hot, "(the second heading is skipped)")
         root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
-        Testing.Assert.AreEqual(1, menu.hot, "(around the end)")
+        Testing.Assert.AreEqual(1, menu.Hot, "(around the end)")
         root.Dispatch([24, UI.Keys.Enter, 0, UI.KeyMods.None, false])
-        Testing.Assert.AreEqual(1, hits.list.Count)
-        Testing.Assert.AreEqual("one", hits.list[0])
+        Testing.Assert.AreEqual(1, hits.List.Count)
+        Testing.Assert.AreEqual("one", hits.List[0])
     }
 }

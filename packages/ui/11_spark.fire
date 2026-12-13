@@ -44,9 +44,9 @@ namespace UI {
 
         // spark's look with the material `material` behind the window (Backdrop.Mica for the main window, Acrylic for the windows of dialogs, None: opaque).
         public static undefined ApplyMaterial(Root root, bool dark, Backdrop material) {
-            root.accent = UI.SparkTheme.Accent()
+            root.Accent = UI.SparkTheme.Accent()
             root.Dark = dark
-            if (dark) { UI.SparkTheme.PaintDark(root.theme) }
+            if (dark) { UI.SparkTheme.PaintDark(root.Theme) }
             root.WindowBackdrop = material
             UI.SparkTheme.PaintBars(root, dark, material)
             root.Invalidate()
@@ -71,15 +71,15 @@ namespace UI {
         // (Root.BarBack gives the opaque colours wherever the desktop shows no material: Linux, macOS, transparency off). What the desktop gave counts
         // (Window.Backdrop): Mica asked on Windows 10 gives acrylic - and the bars of acrylic.
         static undefined PaintBars(Root root, bool dark, Backdrop material) {
-            var t = root.theme
+            var t = root.Theme
             if (material == Backdrop.None || material == Backdrop.Transparent) {
-                t.bar = undefined
-                t.barTray = undefined
+                t.Bar = undefined
+                t.BarTray = undefined
                 return
             }
             var given = material
-            if (root.window != undefined) {
-                var has = root.window.Backdrop
+            if (root.Window != undefined) {
+                var has = root.Window.Backdrop
                 if (has == Backdrop.Mica || has == Backdrop.Acrylic || has == Backdrop.Blur) { given = has }
             }
             defined int tint = dark ? UI.SparkTheme.AcrylicTint() : 0xFFFFFF
@@ -91,35 +91,35 @@ namespace UI {
                 if (dark) { trayColor = (UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark) & 0xFFFFFF) + UI.SparkTheme.MicaLayerDarkAlpha * 0x1000000 }
                 else { trayColor = (UI.Theme.FromRgb(UI.SparkTheme.MicaLayerLight) & 0xFFFFFF) + UI.SparkTheme.MicaLayerLightAlpha * 0x1000000 }
             }
-            if (t.bar == undefined) { t.bar = new SolidBrush(barColor) }
-            if (t.barTray == undefined) { t.barTray = new SolidBrush(trayColor) }
-            UI.Theme.Paint(t.bar, barColor)
-            UI.Theme.Paint(t.barTray, trayColor)
+            if (t.Bar == undefined) { t.Bar = new SolidBrush(barColor) }
+            if (t.BarTray == undefined) { t.BarTray = new SolidBrush(trayColor) }
+            UI.Theme.Paint(t.Bar, barColor)
+            UI.Theme.Paint(t.BarTray, trayColor)
         }
 
         // The dark colours of spark into a theme (the brushes and pens stay the same objects).
         static undefined PaintDark(Theme t) {
-            UI.Theme.Paint(t.back, UI.Theme.FromRgb(UI.SparkTheme.Shell()))
-            UI.Theme.Paint(t.panel, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
-            UI.Theme.Paint(t.face, UI.Theme.FromRgb(UI.SparkTheme.Header()))
-            UI.Theme.Paint(t.faceHover, UI.Theme.FromRgb(UI.SparkTheme.RowPressed()))
+            UI.Theme.Paint(t.Back, UI.Theme.FromRgb(UI.SparkTheme.Shell()))
+            UI.Theme.Paint(t.Panel, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.Face, UI.Theme.FromRgb(UI.SparkTheme.Header()))
+            UI.Theme.Paint(t.FaceHover, UI.Theme.FromRgb(UI.SparkTheme.RowPressed()))
             // (TableViewRowBackgroundSelected: the accent at 35 % over the panel)
-            UI.Theme.Paint(t.facePressed, UI.Theme.Mix(UI.SparkTheme.Panel(), UI.SparkTheme.Accent(), 0.35))
-            UI.Theme.Paint(t.faceDisabled, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
-            UI.Theme.Paint(t.inputBack, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
-            UI.Theme.Paint(t.accent, UI.Theme.FromRgb(UI.SparkTheme.Accent()))
-            UI.Theme.Paint(t.accentText, UI.Theme.FromRgb(0xFFFFFF))
-            UI.Theme.Paint(t.text, UI.Theme.FromRgb(UI.SparkTheme.Text()))
-            UI.Theme.Paint(t.textDisabled, UI.Theme.FromRgb(UI.SparkTheme.LineNumber()))
-            UI.Theme.Paint(t.selection, UI.Theme.Mix(UI.SparkTheme.Panel(), UI.SparkTheme.Accent(), 0.45))
-            UI.Theme.Paint(t.selectionText, UI.Theme.FromRgb(UI.SparkTheme.Text()))
-            UI.Theme.Paint(t.scrollTrack, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
-            UI.Theme.Paint(t.scrollThumb, UI.Theme.FromRgb(UI.SparkTheme.Separator()))
-            UI.Theme.Paint(t.scrollThumbHover, UI.Theme.FromRgb(UI.SparkTheme.LineNumber()))
-            UI.Theme.Paint(t.menuBack, UI.Theme.FromRgb(UI.SparkTheme.Shell()))
-            t.border.Color = UI.Theme.FromRgb(UI.SparkTheme.Border())
-            t.borderFocus.Color = UI.Theme.FromRgb(UI.SparkTheme.Accent())
-            t.caret.Color = UI.Theme.FromRgb(UI.SparkTheme.Text())
+            UI.Theme.Paint(t.FacePressed, UI.Theme.Mix(UI.SparkTheme.Panel(), UI.SparkTheme.Accent(), 0.35))
+            UI.Theme.Paint(t.FaceDisabled, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.InputBack, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.Accent, UI.Theme.FromRgb(UI.SparkTheme.Accent()))
+            UI.Theme.Paint(t.AccentText, UI.Theme.FromRgb(0xFFFFFF))
+            UI.Theme.Paint(t.Text, UI.Theme.FromRgb(UI.SparkTheme.Text()))
+            UI.Theme.Paint(t.TextDisabled, UI.Theme.FromRgb(UI.SparkTheme.LineNumber()))
+            UI.Theme.Paint(t.Selection, UI.Theme.Mix(UI.SparkTheme.Panel(), UI.SparkTheme.Accent(), 0.45))
+            UI.Theme.Paint(t.SelectionText, UI.Theme.FromRgb(UI.SparkTheme.Text()))
+            UI.Theme.Paint(t.ScrollTrack, UI.Theme.FromRgb(UI.SparkTheme.Panel()))
+            UI.Theme.Paint(t.ScrollThumb, UI.Theme.FromRgb(UI.SparkTheme.Separator()))
+            UI.Theme.Paint(t.ScrollThumbHover, UI.Theme.FromRgb(UI.SparkTheme.LineNumber()))
+            UI.Theme.Paint(t.MenuBack, UI.Theme.FromRgb(UI.SparkTheme.Shell()))
+            t.Border.Color = UI.Theme.FromRgb(UI.SparkTheme.Border())
+            t.BorderFocus.Color = UI.Theme.FromRgb(UI.SparkTheme.Accent())
+            t.Caret.Color = UI.Theme.FromRgb(UI.SparkTheme.Text())
         }
     }
 }

@@ -2,8 +2,8 @@
 #import "testing"
 
 class BusyProbe {
-    public List<int> shown
-    construct() { this.shown = new List<int>() }
+    public List<int> Shown
+    construct() { this.Shown = new List<int>() }
 }
 
 class BusyTests {
@@ -14,7 +14,7 @@ class BusyTests {
         root.Add(field)
         root.Draw()
         var probe = new BusyProbe()
-        root.OnCursor = func (int c) on probe => { shown.Add(c) }
+        root.OnCursor = func (int c) on probe => { this.Shown.Add(c) }
         Testing.Assert.IsTrue(root.CursorFor(10, 10) == UI.Cursor.IBeam)
         Testing.Assert.AreEqual(0, root.BusyCount)
         // busy: the arrow with the spinner over the text field and over nothing, and the window is told
@@ -22,7 +22,7 @@ class BusyTests {
         Testing.Assert.AreEqual(1, root.BusyCount)
         Testing.Assert.IsTrue(root.CursorFor(10, 10) == UI.Cursor.Progress)
         Testing.Assert.IsTrue(root.CursorFor(150, 80) == UI.Cursor.Progress)
-        Testing.Assert.AreEqual(UI.Cursor.Progress!int, probe.shown[probe.shown.Count - 1])
+        Testing.Assert.AreEqual(UI.Cursor.Progress!int, probe.Shown[probe.Shown.Count - 1])
         // a second work that blocks: its pointer; the first ending leaves the window busy, the last one gives the pointer back
         root.BeginBusy(UI.Cursor.Wait)
         Testing.Assert.IsTrue(root.CursorFor(10, 10) == UI.Cursor.Wait)
@@ -32,7 +32,7 @@ class BusyTests {
         root.EndBusy()
         Testing.Assert.AreEqual(0, root.BusyCount)
         Testing.Assert.IsTrue(root.CursorFor(10, 10) == UI.Cursor.IBeam)
-        Testing.Assert.AreEqual(UI.Cursor.IBeam!int, probe.shown[probe.shown.Count - 1])
+        Testing.Assert.AreEqual(UI.Cursor.IBeam!int, probe.Shown[probe.Shown.Count - 1])
         // more ends than begins change nothing (an error path that ends twice)
         root.EndBusy()
         Testing.Assert.AreEqual(0, root.BusyCount)

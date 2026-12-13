@@ -31,8 +31,8 @@ class TtfShots {
         }
         Fonts.SetFallback("FireTestCJK", false)
         var root = new UI.Root(new Framebuffer(w, h), systemScale: false)
-        root.theme.font = "FireTest"
-        root.theme.fontSize = 16
+        root.Theme.Font = "FireTest"
+        root.Theme.FontSize = 16
         root.Transparency = false
         root.Glass = false
         root.Dark = false
@@ -118,10 +118,10 @@ class ClusterCaretTests {
         Testing.Assert.IsTrue(label.Ligatures)
         Testing.Assert.IsFalse(editor.Ligatures)
         // FireTest at 100 px: f 34 + i 28 = 62, the ligature f_i 60
-        ui.theme.fontSize = 100
+        ui.Theme.FontSize = 100
         Testing.Assert.AreEqual(60, label.TextWidth(ui, "fi"))
         Testing.Assert.AreEqual(62, editor.TextWidth(ui, "fi"))
-        Testing.Assert.IsTrue(ui.renderer.TextLigatures, "the renderer's setting is back")
+        Testing.Assert.IsTrue(ui.Renderer.TextLigatures, "the renderer's setting is back")
     }
 
     [Test "TextBox with PasswordChar: the field shows the character for each one of its text (measured as such), the text is not copied or cut; the program reads the text itself"]
@@ -133,7 +133,7 @@ class ClusterCaretTests {
         ui.Add(box)
         ui.Add(plain)
         ui.Draw()
-        var fb = new Renderer(ui.framebuffer)
+        var fb = new Renderer(ui.Framebuffer)
         var differ = 0
         for (var y = 0; y < 26; y = y + 1) {
             for (var x = 0; x < 140; x = x + 1) {
@@ -168,7 +168,7 @@ class EditMenuTests {
             Clipboard.SetText("before")
             var holder = UI.Texts.EditMenu(control, false, true, false, false)
             // the rows: Undo, Redo, -, Cut, Copy, Paste, -, Select all
-            UI.MenuItem row = holder.items[4]
+            UI.MenuItem row = holder.Items[4]
             row.Activate()
             Testing.Assert.AreEqual("hello", Clipboard.GetText())
         }

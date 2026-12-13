@@ -58,7 +58,7 @@ class F4Circuit {
         }
         if (!e.Visible || !(e is of UI.Panel)) { return undefined }
         UI.Panel p = e!UI.Panel
-        foreach (c in p.children) {
+        foreach (c in p.Children) {
             UI.Element child = c
             var found = F4Circuit.SelectorButton(child, choices)
             if (found != undefined) { return found }
@@ -75,18 +75,18 @@ class F4Circuit {
         UI.Element place = w.IsSmall ? w.pillSelectors : w.ActiveDocument.strip
         var b = F4Circuit.SelectorButton(place, t.Choices)
         Testing.Assert.IsTrue(b != undefined, "the selector " + id + " is not shown")
-        var popups = root.popups.Count
-        var x = b.ax + b.actualWidth - 5
-        var y = b.ay + b.actualHeight / 2
+        var popups = root.Popups.Count
+        var x = b.Ax + b.ActualWidth - 5
+        var y = b.Ay + b.ActualHeight / 2
         root.Dispatch([9, x, y])
         root.Dispatch([8, 1, x, y])
         root.Dispatch([11, 1, x, y])
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(popups + 1, root.popups.Count, "the menu of " + id + " did not open")
-        UI.MenuPopup menu = root.popups[root.popups.Count - 1]!UI.MenuPopup
-        var h = (menu.actualHeight - 4) / menu.entries.Count
-        var ry = menu.ay + 2 + index * h + h / 2
-        var rx = menu.ax + 20
+        Testing.Assert.AreEqual(popups + 1, root.Popups.Count, "the menu of " + id + " did not open")
+        UI.MenuPopup menu = root.Popups[root.Popups.Count - 1]!UI.MenuPopup
+        var h = (menu.ActualHeight - 4) / menu.Entries.Count
+        var ry = menu.Ay + 2 + index * h + h / 2
+        var rx = menu.Ax + 20
         root.Dispatch([9, rx, ry])
         root.Dispatch([8, 1, rx, ry])
         root.Dispatch([11, 1, rx, ry])
@@ -273,7 +273,7 @@ class F4CircuitTests {
         tool.Hide()
         Testing.Assert.IsTrue(tool.IsHidden)
         var inMenu = false
-        foreach (i in w.menuView.items) {
+        foreach (i in w.menuView.Items) {
             UI.MenuItem item = i
             if (item.Header == "Toolbox") { inMenu = true }
         }
@@ -411,34 +411,34 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(m.portsBar.Visible)
         Testing.Assert.IsTrue(m.Tools().Find("circuit.ports").IsChecked)
         // none yet: a line says how to add one
-        Testing.Assert.AreEqual(1, m.portRows.children.Count)
+        Testing.Assert.AreEqual(1, m.portRows.Children.Count)
         m.AddPort("input")
         m.Tick()
         Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
-        UI.StackPanel row = m.portRows.children[0]!UI.StackPanel
-        Testing.Assert.AreEqual(5, row.children.Count)
-        SparkCircuit.Swatch swatch = row.children[0]!SparkCircuit.Swatch
+        UI.StackPanel row = m.portRows.Children[0]!UI.StackPanel
+        Testing.Assert.AreEqual(5, row.Children.Count)
+        SparkCircuit.Swatch swatch = row.Children[0]!SparkCircuit.Swatch
         var first = swatch.Color
         Testing.Assert.AreEqual("#E03030", first)
         // (bound to no pin: its row says so below it)
-        var plain = m.portRows.children.Count
+        var plain = m.portRows.Children.Count
         Testing.Assert.AreEqual(2, plain)
         // the colours: a click on the swatch shows the palette under the row, a colour of it is taken (with undo)
         swatch.OnClick()
         m.Tick()
         Testing.Assert.AreEqual(0, m.choosing)
-        Testing.Assert.AreEqual(plain + 1, m.portRows.children.Count)
-        UI.StackPanel colors = m.portRows.children[plain]!UI.StackPanel
-        Testing.Assert.AreEqual(9, colors.children.Count)
-        SparkCircuit.Swatch red = colors.children[0]!SparkCircuit.Swatch
-        SparkCircuit.Swatch green = colors.children[4]!SparkCircuit.Swatch
+        Testing.Assert.AreEqual(plain + 1, m.portRows.Children.Count)
+        UI.StackPanel colors = m.portRows.Children[plain]!UI.StackPanel
+        Testing.Assert.AreEqual(9, colors.Children.Count)
+        SparkCircuit.Swatch red = colors.Children[0]!SparkCircuit.Swatch
+        SparkCircuit.Swatch green = colors.Children[4]!SparkCircuit.Swatch
         Testing.Assert.IsTrue(red.Marked)
         Testing.Assert.IsFalse(green.Marked)
         green.OnClick()
         m.Tick()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|#20A050|"), m.schematic.PortLines()[0])
         Testing.Assert.AreEqual(-1, m.choosing)
-        Testing.Assert.AreEqual(plain, m.portRows.children.Count)
+        Testing.Assert.AreEqual(plain, m.portRows.Children.Count)
         m.Undo()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|" + first + "|"))
         Testing.Assert.IsTrue(m.SetPortColor(0, "#123abc"))
@@ -448,19 +448,19 @@ class F4CircuitTests {
         Testing.Assert.AreEqual(-1, SparkCircuit.Swatch.Parse("#12"))
         m.Tick()
         // the name, the direction, the pin
-        row = m.portRows.children[0]!UI.StackPanel
-        UI.TextBox name = row.children[1]!UI.TextBox
+        row = m.portRows.Children[0]!UI.StackPanel
+        UI.TextBox name = row.Children[1]!UI.TextBox
         name.Text = "Vin"
         name.OnEnter()
         m.Tick()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|input|"), m.schematic.PortLines()[0])
-        row = m.portRows.children[0]!UI.StackPanel
-        UI.ComboBox pin = row.children[3]!UI.ComboBox
+        row = m.portRows.Children[0]!UI.StackPanel
+        UI.ComboBox pin = row.Children[3]!UI.ComboBox
         pin.Select(m.schematic.PinNames().IndexOf("r1.1") + 1)
         m.Tick()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].Contains("|r1.1|"), m.schematic.PortLines()[0])
-        row = m.portRows.children[0]!UI.StackPanel
-        UI.ComboBox direction = row.children[2]!UI.ComboBox
+        row = m.portRows.Children[0]!UI.StackPanel
+        UI.ComboBox direction = row.Children[2]!UI.ComboBox
         direction.Select(1)
         m.Tick()
         Testing.Assert.IsTrue(m.schematic.PortLines()[0].StartsWith("0|Vin|output|"), m.schematic.PortLines()[0])
@@ -470,8 +470,8 @@ class F4CircuitTests {
         m.AddPort("output")
         m.Tick()
         Testing.Assert.AreEqual(2, m.schematic.PortLines().Count)
-        row = m.portRows.children[0]!UI.StackPanel
-        UI.Button remove = row.children[4]!UI.Button
+        row = m.portRows.Children[0]!UI.StackPanel
+        UI.Button remove = row.Children[4]!UI.Button
         remove.OnClick()
         m.Tick()
         Testing.Assert.AreEqual(1, m.schematic.PortLines().Count)
@@ -555,7 +555,7 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(item != undefined, "no row for display")
         var set = w.shownSet
         // the combo box of the row, as a click on a row of its list chooses: the row takes it at its next poll
-        any combo = w.properties.RowOf(item).editor
+        any combo = w.properties.RowOf(item).Editor
         Testing.Assert.IsTrue(combo is of UI.ComboBox)
         var choices = item.ChoiceList()
         var spectrum = choices.IndexOf("spectrum")

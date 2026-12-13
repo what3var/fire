@@ -126,8 +126,8 @@ namespace SparkBlocks {
 
         // Draws a picture now (the size of the element); false: there is nothing to draw.
         public bool Render() {
-            if (this.shown == undefined || this.actualWidth < 16 || this.actualHeight < 16) { return false }
-            this.EnsureCamera(this.actualWidth, this.actualHeight)
+            if (this.shown == undefined || this.ActualWidth < 16 || this.ActualHeight < 16) { return false }
+            this.EnsureCamera(this.ActualWidth, this.ActualHeight)
             this.camera.Render()
             this.Frames = this.Frames + 1
             this.dirty = false
@@ -143,9 +143,9 @@ namespace SparkBlocks {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(UI.Theme.FromRgb(0x1E1B22)), undefined)
-            if (this.shown != undefined && (this.dirty || this.frame == undefined || this.lastW != this.actualWidth || this.lastH != this.actualHeight)) { this.Render() }
-            if (this.shown != undefined && this.frame != undefined) { root.renderer.Blit(this.frame, ax, ay) }
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(UI.Theme.FromRgb(0x1E1B22)), undefined)
+            if (this.shown != undefined && (this.dirty || this.frame == undefined || this.lastW != this.ActualWidth || this.lastH != this.ActualHeight)) { this.Render() }
+            if (this.shown != undefined && this.frame != undefined) { root.Renderer.Blit(this.frame, ax, ay) }
             if (this.Problem != "") { this.DrawString(root, ax + 8, ay + 8, this.Problem, new SolidBrush(UI.Theme.FromRgb(0xFF8080))) }
         }
     }

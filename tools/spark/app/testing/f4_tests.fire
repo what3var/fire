@@ -134,7 +134,7 @@ class F4Tests {
         Testing.Assert.AreEqual(120, button.W)
         // a click on the button in the design view: the caret goes into <Button
         SparkShots.Settle(w)
-        m.design.MouseDown(w.UIRoot, 1, m.design.ax + button.X + 4, m.design.ay + button.Y + 4)
+        m.design.MouseDown(w.UIRoot, 1, m.design.Ax + button.X + 4, m.design.Ay + button.Y + 4)
         Testing.Assert.AreEqual(3, m.code.CaretLine)
         Testing.Assert.AreEqual(5, m.code.CaretColumn)
         Testing.Assert.AreEqual(2, m.design.Highlight)

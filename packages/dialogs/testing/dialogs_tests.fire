@@ -77,7 +77,7 @@ class MultiSelectTests {
         d.dialog = new Dialogs.DialogWindow("Open", 920, 580)
         d.Build()
         d.Navigate(dir)
-        d.dialog.root.Draw()
+        d.dialog.Root.Draw()
         return d
     }
 
@@ -113,19 +113,19 @@ class MultiSelectTests {
         var dir = MultiSelectTests.Make("mouse")
         var d = MultiSelectTests.Open(dir, true)
         var list = d.lstFiles
-        var root = d.dialog.root
-        var top = list.ay + 1 + list.headerHeight
+        var root = d.dialog.Root
+        var top = list.Ay + 1 + list.HeaderHeight
         var rh = list.RowHeight(root)
-        var x = list.ax + 60
+        var x = list.Ax + 60
         // a click marks the row alone (b.txt); Ctrl+click adds c.txt; Shift+click widens from the anchor (c.txt) up to a.txt
         list.MouseDown(root, 1, x, top + rh * 2 + 2)
         Testing.Assert.AreEqual("b.txt", d.nameBox.Text)
-        root.modifiers = UI.KeyMods.LeftCtrl
+        root.Modifiers = UI.KeyMods.LeftCtrl
         list.MouseDown(root, 1, x, top + rh * 3 + 2)
         Testing.Assert.AreEqual("\"b.txt\" \"c.txt\"", d.nameBox.Text)
-        root.modifiers = UI.KeyMods.LeftShift
+        root.Modifiers = UI.KeyMods.LeftShift
         list.MouseDown(root, 1, x, top + rh * 1 + 2)
-        root.modifiers = UI.KeyMods.None
+        root.Modifiers = UI.KeyMods.None
         Testing.Assert.AreEqual(3, list.marks.Count)
         Testing.Assert.AreEqual("a.txt", list.marks[0].name)
         // a click on the folder marks nothing (and the caret is on it, so Enter opens it)
@@ -142,7 +142,7 @@ class MultiSelectTests {
         Testing.Assert.AreEqual("\"a.txt\" \"b.txt\"", d.nameBox.Text)
         // without MultiSelect the same click selects one row as always and marks nothing
         var single = MultiSelectTests.Open(dir, false)
-        single.lstFiles.MouseDown(single.dialog.root, 1, single.lstFiles.ax + 60, single.lstFiles.ay + 1 + single.lstFiles.headerHeight + single.lstFiles.RowHeight(single.dialog.root) * 2 + 2)
+        single.lstFiles.MouseDown(single.dialog.Root, 1, single.lstFiles.Ax + 60, single.lstFiles.Ay + 1 + single.lstFiles.HeaderHeight + single.lstFiles.RowHeight(single.dialog.Root) * 2 + 2)
         Testing.Assert.AreEqual(0, single.lstFiles.marks.Count)
         Testing.Assert.AreEqual("b.txt", single.nameBox.Text)
         IO.Directory.Delete(dir, true)
@@ -249,25 +249,25 @@ class OwnTitleBarTests {
         Dialogs.DialogWindow.OwnTitleBar = true
         var d = new Dialogs.DialogWindow("Question", 300, 200)
         Dialogs.DialogWindow.OwnTitleBar = false
-        Testing.Assert.IsTrue(d.titleBar != undefined)
-        Testing.Assert.AreEqual(232, d.root.framebuffer.Height())
-        d.titleBar.ButtonRule = "windows"
-        d.body.Add(new UI.Label("Really?"))
-        d.root.Draw()
-        Testing.Assert.AreEqual(32, d.titleBar.actualHeight)
-        Testing.Assert.AreEqual(1, d.titleBar.Shown(d.root).Count)
+        Testing.Assert.IsTrue(d.TitleBar != undefined)
+        Testing.Assert.AreEqual(232, d.Root.Framebuffer.Height())
+        d.TitleBar.ButtonRule = "windows"
+        d.Body.Add(new UI.Label("Really?"))
+        d.Root.Draw()
+        Testing.Assert.AreEqual(32, d.TitleBar.ActualHeight)
+        Testing.Assert.AreEqual(1, d.TitleBar.Shown(d.Root).Count)
         Testing.Assert.IsTrue(d.HostWindow.CustomTitleBar)
         Testing.Assert.IsFalse(d.HostWindow.CanMinimize)
         // close: cancelled
-        d.root.Dispatch([9, 300 - 20, 10])
-        d.root.Dispatch([8, 1, 300 - 20, 10])
-        d.root.Dispatch([11, 1, 300 - 20, 10])
-        Testing.Assert.AreEqual("close", d.titleBar.lastAction)
+        d.Root.Dispatch([9, 300 - 20, 10])
+        d.Root.Dispatch([8, 1, 300 - 20, 10])
+        d.Root.Dispatch([11, 1, 300 - 20, 10])
+        Testing.Assert.AreEqual("close", d.TitleBar.LastAction)
         Testing.Assert.IsTrue(d.Result == Dialogs.DialogResult.Cancel)
         // without: no bar, the height as asked
         var plain = new Dialogs.DialogWindow("Question", 300, 200)
-        Testing.Assert.IsTrue(plain.titleBar == undefined)
-        Testing.Assert.AreEqual(200, plain.root.framebuffer.Height())
+        Testing.Assert.IsTrue(plain.TitleBar == undefined)
+        Testing.Assert.AreEqual(200, plain.Root.Framebuffer.Height())
     }
 }
 
@@ -400,13 +400,13 @@ class BackdropTests {
         Dialogs.DialogWindow.DarkMode = 1
         var d = new Dialogs.DialogWindow("Look", 300, 200)
         Testing.Assert.IsTrue(d.Backdrop == Backdrop.Acrylic)
-        Testing.Assert.IsTrue(d.root.Dark)
-        Testing.Assert.IsTrue(d.root.BackdropEmulation)
+        Testing.Assert.IsTrue(d.Root.Dark)
+        Testing.Assert.IsTrue(d.Root.BackdropEmulation)
         Dialogs.DialogWindow.DarkMode = 0
         Dialogs.DialogWindow.DefaultBackdrop = Backdrop.None
         var light = new Dialogs.DialogWindow("Look", 300, 200)
-        Testing.Assert.IsFalse(light.root.Dark)
-        Testing.Assert.IsFalse(light.root.BackdropEmulated())
+        Testing.Assert.IsFalse(light.Root.Dark)
+        Testing.Assert.IsFalse(light.Root.BackdropEmulated())
         Dialogs.DialogWindow.DefaultBackdrop = Backdrop.Mica
         Dialogs.DialogWindow.DarkMode = -1
         // a file dialog takes the default when it is made, and can have its own
@@ -418,7 +418,7 @@ class BackdropTests {
         Dialogs.DialogWindow.SparkLook = true
         var spark = new Dialogs.DialogWindow("Look", 300, 200)
         Dialogs.DialogWindow.SparkLook = false
-        Testing.Assert.AreEqual(0xB70052, spark.root.Accent)
+        Testing.Assert.AreEqual(0xB70052, spark.Root.Accent)
     }
 
     [Test]
@@ -426,21 +426,21 @@ class BackdropTests {
         Dialogs.DialogWindow.DarkMode = 1
         var d = new Dialogs.DialogWindow("Look", 320, 200)
         Dialogs.DialogWindow.DarkMode = -1
-        var root = d.root
+        var root = d.Root
         root.Transparency = true
         // (the window of the tests gives no material: the dialog paints its likeness - not the plain colour of the theme, and opaque)
         Testing.Assert.IsTrue(root.BackdropEmulated())
         Testing.Assert.IsTrue(root.BackdropShown())
         root.Draw()
-        defined int plain = UI.Theme.ColorOf(root.theme.back, 0) & 0xFFFFFF
-        defined int corner = root.renderer.GetPixel(4, 4) & 0xFFFFFF
+        defined int plain = UI.Theme.ColorOf(root.Theme.Back, 0) & 0xFFFFFF
+        defined int corner = root.Renderer.GetPixel(4, 4) & 0xFFFFFF
         Testing.Assert.IsTrue(corner != plain)
-        Testing.Assert.AreEqual(255, (root.renderer.GetPixel(300, 180) >> 24) & 255)
+        Testing.Assert.AreEqual(255, (root.Renderer.GetPixel(300, 180) >> 24) & 255)
         // without transparency: the plain background
         root.Transparency = false
         Testing.Assert.IsFalse(root.BackdropEmulated())
         root.Draw()
-        Testing.Assert.AreEqual(plain, root.renderer.GetPixel(4, 4) & 0xFFFFFF)
+        Testing.Assert.AreEqual(plain, root.Renderer.GetPixel(4, 4) & 0xFFFFFF)
     }
 }
 
@@ -466,15 +466,15 @@ class MessageBoxTests {
         Dialogs.DialogWindow.DarkMode = 0
         var box = Dialogs.MessageBox.Build("The file is gone.", "Editor", Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon.Error)
         Dialogs.DialogWindow.DarkMode = -1
-        UI.Element symbol = box.body.FindName("messageIcon")
+        UI.Element symbol = box.Body.FindName("messageIcon")
         Testing.Assert.IsTrue(symbol != undefined)
         UI.DialogSymbol s = symbol!UI.DialogSymbol
         Testing.Assert.AreEqual(0xC42B1C, s.Color)
         Testing.Assert.AreEqual(32, s.Size)
-        Testing.Assert.IsTrue(box.body.FindName("messageText") != undefined)
+        Testing.Assert.IsTrue(box.Body.FindName("messageText") != undefined)
         // without a symbol: none
         var plain = Dialogs.MessageBox.Build("Done.", "", Dialogs.MessageBoxButtons.OK, Dialogs.MessageBoxIcon.None)
-        Testing.Assert.IsTrue(plain.body.FindName("messageIcon") == undefined)
+        Testing.Assert.IsTrue(plain.Body.FindName("messageIcon") == undefined)
     }
 
     [Test]
@@ -493,9 +493,9 @@ class MessageBoxTests {
         Testing.Assert.AreEqual(1, UI.DialogWindow.DarkMode)
         var box = Dialogs.MessageBox.Build("Save?", "Editor", Dialogs.MessageBoxButtons.YesNo, Dialogs.MessageBoxIcon.Automatic)
         Dialogs.DialogWindow.DarkMode = -1
-        Testing.Assert.IsTrue(box.root.Dark)
+        Testing.Assert.IsTrue(box.Root.Dark)
         Testing.Assert.IsTrue(box.cancelResult == Dialogs.DialogResult.No)
-        Testing.Assert.IsTrue(box.cancelAnswer == UI.MessageResult.No)
+        Testing.Assert.IsTrue(box.CancelAnswer == UI.MessageResult.No)
         Testing.Assert.IsTrue(box.Result == Dialogs.DialogResult.None)
         box.Close(Dialogs.DialogResult.Yes)
         Testing.Assert.IsTrue(box.Result == Dialogs.DialogResult.Yes)

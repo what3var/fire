@@ -1,17 +1,17 @@
 namespace UI {
     // A polyline of points (part of a Geometry): `points` is [x0, y0, x1, y1, ...] as a list, `closed` connects end and start.
     class Figure {
-        public List points
-        public bool closed = false
+        public List Points
+        public bool Closed = false
 
-        construct() { this.points = new List() }
+        construct() { this.Points = new List() }
 
-        public defined int Count() { return this.points.Count / 2 }
+        public defined int Count() { return this.Points.Count / 2 }
 
         // The points as an array for the renderer.
         int[] ToArray() {
-            var a = new int[this.points.Count]
-            for (var i = 0; i < this.points.Count; i = i + 1) { a[i] = this.points[i] }
+            var a = new int[this.Points.Count]
+            for (var i = 0; i < this.Points.Count; i = i + 1) { a[i] = this.Points[i] }
             return a
         }
     }
@@ -19,7 +19,7 @@ namespace UI {
     // A shape made of polylines: MoveTo/LineTo/QuadTo/CubicTo/Close as with a path (curves are broken into segments), AddEllipse/AddArc/AddRect, or
     // `Geometry.Parse("M 10 10 L 50 10 L 50 40 Z")` with the notation of SVG paths (M L H V C Q A Z, lower case = relative; numbers are integers, decimal places are dropped).
     class Geometry {
-        public List figures
+        public List Figures
         // the current point (start of the next segment) and the start of the current figure
         defined int cx = 0
         defined int cy = 0
@@ -30,50 +30,50 @@ namespace UI {
         defined int segments = 16
         // A symbol of a font instead of figures (Geometry.Glyph): `glyph` (a character) in the font `glyphFont` (a name for Fonts.Get, e.g. one added with
         // Fonts.Add - a font of icons such as the Material Design Icons), drawn as large as the symbol in the colour of its brush.
-        public string glyph
-        public string glyphFont = ""
+        public string GlyphText
+        public string GlyphFont = ""
 
-        construct() { this.figures = new List() }
+        construct() { this.Figures = new List() }
 
         // A symbol from a font of icons: `text` (one character, e.g. "\uE001") in the font `font`. It fills the square it is drawn in (the font's em) and
         // takes the colour of the text - sharp and smooth at every size, with holes, as the outlines of the font have them.
         public static UI.Geometry Glyph(string font, string text) {
             var g = new Geometry()
-            g.glyphFont = font
-            g.glyph = text
+            g.GlyphFont = font
+            g.GlyphText = text
             return g
         }
 
         // Draws the symbol into the square (x, y, size): a glyph in its font, or the figures scaled to fit - closed ones filled, open ones drawn as lines
         // (Button and the tool strips of ui.docking draw their symbols so).
         public undefined DrawSymbol(Root root, defined int x, defined int y, defined int size, Brush brush) {
-            if (this.glyph != undefined) {
-                root.renderer.DrawText(x, y, this.glyph, brush, undefined, root.FontFor(this.glyphFont), size)
+            if (this.GlyphText != undefined) {
+                root.Renderer.DrawText(x, y, this.GlyphText, brush, undefined, root.FontFor(this.GlyphFont), size)
                 return
             }
             var box = UI.M.Max(this.Width(), this.Height()) + 1
             var scale = size * 1.0 / box
             var pen = new Pen(__GRPHBshGetColor(brush.id), UI.M.Max(1, size / 8))
-            for (var i = 0; i < this.figures.Count; i = i + 1) {
-                any f = this.figures[i]
+            for (var i = 0; i < this.Figures.Count; i = i + 1) {
+                any f = this.Figures[i]
                 if (f.Count() < 2) { continue }
-                var pts = new float[f.points.Count]
-                for (var k = 0; k < f.points.Count; k = k + 2) {
-                    pts[k] = x + f.points[k] * scale
-                    pts[k + 1] = y + f.points[k + 1] * scale
+                var pts = new float[f.Points.Count]
+                for (var k = 0; k < f.Points.Count; k = k + 2) {
+                    pts[k] = x + f.Points[k] * scale
+                    pts[k + 1] = y + f.Points[k + 1] * scale
                 }
-                if (f.closed && f.Count() >= 3) { root.renderer.FillPolygon(pts, brush) }
-                else { root.renderer.DrawPath(pts, pen, f.closed) }
+                if (f.Closed && f.Count() >= 3) { root.Renderer.FillPolygon(pts, brush) }
+                else { root.Renderer.DrawPath(pts, pen, f.Closed) }
             }
         }
 
         Figure Begin(defined int x, defined int y) {
             var f = new Figure()
             f.TakeTo(this)
-            this.figures.Add(f)
+            this.Figures.Add(f)
             this.current = f
-            f.points.Add(x)
-            f.points.Add(y)
+            f.Points.Add(x)
+            f.Points.Add(y)
             this.cx = x
             this.cy = y
             this.startX = x
@@ -85,8 +85,8 @@ namespace UI {
 
         undefined LineTo(defined int x, defined int y) {
             if (this.current == undefined) { this.Begin(this.cx, this.cy) }
-            this.current.points.Add(x)
-            this.current.points.Add(y)
+            this.current.Points.Add(x)
+            this.current.Points.Add(y)
             this.cx = x
             this.cy = y
         }
@@ -124,7 +124,7 @@ namespace UI {
         // Closes the current figure (the end is connected to the start).
         undefined Close() {
             if (this.current == undefined) { return }
-            this.current.closed = true
+            this.current.Closed = true
             this.cx = this.startX
             this.cy = this.startY
             this.current = undefined
@@ -144,8 +144,8 @@ namespace UI {
 
         undefined AddEllipse(defined int mx, defined int my, defined int rx, defined int ry) {
             this.AddArc(mx, my, rx, ry, 0, 360)
-            this.current.points.RemoveAt(this.current.points.Count - 1)
-            this.current.points.RemoveAt(this.current.points.Count - 1)
+            this.current.Points.RemoveAt(this.current.Points.Count - 1)
+            this.current.Points.RemoveAt(this.current.Points.Count - 1)
             this.Close()
         }
 
@@ -159,20 +159,20 @@ namespace UI {
 
         // The size of the rectangle around all points (bottom right = largest coordinates).
         public defined int Width() {
-            if (this.glyph != undefined) { return 15 }
+            if (this.GlyphText != undefined) { return 15 }
             var w = 0
-            for (var i = 0; i < this.figures.Count; i = i + 1) {
-                any p = this.figures[i].points
+            for (var i = 0; i < this.Figures.Count; i = i + 1) {
+                any p = this.Figures[i].Points
                 for (var k = 0; k < p.Count; k = k + 2) { w = UI.M.Max(w, p[k]) }
             }
             return w
         }
 
         public defined int Height() {
-            if (this.glyph != undefined) { return 15 }
+            if (this.GlyphText != undefined) { return 15 }
             var h = 0
-            for (var i = 0; i < this.figures.Count; i = i + 1) {
-                any p = this.figures[i].points
+            for (var i = 0; i < this.Figures.Count; i = i + 1) {
+                any p = this.Figures[i].Points
                 for (var k = 1; k < p.Count; k = k + 2) { h = UI.M.Max(h, p[k]) }
             }
             return h
@@ -320,8 +320,8 @@ namespace UI {
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            if (this.Fill != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Fill) }
-            if (this.Stroke != undefined) { root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, this.Stroke) }
+            if (this.Fill != undefined) { root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, this.Fill) }
+            if (this.Stroke != undefined) { root.Renderer.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, this.Stroke) }
         }
     }
 
@@ -334,13 +334,13 @@ namespace UI {
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var rx = this.actualWidth / 2
-            var ry = this.actualHeight / 2
+            var rx = this.ActualWidth / 2
+            var ry = this.ActualHeight / 2
             var mx = ax + rx
             var my = ay + ry
             // with an odd size the ellipse stays within the rectangle
-            if (this.Fill != undefined) { root.renderer.FillEllipse(mx, my, UI.M.Max(0, rx - 1), UI.M.Max(0, ry - 1), this.Fill) }
-            if (this.Stroke != undefined) { root.renderer.DrawEllipse(mx, my, UI.M.Max(0, rx - 1), UI.M.Max(0, ry - 1), this.Stroke) }
+            if (this.Fill != undefined) { root.Renderer.FillEllipse(mx, my, UI.M.Max(0, rx - 1), UI.M.Max(0, ry - 1), this.Fill) }
+            if (this.Stroke != undefined) { root.Renderer.DrawEllipse(mx, my, UI.M.Max(0, rx - 1), UI.M.Max(0, ry - 1), this.Stroke) }
         }
     }
 
@@ -362,13 +362,13 @@ namespace UI {
         public override string StyleKey() { return "Line" }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = UI.M.Max(this.X1, this.X2) + 1
-            this.ch = UI.M.Max(this.Y1, this.Y2) + 1
+            this.Cw = UI.M.Max(this.X1, this.X2) + 1
+            this.Ch = UI.M.Max(this.Y1, this.Y2) + 1
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            if (this.Stroke != undefined) { root.renderer.DrawLine(ax + this.X1, ay + this.Y1, ax + this.X2, ay + this.Y2, this.Stroke) }
+            if (this.Stroke != undefined) { root.Renderer.DrawLine(ax + this.X1, ay + this.Y1, ax + this.X2, ay + this.Y2, this.Stroke) }
         }
     }
 
@@ -443,28 +443,28 @@ namespace UI {
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             if (this.data == undefined) {
-                this.cw = 0
-                this.ch = 0
+                this.Cw = 0
+                this.Ch = 0
                 return
             }
-            this.cw = this.data.Width() + 1
-            this.ch = this.data.Height() + 1
+            this.Cw = this.data.Width() + 1
+            this.Ch = this.data.Height() + 1
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.data == undefined) { return }
-            for (var i = 0; i < this.data.figures.Count; i = i + 1) {
-                any f = this.data.figures[i]
+            for (var i = 0; i < this.data.Figures.Count; i = i + 1) {
+                any f = this.data.Figures[i]
                 if (f.Count() < 2) { continue }
                 // (the renderer takes floats: `ToArray()` gives an int array, which stays one)
-                var pts = new float[f.points.Count]
-                for (var k = 0; k < f.points.Count; k = k + 2) {
-                    pts[k] = f.points[k] + ax
-                    pts[k + 1] = f.points[k + 1] + ay
+                var pts = new float[f.Points.Count]
+                for (var k = 0; k < f.Points.Count; k = k + 2) {
+                    pts[k] = f.Points[k] + ax
+                    pts[k + 1] = f.Points[k + 1] + ay
                 }
-                if (f.closed && this.Fill != undefined && f.Count() >= 3) { root.renderer.FillPolygon(pts, this.Fill) }
-                if (this.Stroke != undefined) { root.renderer.DrawPath(pts, this.Stroke, f.closed) }
+                if (f.Closed && this.Fill != undefined && f.Count() >= 3) { root.Renderer.FillPolygon(pts, this.Fill) }
+                if (this.Stroke != undefined) { root.Renderer.DrawPath(pts, this.Stroke, f.Closed) }
             }
         }
     }
@@ -475,8 +475,10 @@ namespace UI {
     // relative to the surface and - for clicks - the button).
     [Markup]
     class DrawingCanvas : Element {
-        public Framebuffer framebuffer
-        public Renderer renderer
+        [NoMarkup]
+        public Framebuffer Framebuffer
+        [NoMarkup]
+        public Renderer Renderer
         [Names "canvas"]
         public lambda<DrawingCanvas> OnPaint
         [Names "x", "y", "button"]
@@ -486,10 +488,12 @@ namespace UI {
         [Names "x", "y", "button"]
         public lambda<int, int, int> OnMouseUp
         public bool Continuous = false
-        public bool dirty = true
+        [NoMarkup]
+        public bool Dirty = true
         bool external = false
         // how the image gets onto the surface: UI.BlitMode (Copy, Transparent, Blend)
-        public defined int blendMode = 0
+        [NoMarkup]
+        public defined int BlendMode = 0
 
         construct(defined int x = 0, defined int y = 0, defined int width = 200, defined int height = 150) : base(x, y, width, height) { }
 
@@ -497,22 +501,22 @@ namespace UI {
 
         // At the next cycle onPaint runs again and the surface is shown anew (also after drawing with `renderer` from outside).
         public override undefined Invalidate() {
-            this.dirty = true
+            this.Dirty = true
             base.Invalidate()
         }
 
         // onPaint runs here (not while painting): what it changes on the elements then reports itself like any other change.
         public override undefined Poll(Root root) {
             base.Poll(root)
-            if (this.Continuous) { this.dirty = true }
+            if (this.Continuous) { this.Dirty = true }
             // the element has a different size than the surface: it is created anew and repainted
-            if (!this.external && this.framebuffer != undefined && (this.framebuffer.Width() != this.actualWidth || this.framebuffer.Height() != this.actualHeight)) { this.dirty = true }
-            if (this.external || !this.dirty || this.actualWidth <= 0 || this.actualHeight <= 0) { return }
+            if (!this.external && this.Framebuffer != undefined && (this.Framebuffer.Width() != this.ActualWidth || this.Framebuffer.Height() != this.ActualHeight)) { this.Dirty = true }
+            if (this.external || !this.Dirty || this.ActualWidth <= 0 || this.ActualHeight <= 0) { return }
             // the own fields change here, that is no change of the interface
-            root.painting = true
-            this.Ensure(this.actualWidth, this.actualHeight)
-            this.dirty = false
-            root.painting = false
+            root.Painting = true
+            this.Ensure(this.ActualWidth, this.ActualHeight)
+            this.Dirty = false
+            root.Painting = false
             var paint = Handler.Live(this.OnPaint)
             if (paint != undefined) { paint(this) }
             base.Invalidate()
@@ -521,66 +525,66 @@ namespace UI {
         // Shows `source` (a framebuffer that you own yourself) instead of the own surface.
         undefined SetSource(any source) {
             this.DropOwn()
-            this.framebuffer = source!Framebuffer
+            this.Framebuffer = source!Framebuffer
             this.external = true
         }
 
         undefined DropOwn() {
             if (!this.external) {
-                if (this.renderer != undefined) { delete this.renderer }
-                if (this.framebuffer != undefined) { delete this.framebuffer }
+                if (this.Renderer != undefined) { delete this.Renderer }
+                if (this.Framebuffer != undefined) { delete this.Framebuffer }
             }
-            this.renderer = undefined
-            this.framebuffer = undefined
+            this.Renderer = undefined
+            this.Framebuffer = undefined
             this.external = false
         }
 
         // Makes sure that the own buffer is as big as the element.
         public undefined Ensure(defined int w, defined int h) {
             if (this.external || w <= 0 || h <= 0) { return }
-            if (this.framebuffer != undefined && this.framebuffer.Width() == w && this.framebuffer.Height() == h) { return }
+            if (this.Framebuffer != undefined && this.Framebuffer.Width() == w && this.Framebuffer.Height() == h) { return }
             this.DropOwn()
-            this.framebuffer = new Framebuffer(w, h)
-            this.renderer = new Renderer(this.framebuffer)
-            this.dirty = true
+            this.Framebuffer = new Framebuffer(w, h)
+            this.Renderer = new Renderer(this.Framebuffer)
+            this.Dirty = true
         }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            if (this.external && this.framebuffer != undefined) {
-                this.cw = this.framebuffer.Width()
-                this.ch = this.framebuffer.Height()
+            if (this.external && this.Framebuffer != undefined) {
+                this.Cw = this.Framebuffer.Width()
+                this.Ch = this.Framebuffer.Height()
                 return
             }
-            this.cw = 0
-            this.ch = 0
+            this.Cw = 0
+            this.Ch = 0
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            if (this.framebuffer == undefined) { return }
-            root.PushClip(ax, ay, this.actualWidth, this.actualHeight)
-            root.renderer.Blit(this.framebuffer, ax, ay, this.blendMode)
+            if (this.Framebuffer == undefined) { return }
+            root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
+            root.Renderer.Blit(this.Framebuffer, ax, ay, this.BlendMode)
             root.PopClip()
         }
 
         public override undefined MouseDown(Root root, defined int button, defined int px, defined int py) {
             var callback = Handler.Live(this.OnMouseDown)
-            if (callback != undefined) { callback(px - this.ax, py - this.ay, button) }
+            if (callback != undefined) { callback(px - this.Ax, py - this.Ay, button) }
         }
 
         public override undefined MouseMove(Root root, defined int px, defined int py) {
             var callback = Handler.Live(this.OnMouseMove)
-            if (callback != undefined) { callback(px - this.ax, py - this.ay) }
+            if (callback != undefined) { callback(px - this.Ax, py - this.Ay) }
         }
 
         public override undefined Hover(Root root, defined int px, defined int py) {
             var callback = Handler.Live(this.OnMouseMove)
-            if (callback != undefined) { callback(px - this.ax, py - this.ay) }
+            if (callback != undefined) { callback(px - this.Ax, py - this.Ay) }
         }
 
         public override undefined MouseUp(Root root, defined int button, defined int px, defined int py) {
             var callback = Handler.Live(this.OnMouseUp)
-            if (callback != undefined) { callback(px - this.ax, py - this.ay, button) }
+            if (callback != undefined) { callback(px - this.Ax, py - this.Ay, button) }
         }
     }
 }

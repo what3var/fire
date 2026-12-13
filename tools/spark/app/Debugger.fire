@@ -1001,7 +1001,7 @@ namespace SparkApp {
             if (v == undefined) { return }
             v.Name = "this"
             var tree = this.bench.scope
-            tree.nodes.Insert(0, this.NodeOf(v, ""))
+            tree.Nodes.Insert(0, this.NodeOf(v, ""))
             tree.Invalidate()
         }
 
@@ -1020,7 +1020,7 @@ namespace SparkApp {
         }
 
         static string KeyOf(UI.TreeNode n) {
-            string v = n.value
+            string v = n.Value
             if (v.StartsWith("ref:")) { return v.Substring(4, v.IndexOf("|") - 4) }
             if (v.StartsWith("globals:")) { return "globals" }
             if (v.StartsWith("watch:")) { return v }
@@ -1030,8 +1030,8 @@ namespace SparkApp {
         // Every cycle: a node that was opened and still has only its stand-in gets its children from the program; the open nodes are remembered.
         public undefined Poll() {
             if (!this.active || this.run.Client.State != "connected") { return }
-            this.PollTree(this.bench.scope.nodes, true)
-            this.PollTree(this.bench.watchTree.nodes, false)
+            this.PollTree(this.bench.scope.Nodes, true)
+            this.PollTree(this.bench.watchTree.Nodes, false)
         }
 
         undefined PollTree(List nodes, bool remember) {
@@ -1044,14 +1044,14 @@ namespace SparkApp {
                     if (!n.Expanded && known && !this.IsPending(n)) { this.openScope.Remove(key) }
                 }
                 if (n.Expanded && this.IsPending(n)) { this.Load(n, key) }
-                if (n.Expanded) { this.PollTree(n.children, remember) }
+                if (n.Expanded) { this.PollTree(n.Children, remember) }
             }
         }
 
         bool IsPending(UI.TreeNode n) {
-            if (n.children.Count != 1) { return false }
-            UI.TreeNode only = n.children[0]
-            string v = only.value
+            if (n.Children.Count != 1) { return false }
+            UI.TreeNode only = n.Children[0]
+            string v = only.Value
             return v == "pending:"
         }
 
@@ -1059,7 +1059,7 @@ namespace SparkApp {
             if (this.loading.Contains(key)) { return }
             this.loading.Add(key)
             this.loadingNodes.Add(n)
-            string v = n.value
+            string v = n.Value
             if (v.StartsWith("globals:")) {
                 var id = v.Substring(8).ToInt()
                 this.run.Client.Globals(id, func (Spark.Services.DebugReply r) on this => { this.Children((taking key), "", r, "variables") })
@@ -1079,7 +1079,7 @@ namespace SparkApp {
             UI.TreeNode node = this.loadingNodes[at]
             this.loading.RemoveAt(at)
             this.loadingNodes.RemoveAt(at)
-            node.children.Clear()
+            node.Children.Clear()
             if (r.Ok) {
                 foreach (v in r.Values(member)) { node.Add(this.NodeOf(v, parent)) }
             } else {
@@ -1094,7 +1094,7 @@ namespace SparkApp {
 
         undefined ScopeMenu(UI.TreeNode node, UI.MenuItem holder) {
             if (node == undefined || !this.IsPaused) { return }
-            string v = node.value
+            string v = node.Value
             if (!v.StartsWith("ref:")) { return }
             var reference = v.Substring(v.IndexOf("|") + 1)
             var kind = this.kinds.ContainsKey(reference) ? this.kinds[reference] : ""
@@ -1145,12 +1145,12 @@ namespace SparkApp {
         }
 
         public undefined RemoveWatch() {
-            var n = this.bench.watchTree.selected
+            var n = this.bench.watchTree.Selected
             if (n == undefined) {
                 this.bench.Status(I18n.Text("spark", "watch.nothingSelected"))
                 return
             }
-            string v = n.value
+            string v = n.Value
             for (var i = 0; i < this.watches.Count; i = i + 1) {
                 if (v.StartsWith("watch:" + i + "|") || v == "watch:" + i) {
                     this.watches.RemoveAt(i)

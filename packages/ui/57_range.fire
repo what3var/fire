@@ -101,13 +101,13 @@ namespace UI {
         }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = 120 + this.ValueRoom(root)
-            this.ch = UI.M.Max(this.thumb * 2 + 4, this.TextHeight(root))
+            this.Cw = 120 + this.ValueRoom(root)
+            this.Ch = UI.M.Max(this.thumb * 2 + 4, this.TextHeight(root))
         }
 
         // The track on the screen: where the centre of the thumb is at Minimum and at Maximum.
-        defined int TrackStart() { return this.ax + this.thumb + 1 }
-        defined int TrackEnd(Root root) { return UI.M.Max(this.TrackStart(), this.ax + this.actualWidth - this.ValueRoom(root) - this.thumb - 1) }
+        defined int TrackStart() { return this.Ax + this.thumb + 1 }
+        defined int TrackEnd(Root root) { return UI.M.Max(this.TrackStart(), this.Ax + this.ActualWidth - this.ValueRoom(root) - this.thumb - 1) }
 
         // where the centre of the thumb is now
         defined int ThumbX(Root root) {
@@ -133,38 +133,38 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
-            var theme = root.theme
-            var r = root.renderer
-            var cy = ay + this.actualHeight / 2
+            var theme = root.Theme
+            var r = root.Renderer
+            var cy = ay + this.ActualHeight / 2
             var x0 = this.TrackStart()
             var x1 = this.TrackEnd(root)
             var tx = this.ThumbX(root)
             // the track: the part up to the thumb in the accent
-            var track = theme.scrollTrack
+            var track = theme.ScrollTrack
             if (this.Background != undefined) { track = this.Background }
             root.Box(x0 - 2, cy - 2, x1 - x0 + 4, 4, track, undefined, 2)
-            var fill = theme.accent
+            var fill = theme.Accent
             if (this.Foreground != undefined) { fill = this.Foreground }
-            if (!this.Enabled) { fill = theme.textDisabled }
+            if (!this.Enabled) { fill = theme.TextDisabled }
             if (tx > x0) { root.Box(x0 - 2, cy - 2, tx - x0 + 2, 4, fill, undefined, 2) }
             // the thumb
-            var face = theme.face
-            if (!this.Enabled) { face = theme.faceDisabled }
-            else if (this.Pressed) { face = theme.facePressed }
-            else if (this.Hover) { face = theme.faceHover }
-            var border = theme.border
+            var face = theme.Face
+            if (!this.Enabled) { face = theme.FaceDisabled }
+            else if (this.Pressed) { face = theme.FacePressed }
+            else if (this.Hover) { face = theme.FaceHover }
+            var border = theme.Border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = theme.borderFocus }
+            if (this.Focused) { border = theme.BorderFocus }
             var radius = this.thumb
             r.FillCircle(tx, cy, radius, face)
             r.DrawCircle(tx, cy, radius, border)
             if (this.Focused) { r.DrawCircle(tx, cy, radius - 1, border) }
             r.FillCircle(tx, cy, 3, fill)
             if (this.ShowValue) {
-                var color = theme.text
-                if (!this.Enabled) { color = theme.textDisabled }
+                var color = theme.Text
+                if (!this.Enabled) { color = theme.TextDisabled }
                 var text = this.ValueText(this.Value)
-                this.DrawString(root, ax + this.actualWidth - this.TextWidth(root, text), ay + (this.actualHeight - this.TextHeight(root)) / 2, text, color)
+                this.DrawString(root, ax + this.ActualWidth - this.TextWidth(root, text), ay + (this.ActualHeight - this.TextHeight(root)) / 2, text, color)
             }
         }
 
@@ -315,19 +315,19 @@ namespace UI {
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             for (var i = 0; i < this.items.Count; i = i + 1) { w = UI.M.Max(w, this.TextWidth(root, this.ItemText(this.items[i]))) }
-            this.cw = w + 2 * this.arrowRoom + 8
-            this.ch = UI.M.Max(this.TextHeight(root), 14) + 8
+            this.Cw = w + 2 * this.arrowRoom + 8
+            this.Ch = UI.M.Max(this.TextHeight(root), 14) + 8
         }
 
         // Which arrow is at (px, py): -1, 1, or 0 (the text between them).
         defined int ArrowAt(defined int px, defined int py) {
-            if (px < this.ax + this.arrowRoom) { return -1 }
-            if (px >= this.ax + this.actualWidth - this.arrowRoom) { return 1 }
+            if (px < this.Ax + this.arrowRoom) { return -1 }
+            if (px >= this.Ax + this.ActualWidth - this.arrowRoom) { return 1 }
             return 0
         }
 
         undefined DrawArrow(Root root, defined int cx, defined int cy, defined int direction, Brush brush) {
-            var r = root.renderer
+            var r = root.Renderer
             var s = 5
             if (direction < 0) { r.FillTriangle(cx + s / 2, cy - s, cx + s / 2, cy + s, cx - s, cy, brush) }
             else { r.FillTriangle(cx - s / 2, cy - s, cx - s / 2, cy + s, cx + s, cy, brush) }
@@ -336,33 +336,33 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
-            var theme = root.theme
-            var w = this.actualWidth
-            var h = this.actualHeight
-            var face = theme.face
-            if (!this.Enabled) { face = theme.faceDisabled }
+            var theme = root.Theme
+            var w = this.ActualWidth
+            var h = this.ActualHeight
+            var face = theme.Face
+            if (!this.Enabled) { face = theme.FaceDisabled }
             else if (this.Background != undefined) { face = this.Background }
-            var border = theme.border
+            var border = theme.Border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = theme.borderFocus }
+            if (this.Focused) { border = theme.BorderFocus }
             root.Box(ax, ay, w, h, face, border)
             var room = this.arrowRoom
             // the arrow under the pointer lies on the hover colour (the pressed one on the pressed colour)
             if (this.Enabled && this.Hover && this.hotArrow != 0 && this.CanStep(this.hotArrow)) {
-                var hot = theme.faceHover
-                if (this.Pressed) { hot = theme.facePressed }
+                var hot = theme.FaceHover
+                if (this.Pressed) { hot = theme.FacePressed }
                 var hx = ax + 2
                 if (this.hotArrow > 0) { hx = ax + w - room }
-                root.Box(hx, ay + 2, room - 2, h - 4, hot, undefined, UI.M.Min(theme.radius, 3))
+                root.Box(hx, ay + 2, room - 2, h - 4, hot, undefined, UI.M.Min(theme.Radius, 3))
             }
-            var color = theme.text
+            var color = theme.Text
             if (this.Foreground != undefined) { color = this.Foreground }
-            if (!this.Enabled) { color = theme.textDisabled }
+            if (!this.Enabled) { color = theme.TextDisabled }
             var cy = ay + h / 2
             var left = color
-            if (!this.CanStep(-1)) { left = theme.textDisabled }
+            if (!this.CanStep(-1)) { left = theme.TextDisabled }
             var right = color
-            if (!this.CanStep(1)) { right = theme.textDisabled }
+            if (!this.CanStep(1)) { right = theme.TextDisabled }
             this.DrawArrow(root, ax + room / 2 + 1, cy, -1, left)
             this.DrawArrow(root, ax + w - room / 2 - 1, cy, 1, right)
             var text = this.Text

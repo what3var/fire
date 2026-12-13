@@ -40,8 +40,8 @@ class SparkShots {
         // (the user's console programs write into the Output panel: no console window or terminal pops up in the tests, on any system)
         w.runner.consoleWindows = false
         var root = w.UIRoot
-        root.theme.font = ""
-        root.theme.fontSize = 14
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
         root.Transparency = false
         root.Glass = false
         w.SetTheme("dark")
@@ -70,12 +70,12 @@ class SparkShots {
         var path = IO.Path.Combine(folder, name + ".png")
         if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
-            IO.File.WriteAllBytes(path, root.framebuffer.ToPng())
+            IO.File.WriteAllBytes(path, root.Framebuffer.ToPng())
             print("wrote " + path)
             return
         }
         var want = Framebuffer.FromFile(path)
-        var fb = root.framebuffer
+        var fb = root.Framebuffer
         Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
         Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
         var a = new Renderer(want)
@@ -99,9 +99,9 @@ class SparkShots {
     // The picture of a dialog (PNG): of its own window (SparkDialog.OwnWindow: the welcome dialog, the assistant), else of the main window it floats in.
     public static any DialogPicture(SparkApp.MainWindow w, SparkApp.SparkDialog d) {
         var host = d.windowHost
-        if (host == undefined) { return w.UIRoot.framebuffer.ToPng() }
+        if (host == undefined) { return w.UIRoot.Framebuffer.ToPng() }
         host.root.Draw()
-        return host.root.framebuffer.ToPng()
+        return host.root.Framebuffer.ToPng()
     }
 
     // The start without a file, then the full mode (as the menu's Full Mode or a project opened from the welcome dialog): spark starts small without a
@@ -173,7 +173,7 @@ class FrameTests {
         Testing.Assert.IsTrue(IO.File.ReadAllText(path).StartsWith("// more"))
         // the recent files
         Testing.Assert.AreEqual(path, w.settings.recent[0])
-        Testing.Assert.IsTrue(w.menuRecent.items.Count >= 3)
+        Testing.Assert.IsTrue(w.menuRecent.Items.Count >= 3)
         // opening it again activates the tab
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.AreEqual(2, w.dock.Documents().Count)
@@ -197,12 +197,12 @@ class FrameTests {
         Testing.Assert.AreEqual("MyScript.fire", w.titleFile.Text)
         // the tools of the editor are in the title bar, not in its page
         Testing.Assert.IsTrue(w.ActiveDocument.strip == undefined)
-        Testing.Assert.AreEqual(1, w.titleTools.children.Count)
-        Testing.Assert.AreEqual(1, w.pillSelectors.children.Count)
+        Testing.Assert.AreEqual(1, w.titleTools.Children.Count)
+        Testing.Assert.AreEqual(1, w.pillSelectors.Children.Count)
         // the title bar: a double click maximizes (only the state without a window manager), the close button asks the window to close
         var bar = w.titleBar
         bar.ToggleMaximize(w.UIRoot)
-        Testing.Assert.AreEqual("maximize", bar.lastAction)
+        Testing.Assert.AreEqual("maximize", bar.LastAction)
         Testing.Assert.AreEqual("MyScript.fire - spark", w.window.Title)
         // the window itself (headless: the state; spark draws its title bar, the window keeps the rest of the frame - maximized into the work area) - and back
         Testing.Assert.IsTrue(w.window.CustomTitleBar && !w.window.Frameless)
@@ -210,7 +210,7 @@ class FrameTests {
         Testing.Assert.IsTrue(w.window.IsMaximized)
         Testing.Assert.IsFalse(w.window.IsFullscreen)
         bar.ToggleMaximize(w.UIRoot)
-        Testing.Assert.AreEqual("restore", bar.lastAction)
+        Testing.Assert.AreEqual("restore", bar.LastAction)
         Testing.Assert.IsFalse(w.window.IsMaximized)
         // Start in the title bar runs spark's command
         var start = w.ActiveDocument.editor.Tools().Find("run.start")
@@ -276,16 +276,16 @@ class FrameTests {
         // (the bars: the tint of the acrylic with BarAlpha - where the desktop gave acrylic or nothing; Mica given instead would be its own alphas)
         var given = w.window.Backdrop
         if (given != Backdrop.Mica) {
-            Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.theme.bar, 0) >> 24) & 255)
-            Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
+            Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.Theme.Bar, 0) >> 24) & 255)
+            Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
         }
         w.SetBackdrop("none")
         Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.None)
-        Testing.Assert.IsTrue(root.theme.bar == undefined && root.theme.barTray == undefined, "opaque bars without a material")
+        Testing.Assert.IsTrue(root.Theme.Bar == undefined && root.Theme.BarTray == undefined, "opaque bars without a material")
         Testing.Assert.AreEqual("none", w.settings.Get("spark", "backdrop", "mica"))
         w.SetBackdrop("mica")
         Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Mica)
-        Testing.Assert.IsTrue(root.theme.bar != undefined)
+        Testing.Assert.IsTrue(root.Theme.Bar != undefined)
         // the dialog: the choice is there (only Windows lets it be chosen); OK takes it
         w.Options(w)
         SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
@@ -313,24 +313,24 @@ class FrameTests {
         // F10 opens the first menu with its first row chosen
         SparkShots.Key(root, 1073741891)
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(0, bar.openIndex)
-        Testing.Assert.IsTrue(bar.open.keyboard)
-        Testing.Assert.AreEqual(0, bar.open.hot)
+        Testing.Assert.AreEqual(0, bar.OpenIndex)
+        Testing.Assert.IsTrue(bar.OpenMenu.Keyboard)
+        Testing.Assert.AreEqual(0, bar.OpenMenu.Hot)
         // Right opens the submenu of the first row (New), Right again goes on to the next menu (Edit); Left: back, Left again: around to the last (?)
         SparkShots.Key(root, 1073741903)
-        Testing.Assert.IsTrue(bar.open.sub != undefined)
+        Testing.Assert.IsTrue(bar.OpenMenu.Sub != undefined)
         SparkShots.Key(root, 1073741903)
-        Testing.Assert.AreEqual(1, bar.openIndex)
+        Testing.Assert.AreEqual(1, bar.OpenIndex)
         SparkShots.Key(root, 1073741904)
         SparkShots.Key(root, 1073741904)
-        Testing.Assert.AreEqual(bar.menus.Count - 1, bar.openIndex)
+        Testing.Assert.AreEqual(bar.Menus.Count - 1, bar.OpenIndex)
         SparkShots.Key(root, 27)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(bar.open == undefined)
+        Testing.Assert.IsTrue(bar.OpenMenu == undefined)
         // Alt+V opens View (the access key of "_View"); its W key... Down and Enter choose a row: Output is hidden and shown again
         SparkShots.Key(root, 118, 0x100)
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(8, bar.openIndex)
+        Testing.Assert.AreEqual(8, bar.OpenIndex)
         SparkShots.Key(root, 13)
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.panelOutput.IsHidden)
@@ -344,7 +344,7 @@ class FrameTests {
         SparkShots.Key(root, 102, 0x100)
         SparkShots.Key(root, 114)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(bar.open.sub != undefined)
+        Testing.Assert.IsTrue(bar.OpenMenu.Sub != undefined)
         SparkShots.Key(root, 27)
         SparkShots.Key(root, 27)
         // the keys of the rows still work: Ctrl+N makes a new script
@@ -435,8 +435,8 @@ class FrameTests {
                 I18n.Culture = "de"
                 var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-" + look + mode)))
                 w.askFirstStart = false
-                w.UIRoot.theme.font = "DejaVu Sans"
-                w.UIRoot.theme.fontSize = 13
+                w.UIRoot.Theme.Font = "DejaVu Sans"
+                w.UIRoot.Theme.FontSize = 13
                 w.SetTheme(look)
                 if (mode == "small") {
                     string args[] = new string[1]
@@ -448,7 +448,7 @@ class FrameTests {
                     w.Output("Ausgabe von MeinSkript.fire ...")
                 }
                 SparkShots.Settle(w)
-                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-" + mode + "-" + look + "-de.png"), w.UIRoot.framebuffer.ToPng())
+                IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-" + mode + "-" + look + "-de.png"), w.UIRoot.Framebuffer.ToPng())
             }
         }
         I18n.Culture = "en"
@@ -466,10 +466,10 @@ class FrameTests {
         s.Status(I18n.Text("spark", "splash.workbench"))
         Testing.Assert.AreEqual("Loading the workbench and the extensions...", s.status.Text)
         // the picture is drawn (the dark background of splash.png, not an empty framebuffer)
-        var r = new Renderer(s.root.framebuffer)
+        var r = new Renderer(s.root.Framebuffer)
         Testing.Assert.AreEqual(255, (r.GetPixel(10, 10) >> 24) & 255)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
-        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-splash.png"), s.root.framebuffer.ToPng()) }
+        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-splash.png"), s.root.Framebuffer.ToPng()) }
         s.Close()
         Testing.Assert.IsTrue(s.closed)
         // (after Close it does nothing)
@@ -508,9 +508,9 @@ class FrameTests {
         Testing.Assert.AreEqual("Hide", p.hide.Text)
         SparkShots.Settle(w)
         // lower right, above the status bar, drawn over the window
-        Testing.Assert.IsTrue(p.Left + p.Width <= root.width && p.Top + p.Height <= root.height - 20, "" + p.Left + "," + p.Top)
+        Testing.Assert.IsTrue(p.Left + p.Width <= root.Width && p.Top + p.Height <= root.Height - 20, "" + p.Left + "," + p.Top)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
-        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-progress.png"), root.framebuffer.ToPng()) }
+        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-progress.png"), root.Framebuffer.ToPng()) }
         // a click elsewhere: it stays
         root.Dispatch([8, 1, 20, 300])
         root.Dispatch([11, 1, 20, 300])
@@ -549,16 +549,16 @@ class FrameTests {
         w.Begin(new string[0])
         Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
         // (headless: the window gets Backdrop.Transparent for any material once it is open - one frame opens it)
-        root.window.Cycle()
+        root.Window.Cycle()
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(root.BackdropShown())
         // the title bar, the menu bar and the tool strips leave Mica as it is; the panel of the tool strips and the status bar are a layer over it
         Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(w.dock.TopStrips.Strips[0].BackBrush(root), 0) >> 24) & 255)
-        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.panel, root.theme.bar), 0) >> 24) & 255)
-        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaBarAlpha, (UI.Theme.ColorOf(root.BarBack(root.Theme.Panel, root.Theme.Bar), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.BarBack(root.Theme.Back, root.Theme.BarTray), 0) >> 24) & 255)
         w.SetTheme("light")
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerLightAlpha, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerLightAlpha, (UI.Theme.ColorOf(root.BarBack(root.Theme.Back, root.Theme.BarTray), 0) >> 24) & 255)
         // the small mode's title bar: Mica too (its buttons flat on it)
         w.SetSmallMode(true)
         SparkShots.Settle(w)
@@ -575,18 +575,18 @@ class FrameTests {
                 var v = SparkShots.Make("mica-" + look)
                 var vr = v.UIRoot
                 vr.Transparency = true
-                vr.theme.font = "DejaVu Sans"
-                vr.theme.fontSize = 13
+                vr.Theme.Font = "DejaVu Sans"
+                vr.Theme.FontSize = 13
                 v.SetTheme(look)
                 v.Begin(new string[0])
-                vr.window.Cycle()
+                vr.Window.Cycle()
                 v.OpenPath(path)
-                vr.WindowBackground = new SolidBrush(UI.Theme.ColorOf(vr.theme.back, 0) & 0xFFFFFF)
+                vr.WindowBackground = new SolidBrush(UI.Theme.ColorOf(vr.Theme.Back, 0) & 0xFFFFFF)
                 foreach (mode in ["full", "small"]) {
                     v.SetSmallMode(mode == "small")
                     vr.Invalidate()
                     SparkShots.Settle(v)
-                    IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-mica-" + mode + "-" + look + ".png"), vr.framebuffer.ToPng())
+                    IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-mica-" + mode + "-" + look + ".png"), vr.Framebuffer.ToPng())
                 }
             }
         }
@@ -595,7 +595,7 @@ class FrameTests {
         SparkShots.Settle(w)
         Testing.Assert.IsFalse(root.BackdropShown())
         Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(w.dock.TopStrips.Strips[0].BackBrush(root), 0) >> 24) & 255)
-        Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(root.BarBack(root.theme.back, root.theme.barTray), 0) >> 24) & 255)
+        Testing.Assert.AreEqual(255, (UI.Theme.ColorOf(root.BarBack(root.Theme.Back, root.Theme.BarTray), 0) >> 24) & 255)
         w.SetSmallMode(true)
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(UI.Theme.FromRgb(UI.SparkTheme.Shell()), UI.Theme.ColorOf(w.titleBar.Background, 0))
@@ -630,8 +630,8 @@ class SparkTitleBarTests {
         var w = SparkShots.Make("captionbar", "en")
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
         if (shots != undefined && shots != "") {
-            w.UIRoot.theme.font = "DejaVu Sans"
-            w.UIRoot.theme.fontSize = 13
+            w.UIRoot.Theme.Font = "DejaVu Sans"
+            w.UIRoot.Theme.FontSize = 13
         }
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
@@ -640,11 +640,11 @@ class SparkTitleBarTests {
         Testing.Assert.IsTrue(w.captionBar.Visible)
         Testing.Assert.IsFalse(w.titleBar.Visible)
         Testing.Assert.AreEqual("spark", w.captionTitle.Text)
-        Testing.Assert.AreEqual(34, w.captionBar.actualHeight)
+        Testing.Assert.AreEqual(34, w.captionBar.ActualHeight)
         // the menu bar right below it, the same colour: one surface
-        Testing.Assert.AreEqual(w.captionBar.ay + w.captionBar.actualHeight, w.menu.ay)
-        var r = new Renderer(w.UIRoot.framebuffer)
-        Testing.Assert.AreEqual(r.GetPixel(600, w.captionBar.ay + 4), r.GetPixel(1100, w.menu.ay + 4))
+        Testing.Assert.AreEqual(w.captionBar.Ay + w.captionBar.ActualHeight, w.menu.Ay)
+        var r = new Renderer(w.UIRoot.Framebuffer)
+        Testing.Assert.AreEqual(r.GetPixel(600, w.captionBar.Ay + 4), r.GetPixel(1100, w.menu.Ay + 4))
         // the three buttons of the window; the bar drags; the parts went to the window
         Testing.Assert.AreEqual(3, w.captionBar.Shown(w.UIRoot).Count)
         int a[] = w.captionBar.Areas(w.UIRoot)
@@ -655,10 +655,10 @@ class SparkTitleBarTests {
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.captionTitle.Text.EndsWith(" - spark"), w.captionTitle.Text)
         if (shots != undefined && shots != "") {
-            IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-titlebar.png"), w.UIRoot.framebuffer.ToPng())
+            IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-titlebar.png"), w.UIRoot.Framebuffer.ToPng())
             w.SetTheme("light")
             SparkShots.Settle(w)
-            IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-titlebar-light.png"), w.UIRoot.framebuffer.ToPng())
+            IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-titlebar-light.png"), w.UIRoot.Framebuffer.ToPng())
             w.SetTheme("dark")
         }
         // the small mode: its own bar, the window as before
@@ -675,8 +675,8 @@ class SparkTitleBarTests {
         var w = SparkShots.Make("dialogbar", "en")
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
         if (shots != undefined && shots != "") {
-            w.UIRoot.theme.font = "DejaVu Sans"
-            w.UIRoot.theme.fontSize = 13
+            w.UIRoot.Theme.Font = "DejaVu Sans"
+            w.UIRoot.Theme.FontSize = 13
         }
         w.Begin(new string[0])
         SparkShots.Settle(w)
@@ -685,17 +685,17 @@ class SparkTitleBarTests {
         SparkApp.SparkDialog d = w.OpenDialog
         Testing.Assert.IsTrue(d != undefined)
         Testing.Assert.AreEqual("Settings", d.caption.Text)
-        Testing.Assert.AreEqual(32, d.titleBar.actualHeight)
+        Testing.Assert.AreEqual(32, d.titleBar.ActualHeight)
         Testing.Assert.AreEqual(1, d.titleBar.Shown(w.UIRoot).Count)
         // the window's colour (the shell of the small mode's bar)
         Testing.Assert.AreEqual(UI.Theme.ColorOf(w.titleBar.Background, 0), UI.Theme.ColorOf(d.titleBar.Background, 1))
-        if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-dialog-titlebar.png"), w.UIRoot.framebuffer.ToPng()) }
+        if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-dialog-titlebar.png"), w.UIRoot.Framebuffer.ToPng()) }
         // moved by its bar
         var root = w.UIRoot
         var x0 = d.Left
         var y0 = d.Top
-        var gx = d.titleBar.ax + 40
-        var gy = d.titleBar.ay + 10
+        var gx = d.titleBar.Ax + 40
+        var gy = d.titleBar.Ay + 10
         root.Dispatch([9, gx, gy])
         root.Dispatch([8, 1, gx, gy])
         root.Dispatch([9, gx - 30, gy + 20])
@@ -705,8 +705,8 @@ class SparkTitleBarTests {
         Testing.Assert.AreEqual(y0 + 20, d.Top)
         Testing.Assert.IsTrue(w.OpenDialog == d)
         // close: cancelled
-        var cx = d.titleBar.ax + d.titleBar.actualWidth - 20
-        var cy = d.titleBar.ay + 10
+        var cx = d.titleBar.Ax + d.titleBar.ActualWidth - 20
+        var cy = d.titleBar.Ay + 10
         root.Dispatch([9, cx, cy])
         root.Dispatch([8, 1, cx, cy])
         root.Dispatch([11, 1, cx, cy])
@@ -722,8 +722,8 @@ class SparkTitleBarTests {
         Testing.Assert.IsFalse(wd.windowHost.window.CustomTitleBar)
         Testing.Assert.IsFalse(wd.windowHost.window.Frameless)
         Testing.Assert.AreEqual("Welcome", wd.windowHost.window.Title)
-        Testing.Assert.AreEqual(720, wd.windowHost.root.width)
-        Testing.Assert.AreEqual(580, wd.windowHost.root.height)
+        Testing.Assert.AreEqual(720, wd.windowHost.root.Width)
+        Testing.Assert.AreEqual(580, wd.windowHost.root.Height)
         // the main window lies on Mica, the window of a dialog keeps acrylic
         Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
         Testing.Assert.AreEqual(Backdrop.Acrylic, wd.windowHost.root.WindowBackdrop)

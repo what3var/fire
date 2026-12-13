@@ -101,8 +101,8 @@ namespace SparkApp {
             foreach (r in this.works) { rowsHeight = rowsHeight + r.RowHeight() + 10 }
             this.Height = 26 + 34 + rowsHeight - 10
             var root = this.bench.UIRoot
-            this.Left = UI.M.Max(0, root.width - this.Width - 12)
-            this.Top = UI.M.Max(0, root.height - this.Height - 34)
+            this.Left = UI.M.Max(0, root.Width - this.Width - 12)
+            this.Top = UI.M.Max(0, root.Height - this.Height - 34)
             root.Invalidate()
         }
 

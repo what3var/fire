@@ -25,7 +25,7 @@ dispatcher.Add(serve)        // ServeClient
 dispatcher.Add(check)        // BackgroundCheck
 dispatcher.Add(plans)        // PlanClient
 dispatcher.Add(run)          // RunClient (and BuildClient, TestClient, Job)
-root.onTick = func () on dispatcher => { Drain() }
+root.OnTick = func () on dispatcher => { Drain() }
 ```
 
 `Dispatcher.Post(lambda)` runs an action at the next `Drain`; `RunUntil(condition, timeout)` drains until a condition holds (tests, a synchronous

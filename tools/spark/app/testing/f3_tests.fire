@@ -255,8 +255,8 @@ class F3Tests {
     // A click in the middle of an element (the events of the root).
     public static undefined ClickOn(SparkApp.MainWindow w, UI.Element e) {
         var root = w.UIRoot
-        var x = e.ax + e.actualWidth / 2
-        var y = e.ay + e.actualHeight / 2
+        var x = e.Ax + e.ActualWidth / 2
+        var y = e.Ay + e.ActualHeight / 2
         root.Dispatch([9, x, y])
         root.Dispatch([8, 1, x, y])
         root.Dispatch([11, 1, x, y])

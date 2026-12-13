@@ -131,7 +131,7 @@ namespace SparkCircuit {
                     pts[k] = x + fig.Points[k] * scale
                     pts[k + 1] = y + fig.Points[k + 1] * scale
                 }
-                root.renderer.DrawPath(pts, pen, false)
+                root.Renderer.DrawPath(pts, pen, false)
             }
         }
 

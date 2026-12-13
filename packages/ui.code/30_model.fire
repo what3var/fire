@@ -51,7 +51,7 @@ namespace UI.Code {
         public defined int Ensure(defined int upTo) {
             var changedTo = -1
             var b = this.buffer
-            var last = b.lineCount - 1
+            var last = b.LineCount - 1
             if (upTo > last) { upTo = last }
             if (this.valid < 0) {
                 b.SetLineState(0, this.lexer.StartState())

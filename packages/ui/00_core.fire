@@ -24,72 +24,72 @@ namespace UI {
 
     // The space around an element (margin) or inside it (padding): `new UI.Thickness(4)`, `new UI.Thickness(8, 4)` (horizontal, vertical) or all four sides.
     class Thickness {
-        public defined int left
-        public defined int top
-        public defined int right
-        public defined int bottom
+        public defined int Left
+        public defined int Top
+        public defined int Right
+        public defined int Bottom
 
         construct(defined int left = 0, defined int top = -1, defined int right = -1, defined int bottom = -1) {
             if (top < 0) {
                 // one value: all sides; two values (the second given, the third not): horizontal and vertical
-                this.left = left
-                this.top = left
-                this.right = left
-                this.bottom = left
+                this.Left = left
+                this.Top = left
+                this.Right = left
+                this.Bottom = left
             } else if (right < 0) {
-                this.left = left
-                this.top = top
-                this.right = left
-                this.bottom = top
+                this.Left = left
+                this.Top = top
+                this.Right = left
+                this.Bottom = top
             } else {
-                this.left = left
-                this.top = top
-                this.right = right
-                this.bottom = bottom
+                this.Left = left
+                this.Top = top
+                this.Right = right
+                this.Bottom = bottom
             }
         }
 
-        defined int Horizontal() { return this.left + this.right }
-        defined int Vertical() { return this.top + this.bottom }
+        defined int Horizontal() { return this.Left + this.Right }
+        defined int Vertical() { return this.Top + this.Bottom }
     }
 
     // A frame that Root.Frame keeps until the element that drew it is done (its border, drawn over its content).
     class PendingFrame {
-        public defined int x = 0
-        public defined int y = 0
-        public defined int w = 0
-        public defined int h = 0
-        public defined int radius = 0
-        public Pen pen
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+        public defined int Radius = 0
+        public Pen Pen
     }
 
     // A rectangle (for clipping).
     class Rect {
-        public defined int x
-        public defined int y
-        public defined int w
-        public defined int h
+        public defined int X
+        public defined int Y
+        public defined int W
+        public defined int H
 
         construct(defined int x = 0, defined int y = 0, defined int w = 0, defined int h = 0) {
-            this.x = x
-            this.y = y
-            this.w = w
-            this.h = h
+            this.X = x
+            this.Y = y
+            this.W = w
+            this.H = h
         }
 
         // Intersects this rectangle with `other` (empty: width and height 0).
         public undefined IntersectWith(Rect other) {
-            var left = UI.M.Max(this.x, other.x)
-            var top = UI.M.Max(this.y, other.y)
-            var right = UI.M.Min(this.x + this.w, other.x + other.w)
-            var bottom = UI.M.Min(this.y + this.h, other.y + other.h)
-            this.x = left
-            this.y = top
-            this.w = UI.M.Max(0, right - left)
-            this.h = UI.M.Max(0, bottom - top)
+            var left = UI.M.Max(this.X, other.X)
+            var top = UI.M.Max(this.Y, other.Y)
+            var right = UI.M.Min(this.X + this.W, other.X + other.W)
+            var bottom = UI.M.Min(this.Y + this.H, other.Y + other.H)
+            this.X = left
+            this.Y = top
+            this.W = UI.M.Max(0, right - left)
+            this.H = UI.M.Max(0, bottom - top)
         }
 
-        public bool Contains(defined int px, defined int py) { return px >= this.x && px < this.x + this.w && py >= this.y && py < this.y + this.h }
+        public bool Contains(defined int px, defined int py) { return px >= this.X && px < this.X + this.W && py >= this.Y && py < this.Y + this.H }
     }
 
     // Small helpers: the language has no Math class

@@ -6,7 +6,7 @@
 class TextAreaRepaintTests {
     static UI.Root Root(defined int w, defined int h) {
         var root = new UI.Root(new Framebuffer(w, h), systemScale: false)
-        root.theme.font = ""
+        root.Theme.Font = ""
         root.Transparency = false
         root.Glass = false
         root.Dark = false
@@ -24,9 +24,9 @@ class TextAreaRepaintTests {
         }
     }
     static undefined Same(UI.Root ui, string what) {
-        byte partial[] = ui.framebuffer.ReadBytes()
+        byte partial[] = ui.Framebuffer.ReadBytes()
         ui.Draw()
-        byte whole[] = ui.framebuffer.ReadBytes()
+        byte whole[] = ui.Framebuffer.ReadBytes()
         Testing.Assert.IsTrue(partial.Compare(whole) == 0, what + ": what was repainted differs from a whole picture")
     }
 
@@ -41,12 +41,12 @@ class TextAreaRepaintTests {
         t.Select(4, 0)
         ui.Update()
         // a mark on the row of "four": a repaint of the whole area would paint over it
-        var y4 = t.ay + 1 + t.padding + 3 * t.lineH + 2
-        ui.renderer.FillRect(200, y4, 4, 4, new SolidBrush(UI.Color.Rgb(255, 0, 0)))
-        byte marked[] = ui.framebuffer.ReadBytes()
+        var y4 = t.Ay + 1 + t.Padding + 3 * t.LineH + 2
+        ui.Renderer.FillRect(200, y4, 4, 4, new SolidBrush(UI.Color.Rgb(255, 0, 0)))
+        byte marked[] = ui.Framebuffer.ReadBytes()
         TextAreaRepaintTests.Type(ui, "x")
         Testing.Assert.AreEqual("one\nxtwo\nthree\nfour", t.Text)
-        byte now[] = ui.framebuffer.ReadBytes()
+        byte now[] = ui.Framebuffer.ReadBytes()
         var at = ((y4 + 1) * 320 + 201) * 4
         for (var k = 0; k < 4; k++) { Testing.Assert.AreEqual(marked[at + k], now[at + k], "the row of 'four' was painted again") }
     }

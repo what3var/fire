@@ -64,7 +64,7 @@ namespace SparkBlocks {
         defined float Scale() {
             var m = this.target.Model
             defined float span = Math.Sqrt(m.SizeX * m.SizeX + m.SizeY * m.SizeY + m.SizeZ * m.SizeZ)
-            defined float side = Math.Min(this.actualWidth, this.actualHeight)
+            defined float side = Math.Min(this.ActualWidth, this.ActualHeight)
             return Math.Max(1.0, side / Math.Max(1.0, span) * 0.95 * this.Zoom)
         }
 
@@ -82,8 +82,8 @@ namespace SparkBlocks {
             defined float z2 = qy * Math.Sin(pitch) + z1 * Math.Cos(pitch)
             var s = this.Scale()
             var r = new float[3]
-            r[0] = this.actualWidth / 2.0 + x1 * s
-            r[1] = this.actualHeight / 2.0 - y2 * s
+            r[0] = this.ActualWidth / 2.0 + x1 * s
+            r[1] = this.ActualHeight / 2.0 - y2 * s
             r[2] = z2
             return r
         }
@@ -110,8 +110,8 @@ namespace SparkBlocks {
         // The block (or the floor) under a point of the view (relative to the view); undefined: none.
         public SparkBlocks.Hit Pick(defined int lx, defined int ly) {
             var s = this.Scale()
-            defined float x1 = (lx - this.actualWidth / 2.0) / s
-            defined float y2 = (this.actualHeight / 2.0 - ly) / s
+            defined float x1 = (lx - this.ActualWidth / 2.0) / s
+            defined float y2 = (this.ActualHeight / 2.0 - ly) / s
             var o = this.Unproject(x1, y2, 1000.0, false)
             var d = this.Unproject(0.0, 0.0, -1.0, true)
             return this.target.Model.Raycast(o, d)
@@ -136,7 +136,7 @@ namespace SparkBlocks {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, this.brushes.Of(0x1E1B22), undefined)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(0x1E1B22), undefined)
             var m = this.target.Model
             if (this.ShowGrid) {
                 for (var x = 0; x <= m.SizeX; x = x + 1) { this.Line(root, ax, ay, x, 0.0, 0.0, x, 0.0, m.SizeZ, this.gridPen) }
@@ -179,7 +179,7 @@ namespace SparkBlocks {
                     pts[k * 2 + 1] = ay + p[1]
                 }
                 defined int rgb = q.Color >= 0 && q.Color < m.Palette.Count ? m.Palette[q.Color] : 0xFF00FF
-                root.renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(q.Dir))))
+                root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, SparkBlocks.BlockView.Light(q.Dir))))
                 this.Drawn = this.Drawn + 1
             }
         }
@@ -215,7 +215,7 @@ namespace SparkBlocks {
         undefined Line(UI.Root root, defined int ax, defined int ay, defined float x0, defined float y0, defined float z0, defined float x1, defined float y1, defined float z1, Pen pen) {
             var a = this.Project(x0, y0, z0)
             var b = this.Project(x1, y1, z1)
-            root.renderer.DrawLine(ax + a[0]!int, ay + a[1]!int, ax + b[0]!int, ay + b[1]!int, pen)
+            root.Renderer.DrawLine(ax + a[0]!int, ay + a[1]!int, ax + b[0]!int, ay + b[1]!int, pen)
         }
 
         // ---- the mouse: the left button the tool, the right one erases (a click) or turns the view (dragged) ----
@@ -242,7 +242,7 @@ namespace SparkBlocks {
                 }
                 return
             }
-            var hit = this.Pick(px - this.ax, py - this.ay)
+            var hit = this.Pick(px - this.Ax, py - this.Ay)
             if (hit != undefined) { this.target.Hovered(hit.X, hit.Y, hit.Z) }
         }
 
@@ -258,7 +258,7 @@ namespace SparkBlocks {
         }
 
         undefined ApplyAt(defined int px, defined int py, bool erase) {
-            var hit = this.Pick(px - this.ax, py - this.ay)
+            var hit = this.Pick(px - this.Ax, py - this.Ay)
             if (hit == undefined) { return }
             this.target.Apply(hit.X, hit.Y, hit.Z, hit.Face, erase)
             this.Invalidate()
@@ -310,14 +310,14 @@ namespace SparkBlocks {
         // the pixels of a cell, and where the grid starts in the view
         public defined int Cell() {
             var m = this.target.Model
-            return UI.M.Max(2, UI.M.Min((this.actualWidth - 8) / UI.M.Max(1, m.SizeX), (this.actualHeight - 8) / UI.M.Max(1, m.SizeZ)))
+            return UI.M.Max(2, UI.M.Min((this.ActualWidth - 8) / UI.M.Max(1, m.SizeX), (this.ActualHeight - 8) / UI.M.Max(1, m.SizeZ)))
         }
-        public defined int Left() { return (this.actualWidth - this.Cell() * this.target.Model.SizeX) / 2 }
-        public defined int Top() { return (this.actualHeight - this.Cell() * this.target.Model.SizeZ) / 2 }
+        public defined int Left() { return (this.ActualWidth - this.Cell() * this.target.Model.SizeX) / 2 }
+        public defined int Top() { return (this.ActualHeight - this.Cell() * this.target.Model.SizeZ) / 2 }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, this.brushes.Of(0x18161C), undefined)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(0x18161C), undefined)
             var m = this.target.Model
             var c = this.Cell()
             var x0 = ax + this.Left()
@@ -336,8 +336,8 @@ namespace SparkBlocks {
                 }
             }
             if (c >= 5) {
-                for (var x = 0; x <= m.SizeX; x = x + 1) { root.renderer.DrawLine(x0 + x * c, y0, x0 + x * c, y0 + c * m.SizeZ, this.gridPen) }
-                for (var z = 0; z <= m.SizeZ; z = z + 1) { root.renderer.DrawLine(x0, y0 + z * c, x0 + c * m.SizeX, y0 + z * c, this.gridPen) }
+                for (var x = 0; x <= m.SizeX; x = x + 1) { root.Renderer.DrawLine(x0 + x * c, y0, x0 + x * c, y0 + c * m.SizeZ, this.gridPen) }
+                for (var z = 0; z <= m.SizeZ; z = z + 1) { root.Renderer.DrawLine(x0, y0 + z * c, x0 + c * m.SizeX, y0 + z * c, this.gridPen) }
             }
         }
 
@@ -345,8 +345,8 @@ namespace SparkBlocks {
         public int[] CellAt(defined int px, defined int py) {
             var r = new int[2]
             var c = this.Cell()
-            var lx = px - this.ax - this.Left()
-            var lz = py - this.ay - this.Top()
+            var lx = px - this.Ax - this.Left()
+            var lz = py - this.Ay - this.Top()
             var m = this.target.Model
             r[0] = lx < 0 ? -1 : lx / c
             r[1] = lz < 0 ? -1 : lz / c
@@ -411,13 +411,13 @@ namespace SparkBlocks {
             this.framePen = new Pen(UI.Theme.FromRgb(0xFFFFFF), 2)
         }
 
-        defined int PerRow() { return UI.M.Max(1, (this.actualWidth - 4) / (this.size + 4)) }
+        defined int PerRow() { return UI.M.Max(1, (this.ActualWidth - 4) / (this.size + 4)) }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             var per = UI.M.Max(1, ((aw > 0 ? aw : 200) - 4) / (this.size + 4))
             var rows = (this.model.Palette.Count + per - 1) / per
-            this.cw = aw > 0 ? aw : 200
-            this.ch = rows * (this.size + 4) + 4
+            this.Cw = aw > 0 ? aw : 200
+            this.Ch = rows * (this.size + 4) + 4
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
@@ -428,13 +428,13 @@ namespace SparkBlocks {
                 var x = ax + 4 + (i % per) * (this.size + 4)
                 var y = ay + 4 + (i / per) * (this.size + 4)
                 root.Box(x, y, this.size, this.size, this.brushes.Of(pal[i]), undefined)
-                if (i == this.Chosen) { root.renderer.DrawRect(x - 1, y - 1, this.size + 2, this.size + 2, this.framePen) }
+                if (i == this.Chosen) { root.Renderer.DrawRect(x - 1, y - 1, this.size + 2, this.size + 2, this.framePen) }
             }
         }
 
         public defined int IndexAt(defined int px, defined int py) {
-            var lx = px - this.ax - 4
-            var ly = py - this.ay - 4
+            var lx = px - this.Ax - 4
+            var ly = py - this.Ay - 4
             if (lx < 0 || ly < 0) { return -1 }
             var col = lx / (this.size + 4)
             var row = ly / (this.size + 4)

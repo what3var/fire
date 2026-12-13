@@ -221,10 +221,10 @@ namespace fire.UI.Markup
             foreach (var b in bindings) code.Line($"this.fxHandles{b.Index} = new List()");
 
             string container = document.Kind == MarkupRootKind.Window ? "this.UIRoot" : "this.view";
-            EmitResources(code, document, infos, document.Kind == MarkupRootKind.Window ? "this.UIRoot.resources" : "this.view.Resources()", errors);
+            EmitResources(code, document, infos, document.Kind == MarkupRootKind.Window ? "this.UIRoot.Resources" : "this.view.Resources()", errors);
             foreach (var child in document.Children) EmitElement(code, infos, child, container, null, errors);
             if (bindings.Count > 0) code.Line("this.fxBindAll()");
-            if (document.Kind == MarkupRootKind.Window && !preview) code.Line("this.UIRoot.onTick = func () on this => { this.OnTick() }");
+            if (document.Kind == MarkupRootKind.Window && !preview) code.Line("this.UIRoot.OnTick = func () on this => { this.OnTick() }");
             code.Indent--;
             code.Line("}");
             code.Line();
@@ -259,7 +259,7 @@ namespace fire.UI.Markup
                 code.Line("    print(\"@fb \" + this.framebuffer.id)");
                 code.Line("    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
                 code.Line("        any e = this.fxAll[i]");
-                code.Line("        print(\"@\" + i + \" \" + e.ax + \" \" + e.ay + \" \" + e.actualWidth + \" \" + e.actualHeight)");
+                code.Line("        print(\"@\" + i + \" \" + e.Ax + \" \" + e.Ay + \" \" + e.ActualWidth + \" \" + e.ActualHeight)");
                 code.Line("    }");
                 code.Line("}");
             }

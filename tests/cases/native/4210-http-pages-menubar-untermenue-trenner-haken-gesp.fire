@@ -35,8 +35,8 @@ class TreePage {
         root.Add(new UI.TreeNode("main.fire"))
         tv.AddNode(take root)
         tv.AddNode(new UI.TreeNode("README"))
-        tv.OnSelect = func () on this => { this.said.Text = "node " + this.tree.selected.Text }
-        tv.OnActivate = func () on this => { this.said.Text = "activated " + this.tree.selected.Text }
+        tv.OnSelect = func () on this => { this.said.Text = "node " + this.tree.Selected.Text }
+        tv.OnActivate = func () on this => { this.said.Text = "activated " + this.tree.Selected.Text }
         this.tree = tv
         stack.Add(take tv)
         var l = new UI.Label("none")

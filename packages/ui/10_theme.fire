@@ -1,74 +1,74 @@
 namespace UI {
     // The brushes and pens of the interface (Root.theme) - individual fields can be changed after the root has been created (e.g. `root.theme.back = new SolidBrush(...)`).
     class Theme {
-        public Brush back
-        public Brush panel
-        public Brush face
-        public Brush faceHover
-        public Brush facePressed
-        public Brush faceDisabled
-        public Brush inputBack
-        public Brush accent
+        public Brush Back
+        public Brush Panel
+        public Brush Face
+        public Brush FaceHover
+        public Brush FacePressed
+        public Brush FaceDisabled
+        public Brush InputBack
+        public Brush Accent
         // the text on the accent (selected rows and menu items, selected text, the caption of the active pane): dark or light, whichever reads better on it
         // (UI.Theme.ForegroundOn; Root.AccentForeground overrides it)
-        public Brush accentText
-        public Brush text
-        public Brush textDisabled
+        public Brush AccentText
+        public Brush Text
+        public Brush TextDisabled
         // Listen, Menues, Bildlaufleisten
-        public Brush selection
-        public Brush selectionText
-        public Brush scrollTrack
-        public Brush scrollThumb
-        public Brush scrollThumbHover
-        public Brush menuBack
+        public Brush Selection
+        public Brush SelectionText
+        public Brush ScrollTrack
+        public Brush ScrollThumb
+        public Brush ScrollThumbHover
+        public Brush MenuBack
         // The bars (the menu bar, the tool strips in their panels) and the panel of the tool strips at the edges of a window (ToolStripPanel, the status bar)
         // while the desktop draws a material behind the window (Root.BackdropShown): colours with alpha that only darken (or lighten) the material instead
         // of covering it - alpha 0 leaves the material as it is. undefined (the default): opaque as without a material (`panel`, `back`); see Root.BarBack.
-        public Brush bar
-        public Brush barTray
-        public Pen border
-        public Pen borderFocus
+        public Brush Bar
+        public Brush BarTray
+        public Pen Border
+        public Pen BorderFocus
         // the caret of the text field
-        public Pen caret
+        public Pen Caret
         // The font of all text that does not choose another (Element.font): a name for Fonts.Get - a font added with Fonts.Add, a built-in one ("8x14", "8x8") or one installed
         // on the system; "" is the console font of the renderer. fontSize is the height of the letters in pixels (TrueType fonts; the bitmap fonts ignore it).
-        public string font = ""
-        public defined int fontSize = 14
+        public string Font = ""
+        public defined int FontSize = 14
         // TrueType text (Renderer.TextSubpixel, TextContrast): sub-pixel (LCD) anti-aliasing - 0 off (the default), 1 RGB, 2 BGR; the root uses it only while the
         // window is opaque (no WindowBackdrop shown) - and the pixels of translucent surfaces get grey anyway. The contrast of small text (0..100).
-        public defined int textSubpixel = 0
-        public defined int textContrast = 50
+        public defined int TextSubpixel = 0
+        public defined int TextContrast = 50
         // The shape (docs/spec/UI_PLATFORM.md, "Materialien und Stil"): the corners of controls and of floating elements (menus, popups; 0: square, as before), the softness
         // of their shadows. Metrics belong to the theme, not to the controls.
-        public defined int radius = 4
-        public defined int popupRadius = 8
-        public defined int shadowSize = 8
+        public defined int Radius = 4
+        public defined int PopupRadius = 8
+        public defined int ShadowSize = 8
         // The effects (Root.Glass, Root.Transparency; they start with UI.Effects and the system): glass and acrylic behind menus and popups; translucent surfaces and
         // shadows at all. Off, the interface stays complete - flat, opaque, and cheaper.
-        public bool glass = true
-        public bool transparency = true
+        public bool Glass = true
+        public bool Transparency = true
 
         construct() {
-            this.back = new SolidBrush(UI.Color.Rgb(240, 240, 240))
-            this.panel = new SolidBrush(UI.Color.Rgb(250, 250, 250))
-            this.face = new SolidBrush(UI.Color.Rgb(251, 251, 251))
-            this.faceHover = new SolidBrush(UI.Color.Rgb(229, 241, 251))
-            this.facePressed = new SolidBrush(UI.Color.Rgb(204, 228, 247))
-            this.faceDisabled = new SolidBrush(UI.Color.Rgb(204, 204, 204))
-            this.inputBack = new SolidBrush(UI.Color.Rgb(255, 255, 255))
-            this.accent = new SolidBrush(UI.Color.Rgb(0, 120, 215))
-            this.accentText = new SolidBrush(UI.Color.Rgb(255, 255, 255))
-            this.text = new SolidBrush(UI.Color.Rgb(0, 0, 0))
-            this.textDisabled = new SolidBrush(UI.Color.Rgb(131, 131, 131))
-            this.selection = new SolidBrush(UI.Color.Rgb(0, 120, 215))
-            this.selectionText = new SolidBrush(UI.Color.Rgb(255, 255, 255))
-            this.scrollTrack = new SolidBrush(UI.Color.Rgb(235, 235, 235))
-            this.scrollThumb = new SolidBrush(UI.Color.Rgb(190, 190, 190))
-            this.scrollThumbHover = new SolidBrush(UI.Color.Rgb(160, 160, 160))
-            this.menuBack = new SolidBrush(UI.Color.Rgb(248, 248, 248))
-            this.border = new Pen(UI.Color.Rgb(196, 196, 196))
-            this.borderFocus = new Pen(UI.Color.Rgb(0, 120, 215), 2)   // (the focus: an edge of 2 px in the accent colour, inside the element)
-            this.caret = new Pen(UI.Color.Rgb(0, 0, 0))
+            this.Back = new SolidBrush(UI.Color.Rgb(240, 240, 240))
+            this.Panel = new SolidBrush(UI.Color.Rgb(250, 250, 250))
+            this.Face = new SolidBrush(UI.Color.Rgb(251, 251, 251))
+            this.FaceHover = new SolidBrush(UI.Color.Rgb(229, 241, 251))
+            this.FacePressed = new SolidBrush(UI.Color.Rgb(204, 228, 247))
+            this.FaceDisabled = new SolidBrush(UI.Color.Rgb(204, 204, 204))
+            this.InputBack = new SolidBrush(UI.Color.Rgb(255, 255, 255))
+            this.Accent = new SolidBrush(UI.Color.Rgb(0, 120, 215))
+            this.AccentText = new SolidBrush(UI.Color.Rgb(255, 255, 255))
+            this.Text = new SolidBrush(UI.Color.Rgb(0, 0, 0))
+            this.TextDisabled = new SolidBrush(UI.Color.Rgb(131, 131, 131))
+            this.Selection = new SolidBrush(UI.Color.Rgb(0, 120, 215))
+            this.SelectionText = new SolidBrush(UI.Color.Rgb(255, 255, 255))
+            this.ScrollTrack = new SolidBrush(UI.Color.Rgb(235, 235, 235))
+            this.ScrollThumb = new SolidBrush(UI.Color.Rgb(190, 190, 190))
+            this.ScrollThumbHover = new SolidBrush(UI.Color.Rgb(160, 160, 160))
+            this.MenuBack = new SolidBrush(UI.Color.Rgb(248, 248, 248))
+            this.Border = new Pen(UI.Color.Rgb(196, 196, 196))
+            this.BorderFocus = new Pen(UI.Color.Rgb(0, 120, 215), 2)   // (the focus: an edge of 2 px in the accent colour, inside the element)
+            this.Caret = new Pen(UI.Color.Rgb(0, 0, 0))
         }
 
         // An accent 0xRRGGBB as a colour of the renderer.
@@ -137,50 +137,50 @@ namespace UI {
         public undefined SetColors(bool dark, defined int accent, defined int accentForeground = -1) {
             var a = UI.Theme.FromRgb(accent)
             if (dark) {
-                UI.Theme.Paint(this.back, UI.Color.Rgb(32, 32, 32))
-                UI.Theme.Paint(this.panel, UI.Color.Rgb(39, 39, 39))
-                UI.Theme.Paint(this.face, UI.Color.Rgb(55, 55, 55))
-                UI.Theme.Paint(this.faceHover, UI.Theme.Mix(0x373737, accent, 0.25))
-                UI.Theme.Paint(this.facePressed, UI.Theme.Mix(0x373737, accent, 0.45))
-                UI.Theme.Paint(this.faceDisabled, UI.Color.Rgb(45, 45, 45))
-                UI.Theme.Paint(this.inputBack, UI.Color.Rgb(25, 25, 25))
-                UI.Theme.Paint(this.text, UI.Color.Rgb(240, 240, 240))
-                UI.Theme.Paint(this.textDisabled, UI.Color.Rgb(120, 120, 120))
-                UI.Theme.Paint(this.scrollTrack, UI.Color.Rgb(40, 40, 40))
-                UI.Theme.Paint(this.scrollThumb, UI.Color.Rgb(90, 90, 90))
-                UI.Theme.Paint(this.scrollThumbHover, UI.Color.Rgb(120, 120, 120))
-                UI.Theme.Paint(this.menuBack, UI.Color.Rgb(43, 43, 43))
-                this.border.Color = UI.Color.Rgb(72, 72, 72)
-                this.caret.Color = UI.Color.Rgb(240, 240, 240)
+                UI.Theme.Paint(this.Back, UI.Color.Rgb(32, 32, 32))
+                UI.Theme.Paint(this.Panel, UI.Color.Rgb(39, 39, 39))
+                UI.Theme.Paint(this.Face, UI.Color.Rgb(55, 55, 55))
+                UI.Theme.Paint(this.FaceHover, UI.Theme.Mix(0x373737, accent, 0.25))
+                UI.Theme.Paint(this.FacePressed, UI.Theme.Mix(0x373737, accent, 0.45))
+                UI.Theme.Paint(this.FaceDisabled, UI.Color.Rgb(45, 45, 45))
+                UI.Theme.Paint(this.InputBack, UI.Color.Rgb(25, 25, 25))
+                UI.Theme.Paint(this.Text, UI.Color.Rgb(240, 240, 240))
+                UI.Theme.Paint(this.TextDisabled, UI.Color.Rgb(120, 120, 120))
+                UI.Theme.Paint(this.ScrollTrack, UI.Color.Rgb(40, 40, 40))
+                UI.Theme.Paint(this.ScrollThumb, UI.Color.Rgb(90, 90, 90))
+                UI.Theme.Paint(this.ScrollThumbHover, UI.Color.Rgb(120, 120, 120))
+                UI.Theme.Paint(this.MenuBack, UI.Color.Rgb(43, 43, 43))
+                this.Border.Color = UI.Color.Rgb(72, 72, 72)
+                this.Caret.Color = UI.Color.Rgb(240, 240, 240)
             } else {
-                UI.Theme.Paint(this.back, UI.Color.Rgb(240, 240, 240))
-                UI.Theme.Paint(this.panel, UI.Color.Rgb(250, 250, 250))
-                UI.Theme.Paint(this.face, UI.Color.Rgb(251, 251, 251))
+                UI.Theme.Paint(this.Back, UI.Color.Rgb(240, 240, 240))
+                UI.Theme.Paint(this.Panel, UI.Color.Rgb(250, 250, 250))
+                UI.Theme.Paint(this.Face, UI.Color.Rgb(251, 251, 251))
                 if (accent == 0x0078D7) {
-                    UI.Theme.Paint(this.faceHover, UI.Color.Rgb(229, 241, 251))
-                    UI.Theme.Paint(this.facePressed, UI.Color.Rgb(204, 228, 247))
+                    UI.Theme.Paint(this.FaceHover, UI.Color.Rgb(229, 241, 251))
+                    UI.Theme.Paint(this.FacePressed, UI.Color.Rgb(204, 228, 247))
                 } else {
-                    UI.Theme.Paint(this.faceHover, UI.Theme.Mix(0xFFFFFF, accent, 0.1))
-                    UI.Theme.Paint(this.facePressed, UI.Theme.Mix(0xFFFFFF, accent, 0.2))
+                    UI.Theme.Paint(this.FaceHover, UI.Theme.Mix(0xFFFFFF, accent, 0.1))
+                    UI.Theme.Paint(this.FacePressed, UI.Theme.Mix(0xFFFFFF, accent, 0.2))
                 }
-                UI.Theme.Paint(this.faceDisabled, UI.Color.Rgb(204, 204, 204))
-                UI.Theme.Paint(this.inputBack, UI.Color.Rgb(255, 255, 255))
-                UI.Theme.Paint(this.text, UI.Color.Rgb(0, 0, 0))
-                UI.Theme.Paint(this.textDisabled, UI.Color.Rgb(131, 131, 131))
-                UI.Theme.Paint(this.scrollTrack, UI.Color.Rgb(235, 235, 235))
-                UI.Theme.Paint(this.scrollThumb, UI.Color.Rgb(190, 190, 190))
-                UI.Theme.Paint(this.scrollThumbHover, UI.Color.Rgb(160, 160, 160))
-                UI.Theme.Paint(this.menuBack, UI.Color.Rgb(248, 248, 248))
-                this.border.Color = UI.Color.Rgb(196, 196, 196)
-                this.caret.Color = UI.Color.Rgb(0, 0, 0)
+                UI.Theme.Paint(this.FaceDisabled, UI.Color.Rgb(204, 204, 204))
+                UI.Theme.Paint(this.InputBack, UI.Color.Rgb(255, 255, 255))
+                UI.Theme.Paint(this.Text, UI.Color.Rgb(0, 0, 0))
+                UI.Theme.Paint(this.TextDisabled, UI.Color.Rgb(131, 131, 131))
+                UI.Theme.Paint(this.ScrollTrack, UI.Color.Rgb(235, 235, 235))
+                UI.Theme.Paint(this.ScrollThumb, UI.Color.Rgb(190, 190, 190))
+                UI.Theme.Paint(this.ScrollThumbHover, UI.Color.Rgb(160, 160, 160))
+                UI.Theme.Paint(this.MenuBack, UI.Color.Rgb(248, 248, 248))
+                this.Border.Color = UI.Color.Rgb(196, 196, 196)
+                this.Caret.Color = UI.Color.Rgb(0, 0, 0)
             }
-            UI.Theme.Paint(this.accent, a)
-            UI.Theme.Paint(this.selection, a)
+            UI.Theme.Paint(this.Accent, a)
+            UI.Theme.Paint(this.Selection, a)
             var onAccent = accentForeground
             if (onAccent < 0) { onAccent = UI.Theme.ForegroundOn(accent & 0xFFFFFF) }
-            UI.Theme.Paint(this.accentText, UI.Theme.FromRgb(onAccent))
-            UI.Theme.Paint(this.selectionText, UI.Theme.FromRgb(onAccent))
-            this.borderFocus.Color = a
+            UI.Theme.Paint(this.AccentText, UI.Theme.FromRgb(onAccent))
+            UI.Theme.Paint(this.SelectionText, UI.Theme.FromRgb(onAccent))
+            this.BorderFocus.Color = a
         }
     }
 

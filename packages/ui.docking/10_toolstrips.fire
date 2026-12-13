@@ -21,7 +21,7 @@ namespace UI.Docking {
                         dh = size
                         dw = sw * size / sh
                     }
-                    root.renderer.BlitScaled(image, 0, 0, sw, sh, x + (size - dw) / 2, y + (size - dh) / 2, UI.M.Max(1, dw), UI.M.Max(1, dh), 2)
+                    root.Renderer.BlitScaled(image, 0, 0, sw, sh, x + (size - dw) / 2, y + (size - dh) / 2, UI.M.Max(1, dw), UI.M.Max(1, dh), 2)
                 }
                 return
             }
@@ -32,21 +32,21 @@ namespace UI.Docking {
         // A small check mark centred at (cx, cy).
         public static undefined Check(UI.Root root, defined int cx, defined int cy, Brush brush) {
             var tick = new Pen(__GRPHBshGetColor(brush.id), 2)
-            root.renderer.DrawLine(cx - 4, cy, cx - 1, cy + 3, tick)
-            root.renderer.DrawLine(cx - 1, cy + 3, cx + 4, cy - 4, tick)
+            root.Renderer.DrawLine(cx - 4, cy, cx - 1, cy + 3, tick)
+            root.Renderer.DrawLine(cx - 1, cy + 3, cx + 4, cy - 4, tick)
         }
 
         // A small arrow pointing down (or right with `right`) centred at (cx, cy).
         public static undefined Arrow(UI.Root root, defined int cx, defined int cy, bool right, Brush brush) {
-            if (right) { root.renderer.FillTriangle(cx - 2, cy - 4, cx - 2, cy + 4, cx + 2, cy, brush) }
-            else { root.renderer.FillTriangle(cx - 4, cy - 2, cx + 4, cy - 2, cx, cy + 2, brush) }
+            if (right) { root.Renderer.FillTriangle(cx - 2, cy - 4, cx - 2, cy + 4, cx + 2, cy, brush) }
+            else { root.Renderer.FillTriangle(cx - 4, cy - 2, cx + 4, cy - 2, cx, cy + 2, brush) }
         }
 
         // The cross of a close button centred at (cx, cy).
         public static undefined Cross(UI.Root root, defined int cx, defined int cy, Brush brush) {
             var pen = new Pen(__GRPHBshGetColor(brush.id), 1)
-            root.renderer.DrawLine(cx - 3, cy - 3, cx + 3, cy + 3, pen)
-            root.renderer.DrawLine(cx - 3, cy + 3, cx + 3, cy - 3, pen)
+            root.Renderer.DrawLine(cx - 3, cy - 3, cx + 3, cy + 3, pen)
+            root.Renderer.DrawLine(cx - 3, cy + 3, cx + 3, cy - 3, pen)
         }
     }
 
@@ -102,10 +102,10 @@ namespace UI.Docking {
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
-            this.cw = this.ContentWidth(root) + 10 + this.ExtraWidth()
+            this.Cw = this.ContentWidth(root) + 10 + this.ExtraWidth()
             var symbol = 0
             if (this.HasSymbol()) { symbol = this.IconSize }
-            this.ch = UI.M.Max(this.TextHeight(root), symbol) + 8
+            this.Ch = UI.M.Max(this.TextHeight(root), symbol) + 8
         }
 
         public bool TakeClicked() {
@@ -125,37 +125,37 @@ namespace UI.Docking {
         // The background of the button part (w pixels wide).
         public undefined DrawFace(UI.Root root, defined int ax, defined int ay, defined int w) {
             if (!this.Enabled) { return }
-            var theme = root.theme
-            var h = this.actualHeight
-            var corner = UI.M.Min(theme.radius, 4)
+            var theme = root.Theme
+            var h = this.ActualHeight
+            var corner = UI.M.Min(theme.Radius, 4)
             Pen edge = undefined
-            if (this.IsChecked) { edge = theme.border }
-            if (this.Pressed && this.Hover) { root.Box(ax, ay, w, h, theme.facePressed, edge, corner) }
-            else if (this.Hover || this.IsChecked) { root.Box(ax, ay, w, h, theme.faceHover, edge, corner) }
+            if (this.IsChecked) { edge = theme.Border }
+            if (this.Pressed && this.Hover) { root.Box(ax, ay, w, h, theme.FacePressed, edge, corner) }
+            else if (this.Hover || this.IsChecked) { root.Box(ax, ay, w, h, theme.FaceHover, edge, corner) }
         }
 
         public Brush TextBrush(UI.Root root) {
-            if (!this.Enabled) { return root.theme.textDisabled }
+            if (!this.Enabled) { return root.Theme.TextDisabled }
             if (this.Foreground != undefined) { return this.Foreground }
-            return root.theme.text
+            return root.Theme.Text
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            this.DrawFace(root, ax, ay, this.actualWidth - this.ExtraWidth())
+            this.DrawFace(root, ax, ay, this.ActualWidth - this.ExtraWidth())
             this.DrawContent(root, ax, ay)
         }
 
         public undefined DrawContent(UI.Root root, defined int ax, defined int ay) {
             var color = this.TextBrush(root)
-            var room = this.actualWidth - this.ExtraWidth()
+            var room = this.ActualWidth - this.ExtraWidth()
             var x = ax + (room - this.ContentWidth(root)) / 2
             if (this.InOverflow) { x = ax + 5 }
-            var sy = ay + (this.actualHeight - this.IconSize) / 2
+            var sy = ay + (this.ActualHeight - this.IconSize) / 2
             if (this.HasSymbol()) { UI.Docking.Paint.Symbol(root, this.Icon, this.Image, this.IconSize, x, sy, color) }
-            else if (this.InOverflow && this.IsChecked) { UI.Docking.Paint.Check(root, x + this.IconSize / 2, ay + this.actualHeight / 2, color) }
+            else if (this.InOverflow && this.IsChecked) { UI.Docking.Paint.Check(root, x + this.IconSize / 2, ay + this.ActualHeight / 2, color) }
             if (this.HasSymbol() || this.InOverflow) { x = x + this.IconSize + 6 }
-            if (this.ShowsText()) { this.DrawString(root, x, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.Text, color) }
+            if (this.ShowsText()) { this.DrawString(root, x, ay + (this.ActualHeight - this.TextHeight(root)) / 2, this.Text, color) }
         }
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
@@ -198,11 +198,11 @@ namespace UI.Docking {
         public override defined int ExtraWidth() { return 14 }
 
         bool MenuOpen() {
-            var root = this.host
+            var root = this.Host
             return this.menu != undefined && root != undefined && root.IsPopup(this.menu)
         }
 
-        bool OverArrow(defined int px, defined int py) { return px >= this.ax + this.actualWidth - this.ExtraWidth() }
+        bool OverArrow(defined int px, defined int py) { return px >= this.Ax + this.ActualWidth - this.ExtraWidth() }
 
         // Opens the menu below the button (to its right in a vertical strip or in the overflow menu).
         undefined OpenMenu(UI.Root root) {
@@ -212,10 +212,10 @@ namespace UI.Docking {
                 return
             }
             if (this.Items.Count == 0) { return }
-            var strip = this.parent
+            var strip = this.Parent
             var below = !this.InOverflow && (strip == undefined || !(strip is of UI.Docking.ToolStrip) || strip.Horizontal)
-            if (below) { this.menu = root.ShowMenu(this.Items, this.ax, this.ay + this.actualHeight, this) }
-            else { this.menu = root.ShowMenu(this.Items, this.ax + this.actualWidth, this.ay, this) }
+            if (below) { this.menu = root.ShowMenu(this.Items, this.Ax, this.Ay + this.ActualHeight, this) }
+            else { this.menu = root.ShowMenu(this.Items, this.Ax + this.ActualWidth, this.Ay, this) }
             this.Invalidate()
         }
 
@@ -251,19 +251,19 @@ namespace UI.Docking {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
+            var theme = root.Theme
             var extra = this.ExtraWidth()
-            var bx = ax + this.actualWidth - extra
+            var bx = ax + this.ActualWidth - extra
             var open = this.MenuOpen()
             if (this.Enabled && (open || this.Hover)) {
-                var face = theme.faceHover
-                if (open) { face = theme.facePressed }
-                root.Box(bx, ay, extra, this.actualHeight, face, undefined, UI.M.Min(theme.radius, 4))
+                var face = theme.FaceHover
+                if (open) { face = theme.FacePressed }
+                root.Box(bx, ay, extra, this.ActualHeight, face, undefined, UI.M.Min(theme.Radius, 4))
             }
-            this.DrawFace(root, ax, ay, this.actualWidth - extra)
+            this.DrawFace(root, ax, ay, this.ActualWidth - extra)
             this.DrawContent(root, ax, ay)
-            if ((this.Hover || open) && !this.InOverflow) { root.renderer.DrawLine(bx, ay + 1, bx, ay + this.actualHeight - 2, theme.borderFocus) }
-            UI.Docking.Paint.Arrow(root, bx + extra / 2, ay + this.actualHeight / 2, this.InOverflow, this.TextBrush(root))
+            if ((this.Hover || open) && !this.InOverflow) { root.Renderer.DrawLine(bx, ay + 1, bx, ay + this.ActualHeight - 2, theme.BorderFocus) }
+            UI.Docking.Paint.Arrow(root, bx + extra / 2, ay + this.ActualHeight / 2, this.InOverflow, this.TextBrush(root))
         }
     }
 
@@ -282,20 +282,20 @@ namespace UI.Docking {
         defined int RowWidth(UI.Root root) { return this.TextWidth(root, this.Text) + 38 }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
-            this.cw = this.TextWidth(root, this.Text) + 10
-            this.ch = this.TextHeight(root) + 8
+            this.Cw = this.TextWidth(root, this.Text) + 10
+            this.Ch = this.TextHeight(root) + 8
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var c = this.Color
             if (c == undefined) { c = this.Foreground }
-            if (c == undefined) { c = root.theme.text }
-            if (!this.Enabled) { c = root.theme.textDisabled }
+            if (c == undefined) { c = root.Theme.Text }
+            if (!this.Enabled) { c = root.Theme.TextDisabled }
             var x = ax + 5
             if (this.InOverflow) { x = ax + 27 }
-            root.PushClip(ax, ay, this.actualWidth, this.actualHeight)
-            this.DrawString(root, x, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.Text, c)
+            root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
+            this.DrawString(root, x, ay + (this.ActualHeight - this.TextHeight(root)) / 2, this.Text, c)
             root.PopClip()
         }
     }
@@ -316,21 +316,21 @@ namespace UI.Docking {
 
         // Is the line vertical (in a horizontal strip)?
         bool Upright() {
-            var strip = this.parent
+            var strip = this.Parent
             return !this.InOverflow && strip != undefined && strip is of UI.Docking.ToolStrip && strip.Horizontal
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
-            this.cw = 7
-            this.ch = 7
+            this.Cw = 7
+            this.Ch = 7
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var pen = this.Pen
-            if (pen == undefined) { pen = root.theme.border }
-            if (this.Upright()) { root.renderer.DrawLine(ax + 3, ay + 3, ax + 3, ay + this.actualHeight - 4, pen) }
-            else { root.renderer.DrawLine(ax + 3, ay + 3, ax + this.actualWidth - 4, ay + 3, pen) }
+            if (pen == undefined) { pen = root.Theme.Border }
+            if (this.Upright()) { root.Renderer.DrawLine(ax + 3, ay + 3, ax + 3, ay + this.ActualHeight - 4, pen) }
+            else { root.Renderer.DrawLine(ax + 3, ay + 3, ax + this.ActualWidth - 4, ay + 3, pen) }
         }
     }
 
@@ -403,29 +403,29 @@ namespace UI.Docking {
         }
 
         public override bool IsDropDownOpen() {
-            var root = this.host
+            var root = this.Host
             return this.tree != undefined && root != undefined && root.IsPopup(this.tree)
         }
 
         // Opens the tree below the box (above it if there is no room), at least as wide as the box, the chosen entry marked and under the pointer.
         public override undefined OpenDropDown() {
-            var root = this.host
+            var root = this.Host
             if (root == undefined || this.IsDropDownOpen()) { return }
             var callback = Handler.Live(this.OnOpen)
             if (callback != undefined) { callback() }
             if (this.Rows.Count == 0) { return }
             for (var i = 0; i < this.rowOf.Count; i = i + 1) { this.Rows[this.rowOf[i]].IsChecked = i == this.SelectedIndex }
             var menu = new UI.MenuPopup(this.Rows)
-            menu.MinWidth = this.actualWidth
-            if (this.SelectedIndex >= 0 && this.SelectedIndex < this.rowOf.Count) { menu.hot = this.rowOf[this.SelectedIndex] }
-            menu.keyboard = false
-            root.ShowPopup(menu, this.ax, this.ay + this.actualHeight, true, this)
+            menu.MinWidth = this.ActualWidth
+            if (this.SelectedIndex >= 0 && this.SelectedIndex < this.rowOf.Count) { menu.Hot = this.rowOf[this.SelectedIndex] }
+            menu.Keyboard = false
+            root.ShowPopup(menu, this.Ax, this.Ay + this.ActualHeight, true, this)
             this.tree = menu
             this.Invalidate()
         }
 
         public override undefined CloseDropDown() {
-            var root = this.host
+            var root = this.Host
             if (root != undefined && this.tree != undefined && root.IsPopup(this.tree)) { root.ClosePopup(this.tree) }
             this.tree = undefined
             this.Invalidate()
@@ -452,16 +452,16 @@ namespace UI.Docking {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            var r = root.renderer
-            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.inputBack)
-            var inner = this.actualWidth - 2
+            var theme = root.Theme
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.InputBack)
+            var inner = this.ActualWidth - 2
             var part = 0
             if (this.Maximum > 0) { part = inner * UI.M.Clamp(this.Value, 0, this.Maximum) / this.Maximum }
             var brush = this.Foreground
-            if (brush == undefined) { brush = theme.accent }
-            if (part > 0) { r.FillRect(ax + 1, ay + 1, part, this.actualHeight - 2, brush) }
-            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+            if (brush == undefined) { brush = theme.Accent }
+            if (part > 0) { r.FillRect(ax + 1, ay + 1, part, this.ActualHeight - 2, brush) }
+            r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Border)
         }
     }
 
@@ -475,7 +475,7 @@ namespace UI.Docking {
 
         defined int RowWidth(UI.Root root, any item) {
             if (Reflect.Has(item, "InOverflow")) { return item.RowWidth(root) }
-            return item.dw + 8
+            return item.Dw + 8
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
@@ -487,11 +487,11 @@ namespace UI.Docking {
                     UI.Element item = items[i]
                     item.Measure(root, -1, -1)
                     w = UI.M.Max(w, this.RowWidth(root, item))
-                    h = h + item.dh
+                    h = h + item.Dh
                 }
             }
-            this.cw = w
-            this.ch = h
+            this.Cw = w
+            this.Ch = h
         }
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
@@ -500,23 +500,23 @@ namespace UI.Docking {
             var y = 2
             for (var i = 0; i < items.Count; i = i + 1) {
                 var item = items[i]
-                item.Arrange(root, 2, y, w - 4, item.dh)
-                y = y + item.dh
+                item.Arrange(root, 2, y, w - 4, item.Dh)
+                y = y + item.Dh
             }
         }
 
         // (floating: acrylic with the corners of popups, its shadow follows them)
-        public override defined int PopupRadius(UI.Root root) { return root.theme.popupRadius }
+        public override defined int PopupRadius(UI.Root root) { return root.Theme.PopupRadius }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            root.PopupSurface(this, ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
+            var theme = root.Theme
+            root.PopupSurface(this, ax, ay, this.ActualWidth, this.ActualHeight, theme.MenuBack)
             if (this.Strip == undefined) { return }
             var items = this.Strip.OverflowItems
             for (var i = 0; i < items.Count; i = i + 1) {
                 var item = items[i]
-                if (item.Visible) { root.DrawChild(item, ax + item.rx, ay + item.ry) }
+                if (item.Visible) { root.DrawChild(item, ax + item.Rx, ay + item.Ry) }
             }
         }
 
@@ -651,7 +651,7 @@ namespace UI.Docking {
 
         // An item has done its work (a click): the overflow menu of its strip closes.
         public static undefined ItemDone(UI.Element item) {
-            var strip = item.parent
+            var strip = item.Parent
             if (strip != undefined && strip is of UI.Docking.ToolStrip) { strip.CloseOverflow() }
         }
 
@@ -663,13 +663,13 @@ namespace UI.Docking {
         defined int OverflowSize() { return 13 }
 
         defined int Along(UI.Element e) {
-            if (this.Horizontal) { return e.dw }
-            return e.dh
+            if (this.Horizontal) { return e.Dw }
+            return e.Dh
         }
 
         defined int Across(UI.Element e) {
-            if (this.Horizontal) { return e.dh }
-            return e.dw
+            if (this.Horizontal) { return e.Dh }
+            return e.Dw
         }
 
         bool CanOverflowNow() { return this.CanOverflow && !this.Floating }
@@ -678,8 +678,8 @@ namespace UI.Docking {
         defined int MinLength() {
             var length = this.GripSize() + 2 * this.Pad
             if (this.CanOverflowNow()) { length = length + this.OverflowSize() }
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                var c = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                var c = this.Children[i]
                 if (c.Visible && (UI.Docking.ToolStrip.ModeOf(c) == UI.Docking.Overflow.Never || !this.CanOverflowNow())) { length = length + this.Along(c) + this.Spacing }
             }
             return length
@@ -689,8 +689,8 @@ namespace UI.Docking {
             var along = this.GripSize() + 2 * this.Pad
             var across = 16
             var always = false
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                var c = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                var c = this.Children[i]
                 c.Measure(root, -1, -1)
                 if (!c.Visible) { continue }
                 across = UI.M.Max(across, this.Across(c))
@@ -703,11 +703,11 @@ namespace UI.Docking {
             if (always) { along = along + this.OverflowSize() }
             across = across + 2 * this.Pad
             if (this.Horizontal) {
-                this.cw = along
-                this.ch = across
+                this.Cw = along
+                this.Ch = across
             } else {
-                this.cw = across
-                this.ch = along
+                this.Cw = across
+                this.Ch = along
             }
         }
 
@@ -729,8 +729,8 @@ namespace UI.Docking {
             var total = 0
             var always = false
             var fixedLength = 0
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                any c = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                any c = this.Children[i]
                 if (!c.Visible) { continue }
                 var mode = UI.Docking.ToolStrip.ModeOf(c)
                 if (mode == UI.Docking.Overflow.Always) {
@@ -745,8 +745,8 @@ namespace UI.Docking {
             if (overflow) { room = avail - this.OverflowSize() }
             var used = fixedLength
             var full = false
-            for (var i = 0; i < this.children.Count; i = i + 1) {
-                any c = this.children[i]
+            for (var i = 0; i < this.Children.Count; i = i + 1) {
+                any c = this.Children[i]
                 if (!c.Visible) { continue }
                 var mode = UI.Docking.ToolStrip.ModeOf(c)
                 var keep = true
@@ -785,8 +785,8 @@ namespace UI.Docking {
                 var off = this.Pad
                 var size = room2
                 if (!this.StretchItems && !(c is of UI.Docking.ToolStripSeparator)) {
-                    if (this.Horizontal && c.FillsHeight()) { size = UI.M.Min(room2, c.dh) }
-                    if (!this.Horizontal && c.FillsWidth()) { size = UI.M.Min(room2, c.dw) }
+                    if (this.Horizontal && c.FillsHeight()) { size = UI.M.Min(room2, c.Dh) }
+                    if (!this.Horizontal && c.FillsWidth()) { size = UI.M.Min(room2, c.Dw) }
                     off = this.Pad + (room2 - size) / 2
                 }
                 if (this.Horizontal) { c.Arrange(root, pos, off, len, size) }
@@ -798,27 +798,27 @@ namespace UI.Docking {
         bool HasOverflow() { return this.OverflowItems.Count > 0 }
 
         bool OverflowOpen() {
-            var root = this.host
+            var root = this.Host
             return root != undefined && root.IsPopup(this.overflowPopup)
         }
 
         // the grip moves the strip
         public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
             if (this.OverGrip(px, py)) { return UI.Cursor.SizeAll }
-            return this.cursor
+            return this.Cursor
         }
 
         bool OverGrip(defined int px, defined int py) {
             var grip = this.GripSize()
             if (grip == 0) { return false }
-            if (this.Horizontal) { return px < this.ax + grip }
-            return py < this.ay + grip
+            if (this.Horizontal) { return px < this.Ax + grip }
+            return py < this.Ay + grip
         }
 
         public bool OverOverflow(defined int px, defined int py) {
             if (!this.HasOverflow() || !this.Contains(px, py)) { return false }
-            if (this.Horizontal) { return px >= this.ax + this.actualWidth - this.OverflowSize() - 1 }
-            return py >= this.ay + this.actualHeight - this.OverflowSize() - 1
+            if (this.Horizontal) { return px >= this.Ax + this.ActualWidth - this.OverflowSize() - 1 }
+            return py >= this.Ay + this.ActualHeight - this.OverflowSize() - 1
         }
 
         // Opens (or closes) the list of the items that did not fit.
@@ -828,13 +828,13 @@ namespace UI.Docking {
                 return
             }
             if (!this.HasOverflow()) { return }
-            if (this.Horizontal) { root.ShowPopup(this.overflowPopup, this.ax + this.actualWidth - this.OverflowSize() - 1, this.ay + this.actualHeight, false, this) }
-            else { root.ShowPopup(this.overflowPopup, this.ax + this.actualWidth, this.ay + this.actualHeight - this.OverflowSize() - 1, false, this) }
+            if (this.Horizontal) { root.ShowPopup(this.overflowPopup, this.Ax + this.ActualWidth - this.OverflowSize() - 1, this.Ay + this.ActualHeight, false, this) }
+            else { root.ShowPopup(this.overflowPopup, this.Ax + this.ActualWidth, this.Ay + this.ActualHeight - this.OverflowSize() - 1, false, this) }
             this.Invalidate()
         }
 
         public undefined CloseOverflow() {
-            var root = this.host
+            var root = this.Host
             if (root != undefined && root.IsPopup(this.overflowPopup)) {
                 root.ClosePopup(this.overflowPopup)
                 this.Invalidate()
@@ -849,55 +849,55 @@ namespace UI.Docking {
         // (in the panel at an edge of the window a bar over the material of the window, Theme.bar; elsewhere - in a pane, floating - the opaque panel colour)
         public Brush BackBrush(UI.Root root) {
             if (this.Background != undefined) { return this.Background }
-            if (this.parent is of UI.Docking.ToolStripPanel) { return root.BarBack(root.theme.panel, root.theme.bar) }
-            return root.theme.panel
+            if (this.Parent is of UI.Docking.ToolStripPanel) { return root.BarBack(root.Theme.Panel, root.Theme.Bar) }
+            return root.Theme.Panel
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            this.ax = ax
-            this.ay = ay
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
-                var theme = root.theme
-                var r = root.renderer
-                r.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.BackBrush(root))
+            this.Ax = ax
+            this.Ay = ay
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
+                var theme = root.Theme
+                var r = root.Renderer
+                r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, this.BackBrush(root))
                 // the grip: two rows of dots
                 var grip = this.GripSize()
                 if (grip > 0) {
                     if (this.Horizontal) {
-                        for (var y = ay + 4; y < ay + this.actualHeight - 4; y = y + 4) {
-                            r.FillRect(ax + 3, y, 2, 2, theme.textDisabled)
-                            r.FillRect(ax + 6, y + 2, 2, 2, theme.textDisabled)
+                        for (var y = ay + 4; y < ay + this.ActualHeight - 4; y = y + 4) {
+                            r.FillRect(ax + 3, y, 2, 2, theme.TextDisabled)
+                            r.FillRect(ax + 6, y + 2, 2, 2, theme.TextDisabled)
                         }
                     } else {
-                        for (var x = ax + 4; x < ax + this.actualWidth - 4; x = x + 4) {
-                            r.FillRect(x, ay + 3, 2, 2, theme.textDisabled)
-                            r.FillRect(x + 2, ay + 6, 2, 2, theme.textDisabled)
+                        for (var x = ax + 4; x < ax + this.ActualWidth - 4; x = x + 4) {
+                            r.FillRect(x, ay + 3, 2, 2, theme.TextDisabled)
+                            r.FillRect(x + 2, ay + 6, 2, 2, theme.TextDisabled)
                         }
                     }
                 }
                 if (this.HasOverflow()) {
                     var size = this.OverflowSize()
-                    var bx = ax + this.actualWidth - size - 1
+                    var bx = ax + this.ActualWidth - size - 1
                     var by = ay + 1
                     var bw = size
-                    var bh = this.actualHeight - 2
+                    var bh = this.ActualHeight - 2
                     if (!this.Horizontal) {
                         bx = ax + 1
-                        by = ay + this.actualHeight - size - 1
-                        bw = this.actualWidth - 2
+                        by = ay + this.ActualHeight - size - 1
+                        bw = this.ActualWidth - 2
                         bh = size
                     }
-                    if (this.OverflowOpen()) { r.FillRect(bx, by, bw, bh, theme.facePressed) }
-                    else if (this.overflowHot) { r.FillRect(bx, by, bw, bh, theme.faceHover) }
+                    if (this.OverflowOpen()) { r.FillRect(bx, by, bw, bh, theme.FacePressed) }
+                    else if (this.overflowHot) { r.FillRect(bx, by, bw, bh, theme.FaceHover) }
                     var cx = bx + bw / 2
                     var cy = by + bh / 2
-                    r.DrawLine(cx - 3, cy - 3, cx + 3, cy - 3, theme.border)
-                    UI.Docking.Paint.Arrow(root, cx, cy + 1, false, theme.text)
+                    r.DrawLine(cx - 3, cy - 3, cx + 3, cy - 3, theme.Border)
+                    UI.Docking.Paint.Arrow(root, cx, cy + 1, false, theme.Text)
                 }
             }
             for (var i = 0; i < this.shown.Count; i = i + 1) {
                 var c = this.shown[i]
-                if (c.Visible) { root.DrawChild(c, ax + c.rx, ay + c.ry) }
+                if (c.Visible) { root.DrawChild(c, ax + c.Rx, ay + c.Ry) }
             }
         }
 
@@ -964,12 +964,12 @@ namespace UI.Docking {
 
         public override Brush BackBrush(UI.Root root) {
             if (this.Background != undefined) { return this.Background }
-            return root.BarBack(root.theme.back, root.theme.barTray)
+            return root.BarBack(root.Theme.Back, root.Theme.BarTray)
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             base.Draw(root, ax, ay)
-            if (root.Needs(ax, ay, this.actualWidth, 1)) { root.renderer.DrawLine(ax, ay, ax + this.actualWidth - 1, ay, root.theme.border) }
+            if (root.Needs(ax, ay, this.ActualWidth, 1)) { root.Renderer.DrawLine(ax, ay, ax + this.ActualWidth - 1, ay, root.Theme.Border) }
         }
     }
 
@@ -994,7 +994,7 @@ namespace UI.Docking {
             if (row < 0) { row = this.RowCount() }
             if (offset < 0) { offset = this.RowEnd(row) }
             strip.TakeTo(this)
-            strip.parent = this
+            strip.Parent = this
             strip.Horizontal = this.Horizontal()
             strip.Floating = false
             strip.Manager = this.Manager
@@ -1010,7 +1010,7 @@ namespace UI.Docking {
             var index = this.Strips.IndexOf(strip)
             if (index < 0) { return }
             this.Strips.RemoveAt(index)
-            strip.parent = undefined
+            strip.Parent = undefined
             strip.CloseOverflow()
             this.Compact()
             this.Invalidate()
@@ -1033,13 +1033,13 @@ namespace UI.Docking {
         }
 
         defined int Along(UI.Element e) {
-            if (this.Horizontal()) { return e.dw }
-            return e.dh
+            if (this.Horizontal()) { return e.Dw }
+            return e.Dh
         }
 
         defined int Across(UI.Element e) {
-            if (this.Horizontal()) { return e.dh }
-            return e.dw
+            if (this.Horizontal()) { return e.Dh }
+            return e.Dw
         }
 
         // Rows without strips disappear: the rows are numbered 0, 1, ... again.
@@ -1120,13 +1120,13 @@ namespace UI.Docking {
                 longest = UI.M.Max(longest, length)
             }
             if (this.Horizontal()) {
-                this.cw = longest
-                if (aw >= 0) { this.cw = aw }
-                this.ch = thick
+                this.Cw = longest
+                if (aw >= 0) { this.Cw = aw }
+                this.Ch = thick
             } else {
-                this.cw = thick
-                this.ch = longest
-                if (ah >= 0) { this.ch = ah }
+                this.Cw = thick
+                this.Ch = longest
+                if (ah >= 0) { this.Ch = ah }
             }
         }
 
@@ -1184,16 +1184,16 @@ namespace UI.Docking {
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            this.ax = ax
-            this.ay = ay
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
+            this.Ax = ax
+            this.Ay = ay
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
                 var back = this.Background
-                if (back == undefined) { back = root.BarBack(root.theme.back, root.theme.barTray) }
-                root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
+                if (back == undefined) { back = root.BarBack(root.Theme.Back, root.Theme.BarTray) }
+                root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, back)
             }
             for (var i = 0; i < this.Strips.Count; i = i + 1) {
                 var s = this.Strips[i]
-                if (s.Visible) { root.DrawChild(s, ax + s.rx, ay + s.ry) }
+                if (s.Visible) { root.DrawChild(s, ax + s.Rx, ay + s.Ry) }
             }
         }
 

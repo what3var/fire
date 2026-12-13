@@ -101,7 +101,7 @@ namespace UI.Code {
         static bool Whole(UI.TextBuffer buffer, defined int start, defined int length) {
             if (start > 0 && UI.Code.Search.IsWordChar(buffer.CodeAt(start - 1))) { return false }
             var end = start + length
-            if (end < buffer.length && UI.Code.Search.IsWordChar(buffer.CodeAt(end))) { return false }
+            if (end < buffer.Length && UI.Code.Search.IsWordChar(buffer.CodeAt(end))) { return false }
             return true
         }
 

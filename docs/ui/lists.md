@@ -43,7 +43,7 @@ class Model {
 }
 
 class PeopleWindow : PeopleBase {
-    public override undefined ShowPerson(any sender) { print("open " + this.table.selectedItem.name) }
+    public override undefined ShowPerson(any sender) { print("open " + this.table.SelectedItem.name) }
 }
 
 var model = new Model()
@@ -76,7 +76,7 @@ window.Run()
 
 | Member | Meaning |
 | --- | --- |
-| `SelectedIndex`, `selectedItem`, `Select(i)` | the selected row (-1 / `undefined`: none); setting `SelectedIndex` from outside (also by a binding) acts like a selection. A probe on `selectedItem` - a binding `{Binding selectedItem.name, ElementName=list}` - follows every change of the selection (`Select`, a click, a key, `SelectedIndex`, rows that change under it); `Select(0)` works before the first drawing (a view is built when it is first used) |
+| `SelectedIndex`, `SelectedItem`, `Select(i)` | the selected row (-1 / `undefined`: none); setting `SelectedIndex` from outside (also by a binding) acts like a selection. A probe on `SelectedItem` - a binding `{Binding SelectedItem.name, ElementName=list}` - follows every change of the selection (`Select`, a click, a key, `SelectedIndex`, rows that change under it); `Select(0)` works before the first drawing (a view is built when it is first used) |
 | `OnSelect` / `TakeChanged()` | the selection changed |
 | `OnActivate` / `TakeActivated()`, `Activate()` | Enter, or a double click on a row |
 | `Count`, `Rows()` | the number of rows, the rows shown |
@@ -108,7 +108,7 @@ Nodes with children that open and close:
 | --- | --- |
 | `<TreeNode Text="..." Expanded="true">` nested | the nodes |
 | `new UI.TreeNode("text", value)`, `tree.AddNode(node)`, `node.Add(child)` | in code: a node with a value of the program |
-| `node.Text`, `node.value`, `node.children`, `node.parent`, `node.Expanded`, `Expand()`, `Collapse()`, `HasChildren()`, `Depth()` | the node |
+| `node.Text`, `node.Value`, `node.Children`, `node.Parent`, `node.Expanded`, `Expand()`, `Collapse()`, `HasChildren()`, `Depth()` | the node |
 | `selected`, `SelectNode(node)` | the selected node (with `Multiple`: the *current* node, see below) |
 | `OnSelect` / `TakeChanged()`, `OnActivate` / `TakeActivated()` | as with the lists; a double click also opens or closes the node |
 | `Indent` | pixels per level (16) |
@@ -149,7 +149,7 @@ Nodes that a closed parent hides leave the selection (the current node stays). W
 `OnNodeDragStart(nodes)` - a drag starts on a node; `nodes` are the selected ones when the pressed node is among them, else only the pressed one; return the
 `UI.DragData` (or `undefined`: no drag). `OnNodeDragOver(node, data)` says what a drop on `node` (`undefined`: next to the rows) would do
 (`UI.DropEffect.None` refuses; `Move`, `Copy`; nothing returned: `Copy`), `OnNodeDrop(node, data)` takes it. While the pointer is over a node that a drop would take, its
-row is framed (`dropNode`). Whether Ctrl is held (a copy instead of a move): `UI.Keyboard.Shortcut(root.modifiers)`. The generic `OnDragStart`, `OnDragOver`
+row is framed (`dropNode`). Whether Ctrl is held (a copy instead of a move): `UI.Keyboard.Shortcut(root.Modifiers)`. The generic `OnDragStart`, `OnDragOver`
 and `OnDrop` of [every element](input.md#drag--drop) work as well (with `NodeAt`); drops from other programs (files from the file manager) reach the same hooks.
 
 While a drag (inside the window) is over the tree, two helpers work, in `Single` and `Multiple` mode alike:
@@ -203,7 +203,7 @@ var ui = new UI.Root(fb, win)
 var list = new UI.ListBox(10, 10, 160, 120)
 foreach (f in ["apple", "banana", "cherry"]) { list.Add(f) }
 list.Select(0)
-list.OnActivate = func () => { print("chosen: " + list.selectedItem) }
+list.OnActivate = func () => { print("chosen: " + list.SelectedItem) }
 ui.Add(list)
 ui.Run()
 ```

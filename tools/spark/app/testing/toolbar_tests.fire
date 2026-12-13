@@ -10,8 +10,8 @@ class ToolbarTests {
 
     // The index of `item` among the children of a strip (-1: it is not there).
     static defined int At(UI.Docking.ToolStrip strip, UI.Element item) {
-        for (var i = 0; i < strip.children.Count; i = i + 1) {
-            if (strip.children[i] == item) { return i }
+        for (var i = 0; i < strip.Children.Count; i = i + 1) {
+            if (strip.Children[i] == item) { return i }
         }
         return -1
     }
@@ -37,14 +37,14 @@ class ToolbarTests {
         SparkShots.Settle(w)
         box.OpenDropDown()
         Testing.Assert.IsTrue(box.IsDropDownOpen())
-        var menu = w.UIRoot.popups[w.UIRoot.popups.Count - 1]!UI.MenuPopup
+        var menu = w.UIRoot.Popups[w.UIRoot.Popups.Count - 1]!UI.MenuPopup
         var out = ""
         var n = 0
         for (var i = 0; i < box.Rows.Count; i = i + 1) {
             if (box.Rows[i].IsChecked) {
                 out = box.Rows[i].Header
                 n = n + 1
-                Testing.Assert.AreEqual(i, menu.hot, "the pointer rests on the marked entry")
+                Testing.Assert.AreEqual(i, menu.Hot, "the pointer rests on the marked entry")
             }
         }
         Testing.Assert.AreEqual(1, n, "one entry is marked")
@@ -470,8 +470,8 @@ class ToolbarTests {
         foreach (look in ["dark", "light"]) {
             var w = SparkShots.Make("toolbars-shots-" + look, "en")
             if (shots != undefined && shots != "") {
-                w.UIRoot.theme.font = "DejaVu Sans"
-                w.UIRoot.theme.fontSize = 13
+                w.UIRoot.Theme.Font = "DejaVu Sans"
+                w.UIRoot.Theme.FontSize = 13
             }
             SparkShots.BeginFull(w)
             w.SetTheme(look)
@@ -480,19 +480,19 @@ class ToolbarTests {
             w.bar.SetTarget("esp32")
             SparkShots.Settle(w)
             var root = w.UIRoot
-            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + ".png"), root.framebuffer.ToPng()) }
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + ".png"), root.Framebuffer.ToPng()) }
             // the box of the mode, open
             w.bar.modeBox.OpenDropDown()
             SparkShots.Settle(w)
             Testing.Assert.IsTrue(w.bar.modeBox.IsDropDownOpen())
-            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + "-mode.png"), root.framebuffer.ToPng()) }
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + "-mode.png"), root.Framebuffer.ToPng()) }
             w.bar.modeBox.CloseDropDown()
             // the tree of the targets: one popup, the target that is chosen marked
             var box = w.bar.targetBox
             box.OpenDropDown()
             Testing.Assert.IsTrue(box.IsDropDownOpen())
             SparkShots.Settle(w)
-            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "targetcombo-" + look + ".png"), root.framebuffer.ToPng()) }
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "targetcombo-" + look + ".png"), root.Framebuffer.ToPng()) }
             box.CloseDropDown()
         }
     }

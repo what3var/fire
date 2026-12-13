@@ -9,7 +9,7 @@ class DialogCommandTests {
     undefined Headless() { SparkShots.Headless() }
 
     static UI.MenuItem Row(SparkApp.MainWindow w, string header) {
-        foreach (r in w.menuTools.items) {
+        foreach (r in w.menuTools.Items) {
             if (r.Header == header) { return r }
         }
         return undefined

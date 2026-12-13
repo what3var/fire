@@ -38,10 +38,10 @@ class CodeTextTests {
         ui.Update()
         ui.Dispatch([8, 3, 40, 40])
         ui.Dispatch([11, 3, 40, 40])
-        any popup = ui.popups[ui.popups.Count - 1]
+        any popup = ui.Popups[ui.Popups.Count - 1]
         var sb = new StringBuilder()
-        foreach (row in popup.entries) {
-            if (row.separator) { continue }
+        foreach (row in popup.Entries) {
+            if (row.IsSeparator) { continue }
             if (sb.Length > 0) { sb.Append("|") }
             sb.Append(row.Header)
         }

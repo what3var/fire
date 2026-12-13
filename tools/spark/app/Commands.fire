@@ -223,7 +223,7 @@ namespace SparkApp {
         public override undefined Profile(any sender) { this.runner.StartProfiled() }
         public override undefined SaveProfile(any sender) { this.debugger.SaveProfile() }
         public override undefined ProfileChosen(any sender) {
-            if (this.UIRoot.focusElement == this.profileGrid) { this.debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
+            if (this.UIRoot.FocusedElement == this.profileGrid) { this.debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
         }
 
         // ---- project settings, toolchains, the standard packages ----
@@ -273,11 +273,11 @@ namespace SparkApp {
         // a row of the Error List / of the References panel: its file at its line
         // (only a choice of the user - the grid has the focus -, not a selection that moved because the rows were made anew)
         public override undefined ErrorChosen(any sender) {
-            if (this.UIRoot.focusElement == this.errors) { this.ErrorChosenAt(this.errors.SelectedIndex) }
+            if (this.UIRoot.FocusedElement == this.errors) { this.ErrorChosenAt(this.errors.SelectedIndex) }
         }
 
         public override undefined ReferenceChosen(any sender) {
-            if (this.UIRoot.focusElement == this.references) { this.ReferenceChosenAt(this.references.SelectedIndex) }
+            if (this.UIRoot.FocusedElement == this.references) { this.ReferenceChosenAt(this.references.SelectedIndex) }
         }
 
         public override undefined ToggleBreakpoint(any sender) { this.debugger.Toggle() }
@@ -359,9 +359,9 @@ namespace SparkApp {
         // The menu of the small mode: the rows of the context menu of the button (in the markup), below the button.
         public override undefined OpenHamburger(any sender) {
             var b = this.hamburger
-            var popup = this.UIRoot.ShowMenu(b.contextMenu, b.ax, b.ay + b.actualHeight, b)
-            popup.keyboard = this.UIRoot.modifiers != UI.KeyMods.None
-            popup.hot = popup.FirstRow()
+            var popup = this.UIRoot.ShowMenu(b.ContextMenu, b.Ax, b.Ay + b.ActualHeight, b)
+            popup.Keyboard = this.UIRoot.Modifiers != UI.KeyMods.None
+            popup.Hot = popup.FirstRow()
         }
 
         // ---- panels ----
@@ -404,10 +404,10 @@ namespace SparkApp {
         // A graph of the runtime panel: the grid, then the samples from the right edge leftwards (newest right), 0 .. `top`: each a column of the
         // base and the program's share on it (`totals` the sums, `bases` the base under each).
         undefined PaintGraph(UI.DrawingCanvas canvas, List<float> totals, List<float> bases, float top) {
-            var r = canvas.renderer
+            var r = canvas.Renderer
             if (r == undefined) { return }
-            var w = canvas.framebuffer.Width()
-            var h = canvas.framebuffer.Height()
+            var w = canvas.Framebuffer.Width()
+            var h = canvas.Framebuffer.Height()
             var dark = this.UIRoot.Dark
             r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb(dark ? 0x1E1A22 : 0xF4F1F6)))
             var grid = new Pen(UI.Theme.FromRgb(dark ? 0x2E2935 : 0xE2DCE6), 1)

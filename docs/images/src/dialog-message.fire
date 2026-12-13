@@ -9,10 +9,10 @@ class MessageShot {
 
     construct() {
         this.dialog = Dialogs.MessageBox.Build("Do you want to save the changes to notes.txt?", "Editor", Dialogs.MessageBoxButtons.YesNoCancel, Dialogs.MessageBoxIcon.Warning)
-        this.dialog.root.onTick = func () on this => {
+        this.dialog.Root.OnTick = func () on this => {
             this.cycles++
             if (this.cycles == 12) {
-                Shot.SaveFramebuffer(this.dialog.root.framebuffer, "dialog-message.png")
+                Shot.SaveFramebuffer(this.dialog.Root.Framebuffer, "dialog-message.png")
                 this.dialog.Close(Dialogs.DialogResult.Cancel)
             }
         }

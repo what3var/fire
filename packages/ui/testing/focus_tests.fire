@@ -19,7 +19,7 @@ class FocusTests {
         Testing.Assert.IsFalse(w.second.HasFocus)
         Testing.Assert.IsTrue(w.third.HasFocus)
         Testing.Assert.IsFalse(w.caption.HasFocus)
-        Testing.Assert.IsTrue(w.UIRoot.focusElement == w.third)
+        Testing.Assert.IsTrue(w.UIRoot.FocusedElement == w.third)
     }
 
     [Test]
@@ -30,14 +30,14 @@ class FocusTests {
         w.second.HasFocus = true
         Testing.Assert.IsTrue(w.second.HasFocus)
         Testing.Assert.IsFalse(w.third.HasFocus)
-        Testing.Assert.IsTrue(root.focusElement == w.second)
+        Testing.Assert.IsTrue(root.FocusedElement == w.second)
         // false on an element without the focus changes nothing
         w.third.HasFocus = false
         Testing.Assert.IsTrue(w.second.HasFocus)
         // false on the focused one takes it away: the window has it, no element
         w.second.HasFocus = false
         Testing.Assert.IsFalse(w.second.HasFocus)
-        Testing.Assert.IsTrue(root.focusElement == undefined)
+        Testing.Assert.IsTrue(root.FocusedElement == undefined)
         // an element that does not take the focus (a label, a hidden or disabled one) leaves it where it is
         w.first.Focus()
         Testing.Assert.IsTrue(w.first.HasFocus)
@@ -103,7 +103,7 @@ class FocusTests {
         a.Focus()
         Testing.Assert.IsTrue(a.HasFocus)
         panel.Remove(a)
-        Testing.Assert.IsTrue(root.focusElement == undefined)
+        Testing.Assert.IsTrue(root.FocusedElement == undefined)
     }
 
     [Test]

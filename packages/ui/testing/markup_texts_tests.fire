@@ -12,18 +12,18 @@ class MarkupTextsTests {
         var w = new MarkupTextsWindow()
         Testing.Assert.AreEqual("OK", w.ok.Text)
         Testing.Assert.AreEqual("Apply", w.ok.ToolTip)
-        Testing.Assert.AreEqual("Copy", w.ok.contextMenu[0].Header)
+        Testing.Assert.AreEqual("Copy", w.ok.ContextMenu[0].Header)
         Testing.Assert.AreEqual("Cancel", w.cancel.Text)
         Testing.Assert.AreEqual("Welcome", w.own.Text)
         w.UIRoot.Draw()
-        var width = w.cancel.cw
+        var width = w.cancel.Cw
         I18n.Culture = "de"
         Testing.Assert.AreEqual("Abbrechen", w.cancel.Text)
         Testing.Assert.AreEqual("Übernehmen", w.ok.ToolTip)
-        Testing.Assert.AreEqual("Kopieren", w.ok.contextMenu[0].Header)
+        Testing.Assert.AreEqual("Kopieren", w.ok.ContextMenu[0].Header)
         Testing.Assert.AreEqual("Willkommen", w.own.Text)
         w.UIRoot.Draw()
-        Testing.Assert.IsTrue(w.cancel.cw > width, "measured again")
+        Testing.Assert.IsTrue(w.cancel.Cw > width, "measured again")
         I18n.Culture = "fr"
         Testing.Assert.AreEqual("Annuler", w.cancel.Text)
         // (no French text of "app": English)

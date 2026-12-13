@@ -9,9 +9,9 @@ class MdView {
     public static UI.Root Root(Framebuffer fb, bool dark = false) {
         var ui = new UI.Root(fb, systemScale: false)
         ui.Dark = dark
-        ui.theme.font = ""
-        ui.theme.glass = false
-        ui.theme.transparency = false
+        ui.Theme.Font = ""
+        ui.Theme.Glass = false
+        ui.Theme.Transparency = false
         return ui
     }
 
@@ -45,13 +45,13 @@ class MdView {
         var path = MdView.Folder() + "/" + name
         any update = Environment.Get("FIRE_UPDATE_IMAGES")
         if (update == "1" || !IO.File.Exists(path)) {
-            IO.File.WriteAllBytes(path, ui.framebuffer.ToPng())
+            IO.File.WriteAllBytes(path, ui.Framebuffer.ToPng())
             print("wrote " + path)
             return
         }
         var expected = Framebuffer.FromFile(path)
         byte want[] = expected.ReadBytes()
-        byte got[] = ui.framebuffer.ReadBytes()
+        byte got[] = ui.Framebuffer.ReadBytes()
         if (want.Compare(got) == 0) { return }
         var differ = 0
         if (want.length == got.length) {
@@ -59,7 +59,7 @@ class MdView {
                 if (want[i] != got[i] || want[i + 1] != got[i + 1] || want[i + 2] != got[i + 2]) { differ = differ + 1 }
             }
         }
-        IO.File.WriteAllBytes(path + ".actual.png", ui.framebuffer.ToPng())
+        IO.File.WriteAllBytes(path + ".actual.png", ui.Framebuffer.ToPng())
         Testing.Assert.Fail("the picture " + name + " differs (" + differ + " pixels; " + path + ".actual.png)")
     }
 
@@ -134,10 +134,10 @@ class ViewTests {
         // from the start of "alpha" to the end of "beta"
         var box = view.St.Boxes[1]
         var p = box.Pieces[0]
-        var x0 = view.ax + 1 + view.Padding + p.X + 1
-        var y0 = view.ay + 1 + view.Padding + box.Y + p.Y + 4
+        var x0 = view.Ax + 1 + view.Padding + p.X + 1
+        var y0 = view.Ay + 1 + view.Padding + box.Y + p.Y + 4
         var q = box.Pieces[1]
-        var x1 = view.ax + 1 + view.Padding + q.X + view.TextWidth(ui, "beta", q.Font, q.Size)
+        var x1 = view.Ax + 1 + view.Padding + q.X + view.TextWidth(ui, "beta", q.Font, q.Size)
         ui.Dispatch([8, 1, x0, y0])
         ui.Dispatch([9, x1, y0])
         ui.Dispatch([11, 1, x1, y0])
@@ -165,8 +165,8 @@ class ViewTests {
         Markdown.Piece target = undefined
         foreach (piece in box.Pieces) { if (piece.Url == "docs/ui.md" && target == undefined) { target = piece } }
         Testing.Assert.IsTrue(target != undefined)
-        var x = view.ax + 1 + view.Padding + target.X + 2
-        var y = view.ay + 1 + view.Padding + box.Y + target.Y + 4
+        var x = view.Ax + 1 + view.Padding + target.X + 2
+        var y = view.Ay + 1 + view.Padding + box.Y + target.Y + 4
         MdView.Click(ui, x, y)
         Testing.Assert.AreEqual(1, got.Count)
         Testing.Assert.AreEqual("docs/ui.md", got[0])
@@ -175,7 +175,7 @@ class ViewTests {
         view.OnLink = undefined
         Markdown.Piece below = undefined
         foreach (piece2 in box.Pieces) { if (piece2.Url == "#far-away" && below == undefined) { below = piece2 } }
-        MdView.Click(ui, view.ax + 1 + view.Padding + below.X + 2, view.ay + 1 + view.Padding + box.Y + below.Y + 4)
+        MdView.Click(ui, view.Ax + 1 + view.Padding + below.X + 2, view.Ay + 1 + view.Padding + box.Y + below.Y + 4)
         ui.Update()
         Testing.Assert.IsTrue(view.ScrollOffset > 0)
         Testing.Assert.AreEqual(UI.M.Min(view.St.Boxes[view.St.Boxes.Count - 2].Y, view.Vbar.Max()), view.ScrollOffset)

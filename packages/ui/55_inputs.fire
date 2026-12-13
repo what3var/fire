@@ -38,7 +38,8 @@ namespace UI {
         string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
 
         // A probe on it (a binding with ElementName) fires whenever the selection changes - by Select, a click, a key or SelectedIndex (SelectedChanged).
-        public any selectedItem {
+        [NoMarkup]
+        public any SelectedItem {
             get {
                 if (this.holding) { return this.seenItem }
                 return this.SelectedRow()
@@ -66,7 +67,7 @@ namespace UI {
             if (now == this.seenItem) { return }
             this.selecting = this.SelectedIndex
             this.holding = true
-            this.selectedItem = now
+            this.SelectedItem = now
             this.holding = false
             this.seenItem = now
         }
@@ -121,14 +122,14 @@ namespace UI {
                 }
             }
             w = UI.M.Max(w, this.TextWidth(root, this.Header))
-            this.cw = w
-            this.ch = h + this.HeaderHeight(root)
+            this.Cw = w
+            this.Ch = h + this.HeaderHeight(root)
         }
 
         // The rectangle of the option `index` on the screen, as (x, y, w, h) in a Rect.
         UI.Rect OptionRect(Root root, defined int index) {
-            var x = this.ax
-            var y = this.ay + this.HeaderHeight(root)
+            var x = this.Ax
+            var y = this.Ay + this.HeaderHeight(root)
             var oh = this.OptionHeight(root)
             for (var i = 0; i < index; i = i + 1) {
                 if (this.Horizontal) { x = x + this.OptionWidth(root, i) + this.Spacing * 3 }
@@ -150,29 +151,29 @@ namespace UI {
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            var r = root.renderer
-            var text = theme.text
+            var theme = root.Theme
+            var r = root.Renderer
+            var text = theme.Text
             if (this.Foreground != undefined) { text = this.Foreground }
-            if (!this.Enabled) { text = theme.textDisabled }
+            if (!this.Enabled) { text = theme.TextDisabled }
             if (this.Header != "") { this.DrawString(root, ax, ay, this.Header, text) }
             for (var i = 0; i < this.items.Count; i = i + 1) {
                 var box = this.OptionRect(root, i)
-                var cy = box.y + box.h / 2
-                var back = theme.inputBack
-                if (!this.Enabled) { back = theme.faceDisabled }
-                else if (i == this.hotIndex) { back = theme.faceHover }
-                r.FillCircle(box.x + 7, cy, 6, back)
-                var border = theme.border
+                var cy = box.Y + box.H / 2
+                var back = theme.InputBack
+                if (!this.Enabled) { back = theme.FaceDisabled }
+                else if (i == this.hotIndex) { back = theme.FaceHover }
+                r.FillCircle(box.X + 7, cy, 6, back)
+                var border = theme.Border
                 if (this.Pen != undefined) { border = this.Pen }
-                if (this.Focused && i == this.SelectedIndex) { border = theme.borderFocus }
-                r.DrawCircle(box.x + 7, cy, 6, border)
+                if (this.Focused && i == this.SelectedIndex) { border = theme.BorderFocus }
+                r.DrawCircle(box.X + 7, cy, 6, border)
                 if (i == this.SelectedIndex) {
-                    var mark = theme.accent
-                    if (!this.Enabled) { mark = theme.textDisabled }
-                    r.FillCircle(box.x + 7, cy, 3, mark)
+                    var mark = theme.Accent
+                    if (!this.Enabled) { mark = theme.TextDisabled }
+                    r.FillCircle(box.X + 7, cy, 3, mark)
                 }
-                this.DrawString(root, box.x + 20, box.y + (box.h - this.TextHeight(root)) / 2, this.ItemText(this.items[i]), text)
+                this.DrawString(root, box.X + 20, box.Y + (box.H - this.TextHeight(root)) / 2, this.ItemText(this.items[i]), text)
                 delete box
             }
         }
@@ -207,7 +208,7 @@ namespace UI {
     // The suggestion list of an AutoSuggestBox: a click into the text field does not close it.
     class SuggestList : ListBox {
         // (floating: its shadow follows the corners of the list)
-        public override defined int PopupRadius(Root root) { return root.theme.radius }
+        public override defined int PopupRadius(Root root) { return root.Theme.Radius }
 
         construct(defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 120) : base(x, y, width, height) { }
 
@@ -224,12 +225,14 @@ namespace UI {
     class AutoSuggestBox : TextBox {
         List suggestions
         public string DisplayMember = ""
-        public lambda<string> provider
+        [NoMarkup]
+        public lambda<string> Provider
         public defined int MaxSuggestions = 6
         SuggestList popupList
         public lambda OnChosen
         bool chosen = false
-        public any chosenItem
+        [NoMarkup]
+        public any ChosenItem
         bool suppress = false
 
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = 160, defined int height = 24) : base(text, x, y, width, height) {
@@ -256,7 +259,7 @@ namespace UI {
         // The suggestions matching the text.
         List Matches() {
             var found = new List()
-            var make = this.provider
+            var make = this.Provider
             if (make != undefined) {
                 any list = make(this.Text)
                 for (var i = 0; i < list.Count && i < this.MaxSuggestions; i = i + 1) { found.Add(list[i]) }
@@ -272,7 +275,7 @@ namespace UI {
 
         // Updates and shows (or closes) the list.
         undefined Suggest() {
-            var root = this.host
+            var root = this.Host
             if (root == undefined) { return }
             if (this.Text == "") {
                 this.CloseList()
@@ -285,22 +288,22 @@ namespace UI {
             }
             this.popupList.DisplayMember = this.DisplayMember
             this.popupList.SetItems(found)
-            this.popupList.Width = this.actualWidth
+            this.popupList.Width = this.ActualWidth
             this.popupList.Height = found.Count * this.popupList.RowHeight(root) + 2
-            if (!root.IsPopup(this.popupList)) { root.ShowPopup(this.popupList, this.ax, this.ay + this.actualHeight, false, this) }
+            if (!root.IsPopup(this.popupList)) { root.ShowPopup(this.popupList, this.Ax, this.Ay + this.ActualHeight, false, this) }
             else {
-                this.popupList.Left = this.ax
-                this.popupList.Top = this.ay + this.actualHeight
+                this.popupList.Left = this.Ax
+                this.popupList.Top = this.Ay + this.ActualHeight
             }
         }
 
         undefined CloseList() {
-            var root = this.host
+            var root = this.Host
             if (root != undefined && root.IsPopup(this.popupList)) { root.ClosePopup(this.popupList) }
         }
 
         bool ListOpen() {
-            var root = this.host
+            var root = this.Host
             return root != undefined && root.IsPopup(this.popupList)
         }
 
@@ -314,7 +317,7 @@ namespace UI {
             this.suppress = true
             this.SetText(this.TextOf(item))
             this.CloseList()
-            this.chosenItem = item
+            this.ChosenItem = item
             this.chosen = true
             var callback = Handler.Live(this.OnChosen)
             if (callback != undefined) { callback() }
@@ -325,7 +328,7 @@ namespace UI {
         public override undefined Poll(Root root) {
             base.Poll(root)
             // a click in the list has chosen
-            if (this.popupList.TakeChanged() && this.popupList.SelectedIndex >= 0 && this.ListOpen()) { this.Choose(this.popupList.selectedItem) }
+            if (this.popupList.TakeChanged() && this.popupList.SelectedIndex >= 0 && this.ListOpen()) { this.Choose(this.popupList.SelectedItem) }
             if (!this.Focused && this.ListOpen()) { this.CloseList() }
         }
 
@@ -353,7 +356,7 @@ namespace UI {
                     return
                 }
                 if (key == UI.Keys.Enter && list.SelectedIndex >= 0) {
-                    this.Choose(list.selectedItem)
+                    this.Choose(list.SelectedItem)
                     return
                 }
             }
@@ -364,9 +367,9 @@ namespace UI {
     // The drop-down list of a ComboBox: rows follow the pointer, a click chooses, a click outside only closes it.
     class ComboList : ListBox {
         // (floating: its shadow follows the corners of the list)
-        public override defined int PopupRadius(Root root) { return root.theme.radius }
+        public override defined int PopupRadius(Root root) { return root.Theme.Radius }
 
-        public ComboBox combo
+        public ComboBox Combo
 
         construct() : base(0, 0, 160, 24) { }
 
@@ -376,7 +379,7 @@ namespace UI {
         public override bool Focusable() { return false }
 
         public override bool PopupOutside(Root root, defined int px, defined int py) {
-            var consumed = this.owner != undefined && this.owner.Contains(px, py)
+            var consumed = this.Owner != undefined && this.Owner.Contains(px, py)
             root.ClosePopup(this)
             return consumed
         }
@@ -394,8 +397,8 @@ namespace UI {
                 return
             }
             var index = this.RowAt(root, px, py)
-            if (index >= 0 && this.combo != undefined) {
-                var target = this.combo
+            if (index >= 0 && this.Combo != undefined) {
+                var target = this.Combo
                 target.Choose(index)
                 root.SetFocus(target)
             }
@@ -478,7 +481,8 @@ namespace UI {
         public string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
 
         // A probe on it (a binding with ElementName) fires whenever the selection changes - by Select, a click, a key or SelectedIndex (SelectedChanged).
-        public any selectedItem {
+        [NoMarkup]
+        public any SelectedItem {
             get {
                 if (this.holding) { return this.seenItem }
                 return this.SelectedRow()
@@ -506,7 +510,7 @@ namespace UI {
             if (now == this.seenItem) { return }
             this.selecting = this.SelectedIndex
             this.holding = true
-            this.selectedItem = now
+            this.SelectedItem = now
             this.holding = false
             this.seenItem = now
         }
@@ -515,7 +519,7 @@ namespace UI {
         [NoMarkup]
         public string Text {
             get {
-                any item = this.selectedItem
+                any item = this.SelectedItem
                 if (item == undefined) { return "" }
                 return this.ItemText(item)
             }
@@ -553,32 +557,32 @@ namespace UI {
         }
 
         public bool IsDropDownOpen() {
-            var root = this.host
+            var root = this.Host
             return root != undefined && root.IsPopup(this.popupList)
         }
 
         // Opens the list below the box (above it if there is no room below).
         public undefined OpenDropDown() {
-            var root = this.host
+            var root = this.Host
             if (root == undefined || this.IsDropDownOpen() || this.items.Count == 0) { return }
             var list = this.popupList
-            list.combo = this
+            list.Combo = this
             list.DisplayMember = this.DisplayMember
             list.SetItems(this.items, false)
             var rows = UI.M.Min(this.items.Count, UI.M.Max(1, this.MaxDropDownItems))
-            list.Width = this.actualWidth
+            list.Width = this.ActualWidth
             list.Height = rows * list.RowHeight(root) + 2
             list.Select(this.SelectedIndex)
             list.TakeChanged()
-            var y = this.ay + this.actualHeight
-            if (y + list.Height > root.height && this.ay - list.Height >= 0) { y = this.ay - list.Height }
-            root.ShowPopup(list, this.ax, y, false, this)
+            var y = this.Ay + this.ActualHeight
+            if (y + list.Height > root.Height && this.Ay - list.Height >= 0) { y = this.Ay - list.Height }
+            root.ShowPopup(list, this.Ax, y, false, this)
             if (this.SelectedIndex >= 0) { list.EnsureVisible(root, this.SelectedIndex) }
             this.Invalidate()
         }
 
         public undefined CloseDropDown() {
-            var root = this.host
+            var root = this.Host
             if (root != undefined && root.IsPopup(this.popupList)) { root.ClosePopup(this.popupList) }
             this.Invalidate()
         }
@@ -592,8 +596,8 @@ namespace UI {
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             var w = 0
             for (var i = 0; i < this.items.Count; i = i + 1) { w = UI.M.Max(w, this.TextWidth(root, this.ItemText(this.items[i]))) }
-            this.cw = w + 30
-            this.ch = this.TextHeight(root) + 10
+            this.Cw = w + 30
+            this.Ch = this.TextHeight(root) + 10
         }
 
         public override undefined Poll(Root root) {
@@ -610,34 +614,34 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
-            var theme = root.theme
-            var r = root.renderer
-            var back = theme.inputBack
-            if (!this.Enabled) { back = theme.faceDisabled }
+            var theme = root.Theme
+            var r = root.Renderer
+            var back = theme.InputBack
+            if (!this.Enabled) { back = theme.FaceDisabled }
             else if (this.Background != undefined) { back = this.Background }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, back, undefined)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, back, undefined)
             // the button with the arrow on the right
             var bw = 18
-            var bx = ax + this.actualWidth - bw
-            var face = theme.face
-            if (!this.Enabled) { face = theme.faceDisabled }
-            else if (this.IsDropDownOpen()) { face = theme.facePressed }
-            else if (this.Hover) { face = theme.faceHover }
-            root.Box(bx, ay + 2, bw - 2, this.actualHeight - 4, face, undefined, UI.M.Min(theme.radius, 3))
-            var border = theme.border
+            var bx = ax + this.ActualWidth - bw
+            var face = theme.Face
+            if (!this.Enabled) { face = theme.FaceDisabled }
+            else if (this.IsDropDownOpen()) { face = theme.FacePressed }
+            else if (this.Hover) { face = theme.FaceHover }
+            root.Box(bx, ay + 2, bw - 2, this.ActualHeight - 4, face, undefined, UI.M.Min(theme.Radius, 3))
+            var border = theme.Border
             if (this.Pen != undefined) { border = this.Pen }
-            if (this.Focused) { border = theme.borderFocus }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, undefined, border)
-            var color = theme.text
+            if (this.Focused) { border = theme.BorderFocus }
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, undefined, border)
+            var color = theme.Text
             if (this.Foreground != undefined) { color = this.Foreground }
-            if (!this.Enabled) { color = theme.textDisabled }
+            if (!this.Enabled) { color = theme.TextDisabled }
             var mx = bx + bw / 2
-            var my = ay + this.actualHeight / 2
+            var my = ay + this.ActualHeight / 2
             r.FillTriangle(mx - 4, my - 2, mx + 4, my - 2, mx, my + 3, color)
-            any item = this.selectedItem
+            any item = this.SelectedItem
             if (item != undefined) {
-                root.PushClip(ax + 1, ay + 1, this.actualWidth - bw - 2, this.actualHeight - 2)
-                this.DrawString(root, ax + 5, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.ItemText(item), color)
+                root.PushClip(ax + 1, ay + 1, this.ActualWidth - bw - 2, this.ActualHeight - 2)
+                this.DrawString(root, ax + 5, ay + (this.ActualHeight - this.TextHeight(root)) / 2, this.ItemText(item), color)
                 root.PopClip()
             }
         }
@@ -693,18 +697,18 @@ namespace UI {
         public override string StyleKey() { return "Separator" }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = 5
-            this.ch = 5
+            this.Cw = 5
+            this.Ch = 5
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var pen = this.Pen
-            if (pen == undefined) { pen = root.theme.border }
-            if (this.parent != undefined && this.parent is of StackPanel && (this.parent!StackPanel).Horizontal) {
-                root.renderer.DrawLine(ax + 2, ay + 2, ax + 2, ay + this.actualHeight - 3, pen)
+            if (pen == undefined) { pen = root.Theme.Border }
+            if (this.Parent != undefined && this.Parent is of StackPanel && (this.Parent!StackPanel).Horizontal) {
+                root.Renderer.DrawLine(ax + 2, ay + 2, ax + 2, ay + this.ActualHeight - 3, pen)
             } else {
-                root.renderer.DrawLine(ax + 2, ay + 2, ax + this.actualWidth - 3, ay + 2, pen)
+                root.Renderer.DrawLine(ax + 2, ay + 2, ax + this.ActualWidth - 3, ay + 2, pen)
             }
         }
     }
@@ -735,8 +739,8 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             base.Draw(root, ax, ay)
             // a line below the bar
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
-                root.renderer.DrawLine(ax, ay + this.actualHeight - 1, ax + this.actualWidth - 1, ay + this.actualHeight - 1, root.theme.border)
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
+                root.Renderer.DrawLine(ax, ay + this.ActualHeight - 1, ax + this.ActualWidth - 1, ay + this.ActualHeight - 1, root.Theme.Border)
             }
         }
     }
@@ -763,26 +767,26 @@ namespace UI {
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
             if (this.Source == undefined) {
-                this.cw = 0
-                this.ch = 0
+                this.Cw = 0
+                this.Ch = 0
                 return
             }
-            this.cw = this.Source.Width()
-            this.ch = this.Source.Height()
+            this.Cw = this.Source.Width()
+            this.Ch = this.Source.Height()
         }
 
         // The picture to draw: the source, or what SourceConverter made of it.
         public Framebuffer Shown(Root root) {
             var c = this.SourceConverter
             if (c == undefined || this.Source == undefined) { return this.Source }
-            if (this.shown == undefined || this.shownFrom != this.Source || this.shownDark != root.dark || this.shownBy != c) {
+            if (this.shown == undefined || this.shownFrom != this.Source || this.shownDark != root.Dark || this.shownBy != c) {
                 if (this.shown != undefined && this.shown != this.Source) { delete this.shown }
                 any made = c.ConvertFor(root, this.Source)
                 if (made == undefined) { made = this.Source }
                 if (made != this.Source) { made.TakeTo(this) }
                 this.shown = made!Framebuffer
                 this.shownFrom = this.Source
-                this.shownDark = root.dark
+                this.shownDark = root.Dark
                 this.shownBy = c
             }
             return this.shown
@@ -790,19 +794,19 @@ namespace UI {
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            if (this.Background != undefined) { root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, this.Background) }
+            if (this.Background != undefined) { root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, this.Background) }
             if (this.Source == undefined) { return }
             var picture = this.Shown(root)
             var sw = picture.Width()
             var sh = picture.Height()
-            var w = this.actualWidth
-            var h = this.actualHeight
+            var w = this.ActualWidth
+            var h = this.ActualHeight
             if (sw <= 0 || sh <= 0 || w <= 0 || h <= 0) { return }
             root.PushClip(ax, ay, w, h)
             if (this.Stretch == UI.Stretch.None) {
-                root.renderer.BlitScaled(picture, 0, 0, sw, sh, ax, ay, sw, sh, 2)
+                root.Renderer.BlitScaled(picture, 0, 0, sw, sh, ax, ay, sw, sh, 2)
             } else if (this.Stretch == UI.Stretch.Fill) {
-                root.renderer.BlitScaled(picture, 0, 0, sw, sh, ax, ay, w, h, 2)
+                root.Renderer.BlitScaled(picture, 0, 0, sw, sh, ax, ay, w, h, 2)
             } else if (this.Stretch == UI.Stretch.Uniform) {
                 // as large as possible, aspect ratio stays, centred
                 var dw = w
@@ -813,7 +817,7 @@ namespace UI {
                 }
                 dw = UI.M.Max(1, dw)
                 dh = UI.M.Max(1, dh)
-                root.renderer.BlitScaled(picture, 0, 0, sw, sh, ax + (w - dw) / 2, ay + (h - dh) / 2, dw, dh, 2)
+                root.Renderer.BlitScaled(picture, 0, 0, sw, sh, ax + (w - dw) / 2, ay + (h - dh) / 2, dw, dh, 2)
             } else {
                 // fill the area, leave out overhanging parts of the source (centred)
                 var cropW = sw
@@ -824,7 +828,7 @@ namespace UI {
                 }
                 cropW = UI.M.Max(1, cropW)
                 cropH = UI.M.Max(1, cropH)
-                root.renderer.BlitScaled(picture, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, ax, ay, w, h, 2)
+                root.Renderer.BlitScaled(picture, (sw - cropW) / 2, (sh - cropH) / 2, cropW, cropH, ax, ay, w, h, 2)
             }
             root.PopClip()
         }
@@ -885,7 +889,7 @@ namespace UI {
         public override any ConvertBack(any value) { return this.Convert(value) }
 
         public override any ConvertFor(Root root, any value) {
-            if (this.OnlyInLight && root != undefined && root.dark) { return value }
+            if (this.OnlyInLight && root != undefined && root.Dark) { return value }
             return this.Convert(value)
         }
     }

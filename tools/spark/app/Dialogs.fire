@@ -230,17 +230,17 @@ namespace SparkApp {
             this.window.SetIcon(SparkApp.MainWindow.Icon())
             this.root = new UI.Root(this.framebuffer, this.window)
             var from = bench.UIRoot
-            this.root.theme.font = from.theme.font
-            this.root.theme.fontSize = from.theme.fontSize
+            this.root.Theme.Font = from.Theme.Font
+            this.root.Theme.FontSize = from.Theme.FontSize
             UI.SparkTheme.Apply(this.root, from.Dark, true)
             this.root.Transparency = from.Transparency
             this.root.Add(d)
-            this.root.onResize = func (int rw, int rh) on this => {
+            this.root.OnResize = func (int rw, int rh) on this => {
                 this.dialog.Width = rw
                 this.dialog.Height = rh
             }
-            this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.dialog.PreviewKey(this.root, key, mod) }
-            this.root.onTick = func () on this => { if (!this.dialog.IsClosed) { this.dialog.Tick() } }
+            this.root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.dialog.PreviewKey(this.root, key, mod) }
+            this.root.OnTick = func () on this => { if (!this.dialog.IsClosed) { this.dialog.Tick() } }
             // where it opens when it is shown: in the middle of the main window (ParentCenter - on the screen where the desktop does not say where the
             // main window is; Wayland: where the compositor puts it)
             this.window.Owner = bench.window

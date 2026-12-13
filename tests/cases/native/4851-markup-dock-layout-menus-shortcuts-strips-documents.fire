@@ -15,7 +15,7 @@ class Main : Shell4851Base {
 }
 var w = new Main()
 var root = w.UIRoot
-root.theme.font = ""
+root.Theme.Font = ""
 root.Draw()
 var dm = w.dock
 print("strips top " + dm.TopStrips.Strips.Count + " left " + dm.LeftStrips.Strips.Count + " status " + (dm.StatusBar != undefined))

@@ -384,7 +384,7 @@ namespace SparkApp {
         public override undefined GoTo(defined int line, defined int column) { this.code.GoTo(UI.M.Max(0, line - 1), UI.M.Max(0, column - 1)) }
 
         public override undefined Activate() {
-            var root = this.code.host
+            var root = this.code.Host
             if (root != undefined) { root.SetFocus(this.code) }
         }
 

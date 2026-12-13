@@ -31,5 +31,5 @@ for (int k = 0; k < 3; k++) {
     ui.Dispatch([9, 52, 22])
     ui.Draw()
 }
-print("clicks " + r.clicks + " " + panel.children.Count)
+print("clicks " + r.clicks + " " + panel.Children.Count)
 //# name: UI: ein Klick, der die Buttons seines Panels neu macht (Clear, Add) - die Wurzel vergisst das zerstoerte Element unter dem Zeiger (vorher DestroyedException beim naechsten Mausereignis)

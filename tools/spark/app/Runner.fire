@@ -388,10 +388,10 @@ namespace SparkApp {
             }
             // (the title bar's button: pressed on the faces of the theme, else the surface of its neighbours)
             Brush back = this.bench.titleRedo.Background
-            if (this.inPanel) { back = this.bench.UIRoot.theme.faceHover }
+            if (this.inPanel) { back = this.bench.UIRoot.Theme.FaceHover }
             if (this.bench.titleConsole.Background != back) {
                 this.bench.titleConsole.Background = back
-                this.bench.titleConsole.Pen = this.inPanel ? this.bench.UIRoot.theme.border : this.bench.titleRedo.Pen
+                this.bench.titleConsole.Pen = this.inPanel ? this.bench.UIRoot.Theme.Border : this.bench.titleRedo.Pen
                 this.bench.titleConsole.Invalidate()
             }
         }
@@ -1030,9 +1030,9 @@ namespace SparkApp {
         // The filter of the selected node: a class ("T") or a test ("T.Good"); undefined: nothing that names tests.
         string SelectedFilter {
             get {
-                var n = this.bench.testTree.selected
+                var n = this.bench.testTree.Selected
                 if (n == undefined) { return undefined }
-                string v = n.value
+                string v = n.Value
                 if (v.StartsWith("class:")) { return v.Substring(6) }
                 if (v.StartsWith("test:")) { return v.Substring(5) }
                 return undefined
@@ -1051,10 +1051,10 @@ namespace SparkApp {
 
         // Go to test (a double click, the strip): the file of the selected test opens at the line of its method; a class: at its first test.
         public bool GoToSelectedTest() {
-            var n = this.bench.testTree.selected
+            var n = this.bench.testTree.Selected
             TestRow row = undefined
             if (n != undefined) {
-                string v = n.value
+                string v = n.Value
                 foreach (r in this.testRows) {
                     if (r.File == "" || r.Line <= 0) { continue }
                     if (v == "test:" + r.Class + "." + r.Method || (v == "class:" + r.Class && (row == undefined || r.Line < row.Line))) {
@@ -1074,7 +1074,7 @@ namespace SparkApp {
         }
 
         undefined ExpandTests(bool open) {
-            foreach (n in this.bench.testTree.nodes) { n.Expanded = open }
+            foreach (n in this.bench.testTree.Nodes) { n.Expanded = open }
             this.bench.testTree.Invalidate()
         }
 
@@ -1083,10 +1083,10 @@ namespace SparkApp {
         undefined FillTestTree() {
             var tree = this.bench.testTree
             var open = new List<string>()
-            foreach (n in tree.nodes) {
-                if (n.Expanded) { open.Add(n.value) }
+            foreach (n in tree.Nodes) {
+                if (n.Expanded) { open.Add(n.Value) }
             }
-            string chosen = tree.selected == undefined ? this.testChosen : tree.selected.value
+            string chosen = tree.Selected == undefined ? this.testChosen : tree.Selected.Value
             this.testChosen = chosen
             tree.Clear()
             var classes = new List<string>()
@@ -1107,12 +1107,12 @@ namespace SparkApp {
                     var text = I18n.Format("spark", "tests.node", "name", r.Name, "status", SparkApp.Runner.StatusText(r.Status))
                     if (r.Message != "") { text = text + " - " + r.Message }
                     var leaf = node.Add(new UI.TreeNode(text, "test:" + r.Class + "." + r.Method))
-                    if (leaf.value == chosen) { select = leaf }
+                    if (leaf.Value == chosen) { select = leaf }
                 }
                 node.Text = I18n.Format("spark", "tests.classNode", "name", c, "passed", passed, "all", all)
-                node.Expanded = bad || open.Contains(node.value)
+                node.Expanded = bad || open.Contains(node.Value)
                 var added = tree.AddNode(node)
-                if (added.value == chosen) { select = added }
+                if (added.Value == chosen) { select = added }
             }
             foreach (r in this.testRows) {
                 if (r.Class == "") { tree.AddNode(new UI.TreeNode(SparkApp.Runner.StatusText(r.Status) + ": " + r.Name, "problem:")) }

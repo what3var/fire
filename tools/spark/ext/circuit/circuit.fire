@@ -251,7 +251,7 @@ namespace SparkCircuit {
         public override UI.Element View() { return this.view }
 
         undefined FocusOn(UI.Element e) {
-            var root = e.host
+            var root = e.Host
             if (root != undefined) { root.SetFocus(e) }
         }
 

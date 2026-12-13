@@ -19,7 +19,7 @@ class LayoutAlignTests {
 
     // Puts the container into the root (once) and lays it out again.
     static undefined Lay(UI.Root root, UI.Element container) {
-        if (container.parent == undefined) { root.Add(container) }
+        if (container.Parent == undefined) { root.Add(container) }
         container.Invalidate()
         root.Draw()
     }
@@ -64,10 +64,10 @@ class LayoutAlignTests {
             box.HorizontalAlign = cases[i]
             box.VerticalAlign = rows[i]
             LayoutAlignTests.Lay(root, border)
-            Testing.Assert.AreEqual(wantX[i], box.rx, "x " + i)
-            Testing.Assert.AreEqual(wantY[i], box.ry, "y " + i)
-            Testing.Assert.AreEqual(20, box.actualWidth, "w " + i)
-            Testing.Assert.AreEqual(10, box.actualHeight, "h " + i)
+            Testing.Assert.AreEqual(wantX[i], box.Rx, "x " + i)
+            Testing.Assert.AreEqual(wantY[i], box.Ry, "y " + i)
+            Testing.Assert.AreEqual(20, box.ActualWidth, "w " + i)
+            Testing.Assert.AreEqual(10, box.ActualHeight, "h " + i)
         }
         // an element without a fixed size and Fill takes all
         var flex = LayoutAlignTests.Flex()
@@ -78,12 +78,12 @@ class LayoutAlignTests {
         other.SetChild(flex)
         flex.HorizontalAlign = UI.HAlign.Fill
         LayoutAlignTests.Lay(root, other)
-        Testing.Assert.AreEqual(100, flex.actualWidth)
-        Testing.Assert.AreEqual(60, flex.actualHeight)
+        Testing.Assert.AreEqual(100, flex.ActualWidth)
+        Testing.Assert.AreEqual(60, flex.ActualHeight)
         flex.HorizontalAlign = UI.HAlign.Center
         LayoutAlignTests.Lay(root, other)
-        Testing.Assert.AreEqual(0, flex.actualWidth)
-        Testing.Assert.AreEqual(50, flex.rx)
+        Testing.Assert.AreEqual(0, flex.ActualWidth)
+        Testing.Assert.AreEqual(50, flex.Rx)
     }
 
     // ---- StackPanel: across the running direction
@@ -109,17 +109,17 @@ class LayoutAlignTests {
         stack.Add(fill)
         stack.Add(fixedFill)
         LayoutAlignTests.Lay(root, stack)
-        Testing.Assert.AreEqual(0, start.rx)
-        Testing.Assert.AreEqual(40, center.rx)
-        Testing.Assert.AreEqual(80, end.rx)
-        Testing.Assert.AreEqual(0, fill.rx)
-        Testing.Assert.AreEqual(100, fill.actualWidth)
+        Testing.Assert.AreEqual(0, start.Rx)
+        Testing.Assert.AreEqual(40, center.Rx)
+        Testing.Assert.AreEqual(80, end.Rx)
+        Testing.Assert.AreEqual(0, fill.Rx)
+        Testing.Assert.AreEqual(100, fill.ActualWidth)
         // (a fixed width wins: at the start)
-        Testing.Assert.AreEqual(0, fixedFill.rx)
-        Testing.Assert.AreEqual(20, fixedFill.actualWidth)
+        Testing.Assert.AreEqual(0, fixedFill.Rx)
+        Testing.Assert.AreEqual(20, fixedFill.ActualWidth)
         // the running direction is not touched by Start, Center and End of the other axis: below one another
-        Testing.Assert.AreEqual(10, center.ry)
-        Testing.Assert.AreEqual(30, fill.ry)
+        Testing.Assert.AreEqual(10, center.Ry)
+        Testing.Assert.AreEqual(30, fill.Ry)
     }
 
     [Test]
@@ -140,12 +140,12 @@ class LayoutAlignTests {
         stack.Add(c)
         stack.Add(d)
         LayoutAlignTests.Lay(root, stack)
-        Testing.Assert.AreEqual(0, a.ry)
-        Testing.Assert.AreEqual(45, b.ry)
-        Testing.Assert.AreEqual(90, c.ry)
-        Testing.Assert.AreEqual(0, d.ry)
-        Testing.Assert.AreEqual(100, d.actualHeight)
-        Testing.Assert.AreEqual(60, d.rx)
+        Testing.Assert.AreEqual(0, a.Ry)
+        Testing.Assert.AreEqual(45, b.Ry)
+        Testing.Assert.AreEqual(90, c.Ry)
+        Testing.Assert.AreEqual(0, d.Ry)
+        Testing.Assert.AreEqual(100, d.ActualHeight)
+        Testing.Assert.AreEqual(60, d.Rx)
     }
 
     // ---- StackPanel: Fill in the running direction
@@ -162,10 +162,10 @@ class LayoutAlignTests {
         stack.Add(rest)
         stack.Add(right)
         LayoutAlignTests.Lay(root, stack)
-        Testing.Assert.AreEqual(40, rest.rx)
-        Testing.Assert.AreEqual(140, rest.actualWidth)
-        Testing.Assert.AreEqual(180, right.rx)
-        Testing.Assert.AreEqual(30, rest.actualHeight)
+        Testing.Assert.AreEqual(40, rest.Rx)
+        Testing.Assert.AreEqual(140, rest.ActualWidth)
+        Testing.Assert.AreEqual(180, right.Rx)
+        Testing.Assert.AreEqual(30, rest.ActualHeight)
         // the same with the old name, and with spacing and padding: 200 - 2 * 5 padding - 2 * 4 spacing - 60 = 122
         var spaced = new UI.StackPanel(0, 0, 200, 30, true, 4, 5)
         var l2 = LayoutAlignTests.Box(40, 10)
@@ -176,10 +176,10 @@ class LayoutAlignTests {
         spaced.Add(r2)
         spaced.Add(e2)
         LayoutAlignTests.Lay(root, spaced)
-        Testing.Assert.AreEqual(122, r2.actualWidth)
-        Testing.Assert.AreEqual(5 + 40 + 4, r2.rx)
-        Testing.Assert.AreEqual(5 + 40 + 4 + 122 + 4, e2.rx)
-        Testing.Assert.AreEqual(195, e2.rx + e2.actualWidth)
+        Testing.Assert.AreEqual(122, r2.ActualWidth)
+        Testing.Assert.AreEqual(5 + 40 + 4, r2.Rx)
+        Testing.Assert.AreEqual(5 + 40 + 4 + 122 + 4, e2.Rx)
+        Testing.Assert.AreEqual(195, e2.Rx + e2.ActualWidth)
     }
 
     [Test]
@@ -194,10 +194,10 @@ class LayoutAlignTests {
         stack.Add(rest)
         stack.Add(bottom)
         LayoutAlignTests.Lay(root, stack)
-        Testing.Assert.AreEqual(10, rest.ry)
-        Testing.Assert.AreEqual(60, rest.actualHeight)
-        Testing.Assert.AreEqual(70, bottom.ry)
-        Testing.Assert.AreEqual(80, rest.actualWidth)
+        Testing.Assert.AreEqual(10, rest.Ry)
+        Testing.Assert.AreEqual(60, rest.ActualHeight)
+        Testing.Assert.AreEqual(70, bottom.Ry)
+        Testing.Assert.AreEqual(80, rest.ActualWidth)
     }
 
     [Test]
@@ -214,11 +214,11 @@ class LayoutAlignTests {
         stack.Add(b)
         LayoutAlignTests.Lay(root, stack)
         // 171 left: 86 and 85 (the first one gets the odd pixel)
-        Testing.Assert.AreEqual(86, a.actualWidth)
-        Testing.Assert.AreEqual(85, b.actualWidth)
-        Testing.Assert.AreEqual(86, c.rx)
-        Testing.Assert.AreEqual(116, b.rx)
-        Testing.Assert.AreEqual(201, b.rx + b.actualWidth)
+        Testing.Assert.AreEqual(86, a.ActualWidth)
+        Testing.Assert.AreEqual(85, b.ActualWidth)
+        Testing.Assert.AreEqual(86, c.Rx)
+        Testing.Assert.AreEqual(116, b.Rx)
+        Testing.Assert.AreEqual(201, b.Rx + b.ActualWidth)
     }
 
     [Test]
@@ -234,9 +234,9 @@ class LayoutAlignTests {
         stack.Add(open)
         LayoutAlignTests.Lay(root, stack)
         // the capped one takes 50, the other the rest
-        Testing.Assert.AreEqual(50, capped.actualWidth)
-        Testing.Assert.AreEqual(150, open.actualWidth)
-        Testing.Assert.AreEqual(50, open.rx)
+        Testing.Assert.AreEqual(50, capped.ActualWidth)
+        Testing.Assert.AreEqual(150, open.ActualWidth)
+        Testing.Assert.AreEqual(50, open.Rx)
         // a minimum asks for space beforehand, the free space is shared on top of it: 200 - 80 = 120, 60 each
         var minStack = new UI.StackPanel(0, 0, 200, 30, true)
         var wide = LayoutAlignTests.Flex()
@@ -247,8 +247,8 @@ class LayoutAlignTests {
         minStack.Add(wide)
         minStack.Add(normal)
         LayoutAlignTests.Lay(root, minStack)
-        Testing.Assert.AreEqual(140, wide.actualWidth)
-        Testing.Assert.AreEqual(60, normal.actualWidth)
+        Testing.Assert.AreEqual(140, wide.ActualWidth)
+        Testing.Assert.AreEqual(60, normal.ActualWidth)
         // too little room: nothing shrinks below what it asks for
         var tight = new UI.StackPanel(0, 0, 50, 30, true)
         var big = LayoutAlignTests.Box(40, 10)
@@ -258,8 +258,8 @@ class LayoutAlignTests {
         tight.Add(big)
         tight.Add(small)
         LayoutAlignTests.Lay(root, tight)
-        Testing.Assert.AreEqual(30, small.actualWidth)
-        Testing.Assert.AreEqual(40, small.rx)
+        Testing.Assert.AreEqual(30, small.ActualWidth)
+        Testing.Assert.AreEqual(40, small.Rx)
     }
 
     [Test]
@@ -275,9 +275,9 @@ class LayoutAlignTests {
         stack.Add(after)
         LayoutAlignTests.Lay(root, stack)
         // a fixed width wins over Fill, and the default (Auto) keeps the size it asks for: the stack is as before
-        Testing.Assert.AreEqual(40, fixedFill.actualWidth)
-        Testing.Assert.AreEqual(0, plain.actualWidth)
-        Testing.Assert.AreEqual(40, after.rx)
+        Testing.Assert.AreEqual(40, fixedFill.ActualWidth)
+        Testing.Assert.AreEqual(0, plain.ActualWidth)
+        Testing.Assert.AreEqual(40, after.Rx)
     }
 
     [Test]
@@ -295,9 +295,9 @@ class LayoutAlignTests {
         stack.Add(c)
         LayoutAlignTests.Lay(root, stack)
         // 80 free: half before the centred one, the rest before the one at the end
-        Testing.Assert.AreEqual(0, a.rx)
-        Testing.Assert.AreEqual(80, b.rx)
-        Testing.Assert.AreEqual(160, c.rx)
+        Testing.Assert.AreEqual(0, a.Rx)
+        Testing.Assert.AreEqual(80, b.Rx)
+        Testing.Assert.AreEqual(160, c.Rx)
         // one at the end, one at the start (in the order of the children)
         var two = new UI.StackPanel(0, 0, 100, 100)
         var up = LayoutAlignTests.Box(20, 10)
@@ -307,15 +307,15 @@ class LayoutAlignTests {
         two.Add(up)
         two.Add(down)
         LayoutAlignTests.Lay(root, two)
-        Testing.Assert.AreEqual(0, up.ry)
-        Testing.Assert.AreEqual(90, down.ry)
+        Testing.Assert.AreEqual(0, up.Ry)
+        Testing.Assert.AreEqual(90, down.Ry)
         // only End: it sits at the end
         var one = new UI.StackPanel(0, 0, 100, 100)
         var last = LayoutAlignTests.Box(20, 10)
         last.VerticalAlign = UI.VAlign.End
         one.Add(last)
         LayoutAlignTests.Lay(root, one)
-        Testing.Assert.AreEqual(90, last.ry)
+        Testing.Assert.AreEqual(90, last.Ry)
         // and with Fill, which takes all the free space, Center and End have nothing to move
         var full = new UI.StackPanel(0, 0, 100, 100)
         var f = LayoutAlignTests.Flex()
@@ -325,8 +325,8 @@ class LayoutAlignTests {
         full.Add(f)
         full.Add(e)
         LayoutAlignTests.Lay(root, full)
-        Testing.Assert.AreEqual(90, f.actualHeight)
-        Testing.Assert.AreEqual(90, e.ry)
+        Testing.Assert.AreEqual(90, f.ActualHeight)
+        Testing.Assert.AreEqual(90, e.Ry)
     }
 
     [Test]
@@ -341,7 +341,7 @@ class LayoutAlignTests {
         stack.Add(gone)
         stack.Add(rest)
         LayoutAlignTests.Lay(root, stack)
-        Testing.Assert.AreEqual(100, rest.actualWidth)
+        Testing.Assert.AreEqual(100, rest.ActualWidth)
     }
 
     // ---- Panel and Canvas
@@ -378,21 +378,21 @@ class LayoutAlignTests {
             panel.Add(fill)
             LayoutAlignTests.Lay(root, panel)
             // Auto and Start: at Left/Top, as big as it asks for (as it always was)
-            Testing.Assert.AreEqual(30, auto.rx)
-            Testing.Assert.AreEqual(5, auto.ry)
-            Testing.Assert.AreEqual(20, auto.actualWidth)
-            Testing.Assert.AreEqual(30, start.rx)
-            Testing.Assert.AreEqual(5, start.ry)
+            Testing.Assert.AreEqual(30, auto.Rx)
+            Testing.Assert.AreEqual(5, auto.Ry)
+            Testing.Assert.AreEqual(20, auto.ActualWidth)
+            Testing.Assert.AreEqual(30, start.Rx)
+            Testing.Assert.AreEqual(5, start.Ry)
             // Center and End: in the whole panel
-            Testing.Assert.AreEqual(90, center.rx)
-            Testing.Assert.AreEqual(45, center.ry)
-            Testing.Assert.AreEqual(180, end.rx)
-            Testing.Assert.AreEqual(90, end.ry)
+            Testing.Assert.AreEqual(90, center.Rx)
+            Testing.Assert.AreEqual(45, center.Ry)
+            Testing.Assert.AreEqual(180, end.Rx)
+            Testing.Assert.AreEqual(90, end.Ry)
             // Fill: from Left/Top to the edge
-            Testing.Assert.AreEqual(10, fill.rx)
-            Testing.Assert.AreEqual(190, fill.actualWidth)
-            Testing.Assert.AreEqual(20, fill.ry)
-            Testing.Assert.AreEqual(80, fill.actualHeight)
+            Testing.Assert.AreEqual(10, fill.Rx)
+            Testing.Assert.AreEqual(190, fill.ActualWidth)
+            Testing.Assert.AreEqual(20, fill.Ry)
+            Testing.Assert.AreEqual(80, fill.ActualHeight)
         }
     }
 
@@ -409,9 +409,9 @@ class LayoutAlignTests {
         root.Add(fill)
         root.Add(plain)
         root.Draw()
-        Testing.Assert.AreEqual(300, fill.actualWidth)
-        Testing.Assert.AreEqual(200, fill.actualHeight)
-        Testing.Assert.AreEqual(50, plain.actualWidth)
+        Testing.Assert.AreEqual(300, fill.ActualWidth)
+        Testing.Assert.AreEqual(200, fill.ActualHeight)
+        Testing.Assert.AreEqual(50, plain.ActualWidth)
     }
 
     // ---- DockPanel
@@ -434,14 +434,14 @@ class LayoutAlignTests {
         last.HorizontalAlign = UI.HAlign.Center
         last.VerticalAlign = UI.VAlign.Center
         LayoutAlignTests.Lay(root, dock)
-        Testing.Assert.AreEqual(170, top.rx)
-        Testing.Assert.AreEqual(0, top.ry)
-        Testing.Assert.AreEqual(0, left.rx)
-        Testing.Assert.AreEqual(90, left.ry)
+        Testing.Assert.AreEqual(170, top.Rx)
+        Testing.Assert.AreEqual(0, top.Ry)
+        Testing.Assert.AreEqual(0, left.Rx)
+        Testing.Assert.AreEqual(90, left.Ry)
         // 160 x 80 left (from 40, 20): 20 x 10 in the middle
-        Testing.Assert.AreEqual(40 + 70, last.rx)
-        Testing.Assert.AreEqual(20 + 35, last.ry)
-        Testing.Assert.AreEqual(20, last.actualWidth)
+        Testing.Assert.AreEqual(40 + 70, last.Rx)
+        Testing.Assert.AreEqual(20 + 35, last.Ry)
+        Testing.Assert.AreEqual(20, last.ActualWidth)
         // Start and Fill in the dock direction change nothing: a docked child asks for its size there
         top.HorizontalAlign = UI.HAlign.Fill
         top.Width = -1
@@ -453,11 +453,11 @@ class LayoutAlignTests {
         last.HorizontalAlign = UI.HAlign.Fill
         last.VerticalAlign = UI.VAlign.Fill
         LayoutAlignTests.Lay(root, dock)
-        Testing.Assert.AreEqual(200, top.actualWidth)
-        Testing.Assert.AreEqual(40, left.actualWidth)
-        Testing.Assert.AreEqual(80, left.actualHeight)
-        Testing.Assert.AreEqual(160, last.actualWidth)
-        Testing.Assert.AreEqual(80, last.actualHeight)
+        Testing.Assert.AreEqual(200, top.ActualWidth)
+        Testing.Assert.AreEqual(40, left.ActualWidth)
+        Testing.Assert.AreEqual(80, left.ActualHeight)
+        Testing.Assert.AreEqual(160, last.ActualWidth)
+        Testing.Assert.AreEqual(80, last.ActualHeight)
     }
 
     // ---- Grid
@@ -484,19 +484,19 @@ class LayoutAlignTests {
         }
         LayoutAlignTests.Lay(root, grid)
         // cell (0, 0): 100 x 60, Start / End
-        Testing.Assert.AreEqual(0, boxes[0].rx)
-        Testing.Assert.AreEqual(50, boxes[0].ry)
+        Testing.Assert.AreEqual(0, boxes[0].Rx)
+        Testing.Assert.AreEqual(50, boxes[0].Ry)
         // cell (1, 0): at x 100, Center / Center
-        Testing.Assert.AreEqual(140, boxes[1].rx)
-        Testing.Assert.AreEqual(25, boxes[1].ry)
+        Testing.Assert.AreEqual(140, boxes[1].Rx)
+        Testing.Assert.AreEqual(25, boxes[1].Ry)
         // cell (0, 1): at y 60, End / Start
-        Testing.Assert.AreEqual(80, boxes[2].rx)
-        Testing.Assert.AreEqual(60, boxes[2].ry)
+        Testing.Assert.AreEqual(80, boxes[2].Rx)
+        Testing.Assert.AreEqual(60, boxes[2].Ry)
         // cell (1, 1): Fill / Fill
-        Testing.Assert.AreEqual(100, boxes[3].rx)
-        Testing.Assert.AreEqual(60, boxes[3].ry)
-        Testing.Assert.AreEqual(100, boxes[3].actualWidth)
-        Testing.Assert.AreEqual(40, boxes[3].actualHeight)
+        Testing.Assert.AreEqual(100, boxes[3].Rx)
+        Testing.Assert.AreEqual(60, boxes[3].Ry)
+        Testing.Assert.AreEqual(100, boxes[3].ActualWidth)
+        Testing.Assert.AreEqual(40, boxes[3].ActualHeight)
     }
 
     // ---- WrapPanel: across the row
@@ -518,9 +518,9 @@ class LayoutAlignTests {
         wrap.Add(low)
         LayoutAlignTests.Lay(root, wrap)
         // one row 30 high
-        Testing.Assert.AreEqual(0, small.ry)
-        Testing.Assert.AreEqual(10, mid.ry)
-        Testing.Assert.AreEqual(20, low.ry)
+        Testing.Assert.AreEqual(0, small.Ry)
+        Testing.Assert.AreEqual(10, mid.Ry)
+        Testing.Assert.AreEqual(20, low.Ry)
     }
 
     // ---- SplitPanel and ScrollViewer: a pane / the content in the space it gets
@@ -538,10 +538,10 @@ class LayoutAlignTests {
         split.SetFirst(first)
         split.SetSecond(second)
         LayoutAlignTests.Lay(root, split)
-        Testing.Assert.AreEqual(45, first.ry)
-        Testing.Assert.AreEqual(90, second.ry)
-        Testing.Assert.IsTrue(first.rx > 0)
-        Testing.Assert.IsTrue(second.rx > first.rx)
+        Testing.Assert.AreEqual(45, first.Ry)
+        Testing.Assert.AreEqual(90, second.Ry)
+        Testing.Assert.IsTrue(first.Rx > 0)
+        Testing.Assert.IsTrue(second.Rx > first.Rx)
     }
 
     [Test]
@@ -553,8 +553,8 @@ class LayoutAlignTests {
         box.VerticalAlign = UI.VAlign.End
         scroll.SetContent(box)
         LayoutAlignTests.Lay(root, scroll)
-        Testing.Assert.IsTrue(box.rx > 0)
-        Testing.Assert.IsTrue(box.ry > 50)
+        Testing.Assert.IsTrue(box.Rx > 0)
+        Testing.Assert.IsTrue(box.Ry > 50)
     }
 
     // ---- Markup: the new and the earlier names
@@ -576,10 +576,10 @@ class LayoutAlignTests {
         Testing.Assert.AreEqual(UI.VAlign.Fill, w.oldStretch.VerticalAlign)
         var root = w.UIRoot
         root.Draw()
-        Testing.Assert.AreEqual(180, w.newEnd.rx)
-        Testing.Assert.AreEqual(110, w.newEnd.ry)
-        Testing.Assert.AreEqual(180, w.oldRight.rx)
-        Testing.Assert.AreEqual(90, w.newCenter.rx)
-        Testing.Assert.AreEqual(55, w.newCenter.ry)
+        Testing.Assert.AreEqual(180, w.newEnd.Rx)
+        Testing.Assert.AreEqual(110, w.newEnd.Ry)
+        Testing.Assert.AreEqual(180, w.oldRight.Rx)
+        Testing.Assert.AreEqual(90, w.newCenter.Rx)
+        Testing.Assert.AreEqual(55, w.newCenter.Ry)
     }
 }

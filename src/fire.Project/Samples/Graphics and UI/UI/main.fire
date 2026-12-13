@@ -27,7 +27,7 @@ ui.Add(answer)
 
 var button = new UI.Button("Greet", 230, 90, 90, 28)
 button.OnClick = func () => {
-    var text = "Hello " + box.Text + ", you chose " + list.selectedItem
+    var text = "Hello " + box.Text + ", you chose " + list.SelectedItem
     if (shout.IsChecked) { text = text + "!" }
     answer.Text = text
 }

@@ -5,10 +5,10 @@
 #include "MarkupFields.fxml"
 
 class MenusWindow : MarkupMenusBase {
-    public List said
-    construct() : base() { this.said = new List() }
-    public override undefined SaveAs(any sender) { this.said.Add("save as") }
-    public override undefined Deep(any sender) { this.said.Add("deep") }
+    public List Said
+    construct() : base() { this.Said = new List() }
+    public override undefined SaveAs(any sender) { this.Said.Add("save as") }
+    public override undefined Deep(any sender) { this.Said.Add("deep") }
 }
 
 class FieldsWindow : MarkupFieldsBase {
@@ -48,30 +48,30 @@ class MarkupTests {
         var w = new MenusWindow()
         Testing.Assert.AreEqual("Saves the file", w.save.ToolTip)
         Testing.Assert.AreEqual("A frame", w.frame.ToolTip)
-        Testing.Assert.AreEqual(3, w.save.contextMenu.Count)
-        Testing.Assert.AreEqual("Save as...", w.save.contextMenu[0].Header)
-        Testing.Assert.IsTrue(w.save.contextMenu[1].separator)
-        Testing.Assert.AreEqual(1, w.frame.contextMenu.Count)
+        Testing.Assert.AreEqual(3, w.save.ContextMenu.Count)
+        Testing.Assert.AreEqual("Save as...", w.save.ContextMenu[0].Header)
+        Testing.Assert.IsTrue(w.save.ContextMenu[1].IsSeparator)
+        Testing.Assert.AreEqual(1, w.frame.ContextMenu.Count)
         // (the label inside the border is its only child: the menu is no child)
-        any inside = w.frame.child
+        any inside = w.frame.Child
         Testing.Assert.IsTrue(inside is of UI.Label)
         // a right click on the button opens its menu; the first row runs SaveAs
         var root = w.UIRoot
         root.Draw()
         var b = w.save
-        root.Dispatch([8, 3, b.ax + 4, b.ay + 4])
-        root.Dispatch([11, 3, b.ax + 4, b.ay + 4])
-        Testing.Assert.AreEqual(1, root.popups.Count)
-        Testing.Assert.IsTrue(root.popups[0] is of UI.MenuPopup)
+        root.Dispatch([8, 3, b.Ax + 4, b.Ay + 4])
+        root.Dispatch([11, 3, b.Ax + 4, b.Ay + 4])
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        Testing.Assert.IsTrue(root.Popups[0] is of UI.MenuPopup)
         // (a row with a symbol: the menu has the wider column for the symbols, the rows without one line up with it)
-        Testing.Assert.IsTrue(w.save.contextMenu[0].Icon != undefined)
-        Testing.Assert.IsTrue(w.save.contextMenu[2].Icon == undefined)
-        UI.MenuPopup popup = root.popups[0]!UI.MenuPopup
+        Testing.Assert.IsTrue(w.save.ContextMenu[0].Icon != undefined)
+        Testing.Assert.IsTrue(w.save.ContextMenu[2].Icon == undefined)
+        UI.MenuPopup popup = root.Popups[0]!UI.MenuPopup
         Testing.Assert.AreEqual(36, popup.Gutter())
-        w.save.contextMenu[0].Activate()
-        w.save.contextMenu[2].items[0].Activate()
-        Testing.Assert.AreEqual(2, w.said.Count)
-        Testing.Assert.AreEqual("deep", w.said[1])
+        w.save.ContextMenu[0].Activate()
+        w.save.ContextMenu[2].Items[0].Activate()
+        Testing.Assert.AreEqual(2, w.Said.Count)
+        Testing.Assert.AreEqual("deep", w.Said[1])
     }
 
     // MenuItem.Icon from code: the column of the symbols is there only when a row has one; separators do not count.

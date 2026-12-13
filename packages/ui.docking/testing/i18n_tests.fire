@@ -5,7 +5,7 @@ class DockTextTests {
     static string Headers(List rows) {
         var sb = new StringBuilder()
         foreach (row in rows) {
-            if (row.separator) { continue }
+            if (row.IsSeparator) { continue }
             if (sb.Length > 0) { sb.Append("|") }
             sb.Append(row.Header)
         }
@@ -17,11 +17,11 @@ class DockTextTests {
         I18n.Culture = "en"
         var area = new UI.Docking.DocumentArea()
         var g = area.AddGroup()
-        Testing.Assert.AreEqual("New group|Move to the next group|Close", DockTextTests.Headers(g.contextMenu))
+        Testing.Assert.AreEqual("New group|Move to the next group|Close", DockTextTests.Headers(g.ContextMenu))
         I18n.Culture = "de"
-        Testing.Assert.AreEqual("Neue Gruppe|In die nächste Gruppe verschieben|Schließen", DockTextTests.Headers(g.contextMenu))
+        Testing.Assert.AreEqual("Neue Gruppe|In die nächste Gruppe verschieben|Schließen", DockTextTests.Headers(g.ContextMenu))
         I18n.Culture = "es"
-        Testing.Assert.AreEqual("Nuevo grupo|Mover al grupo siguiente|Cerrar", DockTextTests.Headers(g.contextMenu))
+        Testing.Assert.AreEqual("Nuevo grupo|Mover al grupo siguiente|Cerrar", DockTextTests.Headers(g.ContextMenu))
         I18n.Culture = "en"
     }
 
@@ -34,12 +34,12 @@ class DockTextTests {
         var a = dm.Add(new UI.Docking.ToolWindow("A", new UI.Panel()), UI.Dock.Left)
         root.Update()
         var pane = a.Pane()
-        root.Dispatch([8, 3, pane.ax + 10, pane.ay + 4])
-        root.Dispatch([11, 3, pane.ax + 10, pane.ay + 4])
-        Testing.Assert.IsTrue(root.popups.Count > 0, "a menu")
-        any popup = root.popups[root.popups.Count - 1]
-        Testing.Assert.AreEqual("Détacher|Fermer", DockTextTests.Headers(popup.entries))
-        popup.entries[0].Activate()
+        root.Dispatch([8, 3, pane.Ax + 10, pane.Ay + 4])
+        root.Dispatch([11, 3, pane.Ax + 10, pane.Ay + 4])
+        Testing.Assert.IsTrue(root.Popups.Count > 0, "a menu")
+        any popup = root.Popups[root.Popups.Count - 1]
+        Testing.Assert.AreEqual("Détacher|Fermer", DockTextTests.Headers(popup.Entries))
+        popup.Entries[0].Activate()
         Testing.Assert.IsTrue(a.IsFloating)
         root.CloseAllPopups()
         I18n.Culture = "en"

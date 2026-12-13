@@ -224,7 +224,7 @@ namespace SparkApp {
 
         // The rows for a node (selected already; undefined: next to the rows) go into `holder`.
         public undefined Fill(UI.TreeNode node, UI.MenuItem holder) {
-            string v = node == undefined ? "" : node.value
+            string v = node == undefined ? "" : node.Value
             var entries = Spark.Services.ExplorerMenus.For(this.ContextOf(v))
             this.Convert(entries, holder, v)
         }

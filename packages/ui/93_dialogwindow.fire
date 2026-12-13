@@ -9,7 +9,7 @@ namespace UI {
 
         // The colour of the text with alpha: the subtle fills (1 under the pointer, 2 pressed or selected, 3 a little more).
         public static defined int Subtle(UI.Root root, defined int level) {
-            defined int text = UI.Theme.ColorOf(root.theme.text, 0)
+            defined int text = UI.Theme.ColorOf(root.Theme.Text, 0)
             defined int alpha = 0x0A
             if (level == 2) { alpha = 0x10 }
             if (level >= 3) { alpha = 0x18 }
@@ -19,13 +19,13 @@ namespace UI {
 
         // The fill of a control (a text field, a button): the input background of the theme a little transparent (light), or a little of the text (dark).
         public static defined int Control(UI.Root root, bool hover) {
-            if (root.Dark) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.theme.text, 0), hover ? 0x15 : 0x0F) }
-            if (!root.BackdropShown()) { return UI.Theme.ColorOf(hover ? root.theme.panel : root.theme.inputBack, 0xFFFFFF) }
-            return UI.Fluent.Alpha(UI.Theme.ColorOf(root.theme.inputBack, 0xFFFFFF), hover ? 0x80 : 0xB3)
+            if (root.Dark) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), hover ? 0x15 : 0x0F) }
+            if (!root.BackdropShown()) { return UI.Theme.ColorOf(hover ? root.Theme.Panel : root.Theme.InputBack, 0xFFFFFF) }
+            return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.InputBack, 0xFFFFFF), hover ? 0x80 : 0xB3)
         }
 
         // The hairline of a control.
-        public static defined int Stroke(UI.Root root) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.theme.text, 0), root.Dark ? 0x14 : 0x18) }
+        public static defined int Stroke(UI.Root root) { return UI.Fluent.Alpha(UI.Theme.ColorOf(root.Theme.Text, 0), root.Dark ? 0x14 : 0x18) }
 
         // The layer the content lies on: over the material a light veil (WinUI: LayerFillColorDefault), on an opaque window the panel of the theme.
         public static defined int Layer(UI.Root root) {
@@ -33,13 +33,13 @@ namespace UI {
                 if (root.Dark) { return UI.Fluent.Alpha(UI.Theme.FromRgb(0x3A3A3A), 0x4C) }
                 return UI.Fluent.Alpha(UI.Theme.FromRgb(0xFFFFFF), 0x80)
             }
-            return UI.Theme.ColorOf(root.theme.panel, UI.Theme.FromRgb(0xFAFAFA))
+            return UI.Theme.ColorOf(root.Theme.Panel, UI.Theme.FromRgb(0xFAFAFA))
         }
 
         // Secondary text (column values, hints): the text colour, a little toward the background.
         public static defined int Secondary(UI.Root root) {
-            defined int text = UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.text, 0))
-            defined int back = UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.back, 0xF0F0F0))
+            defined int text = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Text, 0))
+            defined int back = UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Back, 0xF0F0F0))
             return UI.Theme.Mix(text, back, 0.32)
         }
     }
@@ -48,12 +48,12 @@ namespace UI {
     class DialogWindow {
         Framebuffer framebuffer
         Window window
-        public UI.Root root
-        public UI.DockPanel body
+        public UI.Root Root
+        public UI.DockPanel Body
         UI.MessageResult answer = UI.MessageResult.None
         bool done = false
         // what Escape and closing the window give
-        public UI.MessageResult cancelAnswer = UI.MessageResult.Cancel
+        public UI.MessageResult CancelAnswer = UI.MessageResult.Cancel
         // The dialogs draw their title bar themselves (true; from now on, for every dialog the program opens): a UI.TitleBar with the title and close -
         // minimize and maximize off - as high as TitleBarHeight, in TitleBarColor (0xRRGGBB; -1: the surface of a menu bar in the theme). The window keeps
         // the rest of the desktop's frame (Window.CustomTitleBar) and stays modal (Window.Show(true)). A program with its own title bar (spark) sets it, so
@@ -72,7 +72,7 @@ namespace UI {
         // SparkLook - the colours of spark (UI.SparkTheme: its shell, panels and accent) instead of those of the system.
         public static bool SparkLook = false
         // the title bar (OwnTitleBar) or undefined
-        public UI.TitleBar titleBar
+        public UI.TitleBar TitleBar
         // the answer so far (None while it is open)
         public UI.MessageResult Answer { get { return this.answer } }
         // the window of the dialog
@@ -90,31 +90,31 @@ namespace UI {
             this.window = new Window(this.framebuffer, title)
             // (centred over its owner - the window whose event opened it, Window.Show(true), or Owner -, without one on the screen)
             this.window.StartupPosition = StartupPosition.ParentCenter
-            this.root = new UI.Root(this.framebuffer, this.window)
+            this.Root = new UI.Root(this.framebuffer, this.window)
             this.ApplyLook(UI.DialogWindow.DefaultBackdrop)
-            this.body = new UI.DockPanel(0, 0, width, height)
-            this.root.Add(this.body)
+            this.Body = new UI.DockPanel(0, 0, width, height)
+            this.Root.Add(this.Body)
             if (UI.DialogWindow.OwnTitleBar) {
-                this.titleBar = new UI.TitleBar(0, 0, -1, -1)
-                this.titleBar.KeepDesktopFrame = true
-                this.titleBar.CanMinimize = false
-                this.titleBar.CanMaximize = false
-                this.titleBar.BarHeight = UI.DialogWindow.TitleBarHeight
-                if (UI.DialogWindow.TitleBarColor >= 0) { this.titleBar.Background = new SolidBrush(UI.Theme.FromRgb(UI.DialogWindow.TitleBarColor)) }
+                this.TitleBar = new UI.TitleBar(0, 0, -1, -1)
+                this.TitleBar.KeepDesktopFrame = true
+                this.TitleBar.CanMinimize = false
+                this.TitleBar.CanMaximize = false
+                this.TitleBar.BarHeight = UI.DialogWindow.TitleBarHeight
+                if (UI.DialogWindow.TitleBarColor >= 0) { this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(UI.DialogWindow.TitleBarColor)) }
                 var caption = new UI.Label(title)
                 caption.Margin = new UI.Thickness(12, 0, 0, 0)
                 caption.VerticalAlign = UI.VAlign.Center
-                this.titleBar.Add(caption)
-                this.titleBar.OnClose = func () on this => { this.Finish(this.cancelAnswer) }
-                this.body.AddDocked(this.titleBar, UI.Dock.Top)
+                this.TitleBar.Add(caption)
+                this.TitleBar.OnClose = func () on this => { this.Finish(this.CancelAnswer) }
+                this.Body.AddDocked(this.TitleBar, UI.Dock.Top)
             }
-            this.root.onResize = func (int w, int h) on this => {
-                this.body.Width = w
-                this.body.Height = h
+            this.Root.OnResize = func (int w, int h) on this => {
+                this.Body.Width = w
+                this.Body.Height = h
             }
-            this.root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => {
+            this.Root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => {
                 if (key == UI.Keys.Escape) {
-                    this.Finish(this.cancelAnswer)
+                    this.Finish(this.CancelAnswer)
                     return true
                 }
                 return false
@@ -123,30 +123,30 @@ namespace UI {
 
         // Light or dark, the accent and the material as the statics above say; `material` the backdrop of this dialog.
         public undefined ApplyLook(Backdrop material) {
-            var dark = this.root.Dark
+            var dark = this.Root.Dark
             if (UI.DialogWindow.DarkMode == 0) { dark = false }
             if (UI.DialogWindow.DarkMode == 1) { dark = true }
             if (UI.DialogWindow.SparkLook) {
-                UI.SparkTheme.ApplyMaterial(this.root, dark, material)
+                UI.SparkTheme.ApplyMaterial(this.Root, dark, material)
             } else {
-                if (UI.DialogWindow.AccentColor >= 0) { this.root.Accent = UI.DialogWindow.AccentColor }
-                if (dark != this.root.Dark) { this.root.Dark = dark }
-                this.root.WindowBackdrop = material
+                if (UI.DialogWindow.AccentColor >= 0) { this.Root.Accent = UI.DialogWindow.AccentColor }
+                if (dark != this.Root.Dark) { this.Root.Dark = dark }
+                this.Root.WindowBackdrop = material
             }
-            this.root.BackdropEmulation = true
+            this.Root.BackdropEmulation = true
         }
 
         // The material behind this dialog's window (Backdrop.Mica, Acrylic, None): as DefaultBackdrop at first.
         public Backdrop Backdrop {
-            get { return this.root.WindowBackdrop }
-            set { this.root.WindowBackdrop = value }
+            get { return this.Root.WindowBackdrop }
+            set { this.Root.WindowBackdrop = value }
         }
 
         // Shows the window modal (Window.Show(true)) until the dialog is finished; its answer. Closing the window with its frame gives cancelAnswer.
         public UI.MessageResult RunModal() {
             this.window.Show(true)
             if (!this.done) {
-                this.answer = this.cancelAnswer
+                this.answer = this.CancelAnswer
                 this.done = true
             }
             return this.answer
@@ -169,24 +169,24 @@ namespace UI {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            defined int radius = UI.M.Min(theme.radius, 4)
-            Brush text = theme.text
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            Brush text = theme.Text
             if (this.Accent && this.Enabled) {
-                defined int accent = UI.Theme.ColorOf(theme.accent, 0)
+                defined int accent = UI.Theme.ColorOf(theme.Accent, 0)
                 defined int rgb = UI.Theme.RgbOf(accent)
                 defined int toward = root.Dark ? 0x000000 : 0xFFFFFF
                 if (this.Pressed) { accent = UI.Theme.Mix(rgb, toward, 0.22) }
                 else if (this.Hover) { accent = UI.Theme.Mix(rgb, toward, 0.12) }
-                root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(accent), undefined, radius)
-                text = theme.accentText
+                root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(accent), undefined, radius)
+                text = theme.AccentText
             } else {
                 defined int fill = UI.Fluent.Control(root, this.Hover && this.Enabled)
                 if (this.Pressed && this.Hover) { fill = UI.Fluent.Subtle(root, 2) }
-                root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(fill), new Pen(UI.Fluent.Stroke(root), 1), radius)
-                if (!this.Enabled) { text = theme.textDisabled }
+                root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(fill), new Pen(UI.Fluent.Stroke(root), 1), radius)
+                if (!this.Enabled) { text = theme.TextDisabled }
             }
-            if (this.Focused) { root.Box(ax - 2, ay - 2, this.actualWidth + 4, this.actualHeight + 4, undefined, new Pen(UI.Theme.ColorOf(theme.text, 0), 1), radius + 2) }
+            if (this.Focused) { root.Box(ax - 2, ay - 2, this.ActualWidth + 4, this.ActualHeight + 4, undefined, new Pen(UI.Theme.ColorOf(theme.Text, 0), 1), radius + 2) }
             this.DrawContent(root, ax, ay, text)
         }
 
@@ -197,12 +197,12 @@ namespace UI {
             defined int tw = this.TextWidth(root, label)
             defined int content = tw
             if (this.Icon != undefined) { content = label == "" ? this.IconSize : this.IconSize + 8 + tw }
-            var x = ax + (this.actualWidth - content) / 2
+            var x = ax + (this.ActualWidth - content) / 2
             if (this.Icon != undefined) {
-                this.Icon.DrawSymbol(root, x, ay + (this.actualHeight - this.IconSize) / 2, this.IconSize, text)
+                this.Icon.DrawSymbol(root, x, ay + (this.ActualHeight - this.IconSize) / 2, this.IconSize, text)
                 x = x + this.IconSize + 8
             }
-            if (label != "") { this.DrawString(root, x, ay + (this.actualHeight - this.TextHeight(root)) / 2, label, text) }
+            if (label != "") { this.DrawString(root, x, ay + (this.ActualHeight - this.TextHeight(root)) / 2, label, text) }
         }
     }
 
@@ -237,7 +237,7 @@ namespace UI {
             if (!this.NeedsDraw(root, ax, ay) || !(this.Shape is alive)) { return }
             Brush brush = new SolidBrush(UI.Theme.FromRgb(UI.Fluent.Secondary(root) & 0xFFFFFF))
             if (this.Color >= 0) { brush = new SolidBrush(UI.Theme.FromRgb(this.Color)) }
-            this.Shape.DrawSymbol(root, ax + (this.actualWidth - this.Size) / 2, ay + (this.actualHeight - this.Size) / 2, this.Size, brush)
+            this.Shape.DrawSymbol(root, ax + (this.ActualWidth - this.Size) / 2, ay + (this.ActualHeight - this.Size) / 2, this.Size, brush)
         }
     }
 
@@ -248,8 +248,8 @@ namespace UI {
         construct() : base(0, 0, -1, -1) { }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
-                root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(UI.Fluent.Layer(root)), new Pen(UI.Fluent.Stroke(root), 1), this.Radius)
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
+                root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(UI.Fluent.Layer(root)), new Pen(UI.Fluent.Stroke(root), 1), this.Radius)
             }
             base.Draw(root, ax, ay)
         }
@@ -285,7 +285,7 @@ namespace UI {
         public static defined int ColorOf(UI.Root root, UI.MessageIcon kind) {
             if (kind == UI.MessageIcon.Warning) { return root.Dark ? 0xFCE100 : 0x9D5D00 }
             if (kind == UI.MessageIcon.Error) { return root.Dark ? 0xFF99A4 : 0xC42B1C }
-            return UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.accent, UI.Theme.FromRgb(0x0078D4)))
+            return UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.Accent, UI.Theme.FromRgb(0x0078D4)))
         }
 
         // The size of the window for `text` (with a symbol or without): wide enough for the longest line, high enough for the lines.
@@ -322,7 +322,7 @@ namespace UI {
             var row = new UI.StackPanel(0, 0, -1, -1, true, 8, 0)
             row.HorizontalAlign = UI.HAlign.End
             row.Margin = new UI.Thickness(24, 16, 24, 20)
-            dialog.cancelAnswer = UI.Messages.CancelOf(buttons)
+            dialog.CancelAnswer = UI.Messages.CancelOf(buttons)
             if (buttons == UI.MessageButtons.OK) {
                 row.Add(new UI.DialogButton(UI.Texts.Get("button.ok"), dialog, UI.MessageResult.OK))
             } else if (buttons == UI.MessageButtons.OKCancel) {
@@ -336,15 +336,15 @@ namespace UI {
                 row.Add(new UI.DialogButton(UI.Texts.Get("button.no"), dialog, UI.MessageResult.No))
                 row.Add(new UI.DialogButton(UI.Texts.Get("button.cancel"), dialog, UI.MessageResult.Cancel))
             }
-            UI.FluentButton first = row.children[0]!UI.FluentButton
+            UI.FluentButton first = row.Children[0]!UI.FluentButton
             first.Accent = true
-            dialog.body.AddDocked(row, UI.Dock.Bottom)
+            dialog.Body.AddDocked(row, UI.Dock.Bottom)
 
             var layer = new UI.LayerPanel()
             layer.Radius = 0
             if (glyph != "") {
                 // the symbol on the left of the text, at the height of its first line (as the message boxes of Windows)
-                var symbol = new UI.DialogSymbol(UI.Icons.Glyph(glyph), 32, UI.MessageBox.ColorOf(dialog.root, kind))
+                var symbol = new UI.DialogSymbol(UI.Icons.Glyph(glyph), 32, UI.MessageBox.ColorOf(dialog.Root, kind))
                 symbol.Name = "messageIcon"
                 symbol.Width = 32
                 symbol.Height = 32
@@ -356,8 +356,8 @@ namespace UI {
             message.Name = "messageText"
             for (var i = 0; i < lines.length; i++) { message.Add(new UI.Label(lines[i])) }
             layer.Add(message)
-            dialog.body.Add(layer)
-            dialog.root.SetFocus(first)
+            dialog.Body.Add(layer)
+            dialog.Root.SetFocus(first)
         }
     }
 }

@@ -216,8 +216,8 @@ namespace SparkApp {
             } else if (verb == "threads") {
                 foreach (r in w.debugger.threadRows) { print("spark: thread " + r) }
             } else if (verb == "scope") {
-                this.Wait("scope", func () on w => { return scope.nodes.Count > 0 })
-                foreach (x in w.scope.nodes) {
+                this.Wait("scope", func () on w => { return scope.Nodes.Count > 0 })
+                foreach (x in w.scope.Nodes) {
                     UI.TreeNode node = x
                     print("spark: scope " + node.Text)
                 }
@@ -227,7 +227,7 @@ namespace SparkApp {
                 print("spark: watch " + rest)
             } else if (verb == "wait-watch") {
                 // until a watch row has the text
-                this.Wait("watch with '" + rest + "'", func () on w => { return SparkApp.Player.HasNode(watchTree.nodes, (taking rest)) })
+                this.Wait("watch with '" + rest + "'", func () on w => { return SparkApp.Player.HasNode(watchTree.Nodes, (taking rest)) })
             } else if (verb == "status") {
                 print("spark: status " + w.statusText.Text)
             } else if (verb == "extensions") {
@@ -272,7 +272,7 @@ namespace SparkApp {
                 print("spark: extension " + parts2[0] + " " + parts2[1] + " -> " + w.loader.Named(parts2[0]).state)
             } else if (verb == "picture") {
                 this.Settle()
-                IO.File.WriteAllBytes(rest, root.framebuffer.ToPng())
+                IO.File.WriteAllBytes(rest, root.Framebuffer.ToPng())
                 print("spark: picture " + IO.Path.GetFileName(rest))
             } else {
                 print("spark: FAILED unknown step " + verb)

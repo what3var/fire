@@ -74,7 +74,7 @@ class Clock {
     public int ticks = 0
 }
 var clock = new Clock()
-ui.onTick = func () => {
+ui.OnTick = func () => {
     clock.ticks = clock.ticks + 1
     progress.Value = clock.ticks % 101
     if (clock.ticks % 300 == 0 && properties.IsHidden) { properties.Show() }

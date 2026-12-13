@@ -87,12 +87,12 @@ namespace SparkApp {
         }
 
         public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
-            var theme = root.theme
+            var theme = root.Theme
             var box = 14
             var by = y + (h - box) / 2
-            var corner = UI.M.Min(theme.radius, 3)
-            root.Box(x + 6, by, box, box, theme.inputBack, theme.border, corner)
-            if (index < this.shown.Count && this.ticks[this.shown[index]]) { root.Box(x + 9, by + 3, box - 6, box - 6, theme.accent, undefined, UI.M.Min(corner, 2)) }
+            var corner = UI.M.Min(theme.Radius, 3)
+            root.Box(x + 6, by, box, box, theme.InputBack, theme.Border, corner)
+            if (index < this.shown.Count && this.ticks[this.shown[index]]) { root.Box(x + 9, by + 3, box - 6, box - 6, theme.Accent, undefined, UI.M.Min(corner, 2)) }
             this.DrawString(root, x + 6 + box + 6, y + (h - this.TextHeight(root)) / 2, this.ItemText(item), textColor)
         }
 
@@ -101,7 +101,7 @@ namespace SparkApp {
             base.MouseDown(root, button, px, py)
             if (button != 1 || this.OverBar(px, py)) { return }
             var row = this.RowAt(root, px, py)
-            if (row >= 0 && px < this.ax + 6 + 14 + 6 + 1) { this.ToggleRow(row) }
+            if (row >= 0 && px < this.Ax + 6 + 14 + 6 + 1) { this.ToggleRow(row) }
         }
 
         public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {

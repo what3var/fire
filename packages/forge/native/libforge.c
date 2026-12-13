@@ -66471,10 +66471,10 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxHandles%d = new List()", ((FmBinding*)bindings->items[i])->index);
 
     container = document->kind == FM_WINDOW ? "this.UIRoot" : "this.view";
-    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.resources" : "this.view.Resources()");
+    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : "this.view.Resources()");
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
-    if (document->kind == FM_WINDOW && !preview) fmLine(g, "this.UIRoot.onTick = func () on this => { this.OnTick() }");
+    if (document->kind == FM_WINDOW && !preview) fmLine(g, "this.UIRoot.OnTick = func () on this => { this.OnTick() }");
     g->indent--;
     fmLine(g, "}");
     fmLine(g, "");
@@ -66517,7 +66517,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "    print(\"@fb \" + this.framebuffer.id)");
         fmLine(g, "    for (var i = 0; i < this.fxAll.Count; i = i + 1) {");
         fmLine(g, "        any e = this.fxAll[i]");
-        fmLine(g, "        print(\"@\" + i + \" \" + e.ax + \" \" + e.ay + \" \" + e.actualWidth + \" \" + e.actualHeight)");
+        fmLine(g, "        print(\"@\" + i + \" \" + e.Ax + \" \" + e.Ay + \" \" + e.ActualWidth + \" \" + e.ActualHeight)");
         fmLine(g, "    }");
         fmLine(g, "}");
     } else if (document->kind == FM_WINDOW) {

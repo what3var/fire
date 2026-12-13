@@ -11,7 +11,7 @@ class F2 {
         foreach (x in nodes) {
             UI.TreeNode n = x
             t = t + indent + n.Text + "\n"
-            if (n.Expanded) { t = t + F2.Tree(n.children, indent + "  ") }
+            if (n.Expanded) { t = t + F2.Tree(n.Children, indent + "  ") }
         }
         return t
     }
@@ -64,24 +64,24 @@ class F2Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(runtimeState.Text, "VM, process ") }, 5000), w.runtimeState.Text)
         Testing.Assert.IsTrue(Fixture.Has(w.runtimeState.Text, "Paused"), w.runtimeState.Text)
         // the panels come
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stackRows.Count >= 2 && scope.nodes.Count >= 3 && debugger.watches[0].done && debugger.watches[1].done && debugger.watches[2].done }, 20000), "panels: " + ",".Join(w.debugger.stackRows) + " / " + F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stackRows.Count >= 2 && scope.Nodes.Count >= 3 && debugger.watches[0].done && debugger.watches[1].done && debugger.watches[2].done }, 20000), "panels: " + ",".Join(w.debugger.stackRows) + " / " + F2.Tree(w.scope.Nodes))
         Testing.Assert.IsTrue(w.debugger.stackRows[0].StartsWith("Calc.Add  calc.fire:11"), w.debugger.stackRows[0])
         Testing.Assert.IsTrue(w.debugger.stackRows[1].StartsWith("<main>  calc.fire:18"), w.debugger.stackRows[1])
         Testing.Assert.AreEqual(1, w.debugger.threadRows.Count)
         Testing.Assert.IsTrue(Fixture.Has(w.debugger.threadRows[0], "Main") && Fixture.Has(w.debugger.threadRows[0], "paused"), w.debugger.threadRows[0])
-        var scopeText = F2.Tree(w.scope.nodes)
+        var scopeText = F2.Tree(w.scope.Nodes)
         Testing.Assert.IsTrue(Fixture.Has(scopeText, "a = 0") && Fixture.Has(scopeText, "b = 0"), scopeText)
         Testing.Assert.AreEqual("3", w.debugger.watches[0].Text)
         Testing.Assert.AreEqual("0", w.debugger.watches[1].Text)
         Testing.Assert.AreEqual("(unknown name 'nope')", w.debugger.watches[2].Text)
         // the globals open: p is there, and p opens with its fields
-        var globals = F2.Node(w.scope.nodes, "Globals")
+        var globals = F2.Node(w.scope.Nodes, "Globals")
         Testing.Assert.IsTrue(globals != undefined, scopeText)
         globals.Expanded = true
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(F2.Node(scope.nodes, "Globals").children, "p = ") != undefined }, 20000), F2.Tree(w.scope.nodes))
-        F2.Node(F2.Node(w.scope.nodes, "Globals").children, "p = ").Expanded = true
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "    x = 3") }, 20000), F2.Tree(w.scope.nodes))
-        Testing.Assert.IsTrue(Fixture.Has(F2.Tree(w.scope.nodes), "    y = 4"), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(F2.Node(scope.Nodes, "Globals").Children, "p = ") != undefined }, 20000), F2.Tree(w.scope.Nodes))
+        F2.Node(F2.Node(w.scope.Nodes, "Globals").Children, "p = ").Expanded = true
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "    x = 3") }, 20000), F2.Tree(w.scope.Nodes))
+        Testing.Assert.IsTrue(Fixture.Has(F2.Tree(w.scope.Nodes), "    y = 4"), F2.Tree(w.scope.Nodes))
         // F10: the next line (12)
         SparkShots.Key(w.UIRoot, 1073741891)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 }, 20000), "F10")
@@ -91,7 +91,7 @@ class F2Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 3 }, 20000), "Shift+F11")
         Testing.Assert.AreEqual(17, t.code.DebugLine)
         // the globals stay open at the next stop (the scope remembers its open nodes)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "    x = 3") }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "    x = 3") }, 20000), F2.Tree(w.scope.Nodes))
         // F9 again: the breakpoint goes; F5: to the end
         t.code.GoTo(10, 0)
         w.ToggleBreakpoint(w)
@@ -121,14 +121,14 @@ class F2Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 }, 20000), "F10 again")
         Testing.Assert.AreEqual(1, t.code.DebugLine)
         // a = 1 now: the context menu of the scope changes it (the globals open first)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(scope.nodes, "Globals") != undefined }, 20000), F2.Tree(w.scope.nodes))
-        F2.Node(w.scope.nodes, "Globals").Expanded = true
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(F2.Node(scope.nodes, "Globals").children, "a = 1") != undefined }, 20000), F2.Tree(w.scope.nodes))
-        var node = F2.Node(F2.Node(w.scope.nodes, "Globals").children, "a = 1")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(scope.Nodes, "Globals") != undefined }, 20000), F2.Tree(w.scope.Nodes))
+        F2.Node(w.scope.Nodes, "Globals").Expanded = true
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return F2.Node(F2.Node(scope.Nodes, "Globals").Children, "a = 1") != undefined }, 20000), F2.Tree(w.scope.Nodes))
+        var node = F2.Node(F2.Node(w.scope.Nodes, "Globals").Children, "a = 1")
         var holder = new UI.MenuItem("")
         w.scope.OnContextMenu(node, holder)
-        Testing.Assert.AreEqual(1, holder.items.Count)
-        UI.MenuItem change = holder.items[0]
+        Testing.Assert.AreEqual(1, holder.Items.Count)
+        UI.MenuItem change = holder.Items[0]
         change.Activate()
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.InputDialog, "no question")
         SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
@@ -136,7 +136,7 @@ class F2Tests {
         d.field.Text = "41"
         d.Press("ok")
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(statusText.Text, "now 41") }, 20000), w.statusText.Text)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 41") }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "a = 41") }, 20000), F2.Tree(w.scope.Nodes))
         SparkShots.Key(w.UIRoot, 1073741886)   // F5: on to the end
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.state == "ended" }, 20000), "the end: " + w.runner.state)
         Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "b 42"), w.output.Text)
@@ -568,7 +568,7 @@ class F2Tests {
         SparkShots.Settle(w)
         w.ToolClickedId("tests", "tests.runAll")
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 1 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
-        w.testTree.SelectNode(w.testTree.nodes[0].children[0])
+        w.testTree.SelectNode(w.testTree.Nodes[0].Children[0])
         SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         t.code.GoTo(5, 0)
         w.ToggleBreakpoint(w)
@@ -576,7 +576,7 @@ class F2Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || !services.tests.IsRunning }, 120000), "no stop: " + w.buildLog.Text)
         Testing.Assert.AreEqual(1, w.debugger.stops, w.buildLog.Text + " / " + w.debugger.run.Client.State + " " + w.debugger.run.State + " " + ",".Join(w.debugger.run.Client.SourceFiles) + " bp " + w.debugger.run.Client.BreakpointsJson() + " h " + ",".Join(w.debugger.run.Client.SourceHashes))
         Testing.Assert.AreEqual(5, t.code.DebugLine)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 20") }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "a = 20") }, 20000), F2.Tree(w.scope.Nodes))
         Testing.Assert.IsTrue(w.debugger.stackRows[0].StartsWith("T.Sum"), ",".Join(w.debugger.stackRows))
         w.Continue(w)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.tests.IsRunning && !debugger.IsDebugging }, 60000), "the end")

@@ -7,8 +7,8 @@ class DockShots {
     public static UI.Root Root(defined int w, defined int h) {
         var fb = new Framebuffer(w, h)
         var root = new UI.Root(fb, systemScale: false)
-        root.theme.font = ""
-        root.theme.fontSize = 14
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
         root.Transparency = false
         root.Glass = false
         root.Dark = false
@@ -31,12 +31,12 @@ class DockShots {
         var path = IO.Path.Combine(folder, name + ".png")
         if (Environment.Get("FIRE_UPDATE_REFERENCES") == "1" || !IO.File.Exists(path)) {
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
-            IO.File.WriteAllBytes(path, root.framebuffer.ToPng())
+            IO.File.WriteAllBytes(path, root.Framebuffer.ToPng())
             print("wrote " + path)
             return
         }
         var want = Framebuffer.FromFile(path)
-        var fb = root.framebuffer
+        var fb = root.Framebuffer
         Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
         Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
         var a = new Renderer(want)
@@ -98,8 +98,8 @@ class DocumentTests {
         root.Draw()
         // a click into the text box of the first document, then Ctrl+Tab and Ctrl+W
         var box = docs.TabAt(0).Content
-        root.Dispatch([8, 1, box.ax + 5, box.ay + 5])
-        root.Dispatch([11, 1, box.ax + 5, box.ay + 5])
+        root.Dispatch([8, 1, box.Ax + 5, box.Ay + 5])
+        root.Dispatch([11, 1, box.Ax + 5, box.Ay + 5])
         Testing.Assert.IsTrue(box.Focused)
         // (used last: main, before it README, then util) - Ctrl+Tab goes to README, the one used before
         root.Dispatch([24, UI.Keys.Tab, 43, 0x40, false])
@@ -129,7 +129,7 @@ class DocumentTests {
         Testing.Assert.IsTrue(docs.ActiveGroup() == right)
         UI.Docking.DocumentGroup left = docs.GroupAt(0)
         Testing.Assert.AreEqual(2, left.Count)
-        Testing.Assert.IsTrue(right.ax > left.ax + left.actualWidth - 1)
+        Testing.Assert.IsTrue(right.Ax > left.Ax + left.ActualWidth - 1)
         // Ctrl+Tab goes through both groups in the order of use
         Testing.Assert.AreEqual("util.fire", docs.RecentDocuments()[0].Header)
         root.SetFocus(right)
@@ -139,26 +139,26 @@ class DocumentTests {
         root.Draw()
         // a tab of the left group dragged into the middle of the right one moves there; the empty group would go
         var x = left.TabLeft(root, left.SelectedIndex) + 10
-        root.Dispatch([9, x, left.ay + 8])
-        root.Dispatch([8, 1, x, left.ay + 8])
-        root.Dispatch([9, x, left.ay + 80])
-        var cx = right.ax + right.actualWidth / 2
-        root.Dispatch([9, cx, right.ay + 80])
+        root.Dispatch([9, x, left.Ay + 8])
+        root.Dispatch([8, 1, x, left.Ay + 8])
+        root.Dispatch([9, x, left.Ay + 80])
+        var cx = right.Ax + right.ActualWidth / 2
+        root.Dispatch([9, cx, right.Ay + 80])
         root.Draw()
         Testing.Assert.IsTrue(docs.Dropping)
         Testing.Assert.AreEqual(0, docs.DropSide)
-        root.Dispatch([11, 1, cx, right.ay + 80])
+        root.Dispatch([11, 1, cx, right.Ay + 80])
         root.Draw()
         Testing.Assert.AreEqual(2, right.Count)
         Testing.Assert.AreEqual(1, left.Count)
         // the last tab of the left group dragged to the right edge of the right group: a new group there; the empty left one goes
         x = left.TabLeft(root, left.SelectedIndex) + 10
-        root.Dispatch([9, x, left.ay + 8])
-        root.Dispatch([8, 1, x, left.ay + 8])
-        root.Dispatch([9, x, left.ay + 80])
-        var ex = right.ax + right.actualWidth - 5
-        root.Dispatch([9, ex, right.ay + 80])
-        root.Dispatch([11, 1, ex, right.ay + 80])
+        root.Dispatch([9, x, left.Ay + 8])
+        root.Dispatch([8, 1, x, left.Ay + 8])
+        root.Dispatch([9, x, left.Ay + 80])
+        var ex = right.Ax + right.ActualWidth - 5
+        root.Dispatch([9, ex, right.Ay + 80])
+        root.Dispatch([11, 1, ex, right.Ay + 80])
         root.Draw()
         Testing.Assert.AreEqual(2, docs.GroupCount)
         Testing.Assert.IsTrue(docs.GroupAt(0) == right)
@@ -196,29 +196,29 @@ class SparkThemeTests {
         Testing.Assert.IsTrue(root.Dark)
         Testing.Assert.AreEqual(0xB70052, root.Accent)
         Testing.Assert.AreEqual(Backdrop.Acrylic, root.WindowBackdrop)
-        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x1B181E), UI.Theme.ColorOf(root.theme.back, 0))
-        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x242028), UI.Theme.ColorOf(root.theme.panel, 0))
-        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.theme.accent, 0))
-        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x3C3544), root.theme.border.Color)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x1B181E), UI.Theme.ColorOf(root.Theme.Back, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x242028), UI.Theme.ColorOf(root.Theme.Panel, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.Theme.Accent, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x3C3544), root.Theme.Border.Color)
         // (no window: nothing behind it - the background stays opaque)
         Testing.Assert.IsFalse(root.BackdropShown())
         // the light look keeps spark's accent
         UI.SparkTheme.Apply(root, false, false)
         Testing.Assert.IsFalse(root.Dark)
-        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.theme.accent, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0xB70052), UI.Theme.ColorOf(root.Theme.Accent, 0))
         Testing.Assert.AreEqual(Backdrop.None, root.WindowBackdrop)
-        Testing.Assert.IsTrue(root.theme.bar == undefined)
+        Testing.Assert.IsTrue(root.Theme.Bar == undefined)
         // acrylic: the bars in spark's tint, over Mica (spark's main window) the bars open and a layer for the tray of the tool strips
         UI.SparkTheme.Apply(root)
-        Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.theme.bar, 0) >> 24) & 255)
-        Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.Theme.Bar, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
         UI.SparkTheme.ApplyMaterial(root, true, Backdrop.Mica)
         Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
-        Testing.Assert.AreEqual(0, (UI.Theme.ColorOf(root.theme.bar, 0) >> 24) & 255)
-        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
-        Testing.Assert.AreEqual(UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark) & 0xFFFFFF, UI.Theme.ColorOf(root.theme.barTray, 0) & 0xFFFFFF)
+        Testing.Assert.AreEqual(0, (UI.Theme.ColorOf(root.Theme.Bar, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerDarkAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(UI.SparkTheme.MicaLayerDark) & 0xFFFFFF, UI.Theme.ColorOf(root.Theme.BarTray, 0) & 0xFFFFFF)
         UI.SparkTheme.ApplyMaterial(root, false, Backdrop.Mica)
-        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerLightAlpha, (UI.Theme.ColorOf(root.theme.barTray, 0) >> 24) & 255)
+        Testing.Assert.AreEqual(UI.SparkTheme.MicaLayerLightAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
     }
 
     [Test]
@@ -243,39 +243,39 @@ class SeparateWindowTests {
         dm.Documents().OpenNew("a.fire", new UI.Label("a"))
         root.Add(dm)
         root.Draw()
-        Testing.Assert.AreEqual(0, root.attached.Count)
+        Testing.Assert.AreEqual(0, root.Attached.Count)
         // floated: a root of its own (without a window here, as the main root has none), attached to the main root
         tool.Float(30, 40)
         root.Draw()
         Testing.Assert.IsTrue(tool.IsFloating)
         Testing.Assert.AreEqual(1, dm.Hosts.Count)
         Testing.Assert.AreEqual(0, dm.Floats.Count)
-        Testing.Assert.AreEqual(1, root.attached.Count)
+        Testing.Assert.AreEqual(1, root.Attached.Count)
         UI.Docking.FloatHost hosted = dm.Hosts[0]
         var other = hosted.Root
-        Testing.Assert.AreEqual(260, other.width)
+        Testing.Assert.AreEqual(260, other.Width)
         Testing.Assert.IsTrue(hosted.Pane == tool.Pane())
         // the main root's Tick draws the other one too; the tool window takes input there
         root.Tick()
-        Testing.Assert.IsTrue(box.host == other)
-        other.Dispatch([8, 1, box.ax + 4, box.ay + 4])
-        other.Dispatch([11, 1, box.ax + 4, box.ay + 4])
+        Testing.Assert.IsTrue(box.Host == other)
+        other.Dispatch([8, 1, box.Ax + 4, box.Ay + 4])
+        other.Dispatch([11, 1, box.Ax + 4, box.Ay + 4])
         Testing.Assert.IsTrue(box.Focused)
-        Testing.Assert.IsTrue(other.focusElement == box)
+        Testing.Assert.IsTrue(other.FocusedElement == box)
         other.Dispatch([24, UI.Keys.End, 0, 0, false])
         other.Dispatch([3, "!"])
         Testing.Assert.AreEqual("tool text!", box.Text)
         // its dock button (in its own root) docks it again at the edge it came from
         var pane = tool.Pane()
         var fl = pane.FloatLeft(other)
-        other.Dispatch([8, 1, fl + 2, pane.ay + 5])
-        other.Dispatch([11, 1, fl + 2, pane.ay + 5])
+        other.Dispatch([8, 1, fl + 2, pane.Ay + 5])
+        other.Dispatch([11, 1, fl + 2, pane.Ay + 5])
         root.Draw()
         Testing.Assert.IsTrue(tool.IsDocked)
         Testing.Assert.AreEqual(UI.Dock.Bottom, tool.Side)
         Testing.Assert.AreEqual(0, dm.Hosts.Count)
-        Testing.Assert.AreEqual(0, root.attached.Count)
-        Testing.Assert.IsTrue(box.host == root)
+        Testing.Assert.AreEqual(0, root.Attached.Count)
+        Testing.Assert.IsTrue(box.Host == root)
         // a change of the text box after it came back reaches the main root
         box.Text = "back"
         root.Draw()
@@ -320,8 +320,8 @@ class SeparateWindowTests {
         root.Draw()
         var pane = a.Pane()
         // the caption dragged into the middle of the documents, away from the guides
-        root.Dispatch([9, pane.ax + 20, pane.ay + 6])
-        root.Dispatch([8, 1, pane.ax + 20, pane.ay + 6])
+        root.Dispatch([9, pane.Ax + 20, pane.Ay + 6])
+        root.Dispatch([8, 1, pane.Ax + 20, pane.Ay + 6])
         root.Dispatch([9, 260, 70])
         root.Draw()
         Testing.Assert.AreEqual(1, dm.Floats.Count)
@@ -411,7 +411,7 @@ class DragBackTests {
         Testing.Assert.AreEqual(2, pane.Windows.Count)
         // the tab of C dragged out: a window of its own for it
         var tx = pane.TabLeft(other, 1) + 6
-        var ty = pane.ay + pane.actualHeight - 6
+        var ty = pane.Ay + pane.ActualHeight - 6
         other.Dispatch([9, tx, ty])
         other.Dispatch([8, 1, tx, ty])
         other.Dispatch([9, tx + 40, ty + 30])
@@ -421,8 +421,8 @@ class DragBackTests {
         // ... and on into the centre guide of the docked pane A: a tab there
         var a = dm.FindToolWindow("A")
         var ap = a.Pane()
-        var cx = ap.rx + ap.actualWidth / 2
-        var cy = ap.ry + ap.actualHeight / 2
+        var cx = ap.Rx + ap.ActualWidth / 2
+        var cy = ap.Ry + ap.ActualHeight / 2
         other.Dispatch([9, cx - hosted.X, cy - hosted.Y])
         root.Draw()
         Testing.Assert.AreEqual(UI.Docking.Drop.Tab, dm.DropKind)

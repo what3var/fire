@@ -12,7 +12,7 @@ class DrawPage {
         var stack = new UI.StackPanel(0, 0, -1, -1)
         var c = new UI.DrawingCanvas(0, 0, 120, 80)
         c.OnPaint = func (UI.DrawingCanvas dc) on this => {
-            var r = dc.renderer
+            var r = dc.Renderer
             r.ClearTo(0xFFFFFFFF)
             r.FillRect(10, 10, 40 + this.clicks * 10, 20, new SolidBrush(0xFF0000FF))
             r.DrawLine(0, 79, 119, 0, new Pen(0xFF00AA00, 2))
@@ -26,7 +26,7 @@ class DrawPage {
         stack.Add(c)
         this.canvas = c
         var p = new UI.DrawingCanvas(0, 0, 40, 40)
-        p.OnPaint = func (UI.DrawingCanvas dc) => { dc.renderer.ClearTo(0xFF00FF00) }
+        p.OnPaint = func (UI.DrawingCanvas dc) => { dc.Renderer.ClearTo(0xFF00FF00) }
         stack.Add(p)
         this.picture = p
         this.view.Add(stack)

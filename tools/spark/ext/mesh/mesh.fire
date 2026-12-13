@@ -77,7 +77,7 @@ namespace SparkMesh {
             return m
         }
 
-        defined float Scale(defined float span) { return Math.Max(1.0, Math.Min(this.actualWidth, this.actualHeight) / span * 0.9 * this.Zoom) }
+        defined float Scale(defined float span) { return Math.Max(1.0, Math.Min(this.ActualWidth, this.ActualHeight) / span * 0.9 * this.Zoom) }
 
         // A point of the model (meters) in the view: x, y on the screen (relative to the view), depth (larger: nearer).
         public float[] Project(defined float x, defined float y, defined float z, float mid[]) {
@@ -92,8 +92,8 @@ namespace SparkMesh {
             defined float z2 = qy * Math.Sin(pitch) + z1 * Math.Cos(pitch)
             var s = this.Scale(mid[3])
             var r = new float[3]
-            r[0] = this.actualWidth / 2.0 + x1 * s
-            r[1] = this.actualHeight / 2.0 - y2 * s
+            r[0] = this.ActualWidth / 2.0 + x1 * s
+            r[1] = this.ActualHeight / 2.0 - y2 * s
             r[2] = z2
             return r
         }
@@ -117,8 +117,8 @@ namespace SparkMesh {
         public defined int Pick(defined int lx, defined int ly) {
             var mid = this.Middle()
             var s = this.Scale(mid[3])
-            defined float x1 = (lx - this.actualWidth / 2.0) / s
-            defined float y2 = (this.actualHeight / 2.0 - ly) / s
+            defined float x1 = (lx - this.ActualWidth / 2.0) / s
+            defined float y2 = (this.ActualHeight / 2.0 - ly) / s
             return this.target.Mesh.Raycast(this.Unproject(x1, y2, 1000.0, mid, false), this.Unproject(0.0, 0.0, -1.0, mid, true))
         }
 
@@ -130,7 +130,7 @@ namespace SparkMesh {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, this.brushes.Of(0x1E1B22), undefined)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, this.brushes.Of(0x1E1B22), undefined)
             var mesh = this.target.Mesh
             var mid = this.Middle()
             // the floor: a grid of half meters on y = 0
@@ -159,11 +159,11 @@ namespace SparkMesh {
                     pts[k * 2 + 1] = ay + p[1]
                 }
                 defined int rgb = face.Color >= 0 && face.Color < mesh.Palette.Count ? mesh.Palette[face.Color] : 0xFF00FF
-                root.renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(mesh.Normal(idx[j])))))
+                root.Renderer.FillPolygon(pts, this.brushes.Of(SparkBlocks.Brushes.Shade(rgb, this.Light(mesh.Normal(idx[j])))))
                 var pen = this.target.IsSelected(idx[j]) ? this.selectedPen : this.edgePen
                 for (var k = 0; k < face.V.Count; k = k + 1) {
                     var k2 = (k + 1) % face.V.Count
-                    root.renderer.DrawLine(pts[k * 2]!int, pts[k * 2 + 1]!int, pts[k2 * 2]!int, pts[k2 * 2 + 1]!int, pen)
+                    root.Renderer.DrawLine(pts[k * 2]!int, pts[k * 2 + 1]!int, pts[k2 * 2]!int, pts[k2 * 2 + 1]!int, pen)
                 }
                 this.Drawn = this.Drawn + 1
             }
@@ -188,7 +188,7 @@ namespace SparkMesh {
         undefined Line(UI.Root root, defined int ax, defined int ay, defined float x0, defined float y0, defined float z0, defined float x1, defined float y1, defined float z1, float mid[], Pen pen) {
             var a = this.Project(x0, y0, z0, mid)
             var b = this.Project(x1, y1, z1, mid)
-            root.renderer.DrawLine(ax + a[0]!int, ay + a[1]!int, ax + b[0]!int, ay + b[1]!int, pen)
+            root.Renderer.DrawLine(ax + a[0]!int, ay + a[1]!int, ax + b[0]!int, ay + b[1]!int, pen)
         }
 
         // ---- the mouse: a click chooses a face (Shift: one more), the right button dragged turns the view, the wheel zooms ----
@@ -200,7 +200,7 @@ namespace SparkMesh {
             this.button = button
             this.turning = false
             if (button == 1) {
-                this.target.Clicked(this.Pick(px - this.ax, py - this.ay), UI.Keyboard.Shift(root.modifiers))
+                this.target.Clicked(this.Pick(px - this.Ax, py - this.Ay), UI.Keyboard.Shift(root.Modifiers))
                 this.Invalidate()
             }
         }

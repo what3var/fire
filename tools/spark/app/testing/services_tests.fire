@@ -55,17 +55,17 @@ class ServicesTests {
         Testing.Assert.IsFalse(w.IsSmall)
         // the tree: the solution, its project, the two sources (the project file is no row)
         var tree = w.solutionTree
-        Testing.Assert.AreEqual(1, tree.nodes.Count)
-        UI.TreeNode solution = tree.nodes[0]
+        Testing.Assert.AreEqual(1, tree.Nodes.Count)
+        UI.TreeNode solution = tree.Nodes[0]
         Testing.Assert.IsTrue(Fixture.Has(solution.Text, "S"), solution.Text)
-        Testing.Assert.AreEqual(1, solution.children.Count)
-        UI.TreeNode app = solution.children[0]
-        Testing.Assert.AreEqual(2, app.children.Count)
+        Testing.Assert.AreEqual(1, solution.Children.Count)
+        UI.TreeNode app = solution.Children[0]
+        Testing.Assert.AreEqual(2, app.Children.Count)
         // the project went to serve with its files
         Testing.Assert.AreEqual(1, w.explorer.keys.Count)
         // open main.fire (as the explorer does: a double click on its node)
         var main = Fixture.Main(sln)
-        foreach (n in app.children) {
+        foreach (n in app.Children) {
             if (n.Text == "main.fire") { tree.SelectNode(n) }
         }
         w.explorer.Activated()
@@ -91,11 +91,11 @@ class ServicesTests {
         Testing.Assert.AreEqual(2, t.code.CaretLine)
         // the outline of the active document (greeter.fire: the class and its members); a double click on a member goes there
         w.OpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire"))
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000), "the outline")
-        UI.TreeNode greeter = w.outline.nodes[0]
+        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return outline.Nodes.Count > 0 }, 20000), "the outline")
+        UI.TreeNode greeter = w.outline.Nodes[0]
         Testing.Assert.IsTrue(Fixture.Has(greeter.Text, "Greeter"), greeter.Text)
-        Testing.Assert.AreEqual(3, greeter.children.Count)
-        w.outline.SelectNode(greeter.children[2])
+        Testing.Assert.AreEqual(3, greeter.Children.Count)
+        w.outline.SelectNode(greeter.Children[2])
         w.OutlineChosen()
         Testing.Assert.AreEqual(3, Fixture.Editor(w).code.CaretLine)
         w.OpenPath(main)
@@ -236,7 +236,7 @@ class ServicesTests {
         var w = Fixture.Opened("files", sln)
         var dir = IO.Path.GetDirectoryName(Fixture.Main(sln))
         // select the project: a new file from the template Script goes into its folder
-        UI.TreeNode app = w.solutionTree.nodes[0].children[0]
+        UI.TreeNode app = w.solutionTree.Nodes[0].Children[0]
         w.solutionTree.SelectNode(app)
         w.explorer.NewFile()
         SparkApp.TemplateDialog d = w.OpenDialog!SparkApp.TemplateDialog
@@ -251,7 +251,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 1 && !services.plans.IsBusy }, 60000))
         // rename it (the open document follows)
         UI.TreeNode file = undefined
-        foreach (n in w.solutionTree.nodes[0].children[0].children) { if (n.Text == "extra.fire") { file = n } }
+        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) { if (n.Text == "extra.fire") { file = n } }
         Testing.Assert.IsTrue(file != undefined)
         w.solutionTree.SelectNode(file)
         w.explorer.Rename()
@@ -266,7 +266,7 @@ class ServicesTests {
         // delete asks; No keeps it, Yes deletes it
         var planned = w.explorer.plans
         Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return !services.plans.IsBusy }, 60000))
-        foreach (n in w.solutionTree.nodes[0].children[0].children) { if (n.Text == "renamed.fire") { w.solutionTree.SelectNode(n) } }
+        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) { if (n.Text == "renamed.fire") { w.solutionTree.SelectNode(n) } }
         Testing.Assert.IsTrue(w.explorer.Selected.EndsWith("renamed.fire"), w.explorer.Selected)
         w.explorer.Delete()
         SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
@@ -277,7 +277,7 @@ class ServicesTests {
         c2.Press("yes")
         Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
         // a new folder
-        w.solutionTree.SelectNode(w.solutionTree.nodes[0].children[0])
+        w.solutionTree.SelectNode(w.solutionTree.Nodes[0].Children[0])
         w.explorer.NewFolder()
         SparkApp.InputDialog f = w.OpenDialog!SparkApp.InputDialog
         f.field.Text = "lib"
@@ -380,7 +380,7 @@ class ServicesTests {
         }
         Testing.Assert.AreEqual("summary", d.pageNames[d.page])
         Testing.Assert.IsTrue(d.finish.Visible && !d.next.Visible)
-        Testing.Assert.AreEqual("Assistant: off", (d.summary.children[3]!UI.Label).Text)
+        Testing.Assert.AreEqual("Assistant: off", (d.summary.Children[3]!UI.Label).Text)
         // (the preparation has its own test: nothing to prepare here, Finish closes at once)
         d.standard.IsChecked = false
         d.toolchains.choice.download = false
@@ -605,8 +605,8 @@ class ServicesTests {
         IO.File.WriteAllText(IO.Path.Combine(home, "assistant.json"), "{\n  \"character\": \"wick\",\n  \"muted\": \"f5\"\n}\n")
         var s =new SparkApp.MainWindow(new SparkApp.Settings(home))
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
-        s.UIRoot.theme.font = shots != undefined && shots != "" ? "DejaVu Sans" : ""
-        s.UIRoot.theme.fontSize = shots != undefined && shots != "" ? 13 : 14
+        s.UIRoot.Theme.Font = shots != undefined && shots != "" ? "DejaVu Sans" : ""
+        s.UIRoot.Theme.FontSize = shots != undefined && shots != "" ? 13 : 14
         s.UIRoot.Transparency = false
         s.SetTheme("dark")
         s.Begin(new string[0])
@@ -628,7 +628,7 @@ class ServicesTests {
             }
             if (i < d.pages.Count - 1) { d.Press("next") }
         }
-        Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", (d.summary.children[3]!UI.Label).Text)
+        Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", (d.summary.Children[3]!UI.Label).Text)
         Testing.Assert.IsFalse(d.toolchains.Changed())
         d.standard.IsChecked = false
         d.toolchains.choice.download = false
@@ -652,8 +652,8 @@ class ServicesTests {
         probe.Done()
         // (the pictures in the font of the documentation's screenshots)
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
-        w.UIRoot.theme.font = shots != undefined && shots != "" ? "DejaVu Sans" : ""
-        w.UIRoot.theme.fontSize = shots != undefined && shots != "" ? 13 : 14
+        w.UIRoot.Theme.Font = shots != undefined && shots != "" ? "DejaVu Sans" : ""
+        w.UIRoot.Theme.FontSize = shots != undefined && shots != "" ? 13 : 14
         w.UIRoot.Transparency = false
         w.SetTheme("dark")
         w.Begin(new string[0])
@@ -731,7 +731,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(d.windowHost.window.Owner == w.window)
         Testing.Assert.IsTrue(d.windowHost.window.StartupPosition == StartupPosition.ParentCenter)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
-        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-start-small.png"), w.UIRoot.framebuffer.ToPng()) }
+        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-start-small.png"), w.UIRoot.Framebuffer.ToPng()) }
         // closed: small, nothing open
         d.Press("cancel")
         SparkShots.Settle(w)
@@ -793,8 +793,8 @@ class ServicesTests {
         var sln = Fixture.Solution("shots")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-sln")))
         w.askFirstStart = false
-        w.UIRoot.theme.font = "DejaVu Sans"
-        w.UIRoot.theme.fontSize = 13
+        w.UIRoot.Theme.Font = "DejaVu Sans"
+        w.UIRoot.Theme.FontSize = 13
         w.SetTheme("dark")
         w.Begin(new string[0])
         w.explorer.Open(sln)
@@ -805,17 +805,17 @@ class ServicesTests {
         t.code.InsertText("var gruss = g.Txt()\nprint(nirgends)\n")
         w.services.RunUntil(func () on w => { return errorRows.Count > 0 }, 60000)
         w.panelErrors.Activate()
-        w.services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000)
+        w.services.RunUntil(func () on w => { return outline.Nodes.Count > 0 }, 20000)
         w.panelOutline.Activate()
         w.panelSolution.Activate()
         SparkShots.Settle(w)
-        IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-solution-dark-de.png"), w.UIRoot.framebuffer.ToPng())
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-solution-dark-de.png"), w.UIRoot.Framebuffer.ToPng())
         var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    public string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
         var path = SparkShots.Sample("MeinSkript.fire", code)
         var s = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-run")))
         s.askFirstStart = false
-        s.UIRoot.theme.font = "DejaVu Sans"
-        s.UIRoot.theme.fontSize = 13
+        s.UIRoot.Theme.Font = "DejaVu Sans"
+        s.UIRoot.Theme.FontSize = 13
         s.SetTheme("dark")
         string args[] = new string[1]
         args[0] = path
@@ -823,7 +823,7 @@ class ServicesTests {
         s.Start(s)
         s.services.RunUntil(func () on s => { return runner.state == "ended" }, 60000)
         SparkShots.Settle(s)
-        IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-run-small-dark-de.png"), s.UIRoot.framebuffer.ToPng())
+        IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-run-small-dark-de.png"), s.UIRoot.Framebuffer.ToPng())
         I18n.Culture = "en"
     }
 }

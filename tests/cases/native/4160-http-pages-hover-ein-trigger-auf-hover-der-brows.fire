@@ -12,9 +12,9 @@ class MenuPage {
         var menu = new List()
         menu.Add(new UI.MenuItem("Copy", func () on this => { this.status.Text = "copied" }))
         var more = new UI.MenuItem("More")
-        more.items.Add(new UI.MenuItem("Deep", func () on this => { this.status.Text = "deep" }))
+        more.Items.Add(new UI.MenuItem("Deep", func () on this => { this.status.Text = "deep" }))
         menu.Add(take more)
-        label.contextMenu = take menu
+        label.ContextMenu = take menu
         stack.Add(label)
         this.status = label
         var button = new UI.Button("Go", 0, 0)

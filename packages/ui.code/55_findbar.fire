@@ -91,7 +91,7 @@ namespace UI.Code {
         destruct() { I18n.Unsubscribe(this.cultureHandler) }
 
         public override string StyleKey() { return "FindBar" }
-        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override defined int PopupRadius(UI.Root root) { return root.Theme.Radius }
 
         // The editor the bar searches in (its FindBar is this one then).
         public UI.Code.CodeEditor Target {
@@ -120,8 +120,8 @@ namespace UI.Code {
             this.Visible = true
             if (text != "") { this.FindBox.SetText(text) }
             this.FindBox.SelectAll()
-            var root = this.host
-            if (root == undefined && this.target != undefined) { root = this.target.host }
+            var root = this.Host
+            if (root == undefined && this.target != undefined) { root = this.target.Host }
             if (root != undefined) { root.SetFocus(this.FindBox) }
             this.Search()
         }
@@ -131,7 +131,7 @@ namespace UI.Code {
             var t = this.target
             if (t != undefined) {
                 t.ClearSearch()
-                var root = t.host
+                var root = t.Host
                 if (this.Floating && root != undefined && root.IsPopup(this)) { root.ClosePopup(this) }
                 else if (!this.Floating) { this.Visible = false }
                 if (root != undefined) { root.SetFocus(t) }
@@ -192,8 +192,8 @@ namespace UI.Code {
         }
 
         undefined InvalidateLayout() {
-            var root = this.host
-            if (root != undefined) { root.dirty = true }
+            var root = this.Host
+            if (root != undefined) { root.Dirty = true }
             this.Invalidate()
         }
 
@@ -205,7 +205,7 @@ namespace UI.Code {
                 this.Close()
                 return true
             }
-            if (key == UI.Keys.F3 || (key == UI.Keys.Enter && root.focusElement == this.FindBox)) {
+            if (key == UI.Keys.F3 || (key == UI.Keys.Enter && root.FocusedElement == this.FindBox)) {
                 if (shift) { this.Previous() } else { this.Next() }
                 return true
             }
@@ -213,7 +213,7 @@ namespace UI.Code {
                 this.ReplaceEvery()
                 return true
             }
-            if (key == UI.Keys.Enter && root.focusElement == this.ReplaceBox) {
+            if (key == UI.Keys.Enter && root.FocusedElement == this.ReplaceBox) {
                 this.ReplaceOne()
                 return true
             }

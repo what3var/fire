@@ -96,9 +96,9 @@ namespace SparkImage {
         }
 
         undefined Paint(UI.DrawingCanvas c) {
-            var r = c.renderer
-            var cw = c.framebuffer.Width()
-            var ch = c.framebuffer.Height()
+            var r = c.Renderer
+            var cw = c.Framebuffer.Width()
+            var ch = c.Framebuffer.Height()
             r.FillRect(0, 0, cw, ch, new SolidBrush(UI.Theme.FromRgb(0x2A2530)))
             if (this.image == undefined) {
                 r.DrawText(12, 12, I18n.Format("spark.image", "problem", "reason", this.problem), new SolidBrush(UI.Theme.FromRgb(0xF0E0F0)))

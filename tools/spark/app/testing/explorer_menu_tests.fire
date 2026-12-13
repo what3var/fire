@@ -29,7 +29,7 @@ class ExplorerMenuTests {
     public static UI.TreeNode Find(List nodes, string text) {
         foreach (n in nodes) {
             if (n.Text == text) { return n }
-            var inner = ExplorerMenuTests.Find(n.children, text)
+            var inner = ExplorerMenuTests.Find(n.Children, text)
             if (inner != undefined) { return inner }
         }
         return undefined
@@ -40,14 +40,14 @@ class ExplorerMenuTests {
         w.solutionTree.SelectNode(node)
         var holder = new UI.MenuItem("")
         w.explorer.MenuFor(node, holder)
-        return ExplorerMenuTests.Join(holder.items)
+        return ExplorerMenuTests.Join(holder.Items)
     }
 
     public static string Join(List items) {
         var parts = new List<string>()
         foreach (r in items) {
-            if (r.separator) { parts.Add("-") }
-            else if (r.items.Count > 0) { parts.Add(r.Header + "(" + ExplorerMenuTests.Join(r.items) + ")") }
+            if (r.IsSeparator) { parts.Add("-") }
+            else if (r.Items.Count > 0) { parts.Add(r.Header + "(" + ExplorerMenuTests.Join(r.Items) + ")") }
             else { parts.Add(r.Header) }
         }
         return "|".Join(parts)
@@ -57,9 +57,9 @@ class ExplorerMenuTests {
         w.solutionTree.SelectNode(node)
         var holder = new UI.MenuItem("")
         w.explorer.MenuFor(node, holder)
-        foreach (r in holder.items) {
+        foreach (r in holder.Items) {
             if (r.Header == header) { return r }
-            foreach (s in r.items) { if (s.Header == header) { return s } }
+            foreach (s in r.Items) { if (s.Header == header) { return s } }
         }
         return undefined
     }
@@ -70,21 +70,21 @@ class ExplorerMenuTests {
         var w = Fixture.Opened("expl-tree", sln)
         SparkShots.Settle(w)
         var tree = w.solutionTree
-        UI.TreeNode top = tree.nodes[0]
-        UI.TreeNode app = ExplorerMenuTests.Find(top.children, "App")
-        UI.TreeNode lib = ExplorerMenuTests.Find(top.children, "Lib")
+        UI.TreeNode top = tree.Nodes[0]
+        UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
+        UI.TreeNode lib = ExplorerMenuTests.Find(top.Children, "Lib")
         Testing.Assert.IsTrue(app.Bold)
         Testing.Assert.IsFalse(lib.Bold)
-        UI.TreeNode assets = ExplorerMenuTests.Find(app.children, "assets")
-        UI.TreeNode logo = ExplorerMenuTests.Find(assets.children, "logo.png")
-        UI.TreeNode src = ExplorerMenuTests.Find(app.children, "src")
+        UI.TreeNode assets = ExplorerMenuTests.Find(app.Children, "assets")
+        UI.TreeNode logo = ExplorerMenuTests.Find(assets.Children, "logo.png")
+        UI.TreeNode src = ExplorerMenuTests.Find(app.Children, "src")
         Testing.Assert.IsTrue(assets.Faded)
         Testing.Assert.IsTrue(logo.Faded)
         Testing.Assert.IsFalse(src.Faded)
-        Testing.Assert.IsFalse(ExplorerMenuTests.Find(src.children, "util.fire").Faded)
-        Testing.Assert.IsTrue(ExplorerMenuTests.Find(app.children, "out") == undefined, "an excluded folder is not in the tree")
-        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.nodes, "App.fireproj") == undefined)
-        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.nodes, "S.firesln") == undefined)
+        Testing.Assert.IsFalse(ExplorerMenuTests.Find(src.Children, "util.fire").Faded)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(app.Children, "out") == undefined, "an excluded folder is not in the tree")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, "App.fireproj") == undefined)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(tree.Nodes, "S.firesln") == undefined)
         if (SparkApp.Icons.FontReady()) {
             Testing.Assert.IsTrue(app.Icon != undefined && assets.Icon != undefined && assets.IconOpen != undefined && logo.Icon != undefined)
         }
@@ -99,24 +99,24 @@ class ExplorerMenuTests {
         var sln = ExplorerMenuTests.Make("menus")
         var w = Fixture.Opened("expl-menus", sln)
         SparkShots.Settle(w)
-        UI.TreeNode top = w.solutionTree.nodes[0]
-        UI.TreeNode app = ExplorerMenuTests.Find(top.children, "App")
+        UI.TreeNode top = w.solutionTree.Nodes[0]
+        UI.TreeNode app = ExplorerMenuTests.Find(top.Children, "App")
         var solution = ExplorerMenuTests.Rows(w, top)
         Testing.Assert.IsTrue(solution.StartsWith("Build Solution|Rebuild Solution|Clean Solution|-|Add(New Project...|Existing Project...)|Set Startup Project(App|Lib)|-|Open Solution File|"), solution)
         var project = ExplorerMenuTests.Rows(w, app)
         Testing.Assert.IsTrue(project.StartsWith("Build|Rebuild|Clean|Build Options...|-|Start|Start Without Debugging|-|Set as Startup Project|-|Add(Add new file...|Import existing...|-|Add class|Add view|-|Add biscuit|-|Add markdown)|Add folder|Add Reference...|-|Remove from Solution|-|Open Project File|Open Folder in File Manager|Properties|"), project)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, app, "Set as Startup Project").Enabled)
         Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, app, "Build").Enabled)
-        UI.TreeNode lib = ExplorerMenuTests.Find(top.children, "Lib")
+        UI.TreeNode lib = ExplorerMenuTests.Find(top.Children, "Lib")
         Testing.Assert.IsTrue(ExplorerMenuTests.Row(w, lib, "Set as Startup Project").Enabled)
         Testing.Assert.IsFalse(ExplorerMenuTests.Row(w, lib, "Start").Enabled)
-        var assets = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.children, "assets"))
+        var assets = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.Children, "assets"))
         Testing.Assert.IsTrue(assets.Contains("Include in Project|Exclude from Project"), assets)
         Testing.Assert.IsTrue(assets.StartsWith("Add("), assets)
-        var src = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.children, "src"))
+        var src = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.Children, "src"))
         Testing.Assert.IsFalse(src.Contains("Include in Project"), src)
         Testing.Assert.IsTrue(src.Contains("Exclude from Project"), src)
-        var file = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.children, "main.fire"))
+        var file = ExplorerMenuTests.Rows(w, ExplorerMenuTests.Find(app.Children, "main.fire"))
         Testing.Assert.AreEqual("Open|Open With...|-|Split into Class Files...|Rename|Delete|-|Copy Path|Open Containing Folder|-|Refresh", file)
         // Build Options... opens the settings of the project
         ExplorerMenuTests.Row(w, app, "Build Options...").OnClick()
@@ -134,17 +134,17 @@ class ExplorerMenuTests {
         var dir = IO.Path.GetDirectoryName(sln)
         var w = Fixture.Opened("expl-folders", sln)
         SparkShots.Settle(w)
-        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
-        UI.TreeNode assets = ExplorerMenuTests.Find(app.children, "assets")
+        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.Nodes[0].Children, "App")
+        UI.TreeNode assets = ExplorerMenuTests.Find(app.Children, "assets")
         assets.Expanded = true
         var before = w.explorer.plans
         ExplorerMenuTests.Row(w, assets, "Include in Project").OnClick()
         Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"includedDirectories\": [\"assets\"]"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
-        assets = ExplorerMenuTests.Find(w.solutionTree.nodes, "assets")
+        assets = ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets")
         Testing.Assert.IsFalse(assets.Faded)
         Testing.Assert.IsTrue(assets.Expanded)
-        Testing.Assert.IsTrue(w.solutionTree.selected == assets)
+        Testing.Assert.IsTrue(w.solutionTree.Selected == assets)
         // (included by the list, no code: it can leave the list again)
         Testing.Assert.IsTrue(ExplorerMenuTests.Rows(w, assets).Contains("Remove from Include List|Exclude from Project"))
         before = w.explorer.plans
@@ -152,17 +152,17 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")), "\"excludedDirectories\": [ \"out\", \"assets\" ]"), IO.File.ReadAllText(IO.Path.Combine(dir, "App", "App.fireproj")))
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", ".gitignore")), "the .gitignore beside the project")
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
-        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.nodes, "assets") == undefined)
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets") == undefined)
         // shown again with the switch: pale, with its own menu
         w.explorer.SetShowExcluded(true)
-        assets = ExplorerMenuTests.Find(w.solutionTree.nodes, "assets")
+        assets = ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets")
         Testing.Assert.IsTrue(assets != undefined && assets.Faded)
         Testing.Assert.IsTrue(ExplorerMenuTests.Rows(w, assets).StartsWith("Remove Exclusion|-|Copy Path"), ExplorerMenuTests.Rows(w, assets))
         before = w.explorer.plans
         ExplorerMenuTests.Row(w, assets, "Remove Exclusion").OnClick()
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
         Testing.Assert.AreEqual("", IO.File.ReadAllText(IO.Path.Combine(dir, "App", ".gitignore")))
-        assets = ExplorerMenuTests.Find(w.solutionTree.nodes, "assets")
+        assets = ExplorerMenuTests.Find(w.solutionTree.Nodes, "assets")
         Testing.Assert.IsTrue(assets != undefined && assets.Faded)
         w.explorer.SetShowExcluded(false)
     }
@@ -174,8 +174,8 @@ class ExplorerMenuTests {
         var w = Fixture.Opened("expl-keys", sln)
         SparkShots.Settle(w)
         var root = w.UIRoot
-        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
-        UI.TreeNode main = ExplorerMenuTests.Find(app.children, "main.fire")
+        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.Nodes[0].Children, "App")
+        UI.TreeNode main = ExplorerMenuTests.Find(app.Children, "main.fire")
         // the entries of the menu show the keys
         Testing.Assert.AreEqual("F2", ExplorerMenuTests.Row(w, main, "Rename").Shortcut)
         Testing.Assert.AreEqual("Del", ExplorerMenuTests.Row(w, main, "Delete").Shortcut)
@@ -194,7 +194,7 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "start.fire")))
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.plans.IsBusy && explorer.Plan != undefined }, 60000), "plan")
         // Del asks, no keeps it, yes deletes
-        UI.TreeNode util = ExplorerMenuTests.Find(w.solutionTree.nodes, "util.fire")
+        UI.TreeNode util = ExplorerMenuTests.Find(w.solutionTree.Nodes, "util.fire")
         w.solutionTree.SelectNode(util)
         root.SetFocus(w.solutionTree)
         root.KeyDown(UI.Keys.Delete)
@@ -208,7 +208,7 @@ class ExplorerMenuTests {
         Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "App", "src", "util.fire")))
         // a project has no such entries: the keys do nothing
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.plans.IsBusy && explorer.Plan != undefined }, 60000), "plan")
-        UI.TreeNode project = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
+        UI.TreeNode project = ExplorerMenuTests.Find(w.solutionTree.Nodes[0].Children, "App")
         w.solutionTree.SelectNode(project)
         root.SetFocus(w.solutionTree)
         root.KeyDown(UI.Keys.F2)
@@ -222,7 +222,7 @@ class ExplorerMenuTests {
         var dir = IO.Path.GetDirectoryName(sln)
         var w = Fixture.Opened("expl-add", sln)
         SparkShots.Settle(w)
-        UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.nodes, "src")
+        UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.Nodes, "src")
         foreach (pair in [["Add class", "Foo", "Foo.fire"], ["Add view", "Panel", "Panel.fxml"], ["Add biscuit", "Amp", "Amp.biscuit"], ["Add markdown", "notes", "notes.md"]]) {
             ExplorerMenuTests.Row(w, src, pair[0]).OnClick()
             SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
@@ -264,22 +264,22 @@ class ExplorerMenuTests {
         var dir = IO.Path.GetDirectoryName(sln)
         var w = Fixture.Opened("expl-changes", sln)
         SparkShots.Settle(w)
-        UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.nodes, "src")
+        UI.TreeNode src = ExplorerMenuTests.Find(w.solutionTree.Nodes, "src")
         src.Expanded = true
-        w.solutionTree.SelectNode(ExplorerMenuTests.Find(src.children, "util.fire"))
+        w.solutionTree.SelectNode(ExplorerMenuTests.Find(src.Children, "util.fire"))
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "src", "late.fire"), "class Late { }\n")
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "late.fire") != undefined }, 30000), "the file came")
-        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.nodes, "src").Expanded)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.Nodes, "late.fire") != undefined }, 30000), "the file came")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.Nodes, "src").Expanded)
         Testing.Assert.IsTrue(w.explorer.Selected.EndsWith("util.fire"), w.explorer.Selected)
         IO.File.Move(IO.Path.Combine(dir, "App", "src", "late.fire"), IO.Path.Combine(dir, "App", "src", "later.fire"))
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "later.fire") != undefined && ExplorerMenuTests.Find(solutionTree.nodes, "late.fire") == undefined }, 30000), "renamed")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.Nodes, "later.fire") != undefined && ExplorerMenuTests.Find(solutionTree.Nodes, "late.fire") == undefined }, 30000), "renamed")
         IO.File.Delete(IO.Path.Combine(dir, "App", "src", "later.fire"))
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "later.fire") == undefined }, 30000), "gone")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.Nodes, "later.fire") == undefined }, 30000), "gone")
         // a folder with a file (the pale one: no code), and one in the excluded folder out (nothing happens)
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "docs"))
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "docs", "a.txt"), "x")
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.nodes, "a.txt") != undefined }, 30000), "the folder came")
-        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.nodes, "docs").Faded)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ExplorerMenuTests.Find(solutionTree.Nodes, "a.txt") != undefined }, 30000), "the folder came")
+        Testing.Assert.IsTrue(ExplorerMenuTests.Find(w.solutionTree.Nodes, "docs").Faded)
         var plans = w.explorer.plans
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "out", "more.txt"), "x")
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "bin-x.log"), "x")
@@ -291,16 +291,16 @@ class ExplorerMenuTests {
         SparkShots.Settle(w)
         var tree = w.solutionTree
         var root = w.UIRoot
-        var index = tree.visibleNodes.IndexOf(node)
-        root.mouseX = tree.ax + 60
-        root.mouseY = tree.ay + 1 + index * tree.RowHeight(root) + 3 - tree.scroller.offset
+        var index = tree.VisibleNodes.IndexOf(node)
+        root.MouseX = tree.Ax + 60
+        root.MouseY = tree.Ay + 1 + index * tree.RowHeight(root) + 3 - tree.Scroller.Offset
         return tree.BuiltInMenu(root)
     }
 
     static UI.MenuItem RowOf(List rows, string header) {
         foreach (r in rows) {
             if (r.Header == header) { return r }
-            foreach (x in r.items) { if (x.Header == header) { return x } }
+            foreach (x in r.Items) { if (x.Header == header) { return x } }
         }
         return undefined
     }
@@ -309,7 +309,7 @@ class ExplorerMenuTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.plans > before && !services.plans.IsBusy }, 60000), "plan")
     }
 
-    static UI.TreeNode NodeIn(UI.TreeView tree, string text) { return ExplorerMenuTests.Find(tree.nodes, text) }
+    static UI.TreeNode NodeIn(UI.TreeView tree, string text) { return ExplorerMenuTests.Find(tree.Nodes, text) }
 
     [Test "several selected nodes: the menu is about the node under the mouse (Add, Rename, Open With), Delete asks once for all, Exclude, Include and Copy Path take all; a right click on an unselected node selects only it"]
     undefined MultiSelection() {
@@ -389,8 +389,8 @@ class ExplorerMenuTests {
         ExplorerMenuTests.Planned(w, before)
         Testing.Assert.IsTrue(ExplorerMenuTests.NodeIn(tree, "assets") == undefined && ExplorerMenuTests.NodeIn(tree, "docs") == undefined)
         // a right click on a node that is not selected: only that one is selected (as usual)
-        UI.TreeNode lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
-        UI.TreeNode app = ExplorerMenuTests.Find(tree.nodes[0].children, "App")
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.Nodes[0].Children, "Lib")
+        UI.TreeNode app = ExplorerMenuTests.Find(tree.Nodes[0].Children, "App")
         tree.SelectNode(app)
         tree.ToggleNode(ExplorerMenuTests.NodeIn(tree, "src"))
         Testing.Assert.AreEqual(2, tree.SelectedCount)
@@ -416,7 +416,7 @@ class ExplorerMenuTests {
         var w = Fixture.Opened("expl-fm", sln)
         SparkShots.Settle(w)
         w.answer = "no process"
-        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.nodes[0].children, "App")
+        UI.TreeNode app = ExplorerMenuTests.Find(w.solutionTree.Nodes[0].Children, "App")
         UI.TreeNode main = ExplorerMenuTests.NodeIn(w.solutionTree, "main.fire")
         ExplorerMenuTests.Row(w, app, "Open Folder in File Manager").OnClick()
         Testing.Assert.AreEqual("folder " + IO.Path.Combine(dir, "App"), w.said[w.said.Count - 1])
@@ -450,8 +450,8 @@ class ExplorerMenuTests {
         UI.TreeNode a2 = ExplorerMenuTests.NodeIn(tree, "a2.fire")
         UI.TreeNode sub = ExplorerMenuTests.NodeIn(tree, "sub")
         UI.TreeNode src = ExplorerMenuTests.NodeIn(tree, "src")
-        UI.TreeNode app = ExplorerMenuTests.Find(tree.nodes[0].children, "App")
-        UI.TreeNode lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
+        UI.TreeNode app = ExplorerMenuTests.Find(tree.Nodes[0].Children, "App")
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.Nodes[0].Children, "Lib")
         src.Expanded = true
         SparkShots.Settle(w)
         UI.TreeNode deep = ExplorerMenuTests.NodeIn(tree, "deep")
@@ -468,7 +468,7 @@ class ExplorerMenuTests {
         Testing.Assert.IsFalse(data.AllowExternal)
         // projects and the solution cannot be dragged, nor a selection that has one; nor a project file
         Testing.Assert.IsTrue(w.explorer.DragOf(app) == undefined)
-        Testing.Assert.IsTrue(w.explorer.DragOf(tree.nodes[0]) == undefined)
+        Testing.Assert.IsTrue(w.explorer.DragOf(tree.Nodes[0]) == undefined)
         tree.SelectNode(a1)
         tree.ToggleNode(app)
         Testing.Assert.IsTrue(w.explorer.DragOfNodes(tree.SelectedNodes) == undefined)
@@ -480,13 +480,13 @@ class ExplorerMenuTests {
         Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropEffectOn(sub, data))
         Testing.Assert.AreEqual(UI.DropEffect.Move, w.explorer.DropEffectOn(lib, data))
         Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(a2, data), "not onto a file")
-        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(tree.nodes[0], data), "not onto the solution")
+        Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(tree.Nodes[0], data), "not onto the solution")
         Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(app, data), "where they are")
         Testing.Assert.AreEqual(UI.DropEffect.None, w.explorer.DropEffectOn(undefined, data))
         // Ctrl: a copy
-        root.modifiers = UI.KeyMods.LeftCtrl
+        root.Modifiers = UI.KeyMods.LeftCtrl
         Testing.Assert.AreEqual(UI.DropEffect.Copy, w.explorer.DropEffectOn(sub, data))
-        root.modifiers = UI.KeyMods.None
+        root.Modifiers = UI.KeyMods.None
         // a folder: not into itself or below itself, but into another folder
         tree.SelectNode(src)
         data = w.explorer.DragOfNodes(tree.SelectedNodes)
@@ -528,14 +528,14 @@ class ExplorerMenuTests {
         // Ctrl: a copy into Lib (a project is a target): the original stays
         tree = w.solutionTree
         a2 = ExplorerMenuTests.NodeIn(tree, "a2.fire")
-        UI.TreeNode lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
+        UI.TreeNode lib = ExplorerMenuTests.Find(tree.Nodes[0].Children, "Lib")
         UI.TreeNode folder = ExplorerMenuTests.NodeIn(tree, "sub")
         tree.SelectNode(a2)
         tree.ToggleNode(folder)
         data = w.explorer.DragOfNodes(tree.SelectedNodes)
-        root.modifiers = UI.KeyMods.LeftCtrl
+        root.Modifiers = UI.KeyMods.LeftCtrl
         Testing.Assert.AreEqual(UI.DropEffect.Copy, w.explorer.DropOnto(lib, data))
-        root.modifiers = UI.KeyMods.None
+        root.Modifiers = UI.KeyMods.None
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Lib", "a2.fire")))
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "Lib", "sub", "s.txt")))
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "App", "a2.fire")), "a copy leaves the original")
@@ -545,8 +545,8 @@ class ExplorerMenuTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "a2.fire"), "class Other { }\n")
         tree = w.solutionTree
         a2 = ExplorerMenuTests.NodeIn(tree, "a2.fire")
-        UI.TreeNode m = ExplorerMenuTests.Find(ExplorerMenuTests.NodeIn(tree, "App").children, "main.fire")
-        lib = ExplorerMenuTests.Find(tree.nodes[0].children, "Lib")
+        UI.TreeNode m = ExplorerMenuTests.Find(ExplorerMenuTests.NodeIn(tree, "App").Children, "main.fire")
+        lib = ExplorerMenuTests.Find(tree.Nodes[0].Children, "Lib")
         tree.SelectNode(a2)
         tree.ToggleNode(m)
         data = w.explorer.DragOfNodes(tree.SelectedNodes)
@@ -591,12 +591,12 @@ class ExplorerMenuTests {
             tree.ToggleNode(ExplorerMenuTests.NodeIn(tree, "README.md"))
             SparkShots.Settle(w)
             Testing.Assert.AreEqual(4, tree.SelectedCount)
-            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "multiselect-" + look + ".png"), w.UIRoot.framebuffer.ToPng()) }
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "multiselect-" + look + ".png"), w.UIRoot.Framebuffer.ToPng()) }
             // and the menu on one of them
             var rows = ExplorerMenuTests.MenuAt(w, ExplorerMenuTests.NodeIn(tree, "second.fire"))
-            var popup = w.UIRoot.ShowMenu(rows, w.UIRoot.mouseX, w.UIRoot.mouseY, tree)
+            var popup = w.UIRoot.ShowMenu(rows, w.UIRoot.MouseX, w.UIRoot.MouseY, tree)
             SparkShots.Settle(w)
-            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "multiselect-" + look + "-menu.png"), w.UIRoot.framebuffer.ToPng()) }
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "multiselect-" + look + "-menu.png"), w.UIRoot.Framebuffer.ToPng()) }
             w.UIRoot.ClosePopup(popup)
         }
     }
@@ -617,31 +617,31 @@ class ExplorerMenuTests {
             w.SetTheme(look)
             w.explorer.SetShowExcluded(true)
             foreach (name in ["App", "src", "assets", "icons", "Lib"]) {
-                var n = ExplorerMenuTests.Find(w.solutionTree.nodes, name)
+                var n = ExplorerMenuTests.Find(w.solutionTree.Nodes, name)
                 if (n != undefined) { n.Expanded = true }
             }
             var tree = w.solutionTree
-            w.solutionTree.SelectNode(ExplorerMenuTests.Find(tree.nodes, "assets"))
+            w.solutionTree.SelectNode(ExplorerMenuTests.Find(tree.Nodes, "assets"))
             SparkShots.Settle(w)
             var root = w.UIRoot
-            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + ".png"), root.framebuffer.ToPng()) }
+            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + ".png"), root.Framebuffer.ToPng()) }
             foreach (which in ["solution", "project", "folder", "file"]) {
-                UI.TreeNode node = ExplorerMenuTests.Find(tree.nodes, which == "solution" ? "Solution S (2 project(s))" : (which == "project" ? "App" : (which == "folder" ? "assets" : "main.fire")))
-                if (node == undefined) { node = tree.nodes[0] }
-                var index = tree.visibleNodes.IndexOf(node)
-                root.mouseX = tree.ax + 60
-                root.mouseY = tree.ay + 1 + index * tree.RowHeight(root) + 3 - tree.scroller.offset
+                UI.TreeNode node = ExplorerMenuTests.Find(tree.Nodes, which == "solution" ? "Solution S (2 project(s))" : (which == "project" ? "App" : (which == "folder" ? "assets" : "main.fire")))
+                if (node == undefined) { node = tree.Nodes[0] }
+                var index = tree.VisibleNodes.IndexOf(node)
+                root.MouseX = tree.Ax + 60
+                root.MouseY = tree.Ay + 1 + index * tree.RowHeight(root) + 3 - tree.Scroller.Offset
                 List rows = tree.BuiltInMenu(root)
                 Testing.Assert.IsTrue(rows != undefined, which)
-                var popup = root.ShowMenu(rows, root.mouseX, root.mouseY, tree)
+                var popup = root.ShowMenu(rows, root.MouseX, root.MouseY, tree)
                 SparkShots.Settle(w)
-                if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + "-menu-" + which + ".png"), root.framebuffer.ToPng()) }
+                if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + "-menu-" + which + ".png"), root.Framebuffer.ToPng()) }
                 if (which == "project") {
                     foreach (r in rows) {
                         if (r.Header == "Add") {
-                            var sub = root.ShowMenu(r.items, root.mouseX + 200, root.mouseY + 150, tree)
+                            var sub = root.ShowMenu(r.Items, root.MouseX + 200, root.MouseY + 150, tree)
                             SparkShots.Settle(w)
-                            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + "-menu-add.png"), root.framebuffer.ToPng()) }
+                            if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "explorer-" + look + "-menu-add.png"), root.Framebuffer.ToPng()) }
                             root.ClosePopup(sub)
                         }
                     }

@@ -16,7 +16,7 @@ class Probe {
 
     public static undefined Show(UI.Root root, string name) {
         root.Draw()
-        print(name + " accent " + Probe.Hex(root.Accent) + " -> " + Probe.Hex(root.AccentForeground) + " accentText " + Probe.Of(root.theme.accentText) + " selectionText " + Probe.Of(root.theme.selectionText))
+        print(name + " accent " + Probe.Hex(root.Accent) + " -> " + Probe.Hex(root.AccentForeground) + " accentText " + Probe.Of(root.Theme.AccentText) + " selectionText " + Probe.Of(root.Theme.SelectionText))
     }
 }
 

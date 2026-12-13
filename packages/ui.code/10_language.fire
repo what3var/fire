@@ -183,7 +183,7 @@ namespace UI.Code {
         // The palette for a theme: dark when the text fields of the theme are dark.
         public static UI.Code.Palette For(UI.Theme theme) {
             var dark = false
-            any back = theme.inputBack
+            any back = theme.InputBack
             if (back is of SolidBrush) {
                 defined int c = back.Color
                 // (the renderer's colour: r + g*256 + b*65536)

@@ -353,8 +353,8 @@ class ExtTests {
         Testing.Assert.AreEqual("PlaySpeed", c.Tools().Find("circuit.speed").Icon)
         // path data of an extension (an arc as well), a name spark does not know
         var drawn = SparkApp.Icons.Named("M 2 8 A 6 6 0 0 1 14 8 L 14 14")
-        Testing.Assert.IsTrue(drawn != undefined && drawn.glyph == undefined && drawn.figures.Count == 1)
-        Testing.Assert.IsTrue(drawn.figures[0].Count() > 5)
+        Testing.Assert.IsTrue(drawn != undefined && drawn.GlyphText == undefined && drawn.Figures.Count == 1)
+        Testing.Assert.IsTrue(drawn.Figures[0].Count() > 5)
         Testing.Assert.IsTrue(SparkApp.Icons.Named("NoSuchSymbol") == undefined)
         Testing.Assert.IsTrue(SparkApp.Icons.Named("") == undefined)
     }

@@ -93,9 +93,9 @@ namespace Markdown {
         construct(string text = "", defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             this.Text = text
             this.Vbar = new UI.Scroller(false)
-            this.Vbar.owner = this
+            this.Vbar.Owner = this
             this.St = new Markdown.ViewState()
-            this.cursor = UI.Cursor.IBeam
+            this.Cursor = UI.Cursor.IBeam
         }
 
         public override bool Focusable() { return true }
@@ -159,13 +159,13 @@ namespace Markdown {
         static defined int ToRgb(defined int c) { return ((c & 255) << 16) | (c & 0xFF00) | ((c >> 16) & 255) }
 
         undefined EnsureLook(UI.Root root) {
-            var theme = root.theme
-            var text = UI.Theme.ColorOf(theme.text, 0)
+            var theme = root.Theme
+            var text = UI.Theme.ColorOf(theme.Text, 0)
             if (this.Foreground != undefined) { text = UI.Theme.ColorOf(this.Foreground, text) }
-            var back = UI.Theme.ColorOf(theme.inputBack, UI.Color.Rgb(255, 255, 255))
+            var back = UI.Theme.ColorOf(theme.InputBack, UI.Color.Rgb(255, 255, 255))
             if (this.Background != undefined) { back = UI.Theme.ColorOf(this.Background, back) }
-            var accent = UI.Theme.ColorOf(theme.accent, UI.Color.Rgb(0, 120, 215))
-            defined int border = trust theme.border.Color
+            var accent = UI.Theme.ColorOf(theme.Accent, UI.Color.Rgb(0, 120, 215))
+            defined int border = trust theme.Border.Color
             var key = "" + text + "/" + back + "/" + accent + "/" + border
             var st = this.St
             if (key == st.ThemeKey) { return }
@@ -263,14 +263,14 @@ namespace Markdown {
 
         public defined int LineHeight(UI.Root root, Markdown.Style style, defined int size = 0) {
             var font = this.FontOf(style)
-            return root.renderer.TextHeight(root.FontFor(font), this.SizeOf(root, style, size)) + 2
+            return root.Renderer.TextHeight(root.FontFor(font), this.SizeOf(root, style, size)) + 2
         }
 
         public defined int TextWidth(UI.Root root, string text, string font, defined int size) {
             if (text == "") { return 0 }
             var px = size
             if (px <= 0) { px = this.FontPixels(root) }
-            return root.renderer.TextWidth(text, root.FontFor(font), px)
+            return root.Renderer.TextWidth(text, root.FontFor(font), px)
         }
 
         // The lexer for the language of a fenced block (only fire has one).
@@ -310,8 +310,8 @@ namespace Markdown {
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
-            this.cw = 320
-            this.ch = 10 * this.TextHeight(root) + 2 * this.Padding
+            this.Cw = 320
+            this.Ch = 10 * this.TextHeight(root) + 2 * this.Padding
         }
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
@@ -325,7 +325,7 @@ namespace Markdown {
             var sv = st.ShowV
             for (var pass = 0; pass < 3; pass = pass + 1) {
                 var vw = innerW
-                if (sv) { vw = innerW - this.Vbar.size }
+                if (sv) { vw = innerW - this.Vbar.Size }
                 this.LayoutFor(root, vw, innerH)
                 var need = this.Extent() > innerH
                 if (need == sv) { break }
@@ -334,19 +334,19 @@ namespace Markdown {
             if (sv != st.ShowV || st.ViewH != innerH) { this.Invalidate() }
             st.ShowV = sv
             st.ViewW = innerW
-            if (sv) { st.ViewW = innerW - this.Vbar.size }
+            if (sv) { st.ViewW = innerW - this.Vbar.Size }
             st.ViewH = innerH
-            this.Vbar.extent = this.Extent()
-            this.Vbar.viewport = innerH
-            this.Vbar.Set(this.Vbar.offset)
+            this.Vbar.Extent = this.Extent()
+            this.Vbar.Viewport = innerH
+            this.Vbar.Set(this.Vbar.Offset)
             if (st.RevealBox >= 0 && st.RevealBox < st.Boxes.Count) {
                 var target = st.Boxes[st.RevealBox]
                 st.RevealBox = -1
                 this.Vbar.Set(target.Y)
             }
             this.EnsureVisibleLaid(root)
-            this.Vbar.extent = this.Extent()
-            this.Vbar.Set(this.Vbar.offset)
+            this.Vbar.Extent = this.Extent()
+            this.Vbar.Set(this.Vbar.Offset)
         }
 
         defined int Extent() {
@@ -363,9 +363,9 @@ namespace Markdown {
             if (width == st.LayoutWidth && key == st.LayoutKey) { return }
             // keep the block at the top where it is
             var topBox = -1
-            if (st.LayoutWidth >= 0) { topBox = this.BoxIndexAt(this.Vbar.offset) }
+            if (st.LayoutWidth >= 0) { topBox = this.BoxIndexAt(this.Vbar.Offset) }
             var inside = 0
-            if (topBox >= 0) { inside = this.Vbar.offset - st.Boxes[topBox].Y }
+            if (topBox >= 0) { inside = this.Vbar.Offset - st.Boxes[topBox].Y }
             st.LayoutWidth = width
             st.LayoutKey = key
             var lh = this.LineHeight(root, Markdown.Style.None)
@@ -380,8 +380,8 @@ namespace Markdown {
                 var top = st.Boxes[topBox]
                 this.LayBox(root, top)
                 this.Positions(topBox)
-                this.Vbar.extent = this.Extent()
-                this.Vbar.viewport = height
+                this.Vbar.Extent = this.Extent()
+                this.Vbar.Viewport = height
                 this.Vbar.Set(top.Y + UI.M.Min(inside, top.H))
             }
         }
@@ -410,7 +410,7 @@ namespace Markdown {
             var boxes = st.Boxes
             if (boxes.Count == 0 || st.LayoutWidth < 0) { return }
             for (var round = 0; round < 50; round = round + 1) {
-                var offset = this.Vbar.offset
+                var offset = this.Vbar.Offset
                 var from = offset - st.ViewH / 2
                 var to = offset + st.ViewH * 3 / 2 + 1
                 var changed = false
@@ -425,7 +425,7 @@ namespace Markdown {
                         if (b.H != oldH) {
                             this.Positions(i)
                             if (above) {
-                                this.Vbar.extent = this.Extent()
+                                this.Vbar.Extent = this.Extent()
                                 this.Vbar.Set(offset + b.H - oldH)
                             }
                             changed = true
@@ -436,7 +436,7 @@ namespace Markdown {
                 }
                 if (!changed) { break }
             }
-            this.Vbar.extent = this.Extent()
+            this.Vbar.Extent = this.Extent()
         }
 
         // The block at the y of the document (the last one below the end, -1 without blocks).
@@ -485,16 +485,16 @@ namespace Markdown {
 
         undefined ShowBox(defined int index) {
             var st = this.St
-            if (st.LayoutWidth < 0 || this.host == undefined) {
+            if (st.LayoutWidth < 0 || this.Host == undefined) {
                 st.RevealBox = index
                 return
             }
             // lay out everything above it, so that its place is exact
-            for (var i = 0; i <= index; i = i + 1) { this.LayBox(this.host, st.Boxes[i]) }
+            for (var i = 0; i <= index; i = i + 1) { this.LayBox(this.Host, st.Boxes[i]) }
             this.Positions(0)
-            this.Vbar.extent = this.Extent()
+            this.Vbar.Extent = this.Extent()
             this.Vbar.Set(st.Boxes[index].Y)
-            this.EnsureVisibleLaid(this.host)
+            this.EnsureVisibleLaid(this.Host)
             this.Vbar.Set(st.Boxes[index].Y)
             this.Invalidate()
         }
@@ -502,7 +502,7 @@ namespace Markdown {
         // The first pixel row of the document that is shown.
         [NoMarkup]
         public defined int ScrollOffset {
-            get { return this.Vbar.offset }
+            get { return this.Vbar.Offset }
             set { this.Vbar.Set(value) }
         }
 
@@ -547,12 +547,12 @@ namespace Markdown {
 
         // ---- hit tests ----
 
-        bool OverVBar(defined int px, defined int py) { return this.St.ShowV && px >= this.ax + 1 + this.St.ViewW && py >= this.ay + 1 && py < this.ay + 1 + this.St.ViewH }
+        bool OverVBar(defined int px, defined int py) { return this.St.ShowV && px >= this.Ax + 1 + this.St.ViewW && py >= this.Ay + 1 && py < this.Ay + 1 + this.St.ViewH }
 
         // The piece at a point of the screen (undefined: none); `box` gets its block.
         Markdown.Piece PieceAt(UI.Root root, defined int px, defined int py) {
-            var cy = py - (this.ay + 1 + this.Padding) + this.Vbar.offset
-            var cx = px - (this.ax + 1 + this.Padding)
+            var cy = py - (this.Ay + 1 + this.Padding) + this.Vbar.Offset
+            var cx = px - (this.Ax + 1 + this.Padding)
             var i = this.BoxIndexAt(cy)
             if (i < 0) { return undefined }
             var box = this.St.Boxes[i]
@@ -567,8 +567,8 @@ namespace Markdown {
         // The offset in the text of the document nearest to a point of the screen.
         defined int OffsetAt(UI.Root root, defined int px, defined int py) {
             var st = this.St
-            var cy = py - (this.ay + 1 + this.Padding) + this.Vbar.offset
-            var cx = px - (this.ax + 1 + this.Padding)
+            var cy = py - (this.Ay + 1 + this.Padding) + this.Vbar.Offset
+            var cx = px - (this.Ax + 1 + this.Padding)
             if (cy < 0) { return 0 }
             var i = this.BoxIndexAt(cy)
             if (i < 0) { return 0 }
@@ -651,7 +651,7 @@ namespace Markdown {
             if (button != 1) { return }
             var st = this.St
             if (this.OverVBar(px, py)) {
-                this.Vbar.Press(py - (this.ay + 1), st.ViewH)
+                this.Vbar.Press(py - (this.Ay + 1), st.ViewH)
                 return
             }
             var offset = this.OffsetAt(root, px, py)
@@ -661,11 +661,11 @@ namespace Markdown {
             st.DownUrl = ""
             var p = this.PieceAt(root, px, py)
             if (p != undefined) { st.DownUrl = p.Url }
-            if (root.clickCount >= 2) {
+            if (root.ClickCount >= 2) {
                 this.SelectWordAt(offset)
                 return
             }
-            if (UI.Keyboard.Shift(root.modifiers)) { st.Caret = offset } else {
+            if (UI.Keyboard.Shift(root.Modifiers)) { st.Caret = offset } else {
                 st.Anchor = offset
                 st.Caret = offset
             }
@@ -675,15 +675,15 @@ namespace Markdown {
 
         public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
             var st = this.St
-            if (this.Vbar.dragging) {
-                this.Vbar.Drag(py - (this.ay + 1), st.ViewH)
+            if (this.Vbar.Dragging) {
+                this.Vbar.Drag(py - (this.Ay + 1), st.ViewH)
                 return
             }
             if (!st.Selecting) { return }
             if (UI.M.Abs(px - st.DownX) + UI.M.Abs(py - st.DownY) > 3) { st.Moved = true }
             // above or below the view: it scrolls along
-            if (py < this.ay + 1) { this.Vbar.By(-this.LineHeight(root, Markdown.Style.None)) }
-            else if (py > this.ay + 1 + st.ViewH) { this.Vbar.By(this.LineHeight(root, Markdown.Style.None)) }
+            if (py < this.Ay + 1) { this.Vbar.By(-this.LineHeight(root, Markdown.Style.None)) }
+            else if (py > this.Ay + 1 + st.ViewH) { this.Vbar.By(this.LineHeight(root, Markdown.Style.None)) }
             this.EnsureVisibleLaid(root)
             var offset = this.OffsetAt(root, px, py)
             if (offset != st.Caret) {
@@ -720,7 +720,7 @@ namespace Markdown {
             if (this.OverVBar(px, py)) { return UI.Cursor.Arrow }
             var p = this.PieceAt(root, px, py)
             if (p != undefined && p.Url != "") { return UI.Cursor.Hand }
-            return this.cursor
+            return this.Cursor
         }
 
         public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
@@ -731,7 +731,7 @@ namespace Markdown {
         }
 
         public override bool CanPan() { return this.St.ShowV }
-        public override bool Dragging() { return this.Vbar.dragging }
+        public override bool Dragging() { return this.Vbar.Dragging }
         public override bool PanBy(UI.Root root, defined int dx, defined int dy) {
             if (!this.St.ShowV) { return false }
             this.Vbar.By(-dy)
@@ -773,14 +773,14 @@ namespace Markdown {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             this.EnsureLook(root)
             var st = this.St
-            var r = root.renderer
-            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, st.Back)
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, st.Back)
             var pen = st.BorderPen
-            if (this.Focused) { pen = root.theme.borderFocus }
+            if (this.Focused) { pen = root.Theme.BorderFocus }
             // (over the blocks and the bar: drawn when the view is done)
-            root.Frame(ax, ay, this.actualWidth, this.actualHeight, pen, 0)
+            root.Frame(ax, ay, this.ActualWidth, this.ActualHeight, pen, 0)
             root.PushClip(ax + 1, ay + 1, st.ViewW, st.ViewH)
-            var offset = this.Vbar.offset
+            var offset = this.Vbar.Offset
             var selA = this.SelectionStart
             var selB = this.SelectionEnd
             var left = ax + 1 + this.Padding
@@ -790,7 +790,7 @@ namespace Markdown {
                 var box = st.Boxes[i]
                 var by = top + box.Y
                 if (by > ay + 1 + st.ViewH) { break }
-                if (by + box.H >= ay && root.Needs(ax, by, this.actualWidth, box.H)) {
+                if (by + box.H >= ay && root.Needs(ax, by, this.ActualWidth, box.H)) {
                     this.LayBox(root, box)
                     this.DrawBox(root, box, left, by, selA, selB)
                 }
@@ -801,7 +801,7 @@ namespace Markdown {
         }
 
         undefined DrawBox(UI.Root root, Markdown.BlockBox box, defined int bx, defined int by, defined int selA, defined int selB) {
-            var r = root.renderer
+            var r = root.Renderer
             var st = this.St
             foreach (d in box.Decos) {
                 var x = bx + d.X
@@ -853,7 +853,7 @@ namespace Markdown {
                 if (p.Text == "") { continue }
                 if (p.Style.HasFlag(Markdown.Style.Image)) {
                     r.DrawRect(x, y + 1, p.W, p.H - 2, st.GridPen)
-                    root.renderer.DrawText(x + 4, y + 2, p.Text, p.Brush, undefined, root.FontFor(p.Font), p.Size)
+                    root.Renderer.DrawText(x + 4, y + 2, p.Text, p.Brush, undefined, root.FontFor(p.Font), p.Size)
                     continue
                 }
                 if (p.Back != undefined) { r.FillRect(x, y, p.W, p.H, p.Back) }

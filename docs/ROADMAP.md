@@ -37,7 +37,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data` und `circuits` sind umgestellt, der Rest folgt Paket für Paket |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data`, `circuits`, `ui.code`, `markdown` und `ui` sind umgestellt, der Rest (spark, ember, kleine Pakete) folgt Paket für Paket |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
@@ -1328,15 +1328,43 @@ Elemente wie `resistance`), der Falstad-Import und die i18n-Schlüssel bleiben; 
 und lesen die Schlüssel von Hand). `Reflect`/`Member` nehmen die Member der Bauteile nicht. Das Markup-Schema (`markupschema.c`) enthält keine Felder von
 `circuits`, `tests/ide/markup-schema-consistency/expected.txt` bleibt unverändert.
 
-Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026, vor `http`, `data`, `circuits`; ohne die drei jetzt etwa 1 430), **paketweise** umbenennen - je Paket ein
-Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
-packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109),
-tools/ember (69); danach die kleinen Pakete (darunter `packages/circuits.ui`). Was von außen per Name erreicht wird (JSON-Schlüssel,
+`packages/ui.code` (13.12.2026): 113 verschiedene Namen an 116 Deklarationen (`CodeEditor`, `EditorState`, `Highlighter`, `Folding`/`FoldRegion`, `Diagnostics`,
+`Wrapping`, `Search`, `FindBar`, `CompletionList`, `SignatureBox`, `HoverBox` ...), mit allen Aufrufern (spark app und ihre Tests, `packages/markdown`, `tests/cases/native/3219`). `CodeEditor.buffer` ist jetzt `Buffer` (die
+gleichnamige Property entfiel, das Attribut `[NoMarkup]` ging aufs Feld), `FindBar.target` bleibt ein **privates** Feld (die Property `Target` hat einen Setter mit Logik),
+`CompletionList.top` heißt `FirstRow`, weil `Element.Top` schon existiert (der Server prüft nur die eigene Klasse: das Feld hätte das geerbte Member verdeckt und das
+Bild des Popups verschoben - dafür gibt es jetzt eine Kollisionsprüfung gegen Vorfahren und Nachfahren). 24 Felder bekamen `[NoMarkup]` (21 in `CodeEditor`, 3 in `FindBar`).
+`tests/ide/markup-schema-consistency/scan.awk` erkennt nun auch Felder mit Feldlänge (`public int Start[]`).
+
+`packages/markdown` (13.12.2026): 98 verschiedene Namen an 111 Deklarationen (`ViewState` 46, `Piece`, `BlockBox`, `Node`, `Deco`, `Delim`, `Bracket`, `Inlines`,
+`MarkdownView`); `MarkdownView.vbar` und `.st` haben `[NoMarkup]`. Außerhalb des Pakets gab es keinen Aufrufer.
+
+`packages/ui` (13.12.2026): 229 verschiedene Namen an 280 Deklarationen (275 Felder und Lambdas, 5 Properties: `Element.ax/ay/actualWidth/actualHeight/host/parent/cw/ch`, `Root.theme/renderer/content/onTick/
+onResize/onKeyPreview/modifiers/mouseX/clock/resources/...`, `TreeView.nodes/selected`, `TreeNode.value/children/parent`, `ListBox.items/selectedItem`, `Theme.*`, `MenuItem.items`,
+`DrawingCanvas.renderer/framebuffer` ...), rund 7 500 Stellen in 147 Dateien: `ui.docking`, `ui.code`, `markdown`, `ui.host`, `circuits.ui`, `assistant`, `dialogs`,
+`http.pages`, spark app und seine Tests, `tools/spark/ext`, die Beispiele `Docking`, `UI` und `FxmlBinding`, 16 Fälle von `tests/cases/native`, `docs/ui/*.md`, `docs/spark`,
+`docs/images/src`. Wo eine Property in PascalCase schon neben dem Feld stand, entfiel sie: `Element.Cursor` (das Feld `cursor` heißt `Cursor` und bleibt ein Markup-Attribut,
+ohne `[NoMarkup]`), `TextBuffer.Length` und `TextBuffer.LineCount`. **Privat** wurden `Root.scaling`, `Root.dark`, `Root.accent` und `Root.accentForeground` (die Properties
+`Scaling`, `Dark`, `Accent`, `AccentForeground` haben Logik; die Aufrufer nehmen sie). Abweichende Namen, weil das Wort schon eine Methode oder ein Member der Basisklasse ist:
+`MenuItem.separator` -> `IsSeparator` (`Separator()` gibt es), `MenuBar.open` -> `OpenMenu` (`Open()`), `Geometry.glyph` -> `GlyphText` (`Glyph()`), `Root.focusElement` ->
+`FocusedElement` (`FocusElement()`). 90 Felder bekamen `[NoMarkup]` (innerer Zustand der Elemente: `Hover`, `Pressed`, `Parent`, `Host`, `Cw`, `Ch`, `ActualWidth`, `Items`, `Children` ...).
+Das Markup-Schema ist **unverändert**: `tests/ide/markup-schema/expected.txt` und `markup-schema-compare/expected-diff.txt` blieben gleich; `FM_PF`-Zeilen mit einem kleinen Feld
+gab es für `ui` nicht mehr (übrig ist nur das veraltete `FM_PF("SortBy", ..., "sortBy")` von `CollectionView`, ohne Feld, ohne Wirkung). `markup-schema-consistency/expected*.txt` führt die
+nun großgeschriebenen Felder ohne Attribut als `missing` und kennt `extra Cursor` & Co. nicht mehr; `declindex/expected-ui.txt` zeigt die Umbenennungen und `@nomarkup`. Anpassung der Generatoren
+(`native/forge/fireuigenerator.c`, `src/fire.UI.Markup/FireUiGenerator.cs`, `libforge.c` neu erzeugt): der erzeugte Code schreibt `UIRoot.Resources`, `UIRoot.OnTick` und im
+`FxDump` `e.Ax/Ay/ActualWidth/ActualHeight`. Was von außen **per Name** erreicht wird, hat sich dadurch geändert, wo es ein Feld von `ui` trifft: die Pfade einer Bindung mit `ElementName`
+(`{Binding SelectedItem.name, ElementName=list}` statt `selectedItem.name`; die Namen im Datenkontext des Benutzers bleiben, wie sie sind) (`Setter.Property`, `Condition.Property`, `Trigger.Conditions` ... sind jetzt gleichnamige Felder; die fxml-Attribute heißen wie vorher). `docs/ui/*.md` und die Beispiele nennen die neuen Namen. Zwei vorbestehende Dinge sind unverändert: der Generator schreibt `style.basedOn = ...` obwohl
+`Style.basedOn` privat ist, und `src/fire.Editor/Assistant/assistant.fire` und `tests/ui-bench/typing.fire` rufen eine private statische `Run` (TC012).
+
+Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 950 (Stand 13.12.2026), **paketweise** umbenennen - je Paket ein Schritt mit seinen
+Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352), tools/spark/ext (206), tools/ember (69); danach die
+kleinen Pakete (darunter `packages/circuits.ui`, `dialogs`, `http.pages`, `assistant`, `ui.host`). Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
-nennt die Änderung ausdrücklich. Für `packages/ui` gilt zusätzlich: seine Felder stehen im Markup-Schema auf vielen `FM_PF`-Zeilen (`markupschema.c`,
-`MarkupSchema.cs`) - beim Umbenennen dort die Abbildung streichen, und `tests/ide/markup-schema-consistency/expected.txt` neu schreiben.
+nennt die Änderung ausdrücklich.
 Werkzeug-Hinweis: `forge serve` löst Aufrufer über `var`/`any` nicht auf (ein Typ, der nur durch `var x = this.dock` bekannt ist) - nach dem `rename` alle
-Projekte mit `forge bytecode`/`forge test` übersetzen und TC008 abarbeiten.
+Projekte (auch die Tests: `forge test`, nicht nur `forge bytecode`) mit dem Typprüfer übersetzen und TC008 abarbeiten. Drei Stellen findet der Typprüfer nie und brauchen Suche und Läufe:
+Zugriffe auf `any` (`any root = o.host` in `Root.TouchedElement`), bloße Namen in `func ... on x =>` (`solutionTree.nodes` in einem Lambda `on w`) und Programme in Zeichenketten
+(`ui.host`-Test, die Ausgabe des Generators in `tests/cases/native/4408`). Außerdem prüft der Server beim Umbenennen nur die eigene Klasse, nicht die Basis- und Abgeleiteten Klassen: ein neuer
+Name, den ein Vorfahre schon hat (`Top`, `Length`, `Cursor`), verdeckt ihn still - vorher gegen den Index der Klassen prüfen.
 
 ## 23. Reflection: lange Namen, JSON-Tabellen
 

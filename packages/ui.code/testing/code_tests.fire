@@ -58,7 +58,7 @@ class BufferTests {
         this.Same(b, s)
         Testing.Assert.AreEqual(s, b.Text())
         // after Text() the pieces are one string again
-        Testing.Assert.AreEqual(1, b.pCount)
+        Testing.Assert.AreEqual(1, b.PCount)
     }
 
     [Test]
@@ -67,7 +67,7 @@ class BufferTests {
         b.Insert(5, ",")
         for (var i = 0; i < 20; i++) { b.Insert(6 + i, "x") }
         // the original split in two, and the typed text is one piece between them
-        Testing.Assert.AreEqual(3, b.pCount)
+        Testing.Assert.AreEqual(3, b.PCount)
         Testing.Assert.AreEqual("hello,xxxxxxxxxxxxxxxxxxxx world", b.Text())
     }
 
@@ -95,7 +95,7 @@ class BufferTests {
         for (var i = 0; i < 5000; i++) { sb.Append("line " + i + "\n") }
         var b = new UI.TextBuffer(sb.ToString())
         Testing.Assert.AreEqual(5001, b.LineCount)
-        Testing.Assert.IsTrue(b.blocks.Count > 5)
+        Testing.Assert.IsTrue(b.Blocks.Count > 5)
         Testing.Assert.AreEqual("line 4321", b.GetLine(4321))
         // a block of many new lines in the middle, then the lines are joined again
         var big = new StringBuilder()

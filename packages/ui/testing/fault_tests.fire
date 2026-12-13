@@ -3,10 +3,10 @@
 
 // A canvas whose painting throws while `fail` is set.
 class FaultyCanvas : UI.DrawingCanvas {
-    public bool fail = false
+    public bool Fail = false
     construct() : base(0, 0, 100, 40) { }
     public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-        if (this.fail) { throw new Exception("paint failed") }
+        if (this.Fail) { throw new Exception("paint failed") }
         base.Draw(root, ax, ay)
     }
 }
@@ -40,11 +40,11 @@ class FaultTests {
         root.Dispatch([11, 1, 20, 10])
         Testing.Assert.AreEqual(2, clicks.Count)
         // a paint that throws: the next frame paints again
-        canvas.fail = true
+        canvas.Fail = true
         root.Draw()
         Testing.Assert.AreEqual(3, faults.Count)
         Testing.Assert.AreEqual("paint failed", faults[2])
-        canvas.fail = false
+        canvas.Fail = false
         root.Draw()
         Testing.Assert.AreEqual(3, faults.Count)
         // without OnFault it goes on to the caller

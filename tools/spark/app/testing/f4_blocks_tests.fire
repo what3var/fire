@@ -137,11 +137,11 @@ class F4BlocksTests {
         // the palette under the editor: an outer vertical StackPanel - the editor on top, the colours underneath across its width, in one row
         Testing.Assert.IsTrue(m.view is of UI.StackPanel)
         Testing.Assert.IsFalse(m.view.Horizontal)
-        Testing.Assert.IsTrue(m.palette.ay >= m.blockView.ay + m.blockView.actualHeight, "the palette is not under the view")
-        Testing.Assert.IsTrue(m.palette.ay + m.palette.actualHeight <= m.view.ay + m.view.actualHeight, "the palette is cut off")
-        Testing.Assert.IsTrue(m.palette.actualWidth >= m.view.actualWidth - 20, "the palette is not as wide as the editor")
-        Testing.Assert.IsTrue(m.palette.actualHeight < 40, "the palette has more than one row")
-        Testing.Assert.IsTrue(m.blockView.actualHeight > m.view.actualHeight / 2, "the view has not the height the palette leaves")
+        Testing.Assert.IsTrue(m.palette.Ay >= m.blockView.Ay + m.blockView.ActualHeight, "the palette is not under the view")
+        Testing.Assert.IsTrue(m.palette.Ay + m.palette.ActualHeight <= m.view.Ay + m.view.ActualHeight, "the palette is cut off")
+        Testing.Assert.IsTrue(m.palette.ActualWidth >= m.view.ActualWidth - 20, "the palette is not as wide as the editor")
+        Testing.Assert.IsTrue(m.palette.ActualHeight < 40, "the palette has more than one row")
+        Testing.Assert.IsTrue(m.blockView.ActualHeight > m.view.ActualHeight / 2, "the view has not the height the palette leaves")
         Testing.Assert.IsTrue(m.blockView.Drawn > 0, "no faces drawn")
         Testing.Assert.AreEqual("Block model", w.shownSet.Title)
         Testing.Assert.AreEqual("6 8 4", w.shownSet.Find("Size").Value)
@@ -151,8 +151,8 @@ class F4BlocksTests {
         var lv = m.layerView
         var c = lv.Cell()
         var root = w.UIRoot
-        var px = lv.ax + lv.Left() + 0 * c + c / 2
-        var py = lv.ay + lv.Top() + 0 * c + c / 2
+        var px = lv.Ax + lv.Left() + 0 * c + c / 2
+        var py = lv.Ay + lv.Top() + 0 * c + c / 2
         Testing.Assert.IsFalse(m.model.Has(0, 0, 0))
         lv.MouseDown(root, 1, px, py)
         lv.MouseUp(root, 1, px, py)
@@ -181,18 +181,18 @@ class F4BlocksTests {
         var bv = m.blockView
         var top = 0
         foreach (k in m.model.Keys()) { top = UI.M.Max(top, k / 65536) }
-        var hit = bv.Pick(bv.actualWidth / 2, bv.actualHeight / 2)
+        var hit = bv.Pick(bv.ActualWidth / 2, bv.ActualHeight / 2)
         Testing.Assert.IsTrue(hit != undefined, "the middle of the view hits the model")
         var before = m.model.Count
-        bv.MouseDown(root, 1, bv.ax + bv.actualWidth / 2, bv.ay + bv.actualHeight / 2)
-        bv.MouseUp(root, 1, bv.ax + bv.actualWidth / 2, bv.ay + bv.actualHeight / 2)
+        bv.MouseDown(root, 1, bv.Ax + bv.ActualWidth / 2, bv.Ay + bv.ActualHeight / 2)
+        bv.MouseUp(root, 1, bv.Ax + bv.ActualWidth / 2, bv.Ay + bv.ActualHeight / 2)
         Testing.Assert.AreEqual(before + 1, m.model.Count)
         m.Undo()
         // turning the view (the right button dragged) changes nothing in the model
         var yaw = bv.Yaw
-        bv.MouseDown(root, 3, bv.ax + 10, bv.ay + 10)
-        bv.MouseMove(root, bv.ax + 60, bv.ay + 10)
-        bv.MouseUp(root, 3, bv.ax + 60, bv.ay + 10)
+        bv.MouseDown(root, 3, bv.Ax + 10, bv.Ay + 10)
+        bv.MouseMove(root, bv.Ax + 60, bv.Ay + 10)
+        bv.MouseUp(root, 3, bv.Ax + 60, bv.Ay + 10)
         Testing.Assert.IsTrue(bv.Yaw != yaw)
         Testing.Assert.AreEqual(before, m.model.Count)
         // fill: the empty cells of the layer reached from the corner (as the model's own flood fill does it)

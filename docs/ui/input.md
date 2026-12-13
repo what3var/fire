@@ -16,7 +16,7 @@ An element keeps the arrows it needs itself: the text field Left/Right/Home/End,
 lets the key go, so the user can leave it), `RadioButtons` the arrows between their options, `Slider` and `Stepper` Left/Right (Up/Down move on), the `TextArea` all arrows and Page Up/Down. Own elements
 override `bool WantsKey(UI.Keys key)`; Tab goes to an element only when `bool TakesTab()` says so (a `TextArea` with `AcceptsTab`) - Shift+Tab
 moves the focus unless the element also says `bool TakesShiftTab()` (the code editor: one level of indentation back), Ctrl+Tab always does.
-`ui.SetFocus(element)` sets the focus from code; `ui.focusElement` is the focused one. `element.HasFocus` (live; `HasFocus = true` or `HasFocus="true"` in the
+`ui.SetFocus(element)` sets the focus from code; `ui.FocusedElement` is the focused one. `element.HasFocus` (live; `HasFocus = true` or `HasFocus="true"` in the
 markup: the start focus - the later of several wins) and `element.Focus()` do the same from the element's side, `window.Activate()` brings the window forward:
 [Focus and activation](windows.md#focus-and-activation).
 
@@ -25,7 +25,7 @@ gets it as the pointer moves onto it - hover and focus are one and the same row,
 alike. Over nothing focusable the focus stays where it is; a key that moves the focus elsewhere takes the hover off the element under the pointer until
 the pointer moves again. Not while a button is held, during a drag, or over a menu or popup.
 
-**Keys before the elements:** `ui.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) => { ... }` sees every key first; returning `true` uses it up. That is where
+**Keys before the elements:** `ui.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) => { ... }` sees every key first; returning `true` uses it up. That is where
 shortcuts go:
 
 ```fire
@@ -36,7 +36,7 @@ var win = new Window(fb, "Shortcuts")
 var ui = new UI.Root(fb, win)
 var status = new UI.Label("Press Ctrl+S", 16, 16)
 ui.Add(status)
-ui.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) => {
+ui.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) => {
     if (UI.Keyboard.Shortcut(mod) && key == UI.Keys.S) {      // Ctrl+S (Cmd+S on the Mac)
         status.Text = "saved"
         return true
@@ -53,7 +53,7 @@ of SDL), the same on every display. A key that has no member (`;`, a key of the 
 number; `key!int` gives the code (to compute with it), `n!UI.Keys` the key of a code, and `key == 59` compares with a number. `UI.KeyMods` is a flag
 enum of the modifier keys held with it - `LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftAlt`, `RightAlt`, `LeftGui`, `RightGui` (Cmd, the
 Windows key), `NumLock`, `CapsLock`, `AltGr`, `ScrollLock` (`None`: none) - and `UI.Keyboard` says what they mean: `Shift(mod)`, `Shortcut(mod)` (Ctrl,
-or Cmd on the Mac - the key of the short keys) and `Alt(mod)`; `mod.HasFlag(UI.KeyMods.LeftCtrl)` asks for one key. `ui.modifiers` holds the keys held
+or Cmd on the Mac - the key of the short keys) and `Alt(mod)`; `mod.HasFlag(UI.KeyMods.LeftCtrl)` asks for one key. `ui.Modifiers` holds the keys held
 right now. Only the root takes the display's numbers (`ui.Dispatch(e)` converts them with `e[1]!UI.Keys`, `e[3]!UI.KeyMods`); a key handed over from
 code is a `UI.Keys` value - a plain `int` there is an `ArgumentException` at run time (and a type checker warning).
 
@@ -79,7 +79,7 @@ and macOS it still has to be tried.)
 ## Mouse
 
 Click, drag, wheel (the horizontal wheel or Shift+wheel scrolls sideways), the right button for [context menus](menus.md#context-menus).
-`ui.mouseX`/`ui.mouseY` are the last position. Every element has a mouse pointer: `element.Cursor = UI.Cursor.Hand` (`Arrow`, `IBeam`, `Wait`, `Cross`,
+`ui.MouseX`/`ui.MouseY` are the last position. Every element has a mouse pointer: `element.Cursor = UI.Cursor.Hand` (`Arrow`, `IBeam`, `Wait`, `Cross`,
 `Progress`, `SizeNWSE`, `SizeNESW`, `SizeWE`, `SizeNS`, `SizeAll`, `No`, `Hand`; `Inherit`: that of the element around it); text fields show the
 I-beam by themselves. (In markup `Cursor` is planned.)
 
@@ -90,9 +90,9 @@ A root with `OnCursor` hands the busy pointer to it like any other.
 
 ### Double clicks
 
-`ui.clickCount` is, during the `MouseDown` of an element, 1 for a single click, 2 for a double click, 3 for a triple click and so on. A press counts
+`ui.ClickCount` is, during the `MouseDown` of an element, 1 for a single click, 2 for a double click, 3 for a triple click and so on. A press counts
 on when it is the same button as before, at most `ui.doubleClickTime` milliseconds (400) later and at most `ui.doubleClickDistance` pixels (4) away.
-The time comes from `ui.clock` (a lambda returning milliseconds, for example `func () => { return DateTime.Now.Ticks / 10000 }` with `#import "time"`);
+The time comes from `ui.Clock` (a lambda returning milliseconds, for example `func () => { return DateTime.Now.Ticks / 10000 }` with `#import "time"`);
 without one, the root counts cycles (60 per second). Lists report a double click on a row as `OnActivate`, a tree also opens or closes the node, a text
 field selects a word (a line or everything with three clicks).
 
@@ -144,8 +144,8 @@ var basket = new UI.StackPanel(190, 10, 160, 150)
 basket.ShowBorder = true
 basket.Add(new UI.Label("Basket"))
 list.OnDragStart = func (int x, int y) => {
-    if (list.selectedItem == undefined) { return undefined }
-    return new UI.DragData(list.selectedItem, list.selectedItem, "fruit")
+    if (list.SelectedItem == undefined) { return undefined }
+    return new UI.DragData(list.SelectedItem, list.SelectedItem, "fruit")
 }
 basket.AllowDrop = true
 basket.OnDragOver = func (UI.DragData d, int x, int y) => {

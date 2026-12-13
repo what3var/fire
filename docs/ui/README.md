@@ -95,7 +95,7 @@ properties by name) with it; a markup file imports `ui` itself.
 
 `new UI.Root(framebuffer, window)` is the top of every interface:
 
-- it makes a `Renderer` for the framebuffer (`ui.renderer`), a `Theme` (`ui.theme`, the colours) and a `ResourceDictionary` (`ui.resources`);
+- it makes a `Renderer` for the framebuffer (`ui.Renderer`), a `Theme` (`ui.Theme`, the colours) and a `ResourceDictionary` (`ui.Resources`);
 - it switches on the event queue of the window and hooks itself into the window's cycle;
 - it takes the look of the system: scaling, dark or light mode, accent colour and font ([Windows and appearance](windows.md#the-look-of-the-system));
 - it lets the window resize the framebuffer (`window.AutoResize = true`) and lays the interface out anew when the user resizes the window.
@@ -104,8 +104,8 @@ properties by name) with it; a markup file imports `ui` itself.
 hands it the events (`ui.Dispatch(e)`), lets it draw (`ui.Update()`, `ui.Tick()`) and shows the framebuffer itself
 ([a root without a window](windows.md#a-root-without-a-window-the-interface-as-a-layer)).
 
-`ui.Add(element)` puts an element into the root's top panel (`ui.content`, a `Panel` with absolute positions); an element that stretches (the default)
-fills the window. `ui.width` and `ui.height` are the current size in logical pixels.
+`ui.Add(element)` puts an element into the root's top panel (`ui.Content`, a `Panel` with absolute positions); an element that stretches (the default)
+fills the window. `ui.Width` and `ui.Height` are the current size in logical pixels.
 
 ## The loop
 
@@ -117,7 +117,7 @@ Three ways to run an interface:
 | `ui.Show()` | shows the window and lets the program go on; the events are handled at the program's safe points, and the program waits at its end until the window is closed. `ui.Show(true)` is **modal**: it returns when the window is closed, the other windows take no input meanwhile |
 | `while (ui.Tick()) { ... }` | one cycle per round: update and draw, show the frame, distribute the events; `false` once the window is closed (without a window: the cycle of the interface only, the events come by `Dispatch`) |
 
-A cycle distributes the events that came in, updates the interface (bindings, triggers, layout), paints what changed and then calls `ui.onTick` (a
+A cycle distributes the events that came in, updates the interface (bindings, triggers, layout), paints what changed and then calls `ui.OnTick` (a
 lambda without parameters) - the place for work that should happen in every frame of a program that uses `Run`:
 
 ```fire
@@ -131,7 +131,7 @@ var clock = new UI.Label("")
 clock.Margin = new UI.Thickness(16)
 clock.FontSize = 28
 ui.Add(clock)
-ui.onTick = func () => { clock.Text = DateTime.Now.ToString("HH:mm:ss") }
+ui.OnTick = func () => { clock.Text = DateTime.Now.ToString("HH:mm:ss") }
 ui.Run()
 ```
 
@@ -194,7 +194,7 @@ pointer state of the elements.
 ## Fonts
 
 Every element has `Font` (a name, `""` = the font of the element around it) and `FontSize` (pixels, `0` = inherited). A font on a panel applies to
-everything in it; `ui.theme.font` and `ui.theme.fontSize` are the last fallback - the root sets them to the font of the system. Names are those of
+everything in it; `ui.Theme.Font` and `ui.Theme.FontSize` are the last fallback - the root sets them to the font of the system. Names are those of
 [`Fonts.Get`](../graphics/fonts.md): `"8x14"` and `"8x8"` (the built-in bitmap fonts), a font added with `Fonts.Add(new Resource("fonts/X.ttf"))`,
 or one installed on the system; an unknown name gives the console font.
 

@@ -35,15 +35,15 @@ namespace UI {
         public string PercentText() { return "" + (Math.Round(this.Fraction() * 100.0)!int) + " %" }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            this.cw = 120
-            if (this.ShowText) { this.ch = this.TextHeight(root) + 4 }
-            else { this.ch = 6 }
+            this.Cw = 120
+            if (this.ShowText) { this.Ch = this.TextHeight(root) + 4 }
+            else { this.Ch = 6 }
         }
 
         public override undefined Poll(Root root) {
             base.Poll(root)
             // (the running piece moves: a new picture in every cycle, only of this bar)
-            if (this.IsIndeterminate && this.Visible && this.laid) { this.Invalidate() }
+            if (this.IsIndeterminate && this.Visible && this.Laid) { this.Invalidate() }
         }
 
         // Where the running piece of an indeterminate bar is in a track of width `w` at the cycle `cycle`: its left edge (may be left of 0) and its length.
@@ -58,18 +58,18 @@ namespace UI {
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             if (this.DrawTemplate(root, ax, ay)) { return }
-            var theme = root.theme
-            var w = this.actualWidth
-            var h = this.actualHeight
-            var radius = UI.M.Min(theme.radius, h / 2)
-            var track = theme.scrollTrack
+            var theme = root.Theme
+            var w = this.ActualWidth
+            var h = this.ActualHeight
+            var radius = UI.M.Min(theme.Radius, h / 2)
+            var track = theme.ScrollTrack
             if (this.Background != undefined) { track = this.Background }
-            var fill = theme.accent
+            var fill = theme.Accent
             if (this.Foreground != undefined) { fill = this.Foreground }
-            if (!this.Enabled) { fill = theme.textDisabled }
+            if (!this.Enabled) { fill = theme.TextDisabled }
             root.Box(ax, ay, w, h, track, undefined, radius)
             if (this.IsIndeterminate) {
-                var start = this.RunnerStart(w, root.cycles)
+                var start = this.RunnerStart(w, root.Cycles)
                 var length = this.RunnerLength(w)
                 var x0 = UI.M.Max(0, start)
                 var x1 = UI.M.Min(w, start + length)
@@ -83,9 +83,9 @@ namespace UI {
                 if (part > 0) { root.Box(ax, ay, part, h, fill, undefined, radius) }
                 if (this.ShowText) {
                     var text = this.PercentText()
-                    var color = theme.text
+                    var color = theme.Text
                     // (over the bar the text takes the colour that reads on the accent)
-                    if (part >= w / 2) { color = theme.accentText }
+                    if (part >= w / 2) { color = theme.AccentText }
                     this.DrawString(root, ax + (w - this.TextWidth(root, text)) / 2, ay + (h - this.TextHeight(root)) / 2, text, color)
                 }
             }

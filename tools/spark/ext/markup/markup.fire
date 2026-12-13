@@ -399,8 +399,8 @@ namespace SparkMarkup {
             base.Draw(root, ax, ay)
             var p = this.PlaceOf(this.Highlight)
             if (p != undefined && this.HasPicture) {
-                var r = root.renderer
-                var color = root.theme.borderFocus
+                var r = root.Renderer
+                var color = root.Theme.BorderFocus
                 r.DrawRect(ax + p.X - 1, ay + p.Y - 1, p.W + 2, p.H + 2, color)
                 r.DrawRect(ax + p.X - 2, ay + p.Y - 2, p.W + 4, p.H + 4, color)
             }
@@ -410,7 +410,7 @@ namespace SparkMarkup {
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             if (this.IsRunning) { return }
             if (button != 1) { return }
-            var index = this.IndexAt(px - this.ax, py - this.ay)
+            var index = this.IndexAt(px - this.Ax, py - this.Ay)
             if (index < 0 || index >= this.lines.Count) { return }
             var f = this.OnPick
             if (f != undefined) { f(this.lines[index]) }
@@ -768,7 +768,7 @@ namespace SparkMarkup {
             var text = this.code.GetLine(line - 1)
             var lt = text.IndexOf("<")
             this.code.GoTo(line - 1, lt < 0 ? 0 : lt + 1)
-            var root = this.code.host
+            var root = this.code.Host
             if (root != undefined) { root.SetFocus(this.code) }
             this.Moved()
         }

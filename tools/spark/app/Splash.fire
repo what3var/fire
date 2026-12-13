@@ -28,8 +28,8 @@ namespace SparkApp {
             this.window.SetIcon(SparkApp.MainWindow.Icon())
             this.root = new UI.Root(this.framebuffer, this.window)
             UI.SparkTheme.Apply(this.root, true, false)
-            var w = this.root.width
-            var h = this.root.height
+            var w = this.root.Width
+            var h = this.root.Height
             var picture = new UI.Image(Framebuffer.FromResource(new Resource("Assets/splash.png")), 0, 0, w, h)
             picture.Stretch = UI.Stretch.Fill
             this.root.Add(picture)
@@ -63,7 +63,7 @@ namespace SparkApp {
         // Draws the splash and shows it now.
         undefined Show() {
             if (this.closed) { return }
-            this.root.cycles = this.root.cycles + 6
+            this.root.Cycles = this.root.Cycles + 6
             this.root.Draw()
             this.window.Tick()
         }

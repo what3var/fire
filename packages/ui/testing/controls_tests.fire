@@ -8,8 +8,8 @@ class Shots {
     public static UI.Root Root(defined int w, defined int h) {
         var fb = new Framebuffer(w, h)
         var root = new UI.Root(fb, systemScale: false)
-        root.theme.font = ""
-        root.theme.fontSize = 14
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
         root.Transparency = false
         root.Glass = false
         root.Dark = false
@@ -44,12 +44,12 @@ class Shots {
         var update = Environment.Get("FIRE_UPDATE_REFERENCES") == "1"
         if (update || !IO.File.Exists(path)) {
             if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
-            IO.File.WriteAllBytes(path, root.framebuffer.ToPng())
+            IO.File.WriteAllBytes(path, root.Framebuffer.ToPng())
             print("wrote " + path)
             return
         }
         var want = Framebuffer.FromFile(path)
-        var fb = root.framebuffer
+        var fb = root.Framebuffer
         Testing.Assert.AreEqual(want.Width(), fb.Width(), name + ": width")
         Testing.Assert.AreEqual(want.Height(), fb.Height(), name + ": height")
         var a = new Renderer(want)
@@ -106,8 +106,8 @@ class GeometryTests {
     [Test]
     undefined ParseArc() {
         var g = UI.Geometry.Parse("M 2 8 A 6 6 0 0 1 14 8 L 14 14")
-        Testing.Assert.AreEqual(1, g.figures.Count)
-        any p = g.figures[0].points
+        Testing.Assert.AreEqual(1, g.Figures.Count)
+        any p = g.Figures[0].Points
         Testing.Assert.IsTrue(p.Count > 10, "" + p.Count)
         Testing.Assert.AreEqual(14, p[p.Count - 2])
         Testing.Assert.AreEqual(14, p[p.Count - 1])
@@ -116,7 +116,7 @@ class GeometryTests {
         Testing.Assert.AreEqual(2, top)
         // relative, the other way round (through the bottom)
         var r = UI.Geometry.Parse("M 2 8 a 6 6 0 0 0 12 0")
-        any q = r.figures[0].points
+        any q = r.Figures[0].Points
         var bottom = 8
         for (var k = 1; k < q.Count; k = k + 2) { bottom = UI.M.Max(bottom, q[k]) }
         Testing.Assert.AreEqual(14, bottom)
@@ -127,8 +127,8 @@ class GeometryTests {
     [Test]
     undefined ParseUnknownCommand() {
         var g = UI.Geometry.Parse("M 1 1 S 4 4 5 5 L 9 9")
-        Testing.Assert.AreEqual(4, g.figures[0].points.Count)
-        Testing.Assert.AreEqual(9, g.figures[0].points[2])
+        Testing.Assert.AreEqual(4, g.Figures[0].Points.Count)
+        Testing.Assert.AreEqual(9, g.Figures[0].Points[2])
     }
 }
 
@@ -144,9 +144,9 @@ class SplitTests {
         root.Add(split)
         root.Draw()
         // 300 - 5 for the splitter: half of 295
-        Testing.Assert.AreEqual(148, split.splitAt)
-        Testing.Assert.AreEqual(148, split.first.actualWidth)
-        Testing.Assert.AreEqual(153 - 6, split.second.actualWidth)
+        Testing.Assert.AreEqual(148, split.SplitAt)
+        Testing.Assert.AreEqual(148, split.First.ActualWidth)
+        Testing.Assert.AreEqual(153 - 6, split.Second.ActualWidth)
         // drag the splitter far to the right: it stops where the second pane keeps 80
         root.Dispatch([9, 150, 50])
         root.Dispatch([8, 1, 150, 50])
@@ -154,14 +154,14 @@ class SplitTests {
         root.Dispatch([11, 1, 290, 50])
         root.Draw()
         Testing.Assert.AreEqual(295 - 80, split.Position)
-        Testing.Assert.AreEqual(80, split.second.actualWidth)
+        Testing.Assert.AreEqual(80, split.Second.ActualWidth)
         // and to the left: the first keeps 50
         root.Dispatch([9, 216, 50])
         root.Dispatch([8, 1, 216, 50])
         root.Dispatch([9, 3, 50])
         root.Dispatch([11, 1, 3, 50])
         root.Draw()
-        Testing.Assert.AreEqual(50, split.first.actualWidth)
+        Testing.Assert.AreEqual(50, split.First.ActualWidth)
     }
 
     [Test]
@@ -173,12 +173,12 @@ class SplitTests {
         split.Add(new UI.Label("bottom"))
         root.Add(split)
         root.Draw()
-        Testing.Assert.AreEqual(100, split.splitAt)
+        Testing.Assert.AreEqual(100, split.SplitAt)
         split.MoveSplitter(50)
         root.Draw()
         Testing.Assert.AreNear(0.25, split.Ratio, 0.0001)
         Testing.Assert.AreEqual(-1, split.Position)
-        Testing.Assert.AreEqual(50, split.first.actualHeight)
+        Testing.Assert.AreEqual(50, split.First.ActualHeight)
     }
 
     [Test]
@@ -315,19 +315,19 @@ class TabTests {
         root.Add(tabs)
         tabs.Select(5)
         root.Draw()
-        Testing.Assert.IsTrue(tabs.overflow)
-        Testing.Assert.IsTrue(tabs.firstTab > 0)
+        Testing.Assert.IsTrue(tabs.Overflow)
+        Testing.Assert.IsTrue(tabs.FirstTab > 0)
         Testing.Assert.AreEqual(5, tabs.LastTab(root))
         // the button at the end opens the menu of all pages; a row selects its page
         root.Dispatch([8, 1, 175, 10])
         root.Dispatch([11, 1, 175, 10])
         root.Draw()
-        Testing.Assert.IsTrue(tabs.overflowMenu != undefined)
-        Testing.Assert.AreEqual(6, tabs.overflowRows.Count)
-        tabs.overflowRows[1].Activate()
+        Testing.Assert.IsTrue(tabs.OverflowMenu != undefined)
+        Testing.Assert.AreEqual(6, tabs.OverflowRows.Count)
+        tabs.OverflowRows[1].Activate()
         root.Draw()
         Testing.Assert.AreEqual(1, tabs.SelectedIndex)
-        Testing.Assert.AreEqual(1, tabs.firstTab)
+        Testing.Assert.AreEqual(1, tabs.FirstTab)
     }
 
     [Test]
@@ -367,7 +367,7 @@ class PropertyBag {
 class PropertyGridTests {
     // the text of the editor of a row
     static string Shown(UI.PropertyGrid grid, string name) {
-        any editor = grid.RowOf(grid.Find(name)).editor
+        any editor = grid.RowOf(grid.Find(name)).Editor
         return editor.Text
     }
 
@@ -391,7 +391,7 @@ class PropertyGridTests {
         var grid = PropertyGridTests.Make(root, shape)
         var changes = new List()
         Testing.Assert.AreEqual(2, grid.Categories().Count)
-        any width = grid.RowOf(grid.Find("Width")).editor
+        any width = grid.RowOf(grid.Find("Width")).Editor
         Testing.Assert.AreEqual("40", width.Text)
         Testing.Assert.AreEqual("1.50", PropertyGridTests.Shown(grid, "Scale"))
         Testing.Assert.AreEqual("#336699", PropertyGridTests.Shown(grid, "Color"))
@@ -413,18 +413,18 @@ class PropertyGridTests {
         Testing.Assert.AreEqual(64, shape.Width)
         Testing.Assert.AreEqual("64", width.Text)
         // the check box and the choice
-        any visible = grid.RowOf(grid.Find("Visible")).editor
+        any visible = grid.RowOf(grid.Find("Visible")).Editor
         Testing.Assert.IsTrue(visible.IsChecked)
         visible.Toggle()
         root.Draw()
         Testing.Assert.IsFalse(shape.Visible)
-        any align = grid.RowOf(grid.Find("Align")).editor
+        any align = grid.RowOf(grid.Find("Align")).Editor
         Testing.Assert.AreEqual(1, align.SelectedIndex)
         align.Select(2)
         root.Draw()
         Testing.Assert.AreEqual(UI.HAlign.Center, shape.Align)
         // a colour as text
-        any color = grid.RowOf(grid.Find("Color")).editor
+        any color = grid.RowOf(grid.Find("Color")).Editor
         root.SetFocus(color)
         color.SelectAll()
         root.Dispatch([3, "#F00"])
@@ -480,9 +480,9 @@ class PropertyGridTests {
         grid.AddInteger("Layout", "Width", shape)
         root.Add(grid)
         root.Draw()
-        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).editor is of UI.Label)
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Title")).Editor is of UI.Label)
         Testing.Assert.AreEqual("custom: box", PropertyGridTests.Shown(grid, "Title"))
-        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Width")).editor is of UI.Slider)
+        Testing.Assert.IsTrue(grid.RowOf(grid.Find("Width")).Editor is of UI.Slider)
     }
 
     // Getter/Setter, Member, Choices, OnChanged and Tag of an item are the program's (docs/ui/workbench.md): an item of values that are no member
@@ -612,7 +612,7 @@ class DataGridTests {
         // F2 opens the field over Alice's age; a wrong number is dropped, 34 is taken
         root.Dispatch([24, 1073741883, 0, 0, false])
         Testing.Assert.IsTrue(grid.IsEditing)
-        Testing.Assert.IsTrue(grid.editor.Focused)
+        Testing.Assert.IsTrue(grid.Editor.Focused)
         root.Dispatch([3, "old"])
         root.Dispatch([24, UI.Keys.Enter, 40, 0, false])
         root.Draw()
@@ -662,16 +662,16 @@ class DataGridTests {
         grid.ItemsSource = rows
         root.Add(grid)
         root.Draw()
-        Testing.Assert.IsTrue(grid.drawnRows <= 7)
-        Testing.Assert.IsTrue(grid.showV)
+        Testing.Assert.IsTrue(grid.DrawnRows <= 7)
+        Testing.Assert.IsTrue(grid.ShowV)
         root.SetFocus(grid)
         grid.Select(0)
         root.Dispatch([24, UI.Keys.End, 0, 0, false])
         root.Draw()
         Testing.Assert.AreEqual(99999, grid.SelectedIndex)
         Testing.Assert.AreEqual(99999, grid.RowAt(99999))
-        Testing.Assert.IsTrue(grid.drawnRows <= 7)
-        Testing.Assert.AreEqual(grid.vbar.Max(), grid.vbar.offset)
+        Testing.Assert.IsTrue(grid.DrawnRows <= 7)
+        Testing.Assert.AreEqual(grid.Vbar.Max(), grid.Vbar.Offset)
     }
 
     [Test]
@@ -737,23 +737,23 @@ class TreeMenuTests {
         root.Draw()
         var seen = new List<string>()
         tree.OnContextMenu = func (UI.TreeNode node, UI.MenuItem holder) on seen => {
-            this.Add(node == undefined ? "-" : node.value)
-            if (node != undefined && node.value == "B") { holder.Add(new UI.MenuItem("Rename")) }
+            this.Add(node == undefined ? "-" : node.Value)
+            if (node != undefined && node.Value == "B") { holder.Add(new UI.MenuItem("Rename")) }
         }
         var h = tree.RowHeight(root)
-        root.Dispatch([8, 3, 20, tree.ay + 1 + h + 3])
-        root.Dispatch([11, 3, 20, tree.ay + 1 + h + 3])
+        root.Dispatch([8, 3, 20, tree.Ay + 1 + h + 3])
+        root.Dispatch([11, 3, 20, tree.Ay + 1 + h + 3])
         Testing.Assert.AreEqual("B", seen[0])
-        Testing.Assert.AreEqual("B", tree.selected.value)
-        Testing.Assert.IsTrue(root.popups.Count == 1, "no menu")
+        Testing.Assert.AreEqual("B", tree.Selected.Value)
+        Testing.Assert.IsTrue(root.Popups.Count == 1, "no menu")
         root.Dispatch([24, UI.Keys.Escape, 0, 0, false])
         // the first row: no rows, no menu
-        root.Dispatch([8, 3, 20, tree.ay + 1 + 3])
-        root.Dispatch([11, 3, 20, tree.ay + 1 + 3])
+        root.Dispatch([8, 3, 20, tree.Ay + 1 + 3])
+        root.Dispatch([11, 3, 20, tree.Ay + 1 + 3])
         Testing.Assert.AreEqual("A", seen[1])
-        Testing.Assert.IsTrue(tree.selected == a)
-        Testing.Assert.AreEqual(0, root.popups.Count)
-        Testing.Assert.IsTrue(tree.NodeAt(root, 20, tree.ay + 1 + 5 * h) == undefined)
+        Testing.Assert.IsTrue(tree.Selected == a)
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        Testing.Assert.IsTrue(tree.NodeAt(root, 20, tree.Ay + 1 + 5 * h) == undefined)
     }
 }
 
@@ -773,14 +773,14 @@ class LabelTests {
         root.Add(stack)
         root.Draw()
         var h = wrapped.TextHeight(root)
-        Testing.Assert.AreEqual(h, plain.actualHeight)
-        var lines = wrapped.Lines(root, wrapped.actualWidth)
+        Testing.Assert.AreEqual(h, plain.ActualHeight)
+        var lines = wrapped.Lines(root, wrapped.ActualWidth)
         Testing.Assert.IsTrue(lines.Count >= 3, "lines: " + lines.Count)
         Testing.Assert.AreEqual("and at a new line", lines[lines.Count - 1])
-        Testing.Assert.AreEqual(lines.Count * h, wrapped.actualHeight)
-        foreach (l in lines) { Testing.Assert.IsTrue(wrapped.TextWidth(root, l) <= wrapped.actualWidth, "too wide: " + l) }
+        Testing.Assert.AreEqual(lines.Count * h, wrapped.ActualHeight)
+        foreach (l in lines) { Testing.Assert.IsTrue(wrapped.TextWidth(root, l) <= wrapped.ActualWidth, "too wide: " + l) }
         // the next element comes below the last line
-        Testing.Assert.IsTrue(after.ay >= wrapped.ay + wrapped.actualHeight, "overlaps")
+        Testing.Assert.IsTrue(after.Ay >= wrapped.Ay + wrapped.ActualHeight, "overlaps")
         // without a width (-1) only the new lines break; a word longer than the room keeps a line of its own
         Testing.Assert.AreEqual(2, wrapped.Lines(root, -1).Count)
         var longWord = new UI.Label("supercalifragilistic x")
@@ -808,7 +808,7 @@ class ChoiceApiTests {
         Testing.Assert.AreEqual(3, box.Count)
         box.Select(2)
         Testing.Assert.AreEqual("z", box.Text)
-        Testing.Assert.AreEqual("z", box.selectedItem)
+        Testing.Assert.AreEqual("z", box.SelectedItem)
         Testing.Assert.AreEqual("y", box.ItemText(box.ItemsSource[1]))
         box.Clear()
         Testing.Assert.AreEqual(0, box.Count)
@@ -838,15 +838,15 @@ class ChoiceApiTests {
         radio.Add("one")
         radio.Add("two")
         radio.Select(1)
-        Testing.Assert.AreEqual("two", radio.selectedItem)
+        Testing.Assert.AreEqual("two", radio.SelectedItem)
         radio.TakeChanged()
         var suggest = new UI.AutoSuggestBox("A")
         suggest.DisplayMember = ""
         suggest.MaxSuggestions = 3
         suggest.OnChosen = func () => { }
-        suggest.provider = func (string t) => { return new List(["Ada"]) }
+        suggest.Provider = func (string t) => { return new List(["Ada"]) }
         Testing.Assert.IsFalse(suggest.TakeChosen())
-        Testing.Assert.IsTrue(suggest.chosenItem == undefined)
+        Testing.Assert.IsTrue(suggest.ChosenItem == undefined)
     }
 }
 
@@ -873,7 +873,7 @@ class FrameTests {
         border.SetChild(inner)
         root.Add(border)
         root.Draw()
-        var r = new Renderer(root.framebuffer)
+        var r = new Renderer(root.Framebuffer)
         Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(0, 20) & 0xFFFFFF)
         Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 255) & 0xFFFFFF, r.GetPixel(30, 0) & 0xFFFFFF)
         Testing.Assert.AreEqual(UI.Color.Rgb(255, 0, 0) & 0xFFFFFF, r.GetPixel(30, 20) & 0xFFFFFF)
@@ -917,7 +917,7 @@ class InvertLightnessTests {
         image.SourceConverter = new UI.InvertLightnessConverter(true)
         root.Add(image)
         root.Draw()
-        var shot = new Renderer(root.framebuffer)
+        var shot = new Renderer(root.Framebuffer)
         Testing.Assert.AreEqual(UI.Color.Rgb(0, 0, 0) & 0xFFFFFF, shot.GetPixel(0, 0) & 0xFFFFFF)
         root.Dark = true
         root.Draw()
@@ -935,10 +935,10 @@ class TitleBarTests {
         root.Draw()
         // all on: minimize, maximize, close; the height is BarHeight
         Testing.Assert.AreEqual(3, bar.Shown(root).Count)
-        Testing.Assert.AreEqual(32, bar.actualHeight)
+        Testing.Assert.AreEqual(32, bar.ActualHeight)
         bar.BarHeight = 40
         root.Draw()
-        Testing.Assert.AreEqual(40, bar.actualHeight)
+        Testing.Assert.AreEqual(40, bar.ActualHeight)
         // Windows: one of minimize/maximize off - shown greyed (no click); both off - neither shown; close off - greyed
         bar.ButtonRule = "windows"
         bar.CanMaximize = false
@@ -966,10 +966,10 @@ class TitleBarTests {
         root.Draw()
         root.Dispatch([8, 1, 400 - 46 * 2 + 10, 10])
         root.Dispatch([11, 1, 400 - 46 * 2 + 10, 10])
-        Testing.Assert.AreEqual("", bar.lastAction)
+        Testing.Assert.AreEqual("", bar.LastAction)
         root.Dispatch([8, 1, 400 - 46 * 3 + 10, 10])
         root.Dispatch([11, 1, 400 - 46 * 3 + 10, 10])
-        Testing.Assert.AreEqual("minimize", bar.lastAction)
+        Testing.Assert.AreEqual("minimize", bar.LastAction)
     }
 
     [Test]
@@ -990,7 +990,7 @@ class TitleBarTests {
         Testing.Assert.AreEqual(1, a[0])
         Testing.Assert.AreEqual(400, a[3])
         Testing.Assert.AreEqual(0, a[5])
-        Testing.Assert.AreEqual(search.ax, a[6])
+        Testing.Assert.AreEqual(search.Ax, a[6])
         Testing.Assert.AreEqual(120, a[8])
         Testing.Assert.AreEqual(2, a[10])
         Testing.Assert.AreEqual(400 - 46 * 3, a[11])
@@ -1011,7 +1011,7 @@ class TitleBarTests {
         var bar = new UI.TitleBar(0, 0, 400, -1)
         root.Add(bar)
         root.Draw()
-        Testing.Assert.AreEqual(600, root.framebuffer.Width())
+        Testing.Assert.AreEqual(600, root.Framebuffer.Width())
         int a[] = bar.Areas(root)
         // the bar: 400 x 32 logical = 600 x 48 pixels; close: the last 46 logical = 69 pixels
         Testing.Assert.AreEqual(600, a[3])
@@ -1028,20 +1028,20 @@ class TitleBarTests {
         var bar = new UI.TitleBar(0, 0, 400, -1)
         root.Add(bar)
         root.Draw()
-        var r = new Renderer(root.framebuffer)
+        var r = new Renderer(root.Framebuffer)
         root.Dispatch([9, 400 - 10, 4])
         root.Draw()
         Testing.Assert.AreEqual(0xC42B1C, UI.Theme.RgbOf(r.GetPixel(400 - 4, 2)))
         // minimize: the hover face of the theme
         root.Dispatch([9, 400 - 46 * 3 + 4, 4])
         root.Draw()
-        Testing.Assert.AreEqual(UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.faceHover, 0)), UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)))
+        Testing.Assert.AreEqual(UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.FaceHover, 0)), UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)))
         Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 4, 2)) == 0xC42B1C)
         // the pointer leaves the window (EventType.MouseLeave): nothing stays lit
         root.Dispatch([14])
         root.Draw()
-        Testing.Assert.IsTrue(root.hoverElement == undefined)
-        Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)) == UI.Theme.RgbOf(UI.Theme.ColorOf(root.theme.faceHover, 0)))
+        Testing.Assert.IsTrue(root.HoverElement == undefined)
+        Testing.Assert.IsFalse(UI.Theme.RgbOf(r.GetPixel(400 - 46 * 3 + 2, 2)) == UI.Theme.RgbOf(UI.Theme.ColorOf(root.Theme.FaceHover, 0)))
     }
 
     [Test "an element destroyed while the root remembers it (under the pointer, without Forget) is forgotten: clearing another panel and the next event do not touch it (spark: the title bar's tools made anew after a choice in a selector - DestroyedException in Root.Holds)"]
@@ -1058,12 +1058,12 @@ class TitleBarTests {
         root.Add(outer)
         root.Draw()
         root.Dispatch([9, 10, 10])
-        Testing.Assert.IsTrue(root.hoverElement == b)
+        Testing.Assert.IsTrue(root.HoverElement == b)
         // destroyed behind the root's back
-        first.children.RemoveAt(0)
+        first.Children.RemoveAt(0)
         delete b
         second.Clear()
-        Testing.Assert.IsTrue(root.hoverElement == undefined)
+        Testing.Assert.IsTrue(root.HoverElement == undefined)
         root.Dispatch([9, 12, 12])
         root.Draw()
     }
@@ -1080,7 +1080,7 @@ class TitleBarTests {
         root.Add(dark)
         root.Add(light)
         root.Draw()
-        var r = new Renderer(root.framebuffer)
+        var r = new Renderer(root.Framebuffer)
         Testing.Assert.AreEqual(0x281E32, UI.Theme.RgbOf(r.GetPixel(4, 4)))
         root.Dispatch([9, 10, 10])
         root.Draw()
@@ -1120,7 +1120,7 @@ class TitleBarTests {
         root.Draw()
         Testing.Assert.AreEqual(100, dialog.Left)
         Testing.Assert.AreEqual(80, dialog.Top)
-        Testing.Assert.AreEqual("move", bar.lastAction)
+        Testing.Assert.AreEqual("move", bar.LastAction)
         // not above the window
         root.Dispatch([9, 120, 85])
         root.Dispatch([8, 1, 120, 85])

@@ -93,7 +93,7 @@ One choice out of several, as one element:
 | `<Item>text</Item>` / `Add(item)` | an option (a text, a number or an object; with `DisplayMember` the property of the object that is shown) |
 | `Header` | a title above the options |
 | `Horizontal`, `Spacing` | the options side by side, the gap between them |
-| `SelectedIndex`, `selectedItem`, `Select(i)` | the choice (-1: none) |
+| `SelectedIndex`, `SelectedItem`, `Select(i)` | the choice (-1: none) |
 | `OnChange` / `TakeChanged()` | the user chose |
 
 The arrow keys move the choice while the element has the focus.
@@ -246,7 +246,7 @@ A choice out of a list that drops down:
 | `<Item>text</Item>` / `Add(item)`, `Remove(item)`, `Clear()`, `SetItems(list)` | the items |
 | `ItemsSource` | a list of someone else's that the box shows without owning it |
 | `DisplayMember` | the property shown for objects |
-| `SelectedIndex`, `selectedItem`, `Text` (the text of the choice), `Select(i)`, `SelectText("x")` | the choice |
+| `SelectedIndex`, `SelectedItem`, `Text` (the text of the choice), `Select(i)`, `SelectText("x")` | the choice |
 | `OnSelect` / `TakeChanged()` | the choice changed |
 | `MaxDropDownItems` | 8 rows at most, more scroll |
 | `IsDropDownOpen()`, `OpenDropDown()`, `CloseDropDown()` | the list |

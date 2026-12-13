@@ -56,7 +56,7 @@ Pages with tabs on top; one page is shown at a time.
 | `Move(from, to)` | another order (the selection goes with its page) |
 | `AllowReorder` (true) | tabs are dragged to another place |
 | `Shortcuts` (true) | Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown/PageUp go through the pages, Ctrl+W and Ctrl+F4 close the selected one - wherever the focus is inside the control |
-| `HandleKey(key, mod)` | the same keys for a program that wants them from elsewhere (`root.onKeyPreview`) |
+| `HandleKey(key, mod)` | the same keys for a program that wants them from elsewhere (`root.OnKeyPreview`) |
 | `OnSelect`, `OnClosing` (`lambda<UI.TabItem>` -> `bool`), `OnClosed`, `OnReorder` (`lambda<int, int>`) | the hooks |
 | `MaxTabWidth` (220), `ShowBorder`, `FillContent` (true: the pages lose their fixed size and fill the control) | the look |
 | `MostRecentOrder` (true), `RecentTabs()` | Ctrl+Tab goes through the pages in the order they were last used: while Ctrl is held, every Tab goes one further (Shift+Tab back); letting Ctrl go makes the page reached the last used one. A closed page gives way to the one used before it. false: in the order of the tabs |
@@ -66,7 +66,7 @@ a tab as well. Tabs that do not fit go into the menu of the button at the right 
 Left/Right/Home/End select. The tooltip of a tab is `TabItem.ToolTip`.
 
 The short keys inside the control come from `Element.PreviewKey(root, key, mod)`: the root asks the focused element and the elements around it, from the inside
-out, before the focused element gets the key (after `root.onKeyPreview`) - any container can take keys this way.
+out, before the focused element gets the key (after `root.OnKeyPreview`) - any container can take keys this way.
 
 ## SplitPanel
 

@@ -20,8 +20,8 @@ namespace Dialogs {
 
         // what Escape and closing the window give
         public Dialogs.DialogResult cancelResult {
-            get { return this.cancelAnswer!int!Dialogs.DialogResult }
-            set { this.cancelAnswer = value!int!UI.MessageResult }
+            get { return this.CancelAnswer!int!Dialogs.DialogResult }
+            set { this.CancelAnswer = value!int!UI.MessageResult }
         }
         // the result so far (None while it is open)
         public Dialogs.DialogResult Result { get { return this.Answer!int!Dialogs.DialogResult } }
@@ -61,13 +61,13 @@ namespace Dialogs {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            defined int radius = UI.M.Min(theme.radius, 4)
-            if (this.Enabled && this.Hover) { root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(Dialogs.Look.Subtle(root, this.Pressed ? 2 : 1)), undefined, radius) }
-            if (this.Focused) { root.Box(ax, ay, this.actualWidth, this.actualHeight, undefined, theme.borderFocus, radius) }
-            Brush color = theme.text
-            if (!this.Enabled) { color = theme.textDisabled }
-            if (this.Icon != undefined) { this.Icon.DrawSymbol(root, ax + (this.actualWidth - this.IconSize) / 2, ay + (this.actualHeight - this.IconSize) / 2, this.IconSize, color) }
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            if (this.Enabled && this.Hover) { root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(Dialogs.Look.Subtle(root, this.Pressed ? 2 : 1)), undefined, radius) }
+            if (this.Focused) { root.Box(ax, ay, this.ActualWidth, this.ActualHeight, undefined, theme.BorderFocus, radius) }
+            Brush color = theme.Text
+            if (!this.Enabled) { color = theme.TextDisabled }
+            if (this.Icon != undefined) { this.Icon.DrawSymbol(root, ax + (this.ActualWidth - this.IconSize) / 2, ay + (this.ActualHeight - this.IconSize) / 2, this.IconSize, color) }
         }
     }
 
@@ -77,18 +77,18 @@ namespace Dialogs {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            defined int radius = UI.M.Min(theme.radius, 4)
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
             defined int fill = Dialogs.Look.Control(root, this.Hover && this.Enabled)
             if (this.Pressed && this.Hover) { fill = Dialogs.Look.Subtle(root, 2) }
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
-            if (this.Focused) { root.Box(ax - 2, ay - 2, this.actualWidth + 4, this.actualHeight + 4, undefined, new Pen(UI.Theme.ColorOf(theme.text, 0), 1), radius + 2) }
-            Brush text = theme.text
-            if (!this.Enabled) { text = theme.textDisabled }
-            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.actualWidth - 34), UI.M.Max(0, this.actualHeight - 2))
-            this.DrawString(root, ax + 11, ay + (this.actualHeight - this.TextHeight(root)) / 2, this.Text, text)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
+            if (this.Focused) { root.Box(ax - 2, ay - 2, this.ActualWidth + 4, this.ActualHeight + 4, undefined, new Pen(UI.Theme.ColorOf(theme.Text, 0), 1), radius + 2) }
+            Brush text = theme.Text
+            if (!this.Enabled) { text = theme.TextDisabled }
+            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.ActualWidth - 34), UI.M.Max(0, this.ActualHeight - 2))
+            this.DrawString(root, ax + 11, ay + (this.ActualHeight - this.TextHeight(root)) / 2, this.Text, text)
             root.PopClip()
-            Dialogs.Look.Icon("ChevronDown").DrawSymbol(root, ax + this.actualWidth - 26, ay + (this.actualHeight - 14) / 2, 14, text)
+            Dialogs.Look.Icon("ChevronDown").DrawSymbol(root, ax + this.ActualWidth - 26, ay + (this.ActualHeight - 14) / 2, 14, text)
         }
     }
 
@@ -103,16 +103,16 @@ namespace Dialogs {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            defined int radius = UI.M.Min(theme.radius, 4)
-            defined int w = this.actualWidth
-            defined int h = this.actualHeight
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            defined int w = this.ActualWidth
+            defined int h = this.ActualHeight
             defined int fill = this.Focused ? Dialogs.Look.Layer(root) : Dialogs.Look.Control(root, false)
             root.Box(ax, ay, w, h, new SolidBrush(fill), new Pen(Dialogs.Look.Stroke(root), 1), radius)
             if (this.Focused && this.Enabled) {
-                root.renderer.FillRect(ax + 1, ay + h - 2, w - 2, 2, new SolidBrush(UI.Theme.ColorOf(theme.accent, 0)))
+                root.Renderer.FillRect(ax + 1, ay + h - 2, w - 2, 2, new SolidBrush(UI.Theme.ColorOf(theme.Accent, 0)))
             } else {
-                root.renderer.FillRect(ax + radius / 2, ay + h - 1, w - radius, 1, new SolidBrush(Dialogs.Look.Alpha(UI.Theme.ColorOf(theme.text, 0), root.Dark ? 0x60 : 0x70)))
+                root.Renderer.FillRect(ax + radius / 2, ay + h - 1, w - radius, 1, new SolidBrush(Dialogs.Look.Alpha(UI.Theme.ColorOf(theme.Text, 0), root.Dark ? 0x60 : 0x70)))
             }
             base.Draw(root, ax, ay)
         }
@@ -251,27 +251,27 @@ namespace Dialogs {
         public override defined int RowHeight(UI.Root root) { return this.TextHeight(root) + 14 }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            var t = root.theme
+            var t = root.Theme
             // (the selection and the hover of Fluent: subtle fills, the text stays; no frame for the focus - the pill shows the place)
-            defined int selection = UI.Theme.ColorOf(t.selection, 0)
-            defined int selectionText = UI.Theme.ColorOf(t.selectionText, 0)
-            defined int hover = UI.Theme.ColorOf(t.faceHover, 0)
-            UI.Theme.Paint(t.selection, Dialogs.Look.Subtle(root, 2))
-            UI.Theme.Paint(t.selectionText, UI.Theme.ColorOf(t.text, 0))
-            UI.Theme.Paint(t.faceHover, Dialogs.Look.Subtle(root, 1))
+            defined int selection = UI.Theme.ColorOf(t.Selection, 0)
+            defined int selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
+            defined int hover = UI.Theme.ColorOf(t.FaceHover, 0)
+            UI.Theme.Paint(t.Selection, Dialogs.Look.Subtle(root, 2))
+            UI.Theme.Paint(t.SelectionText, UI.Theme.ColorOf(t.Text, 0))
+            UI.Theme.Paint(t.FaceHover, Dialogs.Look.Subtle(root, 1))
             base.Draw(root, ax, ay)
-            UI.Theme.Paint(t.selection, selection)
-            UI.Theme.Paint(t.selectionText, selectionText)
-            UI.Theme.Paint(t.faceHover, hover)
+            UI.Theme.Paint(t.Selection, selection)
+            UI.Theme.Paint(t.SelectionText, selectionText)
+            UI.Theme.Paint(t.FaceHover, hover)
         }
 
         public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
             Dialogs.Place place = item!Dialogs.Place
             if (place.separator) {
-                root.renderer.DrawLine(x + 12, y + h / 2, x + w - 12, y + h / 2, new Pen(Dialogs.Look.Stroke(root), 1))
+                root.Renderer.DrawLine(x + 12, y + h / 2, x + w - 12, y + h / 2, new Pen(Dialogs.Look.Stroke(root), 1))
                 return
             }
-            if (index == this.SelectedIndex) { root.Box(x + 3, y + h / 2 - 8, 3, 16, root.theme.accent, undefined, 1) }
+            if (index == this.SelectedIndex) { root.Box(x + 3, y + h / 2 - 8, 3, 16, root.Theme.Accent, undefined, 1) }
             Dialogs.Look.Icon(place.icon).DrawSymbol(root, x + 14, y + (h - 16) / 2, 16, Dialogs.Look.IconBrush(root, place.icon))
             root.PushClip(x, y, UI.M.Max(0, w - 4), h)
             this.DrawString(root, x + 40, y + (h - this.TextHeight(root)) / 2, place.text, textColor)
@@ -302,56 +302,56 @@ namespace Dialogs {
         public override defined int RowHeight(UI.Root root) { return this.TextHeight(root) + 12 }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            var t = root.theme
-            defined int selection = UI.Theme.ColorOf(t.selection, 0)
-            defined int selectionText = UI.Theme.ColorOf(t.selectionText, 0)
-            defined int hover = UI.Theme.ColorOf(t.faceHover, 0)
-            defined int accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.accent, 0))
+            var t = root.Theme
+            defined int selection = UI.Theme.ColorOf(t.Selection, 0)
+            defined int selectionText = UI.Theme.ColorOf(t.SelectionText, 0)
+            defined int hover = UI.Theme.ColorOf(t.FaceHover, 0)
+            defined int accent = UI.Theme.RgbOf(UI.Theme.ColorOf(t.Accent, 0))
             // (the selected row: the accent faintly over the layer - stronger while the list has the keyboard)
             this.markBrush = new SolidBrush(Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.Focused ? 0x40 : 0x2C))
-            UI.Theme.Paint(t.selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.multi ? 0 : (this.Focused ? 0x40 : 0x2C)))
-            UI.Theme.Paint(t.selectionText, UI.Theme.ColorOf(t.text, 0))
-            UI.Theme.Paint(t.faceHover, Dialogs.Look.Subtle(root, 1))
+            UI.Theme.Paint(t.Selection, Dialogs.Look.Alpha(UI.Theme.FromRgb(accent), this.multi ? 0 : (this.Focused ? 0x40 : 0x2C)))
+            UI.Theme.Paint(t.SelectionText, UI.Theme.ColorOf(t.Text, 0))
+            UI.Theme.Paint(t.FaceHover, Dialogs.Look.Subtle(root, 1))
             base.Draw(root, ax, ay)
-            UI.Theme.Paint(t.selection, selection)
-            UI.Theme.Paint(t.selectionText, selectionText)
-            UI.Theme.Paint(t.faceHover, hover)
-            if (this.Count == 0 && this.emptyText != "" && root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
+            UI.Theme.Paint(t.Selection, selection)
+            UI.Theme.Paint(t.SelectionText, selectionText)
+            UI.Theme.Paint(t.FaceHover, hover)
+            if (this.Count == 0 && this.emptyText != "" && root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
                 defined int tw = this.TextWidth(root, this.emptyText)
-                this.DrawString(root, ax + (this.actualWidth - tw) / 2, ay + this.headerHeight + 24, this.emptyText, new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root))))
+                this.DrawString(root, ax + (this.ActualWidth - tw) / 2, ay + this.HeaderHeight + 24, this.emptyText, new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root))))
             }
         }
 
         public override undefined DrawHeader(UI.Root root, defined int x, defined int y, defined int w) {
-            var h = this.headerHeight
+            var h = this.HeaderHeight
             Brush dim = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root)))
             var line = new Pen(Dialogs.Look.Stroke(root), 1)
             var cx = x
-            for (var i = 0; i < this.columns.Count; i = i + 1) {
-                var column = this.columns[i]
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                var column = this.Columns[i]
                 var cwid = this.ColumnWidthOf(i, w)
                 root.PushClip(cx, y, cwid, h)
                 defined int indent = i == 0 ? 40 : 10
-                this.DrawString(root, cx + indent, y + (h - this.TextHeight(root)) / 2, column.header, dim)
-                if (column.member != "" && column.member == this.sortedBy) {
+                this.DrawString(root, cx + indent, y + (h - this.TextHeight(root)) / 2, column.Header, dim)
+                if (column.Member != "" && column.Member == this.SortedBy) {
                     // the direction: a small chevron at the top in the middle of the title (as Explorer)
                     var mx = cx + cwid / 2
-                    if (this.sortDescending) { root.renderer.FillTriangle(mx - 4, y + 2, mx + 4, y + 2, mx, y + 6, dim) }
-                    else { root.renderer.FillTriangle(mx - 4, y + 6, mx + 4, y + 6, mx, y + 2, dim) }
+                    if (this.SortDescending) { root.Renderer.FillTriangle(mx - 4, y + 2, mx + 4, y + 2, mx, y + 6, dim) }
+                    else { root.Renderer.FillTriangle(mx - 4, y + 6, mx + 4, y + 6, mx, y + 2, dim) }
                 }
                 root.PopClip()
                 cx = cx + cwid
-                if (i < this.columns.Count - 1) { root.renderer.DrawLine(cx - 1, y + 6, cx - 1, y + h - 7, line) }
+                if (i < this.Columns.Count - 1) { root.Renderer.DrawLine(cx - 1, y + 6, cx - 1, y + h - 7, line) }
             }
-            root.renderer.DrawLine(x + 8, y + h - 1, x + w - 9, y + h - 1, line)
+            root.Renderer.DrawLine(x + 8, y + h - 1, x + w - 9, y + h - 1, line)
         }
 
         // The width of the column `index` (the one with -1 takes the rest).
         defined int ColumnWidthOf(defined int index, defined int total) {
-            defined int w = this.columns[index].width
+            defined int w = this.Columns[index].Width
             if (w >= 0) { return w }
             var used = 0
-            for (var i = 0; i < this.columns.Count; i = i + 1) { used = used + UI.M.Max(this.columns[i].width, 0) }
+            for (var i = 0; i < this.Columns.Count; i = i + 1) { used = used + UI.M.Max(this.Columns[i].Width, 0) }
             return UI.M.Max(40, total - used)
         }
 
@@ -360,8 +360,8 @@ namespace Dialogs {
             Brush dim = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root)))
             if (this.multi && this.markBrush != undefined && this.IsMarked(entry)) { root.Box(x + 2, y, w - 4, h, this.markBrush, undefined, 3) }
             var cx = x
-            for (var i = 0; i < this.columns.Count; i = i + 1) {
-                var column = this.columns[i]
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                var column = this.Columns[i]
                 var cwid = this.ColumnWidthOf(i, w)
                 root.PushClip(cx, y, UI.M.Max(0, cwid - 6), h)
                 var ty = y + (h - this.TextHeight(root)) / 2
@@ -369,8 +369,8 @@ namespace Dialogs {
                     Dialogs.Look.Icon(entry.icon).DrawSymbol(root, cx + 14, y + (h - 16) / 2, 16, Dialogs.Look.IconBrush(root, entry.icon))
                     this.DrawString(root, cx + 40, ty, entry.name, textColor)
                 } else {
-                    var value = UI.M.Text(UI.M.Member(entry, column.member))
-                    if (column.member == "size") {
+                    var value = UI.M.Text(UI.M.Member(entry, column.Member))
+                    if (column.Member == "size") {
                         // (sizes to the right, as numbers are)
                         this.DrawString(root, cx + cwid - 16 - this.TextWidth(root, value), ty, value, dim)
                     } else { this.DrawString(root, cx + 10, ty, value, dim) }
@@ -400,8 +400,8 @@ namespace Dialogs {
             var from = UI.M.Max(UI.M.Min(a, b), 0)
             var to = UI.M.Max(a, b)
             var found = new List<Dialogs.Entry>()
-            for (var i = from; i <= to && i < this.items.Count; i = i + 1) {
-                Dialogs.Entry e = this.items[i]!Dialogs.Entry
+            for (var i = from; i <= to && i < this.Items.Count; i = i + 1) {
+                Dialogs.Entry e = this.Items[i]!Dialogs.Entry
                 if (!e.folder) { found.Add(e) }
             }
             this.marks = take found
@@ -410,14 +410,14 @@ namespace Dialogs {
 
         // Ctrl+A: all files of the rows shown.
         public undefined MarkAll() {
-            this.MarkRange(0, this.items.Count - 1)
+            this.MarkRange(0, this.Items.Count - 1)
             if (this.anchor < 0) { this.anchor = 0 }
         }
 
         // Ctrl+click: the file of the row is marked or not (a folder: nothing).
         public undefined Toggle(defined int index) {
-            if (index < 0 || index >= this.items.Count) { return }
-            Dialogs.Entry entry = this.items[index]!Dialogs.Entry
+            if (index < 0 || index >= this.Items.Count) { return }
+            Dialogs.Entry entry = this.Items[index]!Dialogs.Entry
             if (entry.folder) { return }
             var found = new List<Dialogs.Entry>()
             var was = false
@@ -436,8 +436,8 @@ namespace Dialogs {
                 return
             }
             var index = this.RowAt(root, px, py)
-            var shift = UI.Keyboard.Shift(root.modifiers)
-            var ctrl = UI.Keyboard.Shortcut(root.modifiers)
+            var shift = UI.Keyboard.Shift(root.Modifiers)
+            var ctrl = UI.Keyboard.Shortcut(root.Modifiers)
             if (index >= 0 && shift) {
                 if (this.anchor < 0) { this.anchor = this.SelectedIndex >= 0 ? this.SelectedIndex : index }
                 this.Select(index)
@@ -477,12 +477,12 @@ namespace Dialogs {
 
         // A click on a title sorts by the column (again: the other way round) - the dialog sorts, folders stay first.
         public override undefined HeaderClick(UI.Root root, defined int px, defined int py) {
-            if (py < this.ay + 1 || py >= this.ay + 1 + this.headerHeight) { return }
-            var x = this.ax + 1
-            for (var i = 0; i < this.columns.Count; i = i + 1) {
-                var w = this.ColumnWidthOf(i, this.viewW)
+            if (py < this.Ay + 1 || py >= this.Ay + 1 + this.HeaderHeight) { return }
+            var x = this.Ax + 1
+            for (var i = 0; i < this.Columns.Count; i = i + 1) {
+                var w = this.ColumnWidthOf(i, this.ViewW)
                 if (px >= x && px < x + w) {
-                    this.fileDialog.SortBy(this.columns[i].member)
+                    this.fileDialog.SortBy(this.Columns[i].Member)
                     return
                 }
                 x = x + w
@@ -517,23 +517,23 @@ namespace Dialogs {
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
-            this.cw = 120
-            this.ch = 32
+            this.Cw = 120
+            this.Ch = 32
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            defined int radius = UI.M.Min(theme.radius, 4)
-            root.Box(ax, ay, this.actualWidth, this.actualHeight, new SolidBrush(Dialogs.Look.Control(root, false)), new Pen(Dialogs.Look.Stroke(root), 1), radius)
-            var h = this.actualHeight
-            Brush text = theme.text
+            var theme = root.Theme
+            defined int radius = UI.M.Min(theme.Radius, 4)
+            root.Box(ax, ay, this.ActualWidth, this.ActualHeight, new SolidBrush(Dialogs.Look.Control(root, false)), new Pen(Dialogs.Look.Stroke(root), 1), radius)
+            var h = this.ActualHeight
+            Brush text = theme.Text
             Brush dim = new SolidBrush(UI.Theme.FromRgb(Dialogs.Look.Secondary(root)))
             var first = "Folder"
             if (this.paths.Count == 1) { first = "Drive" }
             Dialogs.Look.Icon(first).DrawSymbol(root, ax + 10, ay + (h - 16) / 2, 16, Dialogs.Look.IconBrush(root, first))
             // which parts fit: from the last one backwards
-            var room = this.actualWidth - 40 - 24
+            var room = this.ActualWidth - 40 - 24
             defined int start = this.paths.Count
             var used = 0
             while (start > 0) {
@@ -558,7 +558,7 @@ namespace Dialogs {
                 Dialogs.Look.Icon("ChevronRight").DrawSymbol(root, x + 2, ay + (h - 14) / 2, 14, dim)
                 x = x + 18
             }
-            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.actualWidth - 2), UI.M.Max(0, h - 2))
+            root.PushClip(ax + 1, ay + 1, UI.M.Max(0, this.ActualWidth - 2), UI.M.Max(0, h - 2))
             for (var i = 0; i < this.paths.Count; i = i + 1) {
                 if (i < start) {
                     this.partX.Add(-1)
@@ -692,7 +692,7 @@ namespace Dialogs {
             this.backStack = new List<string>()
             this.UpdateButtons()
             if (this.FileName != "") { this.nameBox.SetText(IO.Path.GetFileName(this.FileName)) }
-            this.dialog.root.SetFocus(this.nameBox)
+            this.dialog.Root.SetFocus(this.nameBox)
             var result = this.dialog.Run()
             this.FilterIndex = this.filterAt + 1
             this.dialog = undefined
@@ -700,7 +700,7 @@ namespace Dialogs {
         }
 
         public undefined Build() {
-            var root = this.dialog.root
+            var root = this.dialog.Root
             var frame = new UI.Grid()
             
             frame.SetColumns("*")
@@ -762,7 +762,7 @@ namespace Dialogs {
                 if (this.syncingPlaces) { return }
                 var i = this.navPlaces.SelectedIndex
                 if (i < 0) { return }
-                Dialogs.Place place = this.navPlaces.items[i]!Dialogs.Place
+                Dialogs.Place place = this.navPlaces.Items[i]!Dialogs.Place
                 if (!place.separator) { this.Navigate(place.path) }
             }
             
@@ -836,18 +836,18 @@ namespace Dialogs {
             bottom.AddAt(this.status, 1, 0, 1, 2)
             bottom.AddAt(buttonPanel, 1, 2)
             frame.AddAt(bottom, 2, 0)
-            this.dialog.body.Add(frame)
+            this.dialog.Body.Add(frame)
 
-            root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.HandleKeyPress(key, mod) }
-            root.onTick = func () on this => {
+            root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.HandleKeyPress(key, mod) }
+            root.OnTick = func () on this => {
                 // (the address goes back to its parts when the text field lost the keyboard)
-                if (this.isEditing && this.dialog != undefined && this.dialog.root.focusElement != this.txtPlace) { this.EndEdit() }
+                if (this.isEditing && this.dialog != undefined && this.dialog.Root.FocusedElement != this.txtPlace) { this.EndEdit() }
             }
         }
 
         // The keys of the dialog (before the element with the keyboard gets them).
         bool HandleKeyPress(UI.Keys key, UI.KeyMods mod) {
-            var root = this.dialog.root
+            var root = this.dialog.Root
             if (key == UI.Keys.Escape) {
                 if (this.isEditing) {
                     this.EndEdit()
@@ -857,11 +857,11 @@ namespace Dialogs {
                 this.dialog.Close(Dialogs.DialogResult.Cancel)
                 return true
             }
-            if (this.lstFiles.multi && root.focusElement == this.lstFiles && key == UI.Keys.A && UI.Keyboard.Shortcut(mod)) {
+            if (this.lstFiles.multi && root.FocusedElement == this.lstFiles && key == UI.Keys.A && UI.Keyboard.Shortcut(mod)) {
                 this.lstFiles.MarkAll()
                 return true
             }
-            if (key == UI.Keys.Backspace && root.focusElement == this.lstFiles) {
+            if (key == UI.Keys.Backspace && root.FocusedElement == this.lstFiles) {
                 this.GoUp()
                 return true
             }
@@ -984,7 +984,7 @@ namespace Dialogs {
             var found = -1
             
             for (var i = 0; i < this.navPlaces.Count; i = i + 1) {
-                Dialogs.Place place = this.navPlaces.items[i]!Dialogs.Place
+                Dialogs.Place place = this.navPlaces.Items[i]!Dialogs.Place
                 if (!place.separator && Dialogs.FileDialog.IsSameFolder(place.path, this.current)) {
                     found = i
                     break
@@ -1052,7 +1052,7 @@ namespace Dialogs {
             this.txtPlace.Visible = true
             this.txtPlace.SetText(this.current)
             this.txtPlace.SelectAll()
-            this.dialog.root.SetFocus(this.txtPlace)
+            this.dialog.Root.SetFocus(this.txtPlace)
         }
 
         public undefined EndEdit() {
@@ -1130,8 +1130,8 @@ namespace Dialogs {
                 if (search == "" || entry.name.ToLower().Contains(search)) { shown.Add(entry) }
             }
             if (this.lstFiles == undefined) { return }
-            this.lstFiles.sortedBy = this.sortMember
-            this.lstFiles.sortDescending = this.sortDescending
+            this.lstFiles.SortedBy = this.sortMember
+            this.lstFiles.SortDescending = this.sortDescending
             if (shown.Count == 0) { this.lstFiles.emptyText = search == "" ? Dialogs.Texts.Get("file.empty") : Dialogs.Texts.Get("file.noMatch") }
             this.lstFiles.SetItems(take shown)
             this.lstFiles.ClearMarks()
@@ -1206,7 +1206,7 @@ namespace Dialogs {
         undefined Selected() {
             // (several files: the marks of the list say what the name box shows, see MarksChanged)
             if (this.lstFiles.multi) { return }
-            any selected = this.lstFiles.selectedItem
+            any selected = this.lstFiles.SelectedItem
             if (selected == undefined) { return }
             Dialogs.Entry entry = selected!Dialogs.Entry
             if (!entry.folder || this.foldersOnly) { this.nameBox.SetText(IO.Path.GetFileName(entry.path)) }
@@ -1259,7 +1259,7 @@ namespace Dialogs {
                 this.ChooseMarked()
                 return
             }
-            any selected = this.lstFiles.selectedItem
+            any selected = this.lstFiles.SelectedItem
             if (selected == undefined) { return }
             Dialogs.Entry entry = selected!Dialogs.Entry
             if (entry.folder) {
@@ -1365,7 +1365,7 @@ namespace Dialogs {
             }
             var b = this.typeButton
             this.typeRows = take items
-            this.dialog.root.ShowMenu(this.typeRows, b.ax, b.ay + b.actualHeight + 2, b)
+            this.dialog.Root.ShowMenu(this.typeRows, b.Ax, b.Ay + b.ActualHeight + 2, b)
         }
 
         public undefined SetType(defined int index) {

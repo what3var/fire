@@ -235,9 +235,9 @@ namespace SparkPixel {
         // ---- the canvas ----
 
         undefined Paint(UI.DrawingCanvas c) {
-            var r = c.renderer
-            var w = c.framebuffer.Width()
-            var h = c.framebuffer.Height()
+            var r = c.Renderer
+            var w = c.Framebuffer.Width()
+            var h = c.Framebuffer.Height()
             r.FillRect(0, 0, w, h, new SolidBrush(UI.Theme.FromRgb(0x2A2530)))
             var z = this.zoom
             // the checkerboard under transparent pixels

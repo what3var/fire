@@ -489,8 +489,8 @@ namespace UI {
         public undefined ScrollTo(Circuits.Element e) {
             var mx = (e.X1 + e.X2) / 2.0
             var my = (e.Y1 + e.Y2) / 2.0
-            this.offsetX = this.actualWidth / 2.0 - mx * this.scale
-            this.offsetY = this.actualHeight / 2.0 - my * this.scale
+            this.offsetX = this.ActualWidth / 2.0 - mx * this.scale
+            this.offsetY = this.ActualHeight / 2.0 - my * this.scale
             this.Invalidate()
         }
 
@@ -729,7 +729,7 @@ namespace UI {
         /// <summary>Zooms and pans so that the whole schematic fits into the view.</summary>
         public undefined FitToView() {
             var els = this.Schematic.Elements()
-            if (els.Count == 0 || this.actualWidth <= 0) { return }
+            if (els.Count == 0 || this.ActualWidth <= 0) { return }
             var minX = 1000000
             var minY = 1000000
             var maxX = -1000000
@@ -745,15 +745,15 @@ namespace UI {
             var h = maxY - minY
             if (w < 1) { w = 1 }
             if (h < 1) { h = 1 }
-            var sx = (this.actualWidth - 20.0) / w
-            var sy = (this.actualHeight - 20.0) / h
+            var sx = (this.ActualWidth - 20.0) / w
+            var sy = (this.ActualHeight - 20.0) / h
             var s = sx
             if (sy < s) { s = sy }
             if (s > 24.0) { s = 24.0 }
             if (s < 2.0) { s = 2.0 }
             this.scale = s
-            this.offsetX = (this.actualWidth - w * s) / 2 - minX * s
-            this.offsetY = (this.actualHeight - h * s) / 2 - minY * s
+            this.offsetX = (this.ActualWidth - w * s) / 2 - minX * s
+            this.offsetY = (this.ActualHeight - h * s) / 2 - minY * s
             this.Invalidate()
         }
 
@@ -772,8 +772,8 @@ namespace UI {
         defined int GridX(defined float px) { return this.Snap(Math.Round(this.ToUnitX(px))!int) }
         defined int GridY(defined float py) { return this.Snap(Math.Round(this.ToUnitY(py))!int) }
         // grid units to pixels on the screen
-        defined int SX(defined float ux) { return Math.Round((this.ax + this.offsetX + ux * this.scale) * this.dev)!int }
-        defined int SY(defined float uy) { return Math.Round((this.ay + this.offsetY + uy * this.scale) * this.dev)!int }
+        defined int SX(defined float ux) { return Math.Round((this.Ax + this.offsetX + ux * this.scale) * this.dev)!int }
+        defined int SY(defined float uy) { return Math.Round((this.Ay + this.offsetY + uy * this.scale) * this.dev)!int }
         // a length in logical pixels as pixels of the framebuffer while drawing
         defined int Dp(defined float v) { return Math.Round(v * this.dev)!int }
 
@@ -784,12 +784,12 @@ namespace UI {
             var c = this.circuit
             // the view always simulates in real time, at the pace of the circuit (Circuit.Speed); a pause is not made up afterwards
             if (!this.running) { c.RestartRealTime() }
-            if (this.running && this.actualWidth > 0) {
+            if (this.running && this.ActualWidth > 0) {
                 var now = Circuits.RealTimeClock.Now()
                 // at most 30 pictures a second: between them the program has the time
                 if (now - this.lastFrame < 1.0 / 30) { return }
                 // (bookkeeping of the view, not a change of what it shows: written while "painting", so the root does not paint again for it)
-                root.painting = true
+                root.Painting = true
                 this.lastFrame = now
                 try {
                     // a little more than half of a picture's time for the simulation, the rest to draw
@@ -799,7 +799,7 @@ namespace UI {
                     this.status = "Simulation stopped: " + ex.Message
                 }
                 this.pendingCycles = this.pendingCycles + 1
-                root.painting = false
+                root.Painting = false
                 this.Invalidate()
             }
         }
@@ -826,8 +826,8 @@ namespace UI {
             float dy = y2 - y1
             any len = Math.Sqrt(dx * dx + dy * dy)
             this.flen = len
-            this.fx = (this.ax + this.offsetX + x1 * this.scale) * this.dev
-            this.fy = (this.ay + this.offsetY + y1 * this.scale) * this.dev
+            this.fx = (this.Ax + this.offsetX + x1 * this.scale) * this.dev
+            this.fy = (this.Ay + this.offsetY + y1 * this.scale) * this.dev
             if (len > 0.0) {
                 this.fdx = dx / len * this.scale * this.dev
                 this.fdy = dy / len * this.scale * this.dev
@@ -880,14 +880,14 @@ namespace UI {
             var y2 = this.PY(s2, t2)
             this.Grow(x1, y1, 0)
             this.Grow(x2, y2, 0)
-            root.renderer.DrawLine(x1, y1, x2, y2, this.pen)
+            root.Renderer.DrawLine(x1, y1, x2, y2, this.pen)
         }
 
         undefined Arc(Root root, defined float s, defined float t, defined float r, int color) {
             this.pen.Color = color
             var rr = Math.Round(r * this.scale * this.dev)!int
             this.Grow(this.PX(s, t), this.PY(s, t), rr)
-            root.renderer.DrawCircle(this.PX(s, t), this.PY(s, t), rr, this.pen)
+            root.Renderer.DrawCircle(this.PX(s, t), this.PY(s, t), rr, this.pen)
         }
 
         undefined Dot(Root root, defined float s, defined float t, defined float r, defined int color) {
@@ -895,7 +895,7 @@ namespace UI {
             var rr = Math.Round(r * this.scale * this.dev)!int
             if (rr < 1) { rr = 1 }
             this.Grow(this.PX(s, t), this.PY(s, t), rr)
-            root.renderer.FillCircle(this.PX(s, t), this.PY(s, t), rr, this.brush)
+            root.Renderer.FillCircle(this.PX(s, t), this.PY(s, t), rr, this.brush)
         }
 
         undefined Text(Root root, defined float s, defined float t, string text, defined int color, bool centered = true) {
@@ -960,14 +960,14 @@ namespace UI {
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            root.PushClip(ax, ay, this.actualWidth, this.actualHeight)
+            root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
             // drawn in pixels of the framebuffer (see dev)
-            var scaled = root.renderer.scale
+            var scaled = root.Renderer.scale
             this.dev = scaled
             this.device = true
-            root.renderer.scale = 1.0
+            root.Renderer.scale = 1.0
             try { this.DrawAll(root, ax, ay) } finally {
-                root.renderer.scale = scaled
+                root.Renderer.scale = scaled
                 this.device = false
                 this.dev = 1.0
             }
@@ -977,8 +977,8 @@ namespace UI {
         undefined DrawAll(Root root, defined int lax, defined int lay) {
             var ax = this.Dp(lax)
             var ay = this.Dp(lay)
-            var w = this.Dp(lax + this.actualWidth) - ax
-            var h = this.Dp(lay + this.actualHeight) - ay
+            var w = this.Dp(lax + this.ActualWidth) - ax
+            var h = this.Dp(lay + this.ActualHeight) - ay
             this.DrawBackground(root, ax, ay, w, h)
             // the pens grow with the zoom
             var pw = 1
@@ -1024,7 +1024,7 @@ namespace UI {
                 var y0 = this.SY(Math.Min(this.downY, this.mouseUY))
                 var x1 = this.SX(Math.Max(this.downX, this.mouseUX))
                 var y1 = this.SY(Math.Max(this.downY, this.mouseUY))
-                root.renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
+                root.Renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
             }
             if (this.status != "" || !this.running) {
                 var line = this.status
@@ -1060,9 +1060,9 @@ namespace UI {
             var x0 = right - bw - 2 * pad
             var bh = lines.Count * lh + 2 * pad
             this.brush.Color = UI.Color.Rgb(22, 26, 32)
-            root.renderer.FillRect(x0, top, bw + 2 * pad, bh, this.brush)
+            root.Renderer.FillRect(x0, top, bw + 2 * pad, bh, this.brush)
             this.thin.Color = UI.Color.Rgb(70, 80, 95)
-            root.renderer.DrawRect(x0, top, bw + 2 * pad, bh, this.thin)
+            root.Renderer.DrawRect(x0, top, bw + 2 * pad, bh, this.thin)
             var y = top + pad
             var first = true
             foreach (l in lines) {
@@ -1256,18 +1256,18 @@ namespace UI {
         }
         public override defined int TextWidth(Root root, string text) {
             if (!this.device) { return base.TextWidth(root, text) }
-            return root.renderer.TextWidth(text, root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
+            return root.Renderer.TextWidth(text, root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
         }
         public override defined int TextHeight(Root root) {
             if (!this.device) { return base.TextHeight(root) }
-            return root.renderer.TextHeight(root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
+            return root.Renderer.TextHeight(root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
         }
         public override undefined DrawString(Root root, defined int x, defined int y, string text, Brush brush) {
             if (!this.device) {
                 base.DrawString(root, x, y, text, brush)
                 return
             }
-            root.renderer.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
+            root.Renderer.DrawText(x, y, text, brush, undefined, root.FontFor(this.FontName(root)), this.DeviceFontPixels(root))
         }
 
         /// <summary>A number for the eye: 3 significant digits with an SI prefix ("1.81", "47.5m").</summary>
@@ -1306,9 +1306,9 @@ namespace UI {
                 var r = UI.M.Max(3, this.Dp(Math.Round(this.scale * 0.45)!int))
                 // (a color belongs to what it is given to: one for each)
                 this.brush.Color = UI.CircuitView.HexColor(d.Color)
-                root.renderer.FillCircle(px, py, r, this.brush)
+                root.Renderer.FillCircle(px, py, r, this.brush)
                 this.thin.Color = UI.CircuitView.HexColor(d.Color)
-                root.renderer.DrawCircle(px, py, r + this.Dp(2), this.thin)
+                root.Renderer.DrawCircle(px, py, r + this.Dp(2), this.thin)
                 any label = d.Name
                 if (d.Direction == "output") { label = d.Name + " >" } else { label = "> " + d.Name }
                 this.textBrush.Color = UI.CircuitView.HexColor(d.Color)
@@ -1320,10 +1320,10 @@ namespace UI {
         // position or the grid change (then one row of dots, copied to the other rows) - every other picture copies the layer in one go.
         undefined DrawBackground(Root root, defined int ax, defined int ay, defined int w, defined int h) {
             if (!this.showGrid || this.readOnly || this.scale < 5.0 || w <= 0 || h <= 0) {
-                root.renderer.FillRect(ax, ay, w, h, this.back)
+                root.Renderer.FillRect(ax, ay, w, h, this.back)
                 return
             }
-            var key = "" + w + "x" + h + "|" + ax + "," + ay + "|" + this.scale + "|" + this.offsetX + "," + this.offsetY + "|" + this.ax + "," + this.ay + "|" + this.dev + "|" + this.snap
+            var key = "" + w + "x" + h + "|" + ax + "," + ay + "|" + this.scale + "|" + this.offsetX + "," + this.offsetY + "|" + this.Ax + "," + this.Ay + "|" + this.dev + "|" + this.snap
             if (key != this.gridKey || this.gridLayer == undefined) {
                 if (this.gridLayer == undefined || this.gridLayer.Width() != w || this.gridLayer.Height() != h) {
                     this.gridRenderer = undefined
@@ -1333,7 +1333,7 @@ namespace UI {
                 this.DrawGrid(this.gridRenderer, ax, ay, w, h)
                 this.gridKey = key
             }
-            root.renderer.Blit(this.gridLayer, ax, ay)
+            root.Renderer.Blit(this.gridLayer, ax, ay)
         }
 
         // the grid into the layer (whose top left corner is at (ax, ay) of the framebuffer)
@@ -1344,8 +1344,8 @@ namespace UI {
             while (step * this.scale < 8.0) { step = step * 2 }
             var u0 = Math.Floor(this.ToUnitX(0.0) / step)!int * step
             var v0 = Math.Floor(this.ToUnitY(0.0) / step)!int * step
-            var u1 = this.ToUnitX(this.actualWidth + 0.0)
-            var v1 = this.ToUnitY(this.actualHeight + 0.0)
+            var u1 = this.ToUnitX(this.ActualWidth + 0.0)
+            var v1 = this.ToUnitY(this.ActualHeight + 0.0)
             var d = UI.M.Max(1, this.Dp(1))
             this.brush.Color = UI.Color.Rgb(52, 52, 60)
             // the first row that lies in the layer: its dots one by one
@@ -1386,12 +1386,12 @@ namespace UI {
                 x1 = UI.M.Max(x1, ax1 + this.Dp(3))
                 y1 = UI.M.Max(y1, ay1 + this.Dp(3))
             }
-            root.renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
+            root.Renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
             if (!this.readOnly && this.selection.Count == 1 && !Circuits.Symbols.IsChip(e.Type) && e.Type != "Text") {
                 this.brush.Color = UI.Color.Rgb(90, 160, 255)
                 var hs = this.Dp(3)
-                root.renderer.FillRect(this.SX(e.X1) - hs, this.SY(e.Y1) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
-                root.renderer.FillRect(this.SX(e.X2) - hs, this.SY(e.Y2) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
+                root.Renderer.FillRect(this.SX(e.X1) - hs, this.SY(e.Y1) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
+                root.Renderer.FillRect(this.SX(e.X2) - hs, this.SY(e.Y2) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
             }
         }
 
@@ -1545,7 +1545,7 @@ namespace UI {
                 }
                 this.brush.Color = fill
                 var tri = [this.PX(m - 1.0, -1.0) + 0.0, this.PY(m - 1.0, -1.0) + 0.0, this.PX(m - 1.0, 1.0) + 0.0, this.PY(m - 1.0, 1.0) + 0.0, this.PX(m + 1.0, 0.0) + 0.0, this.PY(m + 1.0, 0.0) + 0.0]
-                root.renderer.FillPolygon(tri, this.brush)
+                root.Renderer.FillPolygon(tri, this.brush)
                 this.Seg(root, m - 1.0, -1.0, m - 1.0, 1.0, c0)
                 this.Seg(root, m - 1.0, -1.0, m + 1.0, 0.0, c0)
                 this.Seg(root, m - 1.0, 1.0, m + 1.0, 0.0, c0)
@@ -1666,11 +1666,11 @@ namespace UI {
                 this.Seg(root, 0.0, 0.0, m - 2.0, 0.0, c0)
                 this.Seg(root, m + 2.0, 0.0, L, 0.0, c1)
                 this.thin.Color = white
-                root.renderer.DrawRect(this.PX(m - 2.0, 0.0) - this.Dp(1), this.PY(m, -0.8), Math.Round(4.0 * this.scale * this.dev)!int, Math.Round(1.6 * this.scale * this.dev)!int, this.thin)
+                root.Renderer.DrawRect(this.PX(m - 2.0, 0.0) - this.Dp(1), this.PY(m, -0.8), Math.Round(4.0 * this.scale * this.dev)!int, Math.Round(1.6 * this.scale * this.dev)!int, this.thin)
                 this.Label(root, m, -1.2, e.Get("formula"), gray)
             } else if (t == "Probe") {
                 this.thin.Color = gray
-                root.renderer.DrawLine(this.PX(0.0, 0.0), this.PY(0.0, 0.0), this.PX(L, 0.0), this.PY(L, 0.0), this.thin)
+                root.Renderer.DrawLine(this.PX(0.0, 0.0), this.PY(0.0, 0.0), this.PX(L, 0.0), this.PY(L, 0.0), this.thin)
                 this.Box(root, m, 0.0, 1.0, white)
                 this.Label(root, m, -1.2, this.ProbeText(e, v0 - v1), white)
             } else if (t == "Label") {
@@ -1732,7 +1732,7 @@ namespace UI {
             this.thin.Color = color
             var r = Math.Round(half * this.scale * this.dev)!int
             this.Grow(this.PX(s, t), this.PY(s, t), r)
-            root.renderer.DrawRect(this.PX(s, t) - r, this.PY(s, t) - r, 2 * r, 2 * r, this.thin)
+            root.Renderer.DrawRect(this.PX(s, t) - r, this.PY(s, t) - r, 2 * r, 2 * r, this.thin)
         }
 
         // a sine (kind 0) or square (kind 1) in a circle at (s, t)
@@ -1871,8 +1871,8 @@ namespace UI {
         // a point of the grid in the current frame: (s, t)
         float[] Local(defined int gx, defined int gy) {
             var r = new float[2]
-            float x = (this.ax + this.offsetX + gx * this.scale) * this.dev - this.fx
-            float y = (this.ay + this.offsetY + gy * this.scale) * this.dev - this.fy
+            float x = (this.Ax + this.offsetX + gx * this.scale) * this.dev - this.fx
+            float y = (this.Ay + this.offsetY + gy * this.scale) * this.dev - this.fy
             var k = this.scale * this.scale * this.dev * this.dev
             r[0] = (x * this.fdx + y * this.fdy) / k
             r[1] = (x * this.fnx + y * this.fny) / k
@@ -2159,7 +2159,7 @@ namespace UI {
             var right = left + sx * cs
             var bottom = top + sy * cs
             this.thin.Color = white
-            root.renderer.DrawRect(this.SX(left), this.SY(top), this.SX(right) - this.SX(left), this.SY(bottom) - this.SY(top), this.thin)
+            root.Renderer.DrawRect(this.SX(left), this.SY(top), this.SX(right) - this.SX(left), this.SY(bottom) - this.SY(top), this.thin)
             var i = 0
             foreach (p in parts[1].Split(";")) {
                 string pin = p
@@ -2170,7 +2170,7 @@ namespace UI {
                 var ex = px
                 var ey = py
                 if (f[0] == "W") { ex = left } else if (f[0] == "E") { ex = right } else if (f[0] == "N") { ey = top } else { ey = bottom }
-                root.renderer.DrawLine(this.SX(px), this.SY(py), this.SX(ex), this.SY(ey), this.pen)
+                root.Renderer.DrawLine(this.SX(px), this.SY(py), this.SX(ex), this.SY(ey), this.pen)
                 this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
                 var name = f[2]
                 var tw = this.TextWidth(root, name)
@@ -2229,13 +2229,13 @@ namespace UI {
                 // a little gap at the corners
                 var gx = (x1 - x0) * 0.12
                 var gy = (y1 - y0) * 0.12
-                root.renderer.DrawLine(this.SX(x0 + gx), this.SY(y0 + gy), this.SX(x1 - gx), this.SY(y1 - gy), this.pen)
+                root.Renderer.DrawLine(this.SX(x0 + gx), this.SY(y0 + gy), this.SX(x1 - gx), this.SY(y1 - gy), this.pen)
             }
             this.pen.Width = old
             if (e.Flag("point")) {
                 if (e.PinVoltage(7) > supply / 2.0) { this.brush.Color = lit } else { this.brush.Color = dark }
                 var r = UI.M.Max(2, Math.Round(this.scale * 0.3 * this.dev)!int)
-                root.renderer.FillCircle(this.SX(cx + w * 1.35), this.SY(cy + h), r, this.brush)
+                root.Renderer.FillCircle(this.SX(cx + w * 1.35), this.SY(cy + h), r, this.brush)
             }
         }
 
@@ -2256,7 +2256,7 @@ namespace UI {
             var x1 = this.SX(e.X1 + width - 1.5)
             var y1 = this.SY(e.Y1 + sp * (rows - 1) + 1.5)
             this.thin.Color = white
-            root.renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
+            root.Renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
             this.thin.Color = white
             // (the pins skip the gaps: their numbers count only the names)
             var pin = 0
@@ -2265,7 +2265,7 @@ namespace UI {
                 var py = e.Y1 + sp * i
                 this.pen.Color = this.VoltageColor(e.PinVoltage(pin))
                 pin = pin + 1
-                root.renderer.DrawLine(this.SX(e.X1), this.SY(py), x0, this.SY(py), this.pen)
+                root.Renderer.DrawLine(this.SX(e.X1), this.SY(py), x0, this.SY(py), this.pen)
                 this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
                 this.DrawString(root, x0 + this.Dp(3), this.SY(py) - this.TextHeight(root) / 2, left[i], this.textBrush)
             }
@@ -2274,7 +2274,7 @@ namespace UI {
                 var py = e.Y1 + sp * i
                 this.pen.Color = this.VoltageColor(e.PinVoltage(pin))
                 pin = pin + 1
-                root.renderer.DrawLine(x1, this.SY(py), this.SX(e.X1 + width), this.SY(py), this.pen)
+                root.Renderer.DrawLine(x1, this.SY(py), this.SX(e.X1 + width), this.SY(py), this.pen)
                 this.textBrush.Color = UI.Color.Rgb(170, 170, 170)
                 this.DrawString(root, x1 - this.Dp(3) - this.TextWidth(root, right[i]), this.SY(py) - this.TextHeight(root) / 2, right[i], this.textBrush)
             }
@@ -2636,9 +2636,9 @@ namespace UI {
             var w = x1 - x0
             var h = y1 - y0
             this.brush.Color = UI.Color.Rgb(10, 18, 12)
-            root.renderer.FillRect(x0, y0, w, h, this.brush)
+            root.Renderer.FillRect(x0, y0, w, h, this.brush)
             this.thin.Color = UI.Color.Rgb(90, 90, 90)
-            root.renderer.DrawRect(x0, y0, w, h, this.thin)
+            root.Renderer.DrawRect(x0, y0, w, h, this.thin)
             var display = e.Get("display")
             var quantity = e.Get("quantity")
             var label = e.Get("probe")
@@ -2685,11 +2685,11 @@ namespace UI {
                 this.thin.Color = UI.Color.Rgb(40, 60, 44)
                 for (int d = 1; d < 10; d++) {
                     var gx = x0 + 1 + d * columns / 10
-                    root.renderer.DrawLine(gx, y0 + 1, gx, y1 - 1, this.thin)
+                    root.Renderer.DrawLine(gx, y0 + 1, gx, y1 - 1, this.thin)
                 }
             }
             this.thin.Color = UI.Color.Rgb(90, 90, 90)
-            root.renderer.DrawLine(x0, y0 + h / 2, x1, y0 + h / 2, this.thin)
+            root.Renderer.DrawLine(x0, y0 + h / 2, x1, y0 + h / 2, this.thin)
             // the scale and the points of the curve in one native call (a loop per column in the script cost milliseconds per scope)
             any range = Circuits.Symbols.Number(e.Get("range"))
             if (range == undefined) { range = 0.0 }
@@ -2700,13 +2700,13 @@ namespace UI {
                 // the trigger level: a short mark at the left edge
                 var ly = y0 + h / 2.0 - (level / (hi - lo) * 2.0) * (h / 2.0 - 2.0)
                 this.thin.Color = UI.Color.Rgb(220, 180, 60)
-                root.renderer.DrawLine(x0 + 1, Math.Round(ly)!int, x0 + this.Dp(6), Math.Round(ly)!int, this.thin)
+                root.Renderer.DrawLine(x0 + 1, Math.Round(ly)!int, x0 + this.Dp(6), Math.Round(ly)!int, this.thin)
             }
             var curve = Circuits.Scope.TracePoints(trace, x0 + 0.0, y0 + 0.0, h + 0.0, lo, hi)
             if (curve.length >= 4) {
                 this.thin.Color = UI.Color.Rgb(80, 255, 80)
                 if (quantity == "power") { this.thin.Color = UI.Color.Rgb(255, 160, 60) }
-                root.renderer.DrawPath(curve, this.thin)
+                root.Renderer.DrawPath(curve, this.thin)
             }
             this.textBrush.Color = UI.Color.Rgb(140, 200, 140)
             var text = label + " = " + UI.CircuitView.Short(trace[columns]) + unit + "  ±" + UI.CircuitView.Short(hi) + unit
@@ -2753,11 +2753,11 @@ namespace UI {
             this.thin.Color = UI.Color.Rgb(70, 70, 70)
             if (vmin < 0.0 && vmax > 0.0) {
                 var ax = Math.Round(x0 + 2.0 + (0.0 - vmin) / (vmax - vmin) * pw)!int
-                root.renderer.DrawLine(ax, y0 + 1, ax, y0 + h - 1, this.thin)
+                root.Renderer.DrawLine(ax, y0 + 1, ax, y0 + h - 1, this.thin)
             }
             if (imin < 0.0 && imax > 0.0) {
                 var ay = Math.Round(y0 + 2.0 + ph - (0.0 - imin) / (imax - imin) * ph)!int
-                root.renderer.DrawLine(x0 + 1, ay, x0 + w - 1, ay, this.thin)
+                root.Renderer.DrawLine(x0 + 1, ay, x0 + w - 1, ay, this.thin)
             }
             var pts = new float[pairs.length]
             for (int k = 0; k < pairs.length; k = k + 2) {
@@ -2765,7 +2765,7 @@ namespace UI {
                 pts[k + 1] = y0 + 2.0 + ph - (pairs[k + 1] - imin) / (imax - imin) * ph
             }
             this.thin.Color = UI.Color.Rgb(200, 160, 255)
-            root.renderer.DrawPath(pts, this.thin)
+            root.Renderer.DrawPath(pts, this.thin)
             var last = pairs.length - 2
             this.DrawString(root, x0 + this.Dp(4), y0 + this.Dp(2), label + "  " + UI.CircuitView.Short(pairs[last]) + "V " + UI.CircuitView.Short(pairs[last + 1]) + "A", this.textBrush)
         }
@@ -2821,7 +2821,7 @@ namespace UI {
                 var db = 20.0 * Math.Log(m / peak) / Math.Log(10.0)
                 if (db < -80.0) { continue }
                 var bar = Math.Round((db + 80.0) / 80.0 * inner)!int
-                if (bar > 0) { root.renderer.FillRect(x0 + 1 + col, y0 + h - this.Dp(2) - bar, 1, bar, this.brush) }
+                if (bar > 0) { root.Renderer.FillRect(x0 + 1 + col, y0 + h - this.Dp(2) - bar, 1, bar, this.brush) }
             }
             this.textBrush.Color = UI.Color.Rgb(140, 200, 255)
             var unit = "V"
@@ -2897,9 +2897,9 @@ namespace UI {
             // the current of the wires: from the currents the parts take at their pins, wire by wire from the ends of the nets (a net without loops)
             var wires = this.WireCurrents(els)
             var cycles = UI.M.Max(1, this.pendingCycles)
-            root.painting = true
+            root.Painting = true
             this.pendingCycles = 0
-            root.painting = false
+            root.Painting = false
             var yellow = UI.Color.Rgb(255, 230, 60)
             var i = 0
             foreach (e in els) {
@@ -2915,9 +2915,9 @@ namespace UI {
                     any ph = this.phases[i] + speed
                     while (ph >= 2.0) { ph = ph - 2.0 }
                     while (ph < 0.0) { ph = ph + 2.0 }
-                    root.painting = true
+                    root.Painting = true
                     this.phases[i] = ph
-                    root.painting = false
+                    root.Painting = false
                     this.Frame(e)
                     var L = this.flen
                     if (t == "Rail" || t == "LogicInput" || t == "Sweep") { L = L - 1.0 }
@@ -2934,12 +2934,12 @@ namespace UI {
             this.brush.Color = white
             for (int k = 0; k < this.junctions.Count / 2; k++) {
                 var r = UI.M.Max(this.Dp(2), Math.Round(this.scale * 0.35 * this.dev)!int)
-                root.renderer.FillCircle(this.SX(this.junctions[k * 2]), this.SY(this.junctions[k * 2 + 1]), r, this.brush)
+                root.Renderer.FillCircle(this.SX(this.junctions[k * 2]), this.SY(this.junctions[k * 2 + 1]), r, this.brush)
             }
             if (!this.readOnly) {
                 this.thin.Color = UI.Color.Rgb(200, 80, 80)
                 for (int k = 0; k < this.openPins.Count / 2; k++) {
-                    root.renderer.DrawCircle(this.SX(this.openPins[k * 2]), this.SY(this.openPins[k * 2 + 1]), this.Dp(2), this.thin)
+                    root.Renderer.DrawCircle(this.SX(this.openPins[k * 2]), this.SY(this.openPins[k * 2 + 1]), this.Dp(2), this.thin)
                 }
             }
         }
@@ -3218,8 +3218,8 @@ namespace UI {
             root.SetFocus(this)
             this.downPX = px
             this.downPY = py
-            var lx = px - this.ax + 0.0
-            var ly = py - this.ay + 0.0
+            var lx = px - this.Ax + 0.0
+            var ly = py - this.Ay + 0.0
             this.downX = this.ToUnitX(lx)
             this.downY = this.ToUnitY(ly)
             this.mouseUX = this.downX
@@ -3278,8 +3278,8 @@ namespace UI {
         }
 
         public override undefined MouseMove(Root root, defined int px, defined int py) {
-            var lx = px - this.ax + 0.0
-            var ly = py - this.ay + 0.0
+            var lx = px - this.Ax + 0.0
+            var ly = py - this.Ay + 0.0
             var ux = this.ToUnitX(lx)
             var uy = this.ToUnitY(ly)
             var gx = this.GridX(lx)
@@ -3341,14 +3341,14 @@ namespace UI {
 
         // the pointer: a cross while placing or over a pin (a wire starts there), a hand over a switch, arrows over what can be moved
         public override UI.Cursor CursorAt(Root root, defined int px, defined int py) {
-            if (this.cursor >= 0) { return this.cursor }
+            if (this.Cursor >= 0) { return this.Cursor }
             if (this.placeType != "") { return UI.Cursor.Cross }
             // pressed: moving (1), placing or drawing a wire (3, 4), stretching (6), the rectangle (2), panning (5), a switch held (7)
             if (this.mode == 1 || this.mode == 5) { return UI.Cursor.SizeAll }
             if (this.mode == 3 || this.mode == 4 || this.mode == 6 || this.mode == 2) { return UI.Cursor.Cross }
             if (this.mode == 7) { return UI.Cursor.Hand }
-            var ux = this.ToUnitX(px - this.ax + 0.0)
-            var uy = this.ToUnitY(py - this.ay + 0.0)
+            var ux = this.ToUnitX(px - this.Ax + 0.0)
+            var uy = this.ToUnitY(py - this.Ay + 0.0)
             var hit = this.ElementAt(ux, uy)
             if (hit != undefined && this.IsInteractive(hit)) { return UI.Cursor.Hand }
             if (this.readOnly) { return UI.Cursor.Arrow }
@@ -3359,8 +3359,8 @@ namespace UI {
         }
 
         public override undefined Hover(Root root, defined int px, defined int py) {
-            var ux = this.ToUnitX(px - this.ax + 0.0)
-            var uy = this.ToUnitY(py - this.ay + 0.0)
+            var ux = this.ToUnitX(px - this.Ax + 0.0)
+            var uy = this.ToUnitY(py - this.Ay + 0.0)
             var hit = this.ElementAt(ux, uy)
             var text = ""
             if (hit != undefined) { text = this.Describe(hit) }
@@ -3400,13 +3400,13 @@ namespace UI {
                 if (e != undefined) {
                     if (e.Flag("momentary")) { this.Toggle(e) }
                     else if (this.IsInteractive(e)) { this.Toggle(e) }
-                    if (mode == 1 && this.lastClickElement == e && root.cycles - this.lastClickCycle <= 24) {
+                    if (mode == 1 && this.lastClickElement == e && root.Cycles - this.lastClickCycle <= 24) {
                         this.lastClickCycle = -100
                         this.Edit(e)
                         return
                     }
                     this.lastClickElement = e
-                    this.lastClickCycle = root.cycles
+                    this.lastClickCycle = root.Cycles
                 }
                 return
             }
@@ -3510,8 +3510,8 @@ namespace UI {
         public override bool MouseWheel(Root root, defined int dx, defined int dy) {
             if (dy == 0) { return false }
             // zoom around the pointer
-            var lx = root.mouseX - this.ax + 0.0
-            var ly = root.mouseY - this.ay + 0.0
+            var lx = root.MouseX - this.Ax + 0.0
+            var ly = root.MouseY - this.Ay + 0.0
             var ux = this.ToUnitX(lx)
             var uy = this.ToUnitY(ly)
             var f = 1.25
@@ -3559,8 +3559,8 @@ namespace UI {
         // ---- the context menu ----
 
         undefined ShowContextMenu(Root root, defined int px, defined int py) {
-            var ux = this.ToUnitX(px - this.ax + 0.0)
-            var uy = this.ToUnitY(py - this.ay + 0.0)
+            var ux = this.ToUnitX(px - this.Ax + 0.0)
+            var uy = this.ToUnitY(py - this.Ay + 0.0)
             // on a pin: a scope for the voltage of that pin
             var pinOf = this.PinElementAt(ux, uy)
             if (pinOf != undefined && !this.readOnly) {
@@ -3753,10 +3753,10 @@ namespace UI {
                 f(e)
                 return
             }
-            var root = this.host
+            var root = this.Host
             if (root == undefined) { return }
             var editor = new UI.CircuitElementEditor(this, e)
-            root.ShowPopup(editor, this.ax + 20, this.ay + 20, true, this)
+            root.ShowPopup(editor, this.Ax + 20, this.Ay + 20, true, this)
         }
     }
 
@@ -3791,7 +3791,7 @@ namespace UI {
             this.fields = new List()
             this.Padding = new UI.Thickness(8)
             this.Background = new SolidBrush(UI.Color.Rgb(45, 45, 52))
-            this.grabsKeys = false
+            this.GrabsKeys = false
             var stack = new UI.StackPanel()
             stack.Spacing = 4
             var title = new UI.Label(element.Type, 0, 0)
@@ -3885,7 +3885,7 @@ namespace UI {
         }
 
         undefined Close() {
-            var root = this.host
+            var root = this.Host
             if (root != undefined) { root.ClosePopup(this) }
         }
     }

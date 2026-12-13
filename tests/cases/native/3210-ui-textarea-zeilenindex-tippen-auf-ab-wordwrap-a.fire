@@ -17,16 +17,16 @@ ui.KeyDown(UI.Keys.Down, UI.KeyMods.LeftShift)
 ui.KeyDown(UI.Keys.End, UI.KeyMods.LeftShift)
 ui.Draw()
 print(ta.LineCount + " " + ta.CaretLine + ":" + ta.CaretColumn + " [" + ta.Text.Replace("\n", "|").Replace("\t", "~") + "] " + ta.SelectionLength)
-var x = ta.ax + 4 + 6 * ui.cw + 2
-var y = ta.ay + 6
+var x = ta.Ax + 4 + 6 * ui.Cw + 2
+var y = ta.Ay + 6
 ui.MouseDown(1, x, y)
 ui.MouseUp(1, x, y)
 ui.MouseDown(1, x, y)
 ui.MouseUp(1, x, y)
-print(ui.clickCount + " [" + ta.SelectedText + "]")
+print(ui.ClickCount + " [" + ta.SelectedText + "]")
 ui.MouseDown(1, x, y)
 ui.MouseUp(1, x, y)
-print(ui.clickCount + " " + ta.SelectionLength)
+print(ui.ClickCount + " " + ta.SelectionLength)
 var big = ""
 for (var i = 0; i < 300; i++) { big = big + "Zeile " + i + " mit ein paar Woertern zum Umbrechen\n" }
 ta.SetText(big)
@@ -37,11 +37,11 @@ ui.TextInput("x y z ")
 ui.KeyDown(UI.Keys.Enter, UI.KeyMods.None)
 ui.KeyDown(UI.Keys.PageDown, UI.KeyMods.None)
 ui.Draw()
-print(ta.LineCount + " " + ta.RowCount() + " " + ta.CaretLine + " " + ta.showV + " " + ta.showH + " " + ta.vbar.offset)
+print(ta.LineCount + " " + ta.RowCount() + " " + ta.CaretLine + " " + ta.ShowV + " " + ta.ShowH + " " + ta.Vbar.Offset)
 var tb = new UI.TextBox("abc_d, ef", 10, 150, 150, 24)
 ui.Add(tb)
 ui.Draw()
-var bx = tb.ax + 4 + 2 * ui.cw + 2
+var bx = tb.Ax + 4 + 2 * ui.Cw + 2
 ui.MouseDown(1, bx, 160)
 ui.MouseUp(1, bx, 160)
 ui.MouseDown(1, bx, 160)
@@ -61,11 +61,11 @@ ui.KeyDown(UI.Keys.Y, UI.KeyMods.LeftCtrl)
 print("redo [" + tb.Text + "] " + tb.CanRedo)
 // dragging the selection to the end of the field (moved), undone
 tb.Select(0, 3)
-ui.cycles = ui.cycles + 100
-ui.MouseDown(1, tb.ax + 4 + ui.cw + 2, 160)
-ui.MouseMove(tb.ax + 4 + 5 * ui.cw, 160)
-print("drag " + ui.IsDragging + " " + tb.dropPos + " " + ui.dragEffect!int)
-ui.MouseUp(1, tb.ax + 4 + 5 * ui.cw, 160)
+ui.Cycles = ui.Cycles + 100
+ui.MouseDown(1, tb.Ax + 4 + ui.Cw + 2, 160)
+ui.MouseMove(tb.Ax + 4 + 5 * ui.Cw, 160)
+print("drag " + ui.IsDragging + " " + tb.DropPos + " " + ui.DragEffect!int)
+ui.MouseUp(1, tb.Ax + 4 + 5 * ui.Cw, 160)
 print("moved [" + tb.Text + "] [" + tb.SelectedText + "]")
 ui.KeyDown(UI.Keys.Z, UI.KeyMods.LeftCtrl)
 print("back [" + tb.Text + "] [" + tb.SelectedText + "]")
@@ -75,14 +75,14 @@ var bt = new UI.Button("Knopf", 200, 150, 80, 24)
 bt.OnDragStart = func (int px, int py) => { return new UI.DragData("k") }
 ui.Add(bt)
 ui.Draw()
-ui.cycles = ui.cycles + 100
+ui.Cycles = ui.Cycles + 100
 ui.MouseDown(1, 210, 160)
 ui.MouseMove(230, 120)
-print("snapshot " + (ui.dragSnapshot != undefined) + " " + ui.dragImageX + " " + ui.dragImageY + " " + ui.dragImageW + " " + ui.dragImageH)
+print("snapshot " + (ui.DragSnapshot != undefined) + " " + ui.DragImageX + " " + ui.DragImageY + " " + ui.DragImageW + " " + ui.DragImageH)
 ui.Draw()
 ui.KeyDown(UI.Keys.Escape, UI.KeyMods.None)
 ui.MouseUp(1, 230, 120)
-print("ended " + ui.IsDragging + " " + (ui.dragSnapshot == undefined))
+print("ended " + ui.IsDragging + " " + (ui.DragSnapshot == undefined))
 // a double click in a tree opens the node and activates it
 var tv = new UI.TreeView(220, 10, 90, 60)
 var node = tv.AddNode(new UI.TreeNode("A"))
@@ -91,8 +91,8 @@ var acts = 0
 tv.OnActivate = func () => { acts = acts + 1 }
 ui.Add(tv)
 ui.Draw()
-ui.cycles = ui.cycles + 100
-var ty = tv.ay + 1 + tv.RowHeight(ui) / 2
+ui.Cycles = ui.Cycles + 100
+var ty = tv.Ay + 1 + tv.RowHeight(ui) / 2
 ui.MouseDown(1, 280, ty)
 ui.MouseUp(1, 280, ty)
 ui.MouseDown(1, 280, ty)

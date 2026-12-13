@@ -344,7 +344,7 @@ class F4DataTests {
         Testing.Assert.AreEqual(0, m.problems.Count, ", ".Join(m.problems))
         Testing.Assert.AreEqual(1, m.notes.Count, ", ".Join(m.notes))
         Testing.Assert.IsTrue(m.notes[0].Contains("'level'") && m.notes[0].Contains("'Customer'"), m.notes[0])
-        Testing.Assert.AreEqual(1, m.problemList.items.Count)
+        Testing.Assert.AreEqual(1, m.problemList.Items.Count)
         m.Select("box:Purchase")
         SparkApp.Workbench.SetProperty(w.shownSet.Find("table"), "Order")
         Testing.Assert.IsTrue(F4Data.Answered(w))

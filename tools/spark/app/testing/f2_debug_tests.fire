@@ -11,7 +11,7 @@ class F2Debug {
         var holder = new UI.MenuItem("")
         t.code.OnGutterMenu(line - 1, holder)
         var rows = new List<string>()
-        foreach (x in holder.items) {
+        foreach (x in holder.Items) {
             UI.MenuItem m = x
             rows.Add(m.Header)
         }
@@ -23,7 +23,7 @@ class F2Debug {
         SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
         var holder = new UI.MenuItem("")
         t.code.OnGutterMenu(line - 1, holder)
-        UI.MenuItem m = holder.items[index]
+        UI.MenuItem m = holder.Items[index]
         m.Activate()
     }
 
@@ -34,8 +34,8 @@ class F2Debug {
         var w = new SparkApp.MainWindow(new SparkApp.Settings(dir))
         w.askFirstStart = false
         var root = w.UIRoot
-        root.theme.font = ""
-        root.theme.fontSize = 14
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
         root.Transparency = false
         root.Glass = false
         w.SetTheme("dark")
@@ -156,7 +156,7 @@ class F2DebugTests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
         // the first call (b 0) did not stop: the second one (b 1)
         Testing.Assert.AreEqual(10, t.code.DebugLine)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.watches[0].done && debugger.watches[1].done && debugger.watches[2].done && debugger.watches[3].done && debugger.watches[4].done }, 20000), F2.Tree(w.watchTree.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.watches[0].done && debugger.watches[1].done && debugger.watches[2].done && debugger.watches[3].done && debugger.watches[4].done }, 20000), F2.Tree(w.watchTree.Nodes))
         Testing.Assert.AreEqual("1", w.debugger.watches[0].Text)
         Testing.Assert.AreEqual("7", w.debugger.watches[1].Text)
         Testing.Assert.AreEqual("(unknown name 'nope')", w.debugger.watches[2].Text)
@@ -166,10 +166,10 @@ class F2DebugTests {
         Testing.Assert.IsFalse(w.debugger.watches[0].Changed)
         Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "calc.fire:18: i=0") && Fixture.Has(w.output.Text, "calc.fire:18: i=1"), w.output.Text)
         // the object opens with its fields
-        var node = F2.Node(w.watchTree.nodes, "p = Point")
-        Testing.Assert.IsTrue(node != undefined, F2.Tree(w.watchTree.nodes))
+        var node = F2.Node(w.watchTree.Nodes, "p = Point")
+        Testing.Assert.IsTrue(node != undefined, F2.Tree(w.watchTree.Nodes))
         node.Expanded = true
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(watchTree.nodes), "  x = 3") }, 20000), F2.Tree(w.watchTree.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(watchTree.Nodes), "  x = 3") }, 20000), F2.Tree(w.watchTree.Nodes))
         // the hover: the name under the pointer (a path of names) is evaluated
         Testing.Assert.AreEqual("p.x", SparkApp.TextEditor.ExpressionAt("print(p.x + 1)", 8))
         Testing.Assert.AreEqual("this.count", SparkApp.TextEditor.ExpressionAt("this.count", 6))
@@ -181,12 +181,12 @@ class F2DebugTests {
         Testing.Assert.AreEqual("a = 0", w.debugger.hoverText)
         // F5: the next call stops (b 2) - a + b changed (highlighted), p.x + p.y did not
         SparkShots.Key(w.UIRoot, 1073741886)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 && debugger.watches[0].done && debugger.watches[0].Text == "3" }, 30000), "second stop: " + F2.Tree(w.watchTree.nodes))
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.watches[1].done }, 20000), F2.Tree(w.watchTree.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 && debugger.watches[0].done && debugger.watches[0].Text == "3" }, 30000), "second stop: " + F2.Tree(w.watchTree.Nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.watches[1].done }, 20000), F2.Tree(w.watchTree.Nodes))
         Testing.Assert.IsTrue(w.debugger.watches[0].Changed)
         Testing.Assert.IsFalse(w.debugger.watches[1].Changed)
-        UI.TreeNode changed = w.watchTree.nodes[0]
-        UI.TreeNode same = w.watchTree.nodes[1]
+        UI.TreeNode changed = w.watchTree.Nodes[0]
+        UI.TreeNode same = w.watchTree.Nodes[1]
         Testing.Assert.IsTrue(changed.Color != undefined, "the changed value is highlighted")
         Testing.Assert.IsTrue(same.Color == undefined)
         // not paused: the hover is the language's
@@ -211,7 +211,7 @@ class F2DebugTests {
         w.debugger.AddWatch("i")
         SparkShots.Key(w.UIRoot, 1073741886)   // F5
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 1 || runner.state == "ended" || runner.state == "failed" }, 60000), "no stop: " + w.runner.state + " " + w.output.Text)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stackRows.Count >= 2 && Fixture.Has(F2.Tree(scope.nodes), "a = 0") && debugger.watches[0].done }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stackRows.Count >= 2 && Fixture.Has(F2.Tree(scope.Nodes), "a = 0") && debugger.watches[0].done }, 20000), F2.Tree(w.scope.Nodes))
         // in Calc.Add: `i` is not a name there
         Testing.Assert.IsTrue(w.debugger.watches[0].Failed, w.debugger.watches[0].Text)
         Testing.Assert.AreEqual(-1, t.code.DebugFrameLine)
@@ -222,8 +222,8 @@ class F2DebugTests {
         Testing.Assert.IsTrue(w.debugger.stackRows[1].StartsWith("> "), w.debugger.stackRows[1])
         Testing.Assert.AreEqual(17, t.code.DebugFrameLine)
         Testing.Assert.AreEqual(10, t.code.DebugLine)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "i = 0") && debugger.watches[0].done && !debugger.watches[0].Failed }, 20000), F2.Tree(w.scope.nodes) + " / " + w.debugger.watches[0].Text)
-        Testing.Assert.IsFalse(Fixture.Has(F2.Tree(w.scope.nodes), "a = 0"), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "i = 0") && debugger.watches[0].done && !debugger.watches[0].Failed }, 20000), F2.Tree(w.scope.Nodes) + " / " + w.debugger.watches[0].Text)
+        Testing.Assert.IsFalse(Fixture.Has(F2.Tree(w.scope.Nodes), "a = 0"), F2.Tree(w.scope.Nodes))
         Testing.Assert.AreEqual("0", w.debugger.watches[0].Text)
         var at = t.code.Text.IndexOf("total = Calc")
         Testing.Assert.IsTrue(w.debugger.Hover(t, "i", at))
@@ -233,12 +233,12 @@ class F2DebugTests {
         w.callStack.SelectedIndex = 0
         w.FrameActivated(w)
         Testing.Assert.AreEqual(-1, t.code.DebugFrameLine)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.nodes), "a = 0") }, 20000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return Fixture.Has(F2.Tree(scope.Nodes), "a = 0") }, 20000), F2.Tree(w.scope.Nodes))
         // the caller again; the next stop is in the innermost frame
         w.callStack.SelectedIndex = 1
         w.FrameActivated(w)
         SparkShots.Key(w.UIRoot, 1073741886)
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 && Fixture.Has(F2.Tree(scope.nodes), "a = 0") }, 30000), F2.Tree(w.scope.nodes))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return debugger.stops >= 2 && Fixture.Has(F2.Tree(scope.Nodes), "a = 0") }, 30000), F2.Tree(w.scope.Nodes))
         Testing.Assert.AreEqual(0, w.debugger.frame)
         Testing.Assert.AreEqual(-1, t.code.DebugFrameLine)
         w.debugger.Stop()
@@ -290,21 +290,21 @@ class F2DebugTests {
         Testing.Assert.IsFalse(w.IsSmall)
         SparkShots.Key(w.UIRoot, 1073741891)
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(0, bar.openIndex, "no session: the menus")
+        Testing.Assert.AreEqual(0, bar.OpenIndex, "no session: the menus")
         SparkShots.Key(w.UIRoot, 27)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(bar.open == undefined, "Escape closes them")
+        Testing.Assert.IsTrue(bar.OpenMenu == undefined, "Escape closes them")
         // a session (as from its build on): Step Over - not paused yet, it says so; no menu opens
         w.debugger.active = true
         SparkShots.Key(w.UIRoot, 1073741891)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(bar.open == undefined, "a session: Step Over")
+        Testing.Assert.IsTrue(bar.OpenMenu == undefined, "a session: Step Over")
         Testing.Assert.AreEqual(I18n.Text("spark", "debug.notPaused"), w.statusText.Text)
         // a menu that is open (opened before the session) takes F10: no step
         w.debugger.active = false
         SparkShots.Key(w.UIRoot, 1073741891)
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(0, bar.openIndex)
+        Testing.Assert.AreEqual(0, bar.OpenIndex)
         w.debugger.active = true
         w.statusText.Text = "menu"
         SparkShots.Key(w.UIRoot, 1073741891)
@@ -312,11 +312,11 @@ class F2DebugTests {
         Testing.Assert.AreEqual("menu", w.statusText.Text, "the open menu takes F10, it is no step")
         SparkShots.Key(w.UIRoot, 27)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(bar.open == undefined)
+        Testing.Assert.IsTrue(bar.OpenMenu == undefined)
         w.debugger.active = false
         SparkShots.Key(w.UIRoot, 1073741891)
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(0, bar.openIndex, "the session ended: the menus")
+        Testing.Assert.AreEqual(0, bar.OpenIndex, "the session ended: the menus")
     }
 
     [Test "the Build Log in a window of its own (its strip's Build Window): it floats, the layout keeps it, again it docks at its edge"]

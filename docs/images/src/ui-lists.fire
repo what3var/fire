@@ -14,7 +14,7 @@ class Model {
 }
 
 class PeopleWindow : PeopleBase {
-    public override undefined ShowPerson(any sender) { print("open " + this.table.selectedItem.name) }
+    public override undefined ShowPerson(any sender) { print("open " + this.table.SelectedItem.name) }
 }
 
 var model = new Model()

@@ -180,8 +180,8 @@ namespace SparkApp {
             this.backdropChoice = this.settings.Get("spark", "backdrop", "mica")
             this.ApplyTheme()
             var root = this.UIRoot
-            root.onResize = func (int w, int h) on this => { this.Resized(w, h) }
-            root.onKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.SmallKeys(key, mod) }
+            root.OnResize = func (int w, int h) on this => { this.Resized(w, h) }
+            root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.SmallKeys(key, mod) }
             this.window.AutoClose = false
             // the picture of the window in the task bar and Alt+Tab (the flame of the C# spark, Assets/spark.ico - the exe has it from the project's `icon`)
             this.window.SetIcon(SparkApp.MainWindow.Icon())
@@ -207,7 +207,7 @@ namespace SparkApp {
                 this.pillSymbol.Visible = true
                 this.pillLines.Visible = false
             }
-            this.Resized(root.width, root.height)
+            this.Resized(root.Width, root.Height)
             this.errors.ItemsSource = this.errorRows
             this.errorTools = this.MakeErrorTools()
             this.SyncPanelTools()
@@ -329,8 +329,8 @@ namespace SparkApp {
                 this.dialog = d
                 return
             }
-            var x = UI.M.Max(0, (root.width - d.Width) / 2)
-            var y = UI.M.Max(0, (root.height - d.Height) / 3)
+            var x = UI.M.Max(0, (root.Width - d.Width) / 2)
+            var y = UI.M.Max(0, (root.Height - d.Height) / 3)
             root.ShowPopup(d, x, y, true)
             this.dialog = d
             root.Invalidate()
@@ -523,7 +523,7 @@ namespace SparkApp {
             if (this.dock != undefined) {
                 foreach (h in this.dock.Hosts) {
                     UI.Docking.FloatHost hosted = h
-                    if (hosted.Root != undefined && hosted.Root.window != undefined) {
+                    if (hosted.Root != undefined && hosted.Root.Window != undefined) {
                         hosted.Root.WindowBackdrop = material
                         hosted.Root.Invalidate()
                     }
@@ -546,7 +546,7 @@ namespace SparkApp {
         // The surface of the small mode's title bar: the shell colour - over the material of the window that of the bars (Theme.bar: Mica shows
         // through). Its buttons are flat on it (the look of the concept). Again each cycle: the material comes and goes with the transparency.
         undefined TitleSurface() {
-            var back = this.UIRoot.BarBack(this.titleShell, this.UIRoot.theme.bar)
+            var back = this.UIRoot.BarBack(this.titleShell, this.UIRoot.Theme.Bar)
             if (this.titleBar.Background == back) { return }
             this.titleBar.Background = back
             foreach (b in [this.hamburger, this.titleSave, this.titleUndo, this.titleRedo]) {
@@ -561,7 +561,7 @@ namespace SparkApp {
         undefined TitleToolsSurface() {
             Brush back = undefined
             if (this.titleBar.Background != this.titleShell) { back = this.titleBar.Background }
-            foreach (c in this.titleTools.children) {
+            foreach (c in this.titleTools.Children) {
                 if (c is of UI.Docking.ToolStrip) {
                     UI.Docking.ToolStrip strip = c
                     strip.Background = back
@@ -624,7 +624,7 @@ namespace SparkApp {
             // F10 in the full mode (ROADMAP_IDE "F10"): with a debug session (Debugger.HasSession - building or starting for the debugger, running,
             // paused, also a test under the debugger) it is Step Over, as in the small mode; without one it opens the menus. A menu that is open
             // takes it (F10 closes it again) whatever the session.
-            if (!this.small && key == UI.Keys.F10 && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.debugger.HasSession && this.menu.open == undefined) {
+            if (!this.small && key == UI.Keys.F10 && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.debugger.HasSession && this.menu.OpenMenu == undefined) {
                 this.StepOver(this)
                 return true
             }
@@ -867,7 +867,7 @@ namespace SparkApp {
                 o.pending = ""
             }
             // code in a monospaced font of the system (with the console font of the tests it stays that)
-            if (o.editor is of TextEditor && this.UIRoot.theme.font != "") {
+            if (o.editor is of TextEditor && this.UIRoot.Theme.Font != "") {
                 TextEditor t = o.editor!TextEditor
                 t.code.Font = TextEditor.CodeFont()
             }
@@ -1249,9 +1249,9 @@ namespace SparkApp {
             strip.ShowGrip = false
             this.FillStrip(strip, bar.Items, true)
             strip.Dock = UI.Dock.Top
-            d.page.children.Insert(0, strip)
+            d.page.Children.Insert(0, strip)
             strip.TakeTo(d.page)
-            strip.parent = d.page
+            strip.Parent = d.page
             d.strip = strip
             d.shownVersion = bar.Version
             d.page.Invalidate()
@@ -1267,7 +1267,7 @@ namespace SparkApp {
             selectors.CanOverflow = false
             selectors.Filled = false
             this.FillStrip(selectors, tools.Selectors(), false)
-            if (selectors.children.Count > 0) { this.pillSelectors.Add(selectors) }
+            if (selectors.Children.Count > 0) { this.pillSelectors.Add(selectors) }
             var commands = new UI.Docking.ToolStrip("")
             commands.ShowGrip = false
             commands.Filled = false
@@ -1624,9 +1624,9 @@ namespace SparkApp {
             strip.ShowGrip = false
             this.FillStrip(strip, bar.Items, false, owner)
             strip.Dock = UI.Dock.Top
-            page.children.Insert(0, strip)
+            page.Children.Insert(0, strip)
             strip.TakeTo(page)
-            strip.parent = page
+            strip.Parent = page
             page.Invalidate()
             return strip
         }
@@ -1778,9 +1778,9 @@ namespace SparkApp {
         }
 
         public undefined OutlineChosen() {
-            var n = this.outline.selected
+            var n = this.outline.Selected
             if (n == undefined || this.active == undefined) { return }
-            defined int line = n.value
+            defined int line = n.Value
             this.active.editor.GoTo(line, 1)
         }
 
@@ -1924,8 +1924,8 @@ namespace SparkApp {
                 this.dock.RefreshHost(hosted)
                 r[0] = hosted.X
                 r[1] = hosted.Y
-                r[2] = hosted.Root.width
-                r[3] = hosted.Root.height
+                r[2] = hosted.Root.Width
+                r[3] = hosted.Root.Height
                 return r
             }
             var f = SparkApp.Workbench.FrameOf(p)
@@ -1941,7 +1941,7 @@ namespace SparkApp {
         public static UI.Docking.FloatWindow FrameOf(UI.Docking.ToolWindow p) {
             var pane = p.Pane()
             if (pane == undefined || !pane.Floating) { return undefined }
-            any f = pane.parent
+            any f = pane.Parent
             if (f != undefined && f is of UI.Docking.FloatWindow) { return f }
             return undefined
         }
@@ -2042,7 +2042,7 @@ namespace SparkApp {
                 defined bool separate = this.dock.SeparateWindows == true
                 this.dock.SeparateWindows = Spark.Services.J.Bool(head, "window", separate)
                 // (a window of its own hangs on the root of the manager: it knows it once it was drawn)
-                if (this.dock.SeparateWindows && this.dock.host == undefined) { this.UIRoot.Update() }
+                if (this.dock.SeparateWindows && this.dock.Host == undefined) { this.UIRoot.Update() }
                 first.Float(fx < 0 ? -1 : UI.M.Max(0, fx), fy < 0 ? -1 : UI.M.Max(0, fy))
                 this.dock.SeparateWindows = separate
                 var active = first
@@ -2144,7 +2144,7 @@ namespace SparkApp {
 
         public undefined FillRecent() {
             var m = this.menuRecent
-            m.items.Clear()
+            m.Items.Clear()
             var solutions = this.settings.recentSolutions
             for (var k = 0; k < solutions.Count; k = k + 1) {
                 string sln = solutions[k]
@@ -2295,7 +2295,7 @@ namespace SparkApp {
             }
             if (made is of TextEditor) {
                 TextEditor te = made
-                if (this.UIRoot.theme.font != "") { te.code.Font = TextEditor.CodeFont() }
+                if (this.UIRoot.Theme.Font != "") { te.code.Font = TextEditor.CodeFont() }
                 te.code.FontSize = this.EditorFontSize()
                 te.code.TabSize = this.EditorTabSize()
             }

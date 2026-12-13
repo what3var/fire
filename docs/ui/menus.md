@@ -80,7 +80,7 @@ undefined where the font is missing) or one of an application (spark gives its m
 **Short keys.** A row of a menu bar with a `Shortcut` runs (as if chosen) when its key is pressed anywhere in the window: `Ctrl+S`, `Ctrl+Shift+N`,
 `Alt+F4`, `F5`, `Del`, `Ctrl++` (`UI.Shortcut.Matches(text, key, mod)`; Ctrl means Cmd on a Mac as well; letters, digits, F1-F12, Del, Ins, Home, End, PgUp,
 PgDn, Enter, Esc, Tab, Space, Backspace and the arrows). Only keys with Ctrl or Alt and the function keys are looked up, so a letter typed into a text field stays
-a letter; rows that are disabled (or in a disabled menu) do not run; the elements around the focus (`PreviewKey`) and `ui.onKeyPreview` get the key first. A bar
+a letter; rows that are disabled (or in a disabled menu) do not run; the elements around the focus (`PreviewKey`) and `ui.OnKeyPreview` get the key first. A bar
 registers itself with its root when it is drawn (`Root.RegisterShortcuts`).
 
 A click on a title opens its menu; while a menu is open, moving the pointer over another title switches to it. In a menu, Up/Down (Home/End) move, Right opens a
@@ -110,7 +110,7 @@ items.Add(new UI.MenuItem("Copy", func () => { area.Copy() }))
 items.Add(new UI.MenuItem("Paste", func () => { area.Paste() }))
 items.Add(UI.MenuItem.Separator())
 items.Add(new UI.MenuItem("Select all", func () => { area.SelectAll() }))
-area.contextMenu = items
+area.ContextMenu = items
 ui.Add(area)
 ui.Run()
 ```
@@ -151,14 +151,14 @@ Anything can float above the interface:
 | `ui.ShowPopup(element, x, y, transient = true, owner = undefined)` | shows the element at (x, y), drawn last and hit first; `transient`: it is destroyed when it closes |
 | `ui.ClosePopup(element)`, `ui.CloseAllPopups()`, `ui.IsPopup(element)` | closing |
 | `element.PopupOutside(root, x, y)` | called for a click outside; by default the popup closes (and the click is used up if it hit `owner`) |
-| `element.grabsKeys = true` | the popup gets the keys first while it is on top |
+| `element.GrabsKeys = true` | the popup gets the keys first while it is on top |
 
 Menus, the list of a `ComboBox` and the suggestions of an `AutoSuggestBox` are such popups. A popup has the rounded corners of
-`theme.popupRadius` and casts a shadow.
+`theme.PopupRadius` and casts a shadow.
 
 ## Tooltips
 
 Every element can have a short hint: `button.ToolTip = "Saves everything"`, in markup `<Button Text="Save" ToolTip="Saves everything"/>`. When the pointer rests on the element
 for `ui.toolTipDelay` milliseconds (500), the text appears below the pointer; a child without a tooltip shows its parent's. It takes no input and goes
-when the pointer moves to another element, a button is pressed, the wheel turns or a key is pressed. The time comes from `ui.clock` (see
+when the pointer moves to another element, a button is pressed, the wheel turns or a key is pressed. The time comes from `ui.Clock` (see
 [double clicks](input.md#double-clicks)), else from the cycles.

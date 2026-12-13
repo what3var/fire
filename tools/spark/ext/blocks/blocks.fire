@@ -54,13 +54,13 @@ namespace SparkBlocks {
         }
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             base.MeasureCore(root, aw, ah)
-            if (aw >= 0) { this.cw = aw }
-            if (ah >= 0) { this.ch = ah }
+            if (aw >= 0) { this.Cw = aw }
+            if (ah >= 0) { this.Ch = ah }
         }
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             var p = this.Padding
             var iw = UI.M.Max(0, w - p * 2)
-            var below = this.under.Visible ? this.under.dh : 0
+            var below = this.under.Visible ? this.under.Dh : 0
             var top = UI.M.Max(0, h - p * 2 - below)
             this.content.Arrange(root, p, p, iw, top)
             if (below > 0) { this.under.Arrange(root, p, p + top, iw, below) }

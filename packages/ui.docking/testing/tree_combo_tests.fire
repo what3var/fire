@@ -10,8 +10,8 @@ class Counter {
 class TreeComboTests {
     static UI.Root Root() {
         var root = new UI.Root(new Framebuffer(420, 320), systemScale: false)
-        root.theme.font = ""
-        root.theme.fontSize = 14
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
         root.Transparency = false
         root.Glass = false
         root.Dark = false
@@ -67,20 +67,20 @@ class TreeComboTests {
         root.SetFocus(box)
         TreeComboTests.Key(root, UI.Keys.Enter)
         Testing.Assert.IsTrue(box.IsDropDownOpen())
-        Testing.Assert.AreEqual(1, root.popups.Count)
-        var menu = root.popups[0]!UI.MenuPopup
-        Testing.Assert.AreEqual(2, menu.hot, "the chosen entry (linux, row 2)")
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        var menu = root.Popups[0]!UI.MenuPopup
+        Testing.Assert.AreEqual(2, menu.Hot, "the chosen entry (linux, row 2)")
         Testing.Assert.IsTrue(box.Rows[2].IsChecked)
         Testing.Assert.IsFalse(box.Rows[3].IsChecked)
         // linux -> windows -> (Browser is skipped) wasm
         TreeComboTests.Key(root, UI.Keys.Down)
-        Testing.Assert.AreEqual(3, menu.hot)
+        Testing.Assert.AreEqual(3, menu.Hot)
         TreeComboTests.Key(root, UI.Keys.Down)
-        Testing.Assert.AreEqual(5, menu.hot)
+        Testing.Assert.AreEqual(5, menu.Hot)
         TreeComboTests.Key(root, UI.Keys.Up)
         TreeComboTests.Key(root, UI.Keys.Up)
         TreeComboTests.Key(root, UI.Keys.Up)
-        Testing.Assert.AreEqual(0, menu.hot, "(up from linux: the heading is skipped, this machine)")
+        Testing.Assert.AreEqual(0, menu.Hot, "(up from linux: the heading is skipped, this machine)")
         // Escape closes and keeps the choice
         TreeComboTests.Key(root, UI.Keys.Escape)
         Testing.Assert.IsFalse(box.IsDropDownOpen())
@@ -116,25 +116,25 @@ class TreeComboTests {
         var root = TreeComboTests.Root()
         var box = TreeComboTests.Make(root)
         box.Select(0)
-        root.Dispatch([9, box.ax + 5, box.ay + 5])
-        root.Dispatch([8, 1, box.ax + 5, box.ay + 5])
-        root.Dispatch([11, 1, box.ax + 5, box.ay + 5])
+        root.Dispatch([9, box.Ax + 5, box.Ay + 5])
+        root.Dispatch([8, 1, box.Ax + 5, box.Ay + 5])
+        root.Dispatch([11, 1, box.Ax + 5, box.Ay + 5])
         root.Update()
         Testing.Assert.IsTrue(box.IsDropDownOpen())
-        var menu = root.popups[0]!UI.MenuPopup
+        var menu = root.Popups[0]!UI.MenuPopup
         // the row of "Desktop" (row 1) is a heading: it stays open
-        var headingY = menu.ay + 2 + (menu.actualHeight - 4) / 6 + 3
-        root.Dispatch([9, menu.ax + 20, headingY])
-        root.Dispatch([8, 1, menu.ax + 20, headingY])
-        root.Dispatch([11, 1, menu.ax + 20, headingY])
+        var headingY = menu.Ay + 2 + (menu.ActualHeight - 4) / 6 + 3
+        root.Dispatch([9, menu.Ax + 20, headingY])
+        root.Dispatch([8, 1, menu.Ax + 20, headingY])
+        root.Dispatch([11, 1, menu.Ax + 20, headingY])
         root.Update()
         Testing.Assert.IsTrue(box.IsDropDownOpen())
         Testing.Assert.AreEqual(0, box.SelectedIndex)
         // the row of "wasm" (the last)
-        var lastY = menu.ay + menu.actualHeight - 8
-        root.Dispatch([9, menu.ax + 20, lastY])
-        root.Dispatch([8, 1, menu.ax + 20, lastY])
-        root.Dispatch([11, 1, menu.ax + 20, lastY])
+        var lastY = menu.Ay + menu.ActualHeight - 8
+        root.Dispatch([9, menu.Ax + 20, lastY])
+        root.Dispatch([8, 1, menu.Ax + 20, lastY])
+        root.Dispatch([11, 1, menu.Ax + 20, lastY])
         root.Update()
         Testing.Assert.IsFalse(box.IsDropDownOpen())
         Testing.Assert.AreEqual("wasm", box.Text)

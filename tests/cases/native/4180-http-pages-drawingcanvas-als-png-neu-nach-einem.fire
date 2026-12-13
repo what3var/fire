@@ -28,11 +28,11 @@ class DrawPage {
         this.browser.Run("document.title = 'changed'")
     }
     undefined Paint(UI.DrawingCanvas dc) {
-        dc.renderer.ClearTo(UI.Color.Rgb(255, 255, 255))
+        dc.Renderer.ClearTo(UI.Color.Rgb(255, 255, 255))
         for (var i = 0; i + 1 < this.points.Count; i = i + 2) {
             int x = this.points[i]
             int y = this.points[i + 1]
-            dc.renderer.FillRect(x, y, 4, 4, new SolidBrush(UI.Color.Rgb(200, 0, 0)))
+            dc.Renderer.FillRect(x, y, 4, 4, new SolidBrush(UI.Color.Rgb(200, 0, 0)))
         }
     }
 }

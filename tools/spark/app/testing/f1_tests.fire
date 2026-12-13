@@ -82,12 +82,12 @@ class F1Tests {
         // Ctrl+click on "Greeter" in main.fire: greeter.fire opens at the class
         var c = t.code
         var at = c.Text.IndexOf("Greeter") + 2
-        var x = c.TextLeft() + c.XInRow(root, at) - c.Hbar.offset + 1
+        var x = c.TextLeft() + c.XInRow(root, at) - c.Hbar.Offset + 1
         var y = c.RowY(0) + 3
-        root.modifiers = UI.KeyMods.LeftCtrl
+        root.Modifiers = UI.KeyMods.LeftCtrl
         root.Dispatch([8, 1, x, y])
         root.Dispatch([11, 1, x, y])
-        root.modifiers = UI.KeyMods.None
+        root.Modifiers = UI.KeyMods.None
         Testing.Assert.AreEqual(at, c.Caret)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return ActiveDocument.doc.Title == "greeter.fire" }, 30000), "Ctrl+click did not open greeter.fire")
         Testing.Assert.AreEqual(0, Fixture.Editor(w).code.CaretLine)
@@ -308,17 +308,17 @@ class F1Tests {
         var tree = w.solutionTree
         var root = w.UIRoot
         SparkShots.Settle(w)
-        UI.TreeNode top = tree.nodes[0]
-        Testing.Assert.AreEqual(2, top.children.Count)
-        UI.TreeNode lib = top.children[1]
+        UI.TreeNode top = tree.Nodes[0]
+        Testing.Assert.AreEqual(2, top.Children.Count)
+        UI.TreeNode lib = top.Children[1]
         // a right click on the row of Lib: it is selected, the rows of a project
-        var index = tree.visibleNodes.IndexOf(lib)
+        var index = tree.VisibleNodes.IndexOf(lib)
         Testing.Assert.IsTrue(index >= 0)
-        root.mouseX = tree.ax + 30
-        root.mouseY = tree.ay + 1 + index * tree.RowHeight(root) + 3 - tree.scroller.offset
+        root.MouseX = tree.Ax + 30
+        root.MouseY = tree.Ay + 1 + index * tree.RowHeight(root) + 3 - tree.Scroller.Offset
         List rows = tree.BuiltInMenu(root)
         Testing.Assert.IsTrue(rows != undefined, "no menu")
-        Testing.Assert.IsTrue(tree.selected == lib)
+        Testing.Assert.IsTrue(tree.Selected == lib)
         var headers = new List<string>()
         foreach (r in rows) { headers.Add(r.Header) }
         Testing.Assert.IsTrue(headers.Contains("Set as Startup Project"), ",".Join(headers))
@@ -331,17 +331,17 @@ class F1Tests {
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return explorer.Plan.Startup == "Lib" }, 30000), "the plan did not follow")
         // a file: open, new, rename, delete
         UI.TreeNode file = undefined
-        foreach (n in w.solutionTree.nodes[0].children[0].children) {
+        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) {
             if (n.Text == "helper.fire") { file = n }
         }
         var menu = new UI.MenuItem("")
         w.explorer.MenuFor(file, menu)
         var fileRows = new List<string>()
-        foreach (r in menu.items) { fileRows.Add(r.Header) }
+        foreach (r in menu.Items) { fileRows.Add(r.Header) }
         Testing.Assert.IsTrue(fileRows.Contains("Open") && fileRows.Contains("Rename") && fileRows.Contains("Delete"), ",".Join(fileRows))
         Testing.Assert.IsFalse(fileRows.Contains("Set as Startup Project"))
         // Add reference on App: the dialog offers Lib (a library, not referenced yet)
-        foreach (n in w.solutionTree.nodes[0].children) {
+        foreach (n in w.solutionTree.Nodes[0].Children) {
             if (n.Text.StartsWith("App")) { w.solutionTree.SelectNode(n) }
         }
         w.explorer.AddReferenceSelected()
@@ -359,7 +359,7 @@ class F1Tests {
         w.OpenPath(helper)
         UI.TreeNode helperNode = undefined
         UI.TreeNode subNode = undefined
-        foreach (n in w.solutionTree.nodes[0].children[0].children) {
+        foreach (n in w.solutionTree.Nodes[0].Children[0].Children) {
             if (n.Text == "helper.fire") { helperNode = n }
             if (n.Text == "sub") { subNode = n }
         }
@@ -430,23 +430,23 @@ class F1Tests {
         w.ToolClickedId("tests", "tests.runAll")
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 3 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
         var tree = w.testTree
-        Testing.Assert.AreEqual(2, tree.nodes.Count)
-        UI.TreeNode t = tree.nodes[0]
-        UI.TreeNode u = tree.nodes[1]
-        Testing.Assert.AreEqual("class:T", t.value)
+        Testing.Assert.AreEqual(2, tree.Nodes.Count)
+        UI.TreeNode t = tree.Nodes[0]
+        UI.TreeNode u = tree.Nodes[1]
+        Testing.Assert.AreEqual("class:T", t.Value)
         Testing.Assert.IsTrue(Fixture.Has(t.Text, "1 of 2"), t.Text)
-        Testing.Assert.AreEqual(2, t.children.Count)
+        Testing.Assert.AreEqual(2, t.Children.Count)
         Testing.Assert.IsTrue(t.Expanded)
         Testing.Assert.IsFalse(u.Expanded)
         Testing.Assert.IsTrue(Fixture.Has(u.Text, "1 of 1"), u.Text)
         var texts = ""
-        foreach (c in t.children) { texts = texts + c.Text + "|" }
+        foreach (c in t.Children) { texts = texts + c.Text + "|" }
         Testing.Assert.IsTrue(Fixture.Has(texts, "failed"), texts)
         Testing.Assert.IsTrue(Fixture.Has(texts, "passed"), texts)
         // the selected test again: only it runs, the others stay
         UI.TreeNode bad = undefined
-        foreach (c in t.children) {
-            if (c.value == "test:T.Bad") { bad = c }
+        foreach (c in t.Children) {
+            if (c.Value == "test:T.Bad") { bad = c }
         }
         tree.SelectNode(bad)
         // a double click goes to the test: its file at the line of its method (forge test --report json names the place)
@@ -463,14 +463,14 @@ class F1Tests {
         Testing.Assert.AreEqual("T.Bad", w.services.tests.Filter)
         Testing.Assert.IsTrue(F1.Until(w, func () on w => { return runner.testRows.Count >= 3 && !services.tests.IsRunning }, 120000), "again: " + w.runner.testRows.Count)
         Testing.Assert.AreEqual(3, w.runner.testRows.Count)
-        Testing.Assert.AreEqual("test:T.Bad", w.testTree.selected.value)
+        Testing.Assert.AreEqual("test:T.Bad", w.testTree.Selected.Value)
         // collapse and expand from the strip
         w.ToolClickedId("tests", "tests.collapse")
-        Testing.Assert.IsFalse(w.testTree.nodes[0].Expanded)
+        Testing.Assert.IsFalse(w.testTree.Nodes[0].Expanded)
         w.ToolClickedId("tests", "tests.expand")
-        Testing.Assert.IsTrue(w.testTree.nodes[1].Expanded)
+        Testing.Assert.IsTrue(w.testTree.Nodes[1].Expanded)
         // nothing selected that names tests: a word in the status bar
-        w.testTree.selected = undefined
+        w.testTree.Selected = undefined
         w.runner.RunSelectedTest()
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Test Explorer"), w.statusText.Text)
         SparkShots.Settle(w)

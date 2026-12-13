@@ -102,7 +102,7 @@ namespace Assistant {
             this.UIRoot.WindowBackground = new SolidBrush(UI.Color.Transparent())   // (nothing behind the bubble and the character)
             // double clicks, tooltips and the caret count real milliseconds (the cycles are fewer while the view rests)
             this.startMs = Assistant.Brain.Clock()
-            this.UIRoot.clock = func () => { return Assistant.Brain.Clock() }
+            this.UIRoot.Clock = func () => { return Assistant.Brain.Clock() }
             var fps = Environment.Get("FIRE_ASSISTANT_FPS")
             this.fpsLog = fps != undefined && fps != "" && fps != "0"
             this.Build()
@@ -127,7 +127,7 @@ namespace Assistant {
         undefined Build() {
             // the bubble: a rounded box with a tail towards the character (behind everything)
             this.bubble = new UI.DrawingCanvas(0, 0, this.W, this.H)
-            this.bubble.blendMode = 2
+            this.bubble.BlendMode = 2
             this.bubble.OnPaint = func (UI.DrawingCanvas c) on this => PaintBubble(c)
             this.UIRoot.Add(this.bubble)
             // the header: folder and branch, the small buttons at the right (history, sessions, close)
@@ -137,8 +137,8 @@ namespace Assistant {
             this.branchLabel = new UI.Label("", 34, 35)
             this.branchLabel.FontSize = 13
             // the branch in bold (the bold file of the theme's font, where there is one)
-            string bold = this.UIRoot.theme.font + " Bold"
-            if (this.UIRoot.theme.font != "" && Fonts.Has(bold)) { this.branchLabel.Font = bold }
+            string bold = this.UIRoot.Theme.Font + " Bold"
+            if (this.UIRoot.Theme.Font != "" && Fonts.Has(bold)) { this.branchLabel.Font = bold }
             this.folderWhite = Framebuffer.FromResource(new Resource("icons/folder16.png"))
             this.branchWhite = Framebuffer.FromResource(new Resource("icons/branch16.png"))
             this.UIRoot.Add(this.branchLabel)
@@ -177,18 +177,18 @@ namespace Assistant {
             this.UIRoot.Add(this.question)
             // the character (it moves: painted again when its next picture is due, see Animate); a click pokes it
             this.flame = new UI.DrawingCanvas(14, 38, 14, 18)
-            this.flame.blendMode = 2
+            this.flame.BlendMode = 2
             this.flame.Visible = false
             this.flame.OnPaint = func (UI.DrawingCanvas c) on this => PaintFlame(c)
             this.UIRoot.Add(this.flame)
             this.figure = new UI.DrawingCanvas(4, this.MaxBH, 100, this.FH)
-            this.figure.blendMode = 2
+            this.figure.BlendMode = 2
             this.figure.OnPaint = func (UI.DrawingCanvas c) on this => PaintFigure(c)
             this.figure.OnMouseDown = func (int x, int y, int b) on this => Press(x, y, b)
             this.figure.OnMouseMove = func (int x, int y) on this => Drag(x, y)
             this.figure.OnMouseUp = func (int x, int y, int b) on this => Release()
             this.UIRoot.Add(this.figure)
-            this.UIRoot.onTick = func () on this => Cycle()
+            this.UIRoot.OnTick = func () on this => Cycle()
         }
 
         defined int Fill() { return this.UIRoot.Dark ? UI.Color.Rgb(52, 52, 56) : UI.Color.Rgb(255, 253, 240) }
@@ -260,7 +260,7 @@ namespace Assistant {
         }
 
         undefined PaintBubble(UI.DrawingCanvas c) {
-            var r = c.renderer
+            var r = c.Renderer
             r.ClearTo(UI.Color.Transparent())
             if (!this.Brain.Visible) { return }
             defined int w = this.W
@@ -294,7 +294,7 @@ namespace Assistant {
 
         // A flame of a few strokes whose tip and sides move a little every frame - white inside, a black edge, a black core.
         undefined PaintFlame(UI.DrawingCanvas c) {
-            var r = c.renderer
+            var r = c.Renderer
             r.ClearTo(UI.Color.Transparent())
             float t = this.frame * 0.25
             float sway = Math.Sin(t) * 1.6 + Math.Sin(t * 2.3) * 0.8
@@ -310,9 +310,9 @@ namespace Assistant {
 
         undefined PaintFigure(UI.DrawingCanvas c) {
             this.fpsFigures++
-            var r = c.renderer
+            var r = c.Renderer
             r.ClearTo(UI.Color.Transparent())
-            this.Brain.Character.Paint(r, 0.0, 0.0, c.framebuffer.Width() * 1.0, c.framebuffer.Height() * 1.0, this.frame, this.Brain.Mood())
+            this.Brain.Character.Paint(r, 0.0, 0.0, c.Framebuffer.Width() * 1.0, c.Framebuffer.Height() * 1.0, this.frame, this.Brain.Mood())
         }
 
         undefined Press(defined int x, defined int y, defined int button) {
@@ -422,7 +422,7 @@ namespace Assistant {
             if (this.pickedSession != "") { this.TakeSession() }
             if (this.pickedMenu != "") { this.TakeMenu() }
             // the menu closed
-            if (this.menuOpen && this.UIRoot.popups.Count == 0) {
+            if (this.menuOpen && this.UIRoot.Popups.Count == 0) {
                 this.menuOpen = false
                 this.Show()
             }
@@ -508,14 +508,14 @@ namespace Assistant {
             defined int count = 0
             defined int choicesHeight = 0
             for (int i = 0; i < 4; i++) {
-                UI.Button b = this.choices.children[i]!UI.Button
+                UI.Button b = this.choices.Children[i]!UI.Button
                 bool used = shownNow && !this.showHistory && i < this.Brain.Choices.Count
                 b.Visible = used
                 if (used) {
                     // (a long choice breaks into lines)
                     b.Text = this.Brain.Choices[i]
                     b.Measure(this.UIRoot, this.W - 28, -1)
-                    choicesHeight = choicesHeight + UI.M.Max(24, b.dh) + 4
+                    choicesHeight = choicesHeight + UI.M.Max(24, b.Dh) + 4
                     count++
                 }
             }

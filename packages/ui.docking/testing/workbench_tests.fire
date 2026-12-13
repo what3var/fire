@@ -9,8 +9,8 @@ class Workbench : WorkbenchSampleBase {
         this.said = new List()
         // the same pictures everywhere (DockShots.Root): the console font, spark's colours, no transparency
         var root = this.UIRoot
-        root.theme.font = ""
-        root.theme.fontSize = 14
+        root.Theme.Font = ""
+        root.Theme.FontSize = 14
         root.Transparency = false
         root.Glass = false
         UI.SparkTheme.Apply(root, true, false)
@@ -47,7 +47,7 @@ class WorkbenchTests {
         Testing.Assert.AreEqual(3, docs.Count)
         Testing.Assert.AreEqual(2, docs.GroupCount)
         Testing.Assert.IsTrue(docs.Find("/spark/util.fire").IsDirty)
-        Testing.Assert.AreEqual(2, w.errors.columns.Count)
+        Testing.Assert.AreEqual(2, w.errors.Columns.Count)
         Testing.Assert.AreEqual(UI.ColumnKind.Integer, w.errors.Column(0).Kind)
         Testing.Assert.IsTrue(w.properties is of UI.PropertyGrid)
     }
@@ -63,9 +63,9 @@ class WorkbenchTests {
         root.Dispatch([24, 98, 5, 0x41, false])
         // the button of the tool strip
         var run = w.runButton
-        root.Dispatch([9, run.ax + 4, run.ay + 4])
-        root.Dispatch([8, 1, run.ax + 4, run.ay + 4])
-        root.Dispatch([11, 1, run.ax + 4, run.ay + 4])
+        root.Dispatch([9, run.Ax + 4, run.Ay + 4])
+        root.Dispatch([8, 1, run.Ax + 4, run.Ay + 4])
+        root.Dispatch([11, 1, run.Ax + 4, run.Ay + 4])
         Testing.Assert.AreEqual("save", w.said[0])
         Testing.Assert.AreEqual("run", w.said[1])
         Testing.Assert.AreEqual("build", w.said[2])

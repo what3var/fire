@@ -33,11 +33,11 @@ namespace UI.Code {
         construct(UI.Code.CodeEditor editor) : base(0, 0, 200, 100) {
             this.editor = editor
             this.Shown = new List<UI.Code.CompletionItem>()
-            this.cursor = UI.Cursor.Arrow
+            this.Cursor = UI.Cursor.Arrow
         }
 
         public override string StyleKey() { return "CompletionList" }
-        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override defined int PopupRadius(UI.Root root) { return root.Theme.Radius }
 
         defined int Rows() { return UI.M.Min(this.Shown.Count, this.MaxRows) }
 
@@ -71,9 +71,9 @@ namespace UI.Code {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            var r = root.renderer
-            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
+            var theme = root.Theme
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.MenuBack)
             var rows = this.Rows()
             var th = this.editor.TextHeight(root)
             for (var i = 0; i < rows; i = i + 1) {
@@ -81,24 +81,24 @@ namespace UI.Code {
                 if (index >= this.Shown.Count) { break }
                 var item = this.Shown[index]
                 var y = ay + 1 + i * this.RowH
-                var color = theme.text
+                var color = theme.Text
                 if (index == this.Selected) {
-                    r.FillRect(ax + 1, y, this.actualWidth - 2, this.RowH, theme.selection)
-                    color = theme.selectionText
+                    r.FillRect(ax + 1, y, this.ActualWidth - 2, this.RowH, theme.Selection)
+                    color = theme.SelectionText
                 }
                 this.editor.DrawString(root, ax + 8, y + (this.RowH - th) / 2, item.Label, color)
                 if (item.Detail != "") {
                     var dw = this.editor.TextWidth(root, item.Detail)
-                    var detail = theme.textDisabled
-                    if (index == this.Selected) { detail = theme.selectionText }
-                    this.editor.DrawString(root, ax + this.actualWidth - dw - 8, y + (this.RowH - th) / 2, item.Detail, detail)
+                    var detail = theme.TextDisabled
+                    if (index == this.Selected) { detail = theme.SelectionText }
+                    this.editor.DrawString(root, ax + this.ActualWidth - dw - 8, y + (this.RowH - th) / 2, item.Detail, detail)
                 }
             }
-            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+            r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Border)
         }
 
         defined int RowAt(defined int py) {
-            var i = (py - this.ay - 1) / UI.M.Max(1, this.RowH)
+            var i = (py - this.Ay - 1) / UI.M.Max(1, this.RowH)
             return this.FirstRow + i
         }
 
@@ -141,11 +141,11 @@ namespace UI.Code {
         construct(UI.Code.CodeEditor editor) : base(0, 0, 100, 30) {
             this.editor = editor
             this.docLines = new List<string>()
-            this.cursor = UI.Cursor.Arrow
+            this.Cursor = UI.Cursor.Arrow
         }
 
         public override string StyleKey() { return "SignatureBox" }
-        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override defined int PopupRadius(UI.Root root) { return root.Theme.Radius }
 
         // The label, its parameters as written in it (each is looked for after the one before), the active one, the documentation.
         public undefined Set(UI.Root root, string label, string parameters[], defined int active, string documentation) {
@@ -184,10 +184,10 @@ namespace UI.Code {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            var r = root.renderer
+            var theme = root.Theme
+            var r = root.Renderer
             var e = this.editor
-            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.MenuBack)
             var lh = e.TextHeight(root)
             var x = ax + 1 + this.padding
             var y = ay + 1 + this.padding
@@ -198,20 +198,20 @@ namespace UI.Code {
                 var after = label.Substring(this.activeEnd)
                 var w0 = e.TextWidth(root, before)
                 var w1 = e.TextWidth(root, mid)
-                e.DrawString(root, x, y, before, theme.text)
+                e.DrawString(root, x, y, before, theme.Text)
                 var pal = e.Palette
-                Brush mark = theme.accent
+                Brush mark = theme.Accent
                 if (pal != undefined) { mark = pal.ActiveParameter }
                 e.DrawString(root, x + w0, y, mid, mark)
                 r.FillRect(x + w0, y + lh - 1, w1, 1, mark)
-                e.DrawString(root, x + w0 + w1, y, after, theme.text)
+                e.DrawString(root, x + w0 + w1, y, after, theme.Text)
             } else {
-                e.DrawString(root, x, y, label, theme.text)
+                e.DrawString(root, x, y, label, theme.Text)
             }
             for (var i = 0; i < this.docLines.Count; i = i + 1) {
-                e.DrawString(root, x, y + (i + 1) * lh, this.docLines[i], theme.textDisabled)
+                e.DrawString(root, x, y + (i + 1) * lh, this.docLines[i], theme.TextDisabled)
             }
-            r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+            r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Border)
         }
 
         // a click on it gives the focus back to the editor; it stays open
@@ -229,11 +229,11 @@ namespace UI.Code {
         construct(UI.Code.CodeEditor editor) : base(0, 0, 100, 30) {
             this.editor = editor
             this.lines = new List<string>()
-            this.cursor = UI.Cursor.Arrow
+            this.Cursor = UI.Cursor.Arrow
         }
 
         public override string StyleKey() { return "HoverBox" }
-        public override defined int PopupRadius(UI.Root root) { return root.theme.radius }
+        public override defined int PopupRadius(UI.Root root) { return root.Theme.Radius }
 
         public undefined SetText(UI.Root root, string text) {
             this.Text = text
@@ -248,13 +248,13 @@ namespace UI.Code {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var theme = root.theme
-            root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, theme.menuBack)
+            var theme = root.Theme
+            root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.MenuBack)
             var lh = this.editor.TextHeight(root)
             for (var i = 0; i < this.lines.Count; i = i + 1) {
-                this.editor.DrawString(root, ax + 1 + this.padding, ay + 1 + this.padding + i * lh, this.lines[i], theme.text)
+                this.editor.DrawString(root, ax + 1 + this.padding, ay + 1 + this.padding + i * lh, this.lines[i], theme.Text)
             }
-            root.renderer.DrawRect(ax, ay, this.actualWidth, this.actualHeight, theme.border)
+            root.Renderer.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, theme.Border)
         }
 
         public override bool PopupOutside(UI.Root root, defined int px, defined int py) {

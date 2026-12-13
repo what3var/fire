@@ -4,11 +4,11 @@
 
 class ShapesWindow : ShapesBase {
     public override undefined PaintWave(any sender, UI.DrawingCanvas canvas) {
-        var r = canvas.renderer
+        var r = canvas.Renderer
         r.ClearTo(UI.Color.Rgb(250, 250, 250))
         var pen = new Pen(UI.Color.Rgb(200, 40, 40), 2)
-        var w = canvas.framebuffer.Width()
-        var h = canvas.framebuffer.Height()
+        var w = canvas.Framebuffer.Width()
+        var h = canvas.Framebuffer.Height()
         var lastY = h / 2
         for (var x = 1; x < w; x++) {
             var y = h / 2 - Math.Round(Math.Sin(x / 12.0) * (h / 3))!int

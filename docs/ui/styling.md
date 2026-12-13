@@ -75,7 +75,7 @@ base class unless it overrides `StyleKey()`.
 
 | | Markup | Code |
 | --- | --- | --- |
-| implicit (all elements of the kind below) | `<Style Target="Button">` in `<Resources>` | `ui.resources.AddStyle(style)`, `panel.Resources().AddStyle(style)` |
+| implicit (all elements of the kind below) | `<Style Target="Button">` in `<Resources>` | `ui.Resources.AddStyle(style)`, `panel.Resources().AddStyle(style)` |
 | named | `<Style Key="Primary" Target="Button">`, used with `Style="Primary"` | `element.Style = style` |
 | a setter | `<Setter Property="Margin" Value="4"/>` | `style.Set("Margin", new UI.Thickness(4))` |
 | based on another | `BasedOn="Base"` | `style.basedOn = other` |
@@ -98,7 +98,7 @@ style.Set("Background", new SolidBrush(UI.Color.Rgb(60, 120, 200)))
 var hover = new UI.Trigger("Hover", true)
 hover.Set("Background", new SolidBrush(UI.Color.Rgb(200, 60, 60)))
 style.AddTrigger(hover)
-ui.resources.AddStyle(style)               // every Button
+ui.Resources.AddStyle(style)               // every Button
 var row = new UI.StackPanel(10, 10, -1, -1, true)
 row.Add(new UI.Button("One"))
 row.Add(new UI.Button("Two"))
@@ -161,7 +161,7 @@ A binding ties a property of an element to a property of another object - the **
 | `Mode=TwoWay` | the element writes back (a `TextBox` while typing, a `CheckBox` when toggled) |
 | `Mode=OneTime` | read once |
 | `Converter=Upper` | a converter in between |
-| `ElementName=peopleList` | the source is another named element (`{Binding selectedItem.name, ElementName=peopleList}`) |
+| `ElementName=peopleList` | the source is another named element (`{Binding SelectedItem.name, ElementName=peopleList}`) |
 
 In markup bindings are built on [probes](../language/16-probes-and-reflection.md): nothing polls, a write to the source field updates the element. A
 property with only a `get` follows the fields its getter reads.
@@ -210,15 +210,15 @@ Every element can hold named values, and the root holds the last ones:
 
 | Markup | Code |
 | --- | --- |
-| `<Resources>` of the window | `ui.resources.Set("accent", brush)`, `element.Resources().Set(...)` |
-| a style or template key | `ui.resources.AddStyle(style)` |
+| `<Resources>` of the window | `ui.Resources.Set("accent", brush)`, `element.Resources().Set(...)` |
+| a style or template key | `ui.Resources.AddStyle(style)` |
 | | `element.FindResource("accent")` - searched upwards from the element, last in the root; `undefined` if there is none |
 
 A `ResourceDictionary` owns its values and styles; `Merge(other)` takes over the entries of another one.
 
 ## The theme
 
-`ui.theme` (`UI.Theme`) holds the colours every control falls back to:
+`ui.Theme` (`UI.Theme`) holds the colours every control falls back to:
 
 | Field | Used for |
 | --- | --- |
@@ -252,7 +252,7 @@ editors `#242028` (`panel`, `inputBack`, `scrollTrack`), header bands `#2B2631` 
 `#7E7388`, the scroll thumb `#4A4252`; pressed faces and selected rows are the accent over the panel (35 % and 45 %). spark has only a dark look - `dark: false` gives
 the light look of `ui` with spark's accent. With `acrylic` the window gets `Backdrop.Acrylic`: where the desktop gives it, the shell colour is translucent over the
 blurred desktop (`root.BackdropShown()`; the dock manager and the band of tabs leave their background out then), panels and editors stay opaque; the bars
-(`theme.bar`: title bar, menu bar, tool strips - `theme.barTray`: the panel of the tool strips, the status bar) are spark's tint `AcrylicTint()` (white in the
+(`theme.Bar`: title bar, menu bar, tool strips - `theme.BarTray`: the panel of the tool strips, the status bar) are spark's tint `AcrylicTint()` (white in the
 light look) at `BarAlpha` (`0x80`) and `TrayAlpha` (`0x40`). `UI.SparkTheme.ApplyMaterial(root, dark, Backdrop.Mica)` chooses the material - spark's main
 window lies on **Mica**, the windows of its dialogs keep acrylic. Over Mica the shell and the bars are open (`MicaBarAlpha` 0: the band at the top is Mica, as in
 the programs of Windows 11) and the panel of the tool strips and the status bar are a layer over it, as WinUI's `LayerFillColorDefault`: `MicaLayerDark`

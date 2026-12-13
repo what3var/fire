@@ -45,7 +45,7 @@ window, and in every cycle it distributes the events, paints what changed and ca
 | `ui.Show()` | `window.Show()` | shows the window and goes on; if nobody runs the manager yet it gets a thread of its own, the events are handled at the program's safe points, and the program waits at its end until the window is closed |
 | `ui.Show(true)` | `window.Show(true)` | **modal**: returns when the window is closed; the other windows take no input meanwhile - this is how a click opens a dialog |
 | `while (ui.Tick()) { }` | | one cycle of this root and the attached ones, in a loop of your own |
-| `ui.onTick` | override `OnTick()` | runs once per cycle |
+| `ui.OnTick` | override `OnTick()` | runs once per cycle |
 
 ## A root without a window: the interface as a layer
 
@@ -104,7 +104,7 @@ Without a window `Scaling = s` keeps the framebuffer as well. `new UI.Root(fb, s
 ## Several windows
 
 Each window is a root with a framebuffer and a `Window` of its own. `ui.Attach(other)` hangs another root onto this one: `Run`, `Show` and `Tick` serve
-both until the other window is closed; `ui.Run(other)` attaches and runs until both are closed; `ui.Detach(other)` takes it off again, `ui.attached`
+both until the other window is closed; `ui.Run(other)` attaches and runs until both are closed; `ui.Detach(other)` takes it off again, `ui.Attached`
 is the list. Only the main window waits for the display's refresh (vsync), the attached ones do not.
 
 With markup, `window.Open(other)` attaches another window (an object of another generated class, or a root); the other window's `OnTick()` runs in
@@ -126,7 +126,7 @@ class MainWindow : MainBase {
 ## Window size
 
 The root makes the window resizable into its framebuffer (`window.AutoResize = true`): when the user resizes the window, the framebuffer gets the new
-size, the interface is laid out anew and painted. `ui.width`, `ui.height` are the current size, `ui.onResize = func (int w, int h) => { ... }` is
+size, the interface is laid out anew and painted. `ui.Width`, `ui.Height` are the current size, `ui.OnResize = func (int w, int h) => { ... }` is
 called afterwards. Note that the top container does not stretch by itself ([filling the window](containers.md#filling-the-window)).
 `window.AutoResize = false` stretches the fixed picture instead.
 
@@ -185,7 +185,7 @@ the owner when none is set (`Window.Running`: the window whose events or `onCycl
 Two things are called focus, and both are in the API:
 
 - the **active window** - the window of the program that has the keyboard (the desktop's say), and
-- the **focused element** inside a window - the element of a `UI.Root` that gets the keys (`ui.focusElement`).
+- the **focused element** inside a window - the element of a `UI.Root` that gets the keys (`ui.FocusedElement`).
 
 **Activating a window.** A window that opens is activated (it comes forward and has the keyboard); of several that open one after the other the last one
 is the active one, a modal window (`Show(true)`) is one of them. `window.ActivateOnShow = false` (before it is shown) lets one open without taking the
@@ -210,7 +210,7 @@ window itself - the window of another thread or program). Windows hands the acti
   (not `Focusable`, not `Visible`, not `Enabled` - a label, say) is passed over: it does not take the start focus from another. `HasFocus = false` before
   the show withdraws the request. An element added later that asks gets the focus when it is shown, the same way.
 - **while the program runs**, `element.HasFocus = true` moves the focus there (as `ui.SetFocus(element)`, but an element that does not take it leaves the
-  focus where it is); `false` on the focused element takes the focus away: the window has it, no element (the keys go to `ui.onKeyPreview`), and `false` on
+  focus where it is); `false` on the focused element takes the focus away: the window has it, no element (the keys go to `ui.OnKeyPreview`), and `false` on
   any other element changes nothing.
 
 `element.Focus()` is `HasFocus = true` and says whether the element has it now; `ui.FocusElement(element)` is the same from the root's side
@@ -436,8 +436,8 @@ defined int fg = ui.AccentForeground
 var icon = white.Tinted(UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255))   // (white: the icon as loaded)
 ```
 
-The elements keep working in **logical pixels**: positions, sizes, `ui.width` and the mouse positions stay the same, the renderer converts to screen
-pixels while drawing (`ui.renderer.scale`). TrueType text is drawn at the larger size and stays sharp; the bitmap fonts keep their size. Window and
+The elements keep working in **logical pixels**: positions, sizes, `ui.Width` and the mouse positions stay the same, the renderer converts to screen
+pixels while drawing (`ui.Renderer.scale`). TrueType text is drawn at the larger size and stays sharp; the bitmap fonts keep their size. Window and
 framebuffer grow with the scale: a 400 x 300 framebuffer at 150 % is a 600 x 450 window.
 
 On a **board without a desktop** (ESP32, FreeRTOS: `SystemTheme.embedded`) the look is dark with a violet accent, the fast built-in font and only
@@ -446,9 +446,9 @@ environment switches the query off.
 
 ## Corners, shadows, glass and acrylic
 
-Controls have rounded corners (`theme.radius`, 4 px; menus and popups `theme.popupRadius`, 8 px), fine borders and - when focused - a 2 px frame in the
-accent colour. Floating elements cast a soft shadow (`theme.shadowSize`); menus lie on **acrylic**: what is behind them, blurred and tinted, with a
-hairline at the edge. `theme.radius = 0` gives square controls.
+Controls have rounded corners (`theme.Radius`, 4 px; menus and popups `theme.PopupRadius`, 8 px), fine borders and - when focused - a 2 px frame in the
+accent colour. Floating elements cast a soft shadow (`theme.ShadowSize`); menus lie on **acrylic**: what is behind them, blurred and tinted, with a
+hairline at the edge. `theme.Radius = 0` gives square controls.
 
 Two switches, for every new root and per root:
 
@@ -466,7 +466,7 @@ ui.Add(new UI.Button("Flat", 16, 16))
 ui.Run()
 ```
 
-Both follow the system (`SystemTheme.transparency`: Windows "transparency effects", macOS "reduce transparency", the browser
+Both follow the system (`SystemTheme.Transparency`: Windows "transparency effects", macOS "reduce transparency", the browser
 `prefers-reduced-transparency`); on a board they are off. Without them the interface is complete, only flatter and cheaper to draw.
 `WindowBackdrop = Backdrop.Transparent` stays even then: it is the shape of the window (only what is drawn is seen), not an effect.
 The interface fills the window with the background of the theme (translucent where the desktop draws behind it); `ui.WindowBackground` replaces that with a
@@ -477,7 +477,7 @@ draws is seen. (A colour from 0 to 255 is an index of the palette: `0` is black,
 (Windows, macOS, KDE) or `Backdrop.Transparent`. The desktop gives what it can (`window.Backdrop` tells what it gave: Mica on Windows 11, acrylic on
 Windows 10 from 1803 on, else blur - Mica -> Acrylic -> Blur -> Transparent); where it gives something, the background of the interface becomes see-through
 while panels and controls stay as they are: over Mica - dense, only tinted by the wallpaper - the background of the theme is left out entirely, over acrylic it
-covers it at alpha `0x40`, over blur at `0x80`. Bars that should be translucent over the material take `theme.bar` and `theme.barTray` (`root.BarBack`;
+covers it at alpha `0x40`, over blur at `0x80`. Bars that should be translucent over the material take `theme.Bar` and `theme.BarTray` (`root.BarBack`;
 spark's values: [the look of spark](styling.md#the-look-of-spark)). A window from markup sets it on its root element:
 `<Window ... UIRoot.WindowBackdrop="Acrylic">` (in code `window.UIRoot.WindowBackdrop = Backdrop.Acrylic`).
 

@@ -69,7 +69,7 @@ namespace UI.Docking {
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
             // (the focus inside a group makes it the active one)
-            if (this.Area != undefined && this.Area.CurrentGroup != this && root.focusElement != undefined && root.Holds(root.focusElement, this)) { this.Area.CurrentGroup = this }
+            if (this.Area != undefined && this.Area.CurrentGroup != this && root.FocusedElement != undefined && root.Holds(root.FocusedElement, this)) { this.Area.CurrentGroup = this }
         }
     }
 
@@ -134,7 +134,7 @@ namespace UI.Docking {
         public UI.Docking.DocumentGroup AddGroup(defined int at = -1) {
             var g = new UI.Docking.DocumentGroup()
             g.TakeTo(this)
-            g.parent = this
+            g.Parent = this
             g.Area = this
             if (at < 0 || at > this.groups.Count) { at = this.groups.Count }
             this.groups.Insert(at, g)
@@ -170,7 +170,7 @@ namespace UI.Docking {
             while (i >= 0 && this.groups.Count > 1) {
                 UI.Docking.DocumentGroup g = this.groups[i]
                 if (g.Count == 0) {
-                    if (this.host != undefined) { this.host.Forget(g) }
+                    if (this.Host != undefined) { this.Host.Forget(g) }
                     this.groups.RemoveAt(i)
                     if (this.CurrentGroup == g) { this.CurrentGroup = undefined }
                     delete g
@@ -185,8 +185,8 @@ namespace UI.Docking {
         undefined MoveToGroup(UI.TabItem document, UI.Docking.DocumentGroup target) {
             var from = this.GroupOf(document)
             if (from == undefined || target == undefined || from == target) { return }
-            var root = this.host
-            var hadFocus = root != undefined && document.Content != undefined && root.Holds(root.focusElement, document.Content)
+            var root = this.Host
+            var hadFocus = root != undefined && document.Content != undefined && root.Holds(root.FocusedElement, document.Content)
             var tab = from.Remove(from.IndexOf(document), false)
             target.Add(tab)
             this.walking = false
@@ -225,10 +225,10 @@ namespace UI.Docking {
                 g = this.groups[document.Group]
             }
             g.Add(document)
-            if (this.host == undefined) {
+            if (this.Host == undefined) {
                 // (not shown yet - a window of the markup is still being built: active without OnSelect)
                 g.SelectedIndex = g.IndexOf(document)
-                g.seenSelected = g.SelectedIndex
+                g.SeenSelected = g.SelectedIndex
                 g.Used(document)
             } else { g.Select(g.IndexOf(document)) }
             this.CurrentGroup = g
@@ -247,7 +247,7 @@ namespace UI.Docking {
             var list = new List()
             for (var i = 0; i < this.groups.Count; i = i + 1) {
                 UI.Docking.DocumentGroup g = this.groups[i]
-                for (var k = 0; k < g.tabs.Count; k = k + 1) { list.Add(g.tabs[k]) }
+                for (var k = 0; k < g.Tabs.Count; k = k + 1) { list.Add(g.Tabs[k]) }
             }
             return list
         }
@@ -365,7 +365,7 @@ namespace UI.Docking {
                 this.mruWalk = 0
             }
             // (the groups walk with the area: their own order of use changes when Ctrl is let go)
-            for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].walking = true }
+            for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Walking = true }
             if (backwards) { this.mruWalk = (this.mruWalk - 1 + n) % n } else { this.mruWalk = (this.mruWalk + 1) % n }
             this.Activate(this.mru[this.mruWalk])
         }
@@ -451,11 +451,11 @@ namespace UI.Docking {
                 this.ClearDropTarget()
                 return false
             }
-            var along = px - g.ax
-            var length = g.actualWidth
+            var along = px - g.Ax
+            var length = g.ActualWidth
             if (!this.Horizontal) {
-                along = py - g.ay
-                length = g.actualHeight
+                along = py - g.Ay
+                length = g.ActualHeight
             }
             var side = 0
             if (along < length / 4) { side = -1 }
@@ -468,17 +468,17 @@ namespace UI.Docking {
             this.Dropping = true
             this.dropGroup = g
             this.DropSide = side
-            var x = g.ax - this.ax
-            var y = g.ay - this.ay
-            var w = g.actualWidth
-            var h = g.actualHeight
+            var x = g.Ax - this.Ax
+            var y = g.Ay - this.Ay
+            var w = g.ActualWidth
+            var h = g.ActualHeight
             if (side != 0) {
                 if (this.Horizontal) {
                     w = w / 2
-                    if (side > 0) { x = x + g.actualWidth - w }
+                    if (side > 0) { x = x + g.ActualWidth - w }
                 } else {
                     h = h / 2
-                    if (side > 0) { y = y + g.actualHeight - h }
+                    if (side > 0) { y = y + g.ActualHeight - h }
                 }
             }
             this.previewX = x
@@ -532,13 +532,13 @@ namespace UI.Docking {
         // The document the context menu is for: the tab under the pointer in the active group, else the selected one.
         UI.TabItem MenuDocument() {
             var g = this.ActiveGroup()
-            var root = this.host
+            var root = this.Host
             if (root != undefined) {
                 for (var i = 0; i < this.groups.Count; i = i + 1) {
                     UI.Docking.DocumentGroup each = this.groups[i]
-                    if (each.Contains(root.mouseX, root.mouseY)) {
+                    if (each.Contains(root.MouseX, root.MouseY)) {
                         g = each
-                        var hot = each.TabUnder(root, root.mouseX, root.mouseY)
+                        var hot = each.TabUnder(root, root.MouseX, root.MouseY)
                         if (hot >= 0) { return each.TabAt(hot) }
                     }
                 }
@@ -574,7 +574,7 @@ namespace UI.Docking {
                 this.DropEmptyGroups()
             }
             for (var i = 0; i < this.groups.Count; i = i + 1) { this.groups[i].Poll(root) }
-            if (this.walking && !UI.Keyboard.Shortcut(root.modifiers)) { this.EndWalk() }
+            if (this.walking && !UI.Keyboard.Shortcut(root.Modifiers)) { this.EndWalk() }
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
@@ -584,15 +584,15 @@ namespace UI.Docking {
                 UI.Docking.DocumentGroup g = this.groups[i]
                 g.Measure(root, -1, -1)
                 if (this.Horizontal) {
-                    w = w + g.dw
-                    h = UI.M.Max(h, g.dh)
+                    w = w + g.Dw
+                    h = UI.M.Max(h, g.Dh)
                 } else {
-                    h = h + g.dh
-                    w = UI.M.Max(w, g.dw)
+                    h = h + g.Dh
+                    w = UI.M.Max(w, g.Dw)
                 }
             }
-            this.cw = w
-            this.ch = h
+            this.Cw = w
+            this.Ch = h
         }
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
@@ -620,27 +620,27 @@ namespace UI.Docking {
         }
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
-            this.ax = ax
-            this.ay = ay
-            var theme = root.theme
+            this.Ax = ax
+            this.Ay = ay
+            var theme = root.Theme
             for (var i = 0; i < this.groups.Count; i = i + 1) {
                 UI.Docking.DocumentGroup g = this.groups[i]
-                if (g.Visible) { root.DrawChild(g, ax + g.rx, ay + g.ry) }
+                if (g.Visible) { root.DrawChild(g, ax + g.Rx, ay + g.Ry) }
             }
-            if (!root.Needs(ax, ay, this.actualWidth, this.actualHeight)) { return }
-            var r = root.renderer
+            if (!root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) { return }
+            var r = root.Renderer
             // the splitters between the groups; the active group has a line in the accent at the top when there are several
             for (var i = 0; i + 1 < this.groups.Count; i = i + 1) {
                 UI.Docking.DocumentGroup a = this.groups[i]
-                if (this.Horizontal) { r.FillRect(ax + a.rx + a.actualWidth, ay, this.SplitterSize, this.actualHeight, theme.back) }
-                else { r.FillRect(ax, ay + a.ry + a.actualHeight, this.actualWidth, this.SplitterSize, theme.back) }
+                if (this.Horizontal) { r.FillRect(ax + a.Rx + a.ActualWidth, ay, this.SplitterSize, this.ActualHeight, theme.Back) }
+                else { r.FillRect(ax, ay + a.Ry + a.ActualHeight, this.ActualWidth, this.SplitterSize, theme.Back) }
             }
             if (this.Count == 0 && this.EmptyText != "") {
                 var tw = this.TextWidth(root, this.EmptyText)
-                this.DrawString(root, ax + (this.actualWidth - tw) / 2, ay + this.actualHeight / 2, this.EmptyText, theme.textDisabled)
+                this.DrawString(root, ax + (this.ActualWidth - tw) / 2, ay + this.ActualHeight / 2, this.EmptyText, theme.TextDisabled)
             }
             if (this.Dropping) {
-                any color = __GRPHBshGetColor(theme.accent.id)
+                any color = __GRPHBshGetColor(theme.Accent.id)
                 any rgb = color % 16777216
                 if (rgb < 0) { rgb = rgb + 16777216 }
                 var shade = new SolidBrush(rgb + 1342177280)
@@ -679,10 +679,10 @@ namespace UI.Docking {
             for (var i = 0; i + 1 < this.groups.Count; i = i + 1) {
                 UI.Docking.DocumentGroup a = this.groups[i]
                 if (this.Horizontal) {
-                    var x = a.ax + a.actualWidth
+                    var x = a.Ax + a.ActualWidth
                     if (px >= x && px < x + this.SplitterSize) { return i }
                 } else {
-                    var y = a.ay + a.actualHeight
+                    var y = a.Ay + a.ActualHeight
                     if (py >= y && py < y + this.SplitterSize) { return i }
                 }
             }
@@ -694,7 +694,7 @@ namespace UI.Docking {
                 if (this.Horizontal) { return UI.Cursor.SizeWE }
                 return UI.Cursor.SizeNS
             }
-            return this.cursor
+            return this.Cursor
         }
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
@@ -707,11 +707,11 @@ namespace UI.Docking {
             UI.Docking.DocumentGroup a = this.groups[i]
             UI.Docking.DocumentGroup b = this.groups[i + 1]
             if (this.Horizontal) {
-                this.splitA = a.actualWidth
-                this.splitB = b.actualWidth
+                this.splitA = a.ActualWidth
+                this.splitB = b.ActualWidth
             } else {
-                this.splitA = a.actualHeight
-                this.splitB = b.actualHeight
+                this.splitA = a.ActualHeight
+                this.splitB = b.ActualHeight
             }
         }
 

@@ -226,11 +226,11 @@ namespace UI.Host {
         }
 
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
-            this.cw = 320
-            this.ch = 240
+            this.Cw = 320
+            this.Ch = 240
             if (this.st.hasPicture) {
-                this.cw = this.st.picture.Width()
-                this.ch = this.st.picture.Height()
+                this.Cw = this.st.picture.Width()
+                this.Ch = this.st.picture.Height()
             }
         }
 
@@ -247,20 +247,20 @@ namespace UI.Host {
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             var st = this.st
-            var r = root.renderer
-            r.FillRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.inputBack)
+            var r = root.Renderer
+            r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.InputBack)
             if (st.hasPicture) {
-                var pw = UI.M.Min(st.picture.Width(), this.actualWidth)
-                var ph = UI.M.Min(st.picture.Height(), this.actualHeight)
+                var pw = UI.M.Min(st.picture.Width(), this.ActualWidth)
+                var ph = UI.M.Min(st.picture.Height(), this.ActualHeight)
                 r.BlitRegion(st.picture, 0, 0, pw, ph, ax, ay)
             } else {
                 var say = "The program does not run."
                 if (st.running) { say = "Starting " + this.Program + " ..." }
                 else if (st.lastError != "") { say = st.lastError }
                 else if (st.exited) { say = "The program ended (" + st.exitCode + ")." }
-                this.DrawString(root, ax + 8, ay + 8, say, root.theme.textDisabled)
+                this.DrawString(root, ax + 8, ay + 8, say, root.Theme.TextDisabled)
             }
-            if (this.Focused) { r.DrawRect(ax, ay, this.actualWidth, this.actualHeight, root.theme.borderFocus) }
+            if (this.Focused) { r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.BorderFocus) }
         }
 
         // ---- the mouse and the keys go to the program ----
@@ -269,33 +269,33 @@ namespace UI.Host {
             var st = this.st
             if (!st.running) { return }
             st.buttons = st.buttons | (1 << (button - 1))
-            st.display.MouseDown(button, px - this.ax, py - this.ay)
+            st.display.MouseDown(button, px - this.Ax, py - this.Ay)
         }
 
         public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
             var st = this.st
             if (!st.running) { return }
             st.buttons = st.buttons & ~(1 << (button - 1))
-            st.display.MouseUp(button, px - this.ax, py - this.ay)
+            st.display.MouseUp(button, px - this.Ax, py - this.Ay)
         }
 
         public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
-            if (this.st.running) { this.st.display.MouseMove(px - this.ax, py - this.ay, this.st.buttons) }
+            if (this.st.running) { this.st.display.MouseMove(px - this.Ax, py - this.Ay, this.st.buttons) }
         }
 
         public override undefined Hover(UI.Root root, defined int px, defined int py) {
-            if (this.st.running && this.st.buttons == 0) { this.st.display.MouseMove(px - this.ax, py - this.ay, 0) }
+            if (this.st.running && this.st.buttons == 0) { this.st.display.MouseMove(px - this.Ax, py - this.Ay, 0) }
         }
 
         public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
             if (!this.st.running) { return false }
-            this.st.display.Wheel(dx, dy, root.mouseX - this.ax, root.mouseY - this.ay)
+            this.st.display.Wheel(dx, dy, root.MouseX - this.Ax, root.MouseY - this.Ay)
             return true
         }
 
         public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
             if (this.st.running) { return this.st.cursor }
-            return this.cursor
+            return this.Cursor
         }
 
         public override bool KeepsMouseDrag() { return true }

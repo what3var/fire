@@ -55,7 +55,8 @@ namespace UI {
         // the areas last given to the window (Window.SetTitleBarAreas), as text - given again only when they change
         string areasGiven = ""
         // the tests (a root without a window) read what the buttons asked for: "minimize", "maximize", "restore", "close", "move"
-        public string lastAction = ""
+        [NoMarkup]
+        public string LastAction = ""
 
         construct(defined int x = 0, defined int y = 0, defined int width = -1, defined int height = -1) : base(x, y, width, height) {
             // (the bar paints its surface itself: Background, else that of the menu bar)
@@ -76,7 +77,7 @@ namespace UI {
         public UI.Element Floating(Root root) {
             if (root == undefined) { return undefined }
             UI.Element top = this
-            while (top.parent != undefined) { top = top.parent }
+            while (top.Parent != undefined) { top = top.Parent }
             if (top != this && root.IsPopup(top)) { return top }
             return undefined
         }
@@ -113,8 +114,8 @@ namespace UI {
             var inner = aw
             if (inner >= 0) { inner = UI.M.Max(0, inner - bw) }
             base.MeasureCore(root, inner, ah)
-            this.cw = this.cw + bw
-            this.ch = UI.M.Max(this.ch, this.BarHeight)
+            this.Cw = this.Cw + bw
+            this.Ch = UI.M.Max(this.Ch, this.BarHeight)
         }
 
         public override undefined ArrangeCore(Root root, defined int w, defined int h) {
@@ -124,29 +125,29 @@ namespace UI {
         public override undefined Poll(Root root) {
             base.Poll(root)
             // the pointer left the bar: no button is lit any more
-            if (this.hotButton >= 0 && root.hoverElement != this) {
+            if (this.hotButton >= 0 && root.HoverElement != this) {
                 this.hotButton = -1
                 this.Invalidate()
             }
-            if (root.window == undefined || !this.Visible || this.Floating(root) != undefined) { return }
+            if (root.Window == undefined || !this.Visible || this.Floating(root) != undefined) { return }
             if (!this.applied) {
                 this.applied = true
                 if (this.MakeFrameless) {
-                    if (this.KeepDesktopFrame && !root.window.CustomTitleBar) { root.window.CustomTitleBar = true }
-                    else if (!this.KeepDesktopFrame && !root.window.Frameless) { root.window.Frameless = true }
+                    if (this.KeepDesktopFrame && !root.Window.CustomTitleBar) { root.Window.CustomTitleBar = true }
+                    else if (!this.KeepDesktopFrame && !root.Window.Frameless) { root.Window.Frameless = true }
                 }
                 if (this.ResizeBorder > 0 && root.ResizeBorder == 0) { root.ResizeBorder = this.ResizeBorder }
             }
             // the buttons the window offers, for the desktop's frame and shortcuts
-            if (root.window.CanMinimize != this.CanMinimize) { root.window.CanMinimize = this.CanMinimize }
-            if (root.window.CanMaximize != this.CanMaximize) { root.window.CanMaximize = this.CanMaximize }
-            if (root.window.CanClose != this.CanClose) { root.window.CanClose = this.CanClose }
+            if (root.Window.CanMinimize != this.CanMinimize) { root.Window.CanMinimize = this.CanMinimize }
+            if (root.Window.CanMaximize != this.CanMaximize) { root.Window.CanMaximize = this.CanMaximize }
+            if (root.Window.CanClose != this.CanClose) { root.Window.CanClose = this.CanClose }
             // the parts of the bar for the desktop's hit test (a window with its own title bar)
-            if (root.window.CustomTitleBar) {
+            if (root.Window.CustomTitleBar) {
                 var text = this.AreasText(root)
                 if (text != this.areasGiven) {
                     this.areasGiven = text
-                    root.window.SetTitleBarAreas(this.Areas(root))
+                    root.Window.SetTitleBarAreas(this.Areas(root))
                 }
             }
         }
@@ -156,13 +157,13 @@ namespace UI {
         // converted, Renderer.Px). The bar drags; what takes the mouse in it is the program's; the buttons that are on are the desktop's.
         public int[] Areas(Root root) {
             var list = new List<int>()
-            this.AddArea(list, 1, this.ax, this.ay, this.actualWidth, this.actualHeight)
-            foreach (c in this.children) { this.AddHoles(list, c) }
+            this.AddArea(list, 1, this.Ax, this.Ay, this.ActualWidth, this.ActualHeight)
+            foreach (c in this.Children) { this.AddHoles(list, c) }
             var kinds = this.Shown(root)
-            var x0 = this.ax + this.actualWidth - kinds.Count * this.ButtonWidth
+            var x0 = this.Ax + this.ActualWidth - kinds.Count * this.ButtonWidth
             for (var i = 0; i < kinds.Count; i = i + 1) {
                 defined int kind = kinds[i]
-                this.AddArea(list, this.ButtonOn(root, kind) ? 2 + kind : 0, x0 + i * this.ButtonWidth, this.ay, this.ButtonWidth, this.actualHeight)
+                this.AddArea(list, this.ButtonOn(root, kind) ? 2 + kind : 0, x0 + i * this.ButtonWidth, this.Ay, this.ButtonWidth, this.ActualHeight)
             }
             int out[] = new int[list.Count]
             for (var k = 0; k < list.Count; k = k + 1) { out[k] = list[k] }
@@ -177,7 +178,7 @@ namespace UI {
         }
 
         undefined AddArea(List list, defined int kind, defined int x, defined int y, defined int w, defined int h) {
-            var r = this.host == undefined ? undefined : this.host.renderer
+            var r = this.Host == undefined ? undefined : this.Host.Renderer
             list.Add(kind)
             if (r == undefined) {
                 list.Add(x)
@@ -196,21 +197,21 @@ namespace UI {
         undefined AddHoles(List list, UI.Element e) {
             if (!e.Visible) { return }
             if (!this.Passive(e)) {
-                this.AddArea(list, 0, e.ax, e.ay, e.actualWidth, e.actualHeight)
+                this.AddArea(list, 0, e.Ax, e.Ay, e.ActualWidth, e.ActualHeight)
                 return
             }
             if (e is of UI.Panel) {
                 UI.Panel p = e
-                foreach (c in p.children) { this.AddHoles(list, c) }
+                foreach (c in p.Children) { this.AddHoles(list, c) }
             } else if (e is of UI.Border) {
                 UI.Border b = e
-                if (b.child != undefined) { this.AddHoles(list, b.child) }
+                if (b.Child != undefined) { this.AddHoles(list, b.Child) }
             }
         }
 
         bool Maximized(Root root) {
-            if (root.window == undefined) { return this.lastAction == "maximize" }
-            return root.window.IsMaximized
+            if (root.Window == undefined) { return this.LastAction == "maximize" }
+            return root.Window.IsMaximized
         }
 
         // The kind of the button at the screen point (0 minimize, 1 maximize, 2 close; -1: not on a button).
@@ -218,7 +219,7 @@ namespace UI {
             var kinds = this.Shown(root)
             var n = kinds.Count
             if (n == 0 || !this.Contains(px, py)) { return -1 }
-            var x0 = this.ax + this.actualWidth - n * this.ButtonWidth
+            var x0 = this.Ax + this.ActualWidth - n * this.ButtonWidth
             if (px < x0) { return -1 }
             var slot = (px - x0) / this.ButtonWidth
             if (slot < 0 || slot >= n) { return -1 }
@@ -232,7 +233,7 @@ namespace UI {
 
         public override UI.Element HitTest(defined int px, defined int py) {
             if (!this.Visible || !this.Contains(px, py)) { return undefined }
-            if (this.host != undefined && this.ButtonAt(this.host, px, py) >= 0) { return this }
+            if (this.Host != undefined && this.ButtonAt(this.Host, px, py) >= 0) { return this }
             UI.Element hit = base.HitTest(px, py)!UI.Element
             if (hit == undefined) { return this }
             if (hit != this && this.Passive(hit)) { return this }
@@ -262,19 +263,19 @@ namespace UI {
             }
             var floating = this.Floating(root)
             if (floating != undefined) {
-                this.lastAction = "move"
+                this.LastAction = "move"
                 this.movingPopup = true
                 this.grabX = px - floating.Left
                 this.grabY = py - floating.Top
                 return
             }
-            if (root.clickCount >= 2) {
+            if (root.ClickCount >= 2) {
                 if (this.CanMax(root)) { this.ToggleMaximize(root) }
                 return
             }
-            this.lastAction = "move"
-            if (root.window != undefined) {
-                root.window.BeginMove()
+            this.LastAction = "move"
+            if (root.Window != undefined) {
+                root.Window.BeginMove()
                 // (the desktop moves the window and keeps the release: the bar holds no press any more - else the pointer would stay with it)
                 root.ReleasePress()
             }
@@ -289,8 +290,8 @@ namespace UI {
             }
             // (the bar stays reachable: not above the window, at least a piece of it inside)
             var keep = 60
-            floating.Left = UI.M.Clamp(px - this.grabX, keep - floating.actualWidth, UI.M.Max(0, root.width - keep))
-            floating.Top = UI.M.Clamp(py - this.grabY, 0, UI.M.Max(0, root.height - this.actualHeight))
+            floating.Left = UI.M.Clamp(px - this.grabX, keep - floating.ActualWidth, UI.M.Max(0, root.Width - keep))
+            floating.Top = UI.M.Clamp(py - this.grabY, 0, UI.M.Max(0, root.Height - this.ActualHeight))
             root.Invalidate()
         }
 
@@ -306,23 +307,23 @@ namespace UI {
         }
 
         undefined Minimize(Root root) {
-            this.lastAction = "minimize"
-            if (root.window != undefined) { root.window.Minimize() }
+            this.LastAction = "minimize"
+            if (root.Window != undefined) { root.Window.Minimize() }
         }
 
         public undefined ToggleMaximize(Root root) {
             if (this.Maximized(root)) {
-                this.lastAction = "restore"
-                if (root.window != undefined) { root.window.Restore() }
+                this.LastAction = "restore"
+                if (root.Window != undefined) { root.Window.Restore() }
             } else {
-                this.lastAction = "maximize"
-                if (root.window != undefined) { root.window.Maximize() }
+                this.LastAction = "maximize"
+                if (root.Window != undefined) { root.Window.Maximize() }
             }
             this.Invalidate()
         }
 
         undefined Close(Root root) {
-            this.lastAction = "close"
+            this.LastAction = "close"
             var handler = Handler.Live(this.OnClose)
             if (handler != undefined) {
                 handler()
@@ -334,27 +335,27 @@ namespace UI {
                 root.Invalidate()
                 return
             }
-            if (root.window != undefined) { root.window.Close() }
+            if (root.Window != undefined) { root.Window.Close() }
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             // the surface: Background, else that of a menu bar (over the material of the window its translucent bar colour) - the two are one surface
-            if (root.Needs(ax, ay, this.actualWidth, this.actualHeight)) {
+            if (root.Needs(ax, ay, this.ActualWidth, this.ActualHeight)) {
                 var back = this.Background
-                if (back == undefined) { back = root.BarBack(root.theme.panel, root.theme.bar) }
-                root.renderer.FillRect(ax, ay, this.actualWidth, this.actualHeight, back)
+                if (back == undefined) { back = root.BarBack(root.Theme.Panel, root.Theme.Bar) }
+                root.Renderer.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, back)
             }
             base.Draw(root, ax, ay)
             var kinds = this.Shown(root)
             var n = kinds.Count
-            if (n == 0 || !root.Needs(ax + this.actualWidth - n * this.ButtonWidth, ay, n * this.ButtonWidth, this.actualHeight)) { return }
-            var theme = root.theme
-            var r = root.renderer
-            var x = ax + this.actualWidth - n * this.ButtonWidth
-            var text = theme.text
+            if (n == 0 || !root.Needs(ax + this.ActualWidth - n * this.ButtonWidth, ay, n * this.ButtonWidth, this.ActualHeight)) { return }
+            var theme = root.Theme
+            var r = root.Renderer
+            var x = ax + this.ActualWidth - n * this.ButtonWidth
+            var text = theme.Text
             if (this.Foreground != undefined) { text = this.Foreground }
             var pen = new Pen(UI.Theme.ColorOf(text, 0), 1)
-            var off = new Pen(UI.Theme.ColorOf(theme.textDisabled, 0x808080), 1)
+            var off = new Pen(UI.Theme.ColorOf(theme.TextDisabled, 0x808080), 1)
             for (var i = 0; i < kinds.Count; i = i + 1) {
                 defined int kind = kinds[i]
                 var bx = x + i * this.ButtonWidth
@@ -362,11 +363,11 @@ namespace UI {
                 var hot = enabled && (kind == this.hotButton || kind == this.pressedButton)
                 if (hot) {
                     // (the red of Windows' close button, #C42B1C - a colour of the renderer is r + g*256 + b*65536, UI.Color.Rgb)
-                    if (kind == 2) { r.FillRect(bx, ay, this.ButtonWidth, this.actualHeight, new SolidBrush(UI.Color.Rgb(0xC4, 0x2B, 0x1C))) }
-                    else { r.FillRect(bx, ay, this.ButtonWidth, this.actualHeight, theme.faceHover) }
+                    if (kind == 2) { r.FillRect(bx, ay, this.ButtonWidth, this.ActualHeight, new SolidBrush(UI.Color.Rgb(0xC4, 0x2B, 0x1C))) }
+                    else { r.FillRect(bx, ay, this.ButtonWidth, this.ActualHeight, theme.FaceHover) }
                 }
                 var cx = bx + this.ButtonWidth / 2
-                var cy = ay + this.actualHeight / 2
+                var cy = ay + this.ActualHeight / 2
                 var glyph = enabled ? pen : off
                 if (hot && kind == 2) { glyph = new Pen(0xFFFFFFFF, 1) }
                 if (kind == 0) { r.DrawLine(cx - 5, cy, cx + 5, cy, glyph) }

@@ -302,8 +302,8 @@ namespace SparkApp {
         // An item at a place of a strip (the strips of the markup have no box or tree: they are made here).
         static undefined Insert(UI.Docking.ToolStrip strip, defined int at, UI.Element item) {
             item.TakeTo(strip)
-            item.parent = strip
-            strip.children.Insert(at, item)
+            item.Parent = strip
+            strip.Children.Insert(at, item)
             strip.Invalidate()
         }
 
