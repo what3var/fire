@@ -1,0 +1,28 @@
+title: a forge that cannot find the sources of the packages (docs/ROADMAP_FXML.md phase 8) translates no markup and says so with E8090, naming the packages and where they are looked for - there is no fallback to a built-in table: forge ui, forge generate, the build of a project, serve's markupModel and forge markup-schema; a folder that has the packages is used
+env FIRE_DISPLAY=headless
+sh mkdir -p $OUT/nowhere/ui.docking && cp -r $CASE/app $OUT/app
+# FIRE_MARKUP_SOURCES names a folder that has not got ui/00_core.fire: it is the only place that is looked in (no silent use of another folder)
+env FIRE_MARKUP_SOURCES=$OUT/nowhere
+forge! ui $CASE/app/Win.fxml
+err-contains "Win.fxml(1,1) E8090 The sources of the packages windows, ui, ui.docking, ui.code, ui.host, markdown were not found in FIRE_MARKUP_SOURCES ("
+err-contains "fix it or unset it to look in Source/ next to forge."
+lacks "Generated from"
+forge! generate $CASE/app/Win.fxml
+err-contains "Win.fxml(1,1): error E8090: The sources of the packages windows, ui, ui.docking, ui.code, ui.host, markdown were not found"
+# a project: the build says it for the markup file, with its code
+forge! build $OUT/app/app.fireproj
+contains "E8090"
+contains "The sources of the packages windows, ui, ui.docking, ui.code, ui.host, markdown were not found"
+# serve: the problem of the markup file (and nothing is offered: no element is known)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$CASE/app/Win.fxml"}}' '{"id":3,"method":"markupAttributes","params":{"tag":"Button"}}' '{"id":4,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "\"code\":\"E8090\""
+contains "{\"id\":3,\"result\":{\"known\":false"
+# the dump of the schema: no sources, no dump (exit code 2)
+forge! markup-schema
+err-contains "forge-c markup-schema: E8090 The sources of the packages windows, ui, ui.docking, ui.code, ui.host, markdown were not found in FIRE_MARKUP_SOURCES"
+# with the packages of the repository it works
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+forge ui $CASE/app/Win.fxml
+contains "new UI.Button(\"\")"
+lacks "E8090"

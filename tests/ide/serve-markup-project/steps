@@ -1,6 +1,5 @@
 title: forge serve - the markup of a project is bound against the sources of the project (docs/ROADMAP_FXML.md phase 7): markupModel, generate and checkProject know `local:` classes and DataType of the project, markupCompletion offers its elements and the classes of DataType, markupAttributes knows the attributes of a prefixed tag; without a project nothing of it is known
 env FIRE_DISPLAY=headless
-env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$CASE/../../../packages
 sh cp -r $CASE/app $OUT/app
 sh cp $CASE/app/Page.fxml $OUT/Loose.fxml

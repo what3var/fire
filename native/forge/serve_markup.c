@@ -124,7 +124,7 @@ static void smUseProject(SmCtx* m, SmInfo* info) {
     FmdState* st;
     m->info = info;
     m->ps = NULL;
-    if (!fmbContext || fmbContext->count == 0 || !fmdFxmlDerived() || (info->prefixKeys->count == 0 && !info->ownNamespace)) return;
+    if (!fmbContext || fmbContext->count == 0 || (info->prefixKeys->count == 0 && !info->ownNamespace)) return;
     st = fmdProjectState(m->t, fmbContext);
     if (st) m->ps = &st->schema;
 }
@@ -261,8 +261,11 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         if (fmIEq(tag, "Window")) smAddAttr(t, items, "Title", "the title of the window");
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");
-        if (fmIEq(tag, "Window"))
-            for (i = 0; i < (int)(sizeof fmRootProperties / sizeof fmRootProperties[0]); i++) smAddAttr(t, items, fmRootProperties[i].name, fcFmt(t, "the UI root: %s", smDescribe(t, &fmRootProperties[i])));
+        if (fmIEq(tag, "Window") && fmdRootProperties())
+            for (i = 0; i < fmdRootProperties()->count; i++) {
+                const FmPropDef* rp = (const FmPropDef*)fmdRootProperties()->items[i];
+                smAddAttr(t, items, rp->name, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
+            }
         return items;
     }
     if (fmIEq(tag, "CollectionView")) {
@@ -672,7 +675,7 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
 /* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
  * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
  * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
- *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind, FIRE_FXML=derived), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
+ *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -703,14 +706,14 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     sources = svMarkupSources(&t, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len);
     if (sources) { gxInit(); gxLock(); contextOld = fmbSetContext(sources); }
     FC_TRY(&t) {
-        FmDocument* doc = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
+        FmDocument* doc = fmbBind(&t, u.p, u.len);
         if (fmDiagsHaveErrors(doc->diagnostics)) problems = doc->diagnostics;
         else {
             problems = doc->diagnostics;   /* (the warnings only: the script is made all the same) */
             /* (the program's script first: its mistakes are the ones of the file; the preview leaves out what it would not run) */
             fmUiGenerateScript(&t, doc, path);
             if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) {
-                FmDocument* shown = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
+                FmDocument* shown = fmbBind(&t, u.p, u.len);
                 /* (the design view lays the interface out in the size of its pane, as the window of the program is laid out when it is resized) */
                 if (width >= 1 && width <= 16384) shown->width = (int)width;
                 if (height >= 1 && height <= 16384) shown->height = (int)height;

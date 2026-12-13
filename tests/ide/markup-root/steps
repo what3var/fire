@@ -1,7 +1,6 @@
 title: markup roots (docs/ROADMAP_FXML.md phase 5) - any element is the root (`<Stack Class="Toolbar">` generates `class ToolbarBase : UI.Stack` with [Markup]), a window and a view derive from UI.Markup.Window and UI.Markup.View, visual inheritance (`<local:Toolbar Class="SearchBar">`), a root with a [Content] slot of the code-behind; the problems of a root (a class without [Markup], a name on the root, a part as root, a cycle)
 env ROOT=$CASE/../../..
 env FIRE_DISPLAY=headless
-env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$ROOT/packages
 # a project: Toolbar (root Stack), SearchBar (root local:Toolbar), Title (root Button), Browser (Window, uses the toolbar), Page (View)
 sh cp -r $CASE/app $OUT/app

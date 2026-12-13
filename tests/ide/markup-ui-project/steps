@@ -1,5 +1,4 @@
 title: forge ui and forge generate with --project (docs/ROADMAP_FXML.md phase 7): the markup file is bound against the sources of the project, so `local:` classes and DataType are known; without it the file is bound alone
-env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$CASE/../../../packages
 sh cp -r $CASE/app $OUT/app
 # on its own the file knows the packages only

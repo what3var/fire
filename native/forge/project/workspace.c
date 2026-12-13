@@ -472,7 +472,7 @@ static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const
         if (pjIsMarkupFile(path)) { if (fmIsUiMarkup(path)) anyMarkup = true; continue; }
         slot[i] = pjTryReadSource(c, path, projectName, errors, prefix);
     }
-    if (anyMarkup && !pjPlanNoGenerate && fmdFxmlDerived()) {
+    if (anyMarkup && !pjPlanNoGenerate) {
         FcList* sources = fcListNew(c);
         FcList* held = fcListNew(c);
         FcList* old;

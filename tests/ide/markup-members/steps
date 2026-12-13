@@ -1,7 +1,6 @@
 title: markup members (docs/ROADMAP_FXML.md phase 6) - the binding mode lax/strict of the converters (project setting markupBinding, typeChecking, `--types`, `Binding="..."` on the root), property elements (`<local:Chart.Items>` with a list of elements, `<local:Chart.Header>` with one object, `<Button.Text>` with a text), a converter by the class (`static T Parse(string)` throws, `static T TryParse(string)` gives undefined), the text of the element in a [Content] string; the problems of a property element (E8070, E8071)
 env ROOT=$CASE/../../..
 env FIRE_DISPLAY=headless
-env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$ROOT/packages
 sh cp -r $CASE/app $OUT/app
 forge run $OUT/app/app.fireproj

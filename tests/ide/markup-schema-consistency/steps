@@ -1,11 +1,10 @@
-title: markup schema against the UI code - every public field and lambda of the UI classes (ui, ui.docking, ui.code) is an attribute of the markup schema or a known difference (expected.txt); every attribute of the schema is a public field (no TC012 in the generated code); SelectionMode of the TreeView is there
+title: markup schema against the UI code - every public field and lambda of the UI classes (ui, ui.docking, ui.code) is an attribute of the derived markup schema or a known difference (expected.txt); every attribute of the schema is a public field; SelectionMode of the TreeView is there
 env ROOT=$CASE/../../..
 env FIRE_DISPLAY=headless
-# the first check is the one of the table: FIRE_FXML=legacy (the old path, until docs/ROADMAP_FXML.md phase 8)
-env FIRE_FXML=legacy
+env FIRE_MARKUP_SOURCES=$ROOT/packages
 sh sh $CASE/run.sh $ROOT $OUT/consistency $FORGE
 sh test ! -s $OUT/consistency/serve.err
-# the differences are the ones of expected.txt: a new public property without a schema entry (or a schema entry whose field is private, or gone) shows up here
+# What the scanner still reports is what the annotations say on purpose and the scanner cannot see: a member marked [NoMarkup] (state, internals: `missing`), a renamed or attached one ([Markup "Grid.Row"]: `missing` for the field, no `extra` for the attribute), a class without [Markup] (`noelement`). A new public member of a [Markup] class is an attribute at once (the golden test markup-schema is the ratchet there); this list is the second view of the same decisions
 sh diff $CASE/expected.txt $OUT/consistency/actual.txt
 # no attribute of the schema has a field that is not public (these were `private` Slider.Maximum, TextBox.MaxLength, ... before)
 sh ! grep -q '^private ' $OUT/consistency/actual.txt
@@ -13,11 +12,3 @@ sh ! grep -q '^private ' $OUT/consistency/actual.txt
 sh grep -q '"name":"SelectionMode","kind":"choice","choices":\["Single","Multiple"\]' $OUT/consistency/serve.out
 sh ! grep -q 'SelectionMode' $OUT/consistency/actual.txt
 sh grep -q '"name":"OnSelectionChanged","kind":"event"' $OUT/consistency/serve.out
-# phase 3 (docs/ROADMAP_FXML.md): the same check against the schema derived from the annotations (FIRE_FXML_SCHEMA=derived). What the scanner still reports is what the annotations say on purpose and the scanner cannot see: a member marked [NoMarkup] (state, internals: `missing`), a renamed or attached one ([Markup "Grid.Row"]: `missing` for the field, no `extra` for the attribute), a class without [Markup] (`noelement`). A new public member of a [Markup] class is an attribute at once (the golden test markup-schema is the ratchet there); this list is the second view of the same decisions
-env FIRE_FXML=derived
-env FIRE_FXML_SCHEMA=derived
-env FIRE_MARKUP_SOURCES=$ROOT/packages
-sh sh $CASE/run.sh $ROOT $OUT/consistency-derived $FORGE
-sh test ! -s $OUT/consistency-derived/serve.err
-sh diff $CASE/expected-derived.txt $OUT/consistency-derived/actual.txt
-sh grep -q '"name":"SelectionMode","kind":"choice","choices":\["Single","Multiple"\]' $OUT/consistency-derived/serve.out

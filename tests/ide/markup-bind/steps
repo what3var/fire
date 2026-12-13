@@ -1,7 +1,6 @@
 title: markup Bind (docs/ROADMAP_FXML.md phase 4, markupbind.c) - the problems of a .fxml with their code, line and column (E8xxx, docs/tools/errors.md) and a hint at the nearest name; a class of the project with [Markup] is an element by its prefix (`<local:Toolbar>`, `namespace:m="..."`), and a class without it, a name that is not there and a prefix that is not bound are problems; Bind and Emit give the script of the old path (tests/ide/markup-schema-compare)
 env ROOT=$CASE/../../..
 env FIRE_DISPLAY=headless
-env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$ROOT/packages
 # every problem of one file, in the order of the file, each with its code and the place of the attribute or the tag
 forge! ui $CASE/bad.fxml
@@ -45,12 +44,7 @@ contains "win.fxml(9,6) E8061 Unknown style target 'local:Plain'."
 sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$CASE/bad.fxml"}}' '{"id":3,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
 sh $FORGE serve < $OUT/serve.in
 contains "{\"line\":2,\"column\":4,\"code\":\"E8030\",\"message\":\"Unknown element 'Buton'. Did you mean 'Button'?\"}"
-# FIRE_FXML=legacy: the old path (until docs/ROADMAP_FXML.md phase 8) with its own messages
-env FIRE_FXML=legacy
-forge! ui $CASE/bad.fxml
-contains "bad.fxml: line 6: 'x' is an undeclared prefix."
 # the packages other than ui come in through the namespaces the root binds (decision P4.1 of the roadmap): the prefix is the import, the generated code brings the `#import`
-env FIRE_FXML=derived
 forge ui $CASE/package.fxml
 contains "#import \"ui.docking\""
 contains "#import \"ui.code\""
@@ -70,13 +64,7 @@ lacks "target.fxml(4,"
 forge ui $CASE/target-ok.fxml
 contains "var st0 = new UI.Style(\"DockManager\")"
 contains "this.fxTemplate_ct = tp1"
-# the old way (FIRE_FXML=legacy, until phase 8) still reads the old files: the packages are imported by their elements
-env FIRE_FXML=legacy
-forge ui $CASE/old.fxml
-contains "#import \"ui.docking\""
-contains "#import \"ui.code\""
 # the sources of a binding besides the data item (ElementName in a template, RelativeSource=Self|Parent|TemplatedParent|Ancestor:Type[:n], docs/ui/markup.md "Bindings"): errors ...
-env FIRE_FXML=derived
 forge! ui $CASE/sources-bad.fxml
 contains "sources-bad.fxml(4,39) E8053 The binding names the element 'nothing', which does not exist"
 contains "sources-bad.fxml(5,39) E8053 The binding names the type 'Nothing', which is no element"

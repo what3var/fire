@@ -1,4 +1,0 @@
-<Window Class="O" Width="300" Height="200">
-  <DockManager/>
-  <CodeEditor/>
-</Window>

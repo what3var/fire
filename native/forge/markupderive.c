@@ -1,6 +1,6 @@
-/* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3, "derived schema, beside the table").
+/* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3; since phase 8 the only schema there is).
  *
- * The DeclIndex (declindex.c) of the packages ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
+ * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
  *
  *   [Markup]               on a class: the class is an element, its public PascalCase fields/properties and `On*` lambdas are attributes and events;
  *                          [Markup "Tag"] renames the tag, [Markup "-"] makes the class a *base only* (its members count, it is no tag: Element, Shape, ...)
@@ -12,10 +12,11 @@
  *   [Names "x", "y"]       on a lambda member: the names of the parameters of the generated handler (a1..aN without it)
  *   [Default v]            on a lambda member with a result: what the generated handler gives back (true for bool, else the default of the type)
  *
- * and builds the same structures the table of markupschema.c builds (FmElementDef, FmPropDef, FmEventDef), so that `forge-c markup-schema` can dump either and the
- * generator and serve can use either (FIRE_FXML_SCHEMA=derived; the table stays the source of truth until phase 4 switches). What is not a class stays in the table
- * (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - and `Orientation`, the legacy name of the bool `Horizontal`).
- * Included after markupschema.c. */
+ * and builds the structures of markupdefs.c (FmElementDef, FmPropDef, FmEventDef) that Bind (markupbind.c), the generator (fireuigenerator.c) and serve use.
+ * What is not a class stays by hand (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - fmOverlaySpecs of markupdefs.c - and
+ * `Orientation`, the legacy name of the bool `Horizontal`). The sources of the packages are found in FIRE_MARKUP_SOURCES, the repository (`packages/` next to
+ * `native/`) or `Source/` next to forge; where they are not, the schema is empty and every markup file is an error (E8090, docs/tools/errors.md).
+ * Included after markupdefs.c. */
 
 typedef struct FmdOverlayExtra { const char* tag; const char* const* partTags; const char* const* partOf; } FmdOverlayExtra;
 static const char* const fmdPartsItem[] = { "Item", NULL };
@@ -44,32 +45,15 @@ typedef struct FmdState {
     FcDict packageOf;       /* class name -> package */
 } FmdState;
 static FmdState* fmdState;
-static bool fmdUseLegacy;
 /* the classes of the sources of a project (markupbind.c hands them in): packageOf holds this mark for them */
 static const char fmdProjectMarkText[] = "(project)";
 #define FMD_PROJECT_MARK ((const char*)fmdProjectMarkText)
 typedef struct FmdSource { const char* path; const uint16_t* text; int len; } FmdSource;
 
 static const char* fmdSourceRoot(FcCtx* c);
-#define FMD_FXML_DEFAULT_DERIVED 1   /* what FIRE_FXML unset means: 1 = derived (Bind and Emit, the schema from the code), 0 = legacy; FIRE_FXML=legacy|derived decides either way */
-/* FIRE_FXML: `legacy` - the table, the old reader and the old generator (the way out until docs/ROADMAP_FXML.md phase 8) - or `derived` (the default: the schema
- * derived from the code, Bind and Emit). `derived` needs the sources of the packages; without them (a forge-c next to nothing) the legacy path is used. */
-static bool fmdFxmlDerived(void) {
-    const char* e = getenv("FIRE_FXML");
-    FcCtx tmp;
-    static int sourcesFound = -1;
-    if (e && strcmp(e, "legacy") == 0) return false;
-    if ((!e || strcmp(e, "derived") != 0) && !FMD_FXML_DEFAULT_DERIVED) return false;
-    if (sourcesFound < 0) { fcCtxInit(&tmp); sourcesFound = fmdSourceRoot(&tmp) != NULL ? 1 : 0; fcCtxFree(&tmp); }
-    return sourcesFound == 1;
-}
-static bool fmdWanted(void) {
-    const char* e = getenv("FIRE_FXML_SCHEMA");
-    if (e && strcmp(e, "derived") == 0) return true;
-    if (e && strcmp(e, "table") == 0) return false;
-    return fmdFxmlDerived();
-}
-static bool fmdActive(void) { return fmdState != NULL; }
+/* the names of the packages the schema is derived from (fmdPackages) as the message of E8090 lists them */
+static const char* fmdMissingMessage(FcCtx* c);
+static bool fmdSourcesMissing;   /* the sources of the packages were not found (the schema is empty) */
 
 /* ---- reading the annotations ---- */
 static const FdxAttr* fmdAttr(const FcList* attrs, const char* name) {
@@ -519,17 +503,33 @@ static void fmdAddText(FmdState* st, FdxCache* ca, const FmdSource* src) {
 }
 static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", NULL };
 
-/* where the sources of the packages are: FIRE_MARKUP_SOURCES, the repository (native/../packages), a distribution (Source/ next to forge) */
+/* the folder `dir` has the packages the schema is derived from (it holds `ui/00_core.fire`) */
+static bool fmdHasPackages(FcCtx* c, const char* dir) {
+    return dir && *dir && nbDirExists(nbCombine(c, dir, "ui")) && nbFileExists(nbCombine(c, nbCombine(c, dir, "ui"), "00_core.fire"));
+}
+/* where the sources of the packages are: FIRE_MARKUP_SOURCES (when it is set it is the only place), else the repository (native/../packages), a distribution
+ * (Source/ next to forge), `packages` of the working folder; NULL: nowhere */
 static const char* fmdSourceRoot(FcCtx* c) {
     const char* e = getenv("FIRE_MARKUP_SOURCES");
     const char* candidates[3];
     int i;
-    if (e && *e) return e;
+    if (e && *e) return fmdHasPackages(c, e) ? e : NULL;
     candidates[0] = nbCombine(c, nbCombine(c, nbNativeRoot, ".."), "packages");
     candidates[1] = nbBaseDirectory ? nbCombine(c, nbBaseDirectory, "Source") : NULL;
     candidates[2] = "packages";
-    for (i = 0; i < 3; i++) if (candidates[i] && nbDirExists(nbCombine(c, candidates[i], "ui")) && nbFileExists(nbCombine(c, nbCombine(c, candidates[i], "ui"), "00_core.fire"))) return candidates[i];
+    for (i = 0; i < 3; i++) if (fmdHasPackages(c, candidates[i])) return candidates[i];
     return NULL;
+}
+/* the text of E8090: which packages, where they are looked for */
+static const char* fmdMissingMessage(FcCtx* c) {
+    FcBuf b = {0};
+    const char* e = getenv("FIRE_MARKUP_SOURCES");
+    int i;
+    fcBufStr(&b, "The sources of the packages ");
+    for (i = 0; fmdPackages[i]; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, fmdPackages[i]); }
+    if (e && *e) fcBufFmt(&b, " were not found in FIRE_MARKUP_SOURCES ('%s'): the folder must have ui/00_core.fire and the other packages as folders; fix it or unset it to look in Source/ next to forge.", e);
+    else fcBufStr(&b, " were not found: put them in Source/ next to forge, or set FIRE_MARKUP_SOURCES to the folder that has them (the packages/ of the repository).");
+    return fcBufDone(c, &b);
 }
 
 static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcList* project /* FmdSource*: the sources of the project and its libraries */) {
@@ -640,38 +640,49 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcLi
             if (addCalls[i]->count > 0) d->addCalls = fmdStrArray(st, addCalls[i]);
         }
     }
-    /* the overlay: the rows of the table that are no classes */
+    /* the overlay: the rows that are no classes */
     for (i = 0; fmdOverlayTags[i]; i++) {
         size_t s;
-        for (s = 0; s < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; s++)
-            if (!strcmp(fmElementSpecs[s].tag, fmdOverlayTags[i])) fcListAdd(c, st->schema.elements, fmBuildDef(c, &fmElementSpecs[s]));
+        for (s = 0; s < sizeof fmOverlaySpecs / sizeof fmOverlaySpecs[0]; s++)
+            if (!strcmp(fmOverlaySpecs[s].tag, fmdOverlayTags[i])) fcListAdd(c, st->schema.elements, fmBuildDef(c, &fmOverlaySpecs[s]));
     }
     if (!st->schema.collectionView || !st->schema.elementTarget) {
-        /* (a source set without them: the table's) */
-        FmSchema* legacy;
-        FcCtx tmp;
-        fcCtxInit(&tmp);
-        fmdUseLegacy = true;
-        legacy = fmSchema(&tmp);
-        fmdUseLegacy = false;
-        if (!st->schema.collectionView) st->schema.collectionView = legacy->collectionView;
-        if (!st->schema.elementTarget) st->schema.elementTarget = legacy->elementTarget;
-        fcListAdd(c, st->problems, (void*)"UI.CollectionView or UI.Element carries no [Markup \"-\"]: the table's definition is used");
+        /* (a source set without them: a definition without properties) */
+        if (!st->schema.collectionView) st->schema.collectionView = fmBareDef(c, "CollectionView", "UI.CollectionView", "new UI.CollectionView(undefined)", NULL);
+        if (!st->schema.elementTarget) st->schema.elementTarget = fmBareDef(c, "Element", "UI.Element", "", "Element");
+        fcListAdd(c, st->problems, (void*)"UI.CollectionView or UI.Element carries no [Markup \"-\"]: a definition without properties is used");
     }
     return st;
 }
 
+/* the schema of a forge that cannot find the sources of the packages: no elements, no settings of the root (Bind says E8090 before it looks at a file) */
+static FmSchema* fmdMissingSchema(void) {
+    static FmSchema* missing;
+    if (!missing) {
+        FcCtx* c = (FcCtx*)malloc(sizeof *c);
+        if (!c) fbOutOfMemory();
+        fcCtxInit(c);
+        missing = (FmSchema*)fcAlloc(c, sizeof *missing);
+        missing->elements = fcListNew(c);
+        missing->rootProps = fcListNew(c);
+        missing->collectionView = fmBareDef(c, "CollectionView", "UI.CollectionView", "new UI.CollectionView(undefined)", NULL);
+        missing->elementTarget = fmBareDef(c, "Element", "UI.Element", "", "Element");
+    }
+    return missing;
+}
 static FmSchema* fmdBuildSchema(FcCtx* c) {
-    static bool tried;
     const char* root;
-    if (fmdUseLegacy) return NULL;
     if (fmdState) return &fmdState->schema;
-    if (tried) return NULL;
-    tried = true;
+    if (fmdSourcesMissing) return fmdMissingSchema();
     root = fmdSourceRoot(c);
-    if (!root) { fprintf(stderr, "forge-c: FIRE_FXML_SCHEMA=derived: the sources of the packages ui... were not found (FIRE_MARKUP_SOURCES); the table is used\n"); return NULL; }
+    if (!root) { fmdSourcesMissing = true; return fmdMissingSchema(); }
     fmdState = fmdBuild(root, NULL, NULL);
     return &fmdState->schema;
+}
+/* true when the sources of the packages cannot be found: no markup file can be translated (Bind: E8090, `forge markup-schema`: exit 2) */
+static bool fmdMarkupSourcesMissing(FcCtx* c) {
+    fmSchema(c);
+    return fmdSourcesMissing;
 }
 /* the schema of a project: the packages and the classes of the sources the project hands in (one is kept: the next project replaces it) */
 static uint64_t fmdSourcesHash(const FcList* sources) {
@@ -732,6 +743,8 @@ static const FmPropDef* fmdRootProperty(const char* attribute) {
     }
     return NULL;
 }
+/* the settings of the root (`UIRoot.X`) of the schema in use (FmPropDef*; empty without sources) */
+static FcList* fmdRootProperties(void) { return fmdState ? fmdState->roots : NULL; }
 
 /* ---- the dump: `forge-c markup-schema` ---- */
 static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse" };
@@ -883,46 +896,34 @@ static void fmdDumpDocs(FcCtx* c, FcBuf* b, FmSchema* s) {
 }
 
 FC_LATER static int fmdCommand(int argc, char** argv) {
-    bool legacy = false, sorted = false, problemsOnly = false, docs = false;
+    bool sorted = false, problemsOnly = false, docs = false;
     FcCtx ctx, *c = &ctx;
     FcList* files;
     FcBuf out = {0};
     FmdState* st = NULL;
+    const char* root = NULL;
     int i;
     fcCtxInit(c);
     files = fcListNew(c);
     for (i = 2; i < argc; i++) {
-        if (!strcmp(argv[i], "--legacy")) legacy = true;
-        else if (!strcmp(argv[i], "--derived")) legacy = false;
-        else if (!strcmp(argv[i], "--sort")) sorted = true;
+        if (!strcmp(argv[i], "--sort")) sorted = true;
         else if (!strcmp(argv[i], "--problems")) problemsOnly = true;
         else if (!strcmp(argv[i], "--docs")) docs = true;
+        else if (!strcmp(argv[i], "--derived")) continue;
         else fcListAdd(c, files, argv[i]);
     }
     fcBufStr(&out, "");
-    if (legacy) {
-        FmSchema* s;
-        fmdUseLegacy = true;
-        s = fmSchema(c);
-        fmdDumpSchema(c, &out, s, sorted);
-    } else {
-        const char* root = NULL;
-        if (files->count == 0) {
-            root = fmdSourceRoot(c);
-            if (!root) { fprintf(stderr, "forge-c markup-schema: the sources of the packages were not found (FIRE_MARKUP_SOURCES, or files as arguments)\n"); return 2; }
-        }
-        st = fmdBuild(root, files->count > 0 ? files : NULL, NULL);
-        if (docs) fmdDumpDocs(c, &out, &st->schema);
-        else if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
-        else {
-            fmdDumpSchema(c, &out, &st->schema, sorted);
-            for (i = 0; i < st->roots->count; i++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, (const FmPropDef*)st->roots->items[i]); }
-            for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "problem %s\n", (const char*)st->problems->items[i]);
-        }
+    if (files->count == 0) {
+        root = fmdSourceRoot(c);
+        if (!root) { fprintf(stderr, "forge-c markup-schema: E%d %s\n", FM_E_SOURCES, fmdMissingMessage(c)); return 2; }
     }
-    if (legacy && !problemsOnly) {
-        size_t k;
-        for (k = 0; k < sizeof fmRootProperties / sizeof fmRootProperties[0]; k++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, &fmRootProperties[k]); }
+    st = fmdBuild(root, files->count > 0 ? files : NULL, NULL);
+    if (docs) fmdDumpDocs(c, &out, &st->schema);
+    else if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
+    else {
+        fmdDumpSchema(c, &out, &st->schema, sorted);
+        for (i = 0; i < st->roots->count; i++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, (const FmPropDef*)st->roots->items[i]); }
+        for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "problem %s\n", (const char*)st->problems->items[i]);
     }
     fwrite(out.p, 1, out.len, stdout);
     fcBufFree(&out);

@@ -938,7 +938,7 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
 static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const SvSnapshot* snap, const char* ownPath, const uint16_t* own, int ownLen) {
     FcList* list;
     int i, k;
-    if (!p || !fmdFxmlDerived()) return NULL;
+    if (!p) return NULL;
     list = fcListNew(t);
     for (i = -1; i < p->nlibs; i++) {
         const SvPFile* files = i < 0 ? p->files : p->libs[i].files;
