@@ -30,6 +30,9 @@ forge-c markup --list <dateien.txt> --out <ordner>   (je Datei beide Ströme, de
 forge-c declindex [--lines] [--counts] [--files] [--scan] [--stats] [-D NAME] <dateien>   (der Deklarationsindex von .fire- und .fxml-Dateien als Text: Klassen, Basen, Attribute mit Argumenten,
                                                      Mitglieder, Konstruktoren mit Vorgaben, Lambda-Signaturen, Enum-Werte mit Aliasen; ROADMAP_FXML.md Phase 2)
 forge-c markup --parse <dateien.txt> [--tree]       (der tolerante Parser der .fxml, native/forge/markupparse.c: je Datei Elemente und Probleme, mit --tree der Baum; Exit 1 bei verletzter Baumregel)
+Umgebung `FIRE_FXML=legacy|derived`                  (`.fxml`: `derived`, der Standard ab ROADMAP_FXML.md Phase 4, liest mit Bind (native/forge/markupbind.c) gegen das aus dem Code abgeleitete Schema
+                                                     (markupderive.c) und meldet jedes Problem mit Code, Zeile und Spalte: `Datei.fxml(3,4) E8032 ...`, docs/tools/errors.md E8xxx; `legacy` ist der alte Weg (Tabelle, `fmParse`)
+                                                     bis Phase 8. `derived` braucht die Quellen der Pakete (FIRE_MARKUP_SOURCES, <native>/../packages, <forge>/Source), sonst gilt `legacy`; FIRE_FXML_SCHEMA=derived|table schaltet nur das Schema)
 forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log <datei>]   (die Sprachdienste, JSON-Zeilen über stdio: FORGE_SERVE.md;
                                                      -lpthread auf POSIX)
 tests/compare-frontend.sh <forge> <forge-c> [tokens|ast|both|diag|fbc|markup|all] [<ordner>]   (FRONTEND_MUTANTS=n: dazu n beschädigte Kopien je Quelle;
@@ -243,6 +246,10 @@ Parser und Resolver ihren Zustand vom Kontext einer Übersetzung lösen); Highli
 | `xml.c` | was das Markup von System.Xml braucht: `XDocument.Load` mit Zeileninfo (Namespaces, Entities, CDATA, Kommentare, Normalisierung), die Meldungen von `XmlException` mit Zeile und Position, `XElement.ToString` | `System.Xml.Linq` |
 | `json.c` | was das Markup von System.Text.Json braucht: `JsonDocument.Parse` (Kommentare, Kommas am Ende, die Meldungen von `JsonReaderException`), die Anfänge der Token (`Utf8JsonReader`), `TryGetProperty` (die letzte gewinnt), `TryGetInt32`, `JsonSerializer.Serialize` (`UnsafeRelaxedJsonEscaping`) | `System.Text.Json` |
 | `markupparser.c` | der Leser des Markups, Validierung, Bindungen, Objektwerte `[Type ...]`, Namespaces (`NamespaceScope` als `FmScope` statt `[ThreadStatic]`) | `MarkupParser.cs` |
+| `markupparse.c` | der tolerante Parser der `.fxml` (Spannen, Zeile und Spalte, kein Abbruch; die Probleme `E8001`-`E8012`); `fmpToXml` (streng) und `fmpToXmlLoose` (für Bind) machen daraus den `FcXNode`-Baum | - (ROADMAP_FXML.md Phase 1) |
+| `declindex.c` | der Deklarationsindex von `.fire`- und `.fxml`-Dateien: Klassen, Attribute, Mitglieder, Konstruktoren, Enums | - (Phase 2) |
+| `markupderive.c` | das Schema aus dem Index der annotierten Pakete (`[Markup]`, `[Content]`, ...) und - für ein Dokument mit Präfix - der Klassen des Projekts; `FIRE_FXML`, `forge-c markup-schema` | - (Phase 3/4) |
+| `markupbind.c` | Bind: der Baum des Parsers gegen das abgeleitete Schema, Elemente nach Namen oder Präfix (`local:Toolbar`), Werte, Namen, Ressourcen; die Probleme `E8020`-`E8062` mit Zeile und Spalte; der Leser der Ressourcen und die Prüfungen sind die von `markupparser.c`, mit Codes | - (Phase 4) |
 | `fireuigenerator.c` | das Skript einer Oberfläche (Felder, Konstruktor, Ressourcen, Handler, Bindungen mit `undefined`, Run/Attach; die Vorschau mit `FmGen.preview` statt `[ThreadStatic]`); die Zahlenformate von .NET (`int.TryParse`, `double.TryParse`, `"0.0###..."`) | `FireUiGenerator.cs` |
 | `biscuitgenerator.c` | `MarkupFiles` (welcher Generator), der Leser und Generator der `.biscuit` | `BiscuitGenerator.cs` |
 | `datamodelgenerator.c` | der Generator der `.fdata` (mit `LineIndex`, `Plural`, `Snake`) | `DataModelGenerator.cs` |

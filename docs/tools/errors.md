@@ -383,6 +383,77 @@ configuration of the native build, a toolchain that is missing).
 | `E7002` | The C++ compiler of the native build reported errors |
 | `E7003` | The configuration of the native build cannot be used |
 
+### E8xxx - Markup (`.fxml`, [docs/ROADMAP_FXML.md](../ROADMAP_FXML.md))
+
+The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,column) E8030 message` (the column counts characters from 1: the tag or the attribute the problem belongs to), serve's `markupModel` reports
+`{"line","column","code","message"}`, the Error List of the editor and `forge generate` show the code. One file gives all its problems at once, in the order of the file. `FIRE_FXML=legacy` (the old reader, until
+[phase 8 of the roadmap](../ROADMAP_FXML.md)) has no codes: its messages are `line n: ...`.
+
+**The text itself (the parser; the rest of the file is still read):**
+
+| Code | Message |
+|---|---|
+| `E8001` | An end tag without an open element. |
+| `E8002` | An end tag that is not the one of the innermost open element. |
+| `E8003` | The text ends inside open elements. |
+| `E8004` | An attribute value without its closing quote. |
+| `E8005` | A mistake in a start tag (a value without quotes, an attribute without `=`, no space between attributes). |
+| `E8006` | An attribute that is there twice. |
+| `E8007` | A character that does not belong in a name, a `<` that starts no name. |
+| `E8008` | No root element, or several. |
+| `E8009` | An entity that is not one of the five (`&amp;` `&lt;` `&gt;` `&quot;` `&apos;`) or a character reference that is no number. |
+| `E8010` | A comment, a CDATA section, an instruction or a declaration without its end. |
+| `E8011` | More elements nested than a markup file may have. |
+| `E8012` | A prefix that no `xmlns:` declares (only with `FIRE_FXML=legacy`; Bind says `E8031`). |
+
+**The document (the root):**
+
+| Code | Message |
+|---|---|
+| `E8020` | The root element must be 'Window' or 'View'. |
+| `E8021` | The root has no attribute 'X' (known: Class, Base, namespace, namespace:prefix, Title, Width, Height, UIRoot.X). |
+| `E8022` | The root needs `Class="..."`, or the class name is no name. |
+| `E8023` | A namespace (`namespace="..."`, `namespace:p="..."`) that is no name, or the prefix `local` bound again. |
+| `E8024` | `Width` or `Height` of the root is no positive whole number. |
+
+**Elements:**
+
+| Code | Message |
+|---|---|
+| `E8030` | Unknown element 'X' (with `Did you mean 'Y'?` when a name is near). A prefixed element is a class of the namespace the prefix stands for that has `[Markup]`. |
+| `E8031` | Unknown prefix 'p': bind it on the root (`namespace:p="Name.Space"`); `local` is the namespace of the markup. |
+| `E8032` | 'p:X' is no markup element: the class exists, give it the attribute `[Markup]`. |
+| `E8033` | A part where it does not belong ('X' can only be inside Y), an element in a container that holds only parts. |
+| `E8034` | 'X' cannot contain elements / contains at most N elements / contains only one element. |
+| `E8035` | 'X' cannot have text content, or the text is given twice (attribute and content). |
+
+**Attributes:**
+
+| Code | Message |
+|---|---|
+| `E8040` | 'X' has no attribute 'Y' (with a hint at the nearest name). |
+| `E8041` | The attribute has a new name ('Y' is now called 'Z'). |
+| `E8042` | A name (`Name="..."`) that is no name, is used twice, or is taken by the generated class. |
+| `E8043` | A handler (`OnClick="..."`) that is no method name, is a name that is already used, or one method that handles events with different parameters. |
+
+**Values:**
+
+| Code | Message |
+|---|---|
+| `E8050` | The text is no value of the attribute's kind ('Visible' needs true or false, not 'maybe'). |
+| `E8051` | The syntax of `{...}` or `[Type ...]` is wrong (a converter, a mode, an argument that is missing). |
+| `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list or for code). |
+| `E8053` | A reference to something that is not there: a style, a template, a data template, a view, a converter, an element of `ElementName`. |
+| `E8054` | A binding where there can be none (no path, in a template where it belongs to the item or the control, on an attribute that is set by a method). |
+
+**Resources (`<Resources>`):**
+
+| Code | Message |
+|---|---|
+| `E8060` | A resource that is none, or without its key or type, or a key that is used twice. |
+| `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. |
+| `E8062` | A control template or data template that cannot be: not exactly one root element, a part that does not exist, a rule that is not allowed inside it. |
+
 ### TCxxx - Type checker ([Gradual typing](../spec/TYPES.md))
 
 A warning in lax mode, an error in strict mode (`--types`, the project setting `typeChecking`, `#lax` / `#strict` in a file); the code is the same.
