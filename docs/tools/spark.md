@@ -324,6 +324,37 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 `.fxml` files open with the **design view** next to the text - drawn by the `ui` library itself, so it looks exactly like the program. A click in the
 picture puts the caret into the element; the *Properties* panel lists and edits its attributes ([markup](../ui/markup.md#the-editor)).
 
+## The Markdown editor
+
+`.md` files open in the Markdown editor (`spark.markdown`): the text, the preview, or both side by side (the first choice of its tool bar). In the text and
+in the text-and-preview view the tool bar has the **format tools**; in the preview they are off.
+
+| Tool | Key | What it does |
+|---|---|---|
+| Heading (choice: *Paragraph*, *Heading 1* - *6*) | Ctrl+1 - Ctrl+6, Ctrl+0 | sets the level of the lines; the choice shows the level at the caret (the key of the level the line has takes it off again, Ctrl+0 makes a paragraph) |
+| **Bold** | Ctrl+B | `**text**` |
+| *Italic* | Ctrl+I | `*text*` (`_text_` is recognized too and removed again) |
+| Strikethrough | Ctrl+Shift+X | `~~text~~` |
+| Code | Ctrl+` or Ctrl+E | `` `text` `` |
+| Bullet list, numbered list, task list | Ctrl+Shift+8, Ctrl+Shift+7, Ctrl+Shift+L | `- `, `1. `, `- [ ] ` on every line of the selection; the same again takes it off; numbers are counted again |
+| Quote | Ctrl+Shift+Q | `> ` on every line |
+| Outdent, indent | Ctrl+[, Ctrl+] | list items by the width of their marker (nested lists), quotes by one level, other lines by two spaces |
+| Link | Ctrl+K | `[text](url)` around the selection or the word at the caret, the caret in the parentheses (a selected URL becomes the address); inside a link it is taken off |
+| Code block | Ctrl+Shift+K | a fenced block around the lines (longer fence when the text has backticks); inside a block it is taken off |
+| Horizontal rule | - | `---` with a blank line before it |
+
+- **On the selection or the word at the caret**; without a word an empty pair of markers is put in with the caret between them (pressing again removes it).
+  A format applied to part of a formatted span splits it; inside a fenced code block nothing is formatted. Over several lines the markers go on every
+  non-blank line, behind quote and list markers.
+- The tools that mark a state (bold, italic, strikethrough, code, the lists, the quote, the heading) are **pressed** while the caret is in such text.
+- **One format is one step of the undo** (Ctrl+Z takes it back, with the selection it had).
+- **Tab / Shift+Tab** in a list line indent / outdent the item; in other lines they are what they were. **Enter** in a list item goes on with the list
+  (the next number, an open task, the same quote); an empty item ends the list.
+- The tools are also in the right-click menu of the text (*Format*), with their keys. *Ctrl+E* is there for keyboard layouts where the back tick is a
+  dead key.
+- The work is done by `TextFormat` of `spark.services` ([SERVICES](../spark/SERVICES.md#textformat-46_formatfire)), which knows nothing of the editor:
+  other text fields can use it through `SparkMarkdown.FormatBar` and `IFormatTarget`.
+
 ## The circuit editor
 
 ![The circuit editor with the 555 blinker running](../images/spark-circuit.png)
