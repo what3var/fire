@@ -12,6 +12,8 @@ namespace SparkApp {
         // the program (undefined: forge) and its arguments
         public string Program
         public List<string> Arguments
+        // variables of its environment on top of spark's (FIRE_PACKAGES of another store)
+        public Dictionary<string, string> Variables
         // a plugin extension that is built (Extensions.Build without loading it); "" none
         public string Extension = ""
         // waiting | running | done | failed | cancelled | skipped
@@ -27,6 +29,7 @@ namespace SparkApp {
             this.Key = key
             this.Title = title
             this.Program = program
+            this.Variables = new Dictionary<string, string>()
             this.Arguments = new List<string>()
             if (arguments != undefined) { foreach (a in arguments) { this.Arguments.Add("" + a) } }
         }
@@ -53,6 +56,13 @@ namespace SparkApp {
         // a step failed: Retry or Skip
         public bool Waiting = false
         public bool Popup = false
+        // what the run is for ("": a preparation; "sources": the install of the packages of a solution - SetupActions.InstallSources) and its folder of work
+        public string Purpose = ""
+        public string WorkFolder = ""
+        // whether SetupActions has seen the end of the run (the end of a "sources" run is reported once)
+        public bool Reported = false
+        // the steps in the progress popup have a Cancel button that stops the whole run
+        public bool Cancellable = false
         // counts every change (a page redraws when it differs)
         public defined int Version = 0
 
@@ -158,7 +168,10 @@ namespace SparkApp {
             s.Percent = -1
             this.Log.Add("> " + s.Title)
             this.bench.Runner.Log("> " + s.Title)
-            if (this.Popup) { this.bench.ProgressBegin("run:" + s.Key, s.Title) }
+            if (this.Popup) {
+                if (this.Cancellable) { this.bench.ProgressBegin("run:" + s.Key, s.Title, func () on this => { this.Cancel() }) }
+                else { this.bench.ProgressBegin("run:" + s.Key, s.Title) }
+            }
             this.Changed()
             if (s.Extension != "") {
                 var ext = this.bench.Loader
@@ -183,7 +196,22 @@ namespace SparkApp {
                 this.End(s, -1, I18n.Text("spark", "build.noForge"))
                 return
             }
-            this.job = new Spark.Services.Job(program, s.Arguments)
+            // (an argument "fpk:<folder>" is the package file that an earlier step packed into the folder - its name has the version)
+            var arguments = new List<string>()
+            foreach (a in s.Arguments) {
+                if (a.StartsWith("fpk:")) {
+                    var folder = a.Substring(4)
+                    var found = new List()
+                    if (IO.Directory.Exists(folder)) { found = IO.Directory.GetFiles(folder, "*.fpk") }
+                    if (found.Count == 0) {
+                        this.End(s, -1, I18n.Format("spark", "packages.noFile", "folder", folder))
+                        return
+                    }
+                    arguments.Add("" + found[0])
+                } else { arguments.Add(a) }
+            }
+            this.job = new Spark.Services.Job(program, arguments)
+            foreach (pair in s.Variables) { this.job.Variables[pair.Key] = pair.Value }
             this.job.KeepOutput = false
             this.job.MergeError = true
             this.job.OnOutput = func (string line) on this => { this.Line(this.Current, line) }

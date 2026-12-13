@@ -259,6 +259,25 @@ namespace SparkApp {
         }
         // Tools > Install Changed Package Sources: forge install-standard (the packages of Source/ that changed are packed and installed), in the progress popup
         public override undefined InstallStandard(any sender) { this.Setup.InstallStandard() }
+        // Tools > Install Changed Packages of the Solution: the libraries of the open solution against the package store, a CheckList of the ones to install
+        public override undefined InstallSources(any sender) {
+            var plan = this.Explorer.Plan
+            if (!this.Explorer.IsOpen || plan == undefined) {
+                this.Status(I18n.Text("spark", "packages.needsSolution"))
+                return
+            }
+            if (this.Services.ForgePath == undefined) {
+                this.Status(I18n.Text("spark", "build.noForge"))
+                return
+            }
+            var sources = this.Setup.Sources()
+            var list = sources.Scan(plan)
+            if (list.Count == 0) {
+                this.Status(I18n.Text("spark", "packages.noLibraries"))
+                return
+            }
+            this.ShowDialog(new SourceInstallDialog(this, list, sources.StoreRoot))
+        }
         public override undefined RunTests(any sender) { this.Runner.RunTests() }
         public override undefined StopTests(any sender) { this.Runner.StopTests() }
         public override undefined DebugTest(any sender) { this.Runner.DebugSelectedTest() }

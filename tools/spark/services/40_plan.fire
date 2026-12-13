@@ -126,6 +126,13 @@ namespace Spark.Services {
             this.LibraryOrder = new List<string>()
         }
 
+        /// The version of the project (the settings that hold: its own, else the solution's; "": none).
+        public string Version {
+            get {
+                try { return J.Str(Json.Parse(this.SettingsJson), "version", "") } catch (Exception e) { return "" }
+            }
+        }
+
         public bool IsLibrary { get { return this.Type == "library" } }
         public bool IsProgram { get { return this.Type == "exe" } }
 

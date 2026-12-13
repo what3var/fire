@@ -444,6 +444,15 @@ the popup alone.
   runs `forge install-standard`: every package of that folder that is not installed yet or changed since is packed and installed (the same packages as at the
   start of spark or forge, see [packages](../packages/README.md)); the work is shown in the progress popup while it runs, the Build Log has forge's lines
   and the status bar its result. Both entries replace the former *Open the Standard Libraries (Source)*, which only did the second.
+- *Tools > Install Changed Packages of the Solution...* does the same for the **libraries of the open solution** (or project) - the `packages/` of the fire
+  repository, a solution of your own libraries: a dialog lists them with what the package store has of each (*not installed*, *changed since it was installed*,
+  *another version is installed*, *same version, not compared*, *up to date*) and ticks the ones that are due (*Only changed* ticks them again, *All*, *None*, a filter).
+  *Install* packs each ticked library with forge (`forge build <library> -o <folder>`, the package `.fpk`) and installs it with ember (`ember install <file>.fpk`) -
+  a library after the ones it needs - in the progress popup (with a **Cancel** button that stops the run) and the Build Log; the status bar says how many were
+  installed. ember has to be next to forge (`FIRE_EMBER` names another). A library is compared by the hash of its folder with what was installed
+  (`forge install-standard`'s mark for the standard packages, spark's own mark for what it installs itself); one that was installed some other way and has the same
+  version is *not compared* and stays unticked. A project with `versionAutoIncrement` gets its version raised by the packing, as with *Pack*
+  ([projects](projects.md#the-version)). ([spark.services](../spark/SERVICES.md#packagesources-68_packagesfire-tools--install-changed-packages-of-the-solution))
 - *File > Open* (Ctrl+O) can open **several files** at once: Ctrl/Shift+click or Ctrl+A in the dialog ([dialogs](../ui/dialogs.md#the-file-dialogs)), each file in
   its own tab, the last one active; the status bar says `Opened 3 files.` *Save As* chooses one file.
 - The Markdown viewer and editor (`.md`), the raster editor for pictures (PNG, BMP, GIF; its codecs and drawing area are `src/fire.Imaging`, the images of

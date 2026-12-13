@@ -354,6 +354,18 @@ namespace Spark.Services {
             return Process.Which("forge")
         }
 
+        /// The package manager ember: next to forge (FIRE_EMBER before it), else on the PATH; undefined when there is none.
+        public static string Ember(string forge = undefined) {
+            var env = Environment.Get("FIRE_EMBER")
+            if (env != undefined && env != "" && IO.File.Exists(env)) { return env }
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge != undefined) {
+                var next = IO.Path.Combine(IO.Path.GetDirectoryName(forge), Tools.Exe("ember"))
+                if (IO.File.Exists(next)) { return next }
+            }
+            return Process.Which("ember")
+        }
+
         /// The VM `fire` (to run a .fbc); undefined when there is none.
         public static string Vm(string forge = undefined) {
             var env = Environment.Get("FIRE_VM")

@@ -96,4 +96,123 @@ class DialogCommandTests {
             Testing.Assert.AreEqual(0, w.Setup.LastCode, ",".Join(w.Setup.Lines))
         }
     }
+
+    [Test "Tools: Install Changed Packages of the Solution lists the libraries of the open solution against the package store (new ticked, up to date not), packs them with forge and installs them with ember in the order of the build - progress popup, Build Log, the end marks them up to date; Cancel stops the run"]
+    undefined InstallSolutionPackages() {
+        var w = SparkShots.Make("install-solution-packages")
+        w.Begin(new string[0])
+        Testing.Assert.IsTrue(DialogCommandTests.Row(w, "Install Changed Pac_kages of the Solution...") != undefined)
+        // no solution: told
+        DialogCommandTests.Row(w, "Install Changed Pac_kages of the Solution...").OnClick()
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "needs an open solution"), w.statusText.Text)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        var forge = w.Services.ForgePath
+        if (forge == undefined) { return }
+        // a solution: Util (a library), Core (a library that needs it), App (a program: no package)
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-solution-packages")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Util"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Core"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Util", "Util.fireproj"), "{ \"format\": 1, \"name\": \"SparkTestUtil\", \"type\": \"library\", \"import\": \"SparkTestUtil\", \"settings\": { \"version\": \"1.2.0\" } }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Util", "util.fire"), "namespace SparkTestUtil {\n    class Twice {\n        public static int Of(int x) { return 2 * x }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Core", "Core.fireproj"), "{ \"format\": 1, \"name\": \"SparkTestCore\", \"type\": \"library\", \"import\": \"SparkTestCore\", \"settings\": { \"version\": \"0.3.0\" }, \"references\": [ { \"project\": \"../Util/Util.fireproj\" } ] }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Core", "core.fire"), "#import \"SparkTestUtil\"\nnamespace SparkTestCore {\n    class Four {\n        public static int Value() { return SparkTestUtil.Twice.Of(2) }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"entry\": \"main.fire\" }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "All.firesln"), "{ \"format\": 1, \"name\": \"All\", \"projects\": [\"Core/Core.fireproj\", \"App/App.fireproj\", \"Util/Util.fireproj\"], \"startup\": \"App\" }")
+        // the package store of the test: a copy of the store of forge (what is in it is installed already), spark and ember told where it is
+        var store = IO.Path.Combine(dir, "store")
+        var realStore = Spark.Services.PackageSources.StoreOf(forge)
+        Testing.Assert.IsTrue(IO.Directory.Exists(realStore), realStore)
+        DialogCommandTests.CopyTree(realStore, store)
+        w.Setup.PackageStore = store
+        w.Explorer.Open(IO.Path.Combine(dir, "All.firesln"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan != undefined && this.Explorer.Plan.Projects.Count == 3 }, 30000), "plan")
+        DialogCommandTests.Row(w, "Install Changed Pac_kages of the Solution...").OnClick()
+        Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.SourceInstallDialog, "no dialog")
+        SparkApp.SourceInstallDialog d = w.OpenDialog!SparkApp.SourceInstallDialog
+        // the libraries in the order of the build (Util before Core), the program is no package; both are new, so both are ticked
+        Testing.Assert.AreEqual(2, d.Packages.Count)
+        Testing.Assert.AreEqual("SparkTestUtil,SparkTestCore", d.Packages[0].Name + "," + d.Packages[1].Name)
+        Testing.Assert.AreEqual("new", d.Packages[0].State)
+        Testing.Assert.IsTrue(Fixture.Has(d.Files.Labels[0], "SparkTestUtil 1.2.0"), d.Files.Labels[0])
+        Testing.Assert.IsTrue(Fixture.Has(d.Files.Labels[0], "not installed"), d.Files.Labels[0])
+        Testing.Assert.AreEqual("SparkTestUtil,SparkTestCore", ",".Join(d.Names()))
+        Testing.Assert.AreEqual("2 of 2 ticked", d.Count.Text)
+        // nothing ticked: it stays open and says so
+        d.Files.All(false)
+        d.Press("install")
+        Testing.Assert.IsTrue(w.OpenDialog == d, "nothing ticked keeps it open")
+        Testing.Assert.IsTrue(Fixture.Has(d.Problem.Text, "at least one"), d.Problem.Text)
+        Testing.Assert.AreEqual("0 of 2 ticked", d.Count.Text)
+        d.TickDue()
+        Testing.Assert.AreEqual(2, d.Files.TickedCount)
+        // without ember nothing starts - the run needs it (the test needs one next to forge, as a distribution has it)
+        var ember = Spark.Services.Tools.Ember(forge)
+        if (ember == undefined) {
+            d.Press("install")
+            Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "ember was not found"), w.statusText.Text)
+            IO.Directory.Delete(dir, true)
+            return
+        }
+        d.Press("install")
+        Testing.Assert.IsTrue(w.Setup.CurrentRun != undefined && w.Setup.CurrentRun.Purpose == "sources", "the run")
+        Testing.Assert.IsTrue(w.Setup.CurrentRun.Cancellable)
+        Testing.Assert.AreEqual(4, w.Setup.CurrentRun.Steps.Count)
+        Testing.Assert.AreEqual("pack:SparkTestUtil,install:SparkTestUtil,pack:SparkTestCore,install:SparkTestCore", ",".Join(DialogCommandTests.Keys(w.Setup.CurrentRun)))
+        Testing.Assert.IsTrue(w.Progress != undefined && w.Progress.Work("run:pack:SparkTestUtil") != undefined, "no progress popup")
+        Testing.Assert.IsTrue(w.Progress.Work("run:pack:SparkTestUtil").Cancel.Visible, "no Cancel button")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Setup.CurrentRun.Finished && this.Setup.CurrentRun.Reported }, 240000), "the run")
+        var run = w.Setup.CurrentRun
+        Testing.Assert.IsTrue(run.Succeeded, ",".Join(run.Log))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "2 package(s) installed"), w.statusText.Text)
+        Testing.Assert.IsTrue(Fixture.Has(w.buildLog.Text, "SparkTestUtil"), w.buildLog.Text)
+        Testing.Assert.IsFalse(IO.Directory.Exists(run.WorkFolder), "the folder of work goes")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(store, "SparkTestUtil", "package.json")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(store, "SparkTestCore", "package.json")))
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(IO.Path.Combine(store, "SparkTestCore", "package.json")), "0.3.0"), "the version of the project")
+        // the next dialog: both up to date, none ticked; a change of Util makes it changed
+        DialogCommandTests.Row(w, "Install Changed Pac_kages of the Solution...").OnClick()
+        SparkApp.SourceInstallDialog e = w.OpenDialog!SparkApp.SourceInstallDialog
+        Testing.Assert.AreEqual("same,same", e.Packages[0].State + "," + e.Packages[1].State)
+        Testing.Assert.AreEqual(0, e.Files.TickedCount)
+        Testing.Assert.IsTrue(Fixture.Has(e.Files.Labels[1], "up to date"), e.Files.Labels[1])
+        e.Press("cancel")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Util", "util.fire"), "namespace SparkTestUtil {\n    class Twice {\n        public static int Of(int x) { return x + x }\n    }\n}\n")
+        DialogCommandTests.Row(w, "Install Changed Pac_kages of the Solution...").OnClick()
+        SparkApp.SourceInstallDialog f = w.OpenDialog!SparkApp.SourceInstallDialog
+        Testing.Assert.AreEqual("changed,same", f.Packages[0].State + "," + f.Packages[1].State)
+        Testing.Assert.AreEqual("SparkTestUtil", ",".Join(f.Names()))
+        Testing.Assert.IsTrue(Fixture.Has(f.Files.Labels[0], "changed since it was installed"), f.Files.Labels[0])
+        // Cancel: the run stops at the step that runs, the others are left; nothing is marked
+        f.Press("install")
+        Testing.Assert.IsTrue(w.Setup.CurrentRun.Running)
+        w.Setup.CurrentRun.Cancel()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Setup.CurrentRun.Reported }, 20000), "reported")
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "cancelled"), w.statusText.Text)
+        Testing.Assert.IsFalse(w.Setup.CurrentRun.Succeeded)
+        Testing.Assert.IsFalse(IO.Directory.Exists(w.Setup.CurrentRun.WorkFolder), "the folder of work goes")
+        DialogCommandTests.Row(w, "Install Changed Pac_kages of the Solution...").OnClick()
+        SparkApp.SourceInstallDialog g = w.OpenDialog!SparkApp.SourceInstallDialog
+        Testing.Assert.AreEqual("changed", g.Packages[0].State)
+        g.Press("cancel")
+        // the texts (the six languages have the same keys: ExtTests.TextsComplete)
+        Testing.Assert.IsTrue(I18n.Has("spark", "packages.title") && I18n.Has("spark", "packages.state.same") && I18n.Has("spark", "menu.tools.installProjectSources"))
+        w.Setup.PackageStore = undefined
+        IO.Directory.Delete(dir, true)
+    }
+
+    // A folder with everything in it copied (the package store of a test).
+    static undefined CopyTree(string from, string to) {
+        IO.Directory.CreateDirectory(to)
+        foreach (f in IO.Directory.GetFiles(from)) { IO.File.Copy(f, IO.Path.Combine(to, IO.Path.GetFileName(f)), true) }
+        foreach (d in IO.Directory.GetDirectories(from)) { DialogCommandTests.CopyTree(d, IO.Path.Combine(to, IO.Path.GetFileName(d))) }
+    }
+
+    static List<string> Keys(SparkApp.SetupRun run) {
+        var keys = new List<string>()
+        foreach (s in run.Steps) { keys.Add(s.Key) }
+        return keys
+    }
 }

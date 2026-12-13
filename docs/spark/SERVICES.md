@@ -100,6 +100,25 @@ The server pushes diagnostics on its own as well (`ServeClient.OnDiagnostics`, a
   `Type`, `Files`, ...; `Find(id)`, `OfScope("project"|"code")`), `New(template, folder, name?, project?, solution?)` -> `NewResult` (`Project`,
   `Solution`, `Made`, `OpenFiles`); `Roots`, `User`, `Packages`. These two wait for forge (well under a second).
 
+## PackageSources (`68_packages.fire`): Tools > Install Changed Packages of the Solution
+
+The libraries of a plan against a package store - which are not installed, changed since or have another version. `new PackageSources(forge?, store?)`:
+`StoreRoot` (FIRE_PACKAGES, else `Packages` next to forge - the store forge and ember use), `Scan(plan)` -> the `PackageSource`s of the library projects in the
+order of the build (`Name`, `Path`, `Directory`, `Version`, `InstalledVersion` - undefined when it is not installed -, `Hash`, `State`, `IsDue`), `Installed()`
+(name -> version of the store), `Mark(list)`. `State` is `new` (not installed), `changed` (the folder hashes to neither mark), `version` (another
+version than the installed one and no mark), `unknown` (the same version and no mark: nothing tells), `same` (the folder is what was installed); `IsDue` is
+new, changed or version.
+
+`HashOf(folder)` is **the hash `forge install-standard` makes** (native/forge/project/standard.c): SHA-256 over the files of the folder - not `testing/` on top,
+`bin/`, `obj/` - in the order of their paths (ordinal, with `/`), each as the path, a newline and its bytes. The marks of the store: `.source-stamps.json` is
+forge's (written for the standard packages: spark only reads it), `.spark-source-stamps.json` is spark's - what `Mark` wrote after it installed a package; a
+package is `same` when its folder hashes to one of them. `Tools.Ember(forge?)` finds ember (`FIRE_EMBER`, next to forge, PATH).
+
+There is no forge command that installs a library of any solution (`install-standard` reads `Source/` next to forge only); the way is the one of every
+library: `forge build <library.fireproj> -o <folder>` packs it (docs/tools/projects.md; with `versionAutoIncrement` it raises the version in the project
+file), `ember install <folder>/<name>-<version>.fpk` puts it into the store. The frame (`SetupActions.InstallSources`) runs the two as the steps of a `SetupRun`
+(progress popup with Cancel, lines into the Build Log) and calls `Mark` for the packages whose install step went through.
+
 ## ClassSplitter (`66_split.fire`): Refactor > Split into class files
 
 `ClassSplitter.Plan(text, scan, SplitOptions(mergeEnums, mergeUnits), existingNames, fileName)` is a pure function: from the text of a code file, the answer of `forge serve` to `declarations` (`ServeClient.DeclarationsOf`, `ClassSplitter.ScanText`: where
@@ -230,6 +249,7 @@ parsed value back), `J` (reading what `Json.Parse` gives without checks at each 
 | `fake_serve_tests.fire` | a fake server (`testing/fake/fake_serve.fire.txt`, rules per test, compiled by forge, run by fire; it logs what the client sent): exit code 70 and the restart with the documents, giving up after `MaxRestarts`, cancel and timeout, a slow answer after a later one, a handler that throws (OnFault with its trace), resync, a line that is no JSON, pushes of a closed document; the background check with a fake clock (debounce, latest wins, cancel of an outdated analysis, the project check) |
 | `plan_tests.fire` | templates (list, new, an unknown one), the plan of a solution with a library (projects, files, references, build order, libraries), the plan as the context of serve, a refresh when a file comes |
 | `run_tests.fire` | a hello program in the VM (lines, exit code, arguments), input and Stop, a program that does not build, an unhandled exception, the startup project of a solution, a native build (program, report, errors, cancel), `forge test` with a filter and the places of the tests, `ProcessStats` (from `/proc` and from the natives), the readers |
+| `packages_tests.fire` | PackageSources: the states against a store of the test (new, same, changed, version, unknown; a program is no package), Mark, the hash of a folder is the mark forge made for each of the 62 standard packages of `Source/` next to forge, ember next to forge |
 | `settings_tests.fire` | the round trip, a broken file, the recent list, the first start |
 | `debug_tests.fire` | the framing (CRC, frames, a garbled one); a fake agent in the test's own process (a TCP connection that plays the program: a wrong token, hello, the breakpoints by file, continue, stopped, scopes, expand, trace, set refused, a request nobody answers, a plugin's sources, the connection that breaks); the real VM over tcp and framed over stdio and a native debug build: breakpoint, the hashes of hello, scopes, call stack, globals, step over/out/into, continue, the end; pause and Stop, a program that does not build; break on a caught throw (VM and native) |
 

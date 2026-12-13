@@ -512,6 +512,9 @@ namespace SparkApp {
         public SetupRun CurrentRun
         // toolchain.json (undefined: the user's, in the folder "fire" of the configuration - the tests set another one)
         public string MachineFilePath
+        // the package store the packages of a solution are installed into (undefined: the one of forge - FIRE_PACKAGES, else Packages next to it; the
+        // tests set another one, which the steps then hand to forge and ember as FIRE_PACKAGES)
+        public string PackageStore
 
         construct(Workbench bench) {
             this.bench = bench
@@ -542,6 +545,82 @@ namespace SparkApp {
             this.Tests[kind] = "running"
             this.TestsVersion = this.TestsVersion + 1
             this.Run("toolchaintest " + kind, ["toolchaintest", kind], "", false)
+        }
+
+        // The packages of the open solution that are installed (Tools > Install Changed Packages of the Solution): the libraries and what is in the store.
+        public Spark.Services.PackageSources Sources() {
+            return new Spark.Services.PackageSources(this.bench.Services.ForgePath, this.PackageStore)
+        }
+
+        // Packs the libraries `names` of the plan (in this order: a library after the ones it needs) with forge and installs the packages with ember (docs/tools/ember.md:
+        // `forge build <library> -o <folder>`, `ember install <file>.fpk`) as a run of steps in the progress popup - with Cancel - and the Build Log. When it
+        // ended, SourcesDone marks what was installed. "" when it started, else why not (also said in the status bar).
+        public string InstallSources(List<string> names) {
+            var plan = this.bench.Explorer.Plan
+            var forge = this.bench.Services.ForgePath
+            var why = ""
+            if (forge == undefined) { why = I18n.Text("spark", "build.noForge") }
+            else if (plan == undefined || names.Count == 0) { why = I18n.Text("spark", "packages.nothing") }
+            else if (this.IsBusy || (this.CurrentRun != undefined && this.CurrentRun.Running)) { why = I18n.Text("spark", "run.busy") }
+            var ember = Spark.Services.Tools.Ember(forge)
+            if (why == "" && ember == undefined) { why = I18n.Text("spark", "packages.noEmber") }
+            if (why != "") {
+                this.bench.Status(why)
+                return why
+            }
+            var work = IO.Path.Combine(IO.Path.GetTempPath(), "spark-packages-" + Spark.Services.Clock.Ticks())
+            var run = this.NewRun(true)
+            run.Cancellable = true
+            run.Purpose = "sources"
+            run.WorkFolder = work
+            foreach (name in names) {
+                var p = plan.Project(name)
+                if (p == undefined) { continue }
+                var folder = IO.Path.Combine(work, name)
+                var pack = new SetupStep("pack:" + name, I18n.Format("spark", "packages.step.pack", "name", name), ["build", p.Path, "-o", folder])
+                var install = new SetupStep("install:" + name, I18n.Format("spark", "packages.step.install", "name", name), ["install", "fpk:" + folder], ember)
+                if (this.PackageStore != undefined) {
+                    pack.Variables["FIRE_PACKAGES"] = this.PackageStore
+                    install.Variables["FIRE_PACKAGES"] = this.PackageStore
+                }
+                run.Add(pack)
+                run.Add(install)
+            }
+            this.bench.panelBuildLog.Show()
+            this.bench.panelBuildLog.Activate()
+            run.Start()
+            return ""
+        }
+
+        // The run of InstallSources ended: what was installed is marked (the next dialog says "up to date"), the folder of work goes, the result is said.
+        undefined SourcesDone() {
+            var run = this.CurrentRun
+            run.Reported = true
+            var plan = this.bench.Explorer.Plan
+            var done = new List<Spark.Services.PackageSource>(Owns.Values)
+            var failed = 0
+            foreach (st in run.Steps) {
+                if (!st.Key.StartsWith("install:")) { continue }
+                if (st.State != "done") {
+                    failed = failed + 1
+                    continue
+                }
+                var name = st.Key.Substring(8)
+                var p = plan == undefined ? undefined : plan.Project(name)
+                if (p == undefined) { continue }
+                var source = new Spark.Services.PackageSource()
+                source.Name = name
+                source.Directory = p.Directory
+                done.Add(source)
+            }
+            if (done.Count > 0) { this.Sources().Mark(done) }
+            try { if (run.WorkFolder != "" && IO.Directory.Exists(run.WorkFolder)) { IO.Directory.Delete(run.WorkFolder, true) } } catch (Exception e) { }
+            var text = I18n.Format("spark", "packages.done", "count", done.Count)
+            if (run.Cancelled) { text = I18n.Text("spark", "packages.cancelled") }
+            else if (failed > 0) { text = I18n.Format("spark", "packages.failed", "count", done.Count, "failed", failed) }
+            this.bench.Runner.Log(text)
+            this.bench.buildState.Text = text
+            this.bench.Status(text)
         }
 
         // A new run of steps (one that still runs is cancelled); `popup`: its steps in the progress popup of the main window.
@@ -597,6 +676,10 @@ namespace SparkApp {
         public bool Pump() {
             var busy = false
             if (this.CurrentRun != undefined && this.CurrentRun.Pump()) { busy = true }
+            if (this.CurrentRun != undefined && this.CurrentRun.Finished && this.CurrentRun.Purpose == "sources" && !this.CurrentRun.Reported) {
+                this.SourcesDone()
+                busy = true
+            }
             if (this.Job == undefined) { return busy }
             if (this.Job.Pump()) { busy = true }
             if (this.Job.Finished) {
