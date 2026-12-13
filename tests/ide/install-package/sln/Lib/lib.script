@@ -1,0 +1,11 @@
+namespace Lib {
+    class Counter {
+        int n = 0
+        construct() { }
+        public Add(int k) {
+            this.n = this.n + k
+        }
+        public int Get() { return this.n }
+        public static string Version() { return "v1" }
+    }
+}

@@ -270,6 +270,19 @@ static void nsLog(FILE* log, void (*logHook)(const char*), const char* fc8) {
     if (logHook) logHook(fc8);
     else if (log) { FcBuf u = {0}; fcBufStr(&u, ""); fcOut8(&u, fc8); fprintf(log, "%s\n", u.p); fcBufFree(&u); }
 }
+/* one installation at a time per store: a lock file (the C# forge took a named mutex, they did not see each other's); -1: it could not be made. `forge install` takes it too. */
+static int nsLockStore(FcCtx* c, const char* storeRoot) {
+    int fd;
+    nbMkdirs(c, storeRoot);
+    fd = open(nbCombine(c, storeRoot, ".source-lock"), O_RDWR | O_CREAT, 0644);
+    if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        long waiting = fcBgBegin("Waiting for another program that installs the packages", 0, 0);
+        flock(fd, LOCK_EX);
+        fcBgEnd(waiting);
+    }
+    return fd;
+}
+static void nsUnlockStore(int fd) { if (fd >= 0) { flock(fd, LOCK_UN); close(fd); } }
 /* EnsureInstalled(log, folder, store, prebuiltFolder): the projects of `folder` (Source/ next to forge-c) into the store; usePrebuilt: the libraries of Prebuilt/ next
  * to forge-c go along (UsePrebuilt; prebuild-standard: not) */
 static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, const char* storeRoot, bool usePrebuilt, FILE* log, void (*logHook)(const char*)) {
@@ -291,14 +304,7 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
         FcList* dueHash = fcListNew(c);
         FcStore store;
         volatile int i;
-        nbMkdirs(c, storeRoot);
-        /* (one installation at a time per store: a lock file - the C# forge takes a named mutex, they do not see each other's) */
-        lockFd = open(nbCombine(c, storeRoot, ".source-lock"), O_RDWR | O_CREAT, 0644);
-        if (lockFd >= 0 && flock(lockFd, LOCK_EX | LOCK_NB) != 0) {
-            long waiting = fcBgBegin("Waiting for another program that installs the packages", 0, 0);
-            flock(lockFd, LOCK_EX);
-            fcBgEnd(waiting);
-        }
+        lockFd = nsLockStore(c, storeRoot);
         stamps = nsLoadStamps(c, storeRoot);
         w = pjWorkspaceOpen(c, solution);
         projects = nsProjects(c, w);
@@ -367,7 +373,7 @@ static int nsEnsureInstalledIn(const char* prelude, const char* sourceFolder, co
     } FC_CATCH(c) {
         nsLog(log, logHook, fcFmt(c, "The standard packages could not be checked: %s", c->err.message ? c->err.message : "?"));
     } FC_END_TRY;
-    if (lockFd >= 0) { flock(lockFd, LOCK_UN); close(lockFd); }
+    nsUnlockStore(lockFd);
     fcCtxFree(c);
     return installed;
 }

@@ -110,7 +110,8 @@ information of a program for Windows (`FILEVERSION`/`PRODUCTVERSION`, the `.rc` 
 | `"patch"` | the third number (a fourth goes back to 0); the package gets a new version | `1.2.3` -> `1.2.4`, `1.2.3.5` -> `1.2.4.0` |
 
 - **When:** when forge **publishes** the project (`forge publish`, *Publish* in spark) and builds something - a publish that is up to date takes no number - and when it
-  **packs** a library (`forge build lib.fireproj`). Not on `build`/`run`/`test` of a program, not on a debug run: those happen many times a day and would change the
+  **packs** a library (`forge build lib.fireproj`) or **installs** it (`forge install lib.fireproj`, spark's *Install Library*: the number is written once the package is
+  in the store - a failed install takes none; a package file installed with `forge install x.fpk` raises nothing). Not on `build`/`run`/`test` of a program, not on a debug run: those happen many times a day and would change the
   project file with every one.
 - **Where the number lives:** in the project file. forge writes the new version into the project's own `settings.version` **in place** (comments, order, spaces and
   line ends stay) once the build has succeeded; a failed build takes no number. The project needs its own `settings.version` (an error says so); the setting itself may
@@ -424,7 +425,7 @@ How it works (and why this is the answer to "references to other fire assemblies
   library's files as its prelude (an `#include` is inlined), the import name, the version of the settings, and the libraries and packages it references as `dependencies` and
   `requires`. Installed (`ember install`), any program `#import "Core"`s it - without the project. A solution project and its package are interchangeable. What the library's files
   `#import` (`time`, another package) becomes a requirement of the package too; the `#import` lines are not part of its prelude. **Install** (project menu, context menu of a library)
-  packs the library and installs it at once (an installed package of the same version is replaced after a question); *File > Install Package File* installs an `.fpk`.
+  packs the library and installs it at once with `forge install <project>` (an installed package of the same name is replaced); *Tools > Install Package File...* installs an `.fpk` (`forge install <file>.fpk`).
 * **The package takes its metadata from the project**: name (the project's), import name (`import`, default the name), version (`settings.version`, three numbers), description, author, license
   (`settings.*`, the solution's go behind the project's), the libraries and packages it references (as dependencies and `requires`). *Pack as Package* (project menu, context menu of a
   library) asks for version, description, author, license and the folder, writes the answers back into the project and can raise the patch number afterwards (`1.2.3` -> `1.2.4`, ready for the

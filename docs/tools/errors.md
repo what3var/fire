@@ -507,3 +507,25 @@ A warning in lax mode, an error in strict mode (`--types`, the project setting `
 | `TC049` | Class '…' implements IException (or '…' (an IException)) but does not derive from Exception - only an Exception can be thrown: derive it from Exception ('class … : Exception, …') (a class that implements `IException` - directly or through an interface derived from it - and does not derive from `Exception`: every thrown object is an Exception, so the variable of an untyped `catch (e)` stays one. An error in lax mode too, since December 2026 (until then `TC039`); [SPEC 7.1](../spec/SPEC.md#71-base-class)) |
 
 `…` stands for a part of the message that varies (a name, a number).
+
+## Messages without a code
+
+What the package commands of forge say when something is not right; they have no code, the exit code and the text are what a tool reads (`forge build` of a library is the same for the packing). Exit code 2: a wrong command line or an input that is not there, 1: it is not done.
+
+### `forge install` ([forge](forge.md))
+
+| Exit code | Message |
+|---|---|
+| 2 | `usage: forge install <package.fpk \| project.fireproj \| solution.firesln \| folder> [-p <project>] [-o <folder>]` (no input) |
+| 2 | `Unknown option '…' of install.` / `install takes one package file, project, solution or folder.` |
+| 2 | `File not found: …` |
+| 2 | `install takes a package file (.fpk), a library project (.fireproj), a solution (.firesln) or a folder with one: …` |
+| 2 | `The folder '…' has no project (.fireproj) or solution (.firesln).` / `The folder '…' has more than one project (…): name one of them.` |
+| 2 | `There is no project '…' (projects: …).` (`-p`) and the other errors of opening a project or solution |
+| 1 | `'…' is a program: only a library is installed (a solution: -p <library>).` |
+| 1 | `'…' is not a package file (.fpk).` / `'…' has no package.json in its root.` / `The package '…' has problems: …` |
+| 1 | `The import '…' already belongs to the package '…'.` (installed under another name) |
+| 1 | the errors of the compile of the library, as `build` prints them (`error E4022: … (line 3)`), and `<project>: settings.versionAutoIncrement …` ([the version](projects.md#the-version)) |
+| 1 | `Could not install the package into '…'.` |
+
+A `warning:` (exit code 0): `warning: <package> needs the package <name>, which is not installed (ember install <name>)`, and `warning: the version … could not be written into …`.

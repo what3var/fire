@@ -192,6 +192,7 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 #include <sys/file.h>
 #endif
 #include "project/standard.c"   /* the standard packages installed from Source/ (Phase D 3) */
+#include "project/install.c"    /* `forge install`: a package file or a library project into the store */
 /* the rest of the command line (Phase D 4, tools/): `forge test` */
 #include "tools/testdriver.c"
 #include "tools/testrunner.c"
@@ -512,6 +513,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
     { int r = tcMain(argc, argv, prelude, store); if (r >= 0) return r; }   /* Phase D 4: the rest of the command line, the report (tools/) */
     /* (Program.cs: the standard packages of Source/ next to the program packed and installed when they are missing or changed - project/standard.c) */
     if (argc >= 2 && strcmp(argv[1], "install-standard") == 0) { nsEnsureInstalled(prelude, store, stdout); return 0; }
+    if (argc >= 2 && strcmp(argv[1], "install") == 0) return niInstallMain(argc, argv, prelude, store);   /* project/install.c */
     if (argc >= 2 && strcmp(argv[1], "prepare-headers") == 0) { nsEnsureInstalled(prelude, store, stderr); return nbPrepareHeadersMain(argc, argv, prelude, store); }   /* build/pch.c */
     if (argc >= 2 && (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "publish") == 0 || strcmp(argv[1], "bytecode") == 0)) nsEnsureInstalled(prelude, store, stderr);
     if (argc >= 2 && strcmp(argv[1], "build") == 0) {
