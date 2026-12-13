@@ -39,6 +39,10 @@
     "events": "Zdarzenia",
     "other": "Inne"
   },
+  "problem": {
+    "line": "wiersz {line}: {text}",
+    "place": "wiersz {line}, kolumna {column}: {text}"
+  },
   "script": {
     "none": "Znaczniki zawierają błędy: nie ma skryptu."
   },

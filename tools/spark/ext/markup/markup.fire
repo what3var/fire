@@ -165,15 +165,71 @@ namespace SparkMarkup {
         }
     }
 
-    // A problem of the markup (line from 1; 0: of the whole file).
+    // A problem of the markup (line from 1; 0: of the whole file). The problems of the bound document (serve's markupModel, docs/tools/errors.md E8001 to
+    // E8062) have a column (from 1: where the name of the element or attribute they are about begins; 0: not known) and a code ("E8030"; "": none).
     class Problem {
         public defined int Line = 0
+        public defined int Column = 0
+        public string Code = ""
         public string Message = ""
-        construct(defined int line, string message) {
+        construct(defined int line, string message, defined int column = 0, string code = "") {
             this.Line = line
             this.Message = message
+            this.Column = column
+            this.Code = code
         }
-        public string Text() { return this.Line > 0 ? "line " + this.Line + ": " + this.Message : this.Message }
+
+        // The message with its code ("E8030 Unknown element 'Buttn'..."): what the list and the hover of the squiggle say.
+        public string Display() { return this.Code == "" ? this.Message : this.Code + " " + this.Message }
+
+        // The line of the list: the place - the line, with its column when it is known - and the message with its code.
+        public string Text() {
+            if (this.Line <= 0) { return this.Display() }
+            if (this.Column > 0) { return I18n.Format("spark.markup", "problem.place", "line", this.Line, "column", this.Column, "text", this.Display()) }
+            return I18n.Format("spark.markup", "problem.line", "line", this.Line, "text", this.Display())
+        }
+
+        // The codes of the problems of a value (E8042 a name, E8043 a handler, E8050 to E8054 a value, E8022 to E8024 of the root): the place is the name of the
+        // attribute, the mistake is in its value - the mark covers both.
+        static bool OfValue(string code) {
+            return code == "E8022" || code == "E8023" || code == "E8024" || code == "E8042" || code == "E8043" || code == "E8050" || code == "E8051" || code == "E8052" || code == "E8053" || code == "E8054"
+        }
+
+        // Where the mark of the problem ends on its line (`text`, from 0, exclusive): the name that begins at the column (an element, an attribute - with its value
+        // for the problems of a value), a quoted text, a `<` with its name, else one character. -1: the problem has no column (the whole line is marked).
+        public defined int EndColumn(string text) {
+            if (this.Column <= 0) { return -1 }
+            var n = text.Length
+            var i = this.Column - 1
+            if (i >= n) { return n }
+            var c = text[i]
+            if (c == '<') {
+                i = i + 1
+                if (i < n && text[i] == '/') { i = i + 1 }
+                while (i < n && SparkMarkup.MarkupLexer.NameChar(text[i])) { i = i + 1 }
+                return i
+            }
+            if (c == '"' || c == '\'') {
+                var close = text.IndexOf(c == '"' ? "\"" : "'", i + 1)
+                return close < 0 ? n : close + 1
+            }
+            if (!SparkMarkup.MarkupLexer.NameChar(c)) { return i + 1 }
+            while (i < n && SparkMarkup.MarkupLexer.NameChar(text[i])) { i = i + 1 }
+            if (SparkMarkup.Problem.OfValue(this.Code)) {
+                // (name = "value": the value too)
+                var j = i
+                while (j < n && text[j] == ' ') { j = j + 1 }
+                if (j < n && text[j] == '=') {
+                    j = j + 1
+                    while (j < n && text[j] == ' ') { j = j + 1 }
+                    if (j < n && (text[j] == '"' || text[j] == '\'')) {
+                        var close = text.IndexOf(text[j] == '"' ? "\"" : "'", j + 1)
+                        return close < 0 ? n : close + 1
+                    }
+                }
+            }
+            return i
+        }
     }
 
     // What serve says about a text: its elements, its problems, the script of the design view (undefined: none - the markup has mistakes, or it was
@@ -226,7 +282,10 @@ namespace SparkMarkup {
             if (problems != undefined) {
                 for (var i = 0; i < problems.Count; i = i + 1) {
                     var p = problems.At(i)
-                    m.Problems.Add(new SparkMarkup.Problem(p.Get("line").AsInt(), p.Get("message").AsString()))
+                    // (column and code: only the problems of the bound document have them)
+                    var column = p.Get("column")
+                    var code = p.Get("code")
+                    m.Problems.Add(new SparkMarkup.Problem(p.Get("line").AsInt(), p.Get("message").AsString(), column == undefined ? 0 : column.AsInt(), code == undefined ? "" : code.AsString()))
                 }
             }
             var preview = root.Get("preview")
@@ -679,7 +738,8 @@ namespace SparkMarkup {
             this.Moved()
         }
 
-        // The problems: under the text, as squiggles, in the error list.
+        // The problems: under the text, as squiggles - at the column when the problem has one (the name it is about; hover: its code and message), else the
+        // whole line -, and in the error list (with column and code).
         undefined ShowProblems() {
             var items = new List()
             var diagnostics = new List<Spark.Diagnostic>(Owns.Values)
@@ -687,8 +747,23 @@ namespace SparkMarkup {
             foreach (p in this.Model.Problems) {
                 items.Add(p.Text())
                 var line = UI.M.Max(0, p.Line - 1)
-                if (line < this.Code.LineCount) { this.Code.AddDiagnostic(line, 0, line, UI.M.Max(1, this.Code.GetLine(line).Length), 1, p.Message) }
-                diagnostics.Add(new Spark.Diagnostic(this.Document.Path, UI.M.Max(1, p.Line), 1, p.Message))
+                // (the mark: from 0, the end exclusive; the error list counts from 1)
+                defined int from = 0
+                defined int to = 1
+                if (line < this.Code.LineCount) {
+                    var text = this.Code.GetLine(line)
+                    to = UI.M.Max(1, text.Length)
+                    if (p.Column > 0) {
+                        // (a column at the end of the line - a text that ends inside an element - marks the last character)
+                        from = UI.M.Clamp(p.Column - 1, 0, UI.M.Max(0, text.Length - 1))
+                        to = UI.M.Max(from + 1, UI.M.Min(p.EndColumn(text), UI.M.Max(1, text.Length)))
+                    }
+                    this.Code.AddDiagnostic(line, from, line, to, 1, p.Display())
+                }
+                var d = new Spark.Diagnostic(this.Document.Path, UI.M.Max(1, p.Line), p.Column > 0 ? p.Column : 1, p.Message)
+                if (p.Column > 0) { d.EndColumn = to + 1 }
+                d.Code = p.Code
+                diagnostics.Add(d)
             }
             this.ProblemList.SetItems(items)
             this.ProblemList.Visible = items.Count > 0
@@ -700,7 +775,7 @@ namespace SparkMarkup {
             var i = this.ProblemList.SelectedIndex
             if (this.Model == undefined || i < 0 || i >= this.Model.Problems.Count) { return }
             var line = this.Model.Problems[i].Line
-            if (line > 0) { this.GoTo(line, 1) }
+            if (line > 0) { this.GoTo(line, UI.M.Max(1, this.Model.Problems[i].Column)) }
         }
 
         // ---- the design view ----

@@ -39,6 +39,10 @@
     "events": "Events",
     "other": "Other"
   },
+  "problem": {
+    "line": "line {line}: {text}",
+    "place": "line {line}, column {column}: {text}"
+  },
   "script": {
     "none": "The markup has problems: there is no script."
   },

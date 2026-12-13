@@ -365,3 +365,8 @@ as rows of spark's Properties panel (`Spark.PropertySet`), *Text*, *Split* and *
 generated script in the strip of the document. The design view lays the interface out in the size of its pane (`markupModel` with `width` and
 `height`): a pane of another size draws it again a moment later, as a window of the program is laid out when it is resized; *Fit* off (setting
 `markup.fit`) draws it in the `Width` and `Height` of the markup.
+The problems that `markupModel` reports carry `line`, `column` (from 1: where the name of the element or attribute begins) and `code` (`E8001` to
+`E8062`, [errors](../tools/errors.md)); the editor shows them: a **squiggle under the name** the problem is about (the attribute with its value for a mistake in a value,
+`E8042`, `E8043`, `E8050` to `E8054`), not the whole line, the **hover** over it with the code and the message, the list under the text (`line 3, column 20: E8050 ...`) and the *Error List*
+(its *Code* column; a click goes to the line **and the column**), and a choice in either list puts the caret on the name.
+A problem without a column (the old reader, `FIRE_FXML=legacy`: `line n: ...`) marks its line.

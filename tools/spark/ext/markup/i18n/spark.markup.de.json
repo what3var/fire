@@ -39,6 +39,10 @@
     "events": "Ereignisse",
     "other": "Sonstige"
   },
+  "problem": {
+    "line": "Zeile {line}: {text}",
+    "place": "Zeile {line}, Spalte {column}: {text}"
+  },
   "script": {
     "none": "Das Markup hat Fehler: es gibt kein Skript."
   },

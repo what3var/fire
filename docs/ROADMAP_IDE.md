@@ -882,6 +882,11 @@ Ende-zu-Ende `tests/spark/debugger`):
   Build-Log), danach markiert spark sie als aktuell (`.spark-source-stamps.json` im Speicher). Lücke: forge hat keinen Befehl, der eine Bibliothek
   beliebiger Quelle in den Speicher installiert (`install-standard` liest nur `Source/` neben forge) - der kleinste vorhandene Weg ist Packen + ember;
   ohne ember neben forge startet nichts. Tests `PackageTests.*` (services), `DialogCommandTests.InstallSolutionPackages`.
+* **Markup-Probleme mit Spalte und Code** (`tools/spark/ext/markup/markup.fire`): `markupModel` liefert `line`, `column` und `code` (`E8xxx`, nur bei den Problemen
+  des gebundenen Dokuments; der alte Leser nur `line`); der Designer zeigt die Schlangenlinie **unter dem Namen** an der Spalte (bei einem Fehler im Wert das
+  Attribut samt Wert), nicht die ganze Zeile, den Hover mit Code und Text, die Liste unter dem Text mit Zeile, Spalte und Code, die Fehlerliste von spark mit dem Code (und der
+  Spalte für den Sprung); der Sprung geht zu Zeile **und Spalte**. Test `F4Tests.ProblemColumns`. Offen: eine Spalte "Sp." im Raster der Fehlerliste (ändert `MainWindow.fxml` und die
+  Referenzbilder des Hauptfensters).
 * **Projekteigenschaften: `windowClass`** (Seite Ausführen): die Fensterklasse - Standard, `shared` oder `instance` (`Window.DefaultClass`, docs/ui/windows.md) -
   mit Tooltip und Hinweis darunter, wie die anderen Einstellungen an Ort und Stelle gespeichert (Standard nimmt sie aus der Datei); aus (der Wert bleibt, der
   Hinweis nennt den Grund), solange das Ziel keine Desktop-Fenster hat (`wasm`, Boards, DOS/Win3, macOS). Texte in allen sechs Sprachen, Test

@@ -39,6 +39,10 @@
     "events": "Événements",
     "other": "Autres"
   },
+  "problem": {
+    "line": "ligne {line} : {text}",
+    "place": "ligne {line}, colonne {column} : {text}"
+  },
   "script": {
     "none": "Le balisage contient des erreurs : il n'y a pas de script."
   },

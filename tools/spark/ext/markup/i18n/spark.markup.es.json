@@ -39,6 +39,10 @@
     "events": "Eventos",
     "other": "Otros"
   },
+  "problem": {
+    "line": "línea {line}: {text}",
+    "place": "línea {line}, columna {column}: {text}"
+  },
   "script": {
     "none": "El marcado tiene errores: no hay script."
   },

@@ -39,6 +39,10 @@
     "events": "События",
     "other": "Прочее"
   },
+  "problem": {
+    "line": "строка {line}: {text}",
+    "place": "строка {line}, столбец {column}: {text}"
+  },
   "script": {
     "none": "В разметке есть ошибки: скрипта нет."
   },
