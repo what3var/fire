@@ -39,8 +39,8 @@ namespace Markdown {
             var doc = new Markdown.Node(Markdown.NodeKind.Document)
             this.doc = doc
             this.tip = doc
-            this.inlines.strikethrough = this.Strikethrough
-            this.inlines.autolinks = this.Autolinks
+            this.inlines.Strikethrough = this.Strikethrough
+            this.inlines.Autolinks = this.Autolinks
             var all = text.Replace("\r\n", "\n").Replace("\r", "\n").Split("\n")
             var count = all.length
             if (count > 0 && all[count - 1] == "") { count = count - 1 }
@@ -115,7 +115,7 @@ namespace Markdown {
             // the open containers that this line continues
             while (true) {
                 var last = container.Last
-                if (last == undefined || !last.open) { break }
+                if (last == undefined || !last.Open) { break }
                 container = last
                 this.FindNextNonspace()
                 var r = this.Continue(container)
@@ -163,8 +163,8 @@ namespace Markdown {
             var rest = ""
             if (this.offset < this.ln.Length) { rest = this.ln.Substring(this.offset) }
             if (t.Kind == Markdown.NodeKind.Table && rest.Trim() == "") { return }
-            if (t.lines == undefined) { t.lines = new List<string>() }
-            t.lines.Add(rest)
+            if (t.Lines == undefined) { t.Lines = new List<string>() }
+            t.Lines.Add(rest)
         }
 
         Markdown.Node AddChild(Markdown.NodeKind kind) {
@@ -204,8 +204,8 @@ namespace Markdown {
                     this.AdvanceNextNonspace()
                     return 0
                 }
-                if (this.indent >= c.markerOffset + c.padding) {
-                    this.offset = this.offset + c.markerOffset + c.padding
+                if (this.indent >= c.MarkerOffset + c.Padding) {
+                    this.offset = this.offset + c.MarkerOffset + c.Padding
                     return 0
                 }
                 return 1
@@ -213,10 +213,10 @@ namespace Markdown {
             if (k == Markdown.NodeKind.Heading || k == Markdown.NodeKind.ThematicBreak) { return 1 }
             if (k == Markdown.NodeKind.CodeBlock) {
                 if (c.Fenced) {
-                    if (this.indent <= 3 && this.Peek(this.nextNonspace) == c.fenceChar) {
+                    if (this.indent <= 3 && this.Peek(this.nextNonspace) == c.FenceChar) {
                         var i = this.nextNonspace
-                        while (this.Peek(i) == c.fenceChar) { i = i + 1 }
-                        if (i - this.nextNonspace >= c.fenceLength) {
+                        while (this.Peek(i) == c.FenceChar) { i = i + 1 }
+                        if (i - this.nextNonspace >= c.FenceLength) {
                             var j = i
                             while (this.Peek(j) == 32) { j = j + 1 }
                             if (j >= this.ln.Length) {
@@ -225,7 +225,7 @@ namespace Markdown {
                             }
                         }
                     }
-                    var skip = c.fenceOffset
+                    var skip = c.FenceOffset
                     while (skip > 0 && this.Peek(this.offset) == 32) {
                         this.offset = this.offset + 1
                         skip = skip - 1
@@ -323,7 +323,7 @@ namespace Markdown {
             h.Level = n
             var content = ""
             if (this.offset < this.ln.Length) { content = this.ln.Substring(this.offset) }
-            h.raw = Markdown.Parser.StripClosingHashes(content)
+            h.Raw = Markdown.Parser.StripClosingHashes(content)
             this.offset = this.ln.Length
             return 2
         }
@@ -351,9 +351,9 @@ namespace Markdown {
             this.CloseUnmatchedBlocks()
             var f = this.AddChild(Markdown.NodeKind.CodeBlock)
             f.Fenced = true
-            f.fenceLength = n
-            f.fenceChar = c
-            f.fenceOffset = this.indent
+            f.FenceLength = n
+            f.FenceChar = c
+            f.FenceOffset = this.indent
             this.AdvanceNextNonspace()
             this.offset = this.offset + n
             return 2
@@ -365,12 +365,12 @@ namespace Markdown {
             while (this.Peek(i) == 32) { i = i + 1 }
             if (i < this.ln.Length) { return 0 }
             this.CloseUnmatchedBlocks()
-            var raw = this.StripReferences("\n".Join(container.lines))
+            var raw = this.StripReferences("\n".Join(container.Lines))
             if (raw.Trim() == "") { return 0 }
             container.Kind = Markdown.NodeKind.Heading
             container.Level = 2
             if (c == 61) { container.Level = 1 }
-            container.raw = raw.Trim()
+            container.Raw = raw.Trim()
             this.offset = this.ln.Length
             return 2
         }
@@ -430,18 +430,18 @@ namespace Markdown {
             var bullet = 0
             if (!ordered) { bullet = c }
             var t = this.tip
-            if (t.Kind != Markdown.NodeKind.List || t.Ordered != ordered || t.bulletChar != bullet || t.delimiter != delim) {
+            if (t.Kind != Markdown.NodeKind.List || t.Ordered != ordered || t.BulletChar != bullet || t.Delimiter != delim) {
                 var list = this.AddChild(Markdown.NodeKind.List)
                 list.Ordered = ordered
                 list.Start = number
-                list.bulletChar = bullet
-                list.delimiter = delim
+                list.BulletChar = bullet
+                list.Delimiter = delim
             }
             var item = this.AddChild(Markdown.NodeKind.ListItem)
-            item.markerOffset = this.indent
-            item.padding = padding
-            item.bulletChar = bullet
-            item.delimiter = delim
+            item.MarkerOffset = this.indent
+            item.Padding = padding
+            item.BulletChar = bullet
+            item.Delimiter = delim
             return 1
         }
 
@@ -450,14 +450,14 @@ namespace Markdown {
             var row = this.ln.Substring(this.nextNonspace)
             var aligns = Markdown.Parser.DelimiterRow(row)
             if (aligns == undefined) { return 0 }
-            var header = container.lines[container.lines.Count - 1]
+            var header = container.Lines[container.Lines.Count - 1]
             if (row.IndexOf('|') < 0 && header.IndexOf('|') < 0) { return 0 }
             var cells = Markdown.Parser.SplitRow(header)
             if (cells.Count != aligns.Count) { return 0 }
             this.CloseUnmatchedBlocks()
-            container.lines.RemoveAt(container.lines.Count - 1)
+            container.Lines.RemoveAt(container.Lines.Count - 1)
             Markdown.Node table = undefined
-            if (container.lines.Count == 0) {
+            if (container.Lines.Count == 0) {
                 container.Kind = Markdown.NodeKind.Table
                 table = container
                 table.Line = this.lineNumber - 1
@@ -466,9 +466,9 @@ namespace Markdown {
                 table = this.AddChild(Markdown.NodeKind.Table)
                 table.Line = this.lineNumber - 1
             }
-            table.aligns = take aligns
-            table.lines = new List<string>()
-            table.lines.Add(header)
+            table.Aligns = take aligns
+            table.Lines = new List<string>()
+            table.Lines.Add(header)
             this.offset = this.ln.Length
             return 2
         }
@@ -535,20 +535,20 @@ namespace Markdown {
 
         undefined Finalize(Markdown.Node block, defined int line) {
             var above = block.Parent
-            block.open = false
+            block.Open = false
             block.EndLine = UI.M.Max(block.Line, line)
             var k = block.Kind
             if (k == Markdown.NodeKind.Paragraph) {
                 var raw = ""
-                if (block.lines != undefined) { raw = "\n".Join(block.lines) }
+                if (block.Lines != undefined) { raw = "\n".Join(block.Lines) }
                 raw = this.StripReferences(raw)
-                block.lines = undefined
+                block.Lines = undefined
                 if (raw.Trim() == "") {
                     this.tip = above
                     block.Unlink()
                     return
                 }
-                block.raw = raw
+                block.Raw = raw
                 if (this.TaskLists && above != undefined && above.Kind == Markdown.NodeKind.ListItem && above.First == block) { this.TaskMark(above, block) }
             } else if (k == Markdown.NodeKind.CodeBlock) {
                 this.FinishCode(block)
@@ -565,14 +565,14 @@ namespace Markdown {
 
         // "[ ] text" / "[x] text" at the start of the first paragraph of an item.
         undefined TaskMark(Markdown.Node item, Markdown.Node para) {
-            var r = para.raw
+            var r = para.Raw
             if (r.Length < 3 || r[0] != '[' || r[2] != ']') { return }
             var m = r[1]
             if (m != ' ' && m != 'x' && m != 'X') { return }
             if (r.Length > 3 && r[3] != ' ' && r[3] != '\n') { return }
             item.Task = 0
             if (m != ' ') { item.Task = 1 }
-            para.raw = r.Substring(3)
+            para.Raw = r.Substring(3)
         }
 
         // Reference definitions at the start of a paragraph ([label]: url "title") go into the map of the inlines; the rest of the text comes back.
@@ -587,8 +587,8 @@ namespace Markdown {
         }
 
         undefined FinishCode(Markdown.Node block) {
-            var lines = block.lines
-            block.lines = undefined
+            var lines = block.Lines
+            block.Lines = undefined
             if (lines == undefined) { lines = new List<string>() }
             var sb = new StringBuilder()
             if (block.Fenced) {
@@ -630,9 +630,9 @@ namespace Markdown {
         }
 
         undefined FinishTable(Markdown.Node table) {
-            var lines = table.lines
-            var aligns = table.aligns
-            table.lines = undefined
+            var lines = table.Lines
+            var aligns = table.Aligns
+            table.Lines = undefined
             if (lines == undefined) { return }
             for (var r = 0; r < lines.Count; r = r + 1) {
                 var row = table.Add(Markdown.NodeKind.TableRow)
@@ -647,10 +647,10 @@ namespace Markdown {
                     cell.Header = r == 0
                     cell.Line = row.Line
                     cell.EndLine = row.Line
-                    if (c < cells.Count) { cell.raw = cells[c] }
+                    if (c < cells.Count) { cell.Raw = cells[c] }
                 }
             }
-            table.aligns = undefined
+            table.Aligns = undefined
         }
 
         // ---- the text inside the blocks ----
@@ -658,8 +658,8 @@ namespace Markdown {
         undefined ProcessInlines(Markdown.Node block) {
             var k = block.Kind
             if (k == Markdown.NodeKind.Paragraph || k == Markdown.NodeKind.Heading || k == Markdown.NodeKind.TableCell) {
-                this.inlines.Parse(block, block.raw)
-                block.raw = ""
+                this.inlines.Parse(block, block.Raw)
+                block.Raw = ""
                 return
             }
             for (var i = 0; i < block.Children.Count; i = i + 1) { this.ProcessInlines(block.Children[i]) }

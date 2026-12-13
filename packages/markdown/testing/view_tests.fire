@@ -102,23 +102,23 @@ class ViewTests {
         ui.Add(view)
         ui.Update()
         var laid = 0
-        foreach (b in view.st.boxes) { if (b.laid) { laid = laid + 1 } }
+        foreach (b in view.St.Boxes) { if (b.Laid) { laid = laid + 1 } }
         Testing.Assert.IsTrue(laid > 3, "laid " + laid)
         Testing.Assert.IsTrue(laid < 40, "laid " + laid)
-        Testing.Assert.AreEqual(1200, view.st.boxes.Count)
+        Testing.Assert.AreEqual(1200, view.St.Boxes.Count)
         // to the end
         ui.SetFocus(view)
         ui.Dispatch([24, UI.Keys.End, 0, 0, false])
         ui.Update()
-        var last = view.st.boxes[view.st.boxes.Count - 1]
-        Testing.Assert.IsTrue(last.laid)
-        Testing.Assert.AreEqual(view.vbar.Max(), view.ScrollOffset)
+        var last = view.St.Boxes[view.St.Boxes.Count - 1]
+        Testing.Assert.IsTrue(last.Laid)
+        Testing.Assert.AreEqual(view.Vbar.Max(), view.ScrollOffset)
         MdView.Picture(ui, "end.png")
         // to an anchor in the middle: its heading is at the top
         Testing.Assert.IsTrue(view.ScrollToAnchor("#section-200"))
         ui.Update()
-        var h = view.st.boxes[600]
-        Testing.Assert.AreEqual(h.y, view.ScrollOffset)
+        var h = view.St.Boxes[600]
+        Testing.Assert.AreEqual(h.Y, view.ScrollOffset)
         Testing.Assert.IsFalse(view.ScrollToAnchor("nothing-like-it"))
     }
 
@@ -132,12 +132,12 @@ class ViewTests {
         ui.Update()
         Testing.Assert.AreEqual("Title\nalpha beta gamma\none\ntwo\ncode line\n", view.PlainText)
         // from the start of "alpha" to the end of "beta"
-        var box = view.st.boxes[1]
-        var p = box.pieces[0]
-        var x0 = view.ax + 1 + view.Padding + p.x + 1
-        var y0 = view.ay + 1 + view.Padding + box.y + p.y + 4
-        var q = box.pieces[1]
-        var x1 = view.ax + 1 + view.Padding + q.x + view.TextWidth(ui, "beta", q.font, q.size)
+        var box = view.St.Boxes[1]
+        var p = box.Pieces[0]
+        var x0 = view.ax + 1 + view.Padding + p.X + 1
+        var y0 = view.ay + 1 + view.Padding + box.Y + p.Y + 4
+        var q = box.Pieces[1]
+        var x1 = view.ax + 1 + view.Padding + q.X + view.TextWidth(ui, "beta", q.Font, q.Size)
         ui.Dispatch([8, 1, x0, y0])
         ui.Dispatch([9, x1, y0])
         ui.Dispatch([11, 1, x1, y0])
@@ -161,12 +161,12 @@ class ViewTests {
         var got = new List<string>()
         view.OnLink = func (string url) on got => { Add(url) }
         ui.Update()
-        var box = view.st.boxes[0]
+        var box = view.St.Boxes[0]
         Markdown.Piece target = undefined
-        foreach (piece in box.pieces) { if (piece.url == "docs/ui.md" && target == undefined) { target = piece } }
+        foreach (piece in box.Pieces) { if (piece.Url == "docs/ui.md" && target == undefined) { target = piece } }
         Testing.Assert.IsTrue(target != undefined)
-        var x = view.ax + 1 + view.Padding + target.x + 2
-        var y = view.ay + 1 + view.Padding + box.y + target.y + 4
+        var x = view.ax + 1 + view.Padding + target.X + 2
+        var y = view.ay + 1 + view.Padding + box.Y + target.Y + 4
         MdView.Click(ui, x, y)
         Testing.Assert.AreEqual(1, got.Count)
         Testing.Assert.AreEqual("docs/ui.md", got[0])
@@ -174,11 +174,11 @@ class ViewTests {
         // without a handler: the anchor
         view.OnLink = undefined
         Markdown.Piece below = undefined
-        foreach (piece2 in box.pieces) { if (piece2.url == "#far-away" && below == undefined) { below = piece2 } }
-        MdView.Click(ui, view.ax + 1 + view.Padding + below.x + 2, view.ay + 1 + view.Padding + box.y + below.y + 4)
+        foreach (piece2 in box.Pieces) { if (piece2.Url == "#far-away" && below == undefined) { below = piece2 } }
+        MdView.Click(ui, view.ax + 1 + view.Padding + below.X + 2, view.ay + 1 + view.Padding + box.Y + below.Y + 4)
         ui.Update()
         Testing.Assert.IsTrue(view.ScrollOffset > 0)
-        Testing.Assert.AreEqual(UI.M.Min(view.st.boxes[view.st.boxes.Count - 2].y, view.vbar.Max()), view.ScrollOffset)
+        Testing.Assert.AreEqual(UI.M.Min(view.St.Boxes[view.St.Boxes.Count - 2].Y, view.Vbar.Max()), view.ScrollOffset)
     }
 
     // Images come from the loader (scaled down to the width); without one the alternative text stands in a frame.

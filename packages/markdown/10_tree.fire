@@ -46,18 +46,18 @@ namespace Markdown {
         public Markdown.Node Parent
 
         // ---- (the state of the parser while the block is open) ----
-        public bool open = true
-        public List<string> lines
-        public string raw = ""
-        public defined int fenceLength = 0
-        public defined int fenceChar = 0
-        public defined int fenceOffset = 0
-        public defined int markerOffset = 0
-        public defined int padding = 0
-        public defined int bulletChar = 0
-        public defined int delimiter = 0
+        public bool Open = true
+        public List<string> Lines
+        public string Raw = ""
+        public defined int FenceLength = 0
+        public defined int FenceChar = 0
+        public defined int FenceOffset = 0
+        public defined int MarkerOffset = 0
+        public defined int Padding = 0
+        public defined int BulletChar = 0
+        public defined int Delimiter = 0
         bool lastLineBlank = false
-        public List<Markdown.Align> aligns
+        public List<Markdown.Align> Aligns
 
         construct(Markdown.NodeKind kind) {
             this.Kind = kind

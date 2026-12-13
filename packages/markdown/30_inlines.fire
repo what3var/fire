@@ -1,32 +1,32 @@
 namespace Markdown {
     // A run of * _ ~ that may open or close emphasis (the delimiter stack of CommonMark).
     class Delim {
-        public defined int cc = 0
-        public defined int numdelims = 0
-        public defined int origdelims = 0
-        public Markdown.Node node
-        public Markdown.Delim previous
-        public Markdown.Delim next
-        public bool canOpen = false
-        public bool canClose = false
+        public defined int Cc = 0
+        public defined int Numdelims = 0
+        public defined int Origdelims = 0
+        public Markdown.Node Node
+        public Markdown.Delim Previous
+        public Markdown.Delim Next
+        public bool CanOpen = false
+        public bool CanClose = false
     }
 
     // A [ or ![ that may become a link or an image.
     class Bracket {
-        public Markdown.Node node
-        public Markdown.Bracket previous
-        public Markdown.Delim previousDelimiter
-        public defined int index = 0
-        public bool image = false
-        public bool active = true
-        public bool bracketAfter = false
+        public Markdown.Node Node
+        public Markdown.Bracket Previous
+        public Markdown.Delim PreviousDelimiter
+        public defined int Index = 0
+        public bool Image = false
+        public bool Active = true
+        public bool BracketAfter = false
     }
 
     // The text inside a block: emphasis, code spans, links and images (inline, reference, autolinks), entities, escapes, breaks - CommonMark's
     // algorithm with the delimiter stack, ported from commonmark.js, plus ~~strikethrough~~ and the extended autolinks (www.x.org, https://x.org) of GitHub.
     class Inlines {
-        public bool strikethrough = true
-        public bool autolinks = true
+        public bool Strikethrough = true
+        public bool Autolinks = true
         Dictionary<string, string> refUrl
         Dictionary<string, string> refTitle
         Dictionary<string, int> entities
@@ -141,13 +141,13 @@ namespace Markdown {
             else if (c == 92) { res = this.ParseBackslash() }
             else if (c == 96) { res = this.ParseBackticks() }
             else if (c == 42 || c == 95) { res = this.HandleDelim(c) }
-            else if (c == 126 && this.strikethrough) { res = this.HandleDelim(c) }
+            else if (c == 126 && this.Strikethrough) { res = this.HandleDelim(c) }
             else if (c == 91) { res = this.ParseOpenBracket() }
             else if (c == 33) { res = this.ParseBang() }
             else if (c == 93) { res = this.ParseCloseBracket() }
             else if (c == 60) { res = this.ParseAutolink() || this.ParseHtmlTag() }
             else if (c == 38) { res = this.ParseEntity() }
-            else if (this.autolinks && (c == 119 || c == 104) && this.AtWordStart(this.pos)) { res = this.ParseExtendedAutolink() }
+            else if (this.Autolinks && (c == 119 || c == 104) && this.AtWordStart(this.pos)) { res = this.ParseExtendedAutolink() }
             if (!res) { res = this.ParseString() }
             if (!res) {
                 this.pos = this.pos + 1
@@ -165,7 +165,7 @@ namespace Markdown {
             while (this.pos < this.len) {
                 var c = this.subject.CharAt(this.pos).ToInt()
                 if (Markdown.Inlines.IsSpecial(c)) { break }
-                if (this.autolinks && (c == 119 || c == 104) && this.pos > start && this.AtWordStart(this.pos) && this.ExtendedAutolinkLength(this.pos) > 0) { break }
+                if (this.Autolinks && (c == 119 || c == 104) && this.pos > start && this.AtWordStart(this.pos) && this.ExtendedAutolinkLength(this.pos) > 0) { break }
                 this.pos = this.pos + 1
             }
             if (this.pos == start) { return false }
@@ -258,14 +258,14 @@ namespace Markdown {
             if (cc == 126 && n > 2) { return true }
             if (canOpen || canClose) {
                 var d = new Markdown.Delim()
-                d.cc = cc
-                d.numdelims = n
-                d.origdelims = n
-                d.node = node
-                d.canOpen = canOpen
-                d.canClose = canClose
-                d.previous = this.delimiters
-                if (this.delimiters != undefined) { this.delimiters.next = d }
+                d.Cc = cc
+                d.Numdelims = n
+                d.Origdelims = n
+                d.Node = node
+                d.CanOpen = canOpen
+                d.CanClose = canClose
+                d.Previous = this.delimiters
+                if (this.delimiters != undefined) { this.delimiters.Next = d }
                 this.delimiters = d
                 this.delimStore.Add(take d)
             }
@@ -273,53 +273,53 @@ namespace Markdown {
         }
 
         undefined RemoveDelimiter(Markdown.Delim d) {
-            if (d.previous != undefined) { d.previous.next = d.next }
-            if (d.next == undefined) { this.delimiters = d.previous } else { d.next.previous = d.previous }
+            if (d.Previous != undefined) { d.Previous.Next = d.Next }
+            if (d.Next == undefined) { this.delimiters = d.Previous } else { d.Next.Previous = d.Previous }
         }
 
         undefined ProcessEmphasis(Markdown.Delim stackBottom) {
             var bottoms = new List<Markdown.Delim>()
             for (var b = 0; b < 18; b = b + 1) { bottoms.Add(stackBottom) }
             var closer = this.delimiters
-            while (closer != undefined && closer.previous != stackBottom) { closer = closer.previous }
+            while (closer != undefined && closer.Previous != stackBottom) { closer = closer.Previous }
             while (closer != undefined) {
-                if (!closer.canClose) {
-                    closer = closer.next
+                if (!closer.CanClose) {
+                    closer = closer.Next
                     continue
                 }
-                var cc = closer.cc
+                var cc = closer.Cc
                 var group = 2
                 if (cc == 42) { group = 0 } else if (cc == 95) { group = 1 }
-                var idx = group * 6 + closer.origdelims % 3
-                if (closer.canOpen) { idx = idx + 3 }
-                var opener = closer.previous
+                var idx = group * 6 + closer.Origdelims % 3
+                if (closer.CanOpen) { idx = idx + 3 }
+                var opener = closer.Previous
                 var found = false
                 while (opener != undefined && opener != stackBottom && opener != bottoms[idx]) {
-                    if (opener.cc == cc && opener.canOpen) {
+                    if (opener.Cc == cc && opener.CanOpen) {
                         if (cc == 126) {
-                            if (opener.numdelims == closer.numdelims) {
+                            if (opener.Numdelims == closer.Numdelims) {
                                 found = true
                                 break
                             }
                         } else {
-                            var odd = (closer.canOpen || opener.canClose) && closer.origdelims % 3 != 0 && (opener.origdelims + closer.origdelims) % 3 == 0
+                            var odd = (closer.CanOpen || opener.CanClose) && closer.Origdelims % 3 != 0 && (opener.Origdelims + closer.Origdelims) % 3 == 0
                             if (!odd) {
                                 found = true
                                 break
                             }
                         }
                     }
-                    opener = opener.previous
+                    opener = opener.Previous
                 }
                 var oldCloser = closer
                 if (found) {
                     var use = 1
-                    if (closer.numdelims >= 2 && opener.numdelims >= 2) { use = 2 }
-                    if (cc == 126) { use = closer.numdelims }
-                    var oi = opener.node
-                    var ci = closer.node
-                    opener.numdelims = opener.numdelims - use
-                    closer.numdelims = closer.numdelims - use
+                    if (closer.Numdelims >= 2 && opener.Numdelims >= 2) { use = 2 }
+                    if (cc == 126) { use = closer.Numdelims }
+                    var oi = opener.Node
+                    var ci = closer.Node
+                    opener.Numdelims = opener.Numdelims - use
+                    closer.Numdelims = closer.Numdelims - use
                     oi.Text = oi.Text.Substring(0, oi.Text.Length - use)
                     ci.Text = ci.Text.Substring(0, ci.Text.Length - use)
                     var kind = Markdown.NodeKind.Emphasis
@@ -333,24 +333,24 @@ namespace Markdown {
                         emph.Children.Add(take moved)
                     }
                     // the delimiters between them are done
-                    if (opener.next != closer) {
-                        opener.next = closer
-                        closer.previous = opener
+                    if (opener.Next != closer) {
+                        opener.Next = closer
+                        closer.Previous = opener
                     }
-                    if (opener.numdelims == 0) {
+                    if (opener.Numdelims == 0) {
                         oi.Unlink()
                         this.RemoveDelimiter(opener)
                     }
-                    if (closer.numdelims == 0) {
+                    if (closer.Numdelims == 0) {
                         ci.Unlink()
-                        var following = closer.next
+                        var following = closer.Next
                         this.RemoveDelimiter(closer)
                         closer = following
                     }
                 } else {
-                    closer = closer.next
-                    bottoms[idx] = oldCloser.previous
-                    if (!oldCloser.canOpen) { this.RemoveDelimiter(oldCloser) }
+                    closer = closer.Next
+                    bottoms[idx] = oldCloser.Previous
+                    if (!oldCloser.CanOpen) { this.RemoveDelimiter(oldCloser) }
                 }
             }
             while (this.delimiters != undefined && this.delimiters != stackBottom) { this.RemoveDelimiter(this.delimiters) }
@@ -359,13 +359,13 @@ namespace Markdown {
         // ---- links and images ----
 
         undefined AddBracket(Markdown.Node node, defined int index, bool image) {
-            if (this.brackets != undefined) { this.brackets.bracketAfter = true }
+            if (this.brackets != undefined) { this.brackets.BracketAfter = true }
             var b = new Markdown.Bracket()
-            b.node = node
-            b.previous = this.brackets
-            b.previousDelimiter = this.delimiters
-            b.index = index
-            b.image = image
+            b.Node = node
+            b.Previous = this.brackets
+            b.PreviousDelimiter = this.delimiters
+            b.Index = index
+            b.Image = image
             this.brackets = b
             this.bracketStore.Add(take b)
         }
@@ -400,12 +400,12 @@ namespace Markdown {
                 this.block.AddText("]")
                 return true
             }
-            if (!opener.active) {
+            if (!opener.Active) {
                 this.block.AddText("]")
-                this.brackets = opener.previous
+                this.brackets = opener.Previous
                 return true
             }
-            var isImage = opener.image
+            var isImage = opener.Image
             var savepos = this.pos
             var matched = false
             var dest = ""
@@ -437,7 +437,7 @@ namespace Markdown {
                 var n = this.ParseLinkLabel()
                 any label = undefined
                 if (n > 2) { label = this.subject.Substring(beforeLabel + 1, n - 2) }
-                else if (!opener.bracketAfter) { label = this.subject.Substring(opener.index + 1, close - opener.index - 1) }
+                else if (!opener.BracketAfter) { label = this.subject.Substring(opener.Index + 1, close - opener.Index - 1) }
                 if (n == 0) { this.pos = savepos }
                 if (label != undefined) {
                     var key = Markdown.Inlines.NormalizeLabel(label)
@@ -455,25 +455,25 @@ namespace Markdown {
                 link.Url = dest
                 link.Title = title
                 var p = this.block
-                var at = p.Children.IndexOf(opener.node) + 1
+                var at = p.Children.IndexOf(opener.Node) + 1
                 while (at < p.Children.Count && p.Children[at] != link) {
                     var moved = p.Children.TakeAt(at)
                     moved.Parent = link
                     link.Children.Add(take moved)
                 }
-                this.ProcessEmphasis(opener.previousDelimiter)
-                this.brackets = opener.previous
-                opener.node.Unlink()
+                this.ProcessEmphasis(opener.PreviousDelimiter)
+                this.brackets = opener.Previous
+                opener.Node.Unlink()
                 if (!isImage) {
                     var o = this.brackets
                     while (o != undefined) {
-                        if (!o.image) { o.active = false }
-                        o = o.previous
+                        if (!o.Image) { o.Active = false }
+                        o = o.Previous
                     }
                 }
                 return true
             }
-            this.brackets = opener.previous
+            this.brackets = opener.Previous
             this.pos = startpos
             this.block.AddText("]")
             return true

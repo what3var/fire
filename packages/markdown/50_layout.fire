@@ -10,79 +10,79 @@ namespace Markdown {
 
     // A piece of a laid out block: a word (with the spaces after it) in one style, an image or a marker. x, y relative to the block.
     class Piece {
-        public defined int x = 0
-        public defined int y = 0
-        public defined int w = 0
-        public defined int h = 0
-        public string text = ""
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+        public string Text = ""
         // where its text starts in the text of the block (-1: it is not part of the text)
-        public defined int start = -1
-        public Markdown.Style style = Markdown.Style.None
-        public Brush brush
-        public Brush back
-        public string font = ""
-        public defined int size = 0
-        public string url = ""
-        public Framebuffer image
+        public defined int Start = -1
+        public Markdown.Style Style = Markdown.Style.None
+        public Brush Brush
+        public Brush Back
+        public string Font = ""
+        public defined int Size = 0
+        public string Url = ""
+        public Framebuffer Image
     }
 
     // A box, a line or a frame behind the pieces of a block (backgrounds of code and of the head of a table, the bar of a quote, rules, check boxes).
     class Deco {
-        public Markdown.DecoKind kind = Markdown.DecoKind.Fill
-        public defined int x = 0
-        public defined int y = 0
-        public defined int w = 0
-        public defined int h = 0
-        public defined int radius = 0
-        public bool checked = false
-        public Brush brush
-        public Pen pen
+        public Markdown.DecoKind Kind = Markdown.DecoKind.Fill
+        public defined int X = 0
+        public defined int Y = 0
+        public defined int W = 0
+        public defined int H = 0
+        public defined int Radius = 0
+        public bool Checked = false
+        public Brush Brush
+        public Pen Pen
     }
 
     // A block of the document (a child of the Document) as the view lays it out: its place, its height, its text (what selecting and copying use)
     // and, once laid out, its pieces in rows. Blocks that were not shown yet have an estimated height.
     class BlockBox {
-        public Markdown.Node node
-        public defined int y = 0
-        public defined int h = 0
-        public bool laid = false
-        public string text = ""
-        public defined int textStart = 0
-        public List<Markdown.Piece> pieces
-        public List<Markdown.Deco> decos
+        public Markdown.Node Node
+        public defined int Y = 0
+        public defined int H = 0
+        public bool Laid = false
+        public string Text = ""
+        public defined int TextStart = 0
+        public List<Markdown.Piece> Pieces
+        public List<Markdown.Deco> Decos
         // the rows: top, height, the first piece, the area across (a cell of a table has rows of its own)
-        public List<int> rowY
-        public List<int> rowH
-        public List<int> rowFirst
-        public List<int> rowX0
-        public List<int> rowX1
+        public List<int> RowY
+        public List<int> RowH
+        public List<int> RowFirst
+        public List<int> RowX0
+        public List<int> RowX1
 
         construct(Markdown.Node node) {
-            this.node = node
-            this.pieces = new List<Markdown.Piece>(Owns.Values)
-            this.decos = new List<Markdown.Deco>(Owns.Values)
-            this.rowY = new List<int>()
-            this.rowH = new List<int>()
-            this.rowFirst = new List<int>()
-            this.rowX0 = new List<int>()
-            this.rowX1 = new List<int>()
+            this.Node = node
+            this.Pieces = new List<Markdown.Piece>(Owns.Values)
+            this.Decos = new List<Markdown.Deco>(Owns.Values)
+            this.RowY = new List<int>()
+            this.RowH = new List<int>()
+            this.RowFirst = new List<int>()
+            this.RowX0 = new List<int>()
+            this.RowX1 = new List<int>()
         }
 
         public undefined Clear() {
-            this.pieces.Clear()
-            this.decos.Clear()
-            this.rowY.Clear()
-            this.rowH.Clear()
-            this.rowFirst.Clear()
-            this.rowX0.Clear()
-            this.rowX1.Clear()
-            this.laid = false
+            this.Pieces.Clear()
+            this.Decos.Clear()
+            this.RowY.Clear()
+            this.RowH.Clear()
+            this.RowFirst.Clear()
+            this.RowX0.Clear()
+            this.RowX1.Clear()
+            this.Laid = false
         }
 
-        public defined int RowCount() { return this.rowY.Count }
+        public defined int RowCount() { return this.RowY.Count }
         public defined int RowEnd(defined int r) {
-            if (r + 1 < this.rowFirst.Count) { return this.rowFirst[r + 1] }
-            return this.pieces.Count
+            if (r + 1 < this.RowFirst.Count) { return this.RowFirst[r + 1] }
+            return this.Pieces.Count
         }
     }
 
@@ -188,12 +188,12 @@ namespace Markdown {
             box.Clear()
             this.text.Clear()
             this.lineH = this.view.LineHeight(this.root, Markdown.Style.None)
-            this.textBrush = this.view.st.textBrush
+            this.textBrush = this.view.St.TextBrush
             this.tight = false
-            var bottom = this.Block(box.node, x0, x1, 0)
-            box.h = bottom
-            box.laid = true
-            box.text = this.text.ToString()
+            var bottom = this.Block(box.Node, x0, x1, 0)
+            box.H = bottom
+            box.Laid = true
+            box.Text = this.text.ToString()
             this.box = undefined
         }
 
@@ -202,7 +202,7 @@ namespace Markdown {
         // Lays out `n` between x0 and x1 from y on; gives the y below it (with the space after it).
         defined int Block(Markdown.Node n, defined int x0, defined int x1, defined int y) {
             var k = n.Kind
-            var st = this.view.st
+            var st = this.view.St
             if (k == Markdown.NodeKind.Paragraph && Markdown.BlockText.Invisible(n)) { return y }
             if (k == Markdown.NodeKind.Paragraph) {
                 var bottom = this.Flow(n, x0, x1, y, Markdown.Style.None, this.textBrush, 0)
@@ -215,11 +215,11 @@ namespace Markdown {
                 var size = this.view.HeadingSize(this.root, level)
                 var top = y
                 if (y > 0) { top = y + this.lineH / 2 }
-                var bottom = this.Flow(n, x0, x1, top, Markdown.Style.Bold, st.headingBrush, size)
+                var bottom = this.Flow(n, x0, x1, top, Markdown.Style.Bold, st.HeadingBrush, size)
                 this.text.Append("\n")
                 if (level <= 2) {
                     bottom = bottom + 4
-                    this.Fill(x0, bottom, x1 - x0, 1, st.ruleBrush)
+                    this.Fill(x0, bottom, x1 - x0, 1, st.RuleBrush)
                     bottom = bottom + 1
                 }
                 return bottom + this.Gap()
@@ -227,19 +227,19 @@ namespace Markdown {
             if (k == Markdown.NodeKind.CodeBlock || k == Markdown.NodeKind.HtmlBlock) { return this.Code(n, x0, x1, y) }
             if (k == Markdown.NodeKind.BlockQuote) {
                 var keep = this.textBrush
-                this.textBrush = st.quoteBrush
+                this.textBrush = st.QuoteBrush
                 var inner = y
                 foreach (child in n.Children) { inner = this.Block(child, x0 + 16, x1, inner) }
                 this.textBrush = keep
                 // the last block's space stays outside the bar
                 var barEnd = UI.M.Max(y + this.lineH, inner - this.Gap())
-                this.Fill(x0, y, 4, barEnd - y, st.quoteBar)
+                this.Fill(x0, y, 4, barEnd - y, st.QuoteBar)
                 return barEnd + this.Gap()
             }
             if (k == Markdown.NodeKind.List) { return this.List(n, x0, x1, y) }
             if (k == Markdown.NodeKind.ThematicBreak) {
                 var mid = y + this.lineH / 2
-                this.Fill(x0, mid, x1 - x0, 2, st.ruleBrush)
+                this.Fill(x0, mid, x1 - x0, 2, st.RuleBrush)
                 return y + this.lineH + this.Gap()
             }
             if (k == Markdown.NodeKind.Table) { return this.Table(n, x0, x1, y) }
@@ -250,7 +250,7 @@ namespace Markdown {
         }
 
         defined int List(Markdown.Node n, defined int x0, defined int x1, defined int y) {
-            var st = this.view.st
+            var st = this.view.St
             var keepTight = this.tight
             this.tight = n.Tight
             var marker = this.view.TextWidth(this.root, "00.", "", 0) + 8
@@ -261,17 +261,17 @@ namespace Markdown {
                 var cx = x0 + marker
                 if (item.Task >= 0 && !n.Ordered) { cx = x0 + this.lineH + 4 }
                 else if (item.Task >= 0) { cx = cx + this.lineH + 2 }
-                var firstPiece = this.box.pieces.Count
+                var firstPiece = this.box.Pieces.Count
                 var top = at
                 foreach (child in item.Children) { at = this.Block(child, cx, x1, at) }
                 if (item.Children.Count == 0) { at = at + this.lineH }
                 // the marker stands on the first row of the item
                 var rowY = top
                 var rowH = this.lineH
-                if (firstPiece < this.box.pieces.Count) {
-                    var p = this.box.pieces[firstPiece]
-                    rowY = p.y
-                    rowH = p.h
+                if (firstPiece < this.box.Pieces.Count) {
+                    var p = this.box.Pieces[firstPiece]
+                    rowY = p.Y
+                    rowH = p.H
                 }
                 if (n.Ordered) {
                     var label = "" + (n.Start + i) + "."
@@ -280,30 +280,30 @@ namespace Markdown {
                 } else if (item.Task < 0) {
                     var dot = UI.M.Max(4, this.lineH / 4)
                     var d = new Markdown.Deco()
-                    d.kind = Markdown.DecoKind.Dot
-                    d.x = x0 + marker / 2 - dot / 2
-                    d.y = rowY + rowH - this.lineH / 2 - dot / 2
-                    d.w = dot
-                    d.h = dot
-                    d.brush = this.textBrush
-                    if (this.NestingOf(n) % 2 == 1) { d.kind = Markdown.DecoKind.Ring }
-                    d.pen = st.markerPen
-                    this.box.decos.Add(take d)
+                    d.Kind = Markdown.DecoKind.Dot
+                    d.X = x0 + marker / 2 - dot / 2
+                    d.Y = rowY + rowH - this.lineH / 2 - dot / 2
+                    d.W = dot
+                    d.H = dot
+                    d.Brush = this.textBrush
+                    if (this.NestingOf(n) % 2 == 1) { d.Kind = Markdown.DecoKind.Ring }
+                    d.Pen = st.MarkerPen
+                    this.box.Decos.Add(take d)
                 }
                 if (item.Task >= 0) {
                     var b = new Markdown.Deco()
-                    b.kind = Markdown.DecoKind.CheckBox
+                    b.Kind = Markdown.DecoKind.CheckBox
                     var s = UI.M.Max(10, this.lineH - 4)
-                    b.x = x0 + marker
-                    if (!n.Ordered) { b.x = x0 + 1 }
-                    b.y = rowY + rowH - this.lineH + (this.lineH - s) / 2
-                    b.w = s
-                    b.h = s
-                    b.checked = item.Task == 1
-                    b.radius = 2
-                    b.pen = st.markerPen
-                    b.brush = st.checkBrush
-                    this.box.decos.Add(take b)
+                    b.X = x0 + marker
+                    if (!n.Ordered) { b.X = x0 + 1 }
+                    b.Y = rowY + rowH - this.lineH + (this.lineH - s) / 2
+                    b.W = s
+                    b.H = s
+                    b.Checked = item.Task == 1
+                    b.Radius = 2
+                    b.Pen = st.MarkerPen
+                    b.Brush = st.CheckBrush
+                    this.box.Decos.Add(take b)
                 }
                 if (n.Tight && i + 1 < n.Children.Count) { at = at + 2 }
             }
@@ -325,44 +325,44 @@ namespace Markdown {
 
         undefined MarkerText(string label, defined int x, defined int y, defined int w, defined int h, Brush brush) {
             var p = new Markdown.Piece()
-            p.x = x
-            p.y = y
-            p.w = w
-            p.h = h
-            p.text = label
-            p.style = Markdown.Style.Marker
-            p.brush = brush
-            this.box.pieces.Add(take p)
+            p.X = x
+            p.Y = y
+            p.W = w
+            p.H = h
+            p.Text = label
+            p.Style = Markdown.Style.Marker
+            p.Brush = brush
+            this.box.Pieces.Add(take p)
         }
 
         undefined Fill(defined int x, defined int y, defined int w, defined int h, Brush brush) {
             var d = new Markdown.Deco()
-            d.kind = Markdown.DecoKind.Fill
-            d.x = x
-            d.y = y
-            d.w = w
-            d.h = h
-            d.brush = brush
-            this.box.decos.Add(take d)
+            d.Kind = Markdown.DecoKind.Fill
+            d.X = x
+            d.Y = y
+            d.W = w
+            d.H = h
+            d.Brush = brush
+            this.box.Decos.Add(take d)
         }
 
         // ---- code ----
 
         defined int Code(Markdown.Node n, defined int x0, defined int x1, defined int y) {
-            var st = this.view.st
+            var st = this.view.St
             var pad = 8
-            var font = this.view.st.codeFont
+            var font = this.view.St.CodeFont
             var size = this.view.CodeSize(this.root)
             var lh = this.view.LineHeight(this.root, Markdown.Style.Code)
             var back = new Markdown.Deco()
-            back.kind = Markdown.DecoKind.Fill
-            back.x = x0
-            back.y = y
-            back.w = x1 - x0
-            back.radius = 4
-            back.brush = st.codeBack
-            var backIndex = this.box.decos.Count
-            this.box.decos.Add(take back)
+            back.Kind = Markdown.DecoKind.Fill
+            back.X = x0
+            back.Y = y
+            back.W = x1 - x0
+            back.Radius = 4
+            back.Brush = st.CodeBack
+            var backIndex = this.box.Decos.Count
+            this.box.Decos.Add(take back)
             var lexer = this.view.LexerFor(n.Language)
             var state = 0
             if (lexer != undefined) { state = lexer.StartState() }
@@ -385,21 +385,21 @@ namespace Markdown {
                     for (var s = 0; s < this.spans.Count; s = s + 1) {
                         var ss = this.spans.Start[s]
                         var sl = this.spans.Length[s]
-                        if (ss > col) { this.CodeRun(line, col, ss - col, lineStart, st.codeText, font, size, lh, left, right) }
+                        if (ss > col) { this.CodeRun(line, col, ss - col, lineStart, st.CodeText, font, size, lh, left, right) }
                         this.CodeRun(line, ss, sl, lineStart, this.view.KindBrush(this.spans.Kind[s]), font, size, lh, left, right)
                         col = ss + sl
                     }
-                    if (col < line.Length) { this.CodeRun(line, col, line.Length - col, lineStart, st.codeText, font, size, lh, left, right) }
+                    if (col < line.Length) { this.CodeRun(line, col, line.Length - col, lineStart, st.CodeText, font, size, lh, left, right) }
                 } else {
-                    this.CodeRun(line, 0, line.Length, lineStart, st.codeText, font, size, lh, left, right)
+                    this.CodeRun(line, 0, line.Length, lineStart, st.CodeText, font, size, lh, left, right)
                 }
                 // the line break: an empty piece at the end (so that the end of the line can be clicked)
-                this.AddPiece("", lineStart + line.Length, 0, st.codeText, undefined, font, size, lh, "", Markdown.Style.None)
+                this.AddPiece("", lineStart + line.Length, 0, st.CodeText, undefined, font, size, lh, "", Markdown.Style.None)
                 at = this.CloseRow()
             }
             if (count == 0) { at = at + lh }
             var bottom = at + pad
-            this.box.decos[backIndex].h = bottom - y
+            this.box.Decos[backIndex].H = bottom - y
             return bottom + this.Gap()
         }
 
@@ -448,7 +448,7 @@ namespace Markdown {
             this.flowX1 = x1
             this.curX = x0
             this.rowTop = y
-            this.rowFirst = this.box.pieces.Count
+            this.rowFirst = this.box.Pieces.Count
             this.rowMax = 0
             this.rowOpen = true
         }
@@ -458,15 +458,15 @@ namespace Markdown {
             if (!this.rowOpen) { return this.rowTop }
             var h = this.rowMax
             if (h == 0) { h = this.lineH }
-            for (var i = this.rowFirst; i < this.box.pieces.Count; i = i + 1) {
-                var p = this.box.pieces[i]
-                p.y = this.rowTop + h - p.h
+            for (var i = this.rowFirst; i < this.box.Pieces.Count; i = i + 1) {
+                var p = this.box.Pieces[i]
+                p.Y = this.rowTop + h - p.H
             }
-            this.box.rowY.Add(this.rowTop)
-            this.box.rowH.Add(h)
-            this.box.rowFirst.Add(this.rowFirst)
-            this.box.rowX0.Add(this.flowX0)
-            this.box.rowX1.Add(this.flowX1)
+            this.box.RowY.Add(this.rowTop)
+            this.box.RowH.Add(h)
+            this.box.RowFirst.Add(this.rowFirst)
+            this.box.RowX0.Add(this.flowX0)
+            this.box.RowX1.Add(this.flowX1)
             this.rowOpen = false
             return this.rowTop + h
         }
@@ -478,21 +478,21 @@ namespace Markdown {
 
         Markdown.Piece AddPiece(string text, defined int start, defined int w, Brush brush, Brush back, string font, defined int size, defined int h, string url, Markdown.Style style) {
             var p = new Markdown.Piece()
-            p.x = this.curX
-            p.w = w
-            p.h = h
-            p.text = text
-            p.start = start
-            p.brush = brush
-            p.back = back
-            p.font = font
-            p.size = size
-            p.url = url
-            p.style = style
+            p.X = this.curX
+            p.W = w
+            p.H = h
+            p.Text = text
+            p.Start = start
+            p.Brush = brush
+            p.Back = back
+            p.Font = font
+            p.Size = size
+            p.Url = url
+            p.Style = style
             this.curX = this.curX + w
             if (h > this.rowMax) { this.rowMax = h }
             var kept = p
-            this.box.pieces.Add(take p)
+            this.box.Pieces.Add(take p)
             return kept
         }
 
@@ -504,18 +504,18 @@ namespace Markdown {
         }
 
         undefined Inlines(Markdown.Node n, Markdown.Style style, Brush brush, defined int size, string url) {
-            var st = this.view.st
+            var st = this.view.St
             foreach (c in n.Children) {
                 var k = c.Kind
                 if (k == Markdown.NodeKind.Text) { this.Words(c.Text, style, brush, size, url) }
-                else if (k == Markdown.NodeKind.Code) { this.Words(c.Text, style | Markdown.Style.Code, st.codeText, size, url) }
+                else if (k == Markdown.NodeKind.Code) { this.Words(c.Text, style | Markdown.Style.Code, st.CodeText, size, url) }
                 else if (k == Markdown.NodeKind.SoftBreak) { this.Words(" ", style, brush, size, url) }
                 else if (k == Markdown.NodeKind.HardBreak) { this.HardBreak(style, brush, size) }
                 else if (k == Markdown.NodeKind.Html) { if (Markdown.BlockText.IsBreakTag(c.Text)) { this.HardBreak(style, brush, size) } }
                 else if (k == Markdown.NodeKind.Emphasis) { this.Inlines(c, style | Markdown.Style.Italic, brush, size, url) }
                 else if (k == Markdown.NodeKind.Strong) { this.Inlines(c, style | Markdown.Style.Bold, brush, size, url) }
                 else if (k == Markdown.NodeKind.Strikethrough) { this.Inlines(c, style | Markdown.Style.Strike, brush, size, url) }
-                else if (k == Markdown.NodeKind.Link) { this.Inlines(c, style | Markdown.Style.Link, st.linkBrush, size, c.Url) }
+                else if (k == Markdown.NodeKind.Link) { this.Inlines(c, style | Markdown.Style.Link, st.LinkBrush, size, c.Url) }
                 else if (k == Markdown.NodeKind.Image) { this.Image(c, style, size, url) }
                 else { this.Inlines(c, style, brush, size, url) }
             }
@@ -538,7 +538,7 @@ namespace Markdown {
             var drawStyle = style
             if (fake) { drawStyle = style | Markdown.Style.FakeBold }
             Brush back = undefined
-            if (style.HasFlag(Markdown.Style.Code)) { back = this.view.st.codeBack }
+            if (style.HasFlag(Markdown.Style.Code)) { back = this.view.St.CodeBack }
             var n = s.Length
             var i = 0
             while (i < n) {
@@ -588,8 +588,8 @@ namespace Markdown {
                 var px = this.view.SizeOf(this.root, Markdown.Style.None, size)
                 var w = UI.M.Min(this.view.TextWidth(this.root, label, font, px) + 8, this.flowX1 - this.flowX0)
                 if (this.curX + w > this.flowX1 && this.curX > this.flowX0) { this.BreakRow() }
-                var p = this.AddPiece(label, -1, w, this.view.st.quoteBrush, undefined, font, px, this.lineH + 4, url, Markdown.Style.Image | Markdown.Style.Marker)
-                p.url = url
+                var p = this.AddPiece(label, -1, w, this.view.St.QuoteBrush, undefined, font, px, this.lineH + 4, url, Markdown.Style.Image | Markdown.Style.Marker)
+                p.Url = url
                 return
             }
             var iw = fb.Width()
@@ -601,13 +601,13 @@ namespace Markdown {
             }
             if (this.curX + iw > this.flowX1 && this.curX > this.flowX0) { this.BreakRow() }
             var img = this.AddPiece("", -1, iw, undefined, undefined, "", 0, UI.M.Max(1, ih), url, Markdown.Style.Image)
-            img.image = fb
+            img.Image = fb
         }
 
         // ---- tables ----
 
         defined int Table(Markdown.Node n, defined int x0, defined int x1, defined int y) {
-            var st = this.view.st
+            var st = this.view.St
             var cols = 0
             foreach (row in n.Children) { cols = UI.M.Max(cols, row.Children.Count) }
             if (cols == 0) { return y }
@@ -642,9 +642,9 @@ namespace Markdown {
                 var row = n.Children[r]
                 var top = at
                 var bottom = top + this.lineH + 2 * pad
-                var backIndex = this.box.decos.Count
-                if (row.Header) { this.Fill(x0, top, total, 1, st.tableHead) }
-                else if (r % 2 == 0) { this.Fill(x0, top, total, 1, st.tableStripe) }
+                var backIndex = this.box.Decos.Count
+                if (row.Header) { this.Fill(x0, top, total, 1, st.TableHead) }
+                else if (r % 2 == 0) { this.Fill(x0, top, total, 1, st.TableStripe) }
                 var cx = x0
                 for (var c5 = 0; c5 < cols; c5 = c5 + 1) {
                     var cw = widths[c5]
@@ -652,7 +652,7 @@ namespace Markdown {
                         var cell = row.Children[c5]
                         var style = Markdown.Style.None
                         if (row.Header) { style = Markdown.Style.Bold }
-                        var firstRow = this.box.rowY.Count
+                        var firstRow = this.box.RowY.Count
                         var cellBottom = this.Flow(cell, cx + pad, cx + cw - pad, top + pad, style, this.textBrush, 0)
                         this.AlignRows(firstRow, cell.Alignment)
                         if (cellBottom + pad > bottom) { bottom = cellBottom + pad }
@@ -661,18 +661,18 @@ namespace Markdown {
                     cx = cx + cw
                 }
                 this.text.Append("\n")
-                if (row.Header || r % 2 == 0) { this.box.decos[backIndex].h = bottom - top }
+                if (row.Header || r % 2 == 0) { this.box.Decos[backIndex].H = bottom - top }
                 // the lines of the grid
                 var gx = x0
                 for (var c6 = 0; c6 < cols; c6 = c6 + 1) {
                     var frame = new Markdown.Deco()
-                    frame.kind = Markdown.DecoKind.Frame
-                    frame.x = gx
-                    frame.y = top
-                    frame.w = widths[c6] + 1
-                    frame.h = bottom - top + 1
-                    frame.pen = st.gridPen
-                    this.box.decos.Add(take frame)
+                    frame.Kind = Markdown.DecoKind.Frame
+                    frame.X = gx
+                    frame.Y = top
+                    frame.W = widths[c6] + 1
+                    frame.H = bottom - top + 1
+                    frame.Pen = st.GridPen
+                    this.box.Decos.Add(take frame)
                     gx = gx + widths[c6]
                 }
                 at = bottom
@@ -683,17 +683,17 @@ namespace Markdown {
         // The rows of a cell from `first` on moved to the middle or the right of their area.
         undefined AlignRows(defined int first, Markdown.Align align) {
             if (align != Markdown.Align.Center && align != Markdown.Align.Right) { return }
-            for (var r = first; r < this.box.rowY.Count; r = r + 1) {
-                var a = this.box.rowFirst[r]
+            for (var r = first; r < this.box.RowY.Count; r = r + 1) {
+                var a = this.box.RowFirst[r]
                 var b = this.box.RowEnd(r)
                 if (b <= a) { continue }
-                var last = this.box.pieces[b - 1]
-                var used = last.x + last.w - this.box.rowX0[r]
-                var free = this.box.rowX1[r] - this.box.rowX0[r] - used
+                var last = this.box.Pieces[b - 1]
+                var used = last.X + last.W - this.box.RowX0[r]
+                var free = this.box.RowX1[r] - this.box.RowX0[r] - used
                 if (free <= 0) { continue }
                 var shift = free
                 if (align == Markdown.Align.Center) { shift = free / 2 }
-                for (var i = a; i < b; i = i + 1) { this.box.pieces[i].x = this.box.pieces[i].x + shift }
+                for (var i = a; i < b; i = i + 1) { this.box.Pieces[i].X = this.box.Pieces[i].X + shift }
             }
         }
     }
