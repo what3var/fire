@@ -414,10 +414,13 @@ namespace SparkApp {
     class ConfirmDialog : SparkDialog {
         public string Purpose = ""
         public string Path = ""
+        // the question as it is shown (the tests read it)
+        public string Text = ""
 
         construct(Workbench bench, string title, string text, string purpose, string path) : base(bench, title, 460, 170) {
             this.Purpose = purpose
             this.Path = path
+            this.Text = text
             this.AddLabel(text)
             this.AddButton(I18n.Text("spark", "dialog.yes"), "yes")
             this.AddButton(I18n.Text("spark", "dialog.no"), "cancel")

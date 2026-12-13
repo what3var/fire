@@ -734,6 +734,9 @@ bis unter 100 MB: [NATIVE_BACKEND.md](spec/NATIVE_BACKEND.md), "Speicher von for
   Neu lesen), `ui`: `TreeView.OnContextMenu(node, holder)` und `NodeAt`. **Ziehen**: eine Datei oder ein Ordner auf einen Ordner, ein Projekt oder
   eine Datei verschiebt dorthin (ein offenes Dokument folgt), Dateien eines anderen Programms werden kopiert. spark schreibt die Projekt- und
   Solution-Dateien mit `JsonNode` (die Reihenfolge bleibt).
+  **Markup-Datei und Code-Behind** (`X.fxml` / `X.fxml.fire`): Umbenennen, Löschen (eine Frage, die beide Dateien nennt) und Verschieben nehmen das Paar mit;
+  ein vergebener Name (der der Markup-Datei oder des Code-Behind) wird gemeldet, bevor etwas bewegt wird (`ExplorerMenuTests.CodeBehindPair`,
+  `ExplorerTests.CodeBehindOf`); Kopieren (Strg) nimmt das Code-Behind nicht mit (offen).
 * **Programmargumente** (Ausführen > Programmargumente): je Ziel (Skript, Projekt, Solution) in `spark.runArguments`, getrennt an Leerzeichen,
   `"..."`/`'...'` halten Leerzeichen; die VM und das native Programm bekommen sie. **CPU und Speicher** im Laufzeit-Panel als Text und Verlauf
   (`ProcessStats` in spark.services: alle 500 ms aus `/proc`, `Job.ProcessId`, `RunClient.ProcessId`).
