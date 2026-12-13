@@ -8,11 +8,11 @@ I18n.Add("app", "de", "{\"menu.file\": \"Datei\", \"title\": \"Willkommen\", \"o
 I18n.Add("app", "fr", "{\"menu.file\": \"Fichier\", \"title\": \"Bienvenue\"}")
 I18n.Culture = "en"
 var w = new Main()
-w.UIRoot.theme.font = ""
+w.UIRoot.Theme.Font = ""
 foreach (c in ["en", "de", "fr", "es"]) {
     I18n.Culture = c
     w.UIRoot.Draw()
-    print(c + ": " + w.file.Header + " / " + w.file.items[0].Header + " | " + w.title.Text + " | " + w.search.Hint + " | " + w.ok.Text + " (" + w.ok.ToolTip + ") | " + w.literal.Text)
+    print(c + ": " + w.file.Header + " / " + w.file.Items[0].Header + " | " + w.title.Text + " | " + w.search.Hint + " | " + w.ok.Text + " (" + w.ok.ToolTip + ") | " + w.literal.Text)
 }
 I18n.Culture = "en"
 //# name: Markup: Texte aus i18n folgen der Kultur
