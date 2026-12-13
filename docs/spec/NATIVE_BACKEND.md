@@ -158,6 +158,9 @@ Skript -> Lexer -> Parser -> Resolver -> Compiler -> Bytecode (LinkedProgram)
   legt der Generator das gepackte Array gleich an (`newTypedArray`, wie bei `int a[] = new int[n]`) statt erst ein Array von Werten umzuwandeln - das
   hätte die 16 Byte je Element zusätzlich zu den gepackten Zahlen behalten. Gemessen (200 000 Einträge `Dictionary<int, int>`, 1,5 Mio. Abfragen,
   `HashSet<int>`): 18 statt 39 MB, etwas schneller.
+  Ebenso ein `new int[n]`, auf das keine Deklaration folgt (`any a = new int[n]`, ein Argument, eine Rückgabe): `NewArray` + `TypeArray` mit `AE_OpenFlag` wird `newTypedArrayOpen` - das gepackte
+  int-Array (float, bool, char entsprechend) von Anfang an, geschlossen, nur mit dem Merkmal `Arr.open`, dass eine Deklaration ihm einmal Breite und Einheit geben darf (`arrRetypeOpen`); der Generator
+  nimmt für so ein Array keinen statischen Elementtyp an (die Breite kann sich noch ändern), Zugriffe laufen über `arrayGet`/`arraySet` des getypten Arrays (SPEC 8.4.2).
 * **Typisierte Arrays im Generator** (Ebene 2, Stufe 1): `TypeArray` lässt nur ein Array oder `undefined` durch (VM und Runtime: "An array of int is
   declared here, not String."). Danach kennt der Generator den Wert als `KindArr` (sein Element als "unit"; nach `newTypedArray` sicher ein Array, nach
   `TypeArray` ein Array oder `undefined`) - auch über Variablen, deren Speicherungen alle so typisiert sind (`int b[] = this.buckets`). Mit der Richtung
