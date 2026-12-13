@@ -1,0 +1,567 @@
+#import "json"
+#import "filesystem"
+
+// Notes of projects and solutions (docs/tools/notes.md) without a user interface: where the folder `notes/` is (ProjectNotes), and the todo list - a
+// Markdown task list read into groups, tasks and subtasks and written back only where something changed (TodoList). The Todo window of spark
+// (tools/spark/app/Todo.fire) and the overview editor (tools/spark/ext/overview) work on these; the tests are in tools/spark/services/testing/notes_tests.fire.
+// A port of fire.Projects.ProjectNotes and TodoList of the C# spark (src/fire.Project/Notes.cs); the files are the same, the two programs may take turns.
+namespace Spark.Services {
+    /// <summary>The state of a task: `[ ]` open, `[/]` in progress, `[#]` blocked, `[x]` done.</summary>
+    enum TodoState { Open, InProgress, Blocked, Done }
+
+    /// <summary>Where the notes of a project or a solution live: the folder `notes/` next to the `.fireproj` or `.firesln`, or the folder its `"notes"` names.
+    /// The folder and the files in it are made when the first entry is written. Plus the marks of the todo list.</summary>
+    class ProjectNotes {
+        public static string DefaultFolder() { return "notes" }
+        public static string TodoFileName() { return "todo.md" }
+        public static string OverviewFileName() { return "overview.xmd" }
+
+        /// The notes folder of the project or solution file `ownerFile`; `setting` is its `"notes"` ("" or undefined: `notes/`).
+        public static string Folder(string ownerFile, string setting = undefined) {
+            var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(ownerFile))
+            var rel = setting == undefined ? "" : setting.Trim()
+            if (rel == "") { rel = "notes" }
+            return IO.Path.GetFullPath(IO.Path.Combine(dir, rel))
+        }
+
+        /// The `"notes"` of a project or solution file as written ("" when it has none or the file cannot be read).
+        public static string SettingOf(string ownerFile) {
+            try {
+                var t = new JsonText(IO.File.ReadAllText(ownerFile))
+                var value = t.Member("notes")
+                if (value == undefined) { return "" }
+                any v = Json.Parse(value)
+                if (v is of string) { return v }
+            } catch (Exception e) { }
+            return ""
+        }
+
+        /// The notes folder of a project or solution file, with its `"notes"` read from the file.
+        public static string FolderOf(string ownerFile) { return ProjectNotes.Folder(ownerFile, ProjectNotes.SettingOf(ownerFile)) }
+
+        public static string TodoPathOf(string ownerFile) { return IO.Path.Combine(ProjectNotes.FolderOf(ownerFile), "todo.md") }
+        public static string OverviewPathOf(string ownerFile) { return IO.Path.Combine(ProjectNotes.FolderOf(ownerFile), "overview.xmd") }
+
+        /// The character between the brackets.
+        public static string Mark(TodoState state) {
+            if (state == TodoState.InProgress) { return "/" }
+            if (state == TodoState.Blocked) { return "#" }
+            if (state == TodoState.Done) { return "x" }
+            return " "
+        }
+
+        /// The state of a mark ("x" and "X" are done); undefined: not the mark of a task.
+        public static TodoState StateOf(string mark) {
+            if (mark == " ") { return TodoState.Open }
+            if (mark == "/") { return TodoState.InProgress }
+            if (mark == "#") { return TodoState.Blocked }
+            if (mark == "x" || mark == "X") { return TodoState.Done }
+            return undefined
+        }
+
+        /// What a click on the mark makes of a state: open, in progress, done, open again; a blocked task becomes open.
+        public static TodoState Next(TodoState state) {
+            if (state == TodoState.Open) { return TodoState.InProgress }
+            if (state == TodoState.InProgress) { return TodoState.Done }
+            return TodoState.Open
+        }
+    }
+
+    /// <summary>A task of a TodoList: where it is in the file and what it says. A list that was changed reads its tasks again: the objects of before are
+    /// gone, a task is found again by its `Line`.</summary>
+    class TodoItem {
+        /// The line of the task (0-based).
+        public int Line = 0
+        /// The indentation (a tab counts to the next multiple of 4).
+        public int Indent = 0
+        /// `-`, `*`, `+` or a number with `.` or `)`.
+        public string Bullet = "-"
+        public TodoState State = TodoState.Open
+        public string Text = ""
+        /// The heading (level 2 or deeper) the task is below; undefined: before the first one.
+        public string Group = undefined
+        /// The task it is a subtask of (undefined: a task of its own).
+        public TodoItem Parent = undefined
+        public List<TodoItem> Children
+        public int MarkColumn = 0
+        /// The line after the task with its subtasks and notes (the lines indented below it).
+        public int End = 0
+
+        construct() { this.Children = new List<TodoItem>() }
+
+        /// 0 for a task, 1 for a subtask, ...
+        public int Depth() {
+            var d = 0
+            var p = this.Parent
+            while (p != undefined) {
+                d = d + 1
+                p = p.Parent
+            }
+            return d
+        }
+
+        public string ToString() { return "[" + ProjectNotes.Mark(this.State) + "] " + this.Text }
+    }
+
+    /// <summary>A todo list: a Markdown file whose list items with `[ ]`, `[/]`, `[#]` or `[x]` are tasks, grouped by the headings of level 2 and deeper.
+    /// Changes go only to the lines they concern - the rest of the file (paragraphs, notes, code, line endings, also mixed ones) stays as it was written.
+    /// New lines get the line ending of the file (`\r\n` when it has any, else `\n`). After a change the tasks are read again.
+    ///
+    ///     var list = TodoList.Load(path)
+    ///     list.Add("first task")                    // "# Todo", an empty line, "- [ ] first task"
+    ///     list.SetState(list.Items[0], TodoState.Done)
+    ///     list.Save(path)
+    /// </summary>
+    class TodoList {
+        public static string DefaultTitle() { return "Todo" }
+
+        List<string> lines
+        // the line ending of each line ("" for the last line of a file that does not end with a line break)
+        List<string> ends
+        string newline = "\n"
+        /// The heading of level 1 (the first one); undefined: none.
+        public string Title = undefined
+        /// Every task, in the order of the file.
+        public List<TodoItem> Items
+        /// The headings of level 2 and deeper, in the order of the file (also those without tasks).
+        public List<string> Groups
+        List<string> groupNames
+        List<int> groupLines
+
+        construct(List<string> lines, List<string> ends, string newline) {
+            this.lines = try take lines
+            this.ends = try take ends
+            this.newline = newline
+            this.Items = new List<TodoItem>(Owns.Values)
+            this.Groups = new List<string>()
+            this.groupNames = new List<string>()
+            this.groupLines = new List<int>()
+            this.Read()
+        }
+
+        /// A list without text: the first task makes `# Todo` and the task.
+        public static TodoList Empty() { return new TodoList(new List<string>(), new List<string>(), "\n") }
+
+        /// The list of a text.
+        public static TodoList Parse(string text) {
+            if (text == undefined || text == "") { return TodoList.Empty() }
+            var lines = new List<string>()
+            var ends = new List<string>()
+            var start = 0
+            var n = text.Length
+            while (start < n) {
+                var nl = text.IndexOf("\n", start)
+                if (nl < 0) {
+                    lines.Add(text.Substring(start))
+                    ends.Add("")
+                    break
+                }
+                if (nl > start && text[nl - 1] == '\r') {
+                    lines.Add(text.Substring(start, nl - 1 - start))
+                    ends.Add("\r\n")
+                } else {
+                    lines.Add(text.Substring(start, nl - start))
+                    ends.Add("\n")
+                }
+                start = nl + 1
+            }
+            return new TodoList(lines, ends, text.Contains("\r\n") ? "\r\n" : "\n")
+        }
+
+        /// The list of the file; an empty list if the file does not exist.
+        public static TodoList Load(string path) {
+            if (IO.File.Exists(path)) { return TodoList.Parse(IO.File.ReadAllText(path)) }
+            return TodoList.Empty()
+        }
+
+        /// false: there is no text yet (a list that does not exist as a file).
+        public bool HasContent() { return this.lines.Count > 0 }
+
+        /// The number of lines of the text.
+        public int LineCount() { return this.lines.Count }
+
+        /// The text of a line (0-based), without its line ending.
+        public string LineAt(int i) { return this.lines[i] }
+
+        /// Writes the list; the folder is made if needed.
+        public undefined Save(string path) {
+            var dir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(path))
+            if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+            IO.File.WriteAllText(path, this.ToString())
+        }
+
+        /// The text of the file.
+        public string ToString() {
+            var sb = new StringBuilder()
+            for (var i = 0; i < this.lines.Count; i = i + 1) {
+                sb.Append(this.lines[i])
+                sb.Append(this.ends[i])
+            }
+            return sb.ToString()
+        }
+
+        /// The task on a line; undefined: none (any more).
+        public TodoItem ItemAt(int line) {
+            foreach (i in this.Items) { if (i.Line == line) { return i } }
+            return undefined
+        }
+
+        // ---- reading ----
+
+        static bool IsWhite(char c) { return c == ' ' || c == '\t' }
+
+        static int IndentOf(string line) {
+            var n = 0
+            for (var i = 0; i < line.Length; i = i + 1) {
+                var c = line[i]
+                if (c == ' ') { n = n + 1 }
+                else if (c == '\t') { n = n + 4 - n % 4 }
+                else { break }
+            }
+            return n
+        }
+
+        static bool Blank(string line) { return line.Trim().Length == 0 }
+
+        // A task line as a TodoItem without its place; undefined: the line is no task.
+        static TodoItem ParseTask(string line) {
+            var n = line.Length
+            var i = 0
+            while (i < n && TodoList.IsWhite(line[i])) { i = i + 1 }
+            var indentEnd = i
+            if (i >= n) { return undefined }
+            var c = line[i]
+            var bullet = ""
+            if (c == '-' || c == '*' || c == '+') {
+                bullet = line.Substring(i, 1)
+                i = i + 1
+            } else {
+                var d = 0
+                while (i < n && line[i] >= '0' && line[i] <= '9' && d < 9) {
+                    i = i + 1
+                    d = d + 1
+                }
+                if (d == 0 || i >= n || (line[i] != '.' && line[i] != ')')) { return undefined }
+                i = i + 1
+                bullet = line.Substring(indentEnd, i - indentEnd)
+            }
+            var gap = i
+            while (i < n && TodoList.IsWhite(line[i])) { i = i + 1 }
+            if (i == gap || i + 2 >= n) { return undefined }
+            if (line[i] != '[' || line[i + 2] != ']') { return undefined }
+            var markChar = line.Substring(i + 1, 1)
+            if (markChar != " " && markChar != "x" && markChar != "X" && markChar != "/" && markChar != "#") { return undefined }
+            var markColumn = i + 1
+            var rest = line.Substring(i + 3)
+            var text = ""
+            if (rest.Length > 0) {
+                if (!TodoList.IsWhite(rest[0])) { return undefined }
+                text = rest.Trim()
+            }
+            var item = new TodoItem()
+            item.Indent = TodoList.IndentOf(line)
+            item.Bullet = bullet
+            item.State = ProjectNotes.StateOf(markChar)
+            item.Text = text
+            item.MarkColumn = markColumn
+            return item
+        }
+
+        // The level of a heading line (1 to 6); 0: the line is no heading.
+        static int HeadingLevel(string line) {
+            var n = line.Length
+            var i = 0
+            while (i < n && i < 4 && line[i] == ' ') { i = i + 1 }
+            if (i > 3) { return 0 }
+            var hashes = 0
+            while (i < n && line[i] == '#') {
+                i = i + 1
+                hashes = hashes + 1
+            }
+            if (hashes < 1 || hashes > 6) { return 0 }
+            if (i < n && !TodoList.IsWhite(line[i])) { return 0 }
+            return hashes
+        }
+
+        // The text of a heading line: after the hashes, without a closing run of hashes.
+        static string HeadingText(string line) {
+            var i = 0
+            while (i < line.Length && line[i] == ' ') { i = i + 1 }
+            while (i < line.Length && line[i] == '#') { i = i + 1 }
+            var text = line.Substring(i).Trim()
+            var k = text.Length
+            while (k > 0 && text[k - 1] == '#') { k = k - 1 }
+            if (k < text.Length) {
+                if (k == 0) { return "" }
+                if (TodoList.IsWhite(text[k - 1])) { text = text.Substring(0, k).Trim() }
+            }
+            return text
+        }
+
+        static bool IsFence(string line) {
+            var i = 0
+            while (i < line.Length && i < 4 && line[i] == ' ') { i = i + 1 }
+            if (i > 3 || i + 3 > line.Length) { return false }
+            var f = line.Substring(i, 3)
+            return f == "```" || f == "~~~"
+        }
+
+        static undefined Pop(List<TodoItem> stack, int indent) {
+            while (stack.Count > 0 && stack[stack.Count - 1].Indent >= indent) { stack.RemoveAt(stack.Count - 1) }
+        }
+
+        undefined Read() {
+            var items = new List<TodoItem>(Owns.Values)
+            var stack = new List<TodoItem>()
+            this.groupNames.Clear()
+            this.groupLines.Clear()
+            string group = undefined
+            string title = undefined
+            var inFence = false
+            for (var i = 0; i < this.lines.Count; i = i + 1) {
+                var line = this.lines[i]
+                var fenceLine = TodoList.IsFence(line)
+                var fenced = inFence || fenceLine
+                if (fenceLine) { inFence = !inFence }
+                if (TodoList.Blank(line)) { continue }
+                var indent = TodoList.IndentOf(line)
+                if (fenced) {
+                    TodoList.Pop(stack, indent)
+                    continue
+                }
+                var task = TodoList.ParseTask(line)
+                if (task != undefined) {
+                    while (stack.Count > 0 && stack[stack.Count - 1].Indent >= indent) { stack.RemoveAt(stack.Count - 1) }
+                    task.Line = i
+                    task.Group = group
+                    if (stack.Count > 0) {
+                        task.Parent = stack[stack.Count - 1]
+                        task.Parent.Children.Add(task)
+                    }
+                    items.Add(take task)
+                    stack.Add(items[items.Count - 1])
+                    continue
+                }
+                var level = indent < 4 ? TodoList.HeadingLevel(line) : 0
+                if (level > 0) {
+                    stack.Clear()
+                    var text = TodoList.HeadingText(line)
+                    if (level == 1) {
+                        if (title == undefined) { title = text }
+                        group = undefined
+                    } else {
+                        group = text
+                        this.groupNames.Add(text)
+                        this.groupLines.Add(i)
+                    }
+                    continue
+                }
+                TodoList.Pop(stack, indent)
+            }
+            // where a task ends: after the last line that is indented below it (empty lines between them belong to it, empty lines after it do not)
+            foreach (item in items) {
+                var end = item.Line + 1
+                for (var j = item.Line + 1; j < this.lines.Count; j = j + 1) {
+                    if (TodoList.Blank(this.lines[j])) { continue }
+                    if (TodoList.IndentOf(this.lines[j]) > item.Indent) {
+                        end = j + 1
+                        continue
+                    }
+                    break
+                }
+                item.End = end
+            }
+            this.Title = title
+            this.Items = take items
+            var seen = new List<string>()
+            foreach (g in this.groupNames) { if (!seen.Contains(g)) { seen.Add(g) } }
+            this.Groups = take seen
+        }
+
+        // the last line before `before` that is not empty; -1: none
+        int LastContentLine(int before) {
+            var from = before < this.lines.Count ? before : this.lines.Count
+            for (var i = from - 1; i >= 0; i = i - 1) {
+                if (!TodoList.Blank(this.lines[i])) { return i }
+            }
+            return -1
+        }
+
+        // ---- editing the lines (the line endings are kept: the last line may have none) ----
+
+        undefined InsertLine(int at, string text) {
+            if (at >= this.lines.Count) {
+                if (this.lines.Count > 0 && this.ends[this.lines.Count - 1] == "") { this.ends[this.lines.Count - 1] = this.newline }
+                this.lines.Add(text)
+                // (a file that did not end with a line break still does not)
+                this.ends.Add(this.endless ? "" : this.newline)
+                return
+            }
+            this.lines.Insert(at, text)
+            this.ends.Insert(at, this.newline)
+        }
+
+        // whether the file had no line break at its end when it was read (a new last line then has none either)
+        bool endless = false
+
+        undefined RemoveLines(int first, int count) {
+            var wasLast = first + count >= this.lines.Count
+            var lastEnd = this.ends[this.lines.Count - 1]
+            for (var k = 0; k < count; k = k + 1) {
+                this.lines.RemoveAt(first)
+                this.ends.RemoveAt(first)
+            }
+            if (wasLast && lastEnd == "" && first > 0) { this.ends[first - 1] = "" }
+        }
+
+        // ---- changes ----
+
+        // the current task for a line and a text (a task that moved or changed is stale); throws when it is gone
+        TodoItem Current(int line, string text) {
+            var found = this.ItemAt(line)
+            if (found == undefined || found.Text != text) { throw new Exception("The task is not in the list (any more).") }
+            return found
+        }
+
+        /// Gives the task another state: only the character between the brackets changes.
+        public undefined SetState(TodoItem item, TodoState state) {
+            this.SetStateAt(item.Line, item.Text, state)
+        }
+
+        public undefined SetStateAt(int line, string text, TodoState state) {
+            var found = this.Current(line, text)
+            var l = this.lines[found.Line]
+            this.lines[found.Line] = l.Substring(0, found.MarkColumn) + ProjectNotes.Mark(state) + l.Substring(found.MarkColumn + 1)
+            this.Read()
+        }
+
+        /// Gives the task another text (line breaks become spaces): only the text of its line changes.
+        public undefined SetText(TodoItem item, string text) {
+            this.SetTextAt(item.Line, item.Text, text)
+        }
+
+        public undefined SetTextAt(int line, string oldText, string text) {
+            var found = this.Current(line, oldText)
+            var one = TodoList.OneLine(text)
+            var l = this.lines[found.Line]
+            var head = l.Substring(0, found.MarkColumn + 2)
+            this.lines[found.Line] = one.Length == 0 ? head : head + " " + one
+            this.Read()
+        }
+
+        /// Deletes the task with its subtasks and notes (the lines indented below it).
+        public undefined Remove(TodoItem item) {
+            this.RemoveAt(item.Line, item.Text)
+        }
+
+        public undefined RemoveAt(int line, string text) {
+            var found = this.Current(line, text)
+            this.RemoveLines(found.Line, found.End - found.Line)
+            this.Read()
+        }
+
+        static string NextBullet(string bullet) {
+            if (bullet.Length > 1) {
+                var number = bullet.Substring(0, bullet.Length - 1).TryToInt()
+                if (number != undefined) { return (number + 1) + bullet.Substring(bullet.Length - 1) }
+            }
+            return bullet
+        }
+
+        public static string OneLine(string text) {
+            if (text == undefined) { return "" }
+            var out = new StringBuilder()
+            var i = 0
+            while (i < text.Length) {
+                var c = text[i]
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                    // a run of white space: one space when it holds a line break, else as it is
+                    var j = i
+                    var breaks = false
+                    while (j < text.Length && (text[j] == ' ' || text[j] == '\t' || text[j] == '\r' || text[j] == '\n')) {
+                        if (text[j] == '\r' || text[j] == '\n') { breaks = true }
+                        j = j + 1
+                    }
+                    out.Append(breaks ? " " : text.Substring(i, j - i))
+                    i = j
+                    continue
+                }
+                out.Append(c)
+                i = i + 1
+            }
+            return out.ToString().Trim()
+        }
+
+        static bool SameGroup(string a, string b) {
+            if (a == undefined) { return b == undefined }
+            if (b == undefined) { return false }
+            return a == b
+        }
+
+        /// Adds a task: below the last task of `group` (undefined: of the tasks before the first group), or, if there is none, after the heading of the group;
+        /// a group that does not exist yet is added at the end. A list without text gets the title `# Todo` first. Returns the new task.
+        public TodoItem Add(string text, string group = undefined, TodoState state = TodoState.Open) {
+            var one = TodoList.OneLine(text)
+            if (this.lines.Count == 0) {
+                this.lines.Add("# " + TodoList.DefaultTitle())
+                this.ends.Add(this.newline)
+                this.endless = false
+            } else {
+                this.endless = this.ends[this.lines.Count - 1] == ""
+            }
+            TodoItem last = undefined
+            TodoItem model = undefined
+            foreach (i in this.Items) {
+                if (i.Parent == undefined) {
+                    model = i
+                    if (TodoList.SameGroup(i.Group, group)) { last = i }
+                }
+            }
+            if (last != undefined) { model = last }
+            var indent = ""
+            var bullet = "-"
+            if (model != undefined) {
+                var ml = this.lines[model.Line]
+                indent = ml.Substring(0, ml.Length - ml.TrimStart().Length)
+                bullet = TodoList.NextBullet(model.Bullet)
+            }
+            var newLine = indent + bullet + " [" + ProjectNotes.Mark(state) + "]" + (one.Length > 0 ? " " + one : "")
+            var at = 0
+            var headingLine = -1
+            if (group != undefined) {
+                for (var g = 0; g < this.groupNames.Count; g = g + 1) {
+                    if (this.groupNames[g] == group && headingLine < 0) { headingLine = this.groupLines[g] }
+                }
+            }
+            if (last != undefined) {
+                at = last.End
+            } else if (group != undefined && headingLine >= 0) {
+                at = headingLine + 1
+            } else if (group == undefined && this.groupLines.Count > 0) {
+                // the first task before the first group: after what stands before it (title, text), with an empty line before the group
+                at = this.LastContentLine(this.groupLines[0]) + 1
+                if (at > 0) {
+                    this.InsertLine(at, "")
+                    at = at + 1
+                }
+                if (!TodoList.Blank(this.lines[at])) { this.InsertLine(at, "") }
+            } else {
+                // at the end: a new group gets its heading, both are set apart from a paragraph above by an empty line
+                at = this.LastContentLine(this.lines.Count) + 1
+                var afterTask = false
+                if (at > 0 && group == undefined && TodoList.ParseTask(this.lines[at - 1]) != undefined) { afterTask = true }
+                if (at > 0 && !afterTask) {
+                    this.InsertLine(at, "")
+                    at = at + 1
+                }
+                if (group != undefined) {
+                    this.InsertLine(at, "## " + group)
+                    at = at + 1
+                }
+            }
+            this.InsertLine(at, newLine)
+            this.Read()
+            return this.ItemAt(at)
+        }
+    }
+}
