@@ -1,0 +1,10 @@
+title: forge serve - rename: a binding with a source of its own (RelativeSource=Self|Parent|Ancestor:Type, ElementName) reads another object than the data context of the file: it is not renamed with the member of the context (only the plain {Binding Name} is)
+sh mkdir -p $OUT/ws/p && printf 'class Person {\n    public string Name = ""\n}\nclass WinMarkup { }\nclass Win : WinMarkup {\n    construct() { this.SetDataContext(new Person()) }\n}\n' > $OUT/ws/p/a.fire
+sh mkdir -p $OUT/ws/p && printf '<Window Class="WinMarkup" namespace="">\n  <Label Text="{Binding Name}"/><Label Text="{Binding Name, RelativeSource=Self}"/><Label Text="{Binding Name, ElementName=q}"/><Label Text="{Binding Name, RelativeSource=Ancestor:Stack}"/>\n</Window>\n' > $OUT/ws/p/ui.fxml
+sh mkdir -p $OUT/ws/p && printf '{"format":1,"name":"p","type":"exe","entry":"a.fire"}' > $OUT/ws/p/p.fireproj
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"method":"project","params":{"key":"p","files":["$OUT/ws/p/a.fire"],"projectFile":"$OUT/ws/p/p.fireproj"}}' '{"method":"open","params":{"path":"$OUT/ws/p/a.fire","version":1,"project":"p","text":"class Person {\n    public string Name = \"\"\n}\nclass WinMarkup { }\nclass Win : WinMarkup {\n    construct() { this.SetDataContext(new Person()) }\n}\n"}}' '{"id":10,"method":"rename","params":{"path":"$OUT/ws/p/a.fire","offset":33,"newName":"Title","scope":"project"}}' '{"id":99,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
+save serve
+contains "\"count\":2,\"edits\":[{\"path\":\"$OUT/ws/p/a.fire\",\"offset\":33,\"line\":2,\"column\":19,\"length\":4},{\"path\":\"$OUT/ws/p/ui.fxml\",\"offset\":64,\"line\":2,\"column\":25,\"length\":4,\"kind\":\"markup\"}]"
+contains "\"hintCount\":3,\"hints\":[{\"path\":\"$OUT/ws/p/ui.fxml\",\"offset\":94,"
+sh test ! -s $OUT/serve.err

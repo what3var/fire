@@ -1,0 +1,4 @@
+#include "markup/Ancestor4858.fxml"
+// RelativeSource=Ancestor:Type needs the type of an element: an unknown type is an error of the markup.
+print("never")
+//# name: Markup: RelativeSource Ancestor mit unbekanntem Typ ist ein Fehler

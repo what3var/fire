@@ -2,15 +2,20 @@
 // `RelativeSource=Self|Parent|Ancestor:Type[:n]`, `ElementName=name`, docs/ui/markup.md).
 #import "testing"
 #import "graphics"
+#import "time"
+#include "MarkupSources.fxml"
+
+class SourcesWindow : MarkupSourcesBase { }
 
 class SourceItem {
     public string Title = ""
+    public SourceItem Child
     construct(string title = "") { this.Title = title }
 }
 
 class BindingSourceTests {
     UI.Label head
-    UI.Root MakeRoot() { return new UI.Root(new Framebuffer(240, 160), systemScale: false) }
+    UI.Root MakeRoot(int height = 160) { return new UI.Root(new Framebuffer(240, height), systemScale: false) }
 
     // a list of SourceItem items whose rows are labels: the label reads the item (`Title`), `how` adds a second binding to the same label through `Binder`
     UI.ListBox MakeList(UI.Root root, int count, lambda<UI.Label, UI.Element> binder) {
@@ -44,6 +49,32 @@ class BindingSourceTests {
     UI.Label Second(UI.ListBox list, int row) {
         UI.StackPanel panel = list.RowElements[row]!UI.StackPanel
         return panel.Children[1]!UI.Label
+    }
+
+    int Millis() { return DateTime.Now.Ticks / 10000 }
+
+    // the time that building and polling `count` rows takes, with the second label bound to the item (`Title`) or through an ancestor (`DataContext.Title` of the list)
+    int RowsTime(int count, bool ancestor) {
+        var root = this.MakeRoot(40 * count)
+        var start = this.Millis()
+        var list = this.MakeList(root, count, func (UI.Label l, UI.Element p) => {
+            if (ancestor) { l.Bind("Text", undefined, "DataContext.Title", false, undefined, false, UI.BindingSource.Ancestor, "ListBox", 1) }
+            else { l.Bind("Text", undefined, "Title", false, undefined, false, UI.BindingSource.Self) }
+        })
+        list.Height = 40 * count
+        list.SetDataContext(new SourceItem("the list"))
+        for (var i = 0; i < 20; i = i + 1) { root.Update() }
+        return this.Millis() - start
+    }
+
+    [Test]
+    undefined ManyRowsWithAnAncestorCostAboutAsMuchAsRowsWithTheItem() {
+        // the rows are built when they are visible (the list shows some, not 400): the cost is the polling of every row at every cycle
+        var plain = this.RowsTime(400, false)
+        var viaAncestor = this.RowsTime(400, true)
+        print("rows: self " + plain + " ms, ancestor " + viaAncestor + " ms")
+        // not a hot path (the ancestor is searched when the tree changes, not at every cycle): the same order of magnitude, with room for a loaded machine
+        Testing.Assert.IsTrue(viaAncestor < plain * 4 + 500)
     }
 
     [Test]
@@ -207,5 +238,129 @@ class BindingSourceTests {
         root.Add(button)
         this.Settle(root)
         Testing.Assert.AreEqual("go", button.FindPart("part")!UI.Label.Text)
+    }
+}
+
+// the same sources written in markup (MarkupSources.fxml)
+class MarkupSourceTests {
+    SourcesWindow Make() {
+        var w = new SourcesWindow()
+        w.list.Items.Add(new SourceItem("first"))
+        w.list.Items.Add(new SourceItem("second"))
+        return w
+    }
+
+    undefined Settle(SourcesWindow w) {
+        w.UIRoot.Update()
+        w.UIRoot.Update()
+    }
+
+    UI.Label Cell(SourcesWindow w, int row, int cell) {
+        UI.StackPanel panel = w.list.RowElements[row]!UI.StackPanel
+        return panel.Children[cell]!UI.Label
+    }
+
+    [Test]
+    undefined ARowReadsANamedElementOfTheViewAndTheContextOfTheList() {
+        var w = this.Make()
+        w.SetDataContext(new SourceItem("the context"))
+        this.Settle(w)
+        Testing.Assert.AreEqual("first", this.Cell(w, 0, 0).Text)
+        Testing.Assert.AreEqual("shown", this.Cell(w, 0, 1).Text)
+        Testing.Assert.AreEqual("shown", this.Cell(w, 1, 1).Text)
+        // the list has the context of the window (it follows it), and the row reads it through the list
+        Testing.Assert.AreEqual("the context", this.Cell(w, 1, 2).Text)
+        Testing.Assert.AreEqual("" + w.list.Width, this.Cell(w, 0, 3).Text)
+        Testing.Assert.AreEqual("own", this.Cell(w, 0, 4).Text)
+        // a change of the named element reaches the rows, as does a change of the list
+        w.head.Text = "changed"
+        w.list.Width = 200
+        w.SetDataContext(new SourceItem("another"))
+        this.Settle(w)
+        Testing.Assert.AreEqual("changed", this.Cell(w, 1, 1).Text)
+        Testing.Assert.AreEqual("another", this.Cell(w, 1, 2).Text)
+        Testing.Assert.AreEqual("200", this.Cell(w, 0, 3).Text)
+        // a path through the named element: the label has no `Title`, the row shows nothing
+        Testing.Assert.AreEqual("", this.Cell(w, 0, 5).Text)
+    }
+
+    [Test]
+    undefined TheSourcesOfAnElementOfTheMarkup() {
+        var w = this.Make()
+        var model = new SourceItem("model")
+        model.Child = new SourceItem("child")
+        w.SetDataContext(model)
+        Testing.Assert.AreEqual("L", w.viaParent.Text)
+        Testing.Assert.AreEqual("L", w.viaAncestor.Text)
+        Testing.Assert.AreEqual("T", w.level2.Text)
+        Testing.Assert.AreEqual("me", w.viaSelf.Text)
+        // the element itself as the value (a converter takes it as text)
+        Testing.Assert.IsTrue(w.itself.Text.StartsWith("<object"))
+        // the context of the ancestor that has one of its own (`left` follows `Child`)
+        Testing.Assert.AreEqual("child", w.viaContext.Text)
+        model.Child = new SourceItem("other child")
+        Testing.Assert.AreEqual("other child", w.viaContext.Text)
+        // a property of the ancestor changes
+        w.left.ToolTip = "L2"
+        Testing.Assert.AreEqual("L2", w.viaAncestor.Text)
+        Testing.Assert.AreEqual("L2", w.viaParent.Text)
+        // no ancestor of that class: nothing
+        Testing.Assert.AreEqual("", w.missing.Text)
+    }
+
+    [Test]
+    undefined AnElementThatIsMovedFindsItsNewSources() {
+        var w = this.Make()
+        w.SetDataContext(new SourceItem("model"))
+        w.left.Remove(w.viaParent)
+        w.right.Add(w.viaParent)
+        Testing.Assert.AreEqual("R", w.viaParent.Text)
+        w.right.Remove(w.viaParent)
+        w.left.Add(w.viaParent)
+        Testing.Assert.AreEqual("L", w.viaParent.Text)
+        // a container above the label moves: the nearest Stack is the same, the second one changes
+        w.top.Remove(w.left)
+        w.right.Add(w.left)
+        Testing.Assert.AreEqual("L", w.viaAncestor.Text)
+        Testing.Assert.AreEqual("R", w.level2.Text)
+        // out of every container: both are gone
+        w.right.Remove(w.left)
+        Testing.Assert.AreEqual("L", w.viaAncestor.Text)
+        Testing.Assert.AreEqual("", w.level2.Text)
+    }
+
+    [Test]
+    undefined ABrokenPathThroughASourceIsNothingNotAnException() {
+        var w = this.Make()
+        this.Settle(w)
+        // a member that the source does not have (a typo), a step that is no object: the binding shows nothing, the program goes on (the lax mode)
+        Testing.Assert.AreEqual("", w.typo.Text)
+        Testing.Assert.AreEqual("", w.typoDeep.Text)
+        Testing.Assert.AreEqual("", this.Cell(w, 0, 6).Text)
+        // the same after the elements are moved (the sources are found again)
+        w.top.Remove(w.typo)
+        w.right.Add(w.typo)
+        Testing.Assert.AreEqual("", w.typo.Text)
+    }
+
+    [Test]
+    undefined TwoWayThroughAnAncestor() {
+        var w = this.Make()
+        this.Settle(w)
+        Testing.Assert.AreEqual("T", w.box.Text)
+        w.box.Text = "typed"
+        Testing.Assert.AreEqual("typed", w.top.ToolTip)
+        w.top.ToolTip = "again"
+        Testing.Assert.AreEqual("again", w.box.Text)
+    }
+
+    [Test]
+    undefined TheControlOfATemplate() {
+        var w = this.Make()
+        this.Settle(w)
+        Testing.Assert.AreEqual("go", w.btn.FindPart("part")!UI.Label.Text)
+        w.btn.Text = "stop"
+        this.Settle(w)
+        Testing.Assert.AreEqual("stop", w.btn.FindPart("part")!UI.Label.Text)
     }
 }

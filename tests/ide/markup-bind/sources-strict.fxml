@@ -1,0 +1,11 @@
+<Window Class="SourcesStrict" Binding="strict" Title="x" Width="300" Height="200">
+  <Stack>
+    <Label Name="a" Text="a"/>
+    <Label Text="{Binding Text, RelativeSource=Ancestor:Button}"/>
+    <Label Text="{Binding Texxt, RelativeSource=Self}"/>
+    <Label Text="{Binding Text, RelativeSource=Ancestor:Stack}"/>
+    <Label Text="{Binding Texxt, ElementName=a}"/>
+    <Label Text="{Binding Text, RelativeSource=Parent}"/>
+    <Label Text="{Binding RelativeSource=Self}"/>
+  </Stack>
+</Window>

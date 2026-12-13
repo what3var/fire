@@ -29,3 +29,9 @@ sh grep '^{"id":2,' $OUT/serve.out | sed 's/.*"preview":"//; s/","previewLines".
 forge run $OUT/mm/preview.fire
 contains "@0 0 0 "
 contains "@2 8 "
+# the sources of a binding: the option RelativeSource= and its values (Self, Parent, TemplatedParent, Ancestor:Tag)
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":21,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window Class=\"D\">\n  <Label Text=\"{Binding Name, Rel","offset":52}}' '{"id":22,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window Class=\"D\">\n  <Label Text=\"{Binding Name, RelativeSource=Ancestor:ListB","offset":78}}' '{"id":23,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window Class=\"D\">\n  <Label Text=\"{Binding Name, RelativeSource=Se","offset":66}}' '{"id":24,"method":"markupCompletion","params":{"path":"$OUT/mm/x.fxml","text":"<Window Class=\"D\">\n  <Label Text=\"{Binding Name, ElementName=","offset":61}}' '{"id":29,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve2.in
+sh $FORGE serve < $OUT/serve2.in
+contains "{\"id\":21,\"result\":{\"replaceStart\":49,\"items\":[{\"text\":\"RelativeSource=\",\"kind\":\"extension\""
+contains "{\"id\":22,\"result\":{\"replaceStart\":64,\"items\":[{\"text\":\"Ancestor:ListBox\",\"kind\":\"value\""
+contains "{\"text\":\"Self\",\"kind\":\"value\",\"caretBack\":0,\"detail\":\"relative source\"}"

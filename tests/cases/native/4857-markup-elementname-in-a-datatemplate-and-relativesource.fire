@@ -1,0 +1,43 @@
+#include "markup/Sources4857.fxml"
+// A row of a list reaches more than its item: ElementName names an element of the view, RelativeSource=Ancestor:ListBox the list (its DataContext, its properties),
+// Self the row's own element. An element of the markup finds its Parent or Ancestor:Type[:n] and follows when it is moved to another container.
+class Sources : Sources4857Base { }
+
+class Person {
+    public string Name
+    construct(string name) { this.Name = name }
+}
+class Model {
+    public string Name = "the model"
+}
+
+var w = new Sources()
+w.list.Items.Add(new Person("Ann"))
+w.list.Items.Add(new Person("Bob"))
+w.SetDataContext(new Model())
+var rows = func (string what) => {
+    w.UIRoot.Update()
+    w.UIRoot.Update()
+    for (var i = 0; i < w.list.RowElements.Count; i = i + 1) {
+        UI.StackPanel row = w.list.RowElements[i]!UI.StackPanel
+        var t = what + " " + i + ":"
+        for (var k = 0; k < row.Children.Count; k = k + 1) { UI.Label cell = row.Children[k]!UI.Label; t = t + " [" + cell.Text + "]" }
+        print(t)
+    }
+}
+rows("start")
+w.head.Text = "changed"
+w.SetDataContext(new Model())
+w.list.Items.Add(new Person("Cyd"))
+rows("changed")
+print("where: " + w.where.Text + ", above: " + w.above.Text)
+w.a.Remove(w.where)
+w.b.Add(w.where)
+print("moved: " + w.where.Text)
+w.top.Remove(w.a)
+w.b.Add(w.a)
+print("a inside b: " + w.above.Text + " / " + w.where.Text)
+print("box: " + w.box.Text)
+w.box.Text = "typed"
+print("top: " + w.top.ToolTip)
+//# name: Markup: ElementName im DataTemplate, RelativeSource Self, Parent, Ancestor

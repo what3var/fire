@@ -349,6 +349,11 @@ class UI.DataTemplate  [12_style.fire]
   lambda private factory(any)
   ctor public DataTemplate(lambda<any> factory)
   method public Build(any item) : UI.Element
+class UI.BindingSource  [12_style.fire]
+  field public static Object : int
+  field public static Self : int
+  field public static Parent : int
+  field public static Ancestor : int
 class UI.Binding  [12_style.fire]
   field private target : UI.Element
   field private targetProperty : string
@@ -361,7 +366,14 @@ class UI.Binding  [12_style.fire]
   field private lastSource : any
   field private lastTarget : any
   field private fallback : any
+  field private fallbackKnown : bool
+  field private relation : int
+  field private relClass : string
+  field private relLevel : int
+  field private relVersion : int
   ctor public Binding(UI.Element target, string targetProperty, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false)
+  method public SetRelation(int relation, string relClass, int relLevel) : undefined
+  method private FindSource() : undefined
   method public Sync() : undefined
 class UI.ResourceDictionary  [12_style.fire]
   field private keys : List<string>
@@ -488,7 +500,7 @@ class UI.Element  [20_elements.fire]
   method private FindResource(string key) : any
   method public Resources() : UI.ResourceDictionary
   method public AddTrigger(UI.Trigger trigger) : undefined
-  method public Bind(string property, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false) : UI.Binding
+  method public Bind(string property, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1) : UI.Binding
   method private ClearStyle() : undefined
   method private BuildTemplate() : undefined
   method public Invalidate() : undefined
@@ -523,6 +535,14 @@ class UI.Element  [20_elements.fire]
   method public SetOwnDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
   method public ContextChildren() : List<UI.Element>
+  @NoMarkup
+  field public static TreeVersion : int
+  field private static TreeWatchers : int
+  lambda private fxWatch() [no <>]
+  method public WatchTree(lambda watch) : undefined
+  method private fxTreeChanged() : undefined
+  method public IsKind(string key) : bool
+  method public FindAncestor(string key, int level = 1) : UI.Element
   method private fxPropagateContext() : undefined
   method public ParentChanged() : undefined
   method public Contains(defined int px, defined int py) : bool
