@@ -65,6 +65,7 @@ window.Run()
 | `Shortcut="Ctrl+O"` | `item.Shortcut = "Ctrl+O"` | the short key: shown on the right, and the key runs the row of a `MenuBar` of the window (below) |
 | `Checkable`, `IsChecked` | the same | a check mark; a click toggles it before the action runs |
 | `Enabled="false"` | `item.Enabled = false` | greyed, cannot be chosen |
+| `ToolTip="Writes the file"` | `item.ToolTip = "Writes the file"` | a hint next to the row ([tooltips of menu rows](#tooltips)); `{I18n spark:menu.save.tip}` as for `Header` |
 | `Icon="Folder"` | `item.Icon = UI.Icons.Folder()` | a symbol in a column on the left (16 px, in the colour of the text): a name of `UI.Icons`, path data or `{Expr ...}` giving a `UI.Geometry` |
 
 **Headings and indent (a tree in one menu).** `item.Heading = true` makes a row a heading: bold, not to be chosen - the pointer and the keys (Up/Down,
@@ -162,3 +163,10 @@ Every element can have a short hint: `button.ToolTip = "Saves everything"`, in m
 for `ui.toolTipDelay` milliseconds (500), the text appears below the pointer; a child without a tooltip shows its parent's. It takes no input and goes
 when the pointer moves to another element, a button is pressed, the wheel turns or a key is pressed. The time comes from `ui.Clock` (see
 [double clicks](input.md#double-clicks)), else from the cycles.
+
+**Tooltips of menu rows.** A row of a menu has `MenuItem.ToolTip` (markup `<MenuItem Header="Install" ToolTip="Installs the library into the package store"/>`, also on a `<Menu>`
+that is a submenu row; `""` = none). When the pointer rests on the row in an open menu - the menu of a bar, a submenu or a context menu - for `toolTipDelay`
+milliseconds, the text appears below the row (above it when the window has no room below), at the left of the headers. The keyboard's choice (Up/Down, Right into a submenu)
+shows it after the same delay. The menu stays open and keeps its choice: the tooltip takes no input - the pointer over it is over the row of the menu under it -
+and it goes when the pointer moves to another row or out of the menu, with a click or a key, and when the menu closes. A separator has none; a disabled row may have one
+(it can say why). The titles of the menu bar itself have none.

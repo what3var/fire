@@ -14,6 +14,9 @@ namespace UI {
         public bool Enabled = true
         // Only a text on the right of the row (for example "Ctrl+S"), the key assignment itself is the program's business
         public string Shortcut = ""
+        // A short text that appears next to the row when the pointer (or the keyboard's choice) rests on it in an open menu (Root.toolTipDelay) - in the
+        // menus of a bar, in submenus and in context menus; "" none. A separator has none; a disabled row may have one (it can say why).
+        public string ToolTip = ""
         // A symbol in front of the header (a UI.Geometry: UI.Icons.Folder(), a glyph of a font of icons), drawn 16 px big in the colour of the text in the
         // column on the left of the menu - the column of the check mark. When a row of the menu has one, the column is wider for all rows, so that the
         // headers stay in line with and without a symbol. A checked row with a symbol shows the symbol in a frame instead of the check mark.
@@ -261,6 +264,29 @@ namespace UI {
             for (var i = 0; i < index; i = i + 1) { y = y + this.HeightOf(root, this.Entries[i]) }
             return y
         }
+
+        // The row with a tooltip at the screen height `py` (-1: none there - a row without a text, a separator, outside of the rows).
+        public defined int TipRowAt(Root root, defined int py) {
+            var index = this.RowAt(root, py)
+            if (this.TipOfRow(index) == "") { return -1 }
+            return index
+        }
+
+        // The tooltip of the row `index` ("" : none).
+        public string TipOfRow(defined int index) {
+            if (index < 0 || index >= this.Entries.Count) { return "" }
+            var item = this.Entries[index]
+            if (item.IsSeparator || item.ToolTip == undefined) { return "" }
+            return item.ToolTip
+        }
+
+        // Where the tooltip of the row `index` goes: below the row, its left a little right of the headers (Root.ToolTipTick puts it above the row when
+        // there is no room below).
+        public defined int TipLeft(Root root) { return this.Ax + this.Gutter() }
+
+        public defined int TipTop(Root root, defined int index) { return this.RowTop(root, index) + this.HeightOf(root, this.Entries[index]) + 2 }
+
+        public defined int TipAbove(Root root, defined int index, defined int height) { return this.RowTop(root, index) - height - 2 }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
@@ -642,7 +668,7 @@ namespace UI {
     // The little window of Element.ToolTip (Root shows it): the text on the background of menus, with the corners of the theme and a fine shadow. It takes no
     // input - the pointer under it still points at the element.
     class ToolTipPopup : Element {
-        string Text
+        public string Text
 
         construct(string text) : base(0, 0, -1, -1) {
             this.Text = text

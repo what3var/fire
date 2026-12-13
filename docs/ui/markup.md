@@ -202,7 +202,7 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `RadioButtons` (`<Item>text</Item>`) | `Header`, `Horizontal`, `Spacing`, `SelectedIndex` | `OnChange` |
 | `Slider` | `Minimum`, `Maximum`, `Value`, `Step`, `LargeStep` (numbers: `0.5`, `-10`, `100`), `ShowValue`, `Decimals` | `OnChange` |
 | `Stepper` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `Wrap`, `ItemsSource` | `OnChange` |
-| `MenuBar` (`<Menu Header="File">` with `<MenuItem Header="Open" Shortcut="Ctrl+O" Checkable="true" IsChecked="true" Enabled="false" OnClick="Open">`, nested items, `<MenuSeparator/>`) | | `OnClick` of the items |
+| `MenuBar` (`<Menu Header="File">` with `<MenuItem Header="Open" Shortcut="Ctrl+O" Checkable="true" IsChecked="true" Enabled="false" ToolTip="Opens a file" OnClick="Open">`, nested items, `<MenuSeparator/>`) | | `OnClick` of the items |
 | `ContextMenu` (in any element: `<MenuItem>`s and `<MenuSeparator/>` as in a `Menu`, [context menus](menus.md#context-menus)) | | `OnClick` of the items |
 | `Separator` | | |
 | `Image` | `Source` (a path: the file is embedded, see [Resources: files inside the program](../stdlib/resources.md)), `Stretch` (`None Fill Uniform UniformToFill`) | |

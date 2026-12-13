@@ -61195,8 +61195,8 @@ static const FmPropDef fmCanvasOwn[] = { FM_P("Continuous", PK_Bool) };
 static const FmPropDef fmItemOwn[] = { FM_PD("Text", PK_Text, "\"\"") };
 static const FmPropDef fmColumnOwn[] = { FM_PD("Header", PK_Text, "\"\""), FM_PD("Member", PK_Text, "\"\""), FM_PD("Width", PK_Int, "100") };
 static const FmPropDef fmTreeNodeOwn[] = { FM_P("Text", PK_Text), FM_P("Expanded", PK_Bool) };
-static const FmPropDef fmMenuOwn[] = { FM_P("Header", PK_Text), FM_P("Enabled", PK_Bool) };
-static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
+static const FmPropDef fmMenuOwn[] = { FM_P("Header", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Enabled", PK_Bool) };
+static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
 /* the workbench (docs/ui/workbench.md) */
 static const FmPropDef fmProgressOwn[] = {
     FM_P("Minimum", PK_Number), FM_P("Maximum", PK_Number), FM_P("Value", PK_Number), FM_P("IsIndeterminate", PK_Bool), FM_P("ShowText", PK_Bool),

@@ -128,6 +128,8 @@ namespace UI {
         defined int toolTipDelay = 500
         public Element TipElement
         defined int tipSince = 0
+        // With a menu as TipElement: the row of the menu whose tooltip it is (MenuItem.ToolTip); -1 with every other element
+        defined int tipRow = -1
         UI.ToolTipPopup tipPopup
         // Invalidate: if something has changed, Update arranges anew and repaints - only the area that has changed, as long as no element has moved elsewhere.
         public bool Dirty = true
@@ -1071,6 +1073,11 @@ namespace UI {
         }
 
         public undefined ClosePopup(Element popup) {
+            // (a menu closes: the tooltip of its row goes with it)
+            if (popup == this.TipElement && this.tipRow >= 0) {
+                this.TipElement = undefined
+                this.HideToolTip()
+            }
             for (var i = 0; i < this.Popups.Count; i = i + 1) {
                 if (this.Popups[i] == popup) {
                     this.Popups.RemoveAt(i)
@@ -1174,12 +1181,38 @@ namespace UI {
         }
 
         // The pointer moved over `hit`: on another element the tooltip goes and the waiting starts anew; on the same one it stays.
+        // Over a menu the row counts: another row (with or without a text) is another tooltip.
         public undefined ToolTipMove(Element hit) {
             var owner = this.ToolTipOf(hit)
-            if (owner == this.TipElement) { return }
+            defined int row = -1
+            if (owner == undefined && hit is of UI.MenuPopup) {
+                any menu = hit
+                row = menu.TipRowAt(this, this.MouseY)
+                if (row >= 0) { owner = hit }
+            }
+            if (owner == this.TipElement && row == this.tipRow) { return }
             this.HideToolTip()
             this.TipElement = owner
+            this.tipRow = row
             this.tipSince = this.ClickTime()
+        }
+
+        // A key went to the menu: its chosen row (the keyboard's, Hot) is the one whose tooltip waits - the topmost menu, a submenu that has just opened included.
+        undefined ToolTipByKeys() {
+            var i = this.Popups.Count - 1
+            while (i >= 0) {
+                var popup = this.Popups[i]
+                if (popup is of UI.MenuPopup) {
+                    any menu = popup
+                    if (menu.TipOfRow(menu.Hot) != "") {
+                        this.TipElement = popup
+                        this.tipRow = menu.Hot
+                        this.tipSince = this.ClickTime()
+                    }
+                    return
+                }
+                i = i - 1
+            }
         }
 
         // In every cycle: the tooltip appears once the pointer rested long enough (not while a button is held or something is dragged).
@@ -1188,6 +1221,20 @@ namespace UI {
             if (owner == undefined || this.tipPopup != undefined) { return }
             if (this.pressedElement != undefined || this.dragging || !owner.Visible) { return }
             if (this.ClickTime() - this.tipSince < this.toolTipDelay) { return }
+            if (this.tipRow >= 0) {
+                // a row of a menu: next to the row (below it, or above when the window has no room below), not at the pointer - a key may have chosen it
+                any menu = owner
+                if (!this.IsPopup(menu)) { return }
+                string text = menu.TipOfRow(this.tipRow)
+                if (text == "") { return }
+                var rowTip = new ToolTipPopup(text)
+                this.tipPopup = rowTip
+                rowTip.Measure(this, -1, -1)
+                defined int top = menu.TipTop(this, this.tipRow)
+                if (top + rowTip.Dh > this.Height) { top = menu.TipAbove(this, this.tipRow, rowTip.Dh) }
+                this.ShowPopup(rowTip, menu.TipLeft(this), top, false, owner)
+                return
+            }
             var tip = new ToolTipPopup(owner.ToolTip)
             this.tipPopup = tip
             this.ShowPopup(tip, this.MouseX, this.MouseY + 20, false, owner)
@@ -2294,6 +2341,7 @@ namespace UI {
                 var top = this.Popups[this.Popups.Count - 1]
                 if (top.GrabsKeys) {
                     top.KeyDown(this, key, mod)
+                    this.ToolTipByKeys()
                     return
                 }
             }

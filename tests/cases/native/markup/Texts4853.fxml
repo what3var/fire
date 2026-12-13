@@ -2,7 +2,7 @@
   <DockPanel Width="320" Height="160">
     <MenuBar Name="bar" DockPanel.Dock="Top">
       <Menu Name="file" Header="{I18n app:menu.file}">
-        <MenuItem Header="{I18n ui:menu.copy}" Shortcut="Ctrl+C"/>
+        <MenuItem Header="{I18n ui:menu.copy}" Shortcut="Ctrl+C" ToolTip="{I18n app:copy.tip}"/>
       </Menu>
     </MenuBar>
     <StackPanel>

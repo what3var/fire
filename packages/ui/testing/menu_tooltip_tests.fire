@@ -1,0 +1,264 @@
+// MenuItem.ToolTip: a row of an open menu (the menu of a bar, a submenu, a context menu) shows its tooltip next to it once the pointer - or the keyboard's choice -
+// has rested on it for Root.toolTipDelay; it goes when the row changes, with a click or a key, and when the menu closes. `forge test packages/ui/ui.fireproj`
+#import "testing"
+
+class TipClock { public static defined int Now = 1000 }
+
+class MenuTooltipTests {
+    // (the rows of a menu are a field of their owner while it is open)
+    static List<UI.MenuItem> Rows
+
+    // A menu: Save (tip), Open (none), a separator, Gone (disabled, tip), More (a submenu with Deep (tip) and Plain (none), tip).
+    static UI.Root Make(defined int w, defined int h) {
+        var root = Shots.Root(w, h)
+        root.Clock = func () => { return TipClock.Now }
+        TipClock.Now = 1000
+        MenuTooltipTests.Rows = new List<UI.MenuItem>(Owns.Values)
+        var rows = MenuTooltipTests.Rows
+        var save = new UI.MenuItem("Save")
+        save.ToolTip = "Writes the file"
+        rows.Add(save)
+        rows.Add(new UI.MenuItem("Open"))
+        rows.Add(UI.MenuItem.Separator())
+        var gone = new UI.MenuItem("Gone")
+        gone.ToolTip = "Nothing to remove"
+        gone.Enabled = false
+        rows.Add(gone)
+        var more = new UI.MenuItem("More")
+        more.ToolTip = "Further actions"
+        any deep = more.Add(new UI.MenuItem("Deep"))
+        deep.ToolTip = "The deep one"
+        more.Add(new UI.MenuItem("Plain"))
+        rows.Add(more)
+        return root
+    }
+
+    // time passes: `steps` cycles of 20 ms
+    static undefined Wait(UI.Root root, defined int steps) {
+        for (var i = 0; i < steps; i = i + 1) {
+            TipClock.Now = TipClock.Now + 20
+            root.Tick()
+        }
+    }
+
+    // a point inside the row `index` of the menu (just above the place where its tooltip begins)
+    static defined int RowY(UI.Root root, UI.MenuPopup menu, defined int index) { return menu.TipTop(root, index) - 5 }
+
+    // the tooltip window above the interface, or undefined
+    static UI.ToolTipPopup Tip(UI.Root root) {
+        if (root.Popups.Count == 0) { return undefined }
+        var top = root.Popups[root.Popups.Count - 1]
+        if (top is of UI.ToolTipPopup) { return top!UI.ToolTipPopup }
+        return undefined
+    }
+
+    static string TipText(UI.Root root) {
+        var tip = MenuTooltipTests.Tip(root)
+        if (tip == undefined) { return "" }
+        return tip.Text
+    }
+
+    static undefined Move(UI.Root root, defined int x, defined int y) { root.Dispatch([9, x, y]) }
+
+    [Test "a context menu: after the delay the tooltip of the row under the pointer appears below it, the menu stays open and keeps its choice"]
+    undefined ContextMenuShowsTheTip() {
+        var root = MenuTooltipTests.Make(300, 240)
+        var menu = root.ShowMenu(MenuTooltipTests.Rows, 20, 20)
+        root.Draw()
+        var y = MenuTooltipTests.RowY(root, menu, 0)
+        MenuTooltipTests.Move(root, menu.Ax + 40, y)
+        Testing.Assert.AreEqual(0, menu.Hot)
+        MenuTooltipTests.Wait(root, 10)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root), "(not before the delay)")
+        MenuTooltipTests.Wait(root, 20)
+        Testing.Assert.AreEqual("Writes the file", MenuTooltipTests.TipText(root))
+        Testing.Assert.AreEqual(2, root.Popups.Count)
+        Testing.Assert.IsTrue(root.Popups[0] == menu, "(the menu is still there, below the tooltip)")
+        Testing.Assert.AreEqual(0, menu.Hot)
+        var tip = MenuTooltipTests.Tip(root)
+        root.Draw()
+        Testing.Assert.IsTrue(tip.Top > y, "(below the row)")
+        Shots.Check(root, "menu_tooltip")
+        // the tooltip takes no pointer events: the pointer over it is over the row of the menu below it (the next row: its choice, no tooltip)
+        MenuTooltipTests.Move(root, tip.Ax + 4, tip.Ay + 4)
+        Testing.Assert.AreEqual(1, menu.Hot)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+    }
+
+    [Test "the tooltip goes when the pointer moves to another row, a row without one waits for nothing, and it comes again for the row with one"]
+    undefined RowChange() {
+        var root = MenuTooltipTests.Make(300, 240)
+        var menu = root.ShowMenu(MenuTooltipTests.Rows, 20, 20)
+        root.Draw()
+        MenuTooltipTests.Move(root, menu.Ax + 40, MenuTooltipTests.RowY(root, menu, 0))
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("Writes the file", MenuTooltipTests.TipText(root))
+        // another row without a tip
+        MenuTooltipTests.Move(root, menu.Ax + 40, MenuTooltipTests.RowY(root, menu, 1))
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        MenuTooltipTests.Wait(root, 60)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        Testing.Assert.AreEqual(1, menu.Hot)
+        // the separator
+        MenuTooltipTests.Move(root, menu.Ax + 40, MenuTooltipTests.RowY(root, menu, 2))
+        MenuTooltipTests.Wait(root, 60)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        // a disabled row with a tip: it shows it, and the row stays disabled
+        MenuTooltipTests.Move(root, menu.Ax + 40, MenuTooltipTests.RowY(root, menu, 3))
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("Nothing to remove", MenuTooltipTests.TipText(root))
+        Testing.Assert.IsFalse(MenuTooltipTests.Rows[3].Enabled)
+        // moving inside the same row does not start the waiting again, nor take the tooltip away
+        MenuTooltipTests.Move(root, menu.Ax + 60, MenuTooltipTests.RowY(root, menu, 3) - 2)
+        Testing.Assert.AreEqual("Nothing to remove", MenuTooltipTests.TipText(root))
+        // out of the menu
+        MenuTooltipTests.Move(root, 250, 200)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        MenuTooltipTests.Wait(root, 60)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        // and back
+        MenuTooltipTests.Move(root, menu.Ax + 40, MenuTooltipTests.RowY(root, menu, 0))
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("Writes the file", MenuTooltipTests.TipText(root))
+    }
+
+    [Test "a click or a key takes the tooltip away; the click runs the row, Escape closes the menu"]
+    undefined ClickAndKeys() {
+        var root = MenuTooltipTests.Make(300, 240)
+        var done = new List<string>()
+        MenuTooltipTests.Rows[0].OnClick = func () on done => { this.Add("save") }
+        var menu = root.ShowMenu(MenuTooltipTests.Rows, 20, 20)
+        root.Draw()
+        var y = MenuTooltipTests.RowY(root, menu, 0)
+        MenuTooltipTests.Move(root, menu.Ax + 40, y)
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("Writes the file", MenuTooltipTests.TipText(root))
+        // a key (Down: the choice moves to the row that has no tooltip)
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        Testing.Assert.AreEqual(1, menu.Hot)
+        MenuTooltipTests.Wait(root, 60)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        // the click
+        MenuTooltipTests.Move(root, menu.Ax + 40, y)
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("Writes the file", MenuTooltipTests.TipText(root))
+        root.Dispatch([8, 1, menu.Ax + 40, y])
+        Testing.Assert.AreEqual(0, root.Popups.Count, "(the row was chosen: the menu and the tooltip are gone)")
+        Testing.Assert.AreEqual(1, done.Count)
+        MenuTooltipTests.Wait(root, 60)
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+        // Escape closes the menu with the tooltip
+        var again = root.ShowMenu(MenuTooltipTests.Rows, 20, 20)
+        root.Draw()
+        MenuTooltipTests.Move(root, again.Ax + 40, MenuTooltipTests.RowY(root, again, 0))
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("Writes the file", MenuTooltipTests.TipText(root))
+        root.Dispatch([24, UI.Keys.Escape, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+    }
+
+    [Test "the keyboard's choice shows the tooltip of its row after the delay as well"]
+    undefined KeyboardChoice() {
+        var root = MenuTooltipTests.Make(300, 240)
+        var menu = root.ShowMenu(MenuTooltipTests.Rows, 20, 20)
+        menu.Keyboard = true
+        root.Draw()
+        // Down: Save (a tip), Down: Open (none), Down: More (the separator and the disabled row Gone are passed by)
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(0, menu.Hot)
+        MenuTooltipTests.Wait(root, 10)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        MenuTooltipTests.Wait(root, 25)
+        Testing.Assert.AreEqual("Writes the file", MenuTooltipTests.TipText(root))
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(1, menu.Hot)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        root.Dispatch([24, UI.Keys.Down, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(4, menu.Hot, "(the disabled row is passed by)")
+        MenuTooltipTests.Wait(root, 35)
+        Testing.Assert.AreEqual("Further actions", MenuTooltipTests.TipText(root))
+        Testing.Assert.IsTrue(menu.Sub == undefined, "(the choice alone does not open the submenu)")
+        // Right: the submenu opens, its first row is chosen, its tooltip comes - the one of the row More went with the key
+        root.Dispatch([24, UI.Keys.Right, 0, UI.KeyMods.None, false])
+        Testing.Assert.IsTrue(menu.Sub != undefined)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        MenuTooltipTests.Wait(root, 35)
+        Testing.Assert.AreEqual("The deep one", MenuTooltipTests.TipText(root))
+        Testing.Assert.AreEqual(3, root.Popups.Count, "(menu, submenu, tooltip)")
+        root.Dispatch([24, UI.Keys.Left, 0, UI.KeyMods.None, false])
+        Testing.Assert.IsTrue(menu.Sub == undefined)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        root.Dispatch([24, UI.Keys.Escape, 0, UI.KeyMods.None, false])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+    }
+
+    [Test "the menu of a bar and its submenu: the pointer on a row with a submenu shows the tip of that row, the pointer in the submenu the tip of its row"]
+    undefined BarAndSubmenu() {
+        var root = MenuTooltipTests.Make(300, 240)
+        var bar = new UI.MenuBar(0, 0, 300, -1)
+        var file = new UI.MenuItem("File")
+        var rows = MenuTooltipTests.Rows
+        // the menu File takes the rows
+        for (var i = 0; i < rows.Count; i = i + 1) { file.Add(rows[i]) }
+        bar.Add(file)
+        root.Add(bar)
+        root.Draw()
+        root.Dispatch([8, 1, 10, 4])
+        root.Dispatch([11, 1, 10, 4])
+        Testing.Assert.IsTrue(bar.OpenMenu != undefined)
+        var menu = bar.OpenMenu
+        root.Draw()
+        var y = MenuTooltipTests.RowY(root, menu, 4)
+        MenuTooltipTests.Move(root, menu.Ax + 20, y)
+        Testing.Assert.IsTrue(menu.Sub != undefined)
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("Further actions", MenuTooltipTests.TipText(root))
+        var sub = menu.Sub
+        root.Draw()
+        var y1 = MenuTooltipTests.RowY(root, sub, 0)
+        MenuTooltipTests.Move(root, sub.Ax + 20, y1)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("The deep one", MenuTooltipTests.TipText(root))
+        Testing.Assert.IsTrue(root.IsPopup(menu) && root.IsPopup(sub), "(both menus stay open)")
+        Testing.Assert.AreEqual(0, sub.Hot)
+        // the second row of the submenu has none
+        MenuTooltipTests.Move(root, sub.Ax + 20, MenuTooltipTests.RowY(root, sub, 1))
+        MenuTooltipTests.Wait(root, 60)
+        Testing.Assert.AreEqual("", MenuTooltipTests.TipText(root))
+        // the bar's menu closes (a click next to it): no tooltip stays
+        MenuTooltipTests.Move(root, sub.Ax + 20, y1)
+        MenuTooltipTests.Wait(root, 30)
+        Testing.Assert.AreEqual("The deep one", MenuTooltipTests.TipText(root))
+        root.Dispatch([8, 1, 280, 200])
+        Testing.Assert.AreEqual(0, root.Popups.Count)
+    }
+
+    [Test "a tooltip near the bottom edge of the window goes above its row; a menu without tips is as before"]
+    undefined NearTheEdge() {
+        var root = MenuTooltipTests.Make(300, 96)
+        var menu = root.ShowMenu(MenuTooltipTests.Rows, 20, 0)
+        root.Draw()
+        var last = MenuTooltipTests.RowY(root, menu, 3)
+        MenuTooltipTests.Move(root, menu.Ax + 20, last)
+        MenuTooltipTests.Wait(root, 30)
+        var tip = MenuTooltipTests.Tip(root)
+        Testing.Assert.IsTrue(tip != undefined)
+        root.Draw()
+        Testing.Assert.IsTrue(tip.Ay + tip.ActualHeight <= root.Height, "(inside the window)")
+        Testing.Assert.IsTrue(tip.Ay + tip.ActualHeight <= last, "(above the row when it does not fit below)")
+        root.CloseAllPopups()
+        var plain = new List<UI.MenuItem>(Owns.Values)
+        plain.Add(new UI.MenuItem("One"))
+        plain.Add(new UI.MenuItem("Two"))
+        var m2 = root.ShowMenu(plain, 20, 0)
+        root.Draw()
+        MenuTooltipTests.Move(root, m2.Ax + 20, MenuTooltipTests.RowY(root, m2, 1))
+        MenuTooltipTests.Wait(root, 60)
+        Testing.Assert.AreEqual(1, root.Popups.Count)
+        Testing.Assert.AreEqual(1, m2.Hot)
+    }
+}
