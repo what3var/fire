@@ -7,7 +7,7 @@ namespace SparkApp {
     // {Expr SparkApp.Icons.Save()}, the toolbars of the editors (Spark.ToolItem.Icon) by name: Icons.Named("Save").
     class Icons {
         // the names of the glyphs in the order of the font: U+E000 + index (make-icons.py, ICONS)
-        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune,SaveAs,Replace,Debug,Exit,SelectAll,Test,Clean,Cancel,Package,Solution,ProjectProgram,ProjectLibrary,FolderClosed,FileXml,Biscuit,Markdown,FileJson,FileConfig,FileImage,FileData,FileText,Startup,References,View,FolderHidden,FolderOff,Rabbit,Bold,Italic,Strikethrough,Heading,Bullets,Numbers,Tasks,Quote,Indent,Outdent,CodeBlock,Link,Rule"
+        static string Order = "Menu,Save,SaveAll,Undo,Redo,Cut,Copy,Paste,Find,Play,Restart,Stop,StepOver,StepInto,StepOut,Breakpoint,Build,Publish,Settings,Wrap,Comment,Rename,Delete,Error,Warning,Info,Fold,Up,Down,Back,Forward,Home,Folder,File,NewFile,NewFolder,Close,Check,Add,Refresh,Script,Pause,Download,Extension,Robot,Tools,Translate,ThemeSystem,ThemeDark,ThemeLight,Git,Circuit,NewProject,NewScript,Open,Recent,Summary,Flame,Candle,Stone,Console,PlaySpeed,RotateLeft,RotateRight,FlipHorizontal,FlipVertical,Fit,CircuitProperties,Samples,Import,LayerDown,LayerUp,Palette,Size,Animation,Preview,Export,Extrude,Move,Scale,Rotate3d,FlipFaces,Hide,DiagramRemove,Entity,Enum,Type,FieldAdd,DatabaseImport,DatabaseCreate,Migration,GoTo,ActualSize,Help,Code,Grid,Tune,SaveAs,Replace,Debug,Exit,SelectAll,Test,Clean,Cancel,Package,Solution,ProjectProgram,ProjectLibrary,FolderClosed,FileXml,Biscuit,Markdown,FileJson,FileConfig,FileImage,FileData,FileText,Startup,References,View,FolderHidden,FolderOff,Rabbit,Bold,Italic,Strikethrough,Heading,Bullets,Numbers,Tasks,Quote,Indent,Outdent,CodeBlock,Link,Rule,Notes,Todo,Overview"
         static bool fontTried = false
         static bool fontThere = false
 
@@ -156,11 +156,11 @@ namespace SparkApp {
         public static UI.Geometry Summary() { return SparkApp.Icons.Glyph("Summary") }
         public static UI.Geometry Preview() { return SparkApp.Icons.Glyph("Preview") }
         public static UI.Geometry Robot() { return SparkApp.Icons.Glyph("Robot") }
-        // the notes of a project (docs/tools/notes.md): the todo list (a box with a tick) and the overview canvas (two boxes joined by a line) - drawn
-        // lines, the font of the symbols has no glyph for them
-        public static UI.Geometry Todo() { return UI.Geometry.Parse("M 2 2 L 14 2 L 14 14 L 2 14 Z M 4 8 L 7 11 L 12 5") }
-        public static UI.Geometry Overview() { return UI.Geometry.Parse("M 1 2 L 7 2 L 7 7 L 1 7 Z M 9 9 L 15 9 L 15 14 L 9 14 Z M 7 5 L 12 5 L 12 9") }
-        public static UI.Geometry Notes() { return UI.Geometry.Parse("M 3 1 L 11 1 L 13 3 L 13 15 L 3 15 Z M 5 6 L 11 6 M 5 9 L 11 9 M 5 12 L 9 12") }
+        // the notes of a project (docs/tools/notes.md): the notes folder, the todo list (a box with a tick) and the overview canvas (shapes) - glyphs of the
+        // font, line drawings without it
+        public static UI.Geometry Todo() { return SparkApp.Icons.Material("Todo", "M 2 2 L 14 2 L 14 14 L 2 14 Z M 4 8 L 7 11 L 12 5") }
+        public static UI.Geometry Overview() { return SparkApp.Icons.Material("Overview", "M 1 2 L 7 2 L 7 7 L 1 7 Z M 9 9 L 15 9 L 15 14 L 9 14 Z M 7 5 L 12 5 L 12 9") }
+        public static UI.Geometry Notes() { return SparkApp.Icons.Material("Notes", "M 3 1 L 11 1 L 13 3 L 13 15 L 3 15 Z M 5 6 L 11 6 M 5 9 L 11 9 M 5 12 L 9 12") }
 
         // A symbol by its name (the names above and those of the font, make-icons.py), or path data (an extension of someone else may still draw its
         // symbols so: "M 2 2 L 14 8 L 2 14 Z"); undefined for "" and for a name it does not know (the button then shows its text).
