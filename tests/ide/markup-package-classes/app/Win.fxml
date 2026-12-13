@@ -1,0 +1,3 @@
+<Window Class="Win" namespace:v="Vendor" Title="x" Width="200" Height="100">
+  <v:Gauge Name="g" Level="4"/>
+</Window>

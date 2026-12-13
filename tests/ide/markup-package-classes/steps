@@ -1,0 +1,29 @@
+title: the classes of an installed package (a [Markup] element of a package that is not of the ui family) are known to the markup of a project that references it (docs/ROADMAP_FXML.md phase 7): the build, forge ui --project and serve bind `<v:Gauge>` against the prelude of the package; a project that does not reference it does not know it
+env FIRE_FXML=derived
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+env FIRE_DISPLAY=headless
+env FIRE_BUILD_JOBS=1
+# a store of the installed packages of this forge (links) with the package Vendor next to them
+sh mkdir -p $OUT/store && for d in $(dirname $FORGE)/Packages/*; do ln -sfn $d $OUT/store/$(basename $d); done && cp -r $CASE/Vendor $OUT/store/ && cp -r $CASE/app $OUT/app
+env FIRE_PACKAGES=$OUT/store
+# the build: the element is created, its property is set from the markup (Level="4")
+forge run $OUT/app/app.fireproj
+contains "4"
+# a file on its own does not know the package; with its project it does
+forge! ui $OUT/app/Win.fxml
+err-contains "Win.fxml(2,4) E8030 Unknown element 'v:Gauge'."
+forge ui $OUT/app/Win.fxml --project $OUT/app/app.fireproj
+contains "public Vendor.Gauge g"
+contains "var e0 = new Vendor.Gauge()"
+# serve: the project message names its packages
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"method":"project","params":{"key":"k1","files":[{"path":"$OUT/app/Win.fxml"},{"path":"$OUT/app/Win.fxml.fire"},{"path":"$OUT/app/main.fire"}],"packages":["Vendor@1.0.0"]}}' '{"method":"project","params":{"key":"k2","files":[{"path":"$OUT/app/Win.fxml"},{"path":"$OUT/app/Win.fxml.fire"},{"path":"$OUT/app/main.fire"}]}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/app/Win.fxml","key":"k1"}}' '{"id":3,"method":"markupModel","params":{"path":"$OUT/app/Win.fxml","key":"k2"}}' '{"id":4,"method":"markupCompletion","params":{"path":"$OUT/app/Win.fxml","key":"k1","text":"<Window Class=\"Win\" namespace:v=\"Vendor\">\n  <v:","offset":47}}' '{"id":5,"method":"markupAttributes","params":{"tag":"v:Gauge","path":"$OUT/app/Win.fxml","key":"k1"}}' '{"id":6,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+save serve
+contains "{\"id\":2,\"result\":{\"elements\":["
+contains "\"tag\":\"v:Gauge\""
+contains "\"problems\":[{\"line\":2,\"column\":4,\"code\":\"E8030\",\"message\":\"Unknown element 'v:Gauge'.\"}],\"preview\":null"
+contains "{\"id\":4,\"result\":{\"replaceStart\":45,\"items\":[{\"text\":\"v:Gauge\",\"kind\":\"element\",\"caretBack\":0,\"detail\":\"Vendor.Gauge\"}]}}"
+contains "{\"id\":5,\"result\":{\"known\":true,\"attributes\":[{\"name\":\"Name\""
+contains "{\"name\":\"Level\",\"kind\":\"integer\""
+sh grep '^{"id":2,' $OUT/serve.out | grep -q '"problems":\[\],"preview"'
+sh test ! -s $OUT/serve.err
