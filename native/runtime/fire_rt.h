@@ -2244,6 +2244,12 @@ FIRE_FN void release(Value v) {
         else if (r->rc != IMMORTAL && --r->rc == 0) freeRef(r);
     }
 }
+/* retain/release where the generated code and the fast paths of arrays count: the test for "a string or lambda" (a shift and a mask) at the call site, the counting
+ * itself out of line - nearly every Value that passes is a number, and a call for nothing is most of what these cost. */
+FIRE_NOINLINE FIRE_FN void retainCounted(Value v) { retain(v); }
+FIRE_NOINLINE FIRE_FN void releaseCounted(Value v) { release(v); }
+FIRE_ALWAYS_INLINE FIRE_FN void retainQ(Value v) { if (isRef(v)) retainCounted(v); }
+FIRE_ALWAYS_INLINE FIRE_FN void releaseQ(Value v) { if (isRef(v)) releaseCounted(v); }
 #ifdef FIRE_STR_CROSS
 /* A string or lambda that goes into the shared domain (a global, a static field, a field or an element of the global scope's objects and arrays, once there
  * is a fire thread): fire threads may count it from now on - its counts are atomic (R_SHARED). Set by whoever writes the domain: the main program, or a
@@ -7944,6 +7950,42 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
     snprintf(text, sizeof text, "Index assignment ('[]=') on a value of type %s is not possible (neither an array nor a class with a 'SetIndex' method).", coerceKindName(a.kind));
     fireError("ArgumentException", text);
     return v;
+}
+
+/* The two common cases of `a[i]` and `a[i] = v` at the call site (an array that is alive, an int index in range - of an untyped array, or a packed int/float
+ * one, a plain number into it); everything else is arrayGet/arraySet above, which decide again - the same results, the same errors. */
+FIRE_ALWAYS_INLINE FIRE_FN Value arrayGetQ(Value a, Value i) {
+    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {
+        Arr* arr = arrOf(a);
+        if (FIRE_LIKELY((uint64_t)i.i < arr->length)) {
+            Value e = arrElemGet(arr, (uint32_t)i.i);
+            FIRE_DOM_TAKE(&arr->h, e);
+            return e;
+        }
+    }
+    return arrayGet(a, i);
+}
+FIRE_ALWAYS_INLINE FIRE_FN Value arraySetQ(Value a, Value i, Value v) {
+    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {
+        Arr* arr = arrOf(a);
+        if (FIRE_LIKELY((uint64_t)i.i < arr->length)) {
+            ArrTyped* ft = arr->typed;
+            if (!ft) {
+                Value* items = (Value*)((char*)arr + FIRE_HDR(Arr));
+                Value old = items[i.i];
+                items[i.i] = v;
+                FIRE_DOM_STORE(&arr->h, v);
+                retainQ(v);
+                releaseQ(old);
+                return v;
+            }
+            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) && v.unit == 0 && v.wide == 0) {
+                if (ft->elem == E_I64 && v.kind == K_Int && (FireInt)v.i != FIRE_INT_UNDEF) { ((FireInt*)ft->data)[i.i] = (FireInt)v.i; return v; }
+                if (ft->elem == E_F64 && v.kind == K_Float && !fire_realIsHint(v.f)) { ((Real*)ft->data)[i.i] = v.f; return v; }
+            }
+        }
+    }
+    return arraySet(a, i, v);
 }
 
 /* ---------------------------------------------------------------------------------------------------------------------
@@ -15675,11 +15717,14 @@ FIRE_RT_FN void firePluginsEnd(void) {
  * where the compiler inlines these the code is the same as with the Value. */
 FIRE_FN bool leafAliveP(const Value* v) { return leafAlive(*v); }
 FIRE_FN Value destroyedErrorP(const Value* v) { return destroyedError(*v); }
-FIRE_FN void retainP(const Value* v) { retain(*v); }
-FIRE_FN void releaseP(const Value* v) { release(*v); }
+FIRE_ALWAYS_INLINE FIRE_FN void retainP(const Value* v) { retainQ(*v); }
+FIRE_ALWAYS_INLINE FIRE_FN void releaseP(const Value* v) { releaseQ(*v); }
 FIRE_FN bool truthyP(const Value* v) { return truthy(*v); }
 FIRE_FN Obj* objAtP(const Value* v) { return objAt(*v); }
-FIRE_FN void adoptP(const Value* v, OwnList* list) { adopt(*v, list); }
+/* (the cheap tests in front of the calls that only matter for a value with a header: an int, a float, a bool, a char or `undefined` is no owner's business - what the
+ * generated code does after almost every expression, and on plain numbers nearly always) */
+#define FIRE_OWNKIND(k) ((0xC60u >> (k)) & 1u)   /* K_Class, K_Lambda, K_Array, K_Buffer: what ownedOf can give a header for */
+FIRE_ALWAYS_INLINE FIRE_FN void adoptP(const Value* v, OwnList* list) { if (FIRE_OWNKIND(v->kind) || isRef(*v)) adopt(*v, list); }
 FIRE_FN void ctorEndP(const Value* o) { ctorEnd(*o); }
 FIRE_FN bool recFieldOk(Value v) {
     switch (v.kind) {
@@ -15691,10 +15736,10 @@ FIRE_FN bool recFieldOk(Value v) {
 }
 /* (the hash of a field of a record: a record by its content) */
 FIRE_FN int64_t recFieldHash(Value v) { return keyHash(v); }
-FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { hoistFrom(*v, from, to); }
+FIRE_ALWAYS_INLINE FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { if (FIRE_OWNKIND(v->kind)) hoistFrom(*v, from, to); }
 FIRE_FN void transferTreeP(const Value* v, OwnList* const* lists, int n) { transferTree(*v, lists, n); }
 FIRE_FN void finishArgsP(const Value* result, OwnList* al) { finishArgs(*result, al); }
-FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { claimToList(*v, from, to); }
+FIRE_ALWAYS_INLINE FIRE_FN void claimToListP(const Value* v, OwnList* from, OwnList* to) { if (FIRE_OWNKIND(v->kind)) claimToList(*v, from, to); }
 
 /* ---------------------------------------------------------------------------------------------------------------------
  * The crash report of a program with a window (docs/spec/STACKTRACE.md section 15; fire_crashWindowed, fire_crashOffer above). A program with a window has
