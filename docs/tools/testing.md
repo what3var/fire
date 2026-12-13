@@ -251,6 +251,8 @@ forge-c conformance smoke vm-gl native/04 -j 2        groups, or the cases of a 
 forge-c conformance native --engine native            the group native as native programs (the C compiler forge chooses; --toolchain gcc)
 forge-c conformance --engine all --filter "Records"   both engines, only the cases whose title or name contains the text (| between several)
 forge-c conformance --cache ~/.cache/fire-cases       keeps the program files; a second run only runs the VM
+forge-c conformance native --engine all -D listgeneric   every case compiled with the symbol `listgeneric` (`-D name`, several allowed): the prelude's `#if`
+                                                      choices, here the enumerator of List that reads every element through the list (not with --cache)
 ```
 
 Every case is compiled by forge-c in a process of its own (`forge-c bytecode`, `forge-c build --engine native`) in the folder of the case, and run as a
