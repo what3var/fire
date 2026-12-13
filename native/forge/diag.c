@@ -100,7 +100,8 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
         if (d->line > 0) fcBufFmt(&b, " (line %d)", d->line);
     } else {
         fcBufStr(&b, d->file);
-        if (d->line > 0) fcBufFmt(&b, "(%d)", d->line);
+        if (d->line > 0 && d->showColumn && d->column > 0) fcBufFmt(&b, "(%d,%d)", d->line, d->column);
+        else if (d->line > 0) fcBufFmt(&b, "(%d)", d->line);
         fcBufStr(&b, ": ");
         fcBufStr(&b, kind);
         if (d->code[0]) { fcBufChar(&b, ' '); fcBufStr(&b, d->code); }

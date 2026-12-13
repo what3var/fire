@@ -1,0 +1,6 @@
+<Window Class="Win" namespace="App" Binding="strict" Title="x" Width="200" Height="100">
+  <Stack>
+    <Label Name="a" Text="{Binding Name}"/>
+    <Label Name="typo" Text="{Binding Nmae}"/>
+  </Stack>
+</Window>

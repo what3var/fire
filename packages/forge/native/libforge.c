@@ -261,7 +261,7 @@ typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
 /* ---- diagnostics (Diagnostics.cs) ---- */
 typedef enum FcSeverity { FC_SEV_ERROR, FC_SEV_WARNING } FcSeverity;
-typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; } FcDiagnostic;
+typedef struct FcDiagnostic { int line; const char* message; FcSeverity severity; const char* code; const char* file; int column; bool showColumn /* the text of the log line gives `file(line,column)`: the warnings of a markup file */; } FcDiagnostic;
 typedef enum FcWarnTarget { FC_WARN_CLASS, FC_WARN_CONSTRUCTOR, FC_WARN_METHOD, FC_WARN_MEMBER } FcWarnTarget;
 typedef struct FcDeclaredWarning { const char* cls; FcWarnTarget target; const char* name; int minArity, maxArity; bool isStatic; int id; const char* text; int line; const char* file; } FcDeclaredWarning;
 typedef enum FcArea { FC_AREA_LEXER, FC_AREA_PREPROCESSOR, FC_AREA_PARSER, FC_AREA_RESOLVER, FC_AREA_COMPILER, FC_AREA_LINKER, FC_AREA_NATIVE } FcArea;
@@ -1793,7 +1793,8 @@ void fcDiagLogLine(FcBuf* out, const FcDiagnostic* d) {
         if (d->line > 0) fcBufFmt(&b, " (line %d)", d->line);
     } else {
         fcBufStr(&b, d->file);
-        if (d->line > 0) fcBufFmt(&b, "(%d)", d->line);
+        if (d->line > 0 && d->showColumn && d->column > 0) fcBufFmt(&b, "(%d,%d)", d->line, d->column);
+        else if (d->line > 0) fcBufFmt(&b, "(%d)", d->line);
         fcBufStr(&b, ": ");
         fcBufStr(&b, kind);
         if (d->code[0]) { fcBufChar(&b, ' '); fcBufStr(&b, d->code); }
@@ -66209,8 +66210,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
                     if (shown->relative != FM_REL_NONE || shown->elementName) {
                         if (shown->relative == FM_REL_SELF || shown->relative == FM_REL_PARENT || shown->relative == FM_REL_ANCESTOR) object = "undefined";
                     }
-                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s%s)", local, fmUiQuote(c, fmFieldName(bound)), object, fmUiQuote(c, shown->path),
-                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false", relation);
+                    /* (the strict mode of the document is the last argument: a step of the path that names a member the source does not have is an exception; lax: it shows nothing) */
+                    if (g->strict && !relation[0]) relation = ", UI.BindingSource.Object, \"\", 1";
+                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s%s%s)", local, fmUiQuote(c, fmFieldName(bound)), object, fmUiQuote(c, shown->path),
+                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false", relation, g->strict ? ", true" : "");
                 }
             }
             continue;   /* made by the binding */
@@ -66578,9 +66581,9 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             if (n > 0) fmLineF(g, "any o0 = %s", b->source);
             for (s = 0; s < n; s++) {
                 const char* handler = s == n - 1 ? fcFmt(c, "fxUpdate%d()", x) : fcFmt(c, "fxBind%d()", x);
-                /* (a source that is found at run time may be of another class than the markup knows - an Ancestor can be a derived class, or none of the right one: in the lax mode a step
-                 * it has no member for is a broken path, not an exception; the strict mode keeps the exception of the probe) */
-                if (b->found && !g->strict) fmLineF(g, "if (o%d != undefined && Reflect.Has(o%d, \"%s\")) {", s, s, (const char*)path->items[s]);
+                /* (a step that names a member the object does not have - a typo, or a source that is found at run time and is of another class than the markup knows: an Ancestor can be a derived
+                 * class - is in the lax mode a broken path: no probe, no message; the strict mode keeps the MissingMemberException of the probe, docs/ui/markup.md "Broken bindings") */
+                if (!g->strict) fmLineF(g, "if (o%d != undefined && Reflect.Has(o%d, \"%s\")) {", s, s, (const char*)path->items[s]);
                 else fmLineF(g, "if (o%d != undefined) {", s);
                 g->indent++;
                 fmLineF(g, "var f%d = func (any o, any v) on this => { %s }", s, handler);
@@ -66615,7 +66618,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLine(g, "}");
         }
         fmLineF(g, "any v = %s", b->source);
-        if (b->found && !g->strict && n > 0) fmLineF(g, "v = UI.M.PathGet(v, %s)", fmUiQuote(c, b->value->path));
+        if (!g->strict) for (s = 0; s < n; s++) fmLineF(g, "v = UI.M.Step(v, \"%s\")", (const char*)path->items[s]);   /* (lax: a member that is not there gives undefined) */
         else for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
         if (b->converterField) fmLineF(g, "v = this.%s.Convert(v)", b->converterField);
         if (b->property->kind == PK_Text) fmLine(g, "if (v == undefined) { v = \"\" }");
@@ -66642,7 +66645,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLineF(g, "if (this.fxBusy%d) { return }", x);
             fmLineF(g, "any o = %s", b->source);
             fmLine(g, "if (o == undefined) { return }");
-            if (b->found && !g->strict) {
+            if (!g->strict) {
                 fmLineF(g, "if (!UI.M.PathHas(o, %s)) { return }", fmUiQuote(c, b->value->path));
                 if (n > 1) fmLineF(g, "o = UI.M.PathGet(o, %s)", fmUiQuote(c, fcFmt(c, "%.*s", (int)(strrchr(b->value->path, '.') - b->value->path), b->value->path)));
             } else
@@ -68611,7 +68614,13 @@ static void fmbValidate(FmbCtx* b) {
 }
 
 /* the script of a markup file by the Bind and Emit steps (an FC_ERR_MARKUP with the problems when there are any) */
-static FcList* fmbLastWarnings;   /* the warnings of the last file that was translated (`forge ui` prints them; there is no other way to say them to a build) */
+static FcList* fmbLastWarnings;   /* the warnings of the last file that was translated (`forge ui` prints them; a project plan takes them into the PjSource of the file, a build prints them) */
+/* the warnings of a markup file as the diagnostics of a build (`file(line,column): warning E8053: ...`; the report gives the severity and the column to the Error List) */
+static FcDiagnostic* fmbWarningDiagnostic(FcCtx* c, const char* path, const FmDiag* w) {
+    FcDiagnostic* d = fcDiagNew(c, w->line, w->message, FC_SEV_WARNING, fcFmt(c, "E%d", w->code), path, w->col);
+    d->showColumn = true;
+    return d;
+}
 static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     FmDocument* document = fmbBind(c, text, n);
     const char* script = fmUiGenerateScript(c, document, path);
@@ -68620,6 +68629,8 @@ static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t*
         int i;
         for (i = 0; i < document->diagnostics->count; i++) if (((const FmDiag*)document->diagnostics->items[i])->warning) fcListAdd(c, warnings, document->diagnostics->items[i]);
         fmbLastWarnings = warnings;
+        /* (a context that collects the warnings of the build - a file that a script includes: they are the build's; a project plan takes them from fmbLastWarnings) */
+        if (c->collecting) for (i = 0; i < warnings->count; i++) fcCollect(c, fmbWarningDiagnostic(c, path, (const FmDiag*)warnings->items[i]));
     }
     return script;
 }
@@ -75213,7 +75224,7 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
 }
 
 /* ---- BuildPlan ---- */
-typedef struct PjSource { const char* path; const char* text; const char* projectName; } PjSource;
+typedef struct PjSource { const char* path; const char* text; const char* projectName; FcList* warnings /* FcDiagnostic*: the warnings of the markup file the text was made from (docs/tools/errors.md E8053); NULL: none */; } PjSource;
 typedef struct PjLibrary { const char* importName; PjLoaded* project; FcList* sources /* PjSource* */; FcList* requires; FcList* packages /* PjReference* */; PjSettings* settings; PjNativePart* native; } PjLibrary;
 typedef struct PjPlan { PjLoaded* project; FcList* sources; FcList* libraries /* PjLibrary*, the order of the dictionary */; FcList* packages; PjSettings* settings; FcList* errors; PjNativePart* native;
     /* (Phase D 4, tools/commands.c) no project: the sources of the command line - 1 files (Linker.SourcePaths: each named by its file name, from its folder),
@@ -75264,8 +75275,14 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     FC_TRY(c) {
         PjSource* x = (PjSource*)fcAlloc(c, sizeof *x);
         x->path = path;
+        fmbLastWarnings = NULL;
         x->text = pjIsMarkupFile(path) ? (pjPlanNoGenerate ? "" : fmGenerateScript(c, path, t.p, t.len)) : fc8FromU16(c, t.p, t.len);
         x->projectName = projectName;
+        if (fmbLastWarnings && fmbLastWarnings->count > 0 && pjIsMarkupFile(path)) {
+            int w;
+            x->warnings = fcListNew(c);
+            for (w = 0; w < fmbLastWarnings->count; w++) fcListAdd(c, x->warnings, fmbWarningDiagnostic(c, pjFull(c, path, "."), (const FmDiag*)fmbLastWarnings->items[w]));
+        }
         s = x;
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&t); fcRethrow(c); }
@@ -75278,6 +75295,12 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     } FC_END_TRY;
     fcU16Free(&t);
     return s;
+}
+/* the warnings of the markup file a source was made from are the warnings of the build (`win.fxml(3,12): warning E8053: ...`: they do not stop it) */
+static void pjCollectSourceWarnings(FcCtx* c, const PjSource* s) {
+    int i;
+    if (!c->collecting || !s->warnings) return;
+    for (i = 0; i < s->warnings->count; i++) fcCollect(c, (FcDiagnostic*)s->warnings->items[i]);
 }
 /* the declarations a markup file is bound against (docs/ROADMAP_FXML.md phase 4: `<local:Toolbar>` is a class of the project): the sources of the project and of its libraries
  * - code and markup - with the text the files have; handed to Bind (markupbind.c) while the markup files are generated */
@@ -76282,6 +76305,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
         const PjSource* s = (const PjSource*)plan->sources->items[i];
         const char* full = s->path ? pjFull(c, s->path, ".") : NULL;
         FcProcessed* p;
+        pjCollectSourceWarnings(c, s);
         if (plan->files == 2 || !full) {
             /* (texts: from BasePath, else the current folder; no name) */
             char cwd[4096];
@@ -76311,6 +76335,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
                 for (k = 0; k < lib->sources->count; k++) {
                     const PjSource* s = (const PjSource*)lib->sources->items[k];
                     FcProcessed* p = pjPreprocessText(c, s->text, fcDirectoryName(c, pjFull(c, s->path, ".")));
+                    pjCollectSourceWarnings(c, s);
                     p->name = fcFmt(c, "%s/%s", lib->project->project->name, pjFileName(s->path));
                     p->module = lib->importName;
                     p->qualify = pjLibraryNamespace(lib);

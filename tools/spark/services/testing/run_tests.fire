@@ -538,6 +538,11 @@ class RunTests {
         Testing.Assert.AreEqual(17, w.Line)
         var f = Spark.Services.DiagnosticText.Parse("spark.services: 20_serve.fire(96): error E3046: Expected ';' or a line break between statements")
         Testing.Assert.AreEqual("20_serve.fire:96:0: error E3046: Expected ';' or a line break between statements", f.ToString())
+        // a markup file says the column too: "win.fxml(5,23): warning E8053: ..."
+        var m = Spark.Services.DiagnosticText.Parse("/p/win.fxml(5,23): warning E8053: 'UI.Label' has no member 'Nmae' (the binding reads it from the element 'a').")
+        Testing.Assert.AreEqual("/p/win.fxml:5:23: warning E8053: 'UI.Label' has no member 'Nmae' (the binding reads it from the element 'a').", m.ToString())
+        Testing.Assert.AreEqual("warning", m.Severity)
+        Testing.Assert.AreEqual(23, m.Column)
         Testing.Assert.IsUndefined(Spark.Services.DiagnosticText.Parse("Hello, World!"))
         Testing.Assert.IsUndefined(Spark.Services.DiagnosticText.Parse("an error happened: here"))
     }

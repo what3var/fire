@@ -172,11 +172,14 @@ namespace SparkMarkup {
         public defined int Column = 0
         public string Code = ""
         public string Message = ""
-        construct(defined int line, string message, defined int column = 0, string code = "") {
+        // a warning (serve's markupModel: "severity":"warning" - a binding path of Self/ElementName/Ancestor that names no member, an ancestor that is not in the file): the file is built all the same
+        public bool Warning = false
+        construct(defined int line, string message, defined int column = 0, string code = "", bool warning = false) {
             this.Line = line
             this.Message = message
             this.Column = column
             this.Code = code
+            this.Warning = warning
         }
 
         // The message with its code ("E8030 Unknown element 'Buttn'..."): what the list and the hover of the squiggle say.
@@ -285,7 +288,9 @@ namespace SparkMarkup {
                     // (column and code: only the problems of the bound document have them)
                     var column = p.Get("column")
                     var code = p.Get("code")
-                    m.Problems.Add(new SparkMarkup.Problem(p.Get("line").AsInt(), p.Get("message").AsString(), column == undefined ? 0 : column.AsInt(), code == undefined ? "" : code.AsString()))
+                    var severity = p.Get("severity")
+                    m.Problems.Add(new SparkMarkup.Problem(p.Get("line").AsInt(), p.Get("message").AsString(), column == undefined ? 0 : column.AsInt(), code == undefined ? "" : code.AsString(),
+                        severity != undefined && severity.IsString && severity.AsString() == "warning"))
                 }
             }
             var preview = root.Get("preview")
@@ -758,9 +763,9 @@ namespace SparkMarkup {
                         from = UI.M.Clamp(p.Column - 1, 0, UI.M.Max(0, text.Length - 1))
                         to = UI.M.Max(from + 1, UI.M.Min(p.EndColumn(text), UI.M.Max(1, text.Length)))
                     }
-                    this.Code.AddDiagnostic(line, from, line, to, 1, p.Display())
+                    this.Code.AddDiagnostic(line, from, line, to, p.Warning ? 2 : 1, p.Display())
                 }
-                var d = new Spark.Diagnostic(this.Document.Path, UI.M.Max(1, p.Line), p.Column > 0 ? p.Column : 1, p.Message)
+                var d = new Spark.Diagnostic(this.Document.Path, UI.M.Max(1, p.Line), p.Column > 0 ? p.Column : 1, p.Message, p.Warning ? Spark.Severity.Warning : Spark.Severity.Error)
                 if (p.Column > 0) { d.EndColumn = to + 1 }
                 d.Code = p.Code
                 diagnostics.Add(d)

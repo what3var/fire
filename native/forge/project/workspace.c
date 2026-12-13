@@ -327,7 +327,7 @@ static PjNativePart* pjNativesResolve(FcCtx* c, const PjLoaded* project, FcList*
 }
 
 /* ---- BuildPlan ---- */
-typedef struct PjSource { const char* path; const char* text; const char* projectName; } PjSource;
+typedef struct PjSource { const char* path; const char* text; const char* projectName; FcList* warnings /* FcDiagnostic*: the warnings of the markup file the text was made from (docs/tools/errors.md E8053); NULL: none */; } PjSource;
 typedef struct PjLibrary { const char* importName; PjLoaded* project; FcList* sources /* PjSource* */; FcList* requires; FcList* packages /* PjReference* */; PjSettings* settings; PjNativePart* native; } PjLibrary;
 typedef struct PjPlan { PjLoaded* project; FcList* sources; FcList* libraries /* PjLibrary*, the order of the dictionary */; FcList* packages; PjSettings* settings; FcList* errors; PjNativePart* native;
     /* (Phase D 4, tools/commands.c) no project: the sources of the command line - 1 files (Linker.SourcePaths: each named by its file name, from its folder),
@@ -378,8 +378,14 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     FC_TRY(c) {
         PjSource* x = (PjSource*)fcAlloc(c, sizeof *x);
         x->path = path;
+        fmbLastWarnings = NULL;
         x->text = pjIsMarkupFile(path) ? (pjPlanNoGenerate ? "" : fmGenerateScript(c, path, t.p, t.len)) : fc8FromU16(c, t.p, t.len);
         x->projectName = projectName;
+        if (fmbLastWarnings && fmbLastWarnings->count > 0 && pjIsMarkupFile(path)) {
+            int w;
+            x->warnings = fcListNew(c);
+            for (w = 0; w < fmbLastWarnings->count; w++) fcListAdd(c, x->warnings, fmbWarningDiagnostic(c, pjFull(c, path, "."), (const FmDiag*)fmbLastWarnings->items[w]));
+        }
         s = x;
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&t); fcRethrow(c); }
@@ -392,6 +398,12 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
     } FC_END_TRY;
     fcU16Free(&t);
     return s;
+}
+/* the warnings of the markup file a source was made from are the warnings of the build (`win.fxml(3,12): warning E8053: ...`: they do not stop it) */
+static void pjCollectSourceWarnings(FcCtx* c, const PjSource* s) {
+    int i;
+    if (!c->collecting || !s->warnings) return;
+    for (i = 0; i < s->warnings->count; i++) fcCollect(c, (FcDiagnostic*)s->warnings->items[i]);
 }
 /* the declarations a markup file is bound against (docs/ROADMAP_FXML.md phase 4: `<local:Toolbar>` is a class of the project): the sources of the project and of its libraries
  * - code and markup - with the text the files have; handed to Bind (markupbind.c) while the markup files are generated */
