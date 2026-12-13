@@ -95,7 +95,10 @@ typedef struct FmElement {
     FcList* attributes;   /* FmAttr* */
     FcList* handlers;     /* FmHandler* */
     FcList* children;     /* FmElement* */
+    const struct FmPropDef* via;   /* a property element (`<Owner.Member>`) made it: the member of the parent that takes it (NULL: an ordinary child, added by the content rule of the parent) */
+    int viaMode;                   /* FM_VIA_ASSIGN: `parent.Member = e`, FM_VIA_ADD: `parent.Member.Add(e)` (a List<T> member), FM_VIA_CALL: `parent.Method(e)` */
 } FmElement;
+enum { FM_VIA_ASSIGN = 1, FM_VIA_ADD = 2, FM_VIA_CALL = 3 };
 
 static FmElement* fmElement(FcCtx* c, const char* tag, int line) {
     FmElement* e = (FmElement*)fcAlloc(c, sizeof *e);
@@ -207,8 +210,8 @@ typedef struct FmConverter { const char* key; const char* type; int line; int co
 typedef struct FmSetter { const char* property; FmValue* value; const char* target; int line; int col; } FmSetter;
 typedef struct FmCondition { const char* property; FmValue* value; const char* source; int line; int col; } FmCondition;
 typedef struct FmTrigger { int line; int col; FcList* conditions; FcList* setters; } FmTrigger;
-typedef struct FmStyle { const char* key; const char* target; const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
-typedef struct FmTemplate { const char* key; const char* target; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
+typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: the legacy reader, found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
+typedef struct FmTemplate { const char* key; const char* target; const struct FmElementDef* def; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
 typedef struct FmDataTemplate { const char* key; int line; int col; FmElement* root; } FmDataTemplate;
 typedef struct FmView { const char* key; int line; int col; FmElement* element; } FmView;
 

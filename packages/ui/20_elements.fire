@@ -190,8 +190,83 @@ namespace UI {
             r.TextLigatures = was
         }
 
-        // The key under which implicit styles for this kind of element are stored (ResourceDictionary.AddStyle); derived classes inherit it.
+        // The key of this kind of element among the implicit styles (ResourceDictionary.AddStyle); a derived class inherits it. It is the key of the class itself: the whole
+        // class chain counts, see StyleKeys.
         public string StyleKey() { return "Element" }
+
+        // The keys of the styles that apply to this element, the base class first: `Element`, `Panel`, `StackPanel`, `Stack` and then the classes of a project (`App.Toolbar`: the qualified
+        // name, so that two classes of one name in two namespaces stay apart; a class of ui is its simple name). The class of a `StyleKey()` that is none of them
+        // (`ToolTipPopup` is "ToolTip") comes last. Cached per class.
+        public List<string> StyleKeys() {
+            // (the class is told by the text of the object, `<object UI.Button>`: Type.Of costs about 2 ms every time, the cache is for the whole run; a class with a
+            // ToString() of its own has no such text and is looked at every time)
+            var id = "" + this
+            var cacheable = id.StartsWith("<object ")
+            if (UI.Element.styleChains == undefined) { UI.Element.styleChains = new Dictionary<string, List<string>>(Owns.Values) }
+            if (cacheable && UI.Element.styleChains.ContainsKey(id)) { return UI.Element.styleChains[id] }
+            var keys = new List<string>()
+            any t = Type.Of(this)
+            while (t != undefined) {
+                var n = t.Name
+                if (n.StartsWith("UI.") || n.StartsWith("Markdown.")) { n = n.Substring(n.LastIndexOf(".") + 1) }
+                keys.Insert(0, n)
+                t = t.Base
+            }
+            var own = this.StyleKey()
+            if (!keys.Contains(own)) { keys.Add(own) }
+            if (!cacheable) { return keys }
+            UI.Element.styleChains[id] = keys
+            return keys
+        }
+        static Dictionary<string, List<string>> styleChains
+
+        // The implicit styles of the class chain (StyleKeys), each found from this element upwards (the nearest dictionary of that key). THE RULE where two styles set the same
+        // property: they are applied from the base class to the derived one, so the style of the more derived class is applied last and wins (a style of `Toolbar` beats one of
+        // `Stack`, which beats one of `Element`) - whichever dictionary each one is in. To make the first win instead, count the loop down instead of up (docs/ui/styling.md).
+        undefined ApplyImplicitStyles() {
+            // the dictionaries with styles from here upwards (nearest first), found once: without any, nothing is looked for
+            UI.ResourceDictionary one = undefined
+            List<UI.ResourceDictionary> several = undefined
+            var e = this
+            while (e != undefined) {
+                if (e.resources != undefined && e.resources.HasStyles()) {
+                    if (one == undefined) { one = e.resources }
+                    else {
+                        if (several == undefined) { several = new List<UI.ResourceDictionary>(); several.Add(one) }
+                        several.Add(e.resources)
+                    }
+                }
+                e = e.Parent
+            }
+            if (this.Host != undefined && this.Host.Resources.HasStyles()) {
+                if (one == undefined) { one = this.Host.Resources }
+                else {
+                    if (several == undefined) { several = new List<UI.ResourceDictionary>(); several.Add(one) }
+                    several.Add(this.Host.Resources)
+                }
+            }
+            if (one == undefined) { return }
+            if (several == undefined) {
+                // one dictionary (the usual case): what it finds for the class chain is kept in it
+                var list = one.StylesFor(this)
+                for (var i = 0; i < list.Count; i = i + 1) {
+                    this.appliedStyle = list[i]
+                    list[i].Apply(this)
+                }
+                return
+            }
+            var keys = this.StyleKeys()
+            for (var i = 0; i < keys.Count; i = i + 1) {
+                for (var k = 0; k < several.Count; k = k + 1) {
+                    var found = several[k].FindStyle(keys[i])
+                    if (found != undefined) {
+                        this.appliedStyle = found
+                        found.Apply(this)
+                        break
+                    }
+                }
+            }
+        }
 
         // The element (or a descendant) with this name, otherwise undefined.
         public UI.Element FindName(string name) {
@@ -232,7 +307,7 @@ namespace UI {
         }
 
         // Creates the resources of this element if it has none yet, and returns them.
-        UI.ResourceDictionary Resources() {
+        public UI.ResourceDictionary Resources() {
             if (this.resources == undefined) { this.resources = new ResourceDictionary() }
             return this.resources
         }
@@ -313,13 +388,7 @@ namespace UI {
             }
             if (!this.styled) {
                 this.styled = true
-                if (this.Style == undefined) {
-                    var found = this.FindStyle(this.StyleKey())
-                    if (found != undefined) {
-                        this.appliedStyle = found
-                        found.Apply(this)
-                    }
-                }
+                if (this.Style == undefined) { this.ApplyImplicitStyles() }
             }
             if (this.Style != undefined && this.Style != this.appliedStyle) {
                 this.ClearStyle()
@@ -547,14 +616,16 @@ namespace UI {
         // the last notification was about a context that is not undefined (so that adding an element to a tree without any context costs nothing)
         bool fxContextLive = false
 
-        /// <summary>The data context of the element: its own (SetDataContext) or, without one, that of its parent; undefined when there is none.</summary>
-        [NoMarkup]
+        /// <summary>The data context of the element: its own (SetDataContext) or, without one, that of its parent; undefined when there is none. Assigning it is SetDataContext;
+        /// in markup `DataContext="{Binding Selected}"` gives the element (and what it holds, the elements that have no context of their own) the object that the path of the parent's
+        /// context leads to - undefined gives the context of the parent back.</summary>
         public any DataContext {
             get {
                 if (this.fxHasContext) { return this.fxContext }
                 if (this.Parent != undefined) { return this.Parent.DataContext }
                 return undefined
             }
+            set { this.SetDataContext(value) }
         }
 
         /// <summary>Gives the element its own data context (the elements below it that have none of their own follow it); undefined takes it away again (the element follows its parent's).

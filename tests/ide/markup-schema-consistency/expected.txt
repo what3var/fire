@@ -42,7 +42,6 @@ extra ListView.HasFocus
 extra ListView.ItemsSource
 extra MenuBar.HasFocus
 extra Panel.HasFocus
-extra Path.Data
 extra Path.HasFocus
 extra ProgressBar.HasFocus
 extra PropertyGrid.HasFocus

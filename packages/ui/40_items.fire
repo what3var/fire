@@ -425,6 +425,15 @@ namespace UI {
             if (this.ItemTemplate != undefined) { this.BuildRows(root, rows) }
         }
 
+        // the data context reaches the rows that are built
+        public override List<Element> ContextChildren() {
+            var list = new List<Element>()
+            for (var i = 0; i < this.RowElements.Count; i = i + 1) {
+                if (this.RowElements[i] != undefined) { list.Add(this.RowElements[i]) }
+            }
+            return list
+        }
+
         // Builds the elements of the rows (only the visible ones, as needed).
         undefined BuildRows(Root root, List rows) {
             if (this.BuiltCount != rows.Count) {
@@ -442,6 +451,8 @@ namespace UI {
                     row = tpl.Build(rows[i])
                     row.TakeTo(this)
                     row.Parent = this
+                    // (the row follows the data context of the list: its template, a custom element in it, bindings; the context of a row is not its item)
+                    row.ParentChanged()
                     this.RowElements[i] = row!UI.Element
                     row.Poll(root)
                 }

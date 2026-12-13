@@ -4,7 +4,8 @@
 
 typedef enum FmPropKind {
     PK_Int, PK_Number, PK_Bool, PK_Text, PK_Color, PK_Orientation, PK_Pen, PK_Thickness, PK_Enum, PK_Image, PK_Geometry,
-    PK_StyleRef, PK_TemplateRef, PK_DataTemplateRef, PK_ViewRef, PK_Collection, PK_Code
+    PK_StyleRef, PK_TemplateRef, PK_DataTemplateRef, PK_ViewRef, PK_Collection, PK_Code,
+    PK_Parse    /* a class with `static T Parse(string)` (or TryParse): the text of the attribute becomes `T.Parse("text")` (docs/ROADMAP_FXML.md phase 6) */
 } FmPropKind;
 
 /* PropertyDef (Field: NULL for the name itself; Choices: NULL-terminated) */
@@ -17,6 +18,10 @@ typedef struct FmPropDef {
     const char* method;
     const char* def;
     const char* const* aliases;   /* derived (markupderive.c): pairs old name, member - the enum's members with the value of an earlier member; NULL: the table of fmEnumAliases */
+    const char* typeName;         /* derived: the qualified type of the member when it is a class (what an object given as a property element must be; PK_Parse: the type that is parsed) */
+    const char* itemType;         /* derived: a `List<T>` member: T (the elements of a property element are added to it) */
+    const char* parse;            /* derived, PK_Parse: the static method that makes the value from the text: "Parse" (throws) or "TryParse" (undefined for a text that is no value) */
+    bool context;                 /* derived: the data context of the element (set by SetDataContext; a binding to it follows the context of the parent) */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
 
@@ -50,6 +55,7 @@ typedef struct FmElementDef {
     int maxChildren;               /* at most this many elements inside (0: no limit; SplitPanel: 2) */
     const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui, or the table: fmElementImport) */
     bool custom;                   /* derived: a class of the project or of a library of it (markupbind.c: found by prefix only, its tag is the qualified class name) */
+    const FmPropDef* textProp;     /* derived: where the text between the tags goes when there is no `Text` (the [Content] member of type string) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }
@@ -536,7 +542,7 @@ static const FmPropDef* fmRootProperty(const char* attribute) {
 }
 
 /* ReservedNames (ordinal) */
-static const char* const fmReservedNames[] = { "framebuffer", "window", "UIRoot", "view", "dataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
+static const char* const fmReservedNames[] = { "framebuffer", "Window", "UIRoot", "view", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
 static bool fmIsReserved(const char* name) { int i; for (i = 0; fmReservedNames[i]; i++) if (strcmp(fmReservedNames[i], name) == 0) return true; return false; }
 
 static bool fmAsciiLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; }

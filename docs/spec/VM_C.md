@@ -302,7 +302,7 @@ bleibt in spark (die Ansicht reicht die Tasten weiter, das Programm hat kein Fen
   Ohne `fire` (kein C-Compiler) sagen beide, warum es kein Bild gibt (seit M1 kein Rückweg in die C#-VM).
   * **Entwurfsansicht**: das Fenster des Skripts ist der Host-Display einer `HostDisplayFile` (`FIRE_DISPLAY_SHM`); das Bild ist, was das Fenster dort
     zuletzt zeigte, die Orte der Elemente kommen als `print` (`@N X Y W H`). **Abweichung vom Plan** (eine Aufnahme in `fire_gfx_host.h` am Ende des
-    Programms oder auf `@fb ID` hin): nicht nötig - `UiPreview` hängt an das erzeugte Skript `fxP.window.Idle()` an (ein halber Zyklus des Fensters:
+    Programms oder auf `@fb ID` hin): nicht nötig - `UiPreview` hängt an das erzeugte Skript `fxP.Window.Idle()` an (ein halber Zyklus des Fensters:
     seine Ereignisse - es gibt keine -, sein Bild; kein onCycle, kein Handler), und der Weg der Bibliothek, ein Bild zu zeigen, legt es in die Datei. Kein
     neuer Code in der Bibliothek, kein Haken am `print` der VM, kein Raten der Nummer des Framebuffers am Ende. Das Bild gleicht dem der C#-VM Pixel für
     Pixel, die Orte sind dieselben (die Auswahl per Klick trifft dasselbe Element); `FireUiGenerator.GeneratePreview` ist unverändert.

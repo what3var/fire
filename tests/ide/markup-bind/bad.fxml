@@ -9,6 +9,7 @@
     <Button Text="{Binding}"/>
     <Button Click="X"/>
   </StackPanel>
+  <Stack DataContext="plain"/>
   <Resources>
     <Style Target="Buton"/>
     <Foo/>

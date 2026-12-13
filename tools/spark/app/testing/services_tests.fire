@@ -728,7 +728,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(d != undefined, "no welcome dialog")
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(d.WindowHost != undefined, "the welcome dialog has no window")
-        Testing.Assert.IsTrue(d.WindowHost.Window.Owner == w.window)
+        Testing.Assert.IsTrue(d.WindowHost.Window.Owner == w.Window)
         Testing.Assert.IsTrue(d.WindowHost.Window.StartupPosition == StartupPosition.ParentCenter)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
         if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-start-small.png"), w.UIRoot.Framebuffer.ToPng()) }

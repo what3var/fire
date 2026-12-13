@@ -1,0 +1,11 @@
+<!-- Styles for the classes of a chain: StackPanel is the base of Stack, which is the base of MarkupToolbar (a class of the project, a Target with a prefix). -->
+<Window Class="MarkupStyled" Width="200" Height="100">
+  <Resources>
+    <Style Target="StackPanel"><Setter Property="Spacing" Value="3"/><Setter Property="Padding" Value="9"/></Style>
+    <Style Target="Stack"><Setter Property="Spacing" Value="7"/></Style>
+    <Style Target="local:MarkupToolbar"><Setter Property="Padding" Value="11"/></Style>
+    <ControlTemplate Key="plate" Target="local:MarkupToolbar"><Border/></ControlTemplate>
+  </Resources>
+  <Stack Name="plain"/>
+  <local:MarkupToolbar Name="bar"/>
+</Window>

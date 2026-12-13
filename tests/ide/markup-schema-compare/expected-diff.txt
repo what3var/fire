@@ -5,6 +5,7 @@
 54x + prop AllowDrop bool
 54x + prop ClipToBounds bool
 54x + prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
+54x + prop DataContext collection
 54x + prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
 54x + prop Ligatures bool
 54x + prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]
@@ -149,7 +150,9 @@
 - create new UI.MenuItem("")
 ## element Path
 + create new UI.Path()
++ prop Data geometry
 - create new UI.Path(undefined, 0, 0)
+- prop Data text method=SetData
 ## element ProgressBar
 + create new UI.ProgressBar()
 - create new UI.ProgressBar(0.0, 0, 0, -1, -1)
@@ -173,6 +176,8 @@
 ## element SplitPanel
 + create new UI.SplitPanel()
 - create new UI.SplitPanel(true, 0, 0, -1, -1)
+## element Stack
+- style StackPanel
 ## element StackPanel
 + create new UI.StackPanel()
 - create new UI.StackPanel(0, 0, -1, -1)

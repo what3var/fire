@@ -19,8 +19,9 @@ contains "bad.fxml(8,13) E8053 Unknown style 'nostyle'"
 contains "bad.fxml(8,29) E8050 'Visible' needs true or false, not 'maybe'."
 contains "bad.fxml(9,13) E8054 A binding needs a path"
 contains "bad.fxml(10,13) E8040 'Button' has no attribute 'Click'."
-contains "bad.fxml(13,6) E8061 Unknown style target 'Buton'."
-contains "bad.fxml(14,6) E8060 Unknown resource 'Foo'"
+contains "bad.fxml(12,10) E8052 'DataContext' is the data context: give {Binding ...}, {Expr ...} or [Type ...]."
+contains "bad.fxml(14,6) E8061 Unknown style target 'Buton'."
+contains "bad.fxml(15,6) E8060 Unknown resource 'Foo'"
 # the problems of the parser are there too, with the problems of Bind that follow
 sh printf '<Window Class="D">\n  <Buttn Text="x"/>\n  <Label Text="half' > $OUT/cut.fxml
 forge! ui $OUT/cut.fxml
@@ -38,6 +39,8 @@ contains "win.fxml(3,4) E8032 'local:Plain' is no markup element: give the class
 contains "win.fxml(4,4) E8030 Unknown element 'local:Tolbar'. Did you mean 'local:Toolbar'?"
 contains "win.fxml(5,4) E8030 Unknown element 'm:Card'."
 contains "win.fxml(6,4) E8031 Unknown prefix 'q': bind it on the root (namespace:q=\"Name.Space\")"
+contains "win.fxml(8,36) E8061 'App.Toolbar' has no property 'Counter'."
+contains "win.fxml(9,6) E8061 Unknown style target 'local:Plain'."
 # serve: the problems of markupModel with column and code
 sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$CASE/bad.fxml"}}' '{"id":3,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
 sh $FORGE serve < $OUT/serve.in
@@ -58,7 +61,7 @@ forge! ui $CASE/unbound.fxml
 contains "unbound.fxml(2,4) E8036 'DockManager' is an element of the package ui.docking: write <dock:DockManager> (the namespace UI.Docking is bound to 'dock')."
 contains "unbound.fxml(3,4) E8036 'CodeEditor' is an element of the package ui.code: bind its namespace on the root (namespace:code=\"UI.Code\") and write <code:CodeEditor>."
 contains "unbound.fxml(4,4) E8030 Unknown element 'dock:ToolWindw'. Did you mean 'dock:ToolWindow'?"
-# Target of a style or a template: an element of another package with its prefix; a class of the project is not a target yet, an unbound prefix says so
+# Target of a style or a template: an element of another package with its prefix, a class of the project (`local:Toolbar`, tested with the project above and below), an unbound prefix says so
 forge! ui $CASE/target.fxml
 contains "target.fxml(5,6) E8061 Unknown style target 'local:Toolbar'."
 contains "target.fxml(6,6) E8061 Unknown style target 'nope:Button' (the prefix 'nope' is not bound: namespace:nope=\"...\" on the root)."

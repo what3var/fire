@@ -125,7 +125,7 @@ static bool fmIsTypeName(const char* text);
 /* the children of an element without its context menu */
 static int fmCountNotContextMenu(FcList* children) {
     int i, n = 0;
-    for (i = 0; i < children->count; i++) if (!fmIsContextMenuTag(((FmElement*)children->items[i])->tag)) n++;
+    for (i = 0; i < children->count; i++) if (!fmIsContextMenuTag(((FmElement*)children->items[i])->tag) && !((FmElement*)children->items[i])->via) n++;
     return n;
 }
 

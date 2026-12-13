@@ -294,6 +294,7 @@ namespace UI {
         List<string> keys
         List values
         List<Style> styles
+        Dictionary<string, List<Style>> resolved
 
         construct() {
             this.keys = new List<string>()
@@ -332,6 +333,7 @@ namespace UI {
         // An implicit style: applies to all elements with the style key `style.target` below it.
         public undefined AddStyle(Style style) {
             style.TakeTo(this)
+            this.resolved = undefined
             for (var i = 0; i < this.styles.Count; i = i + 1) {
                 if (this.styles[i].Target == style.Target) {
                     this.styles[i] = style
@@ -339,6 +341,25 @@ namespace UI {
                 }
             }
             this.styles.Add(style)
+        }
+
+        // Is there an implicit style in it at all?
+        public bool HasStyles() { return this.styles.Count > 0 }
+
+        // The styles of the class chain of `element` (Element.StyleKeys) that this dictionary has, the base class first; kept per class until a style is added.
+        public List<Style> StylesFor(Element element) {
+            var id = "" + element
+            var cacheable = id.StartsWith("<object ")
+            if (this.resolved == undefined) { this.resolved = new Dictionary<string, List<Style>>(Owns.Values) }
+            if (cacheable && this.resolved.ContainsKey(id)) { return this.resolved[id] }
+            var list = new List<Style>()
+            var keys = element.StyleKeys()
+            for (var i = 0; i < keys.Count; i = i + 1) {
+                var found = this.FindStyle(keys[i])
+                if (found != undefined) { list.Add(found) }
+            }
+            if (cacheable) { this.resolved[id] = list }
+            return list
         }
 
         public UI.Style FindStyle(string key) {
@@ -359,6 +380,7 @@ namespace UI {
                     this.values.Add(other.values[i])
                 }
             }
+            this.resolved = undefined
             for (var j = 0; j < other.styles.Count; j = j + 1) {
                 Style style = other.styles[j]!UI.Style
                 var found = false

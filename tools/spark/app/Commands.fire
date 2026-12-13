@@ -107,7 +107,7 @@ namespace SparkApp {
             this.SaveLayoutIfChanged()
             this.Runner.Stop()
             this.Settings.Save()
-            if (this.window != undefined) { this.window.Close() }
+            if (this.Window != undefined) { this.Window.Close() }
         }
 
         // ---- Edit: the active editor (its own undo, or the document's) ----

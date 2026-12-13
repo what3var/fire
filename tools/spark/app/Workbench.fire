@@ -182,14 +182,14 @@ namespace SparkApp {
             var root = this.UIRoot
             root.OnResize = func (int w, int h) on this => { this.Resized(w, h) }
             root.OnKeyPreview = func (UI.Keys key, UI.KeyMods mod) on this => { return this.SmallKeys(key, mod) }
-            this.window.AutoClose = false
+            this.Window.AutoClose = false
             // the picture of the window in the task bar and Alt+Tab (the flame of the C# spark, Assets/spark.ico - the exe has it from the project's `icon`)
-            this.window.SetIcon(SparkApp.MainWindow.Icon())
-            this.window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.window) })
+            this.Window.SetIcon(SparkApp.MainWindow.Icon())
+            this.Window.RegisterCloseRequest(func () on this => { this.CloseRequested(this.Window) })
             // spark draws its title bar itself (the full mode: captionBar on the surface of the menu bar; the small mode: titleBar), the window keeps the
             // rest of the desktop's frame; the flame in the bar. Only the main window: the dialogs in windows of their own (open, save, message boxes - and
             // spark's welcome dialog and assistant) have the desktop's frame and title bar (Dialogs.DialogWindow.OwnTitleBar stays false).
-            this.window.CustomTitleBar = true
+            this.Window.CustomTitleBar = true
             var flame = SparkApp.MainWindow.Icon()
             flame.TakeTo(this.captionIcon)
             this.captionIcon.Source = flame
@@ -354,7 +354,7 @@ namespace SparkApp {
         // loop (where the first window stayed on the screen, unanswered, until the second was closed).
         undefined RunDialogWindows() {
             var hook = this.DialogWindowHook
-            var manager = this.window.Manager
+            var manager = this.Window.Manager
             if (hook == undefined && (manager == undefined || !manager.IsRunning)) { return }
             for (var i = 0; i < this.dialogHosts.Count; i = i + 1) {
                 DialogHost h = this.dialogHosts[i]
@@ -676,7 +676,7 @@ namespace SparkApp {
             this.panelErrors.Show()
             this.panelOutput.Activate()
             this.panelRuntime.Activate()
-            var w = this.window
+            var w = this.Window
             if (w != undefined) {
                 // (both modes draw their title bar: the window keeps the desktop's frame around it; where the program resizes it - X11, Wayland, macOS -
                 // its edges do)
@@ -947,7 +947,7 @@ namespace SparkApp {
             this.titleFile.Text = name
             this.captionTitle.Text = this.Active != undefined ? name + " - spark" : "spark"
             // the title of the window (task bar, Alt+Tab): "<file> - spark"
-            var w = this.window
+            var w = this.Window
             string windowTitle = this.Active != undefined ? name + " - spark" : "spark"
             if (w != undefined && w.Title != windowTitle) { w.Title = windowTitle }
             if (this.Explorer != undefined && this.Explorer.IsOpen) { this.statusContext.Text = IO.Path.GetFileName(this.Explorer.Workspace) }

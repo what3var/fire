@@ -444,7 +444,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 |---|---|
 | `E8050` | The text is no value of the attribute's kind ('Visible' needs true or false, not 'maybe'). |
 | `E8051` | The syntax of `{...}` or `[Type ...]` is wrong (a converter, a mode, an argument that is missing). |
-| `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list or for code). |
+| `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list, for code or for `DataContext`). |
 | `E8053` | A reference to something that is not there: a style, a template, a data template, a view, a converter, an element of `ElementName`. |
 | `E8054` | A binding where there can be none (no path, in a template where it belongs to the item or the control, on an attribute that is set by a method). |
 
@@ -453,8 +453,15 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | Code | Message |
 |---|---|
 | `E8060` | A resource that is none, or without its key or type, or a key that is used twice. |
-| `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. A `Target` is `Button` or `prefix:Tag` of an element of a bound package (`dock:DockManager`); a class of the project is not a target yet. |
+| `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. A `Target` is `Button`, `prefix:Tag` of an element of a bound package (`dock:DockManager`) or of a class of the project with `[Markup]` (`local:Toolbar`). |
 | `E8062` | A control template or data template that cannot be: not exactly one root element, a part that does not exist, a rule that is not allowed inside it. |
+
+**Property elements (`<Owner.Member>`):**
+
+| Code | Message |
+|---|---|
+| `E8070` | A property element that cannot be: written without `Owner.Member`, at a place where no element has the member (the root, or inside another owner), of an owner that is not the element or one of its bases (`<Button.Text>` inside a `StackPanel`), a member that does not exist, with attributes, or given twice (as an attribute and as an element, or as two elements). |
+| `E8071` | The content of a property element does not fit the member: empty, text and elements together, elements for a member that holds a text or a number, more than one element for a member that holds one object, an element of the wrong class (`'Label' is no App.Series`). |
 
 ### TCxxx - Type checker ([Gradual typing](../spec/TYPES.md))
 

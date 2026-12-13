@@ -331,6 +331,35 @@ static const char* const* fmdStrArray(FmdState* st, FcList* l) {
     return a;
 }
 
+/* the converter of a class: `public static T Parse(string)` (throws) or `public static T TryParse(string)` (undefined for a text that is no value); both are found by their
+ * shape, no annotation (docs/ROADMAP_FXML.md decision 2). The name of the one to call: Parse when there is one, else TryParse; NULL: none. */
+static const char* fmdParseMethod(const FdxClass* k) {
+    const char* found = NULL;
+    int i;
+    if (!k || k->kind != FDX_CLASS) return NULL;
+    for (i = 0; i < k->members->count; i++) {
+        const FdxMember* m = (const FdxMember*)k->members->items[i];
+        const FdxParam* p;
+        if (m->kind != FDX_METHOD || !m->isStatic || m->access != FDX_PUBLIC) continue;
+        if (strcmp(m->name, "Parse") != 0 && strcmp(m->name, "TryParse") != 0) continue;
+        if (!m->params || m->params->count < 1) continue;
+        p = (const FdxParam*)m->params->items[0];
+        if (!p->type || strcmp(p->type, "string") != 0) continue;
+        if (m->params->count > 1 && !((const FdxParam*)m->params->items[1])->def) continue;
+        if (strcmp(m->name, "Parse") == 0) return "Parse";
+        found = "TryParse";
+    }
+    return found;
+}
+/* the declared type of a member as text (a setter method: the type of its parameter) */
+static const char* fmdMemberTypeText(const FdxMember* m) {
+    if (m->kind == FDX_METHOD) {
+        const FdxParam* p = m->params && m->params->count > 0 ? (const FdxParam*)m->params->items[0] : NULL;
+        return p ? p->type : NULL;
+    }
+    return m->type;
+}
+
 static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMember* m, const char* name) {
     FcCtx* c = st->c;
     FmPropDef* p = (FmPropDef*)fcAlloc(c, sizeof *p);
@@ -339,6 +368,21 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
     p->kind = fmdKindOf(st, owner, m, &en);
     if (m->kind == FDX_METHOD) p->method = m->name;
     else if (strcmp(name, m->name) != 0) p->field = m->name;
+    {
+        /* the type of a member that holds an object: what a property element may give it; a list: what it takes; a class with Parse: the converter */
+        const char* tt = m->lambda || m->isArray ? NULL : fmdMemberTypeText(m);
+        if (tt && (p->kind == PK_Code || p->kind == PK_Collection || p->kind == PK_Color || p->kind == PK_Pen)) {
+            const char* q = fdxQualified(st->index, owner, tt);
+            p->typeName = q;
+            if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') p->itemType = fcStrN(c, q + 5, strlen(q) - 6);
+            if (p->kind == PK_Code) {
+                const FdxClass* k = fdxClassGet(st->index, q);
+                const char* parse = fmdParseMethod(k);
+                if (parse) { p->kind = PK_Parse; p->parse = parse; }
+            }
+        }
+        p->context = !strcmp(owner->name, "UI.Element") && !strcmp(name, "DataContext");
+    }
     if (en) {
         FcList* ch = fcListNew(c);
         FcList* al = fcListNew(c);
@@ -407,7 +451,10 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
     d->events = fcListNew(c);
     d->create = fmdCreateText(st, k);
     key = fmdStyleKey(st, k);
-    if (!key) for (i = 0; i < chain->count && !key; i++) key = fmdStyleKey(st, (const FdxClass*)chain->items[i]);
+    /* the key of a style for this element is the key of its class in the chain of UI.Element.StyleKeys: the simple name of a class of ui (it is the literal of its own `StyleKey()`
+     * where it has one: `ToolTipPopup` is "ToolTip", `DocumentArea` is the tag Documents), the qualified name of a class of the project (the tag) unless it overrides `StyleKey()`.
+     * Its bases have their own keys: a style for `Stack` is no style for a `StackPanel` any more, a style for `StackPanel` applies to both */
+    if (!key && !d->custom) key = k->simple;
     if (key && strcmp(key, tag) != 0) d->styleKey = key;
     for (ci = chain->count; ci >= 0; ci--) {
         const FdxClass* cls = ci == 0 ? k : (const FdxClass*)chain->items[ci - 1];
@@ -441,6 +488,14 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
         d->children = s->max == 1 ? CM_Single : CM_Elements;
         if (s->max > 1) d->maxChildren = s->max;
         break;
+    }
+    /* the text between the tags: `Text` of the element, else the [Content] member that takes a string (`<Button>OK</Button>`, `<local:Note>text</local:Note>`) */
+    for (i = 0; i < slots->count && !d->textProp; i++) {
+        const FmdSlot* s = (const FmdSlot*)slots->items[i];
+        const char* name;
+        if (strcmp(s->type, "string") != 0) continue;
+        name = fmdExposedName(st, s->owner, s->m);
+        d->textProp = fmdMakeProp(st, s->owner, s->m, name ? name : s->m->name);
     }
     if (slotsOut) for (i = 0; i < slots->count; i++) fcListAdd(c, slotsOut, slots->items[i]);
     return d;
@@ -679,7 +734,7 @@ static const FmPropDef* fmdRootProperty(const char* attribute) {
 }
 
 /* ---- the dump: `forge-c markup-schema` ---- */
-static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code" };
+static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse" };
 static const char* const fmdChildNames[] = { "none", "elements", "single", "parts" };
 
 static int fmdCmpStr(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }

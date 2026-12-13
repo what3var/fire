@@ -367,12 +367,15 @@ class UI.ResourceDictionary  [12_style.fire]
   field private keys : List<string>
   field private values : List
   field private styles : List<UI.Style>
+  field private resolved : Dictionary<string, List<UI.Style>>
   ctor public ResourceDictionary()
   method private IndexOf(string key) : defined int
   method public Has(string key) : bool
   method public Get(string key) : any
   method public Set(string key, any value) : undefined
   method public AddStyle(UI.Style style) : undefined
+  method public HasStyles() : bool
+  method public StylesFor(UI.Element element) : List<UI.Style>
   method public FindStyle(string key) : UI.Style
   method private Merge(any other) : undefined
 @Markup "-"
@@ -476,11 +479,14 @@ class UI.Element  [20_elements.fire]
   method public TextHeight(UI.Root root) : defined int
   method public DrawString(UI.Root root, defined int x, defined int y, string text, Brush brush) : undefined
   method public StyleKey() : string
+  method public StyleKeys() : List<string>
+  field private static styleChains : Dictionary<string, List<string>>
+  method private ApplyImplicitStyles() : undefined
   method public FindName(string name) : UI.Element
   method public FindPart(string part) : UI.Element
   method private FindStyle(string key) : UI.Style
   method private FindResource(string key) : any
-  method private Resources() : UI.ResourceDictionary
+  method public Resources() : UI.ResourceDictionary
   method public AddTrigger(UI.Trigger trigger) : undefined
   method public Bind(string property, any source, string sourceProperty, bool twoWay = false, UI.Converter converter = undefined, bool once = false) : UI.Binding
   method private ClearStyle() : undefined
@@ -512,7 +518,6 @@ class UI.Element  [20_elements.fire]
   field private fxContext : any
   field private fxHasContext : bool
   field private fxContextLive : bool
-  @NoMarkup
   prop public DataContext : any
   method public SetDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
@@ -1271,6 +1276,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public EnsureVisible(UI.Root root, int index) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override ContextChildren() : List<UI.Element>
   method private BuildRows(UI.Root root, List rows) : undefined
   method public DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) : undefined
   method public DrawHeader(UI.Root root, defined int x, defined int y, defined int w) : undefined
@@ -2068,10 +2074,9 @@ class UI.Icons  [65_shapes.fire]
   method public static Material(string name, UI.Geometry fallback) : UI.Geometry
 @Markup
 class UI.Path : UI.Shape  [65_shapes.fire]
-  field private data : UI.Geometry
+  field public Data : UI.Geometry
   ctor public Path(any data = undefined, defined int x = 0, defined int y = 0)
   method public override StyleKey() : string
-  @Markup "Data"
   method public SetData(string text) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined
@@ -2710,10 +2715,10 @@ class UI.MessageBox  [93_dialogwindow.fire]
   method public static Fill(UI.DialogWindow dialog, string text, UI.MessageButtons buttons, UI.MessageIcon kind) : undefined
 class UI.Markup.Window  [94_markup.fire]
   field public framebuffer : Framebuffer
-  field public window : global.Window
+  field public Window : global.Window
   field public UIRoot : UI.Root
   ctor public Window(defined int width = 640, defined int height = 480, string title = "fire")
-  prop public dataContext : any
+  prop public DataContext : any
   method public SetDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
   method public OnTick() : undefined
@@ -2724,7 +2729,7 @@ class UI.Markup.Window  [94_markup.fire]
 class UI.Markup.View  [94_markup.fire]
   field public view : UI.Panel
   ctor public View(defined int width = 640, defined int height = 480)
-  prop public dataContext : any
+  prop public DataContext : any
   method public SetDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
   method public Attach(any container) : undefined

@@ -1,0 +1,32 @@
+title: markup members (docs/ROADMAP_FXML.md phase 6) - property elements (`<local:Chart.Items>` with a list of elements, `<local:Chart.Header>` with one object, `<Button.Text>` with a text), a converter by the class (`static T Parse(string)` throws, `static T TryParse(string)` gives undefined), the text of the element in a [Content] string; the problems of a property element (E8070, E8071)
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+env FIRE_FXML=derived
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+sh cp -r $CASE/app $OUT/app
+forge run $OUT/app/app.fireproj
+contains "caption hello undefined"
+contains "levels 3 4 tmp 1 True"
+contains "items 2 ab 0"
+contains "header True True"
+contains "button Click me"
+# the text of a converted attribute is handed to Parse when the window is made: what Parse throws is thrown there
+sh cp -r $CASE/throws $OUT/throws
+forge run $OUT/throws/app.fireproj
+contains "caught no level: bad"
+# the problems of a property element, in the order of the file, each with its code and the place of the tag
+sh cp -r $CASE/broken $OUT/broken
+forge! build $OUT/broken/broken.fireproj
+contains "win.fxml(3,6) E8070 'Button.Text' is a property of 'Button', not of 'StackPanel'."
+contains "win.fxml(5,8) E8070 'Label.Text' is a property of 'Label', not of 'App.Chart'."
+contains "win.fxml(6,8) E8070 'local:Chart' has no property 'Nope'."
+contains "win.fxml(8,10) E8071 'Label' is no App.Series: 'local:Chart.Items' takes elements of App.Series."
+contains "win.fxml(10,24) E8070 A property element has no attributes ('local:Chart.Lvl' has 'a')."
+contains "win.fxml(11,8) E8070 'Lvl' is given twice (as an attribute or as another property element)."
+contains "win.fxml(14,10) E8071 'local:Chart.Header' takes one element (an object, not a list)."
+contains "win.fxml(17,10) E8071 'Label' is no App.Temp: 'local:Chart.Tmp' takes an object of App.Temp."
+contains "win.fxml(19,8) E8071 'local:Chart.Items' is empty: write the value, or the element that it is."
+contains "win.fxml(20,8) E8071 'local:Chart.Tmp' contains text and elements: write a value or the elements."
+# the generated code: a text in a property element is the attribute, the element of an object is assigned and taken over, the list takes its elements with `take`
+forge ui $CASE/window.fxml
+contains "e1.Text = \"Click me\""

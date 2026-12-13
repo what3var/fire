@@ -37,7 +37,7 @@ class Model {
 
 class PeopleWindow : MainBase {            // the inheritance is declared here, in the code-behind
     public override undefined AddPerson(any sender) {
-        Model model = this.dataContext
+        Model model = this.DataContext
         model.People.Add(new Person("new person " + model.People.Count))
         model.UpdateSummary()           // the label {Binding Summary} follows
     }

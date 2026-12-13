@@ -156,7 +156,7 @@ class FrameTests {
         SparkApp.TextEditor t = d.Editor!SparkApp.TextEditor
         Testing.Assert.IsTrue(t.Code.Lexer is of UI.Code.FireLexer)
         Testing.Assert.AreEqual("hello.fire", d.Doc.Title)
-        Testing.Assert.AreEqual("hello.fire - spark", w.window.Title)   // (the title of the window: task bar, Alt+Tab)
+        Testing.Assert.AreEqual("hello.fire - spark", w.Window.Title)   // (the title of the window: task bar, Alt+Tab)
         // the tools of a script: in full mode a strip at the top of its page, with the selectors and Start
         Testing.Assert.IsTrue(d.Strip != undefined)
         Testing.Assert.AreEqual(2, t.Tools().Selectors().Count)
@@ -166,7 +166,7 @@ class FrameTests {
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(d.Doc.IsDirty)
         Testing.Assert.IsTrue(d.Tab.IsDirty)
-        Testing.Assert.AreEqual("hello.fire * - spark", w.window.Title)
+        Testing.Assert.AreEqual("hello.fire * - spark", w.Window.Title)
         Testing.Assert.IsTrue(w.menuUndo.Enabled)
         SparkShots.Key(w.UIRoot, 115, 0x40)     // Ctrl+S
         Testing.Assert.IsFalse(d.Doc.IsDirty)
@@ -203,15 +203,15 @@ class FrameTests {
         var bar = w.titleBar
         bar.ToggleMaximize(w.UIRoot)
         Testing.Assert.AreEqual("maximize", bar.LastAction)
-        Testing.Assert.AreEqual("MyScript.fire - spark", w.window.Title)
+        Testing.Assert.AreEqual("MyScript.fire - spark", w.Window.Title)
         // the window itself (headless: the state; spark draws its title bar, the window keeps the rest of the frame - maximized into the work area) - and back
-        Testing.Assert.IsTrue(w.window.CustomTitleBar && !w.window.Frameless)
-        w.window.Tick()
-        Testing.Assert.IsTrue(w.window.IsMaximized)
-        Testing.Assert.IsFalse(w.window.IsFullscreen)
+        Testing.Assert.IsTrue(w.Window.CustomTitleBar && !w.Window.Frameless)
+        w.Window.Tick()
+        Testing.Assert.IsTrue(w.Window.IsMaximized)
+        Testing.Assert.IsFalse(w.Window.IsFullscreen)
         bar.ToggleMaximize(w.UIRoot)
         Testing.Assert.AreEqual("restore", bar.LastAction)
-        Testing.Assert.IsFalse(w.window.IsMaximized)
+        Testing.Assert.IsFalse(w.Window.IsMaximized)
         // Start in the title bar runs spark's command
         var start = w.ActiveDocument.Editor.Tools().Find("run.start")
         w.ToolClicked(start)
@@ -274,7 +274,7 @@ class FrameTests {
         w.SetBackdrop("acrylic")
         Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Acrylic)
         // (the bars: the tint of the acrylic with BarAlpha - where the desktop gave acrylic or nothing; Mica given instead would be its own alphas)
-        var given = w.window.Backdrop
+        var given = w.Window.Backdrop
         if (given != Backdrop.Mica) {
             Testing.Assert.AreEqual(UI.SparkTheme.BarAlpha, (UI.Theme.ColorOf(root.Theme.Bar, 0) >> 24) & 255)
             Testing.Assert.AreEqual(UI.SparkTheme.TrayAlpha, (UI.Theme.ColorOf(root.Theme.BarTray, 0) >> 24) & 255)
@@ -635,8 +635,8 @@ class SparkTitleBarTests {
         }
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(w.window.CustomTitleBar)
-        Testing.Assert.IsFalse(w.window.Frameless)
+        Testing.Assert.IsTrue(w.Window.CustomTitleBar)
+        Testing.Assert.IsFalse(w.Window.Frameless)
         Testing.Assert.IsTrue(w.captionBar.Visible)
         Testing.Assert.IsFalse(w.titleBar.Visible)
         Testing.Assert.AreEqual("spark", w.captionTitle.Text)
@@ -666,7 +666,7 @@ class SparkTitleBarTests {
         SparkShots.Settle(w)
         Testing.Assert.IsFalse(w.captionBar.Visible)
         Testing.Assert.IsTrue(w.titleBar.Visible)
-        Testing.Assert.IsTrue(w.window.CustomTitleBar)
+        Testing.Assert.IsTrue(w.Window.CustomTitleBar)
         w.SetSmallMode(false)
     }
 

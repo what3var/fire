@@ -1,4 +1,8 @@
 <Window Class="Win" namespace="App" Width="300" Height="200">
+  <Resources>
+    <Style Target="local:Toolbar"><Setter Property="Count" Value="5"/></Style>
+    <ControlTemplate Key="plate" Target="local:Toolbar"><Border/></ControlTemplate>
+  </Resources>
   <StackPanel>
     <local:Toolbar Name="bar" Caption="hi" Count="3"/>
     <Button Text="x"/>

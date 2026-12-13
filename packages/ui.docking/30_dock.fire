@@ -47,6 +47,13 @@ namespace UI.Docking {
 
         public override string StyleKey() { return "ToolWindow" }
 
+        // the data context reaches what the window shows
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            if (this.content != undefined) { list.Add(this.content) }
+            return list
+        }
+
         // The element the window shows; it belongs to the window (the previous one is destroyed).
         [Content 1]
         public undefined SetContent(UI.Element content) {
@@ -58,6 +65,7 @@ namespace UI.Docking {
             }
             content.TakeTo(this)
             content.Parent = this
+            content.ParentChanged()
             if (this.fillContent) {
                 content.Width = -1
                 content.Height = -1
@@ -209,6 +217,12 @@ namespace UI.Docking {
 
         public override string StyleKey() { return "DockPane" }
 
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            for (var i = 0; i < this.Windows.Count; i = i + 1) { list.Add(this.Windows[i]) }
+            return list
+        }
+
         public UI.Docking.ToolWindow ActiveWindow() {
             if (this.Windows.Count == 0) { return undefined }
             return this.Windows[UI.M.Clamp(this.Active, 0, this.Windows.Count - 1)]
@@ -217,6 +231,7 @@ namespace UI.Docking {
         // Shows the window in this pane (at `at`, -1: as the last tab) and makes it the visible one.
         public undefined AddWindow(UI.Docking.ToolWindow window, defined int at = -1) {
             window.Parent = this
+            window.ParentChanged()
             if (at < 0 || at > this.Windows.Count) { at = this.Windows.Count }
             this.Windows.Insert(at, window)
             this.Active = at
@@ -228,6 +243,7 @@ namespace UI.Docking {
             if (index < 0) { return }
             this.Windows.RemoveAt(index)
             window.Parent = undefined
+            window.ParentChanged()
             if (index < this.Active) { this.Active = this.Active - 1 }
             if (this.Active >= this.Windows.Count) { this.Active = this.Windows.Count - 1 }
             if (this.Active < 0) { this.Active = 0 }
@@ -614,6 +630,12 @@ namespace UI.Docking {
 
         public override string StyleKey() { return "FloatWindow" }
 
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            if (this.Body != undefined) { list.Add(this.Body) }
+            return list
+        }
+
         bool HoldsStrip() { return this.Body != undefined && this.Body is of UI.Docking.ToolStrip }
 
         defined int TitleHeight(UI.Root root) {
@@ -941,12 +963,37 @@ namespace UI.Docking {
             this.LeftStrips.Manager = this
             this.rightStrips.Manager = this
             this.TopStrips.Parent = this
+            this.TopStrips.ParentChanged()
             this.bottomStrips.Parent = this
+            this.bottomStrips.ParentChanged()
             this.LeftStrips.Parent = this
+            this.LeftStrips.ParentChanged()
             this.rightStrips.Parent = this
+            this.rightStrips.ParentChanged()
         }
 
         public override string StyleKey() { return "DockManager" }
+
+        // the data context reaches everything the manager holds: the content, the status bar, the strips, the panes and the floating frames
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            if (this.Content != undefined) { list.Add(this.Content) }
+            if (this.StatusBar != undefined) { list.Add(this.StatusBar) }
+            list.Add(this.TopStrips)
+            list.Add(this.bottomStrips)
+            list.Add(this.LeftStrips)
+            list.Add(this.rightStrips)
+            this.AddPanes(list, this.LeftPanes)
+            this.AddPanes(list, this.topPanes)
+            this.AddPanes(list, this.RightPanes)
+            this.AddPanes(list, this.bottomPanes)
+            for (var i = 0; i < this.Floats.Count; i = i + 1) { list.Add(this.Floats[i]) }
+            return list
+        }
+
+        undefined AddPanes(List<UI.Element> list, List<UI.Docking.DockPane> panes) {
+            for (var i = 0; i < panes.Count; i = i + 1) { list.Add(panes[i]) }
+        }
 
         // Something has moved: everything is arranged and painted anew.
         undefined Changed() {
@@ -967,6 +1014,7 @@ namespace UI.Docking {
             }
             element.TakeTo(this)
             element.Parent = this
+            element.ParentChanged()
             if (this.fillContent) {
                 element.Width = -1
                 element.Height = -1
@@ -998,6 +1046,7 @@ namespace UI.Docking {
             }
             bar.TakeTo(this)
             bar.Parent = this
+            bar.ParentChanged()
             this.StatusBar = bar
             this.Changed()
             return bar
@@ -1035,6 +1084,7 @@ namespace UI.Docking {
             if (p is of UI.Docking.ToolStripPanel) { p.Remove(strip) }
             else if (p is of UI.Docking.FloatWindow) { this.ReleaseFloat(p) }
             strip.Parent = undefined
+            strip.ParentChanged()
         }
 
         undefined FloatStrip(UI.Docking.ToolStrip strip, defined int x, defined int y) {
@@ -1045,6 +1095,7 @@ namespace UI.Docking {
             var f = this.NewFloat()
             f.Body = strip
             strip.Parent = f
+            strip.ParentChanged()
             f.Width = -1
             f.Height = -1
             f.Left = x
@@ -1120,6 +1171,7 @@ namespace UI.Docking {
             }
             f.Manager = this
             f.Parent = this
+            f.ParentChanged()
             f.Visible = true
             f.Resizing = 0
             f.Dragging = false
@@ -1152,6 +1204,7 @@ namespace UI.Docking {
                 }
             }
             pane.Parent = undefined
+            pane.ParentChanged()
         }
 
         // An empty pane goes back to the spare ones.
@@ -1165,6 +1218,7 @@ namespace UI.Docking {
             pane.Side = side
             pane.Floating = false
             pane.Parent = this
+            pane.ParentChanged()
             var list = this.PanesOf(side)
             if (index < 0 || index > list.Count) { index = list.Count }
             list.Insert(index, pane)
@@ -1186,6 +1240,7 @@ namespace UI.Docking {
             var f = this.NewFloat()
             f.Body = pane
             pane.Parent = f
+            pane.ParentChanged()
             pane.Floating = true
             f.Left = x
             f.Top = y
@@ -1442,6 +1497,7 @@ namespace UI.Docking {
             hosted.Frame = f
             main.Forget(pane)
             pane.Parent = f
+            pane.ParentChanged()
             pane.Floating = true
             for (var i = 0; i < pane.Windows.Count; i = i + 1) { pane.Windows[i].WasFloating = true }
             this.Hosts.Add(hosted)
@@ -1476,6 +1532,7 @@ namespace UI.Docking {
             hosted.Root.Forget(pane)
             hosted.Frame.Body = undefined
             pane.Parent = undefined
+            pane.ParentChanged()
             if (main != undefined) {
                 main.Detach(hosted.Root)
                 // (the pane and everything in it belong to the manager's root again before the other one goes: a change reaches the right root)

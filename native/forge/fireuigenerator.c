@@ -127,6 +127,7 @@ typedef struct FmBinding {
     const FmPropDef* property;
     const FmValue* value;
     const char* source;
+    const FmElement* owner;     /* the element whose data context the binding reads: the nearest one above (or itself) with a `DataContext="{Binding ...}"`; NULL: that of the markup */
     const char* converterField;
 } FmBinding;
 
@@ -336,6 +337,9 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
         case PK_TemplateRef: return fcFmt(c, "this.fxTemplate_%s", trimmed);
         case PK_DataTemplateRef: return fcFmt(c, "this.fxData_%s", trimmed);
         case PK_ViewRef: return fcFmt(c, "this.fxView_%s, false", trimmed);   /* the view belongs to the window, not to the list (SetView(view, own)) */
+        case PK_Parse:
+            /* a class with `static T Parse(string)` (or TryParse): the text is handed to it at run time (the generator cannot run fire code) */
+            return fcFmt(c, "%s.%s(%s)", property->typeName, property->parse, fmUiQuote(c, text));
         case PK_Collection:
         case PK_Code:
             fmError(g, line, fcFmt(c, "'%s' needs {Binding ...} or {Expr ...}.", property->name));
@@ -363,6 +367,37 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
         default:
             return NULL;
     }
+}
+
+/* the member an attribute was bound to (Bind knows it; the legacy reader finds it by the name) */
+static const FmPropDef* fmAttrProp(const FmElementDef* def, const FmAttr* a) { return a->prop ? a->prop : fmProperty(def, a->name); }
+
+/* has the element a `DataContext="{Binding ...}"`? */
+static bool fmHasContextBinding(FmGen* g, const FmElement* e) {
+    const FmInfo* info = fmInfoOf(g, e);
+    int k;
+    if (!info || !info->def) return false;
+    for (k = 0; k < e->attributes->count; k++) {
+        const FmAttr* a = (const FmAttr*)e->attributes->items[k];
+        const FmPropDef* p = fmAttrProp(info->def, a);
+        if (a->value->kind == FM_BINDING && p && p->context) return true;
+    }
+    return false;
+}
+
+/* the element that has the data context an element follows inside the markup: the nearest one with a bound `DataContext` attribute, `includeSelf`: the element itself counts */
+static const FmElement* fmParentOf(FcList* all, const FmElement* e) {
+    int i, k;
+    for (i = 0; i < all->count; i++) {
+        const FmElement* p = (const FmElement*)all->items[i];
+        for (k = 0; k < p->children->count; k++) if (p->children->items[k] == e) return p;
+    }
+    return NULL;
+}
+static const FmElement* fmContextOwner(FmGen* g, FcList* all, const FmElement* e, bool includeSelf) {
+    const FmElement* x = includeSelf ? e : fmParentOf(all, e);
+    for (; x; x = fmParentOf(all, x)) if (fmHasContextBinding(g, x)) return x;
+    return NULL;
 }
 
 static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* placeholder, const char* value) { return fmReplace(c, s, placeholder, value); }
@@ -395,7 +430,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     }
 
     if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
-    if (g->preview && !partBindings && !fmIsPart(info->def)) {
+    if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
         if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
     }
@@ -415,13 +450,13 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         const char* value;
         if (attribute->value->kind == FM_BINDING) {
             const FmValue* shown = attribute->value;
-            const FmPropDef* textProperty = fmProperty(info->def, attribute->name);
+            const FmPropDef* textProperty = fmAttrProp(info->def, attribute);
             /* the design view shows the path of a bound text; the other bound properties keep their default */
             if (g->preview && textProperty && textProperty->kind == PK_Text && !textProperty->method)
                 fmLineF(g, "%s.%s = %s", local, fmFieldName(textProperty), fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", shown->path[0] == 0 ? "item" : shown->path)));
             else if (dataItem && !g->preview) {
                 /* inside a data template: the property follows a property of the item (checked at every layout, see UI.Binding) */
-                const FmPropDef* bound = fmProperty(info->def, attribute->name);
+                const FmPropDef* bound = fmAttrProp(info->def, attribute);
                 if (bound->method) fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 else {
                     const char* converter = shown->converter ? fcFmt(c, "this.fxConv_%s", shown->converter) : "undefined";
@@ -431,7 +466,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             }
             continue;   /* made by the binding */
         }
-        property = fmProperty(info->def, attribute->name);
+        property = fmAttrProp(info->def, attribute);
         if (attribute->value->kind == FM_TEMPLATEBINDING) {
             if (partBindings && partName) {
                 const FmPropDef* owner = templateTarget ? fmProperty(templateTarget, attribute->value->text) : NULL;
@@ -488,8 +523,11 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
 
     for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
     if (parent && element != g->self) {
-        /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`) */
-        const char* add = fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
+        /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`); what a property element
+         * made goes where the property says: assigned, added to its list, or handed to its method; `take`, because the variable of the element belongs to the
+         * constructor and a plain field or list does not take it over by itself (docs/language/13-ownership.md) */
+        const char* add = element->via ? (element->viaMode == FM_VIA_ADD ? fcFmt(c, "{p}.%s.Add(take {e})", fmFieldName(element->via)) : element->viaMode == FM_VIA_CALL ? fcFmt(c, "{p}.%s(take {e})", element->via->method) : fcFmt(c, "{p}.%s = take {e}", fmFieldName(element->via)))
+            : fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
         fmLine(g, fmReplace(c, fmReplace(c, add, "{p}", parent), "{e}", local));
     }
     if (info->field) fmLineF(g, "this.%s = %s", info->field, local);
@@ -577,7 +615,7 @@ static void fmEmitResources(FmGen* g, FmDocument* document, const char* resource
     }
     for (i = 0; i < ordered->count; i++) {
         FmStyle* style = (FmStyle*)ordered->items[i];
-        const FmElementDef* def = fmFindTarget(c, style->target);
+        const FmElementDef* def = style->def ? style->def : fmFindTarget(c, style->target);
         const char* v = fcFmt(c, "st%d", counter++);
         fmLineF(g, "var %s = new UI.Style(%s)", v, fmUiQuote(c, fmStyleTarget(def)));
         if (style->basedOn) fmLineF(g, "%s.basedOn = this.fxStyle_%s", v, style->basedOn);
@@ -643,7 +681,7 @@ static void fmEmitResources(FmGen* g, FmDocument* document, const char* resource
         FcList* partElements;
         FcList* stack;
         if (!template->root) continue;
-        def = fmFindTarget(c, template->target);
+        def = template->def ? template->def : fmFindTarget(c, template->target);
         v = fcFmt(c, "tp%d", counter++);
         bindings = fcListNew(c);
         fmLineF(g, "var %s = new UI.ControlTemplate(func (UI.Element owner) on this => {", v);
@@ -686,7 +724,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLine(g, "// sets the object the bindings read from (and write to) and connects them; null disconnects");
         fmLine(g, "public undefined SetDataContext(any context) {");
         fmLine(g, "    this.fxUnbindAll()");
-        fmLine(g, "    this.dataContext = context");
+        fmLine(g, "    this.DataContext = context");
         fmLine(g, "    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");
         fmLine(g, "    // caller (`SetDataContext(model)`) stays the caller's - this object only refers to it");
         fmLine(g, "    try context??.TakeTo(this)");
@@ -781,7 +819,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLineF(g, "undefined fxUpdate%d() {", x);
         g->indent++;
         fmLineF(g, "if (this.fxBusy%d) { return }", x);
-        if (b->property->kind != PK_Text) {
+        if (b->property->kind != PK_Text && !b->property->context) {
             fmLineF(g, "if (!this.fxDefaulted%d) {", x);
             fmLineF(g, "    this.fxDefault%d = %s.%s", x, target, fieldName);
             fmLineF(g, "    this.fxDefaulted%d = true", x);
@@ -791,10 +829,18 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
         if (b->converterField) fmLineF(g, "v = this.%s.Convert(v)", b->converterField);
         if (b->property->kind == PK_Text) fmLine(g, "if (v == undefined) { v = \"\" }");
-        else fmLineF(g, "if (v == undefined) { v = this.fxDefault%d }", x);
+        else if (!b->property->context) fmLineF(g, "if (v == undefined) { v = this.fxDefault%d }", x);   /* (a context that is undefined gives the parent's back) */
         fmLineF(g, "this.fxBusy%d = true", x);
         fmLineF(g, "%s.%s = v", target, fieldName);
         fmLineF(g, "this.fxBusy%d = false", x);
+        if (b->property->context) {
+            /* the bindings below this element read its context: connect them to the new one (a context of the root element reaches them through OnDataContextChanged) */
+            int d;
+            for (d = 0; d < bindings->count; d++) {
+                const FmBinding* dep = (const FmBinding*)bindings->items[d];
+                if (dep != b && dep->owner && dep->owner == b->target->element) fmLineF(g, "this.fxBind%d()", dep->index);
+            }
+        }
         g->indent--;
         fmLine(g, "}");
 
@@ -919,16 +965,25 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             const FmPropDef* property;
             const char* converterField;
             const char* source;
+            const FmElement* owner;
             FmBinding* b;
             if (value->kind != FM_BINDING) continue;
-            property = fmProperty(info->def, attribute->name);
+            property = fmAttrProp(info->def, attribute);
             if (property->method || info->def->cls[0] == 0) {
                 fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 continue;
             }
             if (!info->field && element != g->self) info->field = fcFmt(c, "fxEl%s", info->local + 1);
             converterField = value->converter ? fmConverterField(c, &conv, value->converter) : NULL;
-            source = g->self && !g->preview ? "this.DataContext" : "this.dataContext";
+            /* the context the binding reads: the nearest element above with a bound DataContext of its own (the element itself counts, but not for its own DataContext: that one
+             * follows its parent), else that of the markup; the root element's own DataContext follows the parent it is added to */
+            owner = fmContextOwner(g, all, element, !property->context);
+            if (property->context && element == g->self) source = "this.Parent?.DataContext";
+            else if (owner && owner != g->self) {
+                FmInfo* oi = fmInfoOf(g, owner);
+                if (!oi->field) oi->field = fcFmt(c, "fxEl%s", oi->local + 1);
+                source = fcFmt(c, "this.%s.DataContext", oi->field);
+            } else source = "this.DataContext";
             if (value->elementName) {
                 int m;
                 for (m = 0; m < all->count; m++) {
@@ -942,7 +997,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             b->property = property;
             b->value = value;
             b->source = source;
+            b->owner = owner && owner != g->self ? owner : NULL;
             b->converterField = converterField;
+            if (property->context && value->mode == FM_TWOWAY) fmError(g, attribute->line, "A data context cannot be bound two-way (it is the object that other bindings read).");
             fcListAdd(c, bindings, b);
         }
     }
@@ -1007,7 +1064,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     /* ---- fields ---- */
     if (preview) {
         fmLine(g, "public Framebuffer framebuffer");
-        fmLine(g, "public Window window");
+        fmLine(g, "public Window Window");
         fmLine(g, "public UI.Root UIRoot");
     }
     if (preview) fmLine(g, "List fxAll");
@@ -1040,7 +1097,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     if (bindings->count > 0) {
         if (preview) {
             fmLine(g, "// the data context of the bindings: set it with SetDataContext(object)");
-            fmLine(g, "public class dataContext");
+            fmLine(g, "public class DataContext");
         }
         for (i = 0; i < bindings->count; i++) {
             FmBinding* b = (FmBinding*)bindings->items[i];
@@ -1069,8 +1126,8 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     g->indent++;
     if (preview) {
         fmLineF(g, "this.framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
-        fmLineF(g, "this.window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
-        fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.window)");
+        fmLineF(g, "this.Window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
+        fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.Window)");
     }
     if (document->kind == FM_WINDOW || preview) {
         /* UIRoot.WindowBackdrop="Acrylic", ...: the properties of the root (the design view draws no material of the desktop behind it) */
@@ -1163,5 +1220,5 @@ static const char* fmUiGenerateScript(FcCtx* c, FmDocument* document, const char
 
 /* GeneratePreview: a script that only draws the interface, for the design view of the editor */
 static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines) {
-    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
+    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
 }

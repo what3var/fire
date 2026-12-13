@@ -1,0 +1,183 @@
+// The implicit styles of a class chain (docs/ui/styling.md, "Styles and classes"): an element gets the styles of its class and of the classes it derives from; where two set the same
+// property the style of the more derived class wins, whatever dictionary each one is in.
+#import "testing"
+#import "graphics"
+#include "MarkupStyled.fxml"
+
+class MarkupStyledWindow : MarkupStyledBase { }
+
+namespace Shop {
+    // a class of a project: its key is the qualified name
+    class Cart : UI.Stack { }
+}
+class Cart : UI.Stack { }
+
+// a class that gives its own key
+class Keyed : UI.Stack {
+    public override string StyleKey() { return "Special" }
+}
+
+class StyleChainTests {
+    static UI.Root Root() { return new UI.Root(new Framebuffer(200, 100), systemScale: false) }
+
+    static UI.Style Make(string target, string property, any value) {
+        var s = new UI.Style(target)
+        s.Set(property, value)
+        return s
+    }
+
+    [Test]
+    undefined TheKeysOfAClassAreItsChainBaseFirst() {
+        var keys = new UI.Stack().StyleKeys()
+        Testing.Assert.AreEqual("Element Panel StackPanel Stack", " ".Join(keys))
+        Testing.Assert.AreEqual("Element Panel StackPanel Stack Shop.Cart", " ".Join(new Shop.Cart().StyleKeys()))
+        Testing.Assert.AreEqual("Element Panel StackPanel Stack Cart", " ".Join(new Cart().StyleKeys()))
+        // a key of its own that is no class of the chain comes last; ToolTipPopup is "ToolTip"
+        Testing.Assert.AreEqual("Element Panel StackPanel Stack Keyed Special", " ".Join(new Keyed().StyleKeys()))
+        Testing.Assert.IsTrue(new UI.ToolTipPopup("x").StyleKeys().Contains("ToolTip"))
+    }
+
+    [Test]
+    undefined AStyleOfTheBaseClassAppliesToTheDerived() {
+        var root = StyleChainTests.Root()
+        root.Resources.AddStyle(StyleChainTests.Make("Panel", "Width", 77))
+        var stack = new UI.Stack()
+        root.Add(stack)
+        var plain = new UI.Panel()
+        root.Add(plain)
+        root.Update()
+        Testing.Assert.AreEqual(77, stack.Width)
+        Testing.Assert.AreEqual(77, plain.Width)
+    }
+
+    [Test]
+    undefined AStyleOfTheElementAppliesToEveryElement() {
+        var root = StyleChainTests.Root()
+        root.Resources.AddStyle(StyleChainTests.Make("Element", "Width", 61))
+        var button = new UI.Button("a")
+        root.Add(button)
+        root.Update()
+        Testing.Assert.AreEqual(61, button.Width)
+    }
+
+    [Test]
+    undefined TheDerivedClassWins() {
+        var root = StyleChainTests.Root()
+        root.Resources.AddStyle(StyleChainTests.Make("StackPanel", "Spacing", 3))
+        root.Resources.AddStyle(StyleChainTests.Make("Stack", "Spacing", 7))
+        var stack = new UI.Stack()
+        var panel = new UI.StackPanel()
+        root.Add(stack)
+        root.Add(panel)
+        root.Update()
+        Testing.Assert.AreEqual(7, stack.Spacing)
+        // a StackPanel is not a Stack: it gets the style of its own class only
+        Testing.Assert.AreEqual(3, panel.Spacing)
+    }
+
+    [Test]
+    undefined TheRulesOfTwoClassesAddUp() {
+        var root = StyleChainTests.Root()
+        var panelStyle = new UI.Style("StackPanel")
+        panelStyle.Set("Spacing", 3)
+        panelStyle.Set("Padding", 9)
+        root.Resources.AddStyle(panelStyle)
+        root.Resources.AddStyle(StyleChainTests.Make("Stack", "Spacing", 7))
+        var stack = new UI.Stack()
+        root.Add(stack)
+        root.Update()
+        Testing.Assert.AreEqual(7, stack.Spacing)
+        Testing.Assert.AreEqual(9, stack.Padding)
+    }
+
+    [Test]
+    undefined EachKeyUsesTheNearestDictionaryAndTheDerivedClassStillWins() {
+        var root = StyleChainTests.Root()
+        // far: the style of the derived class; near: the style of the base class (and one of the derived class too)
+        root.Resources.AddStyle(StyleChainTests.Make("Stack", "Spacing", 7))
+        root.Resources.AddStyle(StyleChainTests.Make("StackPanel", "Spacing", 3))
+        var outer = new UI.Panel()
+        outer.Resources().AddStyle(StyleChainTests.Make("StackPanel", "Spacing", 5))
+        var stack = new UI.Stack()
+        outer.Add(stack)
+        root.Add(outer)
+        root.Update()
+        // StackPanel: the nearest is 5 (not the root's 3); Stack: only the root's 7 - applied last, it wins over the nearer base style
+        Testing.Assert.AreEqual(7, stack.Spacing)
+        // a style of the nearest dictionary for the derived key wins as well, of course
+        var outer2 = new UI.Panel()
+        outer2.Resources().AddStyle(StyleChainTests.Make("Stack", "Spacing", 2))
+        var stack2 = new UI.Stack()
+        outer2.Add(stack2)
+        root.Add(outer2)
+        root.Update()
+        Testing.Assert.AreEqual(2, stack2.Spacing)
+    }
+
+    [Test]
+    undefined AClassOfAProjectHasItsQualifiedName() {
+        var root = StyleChainTests.Root()
+        root.Resources.AddStyle(StyleChainTests.Make("Shop.Cart", "Width", 41))
+        root.Resources.AddStyle(StyleChainTests.Make("Cart", "Width", 42))
+        var shop = new Shop.Cart()
+        var global = new Cart()
+        var stack = new UI.Stack()
+        root.Add(shop)
+        root.Add(global)
+        root.Add(stack)
+        root.Update()
+        Testing.Assert.AreEqual(41, shop.Width)
+        Testing.Assert.AreEqual(42, global.Width)
+        Testing.Assert.AreEqual(-1, stack.Width)
+    }
+
+    [Test]
+    undefined AKeyOfItsOwnApplies() {
+        var root = StyleChainTests.Root()
+        root.Resources.AddStyle(StyleChainTests.Make("Special", "Width", 43))
+        var keyed = new Keyed()
+        root.Add(keyed)
+        root.Update()
+        Testing.Assert.AreEqual(43, keyed.Width)
+    }
+
+    [Test]
+    undefined AnExplicitStyleReplacesTheImplicitOnes() {
+        var root = StyleChainTests.Root()
+        root.Resources.AddStyle(StyleChainTests.Make("Panel", "Width", 77))
+        var stack = new UI.Stack()
+        stack.Style = StyleChainTests.Make("", "Height", 33)
+        root.Add(stack)
+        root.Update()
+        Testing.Assert.AreEqual(33, stack.Height)
+        Testing.Assert.AreNotEqual(77, stack.Width)
+    }
+
+    [Test]
+    undefined AMarkupTargetsAClassOfTheProject() {
+        var w = new MarkupStyledWindow()
+        w.UIRoot.Update()
+        // `Stack` and `StackPanel`: Spacing 7 and Padding 9; the class of the project (`local:MarkupToolbar`, a Stack with its own Spacing 4, Padding 2) gets Padding 11 on top
+        Testing.Assert.AreEqual(7, w.plain.Spacing)
+        Testing.Assert.AreEqual(9, w.plain.Padding)
+        Testing.Assert.AreEqual(7, w.bar.Spacing)
+        Testing.Assert.AreEqual(11, w.bar.Padding)
+    }
+
+    [Test]
+    undefined AStyleAddedLaterIsFoundByTheNextElement() {
+        var root = StyleChainTests.Root()
+        root.Resources.AddStyle(StyleChainTests.Make("Panel", "Width", 70))
+        var first = new UI.Stack()
+        root.Add(first)
+        root.Update()
+        Testing.Assert.AreEqual(70, first.Width)
+        // (what a dictionary found for a class is kept: a new style makes it look again)
+        root.Resources.AddStyle(StyleChainTests.Make("Stack", "Width", 71))
+        var second = new UI.Stack()
+        root.Add(second)
+        root.Update()
+        Testing.Assert.AreEqual(71, second.Width)
+        Testing.Assert.AreEqual(70, first.Width)
+    }
+}
