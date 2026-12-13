@@ -1,0 +1,13 @@
+<!-- DataContext on an inner element: what is inside follows the object the path leads to (docs/ui/markup.md, "Data context"); a custom element inside follows it too. -->
+<Window Class="MarkupScoped" Width="240" Height="160">
+  <Stack Name="root">
+    <Label Name="outer" Text="{Binding Title}"/>
+    <Stack Name="inner" DataContext="{Binding Child}">
+      <Label Name="innerLabel" Text="{Binding Title}"/>
+      <Stack Name="deep" DataContext="{Binding Child}">
+        <Label Name="deepLabel" Text="{Binding Title}"/>
+      </Stack>
+      <local:MarkupCard Name="card"/>
+    </Stack>
+  </Stack>
+</Window>

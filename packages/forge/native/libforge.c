@@ -65781,6 +65781,7 @@ typedef struct FmBinding {
     const FmPropDef* property;
     const FmValue* value;
     const char* source;
+    const FmElement* owner;     /* the element whose data context the binding reads: the nearest one above (or itself) with a `DataContext="{Binding ...}"`; NULL: that of the markup */
     const char* converterField;
 } FmBinding;
 
@@ -66024,6 +66025,34 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
 
 /* the member an attribute was bound to (Bind knows it; the legacy reader finds it by the name) */
 static const FmPropDef* fmAttrProp(const FmElementDef* def, const FmAttr* a) { return a->prop ? a->prop : fmProperty(def, a->name); }
+
+/* has the element a `DataContext="{Binding ...}"`? */
+static bool fmHasContextBinding(FmGen* g, const FmElement* e) {
+    const FmInfo* info = fmInfoOf(g, e);
+    int k;
+    if (!info || !info->def) return false;
+    for (k = 0; k < e->attributes->count; k++) {
+        const FmAttr* a = (const FmAttr*)e->attributes->items[k];
+        const FmPropDef* p = fmAttrProp(info->def, a);
+        if (a->value->kind == FM_BINDING && p && p->context) return true;
+    }
+    return false;
+}
+
+/* the element that has the data context an element follows inside the markup: the nearest one with a bound `DataContext` attribute, `includeSelf`: the element itself counts */
+static const FmElement* fmParentOf(FcList* all, const FmElement* e) {
+    int i, k;
+    for (i = 0; i < all->count; i++) {
+        const FmElement* p = (const FmElement*)all->items[i];
+        for (k = 0; k < p->children->count; k++) if (p->children->items[k] == e) return p;
+    }
+    return NULL;
+}
+static const FmElement* fmContextOwner(FmGen* g, FcList* all, const FmElement* e, bool includeSelf) {
+    const FmElement* x = includeSelf ? e : fmParentOf(all, e);
+    for (; x; x = fmParentOf(all, x)) if (fmHasContextBinding(g, x)) return x;
+    return NULL;
+}
 
 static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* placeholder, const char* value) { return fmReplace(c, s, placeholder, value); }
 
@@ -66444,7 +66473,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLineF(g, "undefined fxUpdate%d() {", x);
         g->indent++;
         fmLineF(g, "if (this.fxBusy%d) { return }", x);
-        if (b->property->kind != PK_Text) {
+        if (b->property->kind != PK_Text && !b->property->context) {
             fmLineF(g, "if (!this.fxDefaulted%d) {", x);
             fmLineF(g, "    this.fxDefault%d = %s.%s", x, target, fieldName);
             fmLineF(g, "    this.fxDefaulted%d = true", x);
@@ -66454,10 +66483,18 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
         if (b->converterField) fmLineF(g, "v = this.%s.Convert(v)", b->converterField);
         if (b->property->kind == PK_Text) fmLine(g, "if (v == undefined) { v = \"\" }");
-        else fmLineF(g, "if (v == undefined) { v = this.fxDefault%d }", x);
+        else if (!b->property->context) fmLineF(g, "if (v == undefined) { v = this.fxDefault%d }", x);   /* (a context that is undefined gives the parent's back) */
         fmLineF(g, "this.fxBusy%d = true", x);
         fmLineF(g, "%s.%s = v", target, fieldName);
         fmLineF(g, "this.fxBusy%d = false", x);
+        if (b->property->context) {
+            /* the bindings below this element read its context: connect them to the new one (a context of the root element reaches them through OnDataContextChanged) */
+            int d;
+            for (d = 0; d < bindings->count; d++) {
+                const FmBinding* dep = (const FmBinding*)bindings->items[d];
+                if (dep != b && dep->owner && dep->owner == b->target->element) fmLineF(g, "this.fxBind%d()", dep->index);
+            }
+        }
         g->indent--;
         fmLine(g, "}");
 
@@ -66582,6 +66619,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             const FmPropDef* property;
             const char* converterField;
             const char* source;
+            const FmElement* owner;
             FmBinding* b;
             if (value->kind != FM_BINDING) continue;
             property = fmAttrProp(info->def, attribute);
@@ -66591,7 +66629,15 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             }
             if (!info->field && element != g->self) info->field = fcFmt(c, "fxEl%s", info->local + 1);
             converterField = value->converter ? fmConverterField(c, &conv, value->converter) : NULL;
-            source = "this.DataContext";
+            /* the context the binding reads: the nearest element above with a bound DataContext of its own (the element itself counts, but not for its own DataContext: that one
+             * follows its parent), else that of the markup; the root element's own DataContext follows the parent it is added to */
+            owner = fmContextOwner(g, all, element, !property->context);
+            if (property->context && element == g->self) source = "this.Parent?.DataContext";
+            else if (owner && owner != g->self) {
+                FmInfo* oi = fmInfoOf(g, owner);
+                if (!oi->field) oi->field = fcFmt(c, "fxEl%s", oi->local + 1);
+                source = fcFmt(c, "this.%s.DataContext", oi->field);
+            } else source = "this.DataContext";
             if (value->elementName) {
                 int m;
                 for (m = 0; m < all->count; m++) {
@@ -66605,7 +66651,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             b->property = property;
             b->value = value;
             b->source = source;
+            b->owner = owner && owner != g->self ? owner : NULL;
             b->converterField = converterField;
+            if (property->context && value->mode == FM_TWOWAY) fmError(g, attribute->line, "A data context cannot be bound two-way (it is the object that other bindings read).");
             fcListAdd(c, bindings, b);
         }
     }
@@ -67081,7 +67129,8 @@ static void fmbCheckValue(FmbCtx* b, const FmPropDef* property, const FmValue* v
     int before = b->problems->count;
     if (!property) return;
     if (value->kind == FM_TEXTKEY && property->kind != PK_Text) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name));
-    if (property->kind == PK_Collection && value->kind == FM_LITERAL) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name));
+    if (property->kind == PK_Collection && value->kind == FM_LITERAL)
+        fmbP(b, FMB_E_KIND, line, col, property->context ? fcFmt(c, "'%s' is the data context: give {Binding ...}, {Expr ...} or [Type ...].", property->name) : fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name));
     if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is code: give {Expr ...} or [Type ...].", property->name));
     if (b->problems->count == before && value->kind == FM_LITERAL) {
         /* the plain text must be a value of the member's kind: the conversion of the generator, run for its verdict */

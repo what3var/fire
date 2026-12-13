@@ -987,6 +987,12 @@ namespace UI.Docking {
 
         public override string StyleKey() { return "ToolStripPanel" }
 
+        public override List<UI.Element> ContextChildren() {
+            var list = new List<UI.Element>()
+            for (var i = 0; i < this.Strips.Count; i = i + 1) { list.Add(this.Strips[i]) }
+            return list
+        }
+
         public bool Horizontal() { return this.Side == UI.Dock.Top || this.Side == UI.Dock.Bottom }
 
         // Adds the strip in row `row` (-1: a new row at the end) at `offset` (-1: after the strips already in the row); it belongs to the panel.
@@ -995,6 +1001,7 @@ namespace UI.Docking {
             if (offset < 0) { offset = this.RowEnd(row) }
             strip.TakeTo(this)
             strip.Parent = this
+            strip.ParentChanged()
             strip.Horizontal = this.Horizontal()
             strip.Floating = false
             strip.Manager = this.Manager
@@ -1011,6 +1018,7 @@ namespace UI.Docking {
             if (index < 0) { return }
             this.Strips.RemoveAt(index)
             strip.Parent = undefined
+            strip.ParentChanged()
             strip.CloseOverflow()
             this.Compact()
             this.Invalidate()

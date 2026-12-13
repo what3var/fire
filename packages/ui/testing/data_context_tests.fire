@@ -1,0 +1,105 @@
+// The data context of an inner element (`DataContext="{Binding Child}"` in markup) and the containers it has to reach: list rows (docs/ui/markup.md, "Data context").
+#import "testing"
+#import "graphics"
+#include "MarkupScoped.fxml"
+
+class Scope {
+    public string Title = ""
+    public Scope Child
+    construct(string title = "") { this.Title = title }
+}
+
+class MarkupScopedWindow : MarkupScopedBase { }
+
+// an element that counts how often its context changed
+class ContextProbe : UI.Element {
+    public int Changes = 0
+    construct() : base(0, 0, 10, 10) { }
+    public override undefined OnDataContextChanged() { this.Changes = this.Changes + 1 }
+}
+
+class DataContextTests {
+    List<ContextProbe> built
+
+    [Test]
+    undefined AnInnerElementFollowsThePathOfItsParent() {
+        var w = new MarkupScopedWindow()
+        var top = new Scope("top")
+        top.Child = new Scope("child")
+        top.Child.Child = new Scope("grandchild")
+        w.SetDataContext(top)
+        Testing.Assert.AreEqual("top", w.outer.Text)
+        Testing.Assert.AreEqual("child", w.innerLabel.Text)
+        Testing.Assert.AreEqual("grandchild", w.deepLabel.Text)
+        Testing.Assert.IsTrue(w.inner.DataContext == top.Child)
+        Testing.Assert.IsTrue(w.deep.DataContext == top.Child.Child)
+        // a custom element inside takes the context of the element it is in
+        Testing.Assert.IsTrue(w.card.DataContext == top.Child)
+        Testing.Assert.AreEqual("child", w.card.title.Text)
+    }
+
+    [Test]
+    undefined AChangeOnTheWayReconnectsEverythingBelow() {
+        var w = new MarkupScopedWindow()
+        var top = new Scope("top")
+        top.Child = new Scope("child")
+        w.SetDataContext(top)
+        Testing.Assert.AreEqual("child", w.innerLabel.Text)
+        // the path leads to another object: the labels and the card below follow it
+        top.Child = new Scope("other")
+        Testing.Assert.AreEqual("other", w.innerLabel.Text)
+        Testing.Assert.AreEqual("other", w.card.title.Text)
+        // a change inside the object that is the context
+        top.Child.Title = "renamed"
+        Testing.Assert.AreEqual("renamed", w.innerLabel.Text)
+        // the context of the window changes: the whole path again
+        var second = new Scope("second")
+        second.Child = new Scope("second child")
+        w.SetDataContext(second)
+        Testing.Assert.AreEqual("second", w.outer.Text)
+        Testing.Assert.AreEqual("second child", w.innerLabel.Text)
+    }
+
+    [Test]
+    undefined APathThatIsBrokenGivesTheContextOfTheParentBack() {
+        var w = new MarkupScopedWindow()
+        var top = new Scope("top")
+        w.SetDataContext(top)
+        // no Child: the inner element has no context of its own - it follows the window's
+        Testing.Assert.IsTrue(w.inner.DataContext == top)
+        Testing.Assert.AreEqual("top", w.innerLabel.Text)
+        top.Child = new Scope("now")
+        Testing.Assert.AreEqual("now", w.innerLabel.Text)
+        top.Child = undefined
+        Testing.Assert.AreEqual("top", w.innerLabel.Text)
+    }
+
+    [Test]
+    undefined TheRowsOfAListFollowTheContextOfTheList() {
+        var root = new UI.Root(new Framebuffer(200, 100), systemScale: false)
+        var list = new UI.ListBox(0, 0, 150, 80)
+        this.built = new List<ContextProbe>()
+        list.ItemTemplate = new UI.DataTemplate(func (any item) on this => {
+            var probe = new ContextProbe()
+            this.built.Add(probe)
+            return probe
+        })
+        list.Items.Add("a")
+        list.Items.Add("b")
+        root.Add(list)
+        var model = new Scope("m")
+        list.SetDataContext(model)
+        root.Update()
+        root.Update()
+        Testing.Assert.IsTrue(this.built.Count >= 1)
+        for (var i = 0; i < this.built.Count; i = i + 1) { Testing.Assert.IsTrue(this.built[i].DataContext == model) }
+        // (told when it was added: a custom element as a row connects its bindings)
+        Testing.Assert.IsTrue(this.built[0].Changes > 0)
+        var changes = this.built[0].Changes
+        // another context: the rows that exist follow it
+        var other = new Scope("o")
+        list.SetDataContext(other)
+        Testing.Assert.IsTrue(this.built[0].DataContext == other)
+        Testing.Assert.IsTrue(this.built[0].Changes > changes)
+    }
+}

@@ -19,8 +19,9 @@ contains "bad.fxml(8,13) E8053 Unknown style 'nostyle'"
 contains "bad.fxml(8,29) E8050 'Visible' needs true or false, not 'maybe'."
 contains "bad.fxml(9,13) E8054 A binding needs a path"
 contains "bad.fxml(10,13) E8040 'Button' has no attribute 'Click'."
-contains "bad.fxml(13,6) E8061 Unknown style target 'Buton'."
-contains "bad.fxml(14,6) E8060 Unknown resource 'Foo'"
+contains "bad.fxml(12,10) E8052 'DataContext' is the data context: give {Binding ...}, {Expr ...} or [Type ...]."
+contains "bad.fxml(14,6) E8061 Unknown style target 'Buton'."
+contains "bad.fxml(15,6) E8060 Unknown resource 'Foo'"
 # the problems of the parser are there too, with the problems of Bind that follow
 sh printf '<Window Class="D">\n  <Buttn Text="x"/>\n  <Label Text="half' > $OUT/cut.fxml
 forge! ui $OUT/cut.fxml

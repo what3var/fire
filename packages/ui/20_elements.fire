@@ -616,14 +616,16 @@ namespace UI {
         // the last notification was about a context that is not undefined (so that adding an element to a tree without any context costs nothing)
         bool fxContextLive = false
 
-        /// <summary>The data context of the element: its own (SetDataContext) or, without one, that of its parent; undefined when there is none.</summary>
-        [NoMarkup]
+        /// <summary>The data context of the element: its own (SetDataContext) or, without one, that of its parent; undefined when there is none. Assigning it is SetDataContext;
+        /// in markup `DataContext="{Binding Selected}"` gives the element (and what it holds, the elements that have no context of their own) the object that the path of the parent's
+        /// context leads to - undefined gives the context of the parent back.</summary>
         public any DataContext {
             get {
                 if (this.fxHasContext) { return this.fxContext }
                 if (this.Parent != undefined) { return this.Parent.DataContext }
                 return undefined
             }
+            set { this.SetDataContext(value) }
         }
 
         /// <summary>Gives the element its own data context (the elements below it that have none of their own follow it); undefined takes it away again (the element follows its parent's).

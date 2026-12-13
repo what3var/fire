@@ -5,6 +5,7 @@
 54x + prop AllowDrop bool
 54x + prop ClipToBounds bool
 54x + prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
+54x + prop DataContext collection
 54x + prop HorizontalAlign enum enum=UI.HAlign [Fill,Start,Center,End,Auto]
 54x + prop Ligatures bool
 54x + prop VerticalAlign enum enum=UI.VAlign [Fill,Start,Center,End,Auto]

@@ -518,7 +518,6 @@ class UI.Element  [20_elements.fire]
   field private fxContext : any
   field private fxHasContext : bool
   field private fxContextLive : bool
-  @NoMarkup
   prop public DataContext : any
   method public SetDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
@@ -1277,6 +1276,7 @@ class UI.ItemsControl : UI.Element  [40_items.fire]
   method public EnsureVisible(UI.Root root, int index) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override ArrangeCore(UI.Root root, defined int w, defined int h) : undefined
+  method public override ContextChildren() : List<UI.Element>
   method private BuildRows(UI.Root root, List rows) : undefined
   method public DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) : undefined
   method public DrawHeader(UI.Root root, defined int x, defined int y, defined int w) : undefined

@@ -249,7 +249,8 @@ static void fmbCheckValue(FmbCtx* b, const FmPropDef* property, const FmValue* v
     int before = b->problems->count;
     if (!property) return;
     if (value->kind == FM_TEXTKEY && property->kind != PK_Text) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name));
-    if (property->kind == PK_Collection && value->kind == FM_LITERAL) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name));
+    if (property->kind == PK_Collection && value->kind == FM_LITERAL)
+        fmbP(b, FMB_E_KIND, line, col, property->context ? fcFmt(c, "'%s' is the data context: give {Binding ...}, {Expr ...} or [Type ...].", property->name) : fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name));
     if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is code: give {Expr ...} or [Type ...].", property->name));
     if (b->problems->count == before && value->kind == FM_LITERAL) {
         /* the plain text must be a value of the member's kind: the conversion of the generator, run for its verdict */

@@ -444,7 +444,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 |---|---|
 | `E8050` | The text is no value of the attribute's kind ('Visible' needs true or false, not 'maybe'). |
 | `E8051` | The syntax of `{...}` or `[Type ...]` is wrong (a converter, a mode, an argument that is missing). |
-| `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list or for code). |
+| `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list, for code or for `DataContext`). |
 | `E8053` | A reference to something that is not there: a style, a template, a data template, a view, a converter, an element of `ElementName`. |
 | `E8054` | A binding where there can be none (no path, in a template where it belongs to the item or the control, on an attribute that is set by a method). |
 
