@@ -71,7 +71,46 @@ table is the one to trust; the start-up table gives the fixed cost per language 
 **fire VM**: 11x (`float`) to 834x (`list`) behind C, slower than CPython in every benchmark (1.1x `float`, 1.4x `loop`, 1.5x `array`, 2.4x `fib`, 3x `alloc`/`lambda`/`string`,
 4.9x `method`, 14x `list`), also slower than Ruby in every one, and PHP (no JIT) is 4-31x faster than the fire VM. Its start-up is the smallest of the interpreters (7 ms).
 
-### Causes (hypotheses, not profiled to the end)
+### After the first runtime fixes (13 Dec 2026): before / after, measured under load
+
+The causes below were profiled with `valgrind --tool=callgrind` (instructions, `-O2`, the benchmarks at 1/100 of their size) and the generated C was read. Findings and the first fixes
+(commit "Native runtime: generic array access and ownership helpers without calls for plain values"). **Measured under load** (load average 2.7-3.9 on 4 vCPUs, two other agents building):
+CPU time, minimum of 5 runs, `fire-native` only, the *before* and the *after* built and run one after the other in the same session (before = the runtime of `f85557d5` with its generator, after = the
+commit; `c` is measured too and did not move: 124/106/143/186/267/378 ms). Differences of 5-10 % between two cells are noise on this machine (a second pass of `loop`, `float`,
+`method`, `alloc` gave 168-201 / 285-304 / 240-264 / 753-790 ms before and 173-185 / 291-292 / 241-257 / 797-861 ms after).
+
+| Benchmark | C | fire-native before | fire-native after | instructions per element/call before -> after (callgrind) |
+|---|---:|---:|---:|---|
+| array | 124 | 4211 (34x) | **1834 (15x)** | 297 -> 157 per `a[i] = ...` + `total + a[i]` |
+| list | 106 | 9099 (86x) | 7913 (75x) | 1240 -> 982 per `Add` + `foreach` step |
+| lambda | 143 | 2458 (17x) | 2018 (14x) | 309 -> 276 per call of `add(acc, i)` |
+| fib | 186 | 581 (3.1x) | 549 (3.0x) | unchanged (13.5 M for fib(27)) |
+| alloc | 267 | 775 (2.9x) | 860 (3.2x) | not changed on purpose; +3 % in the minimum of 6 runs (0.776 -> 0.801 s), within the noise |
+| string, method, loop, float | | 1054, 241, 173, 279 | 1067, 261, 198, 303 | within the noise (see above) |
+
+(The factors against C differ a little from the first table: another load, another day.) Debug builds are not slower (array at 1/5 size, `-m DEBUG`: 0.47 -> 0.41 s, same output).
+
+**What the profile shows** (the numbers of the *before*, in instructions of one iteration):
+
+* **`array`** (`var a = new int[n]` at the top level): `a` is an *open* array - an untyped array of `Value`s that only remembers it was made as `int[]` (`arrMarkOpen`), so the element type is not a static
+  fact (`a[i] = "x"` is allowed and works); `total` is untyped for the same reason (`total + a[i]`). The generated code is therefore generic - but it called `arraySet`/`arrayGet`, `retain`/`release`,
+  `claimToList`, `hoistFrom` x2 and `adopt` out of line for every element, each of them to find out that an `int` needs nothing: 25-70 instructions each; removing the calls took 140 of the 297. Now the test
+  ("a string or a lambda?", "an object, array, buffer or lambda?") and the common case of the array access (alive array, `int` index in range) sit at the call site and the function is called only
+  for the rest, which is the same code as before. What is left (157): `ov__x002B` (the class switch of `+`, because `DateTime`/`TimeSpan` of the prelude overload it; 35), the handle check of the
+  array (`leafAlive`), the scope bookkeeping of the loop body (`poolMark`, three `leave`), the store into the global with its retain/release.
+  Taking the array element type from the initializer would need the proof that nothing else is ever stored into `a` (no alias, no `any` parameter, no generic call receives it) - see the proposals.
+* **`list`**: 1240 instructions per element of `Add` + `foreach`: `Add` (the prelude's generic one, `new List()` is a list of `any`, so not the `Add<int>` specialisation) 410 (type-argument
+  test `fitsTArgLive`, `value is of float/int/bool`, three scopes, a stack-trace frame, `retain`/`release` of the parameter, `aset_g` into `items`), the `foreach` step about 500 (`MoveNext`
+  and `GetCurrent` through the dispatchers, `GetCurrent` reads `this.list[this.index]` through `any`: `aget_g` -> `call_GetIndex_1` -> `List.operator[]`), the rest is the loop of `main` (`adopt`,
+  `claimToList`, `hoistFrom` x6 for `total + v`). The new helpers took about 20 % of this. A fast path for `List` needs changes in the prelude or in the semantics of `foreach` (see the proposals).
+* **`lambda`**: 309 instructions per call, spread thin: the call (`holdTemp`, argument array, `callLamU`: destroyed-lambda and `on` checks, `f10_t` thunk), the body (a scope pair, the stack-trace frame
+  `FIRE_TF_ENTER/LEAVE`, `retain`/`release` of both parameters, `transferTree` of the result, `ov__x002B` again), and `leaveSlow` (34), which runs on every call because `holdTemp` put the lambda into the
+  temporary pool and the pool is released at the end of the statement. No single cause is above 12 %.
+* **`fib`**: the generated function is already typed and frameless (`FireInt f10_c(FireInt)`, no scope, no stack-trace frame); what is left against C (3.0x) are the stack guard at the entry and the
+  `FIRE_UW` test of `g_unwind.active` after each of the two recursive calls: with the two tests cut out by hand `fib(38)` took 93 instead of 192 ms (under load, same session). They cannot just be dropped:
+  the stack guard throws the catchable `StackOverflowException` through exactly these calls, and a caller that does not look would go on calling (a double recursion would not end).
+
+### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are
    program globals holding the dynamic `Value`. The C that `forge native` generates for the `array` loop (read from `fire_program.c`) does, for each element, `poolMark()`, a generic
@@ -88,6 +127,18 @@ table is the one to trust; the start-up table gives the fixed cost per language 
    simple operation it needs about 50-100 ns (`loop`: 65 ns/iteration, 5 ops), where CPython needs about 47 ns/iteration for the same loop. `method` (CallMethod + GetField/SetField, 240 ns/call) and
    `list` are its worst cases.
 5. **Not fire's fault, but in the table:** Java's `list` result is dominated by boxing and GC (9.8 s CPU, 4.5 s wall); Node's `string` is a rope (no copies); CPython's `text + "ab"` appends in place.
+
+### Not done (larger, or they touch semantics) - proposals
+
+1. **Typed top-level `var`s from their initialiser** (`var a = new int[n]`, `var total = 0`): the generator already infers `int`/`float` for locals and for globals in `<main>`; arrays need an
+   escape analysis (no alias of `a`, no store of a non-`int`, no call that gets `a` as `any`) because an open `int[]` accepts anything. With it `array` would approach the 0.92 s of the static
+   control experiment (8x C). Whether `a[i] = "x"` on an open array should stay legal is a question for the language (SPEC 5.8), not for the generator.
+2. **`foreach` and `Add` of `List`**: a fast path in the prelude (`Add` for `any` without the `value is of` chain when the value is a number; an enumerator that reads `items` directly instead of
+   `this.list[this.index]` through `any`) would remove about a third of the 980 instructions, but changes what the prelude frames in a stack trace look like (`ListIter.GetCurrent`, `List.operator[]`) -
+   to decide together with the stack-trace tests.
+3. **Calls of lambdas and methods**: not to push `holdTemp` of the callee into the pool when the callee is a global that no function writes (saves the `leaveSlow` call, 34 of 309), a direct call
+   of a lambda whose variable is assigned once, and for frameless typed functions (`fib`) a `g_unwind` test that is merged into the stack guard. Each of them needs the analysis of who can write the
+   variable or throw; none is a pure code-generation change.
 
 ### Caveats on this measurement
 
