@@ -1,0 +1,100 @@
+// The classes a markup file (.fxml, docs/ui/markup.md) builds on - and that hand-written code can use as well, without any markup.
+// `<Window Class="Main">` generates `class MainBase : UI.Markup.Window` (the elements, the handlers); `<View Class="Panel">` generates `class PanelBase : UI.Markup.View`. The class a
+// markup names with `Class` is never generated: it is written by hand (the code-behind, `Main.fxml.fire`) and derives from the generated one.
+namespace UI.Markup {
+    // A window with its framebuffer and its UI.Root: what a markup with the root `Window` is. `UIRoot` is where the elements go; `Run()` / `Show()` open it.
+    class Window {
+        public Framebuffer framebuffer
+        public global.Window window
+        public UI.Root UIRoot
+
+        // The window of `width` x `height` pixels (the size of its framebuffer) with its title; the root calls OnTick() once per cycle.
+        construct(defined int width = 640, defined int height = 480, string title = "fire") {
+            this.framebuffer = new Framebuffer(width, height)
+            this.window = new global.Window(this.framebuffer, title)
+            this.UIRoot = new UI.Root(this.framebuffer, this.window)
+            this.UIRoot.OnTick = func () on this => { this.OnTick() }
+        }
+
+        /// <summary>The data context of the bindings of the window (what SetDataContext gave it); the elements without a context of their own follow it.</summary>
+        public any dataContext {
+            get { return this.UIRoot.Content.DataContext }
+        }
+
+        // sets the object that the bindings of the markup read from (and write to) and connects them; undefined disconnects. An object that is handed over
+        // (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to the window from now on; a variable of the caller stays the caller's.
+        public undefined SetDataContext(any context) {
+            // (taken here already: the object of a `new` in the call must not be destroyed with that statement, whatever the call below does with it)
+            try context??.TakeTo(this.UIRoot.Content)
+            this.UIRoot.Content.SetDataContext(context)
+            this.OnDataContextChanged()
+        }
+
+        // the generated class (with bindings) overrides it: the context changed, connect the bindings to the new one
+        public undefined OnDataContextChanged() { }
+
+        // called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own
+        public undefined OnTick() { }
+
+        // the start of the program: shows the window and runs its window manager on this thread until the windows are closed (if nobody runs it yet, else it is only shown); with `other` (another window of the markup, or a UI.Root) that window is opened as well
+        public undefined Run(any other = undefined) {
+            if (other != undefined) { this.Open(other) }
+            this.UIRoot.Run()
+        }
+
+        // shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile
+        public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }
+
+        // a message box over the window (UI.Root.ShowMessage: with `dialogs` imported its message box, centred over the window, with a symbol of its kind); the answer
+        public UI.MessageResult ShowMessage(string text, string caption = "", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) { return this.UIRoot.ShowMessage(text, caption, buttons, icon) }
+
+        // opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed
+        public undefined Open(any other) {
+            any root = other
+            if (!(other is of UI.Root)) {
+                root = other.UIRoot
+                other.TakeTo(this)
+            }
+            this.UIRoot.Attach(root)
+        }
+    }
+
+    // A panel that is added to a container: what a markup with the root `View` is (a part of a window that several windows can use).
+    class View {
+        public UI.Panel view
+
+        construct(defined int width = 640, defined int height = 480) {
+            var panel = new ViewPanel(width, height)
+            panel.Owner = this
+            this.view = take panel
+        }
+
+        /// <summary>The data context of the bindings of the view: its own (SetDataContext) or, without one, the one of the container it is attached to.</summary>
+        public any dataContext {
+            get { return this.view.DataContext }
+        }
+
+        // sets the object that the bindings of the view read from and connects them; undefined: the view follows the context of its container again
+        public undefined SetDataContext(any context) {
+            try context??.TakeTo(this.view)
+            this.view.SetDataContext(context)
+        }
+
+        // the generated class (with bindings) overrides it: the context changed (SetDataContext, or the container of the view has another one now)
+        public undefined OnDataContextChanged() { }
+
+        // adds the view to a container (UI.Root.content, a Panel or a Stack)
+        public undefined Attach(any container) { container.Add(this.view) }
+    }
+
+    // the panel of a View: it tells the view when its data context changes (it was attached to a container that has one, or the container's changed)
+    class ViewPanel : UI.Panel {
+        public View Owner
+
+        construct(defined int width, defined int height) : base(0, 0, width, height) { }
+
+        public override undefined OnDataContextChanged() {
+            if (this.Owner != undefined) { this.Owner.OnDataContextChanged() }
+        }
+    }
+}

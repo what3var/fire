@@ -141,6 +141,7 @@ typedef struct FmGen {
     FcList* infoValues;
     FcBuf text;                 /* Writer */
     int indent;
+    const FmElement* self;      /* an element root (not in the design view): the generated class is this element, its object is `this` */
 } FmGen;
 
 static FmInfo* fmInfoOf(FmGen* g, const FmElement* e) {
@@ -393,7 +394,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         return;
     }
 
-    fmLineF(g, "var %s = %s", local, info->def->create);
+    if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
     if (g->preview && !partBindings && !fmIsPart(info->def)) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
         if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
@@ -480,13 +481,13 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
                 fcBufFmt(&args, ", %s", ev->args[k]);
             }
             /* (the handler finds its element through `this` - a field, or its place in the list of the template parts) */
-            element0 = info->field ? fcFmt(c, "this.%s", info->field) : info->handlerField ? fcFmt(c, "this.%s", info->handlerField) : fcFmt(c, "this.fxTemplateEls[(taking %sAt)]", local);
+            element0 = element == g->self ? "this" : info->field ? fcFmt(c, "this.%s", info->field) : info->handlerField ? fcFmt(c, "this.%s", info->handlerField) : fcFmt(c, "this.fxTemplateEls[(taking %sAt)]", local);
             /* (a handler that gives back a value: the lambda returns it - OnClosing, OnCommit) */
             fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", local, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", h->handler, element0, fcBufDone(c, &args));
         }
 
     for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
-    if (parent) {
+    if (parent && element != g->self) {
         /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`) */
         const char* add = fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
         fmLine(g, fmReplace(c, fmReplace(c, add, "{p}", parent), "{e}", local));
@@ -681,15 +682,26 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
     int i, s;
     fmLine(g, "");
     fmLine(g, "// ---- data binding: the properties follow the data context (probes, SPEC 8.14) ----");
-    fmLine(g, "// sets the object the bindings read from (and write to) and connects them; null disconnects");
-    fmLine(g, "public undefined SetDataContext(any context) {");
-    fmLine(g, "    this.fxUnbindAll()");
-    fmLine(g, "    this.dataContext = context");
-    fmLine(g, "    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");
-    fmLine(g, "    // caller (`SetDataContext(model)`) stays the caller's - this object only refers to it");
-    fmLine(g, "    try context??.TakeTo(this)");
-    fmLine(g, "    this.fxBindAll()");
-    fmLine(g, "}");
+    if (g->preview) {
+        fmLine(g, "// sets the object the bindings read from (and write to) and connects them; null disconnects");
+        fmLine(g, "public undefined SetDataContext(any context) {");
+        fmLine(g, "    this.fxUnbindAll()");
+        fmLine(g, "    this.dataContext = context");
+        fmLine(g, "    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");
+        fmLine(g, "    // caller (`SetDataContext(model)`) stays the caller's - this object only refers to it");
+        fmLine(g, "    try context??.TakeTo(this)");
+        fmLine(g, "    this.fxBindAll()");
+        fmLine(g, "}");
+    } else {
+        /* the data context is the one of the element (UI.Element.SetDataContext) or of UI.Markup.Window/View; a change - an own one, or the one of the parent that this
+         * element follows (decision 11) - connects the bindings to the new object */
+        fmLine(g, "// the bindings follow the data context: SetDataContext(object) of the element (or of the window/view), or the context of the parent that this one follows");
+        fmLine(g, "public override undefined OnDataContextChanged() {");
+        if (g->self) fmLine(g, "    base.OnDataContextChanged()");
+        fmLine(g, "    this.fxUnbindAll()");
+        fmLine(g, "    this.fxBindAll()");
+        fmLine(g, "}");
+    }
     fmLine(g, "");
     fmLine(g, "undefined fxBindAll() {");
     g->indent++;
@@ -706,7 +718,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
     for (i = 0; i < bindings->count; i++) {
         FmBinding* b = (FmBinding*)bindings->items[i];
         FcList* path = fcListNew(c);
-        const char* target = fcFmt(c, "this.%s", b->target->field);
+        const char* target = b->target->element == g->self ? "this" : fcFmt(c, "this.%s", b->target->field);
         const char* fieldName = fmFieldName(b->property);
         int x = b->index;
         int n;
@@ -854,9 +866,11 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     g->infoKeys = fcListNew(c);
     g->infoValues = fcListNew(c);
     fcBufStr(&g->text, "");
+    if (!preview && document->kind == FM_ELEMENT) g->self = document->root;
     for (i = 0; i < all->count; i++) {
         FmElement* element = (FmElement*)all->items[i];
         const FmElementDef* def = fmElDef(c, element);
+        if (element == g->self) { fmInfoSet(g, element, fmNewInfo(g, element, def, "this", NULL)); continue; }
         fmInfoSet(g, element, fmNewInfo(g, element, def, fcFmt(c, "e%d", counter++), def->cls[0] == 0 ? NULL : element->name));
     }
     /* the elements inside control templates have no fields (their names are the names of the parts) */
@@ -912,9 +926,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
                 fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 continue;
             }
-            if (!info->field) info->field = fcFmt(c, "fxEl%s", info->local + 1);
+            if (!info->field && element != g->self) info->field = fcFmt(c, "fxEl%s", info->local + 1);
             converterField = value->converter ? fmConverterField(c, &conv, value->converter) : NULL;
-            source = "this.dataContext";
+            source = g->self && !g->preview ? "this.DataContext" : "this.dataContext";
             if (value->elementName) {
                 int m;
                 for (m = 0; m < all->count; m++) {
@@ -981,20 +995,25 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLineF(g, "namespace %s {", document->ns);
         g->indent++;
     }
-    fmLineF(g, "class %s {", preview ? "FxPreview" : document->baseName);
+    /* the window and the view are classes of the library (UI.Markup.Window, UI.Markup.View, packages/ui/94_markup.fire): the framebuffer, the window, the UI.Root, Run/Show/Open/Attach are theirs */
+    if (preview) fmLine(g, "class FxPreview {");
+    else if (document->kind == FM_ELEMENT) {
+        /* an element root: the generated class is the element - [Markup], so that a class that derives from it (with its own [Markup]) is an element of the markup as well */
+        fmLine(g, "[Markup]");
+        fmLineF(g, "class %s : %s {", document->baseName, fmElDef(c, document->root)->cls);
+    } else fmLineF(g, "class %s : %s {", document->baseName, document->kind == FM_VIEW ? "UI.Markup.View" : "UI.Markup.Window");
     g->indent++;
 
     /* ---- fields ---- */
-    if (document->kind == FM_WINDOW || preview) {
+    if (preview) {
         fmLine(g, "public Framebuffer framebuffer");
         fmLine(g, "public Window window");
         fmLine(g, "public UI.Root UIRoot");
     }
-    if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel view");
     if (preview) fmLine(g, "List fxAll");
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
-        if (info->field) fmLineF(g, "public %s %s", info->def->cls, info->field);
+        if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", info->def->cls, info->field);
     }
     /* (the elements the handlers reach through `this`: a field each, the parts of templates in one list) */
     {
@@ -1004,7 +1023,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         for (i = 0; i < g->infoValues->count; i++) {
             FmInfo* info = (FmInfo*)g->infoValues->items[i];
             bool inside = false;
-            if (info->field || info->def->cls[0] == 0 || info->element->handlers->count == 0) continue;
+            if (info->field || info->element == g->self || info->def->cls[0] == 0 || info->element->handlers->count == 0) continue;
             for (k = 0; k < inTemplates->count; k++) if (inTemplates->items[k] == info->element) inside = true;
             if (inside) { info->inTemplate = true; continue; }
             info->handlerField = fcFmt(c, "fxEl_%s", info->local);
@@ -1019,8 +1038,10 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     /* the design view does not run the program, so the classes of its converters do not exist there (and nothing uses them) */
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "%s fxConv_%s", (const char*)conv.types->items[i], (const char*)conv.keys->items[i]);
     if (bindings->count > 0) {
-        fmLine(g, "// the data context of the bindings: set it with SetDataContext(object)");
-        fmLine(g, "public class dataContext");
+        if (preview) {
+            fmLine(g, "// the data context of the bindings: set it with SetDataContext(object)");
+            fmLine(g, "public class dataContext");
+        }
         for (i = 0; i < bindings->count; i++) {
             FmBinding* b = (FmBinding*)bindings->items[i];
             fmLineF(g, "List fxHandles%d", b->index);
@@ -1035,12 +1056,23 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     fmLine(g, "");
 
     /* ---- constructor ---- */
-    fmLine(g, "construct() {");
+    if (preview) fmLine(g, "construct() {");
+    else if (document->kind == FM_ELEMENT) {
+        /* the arguments the element is created with (`new UI.Stack(0, 0, 100, 100)` gives `base(0, 0, 100, 100)`) */
+        const char* create = fmElDef(c, document->root)->create;
+        const char* open = strchr(create, '(');
+        const char* close = strrchr(create, ')');
+        fmLineF(g, "construct() : base(%s) {", open && close && close > open ? fcStrN(c, open + 1, (size_t)(close - open - 1)) : "");
+    }
+    else if (document->kind == FM_VIEW) fmLineF(g, "construct() : base(%d, %d) {", document->width, document->height);
+    else fmLineF(g, "construct() : base(%d, %d, %s) {", document->width, document->height, fmUiQuote(c, document->title));
     g->indent++;
-    if (document->kind == FM_WINDOW || preview) {
+    if (preview) {
         fmLineF(g, "this.framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
         fmLineF(g, "this.window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
         fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.window)");
+    }
+    if (document->kind == FM_WINDOW || preview) {
         /* UIRoot.WindowBackdrop="Acrylic", ...: the properties of the root (the design view draws no material of the desktop behind it) */
         for (i = 0; i < document->rootAttributes->count; i++) {
             FmAttr* attribute = (FmAttr*)document->rootAttributes->items[i];
@@ -1051,20 +1083,19 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             if (value) fmLineF(g, "this.UIRoot.%s = %s", fmFieldName(property), value);
         }
     }
-    if (document->kind == FM_VIEW) {
+    if (document->kind == FM_VIEW && preview) {
         fmLineF(g, "this.view = new UI.Panel(0, 0, %d, %d)", document->width, document->height);
-        if (preview) fmLine(g, "this.UIRoot.Add(this.view)");
+        fmLine(g, "this.UIRoot.Add(this.view)");
     }
     if (preview) fmLine(g, "this.fxAll = new List()");
     if (!preview && anyInTemplate) fmLine(g, "this.fxTemplateEls = new List()");
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "this.fxConv_%s = new %s()", (const char*)conv.keys->items[i], (const char*)conv.types->items[i]);
     for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxHandles%d = new List()", ((FmBinding*)bindings->items[i])->index);
 
-    container = document->kind == FM_WINDOW ? "this.UIRoot" : "this.view";
-    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : "this.view.Resources()");
+    container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.view";
+    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.view.Resources()");
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
-    if (document->kind == FM_WINDOW && !preview) fmLine(g, "this.UIRoot.OnTick = func () on this => { this.OnTick() }");
     g->indent--;
     fmLine(g, "}");
     fmLine(g, "");
@@ -1110,34 +1141,6 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "        print(\"@\" + i + \" \" + e.Ax + \" \" + e.Ay + \" \" + e.ActualWidth + \" \" + e.ActualHeight)");
         fmLine(g, "    }");
         fmLine(g, "}");
-    } else if (document->kind == FM_WINDOW) {
-        fmLine(g, "// called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own");
-        fmLine(g, "public undefined OnTick() { }");
-        fmLine(g, "");
-        fmLine(g, "// the start of the program: shows the window and runs its window manager on this thread until the windows are closed (if nobody runs it yet, else it is only shown); with `other` (another window of the markup, or a UI.Root) that window is opened as well");
-        fmLine(g, "public undefined Run(any other = undefined) {");
-        fmLine(g, "    if (other != undefined) { this.Open(other) }");
-        fmLine(g, "    this.UIRoot.Run()");
-        fmLine(g, "}");
-        fmLine(g, "");
-        fmLine(g, "// shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile");
-        fmLine(g, "public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
-        fmLine(g, "");
-        fmLine(g, "// a message box over the window (UI.Root.ShowMessage: with `dialogs` imported its message box, centred over the window, with a symbol of its kind); the answer");
-        fmLine(g, "public UI.MessageResult ShowMessage(string text, string caption = \"\", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) { return this.UIRoot.ShowMessage(text, caption, buttons, icon) }");
-        fmLine(g, "");
-        fmLine(g, "// opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed");
-        fmLine(g, "public undefined Open(any other) {");
-        fmLine(g, "    any root = other");
-        fmLine(g, "    if (!(other is of UI.Root)) {");
-        fmLine(g, "        root = other.UIRoot");
-        fmLine(g, "        other.TakeTo(this)");
-        fmLine(g, "    }");
-        fmLine(g, "    this.UIRoot.Attach(root)");
-        fmLine(g, "}");
-    } else {
-        fmLine(g, "// adds the view to a container (UI.Root.content, a Panel or a Stack)");
-        fmLine(g, "public undefined Attach(any container) { container.Add(this.view) }");
     }
 
     if (bindings->count > 0) fmEmitBindings(g, bindings);

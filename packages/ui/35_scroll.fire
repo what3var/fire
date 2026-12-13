@@ -129,6 +129,12 @@ namespace UI {
             this.Hbar.Owner = this
         }
 
+        public override List<Element> ContextChildren() {
+            var list = new List<Element>()
+            if (this.content != undefined) { list.Add(this.content) }
+            return list
+        }
+
         public override undefined Poll(Root root) {
             base.Poll(root)
             if (this.content != undefined) { this.content.Poll(root) }
@@ -143,6 +149,7 @@ namespace UI {
             this.content = element
             element.TakeTo(this)
             element.Parent = this
+            element.ParentChanged()
             this.Invalidate()
         }
 

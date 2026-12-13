@@ -58,6 +58,15 @@ forge! ui $CASE/unbound.fxml
 contains "unbound.fxml(2,4) E8036 'DockManager' is an element of the package ui.docking: write <dock:DockManager> (the namespace UI.Docking is bound to 'dock')."
 contains "unbound.fxml(3,4) E8036 'CodeEditor' is an element of the package ui.code: bind its namespace on the root (namespace:code=\"UI.Code\") and write <code:CodeEditor>."
 contains "unbound.fxml(4,4) E8030 Unknown element 'dock:ToolWindw'. Did you mean 'dock:ToolWindow'?"
+# Target of a style or a template: an element of another package with its prefix; a class of the project is not a target yet, an unbound prefix says so
+forge! ui $CASE/target.fxml
+contains "target.fxml(5,6) E8061 Unknown style target 'local:Toolbar'."
+contains "target.fxml(6,6) E8061 Unknown style target 'nope:Button' (the prefix 'nope' is not bound: namespace:nope=\"...\" on the root)."
+lacks "target.fxml(3,"
+lacks "target.fxml(4,"
+forge ui $CASE/target-ok.fxml
+contains "var st0 = new UI.Style(\"DockManager\")"
+contains "this.fxTemplate_ct = tp1"
 # the old way (FIRE_FXML=legacy, until phase 8) still reads the old files: the packages are imported by their elements
 env FIRE_FXML=legacy
 forge ui $CASE/old.fxml

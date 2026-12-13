@@ -53,6 +53,7 @@ typedef struct FdxClass {
     const char* fxml;        /* the path of the .fxml */
     const char* root;        /* the root tag as written (`Window`, `Stack`, `local:Toolbar`) */
     const char* rootClass;   /* its `Class` attribute: the class of the code-behind */
+    FcList* uses;            /* const char*: the classes the markup puts inside (the prefixed tags, qualified: `local:Toolbar` is App.Toolbar) - the usage edges of the cycle check */
     bool baseGuessed;        /* the first base is `UI.<tag>` made from an unprefixed tag (the default element namespace) - Bind confirms it */
     struct FdxFile* file;
 } FdxClass;
@@ -795,7 +796,8 @@ static void fdxScanMarkup(FdxFile* f, const uint16_t* text, int len) {
     colon = strchr(tag, ':');
     local = colon ? colon + 1 : tag;
     if (!colon && (fcAsciiIEq(tag, "Window") || fcAsciiIEq(tag, "View"))) {
-        /* the reserved roots: no base class (their boilerplate is generated; phase 5 moves it into library classes) */
+        /* the reserved roots: the library classes with their boilerplate (packages/ui/94_markup.fire) */
+        fcListAdd(f->c, k->bases, (void*)(fcAsciiIEq(tag, "Window") ? "UI.Markup.Window" : "UI.Markup.View"));
     } else if (colon) {
         const char* prefix = fcStrN(f->c, tag, (size_t)(colon - tag)), *bound = NULL;
         int a;
@@ -808,6 +810,49 @@ static void fdxScanMarkup(FdxFile* f, const uint16_t* text, int len) {
     } else {
         fcListAdd(f->c, k->bases, (void*)fcFmt(f->c, "UI.%s", local));   /* the default element namespace */
         k->baseGuessed = true;
+    }
+    /* the classes the markup uses: every `<prefix:Name` of the text, the prefix as the root binds it (`local` is the namespace of the markup) */
+    k->uses = fcListNew(f->c);
+    for (i = 0; i + 2 < len; i++) {
+        int a, e, c0;
+        if (text[i] == '<' && i + 3 < len && text[i + 1] == '!' && text[i + 2] == '-' && text[i + 3] == '-') {
+            i += 4;
+            while (i + 2 < len && !(text[i] == '-' && text[i + 1] == '-' && text[i + 2] == '>')) i++;
+            i += 2;
+            continue;
+        }
+        if (text[i] != '<' || !(isalpha((int)text[i + 1]) && text[i + 1] < 128)) continue;
+        a = i + 1;
+        e = a;
+        c0 = -1;
+        while (e < len && fdxXmlNameChar(text[e])) { if (text[e] == ':' && c0 < 0) c0 = e; e++; }
+        if (c0 > a && e > c0 + 1) {
+            const char* prefix = fc8FromU16(f->c, text + a, c0 - a);
+            const char* name = fc8FromU16(f->c, text + c0 + 1, e - c0 - 1);
+            const char* bound = NULL;
+            int at;
+            bool seen = false;
+            if (!strcmp(prefix, "local")) bound = ns && *ns ? ns : NULL;
+            for (at = 0; !bound && at < attrs->count; at++) {
+                const FdxXmlAttr* x = (const FdxXmlAttr*)attrs->items[at];
+                if (!strncmp(x->name, "namespace:", 10) && !strcmp(x->name + 10, prefix)) bound = x->value;
+            }
+            if (strcmp(prefix, "local") != 0 && !bound) continue;
+            {
+                const char* q = bound ? fcFmt(f->c, "%s.%s", bound, name) : name;
+                for (at = 0; at < k->uses->count; at++) if (!strcmp((const char*)k->uses->items[at], q)) seen = true;
+                if (!seen) fcListAdd(f->c, k->uses, (void*)q);
+            }
+        }
+        i = e > i ? e - 1 : i;
+    }
+    if (!(!colon && (fcAsciiIEq(tag, "Window") || fcAsciiIEq(tag, "View")))) {
+        /* the class of an element root carries [Markup] (the generator writes it): the class of the code-behind derives from it and has its own [Markup] */
+        FdxAttr* mk = (FdxAttr*)fcAlloc(f->c, sizeof *mk);
+        mk->name = "Markup";
+        mk->line = 1;
+        mk->args = fcListNew(f->c);
+        fcListAdd(f->c, k->attrs, mk);
     }
     fcListAdd(f->c, f->classes, k);
 }
@@ -1062,6 +1107,11 @@ static void fdxDump(FdxIndex* x, FcBuf* b, bool lines) {
         if (lines) fcBufFmt(b, ":%d", k->line);
         fcBufChar(b, ']');
         if (k->generated) fcBufFmt(b, " generated from %s root=%s Class=%s%s", file, k->root, k->rootClass, k->baseGuessed ? " (base guessed)" : "");
+        if (k->generated && k->uses && k->uses->count > 0) {
+            int u;
+            fcBufStr(b, "  uses");
+            for (u = 0; u < k->uses->count; u++) fcBufFmt(b, "%s%s", u ? ", " : " ", (const char*)k->uses->items[u]);
+        }
         fcBufChar(b, '\n');
         for (j = 0; j < k->values->count; j++) {
             const FdxEnumValue* v = (const FdxEnumValue*)k->values->items[j];

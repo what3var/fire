@@ -37,6 +37,13 @@ namespace UI {
             element.Parent = this
         }
 
+        public override List<Element> ContextChildren() {
+            var list = new List<Element>()
+            if (this.First != undefined) { list.Add(this.First) }
+            if (this.Second != undefined) { list.Add(this.Second) }
+            return list
+        }
+
         undefined Drop(Element old) {
             if (old == undefined) { return }
             if (this.Host != undefined) { this.Host.Forget(old) }
@@ -51,6 +58,7 @@ namespace UI {
             this.Drop(old)
             this.Adopt(element)
             this.First = element
+            element.ParentChanged()
             this.Invalidate()
         }
 
@@ -61,6 +69,7 @@ namespace UI {
             this.Drop(old)
             this.Adopt(element)
             this.Second = element
+            element.ParentChanged()
             this.Invalidate()
         }
 

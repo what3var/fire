@@ -1,0 +1,179 @@
+// Any element as the root of a markup (docs/ui/markup.md, "Roots"): the generated class derives from the element; UI.Markup.Window and UI.Markup.View are
+// the classes a window and a view are generated from - they are used without markup here as well.
+#import "testing"
+#include "MarkupToolbar.fxml"
+#include "MarkupBadge.fxml"
+#include "MarkupCard.fxml"
+#include "MarkupContextWindow.fxml"
+#include "MarkupContextView.fxml"
+
+[Markup]
+class MarkupToolbar : MarkupToolbarBase {
+    public List Said
+    construct() : base() { this.Said = new List() }
+    public override undefined Back(any sender) { this.Said.Add("back") }
+    public override undefined Forward(any sender) { this.Said.Add("forward") }
+    [Content]
+    public undefined AddExtra(UI.Element item) { this.extra.Add(item) }
+}
+
+class MarkupBadge : MarkupBadgeBase {
+    public int Count = 0
+    public override undefined Pressed(any sender) { this.Count = this.Count + 1 }
+}
+
+[Markup]
+class MarkupCard : MarkupCardBase { }
+class MarkupContextWindow : MarkupContextWindowBase { }
+class MarkupContextView : MarkupContextViewBase { }
+
+class Titled {
+    public string Title = ""
+    construct(string title = "") { this.Title = title }
+}
+
+// a window of its own without a markup: the boilerplate is the library's
+class PlainWindow : UI.Markup.Window {
+    public UI.Button Ok
+    public int Ticks = 0
+    construct() : base(200, 120, "plain") {
+        this.Ok = new UI.Button("Ok", 10, 10, 80, 24)
+        this.UIRoot.Add(this.Ok)
+    }
+    public override undefined OnTick() { this.Ticks = this.Ticks + 1 }
+}
+
+class PlainView : UI.Markup.View {
+    construct() : base(120, 60) { }
+}
+
+class MarkupRootTests {
+    [Test]
+    undefined TheRootIsTheElement() {
+        var bar = new MarkupToolbar()
+        Testing.Assert.IsTrue(bar is of UI.Stack)
+        Testing.Assert.IsTrue(bar.Horizontal)
+        Testing.Assert.AreEqual(4, bar.Spacing)
+        Testing.Assert.AreEqual(3, bar.Children.Count)
+        Testing.Assert.IsTrue(bar.back.Parent == bar)
+        Testing.Assert.AreEqual("Forward", bar.forward.Text)
+        // the handlers are the methods of the code-behind
+        bar.back.OnClick()
+        bar.forward.OnClick()
+        Testing.Assert.AreEqual(2, bar.Said.Count)
+        Testing.Assert.AreEqual("forward", bar.Said[1])
+        // the content slot of the code-behind: a child goes to `extra`
+        bar.AddExtra(new UI.Button("More", 0, 0))
+        Testing.Assert.AreEqual(1, bar.extra.Children.Count)
+    }
+
+    [Test]
+    undefined TheRootWithCreationArguments() {
+        var badge = new MarkupBadge()
+        Testing.Assert.IsTrue(badge is of UI.Button)
+        Testing.Assert.AreEqual("new", badge.Text)
+        Testing.Assert.AreEqual(12, badge.FontSize)
+        badge.OnClick()
+        badge.OnClick()
+        Testing.Assert.AreEqual(2, badge.Count)
+    }
+
+    [Test]
+    undefined AWindowWithoutMarkup() {
+        var w = new PlainWindow()
+        Testing.Assert.AreEqual(200, w.framebuffer.Width())
+        Testing.Assert.AreEqual("plain", w.window.Title)
+        Testing.Assert.IsTrue(w.Ok.Parent != undefined)
+        Testing.Assert.AreEqual(0, w.Ticks)
+        w.UIRoot.OnTick()
+        Testing.Assert.AreEqual(1, w.Ticks)
+    }
+
+    [Test]
+    undefined AViewWithoutMarkup() {
+        var v = new PlainView()
+        Testing.Assert.AreEqual(120, v.view.Width)
+        var host = new UI.Panel(0, 0, 200, 100)
+        v.Attach(host)
+        Testing.Assert.AreEqual(1, host.Children.Count)
+    }
+
+    // ---- the data context per element (decision 11) ----
+    [Test]
+    undefined AnElementTakesTheContextOfItsParent() {
+        var w = new MarkupContextWindow()
+        var model = new Titled("A")
+        w.SetDataContext(model)
+        Testing.Assert.AreEqual("A", w.head.Text)
+        Testing.Assert.IsTrue(w.dataContext == model)
+        // added to a parent that has a context: the card takes it and connects its bindings
+        var card = new MarkupCard()
+        Testing.Assert.AreEqual("", card.title.Text)
+        w.box.Add(card)
+        Testing.Assert.IsTrue(card.DataContext == model)
+        Testing.Assert.AreEqual("A", card.title.Text)
+        Testing.Assert.AreEqual("A", card.edit.Text)
+        // a change inside the data reaches the card as it reaches the window
+        model.Title = "B"
+        Testing.Assert.AreEqual("B", card.title.Text)
+        Testing.Assert.AreEqual("B", w.head.Text)
+        // the context of the window changes later: the card that took it follows
+        var other = new Titled("C")
+        w.SetDataContext(other)
+        Testing.Assert.IsTrue(card.DataContext == other)
+        Testing.Assert.AreEqual("C", card.title.Text)
+        // two-way: the card writes into the data of the context it follows
+        card.edit.Text = "D"
+        Testing.Assert.AreEqual("D", other.Title)
+        Testing.Assert.AreEqual("D", w.head.Text)
+        // taken out of the parent: no context any more
+        w.box.Remove(card)
+        Testing.Assert.IsTrue(card.DataContext == undefined)
+        Testing.Assert.AreEqual("", card.title.Text)
+    }
+
+    [Test]
+    undefined AnElementWithItsOwnContextKeepsIt() {
+        var w = new MarkupContextWindow()
+        w.SetDataContext(new Titled("A"))
+        var card = new MarkupCard()
+        card.SetDataContext(new Titled("mine"))
+        w.box.Add(card)
+        Testing.Assert.AreEqual("mine", card.title.Text)
+        w.SetDataContext(new Titled("B"))
+        Testing.Assert.AreEqual("mine", card.title.Text)
+        Testing.Assert.AreEqual("B", w.head.Text)
+        // undefined takes its own away: it follows the parent again
+        card.SetDataContext(undefined)
+        Testing.Assert.AreEqual("B", card.title.Text)
+    }
+
+    [Test]
+    undefined TheContextFlowsThroughNestedContainers() {
+        var w = new MarkupContextWindow()
+        var inner = new UI.Border(0, 0, 100, 40)
+        var card = new MarkupCard()
+        inner.SetChild(card)
+        w.box.Add(inner)
+        Testing.Assert.AreEqual("", card.title.Text)
+        w.SetDataContext(new Titled("deep"))
+        Testing.Assert.AreEqual("deep", card.title.Text)
+    }
+
+    [Test]
+    undefined AViewFollowsTheContainerItIsAttachedTo() {
+        var v = new MarkupContextView()
+        var host = new UI.Panel(0, 0, 200, 100)
+        host.SetDataContext(new Titled("host"))
+        v.Attach(host)
+        Testing.Assert.AreEqual("host", v.caption.Text)
+        host.SetDataContext(new Titled("later"))
+        Testing.Assert.AreEqual("later", v.caption.Text)
+        // its own context wins, and SetDataContext of a view works as that of a window
+        v.SetDataContext(new Titled("own"))
+        Testing.Assert.AreEqual("own", v.caption.Text)
+        host.SetDataContext(new Titled("ignored"))
+        Testing.Assert.AreEqual("own", v.caption.Text)
+        Testing.Assert.AreEqual("own", v.dataContext.Title)
+    }
+}

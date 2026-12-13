@@ -539,6 +539,58 @@ namespace UI {
             if (this.Visible && this.Enabled && this.Focusable()) { list.Add(this) }
         }
 
+        // ---- the data context (docs/ui/markup.md, "Data context") ----
+        // Every element has one: the object that the bindings of markup read from and write to. An element that was given none (SetDataContext) takes the one of its parent
+        // - when it is added to a parent that has one, and again whenever the parent's changes (the elements that took it are told, OnDataContextChanged).
+        any fxContext
+        bool fxHasContext = false
+        // the last notification was about a context that is not undefined (so that adding an element to a tree without any context costs nothing)
+        bool fxContextLive = false
+
+        /// <summary>The data context of the element: its own (SetDataContext) or, without one, that of its parent; undefined when there is none.</summary>
+        [NoMarkup]
+        public any DataContext {
+            get {
+                if (this.fxHasContext) { return this.fxContext }
+                if (this.Parent != undefined) { return this.Parent.DataContext }
+                return undefined
+            }
+        }
+
+        /// <summary>Gives the element its own data context (the elements below it that have none of their own follow it); undefined takes it away again (the element follows its parent's).
+        /// An object that is handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to the element from now on; a variable of the caller stays the caller's.</summary>
+        public undefined SetDataContext(any context) {
+            this.fxContext = context
+            // (a context handed over belongs to this element from now on)
+            try context??.TakeTo(this)
+            this.fxHasContext = context != undefined
+            this.fxPropagateContext()
+        }
+
+        /// <summary>Called when the data context of the element changed (its own, or that of an ancestor that it follows): a class with bindings connects them to the new one.</summary>
+        public undefined OnDataContextChanged() { }
+
+        /// <summary>The elements below this one, as far as the data context has to reach them (a container overrides it: Panel, Border, ScrollViewer, ...); undefined: none.</summary>
+        public List<Element> ContextChildren() { return undefined }
+
+        undefined fxPropagateContext() {
+            this.fxContextLive = this.DataContext != undefined
+            this.OnDataContextChanged()
+            var kids = this.ContextChildren()
+            if (kids == undefined) { return }
+            for (var i = 0; i < kids.Count; i = i + 1) {
+                Element kid = kids[i]
+                if (!kid.fxHasContext) { kid.fxPropagateContext() }
+            }
+        }
+
+        /// <summary>A container calls it after it made `Parent` of the element: an element without a context of its own takes the context of the new parent (and gives it up with the parent).</summary>
+        public undefined ParentChanged() {
+            if (this.fxHasContext) { return }
+            if (this.DataContext == undefined && !this.fxContextLive) { return }
+            this.fxPropagateContext()
+        }
+
         public bool Contains(defined int px, defined int py) {
             return px >= this.Ax && px < this.Ax + this.ActualWidth && py >= this.Ay && py < this.Ay + this.ActualHeight
         }
@@ -656,6 +708,7 @@ namespace UI {
             child.TakeTo(this)
             child.Parent = this
             this.Children.Add(child)
+            child.ParentChanged()
             this.Invalidate()
         }
 
@@ -666,6 +719,7 @@ namespace UI {
                     if (this.Host != undefined) { this.Host.Forget(child) }
                     this.Children.RemoveAt(i)
                     child.Parent = undefined
+                    child.ParentChanged()
                     this.Invalidate()
                     return
                 }
@@ -683,6 +737,8 @@ namespace UI {
             this.Children = new List<Element>()
             this.Invalidate()
         }
+
+        public override List<Element> ContextChildren() { return this.Children }
 
         public override undefined Poll(Root root) {
             base.Poll(root)
@@ -1466,7 +1522,14 @@ namespace UI {
             this.Child = element
             element.TakeTo(this)
             element.Parent = this
+            element.ParentChanged()
             this.Invalidate()
+        }
+
+        public override List<Element> ContextChildren() {
+            var list = new List<Element>()
+            if (this.Child != undefined) { list.Add(this.Child) }
+            return list
         }
 
         public override undefined Poll(Root root) {

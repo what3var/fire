@@ -410,7 +410,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 
 | Code | Message |
 |---|---|
-| `E8020` | The root element must be 'Window' or 'View'. |
+| `E8020` | The root cannot be: a part of another element (a `ToolWindow`, a `Document`, ...). The root is `Window`, `View` or any element that stands for itself (`<Stack Class="Toolbar">`). |
 | `E8021` | The root has no attribute 'X' (known: Class, Base, namespace, namespace:prefix, Title, Width, Height, UIRoot.X). |
 | `E8022` | The root needs `Class="..."`, or the class name is no name. |
 | `E8023` | A namespace (`namespace="..."`, `namespace:p="..."`) that is no name, or the prefix `local` bound again. |
@@ -427,6 +427,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | `E8034` | 'X' cannot contain elements / contains at most N elements / contains only one element. |
 | `E8035` | 'X' cannot have text content, or the text is given twice (attribute and content). |
 | `E8036` | An element of a package other than `ui` written without its prefix (`<DockManager>`, `<CodeEditor>`): bind the namespace on the root (`namespace:dock="UI.Docking"`) and write `<dock:DockManager>`. The hint names the prefix that is bound already. `FIRE_FXML=legacy` still reads such old files (until phase 8). |
+| `E8037` | A class that contains itself or derives from itself: the markup of `A` uses `B` (or has `B` as its root) and `B` leads back to `A` (the chain is in the message). |
 
 **Attributes:**
 
@@ -434,7 +435,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 |---|---|
 | `E8040` | 'X' has no attribute 'Y' (with a hint at the nearest name). |
 | `E8041` | The attribute has a new name ('Y' is now called 'Z'). |
-| `E8042` | A name (`Name="..."`) that is no name, is used twice, or is taken by the generated class. |
+| `E8042` | A name (`Name="..."`) that is no name, is used twice, or is taken by the generated class; a `Name` on the root element of an element root (the root is the object itself). |
 | `E8043` | A handler (`OnClick="..."`) that is no method name, is a name that is already used, or one method that handles events with different parameters. |
 
 **Values:**
@@ -452,7 +453,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | Code | Message |
 |---|---|
 | `E8060` | A resource that is none, or without its key or type, or a key that is used twice. |
-| `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. |
+| `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. A `Target` is `Button` or `prefix:Tag` of an element of a bound package (`dock:DockManager`); a class of the project is not a target yet. |
 | `E8062` | A control template or data template that cannot be: not exactly one root element, a part that does not exist, a rule that is not allowed inside it. |
 
 ### TCxxx - Type checker ([Gradual typing](../spec/TYPES.md))

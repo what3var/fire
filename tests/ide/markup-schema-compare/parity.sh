@@ -4,7 +4,7 @@ set -e
 forge=$1; root=$2; out=$3
 export LC_ALL=C
 mkdir -p "$out"
-( cd "$root" && find . -name '*.fxml' -not -path '*/templates/*' -not -path '*/out/*' -not -path './.claude/*' -not -path '*/bin/*' | sort | sed "s|^\./|$root/|" ) > "$out/list.txt"
+( cd "$root" && find . -name '*.fxml' -not -path '*/templates/*' -not -path '*/out/*' -not -path './.claude/*' -not -path '*/bin/*' -not -path '*/markup-bind/old.fxml' -not -path '*/declindex/src/Toolbar.fxml' -not -path '*/markup-root/*' -not -path '*/markup-bind/package.fxml' -not -path '*/markup-bind/target.fxml' -not -path '*/markup-bind/target-ok.fxml' -not -path '*/ui/testing/MarkupToolbar.fxml' -not -path '*/ui/testing/MarkupBadge.fxml' -not -path '*/ui/testing/MarkupCard.fxml' | sort | sed "s|^\./|$root/|" ) > "$out/list.txt"
 test -s "$out/list.txt"
 rm -rf "$out/legacy" "$out/derived" "$out/n-legacy" "$out/n-derived" "$out/legacy-src"
 # the old reader knows no prefixes of elements and imports the packages of the elements by itself: it reads a copy without `namespace:p="UI.Docking"` and without the prefixes of those namespaces

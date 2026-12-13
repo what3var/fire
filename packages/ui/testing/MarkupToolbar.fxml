@@ -1,0 +1,6 @@
+<!-- A control written as markup: the root is a Stack, so the generated class MarkupToolbarBase is a UI.Stack (the code-behind derives from it). -->
+<Stack Class="MarkupToolbar" Horizontal="true" Spacing="4" Padding="2">
+  <Button Name="back" Text="Back" OnClick="Back"/>
+  <Button Name="forward" Text="Forward" OnClick="Forward"/>
+  <Stack Name="extra" Horizontal="true" Spacing="2"/>
+</Stack>

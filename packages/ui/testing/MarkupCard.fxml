@@ -1,0 +1,5 @@
+<!-- A control with bindings: the root is the object itself, so its data context is the element's - it takes the one of the parent it is added to (decision 11). -->
+<Stack Class="MarkupCard" Spacing="2">
+  <Label Name="title" Text="{Binding Title}"/>
+  <TextBox Name="edit" Text="{Binding Title, Mode=TwoWay}"/>
+</Stack>

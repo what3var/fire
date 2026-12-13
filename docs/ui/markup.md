@@ -23,7 +23,7 @@ The elements are the ones of the library `ui` ([user interfaces](README.md)): th
 ```
 
 ```
-// Greeter.fire - the code-behind
+// Greeter.fxml.fire - the code-behind (in a project: next to Greeter.fxml)
 #include "Greeter.fxml"                   // the script generated from the markup is included right here
 
 class UpperConverter : UI.Converter {
@@ -35,6 +35,7 @@ class Person {
     public bool Shout = false
 }
 
+[Markup]                                   // makes the class usable as an element of other markup (and is in the file the templates make)
 class GreeterWindow : GreeterBase {        // the inheritance is declared here, in the code-behind
     public override undefined Ok(any sender) { print("Hello " + this.dataContext.Name) }       // overrides the (empty) handler of OnClick="Ok"
 }
@@ -53,9 +54,10 @@ of the item of a template) are public - a binding reads public members only.
 with a variable of the caller) stays theirs and the window only points to it. Inside, it is `try context??.TakeTo(this)` ([Ownership](../language/13-ownership.md)),
 so neither form gets a warning.
 
-In a project the `#include` is not needed: the `.fxml` files of a project are compiled with it ([Projects and solutions](../tools/projects.md)), and the code-behind is simply the `.fire` file of the
-same name next to it. The editor makes both when you add an **FXML Window** or **FXML View** (Add > New), and the solution explorer shows the markup as a node that opens: its
-first row **Designer** opens the markup editor (like a double click on the markup itself), below it is the code-behind.
+In a project the `#include` is not needed: the `.fxml` files of a project are compiled with it ([Projects and solutions](../tools/projects.md)), and the code-behind is simply a `.fire` file of the
+project: by convention `Name.fxml.fire` next to `Name.fxml`. The templates **FXML Window** and **FXML View** (`forge new`, spark: Add > New) make both, and the code-behind
+carries `[Markup]` from the start: `[Markup] class Name : NameBase { }`. The generated class is never the concrete class: `Class` always names a class that you write.
+The solution explorer shows the markup as a node that opens: its first row **Designer** opens the markup editor (like a double click on the markup itself), below it is the code-behind.
 
 `#include` treats a file ending in `.fxml` like a script: it is translated on the fly, so there is nothing to keep in sync. `forge ui Greeter.fxml [-o Greeter.fire]` writes the generated
 script (to look at it, or to ship it), and the editor shows it too (*Generated script* in the markup editor). Mistakes in the markup are reported with the line of the markup file.
@@ -86,9 +88,38 @@ The root element says which namespace the markup belongs to and which other name
 
 The `#using` lines of the generated script also apply to the file that includes it (`#include` inserts the script), so the code-behind can use the same names.
 
+## Roots
+
+The names `Window` and `View` are the two reserved roots. **Any other element can be the root** as well: the class then derives from the element and *is* it:
+
+```xml
+<!-- Toolbar.fxml -->
+<Stack Class="Toolbar" namespace="App" Horizontal="true" Spacing="4">
+  <Button Name="open" Text="Open" OnClick="OpenClicked"/>
+  <Button Text="Save" OnClick="SaveClicked"/>
+</Stack>
+```
+
+```
+// Toolbar.fxml.fire
+namespace App {
+    [Markup]                                  // the class can be an element of other markup: <local:Toolbar/>
+    class Toolbar : ToolbarBase {
+        public override undefined OpenClicked(any sender) { ... }
+    }
+}
+```
+
+`ToolbarBase` is `class ToolbarBase : UI.Stack`. The root has no field and no `Name` (`E8042`: it is the object itself, `this` in the handlers and bindings); its attributes are set
+on `this` in the constructor, which calls the constructor of the element (`base(...)`). A root from another namespace or package is written with its prefix (`<local:Toolbar Class="SearchBar" namespace="App">`),
+and the class made from a root can be the root of another markup (visual inheritance); a class that contains itself or derives from itself is `E8037`.
+The generated base class carries `[Markup]` itself, the derived class needs its own (markup that uses it without is `E8032`).
+
 ## The generated class
 
-For `<Window Class="Greeter">` the script defines `class GreeterBase` (`Base="..."` chooses another name). It has
+For `<Window Class="Greeter">` the script defines `class GreeterBase` (`Base="..."` chooses another name). The boilerplate of a window or a view is not generated: it lives in two classes of the
+library that are always there, `UI.Markup.Window` (`framebuffer`, `window`, `UIRoot`, `Run`, `Show`, `ShowMessage`, `Open`, `OnTick`) and `UI.Markup.View` (`view`, `Attach`). `GreeterBase` derives from
+one of them (a program can use them without markup as well). `GreeterBase` has
 
 | member | |
 |---|---|
@@ -295,6 +326,11 @@ or, with `ElementName`, to a property of another named element. It is built on `
   deriving from `UI.Converter` supplies the identity for the one you do not write. Declare them in `<Resources><Converter Key="Upper" Type="UpperConverter"/></Resources>`; these come with the library
   and need no declaration: `Not`, `IsEmpty`, `NotEmpty`, `Text` (`UI.NotConverter`, ...).
 - `SetDataContext(obj)` disconnects the old context and connects the new one; `SetDataContext(undefined)` disconnects it, and the bound properties go back to their defaults (a broken path, below).
+- **The data context belongs to the element** (every `UI.Element` has `DataContext` and `SetDataContext(obj)`, and a window or view the same): an element that was given no context of its own takes the one of its parent - when it
+  is added to the parent, and again whenever the parent's context changes later (`Panel.Add`, `Border.SetChild`, `ScrollViewer.SetContent`, `SplitPanel` and `TabControl` pass it on; `OnDataContextChanged()` is called on every element
+  that follows). So a control written in markup (`<Stack Class="Toolbar">`, bindings inside it) works with the context of the window it is put into, and a context of its own (`toolbar.SetDataContext(other)`) overrides it for the
+  element and what is inside; `SetDataContext(undefined)` gives it up again. A window's or view's `this.dataContext` (read) is the context of its root panel; a view that is attached to a container follows the container's.
+  Not yet followed: elements added through the docking containers of `ui.docking`; a `DataContext` attribute on an inner element of a markup is not read.
 - **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the
   old value. The converter gets `undefined` (write it so that it copes: `return value?.ToUpper()`; the built-in ones do - `Not` passes it on, `IsEmpty` gives `true`, `NotEmpty`

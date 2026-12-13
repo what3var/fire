@@ -117,6 +117,15 @@ namespace UI {
 
         public defined int IndexOf(UI.TabItem tab) { return this.Tabs.IndexOf(tab) }
 
+        public override List<Element> ContextChildren() {
+            var list = new List<Element>()
+            for (var i = 0; i < this.Tabs.Count; i = i + 1) {
+                UI.TabItem tab = this.Tabs[i]
+                if (tab.Content != undefined) { list.Add(tab.Content) }
+            }
+            return list
+        }
+
         // Adds a page (at `at`, -1: at the end); it belongs to the control. The first page is selected.
         [Content]
         public UI.TabItem Add(UI.TabItem tab, defined int at = -1) {
@@ -130,6 +139,7 @@ namespace UI {
                     tab.Content.HorizontalAlign = UI.HAlign.Fill
                     tab.Content.VerticalAlign = UI.VAlign.Fill
                 }
+                tab.Content.ParentChanged()
             }
             if (at < 0 || at > this.Tabs.Count) { at = this.Tabs.Count }
             this.Tabs.Insert(at, tab)

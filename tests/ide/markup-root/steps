@@ -1,0 +1,45 @@
+title: markup roots (docs/ROADMAP_FXML.md phase 5) - any element is the root (`<Stack Class="Toolbar">` generates `class ToolbarBase : UI.Stack` with [Markup]), a window and a view derive from UI.Markup.Window and UI.Markup.View, visual inheritance (`<local:Toolbar Class="SearchBar">`), a root with a [Content] slot of the code-behind; the problems of a root (a class without [Markup], a name on the root, a part as root, a cycle)
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+env FIRE_FXML=derived
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+# a project: Toolbar (root Stack), SearchBar (root local:Toolbar), Title (root Button), Browser (Window, uses the toolbar), Page (View)
+sh cp -r $CASE/app $OUT/app
+forge run $OUT/app/app.fireproj
+contains "children 4 False"
+contains "nav back"
+contains "True True 480"
+contains "True True 120 2 2"
+contains "search \n"
+contains "Hello 20"
+contains "clicked Hello"
+# the generated classes: the element root is the class (with [Markup], the named fields not exposed), the window and the view have the boilerplate of the library
+# (without a project the prefixes `local:` fail until phase 7 hands the workspace to `forge ui` and serve: the files without a prefix are looked at here)
+forge ui $OUT/app/Toolbar.fxml
+contains "[Markup]\n    class ToolbarBase : UI.Stack {"
+contains "[NoMarkup] public UI.Button backButton"
+contains "construct() : base(0, 0, 100, 100) {"
+contains "this.Add(e0)"
+lacks "var e0 = new UI.Stack"
+forge ui $OUT/app/Title.fxml
+contains "class TitleBase : UI.Button {"
+contains "construct() : base(\"\") {"
+contains "this.OnClick = func () on this => { Clicked(this) }"
+forge ui $CASE/window.fxml
+contains "class WinBase : UI.Markup.Window {"
+contains "construct() : base(300, 200, \"Win\") {"
+contains "this.UIRoot.Add(e0)"
+lacks "public Framebuffer framebuffer"
+lacks "public undefined Run("
+forge ui $CASE/view.fxml
+contains "class ViewBase : UI.Markup.View {"
+contains "construct() : base(200, 100) {"
+contains "this.view.Add(e0)"
+# the problems of a root: no [Markup] on the class of the code-behind, a name on the root, a part as the root, a markup that contains itself or derives from itself (through other markup files)
+sh cp -r $CASE/broken $OUT/broken
+forge! build $OUT/broken/broken.fireproj
+contains "Use.fxml(2,4) E8032 'local:Plain' is no markup element: give the class App.Plain the attribute [Markup]."
+contains "Named.fxml(1,38) E8042 The root is the object itself: it has no name"
+contains "Part.fxml(1,2) E8033 'Item' can only be inside"
+contains "A.fxml(1,2) E8037 'App.ABase' contains itself or derives from itself: App.ABase -> App.B -> App.BBase -> App.A -> App.ABase."
+contains "C.fxml(1,2) E8037 'App.CBase' contains itself or derives from itself: App.CBase -> App.C -> App.CBase."

@@ -9614,6 +9614,7 @@ typedef struct FdxClass {
     const char* fxml;        /* the path of the .fxml */
     const char* root;        /* the root tag as written (`Window`, `Stack`, `local:Toolbar`) */
     const char* rootClass;   /* its `Class` attribute: the class of the code-behind */
+    FcList* uses;            /* const char*: the classes the markup puts inside (the prefixed tags, qualified: `local:Toolbar` is App.Toolbar) - the usage edges of the cycle check */
     bool baseGuessed;        /* the first base is `UI.<tag>` made from an unprefixed tag (the default element namespace) - Bind confirms it */
     struct FdxFile* file;
 } FdxClass;
@@ -10356,7 +10357,8 @@ static void fdxScanMarkup(FdxFile* f, const uint16_t* text, int len) {
     colon = strchr(tag, ':');
     local = colon ? colon + 1 : tag;
     if (!colon && (fcAsciiIEq(tag, "Window") || fcAsciiIEq(tag, "View"))) {
-        /* the reserved roots: no base class (their boilerplate is generated; phase 5 moves it into library classes) */
+        /* the reserved roots: the library classes with their boilerplate (packages/ui/94_markup.fire) */
+        fcListAdd(f->c, k->bases, (void*)(fcAsciiIEq(tag, "Window") ? "UI.Markup.Window" : "UI.Markup.View"));
     } else if (colon) {
         const char* prefix = fcStrN(f->c, tag, (size_t)(colon - tag)), *bound = NULL;
         int a;
@@ -10369,6 +10371,49 @@ static void fdxScanMarkup(FdxFile* f, const uint16_t* text, int len) {
     } else {
         fcListAdd(f->c, k->bases, (void*)fcFmt(f->c, "UI.%s", local));   /* the default element namespace */
         k->baseGuessed = true;
+    }
+    /* the classes the markup uses: every `<prefix:Name` of the text, the prefix as the root binds it (`local` is the namespace of the markup) */
+    k->uses = fcListNew(f->c);
+    for (i = 0; i + 2 < len; i++) {
+        int a, e, c0;
+        if (text[i] == '<' && i + 3 < len && text[i + 1] == '!' && text[i + 2] == '-' && text[i + 3] == '-') {
+            i += 4;
+            while (i + 2 < len && !(text[i] == '-' && text[i + 1] == '-' && text[i + 2] == '>')) i++;
+            i += 2;
+            continue;
+        }
+        if (text[i] != '<' || !(isalpha((int)text[i + 1]) && text[i + 1] < 128)) continue;
+        a = i + 1;
+        e = a;
+        c0 = -1;
+        while (e < len && fdxXmlNameChar(text[e])) { if (text[e] == ':' && c0 < 0) c0 = e; e++; }
+        if (c0 > a && e > c0 + 1) {
+            const char* prefix = fc8FromU16(f->c, text + a, c0 - a);
+            const char* name = fc8FromU16(f->c, text + c0 + 1, e - c0 - 1);
+            const char* bound = NULL;
+            int at;
+            bool seen = false;
+            if (!strcmp(prefix, "local")) bound = ns && *ns ? ns : NULL;
+            for (at = 0; !bound && at < attrs->count; at++) {
+                const FdxXmlAttr* x = (const FdxXmlAttr*)attrs->items[at];
+                if (!strncmp(x->name, "namespace:", 10) && !strcmp(x->name + 10, prefix)) bound = x->value;
+            }
+            if (strcmp(prefix, "local") != 0 && !bound) continue;
+            {
+                const char* q = bound ? fcFmt(f->c, "%s.%s", bound, name) : name;
+                for (at = 0; at < k->uses->count; at++) if (!strcmp((const char*)k->uses->items[at], q)) seen = true;
+                if (!seen) fcListAdd(f->c, k->uses, (void*)q);
+            }
+        }
+        i = e > i ? e - 1 : i;
+    }
+    if (!(!colon && (fcAsciiIEq(tag, "Window") || fcAsciiIEq(tag, "View")))) {
+        /* the class of an element root carries [Markup] (the generator writes it): the class of the code-behind derives from it and has its own [Markup] */
+        FdxAttr* mk = (FdxAttr*)fcAlloc(f->c, sizeof *mk);
+        mk->name = "Markup";
+        mk->line = 1;
+        mk->args = fcListNew(f->c);
+        fcListAdd(f->c, k->attrs, mk);
     }
     fcListAdd(f->c, f->classes, k);
 }
@@ -10623,6 +10668,11 @@ static void fdxDump(FdxIndex* x, FcBuf* b, bool lines) {
         if (lines) fcBufFmt(b, ":%d", k->line);
         fcBufChar(b, ']');
         if (k->generated) fcBufFmt(b, " generated from %s root=%s Class=%s%s", file, k->root, k->rootClass, k->baseGuessed ? " (base guessed)" : "");
+        if (k->generated && k->uses && k->uses->count > 0) {
+            int u;
+            fcBufStr(b, "  uses");
+            for (u = 0; u < k->uses->count; u++) fcBufFmt(b, "%s%s", u ? ", " : " ", (const char*)k->uses->items[u]);
+        }
         fcBufChar(b, '\n');
         for (j = 0; j < k->values->count; j++) {
             const FdxEnumValue* v = (const FdxEnumValue*)k->values->items[j];
@@ -60718,7 +60768,7 @@ static _Noreturn void fmThrow1(FcCtx* c, int line, const char* message) {
 }
 
 /* MarkupRootKind, BindingMode */
-typedef enum FmRootKind { FM_WINDOW, FM_VIEW } FmRootKind;
+typedef enum FmRootKind { FM_WINDOW, FM_VIEW, FM_ELEMENT } FmRootKind;   /* FM_ELEMENT: any other root - the class is the element (docs/ROADMAP_FXML.md phase 5) */
 typedef enum FmBindingMode { FM_ONEWAY, FM_TWOWAY, FM_ONETIME } FmBindingMode;
 static const char* const fmBindingModeNames[] = { "OneWay", "TwoWay", "OneTime" };
 
@@ -60886,6 +60936,7 @@ typedef struct FmView { const char* key; int line; int col; FmElement* element; 
 /* MarkupDocument */
 typedef struct FmDocument {
     FmRootKind kind;
+    struct FmElement* root;    /* FM_ELEMENT: the root element (the only one of `children`): the generated class derives from its class and the element is `this` */
     const char* className;
     const char* baseName;
     const char* title;
@@ -65675,6 +65726,7 @@ typedef struct FmGen {
     FcList* infoValues;
     FcBuf text;                 /* Writer */
     int indent;
+    const FmElement* self;      /* an element root (not in the design view): the generated class is this element, its object is `this` */
 } FmGen;
 
 static FmInfo* fmInfoOf(FmGen* g, const FmElement* e) {
@@ -65927,7 +65979,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         return;
     }
 
-    fmLineF(g, "var %s = %s", local, info->def->create);
+    if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
     if (g->preview && !partBindings && !fmIsPart(info->def)) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
         if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
@@ -66014,13 +66066,13 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
                 fcBufFmt(&args, ", %s", ev->args[k]);
             }
             /* (the handler finds its element through `this` - a field, or its place in the list of the template parts) */
-            element0 = info->field ? fcFmt(c, "this.%s", info->field) : info->handlerField ? fcFmt(c, "this.%s", info->handlerField) : fcFmt(c, "this.fxTemplateEls[(taking %sAt)]", local);
+            element0 = element == g->self ? "this" : info->field ? fcFmt(c, "this.%s", info->field) : info->handlerField ? fcFmt(c, "this.%s", info->handlerField) : fcFmt(c, "this.fxTemplateEls[(taking %sAt)]", local);
             /* (a handler that gives back a value: the lambda returns it - OnClosing, OnCommit) */
             fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", local, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", h->handler, element0, fcBufDone(c, &args));
         }
 
     for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
-    if (parent) {
+    if (parent && element != g->self) {
         /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`) */
         const char* add = fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
         fmLine(g, fmReplace(c, fmReplace(c, add, "{p}", parent), "{e}", local));
@@ -66215,15 +66267,26 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
     int i, s;
     fmLine(g, "");
     fmLine(g, "// ---- data binding: the properties follow the data context (probes, SPEC 8.14) ----");
-    fmLine(g, "// sets the object the bindings read from (and write to) and connects them; null disconnects");
-    fmLine(g, "public undefined SetDataContext(any context) {");
-    fmLine(g, "    this.fxUnbindAll()");
-    fmLine(g, "    this.dataContext = context");
-    fmLine(g, "    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");
-    fmLine(g, "    // caller (`SetDataContext(model)`) stays the caller's - this object only refers to it");
-    fmLine(g, "    try context??.TakeTo(this)");
-    fmLine(g, "    this.fxBindAll()");
-    fmLine(g, "}");
+    if (g->preview) {
+        fmLine(g, "// sets the object the bindings read from (and write to) and connects them; null disconnects");
+        fmLine(g, "public undefined SetDataContext(any context) {");
+        fmLine(g, "    this.fxUnbindAll()");
+        fmLine(g, "    this.dataContext = context");
+        fmLine(g, "    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");
+        fmLine(g, "    // caller (`SetDataContext(model)`) stays the caller's - this object only refers to it");
+        fmLine(g, "    try context??.TakeTo(this)");
+        fmLine(g, "    this.fxBindAll()");
+        fmLine(g, "}");
+    } else {
+        /* the data context is the one of the element (UI.Element.SetDataContext) or of UI.Markup.Window/View; a change - an own one, or the one of the parent that this
+         * element follows (decision 11) - connects the bindings to the new object */
+        fmLine(g, "// the bindings follow the data context: SetDataContext(object) of the element (or of the window/view), or the context of the parent that this one follows");
+        fmLine(g, "public override undefined OnDataContextChanged() {");
+        if (g->self) fmLine(g, "    base.OnDataContextChanged()");
+        fmLine(g, "    this.fxUnbindAll()");
+        fmLine(g, "    this.fxBindAll()");
+        fmLine(g, "}");
+    }
     fmLine(g, "");
     fmLine(g, "undefined fxBindAll() {");
     g->indent++;
@@ -66240,7 +66303,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
     for (i = 0; i < bindings->count; i++) {
         FmBinding* b = (FmBinding*)bindings->items[i];
         FcList* path = fcListNew(c);
-        const char* target = fcFmt(c, "this.%s", b->target->field);
+        const char* target = b->target->element == g->self ? "this" : fcFmt(c, "this.%s", b->target->field);
         const char* fieldName = fmFieldName(b->property);
         int x = b->index;
         int n;
@@ -66388,9 +66451,11 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     g->infoKeys = fcListNew(c);
     g->infoValues = fcListNew(c);
     fcBufStr(&g->text, "");
+    if (!preview && document->kind == FM_ELEMENT) g->self = document->root;
     for (i = 0; i < all->count; i++) {
         FmElement* element = (FmElement*)all->items[i];
         const FmElementDef* def = fmElDef(c, element);
+        if (element == g->self) { fmInfoSet(g, element, fmNewInfo(g, element, def, "this", NULL)); continue; }
         fmInfoSet(g, element, fmNewInfo(g, element, def, fcFmt(c, "e%d", counter++), def->cls[0] == 0 ? NULL : element->name));
     }
     /* the elements inside control templates have no fields (their names are the names of the parts) */
@@ -66446,9 +66511,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
                 fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 continue;
             }
-            if (!info->field) info->field = fcFmt(c, "fxEl%s", info->local + 1);
+            if (!info->field && element != g->self) info->field = fcFmt(c, "fxEl%s", info->local + 1);
             converterField = value->converter ? fmConverterField(c, &conv, value->converter) : NULL;
-            source = "this.dataContext";
+            source = g->self && !g->preview ? "this.DataContext" : "this.dataContext";
             if (value->elementName) {
                 int m;
                 for (m = 0; m < all->count; m++) {
@@ -66515,20 +66580,25 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLineF(g, "namespace %s {", document->ns);
         g->indent++;
     }
-    fmLineF(g, "class %s {", preview ? "FxPreview" : document->baseName);
+    /* the window and the view are classes of the library (UI.Markup.Window, UI.Markup.View, packages/ui/94_markup.fire): the framebuffer, the window, the UI.Root, Run/Show/Open/Attach are theirs */
+    if (preview) fmLine(g, "class FxPreview {");
+    else if (document->kind == FM_ELEMENT) {
+        /* an element root: the generated class is the element - [Markup], so that a class that derives from it (with its own [Markup]) is an element of the markup as well */
+        fmLine(g, "[Markup]");
+        fmLineF(g, "class %s : %s {", document->baseName, fmElDef(c, document->root)->cls);
+    } else fmLineF(g, "class %s : %s {", document->baseName, document->kind == FM_VIEW ? "UI.Markup.View" : "UI.Markup.Window");
     g->indent++;
 
     /* ---- fields ---- */
-    if (document->kind == FM_WINDOW || preview) {
+    if (preview) {
         fmLine(g, "public Framebuffer framebuffer");
         fmLine(g, "public Window window");
         fmLine(g, "public UI.Root UIRoot");
     }
-    if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel view");
     if (preview) fmLine(g, "List fxAll");
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
-        if (info->field) fmLineF(g, "public %s %s", info->def->cls, info->field);
+        if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", info->def->cls, info->field);
     }
     /* (the elements the handlers reach through `this`: a field each, the parts of templates in one list) */
     {
@@ -66538,7 +66608,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         for (i = 0; i < g->infoValues->count; i++) {
             FmInfo* info = (FmInfo*)g->infoValues->items[i];
             bool inside = false;
-            if (info->field || info->def->cls[0] == 0 || info->element->handlers->count == 0) continue;
+            if (info->field || info->element == g->self || info->def->cls[0] == 0 || info->element->handlers->count == 0) continue;
             for (k = 0; k < inTemplates->count; k++) if (inTemplates->items[k] == info->element) inside = true;
             if (inside) { info->inTemplate = true; continue; }
             info->handlerField = fcFmt(c, "fxEl_%s", info->local);
@@ -66553,8 +66623,10 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     /* the design view does not run the program, so the classes of its converters do not exist there (and nothing uses them) */
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "%s fxConv_%s", (const char*)conv.types->items[i], (const char*)conv.keys->items[i]);
     if (bindings->count > 0) {
-        fmLine(g, "// the data context of the bindings: set it with SetDataContext(object)");
-        fmLine(g, "public class dataContext");
+        if (preview) {
+            fmLine(g, "// the data context of the bindings: set it with SetDataContext(object)");
+            fmLine(g, "public class dataContext");
+        }
         for (i = 0; i < bindings->count; i++) {
             FmBinding* b = (FmBinding*)bindings->items[i];
             fmLineF(g, "List fxHandles%d", b->index);
@@ -66569,12 +66641,23 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     fmLine(g, "");
 
     /* ---- constructor ---- */
-    fmLine(g, "construct() {");
+    if (preview) fmLine(g, "construct() {");
+    else if (document->kind == FM_ELEMENT) {
+        /* the arguments the element is created with (`new UI.Stack(0, 0, 100, 100)` gives `base(0, 0, 100, 100)`) */
+        const char* create = fmElDef(c, document->root)->create;
+        const char* open = strchr(create, '(');
+        const char* close = strrchr(create, ')');
+        fmLineF(g, "construct() : base(%s) {", open && close && close > open ? fcStrN(c, open + 1, (size_t)(close - open - 1)) : "");
+    }
+    else if (document->kind == FM_VIEW) fmLineF(g, "construct() : base(%d, %d) {", document->width, document->height);
+    else fmLineF(g, "construct() : base(%d, %d, %s) {", document->width, document->height, fmUiQuote(c, document->title));
     g->indent++;
-    if (document->kind == FM_WINDOW || preview) {
+    if (preview) {
         fmLineF(g, "this.framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
         fmLineF(g, "this.window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
         fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.window)");
+    }
+    if (document->kind == FM_WINDOW || preview) {
         /* UIRoot.WindowBackdrop="Acrylic", ...: the properties of the root (the design view draws no material of the desktop behind it) */
         for (i = 0; i < document->rootAttributes->count; i++) {
             FmAttr* attribute = (FmAttr*)document->rootAttributes->items[i];
@@ -66585,20 +66668,19 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             if (value) fmLineF(g, "this.UIRoot.%s = %s", fmFieldName(property), value);
         }
     }
-    if (document->kind == FM_VIEW) {
+    if (document->kind == FM_VIEW && preview) {
         fmLineF(g, "this.view = new UI.Panel(0, 0, %d, %d)", document->width, document->height);
-        if (preview) fmLine(g, "this.UIRoot.Add(this.view)");
+        fmLine(g, "this.UIRoot.Add(this.view)");
     }
     if (preview) fmLine(g, "this.fxAll = new List()");
     if (!preview && anyInTemplate) fmLine(g, "this.fxTemplateEls = new List()");
     if (!preview) for (i = 0; i < conv.keys->count; i++) fmLineF(g, "this.fxConv_%s = new %s()", (const char*)conv.keys->items[i], (const char*)conv.types->items[i]);
     for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxHandles%d = new List()", ((FmBinding*)bindings->items[i])->index);
 
-    container = document->kind == FM_WINDOW ? "this.UIRoot" : "this.view";
-    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : "this.view.Resources()");
+    container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.view";
+    fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.view.Resources()");
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
-    if (document->kind == FM_WINDOW && !preview) fmLine(g, "this.UIRoot.OnTick = func () on this => { this.OnTick() }");
     g->indent--;
     fmLine(g, "}");
     fmLine(g, "");
@@ -66644,34 +66726,6 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "        print(\"@\" + i + \" \" + e.Ax + \" \" + e.Ay + \" \" + e.ActualWidth + \" \" + e.ActualHeight)");
         fmLine(g, "    }");
         fmLine(g, "}");
-    } else if (document->kind == FM_WINDOW) {
-        fmLine(g, "// called once per cycle of this window (in Run(), also when it is attached to another window) - override it for a loop of your own");
-        fmLine(g, "public undefined OnTick() { }");
-        fmLine(g, "");
-        fmLine(g, "// the start of the program: shows the window and runs its window manager on this thread until the windows are closed (if nobody runs it yet, else it is only shown); with `other` (another window of the markup, or a UI.Root) that window is opened as well");
-        fmLine(g, "public undefined Run(any other = undefined) {");
-        fmLine(g, "    if (other != undefined) { this.Open(other) }");
-        fmLine(g, "    this.UIRoot.Run()");
-        fmLine(g, "}");
-        fmLine(g, "");
-        fmLine(g, "// shows the window on its window manager (started with a thread of its own if nobody runs it yet), the events are handled at the program's safe points (and at its end); `modal`: returns when the window is closed, the other windows take no input meanwhile");
-        fmLine(g, "public undefined Show(bool modal = false) { this.UIRoot.Show(modal) }");
-        fmLine(g, "");
-        fmLine(g, "// a message box over the window (UI.Root.ShowMessage: with `dialogs` imported its message box, centred over the window, with a symbol of its kind); the answer");
-        fmLine(g, "public UI.MessageResult ShowMessage(string text, string caption = \"\", UI.MessageButtons buttons = UI.MessageButtons.OK, UI.MessageIcon icon = UI.MessageIcon.Automatic) { return this.UIRoot.ShowMessage(text, caption, buttons, icon) }");
-        fmLine(g, "");
-        fmLine(g, "// opens another window (another object of a window of the markup, or a UI.Root): this window's Run/Tick works it off from now on until its window is closed");
-        fmLine(g, "public undefined Open(any other) {");
-        fmLine(g, "    any root = other");
-        fmLine(g, "    if (!(other is of UI.Root)) {");
-        fmLine(g, "        root = other.UIRoot");
-        fmLine(g, "        other.TakeTo(this)");
-        fmLine(g, "    }");
-        fmLine(g, "    this.UIRoot.Attach(root)");
-        fmLine(g, "}");
-    } else {
-        fmLine(g, "// adds the view to a container (UI.Root.content, a Panel or a Stack)");
-        fmLine(g, "public undefined Attach(any container) { container.Add(this.view) }");
     }
 
     if (bindings->count > 0) fmEmitBindings(g, bindings);
@@ -66728,6 +66782,7 @@ enum {
     FMB_E_CHILDREN,             /* an element that holds no elements, at most N, only one */
     FMB_E_TEXT,                 /* text inside an element that has none */
     FMB_E_PACKAGE,              /* an element of another package without its namespace bound (`<CodeEditor>` needs `namespace:code="UI.Code"`) */
+    FMB_E_CYCLE,                /* an element root that contains itself or derives from itself (through other markup files) */
     /* attributes */
     FMB_E_ATTRIBUTE = 8040,     /* unknown attribute */
     FMB_E_RENAMED,              /* an attribute with a new name */
@@ -66756,6 +66811,7 @@ typedef struct FmbCtx {
     FmdState* st;               /* the index the schema was made from */
     FcList* problems;           /* FmDiag* */
     FmDocument* doc;
+    const FcXNode* rootNode;    /* the root of an element root: its Class, Base and namespaces are the document's, not the element's */
 } FmbCtx;
 
 static void fmbP(FmbCtx* b, int code, int line, int col, const char* message) { fcListAdd(b->c, b->problems, fmDiagAt(b->c, code, line, col, message)); }
@@ -66805,9 +66861,19 @@ static const FmElementDef* fmbFindTag(const FmbCtx* b, const char* tag) {
     }
     return NULL;
 }
+static const FmElementDef* fmbFindClass(const FmbCtx* b, const char* qualified);
+static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char* local);
+/* the element a `Target="..."` names: a tag of ui, or `prefix:Tag` of a bound namespace (an element of another package: Target="dock:ToolWindow"). The classes of the
+ * project (`local:Toolbar`) are not targets yet: a style is found by the style key of the element, and a class of the project has none of its own (ROADMAP_FXML, Phase 6). */
 static const FmElementDef* fmbFindTarget(const FmbCtx* b, const char* tag) {
     const FmElementDef* d;
+    const char* colon = strchr(tag, ':');
     if (fmIEq(tag, "Element")) return b->schema->elementTarget;
+    if (colon) {
+        const char* q = fmbQualified(b, fcStrN(b->c, tag, (size_t)(colon - tag)), colon + 1);
+        d = q ? fmbFindClass(b, q) : NULL;
+        return d && !d->custom && !fmIsPart(d) ? d : NULL;
+    }
     d = fmbFindTag(b, tag);
     return d && !fmIsPart(d) ? d : NULL;
 }
@@ -66826,6 +66892,18 @@ static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char*
     for (i = 0; i < b->scope->boundPrefixes->count; i++)
         if (strcmp((const char*)b->scope->boundPrefixes->items[i], prefix) == 0) return fcFmt(b->c, "%s.%s", (const char*)b->scope->boundValues->items[i], local);
     return NULL;
+}
+
+/* why a target is unknown, when there is more to say: a class of the project is no target yet */
+static const char* fmbTargetHint(const FmbCtx* b, const char* targetName) {
+    const char* colon = strchr(targetName, ':');
+    if (colon) {
+        const char* q = fmbQualified(b, fcStrN(b->c, targetName, (size_t)(colon - targetName)), colon + 1);
+        const FmElementDef* d = q ? fmbFindClass(b, q) : NULL;
+        if (d && d->custom) return " (a class of the project is not a target of a style or a template yet: write Target=\"Button\" or the element of ui that it derives from)";
+        if (!q) return fcFmt(b->c, " (the prefix '%.*s' is not bound: namespace:%.*s=\"...\" on the root)", (int)(colon - targetName), targetName, (int)(colon - targetName), targetName);
+    }
+    return "";
 }
 
 /* `<CodeEditor>` is an element of ui.code: the namespace of its package is bound on the root (decision 6 of the roadmap) and the tag carries the prefix. The element is bound all the
@@ -67057,7 +67135,7 @@ static void fmbReadStyle(FmbCtx* b, const FcXNode* node) {
     targetName = fmXAttr(node, "Target");
     target = targetName ? fmbFindTarget(b, targetName) : NULL;
     if (!target) {
-        fmbPN(b, FMB_E_STYLE, node, !targetName ? "A 'Style' needs Target=\"...\" (the kind of element it is for, e.g. Button)." : fcFmt(b->c, "Unknown style target '%s'.", targetName));
+        fmbPN(b, FMB_E_STYLE, node, !targetName ? "A 'Style' needs Target=\"...\" (the kind of element it is for, e.g. Button)." : fcFmt(b->c, "Unknown style target '%s'%s.", targetName, fmbTargetHint(b, targetName)));
         return;
     }
     style = (FmStyle*)fcAlloc(b->c, sizeof *style);
@@ -67097,7 +67175,7 @@ static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
     target = targetName ? fmbFindTarget(b, targetName) : NULL;
     if (!key) return;
     if (!target) {
-        fmbPN(b, FMB_E_TEMPLATE, node, !targetName ? "A 'ControlTemplate' needs Target=\"...\" (the kind of control it is for, e.g. Button)." : fcFmt(b->c, "Unknown template target '%s'.", targetName));
+        fmbPN(b, FMB_E_TEMPLATE, node, !targetName ? "A 'ControlTemplate' needs Target=\"...\" (the kind of control it is for, e.g. Button)." : fcFmt(b->c, "Unknown template target '%s'%s.", targetName, fmbTargetHint(b, targetName)));
         return;
     }
     template = (FmTemplate*)fcAlloc(b->c, sizeof *template);
@@ -67261,11 +67339,14 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         int line = attribute->line, col = attribute->pos;
         const FmEventDef* eventDef;
         const FmPropDef* property;
+        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace"))))) continue;   /* (the document's, read above) */
         if (attribute->prefix[0]) {
             fmbP(b, FMB_E_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, attribute->name));
             continue;
         }
-        if (fmIEq(name, "name")) {
+        if (node == b->rootNode && fmIEq(name, "name")) {
+            fmbP(b, FMB_E_NAME, line, col, "The root is the object itself: it has no name (Name=\"...\" is for the elements inside it).");
+        } else if (fmIEq(name, "name")) {
             if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_NAME, line, col, fcFmt(c, "'%s' is not a valid name.", attribute->value));
             else element->name = attribute->value;
         } else if ((eventDef = fmEvent(def, name)) != NULL) {
@@ -67351,6 +67432,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
     children = fmXElements(c, node);
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
+        if (node == b->rootNode && !child->prefix[0] && fmIEq(child->local, "Resources")) { fmbReadResources(b, child); continue; }
         if (fmIsContextMenuTag(child->local) && !child->prefix[0] && !fmIsPart(def)) { fmbReadElement(b, child, element->children, def); continue; }
         if (def->children == CM_None) {
             fmbPN(b, FMB_E_CHILDREN, child, fcFmt(c, "'%s' cannot contain elements.", def->tag));
@@ -67386,6 +67468,44 @@ static bool fmbUsesPrefix(const FcXNode* x) {
         if (ch->kind == FCX_ELEMENT && fmbUsesPrefix(ch)) return true;
     }
     return false;
+}
+
+/* the classes that the markup root `start` (the class it generates) leads to: its bases, and what the markup of a generated class puts inside; a way back to `start` is a cycle (a control that contains
+ * itself would be created without end, one that derives from itself cannot be compiled). Code classes lead to their bases only - what they create in code is not seen. */
+static bool fmbCycleWalk(FmbCtx* b, const FdxClass* start, const FdxClass* k, FcList* path, FcList* seen) {
+    FcList* next = fcListNew(b->c);
+    int i;
+    for (i = 0; i < k->bases->count; i++) fcListAdd(b->c, next, (void*)fdxQualified(b->st->index, k, (const char*)k->bases->items[i]));
+    if (k->generated && k->uses) for (i = 0; i < k->uses->count; i++) fcListAdd(b->c, next, k->uses->items[i]);
+    for (i = 0; i < next->count; i++) {
+        const char* name = (const char*)next->items[i];
+        const FdxClass* n = fdxClassGet(b->st->index, name);
+        if (!n) continue;
+        if (n == start) { fcListAdd(b->c, path, (void*)name); return true; }
+        if (fcListHasStr(seen, name)) continue;
+        fcListAdd(b->c, seen, (void*)name);
+        fcListAdd(b->c, path, (void*)name);
+        if (fmbCycleWalk(b, start, n, path, seen)) return true;
+        path->count--;
+    }
+    return false;
+}
+static void fmbCheckCycle(FmbCtx* b, const FcXNode* root, const char* generated) {
+    const FdxClass* start;
+    FcList* path;
+    FcList* seen;
+    FcBuf text = {0};
+    int i;
+    if (!b->st || !generated) return;
+    start = fdxClassGet(b->st->index, generated);
+    if (!start) return;
+    path = fcListNew(b->c);
+    seen = fcListNew(b->c);
+    fcListAdd(b->c, path, (void*)generated);
+    if (!fmbCycleWalk(b, start, start, path, seen)) return;
+    fcBufStr(&text, "");
+    for (i = 0; i < path->count; i++) fcBufFmt(&text, "%s%s", i ? " -> " : "", (const char*)path->items[i]);
+    fmbPN(b, FMB_E_CYCLE, root, fcFmt(b->c, "'%s' contains itself or derives from itself: %s.", generated, fcBufDone(b->c, &text)));
 }
 
 static void fmbValidate(FmbCtx* b);
@@ -67438,9 +67558,9 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     b->schema = schema;
     b->st = (FmdState*)schema->derived;
 
-    kind = fmIEq(root->local, "View") ? FM_VIEW : FM_WINDOW;
-    if (root->prefix[0] || (!fmIEq(root->local, "Window") && kind != FM_VIEW))
-        fmbPN(b, FMB_E_ROOT, root, fcFmt(c, "The root element must be 'Window' or 'View', not '%s'.", root->name));
+    /* `Window` and `View` are the reserved roots (a window with its framebuffer, a panel); any other root is an element and the generated class derives from its class (phase 5) */
+    kind = root->prefix[0] ? FM_ELEMENT : fmIEq(root->local, "View") ? FM_VIEW : fmIEq(root->local, "Window") ? FM_WINDOW : FM_ELEMENT;
+    if (kind == FM_ELEMENT) b->rootNode = root;
 
     attrs = fmXAttrs(c, root);
     for (i = 0; i < attrs->count; i++) {
@@ -67458,7 +67578,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             continue;
         }
         if (attribute->prefix[0]) {
-            fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", root->local, attribute->name));
+            if (kind != FM_ELEMENT) fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", root->local, attribute->name));
             continue;
         }
         lower = fmToLower(c, name);
@@ -67467,6 +67587,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             else scope->own = fmTrim(c, attribute->value);
         } else if (strcmp(lower, "class") == 0) className = attribute->value;
         else if (strcmp(lower, "base") == 0) baseName = attribute->value;
+        else if (kind == FM_ELEMENT) continue;   /* (the attributes of the element: read with it, below) */
         else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
         else if (strcmp(lower, "width") == 0) width = fmbReadSize(b, attribute, width);
         else if (strcmp(lower, "height") == 0) height = fmbReadSize(b, attribute, height);
@@ -67521,11 +67642,23 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         if (!seen) fcListAdd(c, document->imports, (void*)package);
     }
 
-    children = fmXElements(c, root);
-    for (i = 0; i < children->count; i++) {
-        const FcXNode* child = (const FcXNode*)children->items[i];
-        if (!child->prefix[0] && fmIEq(child->local, "Resources")) fmbReadResources(b, child);
-        else fmbReadElement(b, child, document->children, NULL);
+    if (kind == FM_ELEMENT) {
+        /* the root is an element: read like any (its attributes, its children - in `Resources` the resources - and the content rule of its class); it is the one element of the document */
+        fmbReadElement(b, root, document->children, NULL);
+        if (document->children->count == 1) {
+            FmElement* rootElement = (FmElement*)document->children->items[0];
+            document->root = rootElement;
+            fmbCheckCycle(b, root, scope->own ? fcFmt(c, "%s.%s", scope->own, baseName) : baseName);
+            if (rootElement->def && (fmIsPart(rootElement->def) || !rootElement->def->cls[0]))
+                fmbPN(b, FMB_E_ROOT, root, fcFmt(c, "'%s' is a part of another element and cannot be the root (a window, a view or an element that stands for itself).", root->name));
+        }
+    } else {
+        children = fmXElements(c, root);
+        for (i = 0; i < children->count; i++) {
+            const FcXNode* child = (const FcXNode*)children->items[i];
+            if (!child->prefix[0] && fmIEq(child->local, "Resources")) fmbReadResources(b, child);
+            else fmbReadElement(b, child, document->children, NULL);
+        }
     }
 
     fmbValidate(b);

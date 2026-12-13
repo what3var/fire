@@ -28,6 +28,7 @@ enum {
     FMB_E_CHILDREN,             /* an element that holds no elements, at most N, only one */
     FMB_E_TEXT,                 /* text inside an element that has none */
     FMB_E_PACKAGE,              /* an element of another package without its namespace bound (`<CodeEditor>` needs `namespace:code="UI.Code"`) */
+    FMB_E_CYCLE,                /* an element root that contains itself or derives from itself (through other markup files) */
     /* attributes */
     FMB_E_ATTRIBUTE = 8040,     /* unknown attribute */
     FMB_E_RENAMED,              /* an attribute with a new name */
@@ -56,6 +57,7 @@ typedef struct FmbCtx {
     FmdState* st;               /* the index the schema was made from */
     FcList* problems;           /* FmDiag* */
     FmDocument* doc;
+    const FcXNode* rootNode;    /* the root of an element root: its Class, Base and namespaces are the document's, not the element's */
 } FmbCtx;
 
 static void fmbP(FmbCtx* b, int code, int line, int col, const char* message) { fcListAdd(b->c, b->problems, fmDiagAt(b->c, code, line, col, message)); }
@@ -105,9 +107,19 @@ static const FmElementDef* fmbFindTag(const FmbCtx* b, const char* tag) {
     }
     return NULL;
 }
+static const FmElementDef* fmbFindClass(const FmbCtx* b, const char* qualified);
+static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char* local);
+/* the element a `Target="..."` names: a tag of ui, or `prefix:Tag` of a bound namespace (an element of another package: Target="dock:ToolWindow"). The classes of the
+ * project (`local:Toolbar`) are not targets yet: a style is found by the style key of the element, and a class of the project has none of its own (ROADMAP_FXML, Phase 6). */
 static const FmElementDef* fmbFindTarget(const FmbCtx* b, const char* tag) {
     const FmElementDef* d;
+    const char* colon = strchr(tag, ':');
     if (fmIEq(tag, "Element")) return b->schema->elementTarget;
+    if (colon) {
+        const char* q = fmbQualified(b, fcStrN(b->c, tag, (size_t)(colon - tag)), colon + 1);
+        d = q ? fmbFindClass(b, q) : NULL;
+        return d && !d->custom && !fmIsPart(d) ? d : NULL;
+    }
     d = fmbFindTag(b, tag);
     return d && !fmIsPart(d) ? d : NULL;
 }
@@ -126,6 +138,18 @@ static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char*
     for (i = 0; i < b->scope->boundPrefixes->count; i++)
         if (strcmp((const char*)b->scope->boundPrefixes->items[i], prefix) == 0) return fcFmt(b->c, "%s.%s", (const char*)b->scope->boundValues->items[i], local);
     return NULL;
+}
+
+/* why a target is unknown, when there is more to say: a class of the project is no target yet */
+static const char* fmbTargetHint(const FmbCtx* b, const char* targetName) {
+    const char* colon = strchr(targetName, ':');
+    if (colon) {
+        const char* q = fmbQualified(b, fcStrN(b->c, targetName, (size_t)(colon - targetName)), colon + 1);
+        const FmElementDef* d = q ? fmbFindClass(b, q) : NULL;
+        if (d && d->custom) return " (a class of the project is not a target of a style or a template yet: write Target=\"Button\" or the element of ui that it derives from)";
+        if (!q) return fcFmt(b->c, " (the prefix '%.*s' is not bound: namespace:%.*s=\"...\" on the root)", (int)(colon - targetName), targetName, (int)(colon - targetName), targetName);
+    }
+    return "";
 }
 
 /* `<CodeEditor>` is an element of ui.code: the namespace of its package is bound on the root (decision 6 of the roadmap) and the tag carries the prefix. The element is bound all the
@@ -357,7 +381,7 @@ static void fmbReadStyle(FmbCtx* b, const FcXNode* node) {
     targetName = fmXAttr(node, "Target");
     target = targetName ? fmbFindTarget(b, targetName) : NULL;
     if (!target) {
-        fmbPN(b, FMB_E_STYLE, node, !targetName ? "A 'Style' needs Target=\"...\" (the kind of element it is for, e.g. Button)." : fcFmt(b->c, "Unknown style target '%s'.", targetName));
+        fmbPN(b, FMB_E_STYLE, node, !targetName ? "A 'Style' needs Target=\"...\" (the kind of element it is for, e.g. Button)." : fcFmt(b->c, "Unknown style target '%s'%s.", targetName, fmbTargetHint(b, targetName)));
         return;
     }
     style = (FmStyle*)fcAlloc(b->c, sizeof *style);
@@ -397,7 +421,7 @@ static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
     target = targetName ? fmbFindTarget(b, targetName) : NULL;
     if (!key) return;
     if (!target) {
-        fmbPN(b, FMB_E_TEMPLATE, node, !targetName ? "A 'ControlTemplate' needs Target=\"...\" (the kind of control it is for, e.g. Button)." : fcFmt(b->c, "Unknown template target '%s'.", targetName));
+        fmbPN(b, FMB_E_TEMPLATE, node, !targetName ? "A 'ControlTemplate' needs Target=\"...\" (the kind of control it is for, e.g. Button)." : fcFmt(b->c, "Unknown template target '%s'%s.", targetName, fmbTargetHint(b, targetName)));
         return;
     }
     template = (FmTemplate*)fcAlloc(b->c, sizeof *template);
@@ -561,11 +585,14 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         int line = attribute->line, col = attribute->pos;
         const FmEventDef* eventDef;
         const FmPropDef* property;
+        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace"))))) continue;   /* (the document's, read above) */
         if (attribute->prefix[0]) {
             fmbP(b, FMB_E_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, attribute->name));
             continue;
         }
-        if (fmIEq(name, "name")) {
+        if (node == b->rootNode && fmIEq(name, "name")) {
+            fmbP(b, FMB_E_NAME, line, col, "The root is the object itself: it has no name (Name=\"...\" is for the elements inside it).");
+        } else if (fmIEq(name, "name")) {
             if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_NAME, line, col, fcFmt(c, "'%s' is not a valid name.", attribute->value));
             else element->name = attribute->value;
         } else if ((eventDef = fmEvent(def, name)) != NULL) {
@@ -651,6 +678,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
     children = fmXElements(c, node);
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
+        if (node == b->rootNode && !child->prefix[0] && fmIEq(child->local, "Resources")) { fmbReadResources(b, child); continue; }
         if (fmIsContextMenuTag(child->local) && !child->prefix[0] && !fmIsPart(def)) { fmbReadElement(b, child, element->children, def); continue; }
         if (def->children == CM_None) {
             fmbPN(b, FMB_E_CHILDREN, child, fcFmt(c, "'%s' cannot contain elements.", def->tag));
@@ -686,6 +714,44 @@ static bool fmbUsesPrefix(const FcXNode* x) {
         if (ch->kind == FCX_ELEMENT && fmbUsesPrefix(ch)) return true;
     }
     return false;
+}
+
+/* the classes that the markup root `start` (the class it generates) leads to: its bases, and what the markup of a generated class puts inside; a way back to `start` is a cycle (a control that contains
+ * itself would be created without end, one that derives from itself cannot be compiled). Code classes lead to their bases only - what they create in code is not seen. */
+static bool fmbCycleWalk(FmbCtx* b, const FdxClass* start, const FdxClass* k, FcList* path, FcList* seen) {
+    FcList* next = fcListNew(b->c);
+    int i;
+    for (i = 0; i < k->bases->count; i++) fcListAdd(b->c, next, (void*)fdxQualified(b->st->index, k, (const char*)k->bases->items[i]));
+    if (k->generated && k->uses) for (i = 0; i < k->uses->count; i++) fcListAdd(b->c, next, k->uses->items[i]);
+    for (i = 0; i < next->count; i++) {
+        const char* name = (const char*)next->items[i];
+        const FdxClass* n = fdxClassGet(b->st->index, name);
+        if (!n) continue;
+        if (n == start) { fcListAdd(b->c, path, (void*)name); return true; }
+        if (fcListHasStr(seen, name)) continue;
+        fcListAdd(b->c, seen, (void*)name);
+        fcListAdd(b->c, path, (void*)name);
+        if (fmbCycleWalk(b, start, n, path, seen)) return true;
+        path->count--;
+    }
+    return false;
+}
+static void fmbCheckCycle(FmbCtx* b, const FcXNode* root, const char* generated) {
+    const FdxClass* start;
+    FcList* path;
+    FcList* seen;
+    FcBuf text = {0};
+    int i;
+    if (!b->st || !generated) return;
+    start = fdxClassGet(b->st->index, generated);
+    if (!start) return;
+    path = fcListNew(b->c);
+    seen = fcListNew(b->c);
+    fcListAdd(b->c, path, (void*)generated);
+    if (!fmbCycleWalk(b, start, start, path, seen)) return;
+    fcBufStr(&text, "");
+    for (i = 0; i < path->count; i++) fcBufFmt(&text, "%s%s", i ? " -> " : "", (const char*)path->items[i]);
+    fmbPN(b, FMB_E_CYCLE, root, fcFmt(b->c, "'%s' contains itself or derives from itself: %s.", generated, fcBufDone(b->c, &text)));
 }
 
 static void fmbValidate(FmbCtx* b);
@@ -738,9 +804,9 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     b->schema = schema;
     b->st = (FmdState*)schema->derived;
 
-    kind = fmIEq(root->local, "View") ? FM_VIEW : FM_WINDOW;
-    if (root->prefix[0] || (!fmIEq(root->local, "Window") && kind != FM_VIEW))
-        fmbPN(b, FMB_E_ROOT, root, fcFmt(c, "The root element must be 'Window' or 'View', not '%s'.", root->name));
+    /* `Window` and `View` are the reserved roots (a window with its framebuffer, a panel); any other root is an element and the generated class derives from its class (phase 5) */
+    kind = root->prefix[0] ? FM_ELEMENT : fmIEq(root->local, "View") ? FM_VIEW : fmIEq(root->local, "Window") ? FM_WINDOW : FM_ELEMENT;
+    if (kind == FM_ELEMENT) b->rootNode = root;
 
     attrs = fmXAttrs(c, root);
     for (i = 0; i < attrs->count; i++) {
@@ -758,7 +824,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             continue;
         }
         if (attribute->prefix[0]) {
-            fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", root->local, attribute->name));
+            if (kind != FM_ELEMENT) fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", root->local, attribute->name));
             continue;
         }
         lower = fmToLower(c, name);
@@ -767,6 +833,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             else scope->own = fmTrim(c, attribute->value);
         } else if (strcmp(lower, "class") == 0) className = attribute->value;
         else if (strcmp(lower, "base") == 0) baseName = attribute->value;
+        else if (kind == FM_ELEMENT) continue;   /* (the attributes of the element: read with it, below) */
         else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
         else if (strcmp(lower, "width") == 0) width = fmbReadSize(b, attribute, width);
         else if (strcmp(lower, "height") == 0) height = fmbReadSize(b, attribute, height);
@@ -821,11 +888,23 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         if (!seen) fcListAdd(c, document->imports, (void*)package);
     }
 
-    children = fmXElements(c, root);
-    for (i = 0; i < children->count; i++) {
-        const FcXNode* child = (const FcXNode*)children->items[i];
-        if (!child->prefix[0] && fmIEq(child->local, "Resources")) fmbReadResources(b, child);
-        else fmbReadElement(b, child, document->children, NULL);
+    if (kind == FM_ELEMENT) {
+        /* the root is an element: read like any (its attributes, its children - in `Resources` the resources - and the content rule of its class); it is the one element of the document */
+        fmbReadElement(b, root, document->children, NULL);
+        if (document->children->count == 1) {
+            FmElement* rootElement = (FmElement*)document->children->items[0];
+            document->root = rootElement;
+            fmbCheckCycle(b, root, scope->own ? fcFmt(c, "%s.%s", scope->own, baseName) : baseName);
+            if (rootElement->def && (fmIsPart(rootElement->def) || !rootElement->def->cls[0]))
+                fmbPN(b, FMB_E_ROOT, root, fcFmt(c, "'%s' is a part of another element and cannot be the root (a window, a view or an element that stands for itself).", root->name));
+        }
+    } else {
+        children = fmXElements(c, root);
+        for (i = 0; i < children->count; i++) {
+            const FcXNode* child = (const FcXNode*)children->items[i];
+            if (!child->prefix[0] && fmIEq(child->local, "Resources")) fmbReadResources(b, child);
+            else fmbReadElement(b, child, document->children, NULL);
+        }
     }
 
     fmbValidate(b);

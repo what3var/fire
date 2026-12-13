@@ -5,7 +5,8 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$1; out=$2; forge=$3
 mkdir -p "$out"
-awk -f "$here/scan.awk" "$root"/packages/ui/[0-9]*.fire "$root"/packages/ui.docking/*.fire "$root"/packages/ui.code/*.fire > "$out/scan.txt"
+# (94_markup.fire holds UI.Markup.Window and UI.Markup.View, the classes the roots Window and View generate from: they are no elements, and their names are those of the roots of the table)
+awk -f "$here/scan.awk" $(ls "$root"/packages/ui/[0-9]*.fire | grep -v '/94_markup.fire$') "$root"/packages/ui.docking/*.fire "$root"/packages/ui.code/*.fire > "$out/scan.txt"
 awk '$1 == "C" { print $2 }' "$out/scan.txt" | sort -u > "$out/tags.txt"
 {
     echo '{"id":1,"method":"initialize","params":{}}'
