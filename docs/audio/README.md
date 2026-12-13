@@ -118,7 +118,7 @@ Windows: 16 blocks of 20 ms handed to `waveInAddBuffer`, read when the driver ha
 
 ## Errors
 
-`Audio.AudioException` with a `code` (1 invalid argument, 2 closed/invalid handle, 7 other) and its subclasses `NotFoundException` (3), `BusyException` (4: the device is used by somebody else), `PermissionException` (5),
+`Audio.AudioException` with a `Code` (1 invalid argument, 2 closed/invalid handle, 7 other) and its subclasses `NotFoundException` (3), `BusyException` (4: the device is used by somebody else), `PermissionException` (5),
 `UnsupportedException` (6: no sound system, a rate or channel count the device does not take). A failure of the sound system reports its own text ("ALSA 'default': No such file or directory", "PulseAudio: Connection refused").
 
 ## The simulated device

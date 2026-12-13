@@ -3,10 +3,10 @@
 
 /// <summary>An error of starting or talking to a process: `code` is one of ProcessCodes (the program was not found, no permission, the platform has no processes, ...).</summary>
 class ProcessException : Exception {
-    public ProcessCodes code
+    public ProcessCodes Code
     construct(string message, ProcessCodes code = ProcessCodes.Other) {
         this.message = message
-        this.code = code
+        this.Code = code
     }
 
     // throws the error of the last native call of this thread
@@ -77,7 +77,7 @@ class ProcessStream : IO.Stream {
         if (this.which == 0) { throw new IO.IOException("The input of a process cannot be read.", 8) }
         var tries = 0
         while (true) {
-            var n = __ProcRead(this.owner.handle, this.which, buffer, offset, count)
+            var n = __ProcRead(this.owner.Handle, this.which, buffer, offset, count)
             if (n >= 0) { return n }
             if (n == -1) { ProcessException.ThrowLast() }
             Process.Pause(tries)
@@ -88,7 +88,7 @@ class ProcessStream : IO.Stream {
     // Reads what is there now without waiting: the bytes read, 0 at the end, -1 when nothing is there yet.
     public defined int ReadAvailable(byte buffer[], defined int offset, defined int count) {
         if (this.closed) { throw new IO.StreamClosedException("The stream is closed.") }
-        var n = __ProcRead(this.owner.handle, this.which, buffer, offset, count)
+        var n = __ProcRead(this.owner.Handle, this.which, buffer, offset, count)
         if (n == -1) { ProcessException.ThrowLast() }
         if (n == -3) { return -1 }
         return n
@@ -100,7 +100,7 @@ class ProcessStream : IO.Stream {
         var done = 0
         var tries = 0
         while (done < count) {
-            var n = __ProcWrite(this.owner.handle, buffer, offset + done, count - done)
+            var n = __ProcWrite(this.owner.Handle, buffer, offset + done, count - done)
             if (n < 0) { ProcessException.ThrowLast() }
             if (n == 0) {
                 Process.Pause(tries)
@@ -117,7 +117,7 @@ class ProcessStream : IO.Stream {
     public override undefined Close() {
         if (this.closed) { return }
         this.closed = true
-        if (this.which == 0 && this.owner.handle >= 0) { __ProcCloseInput(this.owner.handle) }
+        if (this.which == 0 && this.owner.Handle >= 0) { __ProcCloseInput(this.owner.Handle) }
     }
 }
 
@@ -133,7 +133,7 @@ class ProcessStream : IO.Stream {
 ///     p.WaitForExit()
 /// </summary>
 class Process {
-    public defined int handle = -1
+    public defined int Handle = -1
     private ProcessStream input
     private ProcessStream output
     private ProcessStream error
@@ -217,7 +217,7 @@ class Process {
     // a Process for a handle of the natives, with the streams the options redirected
     private static Process Of(defined int h, ProcessOptions options) {
         var p = new Process()
-        p.handle = h
+        p.Handle = h
         if (options.RedirectInput) { p.input = new ProcessStream(p, 0) }
         if (options.RedirectOutput || options.MergeError) { p.output = new ProcessStream(p, 1) }
         if (options.RedirectError && !options.MergeError) { p.error = new ProcessStream(p, 2) }
@@ -435,7 +435,7 @@ class Process {
     public int Id {
         get {
             this.Check()
-            return __ProcId(this.handle)
+            return __ProcId(this.Handle)
         }
     }
 
@@ -459,7 +459,7 @@ class Process {
     public defined int ExitCode {
         get {
             this.Check()
-            var code = __ProcExitCode(this.handle)
+            var code = __ProcExitCode(this.Handle)
             if (code == undefined) { ProcessException.ThrowLast() }
             return code
         }
@@ -483,7 +483,7 @@ class Process {
     /// Delivers what the process wrote so far to OnOutput/OnError, line by line, and calls OnExit once it has ended - without waiting. A loop of a user interface calls it
     /// regularly (WaitForExit and HasExited call it too). true when there was something to deliver.
     public bool Pump() {
-        if (this.handle < 0) { return false }
+        if (this.Handle < 0) { return false }
         var delivered = false
         if (this.OnOutput != undefined || this.OnError != undefined) { this.lines = true }
         if (this.lines) {
@@ -501,7 +501,7 @@ class Process {
             } else { this.errEnded = true }
         }
         if (!this.endedRead) {
-            var state = __ProcPoll(this.handle)
+            var state = __ProcPoll(this.Handle)
             if (state < 0) { ProcessException.ThrowLast() }
             if (state == 1) {
                 this.endedRead = true
@@ -557,19 +557,19 @@ class Process {
     /// Ends the process at once.
     public undefined Kill() {
         this.Check()
-        if (!__ProcKill(this.handle)) { ProcessException.ThrowLast() }
+        if (!__ProcKill(this.Handle)) { ProcessException.ThrowLast() }
     }
 
     /// Releases the pipes and the handle; the process itself goes on if it still runs (Kill ends it).
     public undefined Close() {
-        if (this.handle < 0) { return }
+        if (this.Handle < 0) { return }
         if (this.input != undefined) { this.input.Close() }
-        __ProcClose(this.handle)
-        this.handle = -1
+        __ProcClose(this.Handle)
+        this.Handle = -1
     }
 
     private undefined Check() {
-        if (this.handle < 0) { throw new ProcessException("The process has been closed.", ProcessCodes.InvalidHandle) }
+        if (this.Handle < 0) { throw new ProcessException("The process has been closed.", ProcessCodes.InvalidHandle) }
     }
 
     // ---- waiting: the natives are only asked, never made to wait ----

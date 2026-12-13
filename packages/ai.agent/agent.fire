@@ -16,15 +16,15 @@ namespace AI {
     class AgentTool {
         public string Name
         public string Description
-        public List<string> parameters = new List<string>()
-        public List descriptions = new List()
-        public string schema = ""
-        public string lambda<JsonObject> handler
+        public List<string> Parameters = new List<string>()
+        public List Descriptions = new List()
+        public string Schema = ""
+        public string lambda<JsonObject> Handler
 
         // The tool as the models expect it (OpenAI style JSON: name, description, parameters as a JSON schema).
         public string Json() {
             var opts = new JsonOptions()
-            opts.typeNames = false
+            opts.TypeNames = false
             // (the objects are owned by this method until the text is made: JsonObject.Set does not take them, and a block would end them before)
             var fn = new JsonObject()
             var ps = new JsonObject()
@@ -34,17 +34,17 @@ namespace AI {
             any parsed = undefined
             fn.Set("name", this.Name)
             fn.Set("description", this.Description)
-            if (this.schema != "") {
-                parsed = Json.Parse(this.schema)
+            if (this.Schema != "") {
+                parsed = Json.Parse(this.Schema)
                 fn.Set("parameters", parsed)
             }
             else {
-                for (var i = 0; i < this.parameters.Count; i++) {
+                for (var i = 0; i < this.Parameters.Count; i++) {
                     var p = new JsonObject()
                     p.Set("type", "string")
-                    p.Set("description", this.descriptions[i])
-                    props.Set(this.parameters[i], p)
-                    required.Add(this.parameters[i])
+                    p.Set("description", this.Descriptions[i])
+                    props.Set(this.Parameters[i], p)
+                    required.Add(this.Parameters[i])
                     items.Add(take p)
                 }
                 ps.Set("type", "object")
@@ -146,10 +146,10 @@ namespace AI {
             t.Description = description
             foreach (p in parameters) {
                 int at = p.IndexOf(":")
-                if (at < 0) { t.parameters.Add(p.Trim()); t.descriptions.Add("") }
-                else { t.parameters.Add(p.Substring(0, at).Trim()); t.descriptions.Add(p.Substring(at + 1).Trim()) }
+                if (at < 0) { t.Parameters.Add(p.Trim()); t.Descriptions.Add("") }
+                else { t.Parameters.Add(p.Substring(0, at).Trim()); t.Descriptions.Add(p.Substring(at + 1).Trim()) }
             }
-            t.handler = take handler
+            t.Handler = take handler
             this.tools.Add(take t)
         }
 
@@ -158,8 +158,8 @@ namespace AI {
             var t = new AI.AgentTool()
             t.Name = name
             t.Description = description
-            t.schema = schemaJson
-            t.handler = take handler
+            t.Schema = schemaJson
+            t.Handler = take handler
             this.tools.Add(take t)
         }
 
@@ -571,13 +571,13 @@ namespace AI {
             string result = ""
             if (tool == undefined) { result = "Error: there is no tool '" + call.Name + "'." }
             else {
-                if (tool.schema != "") { AI.Agent.Coerce(call.Arguments, tool.schema) }
+                if (tool.Schema != "") { AI.Agent.Coerce(call.Arguments, tool.Schema) }
                 // the same call again (a small model may ask for the same thing round after round): no new answer
                 string key = call.Name + " " + Json.Serialize(call.Arguments)
                 if (this.callKeys.Contains(key)) { result = "You called " + call.Name + " with these arguments already: its answer is above. Use it, or answer now." }
                 else {
                     this.callKeys.Add(key)
-                    try { result = tool.handler(call.Arguments) }
+                    try { result = tool.Handler(call.Arguments) }
                     catch (Exception e) { result = "Error: " + e.Message }
                 }
             }

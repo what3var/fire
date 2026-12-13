@@ -26,7 +26,7 @@ class Terrain : Object {
     }
 
     undefined Build(any heights, defined int columns, defined int rows, defined float cell, defined float step, TerrainMode mode) {
-        if (!__S3DTerrain(this.h, heights, columns, rows, cell, step, mode!int)) {
+        if (!__S3DTerrain(this.H, heights, columns, rows, cell, step, mode!int)) {
             throw new Scene3DException("The heights do not make a terrain (columns * rows heights - at least 2 x 2 for a smooth one - as bytes, bytes R, G, B, A, or an array of numbers; a cell larger than 0).")
         }
         this.columns = columns
@@ -46,7 +46,7 @@ class Terrain : Object {
     // The height of the ground (its y in the world) below the point (x, z) of the world, or undefined outside the terrain. The terrain may be moved, scaled and turned around
     // the vertical axis. For a figure that walks on it: figure.Y = terrain.HeightAt(figure.X, figure.Z).
     public any HeightAt(defined float x : any m, defined float z : any m) {
-        any y = __S3DTerrainHeight(this.h, S3D.Length(x), S3D.Length(z))
+        any y = __S3DTerrainHeight(this.H, S3D.Length(x), S3D.Length(z))
         if (y == undefined) { return undefined }
         return y * 1m
     }

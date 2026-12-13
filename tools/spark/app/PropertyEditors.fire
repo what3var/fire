@@ -8,11 +8,11 @@ namespace SparkApp {
 
     // "slider": every move of the thumb (or a key) is a value; a value the row gets from elsewhere moves the thumb.
     class PropertySlider : UI.Slider {
-        public Spark.Property row
+        public Spark.Property Row
         bool setting = false
 
         construct(Spark.Property row) : base(row.Minimum, row.Maximum, SparkApp.PropertySlider.Number(row.Value, row.Minimum), 0, 0, -1, -1) {
-            this.row = row
+            this.Row = row
             // (no grid: a pot goes smoothly; a key moves a hundredth)
             this.Step = 0.0
             this.ShowValue = true
@@ -38,12 +38,12 @@ namespace SparkApp {
 
         undefined Moved() {
             if (this.setting) { return }
-            SparkApp.Workbench.SetProperty(this.row, SparkApp.PropertySlider.Text(this.Value))
+            SparkApp.Workbench.SetProperty(this.Row, SparkApp.PropertySlider.Text(this.Value))
         }
 
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
-            defined float v = SparkApp.PropertySlider.Number(this.row.Value, this.Value)
+            defined float v = SparkApp.PropertySlider.Number(this.Row.Value, this.Value)
             if (Math.Abs(v - this.Value) > 0.00001) {
                 this.setting = true
                 this.SetValue(v)
@@ -55,20 +55,20 @@ namespace SparkApp {
     // "button": pressed with the mouse the row is "true", let go "false" - the circuit sees the push button closed exactly as long as
     // it is held.
     class PropertyHoldButton : UI.Button {
-        public Spark.Property row
-        public bool held = false
+        public Spark.Property Row
+        public bool Held = false
 
-        construct(Spark.Property row) : base(I18n.Text("spark", "panel.properties.press"), 0, 0, -1, -1) { this.row = row }
+        construct(Spark.Property row) : base(I18n.Text("spark", "panel.properties.press"), 0, 0, -1, -1) { this.Row = row }
 
         public undefined Hold(bool down) {
-            if (down == this.held) { return }
-            this.held = down
+            if (down == this.Held) { return }
+            this.Held = down
             this.Pressed = down
-            SparkApp.Workbench.SetProperty(this.row, down ? "true" : "false")
+            SparkApp.Workbench.SetProperty(this.Row, down ? "true" : "false")
         }
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
-            if (button == 1 && !this.row.ReadOnly) { this.Hold(true) }
+            if (button == 1 && !this.Row.ReadOnly) { this.Hold(true) }
         }
 
         public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {

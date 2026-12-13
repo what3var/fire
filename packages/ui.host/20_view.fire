@@ -1,26 +1,26 @@
 namespace UI.Host {
     // What the view changes while the program runs (apart from its fields, which the root observes).
     class HostState {
-        public UI.Host.DisplayFile display
-        public Process proc
-        public Framebuffer picture
-        public bool running = false
-        public bool started = false
-        public bool hasPicture = false
-        public defined int exitCode = 0
-        public bool exited = false
-        public string lastError = ""
-        public defined int sentW = 0
-        public defined int sentH = 0
-        public defined int buttons = 0
-        public UI.Cursor cursor = UI.Cursor.Arrow
-        public List<string> messages
+        public UI.Host.DisplayFile Display
+        public Process Proc
+        public Framebuffer Picture
+        public bool Running = false
+        public bool Started = false
+        public bool HasPicture = false
+        public defined int ExitCode = 0
+        public bool Exited = false
+        public string LastError = ""
+        public defined int SentW = 0
+        public defined int SentH = 0
+        public defined int Buttons = 0
+        public UI.Cursor Cursor = UI.Cursor.Arrow
+        public List<string> Messages
         Brush back
         Brush text
 
         construct() {
-            this.picture = new Framebuffer(1, 1)
-            this.messages = new List<string>()
+            this.Picture = new Framebuffer(1, 1)
+            this.Messages = new List<string>()
         }
     }
 
@@ -61,26 +61,26 @@ namespace UI.Host {
         // ---- the program ----
 
         [NoMarkup]
-        public bool IsRunning { get { return this.st.running } }
+        public bool IsRunning { get { return this.st.Running } }
         // The exit code of the program after it ended.
         [NoMarkup]
-        public defined int ExitCode { get { return this.st.exitCode } }
+        public defined int ExitCode { get { return this.st.ExitCode } }
         [NoMarkup]
-        public bool HasExited { get { return this.st.exited } }
+        public bool HasExited { get { return this.st.Exited } }
         // The display file of the program (undefined while it does not run).
         [NoMarkup]
-        public UI.Host.DisplayFile Display { get { return this.st.display } }
+        public UI.Host.DisplayFile Display { get { return this.st.Display } }
         // The picture the program showed last.
         [NoMarkup]
-        public Framebuffer Picture { get { return this.st.picture } }
+        public Framebuffer Picture { get { return this.st.Picture } }
         [NoMarkup]
-        public bool HasPicture { get { return this.st.hasPicture } }
+        public bool HasPicture { get { return this.st.HasPicture } }
         // Why the program could not be started by AutoStart ("" it could).
         [NoMarkup]
-        public string LastError { get { return this.st.lastError } }
+        public string LastError { get { return this.st.LastError } }
         // What the program printed (also without OnMessage).
         [NoMarkup]
-        public List<string> Messages { get { return this.st.messages } }
+        public List<string> Messages { get { return this.st.Messages } }
 
         static string Exe(string name) {
             if (Environment.Platform == "windows") { return name + ".exe" }
@@ -103,13 +103,13 @@ namespace UI.Host {
         public undefined Start() {
             this.Stop()
             var st = this.st
-            st.started = true
-            st.exited = false
-            st.exitCode = 0
-            st.hasPicture = false
-            st.sentW = 0
-            st.sentH = 0
-            replace st.display = UI.Host.DisplayFile.Create()
+            st.Started = true
+            st.Exited = false
+            st.ExitCode = 0
+            st.HasPicture = false
+            st.SentW = 0
+            st.SentH = 0
+            replace st.Display = UI.Host.DisplayFile.Create()
             var args = new List<string>()
             var file = this.Executable
             if (file == "") {
@@ -124,22 +124,22 @@ namespace UI.Host {
             var options = new ProcessOptions()
             if (this.WorkingDirectory != "") { options.WorkingDirectory = this.WorkingDirectory }
             var vars = Environment.Variables
-            vars["FIRE_DISPLAY_SHM"] = st.display.Path
+            vars["FIRE_DISPLAY_SHM"] = st.Display.Path
             // (its lines as they come, not when its buffer is full)
             vars["FIRE_STDOUT_LINES"] = "1"
             options.Environment = vars
             options.RedirectOutput = true
             options.MergeError = true
             options.RedirectInput = true
-            replace st.proc = Process.Start(file, args, options)
+            replace st.Proc = Process.Start(file, args, options)
             var me = this
-            st.proc.OnOutput = func (string line) on me => { Message(line) }
-            st.running = true
+            st.Proc.OnOutput = func (string line) on me => { Message(line) }
+            st.Running = true
             this.Invalidate()
         }
 
         undefined Message(string line) {
-            this.st.messages.Add(line)
+            this.st.Messages.Add(line)
             var h = Handler.Live(this.OnMessage)
             if (h != undefined) { h(line) }
         }
@@ -147,9 +147,9 @@ namespace UI.Host {
         // Stops the program: its window is closed, and a program that does not end within `wait` ms is ended.
         public undefined Stop(defined int wait = 2000) {
             var st = this.st
-            if (!st.running) { return }
-            st.display.CloseWindow()
-            var p = st.proc
+            if (!st.Running) { return }
+            st.Display.CloseWindow()
+            var p = st.Proc
             var end = DateTime.UtcNow.Ticks / 10000 + wait
             while (!p.HasExited && DateTime.UtcNow.Ticks / 10000 < end) {
                 p.Pump()
@@ -164,36 +164,36 @@ namespace UI.Host {
 
         undefined Ended() {
             var st = this.st
-            if (!st.running) { return }
-            var p = st.proc
+            if (!st.Running) { return }
+            var p = st.Proc
             p.Pump()
             p.WaitForExit(1000)
             p.Pump()
-            st.exitCode = p.ExitCode
-            st.exited = true
-            st.running = false
+            st.ExitCode = p.ExitCode
+            st.Exited = true
+            st.Running = false
             p.Close()
-            st.display.Close()
+            st.Display.Close()
             this.Invalidate()
             var h = Handler.Live(this.OnExited)
-            if (h != undefined) { h(st.exitCode) }
+            if (h != undefined) { h(st.ExitCode) }
         }
 
         // Takes what the program did since the last look: its output, its picture, its pointer, its end. The root does it before every update; a
         // program without a root calls it itself.
         public undefined Pump() {
             var st = this.st
-            if (!st.running) { return }
-            st.proc.Pump()
-            if (st.display.TakeFrame(st.picture)) {
-                st.hasPicture = true
+            if (!st.Running) { return }
+            st.Proc.Pump()
+            if (st.Display.TakeFrame(st.Picture)) {
+                st.HasPicture = true
                 this.Invalidate()
             }
-            var c = st.display.Cursor
-            if (c != st.cursor) { st.cursor = c }
-            if (st.proc.HasExited) {
+            var c = st.Display.Cursor
+            if (c != st.Cursor) { st.Cursor = c }
+            if (st.Proc.HasExited) {
                 // (the last picture it showed stays)
-                if (st.display.TakeFrame(st.picture)) { st.hasPicture = true }
+                if (st.Display.TakeFrame(st.Picture)) { st.HasPicture = true }
                 this.Ended()
             }
         }
@@ -202,11 +202,11 @@ namespace UI.Host {
         public bool WaitForFrame(defined int timeout = 5000, defined int after = -1) {
             var end = DateTime.UtcNow.Ticks / 10000 + timeout
             var since = after
-            if (since < 0) { since = this.st.display.Frames }
+            if (since < 0) { since = this.st.Display.Frames }
             while (DateTime.UtcNow.Ticks / 10000 < end) {
                 this.Pump()
-                if (!this.st.running) { return false }
-                if (this.st.display.Frames > since) { return true }
+                if (!this.st.Running) { return false }
+                if (this.st.Display.Frames > since) { return true }
                 Sleep(5)
             }
             return false
@@ -216,10 +216,10 @@ namespace UI.Host {
 
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
-            if (!this.st.started && this.AutoStart && this.Program != "") {
+            if (!this.st.Started && this.AutoStart && this.Program != "") {
                 try { this.Start() } catch (Exception e) {
-                    this.st.started = true
-                    this.st.lastError = e.Message
+                    this.st.Started = true
+                    this.st.LastError = e.Message
                 }
             }
             this.Pump()
@@ -228,19 +228,19 @@ namespace UI.Host {
         public override undefined MeasureCore(UI.Root root, defined int aw, defined int ah) {
             this.Cw = 320
             this.Ch = 240
-            if (this.st.hasPicture) {
-                this.Cw = this.st.picture.Width()
-                this.Ch = this.st.picture.Height()
+            if (this.st.HasPicture) {
+                this.Cw = this.st.Picture.Width()
+                this.Ch = this.st.Picture.Height()
             }
         }
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {
             var st = this.st
             // the program's window takes the size of the view
-            if (st.running && (w != st.sentW || h != st.sentH) && w > 0 && h > 0) {
-                st.sentW = w
-                st.sentH = h
-                st.display.Resize(w, h)
+            if (st.Running && (w != st.SentW || h != st.SentH) && w > 0 && h > 0) {
+                st.SentW = w
+                st.SentH = h
+                st.Display.Resize(w, h)
             }
         }
 
@@ -249,15 +249,15 @@ namespace UI.Host {
             var st = this.st
             var r = root.Renderer
             r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.InputBack)
-            if (st.hasPicture) {
-                var pw = UI.M.Min(st.picture.Width(), this.ActualWidth)
-                var ph = UI.M.Min(st.picture.Height(), this.ActualHeight)
-                r.BlitRegion(st.picture, 0, 0, pw, ph, ax, ay)
+            if (st.HasPicture) {
+                var pw = UI.M.Min(st.Picture.Width(), this.ActualWidth)
+                var ph = UI.M.Min(st.Picture.Height(), this.ActualHeight)
+                r.BlitRegion(st.Picture, 0, 0, pw, ph, ax, ay)
             } else {
                 var say = "The program does not run."
-                if (st.running) { say = "Starting " + this.Program + " ..." }
-                else if (st.lastError != "") { say = st.lastError }
-                else if (st.exited) { say = "The program ended (" + st.exitCode + ")." }
+                if (st.Running) { say = "Starting " + this.Program + " ..." }
+                else if (st.LastError != "") { say = st.LastError }
+                else if (st.Exited) { say = "The program ended (" + st.ExitCode + ")." }
                 this.DrawString(root, ax + 8, ay + 8, say, root.Theme.TextDisabled)
             }
             if (this.Focused) { r.DrawRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.BorderFocus) }
@@ -267,50 +267,50 @@ namespace UI.Host {
 
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
             var st = this.st
-            if (!st.running) { return }
-            st.buttons = st.buttons | (1 << (button - 1))
-            st.display.MouseDown(button, px - this.Ax, py - this.Ay)
+            if (!st.Running) { return }
+            st.Buttons = st.Buttons | (1 << (button - 1))
+            st.Display.MouseDown(button, px - this.Ax, py - this.Ay)
         }
 
         public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) {
             var st = this.st
-            if (!st.running) { return }
-            st.buttons = st.buttons & ~(1 << (button - 1))
-            st.display.MouseUp(button, px - this.Ax, py - this.Ay)
+            if (!st.Running) { return }
+            st.Buttons = st.Buttons & ~(1 << (button - 1))
+            st.Display.MouseUp(button, px - this.Ax, py - this.Ay)
         }
 
         public override undefined MouseMove(UI.Root root, defined int px, defined int py) {
-            if (this.st.running) { this.st.display.MouseMove(px - this.Ax, py - this.Ay, this.st.buttons) }
+            if (this.st.Running) { this.st.Display.MouseMove(px - this.Ax, py - this.Ay, this.st.Buttons) }
         }
 
         public override undefined Hover(UI.Root root, defined int px, defined int py) {
-            if (this.st.running && this.st.buttons == 0) { this.st.display.MouseMove(px - this.Ax, py - this.Ay, 0) }
+            if (this.st.Running && this.st.Buttons == 0) { this.st.Display.MouseMove(px - this.Ax, py - this.Ay, 0) }
         }
 
         public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
-            if (!this.st.running) { return false }
-            this.st.display.Wheel(dx, dy, root.MouseX - this.Ax, root.MouseY - this.Ay)
+            if (!this.st.Running) { return false }
+            this.st.Display.Wheel(dx, dy, root.MouseX - this.Ax, root.MouseY - this.Ay)
             return true
         }
 
         public override UI.Cursor CursorAt(UI.Root root, defined int px, defined int py) {
-            if (this.st.running) { return this.st.cursor }
+            if (this.st.Running) { return this.st.Cursor }
             return this.Cursor
         }
 
         public override bool KeepsMouseDrag() { return true }
-        public override bool TakesTab() { return this.st.running }
-        public override bool TakesShiftTab() { return this.st.running }
-        public override bool WantsKey(UI.Keys key) { return this.st.running }
+        public override bool TakesTab() { return this.st.Running }
+        public override bool TakesShiftTab() { return this.st.Running }
+        public override bool WantsKey(UI.Keys key) { return this.st.Running }
 
         public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
-            if (!this.st.running) { return }
-            this.st.display.Key(key, mod, true)
-            this.st.display.Key(key, mod, false)
+            if (!this.st.Running) { return }
+            this.st.Display.Key(key, mod, true)
+            this.st.Display.Key(key, mod, false)
         }
 
         public override undefined TextInput(UI.Root root, string text) {
-            if (this.st.running) { this.st.display.Text(text) }
+            if (this.st.Running) { this.st.Display.Text(text) }
         }
     }
 }

@@ -94,15 +94,15 @@ class PlanTests {
         var client = new Spark.Services.PlanClient()
         client.RefreshDelay = 100
         var got = new Got()
-        client.OnPlan = func (Spark.Services.SolutionPlan p) on got => { log.Add("" + p.Project("App").Files.Count) }
-        client.OnError = func (string why) on got => { log.Add("error " + why) }
+        client.OnPlan = func (Spark.Services.SolutionPlan p) on got => { Log.Add("" + p.Project("App").Files.Count) }
+        client.OnError = func (string why) on got => { Log.Add("error " + why) }
         client.Open(IO.Path.Combine(dir, "App.firesln"))
         Testing.Assert.IsTrue(client.WaitIdle(), "first load")
-        Testing.Assert.AreEqual("1", "|".Join(got.log))
+        Testing.Assert.AreEqual("1", "|".Join(got.Log))
         IO.File.WriteAllText(IO.Path.Combine(dir, "App", "more.fire"), "var more = 1\n")
         var end = Spark.Services.Clock.Ticks() + 15000
-        while (got.log.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!client.Pump()) { Sleep(5) } }
-        Testing.Assert.AreEqual("1|2", "|".Join(got.log))
+        while (got.Log.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!client.Pump()) { Sleep(5) } }
+        Testing.Assert.AreEqual("1|2", "|".Join(got.Log))
         Testing.Assert.AreEqual(2, client.Loads)
         Testing.Assert.AreEqual(2, client.Current.Project("App").Files.Count)
         // a change of a file's content does not plan again; a broken project file is a problem of the plan, not an error

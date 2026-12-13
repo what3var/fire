@@ -28,15 +28,15 @@ namespace Mcp {
     // An error of the other side (a JSON-RPC error: -32700 parse, -32600 invalid request, -32601 no such method, -32602 invalid parameters, -32603 internal,
     // -32002 no such resource) or of the connection (code 0).
     class McpException : Exception {
-        public defined int code
-        construct(string message, defined int code = 0) : base(message) { this.code = code }
+        public defined int Code
+        construct(string message, defined int code = 0) : base(message) { this.Code = code }
     }
 
     // ---- JSON-RPC ----
     class Rpc {
         static JsonOptions Plain() {
             var o = new JsonOptions()
-            o.typeNames = false
+            o.TypeNames = false
             return o
         }
         public static string Text(any value) { return Json.Serialize(value, Mcp.Rpc.Plain()) }
@@ -662,20 +662,20 @@ namespace Mcp {
         public string Name
         public string Description
         public string Schema
-        public Mcp.Result lambda<JsonObject> handler
+        public Mcp.Result lambda<JsonObject> Handler
     }
     class ServerResource {
         public string Uri
         public string Name
         public string Description
         public string MimeType
-        public string lambda handler
+        public string lambda Handler
     }
     class ServerPrompt {
         public string Name
         public string Description
-        public List<string> arguments = new List<string>()
-        public string lambda<JsonObject> handler
+        public List<string> Arguments = new List<string>()
+        public string lambda<JsonObject> Handler
     }
 
     // ---- the server ----
@@ -709,7 +709,7 @@ namespace Mcp {
             t.Description = description
             t.Schema = schemaJson
             if (schemaJson == "") { t.Schema = "{\"type\":\"object\",\"properties\":{}}" }
-            t.handler = take handler
+            t.Handler = take handler
             this.tools.Add(take t)
             this.Changed("notifications/tools/list_changed")
         }
@@ -728,7 +728,7 @@ namespace Mcp {
             r.Name = name
             r.Description = description
             r.MimeType = mimeType
-            r.handler = take handler
+            r.Handler = take handler
             this.resources.Add(take r)
             this.Changed("notifications/resources/list_changed")
         }
@@ -738,8 +738,8 @@ namespace Mcp {
             var p = new Mcp.ServerPrompt()
             p.Name = name
             p.Description = description
-            foreach (a in arguments) { p.arguments.Add(a) }
-            p.handler = take handler
+            foreach (a in arguments) { p.Arguments.Add(a) }
+            p.Handler = take handler
             this.prompts.Add(take p)
             this.Changed("notifications/prompts/list_changed")
         }
@@ -777,7 +777,7 @@ namespace Mcp {
             any p = undefined
             if (m.Has("params")) { p = m.Get("params") }
             try { return Mcp.Rpc.Result(id, this.Answer(method, p)) }
-            catch (Mcp.McpException e) { return Mcp.Rpc.Error(id, e.code, e.Message) }
+            catch (Mcp.McpException e) { return Mcp.Rpc.Error(id, e.Code, e.Message) }
             catch (Exception e) { return Mcp.Rpc.Error(id, -32603, e.Message) }
             return ""
         }
@@ -816,7 +816,7 @@ namespace Mcp {
                         JsonObject args = new JsonObject()
                         if (p.Has("arguments") && p.Get("arguments") != undefined) { args = p.Get("arguments")!JsonObject }
                         try {
-                            Mcp.Result r = t.handler(args)
+                            Mcp.Result r = t.Handler(args)
                             return r.Json()
                         }
                         catch (Exception e) { return Mcp.Result.Error(e.Message).Json() }
@@ -838,7 +838,7 @@ namespace Mcp {
                 foreach (x in this.resources) {
                     Mcp.ServerResource r = x
                     if (r.Uri == uri) {
-                        string text = r.handler()
+                        string text = r.Handler()
                         return "{\"contents\":[{\"uri\":" + Mcp.Rpc.Text(uri) + ",\"mimeType\":" + Mcp.Rpc.Text(r.MimeType) + ",\"text\":" + Mcp.Rpc.Text(text) + "}]}"
                     }
                 }
@@ -860,7 +860,7 @@ namespace Mcp {
                 foreach (x in this.prompts) {
                     Mcp.ServerPrompt pr = x
                     var args = new List()
-                    foreach (a in pr.arguments) { args.Add("{\"name\":" + Mcp.Rpc.Text(a) + ",\"required\":true}") }
+                    foreach (a in pr.Arguments) { args.Add("{\"name\":" + Mcp.Rpc.Text(a) + ",\"required\":true}") }
                     items.Add("{\"name\":" + Mcp.Rpc.Text(pr.Name) + ",\"description\":" + Mcp.Rpc.Text(pr.Description) + ",\"arguments\":[" + ",".Join(args) + "]}")
                 }
                 return "{\"prompts\":[" + ",".Join(items) + "]}"
@@ -872,7 +872,7 @@ namespace Mcp {
                     if (pr.Name == name) {
                         JsonObject args = new JsonObject()
                         if (p.Has("arguments") && p.Get("arguments") != undefined) { args = p.Get("arguments")!JsonObject }
-                        string text = pr.handler(args)
+                        string text = pr.Handler(args)
                         return "{\"description\":" + Mcp.Rpc.Text(pr.Description) + ",\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":" + Mcp.Rpc.Text(text) + "}}]}"
                     }
                 }

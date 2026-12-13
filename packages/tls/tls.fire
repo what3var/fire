@@ -36,20 +36,20 @@ namespace Tls {
     // How a client checks the server (and, with certPem and keyPem, shows a certificate of its own).
     class Options {
         // false: accept any certificate (for tests: nothing is protected then).
-        public bool verify
+        public bool Verify
         // A file with the certificates of the authorities to trust (PEM) and/or the same as text; without both: the system's certificates.
-        public string caFile
-        public string caPem
+        public string CaFile
+        public string CaPem
         // A client certificate and its private key (PEM text).
-        public string certPem
-        public string keyPem
+        public string CertPem
+        public string KeyPem
 
         construct() {
-            this.verify = true
-            this.caFile = ""
-            this.caPem = ""
-            this.certPem = ""
-            this.keyPem = ""
+            this.Verify = true
+            this.CaFile = ""
+            this.CaPem = ""
+            this.CertPem = ""
+            this.KeyPem = ""
         }
     }
 
@@ -60,7 +60,7 @@ namespace Tls {
 
     // An encrypted connection over a Net.TcpClient. Read returns 0 when the other side has ended the connection.
     class Stream : IO.Stream, Net.IConnection {
-        public defined int handle
+        public defined int Handle
         bool closed
         Net.TcpClient tcp
         defined int readLimit
@@ -76,7 +76,7 @@ namespace Tls {
         // The handshake as a client over `tcp`: `serverName` is the host name that the certificate must be for (and that SNI announces); the connection belongs to this stream from now on.
         // Without a serverName nothing is done (the server side fills the stream, see Tls.Server.Accept).
         construct(Net.TcpClient tcp, string serverName = undefined, Tls.Options options = undefined, any timeout = 10000) {
-            this.handle = -1
+            this.Handle = -1
             this.closed = false
             this.readLimit = -1
             this.writeLimit = -1
@@ -86,8 +86,8 @@ namespace Tls {
                 var o = options
                 if (o == undefined) { o = new Tls.Options() }
                 var verify = 0
-                if (o.verify) { verify = 1 }
-                this.handle = Tls.Errors.Handle(__TlsOpen(tcp.NativeHandle, serverName, verify, o.caFile, o.caPem, o.certPem, o.keyPem))
+                if (o.Verify) { verify = 1 }
+                this.Handle = Tls.Errors.Handle(__TlsOpen(tcp.NativeHandle, serverName, verify, o.CaFile, o.CaPem, o.CertPem, o.KeyPem))
                 this.Handshake(timeout)
             }
         }
@@ -97,7 +97,7 @@ namespace Tls {
             var deadline = Net.Clock.Deadline(Net.Clock.Millis(timeout))
             var tries = 0
             while (true) {
-                var state = __TlsHandshake(this.handle)
+                var state = __TlsHandshake(this.Handle)
                 if (state == 1) { return }
                 if (state < 0) { Tls.Errors.Throw() }
                 if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("The TLS handshake timed out.") }
@@ -138,7 +138,7 @@ namespace Tls {
         public string Info {
             get {
                 this.Check()
-                var text = __TlsInfo(this.handle)
+                var text = __TlsInfo(this.Handle)
                 if (text == undefined) { Tls.Errors.Throw() }
                 return text
             }
@@ -147,7 +147,7 @@ namespace Tls {
         // true if something can be read within the time (default: do not wait).
         bool WaitReadable(any timeout = 0) {
             this.Check()
-            if (__TlsPending(this.handle) > 0) { return true }
+            if (__TlsPending(this.Handle) > 0) { return true }
             return this.tcp.WaitReadable(timeout)
         }
 
@@ -155,7 +155,7 @@ namespace Tls {
         // channel of the node `channel` has something or is closed, 0 when the time ran out (Net.IConnection).
         public defined int WaitReadableOr(any timeout, defined int channel) {
             this.Check()
-            if (__TlsPending(this.handle) > 0) { return 1 }
+            if (__TlsPending(this.Handle) > 0) { return 1 }
             return this.tcp.WaitReadableOr(timeout, channel)
         }
 
@@ -165,7 +165,7 @@ namespace Tls {
             var deadline = Net.Clock.Deadline(this.readLimit)
             var tries = 0
             while (true) {
-                var n = __TlsRead(this.handle, buffer, offset, count, 0)
+                var n = __TlsRead(this.Handle, buffer, offset, count, 0)
                 if (n >= 0) { return n }
                 if (__TlsLastError() != Net.NetCodes.TimedOut) { Tls.Errors.Throw() }
                 if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("Nothing was received in time.") }
@@ -183,7 +183,7 @@ namespace Tls {
                 var tries = 0
                 var n = -1
                 while (true) {
-                    n = __TlsWrite(this.handle, buffer, offset + done, count - done, 0)
+                    n = __TlsWrite(this.Handle, buffer, offset + done, count - done, 0)
                     if (n >= 0) { break }
                     if (__TlsLastError() != Net.NetCodes.TimedOut) { Tls.Errors.Throw() }
                     if (Net.Clock.Expired(deadline)) { throw new Net.TimeoutException("Sending timed out.") }
@@ -207,7 +207,7 @@ namespace Tls {
         public override undefined Close() {
             if (this.closed) { return }
             this.closed = true
-            if (this.handle >= 0) { __TlsClose(this.handle) }
+            if (this.Handle >= 0) { __TlsClose(this.Handle) }
             this.tcp.Close()
         }
     }
@@ -237,7 +237,7 @@ namespace Tls {
         // The handshake as the server with the context of a Tls.Server (its Context) - in the task of the connection, not in the one that accepts.
         public static Tls.Stream AcceptOn(defined int context, Net.TcpClient tcp, any timeout = 10000) {
             var stream = new Tls.Stream(tcp)
-            stream.handle = Tls.Errors.Handle(__TlsAccept(context, tcp.NativeHandle))
+            stream.Handle = Tls.Errors.Handle(__TlsAccept(context, tcp.NativeHandle))
             stream.Handshake(timeout)
             return stream
         }
@@ -262,8 +262,8 @@ namespace Tls {
             var o = options
             if (o == undefined) { o = new Tls.Options() }
             var verify = 0
-            if (o.verify) { verify = 1 }
-            this.handle = Tls.Errors.Handle(__TlsOpenMem(serverName, verify, o.caFile, o.caPem, o.certPem, o.keyPem))
+            if (o.Verify) { verify = 1 }
+            this.handle = Tls.Errors.Handle(__TlsOpenMem(serverName, verify, o.CaFile, o.CaPem, o.CertPem, o.KeyPem))
         }
 
         destruct() { this.Close() }

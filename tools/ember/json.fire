@@ -27,8 +27,8 @@ class Json2 {
 
     static string Kind(JsonNode n) {
         string names[] = ["Null", "True", "Number", "String", "StartArray", "StartObject", "Raw"]
-        if (n.kind == JsonKind.Bool && !n.flag) { return "False" }
-        return names[n.kind!int]
+        if (n.Kind == JsonKind.Bool && !n.Flag) { return "False" }
+        return names[n.Kind!int]
     }
 
     public static JsonException Mismatch(JsonNode n, string type, string path) {
@@ -40,30 +40,30 @@ class Json2 {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
-        if (v.kind == JsonKind.Null) { return undefined }
-        if (v.kind != JsonKind.String) { throw Json2.Mismatch(v, "System.String", path + "." + key) }
-        return v.text
+        if (v.Kind == JsonKind.Null) { return undefined }
+        if (v.Kind != JsonKind.String) { throw Json2.Mismatch(v, "System.String", path + "." + key) }
+        return v.Text
     }
 
     public static any BoolOf(JsonNode obj, string key, string path, any fallback, bool ci = false) {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
-        if (v.kind == JsonKind.Null) {
+        if (v.Kind == JsonKind.Null) {
             if (fallback == undefined) { return undefined }
             throw Json2.Mismatch(v, "System.Boolean", path + "." + key)
         }
-        if (v.kind != JsonKind.Bool) { throw Json2.Mismatch(v, "System.Boolean", path + "." + key) }
-        return v.flag
+        if (v.Kind != JsonKind.Bool) { throw Json2.Mismatch(v, "System.Boolean", path + "." + key) }
+        return v.Flag
     }
 
     public static any IntOf(JsonNode obj, string key, string path, any fallback, bool ci = false) {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
         if (v == undefined) { return fallback }
-        if (v.kind == JsonKind.Null && fallback == undefined) { return undefined }
+        if (v.Kind == JsonKind.Null && fallback == undefined) { return undefined }
         if (!v.IsWholeNumber()) { throw Json2.Mismatch(v, "System.Int32", path + "." + key) }
-        any parsed = v.text.TryToInt()
+        any parsed = v.Text.TryToInt()
         if (parsed == undefined) { throw Json2.Mismatch(v, "System.Int32", path + "." + key) }
         return parsed
     }
@@ -72,14 +72,14 @@ class Json2 {
     public static List<string> StrList(JsonNode obj, string key, string path, bool ci = false) {
         JsonNode v = undefined
         if (ci) { v = obj.GetIgnoreCase(key) } else { v = obj.Get(key) }
-        if (v == undefined || v.kind == JsonKind.Null) { return undefined }
-        if (v.kind != JsonKind.Array) { throw Json2.Mismatch(v, "System.Collections.Generic.List`1[System.String]", path + "." + key) }
+        if (v == undefined || v.Kind == JsonKind.Null) { return undefined }
+        if (v.Kind != JsonKind.Array) { throw Json2.Mismatch(v, "System.Collections.Generic.List`1[System.String]", path + "." + key) }
         var list = new List<string>()
-        for (int i = 0; i < v.items.Count; i++) {
-            var item = v.items[i]
-            if (item.kind == JsonKind.Null) { list.Add(undefined) }
-            else if (item.kind != JsonKind.String) { throw Json2.Mismatch(item, "System.String", path + "." + key + "[" + i + "]") }
-            else { list.Add(item.text) }
+        for (int i = 0; i < v.Items.Count; i++) {
+            var item = v.Items[i]
+            if (item.Kind == JsonKind.Null) { list.Add(undefined) }
+            else if (item.Kind != JsonKind.String) { throw Json2.Mismatch(item, "System.String", path + "." + key + "[" + i + "]") }
+            else { list.Add(item.Text) }
         }
         return list
     }
@@ -87,14 +87,14 @@ class Json2 {
     /// <summary>A dictionary of strings (in the order of the text).</summary>
     public static Dictionary<string, string> StrMap(JsonNode obj, string key, string path) {
         var v = obj.Get(key)
-        if (v == undefined || v.kind == JsonKind.Null) { return undefined }
-        if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "System.Collections.Generic.Dictionary`2[System.String,System.String]", path + "." + key) }
+        if (v == undefined || v.Kind == JsonKind.Null) { return undefined }
+        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "System.Collections.Generic.Dictionary`2[System.String,System.String]", path + "." + key) }
         var map = new Dictionary<string, string>()
-        for (int i = 0; i < v.items.Count; i++) {
-            var item = v.items[i]
-            if (item.kind == JsonKind.Null) { map[v.keys[i]] = undefined }
-            else if (item.kind != JsonKind.String) { throw Json2.Mismatch(item, "System.String", path + "." + key + "." + v.keys[i]) }
-            else { map[v.keys[i]] = item.text }
+        for (int i = 0; i < v.Items.Count; i++) {
+            var item = v.Items[i]
+            if (item.Kind == JsonKind.Null) { map[v.Keys[i]] = undefined }
+            else if (item.Kind != JsonKind.String) { throw Json2.Mismatch(item, "System.String", path + "." + key + "." + v.Keys[i]) }
+            else { map[v.Keys[i]] = item.Text }
         }
         return map
     }

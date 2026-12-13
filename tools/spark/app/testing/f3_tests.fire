@@ -95,9 +95,9 @@ class F3 {
     }
 
     // Until no build runs (they come through the dispatcher of the window).
-    public static bool Built(SparkApp.MainWindow w) { return w.services.RunUntil(func () on w => { return loader.building.Count == 0 }, 300000) }
+    public static bool Built(SparkApp.MainWindow w) { return w.Services.RunUntil(func () on w => { return this.Loader.Building.Count == 0 }, 300000) }
 
-    public static string Editor(SparkApp.MainWindow w) { return w.ActiveDocument.editor.Position() }
+    public static string Editor(SparkApp.MainWindow w) { return w.ActiveDocument.Editor.Position() }
 }
 
 class F3Tests {
@@ -108,55 +108,55 @@ class F3Tests {
     undefined LoadsOnDemand() {
         var folder = F3.Plugin("f3-load", "F3Load", "f3a")
         var w = F3.With("f3load", folder)
-        var x = w.loader.Named("f3-load")
+        var x = w.Loader.Named("f3-load")
         Testing.Assert.IsTrue(x != undefined)
-        Testing.Assert.AreEqual("plugin", x.kind)
-        Testing.Assert.AreEqual("described", x.state)
+        Testing.Assert.AreEqual("plugin", x.Kind)
+        Testing.Assert.AreEqual("described", x.State)
         Testing.Assert.AreEqual("1.2.3", x.Version)
         Testing.Assert.AreEqual("F3Load", x.Title)
-        Testing.Assert.AreEqual(0, w.loader.builds)
+        Testing.Assert.AreEqual(0, w.Loader.Builds)
         // the menu row of its command is there without code
         Testing.Assert.IsTrue(I18n.Text("f3-load", "view") == "F3Load view")
         var file = F3.File("one.f3a", "12345")
         Testing.Assert.IsTrue(w.OpenPath(file))
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.PendingEditor)
-        Testing.Assert.AreEqual("building", x.state)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.PendingEditor)
+        Testing.Assert.AreEqual("building", x.State)
         // the build is shown in the progress popup (it leaves when it went well)
         Testing.Assert.IsTrue(w.Progress != undefined && w.Progress.Work("ext:" + x.Name) != undefined, "no progress popup")
         Testing.Assert.IsTrue(F3.Built(w), "the build")
-        Testing.Assert.AreEqual("loaded", x.state, x.message + "\n" + w.output.Text)
+        Testing.Assert.AreEqual("loaded", x.State, x.Message + "\n" + w.output.Text)
         Testing.Assert.IsTrue(w.Progress == undefined)
-        Testing.Assert.AreEqual(1, w.loader.builds)
-        Testing.Assert.AreEqual("F3Load view", F3.Editor(w), w.output.Text + " | " + w.ActiveDocument.doc.Title + " " + w.open.Count + " " + w.ActiveDocument.extension)
-        Testing.Assert.AreEqual("f3-load", w.ActiveDocument.extension)
-        Testing.Assert.IsTrue(IO.File.Exists(w.loader.PluginFile(x)))
-        Testing.Assert.IsTrue(x.library != undefined && x.library.IsPlugin)
+        Testing.Assert.AreEqual(1, w.Loader.Builds)
+        Testing.Assert.AreEqual("F3Load view", F3.Editor(w), w.output.Text + " | " + w.ActiveDocument.Doc.Title + " " + w.Open.Count + " " + w.ActiveDocument.Extension)
+        Testing.Assert.AreEqual("f3-load", w.ActiveDocument.Extension)
+        Testing.Assert.IsTrue(IO.File.Exists(w.Loader.PluginFile(x)))
+        Testing.Assert.IsTrue(x.Library != undefined && x.Library.IsPlugin)
         // a second file of the type: no build, at once
         Testing.Assert.IsTrue(w.OpenPath(F3.File("two.f3a", "ab")))
         Testing.Assert.AreEqual("F3Load view", F3.Editor(w))
-        Testing.Assert.AreEqual(1, w.loader.builds)
+        Testing.Assert.AreEqual(1, w.Loader.Builds)
         // the command of the description runs the plugin's ICommand
         Testing.Assert.IsTrue(w.RunExtensionCommand("F3Load.hello"))
         // another window with the same cache (spark started again): the build is current, nothing is built
-        var home = w.settings.Folder
+        var home = w.Settings.Folder
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
-        again.askFirstStart = false
+        again.AskFirstStart = false
         again.Begin(new string[0])
         again.AddExtensions(new List<string>([folder]))
         Testing.Assert.IsTrue(again.OpenPath(file))
         Testing.Assert.AreEqual("F3Load view", F3.Editor(again))
-        Testing.Assert.AreEqual(0, again.loader.builds)
+        Testing.Assert.AreEqual(0, again.Loader.Builds)
     }
 
     [Test "the key of a build: a change of the plugin's sources builds it again; a plugin built against another spark.api (another interface hash: Library.Load refuses it) is built again and loaded; a stamp of another spark.api version is built again"]
     undefined RebuildsAfterChanges() {
         var folder = F3.Plugin("f3-key", "F3Key", "f3b")
         var w = F3.With("f3key", folder)
-        var x = w.loader.Named("f3-key")
-        var key = w.loader.KeyOf(x)
-        Testing.Assert.AreEqual(key, w.loader.KeyOf(x))
+        var x = w.Loader.Named("f3-key")
+        var key = w.Loader.KeyOf(x)
+        Testing.Assert.AreEqual(key, w.Loader.KeyOf(x))
         IO.File.AppendAllText(IO.Path.Combine(folder, "f3-key.fire"), "// changed\n")
-        Testing.Assert.IsTrue(key != w.loader.KeyOf(x))
+        Testing.Assert.IsTrue(key != w.Loader.KeyOf(x))
         // built against a spark.api with one more field in a class: the cache says it is current, Library.Load says no - spark builds again
         var apiCopy = IO.Path.Combine(IO.Path.GetTempPath(), "spark-f3-api-copy")
         if (IO.Directory.Exists(apiCopy)) { IO.Directory.Delete(apiCopy, true) }
@@ -166,43 +166,43 @@ class F3Tests {
         var docs = IO.Path.Combine(apiCopy, "10_documents.fire")
         IO.File.WriteAllText(docs, IO.File.ReadAllText(docs).Replace("        public string Source = \"\"\n", "        public string Source = \"\"\n        public string Extra = \"\"\n"))
         var other = F3.Plugin("f3-key-old", "F3Key", "f3b", "", "1", IO.Path.Combine(apiCopy, "spark.api.fireproj"))
-        var dir = w.loader.FolderOf(x)
+        var dir = w.Loader.FolderOf(x)
         IO.Directory.CreateDirectory(dir)
-        var r = Process.Run(w.services.forgePath, ["build", IO.Path.Combine(other, "f3-key-old.fireproj"), "--engine", "native", "--linkage", "plugin", "-o", IO.Path.Combine(dir, "f3-key")], undefined, 300000)
+        var r = Process.Run(w.Services.ForgePath, ["build", IO.Path.Combine(other, "f3-key-old.fireproj"), "--engine", "native", "--linkage", "plugin", "-o", IO.Path.Combine(dir, "f3-key")], undefined, 300000)
         Testing.Assert.AreEqual(0, r.ExitCode, r.Output + r.Error)
-        IO.File.WriteAllText(IO.Path.Combine(dir, "stamp.json"), "{ \"key\": \"" + w.loader.KeyOf(x) + "\", \"api\": \"" + Spark.Api.Text() + "\", \"ok\": true }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "stamp.json"), "{ \"key\": \"" + w.Loader.KeyOf(x) + "\", \"api\": \"" + Spark.Api.Text() + "\", \"ok\": true }")
         Testing.Assert.IsTrue(w.OpenPath(F3.File("one.f3b", "x")))
         // Library.Load refused it: built anew (the document waits), then loaded
         Testing.Assert.IsTrue(w.output.Text.IndexOf("another interface") >= 0, w.output.Text)
         Testing.Assert.IsTrue(F3.Built(w))
-        Testing.Assert.AreEqual("loaded", x.state, x.message + "\n" + x.log)
-        Testing.Assert.AreEqual(1, w.loader.builds)
+        Testing.Assert.AreEqual("loaded", x.State, x.Message + "\n" + x.Log)
+        Testing.Assert.AreEqual(1, w.Loader.Builds)
         Testing.Assert.AreEqual("F3Key view", F3.Editor(w))
         // a stamp of another version of spark.api: built again before it is loaded (the next window)
         var stampFile = IO.Path.Combine(dir, "stamp.json")
         IO.File.WriteAllText(stampFile, IO.File.ReadAllText(stampFile).Replace("\"" + Spark.Api.Text() + "\"", "\"0.9\""))
-        var y = new SparkApp.MainWindow(new SparkApp.Settings(w.settings.Folder))
-        y.askFirstStart = false
+        var y = new SparkApp.MainWindow(new SparkApp.Settings(w.Settings.Folder))
+        y.AskFirstStart = false
         y.Begin(new string[0])
         y.AddExtensions(new List<string>([folder]))
-        var yx = y.loader.Named("f3-key")
-        Testing.Assert.IsFalse(y.loader.Ensure(yx))
-        Testing.Assert.AreEqual("building", yx.state)
+        var yx = y.Loader.Named("f3-key")
+        Testing.Assert.IsFalse(y.Loader.Ensure(yx))
+        Testing.Assert.AreEqual("building", yx.State)
         Testing.Assert.IsTrue(F3.Built(y))
-        Testing.Assert.AreEqual(1, y.loader.builds)
-        Testing.Assert.IsTrue(y.loader.ReadStamp(yx).api == Spark.Api.Text())
+        Testing.Assert.AreEqual(1, y.Loader.Builds)
+        Testing.Assert.IsTrue(y.Loader.ReadStamp(yx).api == Spark.Api.Text())
     }
 
     [Test "spark.api of a description: a newer main version is refused with the reason (listed, never loaded: its files open as text)"]
     undefined RefusesAnotherVersion() {
         var folder = F3.Plugin("f3-new", "F3New", "f3c", "", "2")
         var w = F3.With("f3new", folder)
-        var x = w.loader.Named("f3-new")
-        Testing.Assert.AreEqual("refused", x.state)
-        Testing.Assert.IsTrue(x.message.IndexOf("newer than this spark") >= 0, x.message)
+        var x = w.Loader.Named("f3-new")
+        Testing.Assert.AreEqual("refused", x.State)
+        Testing.Assert.IsTrue(x.Message.IndexOf("newer than this spark") >= 0, x.Message)
         Testing.Assert.IsTrue(w.OpenPath(F3.File("one.f3c", "x")))
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
-        Testing.Assert.AreEqual(0, w.loader.builds)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual(0, w.Loader.Builds)
     }
 
     [Test "a plugin that throws while loading (in Register) is switched off with the message, its file opens as text; one that throws in a handler loses the editor (the document stays, as text), after three failures it is off"]
@@ -212,13 +212,13 @@ class F3Tests {
         Testing.Assert.IsTrue(w.OpenPath(F3.File("one.f3q", "x")))
         Testing.Assert.IsTrue(F3.Built(w))
         SparkShots.Settle(w)
-        var x = w.loader.Named("f3-bad")
-        Testing.Assert.AreEqual("failed", x.state)
-        Testing.Assert.IsTrue(x.message.IndexOf("no register") >= 0, x.message)
+        var x = w.Loader.Named("f3-bad")
+        Testing.Assert.AreEqual("failed", x.State)
+        Testing.Assert.IsTrue(x.Message.IndexOf("no register") >= 0, x.Message)
         Testing.Assert.IsTrue(w.output.Text.IndexOf("no register") >= 0)
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
-        SparkApp.TextEditor te = w.ActiveDocument.editor!SparkApp.TextEditor
-        Testing.Assert.AreEqual("x", w.ActiveDocument.doc.Text(), "v" + w.ActiveDocument.doc.Version + " dirty " + w.ActiveDocument.doc.IsDirty + " kind " + w.ActiveDocument.doc.Kind + " code [" + te.code.Text + "] " + w.ActiveDocument.doc.Path)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
+        SparkApp.TextEditor te = w.ActiveDocument.Editor!SparkApp.TextEditor
+        Testing.Assert.AreEqual("x", w.ActiveDocument.Doc.Text(), "v" + w.ActiveDocument.Doc.Version + " dirty " + w.ActiveDocument.Doc.IsDirty + " kind " + w.ActiveDocument.Doc.Kind + " code [" + te.Code.Text + "] " + w.ActiveDocument.Doc.Path)
         // in a handler: a tool of its toolbar, a click into its view (Root.OnFault)
         var good = F3.Plugin("f3-hand", "F3Hand", "f3e")
         w.AddExtensions(new List<string>([good]))
@@ -228,28 +228,28 @@ class F3Tests {
         Testing.Assert.AreEqual("F3Hand view", F3.Editor(w))
         w.ToolClickedId("editor", "t.boom")
         SparkShots.Settle(w)
-        var y = w.loader.Named("f3-hand")
-        Testing.Assert.AreEqual(1, y.failures)
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
-        Testing.Assert.AreEqual("abc", w.ActiveDocument.doc.Text())
+        var y = w.Loader.Named("f3-hand")
+        Testing.Assert.AreEqual(1, y.Failures)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual("abc", w.ActiveDocument.Doc.Text())
         Testing.Assert.IsTrue(w.statusText.Text.IndexOf("boom in F3Hand") >= 0 || w.output.Text.IndexOf("boom in F3Hand") >= 0)
         // again with the plugin's editor (Open With), a click into its view this time: the root goes on, the editor goes
         Testing.Assert.IsTrue(w.OpenWith(path, "f3-hand:F3Hand.view", false))
         Testing.Assert.AreEqual("F3Hand view", F3.Editor(w))
         SparkShots.Settle(w)
         var root = w.UIRoot
-        F3Tests.ClickOn(w, w.ActiveDocument.editor.View())
+        F3Tests.ClickOn(w, w.ActiveDocument.Editor.View())
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(2, y.failures)
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual(2, y.Failures)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
         Testing.Assert.IsTrue(w.OpenWith(path, "f3-hand:F3Hand.view", false))
         w.ToolClickedId("editor", "t.boom")
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual("off", y.state)
-        Testing.Assert.IsTrue(w.disabled.IndexOf("f3-hand") >= 0)
+        Testing.Assert.AreEqual("off", y.State)
+        Testing.Assert.IsTrue(w.Disabled.IndexOf("f3-hand") >= 0)
         // off: its files open as text
         Testing.Assert.IsTrue(w.OpenPath(F3.File("two.f3e", "z")))
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
     }
 
     // A click in the middle of an element (the events of the root).
@@ -269,27 +269,27 @@ class F3Tests {
         var path = F3.File("one.f3f", "abc")
         Testing.Assert.IsTrue(w.OpenPath(path))
         Testing.Assert.IsTrue(F3.Built(w))
-        var x = w.loader.Named("f3-off")
+        var x = w.Loader.Named("f3-off")
         Testing.Assert.AreEqual("F3Off view", F3.Editor(w))
-        w.loader.Disable("f3-off")
-        Testing.Assert.AreEqual("disabled", x.state)
-        Testing.Assert.IsTrue(x.library == undefined)
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
-        Testing.Assert.AreEqual("abc", w.ActiveDocument.doc.Text())
-        Testing.Assert.IsTrue(w.settings.Get("spark", "extensions.disabled", "").IndexOf("f3-off") >= 0)
+        w.Loader.Disable("f3-off")
+        Testing.Assert.AreEqual("disabled", x.State)
+        Testing.Assert.IsTrue(x.Library == undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual("abc", w.ActiveDocument.Doc.Text())
+        Testing.Assert.IsTrue(w.Settings.Get("spark", "extensions.disabled", "").IndexOf("f3-off") >= 0)
         // a new window: still disabled
-        var again = new SparkApp.MainWindow(new SparkApp.Settings(w.settings.Folder))
-        again.askFirstStart = false
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(w.Settings.Folder))
+        again.AskFirstStart = false
         again.Begin(new string[0])
         again.AddExtensions(new List<string>([folder]))
-        Testing.Assert.AreEqual("disabled", again.loader.Named("f3-off").state)
+        Testing.Assert.AreEqual("disabled", again.Loader.Named("f3-off").State)
         // enable: back, and loaded again (Library.Load of the same build, no build)
-        w.loader.Enable("f3-off")
-        Testing.Assert.AreEqual("described", x.state)
+        w.Loader.Enable("f3-off")
+        Testing.Assert.AreEqual("described", x.State)
         Testing.Assert.IsTrue(w.OpenWith(path, "f3-off:F3Off.view", false))
-        Testing.Assert.AreEqual("loaded", x.state)
+        Testing.Assert.AreEqual("loaded", x.State)
         Testing.Assert.AreEqual("F3Off view", F3.Editor(w))
-        Testing.Assert.AreEqual(1, w.loader.builds)
+        Testing.Assert.AreEqual(1, w.Loader.Builds)
     }
 
     [Test "Open With...: the text editor, the plugin's editors of both priorities for the type and the built-in hex editor (any file); a choice for one opening, a remembered one for every file of the type"]
@@ -303,13 +303,13 @@ class F3Tests {
         w.AskOpenWith("")
         SparkApp.OpenWithDialog d = w.OpenDialog!SparkApp.OpenWithDialog
         // (the text editor, the hex editor - built in, an option for any file -, the plugin's two editors)
-        Testing.Assert.AreEqual(4, d.choices.Count)
-        Testing.Assert.AreEqual("spark:text", d.choices[0].choice)
+        Testing.Assert.AreEqual(4, d.Choices.Count)
+        Testing.Assert.AreEqual("spark:text", d.Choices[0].Choice)
         Testing.Assert.IsTrue(d.IndexOf("spark.hex:hex.any") > 0)
-        Testing.Assert.AreEqual(d.IndexOf("f3-with:F3With.view"), d.list.SelectedIndex)
+        Testing.Assert.AreEqual(d.IndexOf("f3-with:F3With.view"), d.List.SelectedIndex)
         var other = d.IndexOf("f3-with:F3With.other")
         Testing.Assert.IsTrue(other > 0)
-        d.list.SelectedIndex = other
+        d.List.SelectedIndex = other
         d.Press("ok")
         Testing.Assert.AreEqual("F3With other", F3.Editor(w))
         // not remembered: another file of the type opens with the default
@@ -318,18 +318,18 @@ class F3Tests {
         // remembered: every file of the type, also after a new start; the text editor as a choice
         w.AskOpenWith("")
         SparkApp.OpenWithDialog d2 = w.OpenDialog!SparkApp.OpenWithDialog
-        d2.list.SelectedIndex = other
-        d2.remember.IsChecked = true
+        d2.List.SelectedIndex = other
+        d2.Remember.IsChecked = true
         d2.Press("ok")
         Testing.Assert.AreEqual("F3With other", F3.Editor(w))
         Testing.Assert.IsTrue(w.OpenPath(F3.File("three.f3g", "x")))
         Testing.Assert.AreEqual("F3With other", F3.Editor(w))
-        Testing.Assert.AreEqual(".f3g=f3-with:F3With.other", w.settings.Get("spark", "openWith", ""))
+        Testing.Assert.AreEqual(".f3g=f3-with:F3With.other", w.Settings.Get("spark", "openWith", ""))
         Testing.Assert.IsTrue(w.OpenWith(path, "spark:text", true))
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
-        Testing.Assert.AreEqual("abc", w.ActiveDocument.doc.Text())
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual("abc", w.ActiveDocument.Doc.Text())
         Testing.Assert.IsTrue(w.OpenPath(F3.File("four.f3g", "x")))
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
     }
 
     [Test "the Extensions panel: a row per extension (title, version, kind, state, message); its strip (data) disables, enables, rebuilds - a plugin that is linked already says that the new build comes with the next start -, opens the folder; the settings page of a plugin in the settings dialog"]
@@ -339,52 +339,52 @@ class F3Tests {
         w.ViewExtensions(w)
         SparkShots.Settle(w)
         var at = -1
-        for (var i = 0; i < w.extensionRows.Count; i = i + 1) {
-            if (w.extensionRows[i].Name == "f3-panel") { at = i }
+        for (var i = 0; i < w.ExtensionRows.Count; i = i + 1) {
+            if (w.ExtensionRows[i].Name == "f3-panel") { at = i }
         }
         Testing.Assert.IsTrue(at >= 0)
         w.extensionsGrid.SelectedIndex = at
         w.ExtensionSelected()
         Testing.Assert.IsTrue(w.extensionInfo.Text.IndexOf("1.2.3") >= 0, w.extensionInfo.Text)
         Testing.Assert.IsTrue(w.extensionInfo.Text.IndexOf("a test plugin") >= 0)
-        Testing.Assert.IsFalse(w.extensionTools.Find("ext.enable").Enabled)
-        Testing.Assert.IsTrue(w.extensionTools.Find("ext.rebuild").Enabled)
+        Testing.Assert.IsFalse(w.ExtensionTools.Find("ext.enable").Enabled)
+        Testing.Assert.IsTrue(w.ExtensionTools.Find("ext.rebuild").Enabled)
         // rebuild before it was ever loaded: built and loaded
         w.ExtensionAction("rebuild")
         Testing.Assert.IsTrue(F3.Built(w))
-        var x = w.loader.Named("f3-panel")
-        Testing.Assert.AreEqual("loaded", x.state, x.message + x.log)
+        var x = w.Loader.Named("f3-panel")
+        Testing.Assert.AreEqual("loaded", x.State, x.Message + x.Log)
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual("loaded", w.extensionRows[at].State)
+        Testing.Assert.AreEqual("loaded", w.ExtensionRows[at].State)
         // again: the classes are in the process - the new build is active after the next start
         w.extensionsGrid.SelectedIndex = at
         w.ExtensionAction("rebuild")
         Testing.Assert.IsTrue(F3.Built(w))
-        Testing.Assert.AreEqual(2, w.loader.builds)
-        Testing.Assert.IsTrue(x.message.IndexOf("next start") >= 0, x.message)
-        w.answer = "no"
+        Testing.Assert.AreEqual(2, w.Loader.Builds)
+        Testing.Assert.IsTrue(x.Message.IndexOf("next start") >= 0, x.Message)
+        w.Answer = "no"
         w.extensionsGrid.SelectedIndex = at
         w.ExtensionAction("folder")
-        Testing.Assert.IsTrue(w.said.IndexOf("folder " + folder) >= 0)
+        Testing.Assert.IsTrue(w.Said.IndexOf("folder " + folder) >= 0)
         w.extensionsGrid.SelectedIndex = at
         w.ExtensionAction("disable")
-        Testing.Assert.AreEqual("disabled", x.state)
+        Testing.Assert.AreEqual("disabled", x.State)
         w.extensionsGrid.SelectedIndex = at
         w.ExtensionSelected()
-        Testing.Assert.IsTrue(w.extensionTools.Find("ext.enable").Enabled)
+        Testing.Assert.IsTrue(w.ExtensionTools.Find("ext.enable").Enabled)
         w.ExtensionAction("enable")
-        Testing.Assert.AreEqual("described", x.state)
-        w.answer = undefined
+        Testing.Assert.AreEqual("described", x.State)
+        w.Answer = undefined
         // the settings dialog: the declared setting and the page of the plugin (loaded for it)
         w.Options(w)
         SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
         Testing.Assert.IsTrue(s.PageNamed("F3Panel") >= 0)
         var page = s.PageNamed("F3Panel page")
         Testing.Assert.IsTrue(page >= 0)
-        Testing.Assert.IsTrue(s.pages[page].page != undefined)
-        Testing.Assert.AreEqual("loaded", x.state)
+        Testing.Assert.IsTrue(s.Pages[page].Page != undefined)
+        Testing.Assert.AreEqual("loaded", x.State)
         s.Press("ok")
-        Testing.Assert.AreEqual("none", w.settings.Get("f3-panel", "name", ""))
-        Testing.Assert.AreEqual(7, w.settings.Get("f3-panel", "F3Panel.size", 0))
+        Testing.Assert.AreEqual("none", w.Settings.Get("f3-panel", "name", ""))
+        Testing.Assert.AreEqual(7, w.Settings.Get("f3-panel", "F3Panel.size", 0))
     }
 }

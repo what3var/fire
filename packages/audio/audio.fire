@@ -4,10 +4,10 @@ namespace Audio {
     enum Wave { Sine, Square, Triangle, Saw, Noise }
 
     class AudioException : Exception {
-        public defined int code
+        public defined int Code
 
         construct(string message, defined int code = 7) : base(message) {
-            this.code = code
+            this.Code = code
         }
     }
 

@@ -13,23 +13,23 @@ namespace SparkApp {
     class RefactorDialog : SparkDialog {
         Renamer renamer
         string kind = "rename"
-        public UI.TextBox field
-        public UI.RadioButtons scope
-        public UI.TextBox root
-        public UI.Label info
-        public UI.Label problem
-        public UI.TextBox filter
-        public CheckList files
-        public CheckList looseFiles
+        public UI.TextBox Field
+        public UI.RadioButtons Scope
+        public UI.TextBox Root
+        public UI.Label Info
+        public UI.Label Problem
+        public UI.TextBox Filter
+        public CheckList Files
+        public CheckList LooseList
         UI.Label looseCaption
-        public UI.CheckBox hints
-        public UI.CheckBox relocate
-        public UI.Label relocateInfo
-        public UI.Button apply
+        public UI.CheckBox Hints
+        public UI.CheckBox Relocate
+        public UI.Label RelocateInfo
+        public UI.Button Apply
         public bool Planned = false
         // the files of the plan: serve's paths of the plan's places (spark's paths), in the order of the rows of `files`; the loose ones
-        public List<string> filePaths
-        public List<string> loosePaths
+        public List<string> FilePaths
+        public List<string> LoosePaths
         bool busy = false
         string planTarget = ""
         // the rows get a line with the first places of their file only for the first of them (reading the files costs)
@@ -38,29 +38,29 @@ namespace SparkApp {
         construct(Workbench bench, Renamer renamer, string kind, string name) : base(bench, I18n.Text("spark", kind == "move" ? "refactor.moveTitle" : "rename.title"), 600, 660) {
             this.renamer = renamer
             this.kind = kind
-            this.filePaths = new List<string>()
-            this.loosePaths = new List<string>()
+            this.FilePaths = new List<string>()
+            this.LoosePaths = new List<string>()
             this.AddLabel(I18n.Format("spark", kind == "move" ? "refactor.movePrompt" : "refactor.prompt", "name", name))
-            this.field = new UI.TextBox(kind == "move" ? "" : name, 0, 0, -1, 28)
-            this.AddElement(this.field)
+            this.Field = new UI.TextBox(kind == "move" ? "" : name, 0, 0, -1, 28)
+            this.AddElement(this.Field)
             this.AddLabel(I18n.Text("spark", "refactor.scope"), true)
             var names = new List<string>()
             names.Add(I18n.Text("spark", "refactor.scope.project"))
             names.Add(I18n.Text("spark", "refactor.scope.solution"))
             names.Add(I18n.Text("spark", "refactor.scope.path"))
-            this.scope = SparkDialog.Choice(names, renamer.SavedScope())
-            this.AddElement(this.scope)
+            this.Scope = SparkDialog.Choice(names, renamer.SavedScope())
+            this.AddElement(this.Scope)
             var saved = renamer.SavedRoot()
-            this.root = new UI.TextBox(saved == "" ? renamer.DefaultRoot() : saved, 0, 0, -1, 28)
-            this.AddElement(this.root)
-            this.info = this.AddLabel("", true)
-            this.problem = this.AddLabel("", true)
-            this.problem.WordWrap = true
+            this.Root = new UI.TextBox(saved == "" ? renamer.DefaultRoot() : saved, 0, 0, -1, 28)
+            this.AddElement(this.Root)
+            this.Info = this.AddLabel("", true)
+            this.Problem = this.AddLabel("", true)
+            this.Problem.WordWrap = true
             // the files: a filter, All / None, the list (made now and filled by the preview: UI made later, in a callback, is not safe in spark's UI)
             var bar = new UI.StackPanel(0, 0, -1, 28, true, 8, 0)
-            this.filter = new UI.TextBox("", 0, 0, 260, 28)
-            this.filter.OnChange = func () on this => { this.Filtered() }
-            bar.Add(this.filter)
+            this.Filter = new UI.TextBox("", 0, 0, 260, 28)
+            this.Filter.OnChange = func () on this => { this.Filtered() }
+            bar.Add(this.Filter)
             var all = new UI.Button(I18n.Text("spark", "refactor.all"), 0, 0, 80, 28)
             all.OnClick = func () on this => { this.TickShown(true) }
             bar.Add(all)
@@ -68,39 +68,39 @@ namespace SparkApp {
             none.OnClick = func () on this => { this.TickShown(false) }
             bar.Add(none)
             this.AddElement(bar)
-            this.files = new CheckList(230)
-            this.files.OnTick = func () on this => { this.Counted() }
-            this.AddElement(this.files)
+            this.Files = new CheckList(230)
+            this.Files.OnTick = func () on this => { this.Counted() }
+            this.AddElement(this.Files)
             this.looseCaption = new UI.Label("")
             this.looseCaption.Visible = false
             this.AddElement(this.looseCaption)
-            this.looseFiles = new CheckList(80)
-            this.looseFiles.Visible = false
-            this.AddElement(this.looseFiles)
-            this.hints = new UI.CheckBox("", 0, 0, false)
-            this.hints.Visible = false
-            this.AddElement(this.hints)
-            this.relocate = new UI.CheckBox("", 0, 0, false)
-            this.relocate.Visible = false
-            this.AddElement(this.relocate)
-            this.relocateInfo = new UI.Label("")
-            this.relocateInfo.Visible = false
-            this.relocateInfo.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
-            this.AddElement(this.relocateInfo)
+            this.LooseList = new CheckList(80)
+            this.LooseList.Visible = false
+            this.AddElement(this.LooseList)
+            this.Hints = new UI.CheckBox("", 0, 0, false)
+            this.Hints.Visible = false
+            this.AddElement(this.Hints)
+            this.Relocate = new UI.CheckBox("", 0, 0, false)
+            this.Relocate.Visible = false
+            this.AddElement(this.Relocate)
+            this.RelocateInfo = new UI.Label("")
+            this.RelocateInfo.Visible = false
+            this.RelocateInfo.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.AddElement(this.RelocateInfo)
             this.AddButton(I18n.Text("spark", "refactor.preview"), "preview")
-            this.apply = this.AddButton(I18n.Text("spark", "refactor.apply"), "apply")
+            this.Apply = this.AddButton(I18n.Text("spark", "refactor.apply"), "apply")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
-            this.defaultResult = "preview"
+            this.DefaultResult = "preview"
         }
 
-        public string Target { get { return this.field.Text.Trim() } }
+        public string Target { get { return this.Field.Text.Trim() } }
 
-        public string ScopeName { get { return SparkApp.Renamer.ScopeName(this.scope.SelectedIndex) } }
+        public string ScopeName { get { return SparkApp.Renamer.ScopeName(this.Scope.SelectedIndex) } }
 
         // The folder given for the path scope (the folder of the solution when the field is empty).
         public string RootText {
             get {
-                var r = this.root.Text.Trim()
+                var r = this.Root.Text.Trim()
                 if (this.ScopeName != "path") { return "" }
                 return r == "" ? this.renamer.DefaultRoot() : r
             }
@@ -114,17 +114,17 @@ namespace SparkApp {
         // Preview: serve is asked (the busy popup shows it works).
         public undefined Preview() {
             var why = this.Check()
-            this.problem.Text = why
+            this.Problem.Text = why
             if (why != "") { return }
             if (this.ScopeName == "path" && !IO.Directory.Exists(this.RootText)) {
-                this.problem.Text = I18n.Format("spark", "refactor.noFolder", "folder", this.RootText)
+                this.Problem.Text = I18n.Format("spark", "refactor.noFolder", "folder", this.RootText)
                 return
             }
             if (this.busy) { return }
             this.busy = true
             this.planTarget = this.Target
-            this.renamer.SaveScope(this.scope.SelectedIndex, this.root.Text.Trim())
-            this.info.Text = I18n.Text("spark", "refactor.working")
+            this.renamer.SaveScope(this.Scope.SelectedIndex, this.Root.Text.Trim())
+            this.Info.Text = I18n.Text("spark", "refactor.working")
             this.renamer.Plan(this.Target, this.ScopeName, this.RootText, this)
         }
 
@@ -134,38 +134,38 @@ namespace SparkApp {
         undefined Build(Spark.Services.RenamePlan p) {
             this.busy = false
             this.Planned = false
-            this.filePaths.Clear()
-            this.loosePaths.Clear()
-            this.files.Load(new List<string>(), true)
-            this.looseFiles.Load(new List<string>(), false)
+            this.FilePaths.Clear()
+            this.LoosePaths.Clear()
+            this.Files.Load(new List<string>(), true)
+            this.LooseList.Load(new List<string>(), false)
             this.looseCaption.Visible = false
-            this.looseFiles.Visible = false
-            this.hints.Visible = false
-            this.relocate.Visible = false
-            this.relocateInfo.Visible = false
-            this.info.Text = ""
-            var lang = this.bench.fireLanguage
+            this.LooseList.Visible = false
+            this.Hints.Visible = false
+            this.Relocate.Visible = false
+            this.RelocateInfo.Visible = false
+            this.Info.Text = ""
+            var lang = this.Bench.FireLanguage
             if (!p.Ok) {
-                this.problem.Text = I18n.Format("spark", "rename.failed", "reason", p.ErrorMessage)
+                this.Problem.Text = I18n.Format("spark", "rename.failed", "reason", p.ErrorMessage)
                 return
             }
             if (!p.Found) {
-                this.problem.Text = I18n.Format("spark", "rename.cannot", "name", this.renamer.oldName)
+                this.Problem.Text = I18n.Format("spark", "rename.cannot", "name", this.renamer.OldName)
                 return
             }
             if (p.Refused != "") {
-                this.problem.Text = I18n.Format("spark", "rename.refused", "name", p.Name, "reason", p.Refused)
+                this.Problem.Text = I18n.Format("spark", "rename.refused", "name", p.Name, "reason", p.Refused)
                 return
             }
             if (p.Conflict != "") {
-                this.problem.Text = I18n.Format("spark", "refactor.conflict", "reason", p.Conflict)
+                this.Problem.Text = I18n.Format("spark", "refactor.conflict", "reason", p.Conflict)
                 return
             }
             var scopeArgs = new Dictionary<string, any>()
             scopeArgs["files"] = p.Files
             scopeArgs["projects"] = p.Projects
-            this.info.Text = I18n.Format("spark", "refactor.info." + p.Scope, scopeArgs)
-            this.problem.Text = p.Skipped.Count > 0 ? I18n.Format("spark", "refactor.skipped", "projects", ", ".Join(p.Skipped)) : ""
+            this.Info.Text = I18n.Format("spark", "refactor.info." + p.Scope, scopeArgs)
+            this.Problem.Text = p.Skipped.Count > 0 ? I18n.Format("spark", "refactor.skipped", "projects", ", ".Join(p.Skipped)) : ""
             var labels = new List<string>()
             defined int n = 0
             foreach (sp in Spark.Services.Refactor.FilesOf(p.Edits)) {
@@ -179,15 +179,15 @@ namespace SparkApp {
                     }
                 }
                 labels.Add(label)
-                this.filePaths.Add(path)
+                this.FilePaths.Add(path)
                 n = n + 1
             }
-            this.files.Load(labels, true)
+            this.Files.Load(labels, true)
             if (this.kind == "rename") {
                 if (p.HintCount > 0) {
-                    this.hints.Text = I18n.Format("spark", "refactor.hints", "n", p.HintCount)
-                    this.hints.IsChecked = false
-                    this.hints.Visible = true
+                    this.Hints.Text = I18n.Format("spark", "refactor.hints", "n", p.HintCount)
+                    this.Hints.IsChecked = false
+                    this.Hints.Visible = true
                 }
                 if (p.Loose.Count > 0) {
                     this.looseCaption.Text = I18n.Format("spark", "refactor.loose", "n", p.Loose.Count)
@@ -196,24 +196,24 @@ namespace SparkApp {
                     foreach (sp in RefactorDialog.LooseFiles(p)) {
                         var path = lang.FilePath(sp)
                         looseLabels.Add(this.Short(path))
-                        this.loosePaths.Add(path)
+                        this.LoosePaths.Add(path)
                     }
-                    this.looseFiles.Load(looseLabels, false)
-                    this.looseFiles.Visible = true
+                    this.LooseList.Load(looseLabels, false)
+                    this.LooseList.Visible = true
                 }
             } else if (p.HintCount > 0 || p.Loose.Count > 0) {
-                this.problem.Text = I18n.Format("spark", "refactor.notMoved", "n", p.HintCount + p.Loose.Count)
+                this.Problem.Text = I18n.Format("spark", "refactor.notMoved", "n", p.HintCount + p.Loose.Count)
             }
             // the file or folder that may go along
             if (this.kind == "rename" && p.Kind == "namespace") { this.OfferRelocation() }
             else if (p.Path != undefined && (this.kind == "move" || p.Kind == "class" || p.Kind == "interface" || p.Kind == "enum")) { this.CheckSingle(p) }
             this.Planned = true
-            this.defaultResult = "apply"
+            this.DefaultResult = "apply"
         }
 
         // The file goes along only when its declaration is the only one in it (what else is in it would go too).
         undefined CheckSingle(Spark.Services.RenamePlan p) {
-            var serve = this.bench.services.serve
+            var serve = this.Bench.Services.Serve
             serve.DeclarationsOf(p.Path, func (Spark.Services.Declarations d) on this => { this.Single(d) })
         }
 
@@ -228,7 +228,7 @@ namespace SparkApp {
             if (target == "") { return }
             var why = this.renamer.RelocationWhy(target)
             if (why != "") {
-                this.problem.Text = why
+                this.Problem.Text = why
                 return
             }
             var from = this.renamer.RelocationSource()
@@ -236,14 +236,14 @@ namespace SparkApp {
             args["old"] = IO.Path.GetFileName(from)
             args["new"] = IO.Path.GetFileName(target)
             args["folder"] = this.Short(IO.Path.GetDirectoryName(target))
-            if (this.kind == "move") { this.relocate.Text = I18n.Format("spark", "refactor.moveFile", args) }
-            else if (this.renamer.folderPath != "") { this.relocate.Text = I18n.Format("spark", "refactor.renameFolder", args) }
-            else { this.relocate.Text = I18n.Format("spark", "refactor.renameFile", args) }
-            this.relocateInfo.Text = I18n.Format("spark", "refactor.fileTarget", "path", this.Short(target))
+            if (this.kind == "move") { this.Relocate.Text = I18n.Format("spark", "refactor.moveFile", args) }
+            else if (this.renamer.FolderPath != "") { this.Relocate.Text = I18n.Format("spark", "refactor.renameFolder", args) }
+            else { this.Relocate.Text = I18n.Format("spark", "refactor.renameFile", args) }
+            this.RelocateInfo.Text = I18n.Format("spark", "refactor.fileTarget", "path", this.Short(target))
             // (a move into a folder is optional: off at first; the others follow the name)
-            this.relocate.IsChecked = this.kind != "move"
-            this.relocate.Visible = true
-            this.relocateInfo.Visible = true
+            this.Relocate.IsChecked = this.kind != "move"
+            this.Relocate.Visible = true
+            this.RelocateInfo.Visible = true
         }
 
         static List<string> LooseFiles(Spark.Services.RenamePlan p) { return Spark.Services.Refactor.FilesOf(p.Loose) }
@@ -259,33 +259,33 @@ namespace SparkApp {
         }
 
         // The filter text changed: the list shows the rows that have it.
-        undefined Filtered() { this.files.SetFilter(this.filter.Text) }
+        undefined Filtered() { this.Files.SetFilter(this.Filter.Text) }
 
         // All / None: the rows that are shown.
-        public undefined TickShown(bool value) { this.files.All(value) }
+        public undefined TickShown(bool value) { this.Files.All(value) }
 
         // A tick changed: the Apply button says how many files.
         undefined Counted() { }
 
         // Ticks or unticks the file `index` of the plan (the tests).
-        public undefined Tick(int index, bool ticked) { this.files.SetTick(index, ticked) }
+        public undefined Tick(int index, bool ticked) { this.Files.SetTick(index, ticked) }
 
-        public bool IsTicked(int index) { return this.files.IsTicked(index) }
+        public bool IsTicked(int index) { return this.Files.IsTicked(index) }
 
-        public undefined TickLoose(int index, bool ticked) { this.looseFiles.SetTick(index, ticked) }
+        public undefined TickLoose(int index, bool ticked) { this.LooseList.SetTick(index, ticked) }
 
         // Apply: the ticked files (a changed name since the preview asks for a new one).
         string Applied(bool write) {
             if (this.Target != this.planTarget) { return I18n.Text("spark", "refactor.changedSince") }
             var files = new List<string>()
-            for (var i = 0; i < this.filePaths.Count; i = i + 1) {
-                if (this.files.IsTicked(i)) { files.Add(this.filePaths[i]) }
+            for (var i = 0; i < this.FilePaths.Count; i = i + 1) {
+                if (this.Files.IsTicked(i)) { files.Add(this.FilePaths[i]) }
             }
             var loose = new List<string>()
-            for (var i = 0; i < this.loosePaths.Count; i = i + 1) {
-                if (this.looseFiles.IsTicked(i)) { loose.Add(this.loosePaths[i]) }
+            for (var i = 0; i < this.LoosePaths.Count; i = i + 1) {
+                if (this.LooseList.IsTicked(i)) { loose.Add(this.LoosePaths[i]) }
             }
-            return this.renamer.Apply(this.Target, files, this.hints.Visible && this.hints.IsChecked, loose, this.relocate.Visible && this.relocate.IsChecked, write)
+            return this.renamer.Apply(this.Target, files, this.Hints.Visible && this.Hints.IsChecked, loose, this.Relocate.Visible && this.Relocate.IsChecked, write)
         }
 
         public override bool Accept(string result) {
@@ -300,7 +300,7 @@ namespace SparkApp {
                 }
                 // (checked here - a file that changed since the preview keeps the dialog open -, written when it is closed)
                 var why = this.Applied(false)
-                this.problem.Text = why
+                this.Problem.Text = why
                 return why == ""
             }
             return true
@@ -309,7 +309,7 @@ namespace SparkApp {
         public override undefined Closed(string result) {
             if (result == "apply") {
                 var why = this.Applied(true)
-                if (why != "") { this.bench.Status(why) }
+                if (why != "") { this.Bench.Status(why) }
             }
         }
     }

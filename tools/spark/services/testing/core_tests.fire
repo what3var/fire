@@ -3,15 +3,15 @@
 #import "json"
 
 class Counter {
-    public int n = 0
+    public int N = 0
     construct() { }
 }
 
 class ThrowingPump : Spark.Services.IPumped {
-    public int calls = 0
+    public int Calls = 0
     construct() { }
     public bool Pump() {
-        this.calls = this.calls + 1
+        this.Calls = this.Calls + 1
         throw new Exception("pump boom")
     }
 }
@@ -34,11 +34,11 @@ class CoreTests {
     undefined Dispatch() {
         var d = new Spark.Services.Dispatcher()
         var c = new Counter()
-        d.Post(func () on c => { n = n + 1 })
-        d.Post(func () on c => { n = n + 10 })
-        Testing.Assert.AreEqual(0, c.n)
+        d.Post(func () on c => { N = N + 1 })
+        d.Post(func () on c => { N = N + 10 })
+        Testing.Assert.AreEqual(0, c.N)
         Testing.Assert.IsTrue(d.Drain())
-        Testing.Assert.AreEqual(11, c.n)
+        Testing.Assert.AreEqual(11, c.N)
         Testing.Assert.IsFalse(d.Drain())
     }
 
@@ -51,9 +51,9 @@ class CoreTests {
         var bad = new ThrowingPump()
         d.Add(bad)
         d.Post(func () on c => { throw new Exception("posted boom") })
-        d.Post(func () on c => { n = n + 1 })
+        d.Post(func () on c => { N = N + 1 })
         Testing.Assert.IsTrue(d.Drain())
-        Testing.Assert.AreEqual(1, c.n, "the action after the one that threw still ran")
+        Testing.Assert.AreEqual(1, c.N, "the action after the one that threw still ran")
         Testing.Assert.AreEqual(2, faults.Count)
         Testing.Assert.AreEqual(2, d.Faults)
         Testing.Assert.IsTrue(faults[0].StartsWith("dispatcher: pump|Exception: pump boom|"), faults[0])
@@ -61,7 +61,7 @@ class CoreTests {
         Testing.Assert.IsTrue(faults[1].StartsWith("dispatcher: post|Exception: posted boom|"), faults[1])
         // the next Drain pumps the client again
         d.Drain()
-        Testing.Assert.AreEqual(2, bad.calls)
+        Testing.Assert.AreEqual(2, bad.Calls)
         Testing.Assert.AreEqual(3, faults.Count)
         // a fault handler that throws itself does not leave Drain either
         d.OnFault = func (Spark.Services.HandlerFault f) on c => { throw new Exception("sink boom") }

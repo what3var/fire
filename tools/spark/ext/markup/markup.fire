@@ -317,17 +317,17 @@ namespace SparkMarkup {
     // draws once, prints where its elements are and ends - its picture stays. A click on an element gives the line of its start tag (OnPick); the
     // element at the caret is outlined (Highlight).
     class DesignView : UI.Host.HostView {
-        public List<SparkMarkup.Place> places
-        public List<int> lines
+        public List<SparkMarkup.Place> Places
+        public List<int> Lines
         public defined int Highlight = -1
         public lambda<int> OnPick
         // the place in Messages where the output of the running program starts
-        public defined int firstMessage = 0
+        public defined int FirstMessage = 0
 
         construct() : base(0, 0, -1, -1) {
             this.AutoStart = false
-            this.places = new List<SparkMarkup.Place>(Owns.Values)
-            this.lines = new List<int>()
+            this.Places = new List<SparkMarkup.Place>(Owns.Values)
+            this.Lines = new List<int>()
         }
 
         public override string StyleKey() { return "HostView" }
@@ -348,9 +348,9 @@ namespace SparkMarkup {
 
         // The places from what the program printed: "@N x y w h".
         public undefined TakePlaces() {
-            this.places.Clear()
+            this.Places.Clear()
             var all = this.Messages
-            for (var i = this.firstMessage; i < all.Count; i = i + 1) {
+            for (var i = this.FirstMessage; i < all.Count; i = i + 1) {
                 string m = all[i]
                 if (!m.StartsWith("@") || m.StartsWith("@fb")) { continue }
                 var parts = m.Substring(1).Split(" ")
@@ -363,7 +363,7 @@ namespace SparkMarkup {
                 p.Y = parts[2].ToInt()
                 p.W = parts[3].ToInt()
                 p.H = parts[4].ToInt()
-                this.places.Add(take p)
+                this.Places.Add(take p)
             }
             this.Invalidate()
         }
@@ -372,7 +372,7 @@ namespace SparkMarkup {
         public defined int IndexAt(defined int x, defined int y) {
             var best = -1
             var area = 0
-            foreach (p in this.places) {
+            foreach (p in this.Places) {
                 if (x >= p.X && y >= p.Y && x < p.X + p.W && y < p.Y + p.H && (best < 0 || p.W * p.H <= area)) {
                     best = p.Index
                     area = p.W * p.H
@@ -382,7 +382,7 @@ namespace SparkMarkup {
         }
 
         public SparkMarkup.Place PlaceOf(defined int index) {
-            foreach (p in this.places) {
+            foreach (p in this.Places) {
                 if (p.Index == index) { return p }
             }
             return undefined
@@ -411,9 +411,9 @@ namespace SparkMarkup {
             if (this.IsRunning) { return }
             if (button != 1) { return }
             var index = this.IndexAt(px - this.Ax, py - this.Ay)
-            if (index < 0 || index >= this.lines.Count) { return }
+            if (index < 0 || index >= this.Lines.Count) { return }
             var f = this.OnPick
-            if (f != undefined) { f(this.lines[index]) }
+            if (f != undefined) { f(this.Lines[index]) }
         }
 
         public override undefined MouseUp(UI.Root root, defined int button, defined int px, defined int py) { }
@@ -432,87 +432,87 @@ namespace SparkMarkup {
     }
 
     class MarkupEditor : Spark.EditorBase {
-        public SparkMarkup.MarkupPanel view
-        public UI.DockPanel textSide
-        public UI.Code.CodeEditor code
-        public UI.ListBox problemList
-        public UI.DockPanel designSide
-        public UI.Label designNote
-        public SparkMarkup.DesignView design
+        public SparkMarkup.MarkupPanel Panel
+        public UI.DockPanel TextSide
+        public UI.Code.CodeEditor Code
+        public UI.ListBox ProblemList
+        public UI.DockPanel DesignSide
+        public UI.Label DesignNote
+        public SparkMarkup.DesignView Design
         // 0 text, 1 text and design, 2 design
-        public defined int mode = 1
+        public defined int Mode = 1
         // the picture of the design view takes the size of its pane (else the markup's Width and Height); the size of the newest picture asked
-        public bool fit = true
-        public defined int askedWidth = 0
-        public defined int askedHeight = 0
+        public bool Fit = true
+        public defined int AskedWidth = 0
+        public defined int AskedHeight = 0
         bool loading = false
         bool typed = false
         bool active = false
         // the text's version (every edit counts) and the model of the newest answer of serve
-        public defined int textVersion = 0
-        public SparkMarkup.Model model
-        public defined int asked = -1
+        public defined int TextVersion = 0
+        public SparkMarkup.Model Model
+        public defined int Asked = -1
         // a refresh is due at this time (ms; 0: none)
-        public defined int due = 0
+        public defined int Due = 0
         // the script of the design view that waits for the running one to end, and the lines of both
-        public string pendingScript
-        public List<int> pendingLines
-        public defined int runs = 0
+        public string PendingScript
+        public List<int> PendingLines
+        public defined int Runs = 0
         // the runs whose end was taken (their places read)
-        public defined int drawn = 0
+        public defined int Draws = 0
         string folder = ""
         // (the name of the script of the design view: one per editor)
         defined int stamp = 0
         // the element whose attributes the Properties panel shows (its key: tag, start, attributes)
-        public string shownKey = "\u0001"
+        public string ShownKey = "\u0001"
         // the sets for the Properties panel: the newest is shown, an older one goes once the panel shows the newer
-        public List<Spark.PropertySet> sets
-        public Spark.PropertySet shown { get { return this.sets.Count > 0 ? this.sets[this.sets.Count - 1] : undefined } }
+        public List<Spark.PropertySet> Sets
+        public Spark.PropertySet Shown { get { return this.Sets.Count > 0 ? this.Sets[this.Sets.Count - 1] : undefined } }
         // an attribute set while the model was older than the text: applied when the model is new
-        public List<string> pendingSet
+        public List<string> PendingSet
         // the completion items shown, with how far the caret goes back after one is taken (`Name=""`: into the quotes)
-        public List<UI.Code.CompletionItem> offered
+        public List<UI.Code.CompletionItem> Offered
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
             this.stamp = SparkMarkup.MarkupEditor.Now() % 1000000000
-            this.pendingLines = new List<int>()
-            this.pendingSet = new List<string>()
-            this.sets = new List<Spark.PropertySet>(Owns.Values)
-            this.offered = new List<UI.Code.CompletionItem>(Owns.Values)
-            this.view = new SparkMarkup.MarkupPanel()
-            this.view.OnTick = func () on this => { this.Tick() }
-            this.textSide = new UI.DockPanel(0, 0, 560, -1)
-            this.textSide.Dock = UI.Dock.Left
-            this.problemList = new UI.ListBox(0, 0, -1, 90)
-            this.problemList.Dock = UI.Dock.Bottom
-            this.problemList.Visible = false
-            this.problemList.OnSelect = func () on this => { this.ProblemChosen() }
-            this.textSide.Add(this.problemList)
-            this.code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
-            this.code.Lexer = new SparkMarkup.MarkupLexer()
-            this.code.ReadOnly = doc.ReadOnly
-            this.code.OnChange = func () on this => { this.Edited() }
-            this.code.OnCaret = func () on this => { this.Moved() }
-            this.code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
-            this.textSide.Add(this.code)
-            this.view.Add(this.textSide)
-            this.designSide = new UI.DockPanel(0, 0, -1, -1)
-            this.designNote = new UI.Label("")
-            this.designNote.Dock = UI.Dock.Bottom
-            this.designNote.Margin = new UI.Thickness(8)
-            this.designNote.Visible = false
-            this.designSide.Add(this.designNote)
-            this.design = new SparkMarkup.DesignView()
-            this.design.OnPick = func (int line) on this => { this.Pick(line) }
-            this.design.OnExited = func (int code) on this => { this.Drawn(code) }
-            this.design.OnResized = func () on this => { this.Resized() }
-            this.designSide.Add(this.design)
-            this.view.Add(this.designSide)
+            this.PendingLines = new List<int>()
+            this.PendingSet = new List<string>()
+            this.Sets = new List<Spark.PropertySet>(Owns.Values)
+            this.Offered = new List<UI.Code.CompletionItem>(Owns.Values)
+            this.Panel = new SparkMarkup.MarkupPanel()
+            this.Panel.OnTick = func () on this => { this.Tick() }
+            this.TextSide = new UI.DockPanel(0, 0, 560, -1)
+            this.TextSide.Dock = UI.Dock.Left
+            this.ProblemList = new UI.ListBox(0, 0, -1, 90)
+            this.ProblemList.Dock = UI.Dock.Bottom
+            this.ProblemList.Visible = false
+            this.ProblemList.OnSelect = func () on this => { this.ProblemChosen() }
+            this.TextSide.Add(this.ProblemList)
+            this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
+            this.Code.Lexer = new SparkMarkup.MarkupLexer()
+            this.Code.ReadOnly = doc.ReadOnly
+            this.Code.OnChange = func () on this => { this.Edited() }
+            this.Code.OnCaret = func () on this => { this.Moved() }
+            this.Code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
+            this.TextSide.Add(this.Code)
+            this.Panel.Add(this.TextSide)
+            this.DesignSide = new UI.DockPanel(0, 0, -1, -1)
+            this.DesignNote = new UI.Label("")
+            this.DesignNote.Dock = UI.Dock.Bottom
+            this.DesignNote.Margin = new UI.Thickness(8)
+            this.DesignNote.Visible = false
+            this.DesignSide.Add(this.DesignNote)
+            this.Design = new SparkMarkup.DesignView()
+            this.Design.OnPick = func (int line) on this => { this.Pick(line) }
+            this.Design.OnExited = func (int code) on this => { this.Drawn(code) }
+            this.Design.OnResized = func () on this => { this.Resized() }
+            this.DesignSide.Add(this.Design)
+            this.Panel.Add(this.DesignSide)
             if (doc.Path != "") { this.folder = IO.Path.GetDirectoryName(doc.Path) }
             string chosen = "split"
             if (host != undefined) {
                 chosen = host.Settings("spark.markup").Text("markup.mode", "split")
-                this.fit = host.Settings("spark.markup").Bool("markup.fit", true)
+                this.Fit = host.Settings("spark.markup").Bool("markup.fit", true)
             }
             var m = SparkMarkup.MarkupEditor.Modes().IndexOf(chosen)
             if (m < 0) { m = 1 }
@@ -520,9 +520,9 @@ namespace SparkMarkup {
             this.tools.AddSelector("markup.mode", SparkMarkup.MarkupEditor.T("tool.mode"), SparkMarkup.MarkupEditor.T("mode.text") + "|" + SparkMarkup.MarkupEditor.T("mode.split") + "|" + SparkMarkup.MarkupEditor.T("mode.design"), m, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSelector("markup.insert", SparkMarkup.MarkupEditor.T("tool.insert"), SparkMarkup.MarkupEditor.SnippetTitles(), 0, func (int i) on this => { this.InsertSnippet(i) })
             this.tools.AddSeparator()
-            var fits = this.tools.AddCommand("markup.fit", SparkMarkup.MarkupEditor.T("tool.fit"), "Fit", SparkMarkup.MarkupEditor.T("tool.fit.tip"), func () on this => { this.SetFit(!this.fit) })
+            var fits = this.tools.AddCommand("markup.fit", SparkMarkup.MarkupEditor.T("tool.fit"), "Fit", SparkMarkup.MarkupEditor.T("tool.fit.tip"), func () on this => { this.SetFit(!this.Fit) })
             fits.Checkable = true
-            fits.IsChecked = this.fit
+            fits.IsChecked = this.Fit
             this.tools.AddCommand("markup.refresh", SparkMarkup.MarkupEditor.T("tool.refresh"), "Refresh", SparkMarkup.MarkupEditor.T("tool.refresh.tip"), func () on this => { this.Refresh() })
             this.tools.AddCommand("markup.script", SparkMarkup.MarkupEditor.T("tool.script"), "Code", SparkMarkup.MarkupEditor.T("tool.script.tip"), func () on this => { this.ShowScript() })
             this.SetMode(m)
@@ -555,19 +555,19 @@ namespace SparkMarkup {
             return out
         }
 
-        public override UI.Element View() { return this.view }
+        public override UI.Element View() { return this.Panel }
 
         // 0 text, 1 text and design, 2 design.
         public undefined SetMode(defined int m) {
-            var was = this.mode
-            this.mode = m
-            this.textSide.Visible = m != 2
-            this.designSide.Visible = m != 0
-            this.textSide.Width = m == 1 ? 560 : -1
+            var was = this.Mode
+            this.Mode = m
+            this.TextSide.Visible = m != 2
+            this.DesignSide.Visible = m != 0
+            this.TextSide.Width = m == 1 ? 560 : -1
             var sel = this.tools.Find("markup.mode")
             if (sel != undefined && sel.Selected != m) { sel.Selected = m }
             this.tools.Changed()
-            this.view.Invalidate()
+            this.Panel.Invalidate()
             // the design view comes into sight: draw it
             if (was == 0 && m != 0) { this.Refresh() }
         }
@@ -576,13 +576,13 @@ namespace SparkMarkup {
 
         undefined Edited() {
             if (this.loading) { return }
-            this.textVersion = this.textVersion + 1
-            this.document.MarkChanged()
-            this.due = SparkMarkup.MarkupEditor.Now() + 300
+            this.TextVersion = this.TextVersion + 1
+            this.Document.MarkChanged()
+            this.Due = SparkMarkup.MarkupEditor.Now() + 300
             // (the caret moves after the change: what was typed is looked at in the next cycle)
-            if (!this.typed && this.host != undefined) {
+            if (!this.typed && this.Host != undefined) {
                 this.typed = true
-                this.host.Post(func () on this => { this.AfterTyping() })
+                this.Host.Post(func () on this => { this.AfterTyping() })
             }
         }
 
@@ -598,36 +598,36 @@ namespace SparkMarkup {
 
         // The tick of the editor (the view's Poll): a refresh that is due.
         public undefined Tick() {
-            if (this.due > 0 && SparkMarkup.MarkupEditor.Now() >= this.due) {
-                this.due = 0
+            if (this.Due > 0 && SparkMarkup.MarkupEditor.Now() >= this.Due) {
+                this.Due = 0
                 this.Refresh()
             }
         }
 
         // Asks serve for the model of the text (and the script of the design view while it is shown).
         public undefined Refresh() {
-            this.due = 0
-            if (this.host == undefined) { return }
-            var forge = this.host.Forge
+            this.Due = 0
+            if (this.Host == undefined) { return }
+            var forge = this.Host.Forge
             if (forge == undefined || !forge.Available) {
                 this.Note(SparkMarkup.MarkupEditor.T("design.noForge"))
                 return
             }
             var p = JsonNode.MakeObject()
             p.Put("path", JsonNode.MakeText(this.PathForServe()))
-            p.Put("text", JsonNode.MakeText(this.code.Text))
-            p.Put("preview", JsonNode.MakeBool(this.mode != 0))
+            p.Put("text", JsonNode.MakeText(this.Code.Text))
+            p.Put("preview", JsonNode.MakeBool(this.Mode != 0))
             // (the size of the picture: the pane's, while it is laid out and the picture follows it)
-            this.askedWidth = 0
-            this.askedHeight = 0
-            if (this.mode != 0 && this.fit && this.design.LaidWidth >= SparkMarkup.MarkupEditor.Smallest() && this.design.LaidHeight >= SparkMarkup.MarkupEditor.Smallest()) {
-                this.askedWidth = this.design.LaidWidth
-                this.askedHeight = this.design.LaidHeight
-                p.Put("width", JsonNode.MakeInt(this.askedWidth))
-                p.Put("height", JsonNode.MakeInt(this.askedHeight))
+            this.AskedWidth = 0
+            this.AskedHeight = 0
+            if (this.Mode != 0 && this.Fit && this.Design.LaidWidth >= SparkMarkup.MarkupEditor.Smallest() && this.Design.LaidHeight >= SparkMarkup.MarkupEditor.Smallest()) {
+                this.AskedWidth = this.Design.LaidWidth
+                this.AskedHeight = this.Design.LaidHeight
+                p.Put("width", JsonNode.MakeInt(this.AskedWidth))
+                p.Put("height", JsonNode.MakeInt(this.AskedHeight))
             }
-            this.asked = this.textVersion
-            defined int version = this.textVersion
+            this.Asked = this.TextVersion
+            defined int version = this.TextVersion
             forge.Serve("markupModel", p.ToJson(), func (string result, string error) on this => { this.Answered(result, error, (taking version)) })
         }
 
@@ -636,23 +636,23 @@ namespace SparkMarkup {
 
         // The pane of the design view has a new size: a new picture in that size a moment later (a drag of a splitter is many sizes).
         undefined Resized() {
-            if (!this.fit || this.mode == 0) { return }
-            if (this.design.LaidWidth == this.askedWidth && this.design.LaidHeight == this.askedHeight) { return }
-            if (this.design.LaidWidth < SparkMarkup.MarkupEditor.Smallest() || this.design.LaidHeight < SparkMarkup.MarkupEditor.Smallest()) { return }
-            this.due = SparkMarkup.MarkupEditor.Now() + 300
+            if (!this.Fit || this.Mode == 0) { return }
+            if (this.Design.LaidWidth == this.AskedWidth && this.Design.LaidHeight == this.AskedHeight) { return }
+            if (this.Design.LaidWidth < SparkMarkup.MarkupEditor.Smallest() || this.Design.LaidHeight < SparkMarkup.MarkupEditor.Smallest()) { return }
+            this.Due = SparkMarkup.MarkupEditor.Now() + 300
         }
 
         // The picture takes the size of the pane (true) or the markup's Width and Height; remembered for the next editor.
         public undefined SetFit(bool value) {
-            this.fit = value
-            if (this.host != undefined) { this.host.Settings("spark.markup").Set("markup.fit", value) }
+            this.Fit = value
+            if (this.Host != undefined) { this.Host.Settings("spark.markup").Set("markup.fit", value) }
             this.tools.SetChecked("markup.fit", value)
-            if (this.mode != 0) { this.Refresh() }
+            if (this.Mode != 0) { this.Refresh() }
         }
 
         // A path for serve: the file's, or one in the temporary folder for a document that was never saved.
         string PathForServe() {
-            if (this.document.Path != "") { return this.document.Path }
+            if (this.Document.Path != "") { return this.Document.Path }
             return IO.Path.Combine(IO.Path.GetTempPath(), "spark-markup-untitled.fxml")
         }
 
@@ -662,20 +662,20 @@ namespace SparkMarkup {
                 return
             }
             // (an answer about an older text than the model's is late)
-            if (this.model != undefined && version < this.model.Version) { return }
-            replace this.model = SparkMarkup.Model.FromJson(result, version)
+            if (this.Model != undefined && version < this.Model.Version) { return }
+            replace this.Model = SparkMarkup.Model.FromJson(result, version)
             this.ShowProblems()
-            if (version == this.textVersion && this.pendingSet.Count == 4) {
-                var start = this.pendingSet[0].ToInt()
-                var tag = this.pendingSet[1]
-                var name = this.pendingSet[2]
-                var value = this.pendingSet[3]
-                this.pendingSet.Clear()
+            if (version == this.TextVersion && this.PendingSet.Count == 4) {
+                var start = this.PendingSet[0].ToInt()
+                var tag = this.PendingSet[1]
+                var name = this.PendingSet[2]
+                var value = this.PendingSet[3]
+                this.PendingSet.Clear()
                 this.SetAttribute(start, tag, name, value)
                 return
             }
-            if (this.model.Preview != undefined && this.mode != 0) { this.Draw(this.model.Preview, this.model.PreviewLines) }
-            else if (this.model.Problems.Count > 0 && this.mode != 0) { this.Note(SparkMarkup.MarkupEditor.T("design.waiting")) }
+            if (this.Model.Preview != undefined && this.Mode != 0) { this.Draw(this.Model.Preview, this.Model.PreviewLines) }
+            else if (this.Model.Problems.Count > 0 && this.Mode != 0) { this.Note(SparkMarkup.MarkupEditor.T("design.waiting")) }
             this.Moved()
         }
 
@@ -683,55 +683,55 @@ namespace SparkMarkup {
         undefined ShowProblems() {
             var items = new List()
             var diagnostics = new List<Spark.Diagnostic>(Owns.Values)
-            this.code.ClearDiagnostics()
-            foreach (p in this.model.Problems) {
+            this.Code.ClearDiagnostics()
+            foreach (p in this.Model.Problems) {
                 items.Add(p.Text())
                 var line = UI.M.Max(0, p.Line - 1)
-                if (line < this.code.LineCount) { this.code.AddDiagnostic(line, 0, line, UI.M.Max(1, this.code.GetLine(line).Length), 1, p.Message) }
-                diagnostics.Add(new Spark.Diagnostic(this.document.Path, UI.M.Max(1, p.Line), 1, p.Message))
+                if (line < this.Code.LineCount) { this.Code.AddDiagnostic(line, 0, line, UI.M.Max(1, this.Code.GetLine(line).Length), 1, p.Message) }
+                diagnostics.Add(new Spark.Diagnostic(this.Document.Path, UI.M.Max(1, p.Line), 1, p.Message))
             }
-            this.problemList.SetItems(items)
-            this.problemList.Visible = items.Count > 0
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.markup", diagnostics) }
-            this.textSide.Invalidate()
+            this.ProblemList.SetItems(items)
+            this.ProblemList.Visible = items.Count > 0
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.markup", diagnostics) }
+            this.TextSide.Invalidate()
         }
 
         public undefined ProblemChosen() {
-            var i = this.problemList.SelectedIndex
-            if (this.model == undefined || i < 0 || i >= this.model.Problems.Count) { return }
-            var line = this.model.Problems[i].Line
+            var i = this.ProblemList.SelectedIndex
+            if (this.Model == undefined || i < 0 || i >= this.Model.Problems.Count) { return }
+            var line = this.Model.Problems[i].Line
             if (line > 0) { this.GoTo(line, 1) }
         }
 
         // ---- the design view ----
 
         undefined Note(string text) {
-            this.designNote.Text = text
-            this.designNote.Visible = text != ""
-            this.designSide.Invalidate()
+            this.DesignNote.Text = text
+            this.DesignNote.Visible = text != ""
+            this.DesignSide.Invalidate()
         }
 
         // Runs the script of the design view (after the running one, if one runs: the newest waits).
         undefined Draw(string script, List<int> lines) {
-            if (this.design.IsRunning) {
-                this.pendingScript = script
-                this.pendingLines.Clear()
-                foreach (l in lines) { this.pendingLines.Add(l) }
+            if (this.Design.IsRunning) {
+                this.PendingScript = script
+                this.PendingLines.Clear()
+                foreach (l in lines) { this.PendingLines.Add(l) }
                 return
             }
-            this.runs = this.runs + 1
+            this.Runs = this.Runs + 1
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-markup")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
-            var name = this.document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.document.Path)
+            var name = this.Document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.Document.Path)
             var file = IO.Path.Combine(dir, name + "-" + this.stamp + "-design.fire")
             IO.File.WriteAllText(file, script)
-            this.design.lines.Clear()
-            foreach (l in lines) { this.design.lines.Add(l) }
-            this.design.firstMessage = this.design.Messages.Count
-            this.design.Program = file
-            this.design.WorkingDirectory = this.folder
+            this.Design.Lines.Clear()
+            foreach (l in lines) { this.Design.Lines.Add(l) }
+            this.Design.FirstMessage = this.Design.Messages.Count
+            this.Design.Program = file
+            this.Design.WorkingDirectory = this.folder
             try {
-                this.design.Start()
+                this.Design.Start()
             } catch (Exception e) {
                 this.Note(I18n.Format("spark.markup", "design.failed", "reason", e.Message))
             }
@@ -739,12 +739,12 @@ namespace SparkMarkup {
 
         // The program of the design view ended: its places, or why it drew nothing; then the one that waited.
         public undefined Drawn(defined int exitCode) {
-            this.drawn = this.drawn + 1
-            this.design.TakePlaces()
-            if (exitCode != 0 || !this.design.HasPicture) {
+            this.Draws = this.Draws + 1
+            this.Design.TakePlaces()
+            if (exitCode != 0 || !this.Design.HasPicture) {
                 var said = new List<string>()
-                var all = this.design.Messages
-                for (var i = this.design.firstMessage; i < all.Count; i = i + 1) {
+                var all = this.Design.Messages
+                for (var i = this.Design.FirstMessage; i < all.Count; i = i + 1) {
                     string m = all[i]
                     if (!m.StartsWith("@") && said.Count < 3) { said.Add(m) }
                 }
@@ -753,45 +753,45 @@ namespace SparkMarkup {
                 this.Note("")
             }
             this.Moved()
-            if (this.pendingScript != undefined) {
-                var s = this.pendingScript
-                this.pendingScript = undefined
+            if (this.PendingScript != undefined) {
+                var s = this.PendingScript
+                this.PendingScript = undefined
                 var l = new List<int>()
-                foreach (x in this.pendingLines) { l.Add(x) }
+                foreach (x in this.PendingLines) { l.Add(x) }
                 this.Draw(s, l)
             }
         }
 
         // A click on an element of the design view: the caret goes into its start tag.
         public undefined Pick(defined int line) {
-            if (line < 1 || line > this.code.LineCount) { return }
-            var text = this.code.GetLine(line - 1)
+            if (line < 1 || line > this.Code.LineCount) { return }
+            var text = this.Code.GetLine(line - 1)
             var lt = text.IndexOf("<")
-            this.code.GoTo(line - 1, lt < 0 ? 0 : lt + 1)
-            var root = this.code.Host
-            if (root != undefined) { root.SetFocus(this.code) }
+            this.Code.GoTo(line - 1, lt < 0 ? 0 : lt + 1)
+            var root = this.Code.Host
+            if (root != undefined) { root.SetFocus(this.Code) }
             this.Moved()
         }
 
         // ---- the caret: the outline in the design view, the Properties panel ----
 
         undefined Moved() {
-            if (this.model == undefined) { return }
-            var index = this.model.ElementAt(this.code.Caret)
+            if (this.Model == undefined) { return }
+            var index = this.Model.ElementAt(this.Code.Caret)
             // the element in the picture: the one of its line (the last one at or before the line of the caret when the element has no place)
-            var line = index >= 0 ? this.model.Elements[index].Line : this.code.CaretLine + 1
+            var line = index >= 0 ? this.Model.Elements[index].Line : this.Code.CaretLine + 1
             var best = -1
-            var lines = this.design.lines
+            var lines = this.Design.Lines
             for (var i = 0; i < lines.Count; i = i + 1) {
                 if (lines[i] <= line && (best < 0 || lines[i] >= lines[best])) { best = i }
             }
-            this.design.SetHighlight(best)
+            this.Design.SetHighlight(best)
             this.UpdateProperties(index)
         }
 
         public string KeyOf(defined int index) {
             if (index < 0) { return "" }
-            var e = this.model.Elements[index]
+            var e = this.Model.Elements[index]
             var key = e.Tag + "\u0001" + e.Start
             foreach (a in e.Attributes) { key = key + "\u0001" + a.Name + "=" + a.Value }
             return key
@@ -799,29 +799,29 @@ namespace SparkMarkup {
 
         undefined UpdateProperties(defined int index) {
             var key = this.KeyOf(index)
-            if (key == this.shownKey) { return }
-            this.shownKey = key
+            if (key == this.ShownKey) { return }
+            this.ShownKey = key
             if (index < 0) {
                 var none = new Spark.PropertySet(SparkMarkup.MarkupEditor.T("props.none"))
                 none.Note = SparkMarkup.MarkupEditor.T("props.hint")
-                this.sets.Add(take none)
+                this.Sets.Add(take none)
                 this.Show()
                 return
             }
-            var e = this.model.Elements[index]
+            var e = this.Model.Elements[index]
             var p = JsonNode.MakeObject()
             p.Put("tag", JsonNode.MakeText(e.Tag))
-            p.Put("ancestors", JsonNode.Strings(this.model.Ancestors(index)))
+            p.Put("ancestors", JsonNode.Strings(this.Model.Ancestors(index)))
             defined int start = e.Start
             string tag = e.Tag
-            this.host.Forge.Serve("markupAttributes", p.ToJson(), func (string result, string error) on this => { this.Attributes(result, error, (taking start), (taking tag), (taking key)) })
+            this.Host.Forge.Serve("markupAttributes", p.ToJson(), func (string result, string error) on this => { this.Attributes(result, error, (taking start), (taking tag), (taking key)) })
         }
 
         undefined Attributes(string result, string error, defined int start, string tag, string key) {
-            if (error != "" || key != this.shownKey || this.model == undefined) { return }
-            var index = this.model.Named(start, tag)
+            if (error != "" || key != this.ShownKey || this.Model == undefined) { return }
+            var index = this.Model.Named(start, tag)
             if (index < 0) { return }
-            var e = this.model.Elements[index]
+            var e = this.Model.Elements[index]
             var root = JsonNode.Parse(result)
             var name = e.Find("Name")
             if (name == undefined) { name = e.Find("Key") }
@@ -860,38 +860,38 @@ namespace SparkMarkup {
                 row.OnSet = func (string value) on this => { this.SetAttribute((taking start), (taking tag), (taking attribute), value) }
             }
             if (!root.Get("known").AsBool()) { set.Error = I18n.Format("spark.markup", "props.unknown", "tag", e.Tag) }
-            this.sets.Add(take set)
+            this.Sets.Add(take set)
             this.Show()
         }
 
         undefined Show() {
-            if (this.active && this.host != undefined) { this.host.ShowProperties(this.shown) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(this.Shown) }
             // (the panel let go of the older ones)
-            while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
+            while (this.Sets.Count > 1) { this.Sets.RemoveAt(0) }
         }
 
         // Sets (an empty value: removes) an attribute of the element that starts at `start`, as an edit of the text (one undo step). A model older than
         // the text: it is asked for anew and the attribute is set when it comes.
         public undefined SetAttribute(defined int start, string tag, string name, string value) {
-            if (this.model == undefined || this.model.Version != this.textVersion) {
-                this.pendingSet.Clear()
-                this.pendingSet.Add("" + start)
-                this.pendingSet.Add(tag)
-                this.pendingSet.Add(name)
-                this.pendingSet.Add(value)
+            if (this.Model == undefined || this.Model.Version != this.TextVersion) {
+                this.PendingSet.Clear()
+                this.PendingSet.Add("" + start)
+                this.PendingSet.Add(tag)
+                this.PendingSet.Add(name)
+                this.PendingSet.Add(value)
                 this.Refresh()
                 return
             }
-            var index = this.model.Named(start, tag)
+            var index = this.Model.Named(start, tag)
             if (index < 0) { return }
-            var text = this.code.Text
-            var c = SparkMarkup.Change.Of(text, this.model.Elements[index], name, value)
+            var text = this.Code.Text
+            var c = SparkMarkup.Change.Of(text, this.Model.Elements[index], name, value)
             if (c.Length < 0) { return }
-            var caret = this.code.Caret
-            this.code.Replace(c.Start, c.Length, c.Text)
+            var caret = this.Code.Caret
+            this.Code.Replace(c.Start, c.Length, c.Text)
             // the caret stays in the element (a caret behind the change moves with it)
-            if (caret > c.Start) { this.code.SetCaret(UI.M.Max(c.Start, UI.M.Min(this.code.Text.Length, caret + c.Text.Length - c.Length))) }
-            else { this.code.SetCaret(caret) }
+            if (caret > c.Start) { this.Code.SetCaret(UI.M.Max(c.Start, UI.M.Min(this.Code.Text.Length, caret + c.Text.Length - c.Length))) }
+            else { this.Code.SetCaret(caret) }
             // the model of the new text at once (the design view follows)
             this.Refresh()
         }
@@ -899,28 +899,28 @@ namespace SparkMarkup {
         // ---- completion (serve's markupCompletion) ----
 
         public undefined Complete(defined int offset) {
-            if (this.host == undefined || this.host.Forge == undefined) { return }
+            if (this.Host == undefined || this.Host.Forge == undefined) { return }
             var p = JsonNode.MakeObject()
             p.Put("path", JsonNode.MakeText(this.PathForServe()))
-            p.Put("text", JsonNode.MakeText(this.code.Text))
+            p.Put("text", JsonNode.MakeText(this.Code.Text))
             p.Put("offset", JsonNode.MakeInt(offset))
             defined int at = offset
-            this.host.Forge.Serve("markupCompletion", p.ToJson(), func (string result, string error) on this => { this.Completed(result, error, (taking at)) })
+            this.Host.Forge.Serve("markupCompletion", p.ToJson(), func (string result, string error) on this => { this.Completed(result, error, (taking at)) })
         }
 
         undefined Completed(string result, string error, defined int offset) {
             if (error != "") { return }
             // (typed on meanwhile: the list still fits while only the letters of a name came - the editor filters by them)
-            var caret = this.code.Caret
+            var caret = this.Code.Caret
             if (caret < offset) { return }
-            var typed = this.code.Text
+            var typed = this.Code.Text
             for (var i = offset; i < caret; i = i + 1) {
                 if (!SparkMarkup.MarkupLexer.NameChar(typed[i])) { return }
             }
             var root = JsonNode.Parse(result)
             var items = root.Get("items")
             var list = new List<UI.Code.CompletionItem>(Owns.Values)
-            this.offered.Clear()
+            this.Offered.Clear()
             for (var i = 0; i < items.Count; i = i + 1) {
                 var x = items.At(i)
                 var text = x.Get("text").AsString()
@@ -931,41 +931,41 @@ namespace SparkMarkup {
                 item.Data = x.Get("caretBack").AsInt()
                 var mine = new UI.Code.CompletionItem(label, "", text)
                 mine.Data = item.Data
-                this.offered.Add(take mine)
+                this.Offered.Add(take mine)
                 list.Add(take item)
             }
             if (list.Count == 0) { return }
-            this.code.ShowCompletion(list, root.Get("replaceStart").AsInt())
+            this.Code.ShowCompletion(list, root.Get("replaceStart").AsInt())
         }
 
         // After a suggestion was taken: `Name=""` puts the caret into the quotes.
         undefined AfterCompletion() {
-            if (this.offered.Count == 0 || this.code.CompletionOpen()) { return }
-            var caret = this.code.Caret
-            var text = this.code.Text
-            foreach (item in this.offered) {
+            if (this.Offered.Count == 0 || this.Code.CompletionOpen()) { return }
+            var caret = this.Code.Caret
+            var text = this.Code.Text
+            foreach (item in this.Offered) {
                 var insert = item.Insert
                 defined int back = item.Data
                 if (back > 0 && caret >= insert.Length && text.Substring(caret - insert.Length, insert.Length) == insert) {
-                    this.offered.Clear()
-                    this.code.SetCaret(caret - back)
+                    this.Offered.Clear()
+                    this.Code.SetCaret(caret - back)
                     this.AutoComplete()
                     return
                 }
             }
-            this.offered.Clear()
+            this.Offered.Clear()
         }
 
         // Typed: a `<`, a space in a tag, a quote, `{` or `,` asks for suggestions (as the C# designer).
         undefined AutoComplete() {
-            var caret = this.code.Caret
+            var caret = this.Code.Caret
             if (caret <= 0) { return }
-            var c = this.code.Text[caret - 1]
-            if (c == '<' || c == '"' || c == '{' || (c == ' ' && this.InTag(caret))) { this.code.RequestCompletion() }
+            var c = this.Code.Text[caret - 1]
+            if (c == '<' || c == '"' || c == '{' || (c == ' ' && this.InTag(caret))) { this.Code.RequestCompletion() }
         }
 
         bool InTag(defined int caret) {
-            var text = this.code.Text
+            var text = this.Code.Text
             var lt = text.LastIndexOf("<", caret - 1)
             var gt = text.LastIndexOf(">", caret - 1)
             return lt >= 0 && lt > gt
@@ -975,7 +975,7 @@ namespace SparkMarkup {
         public undefined InsertSnippet(defined int i) {
             var all = SparkMarkup.MarkupEditor.Snippets()
             if (i <= 0 || i >= all.Count) { return }
-            if (!this.code.ReadOnly) { this.code.Replace(this.code.Caret, 0, all[i]) }
+            if (!this.Code.ReadOnly) { this.Code.Replace(this.Code.Caret, 0, all[i]) }
             var sel = this.tools.Find("markup.insert")
             sel.Selected = 0
             this.tools.Changed()
@@ -983,96 +983,96 @@ namespace SparkMarkup {
 
         // The script forge makes of the markup, in a tab (read only - change the markup).
         public undefined ShowScript() {
-            if (this.host == undefined || this.host.Forge == undefined) { return }
-            this.host.Forge.Generate(this.PathForServe(), this.code.Text, func (string result, string error) on this => { this.Generated(result, error) })
+            if (this.Host == undefined || this.Host.Forge == undefined) { return }
+            this.Host.Forge.Generate(this.PathForServe(), this.Code.Text, func (string result, string error) on this => { this.Generated(result, error) })
         }
 
         undefined Generated(string result, string error) {
             if (error != "") {
-                this.host.Status(I18n.Format("spark.markup", "design.failed", "reason", error))
+                this.Host.Status(I18n.Format("spark.markup", "design.failed", "reason", error))
                 return
             }
             var root = JsonNode.Parse(result)
             var text = root.Get("text")
             if (!root.Get("ok").AsBool() || text == undefined || !text.IsString) {
-                this.host.Status(SparkMarkup.MarkupEditor.T("script.none"))
+                this.Host.Status(SparkMarkup.MarkupEditor.T("script.none"))
                 return
             }
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-markup")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
-            var name = this.document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.document.Path)
+            var name = this.Document.Path == "" ? "untitled" : IO.Path.GetFileNameWithoutExtension(this.Document.Path)
             var file = IO.Path.Combine(dir, name + ".generated.fire")
             IO.File.WriteAllText(file, text.AsString())
-            this.host.Open(file)
+            this.Host.Open(file)
         }
 
         // ---- IEditor ----
 
         public override undefined Activate() {
             this.active = true
-            if (this.host != undefined && this.shown != undefined) { this.host.ShowProperties(this.shown) }
+            if (this.Host != undefined && this.Shown != undefined) { this.Host.ShowProperties(this.Shown) }
         }
 
         public override undefined Deactivate() {
             this.active = false
-            if (this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
         public override bool Save(Spark.IDocument doc) {
-            doc.SetText(this.code.Text)
+            doc.SetText(this.Code.Text)
             return true
         }
 
         public override undefined Reload(Spark.IDocument doc) {
             this.loading = true
-            this.code.SetText(doc.Text())
+            this.Code.SetText(doc.Text())
             this.loading = false
-            this.textVersion = this.textVersion + 1
+            this.TextVersion = this.TextVersion + 1
             this.Refresh()
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.code.CanUndo } }
-        public override bool CanRedo { get { return this.code.CanRedo } }
-        public override undefined Undo() { this.code.Undo() }
-        public override undefined Redo() { this.code.Redo() }
+        public override bool CanUndo { get { return this.Code.CanUndo } }
+        public override bool CanRedo { get { return this.Code.CanRedo } }
+        public override undefined Undo() { this.Code.Undo() }
+        public override undefined Redo() { this.Code.Redo() }
 
         public override bool CanEdit(string command) {
-            if (command == "copy" || command == "selectAll" || command == "goToLine" || command == "find" || command == "findNext" || command == "findPrevious") { return this.mode != 2 }
-            if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly && this.mode != 2 }
+            if (command == "copy" || command == "selectAll" || command == "goToLine" || command == "find" || command == "findNext" || command == "findPrevious") { return this.Mode != 2 }
+            if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.Code.ReadOnly && this.Mode != 2 }
             return false
         }
 
         public override bool Edit(string command) {
-            if (command == "cut") { this.code.Cut() }
-            else if (command == "copy") { this.code.Copy() }
-            else if (command == "paste") { this.code.Paste() }
-            else if (command == "selectAll") { this.code.SelectAll() }
-            else if (command == "find") { this.code.OpenFind(false) }
-            else if (command == "replace") { this.code.OpenFind(true) }
-            else if (command == "findNext") { this.code.FindNext() }
-            else if (command == "findPrevious") { this.code.FindPrevious() }
+            if (command == "cut") { this.Code.Cut() }
+            else if (command == "copy") { this.Code.Copy() }
+            else if (command == "paste") { this.Code.Paste() }
+            else if (command == "selectAll") { this.Code.SelectAll() }
+            else if (command == "find") { this.Code.OpenFind(false) }
+            else if (command == "replace") { this.Code.OpenFind(true) }
+            else if (command == "findNext") { this.Code.FindNext() }
+            else if (command == "findPrevious") { this.Code.FindPrevious() }
             else { return false }
             return true
         }
 
-        public override string SelectedText() { return this.code.SelectedText }
+        public override string SelectedText() { return this.Code.SelectedText }
 
         public override string Position() {
-            if (this.mode == 2) { return SparkMarkup.MarkupEditor.T("status.design") }
-            return I18n.Format("spark.markup", "status.position", "line", this.code.CaretLine + 1, "column", this.code.CaretColumn + 1)
+            if (this.Mode == 2) { return SparkMarkup.MarkupEditor.T("status.design") }
+            return I18n.Format("spark.markup", "status.position", "line", this.Code.CaretLine + 1, "column", this.Code.CaretColumn + 1)
         }
 
         public override undefined GoTo(defined int line, defined int column) {
-            if (this.mode == 2) { this.SetMode(1) }
-            this.code.GoTo(line - 1, UI.M.Max(0, column - 1))
+            if (this.Mode == 2) { this.SetMode(1) }
+            this.Code.GoTo(line - 1, UI.M.Max(0, column - 1))
         }
 
         public override undefined Dispose() {
-            if (this.active && this.host != undefined) { this.host.ShowProperties(undefined) }
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             this.active = false
-            this.design.Stop(500)
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.markup", new List<Spark.Diagnostic>(Owns.Values)) }
+            this.Design.Stop(500)
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.markup", new List<Spark.Diagnostic>(Owns.Values)) }
         }
     }
 }

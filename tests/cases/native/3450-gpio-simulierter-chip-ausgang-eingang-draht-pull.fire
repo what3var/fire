@@ -32,7 +32,7 @@ class Counter {
 }
 var counter = new Counter()
 var watch = new Gpio.Pin("sim", 4).Input(Gpio.Pull.None, Gpio.Edge.Both)
-watch.onEdge = (e, t) => { counter.Count(e, t) }
+watch.OnEdge = (e, t) => { counter.Count(e, t) }
 for (var i = 0; i < 3; i++) {
     Gpio.Sim.Drive(4, true)
     Gpio.Sim.Drive(4, false)
@@ -49,15 +49,15 @@ out2.Write(true)
 print("agree " + Gpio.Sim.Level(6))
 Gpio.Sim.Reset()
 
-try { var x = new Gpio.Pin("sim", 1).Input() } catch (Gpio.BusyException e) { print("busy " + e.code) }
+try { var x = new Gpio.Pin("sim", 1).Input() } catch (Gpio.BusyException e) { print("busy " + e.Code) }
 led.Close()
 var again = new Gpio.Pin("sim", 1).Output()
 print("reclaimed " + again.IsOutput)
-try { var x = new Gpio.Pin("sim", 99) } catch (Gpio.NotFoundException e) { print("no line " + e.code) }
-try { var x = new Gpio.Pin("nochip", 1) } catch (Gpio.NotFoundException e) { print("no chip " + e.code) }
-try { again.TakeEdge() } catch (Gpio.GpioException e) { print("output edge " + e.code) }
-try { btn.Write(true) } catch (Gpio.GpioException e) { print("input write " + e.code) }
-try { new Gpio.Pin("sim", 7).Read() } catch (Gpio.GpioException e) { print("unset " + e.code) }
-try { Gpio.Sim.Wire(1, 40) } catch (Gpio.NotFoundException e) { print("wire " + e.code) }
-try { led.Read() } catch (Gpio.GpioException e) { print("closed " + e.code) }
+try { var x = new Gpio.Pin("sim", 99) } catch (Gpio.NotFoundException e) { print("no line " + e.Code) }
+try { var x = new Gpio.Pin("nochip", 1) } catch (Gpio.NotFoundException e) { print("no chip " + e.Code) }
+try { again.TakeEdge() } catch (Gpio.GpioException e) { print("output edge " + e.Code) }
+try { btn.Write(true) } catch (Gpio.GpioException e) { print("input write " + e.Code) }
+try { new Gpio.Pin("sim", 7).Read() } catch (Gpio.GpioException e) { print("unset " + e.Code) }
+try { Gpio.Sim.Wire(1, 40) } catch (Gpio.NotFoundException e) { print("wire " + e.Code) }
+try { led.Read() } catch (Gpio.GpioException e) { print("closed " + e.Code) }
 //# name: Gpio: simulierter Chip - Ausgang, Eingang, Draht, Pull, Flanken, Fehler

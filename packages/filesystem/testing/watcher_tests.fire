@@ -2,9 +2,9 @@
 // the natives of the system (inotify, kqueue, ReadDirectoryChangesW) and with the comparison of listings (UsePolling). In the VM and natively.
 
 class Seen {
-    public List<string> lines
-    construct() { this.lines = new List<string>() }
-    public undefined Add(IO.FileSystemEvent e) { this.lines.Add(e.ToString()) }
+    public List<string> Lines
+    construct() { this.Lines = new List<string>() }
+    public undefined Add(IO.FileSystemEvent e) { this.Lines.Add(e.ToString()) }
 }
 
 class WatcherTests {
@@ -172,9 +172,9 @@ class WatcherTests {
         } else {
             WatcherTests.Write(IO.Path.Combine(f, "h.txt"), "x")
             var end = IO.FileWatcher.Now() + 3000
-            while (seen.lines.Count == 0 && IO.FileWatcher.Now() < end) { Sleep(10) }
+            while (seen.Lines.Count == 0 && IO.FileWatcher.Now() < end) { Sleep(10) }
         }
-        Testing.Assert.AreEqual("Created h.txt", ", ".Join(seen.lines))
+        Testing.Assert.AreEqual("Created h.txt", ", ".Join(seen.Lines))
         w.Stop()
     }
 

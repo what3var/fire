@@ -42,8 +42,8 @@ interface IDevice {
 /// through Read and Write (a device that cannot do one throws NotSupportedException); text, commands and waiting are built on them - a device can do them better itself
 /// (a serial port does).</summary>
 class Device : IDevice {
-    public Driver owner
-    public string name
+    protected Driver owner
+    protected string name
     // what Read gave that the waiting functions have not handed out yet (see WaitFor)
     any pending
 
@@ -225,7 +225,7 @@ class Device : IDevice {
 /// <summary>A driver: it knows a kind of device and makes the devices of this machine (Refresh). Derive from it for devices of your own.</summary>
 class Driver {
     string name
-    public List devices
+    protected List devices
 
     construct(string name) {
         this.name = name

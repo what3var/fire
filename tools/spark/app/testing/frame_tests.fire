@@ -36,9 +36,9 @@ class SparkShots {
     public static SparkApp.MainWindow Make(string name, string culture = "en") {
         I18n.Culture = culture
         var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home(name)))
-        w.askFirstStart = false
+        w.AskFirstStart = false
         // (the user's console programs write into the Output panel: no console window or terminal pops up in the tests, on any system)
-        w.runner.consoleWindows = false
+        w.Runner.ConsoleWindows = false
         var root = w.UIRoot
         root.Theme.Font = ""
         root.Theme.FontSize = 14
@@ -98,10 +98,10 @@ class SparkShots {
 
     // The picture of a dialog (PNG): of its own window (SparkDialog.OwnWindow: the welcome dialog, the assistant), else of the main window it floats in.
     public static any DialogPicture(SparkApp.MainWindow w, SparkApp.SparkDialog d) {
-        var host = d.windowHost
+        var host = d.WindowHost
         if (host == undefined) { return w.UIRoot.Framebuffer.ToPng() }
-        host.root.Draw()
-        return host.root.Framebuffer.ToPng()
+        host.Root.Draw()
+        return host.Root.Framebuffer.ToPng()
     }
 
     // The start without a file, then the full mode (as the menu's Full Mode or a project opened from the welcome dialog): spark starts small without a
@@ -152,27 +152,27 @@ class FrameTests {
         SparkShots.Settle(w)
         var d = w.ActiveDocument
         Testing.Assert.IsTrue(d != undefined)
-        Testing.Assert.IsTrue(d.editor is of SparkApp.TextEditor)
-        SparkApp.TextEditor t = d.editor!SparkApp.TextEditor
-        Testing.Assert.IsTrue(t.code.Lexer is of UI.Code.FireLexer)
-        Testing.Assert.AreEqual("hello.fire", d.doc.Title)
+        Testing.Assert.IsTrue(d.Editor is of SparkApp.TextEditor)
+        SparkApp.TextEditor t = d.Editor!SparkApp.TextEditor
+        Testing.Assert.IsTrue(t.Code.Lexer is of UI.Code.FireLexer)
+        Testing.Assert.AreEqual("hello.fire", d.Doc.Title)
         Testing.Assert.AreEqual("hello.fire - spark", w.window.Title)   // (the title of the window: task bar, Alt+Tab)
         // the tools of a script: in full mode a strip at the top of its page, with the selectors and Start
-        Testing.Assert.IsTrue(d.strip != undefined)
+        Testing.Assert.IsTrue(d.Strip != undefined)
         Testing.Assert.AreEqual(2, t.Tools().Selectors().Count)
         // typing makes it dirty, Save writes it and makes it clean
-        w.UIRoot.SetFocus(t.code)
-        t.code.InsertText("// more\n")
+        w.UIRoot.SetFocus(t.Code)
+        t.Code.InsertText("// more\n")
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(d.doc.IsDirty)
-        Testing.Assert.IsTrue(d.tab.IsDirty)
+        Testing.Assert.IsTrue(d.Doc.IsDirty)
+        Testing.Assert.IsTrue(d.Tab.IsDirty)
         Testing.Assert.AreEqual("hello.fire * - spark", w.window.Title)
         Testing.Assert.IsTrue(w.menuUndo.Enabled)
         SparkShots.Key(w.UIRoot, 115, 0x40)     // Ctrl+S
-        Testing.Assert.IsFalse(d.doc.IsDirty)
+        Testing.Assert.IsFalse(d.Doc.IsDirty)
         Testing.Assert.IsTrue(IO.File.ReadAllText(path).StartsWith("// more"))
         // the recent files
-        Testing.Assert.AreEqual(path, w.settings.recent[0])
+        Testing.Assert.AreEqual(path, w.Settings.recent[0])
         Testing.Assert.IsTrue(w.menuRecent.Items.Count >= 3)
         // opening it again activates the tab
         Testing.Assert.IsTrue(w.OpenPath(path))
@@ -196,7 +196,7 @@ class FrameTests {
         Testing.Assert.AreEqual(1, w.dock.Documents().Count)
         Testing.Assert.AreEqual("MyScript.fire", w.titleFile.Text)
         // the tools of the editor are in the title bar, not in its page
-        Testing.Assert.IsTrue(w.ActiveDocument.strip == undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument.Strip == undefined)
         Testing.Assert.AreEqual(1, w.titleTools.Children.Count)
         Testing.Assert.AreEqual(1, w.pillSelectors.Children.Count)
         // the title bar: a double click maximizes (only the state without a window manager), the close button asks the window to close
@@ -213,16 +213,16 @@ class FrameTests {
         Testing.Assert.AreEqual("restore", bar.LastAction)
         Testing.Assert.IsFalse(w.window.IsMaximized)
         // Start in the title bar runs spark's command
-        var start = w.ActiveDocument.editor.Tools().Find("run.start")
+        var start = w.ActiveDocument.Editor.Tools().Find("run.start")
         w.ToolClicked(start)
-        Testing.Assert.AreEqual("run.start", w.said[0])
+        Testing.Assert.AreEqual("run.start", w.Said[0])
         SparkShots.Check(w, "small-mode")
         // the full mode brings back menus, strips and the explorer
         w.SetSmallMode(false)
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.menu.Visible)
         Testing.Assert.IsFalse(w.panelSolution.IsHidden)
-        Testing.Assert.IsTrue(w.ActiveDocument.strip != undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument.Strip != undefined)
     }
 
     [Test]
@@ -239,7 +239,7 @@ class FrameTests {
         Testing.Assert.AreEqual("Speichern", w.menuSave.Label())
         Testing.Assert.AreEqual("Ausgabe", w.panelOutput.Title)
         Testing.Assert.IsTrue(w.menuCultureDe.IsChecked)
-        Testing.Assert.AreEqual("de", w.settings.Get("spark", "culture", ""))
+        Testing.Assert.AreEqual("de", w.Settings.Get("spark", "culture", ""))
         w.SetCulture("fr")
         Testing.Assert.AreEqual("Fichier", w.menuFile.Label())
         w.SetCulture("en")
@@ -266,10 +266,10 @@ class FrameTests {
         // bars over it (UI.SparkTheme.ApplyMaterial); kept for the next start
         var home = SparkShots.Home("backdrop")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
-        w.askFirstStart = false
+        w.AskFirstStart = false
         SparkShots.BeginFull(w)
         var root = w.UIRoot
-        Testing.Assert.AreEqual("mica", w.backdropChoice)
+        Testing.Assert.AreEqual("mica", w.BackdropChoice)
         Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Mica)
         w.SetBackdrop("acrylic")
         Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Acrylic)
@@ -282,24 +282,24 @@ class FrameTests {
         w.SetBackdrop("none")
         Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.None)
         Testing.Assert.IsTrue(root.Theme.Bar == undefined && root.Theme.BarTray == undefined, "opaque bars without a material")
-        Testing.Assert.AreEqual("none", w.settings.Get("spark", "backdrop", "mica"))
+        Testing.Assert.AreEqual("none", w.Settings.Get("spark", "backdrop", "mica"))
         w.SetBackdrop("mica")
         Testing.Assert.IsTrue(root.WindowBackdrop == Backdrop.Mica)
         Testing.Assert.IsTrue(root.Theme.Bar != undefined)
         // the dialog: the choice is there (only Windows lets it be chosen); OK takes it
         w.Options(w)
         SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
-        Testing.Assert.AreEqual(0, d.backdrop.SelectedIndex)
-        Testing.Assert.AreEqual(Environment.Platform == "windows", d.backdrop.Enabled)
-        d.backdrop.SelectedIndex = 1
+        Testing.Assert.AreEqual(0, d.Backdrop.SelectedIndex)
+        Testing.Assert.AreEqual(Environment.Platform == "windows", d.Backdrop.Enabled)
+        d.Backdrop.SelectedIndex = 1
         d.Press("ok")
-        if (Environment.Platform == "windows") { Testing.Assert.AreEqual("acrylic", w.backdropChoice) }
-        else { Testing.Assert.AreEqual("mica", w.backdropChoice) }
+        if (Environment.Platform == "windows") { Testing.Assert.AreEqual("acrylic", w.BackdropChoice) }
+        else { Testing.Assert.AreEqual("mica", w.BackdropChoice) }
         // the next start takes it
         w.SetBackdrop("acrylic")
-        w.settings.Save()
+        w.Settings.Save()
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
-        Testing.Assert.AreEqual("acrylic", again.backdropChoice)
+        Testing.Assert.AreEqual("acrylic", again.BackdropChoice)
         Testing.Assert.IsTrue(again.UIRoot.WindowBackdrop == Backdrop.Acrylic)
     }
 
@@ -351,7 +351,7 @@ class FrameTests {
         SparkShots.Key(root, 110, 0x40)
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(2, w.dock.Documents().Count)
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.Title.EndsWith(".fire"))
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Title.EndsWith(".fire"))
     }
 
     [Test]
@@ -365,19 +365,19 @@ class FrameTests {
         e.Class = "BrokenFactory"
         e.Files.Add("*.broken")
         d.Editors.Add(e)
-        w.extensions.Add(d)
-        w.factories["broken"] = new BrokenFactory()
+        w.Extensions.Add(d)
+        w.Factories["broken"] = new BrokenFactory()
         var path = SparkShots.Sample("a.broken", "some text")
         // the factory throws: the file opens in the text editor, the failure is counted
         Testing.Assert.IsTrue(w.OpenPath(path))
-        Testing.Assert.IsTrue(w.ActiveDocument.editor is of SparkApp.TextEditor)
-        Testing.Assert.AreEqual(1, w.failures["broken"])
-        Testing.Assert.AreEqual("some text", w.ActiveDocument.doc.Text())
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor is of SparkApp.TextEditor)
+        Testing.Assert.AreEqual(1, w.Failures["broken"])
+        Testing.Assert.AreEqual("some text", w.ActiveDocument.Doc.Text())
         for (var i = 0; i < 2; i = i + 1) {
-            w.dock.Documents().Close(w.ActiveDocument.tab)
+            w.dock.Documents().Close(w.ActiveDocument.Tab)
             w.OpenPath(path)
         }
-        Testing.Assert.IsTrue(w.disabled.IndexOf("broken") >= 0)
+        Testing.Assert.IsTrue(w.Disabled.IndexOf("broken") >= 0)
         Testing.Assert.IsTrue(w.output.Text.IndexOf("broken") >= 0)
     }
 
@@ -434,7 +434,7 @@ class FrameTests {
             foreach (mode in ["full", "small"]) {
                 I18n.Culture = "de"
                 var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-" + look + mode)))
-                w.askFirstStart = false
+                w.AskFirstStart = false
                 w.UIRoot.Theme.Font = "DejaVu Sans"
                 w.UIRoot.Theme.FontSize = 13
                 w.SetTheme(look)
@@ -461,17 +461,17 @@ class FrameTests {
         I18n.Culture = "en"
         var s = SparkApp.Splash.Open()
         Testing.Assert.IsTrue(s != undefined)
-        Testing.Assert.AreEqual("Starting...", s.status.Text)
-        Testing.Assert.IsTrue(s.bar.IsIndeterminate)
+        Testing.Assert.AreEqual("Starting...", s.StatusLabel.Text)
+        Testing.Assert.IsTrue(s.Bar.IsIndeterminate)
         s.Status(I18n.Text("spark", "splash.workbench"))
-        Testing.Assert.AreEqual("Loading the workbench and the extensions...", s.status.Text)
+        Testing.Assert.AreEqual("Loading the workbench and the extensions...", s.StatusLabel.Text)
         // the picture is drawn (the dark background of splash.png, not an empty framebuffer)
-        var r = new Renderer(s.root.Framebuffer)
+        var r = new Renderer(s.Root.Framebuffer)
         Testing.Assert.AreEqual(255, (r.GetPixel(10, 10) >> 24) & 255)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
-        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-splash.png"), s.root.Framebuffer.ToPng()) }
+        if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-splash.png"), s.Root.Framebuffer.ToPng()) }
         s.Close()
-        Testing.Assert.IsTrue(s.closed)
+        Testing.Assert.IsTrue(s.Closed)
         // (after Close it does nothing)
         s.Status("late")
         s.Close()
@@ -495,17 +495,17 @@ class FrameTests {
         SparkApp.ProgressPopup p = w.Progress
         Testing.Assert.IsTrue(p != undefined && root.IsPopup(p))
         var row = p.Work("setup")
-        Testing.Assert.AreEqual("Downloading and installing tcc", row.title.Text)
-        Testing.Assert.IsTrue(row.bar.IsIndeterminate)
+        Testing.Assert.AreEqual("Downloading and installing tcc", row.Title.Text)
+        Testing.Assert.IsTrue(row.Bar.IsIndeterminate)
         w.ProgressLine("setup", "Downloading https://example.org/tcc.zip ...")
-        Testing.Assert.IsTrue(row.bar.IsIndeterminate)
+        Testing.Assert.IsTrue(row.Bar.IsIndeterminate)
         w.ProgressLine("setup", "Downloading... 35% (1 MB)")
-        Testing.Assert.IsFalse(row.bar.IsIndeterminate)
-        Testing.Assert.AreEqual(35.0, row.bar.Value)
-        Testing.Assert.AreEqual("Downloading... 35% (1 MB)", row.detail.Text)
+        Testing.Assert.IsFalse(row.Bar.IsIndeterminate)
+        Testing.Assert.AreEqual(35.0, row.Bar.Value)
+        Testing.Assert.AreEqual("Downloading... 35% (1 MB)", row.Detail.Text)
         w.ProgressBegin("ext:demo", I18n.Format("spark", "ext.building", "name", "demo"))
-        Testing.Assert.AreEqual(2, p.works.Count)
-        Testing.Assert.AreEqual("Hide", p.hide.Text)
+        Testing.Assert.AreEqual(2, p.Works.Count)
+        Testing.Assert.AreEqual("Hide", p.Hide.Text)
         SparkShots.Settle(w)
         // lower right, above the status bar, drawn over the window
         Testing.Assert.IsTrue(p.Left + p.Width <= root.Width && p.Top + p.Height <= root.Height - 20, "" + p.Left + "," + p.Top)
@@ -517,12 +517,12 @@ class FrameTests {
         Testing.Assert.IsTrue(w.Progress != undefined)
         // the extension is built: its row leaves; the download fails: it stays with its reason, the button closes
         w.ProgressEnd("ext:demo", true, "")
-        Testing.Assert.AreEqual(1, p.works.Count)
+        Testing.Assert.AreEqual(1, p.Works.Count)
         w.ProgressEnd("setup", false, "forge toolchain-setup tcc failed (1)")
         Testing.Assert.IsTrue(w.Progress != undefined)
-        Testing.Assert.AreEqual("forge toolchain-setup tcc failed (1)", row.detail.Text)
-        Testing.Assert.AreEqual("Close", p.hide.Text)
-        p.hide.OnClick()
+        Testing.Assert.AreEqual("forge toolchain-setup tcc failed (1)", row.Detail.Text)
+        Testing.Assert.AreEqual("Close", p.Hide.Text)
+        p.Hide.OnClick()
         Testing.Assert.IsTrue(w.Progress == undefined)
         // Hide while it runs; the next work brings it back; a work that went well closes it with its last row
         w.ProgressBegin("setup", I18n.Text("spark", "progress.standard"))
@@ -684,18 +684,18 @@ class SparkTitleBarTests {
         SparkShots.Settle(w)
         SparkApp.SparkDialog d = w.OpenDialog
         Testing.Assert.IsTrue(d != undefined)
-        Testing.Assert.AreEqual("Settings", d.caption.Text)
-        Testing.Assert.AreEqual(32, d.titleBar.ActualHeight)
-        Testing.Assert.AreEqual(1, d.titleBar.Shown(w.UIRoot).Count)
+        Testing.Assert.AreEqual("Settings", d.Caption.Text)
+        Testing.Assert.AreEqual(32, d.TitleBar.ActualHeight)
+        Testing.Assert.AreEqual(1, d.TitleBar.Shown(w.UIRoot).Count)
         // the window's colour (the shell of the small mode's bar)
-        Testing.Assert.AreEqual(UI.Theme.ColorOf(w.titleBar.Background, 0), UI.Theme.ColorOf(d.titleBar.Background, 1))
+        Testing.Assert.AreEqual(UI.Theme.ColorOf(w.titleBar.Background, 0), UI.Theme.ColorOf(d.TitleBar.Background, 1))
         if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "spark-dialog-titlebar.png"), w.UIRoot.Framebuffer.ToPng()) }
         // moved by its bar
         var root = w.UIRoot
         var x0 = d.Left
         var y0 = d.Top
-        var gx = d.titleBar.Ax + 40
-        var gy = d.titleBar.Ay + 10
+        var gx = d.TitleBar.Ax + 40
+        var gy = d.TitleBar.Ay + 10
         root.Dispatch([9, gx, gy])
         root.Dispatch([8, 1, gx, gy])
         root.Dispatch([9, gx - 30, gy + 20])
@@ -705,8 +705,8 @@ class SparkTitleBarTests {
         Testing.Assert.AreEqual(y0 + 20, d.Top)
         Testing.Assert.IsTrue(w.OpenDialog == d)
         // close: cancelled
-        var cx = d.titleBar.Ax + d.titleBar.ActualWidth - 20
-        var cy = d.titleBar.Ay + 10
+        var cx = d.TitleBar.Ax + d.TitleBar.ActualWidth - 20
+        var cy = d.TitleBar.Ay + 10
         root.Dispatch([9, cx, cy])
         root.Dispatch([8, 1, cx, cy])
         root.Dispatch([11, 1, cx, cy])
@@ -716,24 +716,24 @@ class SparkTitleBarTests {
         w.ShowWelcome()
         SparkShots.Settle(w)
         SparkApp.WelcomeDialog wd = w.OpenDialog!SparkApp.WelcomeDialog
-        Testing.Assert.IsTrue(wd.windowHost != undefined, "the welcome dialog has no window")
+        Testing.Assert.IsTrue(wd.WindowHost != undefined, "the welcome dialog has no window")
         Testing.Assert.IsFalse(root.IsPopup(wd))
-        Testing.Assert.IsFalse(wd.titleBar.Visible)
-        Testing.Assert.IsFalse(wd.windowHost.window.CustomTitleBar)
-        Testing.Assert.IsFalse(wd.windowHost.window.Frameless)
-        Testing.Assert.AreEqual("Welcome", wd.windowHost.window.Title)
-        Testing.Assert.AreEqual(720, wd.windowHost.root.Width)
-        Testing.Assert.AreEqual(580, wd.windowHost.root.Height)
+        Testing.Assert.IsFalse(wd.TitleBar.Visible)
+        Testing.Assert.IsFalse(wd.WindowHost.Window.CustomTitleBar)
+        Testing.Assert.IsFalse(wd.WindowHost.Window.Frameless)
+        Testing.Assert.AreEqual("Welcome", wd.WindowHost.Window.Title)
+        Testing.Assert.AreEqual(720, wd.WindowHost.Root.Width)
+        Testing.Assert.AreEqual(580, wd.WindowHost.Root.Height)
         // the main window lies on Mica, the window of a dialog keeps acrylic
         Testing.Assert.AreEqual(Backdrop.Mica, root.WindowBackdrop)
-        Testing.Assert.AreEqual(Backdrop.Acrylic, wd.windowHost.root.WindowBackdrop)
+        Testing.Assert.AreEqual(Backdrop.Acrylic, wd.WindowHost.Root.WindowBackdrop)
         // (the band's colour taken right - 0xRRGGBB - for a dialog that keeps the bar)
-        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x332D39), UI.Theme.ColorOf(wd.titleBar.Background, 0))
+        Testing.Assert.AreEqual(UI.Theme.FromRgb(0x332D39), UI.Theme.ColorOf(wd.TitleBar.Background, 0))
         // Escape in its window cancels it, the window closes and goes with the next cycle
-        var host = wd.windowHost
-        SparkShots.Key(host.root, 27)
+        var host = wd.WindowHost
+        SparkShots.Key(host.Root, 27)
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
-        Testing.Assert.IsTrue(host.window.IsClosed)
+        Testing.Assert.IsTrue(host.Window.IsClosed)
         SparkShots.Settle(w)
         Testing.Assert.IsFalse(host is alive)
         // the dialogs of the package (open, save, message boxes): the desktop's title bar too

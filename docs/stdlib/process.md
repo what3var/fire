@@ -128,7 +128,7 @@ try {
     print("exit code " + r.ExitCode)
     print(r.Output)
 } catch (ProcessException e) {
-    if (e.code == ProcessCodes.ElevationDenied) { print("the user said no") }
+    if (e.Code == ProcessCodes.ElevationDenied) { print("the user said no") }
     else { print(e.Message) }
 }
 ```
@@ -167,7 +167,7 @@ the line of `runas` is compared with what the C runtime splits back. The real `S
 
 ## Errors
 
-Everything that goes wrong is a `ProcessException` with `code`, a value of the enum `ProcessCodes` (printed it shows its name, `e.code!int` is the number
+Everything that goes wrong is a `ProcessException` with `Code`, a value of the enum `ProcessCodes` (printed it shows its name, `e.Code!int` is the number
 of the bridge):
 
 | `ProcessCodes` | |

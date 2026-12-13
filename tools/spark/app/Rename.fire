@@ -45,22 +45,22 @@ namespace SparkApp {
     class Renamer {
         Workbench bench
         // what was asked: the document and the offset of the name, the old name, "rename" or "move"
-        public Spark.IDocument doc
-        public defined int offset = 0
-        public string oldName = ""
-        public string kind = "rename"
+        public Spark.IDocument Doc
+        public defined int Offset = 0
+        public string OldName = ""
+        public string Kind = "rename"
         // the last plan serve sent
-        public Spark.Services.RenamePlan plan
+        public Spark.Services.RenamePlan CurrentPlan
         // the last answer was a problem (an error of serve, a refusal) - the text shown
-        public string lastProblem = ""
-        public string lastRefusal = ""
+        public string LastProblem = ""
+        public string LastRefusal = ""
         // how many refactorings were done (the tests)
-        public defined int done = 0
-        public RefactorUndo undo
+        public defined int Done = 0
+        public RefactorUndo Undo
         // the dialog that waits for the plan
         RefactorDialog dialog
         // the folder of a namespace renamed from the explorer ("": none): the dialog offers to rename it along
-        public string folderPath = ""
+        public string FolderPath = ""
 
         construct(Workbench bench) { this.bench = bench }
 
@@ -95,7 +95,7 @@ namespace SparkApp {
         // The refactoring dialog for the class of a code file (the explorer's "Rename" and "Move to Namespace"): the class is the only type of the file or the one
         // named like it (Refactor.Primary); the file opens in the editor and the dialog asks from there. "" when the dialog came, else why not (also in the status).
         public string AskForFile(string path, string kind) {
-            var serve = this.bench.services.serve
+            var serve = this.bench.Services.Serve
             if (!serve.IsReady) { return this.Failed(I18n.Text("spark", "split.noServe")) }
             var text = this.TextOf(path)
             if (text == undefined) { return this.Failed(I18n.Format("spark", "status.notFound", "file", path)) }
@@ -109,7 +109,7 @@ namespace SparkApp {
             this.bench.OpenPath(path)
             var d = this.bench.OpenOfPath(path)
             if (d == undefined) { return this.Failed(I18n.Format("spark", "status.notFound", "file", path)) }
-            this.Open(d.doc, at, item.Name, kind)
+            this.Open(d.Doc, at, item.Name, kind)
             return ""
         }
 
@@ -120,7 +120,7 @@ namespace SparkApp {
             var d = this.bench.OpenOfPath(info.File)
             if (d == undefined) { return this.Failed(I18n.Format("spark", "status.notFound", "file", info.File)) }
             var last = info.Name.Substring(info.Name.LastIndexOf(".") + 1)
-            this.Open(d.doc, info.Offset, last, "rename", folder)
+            this.Open(d.Doc, info.Offset, last, "rename", folder)
             return ""
         }
 
@@ -134,16 +134,16 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "rename.nothing"))
                 return
             }
-            if (!this.bench.fireLanguage.CanRefactor) {
+            if (!this.bench.FireLanguage.CanRefactor) {
                 this.bench.Status(I18n.Text("spark", "refactor.oldForge"))
                 return
             }
-            this.doc = doc
-            this.offset = offset
-            this.oldName = name
-            this.kind = kind
-            this.folderPath = folder
-            this.plan = undefined
+            this.Doc = doc
+            this.Offset = offset
+            this.OldName = name
+            this.Kind = kind
+            this.FolderPath = folder
+            this.CurrentPlan = undefined
             this.bench.ShowDialog(new RefactorDialog(this.bench, this, kind, name))
         }
 
@@ -151,12 +151,12 @@ namespace SparkApp {
 
         // The folder of the solution (a single project: its folder; none: the folder of the document) - the default of the path scope.
         public string DefaultRoot() {
-            var plans = this.bench.explorer
+            var plans = this.bench.Explorer
             if (plans.Plan != undefined) {
                 if (plans.Plan.SolutionPath != undefined && plans.Plan.SolutionPath != "") { return IO.Path.GetDirectoryName(plans.Plan.SolutionPath) }
                 if (plans.Plan.Projects.Count > 0) { return plans.Plan.Projects[0].Directory }
             }
-            if (this.doc != undefined && this.doc.Path != "") { return IO.Path.GetDirectoryName(this.doc.Path) }
+            if (this.Doc != undefined && this.Doc.Path != "") { return IO.Path.GetDirectoryName(this.Doc.Path) }
             return ""
         }
 
@@ -168,7 +168,7 @@ namespace SparkApp {
         }
 
         public defined int SavedScope() {
-            any v = this.bench.settings.Get("spark", "refactorScope", 1)
+            any v = this.bench.Settings.Get("spark", "refactorScope", 1)
             if (v is of int) {
                 int n = v
                 if (n >= 0 && n <= 2) { return n }
@@ -177,41 +177,41 @@ namespace SparkApp {
         }
 
         public string SavedRoot() {
-            any v = this.bench.settings.Get("spark", "refactorRoot", "")
+            any v = this.bench.Settings.Get("spark", "refactorRoot", "")
             if (v is of string) { return v }
             return ""
         }
 
         public undefined SaveScope(defined int index, string root) {
-            this.bench.settings.Set("spark", "refactorScope", index)
-            this.bench.settings.Set("spark", "refactorRoot", root == this.DefaultRoot() ? "" : root)
+            this.bench.Settings.Set("spark", "refactorScope", index)
+            this.bench.Settings.Set("spark", "refactorRoot", root == this.DefaultRoot() ? "" : root)
         }
 
         // ---- the plan ----
 
         // Asks serve: reply(plan) - the plan, which may be refused or have a conflict (the dialog shows it).
         public undefined Plan(string target, string scope, string root, RefactorDialog asking) {
-            if (this.doc == undefined) { return }
-            this.bench.ProgressBegin("refactor", I18n.Text("spark", this.kind == "move" ? "refactor.moving" : "refactor.renaming"))
+            if (this.Doc == undefined) { return }
+            this.bench.ProgressBegin("refactor", I18n.Text("spark", this.Kind == "move" ? "refactor.moving" : "refactor.renaming"))
             this.dialog = asking
-            this.bench.fireLanguage.Refactor(this.doc, this.offset, this.kind, target, scope, root, func () on this => { this.Planned() })
+            this.bench.FireLanguage.Refactor(this.Doc, this.Offset, this.Kind, target, scope, root, func () on this => { this.Planned() })
         }
 
         undefined Planned() {
-            var p = SparkApp.FireLanguage.lastPlan
-            this.lastProblem = p.Ok ? "" : p.ErrorMessage
-            this.lastRefusal = p.Ok ? p.Refused : ""
+            var p = SparkApp.FireLanguage.LastPlan
+            this.LastProblem = p.Ok ? "" : p.ErrorMessage
+            this.LastRefusal = p.Ok ? p.Refused : ""
             this.bench.ProgressEnd("refactor", p.Ok, p.Ok ? "" : p.ErrorMessage)
-            this.plan = p.Copy()
-            if (this.dialog != undefined) { this.dialog.Show(this.plan) }
+            this.CurrentPlan = p.Copy()
+            if (this.dialog != undefined) { this.dialog.Show(this.CurrentPlan) }
         }
 
         // The text of a file as the refactoring sees it: the open document's, else the disk's (undefined: not readable).
         public string TextOf(string path) {
             var d = this.bench.OpenOfPath(path)
-            if (d != undefined && d.editor is of TextEditor) {
-                TextEditor t = d.editor!TextEditor
-                return t.code.Text
+            if (d != undefined && d.Editor is of TextEditor) {
+                TextEditor t = d.Editor!TextEditor
+                return t.Code.Text
             }
             try { return IO.File.ReadAllText(path) } catch (Exception e) { return undefined }
             return undefined
@@ -224,18 +224,18 @@ namespace SparkApp {
         // `Models`, by the default namespace of the project: Refactor.FileTarget), the folder of a renamed namespace gets the new name. `newName`: the new name,
         // for a move the namespace.
         public string RelocationTarget(string newName) {
-            var p = this.plan
+            var p = this.CurrentPlan
             if (p == undefined || p.Path == undefined) { return "" }
-            var from = this.bench.fireLanguage.FilePath(p.Path)
-            if (this.kind == "rename") {
+            var from = this.bench.FireLanguage.FilePath(p.Path)
+            if (this.Kind == "rename") {
                 if (p.Kind == "namespace") {
-                    if (this.folderPath == "") { return "" }
-                    return IO.Path.Combine(IO.Path.GetDirectoryName(this.folderPath), newName)
+                    if (this.FolderPath == "") { return "" }
+                    return IO.Path.Combine(IO.Path.GetDirectoryName(this.FolderPath), newName)
                 }
-                if ((p.Kind == "class" || p.Kind == "interface" || p.Kind == "enum") && Spark.Services.Refactor.NamedLike(from, this.oldName)) { return Spark.Services.Refactor.Sibling(from, newName) }
+                if ((p.Kind == "class" || p.Kind == "interface" || p.Kind == "enum") && Spark.Services.Refactor.NamedLike(from, this.OldName)) { return Spark.Services.Refactor.Sibling(from, newName) }
                 return ""
             }
-            var plans = this.bench.services.plans.Current
+            var plans = this.bench.Services.Plans.Current
             var project = plans == undefined ? undefined : plans.ProjectOf(from)
             if (project == undefined) { return "" }
             var target = Spark.Services.Refactor.FileTarget(project.Directory, project.DefaultNamespace, newName, from)
@@ -246,9 +246,9 @@ namespace SparkApp {
 
         // The source of the relocation: the folder of a namespace, else the file of the declaration.
         public string RelocationSource() {
-            var p = this.plan
-            if (p != undefined && p.Kind == "namespace" && this.kind == "rename") { return this.folderPath }
-            return p == undefined || p.Path == undefined ? "" : this.bench.fireLanguage.FilePath(p.Path)
+            var p = this.CurrentPlan
+            if (p != undefined && p.Kind == "namespace" && this.Kind == "rename") { return this.FolderPath }
+            return p == undefined || p.Path == undefined ? "" : this.bench.FireLanguage.FilePath(p.Path)
         }
 
         // "" when the relocation can be done, else why not - what is there already is never overwritten; a file that moves into another folder must stay in the
@@ -257,8 +257,8 @@ namespace SparkApp {
             var from = this.RelocationSource()
             if (target == "" || from == "") { return "" }
             if (IO.File.Exists(target) || IO.Directory.Exists(target)) { return I18n.Format("spark", "refactor.fileExists", "path", target) }
-            if (this.kind != "move") { return "" }
-            var plans = this.bench.services.plans.Current
+            if (this.Kind != "move") { return "" }
+            var plans = this.bench.Services.Plans.Current
             var project = plans == undefined ? undefined : plans.ProjectOf(from)
             if (project == undefined) { return "" }
             var excluded = new List<string>()
@@ -302,7 +302,7 @@ namespace SparkApp {
             rec.RenamedFrom = from
             rec.RenamedTo = target
             this.bench.Renamed(from, target)
-            this.bench.explorer.FollowRename(from, target)
+            this.bench.Explorer.FollowRename(from, target)
             return ""
         }
 
@@ -329,21 +329,21 @@ namespace SparkApp {
         // the folder of a namespace) goes along too (RelocationTarget). All or none: "" when it was done, else why not (nothing was changed; when the file could
         // not be moved after the texts were written, the texts are taken back).
         public string Apply(string newName, List<string> files, bool hints, List<string> loose, bool relocate, bool write = true) {
-            var p = this.plan
+            var p = this.CurrentPlan
             if (p == undefined || !p.Ok || !p.Found || p.Refused != "" || p.Conflict != "") { return I18n.Text("spark", "refactor.nothing") }
             var target = relocate ? this.RelocationTarget(newName) : ""
             var whyNot = this.RelocationWhy(target)
             if (whyNot != "") { return whyNot }
             var places = new List<Spark.Services.Reference>(Owns.Values)
             foreach (x in p.Edits) {
-                if (files.Contains(this.bench.fireLanguage.FilePath(x.Path))) { places.Add(Spark.Services.Refactor.Copy(x)) }
+                if (files.Contains(this.bench.FireLanguage.FilePath(x.Path))) { places.Add(Spark.Services.Refactor.Copy(x)) }
             }
-            if (hints && this.kind == "rename") {
+            if (hints && this.Kind == "rename") {
                 foreach (x in p.Hints) { places.Add(Spark.Services.Refactor.Copy(x)) }
             }
-            if (this.kind == "rename") {
+            if (this.Kind == "rename") {
                 foreach (x in p.Loose) {
-                    if (loose.Contains(this.bench.fireLanguage.FilePath(x.Path))) { places.Add(Spark.Services.Refactor.Copy(x)) }
+                    if (loose.Contains(this.bench.FireLanguage.FilePath(x.Path))) { places.Add(Spark.Services.Refactor.Copy(x)) }
                 }
             }
             if (places.Count == 0 && target == "") { return I18n.Text("spark", "refactor.nothing") }
@@ -353,10 +353,10 @@ namespace SparkApp {
             var results = new List<string>()
             var stale = new List<string>()
             foreach (sp in paths) {
-                var path = this.bench.fireLanguage.FilePath(sp)
+                var path = this.bench.FireLanguage.FilePath(sp)
                 var text = this.TextOf(path)
                 var mine = Spark.Services.Refactor.In(places, sp)
-                if (text == undefined || !Spark.Services.Refactor.Fits(text, mine, this.oldName)) {
+                if (text == undefined || !Spark.Services.Refactor.Fits(text, mine, this.OldName)) {
                     stale.Add(IO.Path.GetFileName(path))
                     texts.Add("")
                     results.Add("")
@@ -371,11 +371,11 @@ namespace SparkApp {
             var diskPaths = new List<string>()
             var diskTexts = new List<string>()
             var rec = new RefactorUndo()
-            rec.Label = this.oldName + " > " + newName
+            rec.Label = this.OldName + " > " + newName
             for (var i = 0; i < paths.Count; i = i + 1) {
-                var path = this.bench.fireLanguage.FilePath(paths[i])
+                var path = this.bench.FireLanguage.FilePath(paths[i])
                 var d = this.bench.OpenOfPath(path)
-                if (d != undefined && d.editor is of TextEditor) { continue }
+                if (d != undefined && d.Editor is of TextEditor) { continue }
                 diskPaths.Add(path)
                 diskTexts.Add(results[i])
                 rec.Paths.Add(path)
@@ -385,11 +385,11 @@ namespace SparkApp {
             var why = Spark.Services.Refactor.WriteAll(diskPaths, diskTexts)
             if (why != "") { return I18n.Format("spark", "refactor.writeFailed", "reason", why) }
             for (var i = 0; i < paths.Count; i = i + 1) {
-                var path = this.bench.fireLanguage.FilePath(paths[i])
+                var path = this.bench.FireLanguage.FilePath(paths[i])
                 var d = this.bench.OpenOfPath(path)
-                if (d != undefined && d.editor is of TextEditor) {
-                    TextEditor t = d.editor!TextEditor
-                    var c = t.code
+                if (d != undefined && d.Editor is of TextEditor) {
+                    TextEditor t = d.Editor!TextEditor
+                    var c = t.Code
                     var mineOpen = Spark.Services.Refactor.In(places, paths[i])
                     c.BeginGroup()
                     foreach (e in Spark.Services.Refactor.Ordered(mineOpen)) {
@@ -408,32 +408,32 @@ namespace SparkApp {
                 var failure = this.Relocate(this.RelocationSource(), target, rec)
                 if (failure != "") {
                     // (the texts are taken back: all or none)
-                    this.undo = take rec
+                    this.Undo = take rec
                     var back = this.UndoLast()
                     return I18n.Format("spark", "refactor.relocateFailed", "reason", failure) + (back == "" ? "" : " " + back)
                 }
             }
             var relocated = rec.RenamedFrom != ""
-            this.undo = take rec
-            this.done = this.done + 1
+            this.Undo = take rec
+            this.Done = this.Done + 1
             var args = new Dictionary<string, any>()
-            args["name"] = this.oldName
+            args["name"] = this.OldName
             args["newName"] = newName
             args["files"] = paths.Count
-            this.bench.Status(I18n.Format("spark", this.kind == "move" ? "refactor.moved" : "rename.done", args))
+            this.bench.Status(I18n.Format("spark", this.Kind == "move" ? "refactor.moved" : "rename.done", args))
             // serve has the texts of the files that are not open from the project: it gets them anew
-            if ((diskPaths.Count > 0 || relocated) && this.bench.explorer.IsOpen) { this.bench.services.plans.Refresh() }
+            if ((diskPaths.Count > 0 || relocated) && this.bench.Explorer.IsOpen) { this.bench.Services.Plans.Refresh() }
             return ""
         }
 
         // ---- undo ----
 
-        public bool CanUndo { get { return this.undo != undefined } }
+        public bool CanUndo { get { return this.Undo != undefined } }
 
         // Takes the last refactoring back: the disk files that are still as it wrote them, the open documents by one step of undo of their editor
         // (when their text is still as it left it), a file or folder that was moved back to its place. Nothing is taken back when one of them was changed since.
         public string UndoLast() {
-            var r = this.undo
+            var r = this.Undo
             if (r == undefined) { return I18n.Text("spark", "refactor.noUndo") }
             // what was moved is under its new path now
             for (var i = 0; i < r.Paths.Count; i = i + 1) {
@@ -451,7 +451,7 @@ namespace SparkApp {
                 try {
                     if (r.RenamedIsDir) { IO.Directory.Move(r.RenamedTo, r.RenamedFrom) } else { IO.File.Move(r.RenamedTo, r.RenamedFrom) }
                     this.bench.Renamed(r.RenamedTo, r.RenamedFrom)
-                    this.bench.explorer.FollowRename(r.RenamedTo, r.RenamedFrom)
+                    this.bench.Explorer.FollowRename(r.RenamedTo, r.RenamedFrom)
                 } catch (Exception e) { return e.Message }
                 if (r.CreatedDir != "") { Renamer.RemoveEmpty(r.CreatedDir) }
             }
@@ -465,14 +465,14 @@ namespace SparkApp {
             if (why != "") { return why }
             foreach (p in r.Open) {
                 var d = this.bench.OpenOfPath(p)
-                if (d != undefined && d.editor is of TextEditor) {
-                    TextEditor t = d.editor!TextEditor
-                    t.code.Undo()
+                if (d != undefined && d.Editor is of TextEditor) {
+                    TextEditor t = d.Editor!TextEditor
+                    t.Code.Undo()
                 }
             }
-            this.undo = undefined
+            this.Undo = undefined
             this.bench.Status(I18n.Format("spark", "refactor.undone", "label", r.Label))
-            if ((paths.Count > 0 || r.RenamedFrom != "") && this.bench.explorer.IsOpen) { this.bench.services.plans.Refresh() }
+            if ((paths.Count > 0 || r.RenamedFrom != "") && this.bench.Explorer.IsOpen) { this.bench.Services.Plans.Refresh() }
             return ""
         }
     }

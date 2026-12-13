@@ -20,8 +20,8 @@ namespace Forge {
     interface ISourceGenerator : IGenerator { string Generate(string path, string text, GeneratorContext ctx) }
     interface IResourceConverter : IGenerator { byte[] Convert(string path, byte data[], GeneratorContext ctx) }
     class GeneratorContext { Path, FileName, Name, Project, Output, Options; Error/Warning/Info(line[, column], message); Option(name, otherwise); HasErrors }
-    class GeneratorException : Exception { line, column }                                          // ein Fehler der Eingabe an einer Zeile
-    class GeneratorDiagnostic { severity, line, column, message }
+    class GeneratorException : Exception { Line, Column }                                          // ein Fehler der Eingabe an einer Zeile
+    class GeneratorDiagnostic { Severity, Line, Column, Message }
     class GeneratorHost { static Run(IGenerator, Resource request, Resource input) }               // was forge um den Generator baut
 }
 ```

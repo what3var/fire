@@ -23,12 +23,12 @@ class FileDialogTests {
         d.Filter = "Text|*.txt|Pictures|*.png;*.bmp|All|*.*"
         d.FilterIndex = 2
         d.ParseFilter()
-        Testing.Assert.AreEqual(3, d.filterNames.Count)
-        Testing.Assert.AreEqual("Pictures", d.filterNames[d.filterAt])
-        Testing.Assert.AreEqual("*.png;*.bmp", d.filterPatterns[1])
+        Testing.Assert.AreEqual(3, d.FilterNames.Count)
+        Testing.Assert.AreEqual("Pictures", d.FilterNames[d.FilterAt])
+        Testing.Assert.AreEqual("*.png;*.bmp", d.FilterPatterns[1])
         var none = new Dialogs.SaveFileDialog()
         none.ParseFilter()
-        Testing.Assert.AreEqual(1, none.filterNames.Count)
+        Testing.Assert.AreEqual(1, none.FilterNames.Count)
     }
 
     [Test]
@@ -38,7 +38,7 @@ class FileDialogTests {
         d.ParseFilter()
         Testing.Assert.AreEqual("a/b.txt", d.WithExtension("a/b"))
         Testing.Assert.AreEqual("a/b.md", d.WithExtension("a/b.md"))
-        d.filterAt = 1
+        d.FilterAt = 1
         Testing.Assert.AreEqual("a/b", d.WithExtension("a/b"))
         d.DefaultExt = "log"
         Testing.Assert.AreEqual("a/b.log", d.WithExtension("a/b"))
@@ -71,13 +71,13 @@ class MultiSelectTests {
     static Dialogs.OpenFileDialog Open(string dir, bool multi) {
         var d = new Dialogs.OpenFileDialog()
         d.MultiSelect = multi
-        d.allowMulti = multi
+        d.AllowMulti = multi
         d.Filter = "Text|*.txt|All|*.*"
         d.ParseFilter()
-        d.dialog = new Dialogs.DialogWindow("Open", 920, 580)
+        d.Dialog = new Dialogs.DialogWindow("Open", 920, 580)
         d.Build()
         d.Navigate(dir)
-        d.dialog.Root.Draw()
+        d.Dialog.Root.Draw()
         return d
     }
 
@@ -85,26 +85,26 @@ class MultiSelectTests {
     undefined MarksAreFilesOnly() {
         var dir = MultiSelectTests.Make("marks")
         var d = MultiSelectTests.Open(dir, true)
-        var list = d.lstFiles
-        Testing.Assert.IsTrue(list.multi)
+        var list = d.LstFiles
+        Testing.Assert.IsTrue(list.Multi)
         Testing.Assert.AreEqual(4, list.Count)
         // Ctrl+A: the three files, not the folder, not the file of the other type; the name box shows them in quotes
         list.MarkAll()
-        Testing.Assert.AreEqual(3, list.marks.Count)
-        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\" \"c.txt\"", d.nameBox.Text)
+        Testing.Assert.AreEqual(3, list.Marks.Count)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\" \"c.txt\"", d.NameBox.Text)
         // Ctrl+click on a marked file takes it out; on the folder: nothing
         list.Toggle(2)
-        Testing.Assert.AreEqual("\"a.txt\" \"c.txt\"", d.nameBox.Text)
+        Testing.Assert.AreEqual("\"a.txt\" \"c.txt\"", d.NameBox.Text)
         list.Toggle(0)
-        Testing.Assert.AreEqual(2, list.marks.Count)
+        Testing.Assert.AreEqual(2, list.Marks.Count)
         list.Toggle(2)
-        Testing.Assert.AreEqual(3, list.marks.Count)
+        Testing.Assert.AreEqual(3, list.Marks.Count)
         // one file: its name alone
         list.MarkRange(3, 3)
-        Testing.Assert.AreEqual("c.txt", d.nameBox.Text)
+        Testing.Assert.AreEqual("c.txt", d.NameBox.Text)
         // a range over the folder skips it
         list.MarkRange(0, 2)
-        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\"", d.nameBox.Text)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\"", d.NameBox.Text)
         IO.Directory.Delete(dir, true)
     }
 
@@ -112,39 +112,39 @@ class MultiSelectTests {
     undefined MouseAndKeys() {
         var dir = MultiSelectTests.Make("mouse")
         var d = MultiSelectTests.Open(dir, true)
-        var list = d.lstFiles
-        var root = d.dialog.Root
+        var list = d.LstFiles
+        var root = d.Dialog.Root
         var top = list.Ay + 1 + list.HeaderHeight
         var rh = list.RowHeight(root)
         var x = list.Ax + 60
         // a click marks the row alone (b.txt); Ctrl+click adds c.txt; Shift+click widens from the anchor (c.txt) up to a.txt
         list.MouseDown(root, 1, x, top + rh * 2 + 2)
-        Testing.Assert.AreEqual("b.txt", d.nameBox.Text)
+        Testing.Assert.AreEqual("b.txt", d.NameBox.Text)
         root.Modifiers = UI.KeyMods.LeftCtrl
         list.MouseDown(root, 1, x, top + rh * 3 + 2)
-        Testing.Assert.AreEqual("\"b.txt\" \"c.txt\"", d.nameBox.Text)
+        Testing.Assert.AreEqual("\"b.txt\" \"c.txt\"", d.NameBox.Text)
         root.Modifiers = UI.KeyMods.LeftShift
         list.MouseDown(root, 1, x, top + rh * 1 + 2)
         root.Modifiers = UI.KeyMods.None
-        Testing.Assert.AreEqual(3, list.marks.Count)
-        Testing.Assert.AreEqual("a.txt", list.marks[0].name)
+        Testing.Assert.AreEqual(3, list.Marks.Count)
+        Testing.Assert.AreEqual("a.txt", list.Marks[0].Name)
         // a click on the folder marks nothing (and the caret is on it, so Enter opens it)
         list.MouseDown(root, 1, x, top + 2)
-        Testing.Assert.AreEqual(0, list.marks.Count)
+        Testing.Assert.AreEqual(0, list.Marks.Count)
         Testing.Assert.AreEqual(0, list.SelectedIndex)
         // Down moves the caret and marks the row; Shift+Down widens
         list.KeyDown(root, UI.Keys.Down, UI.KeyMods.None)
-        Testing.Assert.AreEqual("a.txt", d.nameBox.Text)
+        Testing.Assert.AreEqual("a.txt", d.NameBox.Text)
         list.KeyDown(root, UI.Keys.Down, UI.KeyMods.LeftShift)
         list.KeyDown(root, UI.Keys.Down, UI.KeyMods.LeftShift)
-        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\" \"c.txt\"", d.nameBox.Text)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\" \"c.txt\"", d.NameBox.Text)
         list.KeyDown(root, UI.Keys.Up, UI.KeyMods.LeftShift)
-        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\"", d.nameBox.Text)
+        Testing.Assert.AreEqual("\"a.txt\" \"b.txt\"", d.NameBox.Text)
         // without MultiSelect the same click selects one row as always and marks nothing
         var single = MultiSelectTests.Open(dir, false)
-        single.lstFiles.MouseDown(single.dialog.Root, 1, single.lstFiles.Ax + 60, single.lstFiles.Ay + 1 + single.lstFiles.HeaderHeight + single.lstFiles.RowHeight(single.dialog.Root) * 2 + 2)
-        Testing.Assert.AreEqual(0, single.lstFiles.marks.Count)
-        Testing.Assert.AreEqual("b.txt", single.nameBox.Text)
+        single.LstFiles.MouseDown(single.Dialog.Root, 1, single.LstFiles.Ax + 60, single.LstFiles.Ay + 1 + single.LstFiles.HeaderHeight + single.LstFiles.RowHeight(single.Dialog.Root) * 2 + 2)
+        Testing.Assert.AreEqual(0, single.LstFiles.Marks.Count)
+        Testing.Assert.AreEqual("b.txt", single.NameBox.Text)
         IO.Directory.Delete(dir, true)
     }
 
@@ -153,15 +153,15 @@ class MultiSelectTests {
         var dir = MultiSelectTests.Make("long")
         for (var i = 0; i < 12; i = i + 1) { IO.File.WriteAllText(IO.Path.Combine(dir, "a-rather-long-file-name-" + i + ".txt"), "x") }
         var d = MultiSelectTests.Open(dir, true)
-        d.lstFiles.MarkAll()
-        Testing.Assert.AreEqual("15 files", d.nameBox.Text)
+        d.LstFiles.MarkAll()
+        Testing.Assert.AreEqual("15 files", d.NameBox.Text)
         d.AcceptName()
-        Testing.Assert.IsTrue(d.dialog.Result == Dialogs.DialogResult.OK)
+        Testing.Assert.IsTrue(d.Dialog.Result == Dialogs.DialogResult.OK)
         Testing.Assert.AreEqual(15, d.FileNames.Count)
         Testing.Assert.AreEqual(d.FileNames[0], d.FileName)
         I18n.Culture = "de"
-        d.lstFiles.MarkAll()
-        Testing.Assert.AreEqual("15 Dateien", d.nameBox.Text)
+        d.LstFiles.MarkAll()
+        Testing.Assert.AreEqual("15 Dateien", d.NameBox.Text)
         I18n.Culture = "en"
         IO.Directory.Delete(dir, true)
     }
@@ -170,29 +170,29 @@ class MultiSelectTests {
     undefined ResultIsTheListOfFiles() {
         var dir = MultiSelectTests.Make("result")
         var d = MultiSelectTests.Open(dir, true)
-        d.lstFiles.MarkRange(1, 2)
+        d.LstFiles.MarkRange(1, 2)
         // Enter in the name box takes the marked files, in the order of the list
         d.AcceptName()
-        Testing.Assert.IsTrue(d.dialog.Result == Dialogs.DialogResult.OK)
+        Testing.Assert.IsTrue(d.Dialog.Result == Dialogs.DialogResult.OK)
         Testing.Assert.AreEqual(2, d.FileNames.Count)
         Testing.Assert.AreEqual(IO.Path.Combine(dir, "a.txt"), d.FileNames[0])
         Testing.Assert.AreEqual(IO.Path.Combine(dir, "a.txt"), d.FileName)
         Testing.Assert.AreEqual(IO.Path.Combine(dir, "b.txt"), d.FileNames[1])
         // typed names in quotes work too (also one that is not in the list), and a file that is not there stops the dialog with its message
         var typed = MultiSelectTests.Open(dir, true)
-        typed.nameBox.SetText("\"c.txt\" \"d.log\"")
+        typed.NameBox.SetText("\"c.txt\" \"d.log\"")
         typed.AcceptName()
         Testing.Assert.AreEqual(2, typed.FileNames.Count)
         Testing.Assert.AreEqual(IO.Path.Combine(dir, "d.log"), typed.FileNames[1])
         var missing = MultiSelectTests.Open(dir, true)
-        missing.nameBox.SetText("\"c.txt\" \"nope.txt\"")
+        missing.NameBox.SetText("\"c.txt\" \"nope.txt\"")
         missing.AcceptName()
-        Testing.Assert.IsTrue(missing.dialog.Result == Dialogs.DialogResult.None)
+        Testing.Assert.IsTrue(missing.Dialog.Result == Dialogs.DialogResult.None)
         Testing.Assert.AreEqual(0, missing.FileNames.Count)
-        Testing.Assert.IsTrue(missing.status.Text.Contains("nope.txt"))
+        Testing.Assert.IsTrue(missing.Status.Text.Contains("nope.txt"))
         // one file: FileNames has it alone
         var one = MultiSelectTests.Open(dir, true)
-        one.nameBox.SetText("c.txt")
+        one.NameBox.SetText("c.txt")
         one.AcceptName()
         Testing.Assert.AreEqual(1, one.FileNames.Count)
         Testing.Assert.AreEqual(one.FileName, one.FileNames[0])
@@ -203,13 +203,13 @@ class MultiSelectTests {
     undefined SaveAndFolderDialogsStaySingle() {
         var save = new Dialogs.SaveFileDialog()
         save.ParseFilter()
-        Testing.Assert.IsFalse(save.allowMulti)
+        Testing.Assert.IsFalse(save.AllowMulti)
         var folder = new Dialogs.FolderBrowserDialog()
-        Testing.Assert.IsFalse(folder.allowMulti)
+        Testing.Assert.IsFalse(folder.AllowMulti)
         // the open dialog without the option: one file as before
         var open = new Dialogs.OpenFileDialog()
         Testing.Assert.IsFalse(open.MultiSelect)
-        Testing.Assert.IsFalse(open.allowMulti)
+        Testing.Assert.IsFalse(open.AllowMulti)
         Testing.Assert.AreEqual(0, open.FileNames.Count)
     }
 }
@@ -219,17 +219,17 @@ class DialogTextTests {
     undefined TextsFollowTheCulture() {
         I18n.Culture = "de"
         var save = new Dialogs.SaveFileDialog()
-        Testing.Assert.AreEqual("Speichern", save.acceptText)
-        Testing.Assert.AreEqual("Speichern unter", save.defaultTitle)
+        Testing.Assert.AreEqual("Speichern", save.AcceptText)
+        Testing.Assert.AreEqual("Speichern unter", save.DefaultTitle)
         save.ParseFilter()
-        Testing.Assert.AreEqual("Alle Dateien (*.*)", save.filterNames[0])
+        Testing.Assert.AreEqual("Alle Dateien (*.*)", save.FilterNames[0])
         I18n.Culture = "es"
         Testing.Assert.AreEqual("La carpeta «x» no existe.", Dialogs.Texts.Format("folder.notFound", "folder", "x"))
         I18n.Culture = "fr"
         var open = new Dialogs.OpenFileDialog()
-        Testing.Assert.AreEqual("Ouvrir", open.acceptText)
+        Testing.Assert.AreEqual("Ouvrir", open.AcceptText)
         I18n.Culture = "en"
-        Testing.Assert.AreEqual("Select Folder", new Dialogs.FolderBrowserDialog().acceptText)
+        Testing.Assert.AreEqual("Select Folder", new Dialogs.FolderBrowserDialog().AcceptText)
     }
 
     [Test]
@@ -378,17 +378,17 @@ class FluentLookTests {
         rows.Add(new Dialogs.Entry("Zeta", "/x/Zeta", true, "", ""))
         rows.Add(new Dialogs.Entry("a.png", "/x/a.png", false, "", ""))
         rows.Add(new Dialogs.Entry("alpha", "/x/alpha", true, "", ""))
-        rows[0].bytes = 10
-        rows[2].bytes = 500
+        rows[0].Bytes = 10
+        rows[2].Bytes = 500
         var byName = Dialogs.FileDialog.Sorted(rows, "name", false)
-        Testing.Assert.AreEqual("alpha", byName[0].name)
-        Testing.Assert.AreEqual("Zeta", byName[1].name)
-        Testing.Assert.AreEqual("a.png", byName[2].name)
+        Testing.Assert.AreEqual("alpha", byName[0].Name)
+        Testing.Assert.AreEqual("Zeta", byName[1].Name)
+        Testing.Assert.AreEqual("a.png", byName[2].Name)
         var bySize = Dialogs.FileDialog.Sorted(rows, "size", true)
-        Testing.Assert.AreEqual("b.txt", bySize[3].name)
-        Testing.Assert.AreEqual("a.png", bySize[2].name)
+        Testing.Assert.AreEqual("b.txt", bySize[3].Name)
+        Testing.Assert.AreEqual("a.png", bySize[2].Name)
         var byType = Dialogs.FileDialog.Sorted(rows, "kind", false)
-        Testing.Assert.AreEqual("a.png", byType[2].name)
+        Testing.Assert.AreEqual("a.png", byType[2].Name)
     }
 }
 
@@ -494,7 +494,7 @@ class MessageBoxTests {
         var box = Dialogs.MessageBox.Build("Save?", "Editor", Dialogs.MessageBoxButtons.YesNo, Dialogs.MessageBoxIcon.Automatic)
         Dialogs.DialogWindow.DarkMode = -1
         Testing.Assert.IsTrue(box.Root.Dark)
-        Testing.Assert.IsTrue(box.cancelResult == Dialogs.DialogResult.No)
+        Testing.Assert.IsTrue(box.CancelResult == Dialogs.DialogResult.No)
         Testing.Assert.IsTrue(box.CancelAnswer == UI.MessageResult.No)
         Testing.Assert.IsTrue(box.Result == Dialogs.DialogResult.None)
         box.Close(Dialogs.DialogResult.Yes)

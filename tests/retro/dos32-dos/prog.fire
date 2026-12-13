@@ -4,7 +4,7 @@
 var v = Dos.Version()
 print("dos " + (v[0] >= 5))
 var r = Dos.Interrupt(0x1A, new DosRegisters(0))
-print("ticks " + (r.cx * 65536 + r.dx > 0))
+print("ticks " + (r.Cx * 65536 + r.Dx > 0))
 var seg = Dos.Alloc(256)
 print("alloc " + (seg > 0))
 Dos.Free(seg)

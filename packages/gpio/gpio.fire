@@ -6,11 +6,11 @@ namespace Gpio {
     enum Edge { None, Rising, Falling, Both }
 
     class GpioException : Exception {
-        public defined int code
+        public defined int Code
 
         construct(string message, defined int code = 7) {
             this.message = message
-            this.code = code
+            this.Code = code
         }
     }
 
@@ -94,7 +94,7 @@ namespace Gpio {
         string chip
         defined int line
         defined int direction
-        public lambda<any, any> onEdge
+        public lambda<any, any> OnEdge
 
         // The line `line` of the default chip (Board.DefaultChip()).
         construct(defined int line) {
@@ -111,7 +111,7 @@ namespace Gpio {
             this.chip = chip
             this.line = line
             this.direction = -1
-            this.onEdge = undefined
+            this.OnEdge = undefined
             this.handle = Gpio.Errors.Handle(__GpioOpen(chip, line))
         }
 
@@ -212,14 +212,14 @@ namespace Gpio {
             }
         }
 
-        // Hands every waiting edge to `onEdge` (a function of the edge and its time in microseconds); returns how many there were. Call it from the loop of the program.
+        // Hands every waiting edge to `OnEdge` (a function of the edge and its time in microseconds); returns how many there were. Call it from the loop of the program.
         public defined int Poll() {
             var n = 0
             while (true) {
                 var e = this.TakeEdge()
                 if (e == 0) { return n }
                 n = n + 1
-                var handler = Handler.Live(this.onEdge)
+                var handler = Handler.Live(this.OnEdge)
                 if (handler != undefined) { handler(e, this.EdgeTime) }
             }
         }

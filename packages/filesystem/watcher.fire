@@ -36,11 +36,11 @@ namespace IO {
 
     // (a change that waits until its file is quiet)
     class WatchEntry {
-        public IO.WatcherChange change
-        public string name = ""
-        public string old = ""
-        public defined int[64] last = 0
-        public defined int[64] order = 0
+        public IO.WatcherChange Change
+        public string Name = ""
+        public string Old = ""
+        public defined int[64] Last = 0
+        public defined int[64] Order = 0
     }
 
     class FileWatcher {
@@ -246,47 +246,47 @@ namespace IO {
             this.counter = this.counter + 1
             if (change == IO.WatcherChange.Renamed && this.pending.ContainsKey(old)) {
                 var before = this.pending.Take(old)
-                if (before.change == IO.WatcherChange.Created) { change = IO.WatcherChange.Created }
-                else if (before.change == IO.WatcherChange.Renamed) { old = before.old }
-                else if (before.change == IO.WatcherChange.Deleted) { change = IO.WatcherChange.Created }
+                if (before.Change == IO.WatcherChange.Created) { change = IO.WatcherChange.Created }
+                else if (before.Change == IO.WatcherChange.Renamed) { old = before.Old }
+                else if (before.Change == IO.WatcherChange.Deleted) { change = IO.WatcherChange.Created }
             }
             if (this.pending.ContainsKey(name)) {
                 var e = this.pending[name]
-                e.last = now
+                e.Last = now
                 if (change == IO.WatcherChange.Deleted) {
-                    if (e.change == IO.WatcherChange.Created) {
+                    if (e.Change == IO.WatcherChange.Created) {
                         this.pending.Remove(name)
                         return
                     }
-                    if (e.change == IO.WatcherChange.Renamed) {
+                    if (e.Change == IO.WatcherChange.Renamed) {
                         // renamed, then gone: the old name went
-                        var oldName = e.old
+                        var oldName = e.Old
                         this.pending.Remove(name)
                         this.Note(IO.WatcherChange.Deleted, oldName, "")
                         return
                     }
-                    e.change = IO.WatcherChange.Deleted
+                    e.Change = IO.WatcherChange.Deleted
                     return
                 }
                 if (change == IO.WatcherChange.Created) {
-                    if (e.change == IO.WatcherChange.Deleted) { e.change = IO.WatcherChange.Changed }
+                    if (e.Change == IO.WatcherChange.Deleted) { e.Change = IO.WatcherChange.Changed }
                     return
                 }
                 if (change == IO.WatcherChange.Renamed) {
-                    e.change = IO.WatcherChange.Renamed
-                    e.old = old
+                    e.Change = IO.WatcherChange.Renamed
+                    e.Old = old
                     return
                 }
                 // changed: it stays what it was (created, renamed, changed)
-                if (e.change == IO.WatcherChange.Deleted) { e.change = IO.WatcherChange.Changed }
+                if (e.Change == IO.WatcherChange.Deleted) { e.Change = IO.WatcherChange.Changed }
                 return
             }
             var entry = new IO.WatchEntry()
-            entry.change = change
-            entry.name = name
-            entry.old = old
-            entry.last = now
-            entry.order = this.counter
+            entry.Change = change
+            entry.Name = name
+            entry.Old = old
+            entry.Last = now
+            entry.Order = this.counter
             this.pending[name] = take entry
         }
 
@@ -329,17 +329,17 @@ namespace IO {
             var ready = new List<IO.WatchEntry>()
             foreach (pair in this.pending) {
                 var e = pair.Value
-                if (all || now - e.last >= this.Delay) { ready.Add(e) }
+                if (all || now - e.Last >= this.Delay) { ready.Add(e) }
             }
-            ready.Sort((a, b) => a.order - b.order)
+            ready.Sort((a, b) => a.Order - b.Order)
             var result = new List<IO.FileSystemEvent>()
             var keys = new List<string>()
-            foreach (r in ready) { keys.Add(r.name) }
+            foreach (r in ready) { keys.Add(r.Name) }
             foreach (r2 in ready) {
-                if (this.Fits(r2.name) || (r2.old != "" && this.Fits(r2.old))) {
+                if (this.Fits(r2.Name) || (r2.Old != "" && this.Fits(r2.Old))) {
                     var oldFull = ""
-                    if (r2.old != "") { oldFull = IO.Path.Combine(this.full, r2.old) }
-                    result.Add(new IO.FileSystemEvent(r2.change, r2.name, IO.Path.Combine(this.full, r2.name), r2.old, oldFull))
+                    if (r2.Old != "") { oldFull = IO.Path.Combine(this.full, r2.Old) }
+                    result.Add(new IO.FileSystemEvent(r2.Change, r2.Name, IO.Path.Combine(this.full, r2.Name), r2.Old, oldFull))
                 }
             }
             foreach (k in keys) { this.pending.Remove(k) }

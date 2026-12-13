@@ -33,24 +33,24 @@ namespace SparkHex {
 
     // One change: a byte at an offset, before and after.
     class Change {
-        public defined int offset = 0
-        public defined int before = 0
-        public defined int after = 0
+        public defined int Offset = 0
+        public defined int Before = 0
+        public defined int After = 0
         construct(defined int offset, defined int before, defined int after) {
-            this.offset = offset
-            this.before = before
-            this.after = after
+            this.Offset = offset
+            this.Before = before
+            this.After = after
         }
     }
 
     // The bytes as rows: offset | hex | text. The caret is on a byte (and a nibble of it); typing a hex digit writes that nibble (the next one
     // follows), the arrows, Page Up/Down, Home/End move, the wheel scrolls.
     class HexView : UI.Element {
-        public SparkHex.HexEditor editor
-        public defined int top = 0
+        public SparkHex.HexEditor Editor
+        public defined int Top = 0
 
         construct(SparkHex.HexEditor editor) : base(0, 0, -1, -1) {
-            this.editor = editor
+            this.Editor = editor
             this.Font = "Cascadia Mono"
         }
 
@@ -63,33 +63,33 @@ namespace SparkHex {
 
         public override undefined Draw(UI.Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            var e = this.editor
+            var e = this.Editor
             var r = root.Renderer
             r.FillRect(ax, ay, this.ActualWidth, this.ActualHeight, root.Theme.InputBack)
             var rh = this.RowHeight(root)
             var cw = UI.M.Max(1, this.TextWidth(root, "0"))
-            var cols = e.columns
+            var cols = e.Columns
             var rows = this.VisibleRows(root)
             var dim = root.Theme.TextDisabled
             root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
             for (var i = 0; i <= rows; i = i + 1) {
-                var row = this.top + i
+                var row = this.Top + i
                 var start = row * cols
-                if (start > e.bytes.length || (start == e.bytes.length && start > 0)) { break }
+                if (start > e.Bytes.length || (start == e.Bytes.length && start > 0)) { break }
                 var y = ay + i * rh
                 this.DrawString(root, ax + 4, y, SparkHex.HexEditor.Hex(start, 8), dim)
                 var text = ""
                 for (var k = 0; k < cols; k = k + 1) {
                     var at = start + k
                     var x = ax + 4 + cw * (10 + k * 3)
-                    if (at >= e.bytes.length) { break }
-                    if (at == e.caret) {
+                    if (at >= e.Bytes.length) { break }
+                    if (at == e.Caret) {
                         r.FillRect(x - 1, y, cw * 2 + 2, rh, root.Theme.Selection)
-                        r.FillRect(x + cw * e.nibble, y + rh - 2, cw, 2, root.Theme.Accent)
+                        r.FillRect(x + cw * e.Nibble, y + rh - 2, cw, 2, root.Theme.Accent)
                     }
-                    if (at >= e.found && at < e.found + e.foundLength) { r.FillRect(x - 1, y, cw * 2 + 2, rh, root.Theme.Accent) }
-                    this.DrawString(root, x, y, SparkHex.HexEditor.Hex(e.bytes[at], 2), e.changed.IndexOf(at) >= 0 ? root.Theme.Accent : root.Theme.Text)
-                    var b = e.bytes[at]
+                    if (at >= e.Found && at < e.Found + e.FoundLength) { r.FillRect(x - 1, y, cw * 2 + 2, rh, root.Theme.Accent) }
+                    this.DrawString(root, x, y, SparkHex.HexEditor.Hex(e.Bytes[at], 2), e.Changed.IndexOf(at) >= 0 ? root.Theme.Accent : root.Theme.Text)
+                    var b = e.Bytes[at]
                     text = text + (b >= 32 && b < 127 ? "" + (b!char) : ".")
                 }
                 this.DrawString(root, ax + 4 + cw * (11 + cols * 3), y, text, root.Theme.Text)
@@ -101,10 +101,10 @@ namespace SparkHex {
             root.SetFocus(this)
             var rh = this.RowHeight(root)
             var cw = UI.M.Max(1, this.TextWidth(root, "0"))
-            var row = this.top + (py - this.Ay) / rh
+            var row = this.Top + (py - this.Ay) / rh
             var col = ((px - this.Ax - 4) / cw - 10) / 3
-            if (col < 0 || col >= this.editor.columns) { return }
-            this.editor.MoveTo(row * this.editor.columns + col)
+            if (col < 0 || col >= this.Editor.Columns) { return }
+            this.Editor.MoveTo(row * this.Editor.Columns + col)
         }
 
         public override bool MouseWheel(UI.Root root, defined int dx, defined int dy) {
@@ -113,66 +113,66 @@ namespace SparkHex {
         }
 
         public undefined ScrollBy(defined int rows) {
-            var last = UI.M.Max(0, (this.editor.bytes.length + this.editor.columns - 1) / this.editor.columns - 1)
-            this.top = UI.M.Max(0, UI.M.Min(last, this.top + rows))
+            var last = UI.M.Max(0, (this.Editor.Bytes.length + this.Editor.Columns - 1) / this.Editor.Columns - 1)
+            this.Top = UI.M.Max(0, UI.M.Min(last, this.Top + rows))
             this.Invalidate()
         }
 
         // The caret's row in view.
         public undefined Reveal(UI.Root root) {
-            var row = this.editor.caret / this.editor.columns
+            var row = this.Editor.Caret / this.Editor.Columns
             var rows = root == undefined ? 20 : this.VisibleRows(root)
-            if (row < this.top) { this.top = row }
-            else if (row >= this.top + rows) { this.top = row - rows + 1 }
+            if (row < this.Top) { this.Top = row }
+            else if (row >= this.Top + rows) { this.Top = row - rows + 1 }
             this.Invalidate()
         }
 
         public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
-            var e = this.editor
-            var cols = e.columns
-            if (key == UI.Keys.Left) { e.MoveTo(e.caret - 1) }
-            else if (key == UI.Keys.Right) { e.MoveTo(e.caret + 1) }
-            else if (key == UI.Keys.Up) { e.MoveTo(e.caret - cols) }
-            else if (key == UI.Keys.Down) { e.MoveTo(e.caret + cols) }
-            else if (key == UI.Keys.PageUp) { e.MoveTo(e.caret - cols * this.VisibleRows(root)) }
-            else if (key == UI.Keys.PageDown) { e.MoveTo(e.caret + cols * this.VisibleRows(root)) }
-            else if (key == UI.Keys.Home) { e.MoveTo(e.caret - e.caret % cols) }
-            else if (key == UI.Keys.End) { e.MoveTo(e.caret - e.caret % cols + cols - 1) }
+            var e = this.Editor
+            var cols = e.Columns
+            if (key == UI.Keys.Left) { e.MoveTo(e.Caret - 1) }
+            else if (key == UI.Keys.Right) { e.MoveTo(e.Caret + 1) }
+            else if (key == UI.Keys.Up) { e.MoveTo(e.Caret - cols) }
+            else if (key == UI.Keys.Down) { e.MoveTo(e.Caret + cols) }
+            else if (key == UI.Keys.PageUp) { e.MoveTo(e.Caret - cols * this.VisibleRows(root)) }
+            else if (key == UI.Keys.PageDown) { e.MoveTo(e.Caret + cols * this.VisibleRows(root)) }
+            else if (key == UI.Keys.Home) { e.MoveTo(e.Caret - e.Caret % cols) }
+            else if (key == UI.Keys.End) { e.MoveTo(e.Caret - e.Caret % cols + cols - 1) }
             this.Reveal(root)
         }
 
         public override undefined TextInput(UI.Root root, string text) {
-            for (var i = 0; i < text.Length; i = i + 1) { this.editor.Type(text.Substring(i, 1)) }
+            for (var i = 0; i < text.Length; i = i + 1) { this.Editor.Type(text.Substring(i, 1)) }
             this.Reveal(root)
         }
     }
 
     class HexEditor : Spark.EditorBase {
-        public SparkHex.HexView view
-        public byte bytes[]
-        public defined int columns = 16
-        public defined int caret = 0
-        public defined int nibble = 0
+        protected SparkHex.HexView view
+        public byte Bytes[]
+        public defined int Columns = 16
+        public defined int Caret = 0
+        public defined int Nibble = 0
         // the offsets changed since the file was read or saved (drawn in the accent colour)
-        public List<int> changed
+        public List<int> Changed
         // the last find: where, how long (-1: none)
-        public defined int found = -1
-        public defined int foundLength = 0
+        public defined int Found = -1
+        public defined int FoundLength = 0
         // the own undo (a change is a byte)
-        public List<SparkHex.Change> changes
-        public defined int done = 0
+        public List<SparkHex.Change> Changes
+        public defined int Done = 0
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
-            this.changed = new List<int>()
-            this.changes = new List<SparkHex.Change>(Owns.Values)
-            this.bytes = SparkHex.HexEditor.Copy(doc.Bytes())
+            this.Changed = new List<int>()
+            this.Changes = new List<SparkHex.Change>(Owns.Values)
+            this.Bytes = SparkHex.HexEditor.Copy(doc.Bytes())
             if (host != undefined) {
                 var c = host.Settings("spark.hex").Text("hex.columns", "16").TryToInt()
-                if (c == 8 || c == 16 || c == 32) { this.columns = c }
+                if (c == 8 || c == 16 || c == 32) { this.Columns = c }
             }
             this.view = new SparkHex.HexView(this)
             this.tools = new Spark.Toolbar()
-            this.tools.AddSelector("hex.columns", SparkHex.HexEditor.T("tool.columns"), "8|16|32", this.columns == 8 ? 0 : (this.columns == 16 ? 1 : 2), func (int i) on this => { this.SetColumns(i == 0 ? 8 : (i == 1 ? 16 : 32)) })
+            this.tools.AddSelector("hex.columns", SparkHex.HexEditor.T("tool.columns"), "8|16|32", this.Columns == 8 ? 0 : (this.Columns == 16 ? 1 : 2), func (int i) on this => { this.SetColumns(i == 0 ? 8 : (i == 1 ? 16 : 32)) })
             this.tools.AddCommand("hex.find", SparkHex.HexEditor.T("tool.find"), "Find", SparkHex.HexEditor.T("tool.find.tip"), func () on this => { this.FindNext() })
             this.tools.AddCommand("hex.goto", SparkHex.HexEditor.T("tool.goto"), "GoTo", SparkHex.HexEditor.T("tool.goto.tip"), func () on this => { this.GoToAsked() })
         }
@@ -197,69 +197,69 @@ namespace SparkHex {
         public override UI.Element View() { return this.view }
 
         public undefined SetColumns(defined int n) {
-            this.columns = n
-            this.view.top = 0
+            this.Columns = n
+            this.view.Top = 0
             this.view.Reveal(undefined)
         }
 
         public undefined MoveTo(defined int offset) {
-            this.caret = UI.M.Max(0, UI.M.Min(UI.M.Max(0, this.bytes.length - 1), offset))
-            this.nibble = 0
+            this.Caret = UI.M.Max(0, UI.M.Min(UI.M.Max(0, this.Bytes.length - 1), offset))
+            this.Nibble = 0
             this.view.Invalidate()
         }
 
         // A hex digit typed at the caret: its nibble of the byte; the second one moves to the next byte. Anything else is ignored.
         public bool Type(string ch) {
-            if (this.document.ReadOnly || this.bytes.length == 0) { return false }
+            if (this.Document.ReadOnly || this.Bytes.length == 0) { return false }
             var v = ("0x" + ch).TryToInt()
             if (v == undefined || ch.Length != 1 || ch == "x" || ch == "X") { return false }
-            var before = this.bytes[this.caret]
-            var after = this.nibble == 0 ? (v << 4) | (before & 15) : (before & 0xF0) | v
-            this.Set(this.caret, after)
-            while (this.changes.Count > this.done) { this.changes.RemoveAt(this.changes.Count - 1) }
-            this.changes.Add(new SparkHex.Change(this.caret, before, after))
-            this.done = this.changes.Count
-            if (this.nibble == 0) { this.nibble = 1 } else {
-                this.nibble = 0
-                if (this.caret < this.bytes.length - 1) { this.caret = this.caret + 1 }
+            var before = this.Bytes[this.Caret]
+            var after = this.Nibble == 0 ? (v << 4) | (before & 15) : (before & 0xF0) | v
+            this.Set(this.Caret, after)
+            while (this.Changes.Count > this.Done) { this.Changes.RemoveAt(this.Changes.Count - 1) }
+            this.Changes.Add(new SparkHex.Change(this.Caret, before, after))
+            this.Done = this.Changes.Count
+            if (this.Nibble == 0) { this.Nibble = 1 } else {
+                this.Nibble = 0
+                if (this.Caret < this.Bytes.length - 1) { this.Caret = this.Caret + 1 }
             }
-            this.document.MarkChanged()
+            this.Document.MarkChanged()
             this.view.Invalidate()
             return true
         }
 
         undefined Set(defined int offset, defined int value) {
-            this.bytes[offset] = value
-            if (this.changed.IndexOf(offset) < 0) { this.changed.Add(offset) }
+            this.Bytes[offset] = value
+            if (this.Changed.IndexOf(offset) < 0) { this.Changed.Add(offset) }
         }
 
         // Bytes ("DE AD BE EF") or a text in quotes ("\"abc\"") from the caret on; the next match is selected (from the start after the end).
         public bool Find(string what) {
             var pattern = SparkHex.HexEditor.Pattern(what)
             if (pattern == undefined || pattern.Count == 0) {
-                this.host.Status(SparkHex.HexEditor.T("find.bad"))
+                this.Host.Status(SparkHex.HexEditor.T("find.bad"))
                 return false
             }
-            var from = this.found >= 0 ? this.found + 1 : this.caret
+            var from = this.Found >= 0 ? this.Found + 1 : this.Caret
             for (var pass = 0; pass < 2; pass = pass + 1) {
-                for (var i = from; i + pattern.Count <= this.bytes.length; i = i + 1) {
+                for (var i = from; i + pattern.Count <= this.Bytes.length; i = i + 1) {
                     var ok = true
                     for (var k = 0; ok && k < pattern.Count; k = k + 1) {
-                        if (this.bytes[i + k] != pattern[k]) { ok = false }
+                        if (this.Bytes[i + k] != pattern[k]) { ok = false }
                     }
                     if (ok) {
-                        this.found = i
-                        this.foundLength = pattern.Count
+                        this.Found = i
+                        this.FoundLength = pattern.Count
                         this.MoveTo(i)
                         this.view.Reveal(undefined)
-                        this.host.Status(I18n.Format("spark.hex", "find.found", "offset", "0x" + SparkHex.HexEditor.Hex(i, 8)))
+                        this.Host.Status(I18n.Format("spark.hex", "find.found", "offset", "0x" + SparkHex.HexEditor.Hex(i, 8)))
                         return true
                     }
                 }
                 from = 0
             }
-            this.found = -1
-            this.host.Status(SparkHex.HexEditor.T("find.none"))
+            this.Found = -1
+            this.Host.Status(SparkHex.HexEditor.T("find.none"))
             return false
         }
 
@@ -281,59 +281,59 @@ namespace SparkHex {
         }
 
         // The find text: the selection of the last find, else asked through the status bar (the tests call Find).
-        public string lastFind = ""
+        public string LastFind = ""
         undefined FindNext() {
-            if (this.lastFind == "") {
-                this.host.Status(SparkHex.HexEditor.T("find.how"))
+            if (this.LastFind == "") {
+                this.Host.Status(SparkHex.HexEditor.T("find.how"))
                 return
             }
-            this.Find(this.lastFind)
+            this.Find(this.LastFind)
         }
 
-        undefined GoToAsked() { this.host.Status(SparkHex.HexEditor.T("goto.how")) }
+        undefined GoToAsked() { this.Host.Status(SparkHex.HexEditor.T("goto.how")) }
 
         public override bool Save(Spark.IDocument doc) {
-            doc.SetBytes(this.bytes)
-            this.changed.Clear()
+            doc.SetBytes(this.Bytes)
+            this.Changed.Clear()
             this.view.Invalidate()
             return true
         }
 
         public override undefined Reload(Spark.IDocument doc) {
-            replace this.bytes = SparkHex.HexEditor.Copy(doc.Bytes())
-            this.changed.Clear()
-            this.changes.Clear()
-            this.done = 0
-            this.MoveTo(this.caret)
+            replace this.Bytes = SparkHex.HexEditor.Copy(doc.Bytes())
+            this.Changed.Clear()
+            this.Changes.Clear()
+            this.Done = 0
+            this.MoveTo(this.Caret)
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.done > 0 } }
-        public override bool CanRedo { get { return this.done < this.changes.Count } }
+        public override bool CanUndo { get { return this.Done > 0 } }
+        public override bool CanRedo { get { return this.Done < this.Changes.Count } }
 
         public override undefined Undo() {
-            if (this.done == 0) { return }
-            this.done = this.done - 1
-            var c = this.changes[this.done]
-            this.Set(c.offset, c.before)
-            this.MoveTo(c.offset)
-            this.document.MarkChanged()
+            if (this.Done == 0) { return }
+            this.Done = this.Done - 1
+            var c = this.Changes[this.Done]
+            this.Set(c.Offset, c.Before)
+            this.MoveTo(c.Offset)
+            this.Document.MarkChanged()
         }
 
         public override undefined Redo() {
-            if (this.done >= this.changes.Count) { return }
-            var c = this.changes[this.done]
-            this.Set(c.offset, c.after)
-            this.done = this.done + 1
-            this.MoveTo(c.offset)
-            this.document.MarkChanged()
+            if (this.Done >= this.Changes.Count) { return }
+            var c = this.Changes[this.Done]
+            this.Set(c.Offset, c.After)
+            this.Done = this.Done + 1
+            this.MoveTo(c.Offset)
+            this.Document.MarkChanged()
         }
 
         public override bool CanEdit(string command) { return command == "goToLine" || command == "copy" }
 
         public override string SelectedText() {
-            if (this.bytes.length == 0) { return "" }
-            return SparkHex.HexEditor.Hex(this.bytes[this.caret], 2)
+            if (this.Bytes.length == 0) { return "" }
+            return SparkHex.HexEditor.Hex(this.Bytes[this.Caret], 2)
         }
 
         // "go to line" is a go to an offset: the line is the offset + 1.
@@ -343,7 +343,7 @@ namespace SparkHex {
         }
 
         public override string Position() {
-            return I18n.Format("spark.hex", "status", "offset", "0x" + SparkHex.HexEditor.Hex(this.caret, 8), "size", this.bytes.length)
+            return I18n.Format("spark.hex", "status", "offset", "0x" + SparkHex.HexEditor.Hex(this.Caret, 8), "size", this.Bytes.length)
         }
     }
 }

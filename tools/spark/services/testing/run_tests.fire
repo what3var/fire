@@ -23,16 +23,16 @@ class RunTests {
         RunTests.Write(dir, "hello.fire", "#import \"io\"\nprint(\"Hello, World!\")\nprint(\"args: \" + \",\".Join(Environment.Args))\nIO.Stdio.ErrorLine(\"to stderr\")\nterminate(4)\n")
         var run = new Spark.Services.RunClient()
         var got = new Got()
-        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
-        run.OnError = func (string line) on got => { log.Add("err " + line) }
-        run.OnState = func (string s) on got => { log.Add("state " + s) }
-        run.OnExit = func (int code) on got => { count = code }
+        run.OnOutput = func (string line) on got => { Log.Add("out " + line) }
+        run.OnError = func (string line) on got => { Log.Add("err " + line) }
+        run.OnState = func (string s) on got => { Log.Add("state " + s) }
+        run.OnExit = func (int code) on got => { Count = code }
         Testing.Assert.IsTrue(run.Start(file, ["a b", "c"]))
         RunTests.Finish(run)
         Testing.Assert.AreEqual("ended", run.State, run.Failure)
         Testing.Assert.AreEqual(4, run.ExitCode)
-        Testing.Assert.AreEqual(4, got.count)
-        Testing.Assert.AreEqual("state building|state running|out Hello, World!|out args: a b,c|err to stderr|state ended", "|".Join(got.log))
+        Testing.Assert.AreEqual(4, got.Count)
+        Testing.Assert.AreEqual("state building|state running|out Hello, World!|out args: a b,c|err to stderr|state ended", "|".Join(got.Log))
         IO.Directory.Delete(dir, true)
     }
 
@@ -42,26 +42,26 @@ class RunTests {
         var file = RunTests.Write(dir, "echo.fire", "#import \"io\"\nwhile (true) {\n    var line = IO.Stdio.ReadLine()\n    if (line == undefined) { break }\n    print(\"got \" + line)\n}\nprint(\"end\")\n")
         var run = new Spark.Services.RunClient()
         var got = new Got()
-        run.OnOutput = func (string line) on got => { log.Add(line) }
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
         Testing.Assert.IsTrue(run.Start(file))
         var end = Spark.Services.Clock.Ticks() + 60000
         while (run.State != "running" && run.IsBusy && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
         Testing.Assert.AreEqual("running", run.State, run.Failure)
         Testing.Assert.IsTrue(run.WriteLine("eins"))
         Testing.Assert.IsTrue(run.WriteLine("zwei ä"))
-        while (got.log.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
-        Testing.Assert.AreEqual("got eins|got zwei ä", "|".Join(got.log))
+        while (got.Log.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual("got eins|got zwei ä", "|".Join(got.Log))
         run.CloseInput()
         RunTests.Finish(run)
-        Testing.Assert.AreEqual("got eins|got zwei ä|end", "|".Join(got.log))
+        Testing.Assert.AreEqual("got eins|got zwei ä|end", "|".Join(got.Log))
         Testing.Assert.AreEqual(0, run.ExitCode)
         // a program that never ends: Stop
         var loop = RunTests.Write(dir, "loop.fire", "#import \"time\"\nprint(\"started\")\nwhile (true) { Sleep(10) }\n")
         var got2 = new Got()
-        run.OnOutput = func (string line) on got2 => { log.Add(line) }
+        run.OnOutput = func (string line) on got2 => { Log.Add(line) }
         Testing.Assert.IsTrue(run.Start(loop))
-        while (got2.log.Count < 1 && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
-        Testing.Assert.AreEqual("started", "|".Join(got2.log))
+        while (got2.Log.Count < 1 && Spark.Services.Clock.Ticks() < end) { if (!run.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual("started", "|".Join(got2.Log))
         run.Stop()
         RunTests.Finish(run)
         Testing.Assert.IsTrue(run.Stopped)
@@ -76,13 +76,13 @@ class RunTests {
         var file = RunTests.Write(dir, "bad.fire", "class A {\n}\nvar x = y\n")
         var run = new Spark.Services.RunClient()
         var got = new Got()
-        run.OnDiagnostic = func (Spark.Services.Diagnostic d) on got => { log.Add(d.ToString()) }
-        run.OnExit = func (int code) on got => { count = code }
+        run.OnDiagnostic = func (Spark.Services.Diagnostic d) on got => { Log.Add(d.ToString()) }
+        run.OnExit = func (int code) on got => { Count = code }
         Testing.Assert.IsTrue(run.Start(file))
         RunTests.Finish(run)
         Testing.Assert.AreEqual("failed", run.State)
-        Testing.Assert.AreEqual(-1, got.count)
-        Testing.Assert.AreEqual("3:0: error E4022: Unknown identifier 'y'", "|".Join(got.log))
+        Testing.Assert.AreEqual(-1, got.Count)
+        Testing.Assert.AreEqual("3:0: error E4022: Unknown identifier 'y'", "|".Join(got.Log))
         Testing.Assert.AreEqual(1, run.Diagnostics.Count)
         Testing.Assert.IsTrue(run.Failure.Contains("E4022"), run.Failure)
         var thrower = RunTests.Write(dir, "throw.fire", "throw new ArgumentException(\"boom\")\n")
@@ -101,13 +101,13 @@ class RunTests {
         var file = RunTests.Write(dir, "crash.fire", "class R {\n    public static int Deep(int n) { return R.Deep(n + 1) + 1 }\n}\ntry { R.Deep(0) } catch (StackOverflowException e) {\n    print(\"caught\")\n    R.Deep(0)\n}\n")
         var run = new Spark.Services.RunClient()
         var got = new Got()
-        run.OnOutput = func (string line) on got => { log.Add(line) }
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
         Testing.Assert.IsTrue(run.Start(file))
         RunTests.Finish(run)
         Testing.Assert.AreEqual("ended", run.State, run.Failure)
         Testing.Assert.AreEqual(70, run.ExitCode)
         Testing.Assert.IsTrue(run.Crashed)
-        Testing.Assert.AreEqual("caught", "|".Join(got.log))
+        Testing.Assert.AreEqual("caught", "|".Join(got.Log))
         Testing.Assert.AreEqual("Stack overflow: the stack ran out while a StackOverflowException was being handled.", run.Crash.Reason)
         Testing.Assert.AreEqual("at R.Deep (crash.fire:2)", run.Crash.Where)
         Testing.Assert.IsTrue(run.Crash.Trace.Count > 10, "" + run.Crash.Trace.Count)
@@ -131,19 +131,19 @@ class RunTests {
         run.OwnWindow = true
         run.ConsoleToPipes = true
         var got = new Got()
-        run.OnOutput = func (string line) on got => { log.Add("out " + line) }
-        run.OnError = func (string line) on got => { log.Add("err " + line) }
-        run.OnExit = func (int code) on got => { count = code }
+        run.OnOutput = func (string line) on got => { Log.Add("out " + line) }
+        run.OnError = func (string line) on got => { Log.Add("err " + line) }
+        run.OnExit = func (int code) on got => { Count = code }
         Testing.Assert.IsTrue(run.Start(file, ["a b", "c"]))
         RunTests.Finish(run)
         Testing.Assert.AreEqual("ended", run.State, run.Failure)
         Testing.Assert.AreEqual(4, run.ExitCode)
-        Testing.Assert.AreEqual(4, got.count)
+        Testing.Assert.AreEqual(4, got.Count)
         // (stdout is the console's - here the pipe of ConsoleToPipes; stderr comes from <base>.err: the order of the two is not kept)
-        Testing.Assert.IsTrue(got.log.Contains("out Hello"), "|".Join(got.log))
-        Testing.Assert.IsTrue(got.log.Contains("out args: a b,c"), "|".Join(got.log))
-        Testing.Assert.IsTrue(got.log.Contains("err to stderr"), "|".Join(got.log))
-        Testing.Assert.AreEqual(3, got.log.Count, "no text of the pause: " + "|".Join(got.log))
+        Testing.Assert.IsTrue(got.Log.Contains("out Hello"), "|".Join(got.Log))
+        Testing.Assert.IsTrue(got.Log.Contains("out args: a b,c"), "|".Join(got.Log))
+        Testing.Assert.IsTrue(got.Log.Contains("err to stderr"), "|".Join(got.Log))
+        Testing.Assert.AreEqual(3, got.Log.Count, "no text of the pause: " + "|".Join(got.Log))
         var job = run.LastProgram
         Testing.Assert.AreEqual("window", job.ConsoleMode)
         Testing.Assert.IsTrue(job.Pauses)
@@ -168,12 +168,12 @@ class RunTests {
         var panel = new Spark.Services.RunClient()
         panel.Platform = "windows"
         var lines = new Got()
-        panel.OnOutput = func (string line) on lines => { log.Add("out " + line) }
-        panel.OnError = func (string line) on lines => { log.Add("err " + line) }
+        panel.OnOutput = func (string line) on lines => { Log.Add("out " + line) }
+        panel.OnError = func (string line) on lines => { Log.Add("err " + line) }
         Testing.Assert.IsTrue(panel.Start(file, ["x"]))
         Testing.Assert.IsTrue(panel.Wait(120000))
         Testing.Assert.AreEqual(4, panel.ExitCode)
-        Testing.Assert.AreEqual("out Hello|out args: x|err to stderr", "|".Join(lines.log))
+        Testing.Assert.AreEqual("out Hello|out args: x|err to stderr", "|".Join(lines.Log))
         Testing.Assert.AreEqual("panel", panel.LastProgram.ConsoleMode)
         Testing.Assert.IsTrue(panel.LastProgram.Hidden && !panel.LastProgram.NewConsole && !panel.LastProgram.Pauses)
         Testing.Assert.AreEqual("run", panel.LastProgram.CommandLine()[1])
@@ -191,7 +191,7 @@ class RunTests {
         job.WorkingDirectory = dir
         job.Variables["SPARK_TEST_VAR"] = "seen"
         var errors = new Got()
-        job.OnError = func (string line) on errors => { log.Add(line) }
+        job.OnError = func (string line) on errors => { Log.Add(line) }
         var vm = Spark.Services.Tools.Vm()
         Testing.Assert.AreEqual("terminal", job.ConsoleProgram(false, true, "linux", vm, "sh", new List<string>([term, "-e"])))
         Testing.Assert.IsTrue(job.Pauses && !job.Hidden && !job.NewConsole)
@@ -201,7 +201,7 @@ class RunTests {
         Testing.Assert.IsTrue(job.Start())
         Testing.Assert.IsTrue(job.Wait(20000), "the end through <base>.exit")
         Testing.Assert.AreEqual(5, job.ExitCode)
-        Testing.Assert.AreEqual("in " + dir + " seen", "|".Join(errors.log))
+        Testing.Assert.AreEqual("in " + dir + " seen", "|".Join(errors.Log))
         // Stop: the program and `fire exec` go (SIGTERM)
         var long = new Spark.Services.Job("sleep", ["30"])
         long.ConsoleProgram(false, true, "linux", vm, "sleep", new List<string>([term, "-e"]))
@@ -221,12 +221,12 @@ class RunTests {
         Process.Run("chmod", ["+x", bad])
         var failed = new Spark.Services.Job("true")
         var why = new Got()
-        failed.OnError = func (string line) on why => { log.Add(line) }
+        failed.OnError = func (string line) on why => { Log.Add(line) }
         failed.ConsoleProgram(false, true, "linux", vm, "true", new List<string>([bad, "-e"]))
         Testing.Assert.IsTrue(failed.Start())
         Testing.Assert.IsTrue(failed.Wait(10000))
         Testing.Assert.AreEqual(-1, failed.ExitCode)
-        Testing.Assert.IsTrue("|".Join(why.log).Contains("exit code 3"), "|".Join(why.log))
+        Testing.Assert.IsTrue("|".Join(why.Log).Contains("exit code 3"), "|".Join(why.Log))
         IO.Directory.Delete(dir, true)
     }
 
@@ -271,7 +271,7 @@ class RunTests {
         run.Platform = "windows"
         run.OwnWindow = true
         var got = new Got()
-        run.OnOutput = func (string line) on got => { log.Add(line) }
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
         Testing.Assert.IsTrue(run.Start(file))
         RunTests.Finish(run)
         Testing.Assert.AreEqual(0, run.ExitCode, run.Failure)
@@ -279,7 +279,7 @@ class RunTests {
         Testing.Assert.IsTrue(!run.LastProgram.Pauses)
         Testing.Assert.IsTrue(run.LastProgram.Hidden)
         Testing.Assert.IsTrue(!run.LastProgram.NewConsole)
-        Testing.Assert.AreEqual("gui", "|".Join(got.log), "its lines in the Output panel")
+        Testing.Assert.AreEqual("gui", "|".Join(got.Log), "its lines in the Output panel")
         Testing.Assert.AreEqual("run", run.LastProgram.CommandLine()[1])
         IO.Directory.Delete(dir, true)
     }
@@ -417,11 +417,11 @@ class RunTests {
         var dir = PlanTests.MakeSolution()
         var run = new Spark.Services.RunClient()
         var got = new Got()
-        run.OnOutput = func (string line) on got => { log.Add(line) }
+        run.OnOutput = func (string line) on got => { Log.Add(line) }
         Testing.Assert.IsTrue(run.Start(IO.Path.Combine(dir, "App.firesln")))
         RunTests.Finish(run)
         Testing.Assert.AreEqual("ended", run.State, run.Failure)
-        Testing.Assert.AreEqual("hello", "|".Join(got.log))
+        Testing.Assert.AreEqual("hello", "|".Join(got.Log))
         IO.Directory.Delete(dir, true)
     }
 
@@ -433,7 +433,7 @@ class RunTests {
         var b = new Spark.Services.BuildClient()
         var got = new Got()
         // "background" (waiting for another program that installs packages) may come first when something else installs at the same time
-        b.OnEvent = func (Spark.Services.ForgeEvent e) on got => { if (e.Type != "background") { log.Add(e.Type) } }
+        b.OnEvent = func (Spark.Services.ForgeEvent e) on got => { if (e.Type != "background") { Log.Add(e.Type) } }
         Testing.Assert.IsTrue(b.Start("build", [file, "--engine", "native", "-o", IO.Path.Combine(dir, "native-program")]))
         Testing.Assert.IsTrue(b.Wait(300000))
         var r = b.Result
@@ -441,8 +441,8 @@ class RunTests {
         Testing.Assert.AreEqual(0, r.ExitCode)
         var program = r.Output("program")
         Testing.Assert.IsNotUndefined(program, "|".Join(r.Outputs))
-        Testing.Assert.AreEqual("start", got.log[0])
-        Testing.Assert.AreEqual("end", got.log[got.log.Count - 1])
+        Testing.Assert.AreEqual("start", got.Log[0])
+        Testing.Assert.AreEqual("end", got.Log[got.Log.Count - 1])
         var ran = Process.Run(program)
         Testing.Assert.AreEqual("native 42", ran.Output.Trim())
         // errors of a native build
@@ -468,12 +468,12 @@ class RunTests {
         var file = RunTests.Write(dir, "t.fire", "#import \"testing\"\nclass T {\n    [Test \"passes\"]\n    undefined A() { Testing.Assert.AreEqual(1, 1) }\n    [Test \"fails\"]\n    undefined B() { print(\"out of b\"); Testing.Assert.AreEqual(1, 2) }\n}\n")
         var t = new Spark.Services.TestClient()
         var got = new Got()
-        t.OnStart = func (Spark.Services.TestCase c) on got => { log.Add("start " + c.Method) }
-        t.OnResult = func (Spark.Services.TestCase c) on got => { log.Add(c.Method + " " + c.Status) }
+        t.OnStart = func (Spark.Services.TestCase c) on got => { Log.Add("start " + c.Method) }
+        t.OnResult = func (Spark.Services.TestCase c) on got => { Log.Add(c.Method + " " + c.Status) }
         Testing.Assert.IsTrue(t.Start(file))
         Testing.Assert.IsTrue(t.Wait(120000))
         var r = t.Result
-        Testing.Assert.AreEqual("start A|A passed|start B|B failed", "|".Join(got.log))
+        Testing.Assert.AreEqual("start A|A passed|start B|B failed", "|".Join(got.Log))
         Testing.Assert.AreEqual(1, r.Passed)
         Testing.Assert.AreEqual(1, r.Failed)
         Testing.Assert.AreEqual(1, r.ExitCode)

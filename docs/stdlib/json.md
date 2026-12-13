@@ -48,7 +48,7 @@ print(back.friend.friend == back)   // True: the cycle is back
 | | |
 |---|---|
 | `Json.Serialize(value)` | the value as JSON text on one line |
-| `Json.Serialize(value, options)` | with `JsonOptions`: `indented` (line breaks, two spaces per level), `typeNames` (default `true`; `false` leaves out every `"$type"`) |
+| `Json.Serialize(value, options)` | with `JsonOptions`: `Indented` (line breaks, two spaces per level), `TypeNames` (default `true`; `false` leaves out every `"$type"`) |
 | `Json.Deserialize<T>(text)` | reads the text into a value of type `T` (`Json.Deserialize<Person>(text)`, `Json.Deserialize<List<Point>>(text)`) |
 | `Json.Deserialize(text, typeName)` | the same with the type given by its name (`"Person"`, `"Box<int>"`) |
 | `Json.Parse(text)` | JSON without classes: objects become `JsonObject`s, arrays arrays, the rest numbers, strings, `bool` and `undefined` (`null`) |
@@ -81,9 +81,9 @@ print(node.ToJson(new JsonWriteOptions(true)))                  // indented: two
 | | |
 |---|---|
 | `JsonNode.Parse(text)` | strict JSON (RFC 8259, the default of System.Text.Json): a comment or a trailing comma is a `JsonException` |
-| `JsonNode.Parse(text, options)` | with `JsonReadOptions`: `comments` (`//` and `/* */`, System.Text.Json's `ReadCommentHandling.Skip`), `trailingCommas` (`AllowTrailingCommas`), `maxDepth` (64); `new JsonReadOptions(true)` sets both |
+| `JsonNode.Parse(text, options)` | with `JsonReadOptions`: `Comments` (`//` and `/* */`, System.Text.Json's `ReadCommentHandling.Skip`), `TrailingCommas` (`AllowTrailingCommas`), `MaxDepth` (64); `new JsonReadOptions(true)` sets both |
 | `node.ToJson()` | compact: one line, no spaces (`{"a":1,"b":[true]}`) |
-| `node.ToJson(options)` | with `JsonWriteOptions`: `indented` (System.Text.Json's `WriteIndented`: a member or element per line, `"name": value`, `[]` and `{}` for empty ones), `indent` (default two spaces), `newLine` (default `"\n"`), `escaping` |
+| `node.ToJson(options)` | with `JsonWriteOptions`: `Indented` (System.Text.Json's `WriteIndented`: a member or element per line, `"name": value`, `[]` and `{}` for empty ones), `Indent` (default two spaces), `NewLine` (default `"\n"`), `Escaping` |
 | `JsonEscaping.Default` | the default encoder of System.Text.Json: `"` as `\u0022`, everything outside of ASCII and `& ' + < > `` ` `` as `\uXXXX` |
 | `JsonEscaping.Relaxed` | `UnsafeRelaxedJsonEscaping`: only `"` (`\"`), `\` and the control characters are escaped |
 | `node.kind` | a `JsonKind`: `Null`, `Bool`, `Number`, `String`, `Array`, `Object`, `Raw` (`IsNull`, `IsObject`, `IsArray`, `IsString`, `IsNumber`, `IsBool`) |

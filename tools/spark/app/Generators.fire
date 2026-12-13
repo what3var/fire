@@ -39,27 +39,27 @@ namespace SparkApp {
     class Generators {
         Workbench bench
         // the table of the project last asked ("" none), and whether it is there
-        public string project = ""
-        public string state = ""
-        public List<SparkApp.GeneratorEntry> entries
+        public string Project = ""
+        public string State = ""
+        public List<SparkApp.GeneratorEntry> Entries
         List<string> lines
         // the file generated last, its version, when the next request is due (0: none), the answer
-        public string path = ""
+        public string Path = ""
         defined int version = -1
         defined int due = 0
-        public defined int asked = 0
-        public defined int answered = 0
-        public string generator = ""
-        public string output = ""
-        public bool resource = false
-        public defined int bytes = 0
-        public List<string> problems
+        public defined int Asked = 0
+        public defined int Answered = 0
+        public string Generator = ""
+        public string Output = ""
+        public bool Resource = false
+        public defined int Bytes = 0
+        public List<string> Problems
 
         construct(Workbench bench) {
             this.bench = bench
-            this.entries = new List<SparkApp.GeneratorEntry>(Owns.Values)
+            this.Entries = new List<SparkApp.GeneratorEntry>(Owns.Values)
             this.lines = new List<string>()
-            this.problems = new List<string>()
+            this.Problems = new List<string>()
         }
 
         static defined int Now() { return (DateTime.UtcNow.Ticks / 10000)!int }
@@ -83,21 +83,21 @@ namespace SparkApp {
 
         // The table for a project (forge generators --json): asked once, again when the project changes.
         undefined Load(string project) {
-            this.project = project
-            this.state = "loading"
+            this.Project = project
+            this.State = "loading"
             this.lines.Clear()
-            this.entries.Clear()
+            this.Entries.Clear()
             var args = new List<string>()
             args.Add("generators")
             if (project != "") { args.Add(project) }
             args.Add("--json")
             var a = new string[args.Count]
             for (var i = 0; i < args.Count; i = i + 1) { a[i] = args[i] }
-            this.bench.host.Forge.Run(a, func (string line) on this => { this.lines.Add(line) }, func (int code) on this => { this.Loaded(code) })
+            this.bench.Host.Forge.Run(a, func (string line) on this => { this.lines.Add(line) }, func (int code) on this => { this.Loaded(code) })
         }
 
         undefined Loaded(defined int code) {
-            this.state = "failed"
+            this.State = "failed"
             if (code != 0) { return }
             try {
                 var root = JsonNode.Parse("".Join(this.lines))
@@ -110,71 +110,71 @@ namespace SparkApp {
                     g.Output = e.Get("output") != undefined ? e.Get("output").AsString() : "source"
                     var files = e.Get("files")
                     for (var k = 0; files != undefined && k < files.Count; k = k + 1) { g.Files.Add(files.At(k).AsString()) }
-                    this.entries.Add(g)
+                    this.Entries.Add(g)
                 }
-                this.state = "ok"
+                this.State = "ok"
             } catch (Exception e) {
-                this.state = "failed"
+                this.State = "failed"
             }
         }
 
         // The generator of a file in the table (undefined: none).
         public SparkApp.GeneratorEntry For(string path) {
             var name = IO.Path.GetFileName(path)
-            foreach (g in this.entries) { if (g.Takes(name)) { return g } }
+            foreach (g in this.Entries) { if (g.Takes(name)) { return g } }
             return undefined
         }
 
         // Each cycle of spark: the active document, when the text editor shows a file a generator of a package takes.
         public undefined Poll() {
             var active = this.bench.ActiveDocument
-            if (active == undefined || !(active.editor is of TextEditor) || active.doc.Path == "") { return }
-            var file = active.doc.Path
-            if (this.bench.host.Forge == undefined || !this.bench.host.Forge.Available) { return }
+            if (active == undefined || !(active.Editor is of TextEditor) || active.Doc.Path == "") { return }
+            var file = active.Doc.Path
+            if (this.bench.Host.Forge == undefined || !this.bench.Host.Forge.Available) { return }
             var project = SparkApp.Generators.ProjectOf(file)
-            if (this.state == "" || project != this.project) {
+            if (this.State == "" || project != this.Project) {
                 this.Load(project)
                 return
             }
-            if (this.state != "ok" || this.For(file) == undefined) { return }
-            if (file != this.path || active.doc.Version != this.version) {
-                if (file != this.path) { this.Forget() }
-                this.path = file
-                this.version = active.doc.Version
+            if (this.State != "ok" || this.For(file) == undefined) { return }
+            if (file != this.Path || active.Doc.Version != this.version) {
+                if (file != this.Path) { this.Forget() }
+                this.Path = file
+                this.version = active.Doc.Version
                 this.due = SparkApp.Generators.Now() + 400
             }
             if (this.due > 0 && SparkApp.Generators.Now() >= this.due) {
                 this.due = 0
-                TextEditor t = active.editor!TextEditor
-                this.asked = this.asked + 1
-                defined int n = this.asked
-                this.bench.host.Forge.Generate(file, t.code.Text, func (string result, string error) on this => { this.Generated(result, error, (taking n)) })
+                TextEditor t = active.Editor!TextEditor
+                this.Asked = this.Asked + 1
+                defined int n = this.Asked
+                this.bench.Host.Forge.Generate(file, t.Code.Text, func (string result, string error) on this => { this.Generated(result, error, (taking n)) })
             }
         }
 
         // the problems of the file generated before go (another file is generated now)
         undefined Forget() {
-            if (this.path != "") { this.bench.Publish(this.path, "generator", new List<Spark.Diagnostic>(Owns.Values)) }
-            this.output = ""
-            this.generator = ""
-            this.problems.Clear()
+            if (this.Path != "") { this.bench.Publish(this.Path, "generator", new List<Spark.Diagnostic>(Owns.Values)) }
+            this.Output = ""
+            this.Generator = ""
+            this.Problems.Clear()
         }
 
         undefined Generated(string result, string error, defined int n) {
-            if (n != this.asked) { return }
-            this.answered = n
-            this.problems.Clear()
-            this.output = ""
-            this.bytes = 0
+            if (n != this.Asked) { return }
+            this.Answered = n
+            this.Problems.Clear()
+            this.Output = ""
+            this.Bytes = 0
             var diagnostics = new List<Spark.Diagnostic>(Owns.Values)
             if (error != "") {
-                this.problems.Add(error)
+                this.Problems.Add(error)
             } else {
                 var root = JsonNode.Parse(result)
-                this.generator = root.Get("generator") != undefined && root.Get("generator").IsString ? root.Get("generator").AsString() : ""
-                this.resource = root.Get("output") != undefined && root.Get("output").AsString() == "resource"
-                if (root.Get("text") != undefined && root.Get("text").IsString) { this.output = root.Get("text").AsString() }
-                if (root.Get("base64") != undefined && root.Get("base64").IsString) { this.bytes = SparkBlocks.Base64.Decode(root.Get("base64").AsString()).length }
+                this.Generator = root.Get("generator") != undefined && root.Get("generator").IsString ? root.Get("generator").AsString() : ""
+                this.Resource = root.Get("output") != undefined && root.Get("output").AsString() == "resource"
+                if (root.Get("text") != undefined && root.Get("text").IsString) { this.Output = root.Get("text").AsString() }
+                if (root.Get("base64") != undefined && root.Get("base64").IsString) { this.Bytes = SparkBlocks.Base64.Decode(root.Get("base64").AsString()).length }
                 var items = root.Get("items")
                 for (var i = 0; items != undefined && i < items.Count; i = i + 1) {
                     var x = items.At(i)
@@ -182,23 +182,23 @@ namespace SparkApp {
                     int column = x.Get("column") != undefined ? x.Get("column").AsInt() : 0
                     defined int at = line != undefined && line > 0 ? trust line : 1
                     defined int col = column != undefined && column > 0 ? trust column : 1
-                    var d = new Spark.Diagnostic(this.path, at, col, x.Get("message").AsString(),
+                    var d = new Spark.Diagnostic(this.Path, at, col, x.Get("message").AsString(),
                         x.Get("severity") != undefined && x.Get("severity").AsString() == "warning" ? Spark.Severity.Warning : Spark.Severity.Error)
                     d.Code = "GEN"
-                    this.problems.Add(x.Get("message").AsString())
+                    this.Problems.Add(x.Get("message").AsString())
                     diagnostics.Add(d)
                 }
             }
-            this.bench.Publish(this.path, "generator", diagnostics)
+            this.bench.Publish(this.Path, "generator", diagnostics)
         }
 
         // What View > Generated Output shows: the code the generator made, the size of a resource, or why there is nothing.
         public string Shown() {
-            if (this.path == "") { return I18n.Text("spark", "generated.none") }
-            var head = "// " + I18n.Format("spark", "generated.head", "file", IO.Path.GetFileName(this.path), "generator", this.generator) + "\n"
-            if (this.problems.Count > 0) { return head + "// " + "\n// ".Join(this.problems) + "\n" }
-            if (this.resource) { return head + "// " + I18n.Format("spark", "generated.resource", "bytes", this.bytes) + "\n" }
-            return head + this.output
+            if (this.Path == "") { return I18n.Text("spark", "generated.none") }
+            var head = "// " + I18n.Format("spark", "generated.head", "file", IO.Path.GetFileName(this.Path), "generator", this.Generator) + "\n"
+            if (this.Problems.Count > 0) { return head + "// " + "\n// ".Join(this.Problems) + "\n" }
+            if (this.Resource) { return head + "// " + I18n.Format("spark", "generated.resource", "bytes", this.Bytes) + "\n" }
+            return head + this.Output
         }
     }
 }

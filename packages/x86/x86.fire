@@ -8,15 +8,15 @@ class X86Exception : Exception {
 
 // The registers of a routine: what it gets, and what it leaves.
 class X86Registers {
-    public defined int eax = 0
-    public defined int ebx = 0
-    public defined int ecx = 0
-    public defined int edx = 0
-    public defined int esi = 0
-    public defined int edi = 0
+    public defined int Eax = 0
+    public defined int Ebx = 0
+    public defined int Ecx = 0
+    public defined int Edx = 0
+    public defined int Esi = 0
+    public defined int Edi = 0
 
     construct() { }
-    construct(defined int eax) { this.eax = eax }
+    construct(defined int eax) { this.Eax = eax }
 }
 
 class X86 {
@@ -43,14 +43,14 @@ class X86 {
         X86.Check()
         if (code.length == 0) { throw new ArgumentException("The routine has no bytes.") }
         var at = __X86LinearOf(code, 0)
-        var out = __X86Run(at, r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi)
+        var out = __X86Run(at, r.Eax, r.Ebx, r.Ecx, r.Edx, r.Esi, r.Edi)
         if (!out[0]) { throw new X86Exception("The switch into the protected mode failed (A20 could not be turned on, or no memory for the switch).") }
-        r.eax = out[1]
-        r.ebx = out[2]
-        r.ecx = out[3]
-        r.edx = out[4]
-        r.esi = out[5]
-        r.edi = out[6]
+        r.Eax = out[1]
+        r.Ebx = out[2]
+        r.Ecx = out[3]
+        r.Edx = out[4]
+        r.Esi = out[5]
+        r.Edi = out[6]
         return r
     }
 
@@ -63,14 +63,14 @@ class X86 {
         X86.Check()
         if (!__X86CanLong()) { throw new X86Exception("This processor has no long mode (64 bit).") }
         if (code.length == 0) { throw new ArgumentException("The routine has no bytes.") }
-        var out = __X86RunLong(__X86LinearOf(code, 0), r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi)
+        var out = __X86RunLong(__X86LinearOf(code, 0), r.Eax, r.Ebx, r.Ecx, r.Edx, r.Esi, r.Edi)
         if (!out[0]) { throw new X86Exception("The switch into the long mode failed (A20 could not be turned on, or no memory for the switch).") }
-        r.eax = out[1]
-        r.ebx = out[2]
-        r.ecx = out[3]
-        r.edx = out[4]
-        r.esi = out[5]
-        r.edi = out[6]
+        r.Eax = out[1]
+        r.Ebx = out[2]
+        r.Ecx = out[3]
+        r.Edx = out[4]
+        r.Esi = out[5]
+        r.Edi = out[6]
         return r
     }
 
@@ -101,9 +101,9 @@ class X86 {
         code[1] = 164
         code[2] = 195
         var r = new X86Registers()
-        r.esi = source
-        r.edi = target
-        r.ecx = count
+        r.Esi = source
+        r.Edi = target
+        r.Ecx = count
         X86.RunProtected(code, r)
     }
 }

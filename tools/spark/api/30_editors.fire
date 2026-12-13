@@ -88,13 +88,13 @@ namespace Spark {
 
     // The defaults of IEditor: an editor overrides what it has.
     class EditorBase : Spark.IEditor {
-        public Spark.IDocument document
-        public Spark.IEditorHost host
-        public Spark.Toolbar tools
+        public Spark.IDocument Document
+        public Spark.IEditorHost Host
+        protected Spark.Toolbar tools
 
         construct(Spark.IDocument doc = undefined, Spark.IEditorHost host = undefined) {
-            this.document = doc
-            this.host = host
+            this.Document = doc
+            this.Host = host
         }
 
         public UI.Element View() { return undefined }

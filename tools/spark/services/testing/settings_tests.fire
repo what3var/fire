@@ -13,14 +13,14 @@ class SettingsTests {
         Testing.Assert.AreEqual("", s.LoadError)
         Testing.Assert.AreEqual(13, s.GetInt("editor.fontSize", 13))
         var got = new Got()
-        s.OnChanged = func (string key) on got => { log.Add(key) }
+        s.OnChanged = func (string key) on got => { Log.Add(key) }
         s.Set("editor.fontSize", 14)
         s.Set("editor.font", "Fira Code ä")
         s.Set("editor.wrap", true)
         s.Set("ui.scale", 1.25)
         s.Set("recent.x", ["a", "b"])
         s.Set("editor.fontSize", 14)
-        Testing.Assert.AreEqual("editor.fontSize|editor.font|editor.wrap|ui.scale|recent.x", "|".Join(got.log), "the same value again is no change")
+        Testing.Assert.AreEqual("editor.fontSize|editor.font|editor.wrap|ui.scale|recent.x", "|".Join(got.Log), "the same value again is no change")
         Testing.Assert.IsTrue(IO.File.Exists(path), "AutoSave")
         var back = Spark.Services.Settings.Open(path)
         Testing.Assert.AreEqual(14, back.GetInt("editor.fontSize"))

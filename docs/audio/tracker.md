@@ -85,7 +85,7 @@ found are the cases where players disagree anyway (a tone portamento with a note
 `Tracker.Player` (a song on an output): `Tracker.Player.Open(song, device = "default")` opens an `Audio.Output` that fits the song, `new Tracker.Player(song, output)` uses one you made (same rate; stereo or
 mono); `Pump()`, `Play()`, `Stop()`, `Ended`, `Output`, `Track`.
 
-Errors: `Tracker.TrackerException` (with a `code`), `Tracker.BadFormatException` (8: not a module), `Tracker.UnsupportedException` (6).
+Errors: `Tracker.TrackerException` (with a `Code`), `Tracker.BadFormatException` (8: not a module), `Tracker.UnsupportedException` (6).
 
 ## On a small board
 

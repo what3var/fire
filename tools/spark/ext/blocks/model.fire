@@ -116,8 +116,8 @@ namespace SparkBlocks {
 
         public static JsonNode Root(string text, string key) {
             var options = new JsonReadOptions()
-            options.comments = true
-            options.trailingCommas = true
+            options.Comments = true
+            options.TrailingCommas = true
             JsonNode root = JsonNode.Parse(text, options)
             if (!root.IsObject || root.Get(key) == undefined || !root.Get(key).IsNumber || root.Get(key).AsInt() != 1) {
                 throw new Exception("Not a " + (key == "fblocks" ? "block" : "mesh") + " model (\"" + key + "\": 1 is missing).")
@@ -492,9 +492,9 @@ namespace SparkBlocks {
         // the edge of a block in meters
         public defined float BlockSize = 0.1
         // the blocks: the key of the cell ((y * 256 + z) * 256 + x) -> part * 65536 + colour
-        public Dictionary<int, int> cells
+        public Dictionary<int, int> Cells
 
-        construct() : base() { this.cells = new Dictionary<int, int>() }
+        construct() : base() { this.Cells = new Dictionary<int, int>() }
 
         public static SparkBlocks.BlockModel CreateDefault(defined int sx = 16, defined int sy = 16, defined int sz = 16) {
             var m = new SparkBlocks.BlockModel()
@@ -508,21 +508,21 @@ namespace SparkBlocks {
 
         public static defined int KeyOf(defined int x, defined int y, defined int z) { return (y * 256 + z) * 256 + x }
 
-        public defined int Count { get { return this.cells.Count } }
+        public defined int Count { get { return this.Cells.Count } }
 
         public bool Inside(defined int x, defined int y, defined int z) { return x >= 0 && y >= 0 && z >= 0 && x < this.SizeX && y < this.SizeY && z < this.SizeZ }
 
-        public bool Has(defined int x, defined int y, defined int z) { return this.Inside(x, y, z) && this.cells.ContainsKey(SparkBlocks.BlockModel.KeyOf(x, y, z)) }
+        public bool Has(defined int x, defined int y, defined int z) { return this.Inside(x, y, z) && this.Cells.ContainsKey(SparkBlocks.BlockModel.KeyOf(x, y, z)) }
 
         // the colour of a block (-1: none)
         public defined int ColorAt(defined int x, defined int y, defined int z) {
             if (!this.Has(x, y, z)) { return -1 }
-            return this.cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] % 65536
+            return this.Cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] % 65536
         }
 
         public defined int PartAt(defined int x, defined int y, defined int z) {
             if (!this.Has(x, y, z)) { return -1 }
-            return this.cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] / 65536
+            return this.Cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] / 65536
         }
 
         // Puts a block (or changes one); false outside the grid.
@@ -530,22 +530,22 @@ namespace SparkBlocks {
             if (!this.Inside(x, y, z)) { return false }
             var c = UI.M.Clamp(color, 0, UI.M.Max(0, this.Palette.Count - 1))
             var p = UI.M.Clamp(part, 0, UI.M.Max(0, this.Parts.Count - 1))
-            this.cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] = p * 65536 + c
+            this.Cells[SparkBlocks.BlockModel.KeyOf(x, y, z)] = p * 65536 + c
             return true
         }
 
         public bool Remove(defined int x, defined int y, defined int z) {
             if (!this.Has(x, y, z)) { return false }
-            this.cells.Remove(SparkBlocks.BlockModel.KeyOf(x, y, z))
+            this.Cells.Remove(SparkBlocks.BlockModel.KeyOf(x, y, z))
             return true
         }
 
-        public undefined Clear() { this.cells.Clear() }
+        public undefined Clear() { this.Cells.Clear() }
 
         // the keys of the blocks in the order of the file (y, z, x)
         public List<int> Keys() {
             var keys = new List<int>()
-            foreach (pair in this.cells) { keys.Add(pair.Key) }
+            foreach (pair in this.Cells) { keys.Add(pair.Key) }
             keys.Sort()
             return keys
         }
@@ -556,7 +556,7 @@ namespace SparkBlocks {
             this.SizeY = UI.M.Clamp(sy, 1, 256)
             this.SizeZ = UI.M.Clamp(sz, 1, 256)
             foreach (k in this.Keys()) {
-                if (!this.Inside(k % 256, k / 65536, (k / 256) % 256)) { this.cells.Remove(k) }
+                if (!this.Inside(k % 256, k / 65536, (k / 256) % 256)) { this.Cells.Remove(k) }
             }
         }
 
@@ -565,11 +565,11 @@ namespace SparkBlocks {
             if (index < 0 || index >= this.Palette.Count || this.Palette.Count <= 1) { return }
             this.Palette.RemoveAt(index)
             foreach (k in this.Keys()) {
-                var v = this.cells[k]
+                var v = this.Cells[k]
                 var c = v % 65536
                 var p = v / 65536
-                if (c == index) { this.cells[k] = p * 65536 }
-                else if (c > index) { this.cells[k] = p * 65536 + c - 1 }
+                if (c == index) { this.Cells[k] = p * 65536 }
+                else if (c > index) { this.Cells[k] = p * 65536 + c - 1 }
             }
         }
 
@@ -578,11 +578,11 @@ namespace SparkBlocks {
             var parent = this.RemovePartOnly(index)
             if (parent < 0) { return }
             foreach (k in this.Keys()) {
-                var v = this.cells[k]
+                var v = this.Cells[k]
                 var c = v % 65536
                 var p = v / 65536
-                if (p == index) { this.cells[k] = parent * 65536 + c }
-                else if (p > index) { this.cells[k] = (p - 1) * 65536 + c }
+                if (p == index) { this.Cells[k] = parent * 65536 + c }
+                else if (p > index) { this.Cells[k] = (p - 1) * 65536 + c }
             }
         }
 
@@ -598,7 +598,7 @@ namespace SparkBlocks {
                 var y = k / 65536
                 var z = (k / 256) % 256
                 if (!box.Contains(x, y, z)) { continue }
-                var v = this.cells[k]
+                var v = this.Cells[k]
                 clip.Blocks.Add(x - box.X0)
                 clip.Blocks.Add(y - box.Y0)
                 clip.Blocks.Add(z - box.Z0)
@@ -613,7 +613,7 @@ namespace SparkBlocks {
             var n = 0
             foreach (k in this.Keys()) {
                 if (box.Contains(k % 256, k / 65536, (k / 256) % 256)) {
-                    this.cells.Remove(k)
+                    this.Cells.Remove(k)
                     n = n + 1
                 }
             }
@@ -649,8 +649,8 @@ namespace SparkBlocks {
         public defined int FloodFillLayer(defined int x, defined int y, defined int z, defined int color, defined int part) {
             if (!this.Inside(x, y, z)) { return 0 }
             var startKey = SparkBlocks.BlockModel.KeyOf(x, y, z)
-            var full = this.cells.ContainsKey(startKey)
-            defined int start = full ? this.cells[startKey] : -1
+            var full = this.Cells.ContainsKey(startKey)
+            defined int start = full ? this.Cells[startKey] : -1
             if (full && start == part * 65536 + color) { return 0 }
             var seen = new Dictionary<int, bool>()
             var todo = new List<int>()
@@ -664,9 +664,9 @@ namespace SparkBlocks {
                 var key = SparkBlocks.BlockModel.KeyOf(cx, y, cz)
                 if (seen.ContainsKey(key)) { continue }
                 seen[key] = true
-                var here = this.cells.ContainsKey(key)
-                if (here != full || (full && this.cells[key] != start)) { continue }
-                this.cells[key] = part * 65536 + color
+                var here = this.Cells.ContainsKey(key)
+                if (here != full || (full && this.Cells[key] != start)) { continue }
+                this.Cells[key] = part * 65536 + color
                 n = n + 1
                 todo.Add(cx + 1)
                 todo.Add(cz)
@@ -684,9 +684,9 @@ namespace SparkBlocks {
         public undefined MirrorX() {
             foreach (k in this.Keys()) {
                 var x = k % 256
-                var v = this.cells[k]
+                var v = this.Cells[k]
                 var mx = this.SizeX - 1 - x
-                this.cells[SparkBlocks.BlockModel.KeyOf(mx, k / 65536, (k / 256) % 256)] = v
+                this.Cells[SparkBlocks.BlockModel.KeyOf(mx, k / 65536, (k / 256) % 256)] = v
             }
         }
 
@@ -732,7 +732,7 @@ namespace SparkBlocks {
             var keys = this.Keys()
             for (var i = 0; i < keys.Count; i = i + 1) {
                 var k = keys[i]
-                var v = this.cells[k]
+                var v = this.Cells[k]
                 var part = v / 65536
                 sb.Add((i == 0 ? "\n    " : ",\n    ") + "[" + (k % 256) + ", " + (k / 65536) + ", " + ((k / 256) % 256) + ", " + (v % 65536) + (part != 0 ? ", " + part + "]" : "]"))
             }
@@ -755,7 +755,7 @@ namespace SparkBlocks {
             var ny = y + SparkBlocks.BlockModel.DirY(dir)
             var nz = z + SparkBlocks.BlockModel.DirZ(dir)
             if (!this.Has(nx, ny, nz)) { return true }
-            return this.cells[SparkBlocks.BlockModel.KeyOf(nx, ny, nz)] / 65536 != part
+            return this.Cells[SparkBlocks.BlockModel.KeyOf(nx, ny, nz)] / 65536 != part
         }
 
         // The visible faces merged greedily: per part, colour, direction and layer the rectangles that cover them (the faces of the model file).
@@ -784,8 +784,8 @@ namespace SparkBlocks {
                             c[va] = v
                             mask[u * sv + v] = -1
                             var key = SparkBlocks.BlockModel.KeyOf(c[0], c[1], c[2])
-                            if (this.cells.ContainsKey(key)) {
-                                var b = this.cells[key]
+                            if (this.Cells.ContainsKey(key)) {
+                                var b = this.Cells[key]
                                 if (this.FaceVisible(c[0], c[1], c[2], dir, b / 65536)) {
                                     mask[u * sv + v] = b
                                     any = true
@@ -899,7 +899,7 @@ namespace SparkBlocks {
             }
             var lastAxis = enterAxis
             while (c[0] >= 0 && c[1] >= 0 && c[2] >= 0 && c[0] < this.SizeX && c[1] < this.SizeY && c[2] < this.SizeZ) {
-                if (this.cells.ContainsKey(SparkBlocks.BlockModel.KeyOf(c[0], c[1], c[2]))) {
+                if (this.Cells.ContainsKey(SparkBlocks.BlockModel.KeyOf(c[0], c[1], c[2]))) {
                     var face = lastAxis < 0 ? 2 : lastAxis * 2 + (d[lastAxis] > 0.0 ? 1 : 0)
                     return new SparkBlocks.Hit(c[0], c[1], c[2], face)
                 }

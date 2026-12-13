@@ -7,6 +7,6 @@ try { X86.RunProtected(code, new X86Registers(1)) } catch (X86Exception e) { pri
 try { X86.RunLong(code, new X86Registers(1)) } catch (X86Exception e) { print("long") }
 try { X86.ReadLinear(1048576, 4) } catch (X86Exception e) { print("read") }
 var r = new X86Registers(7)
-print(r.eax + " " + r.ebx)
+print(r.Eax + " " + r.Ebx)
 //# note: the modes of the processor (#import "x86"): not on this target - an X86Exception in the VM and natively, Mode() "none"
 //# name: x86: ohne den Real Mode von DOS eine X86Exception, Mode() none, CanSwitch() false

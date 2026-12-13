@@ -4,25 +4,25 @@
 /// <summary>`github:owner/repo[@ref][#name]`.</summary>
 class GitHubSpec {
     static string Prefix = "github:"
-    public string owner
-    public string repo
-    public string reference
-    public string packageName
+    public string Owner
+    public string Repo
+    public string Reference
+    public string PackageName
 
     construct(string owner, string repo, string reference, string packageName) {
-        this.owner = owner
-        this.repo = repo
-        this.reference = reference
-        this.packageName = packageName
+        this.Owner = owner
+        this.Repo = repo
+        this.Reference = reference
+        this.PackageName = packageName
     }
 
-    public string Repository() { return this.owner + "/" + this.repo }
+    public string Repository() { return this.Owner + "/" + this.Repo }
     public string Text() {
-        if (this.reference.Length > 0) { return GitHubSpec.Prefix + this.Repository() + "@" + this.reference }
+        if (this.Reference.Length > 0) { return GitHubSpec.Prefix + this.Repository() + "@" + this.Reference }
         return GitHubSpec.Prefix + this.Repository()
     }
     public string WebUrl() { return "https://github.com/" + this.Repository() }
-    public bool RefIsCommit() { return GitHubSpec.IsCommit(this.reference) }
+    public bool RefIsCommit() { return GitHubSpec.IsCommit(this.Reference) }
 
     public static bool IsHex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
 
@@ -87,9 +87,9 @@ class GitHubSpec {
 /// <summary>Where the API of GitHub is and the token for it: FIRE_GITHUB_API, FIRE_GITHUB_TOKEN, GITHUB_TOKEN before ember.json.</summary>
 class GitHubSettings {
     static string DefaultApi = "https://api.github.com"
-    public string apiBase = "https://api.github.com"
-    public string token = undefined
-    public string tokenSource = undefined
+    public string ApiBase = "https://api.github.com"
+    public string Token = undefined
+    public string TokenSource = undefined
 
     public static GitHubSettings Resolve(string configApi, string configToken) {
         string api = GitHubSettings.DefaultApi
@@ -97,18 +97,18 @@ class GitHubSettings {
         if (envApi != undefined && envApi.Length > 0) { api = envApi }
         else if (configApi != undefined && configApi.Length > 0) { api = configApi }
         var s = new GitHubSettings()
-        s.apiBase = Sources.TrimEndChar(api, '/')
+        s.ApiBase = Sources.TrimEndChar(api, '/')
         foreach (name in ["FIRE_GITHUB_TOKEN", "GITHUB_TOKEN"]) {
             string t = Environment.Get(name)
             if (t != undefined && t.Length > 0) {
-                s.token = t.Trim()
-                s.tokenSource = name
+                s.Token = t.Trim()
+                s.TokenSource = name
                 return s
             }
         }
         if (!Ci.IsBlank(configToken)) {
-            s.token = configToken.Trim()
-            s.tokenSource = EmberSettings.FileName
+            s.Token = configToken.Trim()
+            s.TokenSource = EmberSettings.FileName
         }
         return s
     }
@@ -126,11 +126,11 @@ class GitHubSource {
 
     construct(GitHubSettings settings) {
         this.settings = try take settings
-        Web.CheckSecure(this.settings.apiBase)
-        this.apiText = Sources.TrimEndChar(this.settings.apiBase, '/') + "/"
+        Web.CheckSecure(this.settings.ApiBase)
+        this.apiText = Sources.TrimEndChar(this.settings.ApiBase, '/') + "/"
         try {
             this.api = Http.Url.Parse(this.apiText)
-        } catch (Http.HttpException e) { throw new PackageException("'" + this.settings.apiBase + "' is not an address.") }
+        } catch (Http.HttpException e) { throw new PackageException("'" + this.settings.ApiBase + "' is not an address.") }
     }
 
     bool IsApiOrigin(Http.Url u) { return u.Scheme == this.api.Scheme && Ci.Eq(u.Host, this.api.Host) && u.Port == this.api.Port }
@@ -150,7 +150,7 @@ class GitHubSource {
             headers.Set("Accept", accept)
             if (this.IsApiOrigin(u)) {
                 headers.Set("X-GitHub-Api-Version", "2022-11-28")
-                if (this.settings.token != undefined) { headers.Set("Authorization", "Bearer " + this.settings.token) }
+                if (this.settings.Token != undefined) { headers.Set("Authorization", "Bearer " + this.settings.Token) }
             }
             // (streamed: the body comes from response.stream - SaveLimited, ReadAll - and the size limit is the caller's, as in the C# ember)
             Http.Response response = undefined
@@ -191,12 +191,12 @@ class GitHubSource {
                 when = " It resets at " + at.Hour.ToString().PadLeft(2, '0') + ":" + at.Minute.ToString().PadLeft(2, '0') + " UTC (in " + minutes + " minute" + plural + ")."
             } else if (retryAfter != undefined && retryAfter.Trim().TryToInt() != undefined) { when = " Try again in " + retryAfter.Trim().ToInt() + " seconds." }
             string auth = " - without a token GitHub allows 60 requests an hour; set GITHUB_TOKEN or FIRE_GITHUB_TOKEN for more"
-            if (this.settings.token != undefined) { auth = " (with the token)" }
+            if (this.settings.Token != undefined) { auth = " (with the token)" }
             return new PackageException("GitHub's rate limit is used up" + auth + "." + when)
         }
-        if (status == 401) { return new PackageException("GitHub does not accept the token (" + this.settings.tokenSource + ") for " + what + ": check or remove it.") }
+        if (status == 401) { return new PackageException("GitHub does not accept the token (" + this.settings.TokenSource + ") for " + what + ": check or remove it.") }
         if (status == 404) {
-            if (this.settings.token == undefined) { return new PackageException(what + " was not found on GitHub (a private repository needs a token: GITHUB_TOKEN or FIRE_GITHUB_TOKEN).") }
+            if (this.settings.Token == undefined) { return new PackageException(what + " was not found on GitHub (a private repository needs a token: GITHUB_TOKEN or FIRE_GITHUB_TOKEN).") }
             return new PackageException(what + " was not found on GitHub.")
         }
         return new PackageException("GitHub answered " + status + " " + response.Reason + " for " + what + ".")
@@ -239,16 +239,16 @@ class GitHubSource {
     static string Segment(string text) { return Http.Uri.Encode(text).Replace("%2F", "/") }
 
     static string Str(JsonNode e, string name) {
-        if (e == undefined || e.kind != JsonKind.Object) { return undefined }
+        if (e == undefined || e.Kind != JsonKind.Object) { return undefined }
         var v = e.Get(name)
-        if (v == undefined || v.kind != JsonKind.String) { return undefined }
-        return v.text
+        if (v == undefined || v.Kind != JsonKind.String) { return undefined }
+        return v.Text
     }
 
     // ---- resolving ----
 
     JsonNode Release(GitHubSpec spec, string reference) {
-        string repo = "repos/" + spec.owner + "/" + spec.repo
+        string repo = "repos/" + spec.Owner + "/" + spec.Repo
         if (reference.Length == 0) { return this.GetJson(repo + "/releases/latest", "the newest release of " + spec.Repository()) }
         var found = this.GetJson(repo + "/releases/tags/" + GitHubSource.Segment(reference), "the release " + reference + " of " + spec.Repository())
         if (found != undefined) { return found }
@@ -264,7 +264,7 @@ class GitHubSource {
     }
 
     string CommitOf(GitHubSpec spec, string reference) {
-        var c = this.GetJson("repos/" + spec.owner + "/" + spec.repo + "/commits/" + GitHubSource.Segment(reference), "the commit of '" + reference + "' in " + spec.Repository())
+        var c = this.GetJson("repos/" + spec.Owner + "/" + spec.Repo + "/commits/" + GitHubSource.Segment(reference), "the commit of '" + reference + "' in " + spec.Repository())
         if (c == undefined) { return undefined }
         string sha = GitHubSource.Str(c, "sha") ?? ""
         bool ok = sha.Length == 40
@@ -277,23 +277,23 @@ class GitHubSource {
     public string Fetch(GitHubSpec spec, GitHubLockEntry pinnedIn, bool update, string directory, GitHubLockEntry entry) {
         IO.Directory.CreateDirectory(directory)
         GitHubLockEntry pinned = pinnedIn
-        if (pinned != undefined && !Ci.Eq(pinned.repository, spec.Repository())) { pinned = undefined }
-        string reference = spec.reference
+        if (pinned != undefined && !Ci.Eq(pinned.Repository, spec.Repository())) { pinned = undefined }
+        string reference = spec.Reference
         bool pinnedSource = false
-        if (pinned != undefined && !update && (spec.reference.Length == 0 || spec.reference == pinned.reference)) {
-            if (pinned.kind == "source" && pinned.tag == undefined) {
-                reference = pinned.commit
+        if (pinned != undefined && !update && (spec.Reference.Length == 0 || spec.Reference == pinned.Reference)) {
+            if (pinned.Kind == "source" && pinned.Tag == undefined) {
+                reference = pinned.Commit
                 pinnedSource = true
-            } else if (pinned.tag != undefined) { reference = pinned.tag }
-            if (spec.reference.Length == 0 || pinnedSource) {
-                string to = pinned.tag
-                if (to == undefined) { to = pinned.commit.Substring(0, 7) }
+            } else if (pinned.Tag != undefined) { reference = pinned.Tag }
+            if (spec.Reference.Length == 0 || pinnedSource) {
+                string to = pinned.Tag
+                if (to == undefined) { to = pinned.Commit.Substring(0, 7) }
                 Log.Line(spec.Text() + " is pinned by " + PackageLock.FileName + " to " + to + " (`ember update` moves it).")
             }
-        } else if (pinned != undefined && pinned.reference == spec.reference && spec.RefIsCommit()) { reference = pinned.commit }
+        } else if (pinned != undefined && pinned.Reference == spec.Reference && spec.RefIsCommit()) { reference = pinned.Commit }
 
         JsonNode release = undefined
-        if (!(pinnedSource || (spec.RefIsCommit() && reference == spec.reference))) { release = this.Release(spec, reference) }
+        if (!(pinnedSource || (spec.RefIsCommit() && reference == spec.Reference))) { release = this.Release(spec, reference) }
         if (release == undefined && reference.Length == 0) {
             throw new PackageException(spec.Repository() + " has no release (or it was not found). Name a tag, branch or commit to build the package from the source: " + spec.Text() + "@main.")
         }
@@ -307,7 +307,7 @@ class GitHubSource {
             GitHubSource.CheckPinnedCommit(spec, pinned, tag, commit)
             var assets = new List<JsonNode>()
             var a = release.Get("assets")
-            if (a != undefined && a.kind == JsonKind.Array) { foreach (x in a.items) { assets.Add(x) } }
+            if (a != undefined && a.Kind == JsonKind.Array) { foreach (x in a.Items) { assets.Add(x) } }
             var chosen = GitHubSource.ChooseAsset(spec, tag, assets)
             if (chosen != undefined) {
                 string name = GitHubSource.Str(chosen, "name")
@@ -318,14 +318,14 @@ class GitHubSource {
                 string target = IO.Path.Combine(directory, IO.Path.GetFileName(name))
                 any size = undefined
                 var sz = chosen.Get("size")
-                if (sz != undefined && sz.IsWholeNumber()) { size = sz.text.ToInt() }
+                if (sz != undefined && sz.IsWholeNumber()) { size = sz.Text.ToInt() }
                 if (size != undefined && size > Downloads.MaxPackageBytes) { throw new PackageException(name + " has " + size + " bytes - more than ember takes (" + Downloads.MaxPackageBytes + " bytes).") }
                 int limit = Downloads.MaxPackageBytes
                 if (size != undefined) { limit = size }
                 // with a token the asset is fetched through the API (works for private repositories; the redirect to the storage host gets no token), else from the download address
                 string apiUrl = GitHubSource.Str(chosen, "url")
                 string browserUrl = GitHubSource.Str(chosen, "browser_download_url")
-                if (this.settings.token != undefined && apiUrl != undefined) { this.Download(apiUrl, target, limit, "application/octet-stream", name) }
+                if (this.settings.Token != undefined && apiUrl != undefined) { this.Download(apiUrl, target, limit, "application/octet-stream", name) }
                 else {
                     string source = browserUrl ?? apiUrl
                     if (source == undefined) { throw new PackageException("The asset " + name + " has no address.") }
@@ -337,57 +337,57 @@ class GitHubSource {
                 if (sha != undefined && !Ci.Eq(have, sha)) {
                     throw new PackageException("The checksum of " + name + " does not match its " + verified + " - the file is not the one that was published (expected " + sha + ", got " + have + ").")
                 }
-                if (pinned != undefined && pinned.kind == "release" && pinned.tag == tag && !Ci.Eq(pinned.sha256, have)) {
-                    throw new PackageException(name + " of " + spec.Repository() + " " + tag + " is not the file that was installed before (its SHA-256 is " + have + ", " + PackageLock.FileName + " has " + pinned.sha256 + "): the asset was replaced. "
+                if (pinned != undefined && pinned.Kind == "release" && pinned.Tag == tag && !Ci.Eq(pinned.Sha256, have)) {
+                    throw new PackageException(name + " of " + spec.Repository() + " " + tag + " is not the file that was installed before (its SHA-256 is " + have + ", " + PackageLock.FileName + " has " + pinned.Sha256 + "): the asset was replaced. "
                         + "Remove the package (`ember remove`) and install it again only if you trust the new file.")
                 }
                 if (sha != undefined) { Log.Line("Verified: the SHA-256 matches the " + verified + " of the release.") }
-                else if (pinned != undefined && pinned.tag == tag) {
-                    verified = pinned.verified
+                else if (pinned != undefined && pinned.Tag == tag) {
+                    verified = pinned.Verified
                     Log.Line("Verified: the SHA-256 matches the one recorded in " + PackageLock.FileName + " on first use (not verified upstream).")
                 } else {
                     verified = "first use"
                     Log.Line("Warning: the release gives no checksum for " + name + " (no asset digest, no " + name + ".sha256, no SHA256SUMS) - it was NOT verified upstream. "
                         + "Its SHA-256 " + have + " is recorded in " + PackageLock.FileName + " and checked from now on.")
                 }
-                entry.kind = "release"
-                entry.tag = tag
-                entry.commit = commit
-                entry.asset = name
-                entry.sha256 = have
-                entry.verified = verified
+                entry.Kind = "release"
+                entry.Tag = tag
+                entry.Commit = commit
+                entry.Asset = name
+                entry.Sha256 = have
+                entry.Verified = verified
                 fpk = target
             } else {
                 Log.Line("The release " + tag + " of " + spec.WebUrl() + " has no .fpk asset: building the package from the source at commit " + commit.Substring(0, 7) + "...")
                 fpk = this.BuildFromSource(spec, commit, directory)
-                entry.kind = "source"
-                entry.tag = tag
-                entry.commit = commit
-                entry.sha256 = Downloads.Sha256Of(fpk)
-                entry.verified = "source"
+                entry.Kind = "source"
+                entry.Tag = tag
+                entry.Commit = commit
+                entry.Sha256 = Downloads.Sha256Of(fpk)
+                entry.Verified = "source"
             }
         } else {
             string commit = this.CommitOf(spec, reference)
-            if (commit == undefined) { throw new PackageException(spec.Repository() + " has no release, tag, branch or commit '" + spec.reference + "'.") }
-            if (pinned != undefined && spec.RefIsCommit() && !Ci.StartsWith(pinned.commit, spec.reference)) { pinned = undefined }
-            string what = "'" + spec.reference + "', commit"
+            if (commit == undefined) { throw new PackageException(spec.Repository() + " has no release, tag, branch or commit '" + spec.Reference + "'.") }
+            if (pinned != undefined && spec.RefIsCommit() && !Ci.StartsWith(pinned.Commit, spec.Reference)) { pinned = undefined }
+            string what = "'" + spec.Reference + "', commit"
             if (spec.RefIsCommit()) { what = "commit" }
             Log.Line("Building the package from the source of " + spec.WebUrl() + " at " + what + " " + commit.Substring(0, 7) + "...")
             fpk = this.BuildFromSource(spec, commit, directory)
-            entry.kind = "source"
-            entry.commit = commit
-            entry.sha256 = Downloads.Sha256Of(fpk)
-            entry.verified = "source"
+            entry.Kind = "source"
+            entry.Commit = commit
+            entry.Sha256 = Downloads.Sha256Of(fpk)
+            entry.Verified = "source"
         }
-        entry.repository = spec.Repository()
-        if (spec.reference.Length == 0 && pinned != undefined && !update) { entry.reference = pinned.reference } else { entry.reference = spec.reference }
-        entry.installed = GitHubLockEntry.Now()
+        entry.Repository = spec.Repository()
+        if (spec.Reference.Length == 0 && pinned != undefined && !update) { entry.Reference = pinned.Reference } else { entry.Reference = spec.Reference }
+        entry.Installed = GitHubLockEntry.Now()
         return fpk
     }
 
     static undefined CheckPinnedCommit(GitHubSpec spec, GitHubLockEntry pinned, string tag, string commit) {
-        if (pinned != undefined && pinned.tag == tag && !Ci.Eq(pinned.commit, commit)) {
-            string was = pinned.commit
+        if (pinned != undefined && pinned.Tag == tag && !Ci.Eq(pinned.Commit, commit)) {
+            string was = pinned.Commit
             if (was.Length > 7) { was = was.Substring(0, 7) }
             throw new PackageException("The tag " + tag + " of " + spec.Repository() + " moved: it is commit " + commit.Substring(0, 7) + " now, " + PackageLock.FileName + " pinned " + was + ". "
                 + "Remove the package (`ember remove`) and install it again only if you trust the new commit.")
@@ -403,7 +403,7 @@ class GitHubSource {
         }
         if (fpks.Count == 0) { return undefined }
         if (fpks.Count == 1) { return fpks[0] }
-        string wanted = spec.packageName ?? spec.repo
+        string wanted = spec.PackageName ?? spec.Repo
         var named = new List<JsonNode>()
         foreach (a in fpks) {
             string stem = IO.Path.GetFileNameWithoutExtension(GitHubSource.Str(a, "name"))
@@ -427,7 +427,7 @@ class GitHubSource {
         string apiUrl = GitHubSource.Str(a, "url")
         string browserUrl = GitHubSource.Str(a, "browser_download_url")
         string url = browserUrl ?? apiUrl ?? ""
-        if (this.settings.token != undefined && apiUrl != undefined) { url = apiUrl }
+        if (this.settings.Token != undefined && apiUrl != undefined) { url = apiUrl }
         this.Download(url, target, limit, "application/octet-stream", GitHubSource.Str(a, "name"))
         try {
             return IO.File.ReadAllText(target)
@@ -517,7 +517,7 @@ class GitHubSource {
 
     string BuildFromSource(GitHubSpec spec, string commit, string directory) {
         string tarball = IO.Path.Combine(directory, "source.tar.gz")
-        this.Download(this.apiText + "repos/" + spec.owner + "/" + spec.repo + "/tarball/" + commit, tarball, GitHubSource.MaxTarballBytes, "application/vnd.github+json",
+        this.Download(this.apiText + "repos/" + spec.Owner + "/" + spec.Repo + "/tarball/" + commit, tarball, GitHubSource.MaxTarballBytes, "application/vnd.github+json",
             "the source of " + spec.Repository() + " at " + commit.Substring(0, 7))
         string root = IO.Path.Combine(directory, "source")
         SourceTar.Unpack(tarball, root)
@@ -532,7 +532,7 @@ class GitHubSource {
         if (IO.File.Exists(description)) {
             var manifest = PackageManifest.Load(description)
             GitHubSource.CheckInside(root, root, GitHubSource.ManifestPaths(manifest))
-            Log.Line("Packing " + Fpk.ManifestEntry + " of the source (" + manifest.name + " " + manifest.version + ")...")
+            Log.Line("Packing " + Fpk.ManifestEntry + " of the source (" + manifest.Name + " " + manifest.Version + ")...")
             return Fpk.Forge(description, output)[0]
         }
         var projects = new List<string>()
@@ -571,19 +571,19 @@ class GitHubSource {
         try {
             root = JsonReader.Parse(IO.File.ReadAllText(file))
         } catch (JsonException e) { throw new PackageException(IO.Path.GetFileName(file) + " of the source is not valid: " + e.Message) }
-        if (root.kind != JsonKind.Object) { return false }
+        if (root.Kind != JsonKind.Object) { return false }
         var t = root.Get("type")
-        return t != undefined && t.kind == JsonKind.String && t.text.ToLower() == "library"
+        return t != undefined && t.Kind == JsonKind.String && t.Text.ToLower() == "library"
     }
 
     static List<string> ManifestPaths(PackageManifest m) {
         var paths = new List<string>()
-        if (m.templates != undefined) { paths.Add(m.templates) }
-        if (m.documents != undefined) { foreach (d in m.documents) { paths.Add(d) } }
-        foreach (i in m.imports) {
-            if (i.prelude != undefined) { paths.Add(i.prelude) }
-            if (i.resources != undefined) { foreach (pair in i.resources) { paths.Add(pair.Value) } }
-            if (i.native != undefined) { foreach (f in i.native.AllFiles()) { paths.Add(f) } }
+        if (m.Templates != undefined) { paths.Add(m.Templates) }
+        if (m.Documents != undefined) { foreach (d in m.Documents) { paths.Add(d) } }
+        foreach (i in m.Imports) {
+            if (i.Prelude != undefined) { paths.Add(i.Prelude) }
+            if (i.Resources != undefined) { foreach (pair in i.Resources) { paths.Add(pair.Value) } }
+            if (i.Native != undefined) { foreach (f in i.Native.AllFiles()) { paths.Add(f) } }
         }
         return paths
     }
@@ -600,8 +600,8 @@ class GitHubSource {
     }
 
     static undefined Walk(JsonNode e, List<string> result) {
-        if (e.kind == JsonKind.String) { result.Add(e.text) }
-        else { foreach (x in e.items) { GitHubSource.Walk(x, result) } }
+        if (e.Kind == JsonKind.String) { result.Add(e.Text) }
+        else { foreach (x in e.Items) { GitHubSource.Walk(x, result) } }
     }
 
     /// <summary>A path of the source that is absolute or leads out of it (`..`) would pack a file of this machine into the package: refused.</summary>

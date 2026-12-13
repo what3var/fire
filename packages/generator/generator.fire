@@ -27,27 +27,27 @@ namespace Forge {
 
     /// <summary>A message about the input: "error", "warning" or "info", at a line (1-based; 0: the file as a whole) and a column (1-based; 0: unknown).</summary>
     class GeneratorDiagnostic {
-        public string severity
-        public int line
-        public int column
-        public string message
+        public string Severity
+        public int Line
+        public int Column
+        public string Message
 
         construct(string severity, int line, int column, string message) {
-            this.severity = severity
-            this.line = line
-            this.column = column
-            this.message = message
+            this.Severity = severity
+            this.Line = line
+            this.Column = column
+            this.Message = message
         }
     }
 
     /// <summary>Thrown by a generator: the input has a mistake at a line (and column) - forge reports it as an error of the input file.</summary>
     class GeneratorException : Exception {
-        public int line
-        public int column
+        public int Line
+        public int Column
         construct(string message, int line = 0, int column = 0) {
             this.message = message
-            this.line = line
-            this.column = column
+            this.Line = line
+            this.Column = column
         }
     }
 
@@ -85,7 +85,7 @@ namespace Forge {
         /// <summary>Did the generator report an error?</summary>
         public bool HasErrors {
             get {
-                foreach (d in this.Diagnostics) { if (d.severity == "error") { return true } }
+                foreach (d in this.Diagnostics) { if (d.Severity == "error") { return true } }
                 return false
             }
         }
@@ -185,7 +185,7 @@ namespace Forge {
                     }
                 }
             } catch (GeneratorException e) {
-                ctx.Error(e.line, e.column, e.Message)
+                ctx.Error(e.Line, e.Column, e.Message)
             } catch (OutOfMemoryException e) {
                 // (not a failure of the generator but its memory limit: the host ends with it, forge names the limit)
                 throw e
@@ -193,7 +193,7 @@ namespace Forge {
                 ctx.Error(0, "the generator failed: " + e.Message)
             }
             foreach (d in ctx.Diagnostics) {
-                print(mark + " diag " + d.severity + " " + d.line + " " + d.column + " " + GeneratorHost.Escape(d.message))
+                print(mark + " diag " + d.Severity + " " + d.Line + " " + d.Column + " " + GeneratorHost.Escape(d.Message))
             }
             if (ctx.HasErrors) { print(mark + " failed") }
             else if (hex != undefined) {

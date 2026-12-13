@@ -97,43 +97,34 @@ namespace Usb {
 
     // A device in the list of the machine.
     class DeviceInfo {
-        public string id
-        public defined int vendorId
-        public defined int productId
-        public defined int deviceClass
-        public string manufacturer
-        public string product
-        public string serialNumber
-        public defined int bus
-        public defined int address
+        // What Usb.Device takes to open it ("001:004" with libusb, the device path with WinUSB, "sim").
+        public string Id
+        public defined int VendorId
+        public defined int ProductId
+        public defined int DeviceClass
+        // (the texts need access to the device: without it they are empty)
+        public string Manufacturer
+        public string Product
+        public string SerialNumber
+        public defined int Bus
+        public defined int Address
 
         construct(string line) {
             var f = line.Split("|")
-            this.id = f[0]
-            this.vendorId = f[1].ToInt()
-            this.productId = f[2].ToInt()
-            this.deviceClass = f[3].ToInt()
-            this.manufacturer = f[4]
-            this.product = f[5]
-            this.serialNumber = f[6]
-            this.bus = f[7].ToInt()
-            this.address = f[8].ToInt()
+            this.Id = f[0]
+            this.VendorId = f[1].ToInt()
+            this.ProductId = f[2].ToInt()
+            this.DeviceClass = f[3].ToInt()
+            this.Manufacturer = f[4]
+            this.Product = f[5]
+            this.SerialNumber = f[6]
+            this.Bus = f[7].ToInt()
+            this.Address = f[8].ToInt()
         }
 
-        // What Usb.Device takes to open it ("001:004" with libusb, the device path with WinUSB, "sim").
-        public string Id { get { return this.id } }
-        public defined int VendorId { get { return this.vendorId } }
-        public defined int ProductId { get { return this.productId } }
-        defined int DeviceClass { get { return this.deviceClass } }
-        // (the texts need access to the device: without it they are empty)
-        public string Manufacturer { get { return this.manufacturer } }
-        public string Product { get { return this.product } }
-        string SerialNumber { get { return this.serialNumber } }
-        defined int Bus { get { return this.bus } }
-        defined int Address { get { return this.address } }
 
         string ToString() {
-            return Usb.Format.Hex(this.vendorId) + ":" + Usb.Format.Hex(this.productId) + " " + this.manufacturer + " " + this.product + " (" + this.id + ")"
+            return Usb.Format.Hex(this.VendorId) + ":" + Usb.Format.Hex(this.ProductId) + " " + this.Manufacturer + " " + this.Product + " (" + this.Id + ")"
         }
     }
 

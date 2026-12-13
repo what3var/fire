@@ -75,25 +75,25 @@ class Ember {
         var list = JsonNode.MakeArray()
         foreach (l in found) {
             var o = JsonNode.MakeObject()
-            o.Put("name", Ember.Text(l.name))
+            o.Put("name", Ember.Text(l.Name))
             var latest = l.Latest()
             string version = ""
-            if (latest != undefined) { version = latest.version }
+            if (latest != undefined) { version = latest.Version }
             o.Put("latest", Ember.Text(version))
             string installed = ""
-            var p = service.store.Find(l.name)
+            var p = service.Store.Find(l.Name)
             if (p != undefined) { installed = p.Version }
             o.Put("installed", Ember.Text(installed))
-            o.Put("author", Ember.Text(l.author))
-            o.Put("description", Ember.Text(l.description))
-            o.Put("license", Ember.Text(l.license))
-            o.Put("homepage", Ember.Text(l.homepage))
-            o.Put("source", Ember.Text(l.source))
+            o.Put("author", Ember.Text(l.Author))
+            o.Put("description", Ember.Text(l.Description))
+            o.Put("license", Ember.Text(l.License))
+            o.Put("homepage", Ember.Text(l.Homepage))
+            o.Put("source", Ember.Text(l.Source))
             var versions = JsonNode.MakeArray()
-            foreach (v in l.versions) {
+            foreach (v in l.Versions) {
                 var vo = JsonNode.MakeObject()
-                vo.Put("version", Ember.Text(v.version))
-                vo.Put("yanked", JsonNode.MakeBool(v.yanked))
+                vo.Put("version", Ember.Text(v.Version))
+                vo.Put("yanked", JsonNode.MakeBool(v.Yanked))
                 versions.Push(take vo)
             }
             o.Put("versions", take versions)
@@ -114,22 +114,22 @@ class Ember {
             var o = JsonNode.MakeObject()
             o.Put("name", Ember.Text(p.Name))
             o.Put("version", Ember.Text(p.Version))
-            o.Put("author", Ember.Text(p.manifest.author))
-            o.Put("description", Ember.Text(p.manifest.description))
+            o.Put("author", Ember.Text(p.Manifest.Author))
+            o.Put("description", Ember.Text(p.Manifest.Description))
             var imports = JsonNode.MakeArray()
-            foreach (i in p.manifest.imports) { imports.Push(Ember.Text(i.name)) }
+            foreach (i in p.Manifest.Imports) { imports.Push(Ember.Text(i.Name)) }
             o.Put("imports", take imports)
             var e = locked.ForPackage(p.Name)
             if (e != undefined) {
                 o.Put("origin", Ember.Text(e.Origin()))
-                o.Put("verified", Ember.Text(e.verified))
+                o.Put("verified", Ember.Text(e.Verified))
             } else {
                 o.Put("origin", JsonNode.MakeNull())
                 o.Put("verified", JsonNode.MakeNull())
             }
             // what the package adds to forge and spark (docs/spec/GENERATORS.md): only when it has some
-            if (p.manifest.generatorsJson != undefined) { o.Put("generators", JsonReader.Parse(p.manifest.generatorsJson)) }
-            if (p.manifest.sparkJson != undefined) { o.Put("spark", JsonReader.Parse(p.manifest.sparkJson)) }
+            if (p.Manifest.GeneratorsJson != undefined) { o.Put("generators", JsonReader.Parse(p.Manifest.GeneratorsJson)) }
+            if (p.Manifest.SparkJson != undefined) { o.Put("spark", JsonReader.Parse(p.Manifest.SparkJson)) }
             list.Push(take o)
         }
         return list.ToJson()
@@ -152,20 +152,20 @@ class Ember {
             }
             foreach (l in found) {
                 string installed = ""
-                var p = service.store.Find(l.name)
+                var p = service.Store.Find(l.Name)
                 if (p != undefined) { installed = " [installed: " + p.Version + "]" }
                 var latest = l.Latest()
                 string version = ""
-                if (latest != undefined) { version = latest.version }
-                Log.Line(l.name + " " + version + installed)
-                if (l.description.Length > 0) { Log.Line("    " + l.description) }
+                if (latest != undefined) { version = latest.Version }
+                Log.Line(l.Name + " " + version + installed)
+                if (l.Description.Length > 0) { Log.Line("    " + l.Description) }
                 string author = "?"
-                if (l.author.Length > 0) { author = l.author }
+                if (l.Author.Length > 0) { author = l.Author }
                 string license = ""
-                if (l.license.Length > 0) { license = "; license: " + l.license }
+                if (l.License.Length > 0) { license = "; license: " + l.License }
                 var versions = new List<string>()
-                foreach (v in l.versions) {
-                    if (v.yanked) { versions.Add(v.version + " (yanked)") } else { versions.Add(v.version) }
+                foreach (v in l.Versions) {
+                    if (v.Yanked) { versions.Add(v.Version + " (yanked)") } else { versions.Add(v.Version) }
                 }
                 Log.Line("    by " + author + license + "; versions: " + ", ".Join(versions))
             }
@@ -200,8 +200,8 @@ class Ember {
             var results = new PackageManagerService().Update(spec)
             if (results.Count == 0) { Log.Line("Nothing to update.") }
             foreach (r in results) {
-                if (r.oldVersion == r.newVersion) { Log.Line(r.name + " " + r.newVersion + " is up to date (" + r.origin + ").") }
-                else { Log.Line(r.name + ": " + r.oldVersion + " -> " + r.newVersion + " (" + r.origin + ")") }
+                if (r.OldVersion == r.NewVersion) { Log.Line(r.Name + " " + r.NewVersion + " is up to date (" + r.Origin + ").") }
+                else { Log.Line(r.Name + ": " + r.OldVersion + " -> " + r.NewVersion + " (" + r.Origin + ")") }
             }
             return 0
         }
@@ -216,9 +216,9 @@ class Ember {
             }
             var gh = EmberSettings.LoadGitHub()
             string token = "no token"
-            if (gh.token != undefined) { token = "token from " + gh.tokenSource }
-            Log.Line("  github  github:owner/repo[@ref] through " + gh.apiBase + " (" + token + ")")
-            foreach (e in PackageLock.Load(PackageStore.Default()).github) { Log.Line("          " + e.package + " " + e.version + ": " + e.Origin() + ", checked: " + e.verified) }
+            if (gh.Token != undefined) { token = "token from " + gh.TokenSource }
+            Log.Line("  github  github:owner/repo[@ref] through " + gh.ApiBase + " (" + token + ")")
+            foreach (e in PackageLock.Load(PackageStore.Default()).Github) { Log.Line("          " + e.Package + " " + e.Version + ": " + e.Origin() + ", checked: " + e.Verified) }
             return 0
         }
         if (command == "remove") {
@@ -237,7 +237,7 @@ class Ember {
             if (installed.Count == 0) { Log.Line("No packages installed.") }
             var locked = PackageLock.Load(store)
             foreach (p in installed) {
-                string line = p.Name + " " + p.Version + "  (imports: " + p.manifest.ImportNames() + ")"
+                string line = p.Name + " " + p.Version + "  (imports: " + p.Manifest.ImportNames() + ")"
                 var e = locked.ForPackage(p.Name)
                 if (e != undefined) { line = line + "  from " + e.Origin() }
                 Log.Line(line)

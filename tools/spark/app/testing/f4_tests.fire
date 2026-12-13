@@ -16,37 +16,37 @@ class F4 {
     public static SparkMarkup.MarkupEditor Open(SparkApp.MainWindow w, string name, string text) {
         var path = SparkShots.Sample(name, text)
         Testing.Assert.IsTrue(w.OpenPath(path))
-        Testing.Assert.AreEqual("spark.markup", w.ActiveDocument.extension, w.loader.Named("spark.markup").message + w.output.Text)
-        SparkMarkup.MarkupEditor m = w.ActiveDocument.editor!SparkMarkup.MarkupEditor
+        Testing.Assert.AreEqual("spark.markup", w.ActiveDocument.Extension, w.Loader.Named("spark.markup").Message + w.output.Text)
+        SparkMarkup.MarkupEditor m = w.ActiveDocument.Editor!SparkMarkup.MarkupEditor
         return m
     }
 
     // The model of the text as it is now (an answer about the newest version).
     public static bool Modelled(SparkApp.MainWindow w, SparkMarkup.MarkupEditor m) {
         // (the root updates: the editor's tick sends the text to serve a moment after an edit)
-        return w.services.RunUntil(func () on w => {
+        return w.Services.RunUntil(func () on w => {
             UIRoot.Update()
-            SparkMarkup.MarkupEditor e = ActiveDocument.editor
-            return e.model != undefined && e.model.Version == e.textVersion && e.due == 0
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            return e.Model != undefined && e.Model.Version == e.TextVersion && e.Due == 0
         }, 60000)
     }
 
     // The design view has drawn and ended (the root pumps the host view).
     public static bool Drawn(SparkApp.MainWindow w, SparkMarkup.MarkupEditor m) {
-        return w.services.RunUntil(func () on w => {
+        return w.Services.RunUntil(func () on w => {
             UIRoot.Update()
-            SparkMarkup.MarkupEditor e = ActiveDocument.editor
-            return e.runs > 0 && e.design.HasExited && e.pendingScript == undefined
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            return e.Runs > 0 && e.Design.HasExited && e.PendingScript == undefined
         }, 120000)
     }
 
     // The design view has drawn a picture in the size it has now (or, not fitting, in the size of the markup).
     public static bool Fitted(SparkApp.MainWindow w, SparkMarkup.MarkupEditor m, defined int width = -1, defined int height = -1) {
-        return w.services.RunUntil(func () on w => {
+        return w.Services.RunUntil(func () on w => {
             UIRoot.Update()
-            SparkMarkup.MarkupEditor e = ActiveDocument.editor
-            var v = e.design
-            if (e.due != 0 || e.runs == 0 || e.drawn != e.runs || !v.HasExited || e.pendingScript != undefined || !v.HasPicture) { return false }
+            SparkMarkup.MarkupEditor e = ActiveDocument.Editor
+            var v = e.Design
+            if (e.Due != 0 || e.Runs == 0 || e.Draws != e.Runs || !v.HasExited || e.PendingScript != undefined || !v.HasPicture) { return false }
             if (width > 0) { return v.Picture.Width() == width && v.Picture.Height() == height }
             return v.LaidWidth > 0 && v.Picture.Width() == v.LaidWidth && v.Picture.Height() == v.LaidHeight
         }, 120000)
@@ -109,38 +109,38 @@ class F4Tests {
     [Test "a .fxml opens in the markup designer: text and design view; the model of serve; the design view draws (a program of its own) and knows where its elements are; a click on the button puts the caret into its markup; the Properties panel shows its attributes, a change there is an edit of the text (one undo step) and the design view follows"]
     undefined Designer() {
         var w = Ext.Window("f4designer")
-        var x = w.loader.Named("spark.markup")
+        var x = w.Loader.Named("spark.markup")
         Testing.Assert.IsTrue(x != undefined)
-        Testing.Assert.AreEqual("static", x.kind)
+        Testing.Assert.AreEqual("static", x.Kind)
         var m = F4.Open(w, "Demo.fxml", F4.Demo())
-        Testing.Assert.AreEqual(1, m.mode)
-        Testing.Assert.IsTrue(m.textSide.Visible && m.designSide.Visible)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.IsTrue(m.TextSide.Visible && m.DesignSide.Visible)
         Testing.Assert.AreEqual("Text and Design", m.Tools().Find("markup.mode").SelectedText())
-        Testing.Assert.IsTrue(F4.Modelled(w, m), "no model: " + m.designNote.Text)
-        Testing.Assert.AreEqual(4, m.model.Elements.Count)
-        Testing.Assert.AreEqual(0, m.model.Problems.Count)
-        Testing.Assert.IsFalse(m.problemList.Visible)
-        Testing.Assert.IsTrue(m.model.Preview != undefined)
-        Testing.Assert.IsTrue(F4.Drawn(w, m), "the design view did not draw: " + ", ".Join(m.design.Messages))
-        Testing.Assert.IsTrue(m.design.HasPicture, m.designNote.Text + " " + ", ".Join(m.design.Messages))
+        Testing.Assert.IsTrue(F4.Modelled(w, m), "no model: " + m.DesignNote.Text)
+        Testing.Assert.AreEqual(4, m.Model.Elements.Count)
+        Testing.Assert.AreEqual(0, m.Model.Problems.Count)
+        Testing.Assert.IsFalse(m.ProblemList.Visible)
+        Testing.Assert.IsTrue(m.Model.Preview != undefined)
+        Testing.Assert.IsTrue(F4.Drawn(w, m), "the design view did not draw: " + ", ".Join(m.Design.Messages))
+        Testing.Assert.IsTrue(m.Design.HasPicture, m.DesignNote.Text + " " + ", ".Join(m.Design.Messages))
         // (the picture takes the size of its pane)
-        Testing.Assert.IsTrue(F4.Fitted(w, m), "not the size of the pane: " + m.design.Picture.Width() + " " + m.design.LaidWidth)
-        Testing.Assert.AreEqual(0, m.design.ExitCode)
+        Testing.Assert.IsTrue(F4.Fitted(w, m), "not the size of the pane: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth)
+        Testing.Assert.AreEqual(0, m.Design.ExitCode)
         // the places: the window (0), the panel, the label, the button - and the lines of their markup
-        Testing.Assert.IsTrue(m.design.places.Count >= 3, ", ".Join(m.design.Messages))
-        Testing.Assert.AreEqual("2, 3, 4", ", ".Join(m.design.lines))
-        var button = m.design.PlaceOf(2)
+        Testing.Assert.IsTrue(m.Design.Places.Count >= 3, ", ".Join(m.Design.Messages))
+        Testing.Assert.AreEqual("2, 3, 4", ", ".Join(m.Design.Lines))
+        var button = m.Design.PlaceOf(2)
         Testing.Assert.IsTrue(button != undefined)
         Testing.Assert.AreEqual(120, button.W)
         // a click on the button in the design view: the caret goes into <Button
         SparkShots.Settle(w)
-        m.design.MouseDown(w.UIRoot, 1, m.design.Ax + button.X + 4, m.design.Ay + button.Y + 4)
-        Testing.Assert.AreEqual(3, m.code.CaretLine)
-        Testing.Assert.AreEqual(5, m.code.CaretColumn)
-        Testing.Assert.AreEqual(2, m.design.Highlight)
+        m.Design.MouseDown(w.UIRoot, 1, m.Design.Ax + button.X + 4, m.Design.Ay + button.Y + 4)
+        Testing.Assert.AreEqual(3, m.Code.CaretLine)
+        Testing.Assert.AreEqual(5, m.Code.CaretColumn)
+        Testing.Assert.AreEqual(2, m.Design.Highlight)
         // the Properties panel: the attributes of the button (serve's markupAttributes)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return shownSet != undefined && shownSet.Title.StartsWith("<Button>") }, 30000), "the properties of the button")
-        var set = w.shownSet
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Title.StartsWith("<Button>") }, 30000), "the properties of the button")
+        var set = w.ShownSet
         Testing.Assert.AreEqual("<Button>  ok", set.Title)
         Testing.Assert.IsTrue(w.propertiesTitle.Visible)
         var text = set.Find("Text")
@@ -151,80 +151,80 @@ class F4Tests {
         Testing.Assert.AreEqual("choice", visible.Kind)
         Testing.Assert.IsTrue(set.Find("OnClick") != undefined)
         // a change in the grid: the text of the markup changes (one undo step), the design view draws again
-        var runs = m.runs
+        var runs = m.Runs
         SparkApp.Workbench.SetProperty(text, "Fine")
-        Testing.Assert.IsTrue(m.code.Text.Contains("<Button Name=\"ok\" Text=\"Fine\" Width=\"120\""), m.code.Text)
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Name=\"ok\" Text=\"Fine\" Width=\"120\""), m.Code.Text)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
         Testing.Assert.IsTrue(F4.Modelled(w, m))
-        Testing.Assert.IsTrue(F4.Drawn(w, m) && m.runs > runs, "the design view did not follow")
+        Testing.Assert.IsTrue(F4.Drawn(w, m) && m.Runs > runs, "the design view did not follow")
         // a new attribute goes at the end of the start tag; empty takes it away
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return shownSet != undefined && shownSet.Find("Text").Value == "Fine" }, 30000))
-        SparkApp.Workbench.SetProperty(w.shownSet.Find("Height"), "40")
-        Testing.Assert.IsTrue(m.code.Text.Contains("OnClick=\"Ok\" Height=\"40\"/>"), m.code.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Find("Text").Value == "Fine" }, 30000))
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Height"), "40")
+        Testing.Assert.IsTrue(m.Code.Text.Contains("OnClick=\"Ok\" Height=\"40\"/>"), m.Code.Text)
         Testing.Assert.IsTrue(F4.Modelled(w, m))
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return shownSet != undefined && shownSet.Find("Height").IsSet }, 30000))
-        SparkApp.Workbench.SetProperty(w.shownSet.Find("Height"), "")
-        Testing.Assert.IsTrue(m.code.Text.Contains("OnClick=\"Ok\"/>"), m.code.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ShownSet != undefined && this.ShownSet.Find("Height").IsSet }, 30000))
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Height"), "")
+        Testing.Assert.IsTrue(m.Code.Text.Contains("OnClick=\"Ok\"/>"), m.Code.Text)
         // undo: one step per change
         m.Undo()
-        Testing.Assert.IsTrue(m.code.Text.Contains("Height=\"40\""))
+        Testing.Assert.IsTrue(m.Code.Text.Contains("Height=\"40\""))
         m.Undo()
         m.Undo()
-        Testing.Assert.AreEqual(F4.Demo(), m.code.Text)
+        Testing.Assert.AreEqual(F4.Demo(), m.Code.Text)
         // saved: the text of the editor
         Testing.Assert.IsTrue(F4.Drawn(w, m))
-        w.answer = undefined
+        w.Answer = undefined
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
-        Testing.Assert.AreEqual(F4.Demo(), IO.File.ReadAllText(w.ActiveDocument.doc.Path))
+        Testing.Assert.AreEqual(F4.Demo(), IO.File.ReadAllText(w.ActiveDocument.Doc.Path))
         // only the design
         m.Tools().Find("markup.mode").Choose(2)
-        Testing.Assert.IsFalse(m.textSide.Visible)
+        Testing.Assert.IsFalse(m.TextSide.Visible)
         Testing.Assert.AreEqual("Design", m.Position())
         m.GoTo(2, 3)
-        Testing.Assert.AreEqual(1, m.mode)
-        Testing.Assert.AreEqual(1, m.code.CaretLine)
+        Testing.Assert.AreEqual(1, m.Mode)
+        Testing.Assert.AreEqual(1, m.Code.CaretLine)
         // the tab closes: the properties go
-        w.dock.Documents().Close(w.ActiveDocument.tab)
-        Testing.Assert.AreEqual(0, w.open.Count)
-        Testing.Assert.IsTrue(w.shownSet == undefined)
+        w.dock.Documents().Close(w.ActiveDocument.Tab)
+        Testing.Assert.AreEqual(0, w.Open.Count)
+        Testing.Assert.IsTrue(w.ShownSet == undefined)
     }
 
     [Test "the design view follows its pane: a pane of a new size draws the interface again in that size (the window laid out anew); 'Fit' off draws it in the Width and Height of the markup, remembered in the settings"]
     undefined Resize() {
         var w = Ext.Window("f4resize")
         var m = F4.Open(w, "Fit.fxml", F4.Demo())
-        Testing.Assert.IsTrue(m.fit)
+        Testing.Assert.IsTrue(m.Fit)
         Testing.Assert.IsTrue(m.Tools().Find("markup.fit").IsChecked)
-        Testing.Assert.IsTrue(F4.Fitted(w, m), "not the size of the pane: " + m.design.Picture.Width() + " " + m.design.LaidWidth)
-        var width = m.design.LaidWidth
-        var height = m.design.LaidHeight
+        Testing.Assert.IsTrue(F4.Fitted(w, m), "not the size of the pane: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth)
+        var width = m.Design.LaidWidth
+        var height = m.Design.LaidHeight
         // the panel (a vertical stack: as wide as its content) and the button keep their widths
-        Testing.Assert.AreEqual(136, m.design.PlaceOf(0).W)
-        Testing.Assert.AreEqual(120, m.design.PlaceOf(2).W)
+        Testing.Assert.AreEqual(136, m.Design.PlaceOf(0).W)
+        Testing.Assert.AreEqual(120, m.Design.PlaceOf(2).W)
         // the text side narrower: the pane of the design view is wider, the picture follows
-        var runs = m.runs
-        m.textSide.Width = 400
-        m.view.Invalidate()
-        Testing.Assert.IsTrue(F4.Fitted(w, m, width + 160, height), "the picture did not follow: " + m.design.Picture.Width() + " " + m.design.LaidWidth + " was " + width)
-        Testing.Assert.IsTrue(m.runs > runs)
-        Testing.Assert.AreEqual(136, m.design.PlaceOf(0).W)
-        Testing.Assert.AreEqual(width + 160, m.design.LaidWidth)
+        var runs = m.Runs
+        m.TextSide.Width = 400
+        m.Panel.Invalidate()
+        Testing.Assert.IsTrue(F4.Fitted(w, m, width + 160, height), "the picture did not follow: " + m.Design.Picture.Width() + " " + m.Design.LaidWidth + " was " + width)
+        Testing.Assert.IsTrue(m.Runs > runs)
+        Testing.Assert.AreEqual(136, m.Design.PlaceOf(0).W)
+        Testing.Assert.AreEqual(width + 160, m.Design.LaidWidth)
         // not fitting: the size of the markup, also for the next editor
         m.Tools().Find("markup.fit").Run()
-        Testing.Assert.IsFalse(m.fit)
+        Testing.Assert.IsFalse(m.Fit)
         Testing.Assert.IsFalse(m.Tools().Find("markup.fit").IsChecked)
-        Testing.Assert.IsTrue(F4.Fitted(w, m, 300, 200), "not the size of the markup: " + m.design.Picture.Width())
-        Testing.Assert.IsFalse(w.host.Settings("spark.markup").Bool("markup.fit", true))
-        var other = new SparkMarkup.MarkupEditor(w.ActiveDocument.doc, w.host)
-        Testing.Assert.IsFalse(other.fit)
+        Testing.Assert.IsTrue(F4.Fitted(w, m, 300, 200), "not the size of the markup: " + m.Design.Picture.Width())
+        Testing.Assert.IsFalse(w.Host.Settings("spark.markup").Bool("markup.fit", true))
+        var other = new SparkMarkup.MarkupEditor(w.ActiveDocument.Doc, w.Host)
+        Testing.Assert.IsFalse(other.Fit)
         other.Dispose()
         // a new size does not draw again then
-        runs = m.runs
-        m.textSide.Width = 500
-        m.view.Invalidate()
+        runs = m.Runs
+        m.TextSide.Width = 500
+        m.Panel.Invalidate()
         SparkShots.Settle(w)
-        Testing.Assert.AreEqual(0, m.due)
-        Testing.Assert.AreEqual(runs, m.runs)
+        Testing.Assert.AreEqual(0, m.Due)
+        Testing.Assert.AreEqual(runs, m.Runs)
         m.SetFit(true)
         Testing.Assert.IsTrue(F4.Fitted(w, m, width + 60, height))
     }
@@ -234,24 +234,24 @@ class F4Tests {
         var w = Ext.Window("f4problems")
         var m = F4.Open(w, "Broken.fxml", "<Window Class=\"B\">\n  <Buttn Text=\"x\"/>\n</Window>\n")
         Testing.Assert.IsTrue(F4.Modelled(w, m))
-        Testing.Assert.IsTrue(m.model.Problems.Count > 0)
-        Testing.Assert.AreEqual(2, m.model.Problems[0].Line)
-        Testing.Assert.IsTrue(m.model.Preview == undefined)
-        Testing.Assert.IsTrue(m.problemList.Visible)
-        Testing.Assert.IsTrue(m.code.Diagnostics.Count > 0)
-        Testing.Assert.IsTrue(m.designNote.Visible)
+        Testing.Assert.IsTrue(m.Model.Problems.Count > 0)
+        Testing.Assert.AreEqual(2, m.Model.Problems[0].Line)
+        Testing.Assert.IsTrue(m.Model.Preview == undefined)
+        Testing.Assert.IsTrue(m.ProblemList.Visible)
+        Testing.Assert.IsTrue(m.Code.Diagnostics.Count > 0)
+        Testing.Assert.IsTrue(m.DesignNote.Visible)
         // the error list of spark has them (Publish)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return errorRows.Count > 0 }, 10000), "not in the error list")
-        m.problemList.SelectedIndex = 0
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ErrorRows.Count > 0 }, 10000), "not in the error list")
+        m.ProblemList.SelectedIndex = 0
         m.ProblemChosen()
-        Testing.Assert.AreEqual(1, m.code.CaretLine)
+        Testing.Assert.AreEqual(1, m.Code.CaretLine)
         // fixed: the problems go
-        m.code.Replace(m.code.Text.IndexOf("Buttn"), 5, "Button")
+        m.Code.Replace(m.Code.Text.IndexOf("Buttn"), 5, "Button")
         Testing.Assert.IsTrue(F4.Modelled(w, m))
-        Testing.Assert.AreEqual(0, m.model.Problems.Count)
-        Testing.Assert.IsFalse(m.problemList.Visible)
+        Testing.Assert.AreEqual(0, m.Model.Problems.Count)
+        Testing.Assert.IsFalse(m.ProblemList.Visible)
         Testing.Assert.IsTrue(F4.Drawn(w, m))
-        Testing.Assert.IsTrue(m.design.HasPicture, ", ".Join(m.design.Messages))
+        Testing.Assert.IsTrue(m.Design.HasPicture, ", ".Join(m.Design.Messages))
     }
 
     [Test "completion in markup (serve's markupCompletion with the unsaved text): elements after '<', attributes in a tag - Name=\"\" puts the caret into the quotes; the Insert selector puts a snippet at the caret"]
@@ -260,33 +260,33 @@ class F4Tests {
         var m = F4.Open(w, "Complete.fxml", "<Window Class=\"C\">\n  \n</Window>\n")
         Testing.Assert.IsTrue(F4.Modelled(w, m))
         SparkShots.Settle(w)
-        w.UIRoot.SetFocus(m.code)
-        m.code.GoTo(1, 2)
+        w.UIRoot.SetFocus(m.Code)
+        m.Code.GoTo(1, 2)
         Fixture.Type(w.UIRoot, "<Bu")
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return code.CompletionOpen() }, 30000), "no completion after <")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return Code.CompletionOpen() }, 30000), "no completion after <")
         var found = false
-        foreach (i in m.code.CompletionItems) { if (i.Label == "Button") { found = true } }
+        foreach (i in m.Code.CompletionItems) { if (i.Label == "Button") { found = true } }
         Testing.Assert.IsTrue(found)
-        w.UIRoot.ClosePopup(m.code.CompletionList)
+        w.UIRoot.ClosePopup(m.Code.CompletionList)
         Fixture.Type(w.UIRoot, "tton ")
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return code.CompletionOpen() }, 30000), "no completion of attributes: [" + m.code.Text + "] " + m.code.Caret + " open " + m.code.CompletionOpen())
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return Code.CompletionOpen() }, 30000), "no completion of attributes: [" + m.Code.Text + "] " + m.Code.Caret + " open " + m.Code.CompletionOpen())
         var names = new List<string>()
-        foreach (i in m.code.CompletionItems) { names.Add(i.Label) }
+        foreach (i in m.Code.CompletionItems) { names.Add(i.Label) }
         Testing.Assert.IsTrue(names.Contains("Text"), ", ".Join(names))
         // taken: Text="" with the caret between the quotes
         Fixture.Type(w.UIRoot, "Tex")
-        m.code.AcceptCompletion()
-        Testing.Assert.IsTrue(m.code.Text.Contains("<Button Text=\"\""), m.code.Text)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return code.Text.Substring(code.Caret - 1, 2) == "\"\"" }, 10000), "the caret is not in the quotes: " + m.code.Caret)
+        m.Code.AcceptCompletion()
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Button Text=\"\""), m.Code.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return Code.Text.Substring(Code.Caret - 1, 2) == "\"\"" }, 10000), "the caret is not in the quotes: " + m.Code.Caret)
         // the Insert selector
-        w.UIRoot.ClosePopup(m.code.CompletionList)
-        m.code.GoTo(1, 0)
+        w.UIRoot.ClosePopup(m.Code.CompletionList)
+        m.Code.GoTo(1, 0)
         m.Tools().Find("markup.insert").Choose(1)
-        Testing.Assert.IsTrue(m.code.Text.Contains("<Label Text=\"Text\"/>"), m.code.Text)
+        Testing.Assert.IsTrue(m.Code.Text.Contains("<Label Text=\"Text\"/>"), m.Code.Text)
         Testing.Assert.AreEqual(0, m.Tools().Find("markup.insert").Selected)
         // the German tools
         I18n.Culture = "de"
-        var de = new SparkMarkup.MarkupEditor(w.ActiveDocument.doc, w.host)
+        var de = new SparkMarkup.MarkupEditor(w.ActiveDocument.Doc, w.Host)
         Testing.Assert.AreEqual("Text und Entwurf", de.Tools().Find("markup.mode").Choices[1])
         de.Dispose()
         I18n.Culture = "en"
@@ -295,7 +295,7 @@ class F4Tests {
     [Test "spark.api 1.3: the dialogs of an extension - Confirm, Ask, Input (with its check), Message in spark's own dialog; the answer comes when it closes, also when it was cancelled; what the answer throws goes to the Output"]
     undefined ExtensionDialogs() {
         var w = Ext.Window("f4dialogs")
-        Spark.IEditorHost host = w.host
+        Spark.IEditorHost host = w.Host
         var log = new List<string>()
         host.Confirm("Replace", "Replace the circuit?", func (bool yes) on log => { this.Add("confirm " + (yes ? "yes" : "no")) })
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.ExtensionDialog)
@@ -321,28 +321,28 @@ class F4Tests {
         host.Message("Second", "A message that is long enough to break into more than one line of the dialog, as the explanations of the designers are.")
         Testing.Assert.AreEqual("first -1", log[4])
         SparkApp.ExtensionDialog message = w.OpenDialog!SparkApp.ExtensionDialog
-        Testing.Assert.AreEqual("message", message.kind)
+        Testing.Assert.AreEqual("message", message.Kind)
         message.Press("ok")
         // Input: the check keeps the dialog open with its reason; OK with a good text answers it
         host.Input("Rename", "The name of the part:", "Part 1", func (string text, bool ok) on log => { this.Add("input " + text + " " + (ok ? "ok" : "cancel")) },
             func (string text) => { return text.Trim() == "" ? "A name is needed." : "" })
         SparkApp.ExtensionDialog input = w.OpenDialog!SparkApp.ExtensionDialog
-        Testing.Assert.AreEqual("Part 1", input.field.Text)
-        input.field.Text = " "
+        Testing.Assert.AreEqual("Part 1", input.Field.Text)
+        input.Field.Text = " "
         input.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == input, "the check did not keep it open")
-        Testing.Assert.AreEqual("A name is needed.", input.problem.Text)
-        input.field.Text = "Wheel"
+        Testing.Assert.AreEqual("A name is needed.", input.Problem.Text)
+        input.Field.Text = "Wheel"
         input.Press("ok")
         Testing.Assert.AreEqual("input Wheel ok", log[5])
         host.Input("Rename", "The name:", "x", func (string text, bool ok) on log => { this.Add("input " + text + " " + (ok ? "ok" : "cancel")) })
         w.OpenDialog.Press("cancel")
         Testing.Assert.AreEqual("input x cancel", log[6])
         // an answer that throws: the Output has it, spark goes on
-        var faults = w.handlerFaults
+        var faults = w.HandlerFaults
         host.Confirm("Boom", "?", func (bool yes) => { throw new Exception("boom") })
         w.OpenDialog.Press("b0")
-        Testing.Assert.AreEqual(faults + 1, w.handlerFaults)
+        Testing.Assert.AreEqual(faults + 1, w.HandlerFaults)
         Testing.Assert.IsTrue(w.output.Text.Contains("boom"))
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
     }

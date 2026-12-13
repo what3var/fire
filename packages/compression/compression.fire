@@ -220,51 +220,47 @@ namespace Zip {
 
     // An entry of an archive: a file (or a folder, whose name ends with "/").
     class Entry {
-        public Zip.Archive archive
-        public string fullName
-        public defined int length
-        public defined int compressedLength
-        public defined int crc
-        public defined int method
-        public defined int flags
-        public defined int headerOffset
-        public defined int dosDate
-        public defined int dosTime
-        public string comment = ""
-        public defined int externalAttributes
-        public bool zip64Header = false   // writing: the local header carries the Zip64 field (then the data descriptor has 8-byte sizes)
-
+        public Zip.Archive Archive
         // The path in the archive ("docs/readme.txt"; folders end with "/").
-        public string FullName { get { return this.fullName } }
+        public string FullName
+        // The size of the content, uncompressed and compressed.
+        public defined int Length
+        public defined int CompressedLength
+        public defined int Crc
+        public defined int Method
+        public defined int Flags
+        public defined int HeaderOffset
+        public defined int DosDate
+        public defined int DosTime
+        public string Comment = ""
+        public defined int ExternalAttributes
+        public bool Zip64Header = false   // writing: the local header carries the Zip64 field (then the data descriptor has 8-byte sizes)
+
         // The last part of the path ("readme.txt"; "" for a folder).
         public string Name {
             get {
-                var cut = this.fullName.LastIndexOf("/")
-                if (cut < 0) { return this.fullName }
-                return this.fullName.Substring(cut + 1)
+                var cut = this.FullName.LastIndexOf("/")
+                if (cut < 0) { return this.FullName }
+                return this.FullName.Substring(cut + 1)
             }
         }
-        // The size of the content, uncompressed and compressed.
-        public defined int Length { get { return this.length } }
-        public defined int CompressedLength { get { return this.compressedLength } }
-        public defined int Crc32 { get { return this.crc } }
-        public Zip.Method CompressionMethod { get { return this.method!Zip.Method } }
-        public bool IsDirectory { get { return this.fullName.EndsWith("/") } }
-        bool IsEncrypted { get { return (this.flags & 1) != 0 } }
-        string Comment { get { return this.comment } }
-        public DateTime LastWriteTime { get { return Zip.Bytes.FromDos(this.dosDate, this.dosTime) } }
+        public defined int Crc32 { get { return this.Crc } }
+        public Zip.Method CompressionMethod { get { return this.Method!Zip.Method } }
+        public bool IsDirectory { get { return this.FullName.EndsWith("/") } }
+        bool IsEncrypted { get { return (this.Flags & 1) != 0 } }
+        public DateTime LastWriteTime { get { return Zip.Bytes.FromDos(this.DosDate, this.DosTime) } }
 
         // The content as a stream (decompressed; at its end the CRC-32 and the length are checked: Compression.InvalidDataException if they do not match).
         IO.Stream Open() {
-            if (this.archive == undefined || this.archive.writing) { throw new Zip.ZipException("Only an entry of an archive that is read can be opened.") }
-            if (this.IsEncrypted) { throw new Zip.ZipException("The entry '" + this.fullName + "' is encrypted, which is not supported.") }
-            if (this.method != 0 && this.method != 8) { throw new Zip.ZipException("The entry '" + this.fullName + "' uses the compression method " + this.method + ", which is not supported (only stored and Deflate are).") }
-            var source = this.archive.source
-            var header = this.archive.ReadAt(this.headerOffset, 30)
-            if (header.length < 30 || Zip.Bytes.U32(header, 0) != 0x04034b50) { throw new Compression.InvalidDataException("The local header of the entry '" + this.fullName + "' is broken.") }
-            var start = this.headerOffset + 30 + Zip.Bytes.U16(header, 26) + Zip.Bytes.U16(header, 28)
-            IO.Stream data = new Zip.Part(source, start, this.compressedLength)
-            if (this.method == 8) { data = new Compression.DeflateStream(take data, Compression.Mode.Decompress, 6, false) }
+            if (this.Archive == undefined || this.Archive.Writing) { throw new Zip.ZipException("Only an entry of an archive that is read can be opened.") }
+            if (this.IsEncrypted) { throw new Zip.ZipException("The entry '" + this.FullName + "' is encrypted, which is not supported.") }
+            if (this.Method != 0 && this.Method != 8) { throw new Zip.ZipException("The entry '" + this.FullName + "' uses the compression method " + this.Method + ", which is not supported (only stored and Deflate are).") }
+            var source = this.Archive.Source
+            var header = this.Archive.ReadAt(this.HeaderOffset, 30)
+            if (header.length < 30 || Zip.Bytes.U32(header, 0) != 0x04034b50) { throw new Compression.InvalidDataException("The local header of the entry '" + this.FullName + "' is broken.") }
+            var start = this.HeaderOffset + 30 + Zip.Bytes.U16(header, 26) + Zip.Bytes.U16(header, 28)
+            IO.Stream data = new Zip.Part(source, start, this.CompressedLength)
+            if (this.Method == 8) { data = new Compression.DeflateStream(take data, Compression.Mode.Decompress, 6, false) }
             return new Zip.Checked(take data, this)
         }
 
@@ -338,11 +334,11 @@ namespace Zip {
             if (n > 0) {
                 this.crc = __CmpCrc32(this.crc, buffer, offset, n)
                 this.total = this.total + n
-                if (this.total > this.entry.length) { throw new Compression.InvalidDataException("The entry '" + this.entry.fullName + "' is longer than the archive says.") }
+                if (this.total > this.entry.Length) { throw new Compression.InvalidDataException("The entry '" + this.entry.FullName + "' is longer than the archive says.") }
             } else if (count > 0 && !this.checkedEnd) {
                 this.checkedEnd = true
-                if (this.total != this.entry.length) { throw new Compression.InvalidDataException("The entry '" + this.entry.fullName + "' is shorter than the archive says.") }
-                if (this.crc != this.entry.crc) { throw new Compression.InvalidDataException("The entry '" + this.entry.fullName + "' is broken (the CRC-32 does not match).") }
+                if (this.total != this.entry.Length) { throw new Compression.InvalidDataException("The entry '" + this.entry.FullName + "' is shorter than the archive says.") }
+                if (this.crc != this.entry.Crc) { throw new Compression.InvalidDataException("The entry '" + this.entry.FullName + "' is broken (the CRC-32 does not match).") }
             }
             return n
         }
@@ -352,7 +348,7 @@ namespace Zip {
     // What is written into an entry of an archive that is being written (CreateEntry): compressed into the archive; Close ends the entry.
     class EntryStream : IO.Stream {
         Zip.Archive archive
-        public Zip.Entry entry
+        public Zip.Entry Entry
         defined int handle
         defined int crc = 0
         bool closed = false
@@ -360,7 +356,7 @@ namespace Zip {
 
         construct(Zip.Archive archive, Zip.Entry entry, defined int level) {
             this.archive = archive
-            this.entry = entry
+            this.Entry = entry
             this.chunk = new byte[16384]
             this.handle = Compression.Errors.Check(__CmpDeflateNew(Compression.Format.Raw, level))
         }
@@ -369,7 +365,7 @@ namespace Zip {
             if (this.closed) { throw new IO.StreamClosedException("The entry is already closed.") }
             if (count <= 0) { return 0 }
             this.crc = __CmpCrc32(this.crc, buffer, offset, count)
-            this.entry.length = this.entry.length + count
+            this.Entry.Length = this.Entry.Length + count
             if (!__CmpDeflateWrite(this.handle, buffer, offset, count)) { Compression.Errors.Throw() }
             this.Drain()
             return count
@@ -379,7 +375,7 @@ namespace Zip {
                 var n = Compression.Errors.Check(__CmpDeflateRead(this.handle, this.chunk, 0, this.chunk.length))
                 if (n == 0) { break }
                 this.archive.Out(this.chunk, 0, n)
-                this.entry.compressedLength = this.entry.compressedLength + n
+                this.Entry.CompressedLength = this.Entry.CompressedLength + n
             }
         }
         public override undefined Close() {
@@ -388,33 +384,33 @@ namespace Zip {
             if (!__CmpDeflateFlush(this.handle, true)) { Compression.Errors.Throw() }
             this.Drain()
             __CmpClose(this.handle)
-            this.entry.crc = this.crc
+            this.Entry.Crc = this.crc
             // the data descriptor: CRC-32 and the sizes (the local header could not know them); 8-byte sizes (Zip64) when the local header announced
             // Zip64 or the entry became 4 GB or larger (the central directory then has the Zip64 field)
             var size = 4
-            if (this.entry.zip64Header || Zip.Archive.NeedsZip64(this.entry.length) || Zip.Archive.NeedsZip64(this.entry.compressedLength)) { size = 8 }
+            if (this.Entry.Zip64Header || Zip.Archive.NeedsZip64(this.Entry.Length) || Zip.Archive.NeedsZip64(this.Entry.CompressedLength)) { size = 8 }
             var d = new byte[8 + 2 * size]
             Zip.Bytes.Put(d, 0, 4, 0x08074b50)
             Zip.Bytes.Put(d, 4, 4, this.crc)
-            Zip.Bytes.Put(d, 8, size, this.entry.compressedLength)
-            Zip.Bytes.Put(d, 8 + size, size, this.entry.length)
+            Zip.Bytes.Put(d, 8, size, this.Entry.CompressedLength)
+            Zip.Bytes.Put(d, 8 + size, size, this.Entry.Length)
             this.archive.Out(d, 0, d.length)
-            this.archive.open = undefined
+            this.archive.OpenEntry = undefined
         }
         destruct() { try { this.Close() } catch (Exception e) { } }
     }
 
     // A Zip archive, either read (Open, Read) or written (Create, Write).
     class Archive {
-        public IO.Stream source
+        public IO.Stream Source
         IO.Stream target
         bool leaveOpen
-        public bool writing = false
+        public bool Writing = false
         bool closed = false
         List<Zip.Entry> entries
         string comment = ""
         defined int written = 0
-        public Zip.EntryStream open
+        public Zip.EntryStream OpenEntry
 
         // From these on a size or offset (a count of entries) is written as Zip64; only tests lower them (TestZip64Limits).
         static int zip64Size = 0xFFFFFFFF
@@ -440,7 +436,7 @@ namespace Zip {
         static Zip.Archive Read(IO.Stream stream, bool leaveOpen = false) {
             if (!stream.CanSeek) { throw new Zip.ZipException("Reading a Zip archive needs a stream that can seek.") }
             var a = new Zip.Archive()
-            a.source = stream
+            a.Source = stream
             try stream.TakeTo(a)
             a.leaveOpen = leaveOpen
             a.ReadDirectory()
@@ -451,12 +447,12 @@ namespace Zip {
         public static Zip.Archive FromBytes(byte data[]) { return Zip.Archive.Read(new IO.MemoryStream(data)) }
 
         public byte[] ReadAt(defined int position, defined int count) {
-            this.source.Position = position
-            return this.source.ReadBytes(count)
+            this.Source.Position = position
+            return this.Source.ReadBytes(count)
         }
 
         undefined ReadDirectory() {
-            var size = this.source.Length
+            var size = this.Source.Length
             var tailLength = size
             if (tailLength > 65557) { tailLength = 65557 }
             var tail = this.ReadAt(size - tailLength, tailLength)
@@ -484,21 +480,21 @@ namespace Zip {
             for (var i = 0; i < count; i++) {
                 if (p + 46 > dir.length || Zip.Bytes.U32(dir, p) != 0x02014b50) { throw new Compression.InvalidDataException("The central directory is broken (entry " + i + ").") }
                 var e = new Zip.Entry()
-                e.archive = this
-                e.flags = Zip.Bytes.U16(dir, p + 8)
-                e.method = Zip.Bytes.U16(dir, p + 10)
-                e.dosTime = Zip.Bytes.U16(dir, p + 12)
-                e.dosDate = Zip.Bytes.U16(dir, p + 14)
-                e.crc = Zip.Bytes.U32(dir, p + 16)
-                e.compressedLength = Zip.Bytes.U32(dir, p + 20)
-                e.length = Zip.Bytes.U32(dir, p + 24)
+                e.Archive = this
+                e.Flags = Zip.Bytes.U16(dir, p + 8)
+                e.Method = Zip.Bytes.U16(dir, p + 10)
+                e.DosTime = Zip.Bytes.U16(dir, p + 12)
+                e.DosDate = Zip.Bytes.U16(dir, p + 14)
+                e.Crc = Zip.Bytes.U32(dir, p + 16)
+                e.CompressedLength = Zip.Bytes.U32(dir, p + 20)
+                e.Length = Zip.Bytes.U32(dir, p + 24)
                 var nameLength = Zip.Bytes.U16(dir, p + 28)
                 var extraLength = Zip.Bytes.U16(dir, p + 30)
                 var commentLen = Zip.Bytes.U16(dir, p + 32)
-                e.externalAttributes = Zip.Bytes.U32(dir, p + 38)
-                e.headerOffset = Zip.Bytes.U32(dir, p + 42)
+                e.ExternalAttributes = Zip.Bytes.U32(dir, p + 38)
+                e.HeaderOffset = Zip.Bytes.U32(dir, p + 42)
                 if (p + 46 + nameLength + extraLength + commentLen > dir.length) { throw new Compression.InvalidDataException("The central directory is broken (entry " + i + ").") }
-                e.fullName = Zip.Bytes.Name(dir, p + 46, nameLength, (e.flags & 0x800) != 0)
+                e.FullName = Zip.Bytes.Name(dir, p + 46, nameLength, (e.Flags & 0x800) != 0)
                 // the Zip64 field: the numbers that did not fit, in this order
                 var x = p + 46 + nameLength
                 var xEnd = x + extraLength
@@ -507,14 +503,14 @@ namespace Zip {
                     var len = Zip.Bytes.U16(dir, x + 2)
                     if (id == 1) {
                         var q = x + 4
-                        if (e.length == 0xFFFFFFFF && q + 8 <= x + 4 + len) { e.length = Zip.Bytes.U64(dir, q); q = q + 8 }
-                        if (e.compressedLength == 0xFFFFFFFF && q + 8 <= x + 4 + len) { e.compressedLength = Zip.Bytes.U64(dir, q); q = q + 8 }
-                        if (e.headerOffset == 0xFFFFFFFF && q + 8 <= x + 4 + len) { e.headerOffset = Zip.Bytes.U64(dir, q); q = q + 8 }
+                        if (e.Length == 0xFFFFFFFF && q + 8 <= x + 4 + len) { e.Length = Zip.Bytes.U64(dir, q); q = q + 8 }
+                        if (e.CompressedLength == 0xFFFFFFFF && q + 8 <= x + 4 + len) { e.CompressedLength = Zip.Bytes.U64(dir, q); q = q + 8 }
+                        if (e.HeaderOffset == 0xFFFFFFFF && q + 8 <= x + 4 + len) { e.HeaderOffset = Zip.Bytes.U64(dir, q); q = q + 8 }
                     }
                     x = x + 4 + len
                 }
-                if (commentLen > 0) { e.comment = Zip.Bytes.Name(dir, p + 46 + nameLength + extraLength, commentLen, (e.flags & 0x800) != 0) }
-                if (e.headerOffset < 0 || e.headerOffset >= size || e.compressedLength < 0 || e.length < 0) { throw new Compression.InvalidDataException("The entry '" + e.fullName + "' points outside of the archive.") }
+                if (commentLen > 0) { e.Comment = Zip.Bytes.Name(dir, p + 46 + nameLength + extraLength, commentLen, (e.Flags & 0x800) != 0) }
+                if (e.HeaderOffset < 0 || e.HeaderOffset >= size || e.CompressedLength < 0 || e.Length < 0) { throw new Compression.InvalidDataException("The entry '" + e.FullName + "' points outside of the archive.") }
                 this.entries.Add(e)
                 p = p + 46 + nameLength + extraLength + commentLen
             }
@@ -530,7 +526,7 @@ namespace Zip {
 
         // The entry with this path, or undefined.
         public Zip.Entry GetEntry(string fullName) {
-            foreach (e in this.entries) { if (e.fullName == fullName) { return e } }
+            foreach (e in this.entries) { if (e.FullName == fullName) { return e } }
             return undefined
         }
 
@@ -539,7 +535,7 @@ namespace Zip {
             var root = IO.Path.GetFullPath(folder)
             // every name is checked before anything is written
             var targets = new List<string>()
-            foreach (e in this.entries) { targets.Add(Zip.Archive.TargetOf(root, e.fullName)) }
+            foreach (e in this.entries) { targets.Add(Zip.Archive.TargetOf(root, e.FullName)) }
             IO.Directory.CreateDirectory(root)
             for (var i = 0; i < this.entries.Count; i++) { this.entries[i].ExtractToFile(targets[i], overwrite) }
         }
@@ -568,7 +564,7 @@ namespace Zip {
             a.target = stream
             try stream.TakeTo(a)
             a.leaveOpen = leaveOpen
-            a.writing = true
+            a.Writing = true
             return a
         }
 
@@ -578,19 +574,19 @@ namespace Zip {
         }
 
         undefined CheckWriting() {
-            if (!this.writing) { throw new Zip.ZipException("This archive is read: entries cannot be added.") }
+            if (!this.Writing) { throw new Zip.ZipException("This archive is read: entries cannot be added.") }
             if (this.closed) { throw new Zip.ZipException("The archive is already closed.") }
-            if (this.open != undefined) { throw new Zip.ZipException("The entry '" + this.open.entry.fullName + "' is still being written: close its stream first.") }
+            if (this.OpenEntry != undefined) { throw new Zip.ZipException("The entry '" + this.OpenEntry.Entry.FullName + "' is still being written: close its stream first.") }
         }
 
         Zip.Entry NewEntry(string name, DateTime time) {
             var e = new Zip.Entry()
-            e.fullName = name.Replace("\\", "/")
-            e.headerOffset = this.written
-            e.dosDate = Zip.Bytes.DosDate(time)
-            e.dosTime = Zip.Bytes.DosTime(time)
-            e.length = 0
-            e.compressedLength = 0
+            e.FullName = name.Replace("\\", "/")
+            e.HeaderOffset = this.written
+            e.DosDate = Zip.Bytes.DosDate(time)
+            e.DosTime = Zip.Bytes.DosTime(time)
+            e.Length = 0
+            e.CompressedLength = 0
             return e
         }
 
@@ -600,30 +596,30 @@ namespace Zip {
             var h = new byte[30]
             Zip.Bytes.Put(h, 0, 4, 0x04034b50)
             Zip.Bytes.Put(h, 4, 2, zip64 ? 45 : 20)
-            Zip.Bytes.Put(h, 6, 2, e.flags)
-            Zip.Bytes.Put(h, 8, 2, e.method)
-            Zip.Bytes.Put(h, 10, 2, e.dosTime)
-            Zip.Bytes.Put(h, 12, 2, e.dosDate)
-            if (!descriptor) { Zip.Bytes.Put(h, 14, 4, e.crc) }
+            Zip.Bytes.Put(h, 6, 2, e.Flags)
+            Zip.Bytes.Put(h, 8, 2, e.Method)
+            Zip.Bytes.Put(h, 10, 2, e.DosTime)
+            Zip.Bytes.Put(h, 12, 2, e.DosDate)
+            if (!descriptor) { Zip.Bytes.Put(h, 14, 4, e.Crc) }
             if (zip64) {
                 Zip.Bytes.Put(h, 18, 4, 0xFFFFFFFF)
                 Zip.Bytes.Put(h, 22, 4, 0xFFFFFFFF)
                 Zip.Bytes.Put(h, 28, 2, 20)
             } else if (!descriptor) {
-                Zip.Bytes.Put(h, 18, 4, e.compressedLength)
-                Zip.Bytes.Put(h, 22, 4, e.length)
+                Zip.Bytes.Put(h, 18, 4, e.CompressedLength)
+                Zip.Bytes.Put(h, 22, 4, e.Length)
             }
             Zip.Bytes.Put(h, 26, 2, name.length)
             this.Out(h, 0, 30)
             this.Out(name, 0, name.length)
-            e.zip64Header = zip64
+            e.Zip64Header = zip64
             if (zip64) {
                 var x = new byte[20]
                 Zip.Bytes.Put(x, 0, 2, 1)
                 Zip.Bytes.Put(x, 2, 2, 16)
                 if (!descriptor) {
-                    Zip.Bytes.Put(x, 4, 8, e.length)
-                    Zip.Bytes.Put(x, 12, 8, e.compressedLength)
+                    Zip.Bytes.Put(x, 4, 8, e.Length)
+                    Zip.Bytes.Put(x, 12, 8, e.CompressedLength)
                 }
                 this.Out(x, 0, 20)
             }
@@ -640,21 +636,21 @@ namespace Zip {
             var bytes = Compression.Errors.Bytes(data)
             if (time == undefined) { time = DateTime.Now }
             var e = this.NewEntry(name, time)
-            var nameBytes = IO.Utf8.GetBytes(e.fullName)
-            e.flags = Zip.Archive.NameFlags(nameBytes)
-            e.length = bytes.length
-            e.crc = __CmpCrc32(0, bytes, 0, bytes.length)
+            var nameBytes = IO.Utf8.GetBytes(e.FullName)
+            e.Flags = Zip.Archive.NameFlags(nameBytes)
+            e.Length = bytes.length
+            e.Crc = __CmpCrc32(0, bytes, 0, bytes.length)
             var stored = bytes
-            e.method = 0
+            e.Method = 0
             if (level > 0 && bytes.length > 0) {
                 var packed = Compression.Deflate.Run(bytes, Compression.Format.Raw, level)
                 if (packed.length < bytes.length) {
                     stored = packed
-                    e.method = 8
+                    e.Method = 8
                 }
             }
-            e.compressedLength = stored.length
-            this.WriteLocalHeader(e, nameBytes, false, Zip.Archive.NeedsZip64(e.length) || Zip.Archive.NeedsZip64(e.compressedLength))
+            e.CompressedLength = stored.length
+            this.WriteLocalHeader(e, nameBytes, false, Zip.Archive.NeedsZip64(e.Length) || Zip.Archive.NeedsZip64(e.CompressedLength))
             this.Out(stored, 0, stored.length)
             this.entries.Add(e)
             return e
@@ -680,7 +676,7 @@ namespace Zip {
                 output.Close()
                 input.Close()
             }
-            return output.entry
+            return output.Entry
         }
 
         // An entry to write into piece by piece: what is written is compressed (Deflate) into the archive; Close the stream before the next entry.
@@ -690,21 +686,21 @@ namespace Zip {
             this.CheckWriting()
             if (time == undefined) { time = DateTime.Now }
             var e = this.NewEntry(name, time)
-            var nameBytes = IO.Utf8.GetBytes(e.fullName)
-            e.flags = Zip.Archive.NameFlags(nameBytes) | 8
-            e.method = 8
+            var nameBytes = IO.Utf8.GetBytes(e.FullName)
+            e.Flags = Zip.Archive.NameFlags(nameBytes) | 8
+            e.Method = 8
             this.WriteLocalHeader(e, nameBytes, true, zip64)
             this.entries.Add(e)
-            this.open = new Zip.EntryStream(this, e, level)
-            return this.open
+            this.OpenEntry = new Zip.EntryStream(this, e, level)
+            return this.OpenEntry
         }
 
         // Writing: the central directory and the end records (Zip64 ones when the archive needs them); then the stream is closed (unless leaveOpen).
         // Reading: closes the stream.
         public undefined Close() {
             if (this.closed) { return }
-            if (this.writing) {
-                if (this.open != undefined) { this.open.Close() }
+            if (this.Writing) {
+                if (this.OpenEntry != undefined) { this.OpenEntry.Close() }
                 var dirOffset = this.written
                 foreach (e in this.entries) { this.WriteCentral(e) }
                 var dirSize = this.written - dirOffset
@@ -745,15 +741,15 @@ namespace Zip {
                 return
             }
             this.closed = true
-            if (!this.leaveOpen) { this.source.Close() }
+            if (!this.leaveOpen) { this.Source.Close() }
         }
 
         undefined WriteCentral(Zip.Entry e) {
-            var nameBytes = IO.Utf8.GetBytes(e.fullName)
+            var nameBytes = IO.Utf8.GetBytes(e.FullName)
             // the Zip64 field: the numbers that do not fit into their 4 bytes (which then say 0xFFFFFFFF), in this order
-            var length = e.length
-            var compressedLength = e.compressedLength
-            var offset = e.headerOffset
+            var length = e.Length
+            var compressedLength = e.CompressedLength
+            var offset = e.HeaderOffset
             var extra = new byte[28]
             var x = 4
             if (Zip.Archive.NeedsZip64(length)) {
@@ -777,18 +773,18 @@ namespace Zip {
                 Zip.Bytes.Put(extra, 2, 2, x - 4)
                 extraLength = x
             }
-            var big = extraLength > 0 || e.zip64Header
+            var big = extraLength > 0 || e.Zip64Header
             var h = new byte[46]
             Zip.Bytes.Put(h, 0, 4, 0x02014b50)
             Zip.Bytes.Put(h, 4, 2, 0x031E)        // made by: UNIX, version 3.0 (the attributes below are UNIX modes)
             var needed = 20
             if (big) { needed = 45 }
             Zip.Bytes.Put(h, 6, 2, needed)
-            Zip.Bytes.Put(h, 8, 2, e.flags)
-            Zip.Bytes.Put(h, 10, 2, e.method)
-            Zip.Bytes.Put(h, 12, 2, e.dosTime)
-            Zip.Bytes.Put(h, 14, 2, e.dosDate)
-            Zip.Bytes.Put(h, 16, 4, e.crc)
+            Zip.Bytes.Put(h, 8, 2, e.Flags)
+            Zip.Bytes.Put(h, 10, 2, e.Method)
+            Zip.Bytes.Put(h, 12, 2, e.DosTime)
+            Zip.Bytes.Put(h, 14, 2, e.DosDate)
+            Zip.Bytes.Put(h, 16, 4, e.Crc)
             Zip.Bytes.Put(h, 20, 4, compressedLength)
             Zip.Bytes.Put(h, 24, 4, length)
             Zip.Bytes.Put(h, 28, 2, nameBytes.length)
@@ -847,35 +843,31 @@ namespace Tar {
 
     // An entry of a tar archive: a file, a folder, a link (a link is listed, not extracted).
     class Entry {
-        public Tar.Archive archive
-        public string fullName
-        public string linkName = ""
-        public defined int length
-        public defined int dataOffset
-        public defined int mode
-        public defined int mtime
-        public defined int typeFlag
-
+        public Tar.Archive Archive
         // The path in the archive ("docs/readme.txt"; a folder's has no "/" at the end).
-        public string FullName { get { return this.fullName } }
+        public string FullName
+        // The target of a link.
+        public string LinkName = ""
+        public defined int Length
+        public defined int DataOffset
+        // The permissions of Unix (0644 is 420).
+        public defined int Mode
+        public defined int Mtime
+        public defined int TypeByte
+
         // The last part of the path ("readme.txt").
         public string Name {
             get {
-                var cut = this.fullName.LastIndexOf("/")
-                if (cut < 0) { return this.fullName }
-                return this.fullName.Substring(cut + 1)
+                var cut = this.FullName.LastIndexOf("/")
+                if (cut < 0) { return this.FullName }
+                return this.FullName.Substring(cut + 1)
             }
         }
-        public defined int Length { get { return this.length } }
-        // The permissions of Unix (0644 is 420).
-        public defined int Mode { get { return this.mode } }
-        // The target of a link.
-        public string LinkName { get { return this.linkName } }
         // The type flag of the header as it is ('0' a file, '5' a folder, '2' a symbolic link ...).
-        char TypeFlag { get { return this.typeFlag.ToChar() } }
+        char TypeFlag { get { return this.TypeByte.ToChar() } }
         public Tar.EntryType Type {
             get {
-                int t = this.typeFlag
+                int t = this.TypeByte
                 if (t == 48 || t == 0 || t == 55) { return Tar.EntryType.File }
                 if (t == 53) { return Tar.EntryType.Directory }
                 if (t == 50) { return Tar.EntryType.SymbolicLink }
@@ -886,15 +878,15 @@ namespace Tar {
         public bool IsDirectory { get { return this.Type == Tar.EntryType.Directory } }
         public bool IsFile { get { return this.Type == Tar.EntryType.File } }
         // The time of the last change (UTC, from the seconds since 1970 of the header).
-        public DateTime LastWriteTime { get { return DateTime.FromUnixSeconds(this.mtime) } }
+        public DateTime LastWriteTime { get { return DateTime.FromUnixSeconds(this.Mtime) } }
         // The seconds since 1970 of the header.
-        public defined int UnixTime { get { return this.mtime } }
+        public defined int UnixTime { get { return this.Mtime } }
 
         public byte[] ReadAllBytes() {
             if (!this.IsFile) { return new byte[0] }
-            return this.archive.data.Slice(this.dataOffset, this.length)
+            return this.Archive.Data.Slice(this.DataOffset, this.Length)
         }
-        public string ReadAllText() { return IO.Utf8.GetString(this.archive.data, this.dataOffset, this.length) }
+        public string ReadAllText() { return IO.Utf8.GetString(this.Archive.Data, this.DataOffset, this.Length) }
 
         // Writes the entry into a file (a folder entry makes the folder; a link or another type is skipped); an existing file only with `overwrite`.
         public undefined ExtractToFile(string path, bool overwrite = false) {
@@ -912,7 +904,7 @@ namespace Tar {
 
     // A tar archive read into memory: plain tar, or gzip around it (.tar.gz, .tgz - told by the first bytes, not by the name).
     class Archive {
-        public byte data[]
+        public byte Data[]
         List<Tar.Entry> entries
 
         construct() { this.entries = new List<Tar.Entry>(Owns.Values) }
@@ -928,14 +920,14 @@ namespace Tar {
         // A tar archive from its bytes; gzip data (1F 8B) is decompressed first (Compression.InvalidDataException when that is broken).
         public static Tar.Archive FromBytes(byte bytes[]) {
             var a = new Tar.Archive()
-            if (bytes.length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B) { a.data = Compression.GZip.Decompress(bytes) } else { a.data = bytes }
-            a.data.TakeTo(a)
+            if (bytes.length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B) { a.Data = Compression.GZip.Decompress(bytes) } else { a.Data = bytes }
+            a.Data.TakeTo(a)
             a.ReadEntries()
             return a
         }
 
         public Tar.Entry GetEntry(string fullName) {
-            foreach (e in this.entries) { if (e.fullName == fullName) { return e } }
+            foreach (e in this.entries) { if (e.FullName == fullName) { return e } }
             return undefined
         }
 
@@ -992,7 +984,7 @@ namespace Tar {
         }
 
         undefined ReadEntries() {
-            var d = this.data
+            var d = this.Data
             int pos = 0
             string longName = undefined
             string longLink = undefined
@@ -1035,22 +1027,22 @@ namespace Tar {
                     continue
                 }
                 var e = new Tar.Entry()
-                e.archive = this
+                e.Archive = this
                 string name = Tar.Archive.Text(d, pos, 100)
                 if (Tar.Archive.Text(d, pos + 257, 5) == "ustar") {
                     string prefix = Tar.Archive.Text(d, pos + 345, 155)
                     if (prefix.Length > 0) { name = prefix + "/" + name }
                 }
                 if (longName != undefined) { name = longName }
-                e.linkName = Tar.Archive.Text(d, pos + 157, 100)
-                if (longLink != undefined) { e.linkName = longLink }
+                e.LinkName = Tar.Archive.Text(d, pos + 157, 100)
+                if (longLink != undefined) { e.LinkName = longLink }
                 while (name.EndsWith("/") && name.Length > 1) { name = name.Substring(0, name.Length - 1) }
-                e.fullName = name
-                e.length = size
-                e.dataOffset = start
-                e.mode = Tar.Archive.Octal(d, pos + 100, 8)
-                e.mtime = Tar.Archive.Octal(d, pos + 136, 12)
-                e.typeFlag = type
+                e.FullName = name
+                e.Length = size
+                e.DataOffset = start
+                e.Mode = Tar.Archive.Octal(d, pos + 100, 8)
+                e.Mtime = Tar.Archive.Octal(d, pos + 136, 12)
+                e.TypeByte = type
                 this.entries.Add(e)
                 longName = undefined
                 longLink = undefined
@@ -1065,7 +1057,7 @@ namespace Tar {
         public undefined ExtractTo(string folder, bool overwrite = false) {
             var root = IO.Path.GetFullPath(folder)
             var targets = new List<string>()
-            foreach (e in this.entries) { targets.Add(Tar.Archive.TargetOf(root, e.fullName)) }
+            foreach (e in this.entries) { targets.Add(Tar.Archive.TargetOf(root, e.FullName)) }
             IO.Directory.CreateDirectory(root)
             for (var i = 0; i < this.entries.Count; i++) { this.entries[i].ExtractToFile(targets[i], overwrite) }
         }

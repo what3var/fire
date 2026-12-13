@@ -5,9 +5,9 @@
 
 class Got {
     any value = undefined
-    public int count = 0
-    public List<string> log
-    construct() { this.log = new List<string>() }
+    public int Count = 0
+    public List<string> Log
+    construct() { this.Log = new List<string>() }
 }
 
 class ServeTests {
@@ -87,8 +87,8 @@ class ServeTests {
         var s = ServeTests.Started()
         var got = new Got()
         s.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on got => {
-            count = count + 1
-            log.Add(d.Path + " v" + d.Version + " " + d.Items.Count)
+            Count = Count + 1
+            Log.Add(d.Path + " v" + d.Version + " " + d.Items.Count)
         }
         var path = "/p/b.fire"
         s.Open(path, "var x = 1\nvar y = q\n")
@@ -99,8 +99,8 @@ class ServeTests {
         Testing.Assert.AreEqual(2, d.Items[0].Line)
         Testing.Assert.AreEqual("E4022", d.Items[0].Code)
         var end = Spark.Services.Clock.Ticks() + 10000
-        while (got.count == 0 && Spark.Services.Clock.Ticks() < end) { s.Pump(); Sleep(2) }
-        Testing.Assert.AreEqual("/p/b.fire v1 1", got.log[0])
+        while (got.Count == 0 && Spark.Services.Clock.Ticks() < end) { s.Pump(); Sleep(2) }
+        Testing.Assert.AreEqual("/p/b.fire v1 1", got.Log[0])
         // a document that is not open: the error of the server
         Spark.Services.ServeAnswer bad = s.Answer(s.Hover("/p/none.fire", 0))
         Testing.Assert.IsFalse(bad.Ok)
@@ -119,13 +119,13 @@ class ServeTests {
         var s = ServeTests.Started()
         var got = new Got()
         s.Open("/p/c.fire", "class C { public int k }\nvar c = new C()\nc.")
-        s.Completion("/p/c.fire", 43, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.Items.Count) })
-        s.Hover("/p/c.fire", 6, func (Spark.Services.SymbolInfo h) on got => { log.Add("hover " + h.Header) })
-        s.Symbols("/p/c.fire", func (Spark.Services.Outline o) on got => { log.Add("symbols " + o.Items.Count) })
+        s.Completion("/p/c.fire", 43, func (Spark.Services.CompletionList c) on got => { Log.Add("completion " + c.Items.Count) })
+        s.Hover("/p/c.fire", 6, func (Spark.Services.SymbolInfo h) on got => { Log.Add("hover " + h.Header) })
+        s.Symbols("/p/c.fire", func (Spark.Services.Outline o) on got => { Log.Add("symbols " + o.Items.Count) })
         Testing.Assert.AreEqual(3, s.PendingCount)
         var end = Spark.Services.Clock.Ticks() + 10000
         while (s.PendingCount > 0 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
-        Testing.Assert.AreEqual("completion 1|hover class C|symbols 1", "|".Join(got.log))
+        Testing.Assert.AreEqual("completion 1|hover class C|symbols 1", "|".Join(got.Log))
         s.Shutdown()
     }
 
@@ -232,17 +232,17 @@ class ServeTests {
         if (Environment.Platform == "windows") { return }
         var s = ServeTests.Started()
         var got = new Got()
-        s.OnReady = func (int n) on got => { count = n }
-        s.OnEnded = func (int code, string why) on got => { log.Add("ended " + code) }
+        s.OnReady = func (int n) on got => { Count = n }
+        s.OnEnded = func (int code, string why) on got => { Log.Add("ended " + code) }
         s.Open("/p/r.fire", "class R { public int q }\nvar r = new R()\nr.")
         Spark.Services.CompletionList first = s.Answer(s.Completion("/p/r.fire", 43))
         Testing.Assert.AreEqual(1, first.Items.Count)
         Process.Run("kill", ["-9", "" + s.ProcessId])
         var end = Spark.Services.Clock.Ticks() + 20000
-        while (got.count < 2 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(2) } }
-        Testing.Assert.AreEqual(2, got.count, s.LastError)
+        while (got.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(2) } }
+        Testing.Assert.AreEqual(2, got.Count, s.LastError)
         Testing.Assert.AreEqual(2, s.Starts)
-        Testing.Assert.AreEqual("ended 137", got.log[0])
+        Testing.Assert.AreEqual("ended 137", got.Log[0])
         Spark.Services.CompletionList again = s.Answer(s.Completion("/p/r.fire", 43))
         Testing.Assert.IsTrue(again.Ok, again.ErrorMessage)
         Testing.Assert.AreEqual("q", again.Items[0].Text)

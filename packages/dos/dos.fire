@@ -8,30 +8,30 @@ class DosException : Exception {
 
 // The registers of an interrupt call: set what the function wants, read what it gives back. DS/ES 0: the program's own data segment.
 class DosRegisters {
-    public defined int ax = 0
-    public defined int bx = 0
-    public defined int cx = 0
-    public defined int dx = 0
-    public defined int si = 0
-    public defined int di = 0
-    public defined int ds = 0
-    public defined int es = 0
-    public defined int flags = 0
+    public defined int Ax = 0
+    public defined int Bx = 0
+    public defined int Cx = 0
+    public defined int Dx = 0
+    public defined int Si = 0
+    public defined int Di = 0
+    public defined int Ds = 0
+    public defined int Es = 0
+    public defined int Flags = 0
 
     construct() { }
-    construct(defined int ax) { this.ax = ax }
+    construct(defined int ax) { this.Ax = ax }
 
     // The carry flag after the call (most DOS functions: an error, AX its code).
-    public bool Carry { get { return (this.flags & 1) != 0 } }
+    public bool Carry { get { return (this.Flags & 1) != 0 } }
     // The halves of AX..DX.
-    public defined int Ah { get { return (this.ax >> 8) & 255 } }
-    public defined int Al { get { return this.ax & 255 } }
-    defined int Bh { get { return (this.bx >> 8) & 255 } }
-    defined int Bl { get { return this.bx & 255 } }
-    defined int Ch { get { return (this.cx >> 8) & 255 } }
-    defined int Cl { get { return this.cx & 255 } }
-    defined int Dh { get { return (this.dx >> 8) & 255 } }
-    defined int Dl { get { return this.dx & 255 } }
+    public defined int Ah { get { return (this.Ax >> 8) & 255 } }
+    public defined int Al { get { return this.Ax & 255 } }
+    defined int Bh { get { return (this.Bx >> 8) & 255 } }
+    defined int Bl { get { return this.Bx & 255 } }
+    defined int Ch { get { return (this.Cx >> 8) & 255 } }
+    defined int Cl { get { return this.Cx & 255 } }
+    defined int Dh { get { return (this.Dx >> 8) & 255 } }
+    defined int Dl { get { return this.Dx & 255 } }
 }
 
 class Dos {
@@ -44,16 +44,16 @@ class Dos {
     public static DosRegisters Interrupt(defined int number, DosRegisters r) {
         Dos.Check()
         if (number < 0 || number > 255) { throw new ArgumentException("An interrupt is 0 to 255, not " + number + ".") }
-        var out = __DosInt(number, r.ax, r.bx, r.cx, r.dx, r.si, r.di, r.ds, r.es)
-        r.ax = out[0]
-        r.bx = out[1]
-        r.cx = out[2]
-        r.dx = out[3]
-        r.si = out[4]
-        r.di = out[5]
-        r.ds = out[6]
-        r.es = out[7]
-        r.flags = out[8]
+        var out = __DosInt(number, r.Ax, r.Bx, r.Cx, r.Dx, r.Si, r.Di, r.Ds, r.Es)
+        r.Ax = out[0]
+        r.Bx = out[1]
+        r.Cx = out[2]
+        r.Dx = out[3]
+        r.Si = out[4]
+        r.Di = out[5]
+        r.Ds = out[6]
+        r.Es = out[7]
+        r.Flags = out[8]
         return r
     }
     // INT 21h, the functions of DOS.
@@ -71,37 +71,37 @@ class Dos {
     // A block of DOS memory of `paragraphs` x 16 bytes: its segment (DosException when there is not that much: the message says how much there is).
     static defined int Alloc(defined int paragraphs) {
         var r = new DosRegisters(18432)
-        r.bx = paragraphs
+        r.Bx = paragraphs
         Dos.Call(r)
-        if (r.Carry) { throw new DosException("DOS has no block of " + paragraphs + " paragraphs (the largest free one has " + r.bx + ").") }
-        return r.ax
+        if (r.Carry) { throw new DosException("DOS has no block of " + paragraphs + " paragraphs (the largest free one has " + r.Bx + ").") }
+        return r.Ax
     }
     static undefined Free(defined int segment) {
         var r = new DosRegisters(18688)
-        r.es = segment
+        r.Es = segment
         Dos.Call(r)
-        if (r.Carry) { throw new DosException("The segment " + segment + " is no block of DOS (error " + r.ax + ").") }
+        if (r.Carry) { throw new DosException("The segment " + segment + " is no block of DOS (error " + r.Ax + ").") }
     }
     // The largest free block of DOS memory, in paragraphs.
     static defined int LargestFree() {
         var r = new DosRegisters(18432)
-        r.bx = 65535
+        r.Bx = 65535
         Dos.Call(r)
-        return r.bx
+        return r.Bx
     }
 
     // The interrupt vector `number` as segment * 65536 + offset.
     static defined int GetVector(defined int number) {
         var r = new DosRegisters(13568 + (number & 255))
         Dos.Call(r)
-        return r.es * 65536 + r.bx
+        return r.Es * 65536 + r.Bx
     }
     // Points the vector `number` at segment * 65536 + offset (only an address that stays valid - a handler of a resident program, a vector read
     // before; a handler of your own: Machine.Irq).
     static undefined SetVector(defined int number, defined int address) {
         var r = new DosRegisters(9472 + (number & 255))
-        r.ds = (address >> 16) & 65535
-        r.dx = address & 65535
+        r.Ds = (address >> 16) & 65535
+        r.Dx = address & 65535
         Dos.Call(r)
     }
 

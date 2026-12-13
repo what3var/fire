@@ -231,15 +231,15 @@ r.ClearTo(0xFFFFFFFF)
 r.FillCircle(50, 50, 30, new SolidBrush(0xFF000000))
 var mask = picture.ToMask()                    // dark pixels become the area to work
 var slicer = new Slicer(0.4, 25.4 / 100)       // line width 0.4 mm, a pixel is 1/100 inch
-slicer.strategy = FillStrategy.Contour         // or ZigZag, OutlineOnly
+slicer.Strategy = FillStrategy.Contour         // or ZigZag, OutlineOnly
 var paths = slicer.Slice(mask)
 print(paths.Count > 0)                         // True
 var first = paths[0]
-print(first.kind == PathKind.Outline || first.kind == PathKind.Fill)   // True
+print(first.Kind == PathKind.Outline || first.Kind == PathKind.Fill)   // True
 ```
 
-`Slicer(lineWidth, pixelSize)` with `overlap` (0.5), `strategy`, `simplifyTolerance`, `flipY` (true: Y points up, like machine coordinates). Each
-`ToolPath` has `kind` (`PathKind.Fill` or `Outline`), `closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(i)`, `Y(i)`.
+`Slicer(lineWidth, pixelSize)` with `overlap` (0.5), `Strategy`, `simplifyTolerance`, `FlipY` (true: Y points up, like machine coordinates). Each
+`ToolPath` has `Kind` (`PathKind.Fill` or `Outline`), `Closed`, `points` (`[x0, y0, x1, y1, ...]`), `Count()`, `X(i)`, `Y(i)`.
 
 ## See also
 

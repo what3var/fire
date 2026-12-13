@@ -168,19 +168,19 @@ namespace Data {
 
     /// <summary>A message read: its type and its body.</summary>
     class PostgresIn {
-        public defined int type
+        public defined int Type
         byte data[]
-        public defined int at
+        public defined int At
         construct(defined int type, byte data[]) {
-            this.type = type
+            this.Type = type
             this.data = take data
-            this.at = 0
+            this.At = 0
         }
-        public defined int Left { get { return this.data.length - this.at } }
+        public defined int Left { get { return this.data.length - this.At } }
         public defined int Byte() {
-            if (this.at >= this.data.length) { throw new Data.DataException("data.postgres: a message ended too soon.") }
-            int b = this.data[this.at]
-            this.at = this.at + 1
+            if (this.At >= this.data.length) { throw new Data.DataException("data.postgres: a message ended too soon.") }
+            int b = this.data[this.At]
+            this.At = this.At + 1
             return b
         }
         public defined int Int16() {
@@ -196,20 +196,20 @@ namespace Data {
         public byte[] Bytes(defined int n) {
             if (n > this.Left) { throw new Data.DataException("data.postgres: a message ended too soon.") }
             byte b[] = new byte[n]
-            for (var i = 0; i < n; i++) { b[i] = this.data[this.at + i] }
-            this.at = this.at + n
+            for (var i = 0; i < n; i++) { b[i] = this.data[this.At + i] }
+            this.At = this.At + n
             return b
         }
         public string Text(defined int n) {
-            string t = IO.Utf8.GetString(this.data, this.at, n)
-            this.at = this.at + n
+            string t = IO.Utf8.GetString(this.data, this.At, n)
+            this.At = this.At + n
             return t
         }
         public string Nul() {
-            int end = this.at
+            int end = this.At
             while (end < this.data.length && this.data[end] != 0) { end++ }
-            string t = IO.Utf8.GetString(this.data, this.at, end - this.at)
-            this.at = end + 1
+            string t = IO.Utf8.GetString(this.data, this.At, end - this.At)
+            this.At = end + 1
             return t
         }
         public string Rest() { return this.Text(this.Left) }
@@ -217,21 +217,21 @@ namespace Data {
 
     /// <summary>A column of a result: its name and the oid of its type.</summary>
     class PostgresColumn {
-        public string name
-        public defined int oid
+        public string Name
+        public defined int Oid
         construct(string name, defined int oid) {
-            this.name = name
-            this.oid = oid
+            this.Name = name
+            this.Oid = oid
         }
     }
 
     /// <summary>The rest of the messages of a result that a command interrupted.</summary>
     class PostgresParked {
-        public int token
-        public List<Data.PostgresIn> messages
+        public int Token
+        public List<Data.PostgresIn> Messages
         construct(int token, List messages) {
-            this.token = token
-            this.messages = take messages
+            this.Token = token
+            this.Messages = take messages
         }
     }
 
@@ -351,34 +351,34 @@ namespace Data {
     class PostgresConnection : Data.IDriverConnection {
         Net.TcpClient tcp
         Tls.Stream tls
-        public bool closed
+        public bool Closed
         bool secure
         Data.PostgresDialect dialect
         int timeout
-        public int changes
+        public int ChangeCount
         // the state of the transaction from ReadyForQuery: 'I' none, 'T' in one, 'E' failed
-        public int state
+        public int State
         // the result whose rows are being read from the socket (0: none), the numbers of the results, the rest of results interrupted by a command
-        public int streamToken
+        public int StreamToken
         int tokens
         List<Data.PostgresParked> parked
         // the statements to close with the next command, the ReadyForQuery messages still to come of commands no one waits for
-        public List<string> closing
+        public List<string> Closing
         int unanswered
         int statements
         string serverVersion
 
         construct(string target, Data.Credentials credentials) {
             this.dialect = new Data.PostgresDialect()
-            this.closed = true
-            this.streamToken = 0
+            this.Closed = true
+            this.StreamToken = 0
             this.tokens = 0
             this.parked = new List<Data.PostgresParked>()
-            this.closing = new List<string>()
+            this.Closing = new List<string>()
             this.unanswered = 0
             this.statements = 0
-            this.state = 73
-            this.changes = 0
+            this.State = 73
+            this.ChangeCount = 0
             this.serverVersion = ""
             // //[user@]host[:port]/database?options
             string rest = target
@@ -451,7 +451,7 @@ namespace Data {
             } catch (Net.NetException e) {
                 throw new Data.ConnectionException("data.postgres: cannot connect to " + host + ":" + port + " (" + e.Message + ").", 8001)
             }
-            this.closed = false
+            this.Closed = false
             try {
                 this.Login(host, user, password, database, tlsMode, ca)
                 if (searchPath != undefined) { this.Exec("SET search_path TO " + searchPath) }
@@ -469,8 +469,8 @@ namespace Data {
         // The state of the transaction as the server reports it: 'I' (none), 'T' (in one), 'E' (failed, until ROLLBACK).
         string TransactionState {
             get {
-                if (this.state == 84) { return "T" }
-                if (this.state == 69) { return "E" }
+                if (this.State == 84) { return "T" }
+                if (this.State == 69) { return "E" }
                 return "I"
             }
         }
@@ -486,7 +486,7 @@ namespace Data {
             while (done < count) {
                 int n = io.Read(buffer, done, count - done)
                 if (n <= 0) {
-                    this.closed = true
+                    this.Closed = true
                     throw new Data.ConnectionException("data.postgres: the server closed the connection.", 8006)
                 }
                 done = done + n
@@ -511,7 +511,7 @@ namespace Data {
                 }
                 if (type == 90 && this.unanswered > 0) {
                     this.unanswered = this.unanswered - 1
-                    this.state = m.Byte()
+                    this.State = m.Byte()
                     continue
                 }
                 return m
@@ -522,22 +522,22 @@ namespace Data {
             io.Write(payload, 0, payload.length)
             io.Flush()
         }
-        undefined Check() { if (this.closed) { throw new Data.StateException("data.postgres: the connection is closed.") } }
+        undefined Check() { if (this.Closed) { throw new Data.StateException("data.postgres: the connection is closed.") } }
 
         // (a command begins: the rows of a streaming result are parked, the statements closed since the last command are closed with it)
         public Data.PostgresOut Command() {
             this.Check()
-            if (this.streamToken != 0) { this.Park() }
+            if (this.StreamToken != 0) { this.Park() }
             var o = new Data.PostgresOut()
-            if (this.closing.Count > 0) {
-                for (var i = 0; i < this.closing.Count; i++) {
-                    string name = this.closing[i]
+            if (this.Closing.Count > 0) {
+                for (var i = 0; i < this.Closing.Count; i++) {
+                    string name = this.Closing[i]
                     o.Begin(67)
                     o.Byte(83)
                     o.Nul(name)
                     o.End()
                 }
-                this.closing.Clear()
+                this.Closing.Clear()
                 o.Begin(83)
                 o.End()
                 this.unanswered = this.unanswered + 1
@@ -573,8 +573,8 @@ namespace Data {
         public undefined UntilReady() {
             while (true) {
                 var r = this.Read()
-                if (r.type == 90) {
-                    this.state = r.Byte()
+                if (r.Type == 90) {
+                    this.State = r.Byte()
                     return
                 }
             }
@@ -583,12 +583,12 @@ namespace Data {
         public undefined Complete(Data.PostgresIn m) {
             string tag = m.Nul()
             int space = tag.LastIndexOf(" ")
-            this.changes = 0
+            this.ChangeCount = 0
             if (space < 0) { return }
             string verb = tag.Substring(0, tag.IndexOf(" "))
             if (verb == "INSERT" || verb == "UPDATE" || verb == "DELETE" || verb == "MERGE" || verb == "COPY") {
                 var n = tag.Substring(space + 1).ToInt()
-                if (n != undefined) { this.changes = trust n }
+                if (n != undefined) { this.ChangeCount = trust n }
             }
         }
 
@@ -603,19 +603,19 @@ namespace Data {
                 this.ReadFully(answer, 1)
                 if (answer[0] == 83) {
                     var options = new Tls.Options()
-                    options.verify = tlsMode == "verify"
-                    if (ca != undefined) { options.caFile = ca }
+                    options.Verify = tlsMode == "verify"
+                    if (ca != undefined) { options.CaFile = ca }
                     var plain = take this.tcp
                     try {
                         var stream = new Tls.Stream(take plain, host, options, this.timeout)
                         this.tls = take stream
                     } catch (Net.NetException e) {
-                        this.closed = true
+                        this.Closed = true
                         throw new Data.ConnectionException("data.postgres: the TLS handshake with " + host + " failed (" + e.Message + ").", 8001)
                     }
                     this.secure = true
                 } else if (tlsMode == "require" || tlsMode == "verify") {
-                    this.closed = true
+                    this.Closed = true
                     throw new Data.ConnectionException("data.postgres: the server does not offer TLS (sslmode=" + tlsMode + ").", 8001)
                 }
             }
@@ -639,17 +639,17 @@ namespace Data {
             string expectedSignature = undefined
             while (true) {
                 var m = this.Read()
-                if (m.type == 69) {
+                if (m.Type == 69) {
                     any e = Data.PostgresConnection.ErrorOf(m)
-                    this.closed = true
+                    this.Closed = true
                     Data.PostgresDriver.Fail(e[0], e[1])
                 }
-                if (m.type == 75) { continue }               // (BackendKeyData: for a cancel - not used)
-                if (m.type == 90) {
-                    this.state = m.Byte()
+                if (m.Type == 75) { continue }               // (BackendKeyData: for a cancel - not used)
+                if (m.Type == 90) {
+                    this.State = m.Byte()
                     return
                 }
-                if (m.type != 82) { throw new Data.ConnectionException("data.postgres: an unexpected message in the login (" + m.type + ").", 8001) }
+                if (m.Type != 82) { throw new Data.ConnectionException("data.postgres: an unexpected message in the login (" + m.Type + ").", 8001) }
                 int kind = m.Int32()
                 if (kind == 0) { continue }                   // (AuthenticationOk)
                 if (kind == 3) {
@@ -713,12 +713,12 @@ namespace Data {
             o.End()
             this.Write(o.ToBuffer())
             any error = undefined
-            this.changes = 0
+            this.ChangeCount = 0
             while (true) {
                 var m = this.Read()
-                if (m.type == 67) { this.Complete(m) }
-                else if (m.type == 69) { error = Data.PostgresConnection.ErrorOf(m) }
-                else if (m.type == 71) {
+                if (m.Type == 67) { this.Complete(m) }
+                else if (m.Type == 69) { error = Data.PostgresConnection.ErrorOf(m) }
+                else if (m.Type == 71) {
                     // (COPY ... FROM STDIN: not supported - refused)
                     var f = new Data.PostgresOut()
                     f.Begin(102)
@@ -726,8 +726,8 @@ namespace Data {
                     f.End()
                     this.Write(f.ToBuffer())
                 }
-                else if (m.type == 90) {
-                    this.state = m.Byte()
+                else if (m.Type == 90) {
+                    this.State = m.Byte()
                     break
                 }
             }
@@ -815,11 +815,11 @@ namespace Data {
             var types = new List()
             while (true) {
                 var m = this.Read()
-                if (m.type == 69) { this.Fail(m) }
-                if (m.type == 116) {
+                if (m.Type == 69) { this.Fail(m) }
+                if (m.Type == 116) {
                     int count = m.Int16()
                     for (var i = 0; i < count; i++) { types.Add(m.Int32()) }
-                } else if (m.type == 84) {
+                } else if (m.Type == 84) {
                     int count = m.Int16()
                     for (var i = 0; i < count; i++) {
                         string colName = m.Nul()
@@ -831,8 +831,8 @@ namespace Data {
                         m.Int16()
                         cols.Add(new Data.PostgresColumn(colName, oid))
                     }
-                } else if (m.type == 90) {
-                    this.state = m.Byte()
+                } else if (m.Type == 90) {
+                    this.State = m.Byte()
                     break
                 }
             }
@@ -840,12 +840,12 @@ namespace Data {
             return new Data.PostgresStatement(this, name, params, take cols, take types)
         }
 
-        public int Changes() { return this.changes }
+        public int Changes() { return this.ChangeCount }
 
         // The key the last INSERT generated: lastval() of the session (in a transaction behind a savepoint: an INSERT without a sequence makes it fail).
         public int LastId() {
             this.Check()
-            if (this.state == 84) {
+            if (this.State == 84) {
                 try {
                     any v = this.ScalarText("SAVEPOINT fire_lastval; SELECT lastval(); RELEASE SAVEPOINT fire_lastval")
                     if (v == undefined) { return 0 }
@@ -856,7 +856,7 @@ namespace Data {
                     return 0
                 }
             }
-            if (this.state == 69) { return 0 }
+            if (this.State == 69) { return 0 }
             try {
                 any v = this.ScalarText("SELECT lastval()")
                 if (v == undefined) { return 0 }
@@ -876,7 +876,7 @@ namespace Data {
             bool found = false
             while (true) {
                 var m = this.Read()
-                if (m.type == 68 && !found) {
+                if (m.Type == 68 && !found) {
                     found = true
                     int n = m.Int16()
                     if (n > 0) {
@@ -884,9 +884,9 @@ namespace Data {
                         if (len >= 0) { value = m.Text(len) }
                     }
                 }
-                else if (m.type == 69) { error = Data.PostgresConnection.ErrorOf(m) }
-                else if (m.type == 90) {
-                    this.state = m.Byte()
+                else if (m.Type == 69) { error = Data.PostgresConnection.ErrorOf(m) }
+                else if (m.Type == 90) {
+                    this.State = m.Byte()
                     break
                 }
             }
@@ -902,15 +902,15 @@ namespace Data {
         // A command while the rows of a result are still on the socket: they are read and kept for their statement (`foreach (row in db.Query(...))`
         // with an Execute in the loop works as with SQLite; only then are the rows in memory).
         undefined Park() {
-            int token = this.streamToken
-            this.streamToken = 0
+            int token = this.StreamToken
+            this.StreamToken = 0
             var messages = new List<Data.PostgresIn>()
             while (true) {
                 var m = this.Read()
-                bool ready = m.type == 90
+                bool ready = m.Type == 90
                 if (ready) {
-                    this.state = m.Byte()
-                    m.at = 0
+                    this.State = m.Byte()
+                    m.At = 0
                 }
                 messages.Add(take m)
                 if (ready) { break }
@@ -921,14 +921,14 @@ namespace Data {
         public Data.PostgresIn Unpark(int token) {
             for (var i = 0; i < this.parked.Count; i++) {
                 Data.PostgresParked e = this.parked[i]
-                if (e.token == token) {
-                    if (e.messages.Count == 0) {
+                if (e.Token == token) {
+                    if (e.Messages.Count == 0) {
                         this.parked.RemoveAt(i)
                         return undefined
                     }
-                    Data.PostgresIn m = take e.messages[0]
-                    e.messages.RemoveAt(0)
-                    if (e.messages.Count == 0) { this.parked.RemoveAt(i) }
+                    Data.PostgresIn m = take e.Messages[0]
+                    e.Messages.RemoveAt(0)
+                    if (e.Messages.Count == 0) { this.parked.RemoveAt(i) }
                     return m
                 }
             }
@@ -937,14 +937,14 @@ namespace Data {
         // (the rest of a result is not wanted: from the socket or the parked ones)
         public undefined Discard(int token) {
             if (token == 0) { return }
-            if (this.streamToken == token) {
-                this.streamToken = 0
+            if (this.StreamToken == token) {
+                this.StreamToken = 0
                 this.UntilReady()
                 return
             }
             for (var i = 0; i < this.parked.Count; i++) {
                 Data.PostgresParked e = this.parked[i]
-                if (e.token == token) {
+                if (e.Token == token) {
                     this.parked.RemoveAt(i)
                     return
                 }
@@ -952,14 +952,14 @@ namespace Data {
         }
 
         public undefined Close() {
-            if (this.closed) { return }
+            if (this.Closed) { return }
             try {
                 var o = new Data.PostgresOut()
                 o.Begin(88)
                 o.End()
                 this.Write(o.ToBuffer())
             } catch (e) { }
-            this.closed = true
+            this.Closed = true
             try {
                 if (this.tls != undefined) { this.tls.Close() } else if (this.tcp != undefined) { this.tcp.Close() }
             } catch (e) { }
@@ -1040,7 +1040,7 @@ namespace Data {
             o.Int16(c)
             for (var i = 0; i < c; i++) {
                 Data.PostgresColumn col = this.columns[i]
-                if (col.oid == 17) { o.Int16(1) } else { o.Int16(0) }
+                if (col.Oid == 17) { o.Int16(1) } else { o.Int16(0) }
             }
             o.End()
             o.Begin(69)
@@ -1050,12 +1050,12 @@ namespace Data {
             o.Begin(83)
             o.End()
             cn.Write(o.ToBuffer())
-            cn.changes = 0
+            cn.ChangeCount = 0
             var first = cn.Read()
-            if (first.type == 69) { cn.Fail(first) }
+            if (first.Type == 69) { cn.Fail(first) }
             // (BindComplete; then the rows stay on the socket: Next reads them one by one)
             this.token = cn.NewToken()
-            cn.streamToken = this.token
+            cn.StreamToken = this.token
             this.done = false
             if (c == 0) {
                 // (no rows: the statement is run to its end at once - its changes are known after Execute)
@@ -1079,7 +1079,7 @@ namespace Data {
                 int oid = 25
                 if (i < this.columns.Count) {
                     Data.PostgresColumn col = this.columns[i]
-                    oid = col.oid
+                    oid = col.Oid
                 }
                 if (oid == 17) { values[i] = m.Bytes(len); continue }
                 values[i] = Data.PostgresStatement.ValueOf(m.Text(len), oid)
@@ -1123,32 +1123,32 @@ namespace Data {
             while (true) {
                 if (this.done) { return false }
                 Data.PostgresIn m = undefined
-                bool fromSocket = cn.streamToken == this.token
+                bool fromSocket = cn.StreamToken == this.token
                 if (fromSocket) { m = cn.Read() } else { m = cn.Unpark(this.token) }
                 if (m == undefined) {
                     this.done = true
                     return false
                 }
-                if (m.type == 68) {
+                if (m.Type == 68) {
                     this.current = this.RowOf(m)
                     return true
                 }
-                if (m.type == 67) { cn.Complete(m); continue }
-                if (m.type == 69) {
+                if (m.Type == 67) { cn.Complete(m); continue }
+                if (m.Type == 69) {
                     any e = Data.PostgresConnection.ErrorOf(m)
                     this.done = true
                     if (fromSocket) {
-                        cn.streamToken = 0
+                        cn.StreamToken = 0
                         cn.UntilReady()
                     } else { cn.Discard(this.token) }
                     this.token = 0
                     Data.PostgresDriver.Fail(e[0], e[1])
                 }
-                if (m.type == 90) {
+                if (m.Type == 90) {
                     this.done = true
                     if (fromSocket) {
-                        cn.streamToken = 0
-                        cn.state = m.Byte()
+                        cn.StreamToken = 0
+                        cn.State = m.Byte()
                     }
                     this.token = 0
                     return false
@@ -1165,7 +1165,7 @@ namespace Data {
             var names = new any[this.columns.Count]
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.PostgresColumn c = this.columns[i]
-                names[i] = c.name
+                names[i] = c.Name
             }
             return names
         }
@@ -1178,7 +1178,7 @@ namespace Data {
         // (the rows not read yet are thrown away)
         undefined Finish() {
             var cn = this.connection
-            if (this.token != 0 && cn != undefined && !cn.closed) {
+            if (this.token != 0 && cn != undefined && !cn.Closed) {
                 try { cn.Discard(this.token) } catch (e) { }
             }
             this.token = 0
@@ -1188,8 +1188,8 @@ namespace Data {
             this.Finish()
             this.open = false
             var cn = this.connection
-            if (cn == undefined || cn.closed) { return }
-            cn.closing.Add(this.name)                     // (closed with the next command: no round trip of its own)
+            if (cn == undefined || cn.Closed) { return }
+            cn.Closing.Add(this.name)                     // (closed with the next command: no round trip of its own)
         }
     }
 }

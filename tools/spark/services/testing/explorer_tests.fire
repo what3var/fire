@@ -421,11 +421,11 @@ class ExplorerTests {
         var client = new Spark.Services.PlanClient()
         client.RefreshDelay = 100
         var got = new Got()
-        client.OnPlan = func (Spark.Services.SolutionPlan p) on got => { log.Add("" + p.Project("App").Files.Count) }
-        client.OnError = func (string why) on got => { log.Add("error " + why) }
+        client.OnPlan = func (Spark.Services.SolutionPlan p) on got => { Log.Add("" + p.Project("App").Files.Count) }
+        client.OnError = func (string why) on got => { Log.Add("error " + why) }
         client.Open(IO.Path.Combine(dir, "App.firesln"))
         Testing.Assert.IsTrue(client.WaitIdle(), "first load")
-        Testing.Assert.AreEqual("3", "|".Join(got.log))
+        Testing.Assert.AreEqual("3", "|".Join(got.Log))
         // (the watchers follow the first plan)
         Testing.Assert.IsTrue(client.Watched > 0)
         var app = IO.Path.Combine(dir, "App")
@@ -436,7 +436,7 @@ class ExplorerTests {
         IO.File.WriteAllText(IO.Path.Combine(app, "bin", "late.fire"), "var x = 1\n")
         var quiet = Spark.Services.Clock.Ticks() + 1500
         while (Spark.Services.Clock.Ticks() < quiet) { if (!client.Pump()) { Sleep(5) } }
-        Testing.Assert.AreEqual("3", "|".Join(got.log))
+        Testing.Assert.AreEqual("3", "|".Join(got.Log))
         // a file in a folder of the project: the plan again
         IO.File.WriteAllText(IO.Path.Combine(app, "src", "deep", "extra.fire"), "var extra = 1\n")
         Testing.Assert.IsTrue(ExplorerTests.WaitFiles(client, 4), "created")

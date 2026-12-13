@@ -5,11 +5,11 @@ namespace WiFi {
     enum State { Idle, Connecting, Connected }
 
     class WiFiException : Exception {
-        public defined int code
+        public defined int Code
 
         construct(string message, defined int code = 7) {
             this.message = message
-            this.code = code
+            this.Code = code
         }
     }
 
@@ -123,22 +123,22 @@ namespace WiFi {
 
     // A network that a scan found.
     class Network {
-        public string ssid
-        public string bssid
-        public defined int rssi
-        public defined int channel
-        public defined int auth
+        public string Ssid
+        public string Bssid
+        public defined int Rssi
+        public defined int Channel
+        public defined int Auth
 
         construct(string ssid, string bssid, defined int rssi, defined int channel, defined int auth) {
-            this.ssid = ssid
-            this.bssid = bssid
-            this.rssi = rssi
-            this.channel = channel
-            this.auth = auth
+            this.Ssid = ssid
+            this.Bssid = bssid
+            this.Rssi = rssi
+            this.Channel = channel
+            this.Auth = auth
         }
 
         // true if it needs a password.
-        public bool Secure { get { return this.auth != 0 } }
+        public bool Secure { get { return this.Auth != 0 } }
     }
 
     // The station: joins a network.
@@ -147,13 +147,13 @@ namespace WiFi {
         bool closed
         string name
         defined int lastState
-        public lambda<any> onState
+        public lambda<any> OnState
 
         construct(string name = undefined) {
             this.handle = -1
             this.closed = false
             this.lastState = 0
-            this.onState = undefined
+            this.OnState = undefined
             if (name == undefined) { name = WiFi.Board.DefaultInterface() }
             this.name = name
             this.handle = WiFi.Errors.Handle(__WiFiOpen(name))
@@ -190,7 +190,7 @@ namespace WiFi {
                 // strongest first: insert before the first weaker one
                 var at = list.Count
                 for (var k = 0; k < list.Count; k++) {
-                    if (list[k].rssi < n.rssi) { at = k; break }
+                    if (list[k].Rssi < n.Rssi) { at = k; break }
                 }
                 list.Insert(at, n)
             }
@@ -235,12 +235,12 @@ namespace WiFi {
 
         public bool IsConnected { get { return this.State == 2 } }
 
-        // Calls `onState(state)` when the state has changed since the last call (also with a failed join: the exception is thrown). Call it from the loop of the program.
+        // Calls `OnState(state)` when the state has changed since the last call (also with a failed join: the exception is thrown). Call it from the loop of the program.
         public undefined Poll() {
             var s = this.State
             if (s != this.lastState) {
                 this.lastState = s
-                var handler = Handler.Live(this.onState)
+                var handler = Handler.Live(this.OnState)
                 if (handler != undefined) { handler(s) }
             }
         }

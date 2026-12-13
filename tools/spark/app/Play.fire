@@ -84,8 +84,8 @@ namespace SparkApp {
 
         TextEditor Editor() {
             var d = this.window.ActiveDocument
-            if (d == undefined || !(d.editor is of TextEditor)) { return undefined }
-            TextEditor t = d.editor!TextEditor
+            if (d == undefined || !(d.Editor is of TextEditor)) { return undefined }
+            TextEditor t = d.Editor!TextEditor
             return t
         }
 
@@ -94,25 +94,25 @@ namespace SparkApp {
             var root = w.UIRoot
             if (verb == "open") {
                 var ext = IO.Path.GetExtension(rest).ToLower()
-                if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(rest)) { w.explorer.Open(rest) } else { w.OpenPath(rest) }
+                if (ext == ".firesln" || ext == ".fireproj" || IO.Directory.Exists(rest)) { w.Explorer.Open(rest) } else { w.OpenPath(rest) }
                 this.Settle()
                 print("spark: opened " + IO.Path.GetFileName(rest) + (w.IsSmall ? " (small mode)" : " (full mode)"))
             } else if (verb == "wait-plan") {
-                this.Wait("planned", func () on w => { return explorer.plans > 0 && !services.plans.IsBusy })
-                if (w.explorer.Plan != undefined) { foreach (p in w.explorer.Plan.Projects) { print("spark: project " + p.Name + " (" + p.Files.Count + " files)") } }
+                this.Wait("planned", func () on w => { return this.Explorer.Plans > 0 && !this.Services.Plans.IsBusy })
+                if (w.Explorer.Plan != undefined) { foreach (p in w.Explorer.Plan.Projects) { print("spark: project " + p.Name + " (" + p.Files.Count + " files)") } }
             } else if (verb == "wait-check") {
-                this.Wait("checked", func () on w => { return services.check.Analyses > 0 && !services.check.IsBusy })
+                this.Wait("checked", func () on w => { return this.Services.Check.Analyses > 0 && !this.Services.Check.IsBusy })
             } else if (verb == "caret") {
                 var t = this.Editor()
-                if (rest == "end") { t.code.SetCaret(t.code.Text.Length) } else {
+                if (rest == "end") { t.Code.SetCaret(t.Code.Text.Length) } else {
                     var parts = rest.Split(" ")
-                    t.code.GoTo(parts[0].ToInt() - 1, parts[1].ToInt() - 1)
+                    t.Code.GoTo(parts[0].ToInt() - 1, parts[1].ToInt() - 1)
                 }
-                root.SetFocus(t.code)
-                print("spark: caret " + (t.code.CaretLine + 1) + ":" + (t.code.CaretColumn + 1))
+                root.SetFocus(t.Code)
+                print("spark: caret " + (t.Code.CaretLine + 1) + ":" + (t.Code.CaretColumn + 1))
             } else if (verb == "type") {
                 var t = this.Editor()
-                root.SetFocus(t.code)
+                root.SetFocus(t.Code)
                 for (var i = 0; i < rest.Length; i = i + 1) {
                     var ch = rest.Substring(i, 1)
                     if (ch == "\n") {
@@ -124,7 +124,7 @@ namespace SparkApp {
                 print("spark: typed " + rest.Length + " characters")
             } else if (verb == "undo-all") {
                 var t = this.Editor()
-                while (t.code.CanUndo) { t.code.Undo() }
+                while (t.Code.CanUndo) { t.Code.Undo() }
                 this.Settle()
                 print("spark: undone")
             } else if (verb == "key") {
@@ -139,20 +139,20 @@ namespace SparkApp {
                 this.Wait("error with '" + rest + "'", func () on this => { return this.HasError(taking rest) })
                 this.PrintErrors()
             } else if (verb == "wait-no-errors") {
-                this.Wait("no errors", func () on w => { return errorRows.Count == 0 })
+                this.Wait("no errors", func () on w => { return this.ErrorRows.Count == 0 })
             } else if (verb == "wait-output") {
                 this.Wait("output with '" + rest + "'", func () on w => { return output.Text.IndexOf(taking rest) >= 0 })
             } else if (verb == "wait-state") {
-                this.Wait("state " + rest, func () on w => { return runner.state == (taking rest) })
+                this.Wait("state " + rest, func () on w => { return this.Runner.State == (taking rest) })
             } else if (verb == "wait-title") {
-                this.Wait("active " + rest, func () on w => { return ActiveDocument != undefined && ActiveDocument.doc.Title == (taking rest) })
+                this.Wait("active " + rest, func () on w => { return ActiveDocument != undefined && ActiveDocument.Doc.Title == (taking rest) })
                 var t = this.Editor()
-                if (t != undefined) { print("spark: caret " + (t.code.CaretLine + 1) + ":" + (t.code.CaretColumn + 1)) }
+                if (t != undefined) { print("spark: caret " + (t.Code.CaretLine + 1) + ":" + (t.Code.CaretColumn + 1)) }
             } else if (verb == "wait-completion") {
                 var t = this.Editor()
-                this.Wait("completion", func () on t => { return code.CompletionOpen() })
+                this.Wait("completion", func () on t => { return this.Code.CompletionOpen() })
                 var labels = new List<string>()
-                foreach (item in t.code.CompletionItems) { labels.Add(item.Label) }
+                foreach (item in t.Code.CompletionItems) { labels.Add(item.Label) }
                 print("spark: completion " + ", ".Join(labels))
             } else if (verb == "errors") {
                 this.PrintErrors()
@@ -163,7 +163,7 @@ namespace SparkApp {
                 this.Wait("question", func () on w => { return OpenDialog is of InputDialog })
                 if (this.failed) { return }
                 InputDialog d = w.OpenDialog!InputDialog
-                d.field.Text = rest
+                d.Field.Text = rest
                 d.Press("ok")
                 this.Settle()
                 print("spark: answered " + rest)
@@ -183,38 +183,38 @@ namespace SparkApp {
                 IO.File.WriteAllText(file, rest.Substring(at + 1))
                 print("spark: wrote " + IO.Path.GetFileName(file))
             } else if (verb == "wait-text") {
-                this.Wait("text with '" + rest + "'", func () on this => { return this.Editor() != undefined && this.Editor().code.Text.IndexOf(taking rest) >= 0 })
+                this.Wait("text with '" + rest + "'", func () on this => { return this.Editor() != undefined && this.Editor().Code.Text.IndexOf(taking rest) >= 0 })
             } else if (verb == "file") {
                 // a file as it is on the disk, line by line
                 foreach (l in IO.File.ReadAllText(rest).Split("\n")) { print("spark: file " + IO.Path.GetFileName(rest) + ": " + l) }
             } else if (verb == "breakpoint") {
                 // a breakpoint on a line of the active editor (F9 there)
                 var t = this.Editor()
-                t.code.GoTo(rest.ToInt() - 1, 0)
+                t.Code.GoTo(rest.ToInt() - 1, 0)
                 w.ToggleBreakpoint(w)
-                print("spark: breakpoints " + ",".Join(w.debugger.BreakpointsOf(w.ActiveDocument.doc.Path)))
+                print("spark: breakpoints " + ",".Join(w.Debugger.BreakpointsOf(w.ActiveDocument.Doc.Path)))
             } else if (verb == "breakpoint-if" || verb == "breakpoint-log") {
                 // a conditional breakpoint / a tracepoint on a line of the active editor: "<line> <condition or message>"
                 var space = rest.IndexOf(" ")
                 var line = rest.Substring(0, space).ToInt()
                 var text = rest.Substring(space + 1)
-                var path = w.ActiveDocument.doc.Path
-                if (verb == "breakpoint-if") { w.debugger.SetBreakpoint(path, line, text, 0, "eq", "", true) }
-                else { w.debugger.SetBreakpoint(path, line, "", 0, "eq", text, true) }
-                print("spark: breakpoints " + ",".Join(w.debugger.BreakpointsOf(path)))
+                var path = w.ActiveDocument.Doc.Path
+                if (verb == "breakpoint-if") { w.Debugger.SetBreakpoint(path, line, text, 0, "eq", "", true) }
+                else { w.Debugger.SetBreakpoint(path, line, "", 0, "eq", text, true) }
+                print("spark: breakpoints " + ",".Join(w.Debugger.BreakpointsOf(path)))
             } else if (verb == "breakpoints") {
                 // the rows of the Breakpoints panel
-                w.debugger.RefreshBreakpoints()
-                foreach (r in w.debugger.breakpointRows) { print("spark: breakpoint " + r) }
+                w.Debugger.RefreshBreakpoints()
+                foreach (r in w.Debugger.BreakpointRows) { print("spark: breakpoint " + r) }
             } else if (verb == "wait-stopped") {
                 // until the debugger stands at the line (of the file it shows) and its panels came
                 var n = rest.ToInt()
-                this.Wait("stopped at " + n, func () on w => { return debugger.IsPaused && debugger.markLine == (taking n) && debugger.stackRows.Count > 0 })
-                print("spark: debug line " + IO.Path.GetFileName(w.debugger.markFile) + ":" + w.debugger.markLine)
+                this.Wait("stopped at " + n, func () on w => { return this.Debugger.IsPaused && this.Debugger.MarkLine == (taking n) && this.Debugger.StackRows.Count > 0 })
+                print("spark: debug line " + IO.Path.GetFileName(w.Debugger.MarkFile) + ":" + w.Debugger.MarkLine)
             } else if (verb == "stack") {
-                foreach (r in w.debugger.stackRows) { print("spark: frame " + r) }
+                foreach (r in w.Debugger.StackRows) { print("spark: frame " + r) }
             } else if (verb == "threads") {
-                foreach (r in w.debugger.threadRows) { print("spark: thread " + r) }
+                foreach (r in w.Debugger.ThreadRows) { print("spark: thread " + r) }
             } else if (verb == "scope") {
                 this.Wait("scope", func () on w => { return scope.Nodes.Count > 0 })
                 foreach (x in w.scope.Nodes) {
@@ -233,20 +233,20 @@ namespace SparkApp {
             } else if (verb == "extensions") {
                 // the rows of the Extensions panel (F3): name, kind, state
                 w.FillExtensionRows()
-                foreach (x in w.extensionRows) { print("spark: extension " + x.Name + " " + x.kind + " " + x.state + (x.Version != "" ? " " + x.Version : "")) }
+                foreach (x in w.ExtensionRows) { print("spark: extension " + x.Name + " " + x.Kind + " " + x.State + (x.Version != "" ? " " + x.Version : "")) }
             } else if (verb == "wait-extension") {
                 var parts = rest.Split(" ")
                 string name = parts[0]
                 string state = parts[1]
                 this.Wait("extension " + name + " " + state, func () on w => {
-                    SparkApp.Extension x = loader.Named((taking name))!SparkApp.Extension
-                    return x != undefined && (x.state == (taking state) || x.state == "failed" || x.state == "refused")
+                    SparkApp.Extension x = this.Loader.Named((taking name))!SparkApp.Extension
+                    return x != undefined && (x.State == (taking state) || x.State == "failed" || x.State == "refused")
                 })
-                var x = w.loader.Named(name)
-                if (x != undefined && x.state != state) { print("spark: extension " + name + " is " + x.state + ": " + x.message) }
+                var x = w.Loader.Named(name)
+                if (x != undefined && x.State != state) { print("spark: extension " + name + " is " + x.State + ": " + x.Message) }
             } else if (verb == "editor") {
                 var d = w.ActiveDocument
-                if (d == undefined) { print("spark: editor none") } else { print("spark: editor " + d.doc.Title + " " + d.extension + ":" + d.editorId + " " + d.editor.Position()) }
+                if (d == undefined) { print("spark: editor none") } else { print("spark: editor " + d.Doc.Title + " " + d.Extension + ":" + d.EditorId + " " + d.Editor.Position()) }
             } else if (verb == "tool") {
                 // a tool of the active editor's toolbar, by its id
                 w.ToolClickedId("editor", rest)
@@ -264,12 +264,12 @@ namespace SparkApp {
                 // an action of the Extensions panel on an extension: "<name> enable|disable|rebuild"
                 var parts2 = rest.Split(" ")
                 w.FillExtensionRows()
-                for (var i = 0; i < w.extensionRows.Count; i = i + 1) {
-                    if (w.extensionRows[i].Name == parts2[0]) { w.extensionsGrid.SelectedIndex = i }
+                for (var i = 0; i < w.ExtensionRows.Count; i = i + 1) {
+                    if (w.ExtensionRows[i].Name == parts2[0]) { w.extensionsGrid.SelectedIndex = i }
                 }
                 w.ExtensionAction(parts2[1])
                 this.Settle()
-                print("spark: extension " + parts2[0] + " " + parts2[1] + " -> " + w.loader.Named(parts2[0]).state)
+                print("spark: extension " + parts2[0] + " " + parts2[1] + " -> " + w.Loader.Named(parts2[0]).State)
             } else if (verb == "picture") {
                 this.Settle()
                 IO.File.WriteAllBytes(rest, root.Framebuffer.ToPng())
@@ -290,14 +290,14 @@ namespace SparkApp {
         }
 
         bool HasError(string text) {
-            foreach (r in this.window.errorRows) {
+            foreach (r in this.window.ErrorRows) {
                 if (r.Message.IndexOf(text) >= 0) { return true }
             }
             return false
         }
 
         undefined PrintErrors() {
-            foreach (r in this.window.errorRows) { print("spark: error: " + r.File + ":" + r.Line + ": " + r.Code + " " + r.Message) }
+            foreach (r in this.window.ErrorRows) { print("spark: error: " + r.File + ":" + r.Line + ": " + r.Code + " " + r.Message) }
         }
 
         // a key by its name ("Ctrl+Shift+F5"), as the display sends it

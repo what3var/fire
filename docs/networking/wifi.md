@@ -9,7 +9,7 @@ The radio of a board: scan for networks, join one as a **station**, be an **acce
 #import "wifi"
 
 var wifi = new WiFi.Station()                               // the first real interface, or "sim" (a name works too: new WiFi.Station("wifi"))
-foreach (n in wifi.Scan()) { print(n.ssid + " " + n.rssi + " dBm, channel " + n.channel + ", secure: " + n.Secure) }     // strongest first
+foreach (n in wifi.Scan()) { print(n.Ssid + " " + n.Rssi + " dBm, channel " + n.Channel + ", secure: " + n.Secure) }     // strongest first
 wifi.Connect("home", ReadPasswordFromSomewhere(), 20s)       // waits until joined (default limit 20 s); an empty password joins an open network
 print(wifi.Ip + " " + wifi.Ssid + " " + wifi.Rssi)
 var page = new Http.Client().Get("http://example.org/").Text()   // the net package works now
@@ -23,9 +23,9 @@ ap.Stop()
 
 * **Nothing waits inside the natives**: a scan or a join takes seconds on a real radio, so the fire code asks again and again (`ScanStep`, `ConnectState`) with a pause of 1 to 20 ms in between. The program stays abortable (`terminate`) and the other threads keep running. Limits are
   a `TimeSpan`, a time value (`500ms`, `5s`) or a number (milliseconds); an exceeded limit is `WiFi.TimeoutException`.
-* `Station.Start(ssid, password)` joins without waiting; `State` (`WiFi.State.Idle/Connecting/Connected`) and `IsConnected` ask, `Poll()` calls `onState(state)` when the state has changed - for a program that does other things meanwhile. A failed join throws the exception of the failure
+* `Station.Start(ssid, password)` joins without waiting; `State` (`WiFi.State.Idle/Connecting/Connected`) and `IsConnected` ask, `Poll()` calls `OnState(state)` when the state has changed - for a program that does other things meanwhile. A failed join throws the exception of the failure
   from `State`/`Poll`.
-* **Errors** are `WiFi.WiFiException` (with a `code`): `NotFoundException` (3: the network is not in range), `BusyException` (4: e.g. a scan while the station is joining), `UnsupportedException` (6), `AuthException` (8: the network refused the login - wrong password),
+* **Errors** are `WiFi.WiFiException` (with a `Code`): `NotFoundException` (3: the network is not in range), `BusyException` (4: e.g. a scan while the station is joining), `UnsupportedException` (6), `AuthException` (8: the network refused the login - wrong password),
   `TimeoutException` (9) and `NotConnectedException` (10). Bad arguments (name or password length, channel) are code 1. Passwords are 8 to 63 characters (or empty). **Credentials are never part of a generated file**: pass them at run time (read them from a file or the program's settings).
 * **ESP32 notes:** the first call starts the driver (NVS, `esp_netif`, the default event loop - if the program did that itself, it is not done twice) and the station and the access point share the one radio (the access point runs on the channel of the station when both are on). A join is tried
   up to 3 more times (`FIRE_WIFI_RETRIES`) when the radio fails for other reasons than a missing network or a wrong password. A scan lists up to 48 networks (`FIRE_WIFI_MAX_SCAN`). Add the components `esp_wifi`, `esp_event`, `esp_netif` and `nvs_flash` to the project.
@@ -42,7 +42,7 @@ ap.Stop()
 WiFi.Sim.AddNetwork("home", "secret123", -48, 6)
 WiFi.Sim.AddNetwork("cafe", "", -70, 11)
 var wifi = new WiFi.Station("sim")
-foreach (n in wifi.Scan()) { print(n.ssid + " " + n.rssi + " dBm, channel " + n.channel + ", secure: " + n.Secure) }
+foreach (n in wifi.Scan()) { print(n.Ssid + " " + n.Rssi + " dBm, channel " + n.Channel + ", secure: " + n.Secure) }
 wifi.Connect("home", "secret123", 5s)
 print(wifi.Ip + " " + wifi.Ssid)                        // 192.168.1.50 home
 wifi.Disconnect()

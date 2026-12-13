@@ -104,9 +104,9 @@ namespace Net {
         /// <summary>The next channel that connects (waits without a limit unless one is given: then Net.TimeoutException).</summary>
         public Net.Channel<T> Accept(any timeout = undefined) {
             var client = this.listener.Accept(timeout)
-            int handle = client.handle
-            client.handle = -1
-            client.closed = true
+            int handle = client.Handle
+            client.Handle = -1
+            client.Closed = true
             return new Net.Channel<T>(handle)
         }
 
@@ -115,7 +115,7 @@ namespace Net {
 
     /// <summary>A Channel&lt;T&gt; over a TCP connection: `new Net.Channel<T>(host, port)` connects to a Net.ChannelListener&lt;T&gt;.</summary>
     [NoCopy] class Channel<T> : IChannel<T> {
-        public any inbox
+        public any Inbox
         any outbox
         any writerDone
         defined int handle
@@ -125,9 +125,9 @@ namespace Net {
         /// <summary>Connects (the limit: 10 seconds unless given; undefined: none).</summary>
         construct(string host, defined int port, any timeout = 10000) {
             var client = new Net.TcpClient(host, port, timeout)
-            int h = client.handle
-            client.handle = -1
-            client.closed = true
+            int h = client.Handle
+            client.Handle = -1
+            client.Closed = true
             this.Start(h, 16)
         }
 
@@ -146,10 +146,10 @@ namespace Net {
             this.handle = handle
             this.nextId = 0
             this.sendClosed = false
-            this.inbox = NetChannelPart.Inbox(capacity)
+            this.Inbox = NetChannelPart.Inbox(capacity)
             this.outbox = NetChannelPart.Queue()
             this.writerDone = NetChannelPart.Signal()
-            any inbox = this.inbox
+            any inbox = this.Inbox
             any outbox = this.outbox
             any writerDone = this.writerDone
             fire with outbox, writerDone taking handle {
@@ -211,10 +211,10 @@ namespace Net {
         }
 
         /// <summary>The next value (waits; at most `limit`: then the TimeoutException) - undefined when the other side closed and everything was received.</summary>
-        public T Receive(any limit = undefined) { return this.inbox.Receive(limit) }
+        public T Receive(any limit = undefined) { return this.Inbox.Receive(limit) }
 
         /// <summary>The next value if one is there, else undefined (does not wait).</summary>
-        public T TryReceive() { return this.inbox.TryReceive() }
+        public T TryReceive() { return this.Inbox.TryReceive() }
 
         /// <summary>Ends this side's direction: the other side receives what was sent, then undefined.</summary>
         public undefined Close() {
@@ -226,10 +226,10 @@ namespace Net {
         public bool IsClosed { get { return this.sendClosed } }
 
         /// <summary>Values that arrived and were not received yet.</summary>
-        public int Count { get { return this.inbox.Count } }
+        public int Count { get { return this.Inbox.Count } }
         // (the queue Receive takes from: a wait for a socket or this channel, Net.IConnection.WaitReadableOr)
-        int __Node() { return this.inbox.__Node() }
+        int __Node() { return this.Inbox.__Node() }
 
-        public IEnumerator<T> GetEnumerator() { return this.inbox.GetEnumerator() }
+        public IEnumerator<T> GetEnumerator() { return this.Inbox.GetEnumerator() }
     }
 }

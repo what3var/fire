@@ -72,7 +72,7 @@ namespace Spark.Services {
                 var text = IO.File.ReadAllText(this.Path)
                 this.diskText = text
                 var node = JsonNode.Parse(text, new JsonReadOptions(true))
-                if (node.kind != JsonKind.Object) {
+                if (node.Kind != JsonKind.Object) {
                     this.loadError = "the settings are no JSON object"
                     this.root = JsonNode.MakeObject()
                     return
@@ -137,7 +137,7 @@ namespace Spark.Services {
         private JsonNode Find(string key) {
             JsonNode node = this.root
             foreach (part in key.Split(".")) {
-                if (node == undefined || node.kind != JsonKind.Object) { return undefined }
+                if (node == undefined || node.Kind != JsonKind.Object) { return undefined }
                 node = node.Get(part)
             }
             return node
@@ -148,31 +148,31 @@ namespace Spark.Services {
 
         public string GetString(string key, string fallback = undefined) {
             var n = this.Find(key)
-            if (n == undefined || n.kind != JsonKind.String) { return fallback }
-            return n.text
+            if (n == undefined || n.Kind != JsonKind.String) { return fallback }
+            return n.Text
         }
         public defined int GetInt(string key, defined int fallback = 0) {
             var n = this.Find(key)
-            if (n == undefined || n.kind != JsonKind.Number) { return fallback }
+            if (n == undefined || n.Kind != JsonKind.Number) { return fallback }
             try { int v = n.AsInt(); if (v != undefined) { return trust v } } catch (Exception e) { }
             return fallback
         }
         public float GetFloat(string key, float fallback = 0.0) {
             var n = this.Find(key)
-            if (n == undefined || n.kind != JsonKind.Number) { return fallback }
+            if (n == undefined || n.Kind != JsonKind.Number) { return fallback }
             return n.AsFloat()
         }
         public bool GetBool(string key, bool fallback = false) {
             var n = this.Find(key)
-            if (n == undefined || n.kind != JsonKind.Bool) { return fallback }
-            return n.flag
+            if (n == undefined || n.Kind != JsonKind.Bool) { return fallback }
+            return n.Flag
         }
         /// An array of strings (an empty list when there is none).
         public List<string> GetStrings(string key) {
             var list = new List<string>()
             var n = this.Find(key)
-            if (n == undefined || n.kind != JsonKind.Array) { return list }
-            foreach (x in n.items) { if (x.kind == JsonKind.String) { list.Add(x.text) } }
+            if (n == undefined || n.Kind != JsonKind.Array) { return list }
+            foreach (x in n.Items) { if (x.Kind == JsonKind.String) { list.Add(x.Text) } }
             return list
         }
         /// The names of the members of an object setting ("recent", "editor").
@@ -180,8 +180,8 @@ namespace Spark.Services {
             var list = new List<string>()
             JsonNode n = this.root
             if (key != "") { n = this.Find(key) }
-            if (n == undefined || n.kind != JsonKind.Object) { return list }
-            foreach (k in n.keys) { list.Add(k) }
+            if (n == undefined || n.Kind != JsonKind.Object) { return list }
+            foreach (k in n.Keys) { list.Add(k) }
             return list
         }
         /// The JSON of a setting (undefined: none) - for a value of its own shape (the layout of the docks).
@@ -220,7 +220,7 @@ namespace Spark.Services {
             JsonNode parent = this.root
             for (var i = 0; i < parts.length - 1; i++) {
                 var next = parent.Get(parts[i])
-                if (next == undefined || next.kind != JsonKind.Object) {
+                if (next == undefined || next.Kind != JsonKind.Object) {
                     parent.Set(parts[i], JsonNode.MakeObject())
                     next = parent.Get(parts[i])
                 }
@@ -238,13 +238,13 @@ namespace Spark.Services {
             JsonNode parent = this.root
             for (var i = 0; i < parts.length - 1; i++) {
                 parent = parent.Get(parts[i])
-                if (parent == undefined || parent.kind != JsonKind.Object) { return }
+                if (parent == undefined || parent.Kind != JsonKind.Object) { return }
             }
             var last = parts[parts.length - 1]
-            for (int j = parent.keys.Count - 1; j >= 0; j--) {
-                if (parent.keys[j] == last) {
-                    parent.keys.RemoveAt(j)
-                    parent.items.RemoveAt(j)
+            for (int j = parent.Keys.Count - 1; j >= 0; j--) {
+                if (parent.Keys[j] == last) {
+                    parent.Keys.RemoveAt(j)
+                    parent.Items.RemoveAt(j)
                     this.Changed(key)
                     return
                 }

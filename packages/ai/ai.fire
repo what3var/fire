@@ -55,35 +55,35 @@ namespace AI {
 
     // A model file. Its sessions use it; Close (or the destructor) frees it and them.
     class Model {
-        public defined int handle = -1
+        public defined int Handle = -1
 
         construct(string path) {
-            this.handle = __AiLoad(path)
-            if (this.handle < 0) { throw new AI.AIException(__AiLastError()) }
+            this.Handle = __AiLoad(path)
+            if (this.Handle < 0) { throw new AI.AIException(__AiLastError()) }
         }
 
         destruct() { this.Close() }
 
         public undefined Close() {
-            if (this.handle > 0) { __AiClose(this.handle) }
-            this.handle = -1
+            if (this.Handle > 0) { __AiClose(this.Handle) }
+            this.Handle = -1
         }
 
-        string Name { get { return __AiModelText(this.handle, 0) } }
-        public string Architecture { get { return __AiModelText(this.handle, 1) } }
+        string Name { get { return __AiModelText(this.Handle, 0) } }
+        public string Architecture { get { return __AiModelText(this.Handle, 1) } }
         // The chat template of the file (Jinja text; AI.Chat writes the ChatML of Qwen and SmolLM itself).
-        string ChatTemplate { get { return __AiModelText(this.handle, 2) } }
+        string ChatTemplate { get { return __AiModelText(this.Handle, 2) } }
         // The text of its start token ("<|startoftext|>"; "" when it has none).
-        public string StartText { get { return __AiModelText(this.handle, 4) } }
+        public string StartText { get { return __AiModelText(this.Handle, 4) } }
         // The kernels of the products: "AVX2", "NEON" or "C".
-        string Kernels { get { return __AiModelText(this.handle, 3) } }
-        int ContextLength { get { return __AiModelNumber(this.handle, 0) } }
-        int VocabularySize { get { return __AiModelNumber(this.handle, 1) } }
-        int Layers { get { return __AiModelNumber(this.handle, 2) } }
-        int Parameters { get { return __AiModelNumber(this.handle, 4) } }
+        string Kernels { get { return __AiModelText(this.Handle, 3) } }
+        int ContextLength { get { return __AiModelNumber(this.Handle, 0) } }
+        int VocabularySize { get { return __AiModelNumber(this.Handle, 1) } }
+        int Layers { get { return __AiModelNumber(this.Handle, 2) } }
+        int Parameters { get { return __AiModelNumber(this.Handle, 4) } }
 
         // The number of tokens of a text (control tokens such as <|im_start|> written in it count as one).
-        public int CountTokens(string text) { return __AiCountTokens(this.handle, text, true) }
+        public int CountTokens(string text) { return __AiCountTokens(this.Handle, text, true) }
     }
 
     // The prompts of a chat in ChatML (<|im_start|>role ... <|im_end|>): the format of Qwen 2.5 / 3 / 3.5, SmolLM and LFM 3. `For(model)` adds what a model
@@ -158,14 +158,14 @@ namespace AI {
         // `context`: the tokens it can hold (prompt and answer); `threads` 0: one fewer than the machine has (8 at most).
         construct(AI.Model model, int context = 2048, int threads = 0) {
             this.model = model
-            this.handle = __AiSessionNew(model.handle, context, threads)
+            this.handle = __AiSessionNew(model.Handle, context, threads)
             if (this.handle < 0) { throw new AI.AIException(__AiLastError()) }
         }
 
         destruct() { this.Close() }
 
         public undefined Close() {
-            if (this.handle > 0 && this.model.handle > 0) { __AiClose(this.handle) }
+            if (this.handle > 0 && this.model.Handle > 0) { __AiClose(this.handle) }
             this.handle = -1
         }
 

@@ -18,9 +18,9 @@ namespace SparkApp {
         public string File = "project"
         public List<string> Path
         public List<string> Choices
-        public UI.TextBox field
-        public UI.TextArea area
-        public UI.RadioButtons choice
+        public UI.TextBox Field
+        public UI.TextArea Area
+        public UI.RadioButtons Choice
         // the text of the empty choice (project.<EmptyText>: forge's default - "default", or what that default does)
         public string EmptyText = "default"
         // a text field's hint while it is empty (project.<HintKey>; "": none)
@@ -38,8 +38,8 @@ namespace SparkApp {
         // the text the field shows
         public string Text {
             get {
-                if (this.area != undefined) { return this.area.Text }
-                if (this.field != undefined) { return this.field.Text }
+                if (this.Area != undefined) { return this.Area.Text }
+                if (this.Field != undefined) { return this.Field.Text }
                 return ""
             }
         }
@@ -52,15 +52,15 @@ namespace SparkApp {
     // place (comments, order and spaces stay - Spark.Services.JsonText); a value that is empty or "default" is taken out of the file (forge's default,
     // the solution's or the source's applies). A fire.native.json that is not there is made only when a value for it is given.
     class ProjectSettingsDialog : SparkDialog {
-        public string path = ""
-        public string solutionPath = undefined
-        public string nativePath = ""
-        public List<ProjectSetting> settings
+        public string Path = ""
+        public string SolutionPath = undefined
+        public string NativePath = ""
+        public List<ProjectSetting> Settings
         UI.ListBox pageList
         UI.StackPanel pageHost
         List<string> pageNames
         List<UI.StackPanel> pageViews
-        public UI.Label problem
+        public UI.Label Problem
 
         public static List<ProjectSetting> Table(bool solution) {
             var t = new List<ProjectSetting>(Owns.Values)
@@ -138,10 +138,10 @@ namespace SparkApp {
         }
 
         construct(Workbench bench, string project, string path, string solution = undefined, string startPage = "") : base(bench, I18n.Format("spark", "project.title", "project", project), 760, 520) {
-            this.path = path
-            this.solutionPath = solution != undefined && solution != "" && IO.File.Exists(solution) ? solution : undefined
-            this.nativePath = ProjectSettingsDialog.NativeConfigFor(path)
-            this.settings = ProjectSettingsDialog.Table(this.solutionPath != undefined)
+            this.Path = path
+            this.SolutionPath = solution != undefined && solution != "" && IO.File.Exists(solution) ? solution : undefined
+            this.NativePath = ProjectSettingsDialog.NativeConfigFor(path)
+            this.Settings = ProjectSettingsDialog.Table(this.SolutionPath != undefined)
             this.pageNames = new List<string>()
             this.pageViews = new List<UI.StackPanel>()
             var row = new UI.DockPanel(0, 0, -1, 390)
@@ -153,24 +153,24 @@ namespace SparkApp {
             this.pageHost = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
             row.Add(this.pageHost)
             this.AddElement(row)
-            this.problem = this.AddLabel("", true)
+            this.Problem = this.AddLabel("", true)
             var values = this.Read()
-            foreach (s in this.settings) {
+            foreach (s in this.Settings) {
                 UI.StackPanel view = this.PageOf(s.Page)
                 view.Add(new UI.Label(I18n.Text("spark", "project.key." + s.Key)))
                 string now = values.ContainsKey(s.Key) ? values[s.Key] : ""
                 if (s.Kind == "choice") {
                     var shown = new List<string>()
                     foreach (c in s.Choices) { shown.Add(c == "" ? I18n.Text("spark", "project." + s.EmptyText) : c) }
-                    s.choice = SparkDialog.Choice(shown, UI.M.Max(0, s.Choices.IndexOf(now)))
-                    view.Add(s.choice)
+                    s.Choice = SparkDialog.Choice(shown, UI.M.Max(0, s.Choices.IndexOf(now)))
+                    view.Add(s.Choice)
                 } else if (s.Kind == "lines" || s.Kind == "json") {
-                    s.area = new UI.TextArea(now, 0, 0, -1, s.Kind == "json" ? 110 : 160)
-                    view.Add(s.area)
+                    s.Area = new UI.TextArea(now, 0, 0, -1, s.Kind == "json" ? 110 : 160)
+                    view.Add(s.Area)
                 } else {
-                    s.field = new UI.TextBox(now, 0, 0, -1, 26)
-                    if (s.HintKey != "") { s.field.Hint = I18n.Text("spark", "project." + s.HintKey) }
-                    view.Add(s.field)
+                    s.Field = new UI.TextBox(now, 0, 0, -1, 26)
+                    if (s.HintKey != "") { s.Field.Hint = I18n.Text("spark", "project." + s.HintKey) }
+                    view.Add(s.Field)
                 }
             }
             // what the build actions are (their names as forge reads them; Win32-Resource: a .rc or .res linked into the program for Windows)
@@ -179,7 +179,7 @@ namespace SparkApp {
             this.PageOf("buildActions").Add(actions)
             // where the native configuration is (it may not be there yet)
             UI.StackPanel tools = this.PageOf("toolchains")
-            tools.Add(new UI.Label(I18n.Format("spark", "project.nativeFile", "file", this.nativePath)))
+            tools.Add(new UI.Label(I18n.Format("spark", "project.nativeFile", "file", this.NativePath)))
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
             this.pageList.SelectedIndex = 0
@@ -239,14 +239,14 @@ namespace SparkApp {
 
         // The setting of a key (the tests).
         public ProjectSetting Setting(string key) {
-            foreach (s in this.settings) { if (s.Key == key) { return s } }
+            foreach (s in this.Settings) { if (s.Key == key) { return s } }
             return undefined
         }
 
         string FileOf(ProjectSetting s) {
-            if (s.File == "solution") { return this.solutionPath }
-            if (s.File == "native") { return this.nativePath }
-            return this.path
+            if (s.File == "solution") { return this.SolutionPath }
+            if (s.File == "native") { return this.NativePath }
+            return this.Path
         }
 
         // The value at a path of members (JSON text; undefined: not there).
@@ -279,7 +279,7 @@ namespace SparkApp {
         Dictionary<string, string> Read() {
             var d = new Dictionary<string, string>()
             var texts = new Dictionary<string, string>()
-            foreach (s in this.settings) {
+            foreach (s in this.Settings) {
                 var file = this.FileOf(s)
                 if (file == undefined) { continue }
                 if (!texts.ContainsKey(file)) {
@@ -328,7 +328,7 @@ namespace SparkApp {
         // the JSON a setting gets (undefined: it is taken out); `why` the problem of a value that is none
         string JsonOf(ProjectSetting s, any why) {
             if (s.Kind == "choice") {
-                var i = s.choice.SelectedIndex
+                var i = s.Choice.SelectedIndex
                 if (i <= 0 || i >= s.Choices.Count) { return undefined }
                 var c = s.Choices[i]
                 if (c.TryToInt() != undefined || c == "true" || c == "false") { return c }
@@ -339,7 +339,7 @@ namespace SparkApp {
             var name = I18n.Text("spark", "project.key." + s.Key)
             if (s.Kind == "int") {
                 if (text.TryToInt() == undefined) {
-                    why.text = I18n.Format("spark", "project.notNumber", "name", name)
+                    why.Text = I18n.Format("spark", "project.notNumber", "name", name)
                     return undefined
                 }
                 return "" + text.ToInt()
@@ -348,7 +348,7 @@ namespace SparkApp {
                 any parsed = undefined
                 try { parsed = Json.Parse(text) } catch (Exception e) { parsed = undefined }
                 if (!Spark.Services.J.IsObject(parsed)) {
-                    why.text = I18n.Format("spark", "project.notJson", "name", name)
+                    why.Text = I18n.Format("spark", "project.notJson", "name", name)
                     return undefined
                 }
                 return text
@@ -369,7 +369,7 @@ namespace SparkApp {
                         if (parts.Count == 3) { w.Name("version").String(parts[2]) }
                         w.EndObject()
                     } else {
-                        why.text = I18n.Format("spark", "project.badReference", "line", line.Trim())
+                        why.Text = I18n.Format("spark", "project.badReference", "line", line.Trim())
                         return undefined
                     }
                 }
@@ -392,10 +392,10 @@ namespace SparkApp {
         public override bool Accept(string result) {
             if (result != "ok") { return true }
             var why = new ProblemText()
-            foreach (s in this.settings) {
+            foreach (s in this.Settings) {
                 this.JsonOf(s, why)
-                if (why.text != "") {
-                    this.problem.Text = why.text
+                if (why.Text != "") {
+                    this.Problem.Text = why.Text
                     var page = this.pageNames.IndexOf(s.Page)
                     this.pageList.SelectedIndex = page
                     this.ShowPage(page)
@@ -408,10 +408,10 @@ namespace SparkApp {
         public override undefined Closed(string result) {
             if (result != "ok") { return }
             var why = this.Save()
-            if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
+            if (why != "") { this.Bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
             else {
-                this.bench.Status(I18n.Format("spark", "project.saved", "file", IO.Path.GetFileName(this.path)))
-                this.bench.services.plans.Refresh()
+                this.Bench.Status(I18n.Format("spark", "project.saved", "file", IO.Path.GetFileName(this.Path)))
+                this.Bench.Services.Plans.Refresh()
             }
         }
 
@@ -419,7 +419,7 @@ namespace SparkApp {
         public string Save() {
             try {
                 var files = new List<string>()
-                foreach (s in this.settings) {
+                foreach (s in this.Settings) {
                     var f = this.FileOf(s)
                     if (f != undefined && !files.Contains(f)) { files.Add(f) }
                 }
@@ -429,7 +429,7 @@ namespace SparkApp {
                     var text = before
                     var why = new ProblemText()
                     var given = false
-                    foreach (s in this.settings) {
+                    foreach (s in this.Settings) {
                         if (this.FileOf(s) != file) { continue }
                         var json = this.JsonOf(s, why)
                         if (json != undefined) { given = true }
@@ -446,7 +446,7 @@ namespace SparkApp {
 
     // the text of a problem a check found ("" none) - handed to a method that fills it in
     class ProblemText {
-        public string text = ""
+        public string Text = ""
         construct() { }
     }
 
@@ -456,36 +456,36 @@ namespace SparkApp {
     // downloads of Tools > Toolchains), pumped here as well.
     class SetupActions : Spark.Services.IPumped {
         Workbench bench
-        public Spark.Services.Job job
-        public string what = ""
+        public Spark.Services.Job Job
+        public string What = ""
         // the exit code of the last command (undefined: none ended yet) and its lines
-        public int lastCode = undefined
-        public List<string> lines
+        public int LastCode = undefined
+        public List<string> Lines
         // whether the command is shown in the progress popup (downloads and installations; not the test of a toolchain)
         bool showsProgress = false
         // the results of forge toolchaintest by kind: "running", "ok", "failed:<why>"; `testsVersion` counts the changes (the pages redraw)
-        public Dictionary<string, string> tests
-        public defined int testsVersion = 0
+        public Dictionary<string, string> Tests
+        public defined int TestsVersion = 0
         // the run of steps (undefined: none yet; the last one stays to be looked at)
-        public SetupRun run
+        public SetupRun CurrentRun
         // toolchain.json (undefined: the user's, in the folder "fire" of the configuration - the tests set another one)
-        public string machineFile
+        public string MachineFilePath
 
         construct(Workbench bench) {
             this.bench = bench
-            this.lines = new List<string>()
-            this.tests = new Dictionary<string, string>()
+            this.Lines = new List<string>()
+            this.Tests = new Dictionary<string, string>()
         }
 
         destruct() {
-            if (this.job != undefined) { try { this.job.Kill() } catch (Exception e) { } }
+            if (this.Job != undefined) { try { this.Job.Kill() } catch (Exception e) { } }
         }
 
-        public bool IsBusy { get { return this.job != undefined } }
+        public bool IsBusy { get { return this.Job != undefined } }
 
         // The sources of the standard packages that install-standard reads: the folder Source next to forge ("" without forge)
         public string PackageSourcesFolder() {
-            var forge = this.bench.services.forgePath
+            var forge = this.bench.Services.ForgePath
             if (forge == undefined) { return "" }
             return IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Source")
         }
@@ -493,43 +493,43 @@ namespace SparkApp {
         public undefined InstallStandard() { this.Run("install-standard", ["install-standard"], I18n.Text("spark", "progress.standard")) }
         public undefined ToolchainSetup(string name) { this.Run("toolchain-setup " + name, ["toolchain-setup", name], I18n.Format("spark", "progress.toolchain", "name", name)) }
         public undefined TestToolchain(string kind) {
-            if (this.job != undefined) {
+            if (this.Job != undefined) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
-            this.tests[kind] = "running"
-            this.testsVersion = this.testsVersion + 1
+            this.Tests[kind] = "running"
+            this.TestsVersion = this.TestsVersion + 1
             this.Run("toolchaintest " + kind, ["toolchaintest", kind], "", false)
         }
 
         // A new run of steps (one that still runs is cancelled); `popup`: its steps in the progress popup of the main window.
         public SetupRun NewRun(bool popup) {
-            if (this.run != undefined && this.run.Running) { this.run.Cancel() }
-            replace this.run = new SetupRun(this.bench, popup)
-            return this.run
+            if (this.CurrentRun != undefined && this.CurrentRun.Running) { this.CurrentRun.Cancel() }
+            replace this.CurrentRun = new SetupRun(this.bench, popup)
+            return this.CurrentRun
         }
 
         // `progress`: the title of the work in the progress popup ("": none); `showLog`: the Build Log comes to the front
         undefined Run(string what, any args, string progress, bool showLog = true) {
-            if (this.job != undefined) {
+            if (this.Job != undefined) {
                 this.bench.Status(I18n.Text("spark", "run.busy"))
                 return
             }
-            var forge = this.bench.services.forgePath
+            var forge = this.bench.Services.ForgePath
             if (forge == undefined) {
                 this.bench.Status(I18n.Text("spark", "build.noForge"))
-                this.lines.Clear()
+                this.Lines.Clear()
                 this.Ended(what, -1)
                 return
             }
-            this.what = what
-            this.lines.Clear()
-            this.lastCode = undefined
-            this.job = new Spark.Services.Job(forge, args)
-            this.job.KeepOutput = false
-            this.job.MergeError = true
-            this.job.OnOutput = func (string line) on this => { this.Line(line) }
-            this.bench.runner.Log("> forge " + what)
+            this.What = what
+            this.Lines.Clear()
+            this.LastCode = undefined
+            this.Job = new Spark.Services.Job(forge, args)
+            this.Job.KeepOutput = false
+            this.Job.MergeError = true
+            this.Job.OnOutput = func (string line) on this => { this.Line(line) }
+            this.bench.Runner.Log("> forge " + what)
             this.bench.buildState.Text = I18n.Format("spark", "setup.running", "what", what)
             if (showLog) {
                 this.bench.panelBuildLog.Show()
@@ -537,38 +537,38 @@ namespace SparkApp {
             }
             this.showsProgress = progress != ""
             if (this.showsProgress) { this.bench.ProgressBegin("setup", progress) }
-            if (!this.job.Start()) {
-                this.Line(this.job.StartError)
-                this.job = undefined
-                this.lastCode = -1
+            if (!this.Job.Start()) {
+                this.Line(this.Job.StartError)
+                this.Job = undefined
+                this.LastCode = -1
                 if (this.showsProgress) { this.bench.ProgressEnd("setup", false, I18n.Format("spark", "setup.failed", "what", what, "code", -1)) }
                 this.Ended(what, -1)
             }
         }
 
         undefined Line(string line) {
-            this.lines.Add(line)
-            this.bench.runner.Log(line)
+            this.Lines.Add(line)
+            this.bench.Runner.Log(line)
             if (this.showsProgress) { this.bench.ProgressLine("setup", line) }
         }
 
         public bool Pump() {
             var busy = false
-            if (this.run != undefined && this.run.Pump()) { busy = true }
-            if (this.job == undefined) { return busy }
-            if (this.job.Pump()) { busy = true }
-            if (this.job.Finished) {
-                int exit = this.job.ExitCode
+            if (this.CurrentRun != undefined && this.CurrentRun.Pump()) { busy = true }
+            if (this.Job == undefined) { return busy }
+            if (this.Job.Pump()) { busy = true }
+            if (this.Job.Finished) {
+                int exit = this.Job.ExitCode
                 defined int code = -1
                 if (exit != undefined) { code = trust exit }
-                this.lastCode = code
-                this.job = undefined
-                var text = I18n.Format("spark", this.lastCode == 0 ? "setup.done" : "setup.failed", "what", this.what, "code", this.lastCode)
-                this.bench.runner.Log(text)
+                this.LastCode = code
+                this.Job = undefined
+                var text = I18n.Format("spark", this.LastCode == 0 ? "setup.done" : "setup.failed", "what", this.What, "code", this.LastCode)
+                this.bench.Runner.Log(text)
                 this.bench.buildState.Text = text
                 this.bench.Status(text)
-                if (this.showsProgress) { this.bench.ProgressEnd("setup", this.lastCode == 0, text) }
-                this.Ended(this.what, code)
+                if (this.showsProgress) { this.bench.ProgressEnd("setup", this.LastCode == 0, text) }
+                this.Ended(this.What, code)
                 busy = true
             }
             return busy
@@ -580,20 +580,20 @@ namespace SparkApp {
             var kind = what.Substring(14)
             var first = ""
             var why = new List<string>()
-            foreach (l in this.lines) {
+            foreach (l in this.Lines) {
                 var t = l.Trim()
                 if (t == "") { continue }
                 if (first == "") { first = t } else { why.Add(t) }
             }
-            if (code == 0 && first == "ok") { this.tests[kind] = "ok" }
+            if (code == 0 && first == "ok") { this.Tests[kind] = "ok" }
             else {
                 var last = new List<string>()
                 for (var i = UI.M.Max(0, why.Count - 2); i < why.Count; i = i + 1) { last.Add(why[i]) }
                 var reason = " ".Join(last)
                 if (reason == "") { reason = I18n.Format("spark", "setup.failed", "what", what, "code", code) }
-                this.tests[kind] = "failed:" + reason
+                this.Tests[kind] = "failed:" + reason
             }
-            this.testsVersion = this.testsVersion + 1
+            this.TestsVersion = this.TestsVersion + 1
         }
 
         // The folder "fire" of the user's configuration (spark's settings are in its spark/, the assistant's beside): APPDATA/fire on Windows, else
@@ -610,8 +610,8 @@ namespace SparkApp {
         // the old Toolchain/ - only when the user has none). Beside settings.json when spark was given a folder of settings of its own (the tests; not
         // FIRE_SPARK_HOME - forge would not see the choice), as the assistant's file.
         public static string MachineFile(Workbench bench) {
-            if (bench.setup != undefined && bench.setup.machineFile != undefined) { return bench.setup.machineFile }
-            var mine = IO.Path.GetDirectoryName(bench.settings.SettingsFile())
+            if (bench.Setup != undefined && bench.Setup.MachineFilePath != undefined) { return bench.Setup.MachineFilePath }
+            var mine = IO.Path.GetDirectoryName(bench.Settings.SettingsFile())
             var own = Environment.Get("FIRE_SPARK_HOME")
             if (mine != IO.Path.Combine(SetupActions.UserFireFolder(), "spark") && mine != own) { return IO.Path.Combine(mine, "toolchain.json") }
             return IO.Path.Combine(SetupActions.UserFireFolder(), "toolchain.json")
@@ -620,7 +620,7 @@ namespace SparkApp {
         // The file the choice is read from: the user's, else the machine's next to forge (Toolchains/toolchain.json, the old Toolchain/toolchain.json).
         public static string ChoiceFile(Workbench bench) {
             var user = SetupActions.MachineFile(bench)
-            if (IO.File.Exists(user) || (bench.setup != undefined && bench.setup.machineFile != undefined)) { return user }
+            if (IO.File.Exists(user) || (bench.Setup != undefined && bench.Setup.MachineFilePath != undefined)) { return user }
             foreach (root in ToolchainScan.Roots(bench)) {
                 var shared = IO.Path.Combine(root, "toolchain.json")
                 if (IO.File.Exists(shared)) { return shared }

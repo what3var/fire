@@ -6,35 +6,35 @@
 /// <summary>A text bound to a property of an object (I18n.Bind): set again when the culture changes. The binding belongs to its object - it ends with it
 /// (its destructor takes it out of I18n's list), so I18n never holds an object that is gone (natively a reference to a destroyed object is not safe).</summary>
 class I18nBinding {
-    public any target
-    public string property
+    public any Target
+    public string Property
     string domain
     string key
-    public Dictionary<string, any> args
-    public bool listed = false
+    public Dictionary<string, any> Args
+    public bool Listed = false
 
     construct(any target, string property, string domain, string key) {
-        this.target = target
-        this.property = property
+        this.Target = target
+        this.Property = property
         this.domain = domain
         this.key = key
     }
 
     string Text() {
-        if (this.args == undefined) { return I18n.Text(this.domain, this.key) }
-        return I18n.Format(this.domain, this.key, this.args)
+        if (this.Args == undefined) { return I18n.Text(this.domain, this.key) }
+        return I18n.Format(this.domain, this.key, this.Args)
     }
 
     public bool Apply() {
         try {
-            Reflect.Set(this.target, this.property, this.Text())
+            Reflect.Set(this.Target, this.Property, this.Text())
             return true
         } catch (Exception e) { return false }
     }
 
     destruct() {
-        if (!this.listed) { return }
-        this.listed = false
+        if (!this.Listed) { return }
+        this.Listed = false
         try { I18n.Forget(this) } catch (Exception e) { }
     }
 }
@@ -142,7 +142,7 @@ class I18n {
     }
 
     /// <summary>The domains that have resources, and the cultures of a domain ("en|de|fr|es").</summary>
-    public static string Cultures(string domain) { return I18nCatalog.cultures.Get(domain, "") }
+    public static string Cultures(string domain) { return I18nCatalog.Cultures.Get(domain, "") }
 
     /// <summary>The text of a key of DefaultDomain.</summary>
     public static string Text(string key) { return I18n.Text(I18n.DefaultDomain, key) }
@@ -321,12 +321,12 @@ class I18n {
         I18n.Unbind(target, property)
         var b = new I18nBinding(target, property, domain, key)
         if (args != undefined) {
-            b.args = new Dictionary<string, any>()
-            foreach (pair in args) { b.args[pair.Key] = pair.Value }
+            b.Args = new Dictionary<string, any>()
+            foreach (pair in args) { b.Args[pair.Key] = pair.Value }
         }
         b.Apply()
         b.TakeTo(target)
-        b.listed = true
+        b.Listed = true
         I18n.bindings.Add(b)
     }
 
@@ -334,9 +334,9 @@ class I18n {
     public static undefined Unbind(any target, string property) {
         for (int i = I18n.bindings.Count - 1; i >= 0; i--) {
             var b = I18n.bindings[i]
-            if (b.target == target && b.property == property) {
+            if (b.Target == target && b.Property == property) {
                 I18n.bindings.RemoveAt(i)
-                b.listed = false
+                b.Listed = false
                 delete b
             }
         }

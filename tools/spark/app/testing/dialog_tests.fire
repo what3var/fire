@@ -29,7 +29,7 @@ class DialogCommandTests {
         IO.File.WriteAllText(b, "two\n")
         IO.File.WriteAllText(c, "three\n")
         // one path: as ever
-        w.answer = a
+        w.Answer = a
         w.OpenFile(w)
         Testing.Assert.IsTrue(w.IsOpenPath(a))
         Testing.Assert.IsFalse(w.IsOpenPath(b))
@@ -37,23 +37,23 @@ class DialogCommandTests {
         var paths = new List<string>()
         paths.Add(b)
         paths.Add(c)
-        w.answer = paths
+        w.Answer = paths
         w.OpenFile(w)
         Testing.Assert.IsTrue(w.IsOpenPath(b))
         Testing.Assert.IsTrue(w.IsOpenPath(c))
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Opened 2 files"), w.statusText.Text)
-        Testing.Assert.AreEqual("three\n", Fixture.Editor(w).code.Text)
+        Testing.Assert.AreEqual("three\n", Fixture.Editor(w).Code.Text)
         // one of them is gone
         var gone = IO.Path.Combine(dir, "gone.txt")
         var mixed = new List<string>()
         mixed.Add(gone)
         mixed.Add(IO.Path.Combine(dir, "d.txt"))
         IO.File.WriteAllText(IO.Path.Combine(dir, "d.txt"), "four\n")
-        w.answer = mixed
+        w.Answer = mixed
         w.OpenFile(w)
         Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(dir, "d.txt")))
         Testing.Assert.IsFalse(w.IsOpenPath(gone))
-        w.answer = undefined
+        w.Answer = undefined
         IO.Directory.Delete(dir, true)
     }
 
@@ -68,32 +68,32 @@ class DialogCommandTests {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-package-sources")
         if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Source"))
-        var realForge = w.services.forgePath
-        w.services.forgePath = IO.Path.Combine(dir, "forge")
-        w.answer = "no file manager"
+        var realForge = w.Services.ForgePath
+        w.Services.ForgePath = IO.Path.Combine(dir, "forge")
+        w.Answer = "no file manager"
         DialogCommandTests.Row(w, "Open the Package _Sources Folder").OnClick()
-        Testing.Assert.AreEqual("folder " + IO.Path.Combine(dir, "Source"), w.said[w.said.Count - 1])
+        Testing.Assert.AreEqual("folder " + IO.Path.Combine(dir, "Source"), w.Said[w.Said.Count - 1])
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Opened the package sources"), w.statusText.Text)
         // no Source folder: told, nothing opened
         IO.Directory.Delete(IO.Path.Combine(dir, "Source"), true)
-        var count = w.said.Count
+        var count = w.Said.Count
         DialogCommandTests.Row(w, "Open the Package _Sources Folder").OnClick()
-        Testing.Assert.AreEqual(count, w.said.Count)
+        Testing.Assert.AreEqual(count, w.Said.Count)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "not there"), w.statusText.Text)
         // no forge: told
-        w.services.forgePath = undefined
+        w.Services.ForgePath = undefined
         DialogCommandTests.Row(w, "Open the Package _Sources Folder").OnClick()
-        Testing.Assert.AreEqual(count, w.said.Count)
-        w.answer = undefined
-        w.services.forgePath = realForge
+        Testing.Assert.AreEqual(count, w.Said.Count)
+        w.Answer = undefined
+        w.Services.ForgePath = realForge
         IO.Directory.Delete(dir, true)
         // the installation: forge install-standard, shown in the progress popup while it runs
         if (realForge != undefined) {
             DialogCommandTests.Row(w, "Install _Changed Package Sources").OnClick()
-            Testing.Assert.AreEqual("install-standard", w.setup.what)
+            Testing.Assert.AreEqual("install-standard", w.Setup.What)
             Testing.Assert.IsTrue(w.Progress != undefined && w.Progress.Work("setup") != undefined, "no progress popup")
-            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !setup.IsBusy }, 300000), "install-standard")
-            Testing.Assert.AreEqual(0, w.setup.lastCode, ",".Join(w.setup.lines))
+            Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Setup.IsBusy }, 300000), "install-standard")
+            Testing.Assert.AreEqual(0, w.Setup.LastCode, ",".Join(w.Setup.Lines))
         }
     }
 }

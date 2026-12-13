@@ -10,93 +10,93 @@ namespace SparkApp {
     // and are taken out of the dispatcher before it ends.
     class Services {
         Workbench bench
-        public Spark.Services.Dispatcher dispatcher
-        public Spark.Services.ServeClient serve
-        public Spark.Services.BackgroundCheck check
-        public Spark.Services.PlanClient plans
-        public Spark.Services.RunClient run
-        public Spark.Services.BuildClient build
-        public Spark.Services.TestClient tests
+        public Spark.Services.Dispatcher Dispatcher
+        public Spark.Services.ServeClient Serve
+        public Spark.Services.BackgroundCheck Check
+        public Spark.Services.PlanClient Plans
+        public Spark.Services.RunClient Run
+        public Spark.Services.BuildClient Build
+        public Spark.Services.TestClient Tests
         // forge (FIRE_FORGE, next to the program, PATH); undefined: not found - the editor has colours only
-        public string forgePath
+        public string ForgePath
         bool serveStarted = false
         // how often serve was ready (1: the first start; more: it was started again after it ended)
-        public defined int readyCount = 0
+        public defined int ReadyCount = 0
         // the jobs of IForge.Run and Plan (the dispatcher pumps them)
-        public List jobs
+        public List Jobs
 
         construct(Workbench bench) {
             this.bench = bench
-            this.forgePath = Spark.Services.Tools.Forge()
-            this.dispatcher = new Spark.Services.Dispatcher()
-            this.dispatcher.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
-            this.jobs = new List(Owns.Values)
-            this.serve = new Spark.Services.ServeClient()
-            this.serve.ForgePath = this.forgePath
-            this.serve.Debounce = 150
-            this.serve.OnReady = func (int n) on this => { this.Ready(n) }
-            this.serve.OnEnded = func (int code, string why) on this => { this.Ended(code, why) }
-            this.serve.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
-            this.check = new Spark.Services.BackgroundCheck(this.serve)
-            this.check.Delay = 250
-            this.check.OnResult = func (Spark.Services.DocumentDiagnostics d) on this => { this.bench.fireLanguage.Delivered(d) }
-            this.check.OnProject = func (Spark.Services.ProjectCheck p) on this => { this.bench.explorer.ProjectChecked(p) }
-            this.plans = new Spark.Services.PlanClient()
-            this.plans.ForgePath = this.forgePath
-            this.plans.OnPlan = func (Spark.Services.SolutionPlan p) on this => { this.bench.explorer.PlanLoaded(p) }
-            this.plans.OnError = func (string why) on this => { this.bench.explorer.PlanFailed(why) }
-            this.run = new Spark.Services.RunClient()
-            this.run.ForgePath = this.forgePath
-            this.run.OnOutput = func (string line) on this => { this.bench.runner.ProgramLine(line, false) }
-            this.run.OnError = func (string line) on this => { this.bench.runner.ProgramLine(line, true) }
-            this.run.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { this.bench.runner.BuildDiagnostic(d) }
-            this.run.OnBuild = func (Spark.Services.ForgeEvent e) on this => { this.bench.runner.BuildEvent(e) }
-            this.run.OnExit = func (int code) on this => { this.bench.runner.ProgramEnded(code) }
-            this.run.OnState = func (string s) on this => { this.bench.runner.StateChanged(s) }
-            this.build = new Spark.Services.BuildClient()
-            this.build.ForgePath = this.forgePath
-            this.build.OnEvent = func (Spark.Services.ForgeEvent e) on this => { this.bench.runner.BuildEvent(e) }
-            this.build.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { this.bench.runner.BuildDiagnostic(d) }
-            this.build.OnEnd = func (Spark.Services.BuildResult r) on this => { this.bench.runner.BuildEnded(r) }
-            this.tests = new Spark.Services.TestClient()
-            this.tests.ForgePath = this.forgePath
-            this.tests.OnStart = func (Spark.Services.TestCase c) on this => { this.bench.runner.TestStarted(c) }
-            this.tests.OnResult = func (Spark.Services.TestCase c) on this => { this.bench.runner.TestResult(c) }
-            this.tests.OnLog = func (string line) on this => { this.bench.runner.Log(line) }
-            this.tests.OnEnd = func (Spark.Services.TestRun r) on this => { this.bench.runner.TestsEnded(r) }
-            this.dispatcher.Add(this.serve)
-            this.dispatcher.Add(this.check)
-            this.dispatcher.Add(this.plans)
-            this.dispatcher.Add(this.run)
-            this.dispatcher.Add(this.build)
-            this.dispatcher.Add(this.tests)
+            this.ForgePath = Spark.Services.Tools.Forge()
+            this.Dispatcher = new Spark.Services.Dispatcher()
+            this.Dispatcher.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Jobs = new List(Owns.Values)
+            this.Serve = new Spark.Services.ServeClient()
+            this.Serve.ForgePath = this.ForgePath
+            this.Serve.Debounce = 150
+            this.Serve.OnReady = func (int n) on this => { this.Ready(n) }
+            this.Serve.OnEnded = func (int code, string why) on this => { this.Ended(code, why) }
+            this.Serve.OnFault = func (Spark.Services.HandlerFault f) on this => { this.bench.HandlerFailed(f) }
+            this.Check = new Spark.Services.BackgroundCheck(this.Serve)
+            this.Check.Delay = 250
+            this.Check.OnResult = func (Spark.Services.DocumentDiagnostics d) on this => { this.bench.FireLanguage.Delivered(d) }
+            this.Check.OnProject = func (Spark.Services.ProjectCheck p) on this => { this.bench.Explorer.ProjectChecked(p) }
+            this.Plans = new Spark.Services.PlanClient()
+            this.Plans.ForgePath = this.ForgePath
+            this.Plans.OnPlan = func (Spark.Services.SolutionPlan p) on this => { this.bench.Explorer.PlanLoaded(p) }
+            this.Plans.OnError = func (string why) on this => { this.bench.Explorer.PlanFailed(why) }
+            this.Run = new Spark.Services.RunClient()
+            this.Run.ForgePath = this.ForgePath
+            this.Run.OnOutput = func (string line) on this => { this.bench.Runner.ProgramLine(line, false) }
+            this.Run.OnError = func (string line) on this => { this.bench.Runner.ProgramLine(line, true) }
+            this.Run.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { this.bench.Runner.BuildDiagnostic(d) }
+            this.Run.OnBuild = func (Spark.Services.ForgeEvent e) on this => { this.bench.Runner.BuildEvent(e) }
+            this.Run.OnExit = func (int code) on this => { this.bench.Runner.ProgramEnded(code) }
+            this.Run.OnState = func (string s) on this => { this.bench.Runner.StateChanged(s) }
+            this.Build = new Spark.Services.BuildClient()
+            this.Build.ForgePath = this.ForgePath
+            this.Build.OnEvent = func (Spark.Services.ForgeEvent e) on this => { this.bench.Runner.BuildEvent(e) }
+            this.Build.OnDiagnostic = func (Spark.Services.Diagnostic d) on this => { this.bench.Runner.BuildDiagnostic(d) }
+            this.Build.OnEnd = func (Spark.Services.BuildResult r) on this => { this.bench.Runner.BuildEnded(r) }
+            this.Tests = new Spark.Services.TestClient()
+            this.Tests.ForgePath = this.ForgePath
+            this.Tests.OnStart = func (Spark.Services.TestCase c) on this => { this.bench.Runner.TestStarted(c) }
+            this.Tests.OnResult = func (Spark.Services.TestCase c) on this => { this.bench.Runner.TestResult(c) }
+            this.Tests.OnLog = func (string line) on this => { this.bench.Runner.Log(line) }
+            this.Tests.OnEnd = func (Spark.Services.TestRun r) on this => { this.bench.Runner.TestsEnded(r) }
+            this.Dispatcher.Add(this.Serve)
+            this.Dispatcher.Add(this.Check)
+            this.Dispatcher.Add(this.Plans)
+            this.Dispatcher.Add(this.Run)
+            this.Dispatcher.Add(this.Build)
+            this.Dispatcher.Add(this.Tests)
         }
 
         destruct() { this.Shutdown() }
 
-        public bool HasForge { get { return this.forgePath != undefined } }
+        public bool HasForge { get { return this.ForgePath != undefined } }
 
         // forge serve, started the first time a language needs it (the small mode starts nothing else).
         public undefined EnsureServe() {
-            if (this.serveStarted || this.forgePath == undefined) { return }
+            if (this.serveStarted || this.ForgePath == undefined) { return }
             this.serveStarted = true
-            if (!this.serve.Start()) { this.bench.Output(I18n.Format("spark", "status.serveFailed", "reason", this.serve.LastError)) }
+            if (!this.Serve.Start()) { this.bench.Output(I18n.Format("spark", "status.serveFailed", "reason", this.Serve.LastError)) }
         }
 
         // One cycle of the window: every client is pumped, posted work runs.
         public bool Drain() {
-            var busy = this.dispatcher.Drain()
-            var i = this.jobs.Count - 1
+            var busy = this.Dispatcher.Drain()
+            var i = this.Jobs.Count - 1
             while (i >= 0) {
-                ForgeJob j = this.jobs[i]!SparkApp.ForgeJob
+                ForgeJob j = this.Jobs[i]!SparkApp.ForgeJob
                 try {
                     if (j.Pump()) { busy = true }
                 } catch (Exception e) {
                     // (a handler of an extension threw: the job ends, the fault is shown)
-                    j.finished = true
+                    j.Finished = true
                     this.bench.HandlerFailed(new Spark.Services.HandlerFault("forge job", e))
                 }
-                if (j.finished) { this.jobs.RemoveAt(i) }
+                if (j.Finished) { this.Jobs.RemoveAt(i) }
                 i = i - 1
             }
             return busy
@@ -114,11 +114,11 @@ namespace SparkApp {
         }
 
         undefined Ready(defined int n) {
-            this.readyCount = n
+            this.ReadyCount = n
             if (n > 1) {
                 this.bench.Status(I18n.Format("spark", "status.serveRestarted", "n", n - 1))
                 this.bench.Output(I18n.Format("spark", "status.serveRestarted", "n", n - 1))
-                this.bench.fireLanguage.Restarted()
+                this.bench.FireLanguage.Restarted()
             }
         }
 
@@ -129,18 +129,18 @@ namespace SparkApp {
         // Every client stops; the dispatcher forgets them.
         public undefined Shutdown() {
             try {
-                this.dispatcher.Remove(this.serve)
-                this.dispatcher.Remove(this.check)
-                this.dispatcher.Remove(this.plans)
-                this.dispatcher.Remove(this.run)
-                this.dispatcher.Remove(this.build)
-                this.dispatcher.Remove(this.tests)
-                this.plans.Close()
-                this.run.Stop()
-                this.build.Cancel()
-                this.tests.Cancel()
-                if (this.serve.IsRunning) { this.serve.Shutdown(2000) }
-                foreach (j in this.jobs) { j.job.Kill() }
+                this.Dispatcher.Remove(this.Serve)
+                this.Dispatcher.Remove(this.Check)
+                this.Dispatcher.Remove(this.Plans)
+                this.Dispatcher.Remove(this.Run)
+                this.Dispatcher.Remove(this.Build)
+                this.Dispatcher.Remove(this.Tests)
+                this.Plans.Close()
+                this.Run.Stop()
+                this.Build.Cancel()
+                this.Tests.Cancel()
+                if (this.Serve.IsRunning) { this.Serve.Shutdown(2000) }
+                foreach (j in this.Jobs) { j.job.Kill() }
             } catch (Exception e) { }
         }
     }
@@ -148,32 +148,32 @@ namespace SparkApp {
     // A command of forge for an extension (IForge.Run, Plan): its lines and its end, pumped by Services.Drain.
     class ForgeJob {
         defined int id = 0
-        public Spark.Services.Job job
-        public any line
-        public any done
+        public Spark.Services.Job Job
+        public any OnLine
+        public any Done
         // Plan: the whole output to `reply` (planJson, error)
-        public any reply
-        public bool finished = false
+        public any Reply
+        public bool Finished = false
 
         construct(defined int id, string program, List<string> arguments) {
             this.id = id
-            this.job = new Spark.Services.Job(program, arguments)
+            this.Job = new Spark.Services.Job(program, arguments)
         }
 
         public bool Pump() {
-            if (this.finished) { return false }
-            var busy = this.job.Pump()
-            if (this.job.Finished) {
-                this.finished = true
+            if (this.Finished) { return false }
+            var busy = this.Job.Pump()
+            if (this.Job.Finished) {
+                this.Finished = true
                 defined int code = -1
-                int exit = this.job.ExitCode
+                int exit = this.Job.ExitCode
                 if (exit != undefined) { code = trust exit }
-                if (this.reply != undefined) {
-                    any r = this.reply
-                    if (code == 0) { r(this.job.Output, "") } else { r("", ("forge: " + this.job.Error + this.job.StartError).Trim()) }
+                if (this.Reply != undefined) {
+                    any r = this.Reply
+                    if (code == 0) { r(this.Job.Output, "") } else { r("", ("forge: " + this.Job.Error + this.Job.StartError).Trim()) }
                 }
-                if (this.done != undefined) {
-                    any d = this.done
+                if (this.Done != undefined) {
+                    any d = this.Done
                     d(code)
                 }
                 busy = true
@@ -182,7 +182,7 @@ namespace SparkApp {
         }
 
         public undefined Line(string text) {
-            any f = this.line
+            any f = this.OnLine
             if (f != undefined) { f(text) }
         }
     }

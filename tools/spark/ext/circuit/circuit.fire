@@ -32,7 +32,7 @@ namespace SparkCircuit {
         public undefined Register(Spark.IRegistry registry) {
             var box = new SparkCircuit.Toolbox()
             var factory = new SparkCircuit.Factory()
-            factory.toolbox = box
+            factory.Toolbox = box
             registry.Panel("circuit.toolbox", take box)
             registry.Editor("circuit", take factory)
         }
@@ -40,9 +40,9 @@ namespace SparkCircuit {
 
     class Factory : Spark.IEditorFactory {
         // the Toolbox of spark (undefined: each editor shows a palette of its own)
-        public SparkCircuit.Toolbox toolbox
+        public SparkCircuit.Toolbox Toolbox
         construct() { }
-        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkCircuit.CircuitEditor(doc, host, this.toolbox) }
+        public Spark.IEditor Create(Spark.IDocument doc, Spark.IEditorHost host) { return new SparkCircuit.CircuitEditor(doc, host, this.Toolbox) }
     }
 
     // The view of the editor; its Poll is the tick of the editor.
@@ -57,21 +57,21 @@ namespace SparkCircuit {
     }
 
     class CircuitEditor : Spark.EditorBase {
-        public SparkCircuit.CircuitPanel view
-        public Circuits.Circuit circuit
-        public UI.CircuitView schematic
+        protected SparkCircuit.CircuitPanel view
+        public Circuits.Circuit Circuit
+        public UI.CircuitView Schematic
         // the palette: the Toolbox of spark, or (without one) its own at the left
-        public SparkCircuit.Toolbox toolbox
-        public SparkCircuit.Toolbox ownBox
+        public SparkCircuit.Toolbox Toolbox
+        public SparkCircuit.Toolbox OwnBox
         // (the question before a sample or an import replaces the circuit: what waits for the answer)
-        public bool asking = false
+        public bool Asking = false
         defined int pendingSample = -1
         string pendingText = ""
-        public UI.Label portsAbout
+        public UI.Label PortsAbout
         // the inputs and outputs of the circuit (the tool "Ports"): a row each - colour, name, input/output, pin, remove -, the colours of the one chosen
-        public UI.DockPanel portsBar
-        public UI.StackPanel portRows
-        public defined int choosing = -1
+        public UI.DockPanel PortsBar
+        public UI.StackPanel PortRows
+        public defined int Choosing = -1
         bool portsDirty = false
         // the controls of the rows, by the number of the port (references: a lambda would capture a copy of a control, so it reads them here)
         List<UI.TextBox> nameBoxes = new List<UI.TextBox>()
@@ -81,28 +81,28 @@ namespace SparkCircuit {
         // a position is operated from the Properties panel: the panel keeps its rows (the slider is dragged, the button held)
         bool operating = false
         // the bar of the import (a file of Falstad's simulator; empty: the clipboard) and of find and replace
-        public UI.DockPanel importBar
-        public UI.TextBox importPath
-        public UI.DockPanel findBar
-        public UI.TextBox findText
-        public UI.TextBox replaceText
+        public UI.DockPanel ImportBar
+        public UI.TextBox ImportPath
+        public UI.DockPanel FindBar
+        public UI.TextBox FindText
+        public UI.TextBox ReplaceText
         // the problems and the script forge makes of the file (shown with the tool "Script")
-        public UI.DockPanel bottom
-        public UI.ListBox problemList
-        public UI.Code.CodeEditor script
-        public List<string> problems
-        public string code = ""
+        public UI.DockPanel Bottom
+        public UI.ListBox ProblemList
+        public UI.Code.CodeEditor Script
+        public List<string> Problems
+        public string Code = ""
         // the text of a file that is no schematic (kept as it is, the view is read-only until it is replaced)
-        public string broken = ""
-        public defined int version = 0
-        public defined int answered = -1
-        public defined int due = 0
+        public string Broken = ""
+        public defined int Version = 0
+        public defined int Answered = -1
+        public defined int Due = 0
         // the import: its output and how it ended ("": running or none)
-        public string importResult = ""
-        public string importOutput = ""
-        public List<Spark.PropertySet> sets
-        public Spark.PropertySet shown { get { return this.sets.Count > 0 ? this.sets[this.sets.Count - 1] : undefined } }
-        public List<SparkCircuit.Job> jobs
+        public string ImportResult = ""
+        public string ImportOutput = ""
+        public List<Spark.PropertySet> Sets
+        public Spark.PropertySet Shown { get { return this.Sets.Count > 0 ? this.Sets[this.Sets.Count - 1] : undefined } }
+        public List<SparkCircuit.Job> Jobs
         defined int nextJob = 0
         bool active = false
         // the simulation ran when the tab was left (it pauses while another document is shown)
@@ -111,93 +111,93 @@ namespace SparkCircuit {
         defined int stamp = 0
 
         construct(Spark.IDocument doc, Spark.IEditorHost host, SparkCircuit.Toolbox toolbox = undefined) : base(doc, host) {
-            this.problems = new List<string>()
-            this.sets = new List<Spark.PropertySet>(Owns.Values)
-            this.jobs = new List<SparkCircuit.Job>(Owns.Values)
+            this.Problems = new List<string>()
+            this.Sets = new List<Spark.PropertySet>(Owns.Values)
+            this.Jobs = new List<SparkCircuit.Job>(Owns.Values)
             this.stamp = SparkCircuit.CircuitEditor.Now() % 1000000000
             this.view = new SparkCircuit.CircuitPanel()
             this.view.OnTick = func () on this => { this.Tick() }
-            this.circuit = new Circuits.Circuit("circuit")
+            this.Circuit = new Circuits.Circuit("circuit")
             // the import bar
-            this.importBar = new UI.DockPanel(0, 0, -1, 34)
-            this.importBar.Dock = UI.Dock.Top
-            this.importBar.Visible = false
+            this.ImportBar = new UI.DockPanel(0, 0, -1, 34)
+            this.ImportBar.Dock = UI.Dock.Top
+            this.ImportBar.Visible = false
             var row = new UI.StackPanel(0, 0, -1, 34, true, 6, 4)
             row.Add(new UI.Label(SparkCircuit.CircuitEditor.T("import.label")))
-            this.importPath = new UI.TextBox("", 0, 0, 360, 24)
-            this.importPath.Hint = SparkCircuit.CircuitEditor.T("import.hint")
-            row.Add(this.importPath)
+            this.ImportPath = new UI.TextBox("", 0, 0, 360, 24)
+            this.ImportPath.Hint = SparkCircuit.CircuitEditor.T("import.hint")
+            row.Add(this.ImportPath)
             var go = new UI.Button(SparkCircuit.CircuitEditor.T("import.run"), 0, 0, 90, 24)
             go.OnClick = func () on this => { this.RunImport() }
             row.Add(go)
             var cancel = new UI.Button(SparkCircuit.CircuitEditor.T("import.cancel"), 0, 0, 90, 24)
             cancel.OnClick = func () on this => { this.AskImport(false) }
             row.Add(cancel)
-            this.importBar.Add(row)
-            this.view.Add(this.importBar)
+            this.ImportBar.Add(row)
+            this.view.Add(this.ImportBar)
             // the find bar
-            this.findBar = new UI.DockPanel(0, 0, -1, 34)
-            this.findBar.Dock = UI.Dock.Top
-            this.findBar.Visible = false
+            this.FindBar = new UI.DockPanel(0, 0, -1, 34)
+            this.FindBar.Dock = UI.Dock.Top
+            this.FindBar.Visible = false
             var frow = new UI.StackPanel(0, 0, -1, 34, true, 6, 4)
-            this.findText = new UI.TextBox("", 0, 0, 200, 24)
-            this.findText.Hint = SparkCircuit.CircuitEditor.T("find.find")
-            this.findText.OnEnter = func () on this => { this.FindNext(false) }
-            frow.Add(this.findText)
+            this.FindText = new UI.TextBox("", 0, 0, 200, 24)
+            this.FindText.Hint = SparkCircuit.CircuitEditor.T("find.find")
+            this.FindText.OnEnter = func () on this => { this.FindNext(false) }
+            frow.Add(this.FindText)
             var next = new UI.Button(SparkCircuit.CircuitEditor.T("find.next"), 0, 0, 80, 24)
             next.OnClick = func () on this => { this.FindNext(false) }
             frow.Add(next)
             var previous = new UI.Button(SparkCircuit.CircuitEditor.T("find.previous"), 0, 0, 80, 24)
             previous.OnClick = func () on this => { this.FindNext(true) }
             frow.Add(previous)
-            this.replaceText = new UI.TextBox("", 0, 0, 200, 24)
-            this.replaceText.Hint = SparkCircuit.CircuitEditor.T("find.replace")
-            frow.Add(this.replaceText)
+            this.ReplaceText = new UI.TextBox("", 0, 0, 200, 24)
+            this.ReplaceText.Hint = SparkCircuit.CircuitEditor.T("find.replace")
+            frow.Add(this.ReplaceText)
             var all = new UI.Button(SparkCircuit.CircuitEditor.T("find.all"), 0, 0, 110, 24)
             all.OnClick = func () on this => { this.ReplaceAll() }
             frow.Add(all)
             var close = new UI.Button(SparkCircuit.CircuitEditor.T("find.close"), 0, 0, 80, 24)
-            close.OnClick = func () on this => { this.findBar.Visible = false }
+            close.OnClick = func () on this => { this.FindBar.Visible = false }
             frow.Add(close)
-            this.findBar.Add(frow)
-            this.view.Add(this.findBar)
+            this.FindBar.Add(frow)
+            this.view.Add(this.FindBar)
             // the problems and the script
-            this.bottom = new UI.DockPanel(0, 0, -1, 190)
-            this.bottom.Dock = UI.Dock.Bottom
-            this.bottom.Visible = false
-            this.problemList = new UI.ListBox(0, 0, 380, -1)
-            this.problemList.Dock = UI.Dock.Left
-            this.bottom.Add(this.problemList)
-            this.script = new UI.Code.CodeEditor("", 0, 0, -1, -1)
-            this.script.ReadOnly = true
-            this.script.Lexer = new UI.Code.FireLexer()
-            this.bottom.Add(this.script)
-            this.view.Add(this.bottom)
+            this.Bottom = new UI.DockPanel(0, 0, -1, 190)
+            this.Bottom.Dock = UI.Dock.Bottom
+            this.Bottom.Visible = false
+            this.ProblemList = new UI.ListBox(0, 0, 380, -1)
+            this.ProblemList.Dock = UI.Dock.Left
+            this.Bottom.Add(this.ProblemList)
+            this.Script = new UI.Code.CodeEditor("", 0, 0, -1, -1)
+            this.Script.ReadOnly = true
+            this.Script.Lexer = new UI.Code.FireLexer()
+            this.Bottom.Add(this.Script)
+            this.view.Add(this.Bottom)
             // the palette: spark's Toolbox, or one of its own
             if (toolbox != undefined) {
-                this.toolbox = toolbox
+                this.Toolbox = toolbox
             } else {
-                this.ownBox = new SparkCircuit.Toolbox()
-                this.toolbox = this.ownBox
+                this.OwnBox = new SparkCircuit.Toolbox()
+                this.Toolbox = this.OwnBox
                 var side = new UI.DockPanel(0, 0, 210, -1)
                 side.Dock = UI.Dock.Left
-                side.Add(this.ownBox.View())
+                side.Add(this.OwnBox.View())
                 this.view.Add(side)
             }
             // the inputs and outputs
-            this.portsBar = new UI.DockPanel(0, 0, 360, -1)
-            this.portsBar.Dock = UI.Dock.Right
-            this.portsBar.Visible = false
+            this.PortsBar = new UI.DockPanel(0, 0, 360, -1)
+            this.PortsBar.Dock = UI.Dock.Right
+            this.PortsBar.Visible = false
             var head = new UI.StackPanel(0, 0, -1, -1, false, 6, 6)
             head.Dock = UI.Dock.Top
             var portsTitle = new UI.Label(SparkCircuit.CircuitEditor.T("ports.title"))
             portsTitle.FontSize = 15
             head.Add(portsTitle)
             // (what the ports are, broken into the lines of the panel)
-            this.portsAbout = new UI.Label(SparkCircuit.CircuitEditor.T("ports.about"))
-            this.portsAbout.WordWrap = true
-            this.portsAbout.Foreground = new SolidBrush(UI.Theme.FromRgb(0x8A8090))
-            head.Add(this.portsAbout)
+            this.PortsAbout = new UI.Label(SparkCircuit.CircuitEditor.T("ports.about"))
+            this.PortsAbout.WordWrap = true
+            this.PortsAbout.Foreground = new SolidBrush(UI.Theme.FromRgb(0x8A8090))
+            head.Add(this.PortsAbout)
             var buttons = new UI.StackPanel(0, 0, -1, 34, true, 6, 4)
             var addIn = new UI.Button(SparkCircuit.CircuitEditor.T("ports.addInput"), 0, 0, 110, 24)
             addIn.OnClick = func () on this => { this.AddPort("input") }
@@ -209,38 +209,38 @@ namespace SparkCircuit {
             closePorts.OnClick = func () on this => { this.ShowPorts(false) }
             buttons.Add(closePorts)
             head.Add(buttons)
-            this.portsBar.Add(head)
-            this.portRows = new UI.StackPanel(0, 0, -1, -1, false, 4, 6)
-            this.portsBar.Add(this.portRows)
-            this.view.Add(this.portsBar)
+            this.PortsBar.Add(head)
+            this.PortRows = new UI.StackPanel(0, 0, -1, -1, false, 4, 6)
+            this.PortsBar.Add(this.PortRows)
+            this.view.Add(this.PortsBar)
             // the schematic
-            this.schematic = new UI.CircuitView(this.circuit, 0, 0, -1, -1)
-            this.schematic.OnChange = func (UI.CircuitView v) on this => { this.Changed() }
-            this.schematic.OnSelect = func (UI.CircuitView v) on this => { this.UpdateProperties() }
+            this.Schematic = new UI.CircuitView(this.Circuit, 0, 0, -1, -1)
+            this.Schematic.OnChange = func (UI.CircuitView v) on this => { this.Changed() }
+            this.Schematic.OnSelect = func (UI.CircuitView v) on this => { this.UpdateProperties() }
             // (a double click or Enter: the Properties panel, not the view's own editor)
-            this.schematic.OnEdit = func (Circuits.Element e) on this => { this.UpdateProperties() }
-            this.view.Add(this.schematic)
+            this.Schematic.OnEdit = func (Circuits.Element e) on this => { this.UpdateProperties() }
+            this.view.Add(this.Schematic)
             this.Load(doc.Text())
             // the toolbar
             this.tools = new Spark.Toolbar()
-            var run = this.tools.AddCommand("circuit.run", SparkCircuit.CircuitEditor.T("tool.run"), "Play", SparkCircuit.CircuitEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.schematic.running) })
+            var run = this.tools.AddCommand("circuit.run", SparkCircuit.CircuitEditor.T("tool.run"), "Play", SparkCircuit.CircuitEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.Schematic.Running) })
             run.Checkable = true
-            run.IsChecked = this.schematic.running
-            run.Icon = this.schematic.running ? "Pause" : "Play"
-            this.tools.AddCommand("circuit.reset", SparkCircuit.CircuitEditor.T("tool.reset"), "Restart", SparkCircuit.CircuitEditor.T("tool.reset.tip"), func () on this => { this.schematic.MenuAction("reset") })
+            run.IsChecked = this.Schematic.Running
+            run.Icon = this.Schematic.Running ? "Pause" : "Play"
+            this.tools.AddCommand("circuit.reset", SparkCircuit.CircuitEditor.T("tool.reset"), "Restart", SparkCircuit.CircuitEditor.T("tool.reset.tip"), func () on this => { this.Schematic.MenuAction("reset") })
             this.tools.AddSelector("circuit.speed", SparkCircuit.CircuitEditor.T("tool.speed"), SparkCircuit.CircuitEditor.SpeedNames(), this.SpeedIndex(), func (int i) on this => { this.SetSpeed(i) }).Icon = "PlaySpeed"
             this.tools.AddSeparator()
-            this.tools.AddCommand("circuit.rotate", SparkCircuit.CircuitEditor.T("tool.rotate"), "RotateRight", SparkCircuit.CircuitEditor.T("tool.rotate"), func () on this => { this.schematic.RotateSelection(false) })
-            this.tools.AddCommand("circuit.rotateBack", SparkCircuit.CircuitEditor.T("tool.rotateBack"), "RotateLeft", SparkCircuit.CircuitEditor.T("tool.rotateBack"), func () on this => { this.schematic.RotateSelection(true) })
-            this.tools.AddCommand("circuit.mirrorH", SparkCircuit.CircuitEditor.T("tool.mirrorH"), "FlipHorizontal", SparkCircuit.CircuitEditor.T("tool.mirrorH"), func () on this => { this.schematic.MirrorSelection(true) })
-            this.tools.AddCommand("circuit.mirrorV", SparkCircuit.CircuitEditor.T("tool.mirrorV"), "FlipVertical", SparkCircuit.CircuitEditor.T("tool.mirrorV"), func () on this => { this.schematic.MirrorSelection(false) })
-            this.tools.AddCommand("circuit.fit", SparkCircuit.CircuitEditor.T("tool.fit"), "Fit", SparkCircuit.CircuitEditor.T("tool.fit"), func () on this => { this.schematic.FitToView() })
-            var ports = this.tools.AddCommand("circuit.ports", SparkCircuit.CircuitEditor.T("port.choose"), "CircuitProperties", SparkCircuit.CircuitEditor.T("tool.port"), func () on this => { this.ShowPorts(!this.portsBar.Visible) })
+            this.tools.AddCommand("circuit.rotate", SparkCircuit.CircuitEditor.T("tool.rotate"), "RotateRight", SparkCircuit.CircuitEditor.T("tool.rotate"), func () on this => { this.Schematic.RotateSelection(false) })
+            this.tools.AddCommand("circuit.rotateBack", SparkCircuit.CircuitEditor.T("tool.rotateBack"), "RotateLeft", SparkCircuit.CircuitEditor.T("tool.rotateBack"), func () on this => { this.Schematic.RotateSelection(true) })
+            this.tools.AddCommand("circuit.mirrorH", SparkCircuit.CircuitEditor.T("tool.mirrorH"), "FlipHorizontal", SparkCircuit.CircuitEditor.T("tool.mirrorH"), func () on this => { this.Schematic.MirrorSelection(true) })
+            this.tools.AddCommand("circuit.mirrorV", SparkCircuit.CircuitEditor.T("tool.mirrorV"), "FlipVertical", SparkCircuit.CircuitEditor.T("tool.mirrorV"), func () on this => { this.Schematic.MirrorSelection(false) })
+            this.tools.AddCommand("circuit.fit", SparkCircuit.CircuitEditor.T("tool.fit"), "Fit", SparkCircuit.CircuitEditor.T("tool.fit"), func () on this => { this.Schematic.FitToView() })
+            var ports = this.tools.AddCommand("circuit.ports", SparkCircuit.CircuitEditor.T("port.choose"), "CircuitProperties", SparkCircuit.CircuitEditor.T("tool.port"), func () on this => { this.ShowPorts(!this.PortsBar.Visible) })
             ports.Checkable = true
             this.tools.AddSeparator()
             this.tools.AddSelector("circuit.samples", SparkCircuit.CircuitEditor.T("tool.samples"), SparkCircuit.CircuitEditor.SampleNames(), 0, func (int i) on this => { this.ChooseSample(i) }).Icon = "Samples"
             this.tools.AddCommand("circuit.import", SparkCircuit.CircuitEditor.T("tool.import"), "Import", SparkCircuit.CircuitEditor.T("tool.import.tip"), func () on this => { this.AskImport(true) })
-            var shown = this.tools.AddCommand("circuit.script", SparkCircuit.CircuitEditor.T("tool.script"), "Script", SparkCircuit.CircuitEditor.T("tool.script.tip"), func () on this => { this.ShowScript(!this.bottom.Visible) })
+            var shown = this.tools.AddCommand("circuit.script", SparkCircuit.CircuitEditor.T("tool.script"), "Script", SparkCircuit.CircuitEditor.T("tool.script.tip"), func () on this => { this.ShowScript(!this.Bottom.Visible) })
             shown.Checkable = true
             this.Refresh()
         }
@@ -258,28 +258,28 @@ namespace SparkCircuit {
         // The schematic of a text: a text that is no schematic is kept (and said); the view is read-only until it is one. An empty text (a new circuit,
         // File > New or the welcome dialog, or an empty file) is an empty schematic that can be drawn on.
         undefined Load(string text) {
-            this.broken = ""
+            this.Broken = ""
             try {
-                this.schematic.Schematic.Load(text.Trim() == "" ? "{}" : text)
+                this.Schematic.Schematic.Load(text.Trim() == "" ? "{}" : text)
             } catch (Exception e) {
-                this.broken = e.Message
+                this.Broken = e.Message
             }
-            this.schematic.readOnly = this.broken != "" || this.document.ReadOnly
+            this.Schematic.ReadOnly = this.Broken != "" || this.Document.ReadOnly
             this.keptText = text
         }
 
         string keptText = ""
 
         // The text of the document: the schematic's, or the text as it was while it is no schematic.
-        public string Text() { return this.broken != "" ? this.keptText : this.schematic.Schematic.ToText() }
+        public string Text() { return this.Broken != "" ? this.keptText : this.Schematic.Schematic.ToText() }
 
         // ---- the palette, the examples ----
 
         // The next press on the schematic places a part of this type ("" stops placing).
         public undefined Place(string type) {
-            if (this.schematic.readOnly) { return }
-            this.schematic.BeginPlace(type)
-            this.FocusOn(this.schematic)
+            if (this.Schematic.ReadOnly) { return }
+            this.Schematic.BeginPlace(type)
+            this.FocusOn(this.Schematic)
         }
 
         // the choices of the tool "Samples": its title, then the examples
@@ -306,20 +306,20 @@ namespace SparkCircuit {
         // (spark.api 1.3) Asks before a sample or an import replaces a drawn circuit (as the C# spark: at once when nothing is drawn; Undo brings the
         // old one back anyway). The replacement waits in pendingSample / pendingText.
         undefined ConfirmReplace(string title) {
-            if (this.schematic.Schematic.Elements().Count == 0 || this.host == undefined) {
+            if (this.Schematic.Schematic.Elements().Count == 0 || this.Host == undefined) {
                 this.Replace(true)
                 return
             }
-            this.asking = true
+            this.Asking = true
             var buttons = new string[2]
             buttons[0] = SparkCircuit.CircuitEditor.T("replace.replace")
             buttons[1] = SparkCircuit.CircuitEditor.T("replace.cancel")
-            this.host.Ask(title, SparkCircuit.CircuitEditor.T("replace.text"), buttons, func (int answer) on this => { this.Replace(answer == 0) })
+            this.Host.Ask(title, SparkCircuit.CircuitEditor.T("replace.text"), buttons, func (int answer) on this => { this.Replace(answer == 0) })
         }
 
         // The answer: the sample or the imported circuit replaces the schematic, or nothing happens.
         undefined Replace(bool yes) {
-            this.asking = false
+            this.Asking = false
             var sample = this.pendingSample
             var text = this.pendingText
             this.pendingSample = -1
@@ -330,24 +330,24 @@ namespace SparkCircuit {
             }
             if (text == "") { return }
             if (!yes) {
-                this.importResult = "cancelled"
+                this.ImportResult = "cancelled"
                 return
             }
-            this.schematic.LoadText(text)
-            this.schematic.FitToView()
-            this.importResult = "ok"
+            this.Schematic.LoadText(text)
+            this.Schematic.FitToView()
+            this.ImportResult = "ok"
             this.AskImport(false)
-            if (this.host != undefined) { this.host.Status(SparkCircuit.CircuitEditor.T("import.done")) }
+            if (this.Host != undefined) { this.Host.Status(SparkCircuit.CircuitEditor.T("import.done")) }
         }
 
         // An example replaces the schematic (Undo brings the old one back), fitted into the view; the status says what it shows.
         public bool LoadSample(defined int index) {
             var ids = SparkCircuit.Samples.Ids()
-            if (index < 0 || index >= ids.Count || this.schematic.readOnly) { return false }
-            this.schematic.LoadText(SparkCircuit.Samples.Text(index))
-            this.schematic.FitToView()
+            if (index < 0 || index >= ids.Count || this.Schematic.ReadOnly) { return false }
+            this.Schematic.LoadText(SparkCircuit.Samples.Text(index))
+            this.Schematic.FitToView()
             string id = ids[index]
-            if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "samples.loaded", "title", SparkCircuit.CircuitEditor.T("sample." + id), "about", SparkCircuit.CircuitEditor.T("sample." + id + ".about"))) }
+            if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "samples.loaded", "title", SparkCircuit.CircuitEditor.T("sample." + id), "about", SparkCircuit.CircuitEditor.T("sample." + id + ".about"))) }
             return true
         }
 
@@ -355,32 +355,32 @@ namespace SparkCircuit {
 
         public undefined Tick() {
             if (this.portsDirty) { this.FillPorts() }
-            if (this.due > 0 && SparkCircuit.CircuitEditor.Now() >= this.due) { this.Refresh() }
-            var s = this.schematic.status
+            if (this.Due > 0 && SparkCircuit.CircuitEditor.Now() >= this.Due) { this.Refresh() }
+            var s = this.Schematic.Status
             if (s != this.lastStatus) {
                 this.lastStatus = s
-                if (this.host != undefined && s != "") { this.host.Status(s) }
+                if (this.Host != undefined && s != "") { this.Host.Status(s) }
             }
         }
 
         // A change of the schematic (by the user in the view, the Properties panel, undo): the document, the problems, the properties.
         undefined Changed() {
-            this.version = this.version + 1
-            this.document.MarkChanged()
-            this.due = SparkCircuit.CircuitEditor.Now() + 400
+            this.Version = this.Version + 1
+            this.Document.MarkChanged()
+            this.Due = SparkCircuit.CircuitEditor.Now() + 400
             var sel = this.tools == undefined ? undefined : this.tools.Find("circuit.speed")
             if (sel != undefined && sel.Selected != this.SpeedIndex()) {
                 sel.Selected = this.SpeedIndex()
                 this.tools.Changed()
             }
-            if (this.portsBar.Visible) { this.portsDirty = true }
+            if (this.PortsBar.Visible) { this.portsDirty = true }
             // (operated from the Properties panel: its row has the value already, and its editor is in use)
             if (!this.operating) { this.UpdateProperties() }
         }
 
         public undefined SetRunning(bool run) {
-            this.schematic.running = run
-            if (!run) { this.circuit.RestartRealTime() }
+            this.Schematic.Running = run
+            if (!run) { this.Circuit.RestartRealTime() }
             this.ShowRunning(run)
         }
 
@@ -411,7 +411,7 @@ namespace SparkCircuit {
 
         defined int SpeedIndex() {
             var speeds = SparkCircuit.CircuitEditor.Speeds()
-            var now = this.circuit.Speed
+            var now = this.Circuit.Speed
             var best = 1
             for (var i = 0; i < speeds.Count; i = i + 1) {
                 defined float v = speeds[i].ToFloat()
@@ -423,33 +423,33 @@ namespace SparkCircuit {
         // The speed of the simulation (saved with the circuit, with undo).
         public undefined SetSpeed(defined int i) {
             var speeds = SparkCircuit.CircuitEditor.Speeds()
-            if (i < 0 || i >= speeds.Count || this.schematic.readOnly) { return }
-            this.schematic.SetCircuitProperty("speed", speeds[i])
+            if (i < 0 || i >= speeds.Count || this.Schematic.ReadOnly) { return }
+            this.Schematic.SetCircuitProperty("speed", speeds[i])
         }
 
         // ---- forge: the problems and the script ----
 
         string PathForServe() {
-            if (this.document.Path != "") { return this.document.Path }
+            if (this.Document.Path != "") { return this.Document.Path }
             return IO.Path.Combine(IO.Path.GetTempPath(), "spark-untitled.biscuit")
         }
 
         // Asks forge what a build makes of the file (serve's generate with the text): its problems and its script.
         public undefined Refresh() {
-            this.due = 0
-            if (this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return }
-            defined int v = this.version
-            this.host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
+            this.Due = 0
+            if (this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
+            defined int v = this.Version
+            this.Host.Forge.Generate(this.PathForServe(), this.Text(), func (string result, string error) on this => { this.Generated(result, error, (taking v)) })
         }
 
         undefined Generated(string result, string error, defined int v) {
-            if (v != this.version) { return }
-            this.answered = v
-            this.problems.Clear()
-            this.code = ""
+            if (v != this.Version) { return }
+            this.Answered = v
+            this.Problems.Clear()
+            this.Code = ""
             var diagnostics = new List<Spark.Diagnostic>(Owns.Values)
             if (error != "") {
-                this.problems.Add(error)
+                this.Problems.Add(error)
             } else {
                 var root = JsonNode.Parse(result)
                 var items = root.Get("items")
@@ -458,42 +458,42 @@ namespace SparkCircuit {
                         var x = items.At(i)
                         var line = x.Get("line").AsInt()
                         var message = x.Get("message").AsString()
-                        this.problems.Add(message)
-                        diagnostics.Add(new Spark.Diagnostic(this.document.Path, line > 0 ? line : 1, 1, message))
+                        this.Problems.Add(message)
+                        diagnostics.Add(new Spark.Diagnostic(this.Document.Path, line > 0 ? line : 1, 1, message))
                     }
                 }
                 var text = root.Get("text")
-                if (root.Get("ok").AsBool() && text != undefined && text.IsString) { this.code = text.AsString() }
+                if (root.Get("ok").AsBool() && text != undefined && text.IsString) { this.Code = text.AsString() }
             }
             // what the schematic itself says: an element whose part could not be made, a port that is wrong
-            foreach (e in this.schematic.Schematic.Elements()) {
+            foreach (e in this.Schematic.Schematic.Elements()) {
                 Circuits.Element el = e
                 if (el.Error != "") {
                     var m = (el.Name != "" ? el.Name : el.Type) + ": " + el.Error
-                    this.problems.Add(m)
-                    diagnostics.Add(new Spark.Diagnostic(this.document.Path, 1, 1, m))
+                    this.Problems.Add(m)
+                    diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, m))
                 }
             }
-            foreach (p in this.schematic.PortLines()) {
+            foreach (p in this.Schematic.PortLines()) {
                 string port = p
                 var f = port.Split("|")
                 if (f.Length > 5 && f[5] != "") {
                     var m = f[1] + ": " + f[5]
-                    this.problems.Add(m)
-                    diagnostics.Add(new Spark.Diagnostic(this.document.Path, 1, 1, m))
+                    this.Problems.Add(m)
+                    diagnostics.Add(new Spark.Diagnostic(this.Document.Path, 1, 1, m))
                 }
             }
             var shown = new List()
-            foreach (p in this.problems) { shown.Add(p) }
+            foreach (p in this.Problems) { shown.Add(p) }
             if (shown.Count == 0) { shown.Add(SparkCircuit.CircuitEditor.T("problem.none")) }
-            this.problemList.SetItems(shown)
-            this.script.SetText(this.code != "" ? this.code : SparkCircuit.CircuitEditor.T("script.none"))
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.circuit", diagnostics) }
+            this.ProblemList.SetItems(shown)
+            this.Script.SetText(this.Code != "" ? this.Code : SparkCircuit.CircuitEditor.T("script.none"))
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.circuit", diagnostics) }
         }
 
         // The problems and the script under the schematic (the tool "Script").
         public undefined ShowScript(bool show) {
-            this.bottom.Visible = show
+            this.Bottom.Visible = show
             this.tools.SetChecked("circuit.script", show)
             this.view.Invalidate()
         }
@@ -503,7 +503,7 @@ namespace SparkCircuit {
         Spark.Property Row(Spark.PropertySet set, string name, string kind, string value, string category, string what, string key) {
             var row = set.Add(name, kind, value, category)
             row.IsSet = value != ""
-            row.ReadOnly = this.schematic.readOnly
+            row.ReadOnly = this.Schematic.ReadOnly
             string w = what
             string k = key
             row.OnSet = func (string v) on this => { this.SetProperty((taking w), (taking k), v) }
@@ -514,8 +514,8 @@ namespace SparkCircuit {
         // (class, namespace, time step, speed), what is operated while it runs and its inputs and outputs.
         public undefined UpdateProperties() {
             Spark.PropertySet set = undefined
-            var sel = this.schematic.Selection()
-            var els = this.schematic.Schematic.Elements()
+            var sel = this.Schematic.Selection()
+            var els = this.Schematic.Schematic.Elements()
             if (sel.Count == 1) {
                 Circuits.Element e = sel[0]!Circuits.Element
                 var what = "el:" + els.IndexOf(e)
@@ -559,7 +559,7 @@ namespace SparkCircuit {
                     }
                 }
                 var info = SparkCircuit.CircuitEditor.T("category.values")
-                foreach (l in this.schematic.InfoLines(e)) {
+                foreach (l in this.Schematic.InfoLines(e)) {
                     string line = l
                     var r = set.Add(line, "text", "", info)
                     r.ReadOnly = true
@@ -570,14 +570,14 @@ namespace SparkCircuit {
             } else {
                 set = new Spark.PropertySet(SparkCircuit.CircuitEditor.T("props.circuit"))
                 set.Note = SparkCircuit.CircuitEditor.T("props.hint")
-                if (this.broken != "") { set.Error = this.broken }
+                if (this.Broken != "") { set.Error = this.Broken }
                 var circuit = SparkCircuit.CircuitEditor.T("category.circuit")
-                this.Row(set, "class", "text", this.schematic.CircuitProperty("class"), circuit, "", "class")
-                this.Row(set, "namespace", "text", this.schematic.CircuitProperty("namespace"), circuit, "", "namespace")
-                this.Row(set, "timeStep", "text", this.schematic.CircuitProperty("timeStep"), circuit, "", "timeStep")
-                this.Row(set, "speed", "text", this.schematic.CircuitProperty("speed"), circuit, "", "speed")
+                this.Row(set, "class", "text", this.Schematic.CircuitProperty("class"), circuit, "", "class")
+                this.Row(set, "namespace", "text", this.Schematic.CircuitProperty("namespace"), circuit, "", "namespace")
+                this.Row(set, "timeStep", "text", this.Schematic.CircuitProperty("timeStep"), circuit, "", "timeStep")
+                this.Row(set, "speed", "text", this.Schematic.CircuitProperty("speed"), circuit, "", "speed")
                 var positions = SparkCircuit.CircuitEditor.T("category.positions")
-                foreach (l in this.schematic.Positions()) {
+                foreach (l in this.Schematic.Positions()) {
                     string line = l
                     var f = line.Split("|")
                     string index = f[0]
@@ -602,8 +602,8 @@ namespace SparkCircuit {
                 }
                 var ports = SparkCircuit.CircuitEditor.T("category.ports")
                 var pins = new List<string>()
-                foreach (n in this.schematic.PinNames()) { pins.Add(n) }
-                foreach (l in this.schematic.PortLines()) {
+                foreach (n in this.Schematic.PinNames()) { pins.Add(n) }
+                foreach (l in this.Schematic.PortLines()) {
                     string line = l
                     var f = line.Split("|")
                     string index = f[0]
@@ -613,18 +613,18 @@ namespace SparkCircuit {
                     if (f.Length > 5) { row.Description = f[5] }
                 }
             }
-            this.sets.Add(take set)
-            if (this.active && this.host != undefined) { this.host.ShowProperties(this.shown) }
-            while (this.sets.Count > 1) { this.sets.RemoveAt(0) }
+            this.Sets.Add(take set)
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(this.Shown) }
+            while (this.Sets.Count > 1) { this.Sets.RemoveAt(0) }
         }
 
         // A value from the Properties panel: of an element ("el:<index>"), of the circuit (""), a position ("op:<index>"), a port ("port:<index>").
         public undefined SetProperty(string what, string key, string value) {
-            if (this.schematic.readOnly) { return }
-            var els = this.schematic.Schematic.Elements()
+            if (this.Schematic.ReadOnly) { return }
+            var els = this.Schematic.Schematic.Elements()
             if (what == "") {
-                if (!this.schematic.SetCircuitProperty(key, value)) {
-                    if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "props.invalid", "key", key, "value", value)) }
+                if (!this.Schematic.SetCircuitProperty(key, value)) {
+                    if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.invalid", "key", key, "value", value)) }
                     this.UpdateProperties()
                 }
                 return
@@ -632,14 +632,14 @@ namespace SparkCircuit {
             if (what.StartsWith("op:")) {
                 this.operating = true
                 try {
-                    this.schematic.Operate(what.Substring(3).ToInt(), value)
+                    this.Schematic.Operate(what.Substring(3).ToInt(), value)
                 } finally {
                     this.operating = false
                 }
                 return
             }
             if (what.StartsWith("port:")) {
-                this.schematic.SetPort(what.Substring(5).ToInt(), key, value)
+                this.Schematic.SetPort(what.Substring(5).ToInt(), key, value)
                 return
             }
             var i = what.Substring(3).ToInt()
@@ -647,30 +647,30 @@ namespace SparkCircuit {
             Circuits.Element e = els[i]
             if (key == "name") {
                 var name = value.Trim()
-                if (name != "" && name != e.Name && this.schematic.Schematic.Find(name) != undefined) {
-                    if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "props.taken", "name", name)) }
+                if (name != "" && name != e.Name && this.Schematic.Schematic.Find(name) != undefined) {
+                    if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.taken", "name", name)) }
                     this.UpdateProperties()
                     return
                 }
-                this.schematic.RenameElement(e, name)
+                this.Schematic.RenameElement(e, name)
                 return
             }
-            this.schematic.SetProperty(e, key, value)
+            this.Schematic.SetProperty(e, key, value)
         }
 
         // ---- the inputs and outputs ----
 
         // An input ("input") or an output ("output") of the circuit: the next free name and colour, bound to no pin yet (its row binds it).
         public undefined AddPort(string direction) {
-            if (this.schematic.readOnly) { return }
-            this.schematic.AddPort(direction)
-            if (!this.portsBar.Visible) { this.ShowPorts(true) }
+            if (this.Schematic.ReadOnly) { return }
+            this.Schematic.AddPort(direction)
+            if (!this.PortsBar.Visible) { this.ShowPorts(true) }
         }
 
         // The panel of the inputs and outputs (the tool "Ports").
         public undefined ShowPorts(bool show) {
-            this.portsBar.Visible = show
-            this.choosing = -1
+            this.PortsBar.Visible = show
+            this.Choosing = -1
             this.tools.SetChecked("circuit.ports", show)
             if (show) { this.FillPorts() }
             this.view.Invalidate()
@@ -680,18 +680,18 @@ namespace SparkCircuit {
         public bool SetPortColor(defined int index, string color) {
             var c = SparkCircuit.Swatch.Parse(color)
             if (c < 0) {
-                if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "props.invalid", "key", "color", "value", color)) }
+                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "props.invalid", "key", "color", "value", color)) }
                 return false
             }
-            this.choosing = -1
+            this.Choosing = -1
             this.portsDirty = true
-            this.schematic.SetPort(index, "color", color.Trim().ToUpper())
+            this.Schematic.SetPort(index, "color", color.Trim().ToUpper())
             return true
         }
 
         // A click on the swatch of a row: its colours open (or close again).
         public undefined Choose(defined int index) {
-            this.choosing = this.choosing == index ? -1 : index
+            this.Choosing = this.Choosing == index ? -1 : index
             this.portsDirty = true
         }
 
@@ -699,7 +699,7 @@ namespace SparkCircuit {
             if (index < 0 || index >= this.nameBoxes.Count) { return }
             var name = this.nameBoxes[index].Text.Trim()
             if (name == "") { return }
-            this.schematic.SetPort(index, "name", name)
+            this.Schematic.SetPort(index, "name", name)
         }
 
         // The rows of the panel anew (after a change: in the tick, not in the handler of a control of a row).
@@ -709,15 +709,15 @@ namespace SparkCircuit {
             this.directionBoxes.Clear()
             this.pinBoxes.Clear()
             this.hexBox = undefined
-            this.portRows.Clear()
-            var lines = this.schematic.PortLines()
+            this.PortRows.Clear()
+            var lines = this.Schematic.PortLines()
             if (lines.Count == 0) {
                 var none = new UI.Label(SparkCircuit.CircuitEditor.T("ports.none"))
                 none.WordWrap = true
-                this.portRows.Add(none)
+                this.PortRows.Add(none)
             }
-            var pins = this.schematic.PinNames()
-            var ro = this.schematic.readOnly
+            var pins = this.Schematic.PinNames()
+            var ro = this.Schematic.ReadOnly
             foreach (l in lines) {
                 string line = l
                 var f = line.Split("|")
@@ -763,14 +763,14 @@ namespace SparkCircuit {
                 remove.Enabled = !ro
                 remove.OnClick = func () on this => { this.RemovePort((taking index)) }
                 row.Add(remove)
-                this.portRows.Add(row)
+                this.PortRows.Add(row)
                 if (f.Length > 5 && f[5] != "") {
                     var error = new UI.Label(f[5])
                     error.ToolTip = f[5]
                     error.Color = new SolidBrush(0xE06C75)
-                    this.portRows.Add(error)
+                    this.PortRows.Add(error)
                 }
-                if (index == this.choosing && !ro) {
+                if (index == this.Choosing && !ro) {
                     var colors = new UI.StackPanel(0, 0, -1, 30, true, 4, 2)
                     foreach (c in SparkCircuit.Swatch.Palette()) {
                         string choice = c
@@ -784,7 +784,7 @@ namespace SparkCircuit {
                     hex.OnEnter = func () on this => { this.SetPortColor((taking index), this.hexBox.Text) }
                     this.hexBox = hex
                     colors.Add(hex)
-                    this.portRows.Add(colors)
+                    this.PortRows.Add(colors)
                 }
             }
             this.view.Invalidate()
@@ -803,60 +803,60 @@ namespace SparkCircuit {
 
         // (from a control of a row: the change goes to the schematic, the rows are made anew in the tick)
         undefined SetPortKey(defined int index, string key, string value) {
-            this.schematic.SetPort(index, key, value)
+            this.Schematic.SetPort(index, key, value)
             this.portsDirty = true
         }
 
         public undefined RemovePort(defined int index) {
-            if (this.choosing == index) { this.choosing = -1 }
-            this.schematic.RemovePort(index)
+            if (this.Choosing == index) { this.Choosing = -1 }
+            this.Schematic.RemovePort(index)
             this.portsDirty = true
         }
 
         // ---- find and replace ----
 
         public bool FindNext(bool backwards) {
-            var t = this.findText.Text
+            var t = this.FindText.Text
             if (t == "") { return false }
-            var found = this.schematic.FindNext(t, backwards)
-            if (!found && this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "find.none", "text", t)) }
+            var found = this.Schematic.FindNext(t, backwards)
+            if (!found && this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "find.none", "text", t)) }
             return found
         }
 
         public defined int ReplaceAll() {
-            var t = this.findText.Text
-            if (t == "" || this.schematic.readOnly) { return 0 }
-            var n = this.schematic.ReplaceAll(t, this.replaceText.Text, false)
-            if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "find.replaced", "count", n)) }
+            var t = this.FindText.Text
+            if (t == "" || this.Schematic.ReadOnly) { return 0 }
+            var n = this.Schematic.ReplaceAll(t, this.ReplaceText.Text, false)
+            if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "find.replaced", "count", n)) }
             return n
         }
 
         undefined OpenFind() {
-            this.findBar.Visible = true
+            this.FindBar.Visible = true
             this.view.Invalidate()
-            this.FocusOn(this.findText)
+            this.FocusOn(this.FindText)
         }
 
         // ---- the import of a circuit of Falstad's simulator ----
 
         public undefined AskImport(bool show) {
-            this.importBar.Visible = show
+            this.ImportBar.Visible = show
             this.view.Invalidate()
-            if (show) { this.FocusOn(this.importPath) }
+            if (show) { this.FocusOn(this.ImportPath) }
         }
 
         // `forge falstad <file> -o <schematic>`: the file named in the bar, or the clipboard; the schematic replaces the one drawn (Undo brings it back).
         public undefined RunImport() {
-            if (this.schematic.readOnly || this.host == undefined || this.host.Forge == undefined || !this.host.Forge.Available) { return }
+            if (this.Schematic.ReadOnly || this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-circuit")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
-            var source = this.importPath.Text.Trim()
+            var source = this.ImportPath.Text.Trim()
             var remove = ""
             if (source == "") {
                 var text = Clipboard.GetText()
                 if (text.Trim() == "") {
-                    this.importResult = "error"
-                    this.host.Status(SparkCircuit.CircuitEditor.T("import.empty"))
+                    this.ImportResult = "error"
+                    this.Host.Status(SparkCircuit.CircuitEditor.T("import.empty"))
                     return
                 }
                 source = IO.Path.Combine(dir, "clipboard-" + this.stamp + ".txt")
@@ -869,62 +869,62 @@ namespace SparkCircuit {
             args[1] = source
             args[2] = "-o"
             args[3] = target
-            this.importResult = ""
-            this.importOutput = ""
-            this.host.Status(SparkCircuit.CircuitEditor.T("import.running"))
+            this.ImportResult = ""
+            this.ImportOutput = ""
+            this.Host.Status(SparkCircuit.CircuitEditor.T("import.running"))
             string t = target
             this.RunForge(args, func (string output, string error) on this => { this.Imported(output, error, (taking t)) }, remove)
         }
 
         undefined Imported(string output, string error, string target) {
-            this.importOutput = output != "" ? output : error
+            this.ImportOutput = output != "" ? output : error
             if (error != "" || !IO.File.Exists(target)) {
-                this.importResult = "error"
-                if (this.host != undefined) { this.host.Status(I18n.Format("spark.circuit", "import.failed", "reason", error != "" ? error : output)) }
+                this.ImportResult = "error"
+                if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "import.failed", "reason", error != "" ? error : output)) }
                 return
             }
             var text = IO.File.ReadAllText(target)
             try { IO.File.Delete(target) } catch (Exception e) { }
             // what the package has not got is named in the output
-            if (this.host != undefined) {
+            if (this.Host != undefined) {
                 foreach (l in output.Split("\n")) {
                     string line = l
-                    if (line.Trim() != "") { this.host.Output(line) }
+                    if (line.Trim() != "") { this.Host.Output(line) }
                 }
             }
             // the circuit replaces the drawn one after the question ("asking" until it is answered)
             this.pendingSample = -1
             this.pendingText = text
-            this.importResult = "asking"
+            this.ImportResult = "asking"
             this.ConfirmReplace(SparkCircuit.CircuitEditor.T("tool.import"))
         }
 
         // A command of forge: its output; the error is the output when it did not end with 0 (`remove`: a file that goes afterwards).
         undefined RunForge(string args[], lambda<string, string> reply, string remove = "") {
             var job = new SparkCircuit.Job()
-            job.reply = take reply
-            job.remove = remove
+            job.Reply = take reply
+            job.Remove = remove
             this.nextJob = this.nextJob + 1
             job.Id = this.nextJob
             defined int id = job.Id
-            this.jobs.Add(take job)
-            var j = this.jobs[this.jobs.Count - 1]
-            this.host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
+            this.Jobs.Add(take job)
+            var j = this.Jobs[this.Jobs.Count - 1]
+            this.Host.Forge.Run(args, func (string line) on j => { this.Line(line) }, func (int code) on this => { this.JobDone((taking id), code) })
         }
 
         // (by its number: a job captured by the lambda would be a copy)
         undefined JobDone(defined int id, defined int code) {
-            for (var i = 0; i < this.jobs.Count; i = i + 1) {
-                if (this.jobs[i].Id == id) {
-                    var j = this.jobs[i]
-                    if (j.remove != "") {
-                        try { IO.File.Delete(j.remove) } catch (Exception e) { }
+            for (var i = 0; i < this.Jobs.Count; i = i + 1) {
+                if (this.Jobs[i].Id == id) {
+                    var j = this.Jobs[i]
+                    if (j.Remove != "") {
+                        try { IO.File.Delete(j.Remove) } catch (Exception e) { }
                     }
-                    var output = "\n".Join(j.lines)
-                    var f = j.reply
+                    var output = "\n".Join(j.Lines)
+                    var f = j.Reply
                     var error = code == 0 ? "" : (output.Trim() != "" ? output.Trim() : I18n.Format("spark.circuit", "import.exit", "code", code))
                     if (f != undefined) { f(code == 0 ? output : "", error) }
-                    this.jobs.RemoveAt(i)
+                    this.Jobs.RemoveAt(i)
                     return
                 }
             }
@@ -934,23 +934,23 @@ namespace SparkCircuit {
 
         public override undefined Activate() {
             this.active = true
-            this.toolbox.Attach(this)
-            this.schematic.running = this.wasRunning
+            this.Toolbox.Attach(this)
+            this.Schematic.Running = this.wasRunning
             if (this.tools != undefined) { this.ShowRunning(this.wasRunning) }
-            if (this.host != undefined) {
-                if (this.shown == undefined) { this.UpdateProperties() }
-                else { this.host.ShowProperties(this.shown) }
+            if (this.Host != undefined) {
+                if (this.Shown == undefined) { this.UpdateProperties() }
+                else { this.Host.ShowProperties(this.Shown) }
             }
         }
 
         // (the simulation pauses while another document is shown: its thread stops)
         public override undefined Deactivate() {
             this.active = false
-            this.toolbox.Detach(this)
-            this.wasRunning = this.schematic.running
-            this.schematic.running = false
-            this.circuit.RestartRealTime()
-            if (this.host != undefined) { this.host.ShowProperties(undefined) }
+            this.Toolbox.Detach(this)
+            this.wasRunning = this.Schematic.Running
+            this.Schematic.Running = false
+            this.Circuit.RestartRealTime()
+            if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
 
         public override bool Save(Spark.IDocument doc) {
@@ -960,23 +960,23 @@ namespace SparkCircuit {
 
         public override undefined Reload(Spark.IDocument doc) {
             this.Load(doc.Text())
-            this.schematic.SetCircuit(this.circuit)
-            this.version = this.version + 1
+            this.Schematic.SetCircuit(this.Circuit)
+            this.Version = this.Version + 1
             this.Refresh()
             this.UpdateProperties()
-            if (this.active) { this.toolbox.Attach(this) }
-            if (this.portsBar.Visible) { this.portsDirty = true }
+            if (this.active) { this.Toolbox.Attach(this) }
+            if (this.PortsBar.Visible) { this.portsDirty = true }
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.schematic.CanUndo } }
-        public override bool CanRedo { get { return this.schematic.CanRedo } }
-        public override undefined Undo() { this.schematic.Undo() }
-        public override undefined Redo() { this.schematic.Redo() }
+        public override bool CanUndo { get { return this.Schematic.CanUndo } }
+        public override bool CanRedo { get { return this.Schematic.CanRedo } }
+        public override undefined Undo() { this.Schematic.Undo() }
+        public override undefined Redo() { this.Schematic.Redo() }
 
         public override bool CanEdit(string command) {
-            var selected = this.schematic.Selection().Count > 0
-            var writable = !this.schematic.readOnly
+            var selected = this.Schematic.Selection().Count > 0
+            var writable = !this.Schematic.ReadOnly
             if (command == "copy") { return selected }
             if (command == "cut" || command == "delete") { return selected && writable }
             if (command == "paste" || command == "replace") { return writable }
@@ -986,14 +986,14 @@ namespace SparkCircuit {
         // copy and paste: the selected elements as JSON (the format of the file), so they go from one circuit to another
         public override bool Edit(string command) {
             if (command == "copy" || command == "cut") {
-                if (this.schematic.Selection().Count == 0) { return false }
-                Clipboard.SetText(this.schematic.SelectionText())
-                if (command == "cut") { this.schematic.DeleteSelection() }
+                if (this.Schematic.Selection().Count == 0) { return false }
+                Clipboard.SetText(this.Schematic.SelectionText())
+                if (command == "cut") { this.Schematic.DeleteSelection() }
                 return true
             }
-            if (command == "paste") { return this.schematic.PasteText(Clipboard.GetText()) }
-            if (command == "delete") { this.schematic.DeleteSelection() }
-            else if (command == "selectAll") { this.schematic.SelectAll() }
+            if (command == "paste") { return this.Schematic.PasteText(Clipboard.GetText()) }
+            if (command == "delete") { this.Schematic.DeleteSelection() }
+            else if (command == "selectAll") { this.Schematic.SelectAll() }
             else if (command == "find" || command == "replace") { this.OpenFind() }
             else if (command == "findNext") { this.FindNext(false) }
             else if (command == "findPrevious") { this.FindNext(true) }
@@ -1004,29 +1004,29 @@ namespace SparkCircuit {
         public override string SelectedText() { return "" }
 
         public override string Position() {
-            var e = this.schematic.SelectedElement
-            var n = this.schematic.Schematic.Elements().Count
+            var e = this.Schematic.SelectedElement
+            var n = this.Schematic.Schematic.Elements().Count
             if (e != undefined) { return I18n.Format("spark.circuit", "status.selected", "element", e.Name != "" ? e.Name : e.Type, "count", n) }
             return I18n.Format("spark.circuit", "status.elements", "count", n)
         }
 
         public override undefined Dispose() {
-            this.schematic.running = false
-            this.circuit.RestartRealTime()
-            if (this.active && this.host != undefined) { this.host.ShowProperties(undefined) }
+            this.Schematic.Running = false
+            this.Circuit.RestartRealTime()
+            if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             this.active = false
-            this.toolbox.Detach(this)
-            if (this.host != undefined && this.document.Path != "") { this.host.Publish(this.document.Path, "spark.circuit", new List<Spark.Diagnostic>(Owns.Values)) }
+            this.Toolbox.Detach(this)
+            if (this.Host != undefined && this.Document.Path != "") { this.Host.Publish(this.Document.Path, "spark.circuit", new List<Spark.Diagnostic>(Owns.Values)) }
         }
     }
 
     // A command of forge the editor waits for: its lines, what gets them at the end, a file that goes afterwards.
     class Job {
-        public List<string> lines
-        public lambda<string, string> reply
-        public string remove = ""
+        public List<string> Lines
+        public lambda<string, string> Reply
+        public string Remove = ""
         public defined int Id = 0
-        construct() { this.lines = new List<string>() }
-        public undefined Line(string line) { this.lines.Add(line) }
+        construct() { this.Lines = new List<string>() }
+        public undefined Line(string line) { this.Lines.Add(line) }
     }
 }

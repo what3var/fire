@@ -167,23 +167,23 @@ class Templates {
             if (!IO.File.Exists(native)) { IO.File.WriteAllText(native, Templates.ExampleNative()) }
         }
         var m = new PackageManifest()
-        m.name = "mathkit"
-        m.version = "1.0.0"
-        m.author = "Your Name"
-        m.description = "Example: a class in fire and a C++ native (hypot) for the native backend."
-        m.license = "MIT"
-        m.homepage = "https://example.com/mathkit"
+        m.Name = "mathkit"
+        m.Version = "1.0.0"
+        m.Author = "Your Name"
+        m.Description = "Example: a class in fire and a C++ native (hypot) for the native backend."
+        m.License = "MIT"
+        m.Homepage = "https://example.com/mathkit"
         var i = new PackageImport()
-        i.name = "mathkit"
-        i.prelude = prelude
-        i.native = new PackageNative()
-        i.native.sources.Add(native)
+        i.Name = "mathkit"
+        i.Prelude = prelude
+        i.Native = new PackageNative()
+        i.Native.Sources.Add(native)
         var f = new PackageNativeFunction()
-        f.name = "__mathkit_hypot"
-        f.arguments = 2
-        f.cpp = "mk_hypot"
-        i.native.functions.Add(take f)
-        m.imports.Add(take i)
+        f.Name = "__mathkit_hypot"
+        f.Arguments = 2
+        f.Cpp = "mk_hypot"
+        i.Native.Functions.Add(take f)
+        m.Imports.Add(take i)
         return m
     }
 
@@ -191,11 +191,11 @@ class Templates {
     public static PackageManifest Blank() {
         var m = new PackageManifest()
         var i = new PackageImport()
-        i.prelude = ""
-        i.native = new PackageNative()
-        i.native.sources.Add("")
-        i.native.functions.Add(new PackageNativeFunction())
-        m.imports.Add(take i)
+        i.Prelude = ""
+        i.Native = new PackageNative()
+        i.Native.Sources.Add("")
+        i.Native.Functions.Add(new PackageNativeFunction())
+        m.Imports.Add(take i)
         return m
     }
 }

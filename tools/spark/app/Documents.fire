@@ -11,7 +11,7 @@ namespace SparkApp {
         // the open group (nested groups are one): it collects its steps into one GroupStep
         GroupStep group
         defined int depth = 0
-        public lambda onChange
+        public lambda OnChange
 
         construct() {
             this.steps = new List(Owns.Values)
@@ -19,7 +19,7 @@ namespace SparkApp {
 
         public undefined Push(Spark.IUndoStep step) {
             if (this.depth > 0) {
-                this.group.steps.Add(take step)
+                this.group.Steps.Add(take step)
                 return
             }
             // what was undone is gone
@@ -38,7 +38,7 @@ namespace SparkApp {
         public undefined EndGroup() {
             if (this.depth == 0) { return }
             this.depth = this.depth - 1
-            if (this.depth > 0 || this.group.steps.Count == 0) { return }
+            if (this.depth > 0 || this.group.Steps.Count == 0) { return }
             this.Push(take this.group)
         }
 
@@ -78,7 +78,7 @@ namespace SparkApp {
         public defined int Count { get { return this.steps.Count } }
 
         undefined Changed() {
-            var f = this.onChange
+            var f = this.OnChange
             if (f != undefined) { f() }
         }
     }
@@ -86,21 +86,21 @@ namespace SparkApp {
     // Several steps as one (BeginGroup .. EndGroup).
     class GroupStep : Spark.IUndoStep {
         string title
-        public List steps
+        public List Steps
 
         construct(string title) {
             this.title = title
-            this.steps = new List(Owns.Values)
+            this.Steps = new List(Owns.Values)
         }
 
         public string Title { get { return this.title } }
 
         public undefined Undo() {
-            for (var i = this.steps.Count - 1; i >= 0; i = i - 1) { this.steps[i].Undo() }
+            for (var i = this.Steps.Count - 1; i >= 0; i = i - 1) { this.Steps[i].Undo() }
         }
 
         public undefined Redo() {
-            for (var i = 0; i < this.steps.Count; i = i + 1) { this.steps[i].Redo() }
+            for (var i = 0; i < this.Steps.Count; i = i + 1) { this.Steps[i].Redo() }
         }
     }
 
@@ -111,8 +111,8 @@ namespace SparkApp {
         Spark.DocumentKind kind = Spark.DocumentKind.Text
         defined int version = 0
         bool dirty = false
-        public bool readOnly = false
-        public string text = ""
+        bool readOnly = false
+        public string Content = ""
         byte bytes[]
         UndoStack undo
         // the handlers of Watch: ids and lambdas
@@ -122,14 +122,14 @@ namespace SparkApp {
         // the editor's own undo says whether the content is at the saved state (a text editor with its own history); -1: the document's stack decides
         defined int savedVersion = 0
         // the text as it is on the disk, as far as spark knows (read or written last): a change on the disk that is this is spark's own
-        public string diskText = ""
+        public string DiskText = ""
 
         construct(string path, string title, Spark.DocumentKind kind) {
             this.path = path
             this.title = title
             this.kind = kind
             this.undo = new UndoStack()
-            this.undo.onChange = func () on this => { this.UndoChanged() }
+            this.undo.OnChange = func () on this => { this.UndoChanged() }
             this.watchIds = new List<int>()
             this.watchers = new List<lambda<string>>(Owns.Values)
         }
@@ -139,9 +139,9 @@ namespace SparkApp {
             var kind = Spark.DocumentKind.Text
             if (Document.IsBinary(path)) { kind = Spark.DocumentKind.Bytes }
             var d = new Document(path, IO.Path.GetFileName(path), kind)
-            if (kind == Spark.DocumentKind.Text) { d.text = IO.File.ReadAllText(path).Replace("\r\n", "\n") }
+            if (kind == Spark.DocumentKind.Text) { d.Content = IO.File.ReadAllText(path).Replace("\r\n", "\n") }
             else { d.bytes = IO.File.ReadAllBytes(path) }
-            d.diskText = d.text
+            d.DiskText = d.Content
             return d
         }
 
@@ -167,12 +167,15 @@ namespace SparkApp {
         public Spark.DocumentKind Kind { get { return this.kind } }
         public defined int Version { get { return this.version } }
         public bool IsDirty { get { return this.dirty } }
-        public bool ReadOnly { get { return this.readOnly } }
+        public bool ReadOnly {
+            get { return this.readOnly }
+            set { this.readOnly = value }
+        }
         public Spark.IUndoStack Undo { get { return this.undo } }
 
-        public string Text() { return this.text }
+        public string Text() { return this.Content }
         public byte[] Bytes() {
-            if (this.kind == Spark.DocumentKind.Text) { return IO.Utf8.GetBytes(this.text) }
+            if (this.kind == Spark.DocumentKind.Text) { return IO.Utf8.GetBytes(this.Content) }
             return this.bytes
         }
 
@@ -183,7 +186,7 @@ namespace SparkApp {
         }
 
         public undefined SetText(string text) {
-            this.text = text
+            this.Content = text
             this.version = this.version + 1
             this.Tell("changed")
         }
@@ -191,7 +194,7 @@ namespace SparkApp {
         // (a text document takes them as UTF-8 - an editor of bytes, the hex editor, on a text file)
         public undefined SetBytes(byte bytes[]) {
             if (this.kind == Spark.DocumentKind.Text) {
-                this.text = IO.Utf8.GetString(bytes, 0, bytes.length).Replace("\r\n", "\n")
+                this.Content = IO.Utf8.GetString(bytes, 0, bytes.length).Replace("\r\n", "\n")
                 this.version = this.version + 1
                 this.Tell("changed")
                 return
@@ -216,9 +219,9 @@ namespace SparkApp {
 
         // Writes the content to `path` (the editor put it into the document first); the document is clean then.
         public undefined WriteTo(string path) {
-            if (this.kind == Spark.DocumentKind.Text) { IO.File.WriteAllText(path, this.text) }
+            if (this.kind == Spark.DocumentKind.Text) { IO.File.WriteAllText(path, this.Content) }
             else { IO.File.WriteAllBytes(path, this.bytes) }
-            this.diskText = this.text
+            this.DiskText = this.Content
             if (path != this.path) {
                 this.path = path
                 this.title = IO.Path.GetFileName(path)
@@ -242,8 +245,8 @@ namespace SparkApp {
         // The file changed on the disk and the document takes it (the editor reloads on "disk"): clean again, a new version.
         public undefined TakeDisk(string text) {
             if (this.kind == Spark.DocumentKind.Text) {
-                this.text = text
-                this.diskText = text
+                this.Content = text
+                this.DiskText = text
             } else {
                 this.bytes = IO.File.ReadAllBytes(this.path)
             }

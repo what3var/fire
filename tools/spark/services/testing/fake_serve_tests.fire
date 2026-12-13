@@ -86,18 +86,18 @@ class FakeServeTests {
         var dir = FakeServe.Folder()
         var s = FakeServe.Client(dir, "crash-once completion 70 " + IO.Path.Combine(dir, "crashed") + "\nreply hover {\"header\":\"class Z\",\"kind\":\"class\",\"doc\":null,\"path\":\"/z.fire\",\"line\":4}\n")
         var got = new Got()
-        s.OnEnded = func (int code, string why) on got => { log.Add(code + " " + why) }
-        s.OnReady = func (int n) on got => { count = n }
+        s.OnEnded = func (int code, string why) on got => { Log.Add(code + " " + why) }
+        s.OnReady = func (int n) on got => { Count = n }
         Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
         Testing.Assert.AreEqual("fake", s.ServerName)
         s.Open("/a.fire", "one")
         s.Change("/a.fire", "one two")
-        s.Completion("/a.fire", 3, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.ErrorCode) })
+        s.Completion("/a.fire", 3, func (Spark.Services.CompletionList c) on got => { Log.Add("completion " + c.ErrorCode) })
         var end = Spark.Services.Clock.Ticks() + 20000
-        while (got.count < 2 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
-        Testing.Assert.AreEqual(2, got.count, s.LastError)
-        Testing.Assert.AreEqual("completion ended", got.log[0])
-        Testing.Assert.AreEqual("70 fatal: completion - the server ends", got.log[1])
+        while (got.Count < 2 && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
+        Testing.Assert.AreEqual(2, got.Count, s.LastError)
+        Testing.Assert.AreEqual("completion ended", got.Log[0])
+        Testing.Assert.AreEqual("70 fatal: completion - the server ends", got.Log[1])
         Spark.Services.SymbolInfo h = s.Answer(s.Hover("/a.fire", 0))
         Testing.Assert.AreEqual("class Z", h.Header)
         var log = FakeServe.Log(dir)
@@ -114,7 +114,7 @@ class FakeServeTests {
         var s = FakeServe.Client(dir, "crash hover 70\n")
         s.MaxRestarts = 2
         var got = new Got()
-        s.OnEnded = func (int code, string why) on got => { count = count + 1 }
+        s.OnEnded = func (int code, string why) on got => { Count = Count + 1 }
         Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
         var i = 0
         while (i < 5) {
@@ -123,7 +123,7 @@ class FakeServeTests {
             while (!s.IsReady && s.IsRunning && Spark.Services.Clock.Ticks() < end) { if (!s.Pump()) { Sleep(1) } }
             i = i + 1
         }
-        Testing.Assert.AreEqual(3, got.count)
+        Testing.Assert.AreEqual(3, got.Count)
         Testing.Assert.IsFalse(s.IsRunning)
         Testing.Assert.IsTrue(s.LastError.Contains("not started again"), s.LastError)
         Spark.Services.ServeAnswer late = s.Answer(s.Hover("/x", 0))
@@ -139,11 +139,11 @@ class FakeServeTests {
         Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
         s.Open("/c.fire", "c")
         var got = new Got()
-        var id = s.Completion("/c.fire", 0, func (Spark.Services.CompletionList c) on got => { log.Add("completion " + c.ErrorCode) })
+        var id = s.Completion("/c.fire", 0, func (Spark.Services.CompletionList c) on got => { Log.Add("completion " + c.ErrorCode) })
         s.Cancel(id)
-        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { log.Add("hover " + h.ErrorCode) })
+        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { Log.Add("hover " + h.ErrorCode) })
         FakeServe.Settle(s)
-        Testing.Assert.AreEqual("completion cancelled|hover timeout", "|".Join(got.log))
+        Testing.Assert.AreEqual("completion cancelled|hover timeout", "|".Join(got.Log))
         // (a round trip: the fake has read the cancel of the timeout)
         Testing.Assert.IsTrue(s.Request("ping", undefined).Ok)
         var log = FakeServe.Log(dir)
@@ -159,10 +159,10 @@ class FakeServeTests {
         var s = FakeServe.Client(dir, "delay checkProject\nreply checkProject {\"project\":\"P\",\"errors\":[\"no files\"],\"files\":[],\"ms\":5}\nreply hover {\"header\":\"h\",\"kind\":\"class\",\"line\":1}\ngarbage hover\n")
         Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
         var got = new Got()
-        s.CheckProject("/p.fireproj", func (Spark.Services.ProjectCheck p) on got => { log.Add("check " + p.Project + " " + p.Errors[0]) })
-        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { log.Add("hover " + h.Header) })
+        s.CheckProject("/p.fireproj", func (Spark.Services.ProjectCheck p) on got => { Log.Add("check " + p.Project + " " + p.Errors[0]) })
+        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { Log.Add("hover " + h.Header) })
         FakeServe.Settle(s)
-        Testing.Assert.AreEqual("hover h|check P no files", "|".Join(got.log))
+        Testing.Assert.AreEqual("hover h|check P no files", "|".Join(got.Log))
         s.Shutdown()
         IO.Directory.Delete(dir, true)
     }
@@ -172,15 +172,15 @@ class FakeServeTests {
         var dir = FakeServe.Folder()
         var s = FakeServe.Client(dir, "reply hover {\"header\":\"h\",\"kind\":\"class\",\"line\":1}\n")
         var got = new Got()
-        s.OnFault = func (Spark.Services.HandlerFault f) on got => { log.Add(f.Source + "|" + f.Error + "|" + f.StackTrace) }
+        s.OnFault = func (Spark.Services.HandlerFault f) on got => { Log.Add(f.Source + "|" + f.Error + "|" + f.StackTrace) }
         Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
         s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { throw new Exception("handler boom " + h.Header) })
-        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { count = count + 1 })
+        s.Hover("/c.fire", 0, func (Spark.Services.SymbolInfo h) on got => { Count = Count + 1 })
         FakeServe.Settle(s)
-        Testing.Assert.AreEqual(1, got.count, "the next answer still reached its handler")
-        Testing.Assert.AreEqual(1, got.log.Count)
-        Testing.Assert.IsTrue(got.log[0].StartsWith("serve: hover|Exception: handler boom h|"), got.log[0])
-        Testing.Assert.IsTrue(got.log[0].Contains("fake_serve_tests.fire"), "with the trace: " + got.log[0])
+        Testing.Assert.AreEqual(1, got.Count, "the next answer still reached its handler")
+        Testing.Assert.AreEqual(1, got.Log.Count)
+        Testing.Assert.IsTrue(got.Log[0].StartsWith("serve: hover|Exception: handler boom h|"), got.Log[0])
+        Testing.Assert.IsTrue(got.Log[0].Contains("fake_serve_tests.fire"), "with the trace: " + got.Log[0])
         Testing.Assert.IsTrue(s.IsRunning)
         s.Shutdown()
         IO.Directory.Delete(dir, true)
@@ -210,13 +210,13 @@ class FakeServeTests {
         var dir = FakeServe.Folder()
         var s = FakeServe.Client(dir, "push open {\"method\":\"diagnostics\",\"params\":{\"path\":\"$path$\",\"version\":$version$,\"stale\":false,\"ms\":1,\"items\":[{\"line\":1,\"column\":2,\"severity\":\"error\",\"code\":\"E1\",\"message\":\"m\",\"file\":null}]}}\npush close {\"method\":\"diagnostics\",\"params\":{\"path\":\"/gone.fire\",\"version\":1,\"items\":[]}}\n")
         var got = new Got()
-        s.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on got => { log.Add(d.Path + " " + d.Version + " " + d.Items[0].ToString()) }
+        s.OnDiagnostics = func (Spark.Services.DocumentDiagnostics d) on got => { Log.Add(d.Path + " " + d.Version + " " + d.Items[0].ToString()) }
         Testing.Assert.IsTrue(s.StartAndWait(), s.LastError)
         s.Open("/d.fire", "x")
         s.Open("/gone.fire", "y")
         s.Close("/gone.fire")
         s.Answer(s.Hover("/d.fire", 0))
-        Testing.Assert.AreEqual("/d.fire 1 1:2: error E1: m", "|".Join(got.log))
+        Testing.Assert.AreEqual("/d.fire 1 1:2: error E1: m", "|".Join(got.Log))
         s.Shutdown()
         IO.Directory.Delete(dir, true)
     }
@@ -231,7 +231,7 @@ class FakeServeTests {
         check.Time = clock
         check.Delay = 300
         var got = new Got()
-        check.OnResult = func (Spark.Services.DocumentDiagnostics d) on got => { log.Add(d.Path + " " + d.Stale) }
+        check.OnResult = func (Spark.Services.DocumentDiagnostics d) on got => { Log.Add(d.Path + " " + d.Stale) }
         check.Type("/t.fire", "a")
         clock.Advance(100)
         check.Pump()
@@ -246,7 +246,7 @@ class FakeServeTests {
         Testing.Assert.IsTrue(check.Pump())
         Testing.Assert.AreEqual(1, check.Analyses)
         FakeServe.Settle(s)
-        Testing.Assert.AreEqual("/t.fire False", "|".Join(got.log))
+        Testing.Assert.AreEqual("/t.fire False", "|".Join(got.Log))
         Testing.Assert.IsFalse(check.IsBusy)
         var log = FakeServe.Log(dir)
         Testing.Assert.AreEqual(1, FakeServe.Count(log, "\"method\":\"diagnose\""))
@@ -265,8 +265,8 @@ class FakeServeTests {
         check.ProjectFile = "/p/P.fireproj"
         check.ProjectDelay = 1000
         var got = new Got()
-        check.OnResult = func (Spark.Services.DocumentDiagnostics d) on got => { log.Add("doc") }
-        check.OnProject = func (Spark.Services.ProjectCheck p) on got => { log.Add("project " + p.Project) }
+        check.OnResult = func (Spark.Services.DocumentDiagnostics d) on got => { Log.Add("doc") }
+        check.OnProject = func (Spark.Services.ProjectCheck p) on got => { Log.Add("project " + p.Project) }
         check.Type("/o.fire", "a")
         clock.Advance(300)
         check.Pump()
@@ -274,7 +274,7 @@ class FakeServeTests {
         check.Type("/o.fire", "ab")
         Testing.Assert.AreEqual(1, check.Cancels)
         FakeServe.Settle(s)
-        Testing.Assert.AreEqual(0, got.log.Count, "the cancelled analysis is not delivered")
+        Testing.Assert.AreEqual(0, got.Log.Count, "the cancelled analysis is not delivered")
         clock.Advance(300)
         check.Pump()
         Testing.Assert.AreEqual(2, check.Analyses)
@@ -286,7 +286,7 @@ class FakeServeTests {
         FakeServe.Settle(s)
         var log = FakeServe.Log(dir)
         Testing.Assert.AreEqual(1, FakeServe.Count(log, "\"method\":\"checkProject\""), log)
-        Testing.Assert.AreEqual("project P", "|".Join(got.log))
+        Testing.Assert.AreEqual("project P", "|".Join(got.Log))
         s.Shutdown()
         IO.Directory.Delete(dir, true)
     }

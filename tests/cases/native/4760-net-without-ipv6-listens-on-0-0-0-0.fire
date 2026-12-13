@@ -18,7 +18,7 @@ try {
     var v = new Net.UdpSocket("127.0.0.1", 0)
     v.SendString("ping", "127.0.0.1", u.Port)
     print("udp " + u.ReceiveFrom(buf, 0, 8, 2000) + " " + u.FromHost)
-    try { u.SendString("x", "::1", v.Port) } catch (Net.NetException e) { print("udp ipv4 only " + e.code) }
+    try { u.SendString("x", "::1", v.Port) } catch (Net.NetException e) { print("udp ipv4 only " + e.Code) }
     u.Close()
     v.Close()
     var server = new Http.Server("", 0)
