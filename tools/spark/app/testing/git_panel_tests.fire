@@ -1,0 +1,532 @@
+// The Git panel (Git.fire, services 72_git.fire): View > Git, the Git menu, the changes of a real repository in a temp folder with the git of the system (staging,
+// committing, discarding, diff, branches, a server that is a folder: push, pull, fetch, ahead and behind, stash). Left out where there is no git. Headless.
+// The git of the test has its own configuration (GIT_CONFIG_GLOBAL), so a signing key or an identity of the machine does not matter.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class GitFixture {
+    public static string Git() {
+        var found = Setup.Tools.Find("git")
+        return found == undefined ? undefined : found.Path
+    }
+
+    public static string Home(string name) { return IO.Path.Combine(IO.Path.GetTempPath(), "spark-git-panel-" + name) }
+
+    public static undefined Env(Dictionary<string, string> v, string home) {
+        v["GIT_CONFIG_GLOBAL"] = IO.Path.Combine(home, "gitconfig")
+        v["GIT_CONFIG_NOSYSTEM"] = "1"
+        v["GIT_AUTHOR_NAME"] = "Test"
+        v["GIT_AUTHOR_EMAIL"] = "test@example.com"
+        v["GIT_COMMITTER_NAME"] = "Test"
+        v["GIT_COMMITTER_EMAIL"] = "test@example.com"
+        v["GIT_CONFIG_COUNT"] = "1"
+        v["GIT_CONFIG_KEY_0"] = "init.defaultBranch"
+        v["GIT_CONFIG_VALUE_0"] = "main"
+    }
+
+    // git by hand (the setup of a test and what a test checks): the output
+    public static string Run(string home, string args[]) { return GitFixture.RunIn(home, IO.Path.Combine(home, "repo"), args) }
+
+    public static string RunIn(string home, string folder, string args[]) {
+        var list = new List<string>()
+        foreach (a in args) { list.Add(a) }
+        var j = new Spark.Services.Job(GitFixture.Git(), list)
+        j.WorkingDirectory = folder
+        GitFixture.Env(j.Variables, home)
+        Testing.Assert.IsTrue(j.Start() && j.Wait(60000) && j.ExitCode == 0, "git " + " ".Join(list) + ": " + j.Error + j.Output)
+        return j.Output
+    }
+
+    // A solution with a repository: the first commit has the project; then main.fire is changed, notes.txt is new, greeter.fire is changed and staged.
+    public static string Repo(string name) {
+        var home = GitFixture.Home(name)
+        if (IO.Directory.Exists(home)) { IO.Directory.Delete(home, true) }
+        var dir = IO.Path.Combine(home, "repo")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.File.WriteAllText(IO.Path.Combine(home, "gitconfig"), "")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"App/App.fireproj\"], \"startup\": \"App\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\" }\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "greeter.fire"), "class Greeter { }\n")
+        GitFixture.Run(home, ["init", "-q"])
+        GitFixture.Run(home, ["add", "-A"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "first"])
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(2)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "notes.txt"), "a note\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "greeter.fire"), "class Greeter { string x }\n")
+        GitFixture.Run(home, ["add", "App/greeter.fire"])
+        return home
+    }
+
+    // The window with the solution of the repository open; git works with the test's own configuration.
+    public static SparkApp.MainWindow Window(string name, string home) {
+        var w = Fixture.Opened(name, IO.Path.Combine(home, "repo", "S.firesln"))
+        GitFixture.Env(w.Services.Git.Variables, home)
+        return w
+    }
+
+    // The panel shown by View > Git; waits until the repository is read.
+    public static undefined ShowPanel(SparkApp.MainWindow w) {
+        w.menuViewGit.IsChecked = true
+        w.ViewGit(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.panelGit.IsHidden)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.HasRepo && this.GitWindow.Reads > 0 && !this.Services.Git.IsBusy }, 60000), "the repository was not read: " + w.GitWindow.NoticeText)
+        SparkShots.Settle(w)
+    }
+
+    // Until git has answered what was asked.
+    public static undefined Idle(SparkApp.MainWindow w) {
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Git.IsBusy }, 60000), "git is busy: " + w.GitWindow.NoticeText)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Git.IsBusy }, 60000))
+    }
+
+    // The tree as text: "Changes (1)", "  M  main.fire   App" ...
+    public static string Rows(SparkApp.MainWindow w) {
+        var out = new List<string>()
+        foreach (top in w.GitWindow.Tree.Nodes) {
+            out.Add(top.Text)
+            foreach (c in top.Children) { out.Add("  " + c.Text) }
+        }
+        return "|".Join(out)
+    }
+
+    public static UI.TreeNode Node(SparkApp.MainWindow w, string section, string path) {
+        foreach (top in w.GitWindow.Tree.Nodes) {
+            foreach (c in top.Children) {
+                var v = c.Value
+                if (v is of SparkApp.GitNode) {
+                    SparkApp.GitNode g = v
+                    if (g.Section == section && g.Path == path) { return c }
+                }
+            }
+        }
+        return undefined
+    }
+
+    public static undefined Pick(SparkApp.MainWindow w, string section, string path) {
+        var n = GitFixture.Node(w, section, path)
+        Testing.Assert.IsTrue(n != undefined, section + " " + path + " in " + GitFixture.Rows(w))
+        w.GitWindow.Tree.SelectNode(n)
+    }
+
+    public static bool Has(string text, string part) { return text.IndexOf(part) >= 0 }
+}
+
+class GitPanelTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "View > Git shows and hides the panel; without a repository it says so and offers to make one; the Git menu rows are there with their hints"]
+    undefined ViewAndNoRepository() {
+        var git = GitFixture.Git()
+        var sln = Fixture.Solution("git-none")
+        var w = Fixture.Opened("git-none", sln)
+        Testing.Assert.IsTrue(w.panelGit.IsHidden)
+        Testing.Assert.IsFalse(w.menuViewGit.IsChecked)
+        Testing.Assert.AreEqual(I18n.Text("spark", "menu.view.git.tip"), w.menuViewGit.ToolTip)
+        // every row of the Git menu has a hint (the Repository row is not there yet: it says so, with no hint)
+        foreach (key in ["init", "commit", "pull", "push", "fetch", "server", "history", "fileHistory", "fileChanges", "fileDiscard", "branches", "panel", "refresh"]) {
+            UI.MenuItem row = undefined
+            foreach (r in w.menuGit.Items) { if (!r.IsSeparator && r.Header == I18n.Text("spark", "menu.git." + key)) { row = r } }
+            Testing.Assert.IsTrue(row != undefined, key)
+            Testing.Assert.AreEqual(I18n.Text("spark", "menu.git." + key + ".tip"), row.ToolTip, key)
+        }
+        w.menuViewGit.IsChecked = true
+        w.ViewGit(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.panelGit.IsHidden)
+        Testing.Assert.IsTrue(w.GitWindow.Empty.Visible)
+        Testing.Assert.IsFalse(w.GitWindow.HasRepo)
+        Testing.Assert.IsFalse(w.GitWindow.Tree.Visible)
+        w.menuViewGit.IsChecked = false
+        w.ViewGit(w)
+        Testing.Assert.IsTrue(w.panelGit.IsHidden)
+        // Git > Commit with no repository says so
+        w.GitCommit(w)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.panelGit.IsHidden)
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.NoticeText, I18n.Text("spark", "git.noRepo")), w.GitWindow.NoticeText)
+        if (git == undefined) { return }
+        // Create Repository: asks, makes the repository with a .gitignore, the panel reads it (nothing is committed yet: all is new)
+        var home = GitFixture.Home("none")
+        if (IO.Directory.Exists(home)) { IO.Directory.Delete(home, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(home, "repo"))
+        IO.File.WriteAllText(IO.Path.Combine(home, "gitconfig"), "")
+        var sln2 = Fixture.Solution("git-none2")
+        var w2 = Fixture.Opened("git-none2", sln2)
+        GitFixture.Env(w2.Services.Git.Variables, home)
+        w2.GitInit(w2)
+        SparkShots.Settle(w2)
+        SparkApp.GitConfirmDialog ask = w2.OpenDialog!SparkApp.GitConfirmDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question")
+        ask.Press("yes")
+        Testing.Assert.IsTrue(F1.Until(w2, func () on w2 => { return this.GitWindow.HasRepo && this.GitWindow.Reads > 0 && !this.Services.Git.IsBusy }, 60000), "no repository: " + w2.GitWindow.NoticeText)
+        SparkShots.Settle(w2)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(IO.Path.GetDirectoryName(sln2), ".gitignore")))
+        Testing.Assert.IsTrue(w2.GitWindow.Unborn)
+        Testing.Assert.IsTrue(w2.GitWindow.UntrackedCount > 0)
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Rows(w2), "S.firesln"), GitFixture.Rows(w2))
+    }
+
+    [Test "the panel shows the staged, the changed and the new files; Stage and Unstage move the selected ones, a heading takes its whole list"]
+    undefined StageAndUnstage() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("stage")
+        var w = GitFixture.Window("git-stage", home)
+        GitFixture.ShowPanel(w)
+        Testing.Assert.AreEqual("main   -   no server branch yet", w.GitWindow.BranchLabel.Text)
+        var rows = GitFixture.Rows(w)
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "Staged Changes (1)|  M  greeter.fire"), rows)
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "Changes (1)|  M  main.fire"), rows)
+        Testing.Assert.IsTrue(GitFixture.Has(rows, "Untracked (1)|  U  notes.txt"), rows)
+        Testing.Assert.AreEqual(1, w.GitWindow.StagedCount)
+        Testing.Assert.AreEqual(1, w.GitWindow.ChangedCount)
+        Testing.Assert.AreEqual(1, w.GitWindow.UntrackedCount)
+        // the strip: Stage, Unstage and Discard need a selection
+        var tools = w.GitWindow.Tools
+        Testing.Assert.IsFalse(tools.Find("git.stage").Enabled)
+        // a new file is staged
+        GitFixture.Pick(w, "untracked", "notes.txt")
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(tools.Find("git.stage").Enabled)
+        w.GitWindow.StageSelected()
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.StagedCount == 2 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual(0, w.GitWindow.UntrackedCount)
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["status", "--porcelain"]), "A  notes.txt"))
+        // and taken out again
+        GitFixture.Pick(w, "staged", "notes.txt")
+        w.GitWindow.UnstageSelected()
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.UntrackedCount == 1 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual(1, w.GitWindow.StagedCount)
+        // the heading of the changes takes all its files
+        w.GitWindow.Tree.SelectNode(w.GitWindow.Tree.Nodes[1])
+        Testing.Assert.AreEqual(1, w.GitWindow.SelectedFiles().Count)
+        w.GitWindow.StageSelected()
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.ChangedCount == 0 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual(2, w.GitWindow.StagedCount)
+        // a double click on a file shows its changes (below)
+        Testing.Assert.IsTrue(w.GitWindow.Tree.Visible)
+    }
+
+    [Test "Commit needs a message, takes what is staged (with nothing staged it asks for all), says what it did, clears the box and the file list; the history lists it"]
+    undefined CommitAndHistory() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("commit")
+        var w = GitFixture.Window("git-commit", home)
+        GitFixture.ShowPanel(w)
+        // no message
+        w.GitWindow.Commit(false)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.noMessage"), w.GitWindow.NoticeText)
+        // what is staged goes in, the rest stays
+        w.GitWindow.Message.Text = "second"
+        w.GitWindow.Commit(false)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.StagedCount == 0 && this.GitWindow.Reads > 1 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual("", w.GitWindow.Message.Text)
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.NoticeText, I18n.Text("spark", "git.done.commit")), w.GitWindow.NoticeText)
+        Testing.Assert.AreEqual("second\nfirst\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        Testing.Assert.AreEqual(1, w.GitWindow.ChangedCount)
+        Testing.Assert.AreEqual(1, w.GitWindow.UntrackedCount)
+        // nothing staged: asks; No leaves everything as it is
+        w.GitWindow.Message.Text = "third"
+        w.GitWindow.Commit(false)
+        SparkShots.Settle(w)
+        SparkApp.GitConfirmDialog ask = w.OpenDialog!SparkApp.GitConfirmDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question")
+        ask.Press("cancel")
+        GitFixture.Idle(w)
+        Testing.Assert.AreEqual("third", w.GitWindow.Message.Text)
+        Testing.Assert.AreEqual("second\nfirst\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        // Yes: everything, the new file too
+        w.GitWindow.Commit(false)
+        SparkShots.Settle(w)
+        ask = w.OpenDialog!SparkApp.GitConfirmDialog
+        ask.Press("yes")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.ChangedCount == 0 && this.GitWindow.UntrackedCount == 0 && this.GitWindow.Reads > 2 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual("third\nsecond\nfirst\n", GitFixture.Run(home, ["log", "--format=%s"]))
+        Testing.Assert.AreEqual("", GitFixture.Rows(w))
+        // nothing to commit
+        w.GitWindow.Message.Text = "fourth"
+        w.GitWindow.Commit(false)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.err.nothing"), w.GitWindow.NoticeText)
+        // the history: the commits, newest first; the one chosen shows what it changed
+        w.GitHistory(w)
+        SparkShots.Settle(w)
+        SparkApp.GitHistoryDialog h = w.OpenDialog!SparkApp.GitHistoryDialog
+        Testing.Assert.IsTrue(h != undefined, "the history")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.HistoryOpen.Ids.Count == 3 }, 20000), "the commits")
+        Testing.Assert.AreEqual(3, h.List.Items.Count)
+        Testing.Assert.IsTrue(GitFixture.Has(h.List.Items[0], "third"), h.List.Items[0])
+        Testing.Assert.IsTrue(GitFixture.Has(h.List.Items[2], "first"), h.List.Items[2])
+        h.Press("cancel")
+    }
+
+    [Test "Discard asks first and throws the changes of the selected files away (a new file is deleted); the diff of a file opens as a coloured read-only document"]
+    undefined DiscardAndDiff() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("discard")
+        var dir = IO.Path.Combine(home, "repo")
+        var w = GitFixture.Window("git-discard", home)
+        GitFixture.ShowPanel(w)
+        // the changes of main.fire: a diff document
+        GitFixture.Pick(w, "changes", "App/main.fire")
+        w.GitWindow.Activated()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.ActiveDocument != undefined && this.ActiveDocument.Doc.Title.EndsWith(".diff") }, 20000), "the diff")
+        var doc = w.ActiveDocument.Doc
+        Testing.Assert.AreEqual(I18n.Format("spark", "git.diffTitle", "file", "main.fire") + ".diff", doc.Title)
+        Testing.Assert.IsTrue(doc.ReadOnly)
+        Testing.Assert.IsTrue(GitFixture.Has(doc.Text(), "-print(1)\n+print(2)"), doc.Text())
+        Testing.Assert.IsTrue(GitFixture.Has(doc.Text(), "@@"), doc.Text())
+        // a staged file: the index against the last commit
+        GitFixture.Pick(w, "staged", "App/greeter.fire")
+        w.GitWindow.Activated()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.ActiveDocument.Doc.Title == I18n.Format("spark", "git.diffTitle", "file", "greeter.fire") + ".diff" }, 20000), "the staged diff")
+        Testing.Assert.IsTrue(GitFixture.Has(w.ActiveDocument.Doc.Text(), "+class Greeter { string x }"))
+        // Discard: the question, No changes nothing
+        GitFixture.Pick(w, "changes", "App/main.fire")
+        w.GitWindow.DiscardSelected()
+        SparkShots.Settle(w)
+        SparkApp.GitConfirmDialog ask = w.OpenDialog!SparkApp.GitConfirmDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question")
+        ask.Press("cancel")
+        GitFixture.Idle(w)
+        Testing.Assert.AreEqual("print(2)\n", IO.File.ReadAllText(IO.Path.Combine(dir, "App", "main.fire")))
+        // Yes: the file goes back
+        w.GitWindow.DiscardSelected()
+        SparkShots.Settle(w)
+        ask = w.OpenDialog!SparkApp.GitConfirmDialog
+        ask.Press("yes")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.ChangedCount == 0 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.AreEqual("print(1)\n", IO.File.ReadAllText(IO.Path.Combine(dir, "App", "main.fire")))
+        // the new file: deleted
+        GitFixture.Pick(w, "untracked", "notes.txt")
+        w.GitWindow.DiscardSelected()
+        SparkShots.Settle(w)
+        ask = w.OpenDialog!SparkApp.GitConfirmDialog
+        ask.Press("yes")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.UntrackedCount == 0 }, 20000), GitFixture.Rows(w))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "notes.txt")))
+        // Git > Show Changes of This File / Discard Changes of This File for the active document
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(3)\n")
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "App", "main.fire")))
+        w.GitFileChanges(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.ActiveDocument.Doc.Title == I18n.Format("spark", "git.diffTitle", "file", "main.fire") + ".diff" }, 20000), "the file diff")
+        Testing.Assert.IsTrue(GitFixture.Has(w.ActiveDocument.Doc.Text(), "+print(3)"), w.ActiveDocument.Doc.Text())
+        // (a diff document has no file: the command says so)
+        w.GitFileDiscard(w)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.noFile"), w.GitWindow.NoticeText)
+    }
+
+    [Test "Branches: lists them with the current one marked, Create makes a new branch and switches to it, Switch goes back, Delete says why an unmerged branch stays"]
+    undefined BranchesDialog() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("branches")
+        GitFixture.Run(home, ["commit", "-q", "-m", "staged"])
+        var w = GitFixture.Window("git-branches", home)
+        GitFixture.ShowPanel(w)
+        w.GitBranches(w)
+        SparkShots.Settle(w)
+        SparkApp.GitBranchesDialog d = w.OpenDialog!SparkApp.GitBranchesDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.BranchesOpen.Names.Count == 1 }, 20000), "the branches")
+        Testing.Assert.AreEqual("main", d.Names[0])
+        Testing.Assert.IsTrue(d.Current[0])
+        // an empty name and a bad one are refused with the reason
+        d.NameBox.Text = ""
+        d.Press("create")
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.branches.noName"), d.Problem.Text)
+        d.NameBox.Text = "bad name"
+        d.Press("create")
+        Testing.Assert.AreEqual(I18n.Format("spark", "git.branches.badName", "name", "bad name"), d.Problem.Text)
+        // a new branch: made, switched to, the dialog stays and lists both
+        d.NameBox.Text = "feature"
+        d.Press("create")
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.BranchesOpen.Names.Count == 2 && this.GitWindow.BranchText.IndexOf("feature") >= 0 }, 20000), "the new branch: " + w.GitWindow.NoticeText)
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.AreEqual("feature\n", GitFixture.Run(home, ["branch", "--show-current"]))
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.BranchLabel.Text, "feature"), w.GitWindow.BranchLabel.Text)
+        // a commit on it, then back to main
+        IO.File.WriteAllText(IO.Path.Combine(home, "repo", "f.txt"), "f\n")
+        GitFixture.Run(home, ["add", "f.txt"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "on feature"])
+        d.Press("close")
+        GitFixture.Idle(w)
+        w.GitWindow.SwitchTo("main", false)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.BranchText.IndexOf("main") >= 0 }, 20000), w.GitWindow.NoticeText)
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(home, "repo", "f.txt")), "the files are those of main")
+        // Delete: the unmerged branch is refused with git's reason
+        GitFixture.Idle(w)
+        w.GitWindow.DeleteBranch("feature")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "delete" }, 20000))
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Run(home, ["branch", "--list"]), "feature"), "still there")
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.NoticeText, "not fully merged"), w.GitWindow.NoticeText)
+        Testing.Assert.AreEqual("", SparkApp.GitWindow.CheckBranchName("topic/x-1"))
+        Testing.Assert.IsTrue(SparkApp.GitWindow.CheckBranchName("a..b") != "")
+    }
+
+    [Test "a server that is a folder: Server Address, Push (the first time it makes the branch follow), ahead and behind in the line of the branch, Fetch, Pull; a server that is not there says why"]
+    undefined ServerPushPull() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("server")
+        var dir = IO.Path.Combine(home, "repo")
+        var bare = IO.Path.Combine(home, "server.git")
+        GitFixture.Run(home, ["init", "-q", "--bare", "-b", "main", bare])
+        GitFixture.Run(home, ["commit", "-q", "-m", "second"])
+        var w = GitFixture.Window("git-server", home)
+        GitFixture.ShowPanel(w)
+        // no server yet: Push says so
+        GitFixture.Idle(w)
+        w.GitWindow.Push()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "push" }, 20000), w.GitWindow.NoticeText)
+        Testing.Assert.AreEqual(I18n.Text("spark", "git.err.noremote"), w.GitWindow.NoticeText)
+        // the address
+        w.GitServer(w)
+        SparkShots.Settle(w)
+        SparkApp.GitInputDialog ask = w.OpenDialog!SparkApp.GitInputDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question")
+        ask.Field.Text = ""
+        ask.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == ask, "an empty address stays")
+        ask.Field.Text = bare
+        ask.Press("ok")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "server" }, 20000))
+        Testing.Assert.AreEqual(bare + "\n", GitFixture.Run(home, ["remote", "get-url", "origin"]))
+        // the first push: the branch follows the server's one
+        GitFixture.Idle(w)
+        w.GitWindow.Push()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "push" && this.GitWindow.HasUpstream && !this.Services.Git.IsBusy }, 60000), w.GitWindow.NoticeText)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.BranchLabel.Text.IndexOf("up to date") >= 0 }, 20000), w.GitWindow.BranchLabel.Text)
+        // a commit: one to push
+        IO.File.WriteAllText(IO.Path.Combine(dir, "x.txt"), "x\n")
+        GitFixture.Run(home, ["add", "x.txt"])
+        GitFixture.Run(home, ["commit", "-q", "-m", "third"])
+        w.GitWindow.RefreshNow()
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.Ahead == 1 }, 20000), w.GitWindow.BranchLabel.Text)
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.BranchLabel.Text, I18n.Format("spark", "git.ahead", "n", "1")), w.GitWindow.BranchLabel.Text)
+        GitFixture.Idle(w)
+        w.GitWindow.Push()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.Ahead == 0 && !this.Services.Git.IsBusy && this.GitWindow.LastKind == "push" }, 60000), w.GitWindow.NoticeText)
+        // somebody else pushes a commit (a second clone): Fetch shows one to pull, Pull brings it
+        var other = IO.Path.Combine(home, "other")
+        GitFixture.RunIn(home, home, ["clone", "-q", bare, other])
+        IO.File.WriteAllText(IO.Path.Combine(other, "from-other.txt"), "o\n")
+        GitFixture.RunIn(home, other, ["add", "from-other.txt"])
+        GitFixture.RunIn(home, other, ["commit", "-q", "-m", "from other"])
+        GitFixture.RunIn(home, other, ["push", "-q", "origin", "main"])
+        GitFixture.Idle(w)
+        w.GitWindow.Fetch()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "fetch" && this.GitWindow.Behind == 1 }, 60000), w.GitWindow.NoticeText + w.GitWindow.BranchLabel.Text)
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.BranchLabel.Text, I18n.Format("spark", "git.behind", "n", "1")), w.GitWindow.BranchLabel.Text)
+        GitFixture.Idle(w)
+        w.GitWindow.Pull()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "pull" && this.GitWindow.Behind == 0 && !this.Services.Git.IsBusy }, 60000), w.GitWindow.NoticeText)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "from-other.txt")))
+        // a server that is not there: the words of git in the notice
+        w.Services.Git.SetServer(IO.Path.Combine(home, "no-such-server.git"))
+        GitFixture.Idle(w)
+        GitFixture.Idle(w)
+        w.GitWindow.Fetch()
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.LastKind == "fetch" && this.GitWindow.LastError != "" }, 60000), w.GitWindow.NoticeText)
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.NoticeText, "git:"), w.GitWindow.NoticeText)
+    }
+
+    [Test "a server that wants credentials git does not have: the notice says what to set up and that spark never asks for a password; the other messages of git are in the language of the window"]
+    undefined Messages() {
+        var w = SparkShots.Make("git-messages")
+        SparkShots.BeginFull(w)
+        var r = new Spark.Services.GitResult()
+        r.Kind = "push"
+        r.Error = "could not read Username for 'https://example.com'"
+        r.ErrorKind = Spark.Services.GitErrors.Classify(r.Error)
+        Testing.Assert.AreEqual("credentials", r.ErrorKind)
+        var text = w.GitWindow.Describe(r)
+        Testing.Assert.IsTrue(GitFixture.Has(text, "credential helper"), text)
+        Testing.Assert.IsTrue(GitFixture.Has(text, "never asks for a password"), text)
+        Testing.Assert.IsTrue(GitFixture.Has(text, "could not read Username"), text)
+        r.ErrorKind = "identity"
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.Describe(r), "git config --global user.name"))
+        r.ErrorKind = "conflict"
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.Describe(r), "marked in the Git panel"))
+        r.ErrorKind = "nogit"
+        Testing.Assert.IsTrue(GitFixture.Has(w.GitWindow.Describe(r), "git was not found"))
+        r.ErrorKind = "something"
+        Testing.Assert.AreEqual("git: " + r.Error, w.GitWindow.Describe(r))
+        // every text of the panel is there in all six languages (no key shown as itself)
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            foreach (key in ["git.message", "git.commit", "git.err.credentials", "git.err.identity", "git.err.conflict", "git.err.dirty", "git.err.nothing", "git.err.noremote", "git.err.noupstream", "git.err.rejected", "git.err.nogit", "git.err.notrepo", "git.err.nocommits", "git.err.other", "git.done.commit", "git.done.stashDrop", "git.section.staged", "git.branches.title", "git.history.title", "git.server.prompt", "panel.git"]) {
+                var s = I18n.Text("spark", key)
+                Testing.Assert.IsTrue(s != "" && s != key, c + " " + key)
+            }
+        }
+        I18n.Culture = "en"
+    }
+
+    [Test "Stash puts the changes and the new files away, Apply brings them back, Drop asks first; the stashes are a list of the panel"]
+    undefined Stashes() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("stash")
+        var dir = IO.Path.Combine(home, "repo")
+        var w = GitFixture.Window("git-stash", home)
+        GitFixture.ShowPanel(w)
+        w.GitWindow.StashAsk()
+        SparkShots.Settle(w)
+        SparkApp.GitInputDialog ask = w.OpenDialog!SparkApp.GitInputDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question")
+        ask.Field.Text = "wip"
+        ask.Press("ok")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.StashCount == 1 && this.GitWindow.ChangedCount == 0 && this.GitWindow.UntrackedCount == 0 }, 60000), GitFixture.Rows(w))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "notes.txt")))
+        Testing.Assert.IsTrue(GitFixture.Has(GitFixture.Rows(w), "Stashes (1)|  stash@{0}  On main: wip"), GitFixture.Rows(w))
+        // apply (keeps the stash)
+        w.GitWindow.Tree.SelectNode(w.GitWindow.Tree.Nodes[w.GitWindow.Tree.Nodes.Count - 1].Children[0])
+        Testing.Assert.IsTrue(w.GitWindow.SelectedStash() != undefined)
+        w.GitWindow.StashApplySelected(false)
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.UntrackedCount == 1 && this.GitWindow.ChangedCount == 2 }, 60000), GitFixture.Rows(w))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "notes.txt")))
+        Testing.Assert.AreEqual(1, w.GitWindow.StashCount)
+        // drop asks; No keeps it, Yes drops it
+        w.GitWindow.StashDropSelected()
+        SparkShots.Settle(w)
+        SparkApp.GitConfirmDialog sure = w.OpenDialog!SparkApp.GitConfirmDialog
+        Testing.Assert.IsTrue(sure != undefined, "the question")
+        sure.Press("cancel")
+        GitFixture.Idle(w)
+        Testing.Assert.AreEqual(1, w.GitWindow.StashCount)
+        w.GitWindow.StashDropSelected()
+        SparkShots.Settle(w)
+        sure = w.OpenDialog!SparkApp.GitConfirmDialog
+        sure.Press("yes")
+        GitFixture.Idle(w)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.GitWindow.StashCount == 0 }, 60000), GitFixture.Rows(w))
+    }
+
+    [Test "the picture of the Git panel (the branch, the commit message, Staged Changes, Changes and Untracked with the letters and colours of the rows)"]
+    undefined Picture() {
+        if (GitFixture.Git() == undefined) { return }
+        var home = GitFixture.Repo("picture")
+        var w = GitFixture.Window("git-picture", home)
+        GitFixture.ShowPanel(w)
+        w.GitWindow.Message.Text = "Greeter gets a field"
+        GitFixture.Pick(w, "changes", "App/main.fire")
+        Testing.Assert.AreEqual("", w.output.Text)
+        SparkShots.Check(w, "git-panel")
+    }
+}
