@@ -175,6 +175,8 @@
 ## element SplitPanel
 + create new UI.SplitPanel()
 - create new UI.SplitPanel(true, 0, 0, -1, -1)
+## element Stack
+- style StackPanel
 ## element StackPanel
 + create new UI.StackPanel()
 - create new UI.StackPanel(0, 0, -1, -1)

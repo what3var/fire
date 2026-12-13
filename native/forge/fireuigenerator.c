@@ -586,7 +586,7 @@ static void fmEmitResources(FmGen* g, FmDocument* document, const char* resource
     }
     for (i = 0; i < ordered->count; i++) {
         FmStyle* style = (FmStyle*)ordered->items[i];
-        const FmElementDef* def = fmFindTarget(c, style->target);
+        const FmElementDef* def = style->def ? style->def : fmFindTarget(c, style->target);
         const char* v = fcFmt(c, "st%d", counter++);
         fmLineF(g, "var %s = new UI.Style(%s)", v, fmUiQuote(c, fmStyleTarget(def)));
         if (style->basedOn) fmLineF(g, "%s.basedOn = this.fxStyle_%s", v, style->basedOn);
@@ -652,7 +652,7 @@ static void fmEmitResources(FmGen* g, FmDocument* document, const char* resource
         FcList* partElements;
         FcList* stack;
         if (!template->root) continue;
-        def = fmFindTarget(c, template->target);
+        def = template->def ? template->def : fmFindTarget(c, template->target);
         v = fcFmt(c, "tp%d", counter++);
         bindings = fcListNew(c);
         fmLineF(g, "var %s = new UI.ControlTemplate(func (UI.Element owner) on this => {", v);

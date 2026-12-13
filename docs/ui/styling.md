@@ -70,8 +70,27 @@ In markup a colour is `#RRGGBB` (`#RGB`, `#AARRGGBB`, or the raw number) and bec
 
 A style collects setters (and triggers) for one kind of element. Its `Target` is the **style key** of the kind: `Button`, `Label`, `CheckBox`,
 `TextBox`, `TextArea`, `ListBox`, `ListView`, `TreeView`, `ComboBox`, `Panel`, `StackPanel`, `DockPanel`, `WrapPanel`, `Grid`, `Border`, `Canvas`,
-`ScrollViewer`, `Image`, the shapes ... (`element.StyleKey()`), or `Element` for the properties all share. A derived class inherits the key of its
-base class unless it overrides `StyleKey()`.
+`ScrollViewer`, `Image`, the shapes ... (the name of the class), or `Element` for the properties all share. A class of your own is a target too: its
+key is its qualified name (`<Style Target="local:Toolbar">` for a `[Markup]` class `App.Toolbar`, in code `new UI.Style("App.Toolbar")`), and the same
+`Target="local:Toolbar"` names the class for a `ControlTemplate`.
+
+### Styles and classes
+
+An element gets the styles of **every class in its chain**, not only of its own: a `Toolbar` (a `Stack` made in markup) is styled by the rules for `Element`,
+`Panel`, `StackPanel`, `Stack` and `Toolbar`. `element.StyleKeys()` lists the keys, the base class first (`Element Panel StackPanel Stack App.Toolbar`); a
+class of ui counts by its simple name, a class of a project by its qualified name, and a `StyleKey()` of its own that is none of them (`ToolTipPopup` is
+`ToolTip`) comes last.
+
+- **The more derived class wins.** The styles are applied from the base class to the derived one, so where two of them set the same property the one of the
+  derived class is applied last (`Toolbar` beats `Stack` beats `Element`); properties that only one sets simply add up. This does not depend on the
+  dictionary a style is in.
+- **Each key uses the nearest dictionary**, as before: the rule for `Stack` of the nearest panel above the element, else of the one above that, the root
+  last. A rule of a far dictionary for the derived class still beats the rule of a near one for its base.
+- Where the first rule should win instead of the last, there is one place to change: the loop in `Element.ApplyImplicitStyles` (`packages/ui/20_elements.fire`).
+- Rules that nothing applied before now do: `Target="Element"` reaches every element, `Target="Panel"` every container (`Stack`, `Grid`, ...),
+  `Target="StackPanel"` every `Stack`, and a style for `Stack` is no longer the style of a `StackPanel` (it was, because a `Stack` answered `StackPanel`).
+- The keys of a class are found once per class (and what a dictionary has for it once per dictionary); without a style anywhere above, an element looks for
+  none. An element with an explicit `Style` gets no implicit one.
 
 | | Markup | Code |
 | --- | --- | --- |
@@ -80,11 +99,11 @@ base class unless it overrides `StyleKey()`.
 | a setter | `<Setter Property="Margin" Value="4"/>` | `style.Set("Margin", new UI.Thickness(4))` |
 | based on another | `BasedOn="Base"` | `style.basedOn = other` |
 
-- The nearest implicit style above an element wins, the root's last. A named style replaces the implicit one.
+- For one key the nearest implicit style above an element wins, the root's last (the classes of a chain: see above). A named style replaces the implicit ones.
 - A style applies at the **first layout** of the element and overrides what the constructor, the code **or an attribute in the markup** set before
   (unlike WPF, where the local value wins) - an implicit `Label` style also changes the labels inside control templates. To keep a value of your own, set
   it after the first paint, or give the element an empty style (`element.Style = new UI.Style()`).
-- A property the element does not have is skipped. A property that is set by a method (`Rows`, `Data`) cannot be set by a style.
+- A property the element does not have is skipped. A property that is set by a method (`Rows`, `Columns` of a `Grid`) cannot be set by a style.
 
 ```fire
 #import "ui"

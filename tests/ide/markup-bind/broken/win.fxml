@@ -4,4 +4,8 @@
   <local:Tolbar/>
   <m:Card/>
   <q:Card/>
+  <Resources>
+    <Style Target="local:Toolbar"><Setter Property="Counter" Value="1"/></Style>
+    <Style Target="local:Plain"/>
+  </Resources>
 </Window>

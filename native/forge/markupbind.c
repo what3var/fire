@@ -112,8 +112,9 @@ static const FmElementDef* fmbFindTag(const FmbCtx* b, const char* tag) {
 }
 static const FmElementDef* fmbFindClass(const FmbCtx* b, const char* qualified);
 static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char* local);
-/* the element a `Target="..."` names: a tag of ui, or `prefix:Tag` of a bound namespace (an element of another package: Target="dock:ToolWindow"). The classes of the
- * project (`local:Toolbar`) are not targets yet: a style is found by the style key of the element, and a class of the project has none of its own (ROADMAP_FXML, Phase 6). */
+/* the element a `Target="..."` names: a tag of ui, or `prefix:Tag` of a bound namespace (an element of another package: Target="dock:ToolWindow", a class of the project:
+ * Target="local:Toolbar"). A style is found at run time by the class chain of an element (UI.Element.StyleKeys): the key of a class of the project is its qualified name (the tag of
+ * its definition), the key of a class of ui its simple name. */
 static const FmElementDef* fmbFindTarget(const FmbCtx* b, const char* tag) {
     const FmElementDef* d;
     const char* colon = strchr(tag, ':');
@@ -121,7 +122,7 @@ static const FmElementDef* fmbFindTarget(const FmbCtx* b, const char* tag) {
     if (colon) {
         const char* q = fmbQualified(b, fcStrN(b->c, tag, (size_t)(colon - tag)), colon + 1);
         d = q ? fmbFindClass(b, q) : NULL;
-        return d && !d->custom && !fmIsPart(d) ? d : NULL;
+        return d && !fmIsPart(d) ? d : NULL;
     }
     d = fmbFindTag(b, tag);
     return d && !fmIsPart(d) ? d : NULL;
@@ -143,13 +144,11 @@ static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char*
     return NULL;
 }
 
-/* why a target is unknown, when there is more to say: a class of the project is no target yet */
+/* why a target is unknown, when there is more to say: a prefix that is not bound */
 static const char* fmbTargetHint(const FmbCtx* b, const char* targetName) {
     const char* colon = strchr(targetName, ':');
     if (colon) {
         const char* q = fmbQualified(b, fcStrN(b->c, targetName, (size_t)(colon - targetName)), colon + 1);
-        const FmElementDef* d = q ? fmbFindClass(b, q) : NULL;
-        if (d && d->custom) return " (a class of the project is not a target of a style or a template yet: write Target=\"Button\" or the element of ui that it derives from)";
         if (!q) return fcFmt(b->c, " (the prefix '%.*s' is not bound: namespace:%.*s=\"...\" on the root)", (int)(colon - targetName), targetName, (int)(colon - targetName), targetName);
     }
     return "";
@@ -390,6 +389,7 @@ static void fmbReadStyle(FmbCtx* b, const FcXNode* node) {
     style = (FmStyle*)fcAlloc(b->c, sizeof *style);
     style->key = key;
     style->target = target->tag;
+    style->def = target;
     style->basedOn = fmXAttr(node, "BasedOn");
     style->line = node->line;
     style->col = node->pos;
@@ -430,6 +430,7 @@ static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
     template = (FmTemplate*)fcAlloc(b->c, sizeof *template);
     template->key = key;
     template->target = target->tag;
+    template->def = target;
     template->line = node->line;
     template->col = node->pos;
     template->triggers = fcListNew(b->c);
@@ -1190,7 +1191,7 @@ static void fmbValidateResources(FmbCtx* b) {
         }
         for (k = 0; k < setters->count; k++) {
             FmSetter* setter = (FmSetter*)setters->items[k];
-            const FmElementDef* def = fmbFindTarget(b, style->target);
+            const FmElementDef* def = style->def;
             const FmPropDef* property = def ? fmProperty(def, setter->property) : NULL;
             int before = b->problems->count;
             if (setter->value->kind == FM_LITERAL) fmbCheckReference(b, property, setter->value->text, setter->line, setter->col);
@@ -1207,7 +1208,7 @@ static void fmbValidateResources(FmbCtx* b) {
         FcList* partElements;
         FcList* walk;
         if (!template->root) continue;
-        target = fmbFindTarget(b, template->target);
+        target = template->def;
         partNames = fcListNew(c);
         partElements = fcListNew(c);
         walk = fmStackWalk(c, template->root);

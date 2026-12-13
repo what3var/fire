@@ -451,7 +451,10 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
     d->events = fcListNew(c);
     d->create = fmdCreateText(st, k);
     key = fmdStyleKey(st, k);
-    if (!key) for (i = 0; i < chain->count && !key; i++) key = fmdStyleKey(st, (const FdxClass*)chain->items[i]);
+    /* the key of a style for this element is the key of its class in the chain of UI.Element.StyleKeys: the simple name of a class of ui (it is the literal of its own `StyleKey()`
+     * where it has one: `ToolTipPopup` is "ToolTip", `DocumentArea` is the tag Documents), the qualified name of a class of the project (the tag) unless it overrides `StyleKey()`.
+     * Its bases have their own keys: a style for `Stack` is no style for a `StackPanel` any more, a style for `StackPanel` applies to both */
+    if (!key && !d->custom) key = k->simple;
     if (key && strcmp(key, tag) != 0) d->styleKey = key;
     for (ci = chain->count; ci >= 0; ci--) {
         const FdxClass* cls = ci == 0 ? k : (const FdxClass*)chain->items[ci - 1];

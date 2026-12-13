@@ -453,7 +453,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | Code | Message |
 |---|---|
 | `E8060` | A resource that is none, or without its key or type, or a key that is used twice. |
-| `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. A `Target` is `Button` or `prefix:Tag` of an element of a bound package (`dock:DockManager`); a class of the project is not a target yet. |
+| `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. A `Target` is `Button`, `prefix:Tag` of an element of a bound package (`dock:DockManager`) or of a class of the project with `[Markup]` (`local:Toolbar`). |
 | `E8062` | A control template or data template that cannot be: not exactly one root element, a part that does not exist, a rule that is not allowed inside it. |
 
 **Property elements (`<Owner.Member>`):**

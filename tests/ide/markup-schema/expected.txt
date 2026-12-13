@@ -1648,7 +1648,6 @@ element SplitPanel  class UI.SplitPanel  package -
 element Stack  class UI.Stack  package -
   children elements
   create new UI.Stack(0, 0, 100, 100)
-  style StackPanel
   add {p}.Add({e})
   prop AllowDrop bool
   prop Background color
