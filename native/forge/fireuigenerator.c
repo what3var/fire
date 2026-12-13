@@ -133,6 +133,7 @@ typedef struct FmBinding {
     const char* source;
     const FmElement* owner;     /* the element whose data context the binding reads: the nearest one above (or itself) with a `DataContext="{Binding ...}"`; NULL: that of the markup */
     const char* converterField;
+    bool found;                 /* the source is found from the element at run time (RelativeSource=Parent, Ancestor:...): the element tells when its chain of parents changes */
 } FmBinding;
 
 typedef struct FmTemplatePartBinding { const char* part; const char* partProperty; const char* ownerProperty; } FmTemplatePartBinding;
@@ -468,15 +469,26 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             const FmPropDef* textProperty = fmAttrProp(info->def, attribute);
             /* the design view shows the path of a bound text; the other bound properties keep their default */
             if (g->preview && textProperty && textProperty->kind == PK_Text && !textProperty->method)
-                fmLineF(g, "%s.%s = %s", local, fmFieldName(textProperty), fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", shown->path[0] == 0 ? "item" : shown->path)));
-            else if (dataItem && !g->preview) {
-                /* inside a data template: the property follows a property of the item (checked at every layout, see UI.Binding) */
+                fmLineF(g, "%s.%s = %s", local, fmFieldName(textProperty), fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", shown->path[0] == 0 ? (shown->elementName || shown->relative != FM_REL_NONE ? "source" : "item") : shown->path)));
+            else if ((dataItem || partBindings) && !g->preview) {
+                /* inside a data template: the property follows a property of the item (checked at every layout, see UI.Binding); with a source of its own - ElementName, RelativeSource - it
+                 * follows that one (in a control template only those have a source: TemplatedParent is the control, `owner` of the factory) */
                 const FmPropDef* bound = fmAttrProp(info->def, attribute);
                 if (bound->method) fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 else {
                     const char* converter = shown->converter ? fcFmt(c, "this.fxConv_%s", shown->converter) : "undefined";
-                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s)", local, fmUiQuote(c, fmFieldName(bound)), dataItem, fmUiQuote(c, shown->path),
-                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false");
+                    const char* object = dataItem ? dataItem : "undefined";
+                    const char* relation = "";
+                    if (shown->elementName) object = fcFmt(c, "this.%s", shown->elementName);
+                    else if (shown->relative == FM_REL_TEMPLATED) object = "owner";
+                    else if (shown->relative == FM_REL_SELF) relation = ", UI.BindingSource.Self";
+                    else if (shown->relative == FM_REL_PARENT) relation = ", UI.BindingSource.Parent";
+                    else if (shown->relative == FM_REL_ANCESTOR && shown->relKey) relation = fcFmt(c, ", UI.BindingSource.Ancestor, %s, %d", fmUiQuote(c, shown->relKey), shown->relLevel);
+                    if (shown->relative != FM_REL_NONE || shown->elementName) {
+                        if (shown->relative == FM_REL_SELF || shown->relative == FM_REL_PARENT || shown->relative == FM_REL_ANCESTOR) object = "undefined";
+                    }
+                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s%s)", local, fmUiQuote(c, fmFieldName(bound)), object, fmUiQuote(c, shown->path),
+                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false", relation);
                 }
             }
             continue;   /* made by the binding */
@@ -773,6 +785,34 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
     for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxUnbind%d()", ((FmBinding*)bindings->items[i])->index);
     g->indent--;
     fmLine(g, "}");
+    if (!g->preview) {
+        /* the bindings whose source is found from their element (RelativeSource=Parent, Ancestor:...): the element tells when its chain of parents changes (Element.WatchTree), they connect again */
+        bool any = false;
+        for (i = 0; i < bindings->count; i++) if (((FmBinding*)bindings->items[i])->found) any = true;
+        if (any) {
+            fmLine(g, "");
+            fmLine(g, "undefined fxWatchTree() {");
+            g->indent++;
+            for (i = 0; i < bindings->count; i++) {
+                FmBinding* first = (FmBinding*)bindings->items[i];
+                bool seen = false;
+                int k2;
+                if (!first->found) continue;
+                for (k2 = 0; k2 < i; k2++) if (((FmBinding*)bindings->items[k2])->found && ((FmBinding*)bindings->items[k2])->target == first->target) seen = true;
+                if (seen) continue;
+                fmLineF(g, "%s.WatchTree(func () on this => {", first->target->element == g->self ? "this" : fcFmt(c, "this.%s", first->target->field));
+                g->indent++;
+                for (k2 = i; k2 < bindings->count; k2++) {
+                    FmBinding* other = (FmBinding*)bindings->items[k2];
+                    if (other->found && other->target == first->target) fmLineF(g, "this.fxBind%d()", other->index);
+                }
+                g->indent--;
+                fmLine(g, "})");
+            }
+            g->indent--;
+            fmLine(g, "}");
+        }
+    }
 
     for (i = 0; i < bindings->count; i++) {
         FmBinding* b = (FmBinding*)bindings->items[i];
@@ -781,8 +821,8 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         const char* fieldName = fmFieldName(b->property);
         int x = b->index;
         int n;
-        {
-            /* Segments: Path.Split('.') */
+        if (b->value->path[0]) {
+            /* Segments: Path.Split('.') (no path: the source itself - a RelativeSource or an ElementName) */
             const char* p = b->value->path;
             for (;;) {
                 const char* dot = strchr(p, '.');
@@ -793,7 +833,10 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         }
         n = path->count;
         fmLine(g, "");
-        fmLineF(g, "// %s.%s <- %s%s (%s)", b->target->def->tag, b->property->name, b->value->elementName ? fcFmt(c, "%s.", b->value->elementName) : "", b->value->path, fmBindingModeNames[b->value->mode]);
+        fmLineF(g, "// %s.%s <- %s%s (%s)", b->target->def->tag, b->property->name,
+            b->value->elementName ? fcFmt(c, "%s.", b->value->elementName) : b->value->relative == FM_REL_SELF ? "Self." : b->value->relative == FM_REL_PARENT ? "Parent." :
+            b->value->relative == FM_REL_ANCESTOR ? fcFmt(c, "Ancestor:%s%s.", b->value->relType, b->value->relLevel > 1 ? fcFmt(c, ":%d", b->value->relLevel) : "") : "",
+            b->value->path, fmBindingModeNames[b->value->mode]);
 
         /* unbind: silence every probe of the binding */
         fmLineF(g, "undefined fxUnbind%d() {", x);
@@ -810,10 +853,13 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         g->indent++;
         fmLineF(g, "this.fxUnbind%d()", x);
         if (b->value->mode != FM_ONETIME) {
-            fmLineF(g, "any o0 = %s", b->source);
+            if (n > 0) fmLineF(g, "any o0 = %s", b->source);
             for (s = 0; s < n; s++) {
                 const char* handler = s == n - 1 ? fcFmt(c, "fxUpdate%d()", x) : fcFmt(c, "fxBind%d()", x);
-                fmLineF(g, "if (o%d != undefined) {", s);
+                /* (a source that is found at run time may be of another class than the markup knows - an Ancestor can be a derived class, or none of the right one: in the lax mode a step
+                 * it has no member for is a broken path, not an exception; the strict mode keeps the exception of the probe) */
+                if (b->found && !g->strict) fmLineF(g, "if (o%d != undefined && Reflect.Has(o%d, \"%s\")) {", s, s, (const char*)path->items[s]);
+                else fmLineF(g, "if (o%d != undefined) {", s);
                 g->indent++;
                 fmLineF(g, "var f%d = func (any o, any v) on this => { %s }", s, handler);
                 fmLineF(g, "any p%d = probe o%d.%s changed f%d", s, s, (const char*)path->items[s], s);
@@ -847,7 +893,8 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLine(g, "}");
         }
         fmLineF(g, "any v = %s", b->source);
-        for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
+        if (b->found && !g->strict && n > 0) fmLineF(g, "v = UI.M.PathGet(v, %s)", fmUiQuote(c, b->value->path));
+        else for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
         if (b->converterField) fmLineF(g, "v = this.%s.Convert(v)", b->converterField);
         if (b->property->kind == PK_Text) fmLine(g, "if (v == undefined) { v = \"\" }");
         else if (!b->property->context) fmLineF(g, "if (v == undefined) { v = this.fxDefault%d }", x);   /* (a context that is undefined gives the parent's back) */
@@ -873,6 +920,10 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLineF(g, "if (this.fxBusy%d) { return }", x);
             fmLineF(g, "any o = %s", b->source);
             fmLine(g, "if (o == undefined) { return }");
+            if (b->found && !g->strict) {
+                fmLineF(g, "if (!UI.M.PathHas(o, %s)) { return }", fmUiQuote(c, b->value->path));
+                if (n > 1) fmLineF(g, "o = UI.M.PathGet(o, %s)", fmUiQuote(c, fcFmt(c, "%.*s", (int)(strrchr(b->value->path, '.') - b->value->path), b->value->path)));
+            } else
             for (s = 0; s < n - 1; s++) {
                 fmLineF(g, "o = o.%s", (const char*)path->items[s]);
                 fmLine(g, "if (o == undefined) { return }");
@@ -965,9 +1016,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fcListAdd(c, conv.keys, (void*)declared->key);
         fcListAdd(c, conv.types, (void*)declared->type);
     }
-    /* the converters that data templates use */
-    for (i = 0; i < dataEls->count; i++) {
-        FmElement* element = (FmElement*)dataEls->items[i];
+    /* the converters that templates use */
+    for (i = 0; i < dataEls->count + templateEls->count; i++) {
+        FmElement* element = (FmElement*)(i < dataEls->count ? dataEls->items[i] : templateEls->items[i - dataEls->count]);
         for (k = 0; k < element->attributes->count; k++) {
             FmAttr* attribute = (FmAttr*)element->attributes->items[k];
             if (attribute->value->kind == FM_BINDING && attribute->value->converter) fmConverterField(c, &conv, attribute->value->converter);
@@ -988,6 +1039,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             const char* converterField;
             const char* source;
             const FmElement* owner;
+            bool found = false;
             FmBinding* b;
             if (value->kind != FM_BINDING) continue;
             property = fmAttrProp(info->def, attribute);
@@ -1013,7 +1065,16 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
                     if (named->name && strcmp(named->name, value->elementName) == 0) { source = fcFmt(c, "this.%s", value->elementName); break; }
                 }
             }
+            if (value->relative != FM_REL_NONE) {
+                /* RelativeSource: the element itself, its parent, its nearest ancestor of a class (UI.Element.FindAncestor) - the path starts at that element */
+                const char* self = element == g->self ? "this" : fcFmt(c, "this.%s", info->field);
+                if (value->relative == FM_REL_SELF) source = self;
+                else if (value->relative == FM_REL_PARENT) { source = fcFmt(c, "%s.Parent", self); found = true; }
+                else if (value->relative == FM_REL_ANCESTOR && value->relKey) { source = fcFmt(c, "%s.FindAncestor(%s, %d)", self, fmUiQuote(c, value->relKey), value->relLevel); found = true; }
+                /* (TemplatedParent outside a template: Bind has told) */
+            }
             b = (FmBinding*)fcAlloc(c, sizeof *b);
+            b->found = found;
             b->index = bindings->count;
             b->target = info;
             b->property = property;
@@ -1026,7 +1087,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         }
     }
 
-    if (g->errors->count > 0) { fcBufFree(&g->text); fmThrow(c, g->errors); }
+    if (fmDiagsHaveErrors(g->errors)) { fcBufFree(&g->text); fmThrow(c, g->errors); }
 
     file = !sourceName || !sourceName[0] ? "the markup" : fcBaseName(sourceName);
     fmLineF(g, "// Generated from %s - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":", file);
@@ -1174,6 +1235,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.View";
     fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.View.Resources()");
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
+    for (i = 0; i < bindings->count; i++) if (((FmBinding*)bindings->items[i])->found) { fmLine(g, "this.fxWatchTree()"); break; }
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
     g->indent--;
     fmLine(g, "}");
@@ -1231,7 +1293,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "}");
     }
 
-    if (g->errors->count > 0) { fcBufFree(&g->text); fmThrow(c, g->errors); }
+    if (fmDiagsHaveErrors(g->errors)) { fcBufFree(&g->text); fmThrow(c, g->errors); }
     return fcBufDone(c, &g->text);
 }
 

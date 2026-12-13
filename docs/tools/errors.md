@@ -443,10 +443,10 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | Code | Message |
 |---|---|
 | `E8050` | The text is no value of the attribute's kind ('Visible' needs true or false, not 'maybe'; `Binding` of the root needs `lax` or `strict`). A text that a converter class reads (`static T Parse(string)`) is not checked here: only the program knows it, see [converters](../ui/markup.md#converters-lax-and-strict). |
-| `E8051` | The syntax of `{...}` or `[Type ...]` is wrong (a converter, a mode, an argument that is missing). |
+| `E8051` | The syntax of `{...}` or `[Type ...]` is wrong (a converter, a mode, an argument that is missing; `RelativeSource=` that is none of `Self`, `Parent`, `TemplatedParent`, `Ancestor:Type[:n]`, a level that is no whole number from 1, `ElementName` and `RelativeSource` together). |
 | `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list, for code or for `DataContext`). |
-| `E8053` | A reference to something that is not there: a style, a template, a data template, a view, a converter, an element of `ElementName`. |
-| `E8054` | A binding where there can be none (no path, in a template where it belongs to the item or the control, on an attribute that is set by a method). |
+| `E8053` | A reference to something that is not there: a style, a template, a data template, a view, a converter, an element of `ElementName`, a type of `RelativeSource=Ancestor:Type` that is no element. A **warning** (the file is built nevertheless; shown by `forge ui` and the editor service): an ancestor of that type that is not in the file (window roots), a first step of a binding path that the class of `Self` / `ElementName` / `Ancestor` does not have - in the strict mode (`Binding="strict"`) that one is an error for `Self` and `ElementName` ([binding sources](../ui/markup.md#binding-sources-the-data-context-elementname-relativesource)). |
+| `E8054` | A binding where there can be none (no path, in a template where it belongs to the item or the control, on an attribute that is set by a method; `RelativeSource=TemplatedParent` outside a `ControlTemplate`, `RelativeSource` on a `CollectionView`, `TwoWay` without a path). |
 
 **Resources (`<Resources>`):**
 

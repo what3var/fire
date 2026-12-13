@@ -3,7 +3,7 @@
  * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
 
 /* MarkupDiagnostic. The problems of the Bind step (markupbind.c) carry a code (E8xxx, docs/tools/errors.md) and a column too; the old path leaves both 0. */
-typedef struct FmDiag { int line; const char* message; int col; int code; } FmDiag;
+typedef struct FmDiag { int line; const char* message; int col; int code; bool warning; } FmDiag;
 
 static FmDiag* fmDiag(FcCtx* c, int line, const char* message) {
     FmDiag* d = (FmDiag*)fcAlloc(c, sizeof *d);
@@ -17,8 +17,20 @@ static FmDiag* fmDiagAt(FcCtx* c, int code, int line, int col, const char* messa
     d->code = code;
     return d;
 }
+/* a problem that does not stop the translation (only the Bind step has them: E8053 for a binding path that names no member of a class that is known completely, in the lax mode) */
+static FmDiag* fmDiagWarn(FcCtx* c, int code, int line, int col, const char* message) {
+    FmDiag* d = fmDiagAt(c, code, line, col, message);
+    d->warning = true;
+    return d;
+}
+static bool fmDiagsHaveErrors(const FcList* list) {
+    int i;
+    for (i = 0; i < list->count; i++) if (!((const FmDiag*)list->items[i])->warning) return true;
+    return false;
+}
 /* MarkupDiagnostic.ToString; a coded problem reads `(line,column) E8014 message` (the file is named by whoever prints it: `file(line,column) E8014 message`) */
 static const char* fmDiagText(FcCtx* c, const FmDiag* d) {
+    if (d->warning) return fcFmt(c, "(%d,%d) warning E%d %s", d->line, d->col, d->code, d->message);
     if (d->code) return d->line > 0 ? fcFmt(c, "(%d,%d) E%d %s", d->line, d->col, d->code, d->message) : fcFmt(c, "E%d %s", d->code, d->message);
     return d->line > 0 ? fcFmt(c, "line %d: %s", d->line, d->message) : d->message;
 }
@@ -54,6 +66,9 @@ static const char* const fmBindingModeNames[] = { "OneWay", "TwoWay", "OneTime" 
 /* MarkupValue: LiteralValue (text), ExpressionValue (code, isRaw), ObjectValue (typeName, code, previewSafe), BindingValue (path, mode, converter,
  * elementName), TemplateBindingValue (ownerProperty, in `text`), TextKeyValue (`{I18n domain:key}`: the domain in `text`, the key in `path`) */
 typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING, FM_TEXTKEY } FmValueKind;
+/* where a binding reads from besides the data context (`RelativeSource=` of a binding, docs/ui/markup.md): the element that has it (Self), its parent, the control of a template
+ * (TemplatedParent), its nearest ancestor of a class (Ancestor:Type[:n]) */
+typedef enum FmRelative { FM_REL_NONE, FM_REL_SELF, FM_REL_PARENT, FM_REL_TEMPLATED, FM_REL_ANCESTOR } FmRelative;
 typedef struct FmValue {
     FmValueKind kind;
     const char* text;
@@ -64,6 +79,10 @@ typedef struct FmValue {
     FmBindingMode mode;
     const char* converter;
     const char* elementName;
+    FmRelative relative;
+    const char* relType;        /* Ancestor: the type as written (`ListBox`, `dock:DockManager`) */
+    int relLevel;               /* Ancestor: which of them, 1 = the nearest */
+    const char* relKey;         /* Ancestor: the style key of the class at run time (UI.Element.StyleKeys), set by the Bind step; NULL while it is not known */
 } FmValue;
 
 static FmValue* fmValue(FcCtx* c, FmValueKind kind, const char* text) {

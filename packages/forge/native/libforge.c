@@ -60734,7 +60734,7 @@ static int neAmalgamateMain(int argc, char** argv) {
  * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
 
 /* MarkupDiagnostic. The problems of the Bind step (markupbind.c) carry a code (E8xxx, docs/tools/errors.md) and a column too; the old path leaves both 0. */
-typedef struct FmDiag { int line; const char* message; int col; int code; } FmDiag;
+typedef struct FmDiag { int line; const char* message; int col; int code; bool warning; } FmDiag;
 
 static FmDiag* fmDiag(FcCtx* c, int line, const char* message) {
     FmDiag* d = (FmDiag*)fcAlloc(c, sizeof *d);
@@ -60748,8 +60748,20 @@ static FmDiag* fmDiagAt(FcCtx* c, int code, int line, int col, const char* messa
     d->code = code;
     return d;
 }
+/* a problem that does not stop the translation (only the Bind step has them: E8053 for a binding path that names no member of a class that is known completely, in the lax mode) */
+static FmDiag* fmDiagWarn(FcCtx* c, int code, int line, int col, const char* message) {
+    FmDiag* d = fmDiagAt(c, code, line, col, message);
+    d->warning = true;
+    return d;
+}
+static bool fmDiagsHaveErrors(const FcList* list) {
+    int i;
+    for (i = 0; i < list->count; i++) if (!((const FmDiag*)list->items[i])->warning) return true;
+    return false;
+}
 /* MarkupDiagnostic.ToString; a coded problem reads `(line,column) E8014 message` (the file is named by whoever prints it: `file(line,column) E8014 message`) */
 static const char* fmDiagText(FcCtx* c, const FmDiag* d) {
+    if (d->warning) return fcFmt(c, "(%d,%d) warning E%d %s", d->line, d->col, d->code, d->message);
     if (d->code) return d->line > 0 ? fcFmt(c, "(%d,%d) E%d %s", d->line, d->col, d->code, d->message) : fcFmt(c, "E%d %s", d->code, d->message);
     return d->line > 0 ? fcFmt(c, "line %d: %s", d->line, d->message) : d->message;
 }
@@ -60785,6 +60797,9 @@ static const char* const fmBindingModeNames[] = { "OneWay", "TwoWay", "OneTime" 
 /* MarkupValue: LiteralValue (text), ExpressionValue (code, isRaw), ObjectValue (typeName, code, previewSafe), BindingValue (path, mode, converter,
  * elementName), TemplateBindingValue (ownerProperty, in `text`), TextKeyValue (`{I18n domain:key}`: the domain in `text`, the key in `path`) */
 typedef enum FmValueKind { FM_LITERAL, FM_EXPRESSION, FM_OBJECT, FM_BINDING, FM_TEMPLATEBINDING, FM_TEXTKEY } FmValueKind;
+/* where a binding reads from besides the data context (`RelativeSource=` of a binding, docs/ui/markup.md): the element that has it (Self), its parent, the control of a template
+ * (TemplatedParent), its nearest ancestor of a class (Ancestor:Type[:n]) */
+typedef enum FmRelative { FM_REL_NONE, FM_REL_SELF, FM_REL_PARENT, FM_REL_TEMPLATED, FM_REL_ANCESTOR } FmRelative;
 typedef struct FmValue {
     FmValueKind kind;
     const char* text;
@@ -60795,6 +60810,10 @@ typedef struct FmValue {
     FmBindingMode mode;
     const char* converter;
     const char* elementName;
+    FmRelative relative;
+    const char* relType;        /* Ancestor: the type as written (`ListBox`, `dock:DockManager`) */
+    int relLevel;               /* Ancestor: which of them, 1 = the nearest */
+    const char* relKey;         /* Ancestor: the style key of the class at run time (UI.Element.StyleKeys), set by the Bind step; NULL while it is not known */
 } FmValue;
 
 static FmValue* fmValue(FcCtx* c, FmValueKind kind, const char* text) {
@@ -65126,6 +65145,10 @@ static FmValue* fmReadBinding(FcCtx* c, const char* arguments, int line, FcList*
     const char* path = NULL;
     const char* converter = NULL;
     const char* elementName = NULL;
+    const char* relativeSource = NULL;
+    FmRelative relative = FM_REL_NONE;
+    const char* relType = NULL;
+    int relLevel = 1;
     FmBindingMode mode = FM_ONEWAY;
     bool ok = true;
     int position = 0;
@@ -65143,18 +65166,53 @@ static FmValue* fmReadBinding(FcCtx* c, const char* arguments, int line, FcList*
             if (strcmp(lower, "path") == 0) path = value;
             else if (strcmp(lower, "converter") == 0) converter = value;
             else if (strcmp(lower, "elementname") == 0) elementName = value;
+            else if (strcmp(lower, "relativesource") == 0) relativeSource = value;
             else if (strcmp(lower, "mode") == 0) {
                 if (!fmParseBindingMode(c, value, &mode)) {
                     fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown binding mode '%s' (known: OneWay, TwoWay, OneTime).", value)));
                     ok = false;
                 }
             } else {
-                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown binding option '%s' (known: Path, Mode, Converter, ElementName).", key[0] == 0 ? part : key)));
+                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown binding option '%s' (known: Path, Mode, Converter, ElementName, RelativeSource).", key[0] == 0 ? part : key)));
                 ok = false;
             }
         }
         if (!comma) break;
         p = comma + 1;
+    }
+    if (relativeSource) {
+        /* Self, Parent, TemplatedParent, Ancestor:Type or Ancestor:Type:n (Type: a tag, `prefix:Tag` too; n counts the ancestors of that class, 1 = the nearest) */
+        if (fmIEq(relativeSource, "Self")) relative = FM_REL_SELF;
+        else if (fmIEq(relativeSource, "Parent")) relative = FM_REL_PARENT;
+        else if (fmIEq(relativeSource, "TemplatedParent")) relative = FM_REL_TEMPLATED;
+        else if (strlen(relativeSource) >= 8 && fmIEq(fcStrN(c, relativeSource, 8), "Ancestor") && (relativeSource[8] == ':' || relativeSource[8] == 0)) {
+            const char* type = relativeSource[8] == ':' ? relativeSource + 9 : "";
+            const char* last = strrchr(type, ':');
+            const char* colon = strchr(type, ':');
+            if (last && last[1] && last[1] >= '0' && last[1] <= '9') {
+                int n = 0;
+                if (!fmTryParseInt(last + 1, &n) || n < 1) {
+                    fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "The level of 'Ancestor:...:%s' must be a whole number from 1 (1 is the nearest ancestor of that type).", last + 1)));
+                    ok = false;
+                } else relLevel = n;
+                type = fcStrN(c, type, (size_t)(last - type));
+                colon = strchr(type, ':');
+            }
+            if (!type[0] || !(fmIsIdentifier(type) || (colon && colon == strrchr(type, ':') && colon > type && fmIsIdentifier(colon + 1) && fmIsIdentifier(fcStrN(c, type, (size_t)(colon - type)))))) {
+                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'RelativeSource=Ancestor:' needs the type of an element (Ancestor:ListBox, Ancestor:ListBox:2, Ancestor:dock:DockManager), not '%s'.", relativeSource)));
+                ok = false;
+            } else {
+                relative = FM_REL_ANCESTOR;
+                relType = type;
+            }
+        } else {
+            fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown RelativeSource '%s' (known: Self, Parent, TemplatedParent, Ancestor:Type, Ancestor:Type:n).", relativeSource)));
+            ok = false;
+        }
+        if (elementName) {
+            fcListAdd(c, errors, fmDiag(c, line, "A binding has either 'ElementName' or 'RelativeSource' as its source, not both."));
+            ok = false;
+        }
     }
     /* no path (or `.`): the item itself, which only a DataTemplate can bind to (checked in Validate) */
     if (!path || !path[0] || strcmp(path, ".") == 0) path = "";
@@ -65168,6 +65226,9 @@ static FmValue* fmReadBinding(FcCtx* c, const char* arguments, int line, FcList*
     v->mode = mode;
     v->converter = converter;
     v->elementName = elementName;
+    v->relative = relative;
+    v->relType = relType;
+    v->relLevel = relLevel;
     return v;
 }
 
@@ -65582,8 +65643,8 @@ static void fmValidateResources(FcCtx* c, FmDocument* document) {
                 if (binding->kind == FM_TEMPLATEBINDING)
                     fcListAdd(c, d, fmDiag(c, attribute->line, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate."));
                 if (binding->kind != FM_BINDING) continue;
-                if (binding->elementName)
-                    fcListAdd(c, d, fmDiag(c, attribute->line, "'ElementName' is not available inside a DataTemplate: a binding goes to the item."));
+                if (binding->relative != FM_REL_NONE || binding->elementName)
+                    fcListAdd(c, d, fmDiag(c, attribute->line, "'ElementName' and 'RelativeSource' inside a DataTemplate are not available in the old reader (FIRE_FXML=legacy)."));
                 if (binding->path[0] == 0 && binding->mode == FM_TWOWAY)
                     fcListAdd(c, d, fmDiag(c, attribute->line, "A binding to the item itself is read only (Mode=OneWay or OneTime)."));
                 fmCheckConverter(c, document, binding, attribute->line);
@@ -65645,7 +65706,9 @@ static void fmValidate(FcCtx* c, FmDocument* document) {
             if (binding->kind == FM_TEMPLATEBINDING)
                 fcListAdd(c, d, fmDiag(c, attribute->line, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate."));
             if (binding->kind != FM_BINDING) continue;
-            if (binding->path[0] == 0)
+            if (binding->relative != FM_REL_NONE)
+                fcListAdd(c, d, fmDiag(c, attribute->line, "'RelativeSource' is not available in the old reader (FIRE_FXML=legacy)."));
+            if (binding->path[0] == 0 && !binding->elementName)
                 fcListAdd(c, d, fmDiag(c, attribute->line, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate)."));
             if (binding->elementName && !fcListHasStr(names, binding->elementName))
                 fcListAdd(c, d, fmDiag(c, attribute->line, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", binding->elementName)));
@@ -65792,6 +65855,7 @@ typedef struct FmBinding {
     const char* source;
     const FmElement* owner;     /* the element whose data context the binding reads: the nearest one above (or itself) with a `DataContext="{Binding ...}"`; NULL: that of the markup */
     const char* converterField;
+    bool found;                 /* the source is found from the element at run time (RelativeSource=Parent, Ancestor:...): the element tells when its chain of parents changes */
 } FmBinding;
 
 typedef struct FmTemplatePartBinding { const char* part; const char* partProperty; const char* ownerProperty; } FmTemplatePartBinding;
@@ -66127,15 +66191,26 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             const FmPropDef* textProperty = fmAttrProp(info->def, attribute);
             /* the design view shows the path of a bound text; the other bound properties keep their default */
             if (g->preview && textProperty && textProperty->kind == PK_Text && !textProperty->method)
-                fmLineF(g, "%s.%s = %s", local, fmFieldName(textProperty), fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", shown->path[0] == 0 ? "item" : shown->path)));
-            else if (dataItem && !g->preview) {
-                /* inside a data template: the property follows a property of the item (checked at every layout, see UI.Binding) */
+                fmLineF(g, "%s.%s = %s", local, fmFieldName(textProperty), fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", shown->path[0] == 0 ? (shown->elementName || shown->relative != FM_REL_NONE ? "source" : "item") : shown->path)));
+            else if ((dataItem || partBindings) && !g->preview) {
+                /* inside a data template: the property follows a property of the item (checked at every layout, see UI.Binding); with a source of its own - ElementName, RelativeSource - it
+                 * follows that one (in a control template only those have a source: TemplatedParent is the control, `owner` of the factory) */
                 const FmPropDef* bound = fmAttrProp(info->def, attribute);
                 if (bound->method) fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 else {
                     const char* converter = shown->converter ? fcFmt(c, "this.fxConv_%s", shown->converter) : "undefined";
-                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s)", local, fmUiQuote(c, fmFieldName(bound)), dataItem, fmUiQuote(c, shown->path),
-                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false");
+                    const char* object = dataItem ? dataItem : "undefined";
+                    const char* relation = "";
+                    if (shown->elementName) object = fcFmt(c, "this.%s", shown->elementName);
+                    else if (shown->relative == FM_REL_TEMPLATED) object = "owner";
+                    else if (shown->relative == FM_REL_SELF) relation = ", UI.BindingSource.Self";
+                    else if (shown->relative == FM_REL_PARENT) relation = ", UI.BindingSource.Parent";
+                    else if (shown->relative == FM_REL_ANCESTOR && shown->relKey) relation = fcFmt(c, ", UI.BindingSource.Ancestor, %s, %d", fmUiQuote(c, shown->relKey), shown->relLevel);
+                    if (shown->relative != FM_REL_NONE || shown->elementName) {
+                        if (shown->relative == FM_REL_SELF || shown->relative == FM_REL_PARENT || shown->relative == FM_REL_ANCESTOR) object = "undefined";
+                    }
+                    fmLineF(g, "%s.Bind(%s, %s, %s, %s, %s, %s%s)", local, fmUiQuote(c, fmFieldName(bound)), object, fmUiQuote(c, shown->path),
+                        shown->mode == FM_TWOWAY ? "true" : "false", converter, shown->mode == FM_ONETIME ? "true" : "false", relation);
                 }
             }
             continue;   /* made by the binding */
@@ -66432,6 +66507,34 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
     for (i = 0; i < bindings->count; i++) fmLineF(g, "this.fxUnbind%d()", ((FmBinding*)bindings->items[i])->index);
     g->indent--;
     fmLine(g, "}");
+    if (!g->preview) {
+        /* the bindings whose source is found from their element (RelativeSource=Parent, Ancestor:...): the element tells when its chain of parents changes (Element.WatchTree), they connect again */
+        bool any = false;
+        for (i = 0; i < bindings->count; i++) if (((FmBinding*)bindings->items[i])->found) any = true;
+        if (any) {
+            fmLine(g, "");
+            fmLine(g, "undefined fxWatchTree() {");
+            g->indent++;
+            for (i = 0; i < bindings->count; i++) {
+                FmBinding* first = (FmBinding*)bindings->items[i];
+                bool seen = false;
+                int k2;
+                if (!first->found) continue;
+                for (k2 = 0; k2 < i; k2++) if (((FmBinding*)bindings->items[k2])->found && ((FmBinding*)bindings->items[k2])->target == first->target) seen = true;
+                if (seen) continue;
+                fmLineF(g, "%s.WatchTree(func () on this => {", first->target->element == g->self ? "this" : fcFmt(c, "this.%s", first->target->field));
+                g->indent++;
+                for (k2 = i; k2 < bindings->count; k2++) {
+                    FmBinding* other = (FmBinding*)bindings->items[k2];
+                    if (other->found && other->target == first->target) fmLineF(g, "this.fxBind%d()", other->index);
+                }
+                g->indent--;
+                fmLine(g, "})");
+            }
+            g->indent--;
+            fmLine(g, "}");
+        }
+    }
 
     for (i = 0; i < bindings->count; i++) {
         FmBinding* b = (FmBinding*)bindings->items[i];
@@ -66440,8 +66543,8 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         const char* fieldName = fmFieldName(b->property);
         int x = b->index;
         int n;
-        {
-            /* Segments: Path.Split('.') */
+        if (b->value->path[0]) {
+            /* Segments: Path.Split('.') (no path: the source itself - a RelativeSource or an ElementName) */
             const char* p = b->value->path;
             for (;;) {
                 const char* dot = strchr(p, '.');
@@ -66452,7 +66555,10 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         }
         n = path->count;
         fmLine(g, "");
-        fmLineF(g, "// %s.%s <- %s%s (%s)", b->target->def->tag, b->property->name, b->value->elementName ? fcFmt(c, "%s.", b->value->elementName) : "", b->value->path, fmBindingModeNames[b->value->mode]);
+        fmLineF(g, "// %s.%s <- %s%s (%s)", b->target->def->tag, b->property->name,
+            b->value->elementName ? fcFmt(c, "%s.", b->value->elementName) : b->value->relative == FM_REL_SELF ? "Self." : b->value->relative == FM_REL_PARENT ? "Parent." :
+            b->value->relative == FM_REL_ANCESTOR ? fcFmt(c, "Ancestor:%s%s.", b->value->relType, b->value->relLevel > 1 ? fcFmt(c, ":%d", b->value->relLevel) : "") : "",
+            b->value->path, fmBindingModeNames[b->value->mode]);
 
         /* unbind: silence every probe of the binding */
         fmLineF(g, "undefined fxUnbind%d() {", x);
@@ -66469,10 +66575,13 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         g->indent++;
         fmLineF(g, "this.fxUnbind%d()", x);
         if (b->value->mode != FM_ONETIME) {
-            fmLineF(g, "any o0 = %s", b->source);
+            if (n > 0) fmLineF(g, "any o0 = %s", b->source);
             for (s = 0; s < n; s++) {
                 const char* handler = s == n - 1 ? fcFmt(c, "fxUpdate%d()", x) : fcFmt(c, "fxBind%d()", x);
-                fmLineF(g, "if (o%d != undefined) {", s);
+                /* (a source that is found at run time may be of another class than the markup knows - an Ancestor can be a derived class, or none of the right one: in the lax mode a step
+                 * it has no member for is a broken path, not an exception; the strict mode keeps the exception of the probe) */
+                if (b->found && !g->strict) fmLineF(g, "if (o%d != undefined && Reflect.Has(o%d, \"%s\")) {", s, s, (const char*)path->items[s]);
+                else fmLineF(g, "if (o%d != undefined) {", s);
                 g->indent++;
                 fmLineF(g, "var f%d = func (any o, any v) on this => { %s }", s, handler);
                 fmLineF(g, "any p%d = probe o%d.%s changed f%d", s, s, (const char*)path->items[s], s);
@@ -66506,7 +66615,8 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLine(g, "}");
         }
         fmLineF(g, "any v = %s", b->source);
-        for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
+        if (b->found && !g->strict && n > 0) fmLineF(g, "v = UI.M.PathGet(v, %s)", fmUiQuote(c, b->value->path));
+        else for (s = 0; s < n; s++) fmLineF(g, "v = v?.%s", (const char*)path->items[s]);
         if (b->converterField) fmLineF(g, "v = this.%s.Convert(v)", b->converterField);
         if (b->property->kind == PK_Text) fmLine(g, "if (v == undefined) { v = \"\" }");
         else if (!b->property->context) fmLineF(g, "if (v == undefined) { v = this.fxDefault%d }", x);   /* (a context that is undefined gives the parent's back) */
@@ -66532,6 +66642,10 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
             fmLineF(g, "if (this.fxBusy%d) { return }", x);
             fmLineF(g, "any o = %s", b->source);
             fmLine(g, "if (o == undefined) { return }");
+            if (b->found && !g->strict) {
+                fmLineF(g, "if (!UI.M.PathHas(o, %s)) { return }", fmUiQuote(c, b->value->path));
+                if (n > 1) fmLineF(g, "o = UI.M.PathGet(o, %s)", fmUiQuote(c, fcFmt(c, "%.*s", (int)(strrchr(b->value->path, '.') - b->value->path), b->value->path)));
+            } else
             for (s = 0; s < n - 1; s++) {
                 fmLineF(g, "o = o.%s", (const char*)path->items[s]);
                 fmLine(g, "if (o == undefined) { return }");
@@ -66624,9 +66738,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fcListAdd(c, conv.keys, (void*)declared->key);
         fcListAdd(c, conv.types, (void*)declared->type);
     }
-    /* the converters that data templates use */
-    for (i = 0; i < dataEls->count; i++) {
-        FmElement* element = (FmElement*)dataEls->items[i];
+    /* the converters that templates use */
+    for (i = 0; i < dataEls->count + templateEls->count; i++) {
+        FmElement* element = (FmElement*)(i < dataEls->count ? dataEls->items[i] : templateEls->items[i - dataEls->count]);
         for (k = 0; k < element->attributes->count; k++) {
             FmAttr* attribute = (FmAttr*)element->attributes->items[k];
             if (attribute->value->kind == FM_BINDING && attribute->value->converter) fmConverterField(c, &conv, attribute->value->converter);
@@ -66647,6 +66761,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             const char* converterField;
             const char* source;
             const FmElement* owner;
+            bool found = false;
             FmBinding* b;
             if (value->kind != FM_BINDING) continue;
             property = fmAttrProp(info->def, attribute);
@@ -66672,7 +66787,16 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
                     if (named->name && strcmp(named->name, value->elementName) == 0) { source = fcFmt(c, "this.%s", value->elementName); break; }
                 }
             }
+            if (value->relative != FM_REL_NONE) {
+                /* RelativeSource: the element itself, its parent, its nearest ancestor of a class (UI.Element.FindAncestor) - the path starts at that element */
+                const char* self = element == g->self ? "this" : fcFmt(c, "this.%s", info->field);
+                if (value->relative == FM_REL_SELF) source = self;
+                else if (value->relative == FM_REL_PARENT) { source = fcFmt(c, "%s.Parent", self); found = true; }
+                else if (value->relative == FM_REL_ANCESTOR && value->relKey) { source = fcFmt(c, "%s.FindAncestor(%s, %d)", self, fmUiQuote(c, value->relKey), value->relLevel); found = true; }
+                /* (TemplatedParent outside a template: Bind has told) */
+            }
             b = (FmBinding*)fcAlloc(c, sizeof *b);
+            b->found = found;
             b->index = bindings->count;
             b->target = info;
             b->property = property;
@@ -66685,7 +66809,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         }
     }
 
-    if (g->errors->count > 0) { fcBufFree(&g->text); fmThrow(c, g->errors); }
+    if (fmDiagsHaveErrors(g->errors)) { fcBufFree(&g->text); fmThrow(c, g->errors); }
 
     file = !sourceName || !sourceName[0] ? "the markup" : fcBaseName(sourceName);
     fmLineF(g, "// Generated from %s - do not edit, change the markup. Derive from the class and override the methods named in on...=\"...\":", file);
@@ -66833,6 +66957,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     container = document->kind == FM_WINDOW ? "this.UIRoot" : document->kind == FM_ELEMENT ? (preview ? "this.UIRoot" : "this") : "this.View";
     fmEmitResources(g, document, document->kind == FM_WINDOW ? "this.UIRoot.Resources" : document->kind == FM_ELEMENT && !preview ? "this.Resources()" : document->kind == FM_ELEMENT ? "this.UIRoot.Resources" : "this.View.Resources()");
     for (i = 0; i < document->children->count; i++) fmEmitElement(g, (FmElement*)document->children->items[i], container, NULL, NULL, NULL, NULL);
+    for (i = 0; i < bindings->count; i++) if (((FmBinding*)bindings->items[i])->found) { fmLine(g, "this.fxWatchTree()"); break; }
     if (bindings->count > 0) fmLine(g, "this.fxBindAll()");
     g->indent--;
     fmLine(g, "}");
@@ -66890,7 +67015,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "}");
     }
 
-    if (g->errors->count > 0) { fcBufFree(&g->text); fmThrow(c, g->errors); }
+    if (fmDiagsHaveErrors(g->errors)) { fcBufFree(&g->text); fmThrow(c, g->errors); }
     return fcBufDone(c, &g->text);
 }
 
@@ -68137,8 +68262,8 @@ static void fmbValidateResources(FmbCtx* b) {
             if (e->handlers->count > 0) fmbP(b, FMB_E_BINDING, e->line, e->col, "Event handlers are not available inside a ControlTemplate (react to the control itself).");
             for (m = 0; m < e->attributes->count; m++) {
                 FmAttr* attribute = (FmAttr*)e->attributes->items[m];
-                if (attribute->value->kind == FM_BINDING)
-                    fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{Binding ...}' is not available inside a ControlTemplate; use '{TemplateBinding Property}'.");
+                if (attribute->value->kind == FM_BINDING && !attribute->value->elementName && attribute->value->relative == FM_REL_NONE)
+                    fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{Binding ...}' needs a source inside a ControlTemplate: 'RelativeSource=TemplatedParent' (the control), 'ElementName=...' or another RelativeSource; or use '{TemplateBinding Property}'.");
                 if (attribute->value->kind == FM_TEMPLATEBINDING && !fmProperty(target, attribute->value->text) && !fmStateProperty(attribute->value->text))
                     fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "'%s' has no property '%s' to bind to.", template->target, attribute->value->text));
             }
@@ -68181,8 +68306,8 @@ static void fmbValidateResources(FmbCtx* b) {
                 const FmValue* binding = attribute->value;
                 if (binding->kind == FM_TEMPLATEBINDING) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate.");
                 if (binding->kind != FM_BINDING) continue;
-                if (binding->elementName) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'ElementName' is not available inside a DataTemplate: a binding goes to the item.");
-                if (binding->path[0] == 0 && binding->mode == FM_TWOWAY) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding to the item itself is read only (Mode=OneWay or OneTime).");
+                if (binding->path[0] == 0 && binding->mode == FM_TWOWAY && !binding->elementName && binding->relative == FM_REL_NONE)
+                    fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding to the item itself is read only (Mode=OneWay or OneTime).");
                 fmbCheckConverter(b, binding, attribute->line, attribute->col);
             }
         }
@@ -68196,6 +68321,210 @@ static void fmbValidateResources(FmbCtx* b) {
                 FmSetter* setter = (FmSetter*)trigger->setters->items[m];
                 if (setter->target) fmbP(b, FMB_E_STYLE, setter->line, setter->col, "'Target' is only for the setters of a ControlTemplate.");
             }
+        }
+    }
+}
+
+
+/* ---- where a binding reads from besides the data context: ElementName, RelativeSource (docs/ui/markup.md, "RelativeSource") ---- */
+/* the class `Ancestor:Type` names, qualified: an element of the default namespaces by its tag, `prefix:Tag` of a bound namespace, or a class of ui that is no tag (`ItemsControl`,
+ * `Element`); it must derive from UI.Element. NULL: there is none (the problem is told) */
+static const char* fmbAncestorClass(FmbCtx* b, const char* type, int line, int col) {
+    FcCtx* c = b->c;
+    const char* colon = strchr(type, ':');
+    const char* q = NULL;
+    const FmElementDef* def;
+    const FdxClass* k;
+    if (colon) {
+        const char* prefix = fcStrN(c, type, (size_t)(colon - type));
+        q = fmbQualified(b, prefix, colon + 1);
+        if (!q) {
+            fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(c, "The binding names the type '%s', but the prefix '%s' is not bound: namespace:%s=\"...\" on the root.", type, prefix, prefix));
+            return NULL;
+        }
+        if ((def = fmbFindClass(b, q)) != NULL) return def->cls;
+        {
+            /* the tag a class of a package has without a prefix (`dock:Documents` is DocumentArea) */
+            const char* dotq = strrchr(q, '.');
+            size_t nl = dotq ? (size_t)(dotq - q) : 0;
+            int i;
+            for (i = 0; i < b->schema->elements->count; i++) {
+                const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+                const char* dd = strrchr(d->cls, '.');
+                if (d->custom || !d->cls[0] || !dd || (size_t)(dd - d->cls) != nl || strncmp(d->cls, q, nl) != 0) continue;
+                if (fmIEq(d->tag, colon + 1)) return d->cls;
+            }
+        }
+    } else {
+        if ((def = fmbFindTag(b, type)) != NULL && def->cls[0]) return def->cls;
+        q = fcFmt(c, "UI.%s", type);
+    }
+    k = b->st ? fdxClassGet(b->st->index, q) : NULL;
+    if (k && k->kind == FDX_CLASS && fmdIsA(b->st, k, "UI.Element")) return k->name;
+    if (!b->st && !colon && (strcmp(type, "Element") == 0 || strcmp(type, "ItemsControl") == 0)) return q;
+    {
+        FcList* names = fcListNew(c);
+        int i;
+        for (i = 0; i < b->schema->elements->count; i++) {
+            const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+            if (!d->custom && !fmIsPart(d) && d->cls[0]) fcListAdd(c, names, (void*)d->tag);
+        }
+        fmbP(b, FMB_E_REFERENCE, line, col, fmbWithHint(c, fcFmt(c, "The binding names the type '%s', which is no element%s.", type, colon ? "" : " (give the tag of an element or a class of ui: ListBox, ItemsControl, Panel)"), colon ? NULL : fmbNearest(type, names)));
+    }
+    return NULL;
+}
+/* the key of the class in UI.Element.StyleKeys at run time: a class of ui (or markdown) by its simple name, any other by its qualified name */
+static const char* fmbStyleKeyOfClass(FcCtx* c, const char* cls) {
+    if (fcStartsWith(cls, "UI.") || fcStartsWith(cls, "Markdown.")) return fcFmt(c, "%s", strrchr(cls, '.') + 1);
+    return cls;
+}
+/* has the class (or one it derives from) a member of that name - a field, a property, a method, one of any access? `get_X`/`set_X` stand for the property X. `complete`: the whole chain
+ * of base classes is known and none of them is made from markup (a class made from markup has the fields of its named elements, the code-behind has more): only then does a name
+ * that is not there say something */
+static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* complete) {
+    const FdxClass* k;
+    FcList* chain;
+    const char* unknown = NULL;
+    const char* getter;
+    const char* setter;
+    int i, m;
+    *complete = false;
+    if (!b->st) return true;
+    k = fdxClassGet(b->st->index, cls);
+    if (!k) return true;
+    getter = fcFmt(b->c, "get_%s", name);
+    setter = fcFmt(b->c, "set_%s", name);
+    chain = fdxChain(b->st->index, k, &unknown);
+    {
+        /* the top of the chain: no base written, or only interfaces - else a base that the index does not know ends it (another module) */
+        const FdxClass* top = chain->count > 0 ? (const FdxClass*)chain->items[chain->count - 1] : k;
+        bool closed = !unknown;
+        for (m = 0; m < top->bases->count && closed; m++) {
+            const char* full = (const char*)top->bases->items[m];
+            const char* lt = strchr(full, '<');
+            const FdxClass* bk = fdxFind(b->st->index, top, lt ? fcStrN(b->c, full, (size_t)(lt - full)) : full);
+            if (!bk || bk->kind != FDX_INTERFACE) closed = false;
+        }
+        *complete = closed;
+    }
+    for (i = -1; i < chain->count; i++) {
+        const FdxClass* x = i < 0 ? k : (const FdxClass*)chain->items[i];
+        if (x->generated) *complete = false;
+        for (m = 0; m < x->members->count; m++) {
+            const FdxMember* mem = (const FdxMember*)x->members->items[m];
+            if (mem->kind == FDX_CONSTRUCTOR) continue;
+            if (strcmp(mem->name, name) == 0 || strcmp(mem->name, getter) == 0 || strcmp(mem->name, setter) == 0) return true;
+        }
+    }
+    return false;
+}
+static bool fmbStrictMode(const FmbCtx* b) { return b->doc->binding ? b->doc->binding == 2 : fmBindingDefault == 1; }
+
+/* the checks of one binding that has an ElementName or a RelativeSource: `where` 0 an element of the markup, 1 a ControlTemplate, 2 a DataTemplate, 3 a CollectionView; `ancestors` (where 0): the elements
+ * around it in the file, the outermost first; `names`: the named elements of the markup, `named` their list */
+static void fmbCheckSource(FmbCtx* b, FmAttr* attribute, FmElement* element, int where, FcList* ancestors, FcList* names, FcList* named, bool checkName) {
+    FcCtx* c = b->c;
+    FmValue* v = attribute->value;
+    const char* cls = NULL;          /* the class the binding reads from, when it is known */
+    bool exact = false;              /* the object is of exactly this class (a derived one could have more members) */
+    const char* first;
+    int line = attribute->line, col = attribute->col;
+    if (v->kind != FM_BINDING) return;
+    if (v->elementName && checkName && !fcListHasStr(names, v->elementName))
+        fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", v->elementName));
+    if (v->relative != FM_REL_NONE && where == 3) {
+        fmbP(b, FMB_E_BINDING, line, col, "A 'CollectionView' is no element: its source has no RelativeSource (use the data context or ElementName).");
+        return;
+    }
+    if (v->relative == FM_REL_TEMPLATED && where != 1) {
+        fmbP(b, FMB_E_BINDING, line, col, "'RelativeSource=TemplatedParent' is only for the elements inside a ControlTemplate (the control that the template is for).");
+        return;
+    }
+    if (v->path[0] == 0 && v->mode == FM_TWOWAY) {
+        fmbP(b, FMB_E_BINDING, line, col, "A binding without a path reads the source itself and is read only (Mode=OneWay or OneTime).");
+    }
+    if (v->relative == FM_REL_ANCESTOR) {
+        cls = fmbAncestorClass(b, v->relType, line, col);
+        if (!cls) return;
+        v->relKey = fmbStyleKeyOfClass(c, cls);
+        /* an ancestor of that class in the tree of the file (a window knows the top of its tree; a view or an element root is put into other trees later: it cannot be told) */
+        if (where == 0 && b->doc->kind == FM_WINDOW && b->st) {
+            int found = 0, i;
+            const FdxClass* top = fdxClassGet(b->st->index, "UI.Panel");
+            for (i = 0; i < ancestors->count; i++) {
+                const FmElement* a = (const FmElement*)ancestors->items[i];
+                if (a->def && a->def->cls[0] && fmbDerivesFrom(b, a->def, cls)) found++;
+            }
+            if (top && fmdIsA(b->st, top, cls)) found++;   /* (the panel the window puts its elements into) */
+            if (found < v->relLevel)
+                fcListAdd(b->c, b->problems, fmDiagWarn(c, FMB_E_REFERENCE, line, col, fcFmt(c,
+                    "The binding looks for %s of type '%s' above this element, and there %s none in this file (a binding of an element that is put into another tree later is fine).",
+                    v->relLevel > 1 ? fcFmt(c, "the ancestor number %d", v->relLevel) : "an ancestor", v->relType, found == 0 ? "is" : "are fewer than that: there are")));
+        }
+    } else if (v->relative == FM_REL_SELF) {
+        if (where != 3 && element && element->def && element->def->cls[0] && element != b->doc->root) { cls = element->def->cls; exact = true; }
+    } else if (v->elementName) {
+        int i;
+        for (i = 0; i < named->count; i++) {
+            const FmElement* n = (const FmElement*)named->items[i];
+            if (n->name && strcmp(n->name, v->elementName) == 0) {
+                if (n->def && n->def->cls[0] && n != b->doc->root) { cls = n->def->cls; exact = true; }
+                break;
+            }
+        }
+    }
+    /* the first step of the path against the members of the class: a name that is not there is a mistake in the markup - a warning, and an error in the strict mode (decision of
+     * 13.12.2026, docs/ROADMAP_FXML.md 7a); only when the class is known completely, and for an ancestor only as a warning (the element can be of a derived class) */
+    if (cls && v->path[0]) {
+        const char* dot = strchr(v->path, '.');
+        bool complete = false;
+        first = dot ? fcStrN(c, v->path, (size_t)(dot - v->path)) : v->path;
+        if (!fmbMemberKnown(b, cls, first, &complete) && complete) {
+            const char* message = fcFmt(c, "'%s' has no member '%s' (the binding reads it from %s).", cls, first,
+                v->relative == FM_REL_ANCESTOR ? fcFmt(c, "the ancestor of type '%s'", v->relType) : v->relative == FM_REL_SELF ? "the element itself" : fcFmt(c, "the element '%s'", v->elementName));
+            if (exact && fmbStrictMode(b)) fmbP(b, FMB_E_REFERENCE, line, col, message);
+            else fcListAdd(c, b->problems, fmDiagWarn(c, FMB_E_REFERENCE, line, col, message));
+        }
+    }
+}
+
+/* walks the elements of a tree, the elements around each one on `ancestors` */
+static void fmbWalkSources(FmbCtx* b, FmElement* e, int where, FcList* ancestors, FcList* names, FcList* named, bool checkName) {
+    int k;
+    for (k = 0; k < e->attributes->count; k++) {
+        FmAttr* attribute = (FmAttr*)e->attributes->items[k];
+        if (attribute->value->kind == FM_BINDING && (attribute->value->elementName || attribute->value->relative != FM_REL_NONE))
+            fmbCheckSource(b, attribute, e, where, ancestors, names, named, checkName);
+    }
+    fcListAdd(b->c, ancestors, e);
+    for (k = 0; k < e->children->count; k++) fmbWalkSources(b, (FmElement*)e->children->items[k], where, ancestors, names, named, checkName);
+    ancestors->count--;
+}
+static void fmbCheckSources(FmbCtx* b, FcList* all) {
+    FmDocument* document = b->doc;
+    FcList* named = fcListNew(b->c);
+    FcList* names = fcListNew(b->c);
+    FcList* ancestors = fcListNew(b->c);
+    int i, k;
+    for (i = 0; i < all->count; i++) {
+        FmElement* e = (FmElement*)all->items[i];
+        if (e->name) { fcListAdd(b->c, named, e); fcListAdd(b->c, names, (void*)e->name); }
+    }
+    for (i = 0; i < document->children->count; i++) fmbWalkSources(b, (FmElement*)document->children->items[i], 0, ancestors, names, named, false);
+    /* (the check of the name of an element of the markup itself is in Validate) */
+    for (i = 0; i < document->templates->count; i++) {
+        FmTemplate* t = (FmTemplate*)document->templates->items[i];
+        if (t->root) fmbWalkSources(b, t->root, 1, ancestors, names, named, true);
+    }
+    for (i = 0; i < document->dataTemplates->count; i++) {
+        FmDataTemplate* t = (FmDataTemplate*)document->dataTemplates->items[i];
+        if (t->root) fmbWalkSources(b, t->root, 2, ancestors, names, named, true);
+    }
+    for (i = 0; i < document->views->count; i++) {
+        FmView* view = (FmView*)document->views->items[i];
+        for (k = 0; k < view->element->attributes->count; k++) {
+            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
+            if (attribute->value->kind == FM_BINDING && attribute->value->relative != FM_REL_NONE) fmbCheckSource(b, attribute, NULL, 3, ancestors, names, named, false);
         }
     }
 }
@@ -68253,6 +68582,7 @@ static void fmbValidate(FmbCtx* b) {
     fmbValidateHandlers(b, all);
 
     fmbValidateResources(b);
+    fmbCheckSources(b, all);
 
     for (i = 0; i < document->views->count; i++) {
         FmView* view = (FmView*)document->views->items[i];
@@ -68270,7 +68600,8 @@ static void fmbValidate(FmbCtx* b) {
             const FmValue* binding = attribute->value;
             if (binding->kind == FM_TEMPLATEBINDING) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate.");
             if (binding->kind != FM_BINDING) continue;
-            if (binding->path[0] == 0) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate).");
+            if (binding->path[0] == 0 && !binding->elementName && binding->relative == FM_REL_NONE)
+                fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate, or has a source: ElementName or RelativeSource).");
             if (binding->elementName && !fcListHasStr(names, binding->elementName))
                 fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", binding->elementName));
             if (binding->converter && !fmbHasConverter(document, binding->converter) && !fmBuiltInConverter(binding->converter))
@@ -68280,9 +68611,17 @@ static void fmbValidate(FmbCtx* b) {
 }
 
 /* the script of a markup file by the Bind and Emit steps (an FC_ERR_MARKUP with the problems when there are any) */
+static FcList* fmbLastWarnings;   /* the warnings of the last file that was translated (`forge ui` prints them; there is no other way to say them to a build) */
 static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
     FmDocument* document = fmbBind(c, text, n);
-    return fmUiGenerateScript(c, document, path);
+    const char* script = fmUiGenerateScript(c, document, path);
+    {
+        FcList* warnings = fcListNew(c);
+        int i;
+        for (i = 0; i < document->diagnostics->count; i++) if (((const FmDiag*)document->diagnostics->items[i])->warning) fcListAdd(c, warnings, document->diagnostics->items[i]);
+        fmbLastWarnings = warnings;
+    }
+    return script;
 }
 /* ---- (native/forge/markupbind.c ends: native/forge/forge.c) ---- */
 /* the generators of packages (tools/generate.c, docs/spec/GENERATORS.md): where the built-in generators run, they run too */
@@ -90708,7 +91047,15 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
             FmFalstadResult r = fmFalstadConvert(&ctx, fc8FromU16(&ctx, text.p, text.len), "");
             for (i = 0; i < r.warnings->count; i++) { fcOut8(err, fcBaseName(path)); fcBufStr(err, ": "); fcOut8(err, (const char*)r.warnings->items[i]); fcBufChar(err, '\n'); }
             fcOut8(out, r.biscuit);
-        } else fcOut8(out, fmGenerateScript(&ctx, path, text.p, text.len));
+        } else {
+            fmbLastWarnings = NULL;
+            fcOut8(out, fmGenerateScript(&ctx, path, text.p, text.len));
+            if (fmbLastWarnings) for (i = 0; i < fmbLastWarnings->count; i++) {
+                fcOut8(err, fcBaseName(path));
+                fcOut8(err, fmDiagText(&ctx, (const FmDiag*)fmbLastWarnings->items[i]));
+                fcBufChar(err, '\n');
+            }
+        }
     } FC_CATCH(&ctx) {
         if (ctx.err.kind == FC_ERR_MARKUP) {
             for (i = 0; i < ctx.err.list->count; i++) {
@@ -97397,7 +97744,7 @@ static bool svInDataTemplate(const uint16_t* s, int n, int pos) {
     return depth > 0;
 }
 /* the edits of `{Binding a.b.c ...}` for a renamed field or property: the path is walked from the type of the data context of the markup (the types of
- * the members on the way); with `ElementName=` or inside a data template the type is not known, so the place stays a hint */
+ * the members on the way); with `ElementName=`, `RelativeSource=` or inside a data template the type is not known, so the place stays a hint */
 static void svBindingEdits(FcCtx* t, const char* path, const SvText* text, SvMkTarget* tg, const char* ctxKey, FcList* edits) {
     const uint16_t* s = text->p;
     int n = text->len, i;
@@ -97414,6 +97761,8 @@ static void svBindingEdits(FcCtx* t, const char* path, const SvText* text, SvMkT
         a = i + 8;
         while (a < closeAt && (s[a] == ' ' || s[a] == '\t' || s[a] == '\n' || s[a] == '\r')) a++;
         for (e = a; e + 11 <= closeAt; e++) if (s[e] == 'E' && s[e + 1] == 'l' && svSegEq(s, e, e + 11, "ElementName")) element = true;
+        /* (`RelativeSource=`: the path starts at the element it names - itself, its parent, an ancestor - not at the data context) */
+        for (e = a; e + 14 <= closeAt; e++) if (s[e] == 'R' && s[e + 1] == 'e' && svSegEq(s, e, e + 14, "RelativeSource")) element = true;
         if (element || svInDataTemplate(s, n, i)) { i = closeAt; continue; }
         e = a;
         while (e < closeAt && (svMkId(s[e]) || s[e] == '.')) e++;
@@ -98947,7 +99296,7 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
         const char* part = comma ? comma + 1 : rest;
         const char* equals;
         int partStart;
-        static const char* const options[] = { "Mode=", "Converter=", "ElementName=", "Path=" };
+        static const char* const options[] = { "Mode=", "Converter=", "ElementName=", "RelativeSource=", "Path=" };
         FcList* items;
         while (*part == ' ') part++;
         partStart = fc8Units(fcStrN(t, rest, (size_t)(part - rest)));
@@ -98968,10 +99317,24 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
                 for (i = 0; fmBuiltInConverters[i]; i += 2) smAddOnce(t, keys, fmBuiltInConverters[i]);
                 smWordList(t, values, keys, "converter");
             } else if (fmIEq(option, "elementname")) smWordList(t, values, info->names, "element");
+            else if (fmIEq(option, "relativesource")) {
+                /* Self, Parent, TemplatedParent, and Ancestor:Tag of every element (`Ancestor:ListBox:2` - the level - is typed after it) */
+                FcList* words = fcListNew(t);
+                FmSchema* sch = fmSchema(m->sc);
+                fcListAdd(t, words, (void*)"Self");
+                fcListAdd(t, words, (void*)"Parent");
+                fcListAdd(t, words, (void*)"TemplatedParent");
+                for (i = 0; i < sch->elements->count; i++) {
+                    const FmElementDef* d = (const FmElementDef*)sch->elements->items[i];
+                    if (!d->custom && !fmIsPart(d) && d->cls[0]) fcListAdd(t, words, (void*)fcFmt(t, "Ancestor:%s", d->tag));
+                }
+                fcListAdd(t, words, (void*)"Ancestor:ItemsControl");
+                smWordList(t, values, words, "relative source");
+            }
             return smResult(restStart + partStart + fc8Units(fcStrN(t, part, (size_t)(equals - part))) + 1, smRank(t, values, value));
         }
         items = fcListNew(t);
-        for (i = 0; i < 4; i++) fcListAdd(t, items, smItem(t, options[i], MK_EXTENSION, "binding option", 0, NULL));
+        for (i = 0; i < 5; i++) fcListAdd(t, items, smItem(t, options[i], MK_EXTENSION, "binding option", 0, NULL));
         return smResult(restStart + partStart, partStart == 0 && !part[0] ? items : smRank(t, items, part));
     }
     if (fmIEq(keyword, "templatebinding")) {
@@ -99211,8 +99574,9 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     lines = fcListNew(&t);
     FC_TRY(&t) {
         FmDocument* doc = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
-        if (doc->diagnostics->count > 0) problems = doc->diagnostics;
+        if (fmDiagsHaveErrors(doc->diagnostics)) problems = doc->diagnostics;
         else {
+            problems = doc->diagnostics;   /* (the warnings only: the script is made all the same) */
             /* (the program's script first: its mistakes are the ones of the file; the preview leaves out what it would not run) */
             fmUiGenerateScript(&t, doc, path);
             if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) {
@@ -99258,6 +99622,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
         if (i) fcBufChar(b, ',');
         fcBufFmt(b, "{\"line\":%d,", d->line);
         if (d->code) fcBufFmt(b, "\"column\":%d,\"code\":\"E%d\",", d->col, d->code);
+        if (d->warning) fcBufStr(b, "\"severity\":\"warning\",");
         fcBufStr(b, "\"message\":");
         svJsonEsc(b, d->message);
         fcBufChar(b, '}');

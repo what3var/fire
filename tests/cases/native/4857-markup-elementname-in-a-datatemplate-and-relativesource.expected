@@ -1,0 +1,10 @@
+start 0: [Ann] [header] [the model] [160] [mine]
+start 1: [Bob] [header] [the model] [160] [mine]
+changed 0: [Ann] [changed] [the model] [160] [mine]
+changed 1: [Bob] [changed] [the model] [160] [mine]
+changed 2: [Cyd] [changed] [the model] [160] [mine]
+where: A, above: T
+moved: B
+a inside b: B / B
+box: T
+top: typed

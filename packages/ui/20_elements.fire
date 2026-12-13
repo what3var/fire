@@ -321,9 +321,13 @@ namespace UI {
         }
 
         // Connects a property of this element with that of another object (see Binding).
-        public UI.Binding Bind(string property, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false) {
+        // `relation` says where the source comes from (UI.BindingSource): the object `source` (the data item of a row, a named element, the control of a template), the element
+        // itself (Self), its parent (Parent) or its nearest ancestor of the class `relClass` - `relLevel` counts the ones of that class (2: the second nearest). A source that is
+        // found from the element follows it when it is moved to another parent. The path starts at the source object itself.
+        public UI.Binding Bind(string property, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false, int relation = 0, string relClass = "", int relLevel = 1) {
             if (this.bindings == undefined) { this.bindings = new List<Binding>() }
             var binding = new Binding(this, property, source, sourceProperty, twoWay, converter, once)
+            binding.SetRelation(relation, relClass, relLevel)
             binding.TakeTo(this)
             this.bindings.Add(binding)
             return binding
@@ -653,7 +657,50 @@ namespace UI {
         /// <summary>The elements below this one, as far as the data context has to reach them (a container overrides it: Panel, Border, ScrollViewer, ...); undefined: none.</summary>
         public List<Element> ContextChildren() { return undefined }
 
+        // ---- sources found from the element: RelativeSource of the bindings (docs/ui/markup.md, "RelativeSource") ----
+        /// <summary>Counts the changes of the tree of parents (an element was added to or taken out of a container after it had been prepared): a binding with a source that is
+        /// found from its element (Parent, Ancestor) looks again when the number is not the one it saw.</summary>
+        [NoMarkup]
+        public static int TreeVersion = 0
+        static int TreeWatchers = 0
+        lambda fxWatch
+
+        /// <summary>The element calls `watch` when its chain of parents changed (it or an element above it was added to or taken out of a container) and when its data context
+        /// changed: a generated class connects its bindings with a source of the element's surroundings again (one watcher per element).</summary>
+        public undefined WatchTree(lambda watch) {
+            if (this.fxWatch == undefined) { UI.Element.TreeWatchers = UI.Element.TreeWatchers + 1 }
+            this.fxWatch = take watch
+        }
+
+        undefined fxTreeChanged() {
+            if (this.fxWatch != undefined) { this.fxWatch() }
+            var kids = this.ContextChildren()
+            if (kids == undefined) { return }
+            for (var i = 0; i < kids.Count; i = i + 1) {
+                Element kid = kids[i]
+                kid.fxTreeChanged()
+            }
+        }
+
+        /// <summary>Is the element of the class with this key, or derived from it (`ListBox`, `ItemsControl`, `Element`; the key of a class of a project is its qualified name)?</summary>
+        public bool IsKind(string key) { return this.StyleKeys().Contains(key) }
+
+        /// <summary>The nearest element above this one that is of the class `key` (IsKind); `level` 2 skips the first one found, and so on. undefined when there is none.</summary>
+        public UI.Element FindAncestor(string key, int level = 1) {
+            var found = 0
+            var e = this.Parent
+            while (e != undefined) {
+                if (e.IsKind(key)) {
+                    found = found + 1
+                    if (found >= level) { return e }
+                }
+                e = e.Parent
+            }
+            return undefined
+        }
+
         undefined fxPropagateContext() {
+            if (this.fxWatch != undefined) { this.fxWatch() }
             this.fxContextLive = this.DataContext != undefined
             this.OnDataContextChanged()
             var kids = this.ContextChildren()
@@ -666,6 +713,9 @@ namespace UI {
 
         /// <summary>A container calls it after it made `Parent` of the element: an element without a context of its own takes the context of the new parent (and gives it up with the parent).</summary>
         public undefined ParentChanged() {
+            // (an element that has been prepared already may be the source of a binding that is found from an element below: they look again)
+            if (this.Host != undefined) { UI.Element.TreeVersion = UI.Element.TreeVersion + 1 }
+            if (UI.Element.TreeWatchers > 0) { this.fxTreeChanged() }
             if (this.fxHasContext) { return }
             if (this.DataContext == undefined && !this.fxContextLive) { return }
             this.fxPropagateContext()

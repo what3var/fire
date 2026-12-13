@@ -1,0 +1,5 @@
+<Window Class="Ancestor4858" Title="Ancestor" Width="200" Height="100">
+  <Stack>
+    <Label Text="{Binding Name, RelativeSource=Ancestor:Nothing}"/>
+  </Stack>
+</Window>

@@ -75,3 +75,30 @@ env FIRE_FXML=legacy
 forge ui $CASE/old.fxml
 contains "#import \"ui.docking\""
 contains "#import \"ui.code\""
+# the sources of a binding besides the data item (ElementName in a template, RelativeSource=Self|Parent|TemplatedParent|Ancestor:Type[:n], docs/ui/markup.md "Bindings"): errors ...
+env FIRE_FXML=derived
+forge! ui $CASE/sources-bad.fxml
+contains "sources-bad.fxml(4,39) E8053 The binding names the element 'nothing', which does not exist"
+contains "sources-bad.fxml(5,39) E8053 The binding names the type 'Nothing', which is no element"
+contains "sources-bad.fxml(6,38) E8054 'RelativeSource=TemplatedParent' is only for the elements inside a ControlTemplate"
+contains "sources-bad.fxml(9,21) E8051 A binding has either 'ElementName' or 'RelativeSource' as its source, not both."
+contains "sources-bad.fxml(10,21) E8051 Unknown RelativeSource 'Fortune' (known: Self, Parent, TemplatedParent, Ancestor:Type, Ancestor:Type:n)."
+contains "sources-bad.fxml(11,12) E8051 The level of 'Ancestor:...:0' must be a whole number from 1"
+# ... and warnings (the file is built nevertheless): no ancestor of that type in the file (a Window only), a first step the class does not have; Ancestor never says more (the ancestor may be a class that derives)
+forge ui $CASE/sources-warn.fxml
+contains "sources-warn.fxml(4,12) warning E8053 The binding looks for an ancestor of type 'Button' above this element, and there is none in this file"
+contains "sources-warn.fxml(5,12) warning E8053 'UI.Label' has no member 'Texxt' (the binding reads it from the element itself)."
+contains "sources-warn.fxml(6,12) warning E8053 'UI.Stack' has no member 'Text' (the binding reads it from the ancestor of type 'Stack')."
+contains "sources-warn.fxml(7,12) warning E8053 'UI.Label' has no member 'Texxt' (the binding reads it from the element 'a')."
+lacks "sources-warn.fxml(8,"
+lacks "sources-warn.fxml(9,"
+contains ".FindAncestor(\"Stack\", 1)"
+# the strict mode (Binding="strict" on the root): a first step that is not there is an error, the ancestor stays a warning
+forge! ui $CASE/sources-strict.fxml
+contains "sources-strict.fxml(4,12) warning E8053"
+contains "sources-strict.fxml(5,12) E8053 'UI.Label' has no member 'Texxt'"
+contains "sources-strict.fxml(7,12) E8053 'UI.Label' has no member 'Texxt'"
+# serve: a warning is a problem with its severity, and the model is there nevertheless
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$CASE/sources-warn.fxml"}}' '{"id":3,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve2.in
+sh $FORGE serve < $OUT/serve2.in
+contains "\"code\":\"E8053\",\"severity\":\"warning\""

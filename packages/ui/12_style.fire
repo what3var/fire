@@ -223,6 +223,15 @@ namespace UI {
         }
     }
 
+    // Where the source of a binding comes from, besides the object that it is given (`Element.Bind`): the element that has the binding (Self), its parent (Parent), or its nearest
+    // ancestor of a class (Ancestor). The markup writes them `RelativeSource=Self`, `Parent`, `Ancestor:ListBox`, `Ancestor:ListBox:2` (docs/ui/markup.md).
+    class BindingSource {
+        public static int Object = 0
+        public static int Self = 1
+        public static int Parent = 2
+        public static int Ancestor = 3
+    }
+
     // Connects a property of an element with that of another object. It is reconciled on every layout (without events): if the source changes,
     // the target follows; with `twoWay` the source follows the target too; with `once` it is transferred only one time. `sourceProperty` is a path ("name", "address.city");
     // empty is the source itself (e.g. the data item of a DataTemplate row, read-only). A text property shows every value as text. `converter`: a UI.Converter (undefined: values unchanged).
@@ -242,6 +251,12 @@ namespace UI {
         any lastTarget
         // the value of the target before the binding first wrote it ("" for a text): what a broken path gives
         any fallback
+        bool fallbackKnown = false
+        // a source that is found from the target (UI.BindingSource): the class of the ancestor and which of them; `relVersion` is the Element.TreeVersion the source was found at
+        int relation = 0
+        string relClass = ""
+        int relLevel = 1
+        int relVersion = -1
 
         construct(Element target, string targetProperty, any source, string sourceProperty, bool twoWay = false, Converter converter = undefined, bool once = false) {
             this.target = target
@@ -253,14 +268,35 @@ namespace UI {
             this.once = once
         }
 
+        public undefined SetRelation(int relation, string relClass, int relLevel) {
+            this.relation = relation
+            this.relClass = relClass
+            this.relLevel = relLevel
+            this.relVersion = -1
+        }
+
+        // The source of a binding that is found from its target: Self is the target, Parent the parent now, an Ancestor is looked for again when the tree of parents has changed.
+        undefined FindSource() {
+            if (this.relation == 1) {
+                this.source = this.target
+            } else if (this.relation == 2) {
+                this.source = this.target.Parent
+            } else if (this.relVersion != UI.Element.TreeVersion) {
+                this.relVersion = UI.Element.TreeVersion
+                this.source = this.target.FindAncestor(this.relClass, this.relLevel)
+            }
+        }
+
         public undefined Sync() {
             if (this.once && this.synced) { return }
+            if (this.relation != 0) { this.FindSource() }
             if (!Reflect.Has(this.target, this.targetProperty)) { return }
             bool present = UI.M.PathHas(this.source, this.sourceProperty)
             if (this.once && !present) { return }
             any s = UI.M.PathGet(this.source, this.sourceProperty)
             any t = Reflect.Get(this.target, this.targetProperty)
-            if (!this.synced) {
+            if (!this.fallbackKnown) {
+                this.fallbackKnown = true
                 if (t is of string) { this.fallback = "" } else { this.fallback = t }
             }
             if (this.twoWay && this.sourceProperty != "" && this.synced && t != this.lastTarget) {

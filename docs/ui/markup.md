@@ -349,8 +349,8 @@ In `<Resources>` (next to the converters):
 ```
 
 `Target` of a style or template is an element of this table (or `Element`: the shared properties). The properties of a setter are the ones of that element; a trigger tests one of them or `Hover`, `Pressed`, `Focused`
-(more conditions with `<Condition Property="..." Value="..."/>`, in a template with `Source="partName"` to test a part). A property that a method sets (`Rows`, `Data`) cannot be set by a style. Event handlers and `{Binding}` are not available
-inside a template (react to the control itself). Everything is explained in [styles, templates and binding](styling.md); the generated script builds `UI.Style`, `UI.Trigger` and `UI.ControlTemplate` objects (`fxStyle_Key`, `fxTemplate_Key` are fields of the class).
+(more conditions with `<Condition Property="..." Value="..."/>`, in a template with `Source="partName"` to test a part). A property that a method sets (`Rows`, `Data`) cannot be set by a style. Event handlers are not available
+inside a template (react to the control itself); `{TemplateBinding}` follows a property of the control, and `{Binding ..., RelativeSource=TemplatedParent}` or `{Binding ..., ElementName=...}` reads any member of it or an element of the view ([binding sources](#binding-sources-the-data-context-elementname-relativesource)). Everything is explained in [styles, templates and binding](styling.md); the generated script builds `UI.Style`, `UI.Trigger` and `UI.ControlTemplate` objects (`fxStyle_Key`, `fxTemplate_Key` are fields of the class).
 
 ## Lists with data: DataTemplate, CollectionView, ItemsSource
 
@@ -375,7 +375,8 @@ inside a template (react to the control itself). Everything is explained in [sty
 - **`<CollectionView Key=...>`** is a sorted / filtered view of a list (`UI.CollectionView`): `Source` (`{Binding}` or `{Expr}`, read only), `SortBy` (a property of the items), `Descending`, `Filter` and `Comparer`
   (`{Expr ...}`: lambdas; write `&lt;` for `<` inside an attribute, as everywhere in XML). A list says `View="Key"`; give either `View` or `ItemsSource`. The view is a field of the class, `fxView_Key`, so the code-behind can change it (`fxView_ByName.SortBy("Age")`, `Invalidate()`).
 - **`<DataTemplate Key=...>`** builds one set of elements per item (`UI.DataTemplate`, the field is `fxData_Key`). `{Binding Path, Mode=..., Converter=...}` inside it binds to the item (`Path` through objects, empty = the item
-  itself, which is read only); `TwoWay` writes into the item. There are no names, handlers, `ElementName` or `TemplateBinding` in a data template, and the rows only show data (they do not take input).
+  itself, which is read only); `TwoWay` writes into the item. There are no names, handlers or `TemplateBinding` in a data template, and the rows only show data (they do not take input); `ElementName=` (a named element of the view) and `RelativeSource=` (`Self`, `Parent`, `Ancestor:ListBox`)
+  reach what is outside the row ([binding sources](#binding-sources-the-data-context-elementname-relativesource)): `{Binding DataContext.Title, RelativeSource=Ancestor:ListBox}` reads the context of the list.
   A text property shows any value as its text. Without `ItemTemplate` a row shows the item as text (`DisplayMember` names the property).
 - `SelectedIndex="{Binding Selected, Mode=TwoWay}"` ties the selection to the data context in both directions.
 - The design view cannot run the data: a list with `ItemsSource` or `View` shows three empty rows, and the bound texts of the data template read `‹path›`.
@@ -383,8 +384,8 @@ inside a template (react to the control itself). Everything is explained in [sty
 
 ## Data binding
 
-`{Binding Path, Mode=..., Converter=..., ElementName=...}` ties a property of an element to a property of the **data context** - the object given to `SetDataContext(obj)` -
-or, with `ElementName`, to a property of another named element. It is built on `probe` (SPEC 8.14): nothing polls, the property changes when the source field is written.
+`{Binding Path, Mode=..., Converter=..., ElementName=..., RelativeSource=...}` ties a property of an element to a property of the **data context** - the object given to `SetDataContext(obj)` -
+or, with `ElementName` or `RelativeSource`, to a property of another element ([binding sources](#binding-sources-the-data-context-elementname-relativesource)). It is built on `probe` (SPEC 8.14): nothing polls, the property changes when the source field is written.
 
 - **Path**: `Name`, or a path through objects: `Player.Stats.Hp`. Every object on the way is watched, so if `Player` is replaced the binding connects to the new one. An `undefined` on the way (see *A broken path* below) makes the value `undefined`.
 - **Fields and properties**: the last step of a path may be a field or a property with `get`/`set`. A write to either (also through the setter of a property) updates the target, and a `TwoWay` binding writes through the setter. A property that only computes its value from other
@@ -403,7 +404,7 @@ or, with `ElementName`, to a property of another named element. It is built on `
   **The `DataContext` attribute** of an inner element gives that element (and what is inside) another context: `<Stack DataContext="{Binding Selected}">`. It takes `{Binding path}` (the path starts at the
   context of the parent; `{Expr ...}` and `[Type ...]` give the object itself), no literal text, and it is one-way. The bindings inside follow it, also those of a custom element. A path that breaks gives back the
   context of the parent. The context reaches the containers of `ui.docking` (`DockManager`, tool windows, panes, floating windows, strips, document groups) and the rows of a list (`ListBox`, `ComboBox`, ...,
-  the `Element`s of an `ItemsControl`). **The row of a list has its item as its context** (`ListBox`, `ListView`, `DataGrid`): `{Binding Name}` in a row follows the item, an undefined item gives an undefined context; the row without a template is text as before, `SelectedItem` is unchanged. A row cannot reach the context of the list from inside a data template. The nodes of a `TreeView` are no elements and have none.
+  the `Element`s of an `ItemsControl`). **The row of a list has its item as its context** (`ListBox`, `ListView`, `DataGrid`): `{Binding Name}` in a row follows the item, an undefined item gives an undefined context; the row without a template is text as before, `SelectedItem` is unchanged. A row reaches the context of the list with `RelativeSource=Ancestor:ListBox` ([binding sources](#binding-sources-the-data-context-elementname-relativesource)). The nodes of a `TreeView` are no elements and have none.
   A control template's elements follow the control, not the data context.
 - **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.Name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the
@@ -418,6 +419,76 @@ or, with `ElementName`, to a property of another named element. It is built on `
   The same holds for the bindings in a data template (`UI.Binding`, reconciled at every layout). `TwoWay` writes back only while the whole path of the source exists: typing into a
   `TextBox` whose path is broken changes the box, not the data - and nothing is created on the way. `OneTime` reads the value when the context is set, broken or not (in a data
   template it waits until the path exists).
+
+### Binding sources: the data context, ElementName, RelativeSource
+
+A binding reads from one **source**; `Path` starts there. Without an option the source is the data context (in a data template: the item). Two options name another object, and a binding has one of them, never both (`E8051`):
+
+| Source | Written | The path starts at |
+|---|---|---|
+| the data context (the item of a row) | `{Binding Name}` | the object given to `SetDataContext` / the item |
+| a named element of the file | `{Binding Text, ElementName=head}` | that element; in a data template too (the row reads an element of the view around the list) |
+| the element itself | `{Binding Width, RelativeSource=Self}` | the element that has the binding |
+| its parent | `{Binding ToolTip, RelativeSource=Parent}` | `Parent` of the element (the row of a list: the list) |
+| an ancestor of a type | `{Binding DataContext.Title, RelativeSource=Ancestor:ListBox}`, `Ancestor:Stack:2` | the nearest element of that type above, `:n` the n-th (1 is the default) |
+| the control of a control template | `{Binding Text, RelativeSource=TemplatedParent}` | the control that the template is for (only inside a `ControlTemplate`: `E8054` elsewhere) |
+
+The path starts **at the found element itself**, so what its data context is, is a step of the path: `DataContext.Title` of the list, `Width` of the list, `Items.Count`. `Ancestor:Type` takes the tag of an element (`ListBox`, `Panel`, `Stack`, also `ItemsControl`,
+the base of the lists) or a class with its prefix (`Ancestor:local:Card`); a derived class is found as well (`Ancestor:Panel` finds a `Stack`). The wording `FindAncestor` of other systems is not used.
+
+```xml
+<Resources>
+  <DataTemplate Key="Row">
+    <StackPanel Horizontal="true">
+      <Label Text="{Binding Name}"/>                                                  <!-- the item -->
+      <Label Text="{Binding DataContext.Title, RelativeSource=Ancestor:ListBox}"/>    <!-- the context of the list -->
+      <Label Text="{Binding Text, ElementName=filter}"/>                              <!-- an element of the view -->
+    </StackPanel>
+  </DataTemplate>
+</Resources>
+<TextBox Name="filter"/>
+<ListBox ItemTemplate="Row" ItemsSource="{Binding People}"/>
+<Label Text="{Binding ActualWidth, RelativeSource=Parent}"/>
+```
+
+- **Elements of the markup** (not in a template): the binding finds its source when the element is built, and again when the element is put into another container or a context above changes (`Remove` / `Add`): `Parent` and `Ancestor` follow the new place. Without such an element the binding is a broken path (below): `undefined`, no message.
+- **Rows** (data template, control template) are polled with the list: the source is found at the first synchronisation, an `Ancestor` is searched again only when a tree changed (not at every layout; 400 rows with such a binding cost about the same as 400 with a binding to the item: about 0.7 s each in the test `BindingSourceTests`, including 20 cycles of the root).
+- `ElementName` in a template names an element **of the file** (the data template does not have names of its own); an unknown name is `E8053` as everywhere. A named element that is not in the tree at that moment is a broken path.
+- `{Binding RelativeSource=Self}` (without a path) gives the element itself as the value - for a converter, read only (`TwoWay` without a path is `E8054`).
+- `TwoWay` works as with `ElementName`: the property writes into the member of the found element (`{Binding ToolTip, RelativeSource=Ancestor:Stack, Mode=TwoWay}`).
+- From code: `element.Bind("Text", undefined, "DataContext.Title", false, undefined, false, UI.BindingSource.Ancestor, "ListBox", 1)` (`UI.BindingSource.Self`, `.Parent`, `.Ancestor`; the class key is the simple name of a class of the library, qualified for others), `element.FindAncestor("ListBox", 1)`, `element.IsKind("ListBox")`.
+- **Checks at translation** (`forge ui`, the build): an unknown name in `Ancestor:Type` is `E8053` (`The binding names the type 'X', which is no element`), an unknown `RelativeSource` or level, and both options together are `E8051`. Two things are **warnings** that do not stop the build: the file is a window and there is no ancestor of that type anywhere in it
+  (the element may be put into another tree later), and the first step of the path is no member of the class that is known there (`Self`, `ElementName`): in the strict mode (`Binding="strict"`, [below](#converters-lax-and-strict)) the second one is an error `E8053`. `Ancestor` never gives more than the warning: the ancestor may be a class that derives. Members that the class gets from `get_X` / `set_X`, from a base in another package or from a generated class are not reported.
+  The warnings appear in the output of `forge ui` (and `markupModel` of the editor service, `severity: "warning"`), not in the output of a project build.
+- The rename of a member leaves a binding with `ElementName` or `RelativeSource` alone: its source is not the data context of the file (it stays a hint).
+
+### Broken bindings: what happens
+
+What a binding does that cannot read its source, **today** (VM and native, measured with the generated classes; "context" = the object given to `SetDataContext`):
+
+| The binding | Element of the markup (probes) | Row of a data template (`UI.Binding`) |
+|---|---|---|
+| no context yet / `SetDataContext(undefined)` | the property gets its default (a text `""`) | the same |
+| an `undefined` step on the path (`Inner.Deep` with `Deep` undefined) | `undefined` goes on: text `""`, other properties their default | the same |
+| a number or other value into a text | its text (`3` -> `"3"`) | the same |
+| a **member that the object does not have** (typo `Nmae`, `Inner.Nmae`, `Innre.Name`), in the context or at a source | an **exception** `MissingMemberException: 'P' has no member 'Nmae' - no probe can be registered there.` when the context is set (also `TwoWay`); with `RelativeSource` (found at run time, the class may be another one than the translator thinks): in the lax mode `undefined` (the member is looked for first, no exception), in the strict mode the exception | `undefined`: text `""`, no message (`UI.M.PathHas` / `PathGet`) |
+| an unknown `ElementName` | `E8053` when translating; a name that is there but a member that is not: the exception above, when the window is made | `E8053` when translating; a missing member: `""` |
+| a wrong **type** (a text into `Width` of type int, into `IsChecked`) | an exception `Field 'Width' is an int, not String.` when the value arrives | the same, at the next layout |
+| an unknown converter, an unknown style, a wrong syntax of the binding | `E8053` / `E8051` when translating | the same |
+| the type of the context is unknown to the translator (the code-behind sets it) | nothing is checked (the member is looked for at run time) | nothing is checked |
+
+So the two paths differ today: a typo in the path of an element of the markup stops the program with an exception when the context is set, in a row it is silently empty.
+
+**Decided (13.12.2026), not built yet** - the same rule for every binding, in both paths:
+
+| Case | `lax` | `strict` |
+|---|---|---|
+| a step is `undefined` (no context yet, nothing selected) | `undefined` goes on (as above), no message | the same |
+| a step names a member that does not exist (typo) | silent, as `undefined` (the binding shows nothing) | an error: when translating where the type of the source is completely known (`E8053`), else at run time `MissingMemberException` |
+| an unknown name (`ElementName`, converter, style, template) | `E8053` when translating | the same |
+| a wrong syntax of the option (`RelativeSource=Fortune`, both sources) | `E8051` when translating | the same |
+
+What the translator does of this already: the first step of a path with `RelativeSource=Self` or `ElementName` is checked against the class when it is completely known - in the lax mode a warning, in the strict mode an error `E8053` (see above); the other cases of the rule are open.
 
 ## The editor
 

@@ -786,6 +786,10 @@ static FmValue* fmReadBinding(FcCtx* c, const char* arguments, int line, FcList*
     const char* path = NULL;
     const char* converter = NULL;
     const char* elementName = NULL;
+    const char* relativeSource = NULL;
+    FmRelative relative = FM_REL_NONE;
+    const char* relType = NULL;
+    int relLevel = 1;
     FmBindingMode mode = FM_ONEWAY;
     bool ok = true;
     int position = 0;
@@ -803,18 +807,53 @@ static FmValue* fmReadBinding(FcCtx* c, const char* arguments, int line, FcList*
             if (strcmp(lower, "path") == 0) path = value;
             else if (strcmp(lower, "converter") == 0) converter = value;
             else if (strcmp(lower, "elementname") == 0) elementName = value;
+            else if (strcmp(lower, "relativesource") == 0) relativeSource = value;
             else if (strcmp(lower, "mode") == 0) {
                 if (!fmParseBindingMode(c, value, &mode)) {
                     fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown binding mode '%s' (known: OneWay, TwoWay, OneTime).", value)));
                     ok = false;
                 }
             } else {
-                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown binding option '%s' (known: Path, Mode, Converter, ElementName).", key[0] == 0 ? part : key)));
+                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown binding option '%s' (known: Path, Mode, Converter, ElementName, RelativeSource).", key[0] == 0 ? part : key)));
                 ok = false;
             }
         }
         if (!comma) break;
         p = comma + 1;
+    }
+    if (relativeSource) {
+        /* Self, Parent, TemplatedParent, Ancestor:Type or Ancestor:Type:n (Type: a tag, `prefix:Tag` too; n counts the ancestors of that class, 1 = the nearest) */
+        if (fmIEq(relativeSource, "Self")) relative = FM_REL_SELF;
+        else if (fmIEq(relativeSource, "Parent")) relative = FM_REL_PARENT;
+        else if (fmIEq(relativeSource, "TemplatedParent")) relative = FM_REL_TEMPLATED;
+        else if (strlen(relativeSource) >= 8 && fmIEq(fcStrN(c, relativeSource, 8), "Ancestor") && (relativeSource[8] == ':' || relativeSource[8] == 0)) {
+            const char* type = relativeSource[8] == ':' ? relativeSource + 9 : "";
+            const char* last = strrchr(type, ':');
+            const char* colon = strchr(type, ':');
+            if (last && last[1] && last[1] >= '0' && last[1] <= '9') {
+                int n = 0;
+                if (!fmTryParseInt(last + 1, &n) || n < 1) {
+                    fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "The level of 'Ancestor:...:%s' must be a whole number from 1 (1 is the nearest ancestor of that type).", last + 1)));
+                    ok = false;
+                } else relLevel = n;
+                type = fcStrN(c, type, (size_t)(last - type));
+                colon = strchr(type, ':');
+            }
+            if (!type[0] || !(fmIsIdentifier(type) || (colon && colon == strrchr(type, ':') && colon > type && fmIsIdentifier(colon + 1) && fmIsIdentifier(fcStrN(c, type, (size_t)(colon - type)))))) {
+                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'RelativeSource=Ancestor:' needs the type of an element (Ancestor:ListBox, Ancestor:ListBox:2, Ancestor:dock:DockManager), not '%s'.", relativeSource)));
+                ok = false;
+            } else {
+                relative = FM_REL_ANCESTOR;
+                relType = type;
+            }
+        } else {
+            fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown RelativeSource '%s' (known: Self, Parent, TemplatedParent, Ancestor:Type, Ancestor:Type:n).", relativeSource)));
+            ok = false;
+        }
+        if (elementName) {
+            fcListAdd(c, errors, fmDiag(c, line, "A binding has either 'ElementName' or 'RelativeSource' as its source, not both."));
+            ok = false;
+        }
     }
     /* no path (or `.`): the item itself, which only a DataTemplate can bind to (checked in Validate) */
     if (!path || !path[0] || strcmp(path, ".") == 0) path = "";
@@ -828,6 +867,9 @@ static FmValue* fmReadBinding(FcCtx* c, const char* arguments, int line, FcList*
     v->mode = mode;
     v->converter = converter;
     v->elementName = elementName;
+    v->relative = relative;
+    v->relType = relType;
+    v->relLevel = relLevel;
     return v;
 }
 
@@ -1242,8 +1284,8 @@ static void fmValidateResources(FcCtx* c, FmDocument* document) {
                 if (binding->kind == FM_TEMPLATEBINDING)
                     fcListAdd(c, d, fmDiag(c, attribute->line, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate."));
                 if (binding->kind != FM_BINDING) continue;
-                if (binding->elementName)
-                    fcListAdd(c, d, fmDiag(c, attribute->line, "'ElementName' is not available inside a DataTemplate: a binding goes to the item."));
+                if (binding->relative != FM_REL_NONE || binding->elementName)
+                    fcListAdd(c, d, fmDiag(c, attribute->line, "'ElementName' and 'RelativeSource' inside a DataTemplate are not available in the old reader (FIRE_FXML=legacy)."));
                 if (binding->path[0] == 0 && binding->mode == FM_TWOWAY)
                     fcListAdd(c, d, fmDiag(c, attribute->line, "A binding to the item itself is read only (Mode=OneWay or OneTime)."));
                 fmCheckConverter(c, document, binding, attribute->line);
@@ -1305,7 +1347,9 @@ static void fmValidate(FcCtx* c, FmDocument* document) {
             if (binding->kind == FM_TEMPLATEBINDING)
                 fcListAdd(c, d, fmDiag(c, attribute->line, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate."));
             if (binding->kind != FM_BINDING) continue;
-            if (binding->path[0] == 0)
+            if (binding->relative != FM_REL_NONE)
+                fcListAdd(c, d, fmDiag(c, attribute->line, "'RelativeSource' is not available in the old reader (FIRE_FXML=legacy)."));
+            if (binding->path[0] == 0 && !binding->elementName)
                 fcListAdd(c, d, fmDiag(c, attribute->line, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate)."));
             if (binding->elementName && !fcListHasStr(names, binding->elementName))
                 fcListAdd(c, d, fmDiag(c, attribute->line, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", binding->elementName)));
