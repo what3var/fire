@@ -20,6 +20,7 @@ namespace Spark.Services {
             if (ext == ".fire" || ext == ".script" || ext == ".fi" || ext == ".fic") { return "Flame" }
             if (ext == ".fxml" || ext == ".xml" || ext == ".xaml" || ext == ".html") { return "FileXml" }
             if (ext == ".biscuit") { return "Biscuit" }
+            if (lower == "todo.md") { return "Todo" }
             if (ext == ".md" || ext == ".markdown") { return "Markdown" }
             if (ext == ".xmd") { return "Overview" }
             if (ext == ".json" || ext == ".jsonc") { return "FileJson" }
@@ -130,8 +131,41 @@ namespace Spark.Services {
                 var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden, buildOutputText)
                 if (top != undefined) { top.Children.Add(row) } else { rows.Add(row) }
             }
-            if (top != undefined) { rows.Add(top) }
+            if (top != undefined) {
+                ExplorerModel.SolutionNotesRow(plan, top)
+                rows.Add(top)
+            }
             return rows
+        }
+
+        /// The notes folder of the solution (`notes/` next to the solution file, or its "notes" setting) is a row below the solution row, after the projects:
+        /// pale while the folder does not exist yet (a double click makes it with the overview canvas of the solution), else with its files. Not shown when a
+        /// project has the same folder as its own notes (the project row has it already).
+        static undefined SolutionNotesRow(SolutionPlan plan, ExplorerRow top) {
+            var full = ProjectNotes.FolderOf(plan.SolutionPath).Replace("\\", "/")
+            while (full.Length > 1 && full.EndsWith("/")) { full = full.Substring(0, full.Length - 1) }
+            foreach (p in plan.Projects) {
+                var mine = ProjectNotes.FolderOf(p.Path).Replace("\\", "/")
+                while (mine.Length > 1 && mine.EndsWith("/")) { mine = mine.Substring(0, mine.Length - 1) }
+                if (mine == full) { return }
+            }
+            var slnDir = IO.Path.GetDirectoryName(IO.Path.GetFullPath(plan.SolutionPath)).Replace("\\", "/")
+            var name = full.StartsWith(slnDir + "/") ? full.Substring(slnDir.Length + 1) : full
+            var exists = IO.Directory.Exists(full)
+            var notes = new ExplorerRow("folder", name, "dir:" + full, "Notes")
+            notes.IconOpen = "Notes"
+            notes.Notes = true
+            notes.Faded = !exists
+            if (exists) {
+                try {
+                    foreach (f in IO.Directory.GetFiles(full)) {
+                        string leaf = IO.Path.GetFileName(f)
+                        if (leaf.StartsWith(".")) { continue }
+                        notes.Children.Add(new ExplorerRow("file", leaf, "file:" + f.Replace("\\", "/"), ExplorerIcons.OfFile(f)))
+                    }
+                } catch (Exception e) { }
+            }
+            top.Children.Add(notes)
         }
 
         /// One project: its project file, its references, its folders and files.

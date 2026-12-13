@@ -44,7 +44,7 @@ class ExplorerTests {
         var top = ExplorerTests.Top(plan, false)
         Testing.Assert.AreEqual("solution", top.Kind)
         Testing.Assert.AreEqual("Solution", top.Icon)
-        Testing.Assert.AreEqual(2, top.Children.Count)
+        Testing.Assert.AreEqual(3, top.Children.Count, "the two projects and the notes row of the solution")
         var lib = top.Children[0]
         var app = top.Children[1]
         Testing.Assert.AreEqual("Lib", lib.Text)
@@ -128,6 +128,8 @@ class ExplorerTests {
         Testing.Assert.AreEqual("FileXml", Spark.Services.ExplorerIcons.OfFile("/a/View.FXML"))
         Testing.Assert.AreEqual("Biscuit", Spark.Services.ExplorerIcons.OfFile("c.biscuit"))
         Testing.Assert.AreEqual("Markdown", Spark.Services.ExplorerIcons.OfFile("README.md"))
+        Testing.Assert.AreEqual("Todo", Spark.Services.ExplorerIcons.OfFile("notes/todo.md"))
+        Testing.Assert.AreEqual("Overview", Spark.Services.ExplorerIcons.OfFile("overview.xmd"))
         Testing.Assert.AreEqual("FileJson", Spark.Services.ExplorerIcons.OfFile("a.json"))
         Testing.Assert.AreEqual("FileConfig", Spark.Services.ExplorerIcons.OfFile("a.fireproj"))
         Testing.Assert.AreEqual("Solution", Spark.Services.ExplorerIcons.OfFile("a.firesln"))
@@ -505,7 +507,37 @@ class ExplorerTests {
         Testing.Assert.AreEqual("Notes", notes2.IconOpen)
         var files = new List<string>()
         foreach (f in notes2.Children) { files.Add(f.Text + ":" + f.Icon) }
-        Testing.Assert.AreEqual("overview.xmd:Overview|todo.md:Markdown", "|".Join(files))
+        Testing.Assert.AreEqual("overview.xmd:Overview|todo.md:Todo", "|".Join(files))
+    }
+
+    [Test "the notes folder of the solution is the last row of the solution row: pale while it is missing, its files when it exists; not there when a project has the same folder as its notes"]
+    undefined SolutionNotesRow() {
+        var dir = ExplorerTests.Make()
+        var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
+        var last = top.Children[top.Children.Count - 1]
+        Testing.Assert.AreEqual("notes", last.Text)
+        Testing.Assert.IsTrue(last.Notes)
+        Testing.Assert.IsTrue(last.Faded)
+        Testing.Assert.AreEqual("Notes", last.Icon)
+        Testing.Assert.AreEqual("folder", last.Kind)
+        Testing.Assert.AreEqual("dir:" + IO.Path.Combine(dir, "notes").Replace("\\", "/"), last.Value.Replace("\\", "/"))
+        // the folder exists: its files
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "notes"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "notes", "todo.md"), "- [ ] a\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "notes", "overview.xmd"), "# S\n")
+        var top2 = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
+        var last2 = top2.Children[top2.Children.Count - 1]
+        Testing.Assert.AreEqual("notes", last2.Text)
+        Testing.Assert.IsFalse(last2.Faded)
+        var files = new List<string>()
+        foreach (f in last2.Children) { files.Add(f.Text + ":" + f.Icon) }
+        Testing.Assert.AreEqual("overview.xmd:Overview|todo.md:Todo", "|".Join(files))
+        // a project that has this folder as its notes: no second row
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"notes\": \"../notes\", \"excludedDirectories\": [ \"out\", \"gen\" ] }\n")
+        var top3 = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
+        var count = 0
+        foreach (c in top3.Children) { if (c.Notes) { count = count + 1 } }
+        Testing.Assert.AreEqual(0, count, "the row of the solution is not made twice")
     }
 
     [Test "the \"notes\" setting of the project file moves the notes row: a nested folder is a row of the folder it is in, a folder outside the project is a pale row of the project with its path"]

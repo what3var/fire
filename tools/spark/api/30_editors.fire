@@ -74,6 +74,12 @@ namespace Spark {
         // (1.4) The file of a document renamed on the disk (a Markdown document that becomes a canvas: `.md` to `.xmd`): the document, the explorer and the
         // project files that name it follow it. "" when it was done, else why it was not (the document was never saved, `newPath` exists, a fault of the disk).
         string RenameDocument(Spark.IDocument doc, string newPath)
+        // (1.5) A file of the disk to choose (an image or a document to show in a canvas): spark's file dialog over `folder` ("": where it was); the answer comes
+        // later on the UI thread, never inside the call - reply(the path) for OK, reply("") when it was cancelled. `filter` is "name|*.ext|name|*.ext" ("": all files).
+        undefined ChooseFile(string title, string filter, string folder, lambda<string> reply)
+        // (1.5) A document that was never saved is saved with a suggestion when it first gets a file: Save As proposes `extension` (".xmd") first and shows
+        // `hint` (a line of explanation) as the title of the dialog. For a document that became another kind of file in memory.
+        undefined SuggestSave(Spark.IDocument doc, string extension, string hint)
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);

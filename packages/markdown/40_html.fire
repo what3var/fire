@@ -69,6 +69,8 @@ namespace Markdown {
                 this.Out("<li>")
                 if (n.Task == 1) { this.Out("<input checked=\"\" disabled=\"\" type=\"checkbox\"> ") }
                 else if (n.Task == 0) { this.Out("<input disabled=\"\" type=\"checkbox\"> ") }
+                else if (n.Task == 2) { this.Out("[/] ") }
+                else if (n.Task == 3) { this.Out("[#] ") }
                 this.Children(n, tight)
                 this.Out("</li>")
                 this.Cr()

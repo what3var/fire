@@ -1,6 +1,6 @@
 # spark.api - what spark and its extensions say to each other
 
-Status: **version 1.4** - 1.0 frozen in F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and
+Status: **version 1.5** - 1.0 frozen in F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and
 the small mode), revisions 1 to 3 added in F4 (`Spark.PropertySet`, [The Properties panel](#the-properties-panel); `IForge.RunWith`; the
 [dialogs](#dialogs) and the `when` of a panel). What "frozen" means is in
 [Versions and stability](#versions-and-stability).
@@ -44,15 +44,15 @@ class PixelEditor : Spark.EditorBase {
 ## Versions and stability
 
 spark.api has a **version**: `Spark.Api.Version()` (the main version, `1`), `Spark.Api.Revision()` (what was added within it, `1`) and
-`Spark.Api.Text()` (`"1.4"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.4"` (it needs
-revision 4). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
+`Spark.Api.Text()` (`"1.5"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.5"` (it needs
+revision 5). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
 
-| `"api"` | spark.api 1.4 says |
+| `"api"` | spark.api 1.5 says |
 |---|---|
-| `"1"`, `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"`, `"1.4"` | fits |
-| `"1.5"` | `spark.api 1.5 needs revision 5 of spark.api 1; this spark has 1.4.` |
-| `"2"` | `spark.api 2 is newer than this spark (1.4): it needs a newer spark.` |
-| `"0"` | `spark.api 0 is an older main version than this spark's (1.4): the extension has to be ported to spark.api 1.` |
+| `"1"`, `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"`, `"1.4"`, `"1.5"` | fits |
+| `"1.6"` | `spark.api 1.6 needs revision 6 of spark.api 1; this spark has 1.5.` |
+| `"2"` | `spark.api 2 is newer than this spark (1.5): it needs a newer spark.` |
+| `"0"` | `spark.api 0 is an older main version than this spark's (1.5): the extension has to be ported to spark.api 1.` |
 | missing, `"one"` | `spark.api is missing ...` / `spark.api is 'one' (a main version ...)` |
 
 **The rules of a main version** (what may change without a new main version):
@@ -74,7 +74,7 @@ read it) -, the kinds `slider` (with `Property.Minimum` and `Maximum`) and `butt
 property row, and View lists the panels of the descriptions (it loads their extension and shows a panel that was closed). **1.3** (F4):
 `IEditorHost.Confirm`, `Ask`, `Input`, `Message` - spark's own dialogs for an extension ([Dialogs](#dialogs)); `"when"` of a panel
 (`"editor == circuit"`: spark shows it while such an editor is the active one and hides it when none is) with `Spark.Description.WhenHolds`;
-and spark now calls `IPanel.Shown()` and `Hidden()` (they were in 1.0, but never called). **1.4** (F5): `IEditorHost.RenameDocument` - a Markdown document that becomes a canvas is renamed from `.md` to `.xmd` (the open document follows).
+and spark now calls `IPanel.Shown()` and `Hidden()` (they were in 1.0, but never called). **1.4** (F5): `IEditorHost.RenameDocument` - a Markdown document that becomes a canvas is renamed from `.md` to `.xmd` (the open document follows). **1.5** (F5): `IEditorHost.ChooseFile(title, filter, folder, reply)` (spark's file dialog; the answer comes later, `""` when cancelled) and `IEditorHost.SuggestSave(doc, extension, hint)` (a document that was never saved is proposed that extension in its first Save As, with `hint` as the title of the dialog - a Markdown document that became a canvas is saved as `.xmd`); `ToolItem.Visible` and `Toolbar.SetVisible(id, visible)` - a tool that has no meaning in the present view of an editor is not shown at all (not even in the overflow menu), instead of being grayed out; spark leaves out the separators that would stand first, last or twice in a row then (the Markdown editor shows the format tools only in the views with text and the canvas tools only where they work).
 
 **Binary compatibility** is a second, separate check: a plugin is built on the machine from its sources against the spark.api of the running spark
 (see [Loading](#loading-extensions)). `Library.Load` compares the hashes of the interfaces of every module the plugin was built against with the
@@ -90,7 +90,7 @@ spark itself, and the stamp of a built plugin keeps `Spark.Api.Text()` - a plugi
 | `IEditor` (`EditorBase`) | extension | `View()` (the element in the tab), `Tools()` (its toolbar **as data**), `Activate`/`Deactivate`, `Save(doc)` (the model into the document), `Reload(doc)`, `OwnUndo` + `CanUndo`/`CanRedo`/`Undo`/`Redo` (an editor without its own undo uses the document's stack), `CanEdit(cmd)`/`Edit(cmd)` (`cut copy paste delete selectAll find replace findNext findPrevious goToLine toggleComment goToDefinition`), `SelectedText()`, `Position()` (status bar), `GoTo(line, column)`, `Dispose()` |
 | `IDocument` | spark | `Path`, `Title`, `Kind` (`Text`/`Bytes`), `Version`, `IsDirty`, `ReadOnly`, `Text()`, `Bytes()`, `SetText`, `SetBytes`, `MarkChanged()` (an editor with its own model), `Undo` (an `IUndoStack`), `Watch(handler)`/`Unwatch` (`"changed"`, `"dirty"`, `"saved"`, `"path"`, `"disk"`) - **owned by spark**: when an editor dies, the content stays |
 | `IUndoStack`, `IUndoStep` | spark / extension | `Push(step)`, `BeginGroup(title)`/`EndGroup()` (nested groups are one step), `Undo`/`Redo`, `CanUndo`/`CanRedo`, `UndoTitle`/`RedoTitle`, `MarkSaved()`/`AtSaved` (the dirty mark follows it), `Clear`, `Count`; a step has `Title`, `Undo()`, `Redo()` |
-| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel: a `PropertySet` as its rows, any other object with its public fields; `undefined` empties it), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()`; since 1.3 `Confirm`, `Ask`, `Input`, `Message` ([Dialogs](#dialogs)); since 1.4 `RenameDocument(doc, newPath)` (the file of an open document gets another name; the document, the explorer's project files and the debugger follow; `""` when done, else why not) |
+| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel: a `PropertySet` as its rows, any other object with its public fields; `undefined` empties it), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()`; since 1.3 `Confirm`, `Ask`, `Input`, `Message` ([Dialogs](#dialogs)); since 1.4 `RenameDocument(doc, newPath)` (the file of an open document gets another name; the document, the explorer's project files and the debugger follow; `""` when done, else why not); since 1.5 `ChooseFile(title, filter, folder, reply)` (spark's file dialog; the answer follows in the next cycle, `""` when cancelled) and `SuggestSave(doc, extension, hint)` (Save As of a document without a file proposes the extension and shows the hint) |
 | `PropertySet`, `Property` (1.1) | data | what the Properties panel shows for a selection that is no object with fields - [below](#the-properties-panel) |
 | `ISettings` | spark | `Get(key, fallback)`, `Set(key, value)`, `Bool`/`Int`/`Text`, `Watch(key, handler)`/`Unwatch` - JSON in spark's settings, one section per extension |
 | `ICommand` (`LambdaCommand`) | extension | `CanRun(host, editor)`, `Run(host)` - a menu row and a key from the description |
@@ -117,11 +117,11 @@ its tools as data and spark places them:
 `Spark.Toolbar`: `AddCommand(id, text, icon, toolTip, onRun)`, `AddSparkCommand(command, text, icon, toolTip)` (a command of spark - Start, Stop, the
 steps of the debugger; ids in `Spark.CommandIds`: `Start`, `Restart`, `Stop`, `StepOver`, `StepInto`, `StepOut`, `Breakpoint`, `Continue`,
 `Build`, `Find`, `Save` - all public since F2), `AddSelector(id, toolTip, choices, selected, onSelect)` (`"Debug|Release"` or a list), `AddSeparator`,
-`Find(id)`, `SetEnabled`, `SetChecked`, `Commands()`, `Selectors()`, and `Version` - call `Changed()` after changing an item; spark shows it anew in its
+`Find(id)`, `SetEnabled`, `SetChecked`, `SetVisible` (1.5), `Commands()`, `Selectors()`, and `Version` - call `Changed()` after changing an item; spark shows it anew in its
 next cycle. A `ToolItem` has `Kind`, `Id`, `Text`, `ToolTip`, `Icon` (the name of one of spark's symbols - the Material Design Icons of
 `tools/spark/app/Assets/spark-icons.ttf`, `SparkApp.Icons.Order`: `Save`, `Play`, `Folder`, `FlipHorizontal`, `Fit`, `Export`, ... -, or path data
 with M L H V C Q A Z on a box of 16 x 16; a name spark does not know shows the text; a selector's symbol stands before its value), `IconColor` (Start is
-green), `ShowText`, `Enabled`, `Checkable`/`IsChecked`, `Priority`, `OnRun` or `Command`, and for a selector `Choices`, `Selected`, `OnSelect(index)`.
+green), `ShowText`, `Enabled`, `Visible` (1.5; false: not shown at all), `Checkable`/`IsChecked`, `Priority`, `OnRun` or `Command`, and for a selector `Choices`, `Selected`, `OnSelect(index)`.
 
 ### The Properties panel
 

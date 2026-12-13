@@ -18,7 +18,7 @@ foreach (h in doc.Headings()) { print(h.Level + " " + h.PlainText() + " #" + h.A
 ```
 
 A `Markdown.Node` has a `Kind` (`Markdown.NodeKind`): the blocks `Document`, `Paragraph`, `Heading` (`Level`), `BlockQuote`, `List` (`Ordered`, `Start`,
-`Tight`), `ListItem` (`Task`: -1, 0 for `[ ]`, 1 for `[x]`), `CodeBlock` (`Text`, `Language` - the first word of the info string -, `Info`, `Fenced`),
+`Tight`), `ListItem` (`Task`: -1, 0 for `[ ]`, 1 for `[x]`; with `Markdown.Parser.ParseWith(text, true)` also 2 for `[/]` and 3 for `[#]`), `CodeBlock` (`Text`, `Language` - the first word of the info string -, `Info`, `Fenced`),
 `ThematicBreak`, `Table`, `TableRow` (`Header`), `TableCell` (`Alignment`), and the inlines `Text`, `Emphasis`, `Strong`, `Strikethrough`, `Code`, `Link`
 and `Image` (`Url`, `Title`), `SoftBreak`, `HardBreak`, `Html`. Blocks know their lines in the source (`Line`, `EndLine`, from 0). `Children` belong to
 the node, `Parent` is a reference; `PlainText()`, `Anchor()` (the anchor GitHub gives a heading), `Headings()`, `Dump()`.
@@ -26,7 +26,7 @@ the node, `Parent` is a reference; `PlainText()`, `Anchor()` (the anchor GitHub 
 The parser is the algorithm of the reference implementation commonmark.js: the blocks line by line with the open containers, link reference definitions,
 then the inlines with the delimiter stack (the rules of `*` and `_`, links and images inline, by reference, collapsed and shortcut, code spans, entities,
 backslash escapes, hard breaks). Tabs are expanded to columns of 4 first. Raw HTML stays text: an inline tag is an `Html` node (the view hides it, `<br>` is a
-break), an HTML block is a paragraph. `Markdown.Parser` has the switches `Tables`, `TaskLists`, `Strikethrough`, `Autolinks` (all on).
+break), an HTML block is a paragraph. `Markdown.Parser` has the switches `Tables`, `TaskLists`, `Strikethrough`, `Autolinks` (all on) and `TaskMarks` (off: `ParseWith(text, true)` turns it on - the todo marks of spark, see `MarkdownView.TaskMarks`).
 
 Checked against examples of the specifications (CommonMark 0.30 and GFM: thematic breaks, ATX and setext headings, indented and fenced code, paragraphs,
 reference definitions, block quotes, list items and lists with tight and loose, tables, task lists, code spans, emphasis, links, images, autolinks, breaks,
@@ -56,6 +56,8 @@ ui.Run()
 | `ImageLoader` | `(url) => ...` gives a `Framebuffer` for an image (the view keeps it, and asks once per address) or `undefined` (the alternative text is shown in a frame) |
 | `OnLink(url)` | a link was clicked; without a handler a link to `#anchor` scrolls to its heading |
 | `Padding`, `HighlightCode` | the space around the document; colours for fire code blocks (```` ```fire ````, the lexer and palette of [ui.code](code.md)) |
+| `TaskMarks` | off by default: the task lists of GitHub. On, the todo lists of spark ([notes](../tools/notes.md)): `[ ]`, `[/]` (in progress), `[#]` (blocked) and `[x]` are tasks with rounded boxes (a ground a little darker than the page; `[/]` filled up to the diagonal and its text in the accent colour, `[#]` red, `[x]` filled with its text dimmed and struck through) |
+| `Bordered` | on by default: the 1 pixel frame around the view; off for a view that is a part of a bigger picture (the canvas of spark draws containers with it) |
 | `ScrollToAnchor(anchor)`, `ScrollToLine(line)`, `ScrollOffset` | move to a heading, to the block of a line of the source, to a pixel row |
 | `Select(from, to)`, `SelectAll()`, `SelectedText`, `Copy()`, `PlainText` | the selection over the text of the document (Ctrl+A, Ctrl+C, dragging, a double click selects a word) |
 

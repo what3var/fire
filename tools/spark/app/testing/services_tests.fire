@@ -58,7 +58,7 @@ class ServicesTests {
         Testing.Assert.AreEqual(1, tree.Nodes.Count)
         UI.TreeNode solution = tree.Nodes[0]
         Testing.Assert.IsTrue(Fixture.Has(solution.Text, "S"), solution.Text)
-        Testing.Assert.AreEqual(1, solution.Children.Count)
+        Testing.Assert.AreEqual(2, solution.Children.Count, "the project and the notes row of the solution")
         UI.TreeNode app = solution.Children[0]
         Testing.Assert.AreEqual(3, app.Children.Count)
         // the project went to serve with its files

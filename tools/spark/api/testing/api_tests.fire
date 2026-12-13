@@ -38,7 +38,9 @@ class ApiTests {
     [Test "spark.api 1: the version, Check of the api of a description (newer, older, a revision, no version), the entry and the version of a project"]
     undefined Versions() {
         Testing.Assert.AreEqual(1, Spark.Api.Version())
-        Testing.Assert.AreEqual("1.3", Spark.Api.Text())
+        Testing.Assert.AreEqual("1.5", Spark.Api.Text())
+        Testing.Assert.AreEqual("", Spark.Api.Check("1.5"))
+        Testing.Assert.AreEqual("", Spark.Api.Check("1.4"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.3"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.2"))
         Testing.Assert.AreEqual("", Spark.Api.Check("1.1"))
@@ -46,7 +48,7 @@ class ApiTests {
         Testing.Assert.AreEqual("", Spark.Api.Check("1.0"))
         Testing.Assert.IsTrue(Spark.Api.Check("2").IndexOf("newer") >= 0)
         Testing.Assert.IsTrue(Spark.Api.Check("0").IndexOf("ported") >= 0)
-        Testing.Assert.IsTrue(Spark.Api.Check("1.4").IndexOf("revision 4") >= 0)
+        Testing.Assert.IsTrue(Spark.Api.Check("1.6").IndexOf("revision 6") >= 0)
         Testing.Assert.IsTrue(Spark.Api.Check("one").IndexOf("'one'") >= 0)
         Testing.Assert.IsTrue(Spark.Api.Check("").IndexOf("missing") >= 0)
         var d = Spark.Description.FromProject("{ \"name\": \"spark.hex\", \"settings\": { \"version\": \"1.2.0\", \"description\": \"bytes\" },"
@@ -102,6 +104,26 @@ class ApiTests {
         foreach (x in log) { all = all + x + "|" }
         Testing.Assert.AreEqual("start|wrap|mode 2|", all)
     }
+    [Test "spark.api 1.5: a tool can be hidden (Visible, Toolbar.SetVisible tells spark by Version); it is shown by default and the other tools stay"]
+    undefined HiddenTools() {
+        var bar = new Spark.Toolbar()
+        var a = bar.AddCommand("a", "A", "Forward", "a", func () => { })
+        bar.AddSeparator()
+        bar.AddCommand("b", "B", "Forward", "b", func () => { })
+        Testing.Assert.IsTrue(a.Visible && bar.Find("b").Visible)
+        var v = bar.Version
+        bar.SetVisible("b", false)
+        Testing.Assert.IsFalse(bar.Find("b").Visible)
+        Testing.Assert.IsTrue(bar.Version > v)
+        v = bar.Version
+        bar.SetVisible("b", false)
+        Testing.Assert.AreEqual(v, bar.Version, "no change: no new version")
+        bar.SetVisible("none", false)
+        Testing.Assert.AreEqual(v, bar.Version)
+        bar.SetVisible("b", true)
+        Testing.Assert.IsTrue(bar.Find("b").Visible && a.Visible)
+    }
+
     [Test "spark.api 1.1: a PropertySet - the rows of the Properties panel for what is no object with fields (the attributes of a markup element)"]
     undefined PropertySetRows() {
         var log = new List<string>()

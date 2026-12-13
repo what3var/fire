@@ -1414,14 +1414,39 @@ Gebaut ist der Teil von F5, der Notizen, Todo-Liste und Beispiele betrifft; Form
 * **Geprüft**: gezielt - `forge test` von spark für `F5TodoTests` 8, `F5NotesTests` 4, `F5SamplesTests` 5, `F5OverviewTests` 10, `ExtTests` 7, `FrameTests` 13, `ExplorerMenuTests` 12, `F1Tests` 9, `F1bTests` 7,
   `ServicesTests` 15, `PrepareTests` 5, `ToolbarTests` 9, `F3Tests` 7, `F4Tests` 8, `F4CircuitTests` 6, die Dienste 150 von 150. Nicht geprüft: Windows und macOS, die Oberfläche von Hand, der Cross-Build von forge nach MinGW.
 * **Offen** (Entscheidungen und Lücken):
-  * Übersicht: die Formatknöpfe (Dienst `46_format.fire` des anderen Auftrags) für das Textfeld der Elemente, Text an Ort und Stelle auf der Fläche bearbeiten (ein Doppelklick zeigt den Text an der Zeile), das Werkzeug *Text*, *Einbetten...*, *Farbe* und *Füllung*, Linien zwischen Containern
+  * (Später geschlossen, siehe "Stand F5: Lücken Canvas und Todo".) Übersicht: die Formatknöpfe (Dienst `46_format.fire` des anderen Auftrags) für das Textfeld der Elemente, Text an Ort und Stelle auf der Fläche bearbeiten (ein Doppelklick zeigt den Text an der Zeile), das Werkzeug *Text*, *Einbetten...*, *Farbe* und *Füllung*, Linien zwischen Containern
     auswählen und färben, der Inhalt von Containern mit `src=` (Todo-Liste mit Abhaken, andere Übersicht, Seite, Bild: gezeigt wird nur der Dateiname), Markdown in den Containern gerendert (heute Text mit
     größeren Überschriften und Punkten), eine Notiz-Zeile für die Solution im Explorer; ein nie gespeichertes `.md` wird beim ersten Werkzeug nicht umbenannt (erst beim Speichern wählt man den Namen).
-  * Die Todo-Liste in der Markdown-Vorschau von spark-fire (Kästchen für `[/]` und `[#]`) fehlt.
+  * (Später geschlossen.) Die Todo-Liste in der Markdown-Vorschau von spark-fire (Kästchen für `[/]` und `[#]`) fehlt.
   * Die Beispiele bleiben in `src/fire.Project/Samples` (kein Umzug); `libforge.c` (`packages/forge/native`) muss beim Zusammenführen zusammen mit den forge-Änderungen anderer neu erzeugt werden
     (`FIRE_NATIVE_ROOT=<repo>/native forge amalgamate packages/forge/native/libforge.c`, dann `--check`).
-  * Festgelegt ohne Rückfrage: das Todo-Fenster sitzt in der Gruppe der Eigenschaften (rechts, anfangs versteckt); *Todo-Liste* aus der Notizen-Zeile hält das Projekt fest, bis ein anderes Dokument aktiv wird;
+  * Festgelegt ohne Rückfrage: das Todo-Fenster sitzt in der Gruppe der Eigenschaften (rechts, anfangs versteckt); *Todo-Liste* aus der Notizen-Zeile hält das Projekt fest, bis ein anderes Dokument aktiv wird (später geändert, s. o.);
     der Beispiele-Dialog ist ein Fenster für sich wie der Willkommen-Dialog und kopiert erst in *Kopieren/Öffnen*.
+
+#### Stand F5: Lücken Canvas und Todo (13.12.2026)
+
+Geschlossen sind die Lücken, die der Abschnitt "Stand F5: Notizen, Todo, Beispiele" bei Canvas und Todo offen ließ; Format und Verhalten stehen in [notes.md](tools/notes.md), die Gegenüberstellung in
+[spark-parity.md](tools/spark-parity.md). Vorlage war nur das Verhalten des C#-spark (`OverviewView`, `TodoPanelControl`).
+
+* **Werkzeuge ausblendbar** (`spark.api` 1.5): `ToolItem.Visible`, `Toolbar.SetVisible`; die Werkzeuge des Canvas und die Formatleiste erscheinen nur, wo sie wirken (Fläche und Text und Vorschau eines Canvas).
+* **Text an Ort und Stelle** (`canvas.fire`, `CanvasSurface.Field`): Doppelklick auf Container, Text der Übersicht, Skizzentext oder Linienbeschriftung öffnet ein Feld an der Stelle (Markdown-Feld mit den
+  Formatknöpfen und -kürzeln des Markdown-Editors, einzeilig für Skizzentext und Beschriftung); Enter/Esc/Klick daneben schreiben bzw. verwerfen; ein Schritt zum Rückgängigmachen; `Save` schreibt ein offenes Feld.
+* **Werkzeuge und Linien**: *Text* (Klick, tippen, Enter), *Einbetten...* (Dateidialog über neues `IEditorHost.ChooseFile`), *Farbe* und *Füllung* (acht Farben und *Standard*), Linien zwischen Containern
+  auswählen, beschriften, färben, löschen; ein nie gespeichertes `.md`, das zum Canvas wird, schlägt beim Speichern `.xmd` vor (neues `IEditorHost.SuggestSave`, Hinweis im Dialog).
+* **Inhalt**: Text von Übersicht und Containern wird als Markdown gezeichnet (`Markdown.MarkdownView` je Text, `MarkdownView.Bordered`); Container mit `src=` zeigen Seite, Bild oder Link (fehlende Datei: *fehlt*).
+* **Todo-Fenster**: Text einer Aufgabe an Ort und Stelle (Doppelklick, F2; Enter schreibt nur diese Zeile, Esc verwirft, eine veränderte Datei wird nicht überschrieben), Kontextmenü, Entf; die Kästchen der vier Marken in der
+  Markdown-Vorschau (`MarkdownView.TaskMarks`); die Auswahl oben im Fenster: *Aktives Projekt* (folgt dem aktiven Dokument), *Projektmappe*, die Projekte mit Namen.
+* **Explorer**: die Notizen-Zeile der Projektmappe (letzte Zeile unter den Projekten, blass solange der Ordner fehlt, Doppelklick erzeugt `notes/overview.xmd`, Menü *Übersicht öffnen*/*Todo-Liste*); Symbole für
+  Notizen-Ordner, `todo.md` und `.xmd` in der Symbolschrift (`make-icons.py`, neu erzeugt mit `@mdi/js` 7.4.47 und fontTools; die übrigen 137 Zeichen unverändert).
+* **Geprüft**: `forge test` spark gesamt 200 Tests, davon 194 grün; rot waren die bekannten `F4MeshTests`, `SplitAppTests.OpenProjectBusy`, `ExplorerMenuTests.MultiSelection`, `FrameTests.SingleDocumentMode` und zwei Tests,
+  die die Zeilen unter der Solution zählten (`F1Tests.ExplorerMenuAndDrag`, `ServicesTests.SolutionAndErrorList`; angepasst, danach grün); danach gezielt `F5OverviewTests` 14, `F5TodoTests` 13, `F5NotesTests` 5, `ExtTests`,
+  `MarkdownFormatTests`, `ToolbarTests`, `ExplorerMenuTests` (24 mit F5NotesTests, ExtTests), Dienste 171 von 171, `spark.api` 8 von 8, `packages/markdown` 30 von 30. Referenzbilder `f5-overview`, `f5-overview-edit` (neu), `f5-todo` angesehen und
+  bewusst neu erzeugt. Nicht geprüft: Windows und macOS, die Oberfläche von Hand.
+* **Offen**: der Editor eines Containers öffnet nach dem Zeichnen mit dem Werkzeug *Container* nicht sofort (Doppelklick); die Ansicht der inneren Elemente bei halber Deckkraft während des Bearbeitens fehlt (das Feld deckt sie ab);
+  Abhaken einer Todo-Liste in einem Container und eine eigene Fläche für `src="….xmd"` fehlen (gezeigt wird die Seite); Dateien mit `src=` werden beim Layout gelesen (Änderung der Datei zeigt sich erst bei neuem Layout);
+  der Umschalter Strg+Umschalt+V des C#-spark; die Höhe eines Containers wird mit Schrift 13 gemessen (Umbrüche weichen beim Zoom leicht ab).
+  * Festgelegt ohne Rückfrage: `ChooseFile`/`SuggestSave` stehen in Revision 5 (1.5) von `spark.api` (noch nicht veröffentlicht), nicht in 1.6; *Todo-Liste* aus der Notizen-Zeile wählt das Projekt (bleibt gewählt, bis
+    *Aktives Projekt* gewählt wird) - die frühere Regel "hält fest, bis ein anderes Dokument aktiv wird" gilt nicht mehr; Esc schließt Markdown-Felder mit Schreiben, einzeilige Felder verwerfen.
 
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 

@@ -10,6 +10,8 @@ namespace Markdown {
         bool TaskLists = true
         bool Strikethrough = true
         bool Autolinks = true
+        // The marks of a todo list on top of the GitHub ones: "[/]" (in progress) and "[#]" (blocked) are task items, too (off: GitHub shows them as text).
+        bool TaskMarks = false
 
         Markdown.Node doc
         Markdown.Node tip
@@ -32,6 +34,13 @@ namespace Markdown {
         // The tree of `text`.
         public static Markdown.Node Parse(string text) {
             var p = new Markdown.Parser()
+            return p.ParseDocument(text)
+        }
+
+        // The tree of `text`; `taskMarks`: the items "[/]" and "[#]" are tasks (Node.Task 2 and 3) as well - the todo lists of spark (docs/tools/notes.md).
+        public static Markdown.Node ParseWith(string text, bool taskMarks) {
+            var p = new Markdown.Parser()
+            p.TaskMarks = taskMarks
             return p.ParseDocument(text)
         }
 
@@ -568,10 +577,13 @@ namespace Markdown {
             var r = para.Raw
             if (r.Length < 3 || r[0] != '[' || r[2] != ']') { return }
             var m = r[1]
-            if (m != ' ' && m != 'x' && m != 'X') { return }
+            var extra = this.TaskMarks && (m == '/' || m == '#')
+            if (m != ' ' && m != 'x' && m != 'X' && !extra) { return }
             if (r.Length > 3 && r[3] != ' ' && r[3] != '\n') { return }
             item.Task = 0
-            if (m != ' ') { item.Task = 1 }
+            if (m == '/') { item.Task = 2 }
+            else if (m == '#') { item.Task = 3 }
+            else if (m != ' ') { item.Task = 1 }
             para.Raw = r.Substring(3)
         }
 

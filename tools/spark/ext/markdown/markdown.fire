@@ -101,6 +101,8 @@ namespace SparkMarkdown {
             this.view.Add(this.Code)
             this.Preview = new Markdown.MarkdownView(doc.Text(), 0, 0, -1, -1)
             this.Preview.Padding = 20
+            // the todo lists of spark (docs/tools/notes.md): [/] in progress and [#] blocked are tasks with their own boxes
+            this.Preview.TaskMarks = true
             if (doc.Path != "") { this.Preview.BasePath = IO.Path.GetDirectoryName(doc.Path) }
             this.Preview.OnLink = func (string url) on this => { this.Link(url) }
             this.view.Add(this.Preview)
@@ -146,6 +148,7 @@ namespace SparkMarkdown {
             this.Mode = m
             this.Code.Visible = m == 0 || m == 1
             this.Format.SetActive(m == 0 || m == 1)
+            this.Format.SetShown(m == 0 || m == 1)
             this.Canvas.Apply(m)
             this.Preview.Visible = (m == 1 || m == 2) && !this.Canvas.Surface.Visible
             this.Code.Width = m == 1 ? 560 : -1
@@ -250,6 +253,7 @@ namespace SparkMarkdown {
         public string Showing() { return this.History[this.At] }
 
         public override bool Save(Spark.IDocument doc) {
+            this.Canvas.Flush()
             doc.SetText(this.Code.Text)
             return true
         }
@@ -263,12 +267,20 @@ namespace SparkMarkdown {
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.Canvas.CanUndo || this.Code.CanUndo } }
-        public override bool CanRedo { get { return this.Canvas.CanRedo || this.Code.CanRedo } }
-        public override undefined Undo() { if (this.Canvas.CanUndo) { this.Canvas.Undo() } else { this.Code.Undo() } }
-        public override undefined Redo() { if (this.Canvas.CanRedo) { this.Canvas.Redo() } else { this.Code.Redo() } }
+        // (a text field of the canvas that is open has its own steps)
+        public override bool CanUndo { get { return this.Canvas.Surface.Editing ? this.Canvas.Surface.Field.CanUndo : (this.Canvas.CanUndo || this.Code.CanUndo) } }
+        public override bool CanRedo { get { return this.Canvas.Surface.Editing ? this.Canvas.Surface.Field.CanRedo : (this.Canvas.CanRedo || this.Code.CanRedo) } }
+        public override undefined Undo() {
+            if (this.Canvas.Surface.Editing) { this.Canvas.Surface.Field.Undo() }
+            else if (this.Canvas.CanUndo) { this.Canvas.Undo() } else { this.Code.Undo() }
+        }
+        public override undefined Redo() {
+            if (this.Canvas.Surface.Editing) { this.Canvas.Surface.Field.Redo() }
+            else if (this.Canvas.CanRedo) { this.Canvas.Redo() } else { this.Code.Redo() }
+        }
 
         public override bool CanEdit(string command) {
+            if (this.Canvas.Surface.Editing) { return command == "copy" || command == "selectAll" || command == "cut" || command == "paste" }
             if (this.Mode == 3) { return command == "delete" && this.Canvas.Surface.HasSelection() && !this.Canvas.Surface.ReadOnly }
             if (command == "copy" || command == "selectAll" || command == "goToLine") { return true }
             if (command == "cut" || command == "paste" || command == "delete") { return !this.Code.ReadOnly && this.Mode != 2 }
@@ -276,6 +288,15 @@ namespace SparkMarkdown {
         }
 
         public override bool Edit(string command) {
+            if (this.Canvas.Surface.Editing) {
+                var field = this.Canvas.Surface.Field
+                if (command == "cut") { field.Cut() }
+                else if (command == "copy") { field.Copy() }
+                else if (command == "paste") { field.Paste() }
+                else if (command == "selectAll") { field.SelectAll() }
+                else { return false }
+                return true
+            }
             if (this.Mode == 3) { return command == "delete" && this.Canvas.Surface.DeleteSelection() }
             if (command == "cut") { this.Code.Cut() }
             else if (command == "copy") { this.Code.Copy() }

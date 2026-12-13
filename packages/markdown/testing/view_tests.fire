@@ -84,6 +84,34 @@ class ViewTests {
         MdView.Picture(ui, "sample.png")
     }
 
+    // TaskMarks: the todo boxes - open, in progress, blocked, done (docs/tools/notes.md); off, [/] and [#] are text and [x] is the GitHub box.
+    static string Todo() {
+        return "# Todo\n\n- [ ] an open task\n- [/] a task in progress\n  - [x] done below it\n  - [ ] open below it\n- [#] a blocked task\n- [x] a task that is done\n- a plain item\n"
+    }
+
+    [Test]
+    undefined TaskMarks() {
+        var fb = new Framebuffer(420, 260)
+        var ui = MdView.Root(fb)
+        var view = new Markdown.MarkdownView(ViewTests.Todo(), 0, 0, 420, 260)
+        view.TaskMarks = true
+        ui.Add(view)
+        MdView.Picture(ui, "taskmarks.png")
+        // off: the same text with the boxes of GitHub
+        var fb2 = new Framebuffer(420, 260)
+        var ui2 = MdView.Root(fb2)
+        var plain = new Markdown.MarkdownView(ViewTests.Todo(), 0, 0, 420, 260)
+        ui2.Add(plain)
+        MdView.Picture(ui2, "taskmarks-off.png")
+        // switching the option on a view that has shown the text parses it again
+        plain.TaskMarks = true
+        ui2.Update()
+        Testing.Assert.IsTrue(plain.PlainText.IndexOf("[/]") < 0)
+        plain.TaskMarks = false
+        ui2.Update()
+        Testing.Assert.IsTrue(plain.PlainText.IndexOf("[/] a task in progress") >= 0)
+    }
+
     [Test]
     undefined Dark() {
         var fb = new Framebuffer(640, 400)

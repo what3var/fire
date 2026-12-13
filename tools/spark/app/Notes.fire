@@ -29,13 +29,20 @@ namespace SparkApp {
             return "# " + title + "\n\n" + I18n.Text("spark", "notes.overviewText") + "\n"
         }
 
-        // Opens the overview of a project (undefined: the one of the active document, else of the solution); the notes folder and the canvas are made when
-        // they are not there yet.
-        public bool OpenOverview(Spark.Services.PlanProject project) {
+        // Is this folder the notes folder of the solution (the notes row under the solution row of the explorer)?
+        public bool IsSolutionFolder(string path) {
+            var plan = this.bench.Explorer.Plan
+            if (plan == undefined || plan.SolutionPath == undefined) { return false }
+            return IO.Path.GetFullPath(path) == Spark.Services.ProjectNotes.FolderOf(plan.SolutionPath)
+        }
+
+        // Opens the overview of a project (undefined: the one of the active document, else of the solution; `solution`: the one of the solution); the notes
+        // folder and the canvas are made when they are not there yet.
+        public bool OpenOverview(Spark.Services.PlanProject project, bool solution = false) {
             var plan = this.bench.Explorer.Plan
             string owner = undefined
             string name = ""
-            var p = project != undefined ? project : this.bench.Todo.CurrentProject()
+            var p = project != undefined ? project : (solution ? undefined : this.bench.Todo.CurrentProject())
             if (p != undefined) {
                 owner = p.Path
                 name = p.Name
@@ -61,9 +68,11 @@ namespace SparkApp {
             return this.bench.OpenPath(file)
         }
 
-        // Shows the Todo window (the list of the project that the Solution Explorer or the active document is in).
-        public undefined ShowTodo(Spark.Services.PlanProject project = undefined) {
-            this.bench.Todo.Pin(project)
+        // Shows the Todo window with the list of a project or - `solution` - of the solution (a notes row of the explorer); the window shows it until
+        // "Active project" is chosen in it. Without either it follows the active project.
+        public undefined ShowTodo(Spark.Services.PlanProject project = undefined, bool solution = false) {
+            if (solution) { this.bench.Todo.ChooseSolution() }
+            else if (project != undefined) { this.bench.Todo.Choose(project) }
             this.bench.ShowTodo()
         }
     }

@@ -113,6 +113,9 @@ namespace SparkApp {
         bool dirty = false
         bool readOnly = false
         public string Content = ""
+        // (spark.api 1.5, IEditorHost.SuggestSave) what Save As proposes for a document that has no file yet: an extension and a line for the dialog
+        public string SaveExtension = ""
+        public string SaveHint = ""
         byte bytes[]
         UndoStack undo
         // the handlers of Watch: ids and lambdas

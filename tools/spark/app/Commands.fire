@@ -368,13 +368,13 @@ namespace SparkApp {
             if (row.IsChecked) { w.Show() } else { w.Hide() }
         }
 
-        // the Todo window (View: shows and hides it; Project > Todo List: shows it with the list of the project of the active document, in front)
+        // the Todo window (View: shows and hides it; Project > Todo List: shows it in front, following the active project)
         public override undefined ViewTodo(any sender) {
             this.Toggle(this.panelTodo, this.menuViewTodo)
             if (this.menuViewTodo.IsChecked) { this.Todo.Reveal() }
         }
         public override undefined ProjectTodo(any sender) {
-            this.Todo.Unpin()
+            this.Todo.Follow()
             this.ShowTodo()
         }
         // Project > Overview: the canvas notes/overview.xmd of the project of the active document (made, with its folder, when it is not there yet)

@@ -302,8 +302,14 @@ namespace SparkApp {
             else if (id == "openProjectFile" && project != undefined) { this.bench.OpenPath(project.Path) }
             else if (id == "openSolutionFile" && plan != undefined && plan.SolutionPath != undefined) { this.bench.OpenPath(plan.SolutionPath) }
             else if (id == "refresh") { this.explorer.Refresh() }
-            else if (id == "openOverview") { this.bench.Notes.OpenOverview(this.bench.Notes.ProjectOfPath(path)) }
-            else if (id == "openTodo") { this.bench.Notes.ShowTodo(this.bench.Notes.ProjectOfPath(path)) }
+            else if (id == "openOverview") {
+                if (this.bench.Notes.IsSolutionFolder(path)) { this.bench.Notes.OpenOverview(undefined, true) }
+                else { this.bench.Notes.OpenOverview(this.bench.Notes.ProjectOfPath(path)) }
+            }
+            else if (id == "openTodo") {
+                if (this.bench.Notes.IsSolutionFolder(path)) { this.bench.Notes.ShowTodo(undefined, true) }
+                else { this.bench.Notes.ShowTodo(this.bench.Notes.ProjectOfPath(path)) }
+            }
         }
 
         // Rename on a node: a code file whose class is named like it renames the class (the dialog of the refactoring offers to rename the file with it),

@@ -35,6 +35,8 @@ namespace Markdown {
         public defined int H = 0
         public defined int Radius = 0
         public bool Checked = false
+        // a box of a todo list (MarkdownView.TaskMarks): the state of the task, 0 open, 1 done, 2 in progress, 3 blocked; -1: a check box of GitHub
+        public defined int Task = -1
         public Brush Brush
         public Pen Pen
     }
@@ -173,6 +175,8 @@ namespace Markdown {
         defined int lineH = 16
         bool tight = false
         Brush textBrush
+        // the style of the text of the paragraphs now laid out (Strike for a task that is done)
+        Markdown.Style paraStyle = Markdown.Style.None
         UI.Code.Spans spans
 
         construct(UI.Root root, Markdown.MarkdownView view) {
@@ -190,6 +194,7 @@ namespace Markdown {
             this.lineH = this.view.LineHeight(this.root, Markdown.Style.None)
             this.textBrush = this.view.St.TextBrush
             this.tight = false
+            this.paraStyle = Markdown.Style.None
             var bottom = this.Block(box.Node, x0, x1, 0)
             box.H = bottom
             box.Laid = true
@@ -205,7 +210,7 @@ namespace Markdown {
             var st = this.view.St
             if (k == Markdown.NodeKind.Paragraph && Markdown.BlockText.Invisible(n)) { return y }
             if (k == Markdown.NodeKind.Paragraph) {
-                var bottom = this.Flow(n, x0, x1, y, Markdown.Style.None, this.textBrush, 0)
+                var bottom = this.Flow(n, x0, x1, y, this.paraStyle, this.textBrush, 0)
                 this.text.Append("\n")
                 if (this.tight) { return bottom }
                 return bottom + this.Gap()
@@ -263,7 +268,33 @@ namespace Markdown {
                 else if (item.Task >= 0) { cx = cx + this.lineH + 2 }
                 var firstPiece = this.box.Pieces.Count
                 var top = at
-                foreach (child in item.Children) { at = this.Block(child, cx, x1, at) }
+                // (a todo list: the text of the task by its state - done dimmed and struck through, in progress in the accent colour, blocked red)
+                var keepBrush = this.textBrush
+                var keepStyle = this.paraStyle
+                var todo = this.view.TaskMarks && item.Task >= 0
+                foreach (child in item.Children) {
+                    if (todo && child.Kind == Markdown.NodeKind.Paragraph) {
+                        if (item.Task == 1) {
+                            this.textBrush = st.TaskDone
+                            this.paraStyle = Markdown.Style.Strike
+                        } else if (item.Task == 2) {
+                            this.textBrush = st.CheckBrush
+                            this.paraStyle = keepStyle
+                        } else if (item.Task == 3) {
+                            this.textBrush = st.TaskBlocked
+                            this.paraStyle = keepStyle
+                        } else {
+                            this.textBrush = keepBrush
+                            this.paraStyle = keepStyle
+                        }
+                    } else {
+                        this.textBrush = keepBrush
+                        this.paraStyle = keepStyle
+                    }
+                    at = this.Block(child, cx, x1, at)
+                }
+                this.textBrush = keepBrush
+                this.paraStyle = keepStyle
                 if (item.Children.Count == 0) { at = at + this.lineH }
                 // the marker stands on the first row of the item
                 var rowY = top
@@ -301,6 +332,10 @@ namespace Markdown {
                     b.H = s
                     b.Checked = item.Task == 1
                     b.Radius = 2
+                    if (this.view.TaskMarks) {
+                        b.Task = item.Task
+                        b.Radius = UI.M.Max(3, s / 3)
+                    }
                     b.Pen = st.MarkerPen
                     b.Brush = st.CheckBrush
                     this.box.Decos.Add(take b)

@@ -309,7 +309,7 @@ class F1Tests {
         var root = w.UIRoot
         SparkShots.Settle(w)
         UI.TreeNode top = tree.Nodes[0]
-        Testing.Assert.AreEqual(2, top.Children.Count)
+        Testing.Assert.AreEqual(3, top.Children.Count, "Lib, App and the notes row of the solution")
         UI.TreeNode lib = top.Children[1]
         // a right click on the row of Lib: it is selected, the rows of a project
         var index = tree.VisibleNodes.IndexOf(lib)

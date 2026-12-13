@@ -321,14 +321,18 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 
 ([notes](notes.md), [templates](templates.md#samples-help--samples))
 
-- **Solution Explorer:** every project has a row **notes** (the folder `notes/`, or the `"notes"` setting): pale while the folder does not exist. A double click (or *Enter*)
-  makes the folder and `notes/overview.xmd` and opens it; the menu of the row has *Open Overview* and *Todo List* (and *Refresh*).
-- **Project > Todo List** and **View > Todo** show the **Todo** window (docked with Properties, hidden at first): the list of the project of the active document
-  (or of the project the row was opened from), or of the solution (the box at the top). A click on the box of a task moves it on; the tool bar and the context menu
-  set *Blocked*, delete, open `todo.md` and so on; the box at the bottom adds a task (to the group of the selected one) or, after *Edit*, changes its text.
+- **Solution Explorer:** every project has a row **notes** (the folder `notes/`, or the `"notes"` setting) and the solution one below its projects: pale while the folder does
+  not exist. A double click (or *Enter*) makes the folder and `notes/overview.xmd` and opens it; the menu of the row has *Open Overview* and *Todo List* (and *Refresh*). The
+  notes folder, `todo.md` and `.xmd` files have symbols of their own.
+- **Project > Todo List** and **View > Todo** show the **Todo** window (docked with Properties, hidden at first): the list of the active project (it follows the
+  active document). The box at the top chooses *Active project*, the solution or a project by name; a project chosen there - or by *Todo List* of a notes row - stays until
+  *Active project* is chosen again (*Project > Todo List* does that). A click on the box of a task moves it on; a double click or **F2** edits the text in place; the tool bar
+  and the context menu set *Blocked*, delete, open `todo.md` and so on; the box at the bottom adds a task (to the group of the selected one).
 - **Project > Overview** opens the canvas `notes/overview.xmd` of the project (made when it is not there) in the view *Surface* of the **Markdown editor**: every Markdown
-  document has the views *Text*, *Text and Preview*, *Preview* and *Surface*; the tools of a canvas (*Select, Container, Rect, Ellipse, Arrow, Pen, Connect*, *Delete*, *Fit*)
-  are in its tool bar. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd`.
+  document has the views *Text*, *Text and Preview*, *Preview* and *Surface*; the tools of a canvas (*Select, Container, Rect, Ellipse, Arrow, Pen, Text, Connect*, *Embed...*, *Color*, *Fill*, *Delete*, *Fit*)
+  are in its tool bar (shown only where they work). Text is edited in place by a double click, with the format buttons of the Markdown editor; containers show their text as
+  Markdown and `src=` documents as page, picture or link. The first tool in a plain `.md` asks whether the document becomes a canvas and renames it to `.xmd` (an unsaved one
+  is made a canvas in memory; *Save As* then suggests `.xmd`).
 - **Help > Samples...** (also a link in the welcome dialog): the sample projects as tiles by category, a folder for the copy, *Copy* and *Open*.
 
 ## The markup designer

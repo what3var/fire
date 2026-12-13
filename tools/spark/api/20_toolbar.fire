@@ -20,6 +20,9 @@ namespace Spark {
         public defined int IconColor = -1
         public bool ShowText = false
         public bool Enabled = true
+        // (1.5) false: spark does not show the tool at all (not even in the overflow menu) - for a tool that has no meaning in the editor's present view,
+        // as opposed to Enabled = false, which shows it grayed out. Toolbar.SetVisible changes it and tells spark.
+        public bool Visible = true
         public bool Checkable = false
         public bool IsChecked = false
         // where it goes when there is little room: higher stays longer (0 goes first into the overflow menu)
@@ -149,6 +152,15 @@ namespace Spark {
             var item = this.Find(id)
             if (item != undefined && item.Enabled != value) {
                 item.Enabled = value
+                this.Changed()
+            }
+        }
+
+        // (1.5) Shows or hides a tool (a separator has no id: spark leaves out the separators that would stand first, last or twice in a row).
+        public undefined SetVisible(string id, bool value) {
+            var item = this.Find(id)
+            if (item != undefined && item.Visible != value) {
+                item.Visible = value
                 this.Changed()
             }
         }

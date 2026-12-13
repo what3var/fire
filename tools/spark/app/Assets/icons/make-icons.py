@@ -170,6 +170,10 @@ ICONS = [
     ("CodeBlock", "mdiCodeBlockTags"),
     ("Link", "mdiLinkVariant"),
     ("Rule", "mdiMinus"),
+    # the notes of a project (docs/tools/notes.md) in the Solution Explorer: the notes folder, the todo list, the overview canvas (.xmd)
+    ("Notes", "mdiNotebookOutline"),
+    ("Todo", "mdiCheckboxMarkedOutline"),
+    ("Overview", "mdiShapeOutline"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes

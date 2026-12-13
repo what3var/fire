@@ -50,6 +50,12 @@ namespace SparkApp {
         public List<string> Disabled
         // work for the next cycle (host.Post)
         List posted
+        // the answers of IEditorHost.ChooseFile that wait for spark's next cycle
+        List<FileAnswer> fileAnswers
+        // the last Save As: the name proposed, its filter and the title of the dialog (what the tests look at)
+        public string SaveName = ""
+        public string SaveFilter = ""
+        public string SaveTitle = ""
         public bool Small = false
         // the colour of the small mode's title bar without a material behind the window (TitleSurface)
         Brush titleShell
@@ -152,6 +158,7 @@ namespace SparkApp {
             this.ExtensionRows = new List<Extension>()
             this.pendingFactory = new PendingFactory()
             this.posted = new List(Owns.Values)
+            this.fileAnswers = new List<FileAnswer>(Owns.Values)
             this.busyKeys = new List<string>()
             this.busyCancels = new Dictionary<string, BusyCancel>(Owns.Values)
             this.dialogHosts = new List<DialogHost>(Owns.Values)
@@ -641,6 +648,8 @@ namespace SparkApp {
             }
             // F2 and Del in the solution explorer (when it has the focus and the node allows it): rename and delete of the file or folder
             if ((key == UI.Keys.F2 || key == UI.Keys.Delete) && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.Explorer != undefined && this.Explorer.TreeKey(key)) { return true }
+            // the same keys in the Todo window (its list has the focus): edit the chosen task, delete it
+            if ((key == UI.Keys.F2 || key == UI.Keys.Delete) && !shift && !ctrl && !UI.Keyboard.Alt(mod) && this.Todo != undefined && this.Todo.Key(key)) { return true }
             if (!this.Small) { return false }
             if (key == UI.Keys.F5 && ctrl && shift) { this.Restart(this) }
             else if (key == UI.Keys.F5 && shift) { this.Stop(this) }
@@ -970,7 +979,7 @@ namespace SparkApp {
             if (d == undefined) { return false }
             var path = d.Doc.Path
             if (path == "" || asNew) {
-                path = this.AskSavePath(d.Doc.Title)
+                path = this.AskSavePath(d.Doc)
                 if (path == undefined) { return false }
             }
             var ok = false
@@ -989,9 +998,45 @@ namespace SparkApp {
         }
 
         // Where to save a new document (the tests answer with `answer` = a path).
-        string AskSavePath(string name) {
+        string AskSavePath(Document doc) {
+            var name = doc.Title
+            var filter = "fire|*.fire|Markdown|*.md|*|*.*"
+            var title = ""
+            // (a Markdown document that became a canvas in memory: IEditorHost.SuggestSave)
+            if (doc.SaveExtension != "") {
+                var dot = name.LastIndexOf(".")
+                if (dot > 0) { name = name.Substring(0, dot) }
+                name = name + doc.SaveExtension
+                filter = doc.SaveExtension.Substring(1) + "|*" + doc.SaveExtension + "|" + filter
+                title = doc.SaveHint
+            }
+            this.SaveName = name
+            this.SaveFilter = filter
+            this.SaveTitle = title
             if (this.Answer is of string) { return this.Answer }
-            return Dialogs.SaveFileDialog.Show("fire|*.fire|Markdown|*.md|*|*.*", name)
+            return Dialogs.SaveFileDialog.Show(filter, name, title)
+        }
+
+        // IEditorHost.ChooseFile: spark's file dialog (the tests answer with a path); the answer goes to the extension in the next cycle.
+        public undefined ChooseFileFor(string title, string filter, string folder, lambda<string> reply) {
+            string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(filter == "" ? "*|*.*" : filter, title, folder)
+            this.fileAnswers.Add(new FileAnswer(take reply, path == undefined ? "" : path))
+            this.Post(func () on this => { this.RunFileAnswers() })
+        }
+
+        undefined RunFileAnswers() {
+            while (this.fileAnswers.Count > 0) {
+                var a = this.fileAnswers.TakeAt(0)
+                a.Run()
+            }
+        }
+
+        // IEditorHost.SuggestSave
+        public undefined SuggestSave(Spark.IDocument doc, string extension, string hint) {
+            if (!(doc is of Document)) { return }
+            Document d = doc!Document
+            d.SaveExtension = extension
+            d.SaveHint = hint
         }
 
         // Before a document with changes closes: save, don't save, or keep it open.
@@ -1290,12 +1335,27 @@ namespace SparkApp {
         // The buttons of a toolbar (its items stay where they are: a click finds its item again by the id - in the toolbar of the active editor, or
         // of spark's panel `owner` - so the click changes the toolbar itself, not a copy of the item).
         undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors, string owner = "editor") {
+            // (a tool that is not Visible is left out; then so is a separator that would stand first, last or twice in a row; without hidden tools the
+            // separators stay as they are)
+            var hidden = false
+            foreach (item in items) {
+                Spark.ToolItem probe = item!Spark.ToolItem
+                if (!probe.Visible) { hidden = true }
+            }
+            var pending = false
+            var started = false
             foreach (item in items) {
                 Spark.ToolItem t = item!Spark.ToolItem
                 string id = t.Id
                 if (t.Kind == Spark.ToolKind.Separator) {
-                    strip.AddSeparator()
-                } else if (t.Kind == Spark.ToolKind.Selector) {
+                    if (hidden) { pending = started } else { strip.AddSeparator() }
+                    continue
+                }
+                if (!t.Visible) { continue }
+                if (pending) { strip.AddSeparator() }
+                pending = false
+                started = true
+                if (t.Kind == Spark.ToolKind.Selector) {
                     this.AddSelector(strip, t, owner)
                 } else {
                     // (the symbol made in the call: the button keeps it)
