@@ -572,6 +572,10 @@ Decision 10: the design view draws the elements of classes of the code as placeh
 
 The designer of spark asks `markupModel`, `markupCompletion` and `generate` about an `.fxml` file with `path` and `text`, without opening the document in serve and without a `key`. So that `local:` classes are known there, a request without an open document and without `key` takes **the first project that has the file among its files (or those of its libraries)** (`svMarkupProjectOf`); a file of no project is bound alone, as before. The property grid of spark's designer sends `path` and `text` with `markupAttributes` now, so the grid of `<local:Title>` shows the attributes of its class (the Designer test of the F4 tests runs unchanged; the project-bound case is covered on the serve side). Test: `tests/ide/serve-markup-project` (a loose copy stays unknown, the project's own file is bound against the project).
 
+### Stand phase 8a: the generated reference page (13.12.2026)
+
+`forge markup-schema --docs` writes the list of all elements with their properties (enum choices in brackets) and events as markdown: `docs/ui/markup_reference.md` (generated, header says so; `tests/ide/markup-reference` regenerates it and diffs it with the file, so a change of the annotations that is not reflected there fails). The hand-written table of `docs/ui/markup.md` stays (it carries the prose: what an element is, how its children are written); it points to the generated page for the complete list. Replacing the hand-written table by the generated one would lose that prose - a decision for the owner (see the report).
+
 ## 3. How the definitions arise
 
 ### 3.1 The derivation rules

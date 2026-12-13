@@ -220,6 +220,8 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `DataGrid` (`<DataGridColumn Header="Name" Member="Name" Width="120" Type="Integer" ReadOnly="true" Sortable="false" MinWidth="40"/>`; `Type`: `Auto Text Number Integer Bool`) | `SelectedIndex`, `RowHeight`, `ItemsSource` | `OnSelect`, `OnCellEdited(row, column)`, `OnCommit(row, column, value)` -> `bool`, `OnSort(column, descending)` |
 | `dock:DockManager` (of [`ui.docking`](docking.md#in-markup); `namespace:dock="UI.Docking"`) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | see [docking](docking.md#in-markup): `<dock:ToolWindow>`, `<dock:Documents>`, `<dock:ToolStrip>`, `<dock:StatusBar>` |
 
+The complete list - every element with all its properties and events, as the classes of the packages say it - is the generated page [markup reference](markup_reference.md) (`forge markup-schema --docs`).
+
 **Handlers that give back a value:** `OnClosing` and `OnCommit` ask the program - the generated handler is `bool Closing(any sender, UI.TabItem tab) { return true }`,
 an override gives back false to keep the page (or refuse the value). The elements of another package (`code:CodeEditor`, the docking) are written with the prefix of their namespace; the generated code imports the package.
 
