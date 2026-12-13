@@ -139,6 +139,8 @@
 - create new UI.ListView(0, 0, 240, 140)
 ## element MarkdownView
 + create new Markdown.MarkdownView()
++ prop Bordered bool
++ prop TaskMarks bool
 - create new Markdown.MarkdownView("", 0, 0, -1, -1)
 ## element MenuBar
 + create new UI.MenuBar()

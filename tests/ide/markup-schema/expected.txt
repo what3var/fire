@@ -1100,6 +1100,7 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   prop AllowDrop bool
   prop Background color
   prop BasePath text
+  prop Bordered bool
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
   prop DataContext collection
@@ -1126,6 +1127,7 @@ element MarkdownView  class Markdown.MarkdownView  package markdown
   prop Padding int
   prop Pen pen
   prop Style style
+  prop TaskMarks bool
   prop Template template
   prop Text text
   prop ToolTip text
