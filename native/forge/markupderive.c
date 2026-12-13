@@ -47,10 +47,29 @@ typedef struct FmdState {
 } FmdState;
 static FmdState* fmdState;
 static bool fmdUseLegacy;
+/* the classes of the sources of a project (markupbind.c hands them in): packageOf holds this mark for them */
+static const char fmdProjectMarkText[] = "(project)";
+#define FMD_PROJECT_MARK ((const char*)fmdProjectMarkText)
+typedef struct FmdSource { const char* path; const uint16_t* text; int len; } FmdSource;
 
+static const char* fmdSourceRoot(FcCtx* c);
+#define FMD_FXML_DEFAULT_DERIVED 0   /* what FIRE_FXML unset means: 1 = derived (Bind and Emit, the schema from the code), 0 = legacy; FIRE_FXML=legacy|derived decides either way */
+/* FIRE_FXML: `legacy` - the table, the old reader and the old generator (the way out until docs/ROADMAP_FXML.md phase 8) - or `derived` (the default: the schema
+ * derived from the code, Bind and Emit). `derived` needs the sources of the packages; without them (a forge-c next to nothing) the legacy path is used. */
+static bool fmdFxmlDerived(void) {
+    const char* e = getenv("FIRE_FXML");
+    FcCtx tmp;
+    static int sourcesFound = -1;
+    if (e && strcmp(e, "legacy") == 0) return false;
+    if ((!e || strcmp(e, "derived") != 0) && !FMD_FXML_DEFAULT_DERIVED) return false;
+    if (sourcesFound < 0) { fcCtxInit(&tmp); sourcesFound = fmdSourceRoot(&tmp) != NULL ? 1 : 0; fcCtxFree(&tmp); }
+    return sourcesFound == 1;
+}
 static bool fmdWanted(void) {
     const char* e = getenv("FIRE_FXML_SCHEMA");
-    return e && strcmp(e, "derived") == 0;
+    if (e && strcmp(e, "derived") == 0) return true;
+    if (e && strcmp(e, "table") == 0) return false;
+    return fmdFxmlDerived();
 }
 static bool fmdActive(void) { return fmdState != NULL; }
 
@@ -384,7 +403,8 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
     const char* key;
     d->tag = tag;
     d->cls = k->name;
-    d->package = package && strcmp(package, "ui") != 0 ? package : NULL;
+    d->custom = package == FMD_PROJECT_MARK;
+    d->package = package && !d->custom && strcmp(package, "ui") != 0 ? package : NULL;
     d->properties = fcListNew(c);
     d->events = fcListNew(c);
     d->create = fmdCreateText(st, k);
@@ -429,10 +449,20 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
 }
 
 /* ---- the whole schema ---- */
-static void fmdAddFile(FmdState* st, FdxCache* ca, const char* path, const char* package) {
-    size_t before = (size_t)st->index->order->count, i;
-    if (!fdxIndexAddPath(st->index, ca, path, NULL)) { fcListAdd(st->c, st->problems, (void*)fcFmt(st->c, "cannot read %s", path)); return; }
+static void fmdMarkNew(FmdState* st, size_t before, const char* package) {
+    size_t i;
     for (i = before; i < (size_t)st->index->order->count; i++) fcDictPut(&st->packageOf, ((const FdxClass*)st->index->order->items[i])->name, (void*)package);
+}
+static void fmdAddFile(FmdState* st, FdxCache* ca, const char* path, const char* package) {
+    size_t before = (size_t)st->index->order->count;
+    if (!fdxIndexAddPath(st->index, ca, path, NULL)) { fcListAdd(st->c, st->problems, (void*)fcFmt(st->c, "cannot read %s", path)); return; }
+    fmdMarkNew(st, before, package);
+}
+/* a source of the project (its text is given: the one of the editor or of the disk) */
+static void fmdAddText(FmdState* st, FdxCache* ca, const FmdSource* src) {
+    size_t before = (size_t)st->index->order->count;
+    fdxIndexAdd(st->index, fdxScanFile(ca, src->path, src->text, src->len, NULL));
+    fmdMarkNew(st, before, FMD_PROJECT_MARK);
 }
 static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", NULL };
 
@@ -449,7 +479,7 @@ static const char* fmdSourceRoot(FcCtx* c) {
     return NULL;
 }
 
-static FmdState* fmdBuild(const char* root, const FcList* extraFiles) {
+static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcList* project /* FmdSource*: the sources of the project and its libraries */) {
     FcCtx* c = (FcCtx*)malloc(sizeof *c);
     FmdState* st;
     FdxCache* ca = fdxGlobalCache();
@@ -476,8 +506,10 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles) {
             }
         }
     }
+    for (i = 0; project && i < project->count; i++) fmdAddText(st, ca, (const FmdSource*)project->items[i]);
     st->schema.elements = fcListNew(c);
     st->schema.rootProps = st->roots;
+    st->schema.derived = st;
     slotsOf = fcListNew(c);
     /* the elements: classes with [Markup]; "-" is a base without a tag (and the targets of styles and the collection view) */
     for (k = 0; k < st->index->order->count; k++) {
@@ -496,6 +528,11 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles) {
             continue;
         }
         tag = fmdMarkupName(c, cls->attrs);
+        if (fmdPackageOf(st, cls) == FMD_PROJECT_MARK) {
+            /* a class of the project: found by its qualified name and a prefix only (no tag of its own, a name in [Markup "..."] does not count); "-" is a base only */
+            if (tag && strcmp(tag, "-") == 0) continue;
+            tag = cls->name;
+        } else
         if (tag && strcmp(tag, "-") == 0) {
             if (!strcmp(cls->name, "UI.CollectionView")) { st->schema.collectionView = fmdBuildElement(st, cls, "CollectionView", NULL); st->schema.collectionView->events = fcListNew(c); st->schema.collectionView->addCall = "{p}.Add({e})"; }
             else if (!strcmp(cls->name, "UI.Element")) { st->schema.elementTarget = fmdBuildElement(st, cls, "Element", NULL); st->schema.elementTarget->styleKey = "Element"; st->schema.elementTarget->create = ""; st->schema.elementTarget->children = CM_None; }
@@ -580,8 +617,34 @@ static FmSchema* fmdBuildSchema(FcCtx* c) {
     tried = true;
     root = fmdSourceRoot(c);
     if (!root) { fprintf(stderr, "forge-c: FIRE_FXML_SCHEMA=derived: the sources of the packages ui... were not found (FIRE_MARKUP_SOURCES); the table is used\n"); return NULL; }
-    fmdState = fmdBuild(root, NULL);
+    fmdState = fmdBuild(root, NULL, NULL);
     return &fmdState->schema;
+}
+/* the schema of a project: the packages and the classes of the sources the project hands in (one is kept: the next project replaces it) */
+static uint64_t fmdSourcesHash(const FcList* sources) {
+    uint64_t h = 1469598103934665603ull;
+    int i, k;
+    for (i = 0; i < sources->count; i++) {
+        const FmdSource* s = (const FmdSource*)sources->items[i];
+        for (k = 0; s->path[k]; k++) h = (h ^ (unsigned char)s->path[k]) * 1099511628211ull;
+        h = (h ^ 0xFF) * 1099511628211ull;
+        for (k = 0; k < s->len; k++) h = (h ^ (s->text[k] & 0xFF)) * 1099511628211ull, h = (h ^ (s->text[k] >> 8)) * 1099511628211ull;
+        h = (h ^ 0xFE) * 1099511628211ull;
+    }
+    return h;
+}
+static FmdState* fmdProjectState(FcCtx* c, const FcList* sources) {
+    static FmdState* cached;
+    static uint64_t cachedKey;
+    uint64_t key = fmdSourcesHash(sources);
+    const char* root;
+    if (cached && cachedKey == key) return cached;
+    root = fmdSourceRoot(c);
+    if (!root) return NULL;
+    if (cached) { FcCtx* old = cached->c; cached = NULL; fcCtxFree(old); free(old); }
+    cached = fmdBuild(root, NULL, sources);
+    cachedKey = key;
+    return cached;
 }
 static const char* fmdElementImport(const char* tag) {
     int i;
@@ -711,7 +774,7 @@ FC_LATER static int fmdCommand(int argc, char** argv) {
             root = fmdSourceRoot(c);
             if (!root) { fprintf(stderr, "forge-c markup-schema: the sources of the packages were not found (FIRE_MARKUP_SOURCES, or files as arguments)\n"); return 2; }
         }
-        st = fmdBuild(root, files->count > 0 ? files : NULL);
+        st = fmdBuild(root, files->count > 0 ? files : NULL, NULL);
         if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
         else {
             fmdDumpSchema(c, &out, &st->schema, sorted);

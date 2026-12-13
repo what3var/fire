@@ -2,8 +2,8 @@
  * with the diagnostics in `list`), the values of attributes, elements, the resources and MarkupDocument; plus the helpers of the markup port
  * that stand for .NET (OrdinalIgnoreCase, Trim, Regex `$`). Texts are fc8 (forge.h). */
 
-/* MarkupDiagnostic */
-typedef struct FmDiag { int line; const char* message; } FmDiag;
+/* MarkupDiagnostic. The problems of the Bind step (markupbind.c) carry a code (E8xxx, docs/tools/errors.md) and a column too; the old path leaves both 0. */
+typedef struct FmDiag { int line; const char* message; int col; int code; } FmDiag;
 
 static FmDiag* fmDiag(FcCtx* c, int line, const char* message) {
     FmDiag* d = (FmDiag*)fcAlloc(c, sizeof *d);
@@ -11,8 +11,20 @@ static FmDiag* fmDiag(FcCtx* c, int line, const char* message) {
     d->message = message;
     return d;
 }
-/* MarkupDiagnostic.ToString */
-static const char* fmDiagText(FcCtx* c, const FmDiag* d) { return d->line > 0 ? fcFmt(c, "line %d: %s", d->line, d->message) : d->message; }
+static FmDiag* fmDiagAt(FcCtx* c, int code, int line, int col, const char* message) {
+    FmDiag* d = fmDiag(c, line, message);
+    d->col = col;
+    d->code = code;
+    return d;
+}
+/* MarkupDiagnostic.ToString; a coded problem reads `(line,column) E8014 message` (the file is named by whoever prints it: `file(line,column) E8014 message`) */
+static const char* fmDiagText(FcCtx* c, const FmDiag* d) {
+    if (d->code) return d->line > 0 ? fcFmt(c, "(%d,%d) E%d %s", d->line, d->col, d->code, d->message) : fcFmt(c, "E%d %s", d->code, d->message);
+    return d->line > 0 ? fcFmt(c, "line %d: %s", d->line, d->message) : d->message;
+}
+struct FmElementDef;
+struct FmPropDef;
+struct FmEventDef;
 
 /* throw new MarkupException(diagnostics): the message is the diagnostics joined with "; " */
 static _Noreturn void fmThrow(FcCtx* c, FcList* diagnostics) {
@@ -62,7 +74,8 @@ static FmValue* fmValue(FcCtx* c, FmValueKind kind, const char* text) {
 }
 
 /* MarkupAttribute */
-typedef struct FmAttr { const char* name; FmValue* value; int line; } FmAttr;
+/* (col: the column of the attribute, `prop`: the member the Bind step found - NULL on the old path, which finds it again by the name) */
+typedef struct FmAttr { const char* name; FmValue* value; int line; int col; const struct FmPropDef* prop; } FmAttr;
 static FmAttr* fmAttr(FcCtx* c, const char* name, FmValue* value, int line) {
     FmAttr* a = (FmAttr*)fcAlloc(c, sizeof *a);
     a->name = name;
@@ -70,12 +83,14 @@ static FmAttr* fmAttr(FcCtx* c, const char* name, FmValue* value, int line) {
     a->line = line;
     return a;
 }
-typedef struct FmHandler { const char* event; const char* handler; int line; } FmHandler;
+typedef struct FmHandler { const char* event; const char* handler; int line; int col; const struct FmEventDef* ev; } FmHandler;
 
 /* MarkupElement */
 typedef struct FmElement {
     const char* tag;
     int line;
+    int col;
+    const struct FmElementDef* def;   /* the Bind step: the class the tag stands for (NULL on the old path: fmFindDef(tag)) */
     const char* name;
     FcList* attributes;   /* FmAttr* */
     FcList* handlers;     /* FmHandler* */
@@ -188,14 +203,14 @@ static bool fmRegexEnd(const char* p) { return p[0] == 0 || (p[0] == '\n' && p[1
 
 /* ConverterDeclaration, SetterDeclaration, TriggerDeclaration (a condition: FmCondition), StyleDeclaration, TemplateDeclaration,
  * DataTemplateDeclaration, ViewDeclaration */
-typedef struct FmConverter { const char* key; const char* type; int line; } FmConverter;
-typedef struct FmSetter { const char* property; FmValue* value; const char* target; int line; } FmSetter;
-typedef struct FmCondition { const char* property; FmValue* value; const char* source; int line; } FmCondition;
-typedef struct FmTrigger { int line; FcList* conditions; FcList* setters; } FmTrigger;
-typedef struct FmStyle { const char* key; const char* target; const char* basedOn; int line; FcList* setters; FcList* triggers; } FmStyle;
-typedef struct FmTemplate { const char* key; const char* target; int line; FmElement* root; FcList* triggers; } FmTemplate;
-typedef struct FmDataTemplate { const char* key; int line; FmElement* root; } FmDataTemplate;
-typedef struct FmView { const char* key; int line; FmElement* element; } FmView;
+typedef struct FmConverter { const char* key; const char* type; int line; int col; } FmConverter;
+typedef struct FmSetter { const char* property; FmValue* value; const char* target; int line; int col; } FmSetter;
+typedef struct FmCondition { const char* property; FmValue* value; const char* source; int line; int col; } FmCondition;
+typedef struct FmTrigger { int line; int col; FcList* conditions; FcList* setters; } FmTrigger;
+typedef struct FmStyle { const char* key; const char* target; const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
+typedef struct FmTemplate { const char* key; const char* target; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
+typedef struct FmDataTemplate { const char* key; int line; int col; FmElement* root; } FmDataTemplate;
+typedef struct FmView { const char* key; int line; int col; FmElement* element; } FmView;
 
 /* MarkupDocument */
 typedef struct FmDocument {

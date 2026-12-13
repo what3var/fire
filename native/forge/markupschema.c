@@ -49,6 +49,7 @@ typedef struct FmElementDef {
     const char* const* addCalls;   /* pairs container tag, call; NULL-terminated */
     int maxChildren;               /* at most this many elements inside (0: no limit; SplitPanel: 2) */
     const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui, or the table: fmElementImport) */
+    bool custom;                   /* derived: a class of the project or of a library of it (markupbind.c: found by prefix only, its tag is the qualified class name) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }
@@ -423,6 +424,7 @@ typedef struct FmSchema {
     FmElementDef* collectionView;
     FmElementDef* elementTarget;   /* FindTarget("Element") */
     FcList* rootProps;             /* derived: FmPropDef* of the `UIRoot.` settings (NULL: the table fmRootProperties) */
+    void* derived;                 /* derived: the FmdState the schema was made from (the index of the classes; NULL: the table) */
 } FmSchema;
 
 static void fmAddProps(FcCtx* c, FcList* l, const FmPropDef* p, int n) { int i; for (i = 0; i < n; i++) fcListAdd(c, l, (void*)&p[i]); }

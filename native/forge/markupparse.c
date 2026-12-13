@@ -600,7 +600,7 @@ static const char* fmpLookupNs(const FmpNs* ns, const char* prefix) {
     return prefix[0] ? NULL : "";
 }
 
-typedef struct FmpConv { FmpDoc* d; FmpNs ns; FcXmlError* error; jmp_buf fail; } FmpConv;
+typedef struct FmpConv { FmpDoc* d; FmpNs ns; FcXmlError* error; jmp_buf fail; bool loose; } FmpConv;
 
 static _Noreturn void fmpConvFail(FmpConv* v, int line, int col, const char* message) {
     v->error->message = fcFmt(v->d->c, "%s Line %d, position %d.", message, line, col);
@@ -638,14 +638,16 @@ static FcXNode* fmpConvElement(FmpConv* v, const FmpNode* x, FcXNode* parent) {
         else if (strcmp(a->prefix, "xmlns") == 0) { y->nsDecl = true; fcListAdd(c, v->ns.pairs, (void*)a->local); fcListAdd(c, v->ns.pairs, (void*)a->value); }
     }
     e->ns = fmpLookupNs(&v->ns, e->prefix);
+    if (!e->ns && v->loose) e->ns = "";   /* (Bind: the prefix of a tag is a prefix of the markup - `local:`, `namespace:p="..."` - not an XML namespace) */
     if (!e->ns) fmpConvFail(v, e->line, e->pos, fcFmt(c, "'%s' is an undeclared prefix.", e->prefix));
     for (k = 0; k < e->attrs->count; k++) {
         FcXAttr* a = (FcXAttr*)e->attrs->items[k];
         if (strcmp(a->name, "xmlns") == 0) { a->ns = FCX_XMLNS_NS; continue; }
         if (!a->prefix[0]) { a->ns = ""; continue; }
         a->ns = fmpLookupNs(&v->ns, a->prefix);
+        if (!a->ns && v->loose) a->ns = strcmp(a->prefix, "namespace") == 0 ? "urn:fire:namespace" : "";
         if (!a->ns) fmpConvFail(v, a->line, a->pos, fcFmt(c, "'%s' is an undeclared prefix.", a->prefix));
-        for (m = 0; m < k; m++) {
+        for (m = 0; m < k && !v->loose; m++) {
             FcXAttr* b = (FcXAttr*)e->attrs->items[m];
             if (b->ns && strcmp(b->ns, a->ns) == 0 && strcmp(b->local, a->local) == 0 && a->ns[0]) fmpConvFail(v, a->line, a->pos, fcFmt(c, "'%s' is a duplicate attribute name.", a->name));
         }
@@ -782,4 +784,22 @@ static void fmpCheck(const FmpDoc* d, FcBuf* bad, const char* file) {
         if (p->start < 0 || p->end < p->start || p->end > d->n || p->line < 0 || (p->line > 0 && p->col < 1) || !p->message || !p->message[0] || p->code < 8001)
             fcBufFmt(bad, "%s: INVARIANT problem %d\n", file, k);
     }
+}
+
+/* The tree for Bind (markupbind.c): the same FcXNode tree whatever the problems of the text are (they are reported by whoever parsed it), and a prefix needs no
+ * declaration: `local:Toolbar`, `namespace:p="..."` are prefixes of the markup. NULL: there is no root element. */
+static FcXNode* fmpToXmlLoose(FcCtx* c, FmpDoc* d) {
+    FmpConv* v;
+    const FmpNode* root = NULL;
+    FcXmlError error = {0};
+    int k;
+    for (k = 0; k < d->nodes->count; k++) if (((FmpNode*)d->nodes->items[k])->kind == FMP_ELEMENT) { root = (const FmpNode*)d->nodes->items[k]; break; }
+    if (!root) return NULL;
+    v = (FmpConv*)fcAlloc(c, sizeof *v);
+    v->d = d;
+    v->ns.pairs = fcListNew(c);
+    v->error = &error;
+    v->loose = true;
+    if (setjmp(v->fail) != 0) return NULL;
+    return fmpConvElement(v, root, NULL);
 }
