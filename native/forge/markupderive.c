@@ -53,7 +53,7 @@ static const char fmdProjectMarkText[] = "(project)";
 typedef struct FmdSource { const char* path; const uint16_t* text; int len; } FmdSource;
 
 static const char* fmdSourceRoot(FcCtx* c);
-#define FMD_FXML_DEFAULT_DERIVED 0   /* what FIRE_FXML unset means: 1 = derived (Bind and Emit, the schema from the code), 0 = legacy; FIRE_FXML=legacy|derived decides either way */
+#define FMD_FXML_DEFAULT_DERIVED 1   /* what FIRE_FXML unset means: 1 = derived (Bind and Emit, the schema from the code), 0 = legacy; FIRE_FXML=legacy|derived decides either way */
 /* FIRE_FXML: `legacy` - the table, the old reader and the old generator (the way out until docs/ROADMAP_FXML.md phase 8) - or `derived` (the default: the schema
  * derived from the code, Bind and Emit). `derived` needs the sources of the packages; without them (a forge-c next to nothing) the legacy path is used. */
 static bool fmdFxmlDerived(void) {
