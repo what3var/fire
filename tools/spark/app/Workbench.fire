@@ -209,6 +209,8 @@ namespace SparkApp {
             }
             this.Resized(root.Width, root.Height)
             this.errors.ItemsSource = this.ErrorRows
+            // (the column of a problem that has none - 0 - is no number to show)
+            this.errors.Columns[2].Format = func (any v) => { return v is of int && v!int > 0 ? "" + v : "" }
             this.ErrorTools = this.MakeErrorTools()
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows

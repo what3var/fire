@@ -392,6 +392,7 @@
         <DataGrid Name="errors" OnSelect="ErrorChosen">
           <DataGridColumn Header="{I18n spark:panel.errors.file}" Member="File" Width="160" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.line}" Member="Line" Width="60" Type="Integer" ReadOnly="true"/>
+          <DataGridColumn Header="{I18n spark:panel.errors.column}" Member="Column" Width="70" Type="Integer" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.code}" Member="Code" Width="70" ReadOnly="true"/>
           <DataGridColumn Header="{I18n spark:panel.errors.message}" Member="Message" Width="520" ReadOnly="true"/>
         </DataGrid>

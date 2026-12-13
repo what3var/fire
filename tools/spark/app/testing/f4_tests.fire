@@ -294,6 +294,12 @@ class F4Tests {
         Testing.Assert.AreEqual("E8050", row.Code)
         Testing.Assert.AreEqual(20, row.Column)
         Testing.Assert.AreEqual(3, row.Line)
+        // the grid has the column as a column of its own, after the line: its numbers, blank where the problem has no column
+        var heads = new List<string>()
+        foreach (c in w.errors.Columns) { heads.Add(c.Header + ":" + c.Member) }
+        Testing.Assert.AreEqual("File:File,Line:Line,Column:Column,Code:Code,Message:Message", ",".Join(heads))
+        Testing.Assert.AreEqual("20", w.errors.Columns[2].Format(20))
+        Testing.Assert.AreEqual("", w.errors.Columns[2].Format(0))
         // a choice goes to the line and the column
         m.ProblemList.SelectedIndex = 1
         m.ProblemChosen()

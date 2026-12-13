@@ -269,6 +269,7 @@
     "properties.sort": "А-Я",
     "properties.categories": "Категории",
     "errors.line": "Строка",
+    "errors.column": "Столбец",
     "errors.file": "Файл",
     "errors.message": "Сообщение",
     "runtime.building": "Сборка ...",

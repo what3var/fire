@@ -269,6 +269,7 @@
     "properties.sort": "A-Z",
     "properties.categories": "Kategorien",
     "errors.line": "Zeile",
+    "errors.column": "Spalte",
     "errors.file": "Datei",
     "errors.message": "Meldung",
     "runtime.building": "Wird gebaut ...",

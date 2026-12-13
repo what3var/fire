@@ -269,6 +269,7 @@
     "properties.sort": "A-Z",
     "properties.categories": "Categories",
     "errors.line": "Line",
+    "errors.column": "Column",
     "errors.file": "File",
     "errors.message": "Message",
     "runtime.building": "Building ...",

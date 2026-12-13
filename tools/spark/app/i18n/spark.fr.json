@@ -322,6 +322,7 @@
     "properties.sort": "A-Z",
     "properties.categories": "Catégories",
     "errors.line": "Ligne",
+    "errors.column": "Colonne",
     "errors.file": "Fichier",
     "errors.message": "Message",
     "runtime.building": "Génération ...",

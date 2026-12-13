@@ -269,6 +269,7 @@
     "properties.sort": "A-Z",
     "properties.categories": "Kategorie",
     "errors.line": "Wiersz",
+    "errors.column": "Kolumna",
     "errors.file": "Plik",
     "errors.message": "Komunikat",
     "runtime.building": "Kompilowanie ...",
