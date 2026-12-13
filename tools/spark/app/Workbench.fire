@@ -96,6 +96,9 @@ namespace SparkApp {
         defined int watchToolsShown = -1
         public UI.Docking.ToolStrip BuildStrip
         defined int buildToolsShown = -1
+        // the Todo window (Todo.fire): the tasks of notes/todo.md; its strip is data (Todo.Tools)
+        public TodoWindow Todo
+        defined int todoToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
         // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes as soon as its modal loop returned)
@@ -210,6 +213,8 @@ namespace SparkApp {
             this.Resized(root.Width, root.Height)
             this.errors.ItemsSource = this.ErrorRows
             this.ErrorTools = this.MakeErrorTools()
+            this.Todo = new TodoWindow(this)
+            this.Todo.Make(this.todoPage)
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows
             this.testTools = this.Runner.MakeTestTools()
@@ -600,6 +605,7 @@ namespace SparkApp {
             this.Settings.Poll()
             this.Disk.Poll()
             this.Debugger.Poll()
+            this.Todo.Poll()
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
@@ -1610,6 +1616,11 @@ namespace SparkApp {
                 this.BuildStrip = this.PanelStrip(this.buildPage, this.BuildStrip, bt, "build")
                 this.buildToolsShown = bt.Version
             }
+            var tt = this.Todo.Tools
+            if (tt.Version != this.todoToolsShown) {
+                this.Todo.Strip = this.PanelStrip(this.todoPage, this.Todo.Strip, tt, "todo")
+                this.todoToolsShown = tt.Version
+            }
             var xt = this.ExtensionTools
             if (xt != undefined && xt.Version != this.extensionToolsShown) {
                 this.ExtensionStrip = this.PanelStrip(this.extensionsPage, this.ExtensionStrip, xt, "extensions")
@@ -1867,7 +1878,7 @@ namespace SparkApp {
 
         List<UI.Docking.ToolWindow> ToolWindows() {
             var list = new List<UI.Docking.ToolWindow>()
-            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions]) { list.Add(w) }
+            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions, this.panelTodo]) { list.Add(w) }
             return list
         }
 

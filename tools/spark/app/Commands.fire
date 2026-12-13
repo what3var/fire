@@ -335,6 +335,17 @@ namespace SparkApp {
             if (row.IsChecked) { w.Show() } else { w.Hide() }
         }
 
+        // the Todo window (View: shows and hides it; Project > Todo List: shows it with the list of the project of the active document, in front)
+        public override undefined ViewTodo(any sender) {
+            this.Toggle(this.panelTodo, this.menuViewTodo)
+            if (this.menuViewTodo.IsChecked) { this.Todo.Reveal() }
+        }
+        public override undefined ProjectTodo(any sender) {
+            this.Todo.Reveal()
+            this.ShowPanel(this.panelTodo)
+            this.menuViewTodo.IsChecked = true
+        }
+
         public override undefined ViewOutput(any sender) { this.Toggle(this.panelOutput, this.menuViewOutput) }
         public override undefined ViewBuildLog(any sender) { this.Toggle(this.panelBuildLog, this.menuViewBuildLog) }
         public override undefined ViewErrors(any sender) { this.Toggle(this.panelErrors, this.menuViewErrors) }

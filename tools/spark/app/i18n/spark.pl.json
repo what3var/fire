@@ -300,7 +300,8 @@
     "extensions": "Rozszerzenia",
     "properties.press": "Naciśnij",
     "runtime.cpuSplit": "CPU {value} % (program {program} %)",
-    "runtime.memorySplit": "Pamięć {value} (program {program})"
+    "runtime.memorySplit": "Pamięć {value} (program {program})",
+    "todo": "Zadania"
   },
   "status": {
     "openedMany": "Otwarto pliki: {count}.",
@@ -1169,5 +1170,37 @@
     "flashing": "Wgrywanie przez {port} ...",
     "connecting": "Łączenie z programem na {port} ({baud} baud) ...",
     "waiting": "Czekam na program na urządzeniu docelowym przez {port} ({baud} baud). Skopiuj {file} na tamten komputer i uruchom go tam."
+  },
+  "todo": {
+    "add": "Dodaj",
+    "apply": "Zastosuj",
+    "input": "Dodaj zadanie (Enter)",
+    "input.edit": "Nowy tekst zadania (Enter zapisuje)",
+    "noText": "(bez tekstu)",
+    "tip": "Kliknięcie pola przesuwa zadanie dalej: otwarte, w toku, zrobione. Dwukrotne kliknięcie: zmiana tekstu.",
+    "scope.tip": "Lista zadań projektu lub rozwiązania",
+    "scope.project": "Projekt",
+    "scope.solution": "Rozwiązanie",
+    "new": "Nowe zadanie",
+    "new.tip": "Wpisz nowe zadanie (do grupy wybranego)",
+    "edit": "Zmień tekst",
+    "edit.tip": "Zmień tekst wybranego zadania",
+    "next": "Dalej",
+    "next.tip": "Otwarte, w toku, zrobione, znów otwarte",
+    "block": "Zablokowane",
+    "block.tip": "Oznacz zadanie jako zablokowane (jest wtedy pierwsze w grupie) lub otwórz ponownie",
+    "delete": "Usuń",
+    "delete.tip": "Usuń zadanie wraz z podzadaniami",
+    "open": "Otwórz todo.md",
+    "open.tip": "Otwórz listę jako dokument Markdown",
+    "noWorkspace": "Otwórz projekt lub rozwiązanie, aby prowadzić listę zadań (notes/todo.md).",
+    "noSolution": "Nie otwarto rozwiązania: lista projektu jest pod „Projekt”.",
+    "noProject": "Nie wybrano projektu.",
+    "dirty": "todo.md ma niezapisane zmiany w swoim dokumencie: zapisz go, aby zmienić listę tutaj.",
+    "unreadable": "Nie można odczytać todo.md: {reason}",
+    "writeFailed": "Nie można zapisać listy zadań: {reason}",
+    "titleProject": "Projekt: {name}",
+    "titleSolution": "Rozwiązanie: {name}",
+    "empty": "Brak zadań. Wpisz jedno poniżej: zostanie zapisane w notes/todo.md."
   }
 }

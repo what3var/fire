@@ -300,7 +300,8 @@
     "extensions": "Erweiterungen",
     "properties.press": "Drücken",
     "runtime.cpuSplit": "CPU {value} % (Programm {program} %)",
-    "runtime.memorySplit": "Speicher {value} (Programm {program})"
+    "runtime.memorySplit": "Speicher {value} (Programm {program})",
+    "todo": "Todo"
   },
   "status": {
     "openedMany": "{count} Dateien geöffnet.",
@@ -1169,5 +1170,37 @@
     "flashing": "Flashen über {port} ...",
     "connecting": "Verbinde mit dem Programm auf {port} ({baud} Baud) ...",
     "waiting": "Warte auf das Programm am Ziel über {port} ({baud} Baud). Kopiere {file} auf den Rechner und starte es dort."
+  },
+  "todo": {
+    "add": "Hinzufügen",
+    "apply": "Übernehmen",
+    "input": "Aufgabe hinzufügen (Enter)",
+    "input.edit": "Neuer Text der Aufgabe (Enter schreibt ihn)",
+    "noText": "(ohne Text)",
+    "tip": "Ein Klick auf das Kästchen schaltet weiter: offen, in Arbeit, erledigt. Doppelklick: Text ändern.",
+    "scope.tip": "Die Todo-Liste des Projekts oder der Projektmappe",
+    "scope.project": "Projekt",
+    "scope.solution": "Projektmappe",
+    "new": "Neue Aufgabe",
+    "new.tip": "Eine neue Aufgabe eingeben (in die Gruppe der gewählten)",
+    "edit": "Text ändern",
+    "edit.tip": "Den Text der gewählten Aufgabe ändern",
+    "next": "Weiterschalten",
+    "next.tip": "Offen, in Arbeit, erledigt, wieder offen",
+    "block": "Blockiert",
+    "block.tip": "Die Aufgabe als blockiert markieren (sie steht dann zuerst in ihrer Gruppe) oder wieder öffnen",
+    "delete": "Löschen",
+    "delete.tip": "Die Aufgabe mit ihren Unteraufgaben löschen",
+    "open": "todo.md öffnen",
+    "open.tip": "Die Liste als Markdown-Dokument öffnen",
+    "noWorkspace": "Öffne ein Projekt oder eine Projektmappe, um eine Todo-Liste zu führen (notes/todo.md).",
+    "noSolution": "Es ist keine Projektmappe offen: die Liste eines Projekts steht unter „Projekt“.",
+    "noProject": "Es ist kein Projekt gewählt.",
+    "dirty": "todo.md hat ungespeicherte Änderungen in seinem Dokument: Speichere es, um die Liste hier zu ändern.",
+    "unreadable": "todo.md kann nicht gelesen werden: {reason}",
+    "writeFailed": "Die Todo-Liste kann nicht geschrieben werden: {reason}",
+    "titleProject": "Projekt: {name}",
+    "titleSolution": "Projektmappe: {name}",
+    "empty": "Noch keine Aufgaben. Tippe unten eine ein: sie wird nach notes/todo.md geschrieben."
   }
 }

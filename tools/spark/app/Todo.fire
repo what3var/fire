@@ -1,0 +1,617 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // One row of the Todo window: a group heading, or a task.
+    class TodoRow {
+        // "group" or "task"
+        public string Kind = "task"
+        // the line of the task in todo.md (-1: a heading)
+        public int Line = -1
+        public string Text = ""
+        public Spark.Services.TodoState State = Spark.Services.TodoState.Open
+        public int Depth = 0
+        // a heading: "done/all"
+        public string Count = ""
+
+        construct(string kind = "task", int line = -1, string text = "", Spark.Services.TodoState state = Spark.Services.TodoState.Open, int depth = 0) {
+            this.Kind = kind
+            this.Line = line
+            this.Text = text
+            this.State = state
+            this.Depth = depth
+        }
+    }
+
+    // The list of the Todo window (docs/tools/notes.md): a UI.ListBox that draws its rows itself - a round box for the state of a task (the fill a little
+    // darker than the ground), the text of an open one plain, of one in progress in the accent colour, of a blocked one red (the task is the first of its group
+    // and its box is red), of a done one dim and struck through; a heading with the number of the tasks that are done. A click on a box moves the task on
+    // (OnMark), a double click or Enter edits it (OnActivate of the ListBox).
+    class TodoView : UI.ListBox {
+        public List<TodoRow> Entries
+        // a click on the box of a task: its line
+        public lambda<int> OnMark
+
+        construct() : base(0, 0, -1, -1) {
+            this.Entries = new List<TodoRow>(Owns.Values)
+        }
+
+        public override defined int RowHeight(UI.Root root) { return UI.M.Max(base.RowHeight(root), 24) }
+
+        // The size of the box of a task.
+        static defined int BoxSize() { return 14 }
+
+        // Where the box of a task of this depth starts (from the left edge of the row).
+        public static defined int BoxX(defined int depth) { return 8 + 18 * depth }
+
+        // The rows: `rows` belong to the list from now on; the texts of the ListBox are their texts.
+        public undefined SetEntries(List<TodoRow> rows) {
+            var texts = new List()
+            foreach (r in rows) { texts.Add(r.Text) }
+            this.Entries = new List<TodoRow>(Owns.Values)
+            foreach (r in rows) { this.Entries.Add(take r) }
+            this.SetItems(texts)
+        }
+
+        public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
+            if (index < 0 || index >= this.Entries.Count) { return }
+            var row = this.Entries[index]
+            var theme = root.Theme
+            var ty = y + (h - this.TextHeight(root)) / 2
+            if (row.Kind == "group") {
+                var count = row.Count
+                var cw = this.TextWidth(root, count)
+                this.DrawString(root, x + 8, ty, row.Text, textColor)
+                this.DrawString(root, x + w - cw - 10, ty, count, theme.TextDisabled)
+                root.Renderer.DrawLine(x + 6, y + h - 2, x + w - 6, y + h - 2, theme.Border)
+                return
+            }
+            var size = TodoView.BoxSize()
+            var bx = x + TodoView.BoxX(row.Depth)
+            var by = y + (h - size) / 2
+            var back = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.InputBack, 0xFFFFFF))
+            var dim = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.TextDisabled, 0x808080))
+            var accent = UI.Theme.RgbOf(UI.Theme.ColorOf(theme.Accent, 0x0078D7))
+            var red = 0xD9534F
+            // the ground of the box: a little darker than the ground of the list (more so in the dark look)
+            var shade = root.Dark ? 0.35 : 0.08
+            var fill = new SolidBrush(UI.Theme.Mix(back, 0x000000, shade))
+            var state = row.State
+            var textBrush = textColor
+            var strike = false
+            var radius = size / 2
+            if (state == Spark.Services.TodoState.Done) {
+                root.Box(bx, by, size, size, new SolidBrush(UI.Theme.Mix(back, 0x000000, shade + 0.1)), new Pen(UI.Theme.Mix(dim, back, 0.3)), radius)
+                var tick = new Pen(UI.Theme.Mix(dim, back, 0.0), 2)
+                root.Renderer.DrawLine(bx + 3, by + 7, bx + 6, by + 10, tick)
+                root.Renderer.DrawLine(bx + 6, by + 10, bx + 11, by + 4, tick)
+                textBrush = theme.TextDisabled
+                strike = true
+            } else if (state == Spark.Services.TodoState.InProgress) {
+                root.Box(bx, by, size, size, fill, new Pen(UI.Theme.Mix(accent, back, 0.0), 2), radius)
+                var slash = new Pen(UI.Theme.Mix(accent, back, 0.0), 2)
+                root.Renderer.DrawLine(bx + 4, by + 10, bx + 10, by + 4, slash)
+                textBrush = new SolidBrush(UI.Theme.Mix(accent, back, 0.0))
+            } else if (state == Spark.Services.TodoState.Blocked) {
+                root.Box(bx, by, size, size, new SolidBrush(UI.Theme.Mix(red, red, 0.0)), undefined, radius)
+                var bar = new Pen(UI.Theme.Mix(0xFFFFFF, 0xFFFFFF, 0.0), 2)
+                root.Renderer.DrawLine(bx + 5, by + 4, bx + 5, by + 10, bar)
+                root.Renderer.DrawLine(bx + 9, by + 4, bx + 9, by + 10, bar)
+                textBrush = new SolidBrush(UI.Theme.Mix(red, back, 0.0))
+            } else {
+                root.Box(bx, by, size, size, fill, theme.Border, radius)
+            }
+            var tx = bx + size + 8
+            var text = row.Text.Length > 0 ? row.Text : I18n.Text("spark", "todo.noText")
+            this.DrawString(root, tx, ty, text, textBrush)
+            if (strike) {
+                var tw = this.TextWidth(root, text)
+                var sy = ty + this.TextHeight(root) / 2
+                root.Renderer.DrawLine(tx, sy, tx + tw, sy, new Pen(UI.Theme.Mix(dim, back, 0.0)))
+            }
+        }
+
+        // A click on the box of a task moves it on (the row is chosen as well).
+        public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            base.MouseDown(root, button, px, py)
+            if (button != 1 || this.OverBar(px, py)) { return }
+            var index = this.RowAt(root, px, py)
+            if (index < 0 || index >= this.Entries.Count) { return }
+            var row = this.Entries[index]
+            if (row.Kind != "task") { return }
+            var left = this.Ax + 1 + TodoView.BoxX(row.Depth)
+            if (px >= left - 2 && px < left + TodoView.BoxSize() + 2) {
+                var f = Handler.Live(this.OnMark)
+                if (f != undefined) { f(row.Line) }
+            }
+        }
+    }
+
+    // The Todo window (ROADMAP_IDE F5, docs/tools/notes.md): the tasks of `notes/todo.md` of the project of the active document (or of the one chosen in the
+    // Solution Explorer, else the startup project) or of the solution, grouped by the headings of the file. A click on the box moves a task on (open, in
+    // progress, done, open), "Blocked" sets that state, "Edit" and a double click change the text, the box at the bottom adds a task (to the group of the
+    // chosen one), "Delete" removes a task with its subtasks. Every change goes to the file at once, but only to the lines it concerns (TodoList); a change
+    // from outside (git, another editor) is read in the next cycles. The window knows the file, not the project: Target() says which one.
+    class TodoWindow {
+        Workbench bench
+        // the controls (made by Make)
+        public UI.DockPanel Page
+        public TodoView View
+        public UI.TextBox Input
+        public UI.Button AddButton
+        public UI.Label TargetLabel
+        public UI.Label Notice
+        public UI.Label Empty
+        // the strip as data: the selector of the list, new, edit, state, blocked, delete, open todo.md
+        public Spark.Toolbar Tools
+        public UI.Docking.ToolStrip Strip
+        public defined int ToolsShown = -1
+        // "project" or "solution": whose list is shown
+        public string Scope = "project"
+        // the list that is shown: its file (undefined: none), its title, why it cannot be changed ("" it can), what is shown instead of tasks
+        public string Path = undefined
+        public string Title = ""
+        public string ReadOnly = ""
+        public string Hint = ""
+        public Spark.Services.TodoList List
+        // the text of the file as it was read ("": no file), to see a change from outside
+        string shownText = undefined
+        // the chosen task (its line and its text: the file may change meanwhile)
+        public defined int SelectedLine = -1
+        public string SelectedText = ""
+        // the line of the task that the box at the bottom edits (-1: it adds)
+        public defined int EditingLine = -1
+        string editingText = ""
+        // the rows are being replaced: the choice of the list is no choice of the user
+        bool syncing = false
+        // the cycles since the file was looked at
+        defined int ticks = 0
+        // how often the window was filled anew (the tests)
+        public defined int Fills = 0
+
+        construct(Workbench bench) {
+            this.bench = bench
+            this.List = Spark.Services.TodoList.Empty()
+        }
+
+        // The page: the notice and the name of the list at the top (the strip is put before them), the box to type a task at the bottom, the rows.
+        public undefined Make(UI.DockPanel page) {
+            this.Page = page
+            this.TargetLabel = new UI.Label("")
+            this.TargetLabel.Dock = UI.Dock.Top
+            this.TargetLabel.Margin = new UI.Thickness(8, 4, 8, 2)
+            this.TargetLabel.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            page.Add(this.TargetLabel)
+            this.Notice = new UI.Label("")
+            this.Notice.Dock = UI.Dock.Top
+            this.Notice.Margin = new UI.Thickness(8, 0, 8, 2)
+            this.Notice.WordWrap = true
+            this.Notice.Foreground = new SolidBrush(UI.Theme.FromRgb(0xE0A030))
+            this.Notice.Visible = false
+            page.Add(this.Notice)
+            var bottom = new UI.DockPanel(0, 0, -1, 30)
+            bottom.Dock = UI.Dock.Bottom
+            bottom.Margin = new UI.Thickness(4, 2, 4, 2)
+            this.AddButton = new UI.Button(I18n.Text("spark", "todo.add"), 0, 0, 80, 26)
+            this.AddButton.Dock = UI.Dock.Right
+            this.AddButton.OnClick = func () on this => { this.Commit() }
+            bottom.Add(this.AddButton)
+            this.Input = new UI.TextBox("", 0, 0, -1, 26)
+            this.Input.Hint = I18n.Text("spark", "todo.input")
+            this.Input.OnEnter = func () on this => { this.Commit() }
+            bottom.Add(this.Input)
+            page.Add(bottom)
+            this.Empty = new UI.Label("")
+            this.Empty.Dock = UI.Dock.Bottom
+            this.Empty.Margin = new UI.Thickness(10, 6, 10, 6)
+            this.Empty.WordWrap = true
+            this.Empty.Foreground = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            page.Add(this.Empty)
+            this.View = new TodoView()
+            this.View.OnSelect = func () on this => { this.Chosen() }
+            this.View.OnActivate = func () on this => { this.Edit() }
+            this.View.OnMark = func (int line) on this => { this.MarkClicked(line) }
+            this.View.ToolTip = I18n.Text("spark", "todo.tip")
+            page.Add(this.View)
+            this.Tools = this.MakeTools()
+            this.Refresh(true)
+        }
+
+        Spark.Toolbar MakeTools() {
+            var bar = new Spark.Toolbar()
+            bar.AddSelector("todo.scope", I18n.Text("spark", "todo.scope.tip"), [I18n.Text("spark", "todo.scope.project"), I18n.Text("spark", "todo.scope.solution")], 0, func (int i) on this => { this.SetScope(i == 1 ? "solution" : "project") })
+            bar.AddSeparator()
+            bar.AddCommand("todo.new", I18n.Text("spark", "todo.new"), "Add", I18n.Text("spark", "todo.new.tip"), func () on this => { this.NewTask() })
+            bar.AddCommand("todo.edit", I18n.Text("spark", "todo.edit"), "Rename", I18n.Text("spark", "todo.edit.tip"), func () on this => { this.Edit() })
+            bar.AddCommand("todo.next", I18n.Text("spark", "todo.next"), "Check", I18n.Text("spark", "todo.next.tip"), func () on this => { this.Next() })
+            bar.AddCommand("todo.block", I18n.Text("spark", "todo.block"), "Warning", I18n.Text("spark", "todo.block.tip"), func () on this => { this.Block() })
+            bar.AddCommand("todo.delete", I18n.Text("spark", "todo.delete"), "Delete", I18n.Text("spark", "todo.delete.tip"), func () on this => { this.Delete() })
+            bar.AddSeparator()
+            bar.AddCommand("todo.open", I18n.Text("spark", "todo.open"), "File", I18n.Text("spark", "todo.open.tip"), func () on this => { this.OpenFile() })
+            foreach (t in bar.Items) { t.ShowText = false }
+            return bar
+        }
+
+        // ---- which list ----
+
+        public undefined SetScope(string scope) {
+            if (this.Scope == scope) { return }
+            this.Scope = scope
+            var sel = this.Tools.Find("todo.scope")
+            if (sel != undefined) { sel.Selected = scope == "solution" ? 1 : 0 }
+            this.Refresh(true)
+        }
+
+        // The file of the list of the project that a path (a file or folder of it) belongs to: the innermost project whose folder holds the path.
+        Spark.Services.PlanProject ProjectOfPath(Spark.Services.SolutionPlan plan, string path) {
+            Spark.Services.PlanProject best = undefined
+            var bestLength = -1
+            var full = IO.Path.GetFullPath(path)
+            foreach (p in plan.Projects) {
+                var dir = p.Directory
+                while (dir.Length > 1 && (dir.EndsWith("/") || dir.EndsWith("\\"))) { dir = dir.Substring(0, dir.Length - 1) }
+                if (full.StartsWith(dir + "/") || full.StartsWith(dir + "\\") || full == dir) {
+                    if (dir.Length > bestLength) {
+                        best = p
+                        bestLength = dir.Length
+                    }
+                }
+            }
+            return best
+        }
+
+        // The project the Todo window follows: the one of the active document, else the one chosen in the Solution Explorer, else the startup project, else
+        // the first one. undefined: none.
+        public Spark.Services.PlanProject CurrentProject() {
+            var plan = this.bench.Explorer.Plan
+            if (plan == undefined || plan.Projects.Count == 0) { return undefined }
+            var active = this.bench.Active
+            if (active != undefined && active.Doc.Path != "") {
+                var found = this.ProjectOfPath(plan, active.Doc.Path)
+                if (found != undefined) { return found }
+            }
+            var selected = this.bench.Explorer.Selected
+            if (selected != undefined) {
+                var colon = selected.IndexOf(":")
+                if (colon > 0) {
+                    var kind = selected.Substring(0, colon)
+                    var value = selected.Substring(colon + 1)
+                    if (kind == "project") {
+                        foreach (p in plan.Projects) { if (p.Path == value) { return p } }
+                    } else if (kind == "file" || kind == "dir" || kind == "references" || kind == "reference") {
+                        var of = this.ProjectOfPath(plan, value)
+                        if (of != undefined) { return of }
+                    }
+                }
+            }
+            var startup = plan.StartupProject
+            if (startup != undefined) { return startup }
+            return plan.Projects[0]
+        }
+
+        // The file of the list that is shown now (undefined: none; `Hint` says why), and its title.
+        undefined Resolve() {
+            this.Hint = ""
+            this.Path = undefined
+            this.Title = ""
+            var explorer = this.bench.Explorer
+            if (!explorer.IsOpen || explorer.Plan == undefined) {
+                this.Hint = I18n.Text("spark", "todo.noWorkspace")
+                return
+            }
+            var plan = explorer.Plan
+            if (this.Scope == "solution") {
+                if (plan.SolutionPath == undefined) {
+                    this.Hint = I18n.Text("spark", "todo.noSolution")
+                    return
+                }
+                this.Path = Spark.Services.ProjectNotes.TodoPathOf(plan.SolutionPath)
+                this.Title = I18n.Format("spark", "todo.titleSolution", "name", plan.SolutionName != undefined ? plan.SolutionName : IO.Path.GetFileName(plan.SolutionPath))
+                return
+            }
+            var project = this.CurrentProject()
+            if (project == undefined) {
+                this.Hint = I18n.Text("spark", "todo.noProject")
+                return
+            }
+            this.Path = Spark.Services.ProjectNotes.TodoPathOf(project.Path)
+            this.Title = I18n.Format("spark", "todo.titleProject", "name", project.Name)
+        }
+
+        // Is the file of the list open as a document with changes? Then the window does not write (the text of the document would be lost).
+        string OpenWithChanges(string path) {
+            var d = this.bench.OpenOfPath(path)
+            if (d != undefined && d.Doc.IsDirty) { return I18n.Text("spark", "todo.dirty") }
+            return ""
+        }
+
+        // ---- showing ----
+
+        // From the cycle of the window: the file is looked at again every few cycles while the window is shown.
+        public undefined Poll() {
+            this.ticks = this.ticks + 1
+            if (this.ticks % 8 != 0) { return }
+            if (this.bench.panelTodo.IsHidden) { return }
+            this.Refresh(false)
+        }
+
+        // Reads the list again; `force`: shown anew in any case, else only when the list, its file or its text changed.
+        public undefined Refresh(bool force) {
+            var before = this.Path
+            this.Resolve()
+            string text = undefined
+            var readOnly = ""
+            if (this.Path != undefined) {
+                try {
+                    if (IO.File.Exists(this.Path)) { text = IO.File.ReadAllText(this.Path) }
+                } catch (Exception e) { readOnly = I18n.Format("spark", "todo.unreadable", "reason", e.Message) }
+                if (readOnly == "") { readOnly = this.OpenWithChanges(this.Path) }
+            }
+            var same = before == this.Path && text == this.shownText && readOnly == this.ReadOnly
+            if (same && !force) { return }
+            if (before != this.Path) {
+                this.SelectedLine = -1
+                this.SelectedText = ""
+                this.EditingLine = -1
+            }
+            this.shownText = text
+            this.ReadOnly = readOnly
+            this.List = text == undefined ? Spark.Services.TodoList.Empty() : Spark.Services.TodoList.Parse(text)
+            this.Fill()
+        }
+
+        // Blocked tasks first, the others in the order of the file.
+        static List<Spark.Services.TodoItem> Ordered(List<Spark.Services.TodoItem> items) {
+            var list = new List<Spark.Services.TodoItem>()
+            foreach (i in items) { if (i.State == Spark.Services.TodoState.Blocked) { list.Add(i) } }
+            foreach (i in items) { if (i.State != Spark.Services.TodoState.Blocked) { list.Add(i) } }
+            return list
+        }
+
+        undefined AddRows(List<TodoRow> rows, Spark.Services.TodoItem item) {
+            rows.Add(new TodoRow("task", item.Line, item.Text, item.State, item.Depth()))
+            foreach (c in TodoWindow.Ordered(item.Children)) { this.AddRows(rows, c) }
+        }
+
+        // The rows of the list: the tasks before the first group, then every group with its tasks.
+        List<TodoRow> BuildRows() {
+            var rows = new List<TodoRow>()
+            var top = new List<Spark.Services.TodoItem>()
+            foreach (i in this.List.Items) { if (i.Group == undefined && i.Parent == undefined) { top.Add(i) } }
+            foreach (i in TodoWindow.Ordered(top)) { this.AddRows(rows, i) }
+            foreach (g in this.List.Groups) {
+                var inGroup = new List<Spark.Services.TodoItem>()
+                var done = 0
+                var all = 0
+                foreach (i in this.List.Items) {
+                    if (i.Group == g) {
+                        all = all + 1
+                        if (i.State == Spark.Services.TodoState.Done) { done = done + 1 }
+                        if (i.Parent == undefined) { inGroup.Add(i) }
+                    }
+                }
+                if (all == 0) { continue }
+                var head = new TodoRow("group", -1, g)
+                head.Count = done + "/" + all
+                rows.Add(take head)
+                foreach (i in TodoWindow.Ordered(inGroup)) { this.AddRows(rows, i) }
+            }
+            return rows
+        }
+
+        undefined Fill() {
+            this.Fills = this.Fills + 1
+            this.syncing = true
+            var rows = this.BuildRows()
+            // the chosen task stays chosen (its line, else its text)
+            var keep = -1
+            for (var i = 0; i < rows.Count; i = i + 1) {
+                if (rows[i].Kind == "task" && rows[i].Line == this.SelectedLine && rows[i].Text == this.SelectedText) { keep = i }
+            }
+            if (keep < 0 && this.SelectedText != "") {
+                for (var i = 0; i < rows.Count; i = i + 1) {
+                    if (rows[i].Kind == "task" && rows[i].Text == this.SelectedText && keep < 0) { keep = i }
+                }
+            }
+            var count = 0
+            foreach (r in rows) { if (r.Kind == "task") { count = count + 1 } }
+            this.View.SetEntries(rows)
+            if (keep >= 0) {
+                this.View.Select(keep)
+                this.SelectedLine = this.View.Entries[keep].Line
+            } else {
+                this.SelectedLine = -1
+                this.SelectedText = ""
+            }
+            this.syncing = false
+            this.TargetLabel.Text = this.Title
+            this.Notice.Text = this.ReadOnly
+            this.Notice.Visible = this.ReadOnly != "" && this.Path != undefined
+            this.Empty.Visible = count == 0
+            this.Empty.Text = this.Path == undefined ? this.Hint : I18n.Text("spark", "todo.empty")
+            this.Input.Enabled = this.Path != undefined && this.ReadOnly == ""
+            this.AddButton.Enabled = this.Input.Enabled
+            this.SyncTools()
+            this.Page.Invalidate()
+        }
+
+        // What the strip may do now.
+        public undefined SyncTools() {
+            var writable = this.Path != undefined && this.ReadOnly == ""
+            var chosen = writable && this.SelectedLine >= 0
+            this.Tools.SetEnabled("todo.new", writable)
+            this.Tools.SetEnabled("todo.edit", chosen)
+            this.Tools.SetEnabled("todo.next", chosen)
+            this.Tools.SetEnabled("todo.block", chosen)
+            this.Tools.SetEnabled("todo.delete", chosen)
+            this.Tools.SetEnabled("todo.open", this.Path != undefined && this.List.HasContent())
+            this.Tools.Changed()
+        }
+
+        // The user chose another row.
+        undefined Chosen() {
+            if (this.syncing) { return }
+            var i = this.View.SelectedIndex
+            if (i >= 0 && i < this.View.Entries.Count && this.View.Entries[i].Kind == "task") {
+                this.SelectedLine = this.View.Entries[i].Line
+                this.SelectedText = this.View.Entries[i].Text
+            } else {
+                this.SelectedLine = -1
+                this.SelectedText = ""
+            }
+            if (this.EditingLine >= 0 && this.EditingLine != this.SelectedLine) { this.EndEdit() }
+            this.SyncTools()
+        }
+
+        // The state of the chosen task (undefined: none).
+        public Spark.Services.TodoItem ChosenItem() {
+            if (this.SelectedLine < 0) { return undefined }
+            var item = this.List.ItemAt(this.SelectedLine)
+            if (item == undefined || item.Text != this.SelectedText) { return undefined }
+            return item
+        }
+
+        // ---- changing ----
+
+        // Changes the list and writes it: `op` is "state", "text", "delete" or "add" (`line` and `old` say which task, `text` the new text, `group` where an
+        // added one goes). Returns whether it worked; the list stays as it was when the task is gone (the file changed meanwhile) or the file cannot be
+        // written.
+        bool Change(string op, int line, string old, string text, Spark.Services.TodoState state, string group) {
+            if (this.Path == undefined || this.ReadOnly != "") { return false }
+            var draft = Spark.Services.TodoList.Parse(this.List.ToString())
+            try {
+                if (op == "state") { draft.SetStateAt(line, old, state) }
+                else if (op == "text") { draft.SetTextAt(line, old, text) }
+                else if (op == "delete") { draft.RemoveAt(line, old) }
+                else if (op == "add") {
+                    var added = draft.Add(text, group)
+                    this.SelectedLine = added.Line
+                    this.SelectedText = added.Text
+                }
+            } catch (Exception e) {
+                this.Refresh(true)
+                return false
+            }
+            var created = !IO.File.Exists(this.Path)
+            try {
+                draft.Save(this.Path)
+            } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "todo.writeFailed", "reason", e.Message))
+                return false
+            }
+            if (created) { this.bench.Explorer.Refresh() }
+            this.Refresh(true)
+            return true
+        }
+
+        // Sets the state of the chosen task.
+        public undefined SetState(Spark.Services.TodoState state) {
+            var item = this.ChosenItem()
+            if (item == undefined) { return }
+            this.Change("state", item.Line, item.Text, "", state, undefined)
+        }
+
+        // The box of a task was clicked: the task is chosen and moves on.
+        public undefined MarkClicked(int line) {
+            var item = this.List.ItemAt(line)
+            if (item == undefined) { return }
+            this.SelectedLine = line
+            this.SelectedText = item.Text
+            this.Next()
+        }
+
+        // Open, in progress, done, open again (a blocked task becomes open).
+        public undefined Next() {
+            var item = this.ChosenItem()
+            if (item == undefined) { return }
+            this.SetState(Spark.Services.ProjectNotes.Next(item.State))
+        }
+
+        // Blocked, or open again when it is.
+        public undefined Block() {
+            var item = this.ChosenItem()
+            if (item == undefined) { return }
+            this.SetState(item.State == Spark.Services.TodoState.Blocked ? Spark.Services.TodoState.Open : Spark.Services.TodoState.Blocked)
+        }
+
+        // Deletes the chosen task with its subtasks.
+        public undefined Delete() {
+            var item = this.ChosenItem()
+            if (item == undefined) { return }
+            var line = item.Line
+            var text = item.Text
+            this.SelectedLine = -1
+            this.SelectedText = ""
+            this.Change("delete", line, text, "", Spark.Services.TodoState.Open, undefined)
+        }
+
+        // The box at the bottom is for a new task.
+        public undefined NewTask() {
+            this.EndEdit()
+            this.FocusInput()
+        }
+
+        // The box at the bottom takes the text of the chosen task (Enter writes it, Escape lets it be).
+        public undefined Edit() {
+            var item = this.ChosenItem()
+            if (item == undefined || this.ReadOnly != "") { return }
+            this.EditingLine = item.Line
+            this.editingText = item.Text
+            this.Input.Text = item.Text
+            this.Input.Hint = I18n.Text("spark", "todo.input.edit")
+            this.AddButton.Text = I18n.Text("spark", "todo.apply")
+            this.FocusInput()
+        }
+
+        undefined EndEdit() {
+            if (this.EditingLine < 0) { return }
+            this.EditingLine = -1
+            this.Input.Text = ""
+            this.Input.Hint = I18n.Text("spark", "todo.input")
+            this.AddButton.Text = I18n.Text("spark", "todo.add")
+        }
+
+        undefined FocusInput() {
+            var root = this.Input.Host
+            if (root != undefined) { root.SetFocus(this.Input) }
+        }
+
+        // Enter in the box: a new task (in the group of the chosen one), or the new text of the task that is edited.
+        public undefined Commit() {
+            var text = this.Input.Text.Trim()
+            if (text == "") {
+                this.EndEdit()
+                return
+            }
+            if (this.EditingLine >= 0) {
+                var line = this.EditingLine
+                var old = this.editingText
+                this.EndEdit()
+                if (text != old) {
+                    this.SelectedText = text
+                    this.Change("text", line, old, text, Spark.Services.TodoState.Open, undefined)
+                }
+                return
+            }
+            string group = undefined
+            var item = this.ChosenItem()
+            if (item != undefined) { group = item.Group }
+            this.Input.Text = ""
+            this.Change("add", -1, "", text, Spark.Services.TodoState.Open, group)
+        }
+
+        // Opens todo.md as a document.
+        public undefined OpenFile() {
+            if (this.Path == undefined || !IO.File.Exists(this.Path)) { return }
+            this.bench.OpenPath(this.Path)
+        }
+
+        // The window is asked for: shown, the list read anew.
+        public undefined Reveal() {
+            this.Refresh(true)
+        }
+    }
+}

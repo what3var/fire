@@ -133,8 +133,8 @@
         <MenuItem Header="{I18n spark:menu.project.install}" OnClick="NotYet"/>
         <MenuItem Header="{I18n spark:menu.project.reload}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="ReloadProject"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.project.todo}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.overview}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.todo}" Icon="{Expr SparkApp.Icons.Todo()}" OnClick="ProjectTodo"/>
+        <MenuItem Header="{I18n spark:menu.project.overview}" Icon="{Expr SparkApp.Icons.Overview()}" OnClick="ProjectOverview"/>
         <MenuItem Header="{I18n spark:menu.project.properties}" Icon="{Expr SparkApp.Icons.Settings()}" OnClick="ProjectProperties"/>
       </Menu>
       <Menu Name="menuGit" Header="{I18n spark:menu.git}">
@@ -264,7 +264,7 @@
         <MenuItem Header="{I18n spark:menu.view.references}" OnClick="ViewReferences"/>
         <MenuItem Header="{I18n spark:menu.view.outline}" Icon="{Expr SparkApp.Icons.Summary()}" OnClick="ViewOutline"/>
         <MenuItem Header="{I18n spark:menu.view.generated}" OnClick="ViewGenerated"/>
-        <MenuItem Header="{I18n spark:menu.view.todo}" Checkable="true" OnClick="NotYet"/>
+        <MenuItem Name="menuViewTodo" Header="{I18n spark:menu.view.todo}" Checkable="true" OnClick="ViewTodo"/>
         <MenuItem Name="menuViewProperties" Header="{I18n spark:menu.view.properties}" Checkable="true" IsChecked="true" OnClick="ViewProperties"/>
         <MenuItem Name="menuViewRuntime" Header="{I18n spark:menu.view.runtime}" Checkable="true" IsChecked="true" OnClick="ViewRuntime"/>
         <MenuSeparator/>
@@ -467,6 +467,10 @@
             <DataGridColumn Header="{I18n spark:ext.column.message}" Member="Message" Width="420" ReadOnly="true"/>
           </DataGrid>
         </DockPanel>
+      </dock:ToolWindow>
+      <!-- the Todo window (Todo.fire): the tasks of notes/todo.md of the project or the solution; its page is made in the code (the list draws its rows itself) -->
+      <dock:ToolWindow Name="panelTodo" Title="{I18n spark:panel.todo}" Side="Right" Group="properties" Hidden="true">
+        <DockPanel Name="todoPage"/>
       </dock:ToolWindow>
       <dock:Documents Name="documents" EmptyText="{I18n spark:documents.empty}" OnSelect="DocumentSelected" OnClosing="DocumentClosing" OnClosed="DocumentClosed"/>
       <dock:StatusBar>

@@ -300,7 +300,8 @@
     "extensions": "Extensions",
     "properties.press": "Press",
     "runtime.cpuSplit": "CPU {value} % (program {program} %)",
-    "runtime.memorySplit": "Memory {value} (program {program})"
+    "runtime.memorySplit": "Memory {value} (program {program})",
+    "todo": "Todo"
   },
   "status": {
     "openedMany": "Opened {count} files.",
@@ -1169,5 +1170,37 @@
     "flashing": "Flashing over {port} ...",
     "connecting": "Connecting to the program on {port} ({baud} baud) ...",
     "waiting": "Waiting for the program on the target over {port} ({baud} baud). Copy {file} to the machine and start it there."
+  },
+  "todo": {
+    "add": "Add",
+    "apply": "Apply",
+    "input": "Add a task (Enter)",
+    "input.edit": "New text of the task (Enter writes it)",
+    "noText": "(no text)",
+    "tip": "A click on the box moves a task on: open, in progress, done. Double click: change the text.",
+    "scope.tip": "The todo list of the project or of the solution",
+    "scope.project": "Project",
+    "scope.solution": "Solution",
+    "new": "New Task",
+    "new.tip": "Type a new task (into the group of the chosen one)",
+    "edit": "Edit Text",
+    "edit.tip": "Change the text of the chosen task",
+    "next": "Move On",
+    "next.tip": "Open, in progress, done, open again",
+    "block": "Blocked",
+    "block.tip": "Mark the task as blocked (it comes first in its group) or open it again",
+    "delete": "Delete",
+    "delete.tip": "Delete the task with its subtasks",
+    "open": "Open todo.md",
+    "open.tip": "Open the list as a Markdown document",
+    "noWorkspace": "Open a project or a solution to keep a todo list (notes/todo.md).",
+    "noSolution": "No solution is open: the todo list of a project is under \"Project\".",
+    "noProject": "No project is selected.",
+    "dirty": "todo.md has unsaved changes in its document: save it to change the list here.",
+    "unreadable": "todo.md cannot be read: {reason}",
+    "writeFailed": "The todo list cannot be written: {reason}",
+    "titleProject": "Project: {name}",
+    "titleSolution": "Solution: {name}",
+    "empty": "No tasks yet. Type one below: it is written to notes/todo.md."
   }
 }
