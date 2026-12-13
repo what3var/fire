@@ -1,0 +1,109 @@
+// The sample projects (48_samples.fire, Help > Samples): found in a folder, their title and description from sample.json, the categories, the copy into a
+// folder of the user's choice. A port of the SampleCatalog tests of the C# spark (ProjectTests) and a look at the samples that ship in the repository.
+#import "testing"
+#import "filesystem"
+
+class SamplesTests {
+    // Samples/Language/Hello (with a sample.json), Samples/Language/Plain (without), Samples/Top (in Samples/ itself), Samples/Empty (a category without samples)
+    static string Make() {
+        var root = IO.Path.Combine(FakeServe.Folder(), "Samples")
+        var hello = IO.Path.Combine(IO.Path.Combine(root, "Language"), "Hello")
+        IO.Directory.CreateDirectory(IO.Path.Combine(hello, "data"))
+        IO.File.WriteAllText(IO.Path.Combine(hello, "Hello.fireproj"), "{ \"format\": 1, \"name\": \"Hello\", \"type\": \"exe\" }")
+        IO.File.WriteAllText(IO.Path.Combine(hello, "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(IO.Path.Combine(hello, "data"), "x.txt"), "x")
+        IO.File.WriteAllText(IO.Path.Combine(hello, "sample.json"), "{ \"title\": \"Hello, World\", \"description\": \"The first program.\", \"open\": [ \"main.fire\" ], \"order\": 5 }")
+        var plain = IO.Path.Combine(IO.Path.Combine(root, "Language"), "Plain")
+        IO.Directory.CreateDirectory(plain)
+        IO.File.WriteAllText(IO.Path.Combine(plain, "Plain.fireproj"), "{ \"format\": 1, \"name\": \"Plain\", \"type\": \"exe\" }")
+        var top = IO.Path.Combine(root, "Top")
+        IO.Directory.CreateDirectory(top)
+        IO.File.WriteAllText(IO.Path.Combine(top, "Top.fireproj"), "{ \"format\": 1, \"name\": \"Top\", \"type\": \"exe\" }")
+        IO.File.WriteAllText(IO.Path.Combine(top, "sample.json"), "not json at all")
+        IO.Directory.CreateDirectory(IO.Path.Combine(root, "Empty"))
+        return root
+    }
+
+    [Test "loading: a folder with a project file is a sample, any other folder a category; title, description, order, files to open from sample.json"]
+    undefined Loading() {
+        var root = SamplesTests.Make()
+        var list = Spark.Services.SampleCatalog.Load(root)
+        Testing.Assert.AreEqual(3, list.Count)
+        // by order (Hello 5, the others 100), then by title
+        Testing.Assert.AreEqual("Hello, World", list[0].Title)
+        Testing.Assert.AreEqual("The first program.", list[0].Description)
+        Testing.Assert.AreEqual("Language", list[0].Category)
+        Testing.Assert.AreEqual("Hello.fireproj", list[0].ProjectFile)
+        Testing.Assert.AreEqual("main.fire", ",".Join(list[0].Open))
+        Testing.Assert.AreEqual("Hello", list[0].Name())
+        Testing.Assert.AreEqual("Plain", list[1].Title)
+        Testing.Assert.AreEqual("", list[1].Description)
+        Testing.Assert.AreEqual(100, list[1].Order)
+        // a sample.json that is no JSON: the folder name, no description
+        Testing.Assert.AreEqual("Top", list[2].Title)
+        Testing.Assert.AreEqual("", list[2].Category)
+        Testing.Assert.AreEqual("Language", ",".Join(Spark.Services.SampleCatalog.Categories(list)))
+        Testing.Assert.AreEqual(2, Spark.Services.SampleCatalog.Of(list, "Language").Count)
+        Testing.Assert.AreEqual(3, Spark.Services.SampleCatalog.Of(list, "").Count)
+        Testing.Assert.AreEqual(0, Spark.Services.SampleCatalog.Load(IO.Path.Combine(root, "nothing")).Count)
+        Testing.Assert.AreEqual(0, Spark.Services.SampleCatalog.Load("").Count)
+    }
+
+    [Test "copying: the folder is copied without sample.json, into a folder that is new or empty; a folder with files is refused"]
+    undefined Copying() {
+        var root = SamplesTests.Make()
+        var hello = Spark.Services.SampleCatalog.Load(root)[0]
+        var target = IO.Path.Combine(FakeServe.Folder(), "copy")
+        var project = Spark.Services.SampleCatalog.CopyTo(hello, target)
+        Testing.Assert.AreEqual(IO.Path.Combine(IO.Path.GetFullPath(target), "Hello.fireproj"), project)
+        Testing.Assert.IsTrue(IO.File.Exists(project))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(target, "main.fire")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(IO.Path.Combine(target, "data"), "x.txt")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(target, "sample.json")))
+        // the shipped files stay
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(hello.Folder, "sample.json")))
+        // a folder with files in it
+        var threw = false
+        var message = ""
+        try { Spark.Services.SampleCatalog.CopyTo(hello, target) } catch (Exception e) {
+            threw = true
+            message = e.Message
+        }
+        Testing.Assert.IsTrue(threw)
+        Testing.Assert.IsTrue(message.Contains("exists and is not empty"), message)
+        // an empty folder is taken
+        var empty = IO.Path.Combine(FakeServe.Folder(), "empty")
+        IO.Directory.CreateDirectory(empty)
+        Testing.Assert.IsTrue(Spark.Services.SampleCatalog.IsFree(empty))
+        Spark.Services.SampleCatalog.CopyTo(hello, empty)
+        Testing.Assert.IsFalse(Spark.Services.SampleCatalog.IsFree(empty))
+    }
+
+    [Test "the proposed folder of a copy: spark/samples under the home folder, the next free name when it is taken"]
+    undefined Proposing() {
+        var root = SamplesTests.Make()
+        var hello = Spark.Services.SampleCatalog.Load(root)[0]
+        var parent = FakeServe.Folder()
+        Testing.Assert.AreEqual(IO.Path.Combine(parent, "Hello"), Spark.Services.SampleCatalog.ProposeTarget(hello, parent))
+        Spark.Services.SampleCatalog.CopyTo(hello, IO.Path.Combine(parent, "Hello"))
+        Testing.Assert.AreEqual(IO.Path.Combine(parent, "Hello2"), Spark.Services.SampleCatalog.ProposeTarget(hello, parent))
+        var home = Spark.Services.SampleCatalog.ProposeTarget(hello)
+        Testing.Assert.IsTrue(home.Replace("\\", "/").Contains("/spark/samples/Hello"), home)
+    }
+
+    [Test "the samples of the repository: found, every one has a project file, a title and a description, and a copy has the files to open"]
+    undefined Shipped() {
+        var root = Spark.Services.SampleCatalog.BuiltinRoot()
+        Testing.Assert.AreNotEqual("", root, "no Samples folder found (FIRE_SAMPLES, next to forge, src/fire.Project/Samples of the checkout)")
+        var list = Spark.Services.SampleCatalog.Load(root)
+        Testing.Assert.IsTrue(list.Count >= 20, "" + list.Count)
+        foreach (s in list) {
+            Testing.Assert.AreNotEqual("", s.Description, s.Name() + " has no description")
+            foreach (f in s.Open) { Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(s.Folder, f)), s.Name() + " opens " + f) }
+        }
+        Testing.Assert.IsTrue(Spark.Services.SampleCatalog.Categories(list).Contains("Language"))
+        var target = IO.Path.Combine(FakeServe.Folder(), "one")
+        var project = Spark.Services.SampleCatalog.CopyTo(list[0], target)
+        Testing.Assert.IsTrue(IO.File.Exists(project))
+    }
+}

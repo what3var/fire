@@ -1,0 +1,459 @@
+// Changes to the text of an overview that the surface makes (docs/tools/notes.md): only the lines concerned - the attributes of one definition (a container moved
+// or resized), or the own text of a container (or of the overview), the elements in it kept after the text. Lines are a List<string> without line endings; a
+// change is an OvChange (the lines `First` .. `First + Count - 1` become `Lines`) that OverviewSource.Apply carries out. A port of OverviewSource of the C# spark.
+namespace Spark.Services {
+    /// <summary>A change of lines: `Count` lines from `First` are replaced by `Lines`. `Line` is where an inserted block starts after the change (Insert, AddShape).</summary>
+    class OvChange {
+        public int First = 0
+        public int Count = 0
+        public List<string> Lines
+        public int Line = 0
+        construct(int first = 0, int count = 0) {
+            this.First = first
+            this.Count = count
+            this.Lines = new List<string>()
+        }
+    }
+
+    /// <summary>What is in a container (or on the overview) besides its text: `Own` the own lines, `Blocks` the lines of each element in it, `Defs` the lines between containers.</summary>
+    class OvParts {
+        public List<string> Own
+        public List<List<string>> Blocks
+        public List<string> Defs
+        construct() {
+            this.Own = new List<string>()
+            this.Blocks = new List<List<string>>(Owns.Values)
+            this.Defs = new List<string>()
+        }
+    }
+
+    class OverviewSource {
+        /// The lines of a text (`\r\n` and `\n` both end a line).
+        public static List<string> LinesOf(string text) {
+            var list = new List<string>()
+            foreach (l in text.Replace("\r\n", "\n").Split("\n")) { list.Add(l) }
+            return list
+        }
+
+        /// The lines changed as the change says; the result is a new list.
+        public static List<string> Apply(List<string> lines, OvChange change) {
+            var list = new List<string>()
+            for (var i = 0; i < change.First; i = i + 1) { list.Add(lines[i]) }
+            foreach (l in change.Lines) { list.Add(l) }
+            for (var i = change.First + change.Count; i < lines.Count; i = i + 1) { list.Add(lines[i]) }
+            return list
+        }
+
+        // `head` (up to and with the `<`), the destination and `tail` (from the `>`); undefined: the line is no definition
+        static OvDef Def(string line) {
+            var d = OvDef.Scan(line)
+            if (!d.HasDest) { return undefined }
+            return d
+        }
+
+        static string Quoted(string value) {
+            if (value.Length == 0 || OverviewSource.HasWhite(value) || value.Contains("\"")) {
+                return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+            }
+            return value
+        }
+
+        static bool HasWhite(string value) {
+            for (var i = 0; i < value.Length; i = i + 1) {
+                var c = value[i]
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') { return true }
+            }
+            return false
+        }
+
+        /// The line with the attributes set (`values` are key, value, key, value, ...): an attribute that is there gets the new value in its place, a new one is
+        /// added at the end; the rest stays as written.
+        public static string SetAttributes(string line, List<string> values) {
+            var m = OverviewSource.Def(line)
+            if (m == undefined) { return line }
+            var dest = m.Dest
+            for (var i = 0; i + 1 < values.Count; i = i + 2) {
+                var key = values[i]
+                var raw = values[i + 1]
+                var value = raw.Length == 0 || OverviewSource.HasWhite(raw) ? "\"" + raw.Replace("\"", "\\\"") + "\"" : raw
+                var at = OvAttributes.Find(dest, key)
+                if (at[0] >= 0) {
+                    dest = dest.Substring(0, at[0]) + key + "=" + value + dest.Substring(at[1])
+                } else {
+                    dest = (dest.TrimEnd().Length > 0 ? dest.TrimEnd() + " " : "") + key + "=" + value
+                }
+            }
+            return line.Substring(0, m.DestStart) + dest + line.Substring(m.DestEnd)
+        }
+
+        /// The line with the name (the title) `name`.
+        public static string SetTitle(string line, string name) {
+            var m = OverviewSource.Def(line)
+            if (m == undefined) { return line }
+            return line.Substring(0, m.DestEnd + 1) + " \"" + name.Replace("\"", "\\\"") + "\""
+        }
+
+        /// A name no container has yet: `stem`, `stem2`, `stem3`, ... (`taken`: more names that are used).
+        public static string UniqueName(OverviewDocument doc, string stem = "box", List<string> taken = undefined) {
+            var used = new List<string>()
+            foreach (c in doc.AllContainers()) { if (c.Name != undefined) { used.Add(c.Name) } }
+            if (taken != undefined) { foreach (t in taken) { used.Add(t) } }
+            if (!used.Contains(stem)) { return stem }
+            for (var n = 2; true; n = n + 1) {
+                if (!used.Contains(stem + n)) { return stem + n }
+            }
+            return stem
+        }
+
+        static bool StartsDefinition(string line) {
+            var d = OvDef.Scan(line)
+            return d.HasDest
+        }
+
+        static bool IsHeading(string line) {
+            var i = 0
+            while (i < line.Length && i < 4 && line[i] == ' ') { i = i + 1 }
+            if (i > 3) { return false }
+            var hashes = 0
+            while (i < line.Length && line[i] == '#') {
+                i = i + 1
+                hashes = hashes + 1
+            }
+            if (hashes < 1 || hashes > 6) { return false }
+            return i >= line.Length || line[i] == ' ' || line[i] == '\t'
+        }
+
+        /// Inserts lines of definitions (a container, a sketch, a line) at the end of a container (undefined: of the overview): before the end of the container,
+        /// after an empty line when text stands before it. The change's `Line` is the line the block starts at after it.
+        public static OvChange Insert(List<string> lines, OvContainer scope, List<string> block) {
+            var at = 0
+            if (scope != undefined && scope.EndLine >= 0) {
+                at = scope.EndLine
+            } else if (scope != undefined) {
+                at = lines.Count
+            } else {
+                at = lines.Count
+                // after the last line that is not empty (the final line break stays)
+                while (at > 0 && lines[at - 1].Trim().Length == 0) { at = at - 1 }
+            }
+            var change = new OvChange(at, 0)
+            var before = at > 0 ? lines[at - 1] : ""
+            if (before.Trim().Length > 0 && !OverviewSource.StartsDefinition(before) && !OverviewSource.IsHeading(before)) {
+                change.Lines.Add("")
+            } else if (scope == undefined && at > 0 && before.Trim().Length > 0) {
+                change.Lines.Add("")
+            }
+            change.Line = at + change.Lines.Count
+            foreach (b in block) { change.Lines.Add(b) }
+            return change
+        }
+
+        static OvSketch FirstSketch(List<OvElement> elements) {
+            foreach (e in elements) { if (e is of OvSketch s && s.EndLine >= 0) { return s } }
+            return undefined
+        }
+
+        /// Adds a shape to the sketch of a container (undefined: of the overview): to its first sketch, or to a new one at its end. The change's `Line` is the
+        /// line of the shape after the change.
+        public static OvChange AddShape(List<string> lines, OverviewDocument doc, OvContainer scope, string shape) {
+            var sketch = OverviewSource.FirstSketch(scope != undefined ? scope.Children : doc.Children)
+            if (sketch != undefined) {
+                var c = new OvChange(sketch.EndLine, 0)
+                c.Lines.Add(shape)
+                c.Line = sketch.EndLine
+                return c
+            }
+            var block = new List<string>()
+            block.Add("[sketch]: <>")
+            block.Add(shape)
+            block.Add("[/]: <>")
+            var change = OverviewSource.Insert(lines, scope, block)
+            change.Line = change.Line + 1
+            return change
+        }
+
+        static int EndOf(OvElement e, int limit) {
+            if (e is of OvContainer c) {
+                if (c.Src() != undefined) { return c.Line }
+                return c.EndLine >= 0 ? c.EndLine : limit - 1
+            }
+            if (e is of OvSketch s) { return s.EndLine >= 0 ? s.EndLine : limit - 1 }
+            return e.Line
+        }
+
+        /// Removes a container or sketch with everything in it (and an empty line after it, so that no gap of two is left).
+        public static OvChange Remove(List<string> lines, OvElement element) {
+            var end = OverviewSource.EndOf(element, lines.Count)
+            if (end > lines.Count - 1) { end = lines.Count - 1 }
+            var count = end - element.Line + 1
+            if (end + 1 < lines.Count && lines[end + 1].Trim().Length == 0 && (element.Line == 0 || lines[element.Line - 1].Trim().Length == 0)) { count = count + 1 }
+            return new OvChange(element.Line, count)
+        }
+
+        /// The definition with these attributes: the words without a key first, then the keys in their order; the label and the title stay.
+        public static string Rewrite(string line, OvAttributes attributes) {
+            var m = OverviewSource.Def(line)
+            if (m == undefined) { return line }
+            var parts = new List<string>()
+            foreach (p in attributes.Positional) { parts.Add(OverviewSource.Quoted(p)) }
+            foreach (pair in attributes.Named) { parts.Add(pair.Key + "=" + OverviewSource.Quoted(pair.Value)) }
+            return line.Substring(0, m.DestStart) + " ".Join(parts) + line.Substring(m.DestEnd)
+        }
+
+        /// The attributes of a definition line (empty if it is none).
+        public static OvAttributes AttributesOf(string line) {
+            var m = OverviewSource.Def(line)
+            if (m == undefined) { return new OvAttributes() }
+            return OvAttributes.Parse(OvDef.Unescape(m.Dest))
+        }
+
+        /// The line without the attribute `key`.
+        public static string RemoveAttribute(string line, string key) {
+            var a = OverviewSource.AttributesOf(line)
+            var written = a.KeyOf(key)
+            if (written == undefined) { return line }
+            a.Named.Remove(written)
+            return OverviewSource.Rewrite(line, a)
+        }
+
+        // Sets a number of a shape: the key when it is written with its key, else the word at `index` (if there are enough words), else the key.
+        static undefined SetNumber(OvAttributes a, string key, int index, float value) {
+            var written = a.KeyOf(key)
+            if (written != undefined || index >= a.Positional.Count) {
+                a.Named[written != undefined ? written : key] = OvNumber.Text(value)
+            } else {
+                a.Positional[index] = OvNumber.Text(value)
+            }
+        }
+
+        static bool IsPathLetter(char c) { return "MmLlHhVvCcSsQqTtAaZz".IndexOf(c) >= 0 }
+
+        // the tokens of path data: the letters of the commands and the numbers
+        static List<string> PathTokens(string data) {
+            var tokens = new List<string>()
+            var n = data.Length
+            var i = 0
+            while (i < n) {
+                var c = data[i]
+                if (OverviewSource.IsPathLetter(c)) {
+                    tokens.Add(data.Substring(i, 1))
+                    i = i + 1
+                    continue
+                }
+                var start = i
+                var j = i
+                if (j < n && (data[j] == '-' || data[j] == '+')) { j = j + 1 }
+                var digits = 0
+                while (j < n && data[j] >= '0' && data[j] <= '9') {
+                    j = j + 1
+                    digits = digits + 1
+                }
+                if (j < n && data[j] == '.') {
+                    j = j + 1
+                    while (j < n && data[j] >= '0' && data[j] <= '9') {
+                        j = j + 1
+                        digits = digits + 1
+                    }
+                }
+                if (digits == 0) {
+                    i = i + 1
+                    continue
+                }
+                if (j < n && (data[j] == 'e' || data[j] == 'E')) {
+                    var k = j + 1
+                    if (k < n && (data[k] == '-' || data[k] == '+')) { k = k + 1 }
+                    var ed = 0
+                    while (k < n && data[k] >= '0' && data[k] <= '9') {
+                        k = k + 1
+                        ed = ed + 1
+                    }
+                    if (ed > 0) { j = k }
+                }
+                tokens.Add(data.Substring(start, j - start))
+                i = j
+            }
+            return tokens
+        }
+
+        /// Path data (SVG) moved by dx/dy: the coordinates of absolute commands move, relative ones stay (but a relative first `m`).
+        public static string TranslatePath(string data, float dx, float dy) {
+            var output = new List<string>()
+            var command = 'M'
+            var index = 0
+            var first = true
+            foreach (t in OverviewSource.PathTokens(data)) {
+                if (OverviewSource.IsPathLetter(t[0])) {
+                    command = t[0]
+                    index = 0
+                    output.Add(t)
+                    continue
+                }
+                var v = OvNumber.Parse(t)
+                var upper = command.ToString().ToUpper()
+                var absolute = command.ToString() == upper || (first && command == 'm' && index < 2)
+                var group = 2
+                if (upper == "H" || upper == "V") { group = 1 }
+                else if (upper == "C") { group = 6 }
+                else if (upper == "S" || upper == "Q") { group = 4 }
+                else if (upper == "A") { group = 7 }
+                var i = index % group
+                if (absolute) {
+                    var isX = false
+                    var isY = false
+                    if (upper == "H") { isX = true }
+                    else if (upper == "V") { isY = true }
+                    else if (upper == "A") {
+                        isX = i == 5
+                        isY = i == 6
+                    } else {
+                        isX = i % 2 == 0
+                        isY = i % 2 == 1
+                    }
+                    if (isX) { v = v + dx } else if (isY) { v = v + dy }
+                }
+                output.Add(OvNumber.Text(v))
+                index = index + 1
+                if (index >= 2 && (command == 'm' || command == 'M')) { first = false }
+                if (command != 'm' && command != 'M') { first = false }
+            }
+            return " ".Join(output)
+        }
+
+        /// A shape moved by dx/dy (rect, ellipse, text: their position; path: its data).
+        public static string MoveShape(string line, string kind, float dx, float dy) {
+            var a = OverviewSource.AttributesOf(line)
+            if (kind == "path") {
+                var d = a.Get("d")
+                if (d != undefined) {
+                    a.Named[a.KeyOf("d")] = OverviewSource.TranslatePath(d, dx, dy)
+                } else {
+                    var moved = OverviewSource.TranslatePath(" ".Join(a.Positional), dx, dy)
+                    a.Positional.Clear()
+                    foreach (p in moved.Split(" ")) { if (p.Length > 0) { a.Positional.Add(p) } }
+                }
+            } else {
+                var x = a.Number("x", 0)
+                var y = a.Number("y", 1)
+                OverviewSource.SetNumber(a, "x", 0, (x == undefined ? 0.0 : x) + dx)
+                OverviewSource.SetNumber(a, "y", 1, (y == undefined ? 0.0 : y) + dy)
+            }
+            return OverviewSource.Rewrite(line, a)
+        }
+
+        /// A rect or ellipse with a new size.
+        public static string ResizeShape(string line, float w, float h) {
+            var a = OverviewSource.AttributesOf(line)
+            OverviewSource.SetNumber(a, "w", 2, w)
+            OverviewSource.SetNumber(a, "h", 3, h)
+            return OverviewSource.Rewrite(line, a)
+        }
+
+        static undefined CollectSketches(List<OvElement> elements, List<OvSketch> into) {
+            foreach (e in elements) {
+                if (e is of OvSketch s) { into.Add(s) }
+                else if (e is of OvContainer c) { OverviewSource.CollectSketches(c.Children, into) }
+            }
+        }
+
+        /// Every sketch, also those in containers.
+        public static List<OvSketch> AllSketches(List<OvElement> elements) {
+            var list = new List<OvSketch>()
+            OverviewSource.CollectSketches(elements, list)
+            return list
+        }
+
+        /// Removes a shape; the last shape of a sketch takes the sketch with it.
+        public static OvChange RemoveShape(List<string> lines, OverviewDocument doc, OvShape shape) {
+            foreach (sketch in OverviewSource.AllSketches(doc.Children)) {
+                foreach (s in sketch.Shapes) {
+                    if (s.Line == shape.Line) {
+                        if (sketch.Shapes.Count == 1 && sketch.EndLine >= 0) { return OverviewSource.Remove(lines, sketch) }
+                        return new OvChange(shape.Line, 1)
+                    }
+                }
+            }
+            return new OvChange(shape.Line, 1)
+        }
+
+        // The lines between the definition and the end of a container (undefined: of the overview itself): first and count.
+        static List<int> Inside(List<string> lines, OvContainer container) {
+            var r = new List<int>()
+            if (container == undefined) {
+                r.Add(0)
+                r.Add(lines.Count)
+                return r
+            }
+            var first = container.Line + 1
+            var end = container.EndLine >= 0 ? container.EndLine : lines.Count
+            r.Add(first)
+            r.Add(end - first > 0 ? end - first : 0)
+            return r
+        }
+
+        static OvParts Split(List<string> lines, OverviewDocument doc, OvContainer container) {
+            var span = OverviewSource.Inside(lines, container)
+            var first = span[0]
+            var limit = span[0] + span[1]
+            var children = container != undefined ? container.Children : doc.Children
+            var parts = new OvParts()
+            var i = first
+            while (i < limit) {
+                OvElement child = undefined
+                foreach (c in children) { if (c.Line == i) { child = c } }
+                if (child != undefined) {
+                    var end = OverviewSource.EndOf(child, limit)
+                    if (end > limit - 1) { end = limit - 1 }
+                    var block = new List<string>()
+                    for (var k = i; k <= end; k = k + 1) { block.Add(lines[k]) }
+                    parts.Blocks.Add(take block)
+                    i = end + 1
+                    continue
+                }
+                var isLine = false
+                foreach (l in doc.Lines) { if (l.Line == i) { isLine = true } }
+                if (isLine) { parts.Defs.Add(lines[i]) } else { parts.Own.Add(lines[i]) }
+                i = i + 1
+            }
+            OverviewSource.TrimBlank(parts.Own)
+            // where elements were taken out, their empty lines stay: one empty line is enough (Markdown does not tell them apart)
+            for (var k = parts.Own.Count - 1; k > 0; k = k - 1) {
+                if (parts.Own[k].Trim().Length == 0 && parts.Own[k - 1].Trim().Length == 0) { parts.Own.RemoveAt(k) }
+            }
+            return parts
+        }
+
+        static undefined TrimBlank(List<string> list) {
+            while (list.Count > 0 && list[0].Trim().Length == 0) { list.RemoveAt(0) }
+            while (list.Count > 0 && list[list.Count - 1].Trim().Length == 0) { list.RemoveAt(list.Count - 1) }
+        }
+
+        /// The own text of a container (undefined: of the overview): its lines without the elements in it and without lines between containers.
+        public static string OwnText(List<string> lines, OverviewDocument doc, OvContainer container) {
+            return "\n".Join(OverviewSource.Split(lines, doc, container).Own)
+        }
+
+        /// Replaces the own text of a container (undefined: of the overview) by `text`: the text comes first, the elements in it follow (each after an empty line,
+        /// in their order), then the lines between containers that stood there.
+        public static OvChange ReplaceOwnText(List<string> lines, OverviewDocument doc, OvContainer container, string text) {
+            var span = OverviewSource.Inside(lines, container)
+            var parts = OverviewSource.Split(lines, doc, container)
+            var change = new OvChange(span[0], span[1])
+            var own = OverviewSource.LinesOf(text)
+            OverviewSource.TrimBlank(own)
+            foreach (l in own) { change.Lines.Add(l) }
+            foreach (block in parts.Blocks) {
+                if (change.Lines.Count > 0) { change.Lines.Add("") }
+                foreach (l in block) { change.Lines.Add(l) }
+            }
+            if (parts.Defs.Count > 0) {
+                if (change.Lines.Count > 0) { change.Lines.Add("") }
+                foreach (l in parts.Defs) { change.Lines.Add(l) }
+            }
+            // the end of a container is a definition: it must not stick to a paragraph
+            if (container != undefined && container.EndLine >= 0 && change.Lines.Count > 0) { change.Lines.Add("") }
+            // keep the final line break
+            if (container == undefined && span[0] + span[1] == lines.Count && lines.Count > 0 && lines[lines.Count - 1].Length == 0) { change.Lines.Add("") }
+            return change
+        }
+    }
+}

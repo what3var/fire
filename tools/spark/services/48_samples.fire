@@ -1,0 +1,161 @@
+#import "json"
+#import "filesystem"
+
+// The sample projects that ship with fire (Help > Samples) without a user interface: where they are (`Samples/` next to forge or the program - `forge package-dist`
+// puts it there -, FIRE_SAMPLES, or src/fire.Project/Samples of a checkout), what each is (title, description, category, the files to open: `sample.json`) and
+// how one becomes a copy in a folder of the user's choice. A port of SampleCatalog of the C# spark (src/fire.Project/SampleCatalog.cs); the folder is the same.
+namespace Spark.Services {
+    /// <summary>One sample project (a folder under `Samples/`): its title and description from `sample.json`, the project file, the files to open afterwards.</summary>
+    class SampleInfo {
+        public string Folder = ""
+        /// The category: the folders between `Samples/` and the sample, joined with " / " ("": the sample lies directly in `Samples/`).
+        public string Category = ""
+        public string Title = ""
+        public string Description = ""
+        public int Order = 100
+        /// The files (relative to the sample) that the editor opens afterwards.
+        public List<string> Open
+        /// The name of the project file in the folder.
+        public string ProjectFile = ""
+        construct() { this.Open = new List<string>() }
+
+        /// The folder name, also the proposed name of the copy.
+        public string Name() { return IO.Path.GetFileName(this.Folder) }
+    }
+
+    /// <summary>The samples of a folder, and the copy of one into a folder of the user's choice (the shipped files stay as they are).
+    ///
+    ///     var samples = SampleCatalog.Load()
+    ///     var project = SampleCatalog.CopyTo(samples[0], "/home/me/spark/samples/HelloWorld")    // the path of the project file of the copy
+    /// </summary>
+    class SampleCatalog {
+        static string Exe(string name) {
+            return Environment.Platform == "windows" ? name + ".exe" : name
+        }
+
+        /// The folder of the samples that ship with fire: FIRE_SAMPLES, `Samples/` next to forge, next to the running program, `src/fire.Project/Samples` of a
+        /// checkout above the program or the working folder; "" when there is none.
+        public static string BuiltinRoot(string forge = undefined) {
+            var env = Environment.Get("FIRE_SAMPLES")
+            if (env != undefined && env != "" && IO.Directory.Exists(env)) { return env }
+            var starts = new List<string>()
+            if (forge == undefined) { forge = Tools.Forge() }
+            if (forge != undefined) { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(forge))) }
+            var program = Environment.ProgramPath
+            if (program != undefined && program != "") { starts.Add(IO.Path.GetDirectoryName(IO.Path.GetFullPath(program))) }
+            foreach (s in starts) {
+                var next = IO.Path.Combine(s, "Samples")
+                if (IO.Directory.Exists(next)) { return next }
+            }
+            starts.Add(IO.Directory.GetCurrentDirectory())
+            foreach (start in starts) {
+                var dir = start
+                for (var up = 0; up < 7 && dir != undefined && dir != ""; up = up + 1) {
+                    var checkout = IO.Path.Combine(IO.Path.Combine(dir, "src"), IO.Path.Combine("fire.Project", "Samples"))
+                    if (IO.Directory.Exists(checkout)) { return checkout }
+                    var parent = IO.Path.GetDirectoryName(dir)
+                    if (parent == undefined || parent == dir) { break }
+                    dir = parent
+                }
+            }
+            return ""
+        }
+
+        /// The samples below `root` (default: BuiltinRoot): a folder with a project file is a sample, any other folder is a category that holds samples; by `order`,
+        /// then by title.
+        public static List<SampleInfo> Load(string root = undefined) {
+            if (root == undefined) { root = SampleCatalog.BuiltinRoot() }
+            var list = new List<SampleInfo>(Owns.Values)
+            if (root == "" || !IO.Directory.Exists(root)) { return list }
+            SampleCatalog.Collect(root, "", list)
+            list.Sort((SampleInfo a, SampleInfo b) => SampleCatalog.Compare(a, b))
+            return list
+        }
+
+        static int Compare(SampleInfo a, SampleInfo b) {
+            if (a.Order != b.Order) { return a.Order - b.Order }
+            return a.Title.ToLower().CompareTo(b.Title.ToLower())
+        }
+
+        static undefined Collect(string folder, string category, List<SampleInfo> list) {
+            foreach (sub in IO.Directory.GetDirectories(folder)) {
+                var name = IO.Path.GetFileName(sub)
+                if (name.StartsWith(".")) { continue }
+                var projects = IO.Directory.GetFiles(sub, "*.fireproj")
+                if (projects.Count == 0) {
+                    // no project file: a category folder, its samples are below
+                    SampleCatalog.Collect(sub, category == "" ? name : category + " / " + name, list)
+                    continue
+                }
+                var s = new SampleInfo()
+                s.Folder = sub
+                s.Category = category
+                s.Title = name
+                s.ProjectFile = IO.Path.GetFileName(projects[0])
+                var json = IO.Path.Combine(sub, "sample.json")
+                if (IO.File.Exists(json)) {
+                    try {
+                        any o = Json.Parse(IO.File.ReadAllText(json))
+                        s.Title = J.Str(o, "title", name)
+                        s.Description = J.Str(o, "description", "")
+                        s.Order = J.Int(o, "order", 100)
+                        s.Open = J.Strings(o, "open")
+                    } catch (Exception e) { }
+                }
+                list.Add(take s)
+            }
+        }
+
+        /// The categories in the order of their first sample ("" is never one: a sample in `Samples/` itself has none).
+        public static List<string> Categories(List<SampleInfo> samples) {
+            var list = new List<string>()
+            foreach (s in samples) { if (s.Category != "" && !list.Contains(s.Category)) { list.Add(s.Category) } }
+            return list
+        }
+
+        /// The samples of a category ("" or undefined: all).
+        public static List<SampleInfo> Of(List<SampleInfo> samples, string category) {
+            var list = new List<SampleInfo>()
+            foreach (s in samples) { if (category == undefined || category == "" || s.Category == category) { list.Add(s) } }
+            return list
+        }
+
+        /// Whether a folder can take the copy: it does not exist or is empty.
+        public static bool IsFree(string target) {
+            if (IO.File.Exists(target)) { return false }
+            if (!IO.Directory.Exists(target)) { return true }
+            return IO.Directory.GetFileSystemEntries(target).Count == 0
+        }
+
+        /// Copies the sample (without `sample.json`) into `target`, which must not exist or be empty; returns the path of the project file of the copy.
+        /// An exception (`The folder '...' exists and is not empty.`) when the folder is not free.
+        public static string CopyTo(SampleInfo sample, string target) {
+            var full = IO.Path.GetFullPath(target)
+            if (!SampleCatalog.IsFree(full)) { throw new Exception("The folder '" + full + "' exists and is not empty.") }
+            SampleCatalog.CopyFolder(sample.Folder, full)
+            return IO.Path.Combine(full, sample.ProjectFile)
+        }
+
+        static undefined CopyFolder(string from, string to) {
+            if (!IO.Directory.Exists(to)) { IO.Directory.CreateDirectory(to) }
+            foreach (file in IO.Directory.GetFiles(from)) {
+                var name = IO.Path.GetFileName(file)
+                if (name == "sample.json") { continue }
+                IO.File.Copy(file, IO.Path.Combine(to, name))
+            }
+            foreach (dir in IO.Directory.GetDirectories(from)) { SampleCatalog.CopyFolder(dir, IO.Path.Combine(to, IO.Path.GetFileName(dir))) }
+        }
+
+        /// The proposed folder of a copy: `<home>/spark/samples/<name>` (the folder of the C# spark), the first name that is free (`Name`, `Name2`, ...).
+        public static string ProposeTarget(SampleInfo sample, string parent = undefined) {
+            if (parent == undefined || parent == "") { parent = IO.Path.Combine(IO.Path.Combine(IO.Directory.GetHomeDirectory(), "spark"), "samples") }
+            var first = IO.Path.Combine(parent, sample.Name())
+            if (SampleCatalog.IsFree(first)) { return first }
+            for (var n = 2; n < 1000; n = n + 1) {
+                var next = IO.Path.Combine(parent, sample.Name() + n)
+                if (SampleCatalog.IsFree(next)) { return next }
+            }
+            return first
+        }
+    }
+}
