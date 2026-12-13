@@ -1697,6 +1697,7 @@ FIRE_ERROR(E5021, COMPILER, "'&' can only be applied to variables or object fiel
 FIRE_ERROR(E5022, COMPILER, "Coercion target {*} is not supported.")
 FIRE_ERROR(E6001, LINKER, "The library '{*}' is not available on the target '{*}' (available: {*}).")
 FIRE_ERROR(E6002, LINKER, "The native function '{*}' of a package is written in C++: it is only available in a native build (`fire native`), not in the virtual machine.")
+FIRE_ERROR(E6003, LINKER, "'{*}' {*} (module {*}){*} - {*}")
 /* ---- (native/tables/errors.def ends: native/forge/diag.c) ---- */
 #undef FIRE_ERROR
 };
@@ -11030,6 +11031,7 @@ typedef struct FcResolveResult {
     FcDict* bitsOf;                /* TypeChecker.BitsOf: Expr* -> bits + 1 */
     FcDict* colorColor;            /* IdentifierExpr* (set): the root of `E.I` read as the type E although a variable or member E of that type is in scope (SPEC 4.1.1) */
     FcDict* methodRefs;            /* MemberExpr* -> FcMethodRef*: a method used as a value (`obj.Method`, `Class.StaticMethod`; the type checker, SPEC 4.2.2) */
+    FcList* linkProblems;          /* FcLinkProblem*: what the sources of one module use of a class of another module that the class does not have (the type checker, typechecker1.c LinkMiss) */
 } FcResolveResult;
 /* A method reference (SPEC 4.2.2): the lambda `(params of the target) => target.name(params)` bound with `on` to the target (an instance method; through
  * `base` the base class's method, not virtual), or `(params) => className.name(params)` (a static one - also through an object, which is evaluated and
@@ -14734,6 +14736,54 @@ static void ReportError(FcTC* t, const char* code, const char* message, int line
     if (t->source >= t->reportFrom) fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, line, message, FC_SEV_ERROR, code, NULL, 0));
 }
 
+/* ---- the link check: a member that a source of one module uses on a class of another module, which the class does not have ----
+ * The whole program is checked in one go, but the errors of the sources behind the program's own (the prelude, the packages, the libraries of the project) are
+ * not reported: they were checked when they were built. That holds when the library and the one it uses are of the same build - not when a package of the
+ * store is older (or newer) than the source that uses it: `this.Schematic.ReadOnly = x` of one module on a class of another, which has `readOnly` only. Such an
+ * access was always an error at run time (MissingMemberException). So what the check would have reported is kept here when the class is of another module than
+ * the source (what the type checker says: a fully known class or interface without the member, a method name or number of arguments it has not, a constructor
+ * that takes other arguments - always an error, strict or lax); fcCheckLinks (linker.c) makes error E6003 of it. A source of the same module, an expression
+ * tree, any and Reflect are not in it. */
+typedef enum FcLinkWhat { LW_Read, LW_Write, LW_Method, LW_Arity, LW_Constructor } FcLinkWhat;
+typedef struct FcLinkProblem {
+    const char* userModule;      /* the module of the source that uses it */
+    int source, line;            /* the first use: its source and its line (of the text after the preprocessor: fcDiagAt) */
+    const char* cls;             /* the class or interface */
+    const char* declModule;      /* the module it is declared in */
+    FcLinkWhat what;
+    const char* member;
+    int argc;                    /* LW_Arity, LW_Constructor: the number of arguments of the use */
+    const char* takes;           /* what the declaration takes ("1 or 2") */
+} FcLinkProblem;
+static const char* ModuleOfSource(const FcCtx* c, int source) {
+    if (source == 0) return "core";
+    if (!c->lineSources || source < 0 || source >= c->lineSourceTotal || !c->lineSources[source]) return NULL;
+    return c->lineSources[source]->module;
+}
+static void LinkMiss(FcTC* t, const char* cls, FcLinkWhat what, const char* member, int argc, const char* takes, int line) {
+    const FcStmt* decl;
+    const char* userModule;
+    const char* declModule;
+    FcLinkProblem* p;
+    int i;
+    if (t->source >= t->reportFrom || t->treeTypes != NULL || cls == NULL) return;
+    decl = (const FcStmt*)fcDictGet(t->classes, cls);
+    if (!decl) decl = (const FcStmt*)fcDictGet(&t->interfaces, cls);
+    if (!decl) return;
+    userModule = ModuleOfSource(TC_, t->source);
+    declModule = ModuleOfSource(TC_, decl->source);
+    if (!userModule || !declModule || streq0(userModule, declModule)) return;
+    if (!t->rr->linkProblems) t->rr->linkProblems = fcListNew(TC_);
+    for (i = 0; i < t->rr->linkProblems->count; i++) {
+        const FcLinkProblem* q = (const FcLinkProblem*)t->rr->linkProblems->items[i];
+        if (streq0(q->userModule, userModule) && streq0(q->cls, cls) && streq0(q->member, member) && (q->what == LW_Arity || q->what == LW_Constructor) == (what == LW_Arity || what == LW_Constructor)) return;
+    }
+    p = (FcLinkProblem*)fcAlloc(TC_, sizeof *p);
+    p->userModule = userModule; p->source = t->source; p->line = line; p->cls = cls; p->declModule = declModule;
+    p->what = what; p->member = member; p->argc = argc; p->takes = takes;
+    fcListAdd(TC_, t->rr->linkProblems, p);
+}
+
 static const FcST* Infer(FcTC* t, FcExpr* expr);
 static const FcST* InferExpected(FcTC* t, FcExpr* expr, const FcST* expected);
 static bool Assignable(FcTC* t, const FcST* value, const FcST* target);
@@ -18221,9 +18271,9 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
         /* (a member that a fully known class or interface does not have is always an error, read or assigned - an object has exactly the members its class
          * declares, and an interface type reaches only what the interface declares; only through 'any' is a member looked up at run time) */
-        if (FullyKnown(t, target) && use == MU_Write) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line);
-        else if (FullyKnown(t, target)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
-        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) ReportError(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line);
+        if (FullyKnown(t, target) && use == MU_Write) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s' - it cannot be assigned", S_(t, target), m->name), m->h.line); LinkMiss(t, target->cls, LW_Write, m->name, 0, NULL, m->h.line); }
+        else if (FullyKnown(t, target)) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line); LinkMiss(t, target->cls, LW_Read, m->name, 0, NULL, m->h.line); }
+        else if (InterfaceFullyKnown(t, target) && !IsUniversalMember(m->name)) { ReportError(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, m->name, "property or method"), m->h.line); LinkMiss(t, target->cls, LW_Read, m->name, 0, NULL, m->h.line); }
     }
     /* (so on a value of another known type - a string, a number, an array, a lambda: only what IsKnownValueType's kinds have) */
     if (IsKnownValueType(target) && !ValueHasMember(t, target, m->name)) {
@@ -18485,12 +18535,13 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
             FcInterfaceDecl* iface = (FcInterfaceDecl*)((FcChainEntry*)ic->items[i])->decl;
             for (k = 0; k < iface->methods->count; k++) if (streq0(((FcInterfaceMethodSig*)iface->methods->items[k])->name, name)) fcListAdd(TC_, sigs, iface->methods->items[k]);
         }
-        if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); return; }
+        if (sigs->count == 0) { report(t, TC_UnknownMemberCode, InterfaceMissingText(t, target, name, "method"), line); LinkMiss(t, target->cls, LW_Method, name, argc, NULL, line); return; }
         for (i = 0; i < sigs->count; i++) if (Fits(((FcInterfaceMethodSig*)sigs->items[i])->params, argc)) anyFits = true;
         if (!anyFits) {
             FcList* texts = fcListNew(TC_);
             for (i = 0; i < sigs->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcInterfaceMethodSig*)sigs->items[i])->params));
             report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
+            LinkMiss(t, target->cls, LW_Arity, name, argc, fcJoinDistinct(t, texts, " or "), line);
         }
         return;
     }
@@ -18505,12 +18556,13 @@ static void ReportMissingMethod(FcTC* t, const char* name, int line, const FcST*
             if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)) fcListAdd(TC_, named, m);
         }
     }
-    if (named->count == 0) { report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), name), line); return; }
+    if (named->count == 0) { report(t, TC_UnknownMemberCode, TF(t, "'%s' has no method '%s'", S_(t, target), name), line); LinkMiss(t, target->cls, LW_Method, name, argc, NULL, line); return; }
     for (i = 0; i < named->count; i++) if (Fits(((FcMethodDecl*)named->items[i])->params, argc)) anyFits = true;
     if (!anyFits) {
         FcList* texts = fcListNew(TC_);
         for (i = 0; i < named->count; i++) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcMethodDecl*)named->items[i])->params));
         report(t, TC_ArgumentCode, TF(t, "'%s' of '%s' takes %s argument(s), not %d", name, S_(t, target), fcJoinDistinct(t, texts, " or "), argc), line);
+        LinkMiss(t, target->cls, LW_Arity, name, argc, fcJoinDistinct(t, texts, " or "), line);
     }
 }
 
@@ -18634,7 +18686,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
             const FcST* member;
             CheckAccess(t, source, set->name, MU_Write, 0, set->line, false, false);
             if ((member = FindMember(t, source, set->name)) != NULL) target = member;
-            else if (FullyKnown(t, source)) ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line);
+            else if (FullyKnown(t, source)) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line); LinkMiss(t, source->cls, LW_Write, set->name, 0, NULL, set->line); }
         }
         value = InferExpected(t, set->value, target);
         CheckAssignable(t, value, target, set->line, TF(t, "'%s'", set->name), TC_AssignCode, set->value);
@@ -19767,7 +19819,10 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
             if (m->kind == SK_ConstructorDecl) fcListAdd(TC_, texts, (void*)ArityText(t, ((FcConstructorDecl*)m)->params));
         }
         if (texts->count == 0 && n->args->count > 0) fcListAdd(TC_, texts, (void*)"0");
-        if (texts->count > 0) ReportError(t, TC_ArgumentCode, TF(t, "No constructor of '%s' takes %d argument(s) - it takes %s", PlainName(t, plain), n->args->count, fcJoinDistinct(t, texts, " or ")), n->h.line);
+        if (texts->count > 0) {
+            ReportError(t, TC_ArgumentCode, TF(t, "No constructor of '%s' takes %d argument(s) - it takes %s", PlainName(t, plain), n->args->count, fcJoinDistinct(t, texts, " or ")), n->h.line);
+            LinkMiss(t, plain, LW_Constructor, "new", n->args->count, fcJoinDistinct(t, texts, " or "), n->h.line);
+        }
         if (texts->count > 0) { for (i = 0; i < n->args->count; i++) Infer(t, (FcExpr*)n->args->items[i]); return stClassOf(TC_, plain, typeArgs); }
     }
     if (n->argNames) {
@@ -28760,6 +28815,66 @@ typedef struct FcFrontend { FcList* program; FcResolveResult* resolved; int firs
 
 static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns);
 
+/* E6003, the link check (typechecker1.c LinkMiss): the sources of a module use a member of a class of another module that this version of that module does not
+ * have - a package of the store older than the library that uses it, or the other way round. The program would fail at run time (MissingMemberException), so the
+ * build fails here, whatever the mode; one error for each module, class and member (the first use). The errors of the type check come first (when there are
+ * any, they were thrown already). */
+static const char* nsStaleNote(FcCtx* c, const char* storeRoot, const char* packageName);   /* (project/standard.c) */
+static bool fcModuleIsPackage(const char* key) { return fcStartsWith(key, "pkg:") || streq0(key, "graphics") || streq0(key, "windows") || streq0(key, "ui") || streq0(key, "linq") || streq0(key, "reflection"); }
+/* the name of a module for a message: the import of a package as the package spells it (`pkg:circuits.ui`: circuits.ui), a library of the project by its import name */
+static const char* fcModuleName(FcCtx* c, FcStore* store, const char* key) {
+    FcPkgImport* pi;
+    if (!fcModuleIsPackage(key)) return key;
+    pi = fcStoreFindImport(c, store, fcStartsWith(key, "pkg:") ? key + 4 : key);
+    return pi ? pi->name : fcStartsWith(key, "pkg:") ? key + 4 : key;
+}
+static void fcCheckLinks(FcCtx* c, FcResolveResult* resolved, FcStore* store) {
+    FcList* errors;
+    int i;
+    if (!resolved->linkProblems || resolved->linkProblems->count == 0) return;
+    errors = fcListNew(c);
+    for (i = 0; i < resolved->linkProblems->count; i++) {
+        const FcLinkProblem* p = (const FcLinkProblem*)resolved->linkProblems->items[i];
+        const char* user = fcModuleName(c, store, p->userModule);
+        const char* decl = fcModuleName(c, store, p->declModule);
+        const char* cls = p->cls;
+        const char* text;
+        const char* hint;
+        const char* file = NULL;
+        FcProcessed* src = c->lineSources && p->source >= 0 && p->source < c->lineSourceTotal ? c->lineSources[p->source] : NULL;
+        switch (p->what) {
+            case LW_Read: text = fcFmt(c, "uses the field or property '%s' of '%s' (module %s), which this version of %s does not have", p->member, cls, decl, decl); break;
+            case LW_Write: text = fcFmt(c, "assigns the field or property '%s' of '%s' (module %s), which this version of %s does not have", p->member, cls, decl, decl); break;
+            case LW_Method: text = fcFmt(c, "calls the method '%s' of '%s' (module %s), which this version of %s does not have", p->member, cls, decl, decl); break;
+            case LW_Arity: text = fcFmt(c, "calls the method '%s' of '%s' (module %s) with %d argument(s), but this version of %s takes %s", p->member, cls, decl, p->argc, decl, p->takes); break;
+            default: text = fcFmt(c, "creates '%s' (module %s) with %d argument(s), but this version of %s takes %s", cls, decl, p->argc, decl, p->takes); break;
+        }
+        if (streq0(p->declModule, "core"))
+            hint = "this forge is probably older than the source that uses it: use the forge of the same checkout";
+        else if (fcModuleIsPackage(p->declModule)) {
+            FcPkgImport* pi = fcStoreFindImport(c, store, decl);
+            const char* note = pi && pi->packageName ? nsStaleNote(c, store->root, pi->packageName) : NULL;
+            hint = fcFmt(c, "the installed package is probably older than the source it was built against: run %s%s%s",
+                pi && !pi->standard ? "'forge install <folder>' with the current package" : "'forge install-standard' (or 'forge install <folder>')", note ? " - " : "", note ? note : "");
+        } else
+            hint = fcFmt(c, "'%s' and the library project '%s' do not fit each other: change the one or the other", user, decl);
+        if (src && src->name) file = src->name;
+        else file = user;
+        fcListAdd(c, errors, fcDiagAt(c, p->source, p->line, fcFmt(c, "'%s' %s - %s", user, text, hint), FC_SEV_ERROR, "E6003", file, 0));
+    }
+    {
+        FcDiagnostic* first = (FcDiagnostic*)errors->items[0];
+        c->err.kind = FC_ERR_TYPECHECK;
+        c->err.message = first->message;
+        c->err.line = first->line;
+        c->err.column = 0;
+        c->err.file = NULL;
+        c->err.source = -1;
+        c->err.list = errors;
+        fcRethrow(c);
+    }
+}
+
 /* Linker.CompileAndLink up to and with the type check (FrontendOnly) for one file */
 static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* preludePath, const char* storeRoot, bool strict) {
     FcLinker* L = (FcLinker*)fcAlloc(c, sizeof *L);
@@ -28856,6 +28971,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     floatWidth = L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : 64;
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    fcCheckLinks(c, fe->resolved, &L->store);
     return fe;
 }
 
@@ -51957,6 +52073,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     floatWidth = o->floatWidth ? o->floatWidth : L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : t->floatWidth;
     c->programWordWidth = t->wordWidth;   /* (Linker: TypeChecker.ProgramWordWidth = target.WordWidth) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    fcCheckLinks(c, resolved, &L->store);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);
     linked = (FcLinked*)fcAlloc(c, sizeof *linked);
     notSerializable = fcDictNew(c, FC_KEY_STR);
@@ -75984,6 +76101,7 @@ FIRE_NATIVE(37, "__SbCall", 0)
     c->programWordWidth = t ? t->wordWidth : 64;
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    fcCheckLinks(c, resolved, &L->store);
     /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);
@@ -80035,6 +80153,38 @@ static void nsSaveStamps(FcCtx* c, const char* root, const NsStamps* s) {
     fcBufFree(&b);
 }
 
+/* what the error E6003 (a package of the store older than the source that uses it, linker.c fcCheckLinks) adds when the package is a standard one: where it came
+ * from. A standard package is installed from the Source/ folder next to forge (nsEnsureInstalledIn: its stamp in the store is the hash of that folder's project),
+ * and Source/ of a distribution can be older than the checkout the program is built from. NULL: nothing to say (no Source/ next to forge, the package was not
+ * installed from it, or the folder cannot be read). */
+static const char* nsStaleNote(FcCtx* c, const char* storeRoot, const char* packageName) {
+    FcCtx step;
+    const char* volatile note = NULL;
+    const char* folder = nbCombine(c, nbBaseDirectory, "Source");
+    const char* solution = nbCombine(c, folder, "Packages.firesln");
+    if (!nbFileExists(solution)) return NULL;
+    fcCtxInit(&step);
+    FC_TRY(&step) {
+        NsStamps stamps = nsLoadStamps(&step, storeRoot);
+        const char* known = nsStampOf(&stamps, packageName);
+        PjWorkspace* w = known ? pjWorkspaceOpen(&step, solution) : NULL;
+        int i;
+        for (i = 0; w && i < w->members->count; i++) {
+            const PjLoaded* p = (const PjLoaded*)w->members->items[i];
+            if (!pjIEq(p->project->name, packageName)) continue;
+            if (streq0(known, nsHashOf(&step, p)))
+                note = fcStr(c, fcFmt(&step, "it is the one of the Source/ folder next to forge (%s), which can be older than your checkout: copy the checkout's packages there, or install them from the checkout", folder));
+            else
+                note = fcStr(c, fcFmt(&step, "the Source/ folder next to forge (%s) has another version of it than the installed one - forge installs it when it starts (see the message there)", folder));
+            break;
+        }
+    } FC_CATCH(&step) {
+        note = NULL;
+    } FC_END_TRY;
+    fcCtxFree(&step);
+    return note;
+}
+
 /* PackageStore.Install: the package file into the store (in place of an installed package of the same name); an import of another package is an error */
 static void nsStoreInstall(FcCtx* c, const char* root, const char* fpk) {
     PkManifest* m = pkReadManifest(c, fpk);
@@ -84047,6 +84197,7 @@ FIRE_ERROR(E5021, COMPILER, "'&' can only be applied to variables or object fiel
 FIRE_ERROR(E5022, COMPILER, "Coercion target {*} is not supported.")
 FIRE_ERROR(E6001, LINKER, "The library '{*}' is not available on the target '{*}' (available: {*}).")
 FIRE_ERROR(E6002, LINKER, "The native function '{*}' of a package is written in C++: it is only available in a native build (`fire native`), not in the virtual machine.")
+FIRE_ERROR(E6003, LINKER, "'{*}' {*} (module {*}){*} - {*}")
 /* ---- (native/tables/errors.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_ERROR
 };
