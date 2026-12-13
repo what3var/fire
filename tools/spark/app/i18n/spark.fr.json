@@ -1229,9 +1229,7 @@
   },
   "todo": {
     "add": "Ajouter",
-    "apply": "Appliquer",
     "input": "Ajouter une tâche (Entrée)",
-    "input.edit": "Nouveau texte de la tâche (Entrée l'écrit)",
     "noText": "(sans texte)",
     "tip": "Un clic sur la case fait avancer la tâche : ouverte, en cours, terminée. Double clic : modifier le texte.",
     "scope.tip": "La liste de tâches du projet ou de la solution",

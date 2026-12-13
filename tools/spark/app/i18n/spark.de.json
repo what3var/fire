@@ -1229,9 +1229,7 @@
   },
   "todo": {
     "add": "Hinzufügen",
-    "apply": "Übernehmen",
     "input": "Aufgabe hinzufügen (Enter)",
-    "input.edit": "Neuer Text der Aufgabe (Enter schreibt ihn)",
     "noText": "(ohne Text)",
     "tip": "Ein Klick auf das Kästchen schaltet weiter: offen, in Arbeit, erledigt. Doppelklick: Text ändern.",
     "scope.tip": "Die Todo-Liste des Projekts oder der Projektmappe",

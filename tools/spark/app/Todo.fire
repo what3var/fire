@@ -34,6 +34,16 @@ namespace SparkApp {
         public List<TodoRow> Entries
         // a click on the box of a task: its line
         public lambda<int> OnMark
+        // the keys of the chosen task: F2 edits it, Space moves it on, Delete deletes it
+        public lambda OnEditKey
+        public lambda OnNextKey
+        public lambda OnDeleteKey
+        // the text field of the task that is edited in place (undefined: none), the line of the task and its text when the edit began (the file may change meanwhile)
+        public UI.TextBox Editor
+        public defined int EditLine = -1
+        public string EditOld = ""
+        // the edit ends with Enter or with the focus leaving the field (`line`, the text it had, the new text, `entered`: it was Enter); Escape ends it without a call
+        public lambda<int, string, string, bool> OnEdited
 
         construct() : base(0, 0, -1, -1) {
             this.Entries = new List<TodoRow>(Owns.Values)
@@ -54,6 +64,128 @@ namespace SparkApp {
             this.Entries = new List<TodoRow>(Owns.Values)
             foreach (r in rows) { this.Entries.Add(take r) }
             this.SetItems(texts)
+            // (the task that is edited is gone or changed - the file was changed from outside: its edit is dropped)
+            if (this.Editor != undefined && this.EditIndex() < 0) { this.CloseEditor() }
+        }
+
+        // ---- editing the text of a task in place ----
+
+        [NoMarkup]
+        public bool IsEditing { get { return this.Editor != undefined } }
+
+        // The row that is edited (-1: none).
+        public defined int EditIndex() {
+            if (this.Editor == undefined) { return -1 }
+            for (var i = 0; i < this.Entries.Count; i = i + 1) {
+                if (this.Entries[i].Kind == "task" && this.Entries[i].Line == this.EditLine && this.Entries[i].Text == this.EditOld) { return i }
+            }
+            return -1
+        }
+
+        // Opens a text field over the text of the task in the row `index`; false when the row is no task.
+        public bool BeginEdit(defined int index) {
+            this.CloseEditor()
+            if (index < 0 || index >= this.Entries.Count || this.Entries[index].Kind != "task") { return false }
+            var row = this.Entries[index]
+            var box = new UI.TextBox(row.Text, 0, 0, -1, -1)
+            box.SelectAll()
+            box.TakeTo(this)
+            box.Parent = this
+            this.Editor = box
+            this.EditLine = row.Line
+            this.EditOld = row.Text
+            this.Select(index)
+            var root = this.Host
+            if (root != undefined) { root.SetFocus(box) }
+            this.Invalidate()
+            return true
+        }
+
+        // Ends the edit: `keep` hands the text over (OnEdited), else it is dropped.
+        public undefined EndEdit(bool keep, bool entered) {
+            var e = this.Editor
+            if (e == undefined) { return }
+            var text = e.Text
+            var line = this.EditLine
+            var old = this.EditOld
+            this.CloseEditor()
+            if (!keep) { return }
+            var f = Handler.Live(this.OnEdited)
+            if (f != undefined) { f(line, old, text, entered) }
+        }
+
+        undefined CloseEditor() {
+            var e = this.Editor
+            if (e == undefined) { return }
+            this.Editor = undefined
+            this.EditLine = -1
+            this.EditOld = ""
+            var root = this.Host
+            if (root != undefined) {
+                var hadFocus = root.Holds(root.FocusedElement, e)
+                root.Forget(e)
+                if (hadFocus) { root.SetFocus(this) }
+            }
+            e.Parent = undefined
+            delete e
+            this.Invalidate()
+        }
+
+        public override undefined Poll(UI.Root root) {
+            base.Poll(root)
+            var e = this.Editor
+            if (e != undefined) {
+                e.Poll(root)
+                if (e.TakeEntered()) { this.EndEdit(true, true) }
+                else if (!e.Focused && !this.Focused) { this.EndEdit(true, false) }
+            }
+        }
+
+        public override UI.Element HitTest(defined int px, defined int py) {
+            if (!this.Visible || !this.Contains(px, py)) { return undefined }
+            var e = this.Editor
+            if (e != undefined) {
+                var hit = e.HitTest(px, py)
+                if (hit != undefined) { return hit }
+            }
+            return this
+        }
+
+        public override undefined Collect(List<UI.Element> list) {
+            if (!this.Visible || !this.Enabled) { return }
+            list.Add(this)
+            if (this.Editor != undefined) { this.Editor.Collect(list) }
+        }
+
+        // Escape in the field drops the edit.
+        public override bool PreviewKey(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (this.Editor == undefined || !this.Editor.Focused) { return false }
+            if (key == UI.Keys.Escape) {
+                this.EndEdit(false, false)
+                return true
+            }
+            return false
+        }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            if (!UI.Keyboard.Shortcut(mod) && !UI.Keyboard.Alt(mod) && !UI.Keyboard.Shift(mod)) {
+                if (key == UI.Keys.F2) {
+                    var f = Handler.Live(this.OnEditKey)
+                    if (f != undefined) { f() }
+                    return
+                }
+                if (key == UI.Keys.Space) {
+                    var f = Handler.Live(this.OnNextKey)
+                    if (f != undefined) { f() }
+                    return
+                }
+                if (key == UI.Keys.Delete) {
+                    var f = Handler.Live(this.OnDeleteKey)
+                    if (f != undefined) { f() }
+                    return
+                }
+            }
+            base.KeyDown(root, key, mod)
         }
 
         public override undefined DrawRow(UI.Root root, defined int index, any item, defined int x, defined int y, defined int w, defined int h, Brush textColor) {
@@ -105,6 +237,14 @@ namespace SparkApp {
                 root.Box(bx, by, size, size, fill, theme.Border, radius)
             }
             var tx = bx + size + 8
+            if (this.Editor != undefined && row.Line == this.EditLine && row.Text == this.EditOld) {
+                // (the text field lies over the text of the task)
+                var ew = UI.M.Max(40, x + w - tx - 6)
+                this.Editor.Measure(root, ew, h - 2)
+                this.Editor.Arrange(root, 0, 0, ew, h - 2)
+                root.DrawChild(this.Editor, tx - 2, y + 1)
+                return
+            }
             var text = row.Text.Length > 0 ? row.Text : I18n.Text("spark", "todo.noText")
             this.DrawString(root, tx, ty, text, textBrush)
             if (strike) {
@@ -116,6 +256,12 @@ namespace SparkApp {
 
         // A click on the box of a task moves it on (the row is chosen as well).
         public override undefined MouseDown(UI.Root root, defined int button, defined int px, defined int py) {
+            if (button == 2 && !this.OverBar(px, py)) {
+                // (the right click chooses the task its menu is about)
+                var at = this.RowAt(root, px, py)
+                if (at >= 0) { this.Select(at) }
+                return
+            }
             base.MouseDown(root, button, px, py)
             if (button != 1 || this.OverBar(px, py)) { return }
             var index = this.RowAt(root, px, py)
@@ -162,9 +308,12 @@ namespace SparkApp {
         // the chosen task (its line and its text: the file may change meanwhile)
         public defined int SelectedLine = -1
         public string SelectedText = ""
-        // the line of the task that the box at the bottom edits (-1: it adds)
-        public defined int EditingLine = -1
-        string editingText = ""
+        // the rows of the context menu (their state follows the chosen task)
+        UI.MenuItem menuEdit
+        UI.MenuItem menuNext
+        UI.MenuItem menuBlock
+        UI.MenuItem menuDelete
+        UI.MenuItem menuOpen
         // the rows are being replaced: the choice of the list is no choice of the user
         bool syncing = false
         // the project the list was asked for, and the document that was active then
@@ -217,10 +366,35 @@ namespace SparkApp {
             this.View.OnSelect = func () on this => { this.Chosen() }
             this.View.OnActivate = func () on this => { this.Edit() }
             this.View.OnMark = func (int line) on this => { this.MarkClicked(line) }
+            this.View.OnEditKey = func () on this => { this.Edit() }
+            this.View.OnNextKey = func () on this => { this.Next() }
+            this.View.OnDeleteKey = func () on this => { this.Delete() }
+            this.View.OnEdited = func (int line, string old, string text, bool entered) on this => { this.Edited(line, old, text, entered) }
+            this.MakeMenu()
             this.View.ToolTip = I18n.Text("spark", "todo.tip")
             page.Add(this.View)
             this.Tools = this.MakeTools()
             this.Refresh(true)
+        }
+
+        // The context menu of the list (a right click chooses the task first): edit in place, move on, blocked, delete, open todo.md.
+        undefined MakeMenu() {
+            var holder = new UI.MenuItem("")
+            this.menuEdit = new UI.MenuItem(I18n.Text("spark", "todo.edit"), func () on this => { this.Edit() })
+            this.menuEdit.Shortcut = "F2"
+            holder.Add(this.menuEdit)
+            this.menuNext = new UI.MenuItem(I18n.Text("spark", "todo.next"), func () on this => { this.Next() })
+            this.menuNext.Shortcut = "Space"
+            holder.Add(this.menuNext)
+            this.menuBlock = new UI.MenuItem(I18n.Text("spark", "todo.block"), func () on this => { this.Block() })
+            holder.Add(this.menuBlock)
+            this.menuDelete = new UI.MenuItem(I18n.Text("spark", "todo.delete"), func () on this => { this.Delete() })
+            this.menuDelete.Shortcut = "Del"
+            holder.Add(this.menuDelete)
+            holder.Add(UI.MenuItem.Separator())
+            this.menuOpen = new UI.MenuItem(I18n.Text("spark", "todo.open"), func () on this => { this.OpenFile() })
+            holder.Add(this.menuOpen)
+            this.View.SetContextMenu(holder)
         }
 
         Spark.Toolbar MakeTools() {
@@ -381,7 +555,7 @@ namespace SparkApp {
             if (before != this.Path) {
                 this.SelectedLine = -1
                 this.SelectedText = ""
-                this.EditingLine = -1
+                this.View.EndEdit(false, false)
             }
             this.shownText = text
             this.ReadOnly = readOnly
@@ -475,6 +649,13 @@ namespace SparkApp {
             this.Tools.SetEnabled("todo.delete", chosen)
             this.Tools.SetEnabled("todo.open", this.Path != undefined && this.List.HasContent())
             this.Tools.Changed()
+            if (this.menuEdit != undefined) {
+                this.menuEdit.Enabled = chosen
+                this.menuNext.Enabled = chosen
+                this.menuBlock.Enabled = chosen
+                this.menuDelete.Enabled = chosen
+                this.menuOpen.Enabled = this.Path != undefined && this.List.HasContent()
+            }
         }
 
         // The user chose another row.
@@ -488,7 +669,6 @@ namespace SparkApp {
                 this.SelectedLine = -1
                 this.SelectedText = ""
             }
-            if (this.EditingLine >= 0 && this.EditingLine != this.SelectedLine) { this.EndEdit() }
             this.SyncTools()
         }
 
@@ -576,28 +756,36 @@ namespace SparkApp {
 
         // The box at the bottom is for a new task.
         public undefined NewTask() {
-            this.EndEdit()
+            this.View.EndEdit(true, false)
             this.FocusInput()
         }
 
-        // The box at the bottom takes the text of the chosen task (Enter writes it, Escape lets it be).
+        // Edits the text of the chosen task in place (a text field over its row: Enter keeps the change, Escape drops it).
         public undefined Edit() {
             var item = this.ChosenItem()
             if (item == undefined || this.ReadOnly != "") { return }
-            this.EditingLine = item.Line
-            this.editingText = item.Text
-            this.Input.Text = item.Text
-            this.Input.Hint = I18n.Text("spark", "todo.input.edit")
-            this.AddButton.Text = I18n.Text("spark", "todo.apply")
-            this.FocusInput()
+            for (var i = 0; i < this.View.Entries.Count; i = i + 1) {
+                var row = this.View.Entries[i]
+                if (row.Kind == "task" && row.Line == item.Line && row.Text == item.Text) {
+                    this.View.BeginEdit(i)
+                    return
+                }
+            }
         }
 
-        undefined EndEdit() {
-            if (this.EditingLine < 0) { return }
-            this.EditingLine = -1
-            this.Input.Text = ""
-            this.Input.Hint = I18n.Text("spark", "todo.input")
-            this.AddButton.Text = I18n.Text("spark", "todo.add")
+        // The field over a task ended: the new text replaces the one of that line (the task is found by its line and its old text: when the file changed
+        // meanwhile, the change is refused and the list read anew). An empty text or the same one changes nothing. Enter in the last task of its group goes on
+        // to the box for a new one.
+        undefined Edited(int line, string old, string text, bool entered) {
+            var changed = text.Trim()
+            if (changed != "" && changed != old) {
+                this.SelectedLine = line
+                this.SelectedText = changed
+                this.Change("text", line, old, changed, Spark.Services.TodoState.Open, undefined)
+            }
+            if (!entered) { return }
+            var at = this.View.SelectedIndex
+            if (at >= 0 && at < this.View.Entries.Count && (at == this.View.Entries.Count - 1 || this.View.Entries[at + 1].Kind == "group")) { this.FocusInput() }
         }
 
         undefined FocusInput() {
@@ -605,28 +793,25 @@ namespace SparkApp {
             if (root != undefined) { root.SetFocus(this.Input) }
         }
 
-        // Enter in the box: a new task (in the group of the chosen one), or the new text of the task that is edited.
+        // Enter in the box: a new task (in the group of the chosen one).
         public undefined Commit() {
             var text = this.Input.Text.Trim()
-            if (text == "") {
-                this.EndEdit()
-                return
-            }
-            if (this.EditingLine >= 0) {
-                var line = this.EditingLine
-                var old = this.editingText
-                this.EndEdit()
-                if (text != old) {
-                    this.SelectedText = text
-                    this.Change("text", line, old, text, Spark.Services.TodoState.Open, undefined)
-                }
-                return
-            }
+            if (text == "") { return }
             string group = undefined
             var item = this.ChosenItem()
             if (item != undefined) { group = item.Group }
             this.Input.Text = ""
             this.Change("add", -1, "", text, Spark.Services.TodoState.Open, group)
+        }
+
+        // F2 and Delete (the workbench asks before the menus take them): when the list has the keyboard they edit and delete the chosen task; true when handled.
+        public bool Key(UI.Keys key) {
+            var root = this.bench.UIRoot
+            if (root == undefined || root.FocusedElement != this.View || this.View.IsEditing) { return false }
+            if (key == UI.Keys.F2) { this.Edit() }
+            else if (key == UI.Keys.Delete) { this.Delete() }
+            else { return false }
+            return true
         }
 
         // Opens todo.md as a document.

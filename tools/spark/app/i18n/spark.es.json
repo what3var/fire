@@ -1229,9 +1229,7 @@
   },
   "todo": {
     "add": "Añadir",
-    "apply": "Aplicar",
     "input": "Añadir una tarea (Intro)",
-    "input.edit": "Nuevo texto de la tarea (Intro lo escribe)",
     "noText": "(sin texto)",
     "tip": "Un clic en la casilla avanza la tarea: abierta, en curso, hecha. Doble clic: cambiar el texto.",
     "scope.tip": "La lista de tareas del proyecto o de la solución",

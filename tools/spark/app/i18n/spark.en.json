@@ -1229,9 +1229,7 @@
   },
   "todo": {
     "add": "Add",
-    "apply": "Apply",
     "input": "Add a task (Enter)",
-    "input.edit": "New text of the task (Enter writes it)",
     "noText": "(no text)",
     "tip": "A click on the box moves a task on: open, in progress, done. Double click: change the text.",
     "scope.tip": "The todo list of the project or of the solution",

@@ -1229,9 +1229,7 @@
   },
   "todo": {
     "add": "Dodaj",
-    "apply": "Zastosuj",
     "input": "Dodaj zadanie (Enter)",
-    "input.edit": "Nowy tekst zadania (Enter zapisuje)",
     "noText": "(bez tekstu)",
     "tip": "Kliknięcie pola przesuwa zadanie dalej: otwarte, w toku, zrobione. Dwukrotne kliknięcie: zmiana tekstu.",
     "scope.tip": "Lista zadań projektu lub rozwiązania",

@@ -145,21 +145,24 @@ class F5TodoTests {
         var text = F5Todo.Read(sln)
         Testing.Assert.IsTrue(text.IndexOf("- [ ] later\n- [ ] ship the beta\n") >= 0, text)
         Testing.Assert.AreEqual("ship the beta", w.Todo.SelectedText, "the new task is chosen")
-        // edit it
+        // edit it (in place: the field lies over the row)
         w.Todo.Edit()
-        Testing.Assert.AreEqual("ship the beta", w.Todo.Input.Text)
-        Testing.Assert.AreEqual(w.Todo.EditingLine, w.Todo.SelectedLine)
-        w.Todo.Input.Text = "ship the first beta"
-        w.Todo.Commit()
+        Testing.Assert.IsTrue(w.Todo.View.IsEditing)
+        Testing.Assert.AreEqual("ship the beta", w.Todo.View.Editor.Text)
+        w.Todo.View.Editor.Text = "ship the first beta"
+        w.UIRoot.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
         Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] ship the first beta\n") >= 0)
-        Testing.Assert.AreEqual(-1, w.Todo.EditingLine)
-        // the double click of the list (Activate) edits as well
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing)
+        // the double click of the list (Activate) edits as well; an empty text changes nothing
         var activate = w.Todo.View.OnActivate
         activate()
-        Testing.Assert.AreEqual("ship the first beta", w.Todo.Input.Text)
-        w.Todo.Input.Text = ""
-        w.Todo.Commit()
-        Testing.Assert.AreEqual(-1, w.Todo.EditingLine, "an empty box ends the edit")
+        Testing.Assert.AreEqual("ship the first beta", w.Todo.View.Editor.Text)
+        w.Todo.View.Editor.Text = ""
+        w.UIRoot.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing, "Enter ends the edit")
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] ship the first beta\n") >= 0, "an empty text changes nothing")
         // delete "write the docs" with its subtask
         var rows = F5Todo.Rows(w).Split("|")
         var at = -1
@@ -171,6 +174,124 @@ class F5TodoTests {
         Testing.Assert.IsTrue(text.IndexOf("- [#] fix the crash\n") >= 0)
         Testing.Assert.AreEqual(-1, w.Todo.SelectedLine)
         Testing.Assert.IsFalse(w.Todo.Tools.Find("todo.delete").Enabled)
+    }
+
+    [Test "F2 edits the text of the chosen task in a field over its row (typed text replaces it), Enter writes only that line, Escape drops the change; Enter in the last task of its group goes on to the box for a new one; the keys Space and Delete work on the chosen task"]
+    undefined EditInPlaceAndKeys() {
+        var sln = F5Todo.Make("inplace", F5Todo.Text())
+        var w = Fixture.Opened("f5-inplace", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        var root = w.UIRoot
+        // "later" (row 6)
+        w.Todo.View.Select(6)
+        root.SetFocus(w.Todo.View)
+        root.KeyDown(UI.Keys.F2)
+        Testing.Assert.IsTrue(w.Todo.View.IsEditing)
+        Testing.Assert.AreEqual(6, w.Todo.View.EditIndex())
+        Testing.Assert.AreEqual("later", w.Todo.View.Editor.Text)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(root.FocusedElement == w.Todo.View.Editor, "the field has the keyboard")
+        // the field lies on the row of the task
+        var v = w.Todo.View
+        var rh = v.RowHeight(root)
+        Testing.Assert.IsTrue(v.Editor.Ay >= v.Ay + 1 + 6 * rh && v.Editor.Ay < v.Ay + 1 + 7 * rh, "the field is on the row: " + v.Editor.Ay)
+        Fixture.Type(root, "much later")
+        Testing.Assert.AreEqual("much later", v.Editor.Text, "typing replaces the selected text")
+        root.KeyDown(UI.Keys.Escape)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(v.IsEditing)
+        Testing.Assert.AreEqual(F5Todo.Text(), F5Todo.Read(sln), "Escape drops the change")
+        root.SetFocus(v)
+        root.KeyDown(UI.Keys.F2)
+        SparkShots.Settle(w)
+        Fixture.Type(root, "much later")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsFalse(v.IsEditing)
+        Testing.Assert.AreEqual(F5Todo.Text().Replace("- [ ] later\n", "- [ ] much later\n"), F5Todo.Read(sln), "only the line of that task changed")
+        Testing.Assert.AreEqual("much later", w.Todo.SelectedText)
+        // Space moves it on, Delete deletes it
+        root.SetFocus(v)
+        root.KeyDown(UI.Keys.Space)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [/] much later\n") >= 0)
+        root.KeyDown(UI.Keys.Delete)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("much later") < 0)
+        // Enter in the last task of the list: the box for a new task has the keyboard
+        var last = v.Entries.Count - 1
+        v.Select(last)
+        root.SetFocus(v)
+        root.KeyDown(UI.Keys.F2)
+        SparkShots.Settle(w)
+        Fixture.Type(root, "!")
+        root.KeyDown(UI.Keys.Enter)
+        SparkShots.Settle(w)
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] !\n") >= 0, F5Todo.Read(sln))
+        Testing.Assert.IsTrue(root.FocusedElement == w.Todo.Input, "the box for a new task has the keyboard")
+    }
+
+    [Test "an edit is dropped when the file changes under it (the task is not at its line any more): nothing is written over the change from outside; a read only list cannot be edited"]
+    undefined EditAndOutsideChange() {
+        var sln = F5Todo.Make("stale", F5Todo.Text())
+        var dir = F5Todo.Dir(sln)
+        var w = Fixture.Opened("f5-stale", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        w.Todo.View.Select(6)
+        w.Todo.Edit()
+        Testing.Assert.IsTrue(w.Todo.View.IsEditing)
+        w.Todo.View.Editor.Text = "typed"
+        // a line is added at the top of the file: every task moves down
+        var moved = "- [ ] new first\n" + F5Todo.Text()
+        IO.File.WriteAllText(F5Todo.TodoOf(dir, "App"), moved)
+        for (var i = 0; i < 20; i = i + 1) { w.Cycle() }
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing, "the field is gone")
+        Testing.Assert.AreEqual(moved, F5Todo.Read(sln), "nothing was written over the change")
+        // a stale Edited call (the line holds another task now) is refused, the list is read again
+        w.Todo.View.Select(0)
+        w.Todo.View.OnEdited(6, "later", "typed", true)
+        Testing.Assert.AreEqual(moved, F5Todo.Read(sln))
+        // read only: todo.md is open with unsaved changes
+        var path = F5Todo.TodoOf(dir, "App")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        w.OpenOfPath(path).Doc.SetText("- [ ] changed in the editor\n")
+        w.OpenOfPath(path).Doc.MarkChanged()
+        w.Todo.Refresh(false)
+        w.Todo.View.Select(0)
+        w.Todo.Edit()
+        Testing.Assert.IsFalse(w.Todo.View.IsEditing)
+    }
+
+    [Test "the context menu of the list: Edit Text, Move On, Blocked, Delete, Open todo.md - on the chosen task; a right click chooses the task under it; the rows follow what can be done"]
+    undefined ContextMenu() {
+        var sln = F5Todo.Make("menu", F5Todo.Text())
+        var w = Fixture.Opened("f5-ctx", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        var v = w.Todo.View
+        Testing.Assert.IsTrue(v.ContextMenu != undefined)
+        var rows = new List<string>()
+        foreach (r in v.ContextMenu) { rows.Add(r.IsSeparator ? "-" : r.Header) }
+        Testing.Assert.AreEqual("Edit Text|Move On|Blocked|Delete|-|Open todo.md", "|".Join(rows))
+        // nothing chosen: only Open todo.md
+        Testing.Assert.IsFalse(v.ContextMenu[0].Enabled)
+        Testing.Assert.IsTrue(v.ContextMenu[5].Enabled)
+        // a right click on the row of "later" chooses it
+        var rh = v.RowHeight(w.UIRoot)
+        var x = v.Ax + 1 + 80
+        var y = v.Ay + 1 + 6 * rh + rh / 2
+        v.MouseDown(w.UIRoot, 2, x, y)
+        Testing.Assert.AreEqual("later", w.Todo.SelectedText)
+        Testing.Assert.IsTrue(v.ContextMenu[0].Enabled && v.ContextMenu[3].Enabled)
+        v.ContextMenu[0].OnClick()
+        Testing.Assert.IsTrue(v.IsEditing)
+        v.EndEdit(false, false)
+        v.ContextMenu[2].OnClick()
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [#] later\n") >= 0)
+        v.ContextMenu[1].OnClick()
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("- [ ] later\n") >= 0)
+        v.ContextMenu[3].OnClick()
+        Testing.Assert.IsTrue(F5Todo.Read(sln).IndexOf("later") < 0)
     }
 
     [Test "a change from outside (git, another editor) comes in the next cycles, the chosen task stays chosen; the window follows the project of the active document"]
