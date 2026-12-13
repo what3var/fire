@@ -383,10 +383,70 @@ static PjSource* pjTryReadSource(FcCtx* c, const char* path, const char* project
         s = x;
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&t); fcRethrow(c); }
+        if (c->err.list && c->err.list->count > 0 && ((const FmDiag*)c->err.list->items[0])->code) {
+            /* the problems of Bind: one error each, `file(line,column) E8034 message` */
+            int i;
+            for (i = 0; i < c->err.list->count; i++) fcListAdd(c, errors, (void*)fcFmt(c, "%s%s%s", prefix, pjFileName(path), fmDiagText(c, (const FmDiag*)c->err.list->items[i])));
+        } else
         fcListAdd(c, errors, (void*)fcFmt(c, "%s%s: %s", prefix, pjFileName(path), c->err.message));
     } FC_END_TRY;
     fcU16Free(&t);
     return s;
+}
+/* the declarations a markup file is bound against (docs/ROADMAP_FXML.md phase 4: `<local:Toolbar>` is a class of the project): the sources of the project and of its libraries
+ * - code and markup - with the text the files have; handed to Bind (markupbind.c) while the markup files are generated */
+static bool pjDeclarationFile(const char* path) {
+    const char* dot = strrchr(path, '.');
+    return dot && (pjIEq(dot, ".fire") || pjIEq(dot, ".script") || pjIEq(dot, ".fxml"));
+}
+static void pjContextAdd(FcCtx* c, FcList* sources, FcList* held, FcDict* seen, const FcList* files) {
+    int i;
+    for (i = 0; i < files->count; i++) {
+        const char* path = (const char*)files->items[i];
+        FcU16 t = {0};
+        FcU16* keep;
+        FmdSource* src;
+        if (!pjDeclarationFile(path) || !fcSetAdd(seen, path)) continue;
+        if (!nbFileExists(path) || !fcReadText(path, &t)) continue;
+        keep = (FcU16*)malloc(sizeof *keep);
+        *keep = t;
+        fcListAdd(c, held, keep);
+        src = (FmdSource*)fcAlloc(c, sizeof *src);
+        src->path = path;
+        src->text = t.p;
+        src->len = t.len;
+        fcListAdd(c, sources, src);
+    }
+}
+/* the sources of `files`, in their order: first those that are no markup (pass 1: their text is read and the declarations are there), then the markup files, bound against
+ * the declarations of `context` (the files of the project and of its libraries) */
+static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
+    PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
+    bool anyMarkup = false;
+    int i;
+    for (i = 0; i < files->count; i++) {
+        const char* path = (const char*)files->items[i];
+        if (pjIsMarkupFile(path)) { if (fmIsUiMarkup(path)) anyMarkup = true; continue; }
+        slot[i] = pjTryReadSource(c, path, projectName, errors, prefix);
+    }
+    if (anyMarkup && !pjPlanNoGenerate && fmdFxmlDerived()) {
+        FcList* sources = fcListNew(c);
+        FcList* held = fcListNew(c);
+        FcList* old;
+        pjContextAdd(c, sources, held, fcDictNew(c, FC_KEY_STR), context);
+        old = fmbSetContext(sources);
+        FC_TRY(c) {
+            for (i = 0; i < files->count; i++) if (pjIsMarkupFile((const char*)files->items[i])) slot[i] = pjTryReadSource(c, (const char*)files->items[i], projectName, errors, prefix);
+        } FC_CATCH(c) {
+            fmbSetContext(old);
+            for (i = 0; i < held->count; i++) { fcU16Free((FcU16*)held->items[i]); free(held->items[i]); }
+            fcRethrow(c);
+        } FC_END_TRY;
+        fmbSetContext(old);
+        for (i = 0; i < held->count; i++) { fcU16Free((FcU16*)held->items[i]); free(held->items[i]); }
+    } else
+        for (i = 0; i < files->count; i++) if (pjIsMarkupFile((const char*)files->items[i])) slot[i] = pjTryReadSource(c, (const char*)files->items[i], projectName, errors, prefix);
+    for (i = 0; i < files->count; i++) if (slot[i]) fcListAdd(c, out, slot[i]);
 }
 typedef struct PjPlanning { PjWorkspace* w; FcList* errors; FcList* libraries; FcDict* byProjectPath; FcList* stack; } PjPlanning;
 static PjLoaded* pjReferenced(PjPlanning* x, PjLoaded* from, const PjReference* reference) {
@@ -438,9 +498,23 @@ static PjLibrary* pjPlanOf(PjPlanning* x, PjLoaded* lib) {
     }
     fcListRemoveAt(x->stack, x->stack->count - 1);
     plan->sources = fcListNew(c);
-    for (i = 0; i < lib->files->count; i++) {
-        PjSource* s = pjTryReadSource(c, (const char*)lib->files->items[i], lib->project->name, x->errors, fcFmt(c, "%s: ", lib->project->name));
-        if (s) fcListAdd(c, plan->sources, s);
+    {
+        /* the library and the libraries it needs (the ones its references planned just before) */
+        FcList* context = fcListCopy(c, lib->files);
+        FcList* needed = fcListNew(c);
+        int q;
+        for (i = 0; i < plan->requires->count; i++) fcListAdd(c, needed, plan->requires->items[i]);
+        for (q = 0; q < needed->count; q++) {
+            int m;
+            for (m = 0; m < x->libraries->count; m++) {
+                PjLibrary* other = (PjLibrary*)x->libraries->items[m];
+                int f, r;
+                if (!pjIEq(other->importName, (const char*)needed->items[q])) continue;
+                for (f = 0; f < other->project->files->count; f++) fcListAdd(c, context, other->project->files->items[f]);
+                for (r = 0; r < other->requires->count; r++) fcListAdd(c, needed, other->requires->items[r]);
+            }
+        }
+        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context);
     }
     plan->importName = pjImportName(c, lib->project);
     plan->project = lib;
@@ -474,9 +548,14 @@ static PjPlan* pjPlanCreate(PjWorkspace* w, PjLoaded* project, bool tests) {
     plan->sources = fcListNew(c);
     for (i = 0; i < project->files->count; i++) fcListAdd(c, files, project->files->items[i]);
     if (tests) for (i = 0; i < project->testFiles->count; i++) fcListAdd(c, files, project->testFiles->items[i]);
-    for (i = 0; i < files->count; i++) {
-        PjSource* s = pjTryReadSource(c, (const char*)files->items[i], project->project->name, x.errors, "");
-        if (s) fcListAdd(c, plan->sources, s);
+    {
+        FcList* context = fcListCopy(c, files);
+        int q, f;
+        for (q = 0; q < x.libraries->count; q++) {
+            const PjLibrary* other = (const PjLibrary*)x.libraries->items[q];
+            for (f = 0; f < other->project->files->count; f++) fcListAdd(c, context, other->project->files->items[f]);
+        }
+        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context);
     }
     if (plan->sources->count == 0 && project->project->type == PJ_EXE && x.errors->count == 0) fcListAdd(c, x.errors, (void*)fcFmt(c, "The project '%s' has no files.", project->project->name));
     plan->project = project;
