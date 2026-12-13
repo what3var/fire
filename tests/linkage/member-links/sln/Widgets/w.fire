@@ -1,0 +1,14 @@
+#import "Core"
+namespace Widgets {
+    class View : Core.Shape {
+        public bool Flag = false
+        public int Mode = 2
+        public int Hits = 0
+        public int Size { get { return 3 } set { this.Hits = value } }
+        construct() : base() { }
+        construct(int n) : base() { this.Hits = n }
+        public string Pad(int w, int h = 1) { return "pad" + w + h }
+        public static int Count() { return 1 }
+        public bool Edit() { if (this.Flag) { return false } this.Hits = this.Hits + 1; return true }
+    }
+}

@@ -1,0 +1,16 @@
+#import "Widgets"
+#import "Core"
+namespace Ed {
+    class Editor {
+        public Widgets.View V
+        construct() { this.V = new Widgets.View(4) }
+        public undefined Load(bool broken) { this.V.Flag = broken }
+        public int Look() { return this.V.Mode }
+        public int Grow() { this.V.Size = 5; return this.V.Size }
+        public string Pad() { return this.V.Pad(1) }
+        public int Count() { return Widgets.View.Count() }
+        public int Base() { return this.V.Id + Core.Shape.Max }
+        public string Kind() { return this.V.Kind() }
+        public bool Try() { return this.V.Edit() }
+    }
+}

@@ -1,0 +1,26 @@
+title: Pruefung ueber Modulgrenzen (E6003) mit einem Paket im Store: das Paket ist aelter als die Bibliothek, die es benutzt (`this.V.ReadOnly = x` gegen ein Widgets mit `readOnly`, wie spark.circuit gegen ein altes circuits.ui) - der Bau endet in der VM und nativ mit dem Hinweis auf install-standard und auf das Source/ neben forge; ein frischer Store: kein Fehler
+# (typechecker1.c LinkMiss, linker.c fcCheckLinks, project/standard.c nsStaleNote; docs/tools/errors.md "The link check")
+# Eine Verteilung im Kleinen: dieser forge mit native/ und Source/ (ein Standardpaket fire-widgets, die aeltere Fassung) in $OUT/dist, der Store $OUT/dist/Packages.
+sh mkdir -p $OUT/dist/Source && cp $FORGE $OUT/dist/forge && cp -r $(dirname $FORGE)/native $OUT/dist/native && cp -r $CASE/source/. $OUT/dist/Source/ && cp -r $CASE/ed $CASE/app $OUT/
+unenv FIRE_TABLES
+unenv FIRE_NATIVE_ROOT
+unenv FIRE_PACKAGES
+env FIRE_PKG_PATH=$OUT/dist
+env FIRE_NATIVE_CACHE=$OUT/cache
+run $OUT/dist/forge install-standard
+contains "Installing the standard package fire-widgets 1.0.0"
+run=1 $OUT/dist/forge bytecode $OUT/app/App.fireproj -o $OUT/app.fbc
+err-contains "Ed/ed.fire(6): error E6003: 'Ed' assigns the field or property 'ReadOnly' of 'Widgets.View' (module Widgets), which this version of Widgets does not have - the installed package is probably older than the source it was built against: run 'forge install-standard' (or 'forge install <folder>') - it is the one of the Source/ folder next to forge ("
+err-contains "which can be older than your checkout"
+sh ! test -e $OUT/app.fbc
+run=1 $OUT/dist/forge build $OUT/app/App.fireproj --engine native --toolchain gcc --linkage static -o $OUT/app-static
+err-contains "error E6003: 'Ed' assigns the field or property 'ReadOnly' of 'Widgets.View' (module Widgets)"
+run=1 $OUT/dist/forge build $OUT/app/App.fireproj --engine native --toolchain gcc --linkage shared -o $OUT/app-shared
+err-contains "error E6003: 'Ed' assigns the field or property 'ReadOnly' of 'Widgets.View' (module Widgets)"
+# der Weg, den die Meldung nennt: das Paket des Checkouts in Source/, install-standard - ein frischer Store, der Bau geht durch
+sh cp $CASE/checkout/widgets.fire $CASE/checkout/widgets.fireproj $OUT/dist/Source/widgets/
+run $OUT/dist/forge install-standard
+contains "Installing the standard package fire-widgets 1.0.0"
+run $OUT/dist/forge bytecode $OUT/app/App.fireproj -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect-text "ro False\nrw True\n"

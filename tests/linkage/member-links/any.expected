@@ -1,0 +1,13 @@
+any: Field 'Flag' does not exist on an instance of 'Widgets.View' (and there is no 'set_Flag' property either).
+Reflect.Set: 'Widgets.View' has no writable member 'Flag'.
+flag set: Edit True
+any: Field 'Flag' does not exist on an instance of 'Widgets.View' (and there is no 'set_Flag' property either).
+Reflect.Set: 'Widgets.View' has no writable member 'Flag'.
+flag clear: Edit True
+Reflect.Get: 'Widgets.View' has no readable member 'Mode'.
+mode -1
+size 0
+pad 
+count 0
+base 0
+kind 
