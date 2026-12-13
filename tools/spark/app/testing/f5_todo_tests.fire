@@ -356,6 +356,45 @@ class F5TodoTests {
         Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
     }
 
+    [Test "the chooser of the window: Active project (follows the active document), the solution, the projects by name; a chosen project stays until Active project is chosen again; Project > Todo List follows the active document again"]
+    undefined Chooser() {
+        var sln = F5Todo.Make("chooser", F5Todo.Text())
+        var dir = F5Todo.Dir(sln)
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "notes"))
+        IO.File.WriteAllText(F5Todo.TodoOf(dir, "Lib"), "- [ ] lib task\n")
+        var w = Fixture.Opened("f5-chooser", sln)
+        w.ProjectTodo(w)
+        SparkShots.Settle(w)
+        var sel = w.Todo.Tools.Find("todo.scope")
+        var names = new List<string>()
+        foreach (c in sel.Choices) { names.Add(c) }
+        Testing.Assert.AreEqual("Active project|Solution|App|Lib", "|".Join(names))
+        Testing.Assert.AreEqual("Active project", sel.SelectedText())
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        // a project that is not the active one
+        sel.Choose(3)
+        Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("[ ] lib task", F5Todo.Rows(w))
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "App", "main.fire")))
+        w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text, "chosen: stays")
+        Testing.Assert.AreEqual("Lib", sel.SelectedText())
+        // the solution
+        sel.Choose(1)
+        Testing.Assert.AreEqual("Solution: S", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("solution", w.Todo.Scope)
+        // back: the active one
+        sel.Choose(0)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("project", w.Todo.Scope)
+        Testing.Assert.AreEqual("", w.Todo.Chosen)
+        // Project > Todo List follows the active document again
+        sel.Choose(3)
+        w.ProjectTodo(w)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("Active project", sel.SelectedText())
+    }
+
     [Test "without a project the window says so and does not write; a solution without notes setting uses the notes setting of the project file"]
     undefined NoWorkspaceAndNotesSetting() {
         var w = SparkShots.Make("f5-none")

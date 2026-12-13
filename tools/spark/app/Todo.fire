@@ -295,8 +295,13 @@ namespace SparkApp {
         public Spark.Toolbar Tools
         public UI.Docking.ToolStrip Strip
         public defined int ToolsShown = -1
+        // whose list is shown: "" the one of the active project (the window follows the active document, else the project chosen in the explorer, ...),
+        // "solution", or the path of a project that was chosen (the chooser of the window, or Todo List of a notes row): it stays until "Active project" is chosen
+        string choice = ""
         // "project" or "solution": whose list is shown
-        public string Scope = "project"
+        public string Scope { get { return this.choice == "solution" ? "solution" : "project" } }
+        // the project that was chosen ("" none: the window follows the active one)
+        public string Chosen { get { return this.choice == "solution" || this.choice == "" ? "" : this.choice } }
         // the list that is shown: its file (undefined: none), its title, why it cannot be changed ("" it can), what is shown instead of tasks
         public string Path = undefined
         public string Title = ""
@@ -316,9 +321,6 @@ namespace SparkApp {
         UI.MenuItem menuOpen
         // the rows are being replaced: the choice of the list is no choice of the user
         bool syncing = false
-        // the project the list was asked for, and the document that was active then
-        string pinned = ""
-        string pinnedDoc = ""
         // the cycles since the file was looked at
         defined int ticks = 0
         // how often the window was filled anew (the tests)
@@ -399,7 +401,7 @@ namespace SparkApp {
 
         Spark.Toolbar MakeTools() {
             var bar = new Spark.Toolbar()
-            bar.AddSelector("todo.scope", I18n.Text("spark", "todo.scope.tip"), [I18n.Text("spark", "todo.scope.project"), I18n.Text("spark", "todo.scope.solution")], 0, func (int i) on this => { this.SetScope(i == 1 ? "solution" : "project") })
+            bar.AddSelector("todo.scope", I18n.Text("spark", "todo.scope.tip"), [I18n.Text("spark", "todo.scope.project"), I18n.Text("spark", "todo.scope.solution")], 0, func (int i) on this => { this.ChooseAt(i) })
             bar.AddSeparator()
             bar.AddCommand("todo.new", I18n.Text("spark", "todo.new"), "Add", I18n.Text("spark", "todo.new.tip"), func () on this => { this.NewTask() })
             bar.AddCommand("todo.edit", I18n.Text("spark", "todo.edit"), "Rename", I18n.Text("spark", "todo.edit.tip"), func () on this => { this.Edit() })
@@ -414,12 +416,57 @@ namespace SparkApp {
 
         // ---- which list ----
 
-        public undefined SetScope(string scope) {
-            if (this.Scope == scope) { return }
-            this.Scope = scope
-            var sel = this.Tools.Find("todo.scope")
-            if (sel != undefined) { sel.Selected = scope == "solution" ? 1 : 0 }
+        // The list of the solution ("solution") or the one of the active project (anything else: the window follows the active project again).
+        public undefined SetScope(string scope) { this.SetChoice(scope == "solution" ? "solution" : "") }
+
+        undefined SetChoice(string value) {
+            if (this.choice == value) {
+                this.SyncChooser()
+                return
+            }
+            this.choice = value
+            this.SyncChooser()
             this.Refresh(true)
+        }
+
+        // The entry `i` of the chooser: 0 the active project, 1 the solution, then the projects in the order of the plan.
+        undefined ChooseAt(defined int i) {
+            if (this.syncing) { return }
+            var plan = this.bench.Explorer.Plan
+            if (i <= 0) { this.SetChoice("") }
+            else if (i == 1) { this.SetChoice("solution") }
+            else if (plan != undefined && i - 2 < plan.Projects.Count) { this.SetChoice(plan.Projects[i - 2].Path) }
+        }
+
+        // The chooser lists "Active project", "Solution" and the projects of the plan; what is chosen stands selected (a project that is gone is let go of).
+        undefined SyncChooser() {
+            var sel = this.Tools.Find("todo.scope")
+            if (sel == undefined) { return }
+            var plan = this.bench.Explorer.Plan
+            var names = new List<string>()
+            names.Add(I18n.Text("spark", "todo.scope.project"))
+            names.Add(I18n.Text("spark", "todo.scope.solution"))
+            var index = this.choice == "solution" ? 1 : 0
+            if (plan != undefined) {
+                for (var i = 0; i < plan.Projects.Count; i = i + 1) {
+                    names.Add(plan.Projects[i].Name)
+                    if (plan.Projects[i].Path == this.choice) { index = i + 2 }
+                }
+            }
+            // (a project that is not in the plan any more: the window follows the active one again)
+            if (this.choice != "" && this.choice != "solution" && index == 0) { this.choice = "" }
+            var changed = false
+            if ("|".Join(sel.Choices) != "|".Join(names)) {
+                sel.Choices = take names
+                changed = true
+            }
+            if (sel.Selected != index) {
+                this.syncing = true
+                sel.Selected = index
+                this.syncing = false
+                changed = true
+            }
+            if (changed) { this.Tools.Changed() }
         }
 
         // The file of the list of the project that a path (a file or folder of it) belongs to: the innermost project whose folder holds the path.
@@ -446,12 +493,9 @@ namespace SparkApp {
             var plan = this.bench.Explorer.Plan
             if (plan == undefined || plan.Projects.Count == 0) { return undefined }
             var active = this.bench.Active
-            // a project that was asked for (the notes row of the explorer: Todo List) holds until another document becomes the active one
-            if (this.pinned != "") {
-                if (this.pinnedDoc == this.ActivePath()) {
-                    foreach (p in plan.Projects) { if (p.Path == this.pinned) { return p } }
-                }
-                this.pinned = ""
+            // a project that was chosen (the chooser of the window, Todo List of a notes row) holds until "Active project" is chosen
+            if (this.choice != "" && this.choice != "solution") {
+                foreach (p in plan.Projects) { if (p.Path == this.choice) { return p } }
             }
             if (active != undefined && active.Doc.Path != "") {
                 var found = this.ProjectOfPath(plan, active.Doc.Path)
@@ -476,19 +520,19 @@ namespace SparkApp {
             return plan.Projects[0]
         }
 
-        string ActivePath() {
-            var active = this.bench.Active
-            return active != undefined ? active.Doc.Path : ""
+        /// The window follows the active project again (Project > Todo List).
+        public undefined Follow() { this.SetChoice("") }
+
+        /// Shows the list of this project, and keeps showing it (the chooser says so) until "Active project" is chosen - Todo List of a notes row.
+        public undefined Choose(Spark.Services.PlanProject project) {
+            if (project == undefined) { return }
+            this.SetChoice(project.Path)
+            this.Reveal()
         }
 
-        public undefined Unpin() { this.pinned = "" }
-
-        // Shows the list of this project (undefined: of the current one) until another document is active.
-        public undefined Pin(Spark.Services.PlanProject project) {
-            if (project == undefined) { return }
-            this.Scope = "project"
-            this.pinned = project.Path
-            this.pinnedDoc = this.ActivePath()
+        /// Shows the list of the solution (Todo List of the notes row of the solution).
+        public undefined ChooseSolution() {
+            this.SetChoice("solution")
             this.Reveal()
         }
 
@@ -541,6 +585,7 @@ namespace SparkApp {
         // Reads the list again; `force`: shown anew in any case, else only when the list, its file or its text changed.
         public undefined Refresh(bool force) {
             var before = this.Path
+            this.SyncChooser()
             this.Resolve()
             string text = undefined
             var readOnly = ""

@@ -13,6 +13,13 @@ class F5NotesTests {
         return ExplorerMenuTests.Find(p.Children, "notes")
     }
 
+    // the notes row of the solution: a child of the solution row itself
+    static UI.TreeNode SolutionNotes(SparkApp.MainWindow w) {
+        UI.TreeNode top = w.solutionTree.Nodes[0]
+        foreach (c in top.Children) { if (c.Text == "notes") { return c } }
+        return undefined
+    }
+
     [Test "the notes row: pale with its symbol while the folder does not exist, its menu has Open Overview and Todo List"]
     undefined PaleRowAndMenu() {
         var sln = F5Todo.Make("row")
@@ -77,15 +84,58 @@ class F5NotesTests {
         // Project > Todo List: the project of the active document (Lib) again
         w.ProjectTodo(w)
         Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text)
-        // the notes row once more, then another document becomes the active one: the list follows it
+        // the notes row once more: App is chosen in the window's selector and stays so when other documents become the active one
         w.Explorer.Menu.Do("openTodo", "", notes.Value)
         Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("App", w.Todo.Tools.Find("todo.scope").SelectedText())
         Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(IO.Path.Combine(dir, "App"), "main.fire")))
         w.Todo.Refresh(false)
         Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
         Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(IO.Path.Combine(dir, "Lib"), "lib.fire")))
         w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text, "chosen: it does not follow the active document")
+        // "Active project" in the selector: it follows the active document again
+        w.Todo.Tools.Find("todo.scope").Choose(0)
         Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("Active project", w.Todo.Tools.Find("todo.scope").SelectedText())
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(IO.Path.Combine(dir, "App"), "main.fire")))
+        w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+    }
+
+    [Test "the notes row of the solution (under the solution row, after the projects): pale while its folder is missing; a double click makes notes/overview.xmd next to the solution file with the name of the solution; its menu shows the todo list of the solution"]
+    undefined SolutionRow() {
+        var sln = F5Todo.Make("slnrow")
+        var dir = F5Todo.Dir(sln)
+        var w = Fixture.Opened("f5-slnrow", sln)
+        SparkShots.Settle(w)
+        UI.TreeNode top = w.solutionTree.Nodes[0]
+        var notes = F5NotesTests.SolutionNotes(w)
+        Testing.Assert.IsNotUndefined(notes)
+        Testing.Assert.IsTrue(notes.Faded)
+        Testing.Assert.AreEqual(notes.Value, top.Children[top.Children.Count - 1].Value, "after the projects")
+        Testing.Assert.AreEqual("Open Overview|Todo List", ExplorerMenuTests.Rows(w, notes).Split("|")[0] + "|" + ExplorerMenuTests.Rows(w, notes).Split("|")[1])
+        // Todo List: the list of the solution
+        w.solutionTree.SelectNode(notes)
+        w.Explorer.Menu.Do("openTodo", "", notes.Value)
+        Testing.Assert.AreEqual("Solution: S", w.Todo.TargetLabel.Text)
+        Testing.Assert.AreEqual("Solution", w.Todo.Tools.Find("todo.scope").SelectedText())
+        w.ProjectTodo(w)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        // a double click: the overview of the solution
+        w.solutionTree.SelectNode(notes)
+        var plans = w.Explorer.Plans
+        w.Explorer.Activated()
+        var file = IO.Path.Combine(dir, IO.Path.Combine("notes", "overview.xmd"))
+        Testing.Assert.IsTrue(IO.File.Exists(file))
+        Testing.Assert.AreEqual("# S\n\nWhat this project is about.\n", IO.File.ReadAllText(file))
+        Testing.Assert.AreEqual(file, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > plans }, 60000), "the plan after the change")
+        SparkShots.Settle(w)
+        top = w.solutionTree.Nodes[0]
+        var again = F5NotesTests.SolutionNotes(w)
+        Testing.Assert.IsFalse(again.Faded)
+        Testing.Assert.IsNotUndefined(ExplorerMenuTests.Find(again.Children, "overview.xmd"))
     }
 
     [Test "Project > Overview without a project: the status bar says so, nothing is made"]
