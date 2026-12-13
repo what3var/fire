@@ -37,7 +37,7 @@ class Person {
 
 [Markup]                                   // makes the class usable as an element of other markup (and is in the file the templates make)
 class GreeterWindow : GreeterBase {        // the inheritance is declared here, in the code-behind
-    public override undefined Ok(any sender) { print("Hello " + this.dataContext.Name) }       // overrides the (empty) handler of OnClick="Ok"
+    public override undefined Ok(any sender) { print("Hello " + this.DataContext.Name) }       // overrides the (empty) handler of OnClick="Ok"
 }
 
 var window = new GreeterWindow()
@@ -46,7 +46,7 @@ window.Run()
 ```
 
 **Access** (SPEC 5.1.1): the generated class is the base class of the code-behind, not the code-behind itself, so the markup reaches only what is
-public. Its elements with a `Name`, `UIRoot`, `window`, `dataContext`, the handlers and `Run`/`Show`/`Open`/`Attach`/`SetDataContext` are public, its
+public. Its elements with a `Name`, `UIRoot`, `Window`, `DataContext`, the handlers and `Run`/`Show`/`Open`/`Attach`/`SetDataContext` are public, its
 helpers (`fx...`) private; the code-behind overrides a handler with `public override`, and the members a binding names (of the data context, of an element,
 of the item of a template) are public - a binding reads public members only.
 
@@ -118,13 +118,13 @@ The generated base class carries `[Markup]` itself, the derived class needs its 
 ## The generated class
 
 For `<Window Class="Greeter">` the script defines `class GreeterBase` (`Base="..."` chooses another name). The boilerplate of a window or a view is not generated: it lives in two classes of the
-library that are always there, `UI.Markup.Window` (`framebuffer`, `window`, `UIRoot`, `Run`, `Show`, `ShowMessage`, `Open`, `OnTick`) and `UI.Markup.View` (`view`, `Attach`). `GreeterBase` derives from
+library that are always there, `UI.Markup.Window` (`framebuffer`, `Window`, `UIRoot`, `Run`, `Show`, `ShowMessage`, `Open`, `OnTick`) and `UI.Markup.View` (`view`, `Attach`). `GreeterBase` derives from
 one of them (a program can use them without markup as well). `GreeterBase` has
 
 | member | |
 |---|---|
 | a field per element with `name="..."` | typed with the class of the element: `UI.TextBox nameBox` |
-| `framebuffer`, `window`, `UIRoot` | a `Window`: the framebuffer, the window and the `UI.Root` that is created for it (`Title`, `Width`, `Height` and the `UIRoot.` attributes from the root element, below) |
+| `framebuffer`, `Window`, `UIRoot` | a `Window`: the framebuffer, the window and the `UI.Root` that is created for it (`Title`, `Width`, `Height` and the `UIRoot.` attributes from the root element, below) |
 | `view` | a `View` (below) instead of the three above: a `UI.Panel` |
 | one method per handler name | `undefined Ok(any sender) { }` - empty; the derived class overrides it. `sender` is the element |
 | `Run(other = undefined)`, `OnTick()` | a window: `Run()` is the start of the program - it runs the window's manager ([Grafik – Framebuffer, Zeichnen und Fenster](../spec/GRAPHICS_LAYER.md), *Window managers*) on this thread until the windows are closed (if it already runs, the window is only shown there) and calls `OnTick()` once per cycle (override it for a loop of your own); `Run(other)` opens another window first (below) |
@@ -132,9 +132,9 @@ one of them (a program can use them without markup as well). `GreeterBase` has
 | `ShowMessage(text, caption, buttons, icon)` | a window: a message box over it (`UIRoot.ShowMessage`; with `dialogs` imported its message box with a symbol, centred over the window - [dialogs](dialogs.md#messages-from-anywhere-showmessage)); the answer as `UI.MessageResult` |
 | `Open(other)` | a window: another window of the markup (an object of another generated class) or a `UI.Root` is attached to this one: this window's `Run`/`Tick` works it off as well, its own `OnTick()` is called in each cycle, until it is closed. Keep the other window alive as long as it is open (the call moves it under this window) |
 | `Attach(container)` | a view: adds the panel to a container (the `UIRoot` of a window itself, a `Panel` or a `Stack`) |
-| `dataContext`, `SetDataContext(obj)` | only with bindings, see below |
+| `DataContext`, `SetDataContext(obj)` | only with bindings, see below |
 
-The names of the generated members start with `fx`, plus `framebuffer window UIRoot view dataContext SetDataContext Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them.
+The names of the generated members start with `fx`, plus `framebuffer Window UIRoot view DataContext SetDataContext Run Show ShowMessage OnTick Attach Open`: a named element or a handler must not use them.
 
 `<View Class="Settings" Width="300" Height="200">` is the root of a part of an interface: no window of its own, but a panel that a window adds with `Attach` - the same markup language, so
 that a window can be composed of views.
@@ -329,7 +329,7 @@ or, with `ElementName`, to a property of another named element. It is built on `
 - **The data context belongs to the element** (every `UI.Element` has `DataContext` and `SetDataContext(obj)`, and a window or view the same): an element that was given no context of its own takes the one of its parent - when it
   is added to the parent, and again whenever the parent's context changes later (`Panel.Add`, `Border.SetChild`, `ScrollViewer.SetContent`, `SplitPanel` and `TabControl` pass it on; `OnDataContextChanged()` is called on every element
   that follows). So a control written in markup (`<Stack Class="Toolbar">`, bindings inside it) works with the context of the window it is put into, and a context of its own (`toolbar.SetDataContext(other)`) overrides it for the
-  element and what is inside; `SetDataContext(undefined)` gives it up again. A window's or view's `this.dataContext` (read) is the context of its root panel; a view that is attached to a container follows the container's.
+  element and what is inside; `SetDataContext(undefined)` gives it up again. A window's or view's `this.DataContext` (read) is the context of its root panel; a view that is attached to a container follows the container's.
   Not yet followed: elements added through the docking containers of `ui.docking`; a `DataContext` attribute on an inner element of a markup is not read.
 - **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the

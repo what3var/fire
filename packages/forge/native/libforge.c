@@ -61561,7 +61561,7 @@ static const FmPropDef* fmRootProperty(const char* attribute) {
 }
 
 /* ReservedNames (ordinal) */
-static const char* const fmReservedNames[] = { "framebuffer", "window", "UIRoot", "view", "dataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
+static const char* const fmReservedNames[] = { "framebuffer", "Window", "UIRoot", "view", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
 static bool fmIsReserved(const char* name) { int i; for (i = 0; fmReservedNames[i]; i++) if (strcmp(fmReservedNames[i], name) == 0) return true; return false; }
 
 static bool fmAsciiLetter(char ch) { return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_'; }
@@ -66346,7 +66346,7 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLine(g, "// sets the object the bindings read from (and write to) and connects them; null disconnects");
         fmLine(g, "public undefined SetDataContext(any context) {");
         fmLine(g, "    this.fxUnbindAll()");
-        fmLine(g, "    this.dataContext = context");
+        fmLine(g, "    this.DataContext = context");
         fmLine(g, "    // a context handed over (`SetDataContext(new Model())`, `SetDataContext(take model)`) belongs to this object from now on; a variable of the");
         fmLine(g, "    // caller (`SetDataContext(model)`) stays the caller's - this object only refers to it");
         fmLine(g, "    try context??.TakeTo(this)");
@@ -66588,7 +66588,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             }
             if (!info->field && element != g->self) info->field = fcFmt(c, "fxEl%s", info->local + 1);
             converterField = value->converter ? fmConverterField(c, &conv, value->converter) : NULL;
-            source = g->self && !g->preview ? "this.DataContext" : "this.dataContext";
+            source = "this.DataContext";
             if (value->elementName) {
                 int m;
                 for (m = 0; m < all->count; m++) {
@@ -66667,7 +66667,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     /* ---- fields ---- */
     if (preview) {
         fmLine(g, "public Framebuffer framebuffer");
-        fmLine(g, "public Window window");
+        fmLine(g, "public Window Window");
         fmLine(g, "public UI.Root UIRoot");
     }
     if (preview) fmLine(g, "List fxAll");
@@ -66700,7 +66700,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     if (bindings->count > 0) {
         if (preview) {
             fmLine(g, "// the data context of the bindings: set it with SetDataContext(object)");
-            fmLine(g, "public class dataContext");
+            fmLine(g, "public class DataContext");
         }
         for (i = 0; i < bindings->count; i++) {
             FmBinding* b = (FmBinding*)bindings->items[i];
@@ -66729,8 +66729,8 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     g->indent++;
     if (preview) {
         fmLineF(g, "this.framebuffer = new Framebuffer(%d, %d)", document->width, document->height);
-        fmLineF(g, "this.window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
-        fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.window)");
+        fmLineF(g, "this.Window = new Window(this.framebuffer, %s)", fmUiQuote(c, document->title));
+        fmLine(g, "this.UIRoot = new UI.Root(this.framebuffer, this.Window)");
     }
     if (document->kind == FM_WINDOW || preview) {
         /* UIRoot.WindowBackdrop="Acrylic", ...: the properties of the root (the design view draws no material of the desktop behind it) */
@@ -66823,7 +66823,7 @@ static const char* fmUiGenerateScript(FcCtx* c, FmDocument* document, const char
 
 /* GeneratePreview: a script that only draws the interface, for the design view of the editor */
 static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, const char* sourceName, FcList* previewLines) {
-    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
+    return fcFmt(c, "%s\nvar fxP = new FxPreview()\nfxP.UIRoot.Draw()\nfxP.UIRoot.Draw()\nfxP.FxDump()\nfxP.Window.Cycle()\n", fmUiGenerateLines(c, document, sourceName, true, previewLines));
 }
 /* ---- (native/forge/fireuigenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/markupbind.c ---- */

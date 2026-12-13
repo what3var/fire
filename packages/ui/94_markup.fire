@@ -5,19 +5,19 @@ namespace UI.Markup {
     // A window with its framebuffer and its UI.Root: what a markup with the root `Window` is. `UIRoot` is where the elements go; `Run()` / `Show()` open it.
     class Window {
         public Framebuffer framebuffer
-        public global.Window window
+        public global.Window Window
         public UI.Root UIRoot
 
         // The window of `width` x `height` pixels (the size of its framebuffer) with its title; the root calls OnTick() once per cycle.
         construct(defined int width = 640, defined int height = 480, string title = "fire") {
             this.framebuffer = new Framebuffer(width, height)
-            this.window = new global.Window(this.framebuffer, title)
-            this.UIRoot = new UI.Root(this.framebuffer, this.window)
+            this.Window = new global.Window(this.framebuffer, title)
+            this.UIRoot = new UI.Root(this.framebuffer, this.Window)
             this.UIRoot.OnTick = func () on this => { this.OnTick() }
         }
 
         /// <summary>The data context of the bindings of the window (what SetDataContext gave it); the elements without a context of their own follow it.</summary>
-        public any dataContext {
+        public any DataContext {
             get { return this.UIRoot.Content.DataContext }
         }
 
@@ -70,7 +70,7 @@ namespace UI.Markup {
         }
 
         /// <summary>The data context of the bindings of the view: its own (SetDataContext) or, without one, the one of the container it is attached to.</summary>
-        public any dataContext {
+        public any DataContext {
             get { return this.view.DataContext }
         }
 

@@ -243,7 +243,7 @@ namespace SparkApp {
             this.Root.OnTick = func () on this => { if (!this.Dialog.IsClosed) { this.Dialog.Tick() } }
             // where it opens when it is shown: in the middle of the main window (ParentCenter - on the screen where the desktop does not say where the
             // main window is; Wayland: where the compositor puts it)
-            this.Window.Owner = bench.window
+            this.Window.Owner = bench.Window
             this.Window.StartupPosition = d.WindowStartup
         }
 

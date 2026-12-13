@@ -2709,10 +2709,10 @@ class UI.MessageBox  [93_dialogwindow.fire]
   method public static Fill(UI.DialogWindow dialog, string text, UI.MessageButtons buttons, UI.MessageIcon kind) : undefined
 class UI.Markup.Window  [94_markup.fire]
   field public framebuffer : Framebuffer
-  field public window : global.Window
+  field public Window : global.Window
   field public UIRoot : UI.Root
   ctor public Window(defined int width = 640, defined int height = 480, string title = "fire")
-  prop public dataContext : any
+  prop public DataContext : any
   method public SetDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
   method public OnTick() : undefined
@@ -2723,7 +2723,7 @@ class UI.Markup.Window  [94_markup.fire]
 class UI.Markup.View  [94_markup.fire]
   field public view : UI.Panel
   ctor public View(defined int width = 640, defined int height = 480)
-  prop public dataContext : any
+  prop public DataContext : any
   method public SetDataContext(any context) : undefined
   method public OnDataContextChanged() : undefined
   method public Attach(any container) : undefined

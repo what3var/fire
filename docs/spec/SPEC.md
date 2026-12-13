@@ -940,7 +940,7 @@ supported.
   columns of a `DataGrid`/`ListView` (`Member=`) use the public members of an object, as in C#. The serializer (`json`) and the data mapping (`data`)
   stay as they were: they write and read the instance **fields** of an object whatever their access (`[NonSerialized]` leaves one out) - an object
   written to a file keeps its private state; the data model generator writes its fields public anyway. The code generated from markup is a base class
-  of the code-behind: its elements with a `Name`, `UIRoot`, `window`, `framebuffer`, `view`, `dataContext`, its handlers and `Run`/`Show`/`Open`/`Attach`/
+  of the code-behind: its elements with a `Name`, `UIRoot`, `Window`, `framebuffer`, `view`, `DataContext`, its handlers and `Run`/`Show`/`Open`/`Attach`/
   `SetDataContext` are public, its helpers (`fx...`) private; the code-behind overrides the handlers with `public override`, and the members its
   bindings name (of the data context or of an element) are public. The same for the classes generated from schematics (`public override undefined
   OnBuilt()`, public fields of the named parts and ports) and from data models (public fields, `Model`, `Context`).

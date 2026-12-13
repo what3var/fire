@@ -94,7 +94,7 @@ Corpus for comparisons: **26 `.fxml` files** (`packages/ui/testing` 6, `tests/ca
 ### 1.4 What blocks the goals today
 
 * (a) Unknown tags are an error (`Unknown element 'X' (known: ...)`, `markupparser.c:465`); the element prefix of XML is ignored; only *values* (`[ns:Type args]`, converters) know prefixes.
-* (b) The root must be `Window` or `View` (`markupparser.c:924`); the generated class has a fixed shape (`fmUiGenerateLines`, fields `framebuffer`/`window`/`UIRoot` or `view`).
+* (b) The root must be `Window` or `View` (`markupparser.c:924`); the generated class has a fixed shape (`fmUiGenerateLines`, fields `framebuffer`/`Window`/`UIRoot` or `view`).
 * (c) The generator is text-to-text with no project knowledge (`pjTryReadSource`, `fcProcessFileRecursive`, `gxGenerateAny` pass only path and text). Names that are not in the schema can never be checked; the C compiler later
   reports errors of the *generated* code at the include line. Parse stops at the first XML error, which is useless for a half-typed document (so the designer has `smTElements`).
 * (d) Two copies of the truth (UI code and table) held together by a ratchet with 184 entries ([Appendix B](#appendix-b---the-184-entries-by-cause)).
@@ -204,12 +204,12 @@ The root is resolved by the same rules as any tag. `Window` and `View` stay rese
 | | `Window` | `View` | any other root `<T Class="C">` |
 |---|---|---|---|
 | generated class | `CBase` (no base) | `CBase` (no base) | `CBase : T` |
-| fields | `framebuffer`, `window`, `UIRoot` | `view` (`UI.Panel`) | none: the object *is* the element |
+| fields | `framebuffer`, `Window`, `UIRoot` | `view` (`UI.Panel`) | none: the object *is* the element |
 | constructor | creates `Framebuffer(Width, Height)`, `Window`, `UI.Root`, applies `UIRoot.*` | creates `UI.Panel(0, 0, W, H)` | `construct() : base(<creation of T>)`, applies the root's attributes to `this` |
 | children are added to | `this.UIRoot` | `this.view` | `this`, through the content rule of `T` |
 | extra members | `OnTick`, `Run`, `Show`, `ShowMessage`, `Open`, the `onTick` hook | `Attach(container)` | none |
 | `Width`/`Height` | size of the framebuffer | size of the panel | ordinary properties of `T` |
-| `dataContext`/`SetDataContext` | when there are bindings | when there are bindings | when there are bindings (*inherited* when a generated ancestor class already has them - decision 11) |
+| `DataContext`/`SetDataContext` | when there are bindings | when there are bindings | when there are bindings (*inherited* when a generated ancestor class already has them - decision 11) |
 
 Rules for `<T Class="C" Base="B" namespace="N">`:
 
@@ -418,7 +418,7 @@ classes of a package outside the `ui` family (`Packages/*.fpk`) are not indexed 
   a style is found at run time by the style key of the element (`StyleKey()`), a generated class has none of its own, so the target would have to bring a class-chain of style keys with a rule for how a style of `Stack` and one of `Toolbar` combine - a design question for **Phase 6** (it is asked in the report); until then the error says so
   (`E8061`/`E8062` with the hint). **Classes of `Packages/*.fpk` outside the ui family** for prefixes need the index of the installed packages' sources in the markup context: **Phase 7** (the workspace is handed to Bind there anyway).
 
-**`UI.Markup.Window` and `UI.Markup.View`** (`packages/ui/94_markup.fire`, always there, usable without markup): the boilerplate that every generated window or view had (`framebuffer`, `window`, `UIRoot`, `OnTick`, `Run`, `Show`, `ShowMessage`, `Open` / `view`, `Attach`) lives there; the generator writes
+**`UI.Markup.Window` and `UI.Markup.View`** (`packages/ui/94_markup.fire`, always there, usable without markup): the boilerplate that every generated window or view had (`framebuffer`, `Window`, `UIRoot`, `OnTick`, `Run`, `Show`, `ShowMessage`, `Open` / `view`, `Attach`) lives there; the generator writes
 `class CBase : UI.Markup.Window` with `construct() : base(width, height, "title")` and no longer the boilerplate. The design view (`FxPreview`) stays self-contained. The names were chosen in this phase (`UI.Markup.Window`, not `UI.MarkupWindow`: the namespace keeps them apart from `UI.Window`-like names; inside it the global `Window` is `global.Window`).
 **The concrete class is never generated:** `Class` names the hand-written class (`Name.fxml.fire`); the 27 files and the templates already work like that. **Project explorer:** nesting `xyz.fxml.fire` under the `.fxml` is **not done** (Phase 7, with the explorer/designer work of spark: the tree is built in `tools/spark/services/42_explorer.fire` from the plan; a file-name rule `X.fxml.fire` belongs to `X.fxml` is small, but the node with two children - Designer and code-behind - is
 a designer change).
@@ -426,7 +426,7 @@ a designer change).
 **Data context per element (decision 11).** `UI.Element` has `DataContext` (own, else the parent's), `SetDataContext(object)` (an own context; `undefined` gives it up again) and `OnDataContextChanged()`; an element that has no context of its own takes the one of the parent **when it is added** (`Panel.Add`, `Border.SetChild`,
 `ScrollViewer.SetContent`, `SplitPanel.SetFirst/SetSecond`, `TabControl.Add` call `child.ParentChanged()`) and gives it up when it is removed. **Re-propagation (the open point of decision 11):** a change of a context (own or the one that an ancestor gives) walks the elements below that follow it (`ContextChildren()`: containers override it; the ones with an own context stop the walk)
 and calls `OnDataContextChanged()` on each; a generated class with bindings overrides it and connects its bindings to the new object (`fxUnbindAll`/`fxBindAll`) - so a custom element inside a window follows `window.SetDataContext(...)` and every later change. `UI.Markup.Window.SetDataContext` sets the context of the window's root panel; `UI.Markup.View.SetDataContext` that of its panel (a view that is attached to a container follows the container's).
-`this.dataContext` stays readable in the code-behind of a window or view. **Limits:** containers of `ui.docking` (sites, strips, tool windows), the tree nodes and the rows of lists do not override `ContextChildren()`/call `ParentChanged()` yet (a custom element there gets the context when it is added to a `Panel`-like parent only); a `DataContext` attribute on an inner element in markup
+`this.DataContext` stays readable in the code-behind of a window or view. **Limits:** containers of `ui.docking` (sites, strips, tool windows), the tree nodes and the rows of lists do not override `ContextChildren()`/call `ParentChanged()` yet (a custom element there gets the context when it is added to a `Panel`-like parent only); a `DataContext` attribute on an inner element in markup
 (`<Stack DataContext="{Binding Selected}">`) is not read yet (Phase 6, with the other property work).
 
 **Tests.** `tests/ide/markup-root` (a project with a `Stack` root, a root with a prefixed base - visual inheritance -, a `Button` root, a `View`, `E8037` cycles of all lengths, `E8042`, part roots; the program runs), `tests/ide/markup-bind` (`E8036`, prefixed targets), `tests/ide/templates` (the code-behind with `[Markup]`), package tests `MarkupRootTests` in `packages/ui/testing` (8: the roots without markup too, the data context per element: takes the parent's, follows its change, keeps its own, flows through containers, a view follows its container),
@@ -560,7 +560,7 @@ Effort: S = a day or two, M = three to six days, L = one to two weeks of one per
 * 2: `tests/ide/declindex`: golden dump of `packages/ui` (cross-check with `scan.awk`: 155 classes, 261 public fields, 64 lambdas), enum values and aliases of `HAlign`, attributes on a field/property/method/class, `#if` ranges; existing `declarations` and `serve-*` fixtures unchanged; timing printed.
 * 3: `tests/ide/markup-schema` (golden of the derived schema for `ui`, `ui.docking`, `ui.code`, `markdown`, `ui.host`); `tests/ide/markup-schema-compare`: derived vs legacy dump with a reviewed `expected-diff.txt` (the 36 new attributes, the language entries); a mutation check (add a public field, rename one, drop `[Markup]`: the golden fails).
 * 4: `tests/ide/markup-parity` (the `markup --list` harness over the 26 files in both modes + normaliser); `forge test` of `packages/ui/testing` (Markup*, `tree_tests`), `ui.docking`, `ui.code`, `tools/spark/app` (F4 tests) in VM **and native**; `tests/cases/native/markup`; new negative cases: unknown element, class without `[Markup]`, no default constructor, wrong content type, usage cycle, unknown prefix, package not imported, with the exact message, code, line and column.
-* 5: root `Stack/Border/Label/TextBox`, `Class`/`Base`/`namespace`, a code-behind that declares the concrete class, one that does not, visual inheritance, bindings in a custom element (own `dataContext`, inherited).
+* 5: root `Stack/Border/Label/TextBox`, `Class`/`Base`/`namespace`, a code-behind that declares the concrete class, one that does not, visual inheritance, bindings in a custom element (own `DataContext`, inherited).
 * 6: property elements (single, collection, wrong type), `Parse` convention (found, wrong signature, run-time failure text), `Orientation` compatibility.
 * 7: `tests/ide/serve-markup-model` extended (types, columns, `local:` completion, attributes of a custom element), spark `F4Tests` (designer on a document with a `local:` element), the design view of an inlined markup class.
 * 8: `forge amalgamate ... --check`, the docs build check, `tests/ide/markup-schema` golden current.
@@ -594,7 +594,7 @@ Effort: S = a day or two, M = three to six days, L = one to two weeks of one per
 8. **Events.** Argument names for new events (`a1, a2` or a convention, or `[MarkupArgs x, y]`), and the default return of handlers that give back a value (`bool` -> `true`; what for `int`, `string`, objects?). `CodeEditor.OnMarker` returns `bool` already.
 9. **New attributes and `Auto`.** Review of the 36 newly exposed members ([3.6](#36-the-184-deviations-of-the-ratchet)) in one pass (I propose `[NoMarkup]` for `Hover`, `Pressed`, `Focused`, `PropertyGrid.EditorFor`), and whether `Auto` (the default value of `HorizontalAlign`/`VerticalAlign`) appears in the choice lists (derived: yes; today: no).
 10. **Design view.** Placeholders for classes of the code and inlining of markup classes (proposed), or also run the project's classes in the preview process (a bigger change: the project would have to compile for the design view)?
-11. **Data context in custom elements.** Each generated class with bindings has its own `dataContext` (inherited from a generated ancestor when it has one) and nothing flows from the parent element (proposed), or should a data context flow down the tree (a feature of its own)?
+11. **Data context in custom elements.** Each generated class with bindings has its own `DataContext` (inherited from a generated ancestor when it has one) and nothing flows from the parent element (proposed), or should a data context flow down the tree (a feature of its own)?
 12. **Messages.** Codes `E8xxx` (to be added to `docs/tools/errors.md`) and `file(line,column)` positions instead of the joined `line n:` message - agreed?
 13. **C# mirror.** Delete `src/fire.UI.Markup` (obsolete) when Phase 8 is done, or leave it untouched?
 
@@ -764,7 +764,7 @@ a property with a body (`CanGoBack`), `[Content] public undefined AddExtra(UI.El
 VM (headless): `bar is of UI.Stack` is true, the toolbar has 3 children (two buttons and `extra`), `bar.AddExtra(reload)` puts the third button into `extra`, the
 property sets `backButton.Enabled`, the override is called through the generated handler. Notes: (1) the compiler takes the unknown attributes `[Markup]` and
 `[Content]` as they are (it keeps them, nothing evaluates them) - no language change is needed; (2) today's generator writes the handler call without `this.`
-(`Back(this.backButton)`), both spellings work; (3) the root's boilerplate (`framebuffer`, `window`, `UIRoot`, `Run`, `Show`, `Open`) is simply absent for a non-window
+(`Back(this.backButton)`), both spellings work; (3) the root's boilerplate (`framebuffer`, `Window`, `UIRoot`, `Run`, `Show`, `Open`) is simply absent for a non-window
 root, as 2.4 says; (4) the native build of the same program was started and stopped again (it compiles the whole `ui` package, minutes on the shared machine) - the
 VM run is the evidence, native is expected to behave the same as in A1/A5; (5) `UI.Stack` needs the creation arguments `0, 0, 100, 100` in the base call, which is the
 `[MarkupCreate]` case of 3.2 - the constructor default (-1) would give a 0-sized control.

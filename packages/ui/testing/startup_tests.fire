@@ -32,7 +32,7 @@ class StartupTests {
     undefined FromTheMarkup() {
         var w = new StartupWindow()
         Testing.Assert.IsTrue(w.UIRoot.StartupPosition == StartupPosition.ScreenCenter)
-        Testing.Assert.IsTrue(w.window.StartupPosition == StartupPosition.ScreenCenter)
+        Testing.Assert.IsTrue(w.Window.StartupPosition == StartupPosition.ScreenCenter)
     }
 
     [Test]
