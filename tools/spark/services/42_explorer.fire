@@ -282,6 +282,14 @@ namespace Spark.Services {
             }
         }
 
+        /// The code-behind of a markup file: `X.fxml.fire` next to `X.fxml` when it exists, else "" (also for a path that is no markup file). Rename, delete and move
+        /// of a markup file take it along (docs/tools/spark.md).
+        public static string CodeBehindOf(string path) {
+            if (!path.ToLower().EndsWith(".fxml")) { return "" }
+            var code = path + ".fire"
+            return IO.File.Exists(code) ? code : ""
+        }
+
         /// The notes folder of a project (`notes/` next to the project file, or the folder of its "notes" setting) is a row of its own: the folder of the plan
         /// when the plan has it (forge lists it when it exists), else a pale row while it does not exist yet - a double click makes it and the overview canvas.
         /// A folder that exists but is not in the plan (outside the project, or excluded) shows its files from the disk.

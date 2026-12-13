@@ -1,6 +1,5 @@
 title: forge serve - the markup of a project is bound against the sources of the project (docs/ROADMAP_FXML.md phase 7): markupModel, generate and checkProject know `local:` classes and DataType of the project, markupCompletion offers its elements and the classes of DataType, markupAttributes knows the attributes of a prefixed tag; without a project nothing of it is known
 env FIRE_DISPLAY=headless
-env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$CASE/../../../packages
 sh cp -r $CASE/app $OUT/app
 sh cp $CASE/app/Page.fxml $OUT/Loose.fxml
@@ -27,6 +26,10 @@ sh grep '^{"id":15,' $OUT/serve.out | grep -qv "Unknown element"
 sh grep '^{"id":15,' $OUT/serve.out | grep -q "E8056"
 sh grep '^{"id":4,' $OUT/serve.out | grep -q 'new UI.Label('
 sh grep '^{"id":4,' $OUT/serve.out | grep -qv 'new App.Title()'
+# a View root declares the field `View` of the preview class (it was TC008 'FxPreview' has no field or property 'View') and the script runs
+sh grep '^{"id":4,' $OUT/serve.out | grep -q 'public UI.Panel View'
+sh grep '^{"id":4,' $OUT/serve.out | sed 's/.*"preview":"//; s/","previewLines".*//' | sed 's/\\u000A/\n/g; s/\\"/"/g' > $OUT/page-preview.fire
+forge run $OUT/page-preview.fire
 sh grep '^{"id":5,' $OUT/serve.out | grep -q '"ok":true'
 sh grep '^{"id":5,' $OUT/serve.out | grep -q 'App.Title'
 sh grep '^{"id":7,' $OUT/serve.out | grep -q "E8056"

@@ -410,8 +410,8 @@ A missing static member is `E4056` of the resolver, as before.
 ### E8xxx - Markup (`.fxml`, [docs/ROADMAP_FXML.md](../ROADMAP_FXML.md))
 
 The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,column) E8030 message` (the column counts characters from 1: the tag or the attribute the problem belongs to), serve's `markupModel` reports
-`{"line","column","code","message"}`, the Error List of the editor and `forge generate` show the code. One file gives all its problems at once, in the order of the file. The **warnings** of a markup file (`E8053` and `E8056`, below) are printed by the build in the form of the other warnings with the column: `Name.fxml(line,column): warning E8053: message` (`forge ui` prints `Name.fxml(line,column) warning E8053 message`); the build goes on. `FIRE_FXML=legacy` (the old reader, until
-[phase 8 of the roadmap](../ROADMAP_FXML.md)) has no codes: its messages are `line n: ...`.
+`{"line","column","code","message"}`, the Error List of the editor and `forge generate` show the code. One file gives all its problems at once, in the order of the file. The **warnings** of a markup file (`E8053` and `E8056`, below) are printed by the build in the form of the other warnings with the column: `Name.fxml(line,column): warning E8053: message` (`forge ui` prints `Name.fxml(line,column) warning E8053 message`); the build goes on. The elements of the markup are the annotated classes of the packages
+([phase 8 of the roadmap](../ROADMAP_FXML.md): there is no other table and no old reader): where forge cannot find their sources, no markup file can be translated (`E8090`, below).
 
 **The text itself (the parser; the rest of the file is still read):**
 
@@ -428,7 +428,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | `E8009` | An entity that is not one of the five (`&amp;` `&lt;` `&gt;` `&quot;` `&apos;`) or a character reference that is no number. |
 | `E8010` | A comment, a CDATA section, an instruction or a declaration without its end. |
 | `E8011` | More elements nested than a markup file may have. |
-| `E8012` | A prefix that no `xmlns:` declares (only with `FIRE_FXML=legacy`; Bind says `E8031`). |
+| `E8012` | A prefix that no `xmlns:` declares (not issued any more: it belonged to the old reader; Bind says `E8031`). |
 
 **The document (the root):**
 
@@ -488,6 +488,12 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 |---|---|
 | `E8070` | A property element that cannot be: written without `Owner.Member`, at a place where no element has the member (the root, or inside another owner), of an owner that is not the element or one of its bases (`<Button.Text>` inside a `StackPanel`), a member that does not exist, with attributes, or given twice (as an attribute and as an element, or as two elements). |
 | `E8071` | The content of a property element does not fit the member: empty, text and elements together, elements for a member that holds a text or a number, more than one element for a member that holds one object, an element of the wrong class (`'Label' is no App.Series`). |
+
+**The sources of the packages (the environment of the markup):**
+
+| Code | Message |
+|---|---|
+| `E8090` | The sources of the packages `windows`, `ui`, `ui.docking`, `ui.code`, `ui.host` and `markdown` were not found: put them in `Source/` next to forge, or set `FIRE_MARKUP_SOURCES` to the folder that has them (the `packages/` of the repository). The elements of the markup are the annotated classes of these packages, so without their sources forge translates no `.fxml` - it does not fall back to anything. It is one problem at line 1, column 1 of every markup file (`Name.fxml(1,1) E8090 ...`), also in the build of a project, in `forge generate`, in serve's `markupModel` (nothing is offered then), and `forge markup-schema` exits with 2. A `FIRE_MARKUP_SOURCES` that is set must itself have `ui/00_core.fire`; it is then the only place looked in, and the message says so. A distribution (`package-dist`) ships `Source/`; a forge built from the repository finds the `packages/` next to `native/`. |
 
 ### TCxxx - Type checker ([Gradual typing](../spec/TYPES.md))
 

@@ -1,7 +1,6 @@
 title: broken bindings (docs/ui/markup.md "Broken bindings: what happens") - lax: a typo in a path is silent in the program, the warnings of the binder (E8053: Self, ElementName, Ancestor name no member) are printed by the build as `file(line,column): warning E8053: ...` and are in the report (`--report json`) with severity, code, line and column; strict: a typo is an exception where the program cannot know it while it is built, an error E8053 where it can (Self, ElementName), and the warning for Ancestor stays a warning
 env ROOT=$CASE/../../..
 env FIRE_DISPLAY=headless
-env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$ROOT/packages
 sh cp -r $CASE/lax $OUT/lax
 forge build $OUT/lax/lax.fireproj

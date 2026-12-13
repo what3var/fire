@@ -243,6 +243,12 @@ open solution, stay normal files of their folder).
 **A markup file and its code-behind.** `X.fxml.fire` (the code-behind of [`X.fxml`](../ui/markup.md), made with it by *Add view*) is **nested under the markup file**: the `.fxml` row has two children, *Designer* and
 `X.fxml.fire`. A double click on the `.fxml` row opens the designer (and opens the row), the *Designer* row does the same, the code-behind row opens the code. A code-behind without its markup file stays a row of its folder.
 
+**The pair is one thing for rename, move and delete.** *Rename* (F2) of an `.fxml` renames `X.fxml.fire` with it (`Y.fxml` and `Y.fxml.fire`), dragging an `.fxml` into
+another folder moves both (an open document of either follows), and *Delete* (Del) of an `.fxml` that has a code-behind asks once with a text that names both files and
+deletes both on *Yes* (with several selected nodes the count and the names include the code-behind). A name that is taken - the markup file's or the code-behind's - is
+reported before anything moves (rename: the status line; drag: the question to replace), so a pair is never half renamed; if the second file cannot be moved after all, the first
+goes back. The code-behind row itself is an ordinary file: renamed, moved or deleted alone it is just that file. Copying with `Ctrl` copies only what was dragged.
+
 **Which folders show** ([projects](projects.md#folders-included-undecided-excluded)): a folder with code is *included* and normal; a folder without code that
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
 `excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.

@@ -477,15 +477,37 @@ namespace SparkApp {
             var paths = SparkApp.Explorer.Outermost(this.PathsFor(v))
             if (paths.Count <= 1) {
                 var path = SparkApp.Explorer.PathOf(v)
+                // a markup file goes with its code-behind: the question names both
+                var code = Spark.Services.ExplorerModel.CodeBehindOf(path)
+                if (code != "") {
+                    this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deletePair", "file", path, "code", IO.Path.GetFileName(code)), "delete", path))
+                    return
+                }
                 this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deleteOf", "file", path), "delete", path))
                 return
             }
+            // (the code-behind of a markup file is deleted with it: it is counted and named)
+            var all = SparkApp.Explorer.WithCodeBehinds(paths)
             var names = new List<string>()
-            foreach (p in paths) {
+            foreach (p in all) {
                 if (names.Count < 6) { names.Add(IO.Path.GetFileName(p)) }
             }
-            var shown = ", ".Join(names) + (paths.Count > names.Count ? ", ..." : "")
-            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deleteMany", "count", paths.Count, "names", shown), "deleteMany", "\n".Join(paths)))
+            var shown = ", ".Join(names) + (all.Count > names.Count ? ", ..." : "")
+            this.bench.ShowDialog(new ConfirmDialog(this.bench, I18n.Text("spark", "explorer.delete"), I18n.Format("spark", "explorer.deleteMany", "count", all.Count, "names", shown), "deleteMany", "\n".Join(paths)))
+        }
+
+        // The paths with the code-behind of every markup file in them (`X.fxml.fire` right after `X.fxml`, when it is there and not in the list already).
+        public static List<string> WithCodeBehinds(List<string> paths) {
+            var result = new List<string>()
+            foreach (p in paths) {
+                result.Add(p)
+                var code = Spark.Services.ExplorerModel.CodeBehindOf(p)
+                if (code == "") { continue }
+                var known = false
+                foreach (q in paths) { if (SparkApp.Explorer.Slashes(q) == SparkApp.Explorer.Slashes(code)) { known = true } }
+                if (!known) { result.Add(code) }
+            }
+            return result
         }
 
         // Paths without those that lie inside another path of the list (a folder and a file in it: only the folder), the order stays.
@@ -502,6 +524,9 @@ namespace SparkApp {
             }
             return result
         }
+
+        // The same file name apart from the case (a rename that only changes the case is no clash with itself).
+        static bool SameName(string a, string b) { return SparkApp.Explorer.Slashes(a).ToLower() == SparkApp.Explorer.Slashes(b).ToLower() }
 
         // A path with `/` and without a trailing one.
         static string Slashes(string path) {
@@ -531,7 +556,32 @@ namespace SparkApp {
                         this.bench.Renamed(path, target)
                         this.FollowRename(path, target)
                     } else {
+                        // a markup file is renamed with its code-behind (X.fxml.fire follows X.fxml); a name that is taken stops it before anything moved
+                        var code = Spark.Services.ExplorerModel.CodeBehindOf(path)
+                        if (code != "") {
+                            var codeTarget = target + ".fire"
+                            if (!SparkApp.Explorer.SameName(path, target) && (IO.File.Exists(target) || IO.Directory.Exists(target))) {
+                                this.bench.Status(I18n.Format("spark", "explorer.exists", "file", IO.Path.GetFileName(target)))
+                                return
+                            }
+                            if (!SparkApp.Explorer.SameName(code, codeTarget) && (IO.File.Exists(codeTarget) || IO.Directory.Exists(codeTarget))) {
+                                this.bench.Status(I18n.Format("spark", "explorer.exists", "file", IO.Path.GetFileName(codeTarget)))
+                                return
+                            }
+                        }
                         IO.File.Move(path, target)
+                        if (code != "") {
+                            try {
+                                IO.File.Move(code, target + ".fire")
+                            } catch (Exception e) {
+                                // (nothing half-done: the markup file goes back)
+                                IO.File.Move(target, path)
+                                this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
+                                return
+                            }
+                            this.bench.Renamed(code, target + ".fire")
+                            this.FollowRename(code, target + ".fire")
+                        }
                         this.bench.Renamed(path, target)
                         this.FollowRename(path, target)
                     }
@@ -558,15 +608,23 @@ namespace SparkApp {
                 return
             }
             if (purpose != "delete") { return }
+            var code = Spark.Services.ExplorerModel.CodeBehindOf(path)
             try {
                 if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else { IO.File.Delete(path) }
                 // (the documents of what was deleted here close - the question is for files another program deletes)
                 this.bench.CloseDeleted(path)
+                // a markup file goes with its code-behind
+                if (code != "") {
+                    IO.File.Delete(code)
+                    this.bench.CloseDeleted(code)
+                }
             } catch (Exception e) {
                 this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", e.Message))
+                this.Refresh()
                 return
             }
-            this.bench.Status(I18n.Format("spark", "status.deleted", "file", IO.Path.GetFileName(path)))
+            if (code != "") { this.bench.Status(I18n.Format("spark", "explorer.deletedMany", "count", 2)) }
+            else { this.bench.Status(I18n.Format("spark", "status.deleted", "file", IO.Path.GetFileName(path))) }
             this.Refresh()
         }
 
@@ -576,11 +634,18 @@ namespace SparkApp {
             var failure = ""
             foreach (p in paths) {
                 string path = p
-                if (path == "") { continue }
+                if (path == "" || (!IO.Directory.Exists(path) && !IO.File.Exists(path))) { continue }
                 try {
+                    var code = Spark.Services.ExplorerModel.CodeBehindOf(path)
                     if (IO.Directory.Exists(path)) { IO.Directory.Delete(path, true) } else if (IO.File.Exists(path)) { IO.File.Delete(path) }
                     this.bench.CloseDeleted(path)
                     done = done + 1
+                    // a markup file goes with its code-behind (when that is in the list too, it is deleted there as well: nothing is left to do then)
+                    if (code != "" && IO.File.Exists(code)) {
+                        IO.File.Delete(code)
+                        this.bench.CloseDeleted(code)
+                        done = done + 1
+                    }
                 } catch (Exception e) {
                     if (failure == "") { failure = e.Message }
                 }
@@ -837,6 +902,8 @@ namespace SparkApp {
             var folder = SparkApp.Explorer.FolderOf(node)
             var sources = this.DroppedInto(data, folder)
             var dup = effect == UI.DropEffect.Copy
+            // a markup file that moves takes its code-behind along
+            if (!dup) { sources = SparkApp.Explorer.WithCodeBehinds(sources) }
             // the names: two with one name cannot go into one folder, one that is there already is asked about
             var names = new List<string>()
             var clashes = new List<string>()
@@ -868,6 +935,8 @@ namespace SparkApp {
             var failure = ""
             var last = ""
             var copied = new List<string>()
+            var prevFrom = ""
+            var prevTo = ""
             foreach (s in sources) {
                 string from = s
                 var to = IO.Path.Combine(folder, IO.Path.GetFileName(from))
@@ -883,11 +952,22 @@ namespace SparkApp {
                         if (IO.Directory.Exists(from)) { IO.Directory.Move(from, to) } else { IO.File.Move(from, to) }
                         this.bench.Renamed(from, to)
                         this.FollowRename(from, to)
+                        prevFrom = from
+                        prevTo = to
                     }
                     done = done + 1
                     last = to
                 } catch (Exception e) {
                     failure = e.Message
+                    // a markup file and its code-behind move as a pair: when the second cannot go, the first goes back
+                    if (!dup && prevFrom != "" && from == prevFrom + ".fire") {
+                        try {
+                            IO.File.Move(prevTo, prevFrom)
+                            this.bench.Renamed(prevTo, prevFrom)
+                            this.FollowRename(prevTo, prevFrom)
+                            done = done - 1
+                        } catch (Exception back) { }
+                    }
                     break
                 }
             }

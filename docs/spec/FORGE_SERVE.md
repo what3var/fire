@@ -23,7 +23,7 @@ forge-c serve [--tables <ordner>] [--packages <ordner>] [--debounce <ms>] [--log
 | `serve_complete.c` | `CompletionEngine.cs` | die Vorschläge, Sichtbarkeit und Reihenfolge |
 | `serve_diag.c` | `LiveDiagnostics.cs`, `ProjectLibraries.cs` | die Analyse auf dem Frontend in C |
 | `serve_nav.c` | `NavigationEngine.cs` | Hover, Signatur, Definition; neu: Referenzen, Gliederung, Faltung |
-| `serve_markup.c` | `MarkupCompletion.cs` | die Vervollständigung von `.fxml` (auf `markupschema.c`, Phase C Schritt 5: aktiv, sobald das Schema Teil von forge-c ist) |
+| `serve_markup.c` | `MarkupCompletion.cs` | die Vervollständigung von `.fxml` (auf `markupdefs.c`/`markupderive.c`, vorher `markupschema.c`; aktiv, sobald das Schema Teil von forge-c ist) |
 
 ## Transport
 

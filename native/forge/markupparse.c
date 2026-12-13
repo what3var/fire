@@ -6,7 +6,7 @@
  *   - the designer's model (`markupModel` of serve: smTElements is a projection of this tree),
  *   - completion (smSuggest parses the text up to the caret and reads where the parser stopped; smReadInfo reads keys, names, handlers and prefixes from the
  *     attributes of the tree),
- *   - the build (fmParse: fmpToXml turns a tree without problems into the FcXNode tree that markupparser.c reads - the same tree xml.c made).
+ *   - the build (Bind, markupbind.c: fmpToXmlLoose turns the tree into the FcXNode tree that it reads - the same tree xml.c made).
  * xml.c stays for the Falstad import.
  *
  * What it knows: elements with attributes (names `Prefix:Local` and `Owner.Member` are plain names: prefix and local part are split at the first ':'),
@@ -587,7 +587,7 @@ static FmpDoc* fmpParse(FcCtx* c, const uint16_t* s, int n) {
     return d;
 }
 
-/* ---- from the tree to the one of the strict reader (what markupparser.c reads) ---- */
+/* ---- from the tree to the FcXNode tree Bind reads ---- */
 
 typedef struct FmpNs { FcList* pairs; } FmpNs;   /* prefix, uri, prefix, uri ... (innermost last) */
 
@@ -693,28 +693,6 @@ static FcXNode* fmpConvElement(FmpConv* v, const FmpNode* x, FcXNode* parent) {
     }
     v->ns.pairs->count = mark;
     return e;
-}
-
-/* The root element as the strict reader made it (fcXmlParse), or NULL and the first problem as its error: the text of the problem and a line, the
- * column in the message (the root's missing: line 0, no place). A text with a problem is the mistake the strict reader stopped at. */
-static FcXNode* fmpToXml(FcCtx* c, FmpDoc* d, FcXmlError* error) {
-    FmpConv* v;
-    const FmpNode* root = NULL;
-    int k;
-    if (d->problems->count > 0) {
-        const FmpProblem* p = (const FmpProblem*)d->problems->items[0];
-        error->line = p->line;
-        error->pos = p->col;
-        error->message = p->line > 0 ? fcFmt(c, "%s Line %d, position %d.", p->message, p->line, p->col) : p->message;
-        return NULL;
-    }
-    for (k = 0; k < d->nodes->count; k++) if (((FmpNode*)d->nodes->items[k])->kind == FMP_ELEMENT) { root = (const FmpNode*)d->nodes->items[k]; break; }
-    v = (FmpConv*)fcAlloc(c, sizeof *v);
-    v->d = d;
-    v->ns.pairs = fcListNew(c);
-    v->error = error;
-    if (setjmp(v->fail) != 0) return NULL;
-    return fmpConvElement(v, root, NULL);
 }
 
 /* ---- the same tree as a text (`forge-c markup --parse`) and a check of its rules ---- */

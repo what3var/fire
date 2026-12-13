@@ -3,7 +3,7 @@
  * resources - into the FmDocument that the generator (fireuigenerator.c, the Emit step) prints. Nothing is thrown: whatever is wrong is a problem with a code (E8xxx,
  * docs/tools/errors.md), a line and a column, and an element that cannot be bound is left out of the tree (the rest is bound as far as it goes).
  *
- * What the old reader (markupparser.c, FIRE_FXML=legacy) did with the table it does here with classes:
+ * The elements are classes (what the first reader, markupparser.c, did with a hand-written table until phase 8):
  *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown: what the packages mark with [Markup]);
  *   - `<local:Toolbar>` is the class `Toolbar` of the namespace of the markup (`namespace="App"` on the root), `<m:Card>` the class of the namespace that
  *     `namespace:m="App.Models"` binds - a class of the project, of a library of it or of a package, with [Markup] on it. A project class is never found without a
@@ -48,7 +48,9 @@ enum {
     FMB_E_TEMPLATE,             /* a template that cannot be */
     /* property elements */
     FMB_E_MEMBER = 8070,        /* `<Owner.Member>` that is none, of another owner, with no such member, with attributes, given twice */
-    FMB_E_MEMBER_CONTENT        /* what is inside a property element: text and elements together, nothing, elements for a text value, the wrong class, too many */
+    FMB_E_MEMBER_CONTENT,       /* what is inside a property element: text and elements together, nothing, elements for a text value, the wrong class, too many */
+    /* the environment */
+    FMB_E_SOURCES = FM_E_SOURCES    /* the sources of the packages the schema is derived from were not found (nothing can be bound: one problem for the file) */
 };
 
 /* the sources of the project the markup is read for (FmdSource*: its files and those of its libraries, the text as the workspace has it); NULL: none (a file on its own) */
@@ -234,7 +236,7 @@ static const FmElementDef* fmbResolve(FmbCtx* b, const FcXNode* node, const FmEl
 }
 
 /* ---- values ---- */
-/* the value of an attribute (the readers of markupparser.c: `{...}`, `[Type ...]`, plain text); their problems carry the place of the attribute */
+/* the value of an attribute (the readers of markupvalue.c: `{...}`, `[Type ...]`, plain text); their problems carry the place of the attribute */
 static FmValue* fmbReadValue(FmbCtx* b, const char* raw, int line, int col) {
     FcList* errors = fcListNew(b->c);
     FmValue* v = fmReadValue(b->c, b->scope, raw, line, errors);
@@ -975,6 +977,13 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     b->problems = fcListNew(c);
     scope->boundPrefixes = fcListNew(c);
     scope->boundValues = fcListNew(c);
+    if (fmdMarkupSourcesMissing(c)) {
+        /* no schema, no binding: the one problem is the missing sources (not the "unknown element" of every tag) */
+        fmbP(b, FMB_E_SOURCES, 1, 1, fmdMissingMessage(c));
+        document->kind = FM_WINDOW;
+        document->diagnostics = b->problems;
+        return document;
+    }
     for (i = 0; i < parsed->problems->count; i++) {
         const FmpProblem* p = (const FmpProblem*)parsed->problems->items[i];
         fmbP(b, p->code, p->line, p->col, p->message);
@@ -1052,7 +1061,6 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             if (kind == FM_WINDOW) {
                 fcListAdd(c, names, (void*)"Title");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
-                else for (k = 0; k < sizeof fmRootProperties / sizeof fmRootProperties[0]; k++) fcListAdd(c, names, (void*)fmRootProperties[k].name);
             }
             fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fmbWithHint(c, fcFmt(c, "'%s' has no attribute '%s'.", root->local, name), fmbNearest(name, names)));
         }

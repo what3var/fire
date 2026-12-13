@@ -1,0 +1,21 @@
+title: forge generate of an .fxml without --project binds it against the nearest .fireproj above the file (a folder or several above); forge ui stays explicit; a file with no project above is bound alone
+env FIRE_MARKUP_SOURCES=$CASE/../../../packages
+sh cp -r $CASE/../markup-ui-project/app $OUT/app && mkdir -p $OUT/app/views/deep $OUT/loose && mv $OUT/app/Page.fxml $OUT/app/views/deep/Page.fxml && cp $OUT/app/views/deep/Page.fxml $OUT/loose/Page.fxml
+# two folders below the project file: its classes (local:Title) and the DataType are known without --project
+forge generate $OUT/app/views/deep/Page.fxml
+err-contains "Page.fxml(4,12): warning E8056: 'App.Person' has no member 'Nmae'"
+contains "public App.Title t"
+# the same with the file next to the project file
+sh mv $OUT/app/views/deep/Page.fxml $OUT/app/Page.fxml
+forge generate $OUT/app/Page.fxml
+contains "public App.Title t"
+# forge ui does not search: the file is bound alone
+forge! ui $OUT/app/Page.fxml
+err-contains "Page.fxml(3,6) E8030 Unknown element 'local:Title'."
+# no project above the file: bound alone, as before
+forge! generate $OUT/loose/Page.fxml
+err-contains "E8030"
+err-contains "local:Title"
+# --project still wins over the search
+forge generate $OUT/loose/Page.fxml --project $OUT/app/app.fireproj
+contains "public App.Title t"

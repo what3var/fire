@@ -22,8 +22,7 @@ static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* 
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);
     if (!fmIsUiMarkup(path) && gxIsGeneratedFile(path)) return gxGenerateSource(c, path, text, n);
-    if (fmdFxmlDerived()) return fmbGenerateScript(c, path, text, n);   /* FIRE_FXML=derived: Bind and Emit (markupbind.c) */
-    return fmUiGenerateScript(c, fmParse(c, text, n), path);
+    return fmbGenerateScript(c, path, text, n);   /* Bind and Emit (markupbind.c) */
 }
 
 /* an `#include "X.fxml"` of a script that belongs to no project: the script that holds the `#include` is where the classes of the markup are declared, so Bind looks the classes of
@@ -33,7 +32,7 @@ static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16
     FcList* sources;
     FcList* old;
     FmdSource* src;
-    if (!fmIsUiMarkup(path) || fmbContext || !includer || includerLen <= 0 || !fmdFxmlDerived()) return fmGenerateScript(c, path, text, n);
+    if (!fmIsUiMarkup(path) || fmbContext || !includer || includerLen <= 0) return fmGenerateScript(c, path, text, n);
     sources = fcListNew(c);
     src = (FmdSource*)fcAlloc(c, sizeof *src);
     src->path = "includer.fire";

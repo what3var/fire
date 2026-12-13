@@ -27,9 +27,6 @@ contains "children single"
 contains "children elements"
 # nothing is reported as a problem (an annotation that names a missing member, a [Content] that is not a method, ...)
 sh test -z "$($FORGE markup-schema --problems)"
-# the legacy table is the same dump from the other source
-sh $FORGE markup-schema --legacy --sort
-contains "element Button  class UI.Button"
 # mutation check: a public field added to a [Markup] class, a renamed one and a dropped [Markup] each change the dump (the golden would fail)
 sh sh $CASE/mutate.sh $FORGE $ROOT $OUT/mut
 sh ! diff -q $CASE/expected.txt $OUT/mut/add.txt

@@ -147,12 +147,12 @@ static bool fcStrictTag(const char* path);
 
 /* the markup generators (Phase C 5) */
 #include "markupmodel.c"
-#include "markupschema.c"
-#include "markupderive.c"   /* the schema derived from the annotated code (docs/ROADMAP_FXML.md phase 3): `forge-c markup-schema`, FIRE_FXML_SCHEMA=derived */
+#include "markupdefs.c"
+#include "markupderive.c"   /* the schema derived from the annotated code (docs/ROADMAP_FXML.md phase 3): `forge-c markup-schema` */
 #include "xml.c"
 #include "markupparse.c"
 #include "json.c"
-#include "markupparser.c"
+#include "markupvalue.c"
 #include "fireuigenerator.c"
 #include "markupbind.c"   /* Bind (docs/ROADMAP_FXML.md phase 4): the parse tree against the derived schema, the problems with codes and places */
 /* the generators of packages (tools/generate.c, docs/spec/GENERATORS.md): where the built-in generators run, they run too */

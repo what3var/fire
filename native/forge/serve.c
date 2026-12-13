@@ -59,7 +59,7 @@ static void svThreadStart(SvThread* t, void* (*fn)(void*), void* arg) { pthread_
 #define SV_THREAD_RET return NULL
 #endif
 
-/* the markup schema (markupschema.c, Phase C step 5) is part of the program: the completion of markup files, too */
+/* the markup schema (markupdefs.c and markupderive.c) is part of the program: the completion of markup files, too */
 #ifdef FM_P
 #define SV_HAVE_MARKUP
 #endif
@@ -938,7 +938,7 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
 static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const SvSnapshot* snap, const char* ownPath, const uint16_t* own, int ownLen) {
     FcList* list;
     int i, k;
-    if (!p || !fmdFxmlDerived()) return NULL;
+    if (!p) return NULL;
     list = fcListNew(t);
     for (i = -1; i < p->nlibs; i++) {
         const SvPFile* files = i < 0 ? p->files : p->libs[i].files;

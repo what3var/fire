@@ -124,6 +124,97 @@ class ExplorerMenuTests {
         Testing.Assert.AreEqual(src, w.Explorer.TargetFolder())
     }
 
+    [Test "a markup file and its code-behind are renamed, moved and deleted as a pair; a name that is taken stops it before anything moved; Delete names both files"]
+    undefined CodeBehindPair() {
+        var w = ExplorerMenuTests.DragWindow("pair")
+        var dir = IO.Path.GetDirectoryName(w.Explorer.Workspace)
+        var src = IO.Path.Combine(dir, "App", "src")
+        var sub = IO.Path.Combine(dir, "App", "sub")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml"), "<Window Class=\"Win\" Title=\"x\" Width=\"200\" Height=\"100\"/>\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml.fire"), "class Win : WinBase { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Solo.fxml"), "<View Class=\"Solo\"/>\n")
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, 0)
+        var tree = w.solutionTree
+        ExplorerMenuTests.NodeIn(tree, "src").Expanded = true
+        SparkShots.Settle(w)
+        // rename: the code-behind follows (and the documents of both)
+        w.OpenPath(IO.Path.Combine(src, "Win.fxml.fire"))
+        tree.SelectNode(ExplorerMenuTests.NodeIn(tree, "Win.fxml"))
+        w.Explorer.Rename()
+        SparkApp.InputDialog d = w.OpenDialog!SparkApp.InputDialog
+        Testing.Assert.IsTrue(d != undefined, "rename asks")
+        d.Field.Text = "Main.fxml"
+        d.Press("ok")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "Main.fxml")) && IO.File.Exists(IO.Path.Combine(src, "Main.fxml.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(src, "Win.fxml")) || IO.File.Exists(IO.Path.Combine(src, "Win.fxml.fire")))
+        Testing.Assert.AreEqual("class Win : WinBase { }\n", IO.File.ReadAllText(IO.Path.Combine(src, "Main.fxml.fire")))
+        Testing.Assert.IsTrue(w.IsOpenPath(IO.Path.Combine(src, "Main.fxml.fire")), "the document of the code-behind follows")
+        // a markup file without a code-behind is renamed as before
+        w.Explorer.InputDone("rename", IO.Path.Combine(src, "Solo.fxml"), "Alone.fxml")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "Alone.fxml")) && !IO.File.Exists(IO.Path.Combine(src, "Alone.fxml.fire")))
+        // a conflict: the code-behind of the new name is there (the markup file of it is not) - nothing moves
+        IO.File.WriteAllText(IO.Path.Combine(src, "Taken.fxml.fire"), "class Taken { }\n")
+        w.Explorer.InputDone("rename", IO.Path.Combine(src, "Main.fxml"), "Taken.fxml")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "Main.fxml")) && IO.File.Exists(IO.Path.Combine(src, "Main.fxml.fire")), "nothing was renamed")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(src, "Taken.fxml")))
+        Testing.Assert.AreEqual("class Taken { }\n", IO.File.ReadAllText(IO.Path.Combine(src, "Taken.fxml.fire")))
+        // and the markup file of the new name is there
+        IO.File.Delete(IO.Path.Combine(src, "Taken.fxml.fire"))
+        IO.File.WriteAllText(IO.Path.Combine(src, "Taken.fxml"), "<View/>\n")
+        w.Explorer.InputDone("rename", IO.Path.Combine(src, "Main.fxml"), "Taken.fxml")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "Main.fxml")) && IO.File.Exists(IO.Path.Combine(src, "Main.fxml.fire")), "nothing was renamed")
+        Testing.Assert.AreEqual("<View/>\n", IO.File.ReadAllText(IO.Path.Combine(src, "Taken.fxml")))
+        IO.File.Delete(IO.Path.Combine(src, "Taken.fxml"))
+        // move: both go into the folder; the name of the code-behind there asks (No: nothing moved, Yes: replaced)
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, w.Explorer.Plans)
+        tree = w.solutionTree
+        IO.File.WriteAllText(IO.Path.Combine(sub, "Main.fxml.fire"), "class Old { }\n")
+        tree.SelectNode(ExplorerMenuTests.NodeIn(tree, "Main.fxml"))
+        var data = w.Explorer.DragOfNodes(tree.SelectedNodes)
+        UI.TreeNode target = ExplorerMenuTests.NodeIn(tree, "sub")
+        Testing.Assert.AreEqual(UI.DropEffect.Move, w.Explorer.DropOnto(target, data))
+        SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsTrue(c != undefined && c.Purpose == "dropReplace", "a taken name asks")
+        Testing.Assert.IsTrue(Fixture.Has(c.Text, "Main.fxml.fire"), c.Text)
+        c.Press("cancel")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(src, "Main.fxml")) && IO.File.Exists(IO.Path.Combine(src, "Main.fxml.fire")), "nothing moved")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(sub, "Main.fxml")))
+        w.Explorer.DropOnto(target, data)
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(sub, "Main.fxml")) && IO.File.Exists(IO.Path.Combine(sub, "Main.fxml.fire")))
+        Testing.Assert.AreEqual("class Win : WinBase { }\n", IO.File.ReadAllText(IO.Path.Combine(sub, "Main.fxml.fire")))
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(src, "Main.fxml")) || IO.File.Exists(IO.Path.Combine(src, "Main.fxml.fire")))
+        // delete: one question that names both; No keeps both, Yes deletes both
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, w.Explorer.Plans)
+        tree = w.solutionTree
+        ExplorerMenuTests.NodeIn(tree, "sub").Expanded = true
+        SparkShots.Settle(w)
+        tree.SelectNode(ExplorerMenuTests.NodeIn(tree, "Main.fxml"))
+        w.Explorer.Delete()
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsTrue(c != undefined && c.Purpose == "delete", "Delete asks")
+        Testing.Assert.IsTrue(Fixture.Has(c.Text, "Main.fxml") && Fixture.Has(c.Text, "Main.fxml.fire"), c.Text)
+        c.Press("cancel")
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(sub, "Main.fxml")) && IO.File.Exists(IO.Path.Combine(sub, "Main.fxml.fire")))
+        w.Explorer.Delete()
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        c.Press("yes")
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(sub, "Main.fxml")) || IO.File.Exists(IO.Path.Combine(sub, "Main.fxml.fire")))
+        // a markup file alone is asked about as any file (only its own name)
+        w.Explorer.Refresh()
+        ExplorerMenuTests.Planned(w, w.Explorer.Plans)
+        tree = w.solutionTree
+        tree.SelectNode(ExplorerMenuTests.NodeIn(tree, "Alone.fxml"))
+        w.Explorer.Delete()
+        c = w.OpenDialog!SparkApp.ConfirmDialog
+        Testing.Assert.IsFalse(Fixture.Has(c.Text, ".fire"), c.Text)
+        c.Press("cancel")
+    }
+
     [Test "the context menus: the solution, a project (Build Options, Add with Add folder below it), a folder by its state, a file"]
     undefined Menus() {
         var sln = ExplorerMenuTests.Make("menus")

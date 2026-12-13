@@ -1108,24 +1108,25 @@ static const char* gxProjectFileOf(FcCtx* c, const char* path) {
     const char* dir;
     DIR* d;
     struct dirent* e;
+    const char* best = NULL;   /* (the first by name when a folder has several: the directory order is not the same everywhere) */
     if (!fcEndsWith(folder, "/obj/generated")) return NULL;
     dir = fcStrN(c, folder, strlen(folder) - 14);
     if (!(d = opendir(dir))) return NULL;
     while ((e = readdir(d)) != NULL) {
         size_t n = strlen(e->d_name);
-        if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj")) { const char* r = nbCombine(c, dir, e->d_name); closedir(d); return r; }
+        if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj") && (!best || strcmp(e->d_name, best) < 0)) best = fcStr(c, e->d_name);
     }
     closedir(d);
-    return NULL;
+    return best ? nbCombine(c, dir, best) : NULL;
 }
 /* the declarations a markup file is bound against when the command line says which project it belongs to (`forge ui|generate <file.fxml> --project <file.fireproj>`,
  * docs/ROADMAP_FXML.md phase 7): the sources of the project and of its libraries, as the plan names them (serve hands the open project to Bind itself: svMarkupSources).
- * NULL: no project, a project that cannot be planned, or the markup of the packages only (FIRE_FXML=legacy). The texts are kept in `held` until gxMarkupLeave. */
+ * NULL: no project, a project that cannot be planned, or the markup of the packages only. The texts are kept in `held` until gxMarkupLeave. */
 static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, FcList** old) {
     FcList* volatile sources = NULL;
     *held = fcListNew(c);
     *old = fmbContext;
-    if (!projectFile || !fmdFxmlDerived()) return NULL;
+    if (!projectFile) return NULL;
     gxInit();
     gxLock();   /* (the project model keeps a little state of the process while it sorts: pjPlanNoGenerate) */
     pjPlanNoGenerate = true;
@@ -1302,8 +1303,10 @@ static int gxGenerateMain(int argc, char** argv, const char* prelude, const char
     }
     bytes = fbReadFile(overlay ? overlay : file, &n);
     if (!bytes) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
-    gxLoadProjectOf(c, file, project);
     file = pjFull(c, file, ".");
+    /* a markup file without --project belongs to the nearest project above it (the project of its folder or of a folder above); `forge ui` stays explicit */
+    if (!project && fmIsUiMarkup(file)) project = gxProjectFileOf(c, file);
+    gxLoadProjectOf(c, file, project);
     {
         FcList *held, *old, *sources = fmIsUiMarkup(file) ? gxMarkupEnter(c, project ? pjFull(c, project, ".") : NULL, &held, &old) : NULL;
         if (!sources) { held = fcListNew(c); old = NULL; }
