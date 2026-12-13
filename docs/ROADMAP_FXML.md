@@ -662,6 +662,15 @@ The owner's answers to section 7 (they override the proposals above where they d
 
 All decisions of section 7 are taken.
 
+**Broken bindings (decision of 13.12.2026, not built yet).** The binding mode (`Binding="lax|strict"`, Phase 6b) will also steer what a binding that cannot be resolved does:
+
+* An `undefined` **on the way** of a path (no data context yet, nothing selected, a `Player` set to `undefined`, an `ElementName` or `RelativeSource` element that is not there *yet*) stays allowed **in both modes**: it is a normal state, the value is `undefined` and the property gets its default (as documented in `docs/ui/markup.md`, "A broken path"). No diagnostic.
+* A path step that names a **member the object does not have** (a typo, `{Binding Nmae}`) is a **bug**: in **`lax`** it stays silent as today (the binding is broken like an `undefined` path); in **`strict`** it is an **error** - at compile time where the type of the source is known (the data context of a typed view, `Self`, `Ancestor:<Type>`, `ElementName`; only when the class is completely known, no false alarms for dynamic members), and a runtime `MissingMemberException` where it is only known at run time.
+* Unknown names (`ElementName`, a converter, a style) and wrong syntax are errors in both modes already (`E8053`, `E8051`).
+* The same split - "a state that can happen" is allowed, "a thing that can never be right" is an error in `strict` - is the rule for further binder checks (unknown attributes, enum texts).
+
+The inventory of today's behaviour is in `docs/ui/markup.md` ("Broken bindings: what happens"; Phase 6c).
+
 Decision (12.12.2026): the parse problems (now `8001`-`8012`, without `E`) get their `E8xxx` names and entries in `docs/tools/errors.md` only in Phase 4, together with Bind.
 
 ## 8. Worked example: `<Stack Class="Toolbar">`
