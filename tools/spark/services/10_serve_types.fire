@@ -578,8 +578,8 @@ namespace Spark.Services {
 
     /// <summary>The answer of `tests`: the [Test] methods of a file, and what could not be read.</summary>
     class TestList : ServeAnswer {
-        List<TestInfo> Tests
-        List<string> Problems
+        public List<TestInfo> Tests
+        public List<string> Problems
         construct() {
             this.Tests = new List<TestInfo>(Owns.Values)
             this.Problems = new List<string>()

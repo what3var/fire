@@ -1,0 +1,138 @@
+// The tests of a solution before a run (73_testcatalog.fire): the line scan (51_testscan.fire TestsOf), the request `tests` of the real forge serve for each test file of the
+// plan, the fall back to the scan when forge serve does not run, a file again after a save.
+#import "testing"
+#import "filesystem"
+
+class TestCatalogTests {
+    // Lib (library, one test file with two classes), App (program, one test file; main.fire has none); the plan of forge
+    static string Make() {
+        var dir = FakeServe.Folder()
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib"))
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "Lib.fireproj"), "{ \"format\": 1, \"name\": \"Lib\", \"type\": \"library\" }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "greeter.fire"), "namespace Lib {\n    class Greeter {\n        public static string Hello() { return \"hello\" }\n    }\n}\n")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "Lib", "testing"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "Lib", "testing", "greeter_tests.fire"), "#import \"testing\"\n\nclass GreeterTests {\n    [Test \"says hello\"]\n    undefined Hello() { Testing.Assert.AreEqual(\"hello\", Lib.Greeter.Hello()) }\n\n    [Test]\n    undefined Twice() { }\n}\n\nnamespace Spec {\n    class OtherTests {\n        [Test]\n        undefined One() { }\n    }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"entry\": \"main.fire\", \"references\": [ { \"project\": \"../Lib/Lib.fireproj\" } ] }")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "testing"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "testing", "app_tests.fire"), "#import \"testing\"\n\nclass AppTests {\n    [Test]\n    undefined Starts() { }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "S.firesln"), "{ \"format\": 1, \"name\": \"S\", \"projects\": [\"Lib/Lib.fireproj\", \"App/App.fireproj\"], \"startup\": \"App\" }")
+        return dir
+    }
+
+    static string Rows(Spark.Services.TestCatalog c) {
+        var out = new List<string>()
+        foreach (t in c.Tests) { out.Add(t.Project + ":" + t.Class + "." + t.Method + "(" + t.Title + ")" + "@" + IO.Path.GetFileName(t.File) + ":" + t.Line) }
+        return "|".Join(out)
+    }
+
+    [Test "the line scan: class, method, title and line of each test; attributes in a row, a comment and a method of a class without tests are not taken"]
+    undefined Scan() {
+        var text = "#import \"testing\"\n// [Test]\nclass A {\n    [Test \"adds\"]\n    undefined Add() { }\n\n    [Test]\n    [Skip]\n    public static int Odd(int x) { return x }\n    [PrepareTesting]\n    undefined Prepare() { }\n}\nclass B : Base {\n    [Test(\"x y\")]\n    undefined Sub() { }\n}\n"
+        var list = Spark.Services.TestScan.TestsOf(text)
+        Testing.Assert.AreEqual(3, list.Count)
+        Testing.Assert.AreEqual("A", list[0].Class)
+        Testing.Assert.AreEqual("Add", list[0].Method)
+        Testing.Assert.AreEqual("adds", list[0].Title)
+        Testing.Assert.AreEqual(5, list[0].Line)
+        Testing.Assert.AreEqual("Odd", list[1].Method)
+        Testing.Assert.AreEqual("Odd", list[1].Title)
+        Testing.Assert.AreEqual(9, list[1].Line)
+        Testing.Assert.AreEqual("B", list[2].Class)
+        Testing.Assert.AreEqual("x y", list[2].Title)
+        Testing.Assert.AreEqual(0, Spark.Services.TestScan.TestsOf("class A { }\n").Count)
+    }
+
+    [Test "the catalog: projects, classes of a project, a file removed, tests named by a filter"]
+    undefined Catalog() {
+        var c = new Spark.Services.TestCatalog()
+        var t = new Spark.Services.TestInfo()
+        t.Class = "A"
+        t.Method = "One"
+        t.Line = 3
+        c.Add("/p/P.fireproj", "P", "/p/a.fire", t)
+        var u = new Spark.Services.TestInfo()
+        u.Class = "A"
+        u.Method = "Two"
+        u.Title = "second"
+        c.Add("/p/P.fireproj", "P", "/p/a.fire", u)
+        var v = new Spark.Services.TestInfo()
+        v.Class = "B"
+        v.Method = "One"
+        c.Add("/q/Q.fireproj", "Q", "/q/b.fire", v)
+        Testing.Assert.AreEqual("/p/P.fireproj,/q/Q.fireproj", ",".Join(c.ProjectPaths()))
+        Testing.Assert.AreEqual("A", ",".Join(c.ClassesOf("/p/P.fireproj")))
+        Testing.Assert.AreEqual("second", c.Find("A.Two").Name)
+        Testing.Assert.AreEqual("One", c.Find("A.One").Name)
+        Testing.Assert.AreEqual(2, c.Named("/p/P.fireproj", "A").Count)
+        Testing.Assert.AreEqual(1, c.Named("/p/P.fireproj", "A.Two").Count)
+        Testing.Assert.AreEqual(0, c.Named("/q/Q.fireproj", "A").Count)
+        c.RemoveFile("/p/a.fire")
+        Testing.Assert.AreEqual(1, c.Tests.Count)
+    }
+
+    [Test "forge serve finds the tests of every test file of the plan before any run: project, class, method, title and line; a file saved again is read again"]
+    undefined Serve() {
+        var dir = TestCatalogTests.Make()
+        var plans = new Spark.Services.PlanClient()
+        var plan = plans.LoadNow(IO.Path.Combine(dir, "S.firesln"))
+        Testing.Assert.IsTrue(plan != undefined, "the plan")
+        var serve = ServeTests.Started()
+        var d = new Spark.Services.TestDiscovery(serve)
+        d.Discover(plan)
+        Testing.Assert.IsTrue(d.IsBusy)
+        var end = Spark.Services.Clock.Ticks() + 30000
+        while (d.IsBusy && Spark.Services.Clock.Ticks() < end) {
+            if (!serve.Pump()) { Sleep(2) }
+        }
+        Testing.Assert.IsFalse(d.IsBusy)
+        Testing.Assert.AreEqual(1, d.Completed)
+        Testing.Assert.AreEqual("serve", d.Catalog.Source)
+        Testing.Assert.AreEqual(0, d.Scanned)
+        var rows = TestCatalogTests.Rows(d.Catalog)
+        Testing.Assert.IsTrue(rows.IndexOf("Lib:GreeterTests.Hello(says hello)@greeter_tests.fire:5") >= 0, rows)
+        Testing.Assert.IsTrue(rows.IndexOf("Lib:GreeterTests.Twice(Twice)@greeter_tests.fire:8") >= 0, rows)
+        Testing.Assert.IsTrue(rows.IndexOf("Lib:Spec.OtherTests.One(One)@greeter_tests.fire:14") >= 0, rows)
+        Testing.Assert.IsTrue(rows.IndexOf("App:AppTests.Starts(Starts)@app_tests.fire:5") >= 0, rows)
+        Testing.Assert.AreEqual(4, d.Catalog.Tests.Count)
+        Testing.Assert.AreEqual("GreeterTests,Spec.OtherTests", ",".Join(d.Catalog.ClassesOf(IO.Path.Combine(dir, "Lib", "Lib.fireproj"))))
+        // a test added to a file and saved: the file is read again, the others stay
+        var file = IO.Path.Combine(dir, "App", "testing", "app_tests.fire")
+        IO.File.WriteAllText(file, "#import \"testing\"\n\nclass AppTests {\n    [Test]\n    undefined Starts() { }\n\n    [Test \"stops\"]\n    undefined Stops() { }\n}\n")
+        d.DiscoverFile(IO.Path.Combine(dir, "App", "App.fireproj"), "App", file)
+        end = Spark.Services.Clock.Ticks() + 30000
+        while (d.IsBusy && Spark.Services.Clock.Ticks() < end) {
+            if (!serve.Pump()) { Sleep(2) }
+        }
+        Testing.Assert.AreEqual(5, d.Catalog.Tests.Count, TestCatalogTests.Rows(d.Catalog))
+        Testing.Assert.IsTrue(TestCatalogTests.Rows(d.Catalog).IndexOf("App:AppTests.Stops(stops)@app_tests.fire:8") >= 0, TestCatalogTests.Rows(d.Catalog))
+        serve.Shutdown()
+    }
+
+    [Test "without forge serve the lines are read: the same tests, the source says scan; a script with tests is a catalog of its own"]
+    undefined NoServe() {
+        var dir = TestCatalogTests.Make()
+        var plans = new Spark.Services.PlanClient()
+        var plan = plans.LoadNow(IO.Path.Combine(dir, "S.firesln"))
+        var none = new Spark.Services.ServeClient()
+        var d = new Spark.Services.TestDiscovery(none)
+        var changed = 0
+        d.OnChanged = func () => { changed = changed + 1 }
+        d.Discover(plan)
+        Testing.Assert.IsFalse(d.IsBusy)
+        Testing.Assert.AreEqual("scan", d.Catalog.Source)
+        Testing.Assert.AreEqual(4, d.Catalog.Tests.Count)
+        Testing.Assert.AreEqual(2, d.Scanned, "two files with tests")
+        Testing.Assert.IsTrue(TestCatalogTests.Rows(d.Catalog).IndexOf("Lib:GreeterTests.Hello(says hello)@greeter_tests.fire:5") >= 0, TestCatalogTests.Rows(d.Catalog))
+        var script = IO.Path.Combine(dir, "script.fire")
+        IO.File.WriteAllText(script, "#import \"testing\"\nclass S {\n    [Test]\n    undefined A() { }\n}\n")
+        d.DiscoverScript(script)
+        Testing.Assert.AreEqual(1, d.Catalog.Tests.Count)
+        Testing.Assert.AreEqual("", d.Catalog.Tests[0].ProjectPath)
+        Testing.Assert.AreEqual("S.A", d.Catalog.Tests[0].Key)
+        // a file that is not there, a file without tests: nothing
+        d.DiscoverScript(IO.Path.Combine(dir, "nothing.fire"))
+        Testing.Assert.AreEqual(0, d.Catalog.Tests.Count)
+    }
+}

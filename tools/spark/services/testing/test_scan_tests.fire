@@ -16,4 +16,18 @@ class TestScanTests {
         Testing.Assert.AreEqual(0, Spark.Services.TestScan.ClassesOf("class A { }\n").Count)
         Testing.Assert.AreEqual(0, Spark.Services.TestScan.ClassesOf("").Count)
     }
+
+    [Test "a class in a namespace is named as forge names it (Spec.MathTests): nested namespaces, the brace on the next line, braces in strings and comments, the namespace ends with its brace"]
+    undefined Namespaces() {
+        var text = "#import \"testing\"\nclass Before {\n    [Test]\n    undefined A() { }\n}\n"
+        text = text + "namespace Spec {\n    class MathTests {\n        [Test \"adds { \\\" }\"]\n        undefined Add() { print(\"}\") } // }\n    }\n    namespace Inner.Deep\n    {\n        class DeepTests {\n            [Test]\n            undefined Go() { }\n        }\n    }\n    class Back {\n        [Test]\n        undefined B() { }\n    }\n}\n"
+        text = text + "class After {\n    [Test]\n    undefined C() { }\n}\n"
+        Testing.Assert.AreEqual("Before,Spec.MathTests,Spec.Inner.Deep.DeepTests,Spec.Back,After", ",".Join(Spark.Services.TestScan.ClassesOf(text)))
+        var list = Spark.Services.TestScan.TestsOf(text)
+        Testing.Assert.AreEqual(5, list.Count)
+        Testing.Assert.AreEqual("Spec.MathTests", list[1].Class)
+        Testing.Assert.AreEqual("Add", list[1].Method)
+        Testing.Assert.AreEqual("Spec.Inner.Deep.DeepTests", list[2].Class)
+        Testing.Assert.AreEqual("After", list[4].Class)
+    }
 }

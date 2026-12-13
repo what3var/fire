@@ -1,0 +1,14 @@
+title: forge serve - tests: the [Test] methods of a file before any run (the Test Explorer of spark): class, method, title, description, line and parameters, also in a namespace and with the text sent instead of the file; a file without [Test], one that does not parse and one that is not there have none
+sh mkdir -p $OUT/tt && printf '#import "testing"\n\nnamespace Spec {\n    class MathTests {\n        [Test "adds two numbers"]\n        undefined Add() { Testing.Assert.AreEqual(3, 1 + 2) }\n\n        [Test]\n        undefined Twice() { }\n    }\n}\n\nclass Plain {\n    undefined NotATest() { }\n}\n' > $OUT/tt/math_tests.fire
+sh printf 'class Plain {\n    undefined NotATest() { }\n}\n' > $OUT/tt/plain.fire
+sh printf 'class Broken {\n    [Test]\n    undefined A( {\n' > $OUT/tt/broken.fire
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"tests","params":{"path":"$OUT/tt/math_tests.fire"}}' '{"id":3,"method":"tests","params":{"path":"$OUT/tt/plain.fire"}}' '{"id":4,"method":"tests","params":{"path":"$OUT/tt/plain.fire","text":"class T {\n    [Test \"from the text\"]\n    undefined One() { }\n}\n"}}' '{"id":5,"method":"tests","params":{"path":"$OUT/tt/broken.fire"}}' '{"id":6,"method":"tests","params":{"path":"$OUT/tt/no-such.fire"}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in 2> $OUT/serve.err
+save serve
+contains "{\"id\":2,\"result\":{\"tests\":[{\"class\":\"Spec.MathTests\",\"method\":\"Add\",\"title\":\"adds two numbers\",\"description\":\"\",\"line\":6,\"parameters\":false},{\"class\":\"Spec.MathTests\",\"method\":\"Twice\",\"title\":\"Twice\",\"description\":\"\",\"line\":9,\"parameters\":false}],\"problems\":[]}}"
+contains "{\"id\":3,\"result\":{\"tests\":[],\"problems\":[]}}"
+contains "{\"id\":4,\"result\":{\"tests\":[{\"class\":\"T\",\"method\":\"One\",\"title\":\"from the text\",\"description\":\"\",\"line\":3,\"parameters\":false}],\"problems\":[]}}"
+contains "{\"id\":5,\"result\":{\"tests\":[],\"problems\":[\"broken.fire: Expected a parameter name (line 3)\"]}}"
+contains "{\"id\":6,\"result\":{\"tests\":[],\"problems\":[\"no-such.fire: cannot read the file\"]}}"
+contains "{\"id\":7,\"result\":null}"
+sh test ! -s $OUT/serve.err
