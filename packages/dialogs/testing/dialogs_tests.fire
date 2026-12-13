@@ -47,9 +47,9 @@ class FileDialogTests {
     [Test]
     undefined ColumnsReadEntries() {
         var e = new Dialogs.Entry("a.txt", "/x/a.txt", false, "1 KB", "today")
-        Testing.Assert.AreEqual("a.txt", UI.M.Text(UI.M.Member(e, "name")))
-        Testing.Assert.AreEqual("1 KB", UI.M.Text(UI.M.Member(e, "size")))
-        Testing.Assert.AreEqual("today", UI.M.Text(UI.M.Member(e, "modified")))
+        Testing.Assert.AreEqual("a.txt", UI.M.Text(UI.M.Member(e, "Name")))
+        Testing.Assert.AreEqual("1 KB", UI.M.Text(UI.M.Member(e, "Size")))
+        Testing.Assert.AreEqual("today", UI.M.Text(UI.M.Member(e, "Modified")))
     }
 }
 
@@ -380,14 +380,14 @@ class FluentLookTests {
         rows.Add(new Dialogs.Entry("alpha", "/x/alpha", true, "", ""))
         rows[0].Bytes = 10
         rows[2].Bytes = 500
-        var byName = Dialogs.FileDialog.Sorted(rows, "name", false)
+        var byName = Dialogs.FileDialog.Sorted(rows, "Name", false)
         Testing.Assert.AreEqual("alpha", byName[0].Name)
         Testing.Assert.AreEqual("Zeta", byName[1].Name)
         Testing.Assert.AreEqual("a.png", byName[2].Name)
-        var bySize = Dialogs.FileDialog.Sorted(rows, "size", true)
+        var bySize = Dialogs.FileDialog.Sorted(rows, "Size", true)
         Testing.Assert.AreEqual("b.txt", bySize[3].Name)
         Testing.Assert.AreEqual("a.png", bySize[2].Name)
-        var byType = Dialogs.FileDialog.Sorted(rows, "kind", false)
+        var byType = Dialogs.FileDialog.Sorted(rows, "Kind", false)
         Testing.Assert.AreEqual("a.png", byType[2].Name)
     }
 }

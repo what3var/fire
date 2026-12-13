@@ -370,7 +370,7 @@ namespace Dialogs {
                     this.DrawString(root, cx + 40, ty, entry.Name, textColor)
                 } else {
                     var value = UI.M.Text(UI.M.Member(entry, column.Member))
-                    if (column.Member == "size") {
+                    if (column.Member == "Size") {
                         // (sizes to the right, as numbers are)
                         this.DrawString(root, cx + cwid - 16 - this.TextWidth(root, value), ty, value, dim)
                     } else { this.DrawString(root, cx + 10, ty, value, dim) }
@@ -666,7 +666,7 @@ namespace Dialogs {
         public List<string> ForwardStack
         // the rows of the open folder (all of them; the list shows those that match the search) and how they are sorted
         public List<Dialogs.Entry> Rows
-        public string SortMember = "name"
+        public string SortMember = "Name"
         public bool SortDescending = false
         bool syncingPlaces = false
         bool isEditing = false
@@ -773,11 +773,11 @@ namespace Dialogs {
             
             this.LstFiles = new Dialogs.FileList(this)
             this.LstFiles.Margin = new UI.Thickness(4, 4, 4, 4)
-            this.LstFiles.AddColumn(Dialogs.Texts.Get("column.name"), "name", -1)
-            this.LstFiles.AddColumn(Dialogs.Texts.Get("column.modified"), "modified", 172)
+            this.LstFiles.AddColumn(Dialogs.Texts.Get("column.name"), "Name", -1)
+            this.LstFiles.AddColumn(Dialogs.Texts.Get("column.modified"), "Modified", 172)
             if (!this.FoldersOnly) {
-                this.LstFiles.AddColumn(Dialogs.Texts.Get("column.type"), "kind", 130)
-                this.LstFiles.AddColumn(Dialogs.Texts.Get("column.size"), "size", 90)
+                this.LstFiles.AddColumn(Dialogs.Texts.Get("column.type"), "Kind", 130)
+                this.LstFiles.AddColumn(Dialogs.Texts.Get("column.size"), "Size", 90)
             }
             this.LstFiles.Multi = this.AllowMulti && !this.FoldersOnly
             this.LstFiles.OnSelect = func () on this => { this.Selected() }
@@ -1149,7 +1149,7 @@ namespace Dialogs {
             this.ShowRows()
         }
 
-        // The rows sorted by `member` ("name", "modified", "kind", "size"): folders before files, names without case; the same key: by name.
+        // The rows sorted by `member` ("Name", "Modified", "Kind", "Size"): folders before files, names without case; the same key: by name.
         public static List<Dialogs.Entry> Sorted(List<Dialogs.Entry> rows, string member, bool descending) {
             var list = new List<Dialogs.Entry>()
             foreach (e in rows) { list.Add(e) }
@@ -1169,9 +1169,9 @@ namespace Dialogs {
         static defined int Order(Dialogs.Entry a, Dialogs.Entry b, string member, bool descending) {
             if (a.Folder != b.Folder) { return a.Folder ? -1 : 1 }
             defined int result = 0
-            if (member == "size") { result = UI.M.Compare(a.Bytes, b.Bytes) }
-            else if (member == "modified") { result = UI.M.Compare(a.Stamp, b.Stamp) }
-            else if (member == "kind") { result = UI.M.CompareText(a.Kind.ToLower(), b.Kind.ToLower()) }
+            if (member == "Size") { result = UI.M.Compare(a.Bytes, b.Bytes) }
+            else if (member == "Modified") { result = UI.M.Compare(a.Stamp, b.Stamp) }
+            else if (member == "Kind") { result = UI.M.CompareText(a.Kind.ToLower(), b.Kind.ToLower()) }
             if (result == 0) { result = UI.M.CompareText(a.Name.ToLower(), b.Name.ToLower()) }
             if (descending) { result = -result }
             return result
