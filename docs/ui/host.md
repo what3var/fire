@@ -49,7 +49,7 @@ fire has no shared memory of its own: the natives of the package (`packages/ui.h
 `CreateFileMapping`/`MapViewOfFile` on Windows - and copy the picture into a byte buffer of the program; where there is none (boards, the browser)
 `DisplayFile.IsSupported` is false.
 
-In markup: `<HostView Program="child.fire" AutoStart="false" OnExited="Done"/>` ([Markup](markup.md)).
+In markup (the root binds `namespace:host="UI.Host"`): `<host:HostView Program="child.fire" AutoStart="false" OnExited="Done"/>` ([Markup](markup.md)).
 
 Tests: `forge test packages/ui.host/ui.host.fireproj` (VM; natively with `FIRE_FORGE` naming the forge that runs the child) - the file by itself (its header,
 the ring that fills up, removed with Close), and a small program with a button started by `forge run` with `FIRE_DISPLAY_SHM`: its picture arrives and is

@@ -27,17 +27,17 @@ ui.Run()
 
 ![The editor with colours, a breakpoint, the line of the debugger, a folded region, places found and diagnostics](../../packages/ui.code/testing/images/editor.png)
 
-In markup ([Markup](markup.md)) the editor is the element `CodeEditor`; the generated class imports `ui.code` by itself:
+In markup ([Markup](markup.md)) the editor is the element `CodeEditor` of the namespace `UI.Code`: the root binds it (`namespace:code="UI.Code"`) and the generated class imports `ui.code` by itself:
 
 ```xml
-<CodeEditor Name="code" Language="fire" ShowLineNumbers="true" TabSize="4" FontSize="13" WordWrap="true" WrapColumn="100"
+<code:CodeEditor Name="code" Language="fire" ShowLineNumbers="true" TabSize="4" FontSize="13" WordWrap="true" WrapColumn="100"
             OnChange="Edited" OnCaret="Moved" OnCompletion="Complete" OnHover="Hover" OnSignatureHelp="Signature"/>
 ```
 
 The handlers get the editor and the arguments of the event: `undefined Complete(any sender, int offset)`, `undefined Hover(any sender, int offset,
 int line, int column)`, `undefined Signature(any sender, int offset)`; they answer with `this.code.ShowCompletion(...)` / `ShowHover(...)` /
 `ShowSignature(...)`. `Language` is the name of a language (`fire`; anything else: no colours) - a lexer of another language is set from code with
-`Lexer`. A find bar of the window is the element `FindBar` (below): `<FindBar Name="find" Target="{Expr this.code}"/>` after the editor, or
+`Lexer`. A find bar of the window is the element `FindBar` (below): `<code:FindBar Name="find" Target="{Expr this.code}"/>` after the editor, or
 `FindBar="{Expr this.find}"` on the editor after the bar - either ties the two (`{Expr ...}` is evaluated where the element is made, so the other one
 must come first).
 
@@ -230,7 +230,7 @@ for the replacement with **Replace** and **All**. Every place is highlighted whi
   replaces all (one step of the undo history), Alt+C / Alt+W / Alt+R the switches, Ctrl+F / Ctrl+H the other mode, **Escape** closes it: the places are
   no longer highlighted and the focus goes back to the editor (Escape in the editor closes it as well).
 * A bar of the program: `new UI.Code.FindBar(editor)` (or `editor.FindBar = bar`, or `bar.Target = editor`) placed anywhere - Escape hides it
-  (`Visible`), Ctrl+F shows it again. In markup: `<FindBar Name="find" Target="{Expr this.code}" MatchCase="true" OnClose="Closed"/>`.
+  (`Visible`), Ctrl+F shows it again. In markup: `<code:FindBar Name="find" Target="{Expr this.code}" MatchCase="true" OnClose="Closed"/>`.
 * Members: `Open(replace, text)`, `Close()`, `Search()`, `Next()`, `Previous()`, `ReplaceOne()`, `ReplaceEvery()`, `FindText`, `ReplaceText`,
   `MatchCase`, `WholeWord`, `UseRegex`, `ReplaceMode`, `CountText`, `OnClose`; the editor: `FindBar`, `OpenFind(replace)`, `FindOpen()`.
 

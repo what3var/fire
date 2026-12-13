@@ -76,6 +76,10 @@ The root element says which namespace the markup belongs to and which other name
 
 - `namespace="App"` puts the generated class into `namespace App` (`App.ShopBase`); `local:Name` is a name in it.
 - `namespace:prefix="Name.Space"` binds another namespace to a prefix: `m:Person` is `App.Models.Person`.
+- **The elements of the other packages are written with a prefix** (`ui` is the namespace of the elements without one): `namespace:dock="UI.Docking"` makes `<dock:DockManager>`,
+  `<dock:ToolWindow>`, `<dock:Documents>`; `namespace:code="UI.Code"` the `<code:CodeEditor>` and `<code:FindBar>`; `namespace:host="UI.Host"` the `<host:HostView>`;
+  `namespace:md="Markdown"` the `<md:MarkdownView>`. The binding is the import: the generated script gets the `#import` of the package by itself (`#import "ui.docking"`), the markup
+  needs no more. An element of such a package without its prefix is the problem `E8036` that names the prefix to write; the old way (`FIRE_FXML=legacy`) still reads such files.
 - A type name without a prefix (a converter, `[Type ...]`) is looked up in the namespace of the markup first and then in all bound namespaces (the generated script carries a `#using` for
   each). As long as only one of them has the name, that is enough; when two bound namespaces have it, the compiler reports the name as ambiguous (`E4062`) - write it with its prefix.
 - `{Enum ...}` and `{Static ...}` are fire code, and fire reaches a static member or an enum only by its full name (`#using` applies to type names): write them with a prefix (`{Enum m:Colors.Red}`) or fully qualified.
@@ -155,10 +159,10 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `CheckBox` | `Text`, `IsChecked` | `OnChange` |
 | `TextBox` | `Text`, `MaxLength`, `ReadOnly`, `UndoLimit` | `OnChange`, `OnEnter` |
 | `TextArea` (several lines) | `Text`, `MaxLength`, `ReadOnly`, `WordWrap`, `AcceptsReturn`, `AcceptsTab`, `TabSize`, `UndoLimit` | `OnChange` |
-| `CodeEditor` (the code editor of [`ui.code`](code.md); the generated code imports `ui.code`) | `Text`, `Language` (`fire`, or none), `ReadOnly`, `ShowLineNumbers`, `ShowMarkers`, `ShowFolding`, `TabSize`, `InsertSpaces`, `AutoIndent`, `AutoComplete`, `HighlightCurrentLine`, `MatchBrackets`, `HoverDelay`, `WordWrap`, `WrapColumn`, `FindBar` (`{Expr this.find}`: a `FindBar` above it) (and `Font`, `FontSize` like every element) | `OnChange`, `OnCaret`, `OnCompletion(offset)`, `OnHover(offset, line, column)`, `OnSignatureHelp(offset)`, `OnCtrlClick(offset)` |
+| `code:CodeEditor` (the code editor of [`ui.code`](code.md); `namespace:code="UI.Code"`) | `Text`, `Language` (`fire`, or none), `ReadOnly`, `ShowLineNumbers`, `ShowMarkers`, `ShowFolding`, `TabSize`, `InsertSpaces`, `AutoIndent`, `AutoComplete`, `HighlightCurrentLine`, `MatchBrackets`, `HoverDelay`, `WordWrap`, `WrapColumn`, `FindBar` (`{Expr this.find}`: a `FindBar` above it) (and `Font`, `FontSize` like every element) | `OnChange`, `OnCaret`, `OnCompletion(offset)`, `OnHover(offset, line, column)`, `OnSignatureHelp(offset)`, `OnCtrlClick(offset)` |
 | `FindBar` (the find bar of [`ui.code`](code.md#the-find-bar)) | `Target` (`{Expr this.code}`: the editor, made before it), `MatchCase`, `WholeWord`, `UseRegex` | `OnClose` |
-| `MarkdownView` (the document view of [`markdown`](markdown.md); the generated code imports `markdown`) | `Text` (the Markdown), `BasePath` (where relative images are), `Padding`, `HighlightCode` | `OnLink(url)` |
-| `HostView` (a program in another process, [`ui.host`](host.md); imports `ui.host`) | `Program` (a `.fire` file, a project or a `.fbc`), `Arguments`, `WorkingDirectory`, `AutoStart` | `OnMessage(line)`, `OnExited(code)` |
+| `md:MarkdownView` (the document view of [`markdown`](markdown.md); `namespace:md="Markdown"`) | `Text` (the Markdown), `BasePath` (where relative images are), `Padding`, `HighlightCode` | `OnLink(url)` |
+| `host:HostView` (a program in another process, [`ui.host`](host.md); `namespace:host="UI.Host"`) | `Program` (a `.fire` file, a project or a `.fbc`), `Arguments`, `WorkingDirectory`, `AutoStart` | `OnMessage(line)`, `OnExited(code)` |
 | `AutoSuggestBox` (`<Suggestion>text</Suggestion>`) | `Text`, `MaxLength`, `MaxSuggestions`, `DisplayMember` | `OnChange`, `OnEnter`, `OnChosen` |
 | `ListBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
 | `ComboBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `MaxDropDownItems`, `ItemsSource` | `OnSelect` |
@@ -180,10 +184,10 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `TabControl` (`<TabItem Header="..." CanClose="true" IsDirty="true" ToolTip="...">` with one element: the page) | `SelectedIndex`, `AllowReorder`, `Shortcuts`, `MostRecentOrder`, `ShowBorder`, `MaxTabWidth` | `OnSelect`, `OnClosing(tab)` -> `bool`, `OnClosed(tab)`, `OnReorder(from, to)` |
 | `PropertyGrid` | `NameWidth`, `Categorized`, `SelectedObject` (`{Binding ...}` or `{Expr ...}`) | `OnChanged(item)` |
 | `DataGrid` (`<DataGridColumn Header="Name" Member="name" Width="120" Type="Integer" ReadOnly="true" Sortable="false" MinWidth="40"/>`; `Type`: `Auto Text Number Integer Bool`) | `SelectedIndex`, `RowHeight`, `ItemsSource` | `OnSelect`, `OnCellEdited(row, column)`, `OnCommit(row, column, value)` -> `bool`, `OnSort(column, descending)` |
-| `DockManager` (of [`ui.docking`](docking.md#in-markup); the generated code imports it) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | see [docking](docking.md#in-markup): `<ToolWindow>`, `<Documents>`, `<ToolStrip>`, `<StatusBar>` |
+| `dock:DockManager` (of [`ui.docking`](docking.md#in-markup); `namespace:dock="UI.Docking"`) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | see [docking](docking.md#in-markup): `<dock:ToolWindow>`, `<dock:Documents>`, `<dock:ToolStrip>`, `<dock:StatusBar>` |
 
 **Handlers that give back a value:** `OnClosing` and `OnCommit` ask the program - the generated handler is `bool Closing(any sender, UI.TabItem tab) { return true }`,
-an override gives back false to keep the page (or refuse the value). The elements of another package (`CodeEditor`, the docking) make the generated code import it.
+an override gives back false to keep the page (or refuse the value). The elements of another package (`code:CodeEditor`, the docking) are written with the prefix of their namespace; the generated code imports the package.
 
 Not yet in markup (set them in the code-behind): `Cursor`, `AllowDrop` and the drag & drop events, the items of a `PropertyGrid` (it shows `SelectedObject`;
 `Add...` in code) - see the

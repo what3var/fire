@@ -221,6 +221,7 @@ typedef struct FmDocument {
     const char* ns;            /* NULL: none */
     FcList* nsPrefixes;        /* Namespaces: prefix -> namespace, in the order of the dictionary */
     FcList* nsValues;
+    FcList* imports;           /* the packages the namespaces of the markup come from (`namespace:dock="UI.Docking"` imports ui.docking): const char* - Bind (the derived path) fills it */
     int width, height;
     FcList* rootAttributes;    /* FmAttr* */
     FcList* converters;
@@ -239,6 +240,7 @@ static FmDocument* fmDocument(FcCtx* c) {
     d->height = 480;
     d->nsPrefixes = fcListNew(c);
     d->nsValues = fcListNew(c);
+    d->imports = fcListNew(c);
     d->rootAttributes = fcListNew(c);
     d->converters = fcListNew(c);
     d->styles = fcListNew(c);

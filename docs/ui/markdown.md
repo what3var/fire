@@ -70,7 +70,7 @@ others have an estimated height from their lines in the source. When a block abo
 under the pointer stays where it is. Drawing takes only the blocks in view. The roadmap (`docs/ROADMAP_IDE.md`, 108 blocks) opens at a heading in the
 middle in about 0.2 s in the VM.
 
-In markup: `<MarkdownView Text="..." BasePath="docs" OnLink="Follow"/>` ([Markup](markup.md)).
+In markup (the root binds `namespace:md="Markdown"`): `<md:MarkdownView Text="..." BasePath="docs" OnLink="Follow"/>` ([Markup](markup.md)).
 
 Tests: `packages/markdown/testing/view_tests.fire` - pictures against `testing/images/*.png` (light, dark, scrolled to the end, a selection, images), the
 virtual layout, selection and copy, links and anchors, the image loader, the wheel.

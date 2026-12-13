@@ -646,6 +646,21 @@ static FmdState* fmdProjectState(FcCtx* c, const FcList* sources) {
     cachedKey = key;
     return cached;
 }
+/* the package of the framework a namespace comes from (`UI.Docking` is ui.docking), NULL for `UI` itself (always imported), a namespace of the project or an unknown one */
+static const char* fmdNamespacePackage(const FmdState* st, const char* ns) {
+    int k;
+    size_t n = strlen(ns);
+    if (!st) return NULL;
+    for (k = 0; k < st->index->order->count; k++) {
+        const FdxClass* cls = (const FdxClass*)st->index->order->items[k];
+        const char* dot = strrchr(cls->name, '.');
+        const char* package;
+        if (!dot || (size_t)(dot - cls->name) != n || strncmp(cls->name, ns, n) != 0) continue;
+        package = fmdPackageOf((FmdState*)st, cls);
+        if (package && package != FMD_PROJECT_MARK && strcmp(package, "ui") != 0 && strcmp(package, "windows") != 0) return package;
+    }
+    return NULL;
+}
 static const char* fmdElementImport(const char* tag) {
     int i;
     if (!fmdState) return NULL;

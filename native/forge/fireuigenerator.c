@@ -958,6 +958,15 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
                 fcListAdd(c, imports, (void*)imp);
                 fmLineF(g, "#import \"%s\"", imp);
             }
+        /* the packages whose namespaces the markup binds (`namespace:dock="UI.Docking"`) - the markup says what it imports, the generator writes the `#import` */
+        for (i = 0; i < document->imports->count; i++) {
+            const char* imp = (const char*)document->imports->items[i];
+            bool seen = false;
+            for (k = 0; k < imports->count; k++) if (strcmp((const char*)imports->items[k], imp) == 0) seen = true;
+            if (seen) continue;
+            fcListAdd(c, imports, (void*)imp);
+            fmLineF(g, "#import \"%s\"", imp);
+        }
     }
     /* the namespaces of the markup: an unqualified type name is looked up in them (a name that two of them have must be written with its prefix) */
     for (i = 0; i < document->nsValues->count; i++) {

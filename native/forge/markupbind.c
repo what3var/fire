@@ -27,6 +27,7 @@ enum {
     FMB_E_PART,                 /* a part where it does not belong, a container that holds only parts */
     FMB_E_CHILDREN,             /* an element that holds no elements, at most N, only one */
     FMB_E_TEXT,                 /* text inside an element that has none */
+    FMB_E_PACKAGE,              /* an element of another package without its namespace bound (`<CodeEditor>` needs `namespace:code="UI.Code"`) */
     /* attributes */
     FMB_E_ATTRIBUTE = 8040,     /* unknown attribute */
     FMB_E_RENAMED,              /* an attribute with a new name */
@@ -127,6 +128,24 @@ static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char*
     return NULL;
 }
 
+/* `<CodeEditor>` is an element of ui.code: the namespace of its package is bound on the root (decision 6 of the roadmap) and the tag carries the prefix. The element is bound all the
+ * same, so that the rest of the document is checked; the problem says what to write. */
+static void fmbPackageProblem(FmbCtx* b, const FcXNode* node, const FmElementDef* def) {
+    FcCtx* c = b->c;
+    const char* dot = strrchr(def->cls, '.');
+    const char* ns = dot ? fcStrN(c, def->cls, (size_t)(dot - def->cls)) : "";
+    const char* prefix = NULL;
+    int i;
+    for (i = 0; i < b->scope->boundPrefixes->count; i++)
+        if (strcmp((const char*)b->scope->boundValues->items[i], ns) == 0) { prefix = (const char*)b->scope->boundPrefixes->items[i]; break; }
+    if (prefix) fmbPN(b, FMB_E_PACKAGE, node, fcFmt(c, "'%s' is an element of the package %s: write <%s:%s> (the namespace %s is bound to '%s').", node->local, def->package, prefix, node->local, ns, prefix));
+    else {
+        const char* last = strrchr(ns, '.');
+        const char* suggest = strcmp(ns, "UI.Docking") == 0 ? "dock" : strcmp(ns, "Markdown") == 0 ? "md" : fmToLower(c, last ? last + 1 : ns);   /* (UI.Code: code, UI.Host: host) */
+        fmbPN(b, FMB_E_PACKAGE, node, fcFmt(c, "'%s' is an element of the package %s: bind its namespace on the root (namespace:%s=\"%s\") and write <%s:%s>.", node->local, def->package, suggest, ns, suggest, node->local));
+    }
+}
+
 /* the element a tag stands for, or NULL with its problem */
 static const FmElementDef* fmbResolve(FmbCtx* b, const FcXNode* node, const FmElementDef* parent) {
     FcCtx* c = b->c;
@@ -134,7 +153,10 @@ static const FmElementDef* fmbResolve(FmbCtx* b, const FcXNode* node, const FmEl
     const FmElementDef* def;
     int i;
     if (!node->prefix[0]) {
-        if ((def = fmbFindTag(b, node->local)) != NULL) return def;
+        if ((def = fmbFindTag(b, node->local)) != NULL) {
+            if (def->package) fmbPackageProblem(b, node, def);
+            return def;
+        }
         for (i = 0; i < b->schema->elements->count; i++) {
             const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
             if (!d->custom && (!fmIsPart(d) || (parent && fmCount(parent->partTags) > 0))) fcListAdd(c, names, (void*)d->tag);
@@ -150,6 +172,17 @@ static const FmElementDef* fmbResolve(FmbCtx* b, const FcXNode* node, const FmEl
             return NULL;
         }
         if ((def = fmbFindClass(b, qualified)) != NULL) return def;
+        {
+            /* a class of a package is also written with the tag it has without a prefix (`<dock:Documents>` for the class DocumentArea) */
+            const char* dotq = strrchr(qualified, '.');
+            size_t nl = dotq ? (size_t)(dotq - qualified) : 0;
+            for (i = 0; i < b->schema->elements->count; i++) {
+                const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+                const char* dd = strrchr(d->cls, '.');
+                if (d->custom || !d->cls[0] || !dd || (size_t)(dd - d->cls) != nl || strncmp(d->cls, qualified, nl) != 0) continue;
+                if (fmIEq(d->tag, node->local)) return d;
+            }
+        }
         k = b->st ? fdxClassGet(b->st->index, qualified) : NULL;
         if (k && k->kind == FDX_CLASS) {
             fmbPN(b, FMB_E_NOT_MARKUP, node, fcFmt(c, "'%s' is no markup element: give the class %s the attribute [Markup].", node->name, k->name));
@@ -778,6 +811,15 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     document->ns = scope->own;
     for (i = 0; i < scope->boundPrefixes->count; i++) { fcListAdd(c, document->nsPrefixes, scope->boundPrefixes->items[i]); fcListAdd(c, document->nsValues, scope->boundValues->items[i]); }
     for (i = 0; i < rootAttributes->count; i++) fcListAdd(c, document->rootAttributes, rootAttributes->items[i]);
+    /* a namespace of the framework that the root binds is an import of the generated code (the markup says which packages it uses; the generator brings the `#import`) */
+    for (i = 0; i < scope->boundValues->count; i++) {
+        const char* package = fmdNamespacePackage(b->st, (const char*)scope->boundValues->items[i]);
+        int k;
+        bool seen = false;
+        if (!package) continue;
+        for (k = 0; k < document->imports->count; k++) if (strcmp((const char*)document->imports->items[k], package) == 0) seen = true;
+        if (!seen) fcListAdd(c, document->imports, (void*)package);
+    }
 
     children = fmXElements(c, root);
     for (i = 0; i < children->count; i++) {

@@ -6,12 +6,21 @@ export LC_ALL=C
 mkdir -p "$out"
 ( cd "$root" && find . -name '*.fxml' -not -path '*/templates/*' -not -path '*/out/*' -not -path './.claude/*' -not -path '*/bin/*' | sort | sed "s|^\./|$root/|" ) > "$out/list.txt"
 test -s "$out/list.txt"
-rm -rf "$out/legacy" "$out/derived" "$out/n-legacy" "$out/n-derived"
-FIRE_FXML=legacy "$forge" markup --list "$out/list.txt" --out "$out/legacy" > /dev/null
+rm -rf "$out/legacy" "$out/derived" "$out/n-legacy" "$out/n-derived" "$out/legacy-src"
+# the old reader knows no prefixes of elements and imports the packages of the elements by itself: it reads a copy without `namespace:p="UI.Docking"` and without the prefixes of those namespaces
+# (docs/ROADMAP_FXML.md, decision P4.1: the markup binds the namespaces of the other packages, the new path needs them)
+: > "$out/list-legacy.txt"
+while read -r f; do
+    rel=${f#"$root"/}
+    mkdir -p "$out/legacy-src/$(dirname "$rel")"
+    sed -E 's/ namespace:[A-Za-z0-9_]+="(UI\.(Docking|Code|Host)|Markdown)"//g; s/<(\/?)(dock|code|host|md):/<\1/g' "$f" > "$out/legacy-src/$rel"
+    echo "$out/legacy-src/$rel" >> "$out/list-legacy.txt"
+done < "$out/list.txt"
+FIRE_FXML=legacy "$forge" markup --list "$out/list-legacy.txt" --out "$out/legacy" > /dev/null
 FIRE_FXML=derived FIRE_MARKUP_SOURCES="$root/packages" "$forge" markup --list "$out/list.txt" --out "$out/derived" > /dev/null
 for d in legacy derived; do
     mkdir -p "$out/n-$d"
-    for f in "$out/$d"/*; do sed -E '/^[^ ]+\.fxml[:(]/d; s/(var e[0-9]+ = new [A-Za-z.]+)\(.*\)$/\1/' "$f" > "$out/n-$d/$(basename "$f")"; done
+    for f in "$out/$d"/*; do sed -E '/^[^ ]+\.fxml[:(]/d; /^#using (UI\.(Docking|Code|Host)|Markdown)$/d; s/(var e[0-9]+ = new [A-Za-z.]+)\(.*\)$/\1/' "$f" > "$out/n-$d/$(basename "$f")"; done
 done
 test "$(ls "$out/n-legacy" | wc -l)" -ge 20
 diff -r "$out/n-legacy" "$out/n-derived"

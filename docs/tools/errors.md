@@ -426,6 +426,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | `E8033` | A part where it does not belong ('X' can only be inside Y), an element in a container that holds only parts. |
 | `E8034` | 'X' cannot contain elements / contains at most N elements / contains only one element. |
 | `E8035` | 'X' cannot have text content, or the text is given twice (attribute and content). |
+| `E8036` | An element of a package other than `ui` written without its prefix (`<DockManager>`, `<CodeEditor>`): bind the namespace on the root (`namespace:dock="UI.Docking"`) and write `<dock:DockManager>`. The hint names the prefix that is bound already. `FIRE_FXML=legacy` still reads such old files (until phase 8). |
 
 **Attributes:**
 
