@@ -157,7 +157,7 @@ static void pjDumpSettings(PjDump* d, const char* indent, const PjSettings* s) {
     if (s->icon) pjDumpLine(d, indent, "setting", fcFmt(c, "icon=%s", pjDumpPath(d, s->icon)));
     PJD("version", s->version); PJD("fileVersion", s->fileVersion);
     if (s->defines) for (i = 0; i < s->defines->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "define=%s", (const char*)s->defines->items[i]));
-    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
+    PJD("engine", s->engine); PJD("target", s->target); PJD("toolchain", s->toolchain); PJD("linkage", s->linkage); PJD("windowClass", s->windowClass); PJD("markupBinding", s->markupBinding); PJD("versionAutoIncrement", s->versionAutoIncrement); PJD("defaultNamespace", s->defaultNamespace); PJD("stripping", s->stripping); PJD("optimize", s->optimize);
     if (s->output) pjDumpLine(d, indent, "setting", fcFmt(c, "output=%s", pjDumpPath(d, s->output)));
     PJD("typeChecking", s->typeChecking); PJD("globalJobs", s->globalJobs); PJD("stackTrace", s->stackTrace); PJD("stackGuard", s->stackGuard);
     if (s->arguments) for (i = 0; i < s->arguments->count; i++) pjDumpLine(d, indent, "setting", fcFmt(c, "argument=%s", (const char*)s->arguments->items[i]));
@@ -295,7 +295,7 @@ static void pjDumpProject(PjDump* d, PjWorkspace* w, PjLoaded* p) {
         pjDumpLine(d, "  ", "packagePath", pjDumpPath(d, pjPackagePathFor(c, plan, NULL)));
         pjDumpLine(d, "  ", "packageVersion", pjPackageVersion(c, plan->settings->version));
         FC_TRY(c) {
-            flat = pjFlatten(c, plan->sources, imports, keys, values, p->project->directory);
+            flat = pjFlatten(c, plan->sources, imports, keys, values, p->project->directory, plan->settings);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_PROJECT) fcRethrow(c);
             pjDumpLine(d, "  ", "flatten-exception", c->err.message);

@@ -420,7 +420,25 @@ static void pjContextAdd(FcCtx* c, FcList* sources, FcList* held, FcDict* seen, 
 }
 /* the sources of `files`, in their order: first those that are no markup (pass 1: their text is read and the declarations are there), then the markup files, bound against
  * the declarations of `context` (the files of the project and of its libraries) */
-static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
+/* the binding mode of the markup of a project (docs/ui/markup.md "Converters"): settings.markupBinding, else the type checking of the project (`--types` of the command line before settings.typeChecking) */
+static int pjMarkupBindingOf(const PjSettings* s) {
+    if (s && s->markupBinding) return pjIEq(s->markupBinding, "strict") ? 1 : 0;
+    if (fcProcessTypes >= 0) return fcProcessTypes;
+    return s && s->typeChecking && pjIEq(s->typeChecking, "strict") ? 1 : 0;
+}
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context);
+static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings) {
+    int savedBinding = fmBindingDefault;
+    fmBindingDefault = pjMarkupBindingOf(settings);
+    FC_TRY(c) {
+        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context);
+    } FC_CATCH(c) {
+        fmBindingDefault = savedBinding;
+        fcRethrow(c);
+    } FC_END_TRY;
+    fmBindingDefault = savedBinding;
+}
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
     PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
     bool anyMarkup = false;
     int i;
@@ -514,7 +532,7 @@ static PjLibrary* pjPlanOf(PjPlanning* x, PjLoaded* lib) {
                 for (r = 0; r < other->requires->count; r++) fcListAdd(c, needed, other->requires->items[r]);
             }
         }
-        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context);
+        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w));
     }
     plan->importName = pjImportName(c, lib->project);
     plan->project = lib;
@@ -555,7 +573,7 @@ static PjPlan* pjPlanCreate(PjWorkspace* w, PjLoaded* project, bool tests) {
             const PjLibrary* other = (const PjLibrary*)x.libraries->items[q];
             for (f = 0; f < other->project->files->count; f++) fcListAdd(c, context, other->project->files->items[f]);
         }
-        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context);
+        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w));
     }
     if (plan->sources->count == 0 && project->project->type == PJ_EXE && x.errors->count == 0) fcListAdd(c, x.errors, (void*)fcFmt(c, "The project '%s' has no files.", project->project->name));
     plan->project = project;
@@ -819,9 +837,10 @@ static void pjFlatAdd(PjFlat* f, const char* path, const char* text, FcList* cha
         }
     }
 }
-static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcList* resourceKeys, FcList* resourceValues, const char* baseDirectory) {
+static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcList* resourceKeys, FcList* resourceValues, const char* baseDirectory, const PjSettings* settings) {
     PjFlat f;
     int i;
+    fmBindingDefault = pjMarkupBindingOf(settings);   /* (a `#include` of a markup file in a source is generated here again: with the binding mode of the project) */
     memset(&f, 0, sizeof f);
     f.c = c; f.done = fcDictNew(c, FC_KEY_STR); f.imports = imports; f.resourceKeys = resourceKeys; f.resourceValues = resourceValues; f.baseDirectory = baseDirectory;
     fcBufStr(&f.sb, "");
@@ -831,6 +850,7 @@ static const char* pjFlatten(FcCtx* c, const FcList* files, FcList* imports, FcL
         fcListAdd(c, chain, (void*)pjFull(c, s->path, "."));
         pjFlatAdd(&f, s->path, s->text, chain);
     }
+    fmBindingDefault = 0;
     return fcBufDone(c, &f.sb);
 }
 

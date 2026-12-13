@@ -1,0 +1,29 @@
+#using UI
+namespace App {
+    class Run {
+        static string Of(any v) {
+            if (v == undefined) { return "undefined" }
+            return v.V!string
+        }
+        // makes a window and tells what its Probe got, or what the making threw
+        public static undefined Case(string name, any make) {
+            try {
+                any w = make()
+                print(name + " ok A=" + Run.Of(w.p.A) + " B=" + Run.Of(w.p.B) + " C=" + Run.Of(w.p.C))
+            } catch (e) {
+                print(name + " throws " + e.Message)
+            }
+        }
+    }
+}
+App.Run.Case("PlainA", func () => { return new App.PlainABase() })
+App.Run.Case("PlainB", func () => { return new App.PlainBBase() })
+App.Run.Case("PlainC", func () => { return new App.PlainCBase() })
+App.Run.Case("LaxA", func () => { return new App.LaxABase() })
+App.Run.Case("LaxB", func () => { return new App.LaxBBase() })
+App.Run.Case("LaxC", func () => { return new App.LaxCBase() })
+App.Run.Case("StrictA", func () => { return new App.StrictABase() })
+App.Run.Case("StrictB", func () => { return new App.StrictBBase() })
+App.Run.Case("StrictC", func () => { return new App.StrictCBase() })
+App.Run.Case("LaxGood", func () => { return new App.LaxGoodBase() })
+App.Run.Case("StrictGood", func () => { return new App.StrictGoodBase() })

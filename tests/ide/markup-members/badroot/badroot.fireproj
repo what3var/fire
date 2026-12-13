@@ -1,0 +1,6 @@
+{
+  "format": 1,
+  "name": "badroot",
+  "type": "exe",
+  "entry": "main.fire"
+}

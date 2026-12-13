@@ -411,7 +411,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | Code | Message |
 |---|---|
 | `E8020` | The root cannot be: a part of another element (a `ToolWindow`, a `Document`, ...). The root is `Window`, `View` or any element that stands for itself (`<Stack Class="Toolbar">`). |
-| `E8021` | The root has no attribute 'X' (known: Class, Base, namespace, namespace:prefix, Title, Width, Height, UIRoot.X). |
+| `E8021` | The root has no attribute 'X' (known: Class, Base, namespace, namespace:prefix, Binding, Title, Width, Height, UIRoot.X). |
 | `E8022` | The root needs `Class="..."`, or the class name is no name. |
 | `E8023` | A namespace (`namespace="..."`, `namespace:p="..."`) that is no name, or the prefix `local` bound again. |
 | `E8024` | `Width` or `Height` of the root is no positive whole number. |
@@ -442,7 +442,7 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 
 | Code | Message |
 |---|---|
-| `E8050` | The text is no value of the attribute's kind ('Visible' needs true or false, not 'maybe'). |
+| `E8050` | The text is no value of the attribute's kind ('Visible' needs true or false, not 'maybe'; `Binding` of the root needs `lax` or `strict`). A text that a converter class reads (`static T Parse(string)`) is not checked here: only the program knows it, see [converters](../ui/markup.md#converters-lax-and-strict). |
 | `E8051` | The syntax of `{...}` or `[Type ...]` is wrong (a converter, a mode, an argument that is missing). |
 | `E8052` | The kind of value does not fit the attribute (`{I18n ...}` for a number, a plain text for a list, for code or for `DataContext`). |
 | `E8053` | A reference to something that is not there: a style, a template, a data template, a view, a converter, an element of `ElementName`. |

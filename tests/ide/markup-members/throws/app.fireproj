@@ -2,5 +2,6 @@
   "format": 1,
   "name": "app",
   "type": "exe",
-  "entry": "main.fire"
+  "entry": "main.fire",
+  "settings": { "markupBinding": "strict" }
 }

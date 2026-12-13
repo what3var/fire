@@ -112,6 +112,10 @@ static bool fmParseNumber(const char* t, double* out) {
 
 /* ---- the generator ---- */
 
+/* the binding mode that a markup file gets when its root says none (`Binding="lax|strict"`): 0 lax, 1 strict. The project sets it while its markup is generated
+ * (project/workspace.c: settings.markupBinding, else `--types` of the command line, else typeChecking). docs/ui/markup.md "Converters" */
+static int fmBindingDefault = 0;
+
 typedef struct FmInfo {
     FmElement* element;
     const FmElementDef* def;
@@ -143,6 +147,8 @@ typedef struct FmGen {
     FcBuf text;                 /* Writer */
     int indent;
     const FmElement* self;      /* an element root (not in the design view): the generated class is this element, its object is `this` */
+    bool strict;                /* the binding mode of the document: strict (a text a converter cannot read is an exception) or lax (it gives undefined, the property keeps its default) */
+    int parseCount;             /* the variables fxP1, fxP2, ... of the lax conversions that are assigned only when they have a value */
 } FmGen;
 
 static FmInfo* fmInfoOf(FmGen* g, const FmElement* e) {
@@ -337,9 +343,18 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
         case PK_TemplateRef: return fcFmt(c, "this.fxTemplate_%s", trimmed);
         case PK_DataTemplateRef: return fcFmt(c, "this.fxData_%s", trimmed);
         case PK_ViewRef: return fcFmt(c, "this.fxView_%s, false", trimmed);   /* the view belongs to the window, not to the list (SetView(view, own)) */
-        case PK_Parse:
-            /* a class with `static T Parse(string)` (or TryParse): the text is handed to it at run time (the generator cannot run fire code) */
-            return fcFmt(c, "%s.%s(%s)", property->typeName, property->parse, fmUiQuote(c, text));
+        case PK_Parse: {
+            /* a class with `static T Parse(string)` and/or `static T TryParse(string)`: the text is handed to it at run time (the generator cannot run fire code). The binding mode
+             * of the document says which: strict - Parse (it throws); a class with only TryParse: an `undefined` is an exception (UI.Markup.Conversion.Required) -,
+             * lax - TryParse (undefined); a class with only Parse: its exception is caught (UI.Markup.Conversion.Lax) and gives undefined. An undefined is not assigned (EmitElement) */
+            const char* quoted = fmUiQuote(c, text);
+            if (g->strict) {
+                if (property->hasParse) return fcFmt(c, "%s.Parse(%s)", property->typeName, quoted);
+                return fcFmt(c, "UI.Markup.Conversion.Required(%s.TryParse(%s), %s, %s)!%s", property->typeName, quoted, fmUiQuote(c, property->typeName), quoted, property->typeName);
+            }
+            if (property->hasTryParse) return fcFmt(c, "%s.TryParse(%s)", property->typeName, quoted);
+            return fcFmt(c, "UI.Markup.Conversion.Lax(func () => { return %s.Parse(%s) })!%s", property->typeName, quoted, property->typeName);
+        }
         case PK_Collection:
         case PK_Code:
             fmError(g, line, fcFmt(c, "'%s' needs {Binding ...} or {Expr ...}.", property->name));
@@ -487,6 +502,12 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         value = fmValueCode(g, property, attribute->value, attribute->line);
         if (!value) continue;
         if (property->method) fmLineF(g, "%s.%s(%s)", local, property->method, value);
+        else if (property->kind == PK_Parse && attribute->value->kind == FM_LITERAL && !g->strict) {
+            /* lax: a text the converter cannot read gives undefined, and the property keeps what it had */
+            const char* v = fcFmt(c, "fxP%d", ++g->parseCount);
+            fmLineF(g, "%s %s = %s", property->typeName, v, value);
+            fmLineF(g, "if (%s != undefined) { %s.%s = take %s }", v, local, fmFieldName(property), v);
+        }
         else fmLineF(g, "%s.%s = %s", local, fmFieldName(property), value);
     }
 
@@ -906,6 +927,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     bool anyInTemplate = false;
     memset(g, 0, sizeof *g);
     g->c = c;
+    g->strict = document->binding ? document->binding == 2 : fmBindingDefault == 1;
     g->preview = preview;
     g->previewLines = previewLines;
     g->errors = fcListCopy(c, document->diagnostics);

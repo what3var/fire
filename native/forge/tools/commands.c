@@ -68,6 +68,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
     const char* cmd = argc >= 2 ? argv[1] : "";
     int i;
     o->files = fcListNew(c); o->defines = fcListNew(c); o->overlays = fcListNew(c);
+    fcProcessTypes = -1;
     o->mode = -1; o->types = -1; o->globalJobs = -1; o->stripping = o->optimize = o->quick = o->split = -1;
     if (argc < 2 || streq0(cmd, "-h") || streq0(cmd, "--help") || streq0(cmd, "/?") || streq0(cmd, "help") || streq0(cmd, "-?")) { o->command = TC_HELP; return o; }
     if (fcAsciiIEq(cmd, "run")) o->command = TC_RUN;
@@ -209,6 +210,7 @@ static TcOptions* tcParse(FcCtx* c, int argc, char** argv) {
             const char* v = TC_NEXT(inl);
             if (!v || !(fcAsciiIEq(tcUnquote(c, v), "lax") || fcAsciiIEq(tcUnquote(c, v), "strict"))) TC_FAIL("--types must be followed by lax or strict.");
             o->types = fcAsciiIEq(tcUnquote(c, v), "strict") ? 1 : 0;
+            fcProcessTypes = o->types;
         } else if (tcTryOption(arg, "--global-jobs", "--global-jobs", &inl)) {
             const char* v = TC_NEXT(inl);
             o->globalJobs = v ? nbGlobalJobsParse(c, tcUnquote(c, v)) : -1;

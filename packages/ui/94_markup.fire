@@ -2,6 +2,21 @@
 // `<Window Class="Main">` generates `class MainBase : UI.Markup.Window` (the elements, the handlers); `<View Class="Panel">` generates `class PanelBase : UI.Markup.View`. The class a
 // markup names with `Class` is never generated: it is written by hand (the code-behind, `Main.fxml.fire`) and derives from the generated one.
 namespace UI.Markup {
+    // What the code generated from a markup file calls for the text of an attribute that a class of the program converts (`static T Parse(string)` /
+    // `static T TryParse(string)`), when the binding mode of the markup asks for the other one than the class has (docs/ui/markup.md "Converters").
+    class Conversion {
+        // strict, a class with only TryParse: a text it cannot read (`undefined`) is an exception
+        public static any Required(any value, string type, string text) {
+            if (value == undefined) { throw new ArgumentException("'" + text + "' is not a " + type) }
+            return value
+        }
+
+        // lax, a class with only Parse: what the call throws gives undefined (the property keeps its value)
+        public static any Lax(any parse) {
+            try { return parse() } catch (e) { return undefined }
+        }
+    }
+
     // A window with its framebuffer and its UI.Root: what a markup with the root `Window` is. `UIRoot` is where the elements go; `Run()` / `Show()` open it.
     class Window {
         public Framebuffer framebuffer

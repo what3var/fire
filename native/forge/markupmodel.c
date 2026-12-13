@@ -227,6 +227,7 @@ typedef struct FmDocument {
     FcList* nsValues;
     FcList* imports;           /* the packages the namespaces of the markup come from (`namespace:dock="UI.Docking"` imports ui.docking): const char* - Bind (the derived path) fills it */
     int width, height;
+    int binding;               /* the binding mode the root asked for (`Binding="lax|strict"`): 0 none (the default of the project), 1 lax, 2 strict */
     FcList* rootAttributes;    /* FmAttr* */
     FcList* converters;
     FcList* styles;

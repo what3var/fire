@@ -714,7 +714,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         int line = attribute->line, col = attribute->pos;
         const FmEventDef* eventDef;
         const FmPropDef* property;
-        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace"))))) continue;   /* (the document's, read above) */
+        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace") || fmIEq(name, "Binding"))))) continue;   /* (the document's, read above) */
         if (attribute->prefix[0]) {
             fmbP(b, FMB_E_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, attribute->name));
             continue;
@@ -908,7 +908,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     const char* className = NULL;
     const char* baseName = NULL;
     const char* title = NULL;
-    int width = 640, height = 480;
+    int width = 640, height = 480, binding = 0;
     FcList* rootAttributes = fcListNew(c);
     FcList* attrs;
     FcList* children;
@@ -969,6 +969,13 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             else scope->own = fmTrim(c, attribute->value);
         } else if (strcmp(lower, "class") == 0) className = attribute->value;
         else if (strcmp(lower, "base") == 0) baseName = attribute->value;
+        else if (strcmp(lower, "binding") == 0) {
+            /* Binding="lax|strict": how a converter of a class (Parse/TryParse) treats a text it cannot read (the default is the one of the project: settings.markupBinding, else typeChecking) */
+            const char* mode = fmToLower(c, fmTrim(c, attribute->value));
+            if (strcmp(mode, "lax") == 0) binding = 1;
+            else if (strcmp(mode, "strict") == 0) binding = 2;
+            else fmbP(b, FMB_E_VALUE, line, col, fcFmt(c, "'%s' is not a binding mode (Binding needs lax or strict).", attribute->value));
+        }
         else if (kind == FM_ELEMENT) continue;   /* (the attributes of the element: read with it, below) */
         else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
         else if (strcmp(lower, "width") == 0) width = fmbReadSize(b, attribute, width);
@@ -987,7 +994,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         } else {
             FcList* names = fcListNew(c);
             size_t k;
-            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
+            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Binding"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
             if (kind == FM_WINDOW) {
                 fcListAdd(c, names, (void*)"Title");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
@@ -1006,6 +1013,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     else if (!fmIsIdentifier(baseName)) fmbPN(b, FMB_E_CLASS, root, fcFmt(c, "'%s' is not a valid class name.", baseName));
 
     document->kind = kind;
+    document->binding = binding;
     document->className = className;
     document->baseName = baseName;
     document->title = title ? title : className;
