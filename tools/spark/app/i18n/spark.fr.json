@@ -582,7 +582,9 @@
     "menu.properties": "Propriétés",
     "menu.refresh": "Actualiser",
     "menu.openProjectFile": "Ouvrir le fichier de projet",
-    "menu.openSolutionFile": "Ouvrir le fichier de solution"
+    "menu.openSolutionFile": "Ouvrir le fichier de solution",
+    "menu.openOverview": "Ouvrir la vue d'ensemble",
+    "menu.openTodo": "Liste de tâches"
   },
   "reference": {
     "of": "Ce que {project} utilise : une bibliothèque de la solution",
@@ -1202,5 +1204,10 @@
     "titleProject": "Projet : {name}",
     "titleSolution": "Solution : {name}",
     "empty": "Pas encore de tâches. Saisissez-en une ci-dessous : elle est écrite dans notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "De quoi parle ce projet.",
+    "noWorkspace": "Ouvrez un projet ou une solution : sa vue d'ensemble est notes/overview.xmd.",
+    "writeFailed": "La vue d'ensemble ne peut pas être créée : {reason}"
   }
 }

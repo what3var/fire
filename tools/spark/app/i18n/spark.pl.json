@@ -496,7 +496,9 @@
     "menu.properties": "Właściwości",
     "menu.refresh": "Odśwież",
     "menu.openProjectFile": "Otwórz plik projektu",
-    "menu.openSolutionFile": "Otwórz plik rozwiązania"
+    "menu.openSolutionFile": "Otwórz plik rozwiązania",
+    "menu.openOverview": "Otwórz przegląd",
+    "menu.openTodo": "Lista zadań"
   },
   "first": {
     "title": "Witaj w spark",
@@ -1202,5 +1204,10 @@
     "titleProject": "Projekt: {name}",
     "titleSolution": "Rozwiązanie: {name}",
     "empty": "Brak zadań. Wpisz jedno poniżej: zostanie zapisane w notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "O czym jest ten projekt.",
+    "noWorkspace": "Otwórz projekt lub rozwiązanie: jego przegląd to notes/overview.xmd.",
+    "writeFailed": "Nie można utworzyć przeglądu: {reason}"
   }
 }

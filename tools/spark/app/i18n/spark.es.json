@@ -582,7 +582,9 @@
     "menu.properties": "Propiedades",
     "menu.refresh": "Actualizar",
     "menu.openProjectFile": "Abrir archivo de proyecto",
-    "menu.openSolutionFile": "Abrir archivo de solución"
+    "menu.openSolutionFile": "Abrir archivo de solución",
+    "menu.openOverview": "Abrir resumen",
+    "menu.openTodo": "Lista de tareas"
   },
   "reference": {
     "of": "Lo que usa {project}: una biblioteca de la solución",
@@ -1202,5 +1204,10 @@
     "titleProject": "Proyecto: {name}",
     "titleSolution": "Solución: {name}",
     "empty": "Aún no hay tareas. Escribe una abajo: se escribe en notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "De qué trata este proyecto.",
+    "noWorkspace": "Abre un proyecto o una solución: su resumen es notes/overview.xmd.",
+    "writeFailed": "No se puede crear el resumen: {reason}"
   }
 }

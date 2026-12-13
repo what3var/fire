@@ -496,7 +496,9 @@
     "menu.properties": "Свойства",
     "menu.refresh": "Обновить",
     "menu.openProjectFile": "Открыть файл проекта",
-    "menu.openSolutionFile": "Открыть файл решения"
+    "menu.openSolutionFile": "Открыть файл решения",
+    "menu.openOverview": "Открыть обзор",
+    "menu.openTodo": "Список задач"
   },
   "first": {
     "title": "Добро пожаловать в spark",
@@ -1202,5 +1204,10 @@
     "titleProject": "Проект: {name}",
     "titleSolution": "Решение: {name}",
     "empty": "Задач пока нет. Введите задачу ниже: она запишется в notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "О чём этот проект.",
+    "noWorkspace": "Откройте проект или решение: его обзор — notes/overview.xmd.",
+    "writeFailed": "Не удаётся создать обзор: {reason}"
   }
 }

@@ -496,7 +496,9 @@
     "menu.properties": "Eigenschaften",
     "menu.refresh": "Aktualisieren",
     "menu.openProjectFile": "Projektdatei öffnen",
-    "menu.openSolutionFile": "Solution-Datei öffnen"
+    "menu.openSolutionFile": "Solution-Datei öffnen",
+    "menu.openOverview": "Übersicht öffnen",
+    "menu.openTodo": "Todo-Liste"
   },
   "first": {
     "title": "Willkommen bei spark",
@@ -1202,5 +1204,10 @@
     "titleProject": "Projekt: {name}",
     "titleSolution": "Projektmappe: {name}",
     "empty": "Noch keine Aufgaben. Tippe unten eine ein: sie wird nach notes/todo.md geschrieben."
+  },
+  "notes": {
+    "overviewText": "Worum es in diesem Projekt geht.",
+    "noWorkspace": "Öffne ein Projekt oder eine Projektmappe: die Übersicht ist notes/overview.xmd.",
+    "writeFailed": "Die Übersicht kann nicht angelegt werden: {reason}"
   }
 }

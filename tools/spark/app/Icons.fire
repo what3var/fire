@@ -195,6 +195,9 @@ namespace SparkApp {
             if (name == "Warning") { return UI.Geometry.Parse("M 8 1 L 15 14 L 1 14 L 8 1 M 8 5 L 8 9 M 8 11 L 8 12") }
             if (name == "Info") { return UI.Geometry.Parse("M 5 1 L 11 1 L 15 5 L 15 11 L 11 15 L 5 15 L 1 11 L 1 5 L 5 1 M 8 7 L 8 12 M 8 4 L 8 5") }
             if (name == "Fold") { return UI.Geometry.Parse("M 2 2 L 14 2 L 14 14 L 2 14 L 2 2 M 5 8 L 11 8") }
+            if (name == "Todo") { return SparkApp.Icons.Todo() }
+            if (name == "Overview") { return SparkApp.Icons.Overview() }
+            if (name == "Notes") { return SparkApp.Icons.Notes() }
             if (name == "Up") { return UI.Icons.Up() }
             if (name == "Down") { return UI.Icons.Down() }
             if (name == "Back") { return UI.Icons.Back() }

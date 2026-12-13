@@ -95,6 +95,8 @@ namespace SparkApp {
                 if (row != undefined) {
                     c.FolderState = row.State
                     c.FolderReason = row.Reason
+                    c.NotesFolder = row.Notes
+                    c.NotesExists = IO.Directory.Exists(c.Path)
                 }
                 if (project != undefined) {
                     c.SyncGitignore = Spark.Services.FolderEditor.Syncs(undefined, project)
@@ -135,7 +137,7 @@ namespace SparkApp {
                     }
                 }
             }
-            if (deep && c.Kind == "folder" && project != undefined && c.FolderState != "excluded") {
+            if (deep && c.Kind == "folder" && project != undefined && c.FolderState != "excluded" && !c.NotesFolder) {
                 var ns = this.NamespaceOf(c.Path)
                 c.NamespaceFolder = true
                 c.NamespaceName = ns.Name
@@ -298,6 +300,8 @@ namespace SparkApp {
             else if (id == "openProjectFile" && project != undefined) { this.bench.OpenPath(project.Path) }
             else if (id == "openSolutionFile" && plan != undefined && plan.SolutionPath != undefined) { this.bench.OpenPath(plan.SolutionPath) }
             else if (id == "refresh") { this.explorer.Refresh() }
+            else if (id == "openOverview") { this.bench.Notes.OpenOverview(this.bench.Notes.ProjectOfPath(path)) }
+            else if (id == "openTodo") { this.bench.Notes.ShowTodo(this.bench.Notes.ProjectOfPath(path)) }
         }
 
         // Rename on a node: a code file whose class is named like it renames the class (the dialog of the refactoring offers to rename the file with it),

@@ -98,6 +98,8 @@ namespace SparkApp {
         defined int buildToolsShown = -1
         // the Todo window (Todo.fire): the tasks of notes/todo.md; its strip is data (Todo.Tools)
         public TodoWindow Todo
+        // Project > Overview, the notes row of the Solution Explorer (Notes.fire)
+        public NotesActions Notes
         defined int todoToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
@@ -213,6 +215,7 @@ namespace SparkApp {
             this.Resized(root.Width, root.Height)
             this.errors.ItemsSource = this.ErrorRows
             this.ErrorTools = this.MakeErrorTools()
+            this.Notes = new NotesActions(this)
             this.Todo = new TodoWindow(this)
             this.Todo.Make(this.todoPage)
             this.SyncPanelTools()
@@ -1883,7 +1886,7 @@ namespace SparkApp {
         }
 
         static List<string> PanelNames() {
-            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions"])
+            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions", "todo"])
         }
 
         static string SideName(UI.Dock side) {
@@ -2596,6 +2599,13 @@ namespace SparkApp {
                 if (x.Description.About != "") { text = text + "\n" + x.Description.About }
             }
             if (this.extensionInfo.Text != text) { this.extensionInfo.Text = text }
+        }
+
+        // The Todo window in front, with the list of the project that is current now.
+        public undefined ShowTodo() {
+            this.Todo.Reveal()
+            this.ShowPanel(this.panelTodo)
+            this.menuViewTodo.IsChecked = true
         }
 
         // Shows a tool window (also a hidden one) and makes it the active one.

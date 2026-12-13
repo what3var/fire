@@ -53,14 +53,14 @@ class ServicesTests {
         var sln = Fixture.Solution("errors")
         var w = Fixture.Opened("errors", sln)
         Testing.Assert.IsFalse(w.IsSmall)
-        // the tree: the solution, its project, the two sources (the project file is no row)
+        // the tree: the solution, its project, the two sources and the notes row (pale: the folder is not there; the project file is no row)
         var tree = w.solutionTree
         Testing.Assert.AreEqual(1, tree.Nodes.Count)
         UI.TreeNode solution = tree.Nodes[0]
         Testing.Assert.IsTrue(Fixture.Has(solution.Text, "S"), solution.Text)
         Testing.Assert.AreEqual(1, solution.Children.Count)
         UI.TreeNode app = solution.Children[0]
-        Testing.Assert.AreEqual(2, app.Children.Count)
+        Testing.Assert.AreEqual(3, app.Children.Count)
         // the project went to serve with its files
         Testing.Assert.AreEqual(1, w.Explorer.Keys.Count)
         // open main.fire (as the explorer does: a double click on its node)

@@ -167,6 +167,9 @@ namespace SparkApp {
         string editingText = ""
         // the rows are being replaced: the choice of the list is no choice of the user
         bool syncing = false
+        // the project the list was asked for, and the document that was active then
+        string pinned = ""
+        string pinnedDoc = ""
         // the cycles since the file was looked at
         defined int ticks = 0
         // how often the window was filled anew (the tests)
@@ -269,6 +272,13 @@ namespace SparkApp {
             var plan = this.bench.Explorer.Plan
             if (plan == undefined || plan.Projects.Count == 0) { return undefined }
             var active = this.bench.Active
+            // a project that was asked for (the notes row of the explorer: Todo List) holds until another document becomes the active one
+            if (this.pinned != "") {
+                if (this.pinnedDoc == this.ActivePath()) {
+                    foreach (p in plan.Projects) { if (p.Path == this.pinned) { return p } }
+                }
+                this.pinned = ""
+            }
             if (active != undefined && active.Doc.Path != "") {
                 var found = this.ProjectOfPath(plan, active.Doc.Path)
                 if (found != undefined) { return found }
@@ -290,6 +300,22 @@ namespace SparkApp {
             var startup = plan.StartupProject
             if (startup != undefined) { return startup }
             return plan.Projects[0]
+        }
+
+        string ActivePath() {
+            var active = this.bench.Active
+            return active != undefined ? active.Doc.Path : ""
+        }
+
+        public undefined Unpin() { this.pinned = "" }
+
+        // Shows the list of this project (undefined: of the current one) until another document is active.
+        public undefined Pin(Spark.Services.PlanProject project) {
+            if (project == undefined) { return }
+            this.Scope = "project"
+            this.pinned = project.Path
+            this.pinnedDoc = this.ActivePath()
+            this.Reveal()
         }
 
         // The file of the list that is shown now (undefined: none; `Hint` says why), and its title.

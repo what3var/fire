@@ -341,10 +341,11 @@ namespace SparkApp {
             if (this.menuViewTodo.IsChecked) { this.Todo.Reveal() }
         }
         public override undefined ProjectTodo(any sender) {
-            this.Todo.Reveal()
-            this.ShowPanel(this.panelTodo)
-            this.menuViewTodo.IsChecked = true
+            this.Todo.Unpin()
+            this.ShowTodo()
         }
+        // Project > Overview: the canvas notes/overview.xmd of the project of the active document (made, with its folder, when it is not there yet)
+        public override undefined ProjectOverview(any sender) { this.Notes.OpenOverview(undefined) }
 
         public override undefined ViewOutput(any sender) { this.Toggle(this.panelOutput, this.menuViewOutput) }
         public override undefined ViewBuildLog(any sender) { this.Toggle(this.panelBuildLog, this.menuViewBuildLog) }

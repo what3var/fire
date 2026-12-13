@@ -496,7 +496,9 @@
     "menu.properties": "Properties",
     "menu.refresh": "Refresh",
     "menu.openProjectFile": "Open Project File",
-    "menu.openSolutionFile": "Open Solution File"
+    "menu.openSolutionFile": "Open Solution File",
+    "menu.openOverview": "Open Overview",
+    "menu.openTodo": "Todo List"
   },
   "first": {
     "title": "Welcome to spark",
@@ -1202,5 +1204,10 @@
     "titleProject": "Project: {name}",
     "titleSolution": "Solution: {name}",
     "empty": "No tasks yet. Type one below: it is written to notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "What this project is about.",
+    "noWorkspace": "Open a project or a solution: its overview is notes/overview.xmd.",
+    "writeFailed": "The overview cannot be made: {reason}"
   }
 }

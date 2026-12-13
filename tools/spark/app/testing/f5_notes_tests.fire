@@ -1,0 +1,98 @@
+// F5: the notes row of the Solution Explorer (pale while the folder is not there, a double click makes the folder and the overview canvas and opens it),
+// its menu, Project > Overview and Project > Todo List. Headless, against the real forge (the logic of the row is tested in spark.services: ExplorerTests).
+#import "testing"
+#import "filesystem"
+
+class F5NotesTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    static UI.TreeNode NotesOf(SparkApp.MainWindow w, string project) {
+        UI.TreeNode top = w.solutionTree.Nodes[0]
+        UI.TreeNode p = ExplorerMenuTests.Find(top.Children, project)
+        return ExplorerMenuTests.Find(p.Children, "notes")
+    }
+
+    [Test "the notes row: pale with its symbol while the folder does not exist, its menu has Open Overview and Todo List"]
+    undefined PaleRowAndMenu() {
+        var sln = F5Todo.Make("row")
+        var w = Fixture.Opened("f5-row", sln)
+        SparkShots.Settle(w)
+        var notes = F5NotesTests.NotesOf(w, "App")
+        Testing.Assert.IsNotUndefined(notes)
+        Testing.Assert.IsTrue(notes.Faded)
+        Testing.Assert.IsTrue(notes.Icon != undefined)
+        Testing.Assert.AreEqual(0, notes.Children.Count)
+        var rows = ExplorerMenuTests.Rows(w, notes).Split("|")
+        Testing.Assert.AreEqual("Open Overview", rows[0])
+        Testing.Assert.AreEqual("Todo List", rows[1])
+        Testing.Assert.AreEqual("-", rows[2])
+        Testing.Assert.AreEqual(4, rows.length, ExplorerMenuTests.Rows(w, notes))
+    }
+
+    [Test "a double click on the notes row makes the folder and notes/overview.xmd (with the name of the project as its title) and opens it; the row is no longer pale and shows the file"]
+    undefined DoubleClickMakesTheOverview() {
+        var sln = F5Todo.Make("dbl")
+        var dir = F5Todo.Dir(sln)
+        var w = Fixture.Opened("f5-dbl", sln)
+        SparkShots.Settle(w)
+        var notes = F5NotesTests.NotesOf(w, "App")
+        w.solutionTree.SelectNode(notes)
+        var plans = w.Explorer.Plans
+        w.Explorer.Activated()
+        var file = IO.Path.Combine(IO.Path.Combine(dir, "App"), IO.Path.Combine("notes", "overview.xmd"))
+        Testing.Assert.IsTrue(IO.File.Exists(file))
+        Testing.Assert.AreEqual("# App\n\nWhat this project is about.\n", IO.File.ReadAllText(file))
+        Testing.Assert.AreEqual(file, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > plans }, 60000), "the plan after the change")
+        SparkShots.Settle(w)
+        var again = F5NotesTests.NotesOf(w, "App")
+        Testing.Assert.IsFalse(again.Faded)
+        Testing.Assert.IsNotUndefined(ExplorerMenuTests.Find(again.Children, "overview.xmd"))
+        // the second time the file is only opened (what was written stays)
+        IO.File.WriteAllText(file, "# App\n\nmine\n")
+        w.solutionTree.SelectNode(again)
+        w.Explorer.Activated()
+        Testing.Assert.AreEqual("# App\n\nmine\n", IO.File.ReadAllText(file))
+    }
+
+    [Test "Project > Overview opens the overview of the project of the active document (Lib), Project > Todo List shows its list; the menu of the notes row does the same for its project"]
+    undefined ProjectMenus() {
+        var sln = F5Todo.Make("menus")
+        var dir = F5Todo.Dir(sln)
+        var w = Fixture.Opened("f5-menus", sln)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(dir, "Lib", "lib.fire")))
+        w.ProjectOverview(w)
+        var lib = IO.Path.Combine(IO.Path.Combine(dir, "Lib"), IO.Path.Combine("notes", "overview.xmd"))
+        Testing.Assert.IsTrue(IO.File.Exists(lib))
+        Testing.Assert.AreEqual(lib, w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(IO.Path.Combine(dir, "App"), IO.Path.Combine("notes", "overview.xmd"))))
+        // the menu of the notes row of App: Todo List shows the list of App although the active document is Lib's
+        SparkShots.Settle(w)
+        var notes = F5NotesTests.NotesOf(w, "App")
+        w.solutionTree.SelectNode(notes)
+        w.Explorer.Menu.Do("openTodo", "", notes.Value)
+        Testing.Assert.IsFalse(w.panelTodo.IsHidden)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text, "(asked for: it holds while the active document stays)")
+        // Project > Todo List: the project of the active document (Lib) again
+        w.ProjectTodo(w)
+        Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text)
+        // the notes row once more, then another document becomes the active one: the list follows it
+        w.Explorer.Menu.Do("openTodo", "", notes.Value)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(IO.Path.Combine(dir, "App"), "main.fire")))
+        w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("Project: App", w.Todo.TargetLabel.Text)
+        Testing.Assert.IsTrue(w.OpenPath(IO.Path.Combine(IO.Path.Combine(dir, "Lib"), "lib.fire")))
+        w.Todo.Refresh(false)
+        Testing.Assert.AreEqual("Project: Lib", w.Todo.TargetLabel.Text)
+    }
+
+    [Test "Project > Overview without a project: the status bar says so, nothing is made"]
+    undefined NoProject() {
+        var w = SparkShots.Make("f5-noproj")
+        SparkShots.BeginFull(w)
+        w.ProjectOverview(w)
+        Testing.Assert.IsTrue(w.statusText.Text.IndexOf("overview.xmd") >= 0, w.statusText.Text)
+    }
+}
