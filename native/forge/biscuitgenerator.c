@@ -26,6 +26,31 @@ static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* 
     return fmUiGenerateScript(c, fmParse(c, text, n), path);
 }
 
+/* an `#include "X.fxml"` of a script that belongs to no project: the script that holds the `#include` is where the classes of the markup are declared, so Bind looks the classes of
+ * `local:` and a `DataType` up in its text (a project hands in all its sources instead: markupbind.c fmbSetContext) */
+static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16_t* text, int n, const uint16_t* includer, int includerLen) {
+    const char* volatile script = NULL;
+    FcList* sources;
+    FcList* old;
+    FmdSource* src;
+    if (!fmIsUiMarkup(path) || fmbContext || !includer || includerLen <= 0 || !fmdFxmlDerived()) return fmGenerateScript(c, path, text, n);
+    sources = fcListNew(c);
+    src = (FmdSource*)fcAlloc(c, sizeof *src);
+    src->path = "includer.fire";
+    src->text = includer;
+    src->len = includerLen;
+    fcListAdd(c, sources, src);
+    old = fmbSetContext(sources);
+    FC_TRY(c) {
+        script = fmGenerateScript(c, path, text, n);
+    } FC_CATCH(c) {
+        fmbSetContext(old);
+        fcRethrow(c);
+    } FC_END_TRY;
+    fmbSetContext(old);
+    return script;
+}
+
 /* FieldTypes: the kinds of elements and the class of the field of a named one */
 static const char* const fmBiscuitFieldTypes[] = {
     "Wire", "Circuits.Element", "Ground", "Circuits.Ground", "Resistor", "Circuits.Resistor", "Capacitor", "Circuits.Capacitor",

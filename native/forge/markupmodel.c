@@ -231,7 +231,12 @@ typedef struct FmCondition { const char* property; FmValue* value; const char* s
 typedef struct FmTrigger { int line; int col; FcList* conditions; FcList* setters; } FmTrigger;
 typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: the legacy reader, found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
 typedef struct FmTemplate { const char* key; const char* target; const struct FmElementDef* def; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
-typedef struct FmDataTemplate { const char* key; int line; int col; FmElement* root; } FmDataTemplate;
+typedef struct FmDataTemplate {
+    const char* key; int line; int col; FmElement* root;
+    const char* dataType;      /* `DataType="local:Person"`: the qualified class of the item (the Bind step; NULL: none written, or it could not be told) */
+    const char* dataTypeText;  /* as written */
+    int dataTypeLine, dataTypeCol;
+} FmDataTemplate;
 typedef struct FmView { const char* key; int line; int col; FmElement* element; } FmView;
 
 /* MarkupDocument */
@@ -247,6 +252,8 @@ typedef struct FmDocument {
     FcList* imports;           /* the packages the namespaces of the markup come from (`namespace:dock="UI.Docking"` imports ui.docking): const char* - Bind (the derived path) fills it */
     int width, height;
     int binding;               /* the binding mode the root asked for (`Binding="lax|strict"`): 0 none (the default of the project), 1 lax, 2 strict */
+    const char* dataType;      /* `DataType="local:Person"` of the root: the qualified class the data context is declared to be (the Bind step; NULL: none, or it could not be told) */
+    const char* dataTypeText;  /* as written */
     FcList* rootAttributes;    /* FmAttr* */
     FcList* converters;
     FcList* styles;

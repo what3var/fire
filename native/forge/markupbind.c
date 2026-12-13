@@ -40,6 +40,8 @@ enum {
     FMB_E_KIND,                 /* a kind of value that does not fit the member ({I18n} for a number, a text for a list) */
     FMB_E_REFERENCE,            /* a key, a converter or an element that does not exist */
     FMB_E_BINDING,              /* a binding where there can be none, a rule of a template */
+    FMB_E_DATATYPE,             /* DataType="..." that names no class (the declared type of the data context, docs/ui/markup.md "A declared data type") */
+    FMB_E_DATAPATH,             /* a binding path that names no member of the declared data type (a warning in the lax mode, an error in the strict mode) */
     /* resources */
     FMB_E_RESOURCE = 8060,      /* a resource that is none, without key or type, a key used twice */
     FMB_E_STYLE,                /* a style, a setter or a trigger that cannot be */
@@ -61,6 +63,7 @@ typedef struct FmbCtx {
     FcList* problems;           /* FmDiag* */
     FmDocument* doc;
     const FcXNode* rootNode;    /* the root of an element root: its Class, Base and namespaces are the document's, not the element's */
+    const FdxClass* dataClass;  /* DataType of the root: the class of the data context (NULL: none declared, or it cannot be told) */
 } FmbCtx;
 
 static void fmbP(FmbCtx* b, int code, int line, int col, const char* message) { fcListAdd(b->c, b->problems, fmDiagAt(b->c, code, line, col, message)); }
@@ -410,6 +413,42 @@ static void fmbReadStyle(FmbCtx* b, const FcXNode* node) {
     fcListAdd(b->c, b->doc->styles, style);
 }
 
+/* DataType="local:Person": the class the data context of the document (the root) or the item of a DataTemplate is declared to be - a `prefix:Class` of the namespaces of the markup, or a
+ * qualified name (`App.Models.Person`, `UI.Label`; a class of ui may be written without `UI.`). The declaration makes the paths of the bindings that read it checkable (fmbCheckDataTypes).
+ * NULL: no class - with a problem when the sources of the project are there to look in; a document without a project (`forge ui` on a file, `#include "X.fxml"`) cannot tell, says nothing
+ * and checks nothing. `qualified` gets the name of the class. */
+static const FdxClass* fmbDataClassOf(FmbCtx* b, const char* written, int line, int col, const char** qualified) {
+    FcCtx* c = b->c;
+    const char* text = fmTrim(c, written);
+    const char* q = text;
+    const FdxClass* k;
+    *qualified = NULL;
+    if (!b->st) return NULL;
+    if (text[0] == 0) { fmbP(b, FMB_E_DATATYPE, line, col, "DataType needs a class: DataType=\"local:Person\" (a class of the markup's namespace), or a qualified name."); return NULL; }
+    if (strchr(text, ':')) {
+        FcList* errors = fcListNew(c);
+        q = fmQualifyName(c, b->scope, text, line, errors);
+        if (errors->count > 0) { fmbP(b, FMB_E_PREFIX, line, col, ((const FmDiag*)errors->items[0])->message); return NULL; }
+    }
+    k = fdxClassGet(b->st->index, q);
+    if (!k && !strchr(text, ':') && !strchr(text, '.')) k = fdxClassGet(b->st->index, fcFmt(c, "UI.%s", text));
+    if (!k) {
+        if (fmbContext) fmbP(b, FMB_E_DATATYPE, line, col, fcFmt(c, "DataType names '%s', which is no class (a class of the project is written local:Name - the namespace of the markup - or with a prefix bound on the root).", text));
+        return NULL;
+    }
+    if (k->kind == FDX_ENUM) { fmbP(b, FMB_E_DATATYPE, line, col, fcFmt(c, "DataType names '%s', which is an enum: the data context is an object (a class or an interface).", k->name)); return NULL; }
+    *qualified = k->name;
+    return k;
+}
+static const FcXAttr* fmbXAttrNode(const FcXNode* node, const char* name) {
+    int i;
+    for (i = 0; i < node->attrs->count; i++) {
+        const FcXAttr* a = (const FcXAttr*)node->attrs->items[i];
+        if (!a->nsDecl && !a->prefix[0] && fmIEq(a->local, name)) return a;
+    }
+    return NULL;
+}
+
 static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
     static const char* const known[] = { "Key", "Target" };
     const char* key;
@@ -450,19 +489,26 @@ static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
 }
 
 static void fmbReadDataTemplate(FmbCtx* b, const FcXNode* node) {
-    static const char* const known[] = { "Key" };
+    static const char* const known[] = { "Key", "DataType" };
     const char* key;
+    const FcXAttr* dataType;
     FmDataTemplate* template;
     FcList* roots;
     FcList* children;
     int i;
-    fmbCheckAttributes(b, node, known, 1);
+    fmbCheckAttributes(b, node, known, 2);
     key = fmbKeyOf(b, node, "DataTemplate", true);
     if (!key) return;
     template = (FmDataTemplate*)fcAlloc(b->c, sizeof *template);
     template->key = key;
     template->line = node->line;
     template->col = node->pos;
+    if ((dataType = fmbXAttrNode(node, "DataType")) != NULL) {
+        template->dataTypeText = dataType->value;
+        template->dataTypeLine = dataType->line;
+        template->dataTypeCol = dataType->pos;
+        fmbDataClassOf(b, dataType->value, dataType->line, dataType->pos, &template->dataType);
+    }
     roots = fcListNew(b->c);
     children = fmXElements(b->c, node);
     for (i = 0; i < children->count; i++) fmbReadElement(b, (const FcXNode*)children->items[i], roots, NULL);
@@ -714,7 +760,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         int line = attribute->line, col = attribute->pos;
         const FmEventDef* eventDef;
         const FmPropDef* property;
-        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace") || fmIEq(name, "Binding"))))) continue;   /* (the document's, read above) */
+        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace") || fmIEq(name, "Binding") || fmIEq(name, "DataType"))))) continue;   /* (the document's, read above) */
         if (attribute->prefix[0]) {
             fmbP(b, FMB_E_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, attribute->name));
             continue;
@@ -845,6 +891,11 @@ static int fmbReadSize(FmbCtx* b, const FcXAttr* attribute, int fallback) {
 static bool fmbUsesPrefix(const FcXNode* x) {
     int i;
     if (x->prefix[0]) return true;
+    /* a DataType names a class of the project too: the sources of the project are needed to look it up */
+    for (i = 0; i < x->attrs->count; i++) {
+        const FcXAttr* a = (const FcXAttr*)x->attrs->items[i];
+        if (!a->nsDecl && !a->prefix[0] && fmIEq(a->local, "DataType") && !fmIsBlank(a->value)) return true;
+    }
     for (i = 0; i < x->nodes->count; i++) {
         const FcXNode* ch = (const FcXNode*)x->nodes->items[i];
         if (ch->kind == FCX_ELEMENT && fmbUsesPrefix(ch)) return true;
@@ -909,6 +960,8 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     const char* baseName = NULL;
     const char* title = NULL;
     int width = 640, height = 480, binding = 0;
+    const char* dataTypeText = NULL;
+    int dataTypeLine = 0, dataTypeCol = 0;
     FcList* rootAttributes = fcListNew(c);
     FcList* attrs;
     FcList* children;
@@ -976,6 +1029,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             else if (strcmp(mode, "strict") == 0) binding = 2;
             else fmbP(b, FMB_E_VALUE, line, col, fcFmt(c, "'%s' is not a binding mode (Binding needs lax or strict).", attribute->value));
         }
+        else if (strcmp(lower, "datatype") == 0) { dataTypeText = attribute->value; dataTypeLine = line; dataTypeCol = col; }   /* DataType="local:Person": resolved below, when all prefixes are bound */
         else if (kind == FM_ELEMENT) continue;   /* (the attributes of the element: read with it, below) */
         else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
         else if (strcmp(lower, "width") == 0) width = fmbReadSize(b, attribute, width);
@@ -994,7 +1048,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         } else {
             FcList* names = fcListNew(c);
             size_t k;
-            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Binding"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
+            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Binding"); fcListAdd(c, names, (void*)"DataType"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
             if (kind == FM_WINDOW) {
                 fcListAdd(c, names, (void*)"Title");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
@@ -1030,6 +1084,11 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         if (!package) continue;
         for (k = 0; k < document->imports->count; k++) if (strcmp((const char*)document->imports->items[k], package) == 0) seen = true;
         if (!seen) fcListAdd(c, document->imports, (void*)package);
+    }
+
+    if (dataTypeText) {
+        document->dataTypeText = dataTypeText;
+        b->dataClass = fmbDataClassOf(b, dataTypeText, dataTypeLine, dataTypeCol, &document->dataType);
     }
 
     if (kind == FM_ELEMENT) {
@@ -1346,20 +1405,24 @@ static const char* fmbStyleKeyOfClass(FcCtx* c, const char* cls) {
     if (fcStartsWith(cls, "UI.") || fcStartsWith(cls, "Markdown.")) return fcFmt(c, "%s", strrchr(cls, '.') + 1);
     return cls;
 }
-/* has the class (or one it derives from) a member of that name - a field, a property, a method, one of any access? `get_X`/`set_X` stand for the property X. `complete`: the whole chain
- * of base classes is known and none of them is made from markup (a class made from markup has the fields of its named elements, the code-behind has more): only then does a name
- * that is not there say something */
-static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* complete) {
+static bool fmbListHasPtr(const FcList* l, const void* p) { int i; for (i = 0; i < l->count; i++) if (l->items[i] == p) return true; return false; }
+/* the member of that name of the class or of one it derives from - a field, a property, a method, one of any access; `get_X`/`set_X` stand for the property X (its type is the one the getter
+ * gives back) - and the class that declares it; NULL when there is none. The members of the interfaces a class names are searched too. `complete`: the whole chain of base classes is
+ * known and none of them is made from markup (a class made from markup has the fields of its named elements, the code-behind has more): only then does a name that is not there
+ * say something */
+static const FdxMember* fmbMemberFind(FmbCtx* b, const char* cls, const char* name, bool* complete, const FdxClass** owner) {
     const FdxClass* k;
     FcList* chain;
+    FcList* all;
     const char* unknown = NULL;
     const char* getter;
     const char* setter;
-    int i, m;
+    int i, m, depth;
     *complete = false;
-    if (!b->st) return true;
+    if (owner) *owner = NULL;
+    if (!b->st) return NULL;
     k = fdxClassGet(b->st->index, cls);
-    if (!k) return true;
+    if (!k) return NULL;
     getter = fcFmt(b->c, "get_%s", name);
     setter = fcFmt(b->c, "set_%s", name);
     chain = fdxChain(b->st->index, k, &unknown);
@@ -1375,17 +1438,31 @@ static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* c
         }
         *complete = closed;
     }
-    for (i = -1; i < chain->count; i++) {
-        const FdxClass* x = i < 0 ? k : (const FdxClass*)chain->items[i];
+    /* the classes to look in: the class, its bases, then the interfaces they name (and those interfaces' own), a few levels deep */
+    all = fcListNew(b->c);
+    fcListAdd(b->c, all, (void*)k);
+    for (i = 0; i < chain->count; i++) fcListAdd(b->c, all, chain->items[i]);
+    for (depth = 0, i = 0; i < all->count && depth < 64; i++, depth++) {
+        const FdxClass* x = (const FdxClass*)all->items[i];
+        for (m = 0; m < x->bases->count; m++) {
+            const char* full = (const char*)x->bases->items[m];
+            const char* lt = strchr(full, '<');
+            const FdxClass* bk = fdxFind(b->st->index, x, lt ? fcStrN(b->c, full, (size_t)(lt - full)) : full);
+            if (bk && bk->kind == FDX_INTERFACE && !fmbListHasPtr(all, bk)) fcListAdd(b->c, all, (void*)bk);
+        }
+    }
+    for (i = 0; i < all->count; i++) {
+        const FdxClass* x = (const FdxClass*)all->items[i];
         if (x->generated) *complete = false;
         for (m = 0; m < x->members->count; m++) {
             const FdxMember* mem = (const FdxMember*)x->members->items[m];
             if (mem->kind == FDX_CONSTRUCTOR) continue;
-            if (strcmp(mem->name, name) == 0 || strcmp(mem->name, getter) == 0 || strcmp(mem->name, setter) == 0) return true;
+            if (strcmp(mem->name, name) == 0 || strcmp(mem->name, getter) == 0 || strcmp(mem->name, setter) == 0) { if (owner) *owner = x; return mem; }
         }
     }
-    return false;
+    return NULL;
 }
+static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* complete) { return fmbMemberFind(b, cls, name, complete, NULL) != NULL; }
 static bool fmbStrictMode(const FmbCtx* b) { return b->doc->binding ? b->doc->binding == 2 : fmBindingDefault == 1; }
 
 /* the checks of one binding that has an ElementName or a RelativeSource: `where` 0 an element of the markup, 1 a ControlTemplate, 2 a DataTemplate, 3 a CollectionView; `ancestors` (where 0): the elements
@@ -1497,6 +1574,209 @@ static void fmbCheckSources(FmbCtx* b, FcList* all) {
     }
 }
 
+
+/* ---- a declared data type: DataType="local:Person" (docs/ui/markup.md "A declared data type") ----
+ * The data context is set by the code (`SetDataContext(model)`), so the markup knows nothing about its class - unless the root says: `DataType` on the root is the class of the data context
+ * of the whole document, `DataType` on a `DataTemplate` the class of its items. A binding path that reads the data context is then checked against the members of that class, step by
+ * step through the declared types of the members (the first step the class has no member for: a warning in the lax mode, an error in the strict mode; a class that is not completely
+ * known - a base the index does not know, a class made from markup - says nothing, nor does a type that is no class of the index: `any`, a number, a text, a generic list).
+ * The class of the items of a list that uses a template without DataType is the element type (`List<T>`, `T[]`) of its `ItemsSource` (or of the `Source` of its `View`) when that is known
+ * - and the same for every list that uses the template. An inner `DataContext="{Binding Path}"` gives the elements below the class of that path. */
+typedef struct FmbPathEnd {
+    const FdxClass* cls;        /* the class the whole path ends at (NULL: not known, or no class of the index) */
+    const char* typeText;       /* the qualified type of the last member (`List<App.Person>`, `string`), NULL: not known */
+    bool array;                 /* the last member is an array of that type */
+    const FdxClass* missingIn;  /* the class that has no member `missing` (NULL: every step was found, or could not be told) */
+    const char* missing;
+} FmbPathEnd;
+
+static bool fmbPlainIdentifier(const char* s) {
+    if (!(isalpha((unsigned char)s[0]) || s[0] == '_')) return false;
+    for (; *s; s++) if (!(isalnum((unsigned char)*s) || *s == '_')) return false;
+    return true;
+}
+/* the steps of a path from the class `start`; stops at the first step it cannot tell anything about */
+static FmbPathEnd fmbWalkPath(FmbCtx* b, const FdxClass* start, const char* path) {
+    FmbPathEnd end;
+    const FdxClass* cur = start;
+    const char* p = path;
+    memset(&end, 0, sizeof end);
+    end.cls = start;
+    end.typeText = start ? start->name : NULL;
+    while (cur && *p) {
+        const char* dot = strchr(p, '.');
+        const char* step = dot ? fcStrN(b->c, p, (size_t)(dot - p)) : p;
+        bool complete = false;
+        const FdxClass* owner = NULL;
+        const FdxMember* mem;
+        const FdxClass* next = NULL;
+        p = dot ? dot + 1 : p + strlen(p);
+        end.cls = NULL; end.typeText = NULL; end.array = false;
+        if (!fmbPlainIdentifier(step)) return end;
+        mem = fmbMemberFind(b, cur->name, step, &complete, &owner);
+        if (!mem) {
+            if (complete) { end.missingIn = cur; end.missing = step; }
+            return end;
+        }
+        if (mem->kind == FDX_METHOD && strcmp(mem->name, step) == 0) return end;   /* (a method: a command - nothing is known about the path behind it) */
+        if (!mem->type || mem->lambda || !owner) return end;
+        end.typeText = fdxQualified(b->st->index, owner, mem->type);
+        end.array = mem->isArray;
+        if (!mem->isArray && !strchr(end.typeText, '<')) next = fdxClassGet(b->st->index, end.typeText);
+        if (next && next->kind == FDX_ENUM) next = NULL;
+        end.cls = next;
+        cur = next;
+    }
+    return end;
+}
+/* the class of the elements of a list type: `List<App.Person>`, or `App.Person[]` (array) */
+static const FdxClass* fmbElementClassOf(FmbCtx* b, const FmbPathEnd* e) {
+    const char* t = e->typeText;
+    size_t n;
+    if (!t) return NULL;
+    if (e->array) return strchr(t, '<') ? NULL : fdxClassGet(b->st->index, t);
+    n = strlen(t);
+    if (n > 6 && strncmp(t, "List<", 5) == 0 && t[n - 1] == '>') {
+        const char* inner = fcStrN(b->c, t + 5, n - 6);
+        if (strchr(inner, '<') || strchr(inner, ',')) return NULL;
+        return fdxClassGet(b->st->index, inner);
+    }
+    return NULL;
+}
+
+typedef struct FmbDt {
+    FmbCtx* b;
+    bool report;                /* the last pass: tell what is wrong (the passes before only find the classes of the templates) */
+    bool changed;
+    int templates;
+    const FdxClass** tcls;      /* per DataTemplate: the class of its items (NULL: not known) */
+    int* tstate;                /* 0 not used by a list yet, 1 the element type of the lists that use it, 2 not known (a list without a known element type, or two classes), 3 declared by DataType */
+    const char** torigin;       /* what the messages call the data of the template */
+    const FdxClass** vcls;      /* per CollectionView: the class of its items (the element type of its Source) */
+} FmbDt;
+
+static int fmbDtTemplate(const FmbDt* d, const char* key) {
+    int i;
+    for (i = 0; i < d->templates; i++) if (strcmp(((const FmDataTemplate*)d->b->doc->dataTemplates->items[i])->key, key) == 0) return i;
+    return -1;
+}
+/* a list uses the template `key` for items of the class `cls` (NULL: not known) */
+static void fmbDtUse(FmbDt* d, const char* key, const FdxClass* cls) {
+    int t = fmbDtTemplate(d, key);
+    if (t < 0 || d->tstate[t] == 3 || d->tstate[t] == 2) return;
+    if (!cls) { d->tstate[t] = 2; d->tcls[t] = NULL; d->changed = true; }
+    else if (d->tstate[t] == 0) {
+        d->tstate[t] = 1; d->tcls[t] = cls; d->changed = true;
+        d->torigin[t] = fcFmt(d->b->c, "the item of the list (the element type of its ItemsSource: '%s')", cls->name);
+    } else if (d->tcls[t] != cls) { d->tstate[t] = 2; d->tcls[t] = NULL; d->changed = true; }
+}
+/* a binding that reads the data context: its path against the class of the context */
+static FmbPathEnd fmbDtCheck(FmbDt* d, const FmAttr* a, const FdxClass* ctx, const char* origin) {
+    FmbCtx* b = d->b;
+    FmbPathEnd end;
+    memset(&end, 0, sizeof end);
+    if (!ctx) return end;
+    end = fmbWalkPath(b, ctx, a->value->path);
+    if (d->report && end.missingIn) {
+        const char* message = fcFmt(b->c, "'%s' has no member '%s' (the binding path '%s' reads %s).", end.missingIn->name, end.missing, a->value->path, origin);
+        if (fmbStrictMode(b)) fmbP(b, FMB_E_DATAPATH, a->line, a->col, message);
+        else fcListAdd(b->c, b->problems, fmDiagWarn(b->c, FMB_E_DATAPATH, a->line, a->col, message));
+    }
+    return end;
+}
+static bool fmbReadsContext(const FmValue* v) { return v->kind == FM_BINDING && !v->elementName && v->relative == FM_REL_NONE; }
+static void fmbDtElement(FmbDt* d, const FmElement* e, const FdxClass* ctx, const char* origin) {
+    const FdxClass* mine = ctx;
+    const char* mineOrigin = origin;
+    const FmAttr* itemsSource = NULL;
+    const char* template = NULL;
+    const char* view = NULL;
+    FmbPathEnd items;
+    int i;
+    memset(&items, 0, sizeof items);
+    /* a DataContext of its own: the path starts at the context of the parent; what is below follows the class that it ends at */
+    for (i = 0; i < e->attributes->count; i++) {
+        const FmAttr* a = (const FmAttr*)e->attributes->items[i];
+        if (!a->prop || !a->prop->context) continue;
+        if (fmbReadsContext(a->value)) {
+            FmbPathEnd end = fmbDtCheck(d, a, ctx, origin);
+            mine = end.cls;
+            mineOrigin = "the DataContext of an element above it";
+        } else mine = NULL;
+    }
+    for (i = 0; i < e->attributes->count; i++) {
+        const FmAttr* a = (const FmAttr*)e->attributes->items[i];
+        FmbPathEnd end;
+        if (a->prop && a->prop->context) continue;
+        if (fmbReadsContext(a->value)) {
+            end = fmbDtCheck(d, a, mine, mineOrigin);
+            if (fmIEq(a->name, "ItemsSource")) { itemsSource = a; items = end; }
+        }
+        if (a->value->kind == FM_LITERAL && fmIEq(a->name, "ItemTemplate")) template = fmTrim(d->b->c, a->value->text);
+        if (a->value->kind == FM_LITERAL && fmIEq(a->name, "View")) view = fmTrim(d->b->c, a->value->text);
+    }
+    if (template) {
+        const FdxClass* cls = NULL;
+        if (itemsSource) cls = fmbElementClassOf(d->b, &items);
+        else if (view) {
+            int v;
+            for (v = 0; v < d->b->doc->views->count; v++) if (strcmp(((const FmView*)d->b->doc->views->items[v])->key, view) == 0) cls = d->vcls[v];
+        }
+        fmbDtUse(d, template, cls);
+    }
+    for (i = 0; i < e->children->count; i++) fmbDtElement(d, (const FmElement*)e->children->items[i], mine, mineOrigin);
+}
+static void fmbDtAll(FmbDt* d) {
+    FmbCtx* b = d->b;
+    FmDocument* doc = b->doc;
+    const char* rootOrigin = fcFmt(b->c, "the data context (DataType=\"%s\")", doc->dataTypeText ? doc->dataTypeText : "");
+    int i, k;
+    for (i = 0; i < doc->views->count; i++) {
+        const FmView* view = (const FmView*)doc->views->items[i];
+        d->vcls[i] = NULL;
+        for (k = 0; k < view->element->attributes->count; k++) {
+            const FmAttr* a = (const FmAttr*)view->element->attributes->items[k];
+            if (!fmbReadsContext(a->value)) continue;
+            {
+                FmbPathEnd end = fmbDtCheck(d, a, b->dataClass, rootOrigin);
+                if (fmIEq(a->name, "Source")) d->vcls[i] = fmbElementClassOf(b, &end);
+            }
+        }
+    }
+    for (i = 0; i < doc->children->count; i++) fmbDtElement(d, (const FmElement*)doc->children->items[i], b->dataClass, rootOrigin);
+    for (i = 0; i < d->templates; i++) {
+        const FmDataTemplate* t = (const FmDataTemplate*)doc->dataTemplates->items[i];
+        if (t->root && (d->tstate[i] == 1 || d->tstate[i] == 3)) fmbDtElement(d, t->root, d->tcls[i], d->torigin[i]);
+    }
+}
+static void fmbCheckDataTypes(FmbCtx* b) {
+    FmDocument* doc = b->doc;
+    FmbDt d;
+    int i, passes = 0;
+    bool any = b->dataClass != NULL;
+    if (!b->st) return;
+    for (i = 0; i < doc->dataTemplates->count; i++) if (((const FmDataTemplate*)doc->dataTemplates->items[i])->dataType) any = true;
+    if (!any) return;
+    memset(&d, 0, sizeof d);
+    d.b = b;
+    d.templates = doc->dataTemplates->count;
+    d.tcls = (const FdxClass**)fcAlloc(b->c, sizeof(void*) * (size_t)(d.templates + 1));
+    d.tstate = (int*)fcAlloc(b->c, sizeof(int) * (size_t)(d.templates + 1));
+    d.torigin = (const char**)fcAlloc(b->c, sizeof(void*) * (size_t)(d.templates + 1));
+    d.vcls = (const FdxClass**)fcAlloc(b->c, sizeof(void*) * (size_t)(doc->views->count + 1));
+    for (i = 0; i < d.templates; i++) {
+        const FmDataTemplate* t = (const FmDataTemplate*)doc->dataTemplates->items[i];
+        if (!t->dataType) continue;
+        d.tcls[i] = fdxClassGet(b->st->index, t->dataType);
+        d.tstate[i] = d.tcls[i] ? 3 : 0;
+        d.torigin[i] = fcFmt(b->c, "the item of the DataTemplate '%s' (DataType=\"%s\")", t->key, t->dataTypeText);
+    }
+    /* the passes that only find the classes of the templates (a list inside a template can give its own template a class), until nothing changes; then the one that tells */
+    do { d.changed = false; fmbDtAll(&d); } while (d.changed && ++passes < d.templates + 3);
+    d.report = true;
+    fmbDtAll(&d);
+}
+
 /* the method names the handlers use: one signature each */
 static void fmbValidateHandlers(FmbCtx* b, FcList* all) {
     FcCtx* c = b->c;
@@ -1551,6 +1831,7 @@ static void fmbValidate(FmbCtx* b) {
 
     fmbValidateResources(b);
     fmbCheckSources(b, all);
+    fmbCheckDataTypes(b);
 
     for (i = 0; i < document->views->count; i++) {
         FmView* view = (FmView*)document->views->items[i];

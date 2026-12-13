@@ -197,6 +197,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         smAddAttr(t, items, "Base", "the name of the generated base class");
         smAddAttr(t, items, "namespace", "the namespace of the markup (local:)");
         smAddAttr(t, items, "Binding", "lax or strict: a text that a converter (Parse/TryParse) cannot read gives undefined or throws");
+        smAddAttr(t, items, "DataType", "the class of the data context: local:Person - the paths of the bindings are checked against it");
         if (fmIEq(tag, "Window")) smAddAttr(t, items, "Title", "the title of the window");
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");
@@ -218,7 +219,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         else if (fmIEq(tag, "setter")) { fixed[0] = "Property"; fixed[1] = "Value"; if (inTemplate) fixed[2] = "Target"; }
         else if (fmIEq(tag, "trigger") || fmIEq(tag, "condition")) { fixed[0] = "Property"; fixed[1] = "Value"; if (inTemplate) fixed[2] = "Source"; }
         else if (fmIEq(tag, "controltemplate")) { fixed[0] = "Key"; fixed[1] = "Target"; }
-        else if (fmIEq(tag, "datatemplate")) fixed[0] = "Key";
+        else if (fmIEq(tag, "datatemplate")) { fixed[0] = "Key"; fixed[1] = "DataType"; }
         else if (fmIEq(tag, "resources")) { }
         else known = false;
         if (known) { for (i = 0; fixed[i]; i++) smAddAttr(t, items, fixed[i], NULL); return items; }

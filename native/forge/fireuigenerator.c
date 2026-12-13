@@ -149,6 +149,9 @@ typedef struct FmGen {
     int indent;
     const FmElement* self;      /* an element root (not in the design view): the generated class is this element, its object is `this` */
     bool strict;                /* the binding mode of the document: strict (a text a converter cannot read is an exception) or lax (it gives undefined, the property keeps its default) */
+    const char* dataType;       /* DataType of the root, qualified (the declared class of the data context; NULL: none), with the text as written and the generated class: the strict mode checks it */
+    const char* dataTypeText;
+    const char* className;
     int parseCount;             /* the variables fxP1, fxP2, ... of the lax conversions that are assigned only when they have a value */
 } FmGen;
 
@@ -771,6 +774,13 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLine(g, "// the bindings follow the data context: SetDataContext(object) of the element (or of the window/view), or the context of the parent that this one follows");
         fmLine(g, "public override undefined OnDataContextChanged() {");
         if (g->self) fmLine(g, "    base.OnDataContextChanged()");
+        /* DataType="..." in the strict mode: what is given as the data context is of that class (the paths of the bindings were checked against it while translating) */
+        if (g->strict && g->dataType) {
+            fmLine(g, "    var fxContext = this.DataContext");
+            fmLineF(g, "    if (fxContext != undefined && !(fxContext is of %s)) {", g->dataType);
+            fmLineF(g, "        throw new ArgumentException(%s + fxContext)", fmUiQuote(c, fcFmt(c, "The data context of '%s' is declared as DataType=\"%s\" (%s), not ", g->className, g->dataTypeText, g->dataType)));
+            fmLine(g, "    }");
+        }
         fmLine(g, "    this.fxUnbindAll()");
         fmLine(g, "    this.fxBindAll()");
         fmLine(g, "}");
@@ -981,6 +991,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     memset(g, 0, sizeof *g);
     g->c = c;
     g->strict = document->binding ? document->binding == 2 : fmBindingDefault == 1;
+    g->dataType = document->dataType;
+    g->dataTypeText = document->dataTypeText;
+    g->className = document->className;
     g->preview = preview;
     g->previewLines = previewLines;
     g->errors = fcListCopy(c, document->diagnostics);
