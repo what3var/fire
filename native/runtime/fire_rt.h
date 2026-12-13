@@ -4311,11 +4311,11 @@ FIRE_FN Value callLamUSlow(Value callee, int argc, const Value* args, OwnList* l
 FIRE_FN Value callLamU(Value callee, int argc, const Value* args, OwnList* list) {
     if (FIRE_LIKELY(callee.kind == K_Lambda)) {
         Lam* l = lamOf(callee);
-        if (FIRE_LIKELY(!(l->o.flags & 1) && l->nparams == (uint32_t)argc && l->on.kind != K_Class
+        bool plain = !(l->o.flags & 1) && l->nparams == (uint32_t)argc && l->on.kind != K_Class;
 #ifdef FIRE_THREADS
-            && l->home == 0
+        plain = plain && l->home == 0;   /* (no preprocessor line inside the macro argument below: MSVC C5101) */
 #endif
-            )) return l->fn(callee, args);
+        if (FIRE_LIKELY(plain)) return l->fn(callee, args);
     }
     return callLamUSlow(callee, argc, args, list);
 }
