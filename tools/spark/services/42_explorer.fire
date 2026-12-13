@@ -709,7 +709,7 @@ namespace Spark.Services {
             list.Add(ExplorerMenus.Item("clean" + suffix, "Clean", "", c.CanBuild))
         }
 
-        /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add biscuit, Add markdown - and "Add folder"
+        /// The submenu "Add" of a project or a folder: Add new file..., Import existing..., Add class, Add view, Add window, Add biscuit, Add markdown - and "Add folder"
         /// as the entry after it (not in it).
         public static MenuEntry Add() {
             var add = ExplorerMenus.Item("add", "Add")
@@ -718,6 +718,7 @@ namespace Spark.Services {
             add.Items.Add(MenuEntry.Line())
             add.Items.Add(ExplorerMenus.Item("addClass", "Type"))
             add.Items.Add(ExplorerMenus.Item("addView", "View"))
+            add.Items.Add(ExplorerMenus.Item("addWindow", "View"))
             add.Items.Add(MenuEntry.Line())
             add.Items.Add(ExplorerMenus.Item("addBiscuit", "Biscuit"))
             add.Items.Add(MenuEntry.Line())

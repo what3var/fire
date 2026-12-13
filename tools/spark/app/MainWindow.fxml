@@ -114,21 +114,21 @@
         <MenuItem Header="{I18n spark:menu.project.addNew}" Icon="{Expr SparkApp.Icons.Add()}">
           <MenuItem Header="{I18n spark:menu.project.addNew.script}" Icon="{Expr SparkApp.Icons.NewFile()}" OnClick="NewProjectFile"/>
           <MenuSeparator/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.class}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.window}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.view}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.class}" ToolTip="{I18n spark:menu.project.addNew.class.tip}" OnClick="ProjectAddClass"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.window}" ToolTip="{I18n spark:menu.project.addNew.window.tip}" OnClick="ProjectAddWindow"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.view}" ToolTip="{I18n spark:menu.project.addNew.view.tip}" OnClick="ProjectAddView"/>
           <MenuSeparator/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.markdown}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.markdown}" ToolTip="{I18n spark:menu.project.addNew.markdown.tip}" OnClick="ProjectAddMarkdown"/>
           <MenuItem Header="{I18n spark:menu.project.addNew.image}" OnClick="NotYet"/>
           <MenuItem Header="{I18n spark:menu.project.addNew.other}" Icon="{Expr SparkApp.Icons.NewFile()}" OnClick="NewProjectFile"/>
         </MenuItem>
-        <MenuItem Header="{I18n spark:menu.project.addExisting}" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.project.addReference}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.addExisting}" ToolTip="{I18n spark:menu.project.addExisting.tip}" OnClick="ProjectAddExisting"/>
+        <MenuItem Header="{I18n spark:menu.project.addReference}" ToolTip="{I18n spark:menu.project.addReference.tip}" OnClick="ProjectAddReference"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.project.newProject}" Icon="{Expr SparkApp.Icons.NewProject()}" OnClick="NewProject"/>
-        <MenuItem Header="{I18n spark:menu.project.addProject}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.addProject}" ToolTip="{I18n spark:menu.project.addProject.tip}" OnClick="ProjectAddProject"/>
         <MenuSeparator/>
-        <MenuItem Header="{I18n spark:menu.project.setStartup}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.project.setStartup}" ToolTip="{I18n spark:menu.project.setStartup.tip}" OnClick="ProjectSetStartup"/>
         <MenuItem Header="{I18n spark:menu.project.pack}" ToolTip="{I18n spark:menu.project.pack.tip}" Icon="{Expr SparkApp.Icons.Package()}" OnClick="Pack"/>
         <MenuItem Header="{I18n spark:menu.project.install}" ToolTip="{I18n spark:menu.project.install.tip}" Icon="{Expr SparkApp.Icons.Download()}" OnClick="InstallLibrary"/>
         <MenuItem Header="{I18n spark:menu.project.reload}" ToolTip="{I18n spark:menu.project.reload.tip}" Icon="{Expr SparkApp.Icons.Refresh()}" OnClick="ReloadProject"/>

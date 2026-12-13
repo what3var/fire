@@ -71,7 +71,48 @@ namespace SparkApp {
         public override undefined CloseWorkspace(any sender) { this.Explorer.Close() }
         public override undefined NewSolution(any sender) { this.Explorer.NewProject(true) }
         public override undefined NewProject(any sender) { this.Explorer.NewProject(false) }
-        public override undefined NewProjectFile(any sender) { this.Explorer.NewFile() }
+        // ---- Project > Add: on the project of the command (selected node, else the active document, else the startup project; Explorer.CommandProject) - the
+        // same actions as the Add entries of the Solution Explorer's context menu, in the folder of the selected node or the project's folder ----
+        public override undefined NewProjectFile(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.NewFile(this.Explorer.CommandFolder(p)) }
+        }
+
+        public override undefined ProjectAddClass(any sender) { this.ProjectAddTemplate("Code/Fire Class") }
+        public override undefined ProjectAddWindow(any sender) { this.ProjectAddTemplate("Code/FXML Window") }
+        public override undefined ProjectAddView(any sender) { this.ProjectAddTemplate("Code/FXML View") }
+        public override undefined ProjectAddMarkdown(any sender) { this.ProjectAddTemplate("Code/Markdown") }
+
+        undefined ProjectAddTemplate(string template) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.Menu.AddFromTemplate(template, this.Explorer.CommandFolder(p)) }
+        }
+
+        // Add Existing File: a file of the disk is copied into the project (the projects of spark in fire have no list of files: the folder is the list)
+        public override undefined ProjectAddExisting(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.Menu.ImportExisting(this.Explorer.CommandFolder(p)) }
+        }
+
+        public override undefined ProjectAddReference(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.Explorer.AddReferenceTo(p) }
+        }
+
+        public override undefined ProjectAddProject(any sender) { this.Explorer.Menu.AddExistingProject() }
+
+        public override undefined ProjectSetStartup(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p == undefined) { return }
+            var why = this.Explorer.SetStartup(p.Name)
+            if (why != "") { this.Status(why) }
+        }
+
+        Spark.Services.PlanProject CommandProjectOrSay() {
+            var p = this.Explorer.CommandProject()
+            if (p == undefined) { this.Status(I18n.Text("spark", "project.addNeedsProject")) }
+            return p
+        }
         public override undefined ReloadProject(any sender) { this.Explorer.Refresh() }
 
         // ---- the solution explorer ----

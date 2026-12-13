@@ -1463,6 +1463,13 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
   Die Kopfzeile der Spalte ist leer (keine neuen Texte). Tests: `DataGridTests.IconColumn` (ui), `F1Tests.SeveritySymbols` mit Referenzbild `f5-errors`, `F4Tests` (Spaltenfolge); die Goldenen von `ide/declindex` und
   `ide/markup-schema-consistency` (zwei neue Zeilen je Liste) sind nachgezogen.
 
+* **Projekt > Hinzufügen** (alle Punkte außer *Rasterbild*): *Fire-Klasse*, *FXML-Fenster* (neu auch im Kontextmenü, `Code/FXML Window`), *FXML-Ansicht*, *Markdown-Dokument...*, *Andere Datei...*/*Skript...*,
+  *Vorhandene Datei...* (kopiert in den Ordner; die Projekte von spark-fire haben keine Dateiliste), *Referenz...*, *Vorhandenes Projekt zur Solution...* und *Als Startprojekt festlegen* laufen über dieselben
+  Wege wie das Kontextmenü des Explorers (`ExplorerMenu.AddFromTemplate`, `ImportExisting`, `AddExistingProject`, `Explorer.SetStartup`). Das Projekt des Befehls wählt `Explorer.CommandProject` wie das C#-spark
+  (`CommandProject`): Projekt des gewählten Knotens, sonst des aktiven Dokuments, sonst das Startprojekt; der Ordner ist der des gewählten Knotens (im selben Projekt), sonst der Projektordner. Ohne Projekt sagt die
+  Statuszeile, dass Hinzufügen eines braucht. Tooltips `menu.project.*.tip` in den sechs Sprachen. Test `ExplorerMenuTests.ProjectMenuAdd`; `Install Library` und `Install Package File` waren schon gebaut
+  (`InstallTests`), die Liste führte sie noch als NotYet.
+
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 
 * **Formatbuttons im Markdown-Editor** (`tools/spark/ext/markdown`): Überschrift (Auswahl Absatz, 1-6), fett, kursiv, durchgestrichen, Code, Aufzählung,

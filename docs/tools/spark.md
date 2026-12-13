@@ -276,8 +276,15 @@ marked: Windows `explorer <folder>` (backslashes: `explorer` opens its default f
 and else `xdg-open <its folder>`. The command lines are `Spark.Services.FileManager` (a function per platform, tested).
 
 *Add* (project and folder): *Add new file...* (the template dialog), *Import existing...* (a file of the disk is copied into the folder; asks before it replaces
-one), - *Add class*, *Add view* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
-`Code/Circuit`, `Code/Markdown`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
+one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit* - *Add markdown*; the files come from the templates of forge (`Code/Fire Class`, `Code/FXML View`,
+`Code/Circuit`, `Code/Markdown`, `Code/FXML Window`) with the name asked, so whatever a template fills in is there. *Add folder* follows below the submenu.
+
+The **Project menu** does the same on the project of the command, as the C# spark chooses it: the project of the selected node of the Solution Explorer (a project or what it
+holds), else the project of the active document, else the startup project. *Add New > Fire Class / FXML Window / FXML View / Markdown Document...* ask the name and make the
+file from the template in the folder of the selected node (when it is in that project), else in the project's folder; *Script...* and *Other File...* open the template dialog there.
+*Add Existing File...* copies a file into that folder (the projects of spark in fire have no list of files: the folder is the list), *Add Reference...* is the dialog of the
+context menu (a library of the solution or a package), *Add Existing Project to Solution...* writes the project into the solution file and *Set as Start Project* sets `startup`
+(both only with a solution). Without a project or solution the status bar says that adding needs one.
 
 *Include in Project* writes the folder (relative to the project file, with `/`) into `includedDirectories`, *Exclude from Project* into
 `excludedDirectories` (and takes an exact entry of the other list out); the project file is changed in place, its comments and order stay. With

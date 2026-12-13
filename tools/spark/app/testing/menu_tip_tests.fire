@@ -1,5 +1,5 @@
 // The tooltips of the menu rows of spark (MainWindow.fxml: ToolTip="{I18n spark:menu...tip}"): the pointer rests on a row of an open menu - the install rows
-// of Project and Tools among them - and after the delay its hint appears next to it, in the language of the window; a row that is not there yet has none.
+// of Project and Tools among them - and after the delay its hint appears next to it, in the language of the window; a row that has no hint (New Project...) shows none.
 // Headless, no window (FIRE_DISPLAY=headless).
 #import "testing"
 
@@ -69,8 +69,8 @@ class MenuTipTests {
         var text = MenuTipTests.Shown(root)
         Testing.Assert.IsTrue(Fixture.Has(text, "package store"), text)
         Testing.Assert.IsTrue(root.IsPopup(menu), "(the menu is still open)")
-        // another row of the same menu: the hint goes (Add Reference... is not there yet and has none)
-        var other = MenuTipTests.Row(w.menuProject, "menu.project.addReference")
+        // another row of the same menu: the hint goes (New Project... has none)
+        var other = MenuTipTests.Row(w.menuProject, "menu.project.newProject")
         Testing.Assert.AreEqual("", other.ToolTip)
         var at = -1
         for (var i = 0; i < menu.Entries.Count; i = i + 1) { if (menu.Entries[i] == other) { at = i } }
@@ -115,12 +115,12 @@ class MenuTipTests {
         Testing.Assert.AreEqual("", MenuTipTests.Shown(root))
     }
 
-    [Test "the menu of Run: Build, Build virtual, Clean and Publish have a hint; every hint is one sentence in each of the six languages"]
+    [Test "the menu of Run: Build, Build virtual, Clean, Publish and the Add rows of Project have a hint; every hint is one sentence in each of the six languages"]
     undefined RunRowsAndLanguages() {
         var w = SparkShots.Make("menu-tip-run")
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
-        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains"]
+        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup"]
         foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
             I18n.Culture = c
             SparkShots.Settle(w)

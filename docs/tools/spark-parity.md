@@ -69,24 +69,24 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Project
 
-8 erledigt, 10 NotYet.
+17 erledigt, 1 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
-| Add New > Script... |  | yes | erledigt | - |
-| Add New > Fire Class |  | yes | NotYet | - |
-| Add New > FXML Window |  | yes | NotYet | - |
-| Add New > FXML View |  | yes | NotYet | - |
-| Add New > Markdown Document... |  | yes | NotYet | - |
+| Add New > Script... |  | yes | erledigt | ExplorerMenuTests |
+| Add New > Fire Class |  | yes | erledigt | ExplorerMenuTests |
+| Add New > FXML Window |  | yes | erledigt | ExplorerMenuTests |
+| Add New > FXML View |  | yes | erledigt | ExplorerMenuTests |
+| Add New > Markdown Document... |  | yes | erledigt | ExplorerMenuTests |
 | Add New > Raster Image... |  | yes | NotYet | - |
-| Add New > Other File... |  | yes | erledigt | - |
-| Add Existing File... |  | yes | NotYet | - |
-| Add Reference... |  | yes | NotYet | - |
+| Add New > Other File... |  | yes | erledigt | ExplorerMenuTests |
+| Add Existing File... |  | yes | erledigt | ExplorerMenuTests |
+| Add Reference... |  | yes | erledigt | ExplorerMenuTests |
 | New Project in Solution... |  | yes | erledigt | - |
-| Add Existing Project to Solution... |  | yes | NotYet | - |
-| Set as Start Project |  | yes | NotYet | - |
+| Add Existing Project to Solution... |  | yes | erledigt | ExplorerMenuTests |
+| Set as Start Project |  | yes | erledigt | ExplorerMenuTests, F1bTests |
 | Pack Library as Package (.fpk)... |  | yes | erledigt | F2Tests |
-| Install Library (pack and install) |  | yes | NotYet | - |
+| Install Library (pack and install) |  | yes | erledigt | InstallTests, MenuTipTests |
 | Reload Project (read the folder again) |  | yes | erledigt | - |
 | Todo List |  | yes | erledigt | F5NotesTests, F5TodoTests |
 | Overview |  | yes | erledigt | F5NotesTests |
@@ -182,12 +182,12 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Tools
 
-13 erledigt, 4 NotYet.
+14 erledigt, 3 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
 | Package Manager (ember)... |  | yes | NotYet | - |
-| Install Package File (.fpk)... |  | yes | NotYet | - |
+| Install Package File (.fpk)... |  | yes | erledigt | InstallTests |
 | Open the Package Sources Folder |  | yes | erledigt | - |
 | Install Changed Package Sources |  | yes | erledigt | F2Tests |
 | Install Changed Packages of the Solution... |  | yes | erledigt | DialogCommandTests |
