@@ -1,0 +1,77 @@
+// generic element access on arrays whose type the code does not know (top-level `var`, `any`): the same results and errors for every kind of array and index
+var a = new int[4]
+var f = new float[2]
+var s = [1, "two", 3.5, undefined]
+var m = [[1, 2], [3, 4]]
+int t[] = [10, 20, 30]
+float tf[] = [1.5, 2.5]
+var total = 0
+for (var i = 0; i < 4; i = i + 1) { a[i] = i * 3 }
+for (var i = 0; i < 4; i = i + 1) { total = total + a[i] }
+print(total)
+any str = "now a string"
+a[1] = str
+print(a[1])
+any fl = 2.5
+a[2] = fl
+print(a[2] + 1)
+f[0] = 7
+f[1] = f[0] / 2
+print(f[0] + " " + f[1])
+print(s[0] + " " + s[1] + " " + s[2] + " " + s[3])
+s[3] = 99
+s[0] = s[0] + s[3]
+print(s[0])
+print(m[1][0] + m[0][1])
+m[1][1] = m[0][0] + 100
+print(m[1][1])
+var tt = t
+tt[1] = tt[0] + tt[2]
+print(t[1])
+tt[0] = 300
+print(t[0])
+var tg = tf
+tg[1] = tg[0] * 2
+print(tf[1])
+var u = "text"
+print(u[1])
+var idx = 7
+any kk = "k"
+any fx = 1.5
+try { print(a[idx]) } catch (e) { print(e.Message) }
+try { a[idx] = 1 } catch (e) { print(e.Message) }
+try { print(t[-1]) } catch (e) { print(e.Message) }
+try { tt[5] = 1 } catch (e) { print(e.Message) }
+try { tt[1] = str } catch (e) { print(e.Message) }
+try { print(a[kk]) } catch (e) { print(e.Message) }
+try { a[kk] = 1 } catch (e) { print(e.Message) }
+try { print(a[fx]) } catch (e) { print(e.Message) }
+try { print(u[9]) } catch (e) { print(e.Message) }
+any nothing = undefined
+try { print(nothing[0]) } catch (e) { print(e.Message) }
+class Box {
+    public int items[]
+    construct() { this.items = [5, 6, 7] }
+    public int Get(int i) { return this.items[i] }
+    public undefined Set(int i, int v) { this.items[i] = v }
+}
+var b = new Box()
+var anyBox = b
+b.Set(1, 60)
+print(anyBox.Get(1) + b.Get(2))
+try { b.Get(3) } catch (e) { print(e.Message) }
+var g = new int[3]
+var holder = new Box()
+{
+    var inner = new int[2]
+    inner[0] = 1
+    g = inner
+}
+print(g[0])
+var old = a
+var lost = new int[1]
+lost[0] = 5
+var alias = lost
+delete lost
+try { print(alias[0]) } catch (e) { print(e.Message) }
+try { alias[0] = 1 } catch (e) { print(e.Message) }
