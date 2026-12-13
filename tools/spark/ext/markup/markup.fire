@@ -892,6 +892,9 @@ namespace SparkMarkup {
             var p = JsonNode.MakeObject()
             p.Put("tag", JsonNode.MakeText(e.Tag))
             p.Put("ancestors", JsonNode.Strings(this.Model.Ancestors(index)))
+            // (the document: serve binds it against its project, so `local:Title` and the classes of packages have their attributes)
+            p.Put("path", JsonNode.MakeText(this.PathForServe()))
+            p.Put("text", JsonNode.MakeText(this.Code.Text))
             defined int start = e.Start
             string tag = e.Tag
             this.Host.Forge.Serve("markupAttributes", p.ToJson(), func (string result, string error) on this => { this.Attributes(result, error, (taking start), (taking tag), (taking key)) })

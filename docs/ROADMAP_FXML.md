@@ -570,7 +570,7 @@ Decision 10: the design view draws the elements of classes of the code as placeh
 
 ### Stand phase 7e: the project of a markup file without `key` (13.12.2026)
 
-The designer of spark asks `markupModel`, `markupCompletion` and `generate` about an `.fxml` file with `path` and `text`, without opening the document in serve and without a `key`. So that `local:` classes are known there, a request without an open document and without `key` takes **the first project that has the file among its files (or those of its libraries)** (`svMarkupProjectOf`); a file of no project is bound alone, as before. Test: `tests/ide/serve-markup-project` (a loose copy stays unknown, the project's own file is bound against the project).
+The designer of spark asks `markupModel`, `markupCompletion` and `generate` about an `.fxml` file with `path` and `text`, without opening the document in serve and without a `key`. So that `local:` classes are known there, a request without an open document and without `key` takes **the first project that has the file among its files (or those of its libraries)** (`svMarkupProjectOf`); a file of no project is bound alone, as before. The property grid of spark's designer sends `path` and `text` with `markupAttributes` now, so the grid of `<local:Title>` shows the attributes of its class (the Designer test of the F4 tests runs unchanged; the project-bound case is covered on the serve side). Test: `tests/ide/serve-markup-project` (a loose copy stays unknown, the project's own file is bound against the project).
 
 ## 3. How the definitions arise
 
