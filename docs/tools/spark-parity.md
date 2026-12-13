@@ -94,25 +94,25 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Git
 
-1 erledigt, 14 NotYet.
+14 erledigt, 1 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
-| Create Repository... |  | yes | NotYet | - |
+| Create Repository... |  | yes | erledigt | GitPanelTests, GitTests |
 | Clone Repository... |  | yes | erledigt | CloneTests, GitCloneTests |
-| Commit... |  | yes | NotYet | - |
-| Pull |  | yes | NotYet | - |
-| Push |  | yes | NotYet | - |
-| Fetch |  | yes | NotYet | - |
-| Server Address... |  | yes | NotYet | - |
+| Commit... |  | yes | erledigt | GitPanelTests, GitTests |
+| Pull |  | yes | erledigt | GitPanelTests, GitTests |
+| Push |  | yes | erledigt | GitPanelTests, GitTests |
+| Fetch |  | yes | erledigt | GitPanelTests, GitTests |
+| Server Address... |  | yes | erledigt | GitPanelTests, GitTests |
 | Repository (Branches, Graph, Rebase, Reset) |  | yes | NotYet | - |
-| History... |  | yes | NotYet | - |
-| History of This File... |  | yes | NotYet | - |
-| Show Changes of This File |  | yes | NotYet | - |
-| Discard Changes of This File... |  | yes | NotYet | - |
-| Branches... |  | yes | NotYet | - |
-| Show Git Panel |  | yes | NotYet | - |
-| Refresh |  | yes | NotYet | - |
+| History... |  | yes | erledigt | GitPanelTests, GitTests |
+| History of This File... |  | yes | erledigt | GitPanelTests |
+| Show Changes of This File |  | yes | erledigt | GitPanelTests |
+| Discard Changes of This File... |  | yes | erledigt | GitPanelTests |
+| Branches... |  | yes | erledigt | GitPanelTests, GitTests |
+| Show Git Panel |  | yes | erledigt | GitPanelTests |
+| Refresh |  | yes | erledigt | GitPanelTests |
 
 ### Run
 
@@ -206,7 +206,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### View
 
-26 erledigt, 2 NotYet.
+27 erledigt, 1 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -223,7 +223,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Extensions |  | yes | erledigt | F3Tests |
 | Devices |  | yes | erledigt | - |
 | Solution Explorer |  | yes | erledigt | - |
-| Git |  | yes | NotYet | - |
+| Git |  | yes | erledigt | GitPanelTests |
 | Test Explorer |  | yes | erledigt | F1Tests |
 | References |  | yes | erledigt | - |
 | Outline |  | yes | erledigt | - |
@@ -267,7 +267,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Devices panel | teilweise: the panel is there, every *Devices* menu item is NotYet | ServicesTests |
 | Properties panel (file, element, schematic, model) | erledigt | F1Tests, F4Tests, F4CircuitTests |
 | References panel, Outline | erledigt | F1bTests, ServicesTests |
-| Git panel, repository view, diff, branches | NotYet (the panel and every *Git* menu item) | - |
+| Git panel, diff, branches | teilweise (F5): the panel (View > Git) with the branch line (ahead / behind), the message and Commit / Commit & Push, the lists Staged / Changes / Untracked / Stashes with the letters and colours of the rows, Stage / Unstage / Discard / Ignore / Open, Fetch / Pull / Push, Stash / Apply / Pop / Drop, the diff of a file as a coloured read-only document, the branch dialog (switch, create, delete), the history dialog; system `git` as a job. NotYet: the Repository view (commit graph, rebase, merge, cherry-pick, revert, reset, tags), the letters of the files in the Explorer, the branch in the status bar, the dialog for the identity (the notice says what to set), per-row buttons (strip and context menu instead), staging single lines | GitPanelTests; services: GitTests |
 | Todo panel | erledigt (F5: the Todo window, active project / chosen project / solution, four states, edit in place, context menu, writes back only the changed line) | F5TodoTests, F5NotesTests; services: NotesTests |
 | Extensions panel (new in spark in fire) | erledigt | F3Tests |
 | Generated Output (the code of a generator) | erledigt | F4GeneratorTests |
@@ -288,7 +288,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Samples dialog | erledigt (F5) | F5SamplesTests; services: SamplesTests |
 | Pack dialog (*Publish*) | erledigt | F2Tests |
 | Package manager dialog | erledigt (F5: search, table, install/update/remove, from file, GitHub spec; not ported: the question before replacing the same version) | PackageManagerTests; services: EmberTests |
-| Git dialogs (commit, clone, push, server) | NotYet | - |
+| Git dialogs (commit, clone, push, server) | erledigt, in another form: clone is the dialog, commit / push / server are the panel and a one-line dialog (the C# commit dialog with check boxes is the panel's lists) | CloneTests, GitPanelTests |
 | New image dialog | erledigt (name, size 1-4096, background; PNG only: the pixel editor writes PNG, the C# dialog also had BMP and went to 8192) | NewImageTests |
 | Circuit dialog and circuit find | erledigt (as questions of spark and the editor's own find) | F4CircuitTests |
 | Breakpoint conditions and tracepoints | erledigt | F2DebugTests |

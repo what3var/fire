@@ -1717,6 +1717,21 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
     Titelleiste (kleiner Modus) oder in die eigene Leiste des Editors (voller Modus); ein Editor baut seine Leiste nicht nur als festes `UI.Element`.
     Auswahlen der Pille kommen ebenfalls vom Editor bzw. vom Dokumenttyp. Alles im Markup, alle Texte über i18n.
 
+#### Stand F5: Git-Fenster (13.12.2026)
+
+*Ansicht > Git* und die Zeilen des Git-Menüs (Entscheidung des Nutzers: über das Programm `git` des Systems, wie *Klonen*, ohne Zugangsdaten-Dialog; nur was git selbst findet - Credential-Helper, SSH-Agent; ein Hinweis sagt es).
+
+* **Dienst** (`72_git.fire`, `Spark.Services`): `IGit` (Öffnen, Status, Stage/Unstage/Discard, Commit, Diff, Show, Log, Branches, Switch/Create/Delete, Fetch/Pull/Push, Server, Stash, Ignore) mit der Antwort `GitResult` in einem Handler;
+  `GitCli` ist der eine Backend (eine Warteschlange von Jobs, `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, Zeitlimits), die Parser (`--porcelain=v2 --branch`, Log, Stash, Branches) und `GitErrors.Classify`
+  (credentials, identity, notrepo, nothing, noupstream, noremote, conflict, dirty, rejected, nocommits). Das Fenster kennt nur die Schnittstelle: ein anderer Backend (libgit2) kann den Prozess später ersetzen.
+* **Fenster** (`Git.fire`): Zweig mit Abstand zum Server, Nachricht, *Commit* / *Commit & Push*, die Listen Bereitgestellt / Änderungen / Nicht verfolgt / Stashes (Buchstabe und Farbe je Zeile), Symbolleiste
+  und Kontextmenü, der Diff als schreibgeschütztes Dokument mit `.diff`-Titel und eigener Färbung (`DiffLanguage`), die Dialoge *Zweige* (wechseln, anlegen, löschen) und *Verlauf*. Eingebaut wie Todo und Tests (nicht über
+  `spark.api`: es braucht den Rahmen - Speichern, Explorer neu lesen, Dialoge, Menü).
+* **Nicht ported:** die Repository-Ansicht (Graph, Rebase, Merge, Cherry-pick, Revert, Reset, Tags; die Zeile *Repository* bleibt NotYet), die Buchstaben im Explorer, der Zweig in der Statuszeile, ein Dialog für Name und
+  Adresse des Commits (die Meldung nennt die zwei Befehle), einzelne Zeilen bereitstellen, Strg+Eingabe im Nachrichtenfeld (`UI.TextArea` hat keinen Tastenhaken).
+* Tests: `GitTests` (6, Dienst: Parser, echte Repositories in einem temporären Ordner, ein Ordner als Server, kein git), `GitPanelTests` (9: Menü und Tooltips, kein Repository, Bereitstellen, Commit, Verwerfen und Diff, Zweige,
+  Server mit Push/Pull/Fetch, Meldungen in sechs Sprachen, Stash, Bild `git-panel`), `MenuTipTests`. Ohne `git` werden die Tests mit Repository übersprungen.
+
 ### Fest eingeplant, später
 
 | Was | Phase |

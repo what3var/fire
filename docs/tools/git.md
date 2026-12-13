@@ -165,3 +165,18 @@ without credentials.
 
 Marks of changed lines in the editor margin, staging single lines, an interactive rebase (reorder, squash, edit), a forced push, ssh addresses, storing credentials on disk. Everything git can do beyond that works as usual outside of the editor
 (the editor reads the state again when it gets the focus).
+
+## spark in fire
+
+The Git panel of **spark in fire** (`tools/spark`, [spark.md](spark.md)) does not use LibGit2Sharp: it runs the `git` of the system (found as `Setup.Tools.Find("git")`, the PATH) as a job and reads
+its answers (`git status --porcelain=v2 --branch`, `diff`, `log`, `branch`, `stash`, ...). So everything git can do (ssh addresses, credential helpers, signing, hooks) works as it does on the command line,
+and nothing is stored by spark.
+
+* **Credentials:** git runs with `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`: there is **no password dialog**. A server works when git finds the credentials itself - a credential helper
+  (`git config --global credential.helper ...`, the Git Credential Manager on Windows and macOS) or an SSH agent. When it does not, the notice at the top of the panel says so, with git's own words.
+* **Identity:** the name and address of a commit come from the configuration of git (`user.name`, `user.email`); without them the notice says which two commands to run (there is no dialog for it).
+* **Language:** git runs with `LC_ALL=C`, so the messages of git are the ones spark recognises; the sentences you read are the translated ones of spark.
+* **Layout:** the panel has the lists *Staged Changes*, *Changes*, *Untracked* and *Stashes* instead of the commit dialog with check boxes; *Stage* / *Unstage* take the selected rows (a heading takes its
+  list). Not ported: the Repository view (graph, rebase, merge, cherry-pick, revert, reset), the file letters in the explorer and the branch in the status bar, staging of single lines.
+* **Code:** `tools/spark/services/72_git.fire` (`IGit`, `GitCli`, the parsers), `tools/spark/app/Git.fire` (the panel and its dialogs). Tests: `GitTests` (services, a real repository in a temp
+  folder, a folder as the server) and `GitPanelTests` (the panel); both are left out where there is no `git`.

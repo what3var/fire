@@ -366,6 +366,18 @@ sight. While the filter is on, the tree is built again as always (a new file tha
 - **Git > Clone Repository...**: a dialog with the address of the repository and the folder that gets it (the last choice, else the home folder); the clone goes into a folder of its own in it (named after the
   address), a target that is not empty is refused. It runs the `git` of the system (`git clone --progress`, no prompts: only what git finds itself - credential helper, SSH agent) as a job that the window pumps
   (`Spark.Services.GitClone`); then the Explorer opens the first `.firesln`, else the first `.fireproj`, else the folder. Progress and a failure show in the status bar and in the Output panel.
+- **View > Git** (and *Git > Show Git Panel*) shows the **Git** panel (docked left with the Solution Explorer, hidden at first) for the repository of the open solution or project (else of the active file).
+  Everything runs through the `git` of the system as a job that the window pumps - the same rule as *Clone*: `GIT_TERMINAL_PROMPT=0`, no credential prompt of spark: only what git finds itself (a
+  credential helper, an SSH agent); when git asks for credentials the notice says what to set up. The panel shows the branch with how far it is from the server ("2 to push, 1 to pull"), the box for
+  the message with *Commit* (what is staged; with nothing staged it asks whether all changes go in, new files too) and *Commit & Push*, and four lists: **Staged Changes**, **Changes**, **Untracked**
+  and **Stashes**, with the letter and colour of each row (M, A, D, R, U, `!` for a conflict). The tool bar: Fetch, Pull, Push, Refresh | Stage, Unstage, Discard | Branches, Stash, History; the context
+  menu of a row: Open, Show Changes, Stage / Unstage, Discard Changes (asks first; a new file is deleted), Add to .gitignore (a new file), and for a stash Apply, Apply and Remove, Drop. A double click or
+  *Enter* shows the changes of the file as a read-only document with a `.diff` title (green / red lines, headings of the hunks). *Git > Branches...* lists the local branches and those of the servers
+  (switch - a server's branch gets a local one that follows it; create at the commit you are on; delete, which asks again at the button and says why an unmerged branch stays); *Git > History...* and
+  *History of This File...* list the commits (newest first) with what the selected one changed; *Server Address...* sets `origin`; *Create Repository...* runs `git init` with a `.gitignore` for what a
+  build writes. Unsaved documents are saved before a commit, a discard or a switch; after a pull, a switch, a discard or a stash the Explorer reads the project again. The state is read again after
+  every command, after a save and now and then while the panel is shown. The service layer is `Spark.Services.IGit` with the backend `GitCli` (`72_git.fire`): the panel only knows the interface and
+  `GitResult`, so another backend (libgit2) can replace the CLI later. The Repository view (commit graph, rebase, merge, cherry-pick, reset) and the file letters in the Explorer are not ported yet.
 - **Help > About spark...**: the picture, the version (`Spark.Services.AboutInfo.Version`, the `MyAppVersion` of `setup-fire.iss`; a test keeps them the same), the copyright and the system, the works spark
   is built with (libschrift, pcface, Material Design Icons, Raven, Falstad: authors, license, address) and the license texts (`tools/spark/app/Assets/licenses`); *Copy Info* puts version and system on the clipboard.
 
