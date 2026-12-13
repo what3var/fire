@@ -418,7 +418,7 @@ or, with `ElementName` or `RelativeSource`, to a property of another element ([b
 
   The same holds for the bindings in a data template (`UI.Binding`, reconciled at every layout). `TwoWay` writes back only while the whole path of the source exists: typing into a
   `TextBox` whose path is broken changes the box, not the data - and nothing is created on the way. `OneTime` reads the value when the context is set, broken or not (in a data
-  template it waits until the path exists).
+  template it waits until the path exists). A step that names a member the object **does not have** (a typo) is something else: silent in the lax mode, an error in the strict mode ([broken bindings](#broken-bindings-what-happens)).
 
 ### Binding sources: the data context, ElementName, RelativeSource
 
@@ -459,36 +459,27 @@ the base of the lists) or a class with its prefix (`Ancestor:local:Card`); a der
 - From code: `element.Bind("Text", undefined, "DataContext.Title", false, undefined, false, UI.BindingSource.Ancestor, "ListBox", 1)` (`UI.BindingSource.Self`, `.Parent`, `.Ancestor`; the class key is the simple name of a class of the library, qualified for others), `element.FindAncestor("ListBox", 1)`, `element.IsKind("ListBox")`.
 - **Checks at translation** (`forge ui`, the build): an unknown name in `Ancestor:Type` is `E8053` (`The binding names the type 'X', which is no element`), an unknown `RelativeSource` or level, and both options together are `E8051`. Two things are **warnings** that do not stop the build: the file is a window and there is no ancestor of that type anywhere in it
   (the element may be put into another tree later), and the first step of the path is no member of the class that is known there (`Self`, `ElementName`): in the strict mode (`Binding="strict"`, [below](#converters-lax-and-strict)) the second one is an error `E8053`. `Ancestor` never gives more than the warning: the ancestor may be a class that derives. Members that the class gets from `get_X` / `set_X`, from a base in another package or from a generated class are not reported.
-  The warnings appear in the output of `forge ui` (and `markupModel` of the editor service, `severity: "warning"`), not in the output of a project build.
+  The warnings appear in the output of `forge ui`, in the output of a project build (`forge build`, `run`, `test`: `win.fxml(5,23): warning E8053: ...`, with the column; they do not stop the build, `--report json` has them as `"severity":"warning"` with `line` and `column`), in `markupModel` of the editor service (`severity: "warning"`) and so in the spark Error List and as a yellow squiggle in the markup editor.
 - The rename of a member leaves a binding with `ElementName` or `RelativeSource` alone: its source is not the data context of the file (it stays a hint).
 
 ### Broken bindings: what happens
 
-What a binding does that cannot read its source, **today** (VM and native, measured with the generated classes; "context" = the object given to `SetDataContext`):
+A binding that cannot read its source is either a **state that can happen** (nothing is there yet) or a **bug** (a name that is wrong). The binding mode (`Binding="lax|strict"` of the root, the project setting `markupBinding`, `--types`, the project's `typeChecking`, else lax; [converters](#converters-lax-and-strict)) says what the second one does. The same rule holds for every binding - an element of the markup, a row of a data template, a control template, `ElementName`, `RelativeSource`, the `DataContext` attribute, a path with a converter, a nested path:
 
-| The binding | Element of the markup (probes) | Row of a data template (`UI.Binding`) |
+| Case | `lax` (the default) | `strict` |
 |---|---|---|
-| no context yet / `SetDataContext(undefined)` | the property gets its default (a text `""`) | the same |
-| an `undefined` step on the path (`Inner.Deep` with `Deep` undefined) | `undefined` goes on: text `""`, other properties their default | the same |
-| a number or other value into a text | its text (`3` -> `"3"`) | the same |
-| a **member that the object does not have** (typo `Nmae`, `Inner.Nmae`, `Innre.Name`), in the context or at a source | an **exception** `MissingMemberException: 'P' has no member 'Nmae' - no probe can be registered there.` when the context is set (also `TwoWay`); with `RelativeSource` (found at run time, the class may be another one than the translator thinks): in the lax mode `undefined` (the member is looked for first, no exception), in the strict mode the exception | `undefined`: text `""`, no message (`UI.M.PathHas` / `PathGet`) |
-| an unknown `ElementName` | `E8053` when translating; a name that is there but a member that is not: the exception above, when the window is made | `E8053` when translating; a missing member: `""` |
-| a wrong **type** (a text into `Width` of type int, into `IsChecked`) | an exception `Field 'Width' is an int, not String.` when the value arrives | the same, at the next layout |
-| an unknown converter, an unknown style, a wrong syntax of the binding | `E8053` / `E8051` when translating | the same |
-| the type of the context is unknown to the translator (the code-behind sets it) | nothing is checked (the member is looked for at run time) | nothing is checked |
+| a step is `undefined` (no context yet, nothing selected, a `Player` set to `undefined`, an element that is not there *yet*) | the value is `undefined`, the property gets its default (a text `""`); no message | the same |
+| a step names a **member that the object does not have** (a typo: `Nmae`, `Inner.Nmae`, `Innre.Name`) | **silent**: no exception, no message, the binding shows nothing (as `undefined`); a `TwoWay` binding writes nowhere | an **error**: when translating where the class of the source is completely known (`Self`, `ElementName`: `E8053`), else a `MissingMemberException` at run time (when the context is set for an element, when a row is laid out) |
+| an unknown name (`ElementName`, converter, style, template, `Ancestor:Type`) | `E8053` when translating | the same |
+| a wrong syntax of the option (`RelativeSource=Fortune`, both sources together, a binding without a path) | `E8051` / `E8054` when translating | the same |
+| a **wrong type** (a text into `Width` of type int) | an exception `Field 'Width' is an int, not String.` when the value arrives (both modes) | the same |
+| the class of the source is not known to the translator (the data context: the code-behind sets it) | nothing is checked, the member is looked for at run time (as in the first two rows) | the member is looked for at run time: a typo is the `MissingMemberException` |
 
-So the two paths differ today: a typo in the path of an element of the markup stops the program with an exception when the context is set, in a row it is silently empty.
+The translator also **warns** in both modes (`E8053`, a warning: the build goes on): the first step of a path with `Self`, `ElementName` or `Ancestor:Type` that the class has no member for - in the strict mode an error for `Self` and `ElementName` (the class is exactly known), a warning for `Ancestor` in both modes (the ancestor may be a class that derives) -, and an `Ancestor:Type` that is nowhere above the element in a window file. In the lax mode a typo of the *data context* is completely silent (nothing is known about it while translating); a `Self`/`ElementName`/`Ancestor` typo gives that warning but no exception.
+Where the warnings are shown: [binding sources](#binding-sources-the-data-context-elementname-relativesource) (output of `forge ui` and of a project build, Error List, squiggle in the editor).
 
-**Decided (13.12.2026), not built yet** - the same rule for every binding, in both paths:
-
-| Case | `lax` | `strict` |
-|---|---|---|
-| a step is `undefined` (no context yet, nothing selected) | `undefined` goes on (as above), no message | the same |
-| a step names a member that does not exist (typo) | silent, as `undefined` (the binding shows nothing) | an error: when translating where the type of the source is completely known (`E8053`), else at run time `MissingMemberException` |
-| an unknown name (`ElementName`, converter, style, template) | `E8053` when translating | the same |
-| a wrong syntax of the option (`RelativeSource=Fortune`, both sources) | `E8051` when translating | the same |
-
-What the translator does of this already: the first step of a path with `RelativeSource=Self` or `ElementName` is checked against the class when it is completely known - in the lax mode a warning, in the strict mode an error `E8053` (see above); the other cases of the rule are open.
+How it is built: the generated code of an element reads and watches a path step by step; in lax mode it asks `Reflect.Has` before it registers the probe of a step and reads with `UI.M.Step` (`undefined` for a missing member), in strict mode it uses the probe and the member access directly (the probe says `'App.Item' has no member 'Titel' - no probe can be registered there.`, a `MissingMemberException`). Rows are `UI.Binding`s: `Element.Bind(..., strict)` / `Binding.Strict` make `UI.M.PathHas(item, path, strict)` throw `MissingMemberException` instead of answering `false`; the generator passes `true` in strict documents. The cost in lax mode is one `Reflect.Has` per step when a binding is connected and when it is read; strict mode adds nothing.
+Behaviour that changed (13.12.2026): before, a typo in the path of an element of the markup was a `MissingMemberException` in **both** modes when the context was set (rows were silent); now the lax mode is silent there too. A project that relied on that exception sets `Binding="strict"`.
 
 ## The editor
 
