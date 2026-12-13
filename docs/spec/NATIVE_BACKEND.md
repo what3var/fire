@@ -1683,6 +1683,71 @@ die Dialoge sind hier nicht zu bedienen).
 Getestet wird per **Differential-Test** (`fire.Testing`, Block "Native-Backend"): jeder Fall läuft in der VM und als erzeugtes
 C++ (g++/clang++, mit `-Wall -Wextra`, ohne Warnung), die Ausgabe muss gleich sein.
 
+## Zeilennummern: Kosten und Alternativen
+
+(Analyse vom 13.12.2026 auf Wunsch des Benutzers: wie groß wäre der Aufwand, die Zeilen nicht mehr zur Laufzeit in den Rahmen zu schreiben, sondern aus einer
+externen Karte zu ermitteln? Keine Umsetzung. Die Grundlage der Entscheidung für Schatten-Frames steht in STACKTRACE.md Abschnitte 5-7; hier kommen die Zahlen
+von heute und die weiteren Varianten dazu.)
+
+**Was heute geschieht.** Jede Funktion, die werfen kann, legt am Anfang einen Frame auf ihren Stack (`FIRE_TF_ENTER(TF, &kFI_fN[0])`: `prev`, `fn`, Zeiger auf
+den obersten Frame - drei Stores und ein Load) und nimmt ihn vor jedem Verlassen ab (`FIRE_TF_LEAVE`: ein Store). Dazu kommt `TF.line = n;` vor jeder Quellzeile und
+jedem Sprungziel (`TraceBeforeInstruction`), `TF.fn = &kFI_fN[k];` nur dort, wo eine Funktion Code aus mehreren Dateien hat (`<main>`), und die `#line`-Direktiven.
+Funktionen, die nicht werfen können (`TraceCannotThrow`: nur Aufrufe von Funktionen ohne Frame), haben weder Frame noch Zeilen (`fib`).
+
+**(1) Was `TF.line` kostet** (callgrind, gcc -O2, RELEASE-Build des Benchmarks, die Stores von `TF.line` und `TF.fn` aus dem erzeugten C gelöscht, sonst gleich;
+Instruktionen, deterministisch):
+
+| Programm | mit | ohne die Stores der Zeile | Anteil |
+|---|---:|---:|---:|
+| loop (Schleife in `<main>`, Typen bekannt) | 15,459 M | 15,459 M | 0 % |
+| float | 5,859 M | 5,859 M | 0 % |
+| lambda (1 Aufruf = 1 Zeile im Rumpf) | 228,46 M | 227,46 M | 0,4 % (1 Store je Aufruf) |
+| method (`c.Inc()`, 1 M Aufrufe) | 14,46 M | 12,46 M | 13,8 % (2 Stores je Iteration - aber nur 2 von etwa 12 Instruktionen der Schleife; der Frame von `Inc` ist gcc-eingebettet) |
+| list (1 M Elemente, Prelude) | 35,36 M | 35,12 M | 0,7 % |
+| string | 16,46 M | 16,36 M | 0,6 % |
+| alloc | 83,86 M | 82,66 M | 1,4 % |
+| array (Zeilen in der Schleife von `<main>`) | 2,646 M | 2,526 M | 4,5 % |
+
+Ein Store je ausgeführter Quellzeile (ein `mov` auf den Stack, keine Abhängigkeit); der Frame selbst (drei Stores, ein Load, beim Verlassen ein Store) ist die größere
+Hälfte: STACKTRACE.md Abschnitt 5 misst ihn mit 2,0 % (gcc, Mittel der Benchmarks ohne `fib`), die Zeilen dazu mit 0,6 Punkten (2,6 % mit, 2,0 % ohne). Die Zeilen
+sind also **0-4 % der Instruktionen, im Mittel unter 1 %**, und nur in Schleifen mit mehreren Zeilen sichtbar, die nicht in eine Funktion ohne Frame fallen. Bei
+`fib` (+197 % mit Frame) hilft die Erkennung der Funktionen ohne Frame schon heute.
+
+**(2) Wer die Zeile braucht.**
+
+* *Stack-Trace einer Ausnahme* (`throwValueR`, einmal beim ersten Wurf): läuft über die Kette der Frames und kopiert `(fn, line)` je Frame. Die Zeile des obersten
+  Frames ist die der Instruktion, die geworfen hat (auch ein Fehler der Runtime: `arrayGet`, Division durch 0); sie muss also **an jeder Stelle stimmen, die werfen kann**.
+* *Debug-Build* (`fire_debug.h`): `FIRE_DBG_L(s, l, v)` schreibt `src`, `line` und die Variablentabelle in den Debug-Frame **und** prüft `g_dbgArmed` (Haltepunkte,
+  Schritt, Profil `dbgProfHit`): hier ist die Zeile ein Haltepunkt, kein Trace, sie muss vor *jeder* Zeile ausgeführt werden. Das ist vom Release-Mechanismus unabhängig
+  (zweiter Satz Frames `DbgFrame`) und bliebe bei jeder Variante.
+* *Rückrufe* (`fire_cbCall`, Natives, Threads, `await`): der Frame des Natives und die Frames darunter werden über dieselbe Kette gefunden (`g_traceTop` je Thread/Task).
+* *Absturzbericht* (`fire_crash`, Stack Overflow): liest die Kette ohne zu allozieren.
+
+**(3) Varianten.**
+
+| Variante | Idee | Gewinn gegenüber heute | Wo möglich |
+|---|---|---|---|
+| **A. Zeile nur vor Anweisungen, die werfen oder rufen können** (lazy) | der Generator schreibt `TF.line` nicht je Quellzeile, sondern erst vor der ersten ausgegebenen Anweisung der Zeile, die ein `FIRE_UW`/`Check()` hat oder ruft, und nicht erneut, solange die Zeile im geraden Ablauf dieselbe ist | die Stores der Zeilen reiner Rechnung (Schleife von `array`, `alloc`): bis 1-4 % Instruktionen, sonst nichts | **überall** (reines C); die Zeile bleibt richtig, weil jede Stelle, die werfen kann, ihre Zeile vorher bekommt |
+| B. Statement-Zähler statt Zeile | `TF.pc = k` (ein Index in eine Tabelle Zeile/Datei je Funktion) statt `TF.line = n` | gleiche Anzahl Stores, kleinerer Code (16 statt 32 Bit, auf 16-Bit-Zielen 1 Byte weniger je Store) | überall; sonst nichts gewonnen, die Tabelle kostet Platz |
+| C. Rücksprungadresse -> Zeilentabelle | kein `TF.line`; der Frame hält `__builtin_return_address(0)` (oder der Abwickler liest sie), die Zeile kommt aus einer Tabelle Adresse -> Zeile | die Stores der Zeile ganz; der Frame (prev, fn) bleibt, wenn man keinen Abwickler hat | nur gcc/clang (Labeladressen `&&L` hinter jedem Aufruf als Tabelle, GNU-Erweiterung) und tcc (versteht `&&L`, hat aber kein `.eh_frame`); **nicht** Open Watcom (dos16, win16, dos32, bios16), MSVC (keine Labeladressen), wasm (Rücksprungadressen nicht lesbar), ESP8266/ESP32 (Xtensa: Rücksprungadressen nur mit Windowed-Register-Spill zu lesen, ohne Datei/Zeile auf dem Gerät; nicht auf dem Gerät geprüft). Ein Fehler der Runtime *in* einer Instruktion hat keine Adresse hinter einem Aufruf: dafür bräuchte jede werfende Instruktion trotzdem eine Marke |
+| D. Zeile aus `#line`/DWARF (`backtrace` + `-g1`) | kein Frame, keine Zeile zur Laufzeit; Abwickeln über `.eh_frame` (STACKTRACE.md Kandidat (c)) | beides: der Frame (2 %) und die Zeilen; `fib` ohne Sonderbehandlung | linux/macos mit gcc/clang, Windows mit DbgHelp+PDB. **Nicht** tcc, Open Watcom (alle DOS/Win16-Ziele), wasm, ESP32 (nur Adressen), freertos/sim. Der Wurf kostet das 15-fache; Inlining verändert die Zeilen (gcc gibt nicht die der VM); die Coroutinen der Tasks brauchen einen Abwickler über ihren eigenen Stack |
+| E. Nur im Debug-Build (STACKTRACE.md (d)) | Release hat keinen Trace | alles | überall - aber der Fehler beim Benutzer hat keinen Trace; verworfen |
+
+Auf den Zielen **ohne portablen Abwickler und ohne lesbare Rücksprungadressen** (Open Watcom: dos16, win16, dos32, bios16; wasm; ESP8266/ESP32 mit Windowed Registers; tcc
+ohne `.eh_frame`) sind C und D nicht möglich; dort bliebe der Schatten-Stack mit `TF.line` (oder A/B). Eine Tabellenvariante wäre also ein **zweiter Mechanismus neben**
+dem heutigen, nicht sein Ersatz: doppelter Code im Generator (Frames *und* Karten), doppelte Tests (STACKTRACE-Fälle in beiden), ein Cache-Schlüssel mehr.
+
+**(4) Empfehlung.**
+
+* **Externe Karten (C/D): nicht umsetzen.** Aufwand L (Generator: Labeltabellen oder DWARF-Auswertung je Toolchain, Runtime: Abwickler je Plattform, Debugger und
+  Absturzbericht, Coroutinen, ein zweiter Satz Tests, ein Fallback für die Ziele ohne), erwarteter Gewinn höchstens die Zeilen (0-4 %, im Mittel unter 1 %) und, nur mit D, der
+  Frame (2 %); dafür ein 15-mal teurerer Wurf, Zeilen, die vom Inlining abhängen, und Ziele, die nicht mitkommen.
+* **A (lazy line) ist machbar: Aufwand S-M** (`TraceBeforeInstruction` schiebt die Zeile bis zur ersten Anweisung der Zeile, die `Check()`/einen Aufruf erzeugt; die Stelle
+  für den Zustand "welche Zeile steht im Frame" muss an Sprungzielen und nach Aufrufen zurückgesetzt werden; die Tests `tests/cases/trace` und die Debug-Zeilen müssen gleich
+  bleiben - im Debug-Build wird es ohnehin nicht angewandt). Gewinn: 1-4 % Instruktionen in Schleifen mit Zeilen reiner Rechnung (`array`, `alloc`), sonst nichts messbar.
+  Ich würde es nur mit einem Benchmark umsetzen, der es zeigt; `array` läuft nach Teil 2 Punkt 1 (Globale des Hauptprogramms in C-Variablen) mit 59 statt 162 Instruktionen je Element (Schreiben + Lesen), die Zeilen sind dort mit 4,5 % ein größerer Teil des Rests.
+* Der größere Hebel bleibt die Erkennung von Funktionen **ohne** Frame (`fib`: ×3) und das Einbetten kleiner Methoden durch gcc.
+
 ## Roadmap
 
 1. **Sprachumfang**: Objekte/Felder/Methoden (Layout pro Klasse statt Dictionary), Strings, Arrays, Lambdas (Closure-Conversion),

@@ -110,6 +110,59 @@ commit; `c` is measured too and did not move: 124/106/143/186/267/378 ms). Diffe
   `FIRE_UW` test of `g_unwind.active` after each of the two recursive calls: with the two tests cut out by hand `fib(38)` took 93 instead of 192 ms (under load, same session). They cannot just be dropped:
   the stack guard throws the catchable `StackOverflowException` through exactly these calls, and a caller that does not look would go on calling (a double recursion would not end).
 
+### Teil 2 (13 Dec 2026): types from the initialiser, globals of `<main>` in C variables, `List` enumerator, calls of global lambdas
+
+Commits "Native Performance Teil 2, Punkt 1/2/3" and the peephole commit after them. **Measured under load** (loadavg 5-11 on 4 vCPUs, other agents building and testing): CPU time
+(user+sys) of `fire-native`, minimum of 5 runs, the *before* (`b759c5f9`, the runtime and generator of the branch point) and the *after* built and run one after the other in the same session
+(`tests/bench/compare/src/fire/<b>.fire` with the sizes of `sizes.conf`, `forge build --engine native -m RELEASE`); the instructions are `valgrind --tool=callgrind` of the same build at 1/100 to
+1/1000 of the size (deterministic: use them, not the times). `tests/bench/compare/results/` is not touched.
+
+| Benchmark | CPU ms before | CPU ms after | load | instructions before -> after (callgrind) |
+|---|---:|---:|---|---|
+| array (`var a = new int[n]`, `var total`) | 2249 | **812** (2.8x faster; the control with typed locals in a static method: 0.92 s) | 11.2 | 162 -> 59 per element (write + read) |
+| list (`new List()`, `Add` + `foreach`, 1 M x 80) | 8617 | 9030 (fast enumerator) / 8861 (`-D listgeneric`) | 7-8 | 981 -> 862 per element (fast) / 984 (generic: the old path) |
+| lambda (`add(acc, i)`, untyped `func (a, b)`) | 2179 | 2493 | 11.3 | 277 -> 228 per call |
+| method (`c.Inc()`) | 263 | 223 | 10.5 | 18 -> 13 per call |
+| fib (38) | 572 | 606 | 10.8 | unchanged (13.5 M for `fib(27)`) |
+
+* **array**: the `var a = new int[n]` of the benchmark is now a typed array (SPEC 3.1, 8.4.2), and the globals that only `<main>` uses (`a`, `n`, `total`, the loop counters) are variables of
+  the generated `fire_main` (`BG1..BG5`: `FireInt` registers, the array with its pointer, length and data cached like a local's) instead of the program's `Value` globals. Typing alone did not help
+  (a typed top-level `int a[]` took the same 2.2 s: the globals were the cost); promotion without typing does not help either (the array stays open, every access generic).
+* **list**: 12 % fewer instructions for `List<any>` (`new List()`: the enumerator reads the array of the list itself instead of calling `this.list[this.index]` through `any`; typed `List<int>`: 443 -> 372 M
+  for 100000 x 8) - but the time does not move: with 1 M elements per round the 80 rounds are bound by allocating and copying the arrays (`Grow`) and the cache, not by the instructions. `-D listgeneric`
+  selects the old enumerator (prelude `#if`): the same numbers as before. The number path for `Add` that was asked for brought nothing: the 210 instructions of `Add` sit in the *head* of the
+  generic function (frame, six scope lists, `retainP`, the check of the type argument), not in the chain `value is of float || int || bool`; an early `return` for numbers measured 775 M against
+  767 M. `List<int>` and `List<float>` have the specialisations `Add<int>` and `Add<float>` already; `List<any>` cannot (SPEC 5.8.1: at least one type argument must be fixed).
+* **lambda**: `holdTemp` of the callee is gone (the global is written by the main program only: no `leaveSlow` per call) and `callLamU` is inline in the common case; with the promotion of `add`/`acc`/`i`
+  that is 49 of 277 instructions per call. **The time did not follow**: 2179 -> 2493 ms in the first pass, 2223/2254 -> 2474/2459 in two more passes, yet the very same C compiled by hand,
+  with the old `callLamU` instead of the new one, and the same C twice with different alignment flags, differ by +-30 % from run to run (0.64-1.0 s for 30 M calls). Branch and cache simulation
+  (`cachegrind --branch-sim`) show 20 % fewer branches and no more mispredictions or misses. So: fewer instructions, the time of this loop is code-layout noise on this machine.
+* **method**: 5 fewer instructions of 18 per call (`c` is a variable of `fire_main` now, no `holdTemp`/`leaveSlow` around `c.Inc()`); 263 -> 223 ms.
+* **fib**: not changed (see the proposals: the two `FIRE_UW` tests); 572 vs 606 ms is the noise of two identical programs.
+
+**Not built, with the reason.**
+
+* *Direct call of a lambda that is assigned once.* After the two changes above the indirect call is about 12 of 228 instructions (the load of `l->fn`, the test of the kind and the flags); a direct call
+  needs the proof that the variable keeps its lambda (flow-sensitive, per variable) and must keep the destroyed-lambda and `on` checks anyway. Not worth the risk for 5 %.
+* *`fib`: the `g_unwind` test merged into the stack guard.* By hand (`fib(38)`, same session) the two `FIRE_UW(U1)` tests cost 236 ms against 91 ms without them; the stack guard alone is within the noise (91-94 ms with it, 72-98 ms without both). They
+  cannot just go: the guard throws the catchable `StackOverflowException` *through exactly these calls* (the exception is `g_unwind.active` + a returned 0), and after the guard has tripped the limit is
+  lowered to the hard one, so a double recursion that does not look at `g_unwind` calls on and ends the program with `fire_crash`. The clean way is a sticky state: after a trip in a frameless function
+  `g_stackLimit = UINTPTR_MAX` and a flag that makes every further entry of a frameless function return at once, reset by every caller that is not frameless (`FIRE_UWF`) and by the wrapper
+  `f10(Value)`. That changes what the code between two calls does after the error (side effects of the caller after the failed call, loops that wait for the result, a `finally` that calls a function
+  while the state is on) - exactly the thing the exception exists to stop - and could only be allowed for functions without stores and loops (a pure recursion like `fib`), with all call sites of
+  frameless functions found. Left out, as asked for when semantics are touched.
+
+**Tests (both engines unless noted).** `tests/cases/native`: 5320 (typed `var` arrays), 5321 (globals of `<main>` with exceptions, lambdas, pointers, `delete`), 5330 (List and `foreach` while the
+list changes; run with and without `-D listgeneric`), 5340 (calls of global lambdas: reassigned by the main program or by a function, replacing itself, throwing, destroyed, in fields and arrays, from a thread).
+`forge conformance ... -D <symbol>` passes the symbol to every case (docs/tools/testing.md).
+
+**Peephole `sN = X; sN = fM(sN);` -> `sN = fM(X);`** (generator, on the text of a function). Measured on three programs (`5340`, `5330`, `fib`): the generated C is 39, 39 and 117 bytes shorter (0.05-0.15 %),
+`gcc -O0` and `-O2` need the same time (1.2 / 1.2 s and 6.1 / 5.8 s for the first, within +-15 % of noise), the binaries have the same size, the run time is the same. It only matters for the three
+`sN = Undef(); sN = fM(sN);` of the static initialisers and a few calls with a constant argument; the C compiler folded them before. Output of the conformance runs unchanged.
+
+**Line numbers** (`TF.line`): analysis in docs/spec/NATIVE_BACKEND.md "Zeilennummern: Kosten und Alternativen" - 0-4.5 % of the instructions, 1 store per executed line; external maps are possible
+only where there is an unwinder and not for tcc, Open Watcom, wasm and the ESP targets.
+
 ### Causes (first written as hypotheses, 12 Dec; profiled 13 Dec - see the section above)
 
 1. **Untyped top-level `var`s are dynamic values.** The benchmark sources (as in `tests/bench`) declare `var a = new int[n]`, `var total = 0` at the top level, so they are
@@ -130,15 +183,14 @@ commit; `c` is measured too and did not move: 124/106/143/186/267/378 ms). Diffe
 
 ### Not done (larger, or they touch semantics) - proposals
 
-1. **Typed top-level `var`s from their initialiser** (`var a = new int[n]`, `var total = 0`): the generator already infers `int`/`float` for locals and for globals in `<main>`; arrays need an
-   escape analysis (no alias of `a`, no store of a non-`int`, no call that gets `a` as `any`) because an open `int[]` accepts anything. With it `array` would approach the 0.92 s of the static
-   control experiment (8x C). Whether `a[i] = "x"` on an open array should stay legal is a question for the language (SPEC 5.8), not for the generator.
-2. **`foreach` and `Add` of `List`**: a fast path in the prelude (`Add` for `any` without the `value is of` chain when the value is a number; an enumerator that reads `items` directly instead of
-   `this.list[this.index]` through `any`) would remove about a third of the 980 instructions, but changes what the prelude frames in a stack trace look like (`ListIter.GetCurrent`, `List.operator[]`) -
-   to decide together with the stack-trace tests.
-3. **Calls of lambdas and methods**: not to push `holdTemp` of the callee into the pool when the callee is a global that no function writes (saves the `leaveSlow` call, 34 of 309), a direct call
-   of a lambda whose variable is assigned once, and for frameless typed functions (`fib`) a `g_unwind` test that is merged into the stack guard. Each of them needs the analysis of who can write the
-   variable or throw; none is a pure code-generation change.
+(Status after Teil 2, 13 Dec 2026: 1 done, 2 done as far as the prelude allows, 3 done in part - see the section above.)
+
+1. ~~**Typed top-level `var`s from their initialiser**~~ - done: `var a = new int[n]` is a typed array for good (a deliberate change of the language, SPEC 3.1/8.4.2), the globals that only `<main>` uses are C variables.
+   No escape analysis was needed because the array no longer is open.
+2. **`foreach` and `Add` of `List`**: the enumerator reads the array itself (`-D listgeneric` keeps the old one); the number path for `Add` brought nothing (the head of the generic function costs, not the chain),
+   the stack-trace frames did not change in any test.
+3. **Calls of lambdas and methods**: the `holdTemp` of a global that no other function writes is gone, `callLamU` is inline. Not done: the direct call of a once-assigned lambda (12 of 228 instructions) and
+   the merge of the `g_unwind` test into the stack guard for `fib` (needs a sticky state after the guard has tripped; see above).
 
 ### Caveats on this measurement
 
