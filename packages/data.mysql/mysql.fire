@@ -112,17 +112,17 @@ namespace Data {
     /// <summary>A packet being read.</summary>
     class MysqlIn {
         byte data[]
-        public defined int at
+        public defined int At
         construct(byte data[]) {
             this.data = take data
-            this.at = 0
+            this.At = 0
         }
-        public defined int Left { get { return this.data.length - this.at } }
-        public defined int Peek() { int b = this.data[this.at]; return b }
+        public defined int Left { get { return this.data.length - this.At } }
+        public defined int Peek() { int b = this.data[this.At]; return b }
         public defined int Byte() {
-            if (this.at >= this.data.length) { throw new Data.DataException("data.mysql: a packet ended too soon.") }
-            int b = this.data[this.at]
-            this.at = this.at + 1
+            if (this.At >= this.data.length) { throw new Data.DataException("data.mysql: a packet ended too soon.") }
+            int b = this.data[this.At]
+            this.At = this.At + 1
             return b
         }
         public defined int Int(defined int size) {
@@ -145,20 +145,20 @@ namespace Data {
         public byte[] Bytes(defined int n) {
             if (n > this.Left) { throw new Data.DataException("data.mysql: a packet ended too soon.") }
             byte b[] = new byte[n]
-            for (var i = 0; i < n; i++) { b[i] = this.data[this.at + i] }
-            this.at = this.at + n
+            for (var i = 0; i < n; i++) { b[i] = this.data[this.At + i] }
+            this.At = this.At + n
             return b
         }
         public string Text(defined int n) {
-            string t = IO.Utf8.GetString(this.data, this.at, n)
-            this.at = this.at + n
+            string t = IO.Utf8.GetString(this.data, this.At, n)
+            this.At = this.At + n
             return t
         }
         public string Nul() {
-            int end = this.at
+            int end = this.At
             while (end < this.data.length && this.data[end] != 0) { end++ }
-            string t = IO.Utf8.GetString(this.data, this.at, end - this.at)
-            this.at = end + 1
+            string t = IO.Utf8.GetString(this.data, this.At, end - this.At)
+            this.At = end + 1
             return t
         }
         public string LenText() {
@@ -176,15 +176,15 @@ namespace Data {
 
     /// <summary>A column of a result: its name, type, flags and character set.</summary>
     class MysqlColumn {
-        public string name
-        public int type
-        public int flags
-        public int charset
+        public string Name
+        public int Type
+        public int Flags
+        public int Charset
         construct(string name, int type, int flags, int charset) {
-            this.name = name
-            this.type = type
-            this.flags = flags
-            this.charset = charset
+            this.Name = name
+            this.Type = type
+            this.Flags = flags
+            this.Charset = charset
         }
     }
 
@@ -194,24 +194,24 @@ namespace Data {
         Net.TcpClient tcp
         Tls.Stream tls
         int seq
-        public int changes
+        public int ChangeCount
         int lastId
         int status
-        public bool closed
+        public bool Closed
         Data.MysqlDialect dialect
         int timeout
         string keyFile
         bool fetchKey
         bool secure
         // the result whose rows are being read from the socket (0: none), the numbers of the results, the rest of results interrupted by a command
-        public int streamToken
+        public int StreamToken
         int tokens
         List<Data.MysqlParked> parked
 
         construct(string target, Data.Credentials credentials) {
             this.dialect = new Data.MysqlDialect()
-            this.closed = true
-            this.streamToken = 0
+            this.Closed = true
+            this.StreamToken = 0
             this.tokens = 0
             this.parked = new List<Data.MysqlParked>()
             this.status = 0
@@ -281,7 +281,7 @@ namespace Data {
             } catch (Net.NetException e) {
                 throw new Data.ConnectionException("data.mysql: cannot connect to " + host + ":" + port + " (" + e.Message + ").", 2003)
             }
-            this.closed = false
+            this.Closed = false
             this.Login(host, user, password, database, tlsMode, ca)
         }
         destruct() { this.Close() }
@@ -297,7 +297,7 @@ namespace Data {
             while (done < count) {
                 int n = io.Read(buffer, done, count - done)
                 if (n <= 0) {
-                    this.closed = true
+                    this.Closed = true
                     throw new Data.ConnectionException("data.mysql: the server closed the connection.", 2013)
                 }
                 done = done + n
@@ -342,11 +342,11 @@ namespace Data {
         // (a command: a new sequence)
         public undefined Command(byte payload[]) {
             this.Check()
-            if (this.streamToken != 0) { this.Park() }
+            if (this.StreamToken != 0) { this.Park() }
             this.seq = 0
             this.Write(payload)
         }
-        undefined Check() { if (this.closed) { throw new Data.StateException("data.mysql: the connection is closed.") } }
+        undefined Check() { if (this.Closed) { throw new Data.StateException("data.mysql: the connection is closed.") } }
 
         // (an ERR packet: the exception; an OK packet: its numbers)
         public static bool IsErr(Data.MysqlIn p) { return p.Left > 0 && p.Peek() == 0xFF }
@@ -364,7 +364,7 @@ namespace Data {
         }
         public undefined Ok(Data.MysqlIn p) {
             p.Byte()
-            this.changes = p.LenEnc()
+            this.ChangeCount = p.LenEnc()
             this.lastId = p.LenEnc()
             if (p.Left >= 2) { this.status = p.Int(2) }
         }
@@ -423,12 +423,12 @@ namespace Data {
                     var stream = new Tls.Stream(take plain, host, options, this.timeout)
                     this.tls = take stream
                 } catch (Net.NetException e) {
-                    this.closed = true
+                    this.Closed = true
                     throw new Data.ConnectionException("data.mysql: the TLS handshake with " + host + " failed (" + e.Message + ").", 2026)
                 }
                 secure = true
             } else if (tlsMode == "require" || tlsMode == "verify") {
-                this.closed = true
+                this.Closed = true
                 throw new Data.ConnectionException("data.mysql: the server does not offer TLS (tls=" + tlsMode + ").", 2026)
             }
             var answer = new Data.MysqlOut()
@@ -456,7 +456,7 @@ namespace Data {
                     return
                 }
                 if (first == 0xFF) {
-                    this.closed = true
+                    this.Closed = true
                     this.Err(p)
                 }
                 if (first == 0xFE) {
@@ -494,13 +494,13 @@ namespace Data {
                             ask[0] = 2
                             this.Write(ask)
                         } else {
-                            this.closed = true
+                            this.Closed = true
                             throw new Data.ConnectionException(Data.MysqlConnection.NeedsKey(user, plugin), 2061)
                         }
                         continue
                     }
                 }
-                this.closed = true
+                this.Closed = true
                 throw new Data.ConnectionException("data.mysql: an unexpected answer in the login (" + first + ").", 2027)
             }
         }
@@ -523,7 +523,7 @@ namespace Data {
                 ask[0] = 1
                 return ask
             }
-            this.closed = true
+            this.Closed = true
             throw new Data.ConnectionException(Data.MysqlConnection.NeedsKey("", plugin), 2061)
         }
         static string NeedsKey(string user, string plugin) {
@@ -598,13 +598,13 @@ namespace Data {
         }
         // (the status flags of an EOF packet - the packet is left as it is)
         undefined EofStatus(Data.MysqlIn eof) {
-            int at = eof.at
+            int at = eof.At
             eof.Byte()
             if (eof.Left >= 4) {
                 eof.Int(2)
                 this.status = eof.Int(2)
             } else { this.status = 0 }
-            eof.at = at
+            eof.At = at
         }
         // (the results after the first one - a CALL of a procedure, several statements: SERVER_MORE_RESULTS_EXISTS)
         public undefined DrainMore() {
@@ -619,7 +619,7 @@ namespace Data {
         }
         // (the end of the rows of the streaming result)
         public undefined EndResult(Data.MysqlIn eof) {
-            this.streamToken = 0
+            this.StreamToken = 0
             this.EofStatus(eof)
             this.DrainMore()
         }
@@ -630,8 +630,8 @@ namespace Data {
         // A command while the rows of a result are still on the socket: they are read and kept for their statement (`foreach (row in db.Query(...))`
         // with an Execute in the loop works as with SQLite; only then are the rows in memory).
         undefined Park() {
-            int token = this.streamToken
-            this.streamToken = 0
+            int token = this.StreamToken
+            this.StreamToken = 0
             var rows = new List<Data.MysqlIn>()
             while (true) {
                 var p = this.Read()
@@ -648,14 +648,14 @@ namespace Data {
         public Data.MysqlIn Unpark(int token) {
             for (var i = 0; i < this.parked.Count; i++) {
                 Data.MysqlParked e = this.parked[i]
-                if (e.token == token) {
-                    if (e.rows.Count == 0) {
+                if (e.Token == token) {
+                    if (e.Rows.Count == 0) {
                         this.parked.RemoveAt(i)
                         return undefined
                     }
-                    Data.MysqlIn p = take e.rows[0]
-                    e.rows.RemoveAt(0)
-                    if (e.rows.Count == 0) { this.parked.RemoveAt(i) }
+                    Data.MysqlIn p = take e.Rows[0]
+                    e.Rows.RemoveAt(0)
+                    if (e.Rows.Count == 0) { this.parked.RemoveAt(i) }
                     return p
                 }
             }
@@ -664,11 +664,11 @@ namespace Data {
         // (the rest of a result is not wanted: from the socket or the parked ones)
         public undefined Discard(int token) {
             if (token == 0) { return }
-            if (this.streamToken == token) {
+            if (this.StreamToken == token) {
                 while (true) {
                     var p = this.Read()
                     if (Data.MysqlConnection.IsErr(p)) {
-                        this.streamToken = 0
+                        this.StreamToken = 0
                         return
                     }
                     if (Data.MysqlConnection.IsEof(p)) {
@@ -679,7 +679,7 @@ namespace Data {
             }
             for (var i = 0; i < this.parked.Count; i++) {
                 Data.MysqlParked e = this.parked[i]
-                if (e.token == token) {
+                if (e.Token == token) {
                     this.parked.RemoveAt(i)
                     return
                 }
@@ -724,19 +724,19 @@ namespace Data {
             return new Data.MysqlColumn(name, type, flags, charset)
         }
 
-        public int Changes() { return this.changes }
+        public int Changes() { return this.ChangeCount }
         public int LastId() { return this.lastId }
         public Data.Dialect Dialect() { return this.dialect }
 
         public undefined Close() {
-            if (this.closed) { return }
+            if (this.Closed) { return }
             try {
                 var c = new Data.MysqlOut()
                 c.Byte(0x01)                                  // (COM_QUIT)
                 this.seq = 0
                 this.Write(c.ToBuffer())
             } catch (e) { }
-            this.closed = true
+            this.Closed = true
             try {
                 if (this.tls != undefined) { this.tls.Close() } else if (this.tcp != undefined) { this.tcp.Close() }
             } catch (e) { }
@@ -745,11 +745,11 @@ namespace Data {
 
     /// <summary>The rest of the packets of a result that a command interrupted.</summary>
     class MysqlParked {
-        public int token
-        public List<Data.MysqlIn> rows
+        public int Token
+        public List<Data.MysqlIn> Rows
         construct(int token, List rows) {
-            this.token = token
-            this.rows = take rows
+            this.Token = token
+            this.Rows = take rows
         }
     }
 
@@ -841,9 +841,9 @@ namespace Data {
             this.columns = take cols
             // (the rows stay on the socket: Next reads them one by one)
             this.token = cn.NewToken()
-            cn.streamToken = this.token
+            cn.StreamToken = this.token
             this.done = false
-            cn.changes = 0
+            cn.ChangeCount = 0
         }
 
         // (bytes of a parameter: a byte buffer, or an array of 0..255)
@@ -870,8 +870,8 @@ namespace Data {
         }
 
         static any ValueOf(Data.MysqlIn p, Data.MysqlColumn col) {
-            int t = col.type
-            bool unsigned = (col.flags & 0x20) != 0
+            int t = col.Type
+            bool unsigned = (col.Flags & 0x20) != 0
             if (t == 1) { return Data.MysqlStatement.Signed(p.Int(1), 1, unsigned) }
             if (t == 2 || t == 13) { return Data.MysqlStatement.Signed(p.Int(2), 2, unsigned) }
             if (t == 3 || t == 9) { return Data.MysqlStatement.Signed(p.Int(4), 4, unsigned) }
@@ -929,7 +929,7 @@ namespace Data {
                 return d.ToFloat()
             }
             if (t == 249 || t == 250 || t == 251 || t == 252 || t == 253 || t == 254 || t == 15 || t == 245 || t == 247 || t == 248 || t == 255) {
-                if (col.charset == 63) { return p.LenBytes() }   // (binary: bytes)
+                if (col.Charset == 63) { return p.LenBytes() }   // (binary: bytes)
                 return p.LenText()
             }
             return p.LenText()
@@ -978,19 +978,19 @@ namespace Data {
             if (this.done) { return false }
             var cn = this.connection
             Data.MysqlIn r = undefined
-            if (cn.streamToken == this.token) { r = cn.Read() } else { r = cn.Unpark(this.token) }
+            if (cn.StreamToken == this.token) { r = cn.Read() } else { r = cn.Unpark(this.token) }
             if (r == undefined) {
                 this.done = true
                 return false
             }
             if (Data.MysqlConnection.IsErr(r)) {
                 this.done = true
-                if (cn.streamToken == this.token) { cn.streamToken = 0 }
+                if (cn.StreamToken == this.token) { cn.StreamToken = 0 }
                 cn.Err(r)
             }
             if (Data.MysqlConnection.IsEof(r)) {
                 this.done = true
-                if (cn.streamToken == this.token) { cn.EndResult(r) }
+                if (cn.StreamToken == this.token) { cn.EndResult(r) }
                 return false
             }
             this.current = this.RowOf(r)
@@ -1004,7 +1004,7 @@ namespace Data {
             var names = new any[this.columns.Count]
             for (var i = 0; i < this.columns.Count; i++) {
                 Data.MysqlColumn c = this.columns[i]
-                names[i] = c.name
+                names[i] = c.Name
             }
             return names
         }
@@ -1017,7 +1017,7 @@ namespace Data {
         // (the rows not read yet are thrown away)
         undefined Finish() {
             var cn = this.connection
-            if (this.token != 0 && cn != undefined && !cn.closed) {
+            if (this.token != 0 && cn != undefined && !cn.Closed) {
                 try { cn.Discard(this.token) } catch (e) { }
             }
             this.token = 0
@@ -1027,7 +1027,7 @@ namespace Data {
             this.Finish()
             this.open = false
             var cn = this.connection
-            if (cn == undefined || cn.closed) { return }
+            if (cn == undefined || cn.Closed) { return }
             try {
                 var c = new Data.MysqlOut()
                 c.Byte(0x19)                                  // (COM_STMT_CLOSE: no answer)

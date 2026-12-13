@@ -313,18 +313,18 @@ namespace Data {
 
     /// <summary>A column of a result: its name and its TYPE_INFO.</summary>
     class TdsColumn {
-        public string name
-        public defined int type
-        public defined int size        // (the length of the type: 1/2/4/8 for numbers, the max length of a text; 0xFFFF: PLP)
+        public string Name
+        public defined int Type
+        public defined int Size        // (the length of the type: 1/2/4/8 for numbers, the max length of a text; 0xFFFF: PLP)
         defined int precision
-        public defined int scale
+        public defined int Scale
         byte collation[]
         construct(string name, defined int type, defined int size, defined int precision, defined int scale, byte collation[]) {
-            this.name = name
-            this.type = type
-            this.size = size
+            this.Name = name
+            this.Type = type
+            this.Size = size
             this.precision = precision
-            this.scale = scale
+            this.Scale = scale
             this.collation = take collation
         }
         public bool Utf8 {
@@ -341,57 +341,57 @@ namespace Data {
     /// <summary>A stream of TDS packets: the connection itself, or with MARS one SMP session of it. It keeps what came for it (`inbox`), the
     /// numbers of the SMP flow control, and - while it is not the one being read - the state of its response.</summary>
     class TdsChannel {
-        public defined int sid
-        public byte inbox[]
-        public defined int inPos
-        public defined int sendSeq
-        public defined int peerWindow
-        public defined int recvSeq
-        public defined int myWindow
-        public bool closed
+        public defined int Sid
+        public byte Inbox[]
+        public defined int InPos
+        public defined int SendSeq
+        public defined int PeerWindow
+        public defined int RecvSeq
+        public defined int MyWindow
+        public bool Closed
         // (the state of its response while another channel is read)
-        public byte packet[]
-        public defined int at
-        public bool last
-        public bool reading
-        public List<Data.TdsColumn> columns
+        public byte Packet[]
+        public defined int At
+        public bool Last
+        public bool Reading
+        public List<Data.TdsColumn> Columns
         // the token of the statement whose rows are streaming on it (0: free)
-        public defined int owner
+        public defined int Owner
         construct(defined int sid) {
-            this.sid = sid
-            this.inbox = new byte[0]
-            this.inPos = 0
-            this.sendSeq = 0
-            this.peerWindow = 4
-            this.recvSeq = 0
-            this.myWindow = 4
-            this.closed = false
-            this.packet = new byte[0]
-            this.at = 0
-            this.last = true
-            this.reading = false
-            this.columns = new List<Data.TdsColumn>()
-            this.owner = 0
+            this.Sid = sid
+            this.Inbox = new byte[0]
+            this.InPos = 0
+            this.SendSeq = 0
+            this.PeerWindow = 4
+            this.RecvSeq = 0
+            this.MyWindow = 4
+            this.Closed = false
+            this.Packet = new byte[0]
+            this.At = 0
+            this.Last = true
+            this.Reading = false
+            this.Columns = new List<Data.TdsColumn>()
+            this.Owner = 0
         }
         // (bytes that came for it)
         public undefined Append(byte data[]) {
-            int keep = this.inbox.length - this.inPos
+            int keep = this.Inbox.length - this.InPos
             byte all[] = new byte[keep + data.length]
-            for (var i = 0; i < keep; i++) { all[i] = this.inbox[this.inPos + i] }
+            for (var i = 0; i < keep; i++) { all[i] = this.Inbox[this.InPos + i] }
             for (var i = 0; i < data.length; i++) { all[keep + i] = data[i] }
-            this.inbox = take all
-            this.inPos = 0
+            this.Inbox = take all
+            this.InPos = 0
         }
-        public defined int Available { get { return this.inbox.length - this.inPos } }
+        public defined int Available { get { return this.Inbox.length - this.InPos } }
     }
 
     /// <summary>The rest of the rows of a result that a command interrupted.</summary>
     class TdsParked {
-        public defined int token
-        public List rows
+        public defined int Token
+        public List Rows
         construct(defined int token, List rows) {
-            this.token = token
-            this.rows = take rows
+            this.Token = token
+            this.Rows = take rows
         }
     }
 
@@ -403,57 +403,57 @@ namespace Data {
         // TLS inside TDS: the engine, and whether the packets go through it now
         Tls.Engine engine
         bool wrapped
-        public bool closed
+        public bool Closed
         Data.SqlServerDialect dialect
         defined int timeout
         defined int packetSize
-        public byte collation[]
+        public byte Collation[]
         byte transaction[]
         // the message being read: the payload of its current packet, the position, the last packet
         byte packet[]
         defined int at
         bool last
-        public bool reading
+        public bool Reading
         // the result of the response: its columns, the error to throw at its end, the row count
-        public List<Data.TdsColumn> columns
-        public defined int changes
-        public bool counted
-        public defined int lastId
-        public string error
+        public List<Data.TdsColumn> Columns
+        public defined int ChangeCount
+        public bool Counted
+        public defined int LastInsertId
+        public string Error
         defined int errorNumber
         // the result whose rows are being read (0: none) - on the current channel -, the parked rest of results interrupted by a command (without MARS)
         defined int tokens
         List<Data.TdsParked> parked
         // the channels: one without MARS, the SMP sessions with it; the one being read; MARS asked for, SMP running
         List<Data.TdsChannel> channels
-        public Data.TdsChannel ch
+        public Data.TdsChannel Ch
         bool mars
-        public bool smp
-        public defined int streamToken {
-            get { return this.ch.owner }
-            set { this.ch.owner = value }
+        public bool Smp
+        public defined int StreamToken {
+            get { return this.Ch.Owner }
+            set { this.Ch.Owner = value }
         }
 
         construct(string target, Data.Credentials credentials) {
             this.dialect = new Data.SqlServerDialect()
-            this.closed = true
+            this.Closed = true
             this.packetSize = 4096
             this.transaction = new byte[8]
-            this.collation = new byte[5]
-            this.collation[0] = 0x09
-            this.collation[1] = 0x04
-            this.collation[2] = 0xD0
-            this.collation[3] = 0x00
-            this.collation[4] = 0x34
-            this.columns = new List<Data.TdsColumn>()
+            this.Collation = new byte[5]
+            this.Collation[0] = 0x09
+            this.Collation[1] = 0x04
+            this.Collation[2] = 0xD0
+            this.Collation[3] = 0x00
+            this.Collation[4] = 0x34
+            this.Columns = new List<Data.TdsColumn>()
             this.parked = new List<Data.TdsParked>()
             this.channels = new List<Data.TdsChannel>()
             this.channels.Add(new Data.TdsChannel(0))
-            this.ch = this.channels[0]
+            this.Ch = this.channels[0]
             this.mars = false
-            this.smp = false
+            this.Smp = false
             this.tokens = 0
-            this.reading = false
+            this.Reading = false
             this.wrapped = false
             // //host[:port]/database?options
             string rest = target
@@ -539,14 +539,14 @@ namespace Data {
             } catch (Net.NetException e) {
                 throw new Data.ConnectionException("data.sqlserver: cannot connect to " + host + ":" + port + " (" + e.Message + ").", 2)
             }
-            this.closed = false
+            this.Closed = false
             if (encrypt == "strict") {
                 var plain = take this.tcp
                 try {
                     var stream = new Tls.Stream(take plain, host, o, this.timeout)
                     this.tls = take stream
                 } catch (Net.NetException e) {
-                    this.closed = true
+                    this.Closed = true
                     throw new Data.ConnectionException("data.sqlserver: the TLS handshake with " + host + " failed (" + e.Message + "; strict needs SQL Server 2022 with a certificate for it - else encrypt=mandatory).", 20)
                 }
             }
@@ -556,7 +556,7 @@ namespace Data {
             if (encrypt != "strict" && encrypt != "off" && server != 2) {
                 loginOnly = encrypt == "optional" && server == 0
                 try { this.Handshake(host, o) } catch (Net.NetException e) {
-                    this.closed = true
+                    this.Closed = true
                     throw new Data.ConnectionException("data.sqlserver: the TLS handshake with " + host + " failed (" + e.Message + "; a server with a certificate of its own: trust=true or ca=file).", 20)
                 }
                 this.wrapped = true
@@ -564,7 +564,7 @@ namespace Data {
             this.Login(host, user, password, database, loginOnly)
             // (MARS: after the login every TDS packet goes in an SMP session - first session 0)
             if (this.mars) {
-                this.smp = true
+                this.Smp = true
                 this.SmpWrite(0x01, 0, 0, 4, new byte[0])
             }
         }
@@ -611,7 +611,7 @@ namespace Data {
             if (this.tls != undefined) { return this.tls }
             return this.tcp
         }
-        undefined Check() { if (this.closed) { throw new Data.StateException("data.sqlserver: the connection is closed.") } }
+        undefined Check() { if (this.Closed) { throw new Data.StateException("data.sqlserver: the connection is closed.") } }
         // (the bytes of the connection: through the engine while TDS carries TLS, else the TLS stream (strict) or the socket)
         defined int IoRead(byte buffer[], defined int offset, defined int count) {
             if (!this.wrapped) {
@@ -649,7 +649,7 @@ namespace Data {
             while (done < count) {
                 int n = this.IoRead(buffer, done, count - done)
                 if (n <= 0) {
-                    this.closed = true
+                    this.Closed = true
                     throw new Data.ConnectionException("data.sqlserver: the server closed the connection.", 10054)
                 }
                 done = done + n
@@ -658,9 +658,9 @@ namespace Data {
         // A message of `type`: split into packets of the negotiated size.
         public undefined Send(defined int type, byte payload[]) {
             this.Check()
-            if (this.smp) { this.Free() }
-            else if (this.streamToken != 0) { this.Park() }
-            if (this.reading) { this.DrainResponse() }
+            if (this.Smp) { this.Free() }
+            else if (this.StreamToken != 0) { this.Park() }
+            if (this.Reading) { this.DrainResponse() }
             int at = 0
             int id = 1
             int room = this.packetSize - 8
@@ -683,13 +683,13 @@ namespace Data {
                 byte whole[] = new byte[n + 8]
                 for (var k = 0; k < 8; k++) { whole[k] = head[k] }
                 for (var k = 0; k < n; k++) { whole[8 + k] = payload[at + k] }
-                if (this.smp) { this.SmpData(whole) } else { this.IoWrite(whole, 0, n + 8) }
+                if (this.Smp) { this.SmpData(whole) } else { this.IoWrite(whole, 0, n + 8) }
                 at = at + n
                 id++
                 if (end) { break }
             }
             this.IoFlush()
-            this.reading = true
+            this.Reading = true
             this.last = false
             this.packet = new byte[0]
             this.at = 0
@@ -709,16 +709,16 @@ namespace Data {
         }
         // (n bytes of the current channel: from the socket, or with MARS from what came for its session)
         byte[] Take(defined int n) {
-            if (!this.smp) {
+            if (!this.Smp) {
                 byte out[] = new byte[n]
                 if (n > 0) { this.ReadFully(out, n) }
                 return out
             }
-            var c = this.ch
+            var c = this.Ch
             while (c.Available < n) { this.Pump() }
             byte out[] = new byte[n]
-            for (var i = 0; i < n; i++) { out[i] = c.inbox[c.inPos + i] }
-            c.inPos = c.inPos + n
+            for (var i = 0; i < n; i++) { out[i] = c.Inbox[c.InPos + i] }
+            c.InPos = c.InPos + n
             return out
         }
 
@@ -739,10 +739,10 @@ namespace Data {
         }
         // (a TDS packet in the current session - when the server's window allows it)
         undefined SmpData(byte whole[]) {
-            var c = this.ch
-            while (c.sendSeq + 1 > c.peerWindow) { this.Pump() }
-            c.sendSeq = c.sendSeq + 1
-            this.SmpWrite(0x08, c.sid, c.sendSeq, c.myWindow, whole)
+            var c = this.Ch
+            while (c.SendSeq + 1 > c.PeerWindow) { this.Pump() }
+            c.SendSeq = c.SendSeq + 1
+            this.SmpWrite(0x08, c.Sid, c.SendSeq, c.MyWindow, whole)
         }
         // (one SMP packet from the socket, to its session)
         undefined Pump() {
@@ -750,7 +750,7 @@ namespace Data {
             this.ReadFully(head, 16)
             int smid = head[0]
             if (smid != 0x53) {
-                this.closed = true
+                this.Closed = true
                 throw new Data.DataException("data.sqlserver: the server did not answer in SMP (MARS).")
             }
             int flags = head[1]
@@ -763,27 +763,27 @@ namespace Data {
             Data.TdsChannel c = undefined
             for (var i = 0; i < this.channels.Count; i++) {
                 Data.TdsChannel k = this.channels[i]
-                if (k.sid == sid) { c = k }
+                if (k.Sid == sid) { c = k }
             }
             if (c == undefined) { return }
-            c.peerWindow = window
+            c.PeerWindow = window
             if ((flags & 0x08) != 0) {
                 c.Append(payload)
-                c.recvSeq = seq
-                if (c.myWindow - seq < 2) {
+                c.RecvSeq = seq
+                if (c.MyWindow - seq < 2) {
                     // (more may come: the window moves on)
-                    c.myWindow = seq + 4
-                    this.SmpWrite(0x02, c.sid, c.sendSeq, c.myWindow, new byte[0])
+                    c.MyWindow = seq + 4
+                    this.SmpWrite(0x02, c.Sid, c.SendSeq, c.MyWindow, new byte[0])
                 }
             }
-            if ((flags & 0x04) != 0) { c.closed = true }
+            if ((flags & 0x04) != 0) { c.Closed = true }
         }
         // (the current channel must be free for a request: else a free one, or a new session)
         undefined Free() {
-            if (this.ch.owner == 0) { return }
+            if (this.Ch.Owner == 0) { return }
             for (var i = 0; i < this.channels.Count; i++) {
                 Data.TdsChannel k = this.channels[i]
-                if (k.owner == 0 && !k.closed) {
+                if (k.Owner == 0 && !k.Closed) {
                     this.Use(k)
                     return
                 }
@@ -796,24 +796,24 @@ namespace Data {
         }
         // (reading goes on in another channel: the state of the response goes with each)
         undefined Use(Data.TdsChannel target) {
-            if (target == this.ch) { return }
-            var c = this.ch
-            c.packet = take this.packet
-            c.at = this.at
-            c.last = this.last
-            c.reading = this.reading
-            c.columns = take this.columns
-            this.packet = take target.packet
-            this.at = target.at
-            this.last = target.last
-            this.reading = target.reading
-            this.columns = take target.columns
-            this.ch = target
+            if (target == this.Ch) { return }
+            var c = this.Ch
+            c.Packet = take this.packet
+            c.At = this.at
+            c.Last = this.last
+            c.Reading = this.Reading
+            c.Columns = take this.Columns
+            this.packet = take target.Packet
+            this.at = target.At
+            this.last = target.Last
+            this.Reading = target.Reading
+            this.Columns = take target.Columns
+            this.Ch = target
         }
         public undefined UseSid(defined int sid) {
             for (var i = 0; i < this.channels.Count; i++) {
                 Data.TdsChannel k = this.channels[i]
-                if (k.sid == sid) {
+                if (k.Sid == sid) {
                     this.Use(k)
                     return
                 }
@@ -905,7 +905,7 @@ namespace Data {
                 one[0] = this.Byte()
                 all.Write(one, 0, 1)
             }
-            this.reading = false
+            this.Reading = false
             byte answer[] = all.ToBuffer()
             int i2 = 0
             defined int serverEnc = 2
@@ -919,11 +919,11 @@ namespace Data {
                 i2 = i2 + 5
             }
             if (encrypt == "off" && (serverEnc == 1 || serverEnc == 3)) {
-                this.closed = true
+                this.Closed = true
                 throw new Data.ConnectionException("data.sqlserver: the server wants encryption - connect with encrypt=mandatory (the default).", 20)
             }
             if (encrypt == "mandatory" && serverEnc == 2) {
-                this.closed = true
+                this.Closed = true
                 throw new Data.ConnectionException("data.sqlserver: the server cannot encrypt (it has no certificate) - encrypt=off only where nobody can listen.", 20)
             }
             return serverEnc
@@ -941,7 +941,7 @@ namespace Data {
                 byte answer[] = this.Message()
                 this.engine.Feed(answer, 0, answer.length)
             }
-            this.reading = false
+            this.Reading = false
         }
         // (the payload of a whole message: its packets one after the other)
         byte[] Message() {
@@ -952,7 +952,7 @@ namespace Data {
                 this.at = this.packet.length
                 if (this.last) { break }
             }
-            this.reading = false
+            this.Reading = false
             return all.ToBuffer()
         }
 
@@ -1017,13 +1017,13 @@ namespace Data {
                     ack = true
                 } else { this.Token(token) }
             }
-            this.reading = false
-            if (this.error != undefined) {
-                this.closed = true
+            this.Reading = false
+            if (this.Error != undefined) {
+                this.Closed = true
                 this.Raise()
             }
             if (!ack) {
-                this.closed = true
+                this.Closed = true
                 throw new Data.ConnectionException("data.sqlserver: the server did not accept the login.", 18456)
             }
         }
@@ -1041,8 +1041,8 @@ namespace Data {
                 this.BText()
                 this.BText()
                 this.Int(4)
-                if (token == 0xAA && this.error == undefined) {
-                    this.error = message
+                if (token == 0xAA && this.Error == undefined) {
+                    this.Error = message
                     this.errorNumber = number
                 }
                 return
@@ -1053,8 +1053,8 @@ namespace Data {
                 this.Int(2)
                 int count = this.Int(8)
                 if ((status & 0x10) != 0) {
-                    this.changes = count
-                    this.counted = true
+                    this.ChangeCount = count
+                    this.Counted = true
                 }
                 return
             }
@@ -1086,7 +1086,7 @@ namespace Data {
                 if (v != undefined) { this.packetSize = trust v }
             } else if (type == 7 && length >= 7) {
                 int n = data[1]
-                if (n == 5) { for (var i = 0; i < 5; i++) { this.collation[i] = data[2 + i] } }
+                if (n == 5) { for (var i = 0; i < 5; i++) { this.Collation[i] = data[2 + i] } }
             } else if (type == 8 && length >= 10) {
                 for (var i = 0; i < 8; i++) { this.transaction[i] = data[2 + i] }
             } else if (type == 9 || type == 10 || type == 11 || type == 17) {
@@ -1107,20 +1107,20 @@ namespace Data {
         // COLMETADATA: the columns of the result that follows.
         public undefined Metadata() {
             int count = this.Int(2)
-            this.columns = new List<Data.TdsColumn>()
+            this.Columns = new List<Data.TdsColumn>()
             if (count == 0xFFFF) { return }
             for (var i = 0; i < count; i++) {
                 this.Int(4)                       // (UserType)
                 this.Int(2)                       // (Flags)
                 var c = this.TypeInfo("")
-                int t = c.type
+                int t = c.Type
                 if (t == 0x22 || t == 0x23 || t == 0x63) {
                     // (text, ntext, image: the parts of the table's name)
                     int parts = this.Byte()
                     for (var j = 0; j < parts; j++) { this.UsText() }
                 }
-                c.name = this.BText()
-                this.columns.Add(take c)
+                c.Name = this.BText()
+                this.Columns.Add(take c)
             }
         }
         Data.TdsColumn TypeInfo(string name) {
@@ -1168,7 +1168,7 @@ namespace Data {
 
         // A value of a column as a fire value.
         any Value(Data.TdsColumn c) {
-            int t = c.type
+            int t = c.Type
             // (fixed lengths)
             if (t == 0x1F) { return undefined }
             if (t == 0x30) { return this.Int(1) }
@@ -1198,21 +1198,21 @@ namespace Data {
                 if (t == 0x6E) { return this.Money(n) }
                 if (t == 0x6F) { return this.DateTime(n) }
                 if (t == 0x24) { return this.Guid() }
-                if (t == 0x6A || t == 0x6C) { return this.Decimal(n, c.scale) }
+                if (t == 0x6A || t == 0x6C) { return this.Decimal(n, c.Scale) }
                 if (t == 0x28) { return Data.Tds.Date(this.Int(3)) }
-                if (t == 0x29) { return Data.Tds.Time(this.Int(n), c.scale) }
+                if (t == 0x29) { return Data.Tds.Time(this.Int(n), c.Scale) }
                 // (datetime2, datetimeoffset: the time, the day, the offset in minutes)
                 int timeBytes = n - 3
                 if (t == 0x2B) { timeBytes = n - 5 }
                 int units = this.Int(timeBytes)
                 int day = this.Int(3)
-                if (t == 0x2A) { return Data.Tds.Date(day) + " " + Data.Tds.Time(units, c.scale) }
-                return Data.TdsConnection.Local(day, units, c.scale, this.Signed(2))
+                if (t == 0x2A) { return Data.Tds.Date(day) + " " + Data.Tds.Time(units, c.Scale) }
+                return Data.TdsConnection.Local(day, units, c.Scale, this.Signed(2))
             }
             // (texts and bytes: a two-byte length (0xFFFF: NULL) or PLP)
             if (t == 0xA5 || t == 0xAD || t == 0xA7 || t == 0xAF || t == 0xE7 || t == 0xEF || t == 0xF1) {
                 byte data[] = undefined
-                if (c.size == 0xFFFF) { data = this.Plp() }
+                if (c.Size == 0xFFFF) { data = this.Plp() }
                 else {
                     int n = this.Int(2)
                     if (n == 0xFFFF) { return undefined }
@@ -1277,7 +1277,7 @@ namespace Data {
             return this.Value(fixed)
         }
         static any TextOf(Data.TdsColumn c, byte data[]) {
-            int t = c.type
+            int t = c.Type
             if (t == 0xE7 || t == 0xEF || t == 0x63 || t == 0xF1) { return Data.Tds.FromUtf16(data, 0, data.length) }
             if (t == 0xA7 || t == 0xAF || t == 0x23) {
                 if (c.Utf8) { return IO.Utf8.GetString(data) }
@@ -1386,7 +1386,7 @@ namespace Data {
 
         // ROW / NBCROW: the values of a row of the current columns.
         public any ReadRow(bool nbc) {
-            int n = this.columns.Count
+            int n = this.Columns.Count
             var values = new any[n]
             byte nulls[] = undefined
             if (nbc) { nulls = this.Bytes((n + 7) / 8) }
@@ -1398,7 +1398,7 @@ namespace Data {
                         continue
                     }
                 }
-                Data.TdsColumn c = this.columns[i]
+                Data.TdsColumn c = this.Columns[i]
                 values[i] = this.Value(c)
             }
             return values
@@ -1409,14 +1409,14 @@ namespace Data {
         // (the rest of the response is read; its errors are kept)
         public undefined DrainResponse() {
             while (!this.AtEnd) { this.Token(this.Byte()) }
-            this.reading = false
+            this.Reading = false
         }
         // (the error of the response, if there was one)
         public undefined Raise() {
-            if (this.error == undefined) { return }
-            string message = this.error
+            if (this.Error == undefined) { return }
+            string message = this.Error
             int number = this.errorNumber
-            this.error = undefined
+            this.Error = undefined
             Data.SqlServerDriver.Fail(number, message)
         }
 
@@ -1437,8 +1437,8 @@ namespace Data {
             var m = new Data.TdsOut()
             this.Headers(m)
             m.Bytes(Data.Tds.Utf16(sql))
-            this.changes = 0
-            this.error = undefined
+            this.ChangeCount = 0
+            this.Error = undefined
             this.Send(0x01, m.ToBuffer())
             this.DrainResponse()
             this.Raise()
@@ -1472,8 +1472,8 @@ namespace Data {
                 m.Bytes(u)
                 if (type == 7 || type == 8) { m.Byte(0) }   // (no new transaction after it)
             }
-            this.changes = 0
-            this.error = undefined
+            this.ChangeCount = 0
+            this.Error = undefined
             this.Send(0x0E, m.ToBuffer())
             this.DrainResponse()
             this.Raise()
@@ -1491,8 +1491,8 @@ namespace Data {
         }
         // A command while the rows of a result are still on the socket: they are read and kept for their statement.
         undefined Park() {
-            int token = this.streamToken
-            this.streamToken = 0
+            int token = this.StreamToken
+            this.StreamToken = 0
             var rows = new List()
             while (!this.AtEnd) {
                 int t = this.Byte()
@@ -1504,20 +1504,20 @@ namespace Data {
                     break
                 } else { this.Token(t) }
             }
-            this.reading = false
+            this.Reading = false
             this.parked.Add(new Data.TdsParked(token, take rows))
         }
         // (the next parked row of a result; undefined: none)
         public any Unpark(int token, Data.TdsStatement s) {
             for (var i = 0; i < this.parked.Count; i++) {
                 Data.TdsParked e = this.parked[i]
-                if (e.token == token) {
-                    if (e.rows.Count == 0) {
+                if (e.Token == token) {
+                    if (e.Rows.Count == 0) {
                         this.parked.RemoveAt(i)
                         return undefined
                     }
-                    any row = take e.rows[0]
-                    e.rows.RemoveAt(0)
+                    any row = take e.Rows[0]
+                    e.Rows.RemoveAt(0)
                     return row
                 }
             }
@@ -1527,30 +1527,30 @@ namespace Data {
             if (token == 0) { return }
             for (var i = 0; i < this.channels.Count; i++) {
                 Data.TdsChannel k = this.channels[i]
-                if (k.owner == token) {
+                if (k.Owner == token) {
                     this.Use(k)
-                    this.streamToken = 0
+                    this.StreamToken = 0
                     this.DrainResponse()
-                    this.error = undefined
+                    this.Error = undefined
                     return
                 }
             }
             for (var i = 0; i < this.parked.Count; i++) {
                 Data.TdsParked e = this.parked[i]
-                if (e.token == token) {
+                if (e.Token == token) {
                     this.parked.RemoveAt(i)
                     return
                 }
             }
         }
 
-        public int Changes() { return this.changes }
-        public int LastId() { return this.lastId }
+        public int Changes() { return this.ChangeCount }
+        public int LastId() { return this.LastInsertId }
         public Data.Dialect Dialect() { return this.dialect }
 
         public undefined Close() {
-            if (this.closed) { return }
-            this.closed = true
+            if (this.Closed) { return }
+            this.Closed = true
             try {
                 if (this.engine != undefined) { this.engine.Close() }
                 if (this.tls != undefined) { this.tls.Close() } else if (this.tcp != undefined) { this.tcp.Close() }
@@ -1711,11 +1711,11 @@ namespace Data {
             }
             m.Byte(0)
             m.Byte(0)
-            Data.TdsStatement.Text(m, Data.Tds.Utf16(this.sql), cn.collation)
+            Data.TdsStatement.Text(m, Data.Tds.Utf16(this.sql), cn.Collation)
             if (n > 0) {
                 m.Byte(0)
                 m.Byte(0)
-                Data.TdsStatement.Text(m, Data.Tds.Utf16(decl), cn.collation)
+                Data.TdsStatement.Text(m, Data.Tds.Utf16(decl), cn.Collation)
             }
             for (var i = 0; i < n; i++) {
                 any v = this.args[i]
@@ -1724,7 +1724,7 @@ namespace Data {
                 if (v == undefined) {
                     m.Byte(0xE7)
                     m.Int(8000, 2)
-                    m.Bytes(cn.collation)
+                    m.Bytes(cn.Collation)
                     m.Int(0xFFFF, 2)
                 } else if (v is of int) {
                     int x = v
@@ -1744,7 +1744,7 @@ namespace Data {
                     m.Byte(8)
                     m.Int(Data.Tds.Bits64(f), 8)
                 } else if (v is of string || v is of char) {
-                    Data.TdsStatement.Text(m, Data.Tds.Utf16("" + v), cn.collation)
+                    Data.TdsStatement.Text(m, Data.Tds.Utf16("" + v), cn.Collation)
                 } else {
                     byte data[] = new byte[v.length]
                     for (var j = 0; j < v.length; j++) { data[j] = v[j] }
@@ -1759,14 +1759,14 @@ namespace Data {
                     }
                 }
             }
-            cn.changes = 0
-            cn.error = undefined
+            cn.ChangeCount = 0
+            cn.Error = undefined
             cn.Send(0x03, m.ToBuffer())
             if (this.identity) {
                 // (the count of the INSERT, then the generated key - the whole answer)
                 int count = -1
                 any key = undefined
-                cn.counted = false
+                cn.Counted = false
                 while (!cn.AtEnd) {
                     int t = cn.Byte()
                     if (t == 0xD1 || t == 0xD2) {
@@ -1774,12 +1774,12 @@ namespace Data {
                         key = row[0]
                     } else {
                         cn.Token(t)
-                        if (count < 0 && cn.counted) { count = cn.changes }
+                        if (count < 0 && cn.Counted) { count = cn.ChangeCount }
                     }
                 }
-                cn.reading = false
-                if (count >= 0) { cn.changes = count }
-                if (key != undefined) { cn.lastId = key }
+                cn.Reading = false
+                if (count >= 0) { cn.ChangeCount = count }
+                if (key != undefined) { cn.LastInsertId = key }
                 cn.Raise()
                 this.done = true
                 return
@@ -1790,20 +1790,20 @@ namespace Data {
                 if (t == 0x81) {
                     cn.Metadata()
                     this.names = new List()
-                    for (var i = 0; i < cn.columns.Count; i++) {
-                        Data.TdsColumn c = cn.columns[i]
-                        string name = c.name
+                    for (var i = 0; i < cn.Columns.Count; i++) {
+                        Data.TdsColumn c = cn.Columns[i]
+                        string name = c.Name
                         this.names.Add(name)
                     }
                     this.token = cn.NewToken()
-                    cn.streamToken = this.token
-                    this.sid = cn.ch.sid
+                    cn.StreamToken = this.token
+                    this.sid = cn.Ch.Sid
                     this.done = false
                     return
                 }
                 cn.Token(t)
             }
-            cn.reading = false
+            cn.Reading = false
             this.done = true
             cn.Raise()
         }
@@ -1815,8 +1815,8 @@ namespace Data {
             }
             if (this.done) { return false }
             var cn = this.connection
-            if (cn.smp) { cn.UseSid(this.sid) }
-            if (cn.streamToken == this.token) {
+            if (cn.Smp) { cn.UseSid(this.sid) }
+            if (cn.StreamToken == this.token) {
                 while (!cn.AtEnd) {
                     int t = cn.Byte()
                     if (t == 0xD1 || t == 0xD2) {
@@ -1831,10 +1831,10 @@ namespace Data {
                     }
                     cn.Token(t)
                 }
-                cn.reading = false
-                cn.streamToken = 0
+                cn.Reading = false
+                cn.StreamToken = 0
                 this.done = true
-                cn.changes = 0
+                cn.ChangeCount = 0
                 cn.Raise()
                 return false
             }
@@ -1868,7 +1868,7 @@ namespace Data {
         }
         undefined Finish() {
             var cn = this.connection
-            if (this.token != 0 && cn != undefined && !cn.closed) {
+            if (this.token != 0 && cn != undefined && !cn.Closed) {
                 try { cn.Discard(this.token) } catch (e) { }
             }
             this.token = 0
