@@ -154,6 +154,7 @@ static bool fcStrictTag(const char* path);
 #include "json.c"
 #include "markupparser.c"
 #include "fireuigenerator.c"
+#include "markupbind.c"   /* Bind (docs/ROADMAP_FXML.md phase 4): the parse tree against the derived schema, the problems with codes and places */
 /* the generators of packages (tools/generate.c, docs/spec/GENERATORS.md): where the built-in generators run, they run too */
 static bool gxIsGeneratedFile(const char* path);
 static const char* gxGenerateSource(FcCtx* c, const char* path, const uint16_t* text, int n);
@@ -225,7 +226,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
         if (ctx.err.kind == FC_ERR_MARKUP) {
             for (i = 0; i < ctx.err.list->count; i++) {
                 fcOut8(err, fcBaseName(path));
-                fcBufStr(err, ": ");
+                if (!((const FmDiag*)ctx.err.list->items[i])->code) fcBufStr(err, ": ");   /* (a coded problem is `file(line,column) E8014 message`) */
                 fcOut8(err, fmDiagText(&ctx, (const FmDiag*)ctx.err.list->items[i]));
                 fcBufChar(err, '\n');
             }

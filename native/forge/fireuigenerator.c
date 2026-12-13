@@ -224,6 +224,8 @@ static bool fmTryParseColor(const char* text, int* r, int* g, int* b) {
     return true;
 }
 
+/* the element a bound element stands for (Bind sets it; the legacy reader leaves it to the tag) */
+static const FmElementDef* fmElDef(FcCtx* c, const FmElement* e) { return e->def ? e->def : fmFindDef(c, e->tag); }
 static void fmError(FmGen* g, int line, const char* message) { fcListAdd(g->c, g->errors, fmDiag(g->c, line, message)); }
 
 static const char* fmJoinChoices(FcCtx* c, const char* const* choices) {
@@ -524,10 +526,10 @@ static void fmEmitTriggers(FmGen* g, FcList* triggers, const FmElementDef* def, 
         for (k = 0; k < trigger->conditions->count; k++) {
             FmCondition* cond = (FmCondition*)trigger->conditions->items[k];
             FmElement* part = cond->source ? fmPartOf(partNames, partElements, cond->source) : NULL;
-            const FmElementDef* sourceDef = part ? fmFindDef(c, part->tag) : (cond->source && partNames && !part ? def : def);
+            const FmElementDef* sourceDef = part ? fmElDef(c, part) : (cond->source && partNames && !part ? def : def);
             const FmPropDef* property;
             const char* code1;
-            if (cond->source && partNames && part) sourceDef = fmFindDef(c, part->tag);
+            if (cond->source && partNames && part) sourceDef = fmElDef(c, part);
             else sourceDef = def;
             property = sourceDef ? fmProperty(sourceDef, cond->property) : NULL;
             if (!property) property = fmStateProperty(cond->property);
@@ -540,7 +542,7 @@ static void fmEmitTriggers(FmGen* g, FcList* triggers, const FmElementDef* def, 
         for (k = 0; k < trigger->setters->count; k++) {
             FmSetter* setter = (FmSetter*)trigger->setters->items[k];
             FmElement* part = setter->target ? fmPartOf(partNames, partElements, setter->target) : NULL;
-            const FmElementDef* setterDef = setter->target && part ? fmFindDef(c, part->tag) : def;
+            const FmElementDef* setterDef = setter->target && part ? fmElDef(c, part) : def;
             const char* line;
             if (!setterDef) continue;
             line = fmSetterCode(g, setter, setterDef, t);
@@ -854,18 +856,18 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     fcBufStr(&g->text, "");
     for (i = 0; i < all->count; i++) {
         FmElement* element = (FmElement*)all->items[i];
-        const FmElementDef* def = fmFindDef(c, element->tag);
+        const FmElementDef* def = fmElDef(c, element);
         fmInfoSet(g, element, fmNewInfo(g, element, def, fcFmt(c, "e%d", counter++), def->cls[0] == 0 ? NULL : element->name));
     }
     /* the elements inside control templates have no fields (their names are the names of the parts) */
     for (i = 0; i < templateEls->count; i++) {
         FmElement* element = (FmElement*)templateEls->items[i];
-        fmInfoSet(g, element, fmNewInfo(g, element, fmFindDef(c, element->tag), fcFmt(c, "e%d", counter++), NULL));
+        fmInfoSet(g, element, fmNewInfo(g, element, fmElDef(c, element), fcFmt(c, "e%d", counter++), NULL));
     }
     /* the elements inside data templates have none either (there is one set of elements per item) */
     for (i = 0; i < dataEls->count; i++) {
         FmElement* element = (FmElement*)dataEls->items[i];
-        fmInfoSet(g, element, fmNewInfo(g, element, fmFindDef(c, element->tag), fcFmt(c, "e%d", counter++), NULL));
+        fmInfoSet(g, element, fmNewInfo(g, element, fmElDef(c, element), fcFmt(c, "e%d", counter++), NULL));
     }
     /* a collection view is held by a field `fxView_Key` (a binding of its `source` needs it) */
     for (i = 0; i < document->views->count; i++) {
@@ -947,7 +949,8 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         lists[2] = dataEls;
         for (l = 0; l < 3; l++)
             for (i = 0; i < lists[l]->count; i++) {
-                const char* imp = fmElementImport(((FmElement*)lists[l]->items[i])->tag);
+                const FmElement* impEl = (const FmElement*)lists[l]->items[i];
+                const char* imp = impEl->def ? impEl->def->package : fmElementImport(impEl->tag);
                 bool seen = false;
                 if (!imp) continue;
                 for (k = 0; k < imports->count; k++) if (strcmp((const char*)imports->items[k], imp) == 0) seen = true;

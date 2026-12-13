@@ -22,6 +22,7 @@ static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* 
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);
     if (!fmIsUiMarkup(path) && gxIsGeneratedFile(path)) return gxGenerateSource(c, path, text, n);
+    if (fmdFxmlDerived()) return fmbGenerateScript(c, path, text, n);   /* FIRE_FXML=derived: Bind and Emit (markupbind.c) */
     return fmUiGenerateScript(c, fmParse(c, text, n), path);
 }
 

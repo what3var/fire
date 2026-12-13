@@ -1,0 +1,1114 @@
+/* native/forge/markupbind.c - Bind, the second of the three steps of the markup (docs/ROADMAP_FXML.md, phase 4): the tree of the tolerant parser (markupparse.c) bound against
+ * the schema derived from the code (markupderive.c) - tags to classes, attributes to members and events, values to their kinds, names, references, the rules of the
+ * resources - into the FmDocument that the generator (fireuigenerator.c, the Emit step) prints. Nothing is thrown: whatever is wrong is a problem with a code (E8xxx,
+ * docs/tools/errors.md), a line and a column, and an element that cannot be bound is left out of the tree (the rest is bound as far as it goes).
+ *
+ * What the old reader (markupparser.c, FIRE_FXML=legacy) did with the table it does here with classes:
+ *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown: what the packages mark with [Markup]);
+ *   - `<local:Toolbar>` is the class `Toolbar` of the namespace of the markup (`namespace="App"` on the root), `<m:Card>` the class of the namespace that
+ *     `namespace:m="App.Models"` binds - a class of the project, of a library of it or of a package, with [Markup] on it. A project class is never found without a
+ *     prefix (a class of the project called `Button` does not change `<Button>`);
+ *   - the declarations of the project (its sources and those of its libraries, handed in by the workspace: fmbSetContext) are in the index the schema of the document
+ *     is derived from; a document that uses no prefix is bound against the schema of the packages alone.
+ * Included after fireuigenerator.c (the checks of the values run the conversions of the generator). */
+
+enum {
+    /* the parse problems, 8001 to 8012 (markupparse.c) */
+    /* the document */
+    FMB_E_ROOT = 8020,          /* the root is no Window or View */
+    FMB_E_ROOT_ATTRIBUTE,       /* an attribute the root does not have */
+    FMB_E_CLASS,                /* Class missing, no class name */
+    FMB_E_NAMESPACE,            /* a namespace or prefix that cannot be used */
+    FMB_E_SIZE,                 /* Width or Height of the root that is no positive number */
+    /* elements */
+    FMB_E_ELEMENT = 8030,       /* unknown element */
+    FMB_E_PREFIX,               /* unknown prefix */
+    FMB_E_NOT_MARKUP,           /* a class that is no markup element */
+    FMB_E_PART,                 /* a part where it does not belong, a container that holds only parts */
+    FMB_E_CHILDREN,             /* an element that holds no elements, at most N, only one */
+    FMB_E_TEXT,                 /* text inside an element that has none */
+    /* attributes */
+    FMB_E_ATTRIBUTE = 8040,     /* unknown attribute */
+    FMB_E_RENAMED,              /* an attribute with a new name */
+    FMB_E_NAME,                 /* a name that is no name, used twice, taken by the generated class */
+    FMB_E_HANDLER,              /* a method name that is no name, taken, with two signatures */
+    /* values */
+    FMB_E_VALUE = 8050,         /* a text that is no value of the member's kind */
+    FMB_E_EXTENSION,            /* the syntax of {...} and [...] */
+    FMB_E_KIND,                 /* a kind of value that does not fit the member ({I18n} for a number, a text for a list) */
+    FMB_E_REFERENCE,            /* a key, a converter or an element that does not exist */
+    FMB_E_BINDING,              /* a binding where there can be none, a rule of a template */
+    /* resources */
+    FMB_E_RESOURCE = 8060,      /* a resource that is none, without key or type, a key used twice */
+    FMB_E_STYLE,                /* a style, a setter or a trigger that cannot be */
+    FMB_E_TEMPLATE              /* a template that cannot be */
+};
+
+/* the sources of the project the markup is read for (FmdSource*: its files and those of its libraries, the text as the workspace has it); NULL: none (a file on its own) */
+static FcList* fmbContext;
+static FcList* fmbSetContext(FcList* sources) { FcList* old = fmbContext; fmbContext = sources; return old; }
+
+typedef struct FmbCtx {
+    FcCtx* c;
+    FmScope* scope;
+    const FmSchema* schema;     /* the elements of the packages, and the classes of the project when the document uses a prefix */
+    FmdState* st;               /* the index the schema was made from */
+    FcList* problems;           /* FmDiag* */
+    FmDocument* doc;
+} FmbCtx;
+
+static void fmbP(FmbCtx* b, int code, int line, int col, const char* message) { fcListAdd(b->c, b->problems, fmDiagAt(b->c, code, line, col, message)); }
+static void fmbPN(FmbCtx* b, int code, const FcXNode* node, const char* message) { fmbP(b, code, node->line, node->pos, message); }
+
+/* ---- names: the nearest one ---- */
+static int fmbDistance(const char* a, const char* b) {
+    int la = (int)strlen(a), lb = (int)strlen(b), i, k;
+    int prev[80], cur[80];
+    if (la > 60 || lb > 60) return 99;
+    for (k = 0; k <= lb; k++) prev[k] = k;
+    for (i = 1; i <= la; i++) {
+        cur[0] = i;
+        for (k = 1; k <= lb; k++) {
+            int cost = tolower((unsigned char)a[i - 1]) == tolower((unsigned char)b[k - 1]) ? 0 : 1;
+            int m = prev[k - 1] + cost;
+            if (prev[k] + 1 < m) m = prev[k] + 1;
+            if (cur[k - 1] + 1 < m) m = cur[k - 1] + 1;
+            cur[k] = m;
+        }
+        memcpy(prev, cur, sizeof(int) * (size_t)(lb + 1));
+    }
+    return prev[lb];
+}
+/* the candidate that is nearest to `word` (within a third of its length, at least one letter off), or NULL */
+static const char* fmbNearest(const char* word, const FcList* candidates) {
+    const char* best = NULL;
+    int bestDistance = 1 << 20, i, limit = (int)strlen(word) / 3;
+    if (limit < 1) limit = 1;
+    if (limit > 3) limit = 3;
+    for (i = 0; i < candidates->count; i++) {
+        const char* x = (const char*)candidates->items[i];
+        int d = fmbDistance(word, x);
+        if (d < bestDistance) { bestDistance = d; best = x; }
+    }
+    return best && bestDistance <= limit && bestDistance < (int)strlen(word) ? best : NULL;
+}
+static const char* fmbWithHint(FcCtx* c, const char* message, const char* hint) { return hint ? fcFmt(c, "%s Did you mean '%s'?", message, hint) : message; }
+
+/* ---- the elements of the schema ---- */
+/* an element of the default namespaces by its tag (no prefix: a class of the project is never found like this) */
+static const FmElementDef* fmbFindTag(const FmbCtx* b, const char* tag) {
+    int i;
+    for (i = 0; i < b->schema->elements->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+        if (!d->custom && fmIEq(d->tag, tag)) return d;
+    }
+    return NULL;
+}
+static const FmElementDef* fmbFindTarget(const FmbCtx* b, const char* tag) {
+    const FmElementDef* d;
+    if (fmIEq(tag, "Element")) return b->schema->elementTarget;
+    d = fmbFindTag(b, tag);
+    return d && !fmIsPart(d) ? d : NULL;
+}
+static const FmElementDef* fmbFindClass(const FmbCtx* b, const char* qualified) {
+    int i;
+    for (i = 0; i < b->schema->elements->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+        if (d->cls[0] && strcmp(d->cls, qualified) == 0) return d;
+    }
+    return NULL;
+}
+/* the class a prefix and a name stand for, `local` being the namespace of the markup (NULL: no such prefix) */
+static const char* fmbQualified(const FmbCtx* b, const char* prefix, const char* local) {
+    int i;
+    if (strcmp(prefix, "local") == 0) return !b->scope->own ? local : fcFmt(b->c, "%s.%s", b->scope->own, local);
+    for (i = 0; i < b->scope->boundPrefixes->count; i++)
+        if (strcmp((const char*)b->scope->boundPrefixes->items[i], prefix) == 0) return fcFmt(b->c, "%s.%s", (const char*)b->scope->boundValues->items[i], local);
+    return NULL;
+}
+
+/* the element a tag stands for, or NULL with its problem */
+static const FmElementDef* fmbResolve(FmbCtx* b, const FcXNode* node, const FmElementDef* parent) {
+    FcCtx* c = b->c;
+    FcList* names = fcListNew(c);
+    const FmElementDef* def;
+    int i;
+    if (!node->prefix[0]) {
+        if ((def = fmbFindTag(b, node->local)) != NULL) return def;
+        for (i = 0; i < b->schema->elements->count; i++) {
+            const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+            if (!d->custom && (!fmIsPart(d) || (parent && fmCount(parent->partTags) > 0))) fcListAdd(c, names, (void*)d->tag);
+        }
+        fmbPN(b, FMB_E_ELEMENT, node, fmbWithHint(c, fcFmt(c, "Unknown element '%s'.", node->local), fmbNearest(node->local, names)));
+        return NULL;
+    }
+    {
+        const char* qualified = fmbQualified(b, node->prefix, node->local);
+        const FdxClass* k;
+        if (!qualified) {
+            fmbPN(b, FMB_E_PREFIX, node, fcFmt(c, "Unknown prefix '%s': bind it on the root (namespace:%s=\"Name.Space\"), 'local' is the namespace of the markup.", node->prefix, node->prefix));
+            return NULL;
+        }
+        if ((def = fmbFindClass(b, qualified)) != NULL) return def;
+        k = b->st ? fdxClassGet(b->st->index, qualified) : NULL;
+        if (k && k->kind == FDX_CLASS) {
+            fmbPN(b, FMB_E_NOT_MARKUP, node, fcFmt(c, "'%s' is no markup element: give the class %s the attribute [Markup].", node->name, k->name));
+            return NULL;
+        }
+        {
+            /* the markup classes of the same namespace, as the prefix would write them */
+            const char* dot = strrchr(qualified, '.');
+            size_t nsLen = dot ? (size_t)(dot - qualified) : 0;
+            for (i = 0; i < b->schema->elements->count; i++) {
+                const FmElementDef* d = (const FmElementDef*)b->schema->elements->items[i];
+                const char* dd = strrchr(d->cls, '.');
+                size_t dl = dd ? (size_t)(dd - d->cls) : 0;
+                if (d->cls[0] && dl == nsLen && strncmp(d->cls, qualified, nsLen) == 0) fcListAdd(c, names, (void*)fcFmt(c, "%s:%s", node->prefix, dd ? dd + 1 : d->cls));
+            }
+        }
+        fmbPN(b, FMB_E_ELEMENT, node, fmbWithHint(c, fcFmt(c, "Unknown element '%s'.", node->name), fmbNearest(node->name, names)));
+        return NULL;
+    }
+}
+
+/* ---- values ---- */
+/* the value of an attribute (the readers of markupparser.c: `{...}`, `[Type ...]`, plain text); their problems carry the place of the attribute */
+static FmValue* fmbReadValue(FmbCtx* b, const char* raw, int line, int col) {
+    FcList* errors = fcListNew(b->c);
+    FmValue* v = fmReadValue(b->c, b->scope, raw, line, errors);
+    int i;
+    for (i = 0; i < errors->count; i++) {
+        const FmDiag* d = (const FmDiag*)errors->items[i];
+        fmbP(b, fcStartsWith(d->message, "Unknown namespace prefix") ? FMB_E_PREFIX : FMB_E_EXTENSION, line, col, d->message);
+    }
+    return errors->count > 0 ? NULL : v;
+}
+
+/* what the value of a property must be (the checks that were Validate's and the generator's: the kind fits, a plain text is one of the kind) */
+static void fmbCheckValue(FmbCtx* b, const FmPropDef* property, const FmValue* value, int line, int col) {
+    FcCtx* c = b->c;
+    int before = b->problems->count;
+    if (!property) return;
+    if (value->kind == FM_TEXTKEY && property->kind != PK_Text) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name));
+    if (property->kind == PK_Collection && value->kind == FM_LITERAL) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name));
+    if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT) fmbP(b, FMB_E_KIND, line, col, fcFmt(c, "'%s' is code: give {Expr ...} or [Type ...].", property->name));
+    if (b->problems->count == before && value->kind == FM_LITERAL) {
+        /* the plain text must be a value of the member's kind: the conversion of the generator, run for its verdict */
+        FmGen g;
+        int i;
+        memset(&g, 0, sizeof g);
+        g.c = c;
+        g.errors = fcListNew(c);
+        fmConvert(&g, property, value->text, line);
+        for (i = 0; i < g.errors->count; i++) fmbP(b, FMB_E_VALUE, line, col, ((const FmDiag*)g.errors->items[i])->message);
+    }
+}
+
+/* ---- resources ---- */
+static const char* fmbKeyOf(FmbCtx* b, const FcXNode* node, const char* what, bool required) {
+    const char* key = fmXAttr(node, "Key");
+    if (fmIsBlank(key)) {
+        if (required) fmbPN(b, FMB_E_RESOURCE, node, fcFmt(b->c, "A '%s' needs Key=\"...\".", what));
+        return NULL;
+    }
+    if (!fmIsIdentifier(key)) { fmbPN(b, FMB_E_RESOURCE, node, fcFmt(b->c, "'%s' is not a valid key.", key)); return NULL; }
+    return key;
+}
+
+static void fmbCheckAttributes(FmbCtx* b, const FcXNode* node, const char* const* known, int knownCount) {
+    int i, k;
+    for (i = 0; i < node->attrs->count; i++) {
+        const FcXAttr* a = (const FcXAttr*)node->attrs->items[i];
+        bool found = false;
+        FcList* names;
+        if (a->nsDecl) continue;
+        for (k = 0; k < knownCount; k++) if (fmIEq(known[k], a->local)) found = true;
+        if (found) continue;
+        names = fcListNew(b->c);
+        for (k = 0; k < knownCount; k++) fcListAdd(b->c, names, (void*)known[k]);
+        fmbP(b, FMB_E_ATTRIBUTE, a->line, a->pos, fmbWithHint(b->c, fcFmt(b->c, "'%s' has no attribute '%s'.", node->local, a->local), fmbNearest(a->local, names)));
+    }
+}
+
+static FmSetter* fmbReadSetter(FmbCtx* b, const FcXNode* node, const FmElementDef* target, bool template) {
+    static const char* const known2[] = { "Property", "Value" }, * const known3[] = { "Property", "Value", "Target" };
+    const char* property;
+    const char* value;
+    const char* part;
+    FmValue* parsed;
+    FmSetter* s;
+    fmbCheckAttributes(b, node, template ? known3 : known2, template ? 3 : 2);
+    property = fmXAttr(node, "Property");
+    value = fmXAttr(node, "Value");
+    part = fmXAttr(node, "Target");
+    if (fmIsBlank(property) || !value) { fmbPN(b, FMB_E_STYLE, node, "A 'Setter' needs Property=\"...\" and Value=\"...\"."); return NULL; }
+    if (!template && !fmProperty(target, property)) {
+        fmbPN(b, FMB_E_STYLE, node, fcFmt(b->c, "'%s' has no property '%s'.", target->tag, property));
+        return NULL;
+    }
+    parsed = fmbReadValue(b, value, node->line, node->pos);
+    if (!parsed) return NULL;
+    if (parsed->kind == FM_BINDING || parsed->kind == FM_TEMPLATEBINDING) { fmbPN(b, FMB_E_STYLE, node, "A 'Setter' takes a plain value, not a binding."); return NULL; }
+    s = (FmSetter*)fcAlloc(b->c, sizeof *s);
+    s->property = property;
+    s->value = parsed;
+    s->target = part;
+    s->line = node->line;
+    s->col = node->pos;
+    return s;
+}
+
+static bool fmbTriggerCondition(FmbCtx* b, const FcXNode* from, const FmElementDef* target, FmTrigger* trigger) {
+    const char* property = fmXAttr(from, "Property");
+    const char* value = fmXAttr(from, "Value");
+    const char* source = fmXAttr(from, "Source");
+    FmValue* parsed;
+    FmCondition* cond;
+    if (fmIsBlank(property) || !value) { fmbPN(b, FMB_E_STYLE, from, "A trigger condition needs Property=\"...\" and Value=\"...\"."); return false; }
+    if (!source && !fmProperty(target, property) && !fmStateProperty(property)) {
+        fmbPN(b, FMB_E_STYLE, from, fcFmt(b->c, "'%s' has no property '%s' to test.", target->tag, property));
+        return false;
+    }
+    parsed = fmbReadValue(b, value, from->line, from->pos);
+    if (!parsed || parsed->kind == FM_BINDING || parsed->kind == FM_TEMPLATEBINDING) {
+        if (parsed) fmbPN(b, FMB_E_STYLE, from, "A trigger condition compares with a plain value, not a binding.");
+        return false;
+    }
+    cond = (FmCondition*)fcAlloc(b->c, sizeof *cond);
+    cond->property = property;
+    cond->value = parsed;
+    cond->source = source;
+    cond->line = from->line;
+    cond->col = from->pos;
+    fcListAdd(b->c, trigger->conditions, cond);
+    return true;
+}
+
+static FmTrigger* fmbReadTrigger(FmbCtx* b, const FcXNode* node, const FmElementDef* target, bool template) {
+    static const char* const known2[] = { "Property", "Value" }, * const known3[] = { "Property", "Value", "Source" };
+    FmTrigger* trigger = (FmTrigger*)fcAlloc(b->c, sizeof *trigger);
+    FcList* children;
+    bool ok = true;
+    int i;
+    fmbCheckAttributes(b, node, template ? known3 : known2, template ? 3 : 2);
+    trigger->line = node->line;
+    trigger->col = node->pos;
+    trigger->conditions = fcListNew(b->c);
+    trigger->setters = fcListNew(b->c);
+    if (!fmbTriggerCondition(b, node, target, trigger)) ok = false;
+    children = fmXElements(b->c, node);
+    for (i = 0; i < children->count; i++) {
+        const FcXNode* child = (const FcXNode*)children->items[i];
+        if (fmIEq(child->local, "Condition")) { if (!fmbTriggerCondition(b, child, target, trigger)) ok = false; }
+        else if (fmIEq(child->local, "Setter")) {
+            FmSetter* setter = fmbReadSetter(b, child, target, template);
+            if (setter) fcListAdd(b->c, trigger->setters, setter);
+        }
+        else fmbPN(b, FMB_E_STYLE, child, fcFmt(b->c, "A 'Trigger' contains 'Condition' and 'Setter', not '%s'.", child->local));
+    }
+    return ok ? trigger : NULL;
+}
+
+static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const FmElementDef* parent);
+
+static void fmbReadStyle(FmbCtx* b, const FcXNode* node) {
+    static const char* const known[] = { "Key", "Target", "BasedOn" };
+    const char* key;
+    const char* targetName;
+    const FmElementDef* target;
+    FmStyle* style;
+    FcList* children;
+    int i;
+    fmbCheckAttributes(b, node, known, 3);
+    key = fmbKeyOf(b, node, "Style", false);
+    targetName = fmXAttr(node, "Target");
+    target = targetName ? fmbFindTarget(b, targetName) : NULL;
+    if (!target) {
+        fmbPN(b, FMB_E_STYLE, node, !targetName ? "A 'Style' needs Target=\"...\" (the kind of element it is for, e.g. Button)." : fcFmt(b->c, "Unknown style target '%s'.", targetName));
+        return;
+    }
+    style = (FmStyle*)fcAlloc(b->c, sizeof *style);
+    style->key = key;
+    style->target = target->tag;
+    style->basedOn = fmXAttr(node, "BasedOn");
+    style->line = node->line;
+    style->col = node->pos;
+    style->setters = fcListNew(b->c);
+    style->triggers = fcListNew(b->c);
+    children = fmXElements(b->c, node);
+    for (i = 0; i < children->count; i++) {
+        const FcXNode* child = (const FcXNode*)children->items[i];
+        if (fmIEq(child->local, "Setter")) {
+            FmSetter* setter = fmbReadSetter(b, child, target, false);
+            if (setter) fcListAdd(b->c, style->setters, setter);
+        } else if (fmIEq(child->local, "Trigger")) {
+            FmTrigger* trigger = fmbReadTrigger(b, child, target, false);
+            if (trigger) fcListAdd(b->c, style->triggers, trigger);
+        } else fmbPN(b, FMB_E_STYLE, child, fcFmt(b->c, "A 'Style' contains 'Setter' and 'Trigger', not '%s'.", child->local));
+    }
+    fcListAdd(b->c, b->doc->styles, style);
+}
+
+static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
+    static const char* const known[] = { "Key", "Target" };
+    const char* key;
+    const char* targetName;
+    const FmElementDef* target;
+    FmTemplate* template;
+    FcList* roots;
+    FcList* children;
+    int i;
+    fmbCheckAttributes(b, node, known, 2);
+    key = fmbKeyOf(b, node, "ControlTemplate", true);
+    targetName = fmXAttr(node, "Target");
+    target = targetName ? fmbFindTarget(b, targetName) : NULL;
+    if (!key) return;
+    if (!target) {
+        fmbPN(b, FMB_E_TEMPLATE, node, !targetName ? "A 'ControlTemplate' needs Target=\"...\" (the kind of control it is for, e.g. Button)." : fcFmt(b->c, "Unknown template target '%s'.", targetName));
+        return;
+    }
+    template = (FmTemplate*)fcAlloc(b->c, sizeof *template);
+    template->key = key;
+    template->target = target->tag;
+    template->line = node->line;
+    template->col = node->pos;
+    template->triggers = fcListNew(b->c);
+    roots = fcListNew(b->c);
+    children = fmXElements(b->c, node);
+    for (i = 0; i < children->count; i++) {
+        const FcXNode* child = (const FcXNode*)children->items[i];
+        if (fmIEq(child->local, "Trigger")) {
+            FmTrigger* trigger = fmbReadTrigger(b, child, target, true);
+            if (trigger) fcListAdd(b->c, template->triggers, trigger);
+        } else fmbReadElement(b, child, roots, NULL);
+    }
+    if (roots->count != 1) fmbPN(b, FMB_E_TEMPLATE, node, "A 'ControlTemplate' contains exactly one element: the root of the parts.");
+    else template->root = (FmElement*)roots->items[0];
+    fcListAdd(b->c, b->doc->templates, template);
+}
+
+static void fmbReadDataTemplate(FmbCtx* b, const FcXNode* node) {
+    static const char* const known[] = { "Key" };
+    const char* key;
+    FmDataTemplate* template;
+    FcList* roots;
+    FcList* children;
+    int i;
+    fmbCheckAttributes(b, node, known, 1);
+    key = fmbKeyOf(b, node, "DataTemplate", true);
+    if (!key) return;
+    template = (FmDataTemplate*)fcAlloc(b->c, sizeof *template);
+    template->key = key;
+    template->line = node->line;
+    template->col = node->pos;
+    roots = fcListNew(b->c);
+    children = fmXElements(b->c, node);
+    for (i = 0; i < children->count; i++) fmbReadElement(b, (const FcXNode*)children->items[i], roots, NULL);
+    if (roots->count != 1) fmbPN(b, FMB_E_TEMPLATE, node, "A 'DataTemplate' contains exactly one element: what is shown for one item.");
+    else template->root = (FmElement*)roots->items[0];
+    fcListAdd(b->c, b->doc->dataTemplates, template);
+}
+
+static void fmbReadView(FmbCtx* b, const FcXNode* node) {
+    const FmElementDef* def = b->schema->collectionView;
+    const char* known[16];
+    int nk = 0, i;
+    const char* key;
+    FmElement* element;
+    FmView* view;
+    FcList* children;
+    for (i = 0; i < def->properties->count && nk < 14; i++) known[nk++] = ((const FmPropDef*)def->properties->items[i])->name;
+    known[nk++] = "Key";
+    fmbCheckAttributes(b, node, known, nk);
+    key = fmbKeyOf(b, node, "CollectionView", true);
+    if (!key) return;
+    children = fmXElements(b->c, node);
+    if (children->count > 0) fmbPN(b, FMB_E_CHILDREN, (const FcXNode*)children->items[0], "A 'CollectionView' contains no elements.");
+    element = fmElement(b->c, def->tag, node->line);
+    element->col = node->pos;
+    element->def = def;
+    for (i = 0; i < node->attrs->count; i++) {
+        const FcXAttr* a = (const FcXAttr*)node->attrs->items[i];
+        const FmPropDef* property;
+        FmValue* value;
+        if (a->nsDecl || fmIEq(a->local, "Key")) continue;
+        property = fmProperty(def, a->local);
+        if (!property) continue;   /* reported by CheckAttributes */
+        value = fmbReadValue(b, a->value, a->line, a->pos);
+        if (value) {
+            FmAttr* at = fmAttr(b->c, property->name, value, a->line);
+            at->col = a->pos;
+            at->prop = property;
+            fcListAdd(b->c, element->attributes, at);
+        }
+    }
+    view = (FmView*)fcAlloc(b->c, sizeof *view);
+    view->key = key;
+    view->line = node->line;
+    view->col = node->pos;
+    view->element = element;
+    fcListAdd(b->c, b->doc->views, view);
+}
+
+static void fmbReadResources(FmbCtx* b, const FcXNode* resources) {
+    FcList* items = fmXElements(b->c, resources);
+    int i, k;
+    for (i = 0; i < items->count; i++) {
+        const FcXNode* item = (const FcXNode*)items->items[i];
+        const char* kind = item->local;
+        const char* key;
+        const char* type;
+        bool twice = false;
+        if (fmIEq(kind, "Style")) { fmbReadStyle(b, item); continue; }
+        if (fmIEq(kind, "ControlTemplate")) { fmbReadTemplate(b, item); continue; }
+        if (fmIEq(kind, "DataTemplate")) { fmbReadDataTemplate(b, item); continue; }
+        if (fmIEq(kind, "CollectionView")) { fmbReadView(b, item); continue; }
+        if (!fmIEq(kind, "Converter")) {
+            fmbPN(b, FMB_E_RESOURCE, item, fcFmt(b->c, "Unknown resource '%s' (Converter, Style, ControlTemplate, DataTemplate, CollectionView).", item->local));
+            continue;
+        }
+        key = fmXAttr(item, "Key");
+        type = fmXAttr(item, "Type");
+        if (fmIsBlank(key) || fmIsBlank(type)) {
+            fmbPN(b, FMB_E_RESOURCE, item, "A 'Converter' needs Key=\"...\" and Type=\"...\" (the class).");
+            continue;
+        }
+        for (k = 0; k < b->doc->converters->count; k++) if (strcmp(((FmConverter*)b->doc->converters->items[k])->key, key) == 0) twice = true;
+        if (!fmIsIdentifier(key)) fmbPN(b, FMB_E_RESOURCE, item, fcFmt(b->c, "'%s' is not a valid converter key.", key));
+        else if (!fmIsTypeName(type)) fmbPN(b, FMB_E_RESOURCE, item, fcFmt(b->c, "'%s' is not a valid class name.", type));
+        else if (twice) fmbPN(b, FMB_E_RESOURCE, item, fcFmt(b->c, "The converter '%s' is declared twice.", key));
+        else {
+            FcList* errors = fcListNew(b->c);
+            const char* qualified = fmQualifyName(b->c, b->scope, type, item->line, errors);
+            if (errors->count > 0) fmbP(b, FMB_E_PREFIX, item->line, item->pos, ((const FmDiag*)errors->items[0])->message);
+            if (qualified) {
+                FmConverter* conv = (FmConverter*)fcAlloc(b->c, sizeof *conv);
+                conv->key = key;
+                conv->type = qualified;
+                conv->line = item->line;
+                conv->col = item->pos;
+                fcListAdd(b->c, b->doc->converters, conv);
+            }
+        }
+    }
+}
+
+/* ---- elements ---- */
+static int fmbCountNotContextMenu(FcList* children) { return fmCountNotContextMenu(children); }
+
+static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const FmElementDef* parent) {
+    FcCtx* c = b->c;
+    const FmElementDef* def = fmbResolve(b, node, parent);
+    FmElement* element;
+    FcList* attrs;
+    FcList* children;
+    int i, k;
+    if (!def) return;
+    if (fmIsPart(def)) {
+        bool inside = false;
+        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0 || (strcmp(def->partOf[k], "*") == 0 && !fmIsPart(parent))) inside = true;
+        if (!inside) {
+            if (strcmp(def->partOf[0], "*") == 0) fmbPN(b, FMB_E_PART, node, fcFmt(c, "'%s' can only be inside an element of the interface.", def->tag));
+            else fmbPN(b, FMB_E_PART, node, fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or ")));
+            return;
+        }
+    }
+    if (!fmIsPart(def) && parent && parent->children == CM_Parts) {
+        fmbPN(b, FMB_E_PART, node, fcFmt(c, "'%s' can only contain %s, not '%s'.", parent->tag, fmJoinTags(c, parent->partTags, ", "), def->tag));
+        return;
+    }
+
+    element = fmElement(c, def->tag, node->line);
+    element->col = node->pos;
+    element->def = def;
+    attrs = fmXAttrs(c, node);
+    for (i = 0; i < attrs->count; i++) {
+        const FcXAttr* attribute = (const FcXAttr*)attrs->items[i];
+        const char* name = attribute->local;
+        int line = attribute->line, col = attribute->pos;
+        const FmEventDef* eventDef;
+        const FmPropDef* property;
+        if (attribute->prefix[0]) {
+            fmbP(b, FMB_E_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, attribute->name));
+            continue;
+        }
+        if (fmIEq(name, "name")) {
+            if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_NAME, line, col, fcFmt(c, "'%s' is not a valid name.", attribute->value));
+            else element->name = attribute->value;
+        } else if ((eventDef = fmEvent(def, name)) != NULL) {
+            if (!fmIsIdentifier(attribute->value)) fmbP(b, FMB_E_HANDLER, line, col, fcFmt(c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name));
+            else {
+                FmHandler* h = (FmHandler*)fcAlloc(c, sizeof *h);
+                h->event = eventDef->name;
+                h->handler = attribute->value;
+                h->line = line;
+                h->col = col;
+                h->ev = eventDef;
+                fcListAdd(c, element->handlers, h);
+            }
+        } else if ((property = fmProperty(def, name)) != NULL) {
+            FmValue* value = fmbReadValue(b, attribute->value, line, col);
+            if (value) {
+                FmAttr* at = fmAttr(c, property->name, value, line);
+                at->col = col;
+                at->prop = property;
+                fcListAdd(c, element->attributes, at);
+            }
+        } else {
+            const char* renamed = fmRenamedAttribute(name);
+            if (renamed && fmProperty(def, renamed)) fmbP(b, FMB_E_RENAMED, line, col, fcFmt(c, "'%s' is now called '%s'.", name, renamed));
+            else {
+                FcList* names = fcListNew(c);
+                for (k = 0; k < def->properties->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)def->properties->items[k])->name);
+                for (k = 0; k < def->events->count; k++) fcListAdd(c, names, (void*)((const FmEventDef*)def->events->items[k])->name);
+                fcListAdd(c, names, (void*)"Name");
+                fmbP(b, FMB_E_ATTRIBUTE, line, col, fmbWithHint(c, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, name), fmbNearest(name, names)));
+            }
+        }
+    }
+
+    /* a FlowPanel: its text and its elements in their order - every piece of text between the elements is a Run (spaces folded to one) */
+    if (strcmp(def->tag, "FlowPanel") == 0) {
+        const FmElementDef* runDef = fmbFindTag(b, "Run");
+        for (i = 0; i < node->nodes->count; i++) {
+            const FcXNode* part = (const FcXNode*)node->nodes->items[i];
+            if (part->kind == FCX_TEXT || part->kind == FCX_CDATA) {
+                const char* folded = fmFoldSpace(c, part->text);
+                FmElement* run;
+                if (folded[0] == 0 || (strcmp(folded, " ") == 0 && (part->index == 0 || part->index == node->nodes->count - 1))) continue;
+                run = fmElement(c, "Run", node->line);
+                run->col = node->pos;
+                run->def = runDef;
+                {
+                    FmAttr* at = fmAttr(c, "Text", fmValue(c, FM_LITERAL, folded), node->line);
+                    at->col = node->pos;
+                    at->prop = runDef ? fmProperty(runDef, "Text") : NULL;
+                    fcListAdd(c, run->attributes, at);
+                }
+                fcListAdd(c, element->children, run);
+            } else if (part->kind == FCX_ELEMENT) fmbReadElement(b, part, element->children, def);
+        }
+        fcListAdd(c, into, element);
+        return;
+    }
+
+    /* the text between the tags is the text of the element: <Button>OK</Button> */
+    {
+        FcBuf buf = {0};
+        const char* content;
+        fcBufStr(&buf, "");
+        for (i = 0; i < node->nodes->count; i++) {
+            const FcXNode* part = (const FcXNode*)node->nodes->items[i];
+            if (part->kind == FCX_TEXT || part->kind == FCX_CDATA) fcBufStr(&buf, part->text);
+        }
+        content = fmTrim(c, fcBufDone(c, &buf));
+        if (content[0]) {
+            if (!fmProperty(def, "Text")) fmbPN(b, FMB_E_TEXT, node, fcFmt(c, "'%s' cannot have text content.", def->tag));
+            else if (fmFind(element, "Text")) fmbPN(b, FMB_E_TEXT, node, "The text is given twice (attribute and content).");
+            else {
+                FmValue* v = fmbReadValue(b, fmFoldSpace(c, content), node->line, node->pos);
+                FmAttr* at = fmAttr(c, "Text", v ? v : fmValue(c, FM_LITERAL, content), node->line);
+                at->col = node->pos;
+                at->prop = fmProperty(def, "Text");
+                fcListAdd(c, element->attributes, at);
+            }
+        }
+    }
+
+    children = fmXElements(c, node);
+    for (i = 0; i < children->count; i++) {
+        const FcXNode* child = (const FcXNode*)children->items[i];
+        if (fmIsContextMenuTag(child->local) && !child->prefix[0] && !fmIsPart(def)) { fmbReadElement(b, child, element->children, def); continue; }
+        if (def->children == CM_None) {
+            fmbPN(b, FMB_E_CHILDREN, child, fcFmt(c, "'%s' cannot contain elements.", def->tag));
+            continue;
+        }
+        if (def->maxChildren > 0 && fmbCountNotContextMenu(element->children) >= def->maxChildren) {
+            fmbPN(b, FMB_E_CHILDREN, child, fcFmt(c, "'%s' contains at most %d elements.", def->tag, def->maxChildren));
+            continue;
+        }
+        if (def->children == CM_Single && fmbCountNotContextMenu(element->children) >= 1) {
+            fmbPN(b, FMB_E_CHILDREN, child, fcFmt(c, "'%s' contains only one element.", def->tag));
+            continue;
+        }
+        fmbReadElement(b, child, element->children, def);
+    }
+    fcListAdd(c, into, element);
+}
+
+/* ---- the document ---- */
+static int fmbReadSize(FmbCtx* b, const FcXAttr* attribute, int fallback) {
+    int n;
+    if (fmTryParseInt(attribute->value, &n) && n > 0) return n;
+    fmbP(b, FMB_E_SIZE, attribute->line, attribute->pos, fcFmt(b->c, "'%s' must be a positive whole number, not '%s'.", attribute->local, attribute->value));
+    return fallback;
+}
+
+/* does a tag of the document carry a prefix (the markup of a project needs the classes of the project for it) */
+static bool fmbUsesPrefix(const FcXNode* x) {
+    int i;
+    if (x->prefix[0]) return true;
+    for (i = 0; i < x->nodes->count; i++) {
+        const FcXNode* ch = (const FcXNode*)x->nodes->items[i];
+        if (ch->kind == FCX_ELEMENT && fmbUsesPrefix(ch)) return true;
+    }
+    return false;
+}
+
+static void fmbValidate(FmbCtx* b);
+static int fmbCmpDiag(const void* x, const void* y) {
+    const FmDiag* p = *(const FmDiag* const*)x;
+    const FmDiag* q = *(const FmDiag* const*)y;
+    if (p->line != q->line) return p->line - q->line;
+    return p->col - q->col;
+}
+
+/* Bind: the text of a markup file as a document. Never throws: the problems are in document->diagnostics, with codes and places. */
+static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
+    FmbCtx bind, *b = &bind;
+    FmScope* scope = (FmScope*)fcAlloc(c, sizeof *scope);
+    FmpDoc* parsed = fmpParse(c, source, length);
+    FcXNode* root;
+    FmRootKind kind;
+    const char* className = NULL;
+    const char* baseName = NULL;
+    const char* title = NULL;
+    int width = 640, height = 480;
+    FcList* rootAttributes = fcListNew(c);
+    FcList* attrs;
+    FcList* children;
+    FmDocument* document = fmDocument(c);
+    const FmSchema* schema = fmSchema(c);
+    int i;
+    memset(b, 0, sizeof *b);
+    b->c = c;
+    b->doc = document;
+    b->scope = scope;
+    b->problems = fcListNew(c);
+    scope->boundPrefixes = fcListNew(c);
+    scope->boundValues = fcListNew(c);
+    for (i = 0; i < parsed->problems->count; i++) {
+        const FmpProblem* p = (const FmpProblem*)parsed->problems->items[i];
+        fmbP(b, p->code, p->line, p->col, p->message);
+    }
+    root = fmpToXmlLoose(c, parsed);
+    if (!root) {
+        document->kind = FM_WINDOW;
+        document->diagnostics = b->problems;
+        return document;
+    }
+    /* the schema: the packages', or - when a tag has a prefix and the project hands in its sources - the one that has the classes of the project too */
+    if (fmbContext && fmbContext->count > 0 && fmbUsesPrefix(root)) {
+        FmdState* st = fmdProjectState(c, fmbContext);
+        if (st) schema = &st->schema;
+    }
+    b->schema = schema;
+    b->st = (FmdState*)schema->derived;
+
+    kind = fmIEq(root->local, "View") ? FM_VIEW : FM_WINDOW;
+    if (root->prefix[0] || (!fmIEq(root->local, "Window") && kind != FM_VIEW))
+        fmbPN(b, FMB_E_ROOT, root, fcFmt(c, "The root element must be 'Window' or 'View', not '%s'.", root->name));
+
+    attrs = fmXAttrs(c, root);
+    for (i = 0; i < attrs->count; i++) {
+        const FcXAttr* attribute = (const FcXAttr*)attrs->items[i];
+        const char* name = attribute->local;
+        int line = attribute->line, col = attribute->pos;
+        const char* lower;
+        const FmPropDef* rootProperty;
+        if (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 && strcmp(attribute->prefix, "namespace") == 0) {
+            /* namespace:prefix="Name.Space": binds another namespace */
+            const char* bound = fmTrim(c, attribute->value);
+            if (strcmp(name, "local") == 0) fmbP(b, FMB_E_NAMESPACE, line, col, "The prefix 'local' is the namespace of the markup (namespace=\"...\"); bind another one under another prefix.");
+            else if (!fmIsDottedName(bound)) fmbP(b, FMB_E_NAMESPACE, line, col, fcFmt(c, "'%s' is not a valid namespace name.", bound));
+            else fmScopeBind(c, scope, name, bound);
+            continue;
+        }
+        if (attribute->prefix[0]) {
+            fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", root->local, attribute->name));
+            continue;
+        }
+        lower = fmToLower(c, name);
+        if (strcmp(lower, "namespace") == 0) {
+            if (!fmIsDottedName(fmTrim(c, attribute->value))) fmbP(b, FMB_E_NAMESPACE, line, col, fcFmt(c, "'%s' is not a valid namespace name.", attribute->value));
+            else scope->own = fmTrim(c, attribute->value);
+        } else if (strcmp(lower, "class") == 0) className = attribute->value;
+        else if (strcmp(lower, "base") == 0) baseName = attribute->value;
+        else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
+        else if (strcmp(lower, "width") == 0) width = fmbReadSize(b, attribute, width);
+        else if (strcmp(lower, "height") == 0) height = fmbReadSize(b, attribute, height);
+        else if (kind == FM_WINDOW && (rootProperty = fmRootProperty(name)) != NULL) {
+            /* UIRoot.WindowBackdrop="Acrylic": a property of the UI root of the window */
+            FmValue* rootValue = fmbReadValue(b, attribute->value, line, col);
+            if (rootValue && (rootValue->kind == FM_BINDING || rootValue->kind == FM_TEMPLATEBINDING)) fmbP(b, FMB_E_BINDING, line, col, fcFmt(c, "'%s' cannot be bound.", rootProperty->name));
+            else if (rootValue) {
+                FmAttr* at = fmAttr(c, rootProperty->name, rootValue, line);
+                at->col = col;
+                at->prop = rootProperty;
+                fmbCheckValue(b, rootProperty, rootValue, line, col);
+                fcListAdd(c, rootAttributes, at);
+            }
+        } else {
+            FcList* names = fcListNew(c);
+            size_t k;
+            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
+            if (kind == FM_WINDOW) {
+                fcListAdd(c, names, (void*)"Title");
+                if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
+                else for (k = 0; k < sizeof fmRootProperties / sizeof fmRootProperties[0]; k++) fcListAdd(c, names, (void*)fmRootProperties[k].name);
+            }
+            fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fmbWithHint(c, fcFmt(c, "'%s' has no attribute '%s'.", root->local, name), fmbNearest(name, names)));
+        }
+    }
+
+    if (fmIsBlank(className)) {
+        fmbPN(b, FMB_E_CLASS, root, fcFmt(c, "'%s' needs the attribute Class=\"...\": the class of the code-behind.", root->local));
+        className = "Ui";
+    } else if (!fmIsIdentifier(className)) fmbPN(b, FMB_E_CLASS, root, fcFmt(c, "'%s' is not a valid class name.", className));
+
+    if (fmIsBlank(baseName)) baseName = fcFmt(c, "%sBase", className);
+    else if (!fmIsIdentifier(baseName)) fmbPN(b, FMB_E_CLASS, root, fcFmt(c, "'%s' is not a valid class name.", baseName));
+
+    document->kind = kind;
+    document->className = className;
+    document->baseName = baseName;
+    document->title = title ? title : className;
+    document->width = width;
+    document->height = height;
+    document->ns = scope->own;
+    for (i = 0; i < scope->boundPrefixes->count; i++) { fcListAdd(c, document->nsPrefixes, scope->boundPrefixes->items[i]); fcListAdd(c, document->nsValues, scope->boundValues->items[i]); }
+    for (i = 0; i < rootAttributes->count; i++) fcListAdd(c, document->rootAttributes, rootAttributes->items[i]);
+
+    children = fmXElements(c, root);
+    for (i = 0; i < children->count; i++) {
+        const FcXNode* child = (const FcXNode*)children->items[i];
+        if (!child->prefix[0] && fmIEq(child->local, "Resources")) fmbReadResources(b, child);
+        else fmbReadElement(b, child, document->children, NULL);
+    }
+
+    fmbValidate(b);
+    if (b->problems->count > 1) qsort(b->problems->items, (size_t)b->problems->count, sizeof(void*), fmbCmpDiag);
+    document->diagnostics = b->problems;
+    return document;
+}
+
+/* ---- Validate: unique names, references, the rules of the templates ---- */
+static bool fmbHasConverter(const FmDocument* d, const char* key) { return fmHasConverter(d, key); }
+
+static void fmbCheckConverter(FmbCtx* b, const FmValue* binding, int line, int col) {
+    if (binding->converter && !fmbHasConverter(b->doc, binding->converter) && !fmBuiltInConverter(binding->converter))
+        fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(b->c, "Unknown converter '%s' (declare it in <Resources>, or use one of: %s).", binding->converter, fmBuiltInConverterKeys));
+}
+static void fmbCheckReference(FmbCtx* b, const FmPropDef* property, const char* text, int line, int col) {
+    FmDocument* document = b->doc;
+    const char* key = fmTrim(b->c, text);
+    int i;
+    bool found;
+    if (!property) return;
+    if (property->kind == PK_StyleRef && !fmStyleByKey(document, key)) fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(b->c, "Unknown style '%s' (give a <Style Key=\"...\"> in the Resources).", key));
+    if (property->kind == PK_TemplateRef) {
+        found = false;
+        for (i = 0; i < document->templates->count; i++) if (strcmp(((FmTemplate*)document->templates->items[i])->key, key) == 0) found = true;
+        if (!found) fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(b->c, "Unknown template '%s' (give a <ControlTemplate Key=\"...\"> in the Resources).", key));
+    }
+    if (property->kind == PK_DataTemplateRef) {
+        found = false;
+        for (i = 0; i < document->dataTemplates->count; i++) if (strcmp(((FmDataTemplate*)document->dataTemplates->items[i])->key, key) == 0) found = true;
+        if (!found) fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(b->c, "Unknown data template '%s' (give a <DataTemplate Key=\"...\"> in the Resources).", key));
+    }
+    if (property->kind == PK_ViewRef) {
+        found = false;
+        for (i = 0; i < document->views->count; i++) if (strcmp(((FmView*)document->views->items[i])->key, key) == 0) found = true;
+        if (!found) fmbP(b, FMB_E_REFERENCE, line, col, fcFmt(b->c, "Unknown view '%s' (give a <CollectionView Key=\"...\"> in the Resources).", key));
+    }
+}
+
+/* the attributes of an element: references, kinds, the conversion of the plain texts, bindings where they can be */
+static void fmbCheckAttributesOf(FmbCtx* b, FmElement* element, bool inDataTemplate) {
+    FcCtx* c = b->c;
+    int k;
+    for (k = 0; k < element->attributes->count; k++) {
+        FmAttr* attribute = (FmAttr*)element->attributes->items[k];
+        const FmPropDef* property = attribute->prop ? attribute->prop : fmProperty(element->def, attribute->name);
+        int before = b->problems->count;
+        if (attribute->value->kind == FM_LITERAL) fmbCheckReference(b, property, attribute->value->text, attribute->line, attribute->col);
+        if (b->problems->count == before) fmbCheckValue(b, property, attribute->value, attribute->line, attribute->col);
+        else if (property) {
+            /* (only the kind checks: the key is wrong, the text of the kind is not to be tested) */
+        }
+        if (attribute->value->kind == FM_BINDING && property && (property->method || element->def->cls[0] == 0))
+            fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, element->def->tag));
+    }
+    (void)inDataTemplate;
+}
+
+static void fmbValidateResources(FmbCtx* b) {
+    FmDocument* document = b->doc;
+    FcCtx* c = b->c;
+    FcList* keys = fcListNew(c);
+    FcList* implicitTargets = fcListNew(c);
+    FcList* all;
+    int i, k, m;
+    for (i = 0; i < document->views->count; i++) {
+        FmView* view = (FmView*)document->views->items[i];
+        for (k = 0; k < view->element->attributes->count; k++) {
+            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
+            if (attribute->value->kind != FM_BINDING) continue;
+            if (attribute->value->path[0] == 0) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding needs a path like Name or Player.Hp.");
+            fmbCheckConverter(b, attribute->value, attribute->line, attribute->col);
+        }
+    }
+    {
+        /* the keys of styles, templates, data templates and views share one namespace */
+        struct { FcList* list; int kind; } groups[4] = { { document->styles, 0 }, { document->templates, 1 }, { document->dataTemplates, 2 }, { document->views, 3 } };
+        int g;
+        for (g = 0; g < 4; g++)
+            for (i = 0; i < groups[g].list->count; i++) {
+                void* x = groups[g].list->items[i];
+                const char* key = g == 0 ? ((FmStyle*)x)->key : g == 1 ? ((FmTemplate*)x)->key : g == 2 ? ((FmDataTemplate*)x)->key : ((FmView*)x)->key;
+                int line = g == 0 ? ((FmStyle*)x)->line : g == 1 ? ((FmTemplate*)x)->line : g == 2 ? ((FmDataTemplate*)x)->line : ((FmView*)x)->line;
+                int col = g == 0 ? ((FmStyle*)x)->col : g == 1 ? ((FmTemplate*)x)->col : g == 2 ? ((FmDataTemplate*)x)->col : ((FmView*)x)->col;
+                if (!key) continue;
+                if (fcListHasStr(keys, key)) fmbP(b, FMB_E_RESOURCE, line, col, fcFmt(c, "The key '%s' of a style or template is used twice.", key));
+                else fcListAdd(c, keys, (void*)key);
+            }
+    }
+    for (i = 0; i < document->styles->count; i++) {
+        FmStyle* style = (FmStyle*)document->styles->items[i];
+        if (!style->key) {
+            if (fcListHasStr(implicitTargets, style->target)) fmbP(b, FMB_E_STYLE, style->line, style->col, fcFmt(c, "There are two styles without a key for '%s'.", style->target));
+            else fcListAdd(c, implicitTargets, (void*)style->target);
+        }
+        if (style->basedOn) {
+            FmStyle* based = fmStyleByKey(document, style->basedOn);
+            if (!based) fmbP(b, FMB_E_STYLE, style->line, style->col, fcFmt(c, "The style 'BasedOn=\"%s\"' does not exist (it needs a key).", style->basedOn));
+            else {
+                /* a cycle of basedOn */
+                FcList* seen = fcListNew(c);
+                FmStyle* next;
+                fcListAdd(c, seen, style);
+                for (next = based; next; next = next->basedOn ? fmStyleByKey(document, next->basedOn) : NULL) {
+                    bool dup = false;
+                    for (k = 0; k < seen->count; k++) if (seen->items[k] == next) dup = true;
+                    if (dup) { fmbP(b, FMB_E_STYLE, style->line, style->col, fcFmt(c, "The styles '%s' and '%s' are based on each other.", style->key ? style->key : "", style->basedOn)); break; }
+                    fcListAdd(c, seen, next);
+                }
+            }
+        }
+    }
+
+    /* references from the attributes */
+    all = fmAllElements(c, document);
+    {
+        FcList* t = fmTemplateElements(c, document);
+        FcList* dt = fmDataTemplateElements(c, document);
+        for (i = 0; i < t->count; i++) fcListAdd(c, all, t->items[i]);
+        for (i = 0; i < dt->count; i++) fcListAdd(c, all, dt->items[i]);
+    }
+    for (i = 0; i < all->count; i++) {
+        FmElement* element = (FmElement*)all->items[i];
+        fmbCheckAttributesOf(b, element, false);
+        if (fmFind(element, "view") && fmFind(element, "itemsSource"))
+            fmbP(b, FMB_E_KIND, element->line, element->col, fcFmt(c, "'%s' shows a 'View' or an 'ItemsSource', not both.", element->tag));
+    }
+    for (i = 0; i < document->views->count; i++) {
+        FmView* view = (FmView*)document->views->items[i];
+        for (k = 0; k < view->element->attributes->count; k++) {
+            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
+            const FmPropDef* property = fmProperty(b->schema->collectionView, attribute->name);
+            fmbCheckValue(b, property, attribute->value, attribute->line, attribute->col);
+            if (attribute->value->kind == FM_BINDING && attribute->value->mode == FM_TWOWAY)
+                fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "The source of a 'CollectionView' is read only (Mode=OneWay or OneTime).");
+            if (fmIEq(attribute->name, "SortBy") && attribute->value->kind == FM_LITERAL && !fmIsIdentifier(fmTrim(c, attribute->value->text)))
+                fmbP(b, FMB_E_VALUE, attribute->line, attribute->col, fcFmt(c, "'SortBy' needs the name of a property, not '%s'.", attribute->value->text));
+            if (fmIEq(attribute->name, "Descending") && attribute->value->kind != FM_LITERAL) fmbP(b, FMB_E_KIND, attribute->line, attribute->col, "'Descending' needs true or false.");
+            else if (fmIEq(attribute->name, "Descending") && attribute->value->kind == FM_LITERAL && !fmIEq(fmTrim(c, attribute->value->text), "true") && !fmIEq(fmTrim(c, attribute->value->text), "false"))
+                fmbP(b, FMB_E_VALUE, attribute->line, attribute->col, fcFmt(c, "'Descending' needs true or false, not '%s'.", attribute->value->text));
+        }
+    }
+    for (i = 0; i < document->styles->count; i++) {
+        FmStyle* style = (FmStyle*)document->styles->items[i];
+        FcList* setters = fcListCopy(c, style->setters);
+        for (k = 0; k < style->triggers->count; k++) {
+            FmTrigger* t = (FmTrigger*)style->triggers->items[k];
+            for (m = 0; m < t->setters->count; m++) fcListAdd(c, setters, t->setters->items[m]);
+        }
+        for (k = 0; k < setters->count; k++) {
+            FmSetter* setter = (FmSetter*)setters->items[k];
+            const FmElementDef* def = fmbFindTarget(b, style->target);
+            const FmPropDef* property = def ? fmProperty(def, setter->property) : NULL;
+            int before = b->problems->count;
+            if (setter->value->kind == FM_LITERAL) fmbCheckReference(b, property, setter->value->text, setter->line, setter->col);
+            if (b->problems->count == before) fmbCheckValue(b, property, setter->value, setter->line, setter->col);
+            if (property && property->method) fmbP(b, FMB_E_STYLE, setter->line, setter->col, fcFmt(c, "'%s' is set by a method and cannot be part of a style.", setter->property));
+        }
+    }
+
+    /* inside a template */
+    for (i = 0; i < document->templates->count; i++) {
+        FmTemplate* template = (FmTemplate*)document->templates->items[i];
+        const FmElementDef* target;
+        FcList* partNames;
+        FcList* partElements;
+        FcList* walk;
+        if (!template->root) continue;
+        target = fmbFindTarget(b, template->target);
+        partNames = fcListNew(c);
+        partElements = fcListNew(c);
+        walk = fmStackWalk(c, template->root);
+        for (k = 0; k < walk->count; k++) {
+            FmElement* e = (FmElement*)walk->items[k];
+            if (e->name) {
+                if (fcListHasStr(partNames, e->name)) fmbP(b, FMB_E_NAME, e->line, e->col, fcFmt(c, "The part name '%s' is used twice in the template '%s'.", e->name, template->key));
+                else { fcListAdd(c, partNames, (void*)e->name); fcListAdd(c, partElements, e); }
+            }
+            if (e->handlers->count > 0) fmbP(b, FMB_E_BINDING, e->line, e->col, "Event handlers are not available inside a ControlTemplate (react to the control itself).");
+            for (m = 0; m < e->attributes->count; m++) {
+                FmAttr* attribute = (FmAttr*)e->attributes->items[m];
+                if (attribute->value->kind == FM_BINDING)
+                    fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{Binding ...}' is not available inside a ControlTemplate; use '{TemplateBinding Property}'.");
+                if (attribute->value->kind == FM_TEMPLATEBINDING && !fmProperty(target, attribute->value->text) && !fmStateProperty(attribute->value->text))
+                    fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "'%s' has no property '%s' to bind to.", template->target, attribute->value->text));
+            }
+        }
+        for (k = 0; k < template->triggers->count; k++) {
+            FmTrigger* trigger = (FmTrigger*)template->triggers->items[k];
+            for (m = 0; m < trigger->conditions->count; m++) {
+                FmCondition* cond = (FmCondition*)trigger->conditions->items[m];
+                if (cond->source && !fcListHasStr(partNames, cond->source))
+                    fmbP(b, FMB_E_TEMPLATE, cond->line, cond->col, fcFmt(c, "The template '%s' has no part '%s'.", template->key, cond->source));
+            }
+            for (m = 0; m < trigger->setters->count; m++) {
+                FmSetter* setter = (FmSetter*)trigger->setters->items[m];
+                if (!setter->target) {
+                    if (!fmProperty(target, setter->property)) fmbP(b, FMB_E_TEMPLATE, setter->line, setter->col, fcFmt(c, "'%s' has no property '%s'.", template->target, setter->property));
+                } else {
+                    int at = -1, q;
+                    for (q = 0; q < partNames->count; q++) if (strcmp((const char*)partNames->items[q], setter->target) == 0) at = q;
+                    if (at < 0) fmbP(b, FMB_E_TEMPLATE, setter->line, setter->col, fcFmt(c, "The template '%s' has no part '%s'.", template->key, setter->target));
+                    else {
+                        FmElement* part = (FmElement*)partElements->items[at];
+                        if (!part->def || !fmProperty(part->def, setter->property)) fmbP(b, FMB_E_TEMPLATE, setter->line, setter->col, fcFmt(c, "'%s' has no property '%s'.", part->tag, setter->property));
+                    }
+                }
+            }
+        }
+    }
+    /* inside a data template: bindings go to the item; nothing that needs a name or a handler */
+    for (i = 0; i < document->dataTemplates->count; i++) {
+        FmDataTemplate* template = (FmDataTemplate*)document->dataTemplates->items[i];
+        FcList* walk;
+        if (!template->root) continue;
+        walk = fmStackWalk(c, template->root);
+        for (k = 0; k < walk->count; k++) {
+            FmElement* e = (FmElement*)walk->items[k];
+            if (e->name) fmbP(b, FMB_E_NAME, e->line, e->col, "Elements inside a DataTemplate have no name (there is one set of elements per item).");
+            if (e->handlers->count > 0) fmbP(b, FMB_E_BINDING, e->line, e->col, "Event handlers are not available inside a DataTemplate (the rows only show data).");
+            for (m = 0; m < e->attributes->count; m++) {
+                FmAttr* attribute = (FmAttr*)e->attributes->items[m];
+                const FmValue* binding = attribute->value;
+                if (binding->kind == FM_TEMPLATEBINDING) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate.");
+                if (binding->kind != FM_BINDING) continue;
+                if (binding->elementName) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'ElementName' is not available inside a DataTemplate: a binding goes to the item.");
+                if (binding->path[0] == 0 && binding->mode == FM_TWOWAY) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding to the item itself is read only (Mode=OneWay or OneTime).");
+                fmbCheckConverter(b, binding, attribute->line, attribute->col);
+            }
+        }
+    }
+    /* a trigger of a style cannot name parts */
+    for (i = 0; i < document->styles->count; i++) {
+        FmStyle* style = (FmStyle*)document->styles->items[i];
+        for (k = 0; k < style->triggers->count; k++) {
+            FmTrigger* trigger = (FmTrigger*)style->triggers->items[k];
+            for (m = 0; m < trigger->setters->count; m++) {
+                FmSetter* setter = (FmSetter*)trigger->setters->items[m];
+                if (setter->target) fmbP(b, FMB_E_STYLE, setter->line, setter->col, "'Target' is only for the setters of a ControlTemplate.");
+            }
+        }
+    }
+}
+
+/* the method names the handlers use: one signature each */
+static void fmbValidateHandlers(FmbCtx* b, FcList* all) {
+    FcCtx* c = b->c;
+    FcList* names = fcListNew(c);
+    FcList* defs = fcListNew(c);
+    int i, k, m;
+    for (i = 0; i < all->count; i++) {
+        FmElement* element = (FmElement*)all->items[i];
+        for (k = 0; k < element->handlers->count; k++) {
+            FmHandler* h = (FmHandler*)element->handlers->items[k];
+            const FmEventDef* eventDef = h->ev;
+            int at = -1;
+            if (!eventDef) continue;
+            for (m = 0; m < names->count; m++) if (strcmp((const char*)names->items[m], h->handler) == 0) at = m;
+            if (at >= 0 && strcmp(fmSignature(c, (const FmEventDef*)defs->items[at]), fmSignature(c, eventDef)) != 0) {
+                const FmEventDef* existing = (const FmEventDef*)defs->items[at];
+                FcBuf x = {0}, y = {0};
+                fcBufStr(&x, "");
+                fcBufStr(&y, "");
+                for (m = 0; m < fmArgCount(existing); m++) fcBufFmt(&x, ", %s", existing->args[m]);
+                for (m = 0; m < fmArgCount(eventDef); m++) fcBufFmt(&y, ", %s", eventDef->args[m]);
+                fmbP(b, FMB_E_HANDLER, h->line, h->col, fcFmt(c, "The method '%s' handles events with different parameters (sender%s and sender%s).", h->handler, fcBufDone(c, &x), fcBufDone(c, &y)));
+            } else if (at >= 0) defs->items[at] = (void*)eventDef;
+            else { fcListAdd(c, names, (void*)h->handler); fcListAdd(c, defs, (void*)eventDef); }
+        }
+    }
+}
+
+static void fmbValidate(FmbCtx* b) {
+    FmDocument* document = b->doc;
+    FcCtx* c = b->c;
+    FcList* names = fcListNew(c);
+    FcList* all = fmAllElements(c, document);
+    int i, k;
+    for (i = 0; i < all->count; i++) {
+        FmElement* element = (FmElement*)all->items[i];
+        if (!element->name) continue;
+        if (fmIsReserved(element->name) || fcStartsWith(element->name, "fx"))
+            fmbP(b, FMB_E_NAME, element->line, element->col, fcFmt(c, "The name '%s' is used by the generated class.", element->name));
+        else if (fcListHasStr(names, element->name)) fmbP(b, FMB_E_NAME, element->line, element->col, fcFmt(c, "The name '%s' is used twice.", element->name));
+        else fcListAdd(c, names, (void*)element->name);
+    }
+    for (i = 0; i < all->count; i++) {
+        FmElement* element = (FmElement*)all->items[i];
+        for (k = 0; k < element->handlers->count; k++) {
+            FmHandler* h = (FmHandler*)element->handlers->items[k];
+            if (fcListHasStr(names, h->handler) || fmIsReserved(h->handler))
+                fmbP(b, FMB_E_HANDLER, h->line, h->col, fcFmt(c, "The method name '%s' is already used.", h->handler));
+        }
+    }
+    fmbValidateHandlers(b, all);
+
+    fmbValidateResources(b);
+
+    for (i = 0; i < document->views->count; i++) {
+        FmView* view = (FmView*)document->views->items[i];
+        for (k = 0; k < view->element->attributes->count; k++) {
+            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
+            if (attribute->value->kind == FM_BINDING && attribute->value->elementName && !fcListHasStr(names, attribute->value->elementName))
+                fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", attribute->value->elementName));
+        }
+    }
+
+    for (i = 0; i < all->count; i++) {
+        FmElement* element = (FmElement*)all->items[i];
+        for (k = 0; k < element->attributes->count; k++) {
+            FmAttr* attribute = (FmAttr*)element->attributes->items[k];
+            const FmValue* binding = attribute->value;
+            if (binding->kind == FM_TEMPLATEBINDING) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate.");
+            if (binding->kind != FM_BINDING) continue;
+            if (binding->path[0] == 0) fmbP(b, FMB_E_BINDING, attribute->line, attribute->col, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate).");
+            if (binding->elementName && !fcListHasStr(names, binding->elementName))
+                fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", binding->elementName));
+            if (binding->converter && !fmbHasConverter(document, binding->converter) && !fmBuiltInConverter(binding->converter))
+                fmbP(b, FMB_E_REFERENCE, attribute->line, attribute->col, fcFmt(c, "Unknown converter '%s' (declare it in <Resources>, or use one of: %s).", binding->converter, fmBuiltInConverterKeys));
+        }
+    }
+}
+
+/* the script of a markup file by the Bind and Emit steps (an FC_ERR_MARKUP with the problems when there are any) */
+static const char* fmbGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n) {
+    FmDocument* document = fmbBind(c, text, n);
+    return fmUiGenerateScript(c, document, path);
+}
