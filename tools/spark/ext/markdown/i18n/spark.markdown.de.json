@@ -30,5 +30,38 @@
   "status": {
     "preview": "Vorschau",
     "position": "Z {line}, Sp {column}"
+  },
+  "format": {
+    "bold": "Fett",
+    "bold.tip": "Fett (Strg+B)",
+    "italic": "Kursiv",
+    "italic.tip": "Kursiv (Strg+I)",
+    "strike": "Durchgestrichen",
+    "strike.tip": "Durchgestrichen (Strg+Umschalt+X)",
+    "code": "Code",
+    "code.tip": "Code im Text (Strg+`)",
+    "heading": "Überschrift",
+    "heading.tip": "Überschriftenebene (Strg+1 bis Strg+6, Strg+0 für einen Absatz)",
+    "paragraph": "Absatz",
+    "level": "Überschrift {level}",
+    "bullets": "Aufzählung",
+    "bullets.tip": "Aufzählung (Strg+Umschalt+8)",
+    "numbers": "Nummerierte Liste",
+    "numbers.tip": "Nummerierte Liste (Strg+Umschalt+7)",
+    "tasks": "Aufgabenliste",
+    "tasks.tip": "Aufgabenliste (Strg+Umschalt+L)",
+    "quote": "Zitat",
+    "quote.tip": "Zitat (Strg+Umschalt+Q)",
+    "outdent": "Ausrücken",
+    "outdent.tip": "Ausrücken (Umschalt+Tab in einer Liste, Strg+[)",
+    "indent": "Einrücken",
+    "indent.tip": "Einrücken (Tab in einer Liste, Strg+])",
+    "link": "Link",
+    "link.tip": "Link (Strg+K)",
+    "codeblock": "Codeblock",
+    "codeblock.tip": "Codeblock (Strg+Umschalt+K)",
+    "rule": "Trennlinie",
+    "rule.tip": "Trennlinie",
+    "menu": "Format"
   }
 }

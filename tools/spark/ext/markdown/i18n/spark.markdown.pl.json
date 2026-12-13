@@ -30,5 +30,38 @@
   "status": {
     "preview": "Podgląd",
     "position": "Wrs {line}, Kol {column}"
+  },
+  "format": {
+    "bold": "Pogrubienie",
+    "bold.tip": "Pogrubienie (Ctrl+B)",
+    "italic": "Kursywa",
+    "italic.tip": "Kursywa (Ctrl+I)",
+    "strike": "Przekreślenie",
+    "strike.tip": "Przekreślenie (Ctrl+Shift+X)",
+    "code": "Kod",
+    "code.tip": "Kod w tekście (Ctrl+`)",
+    "heading": "Nagłówek",
+    "heading.tip": "Poziom nagłówka (Ctrl+1 do Ctrl+6, Ctrl+0 dla akapitu)",
+    "paragraph": "Akapit",
+    "level": "Nagłówek {level}",
+    "bullets": "Lista punktowana",
+    "bullets.tip": "Lista punktowana (Ctrl+Shift+8)",
+    "numbers": "Lista numerowana",
+    "numbers.tip": "Lista numerowana (Ctrl+Shift+7)",
+    "tasks": "Lista zadań",
+    "tasks.tip": "Lista zadań (Ctrl+Shift+L)",
+    "quote": "Cytat",
+    "quote.tip": "Cytat (Ctrl+Shift+Q)",
+    "outdent": "Zmniejsz wcięcie",
+    "outdent.tip": "Zmniejsz wcięcie (Shift+Tab na liście, Ctrl+[)",
+    "indent": "Zwiększ wcięcie",
+    "indent.tip": "Zwiększ wcięcie (Tab na liście, Ctrl+])",
+    "link": "Łącze",
+    "link.tip": "Łącze (Ctrl+K)",
+    "codeblock": "Blok kodu",
+    "codeblock.tip": "Blok kodu (Ctrl+Shift+K)",
+    "rule": "Linia pozioma",
+    "rule.tip": "Linia pozioma",
+    "menu": "Format"
   }
 }

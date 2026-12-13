@@ -1,0 +1,305 @@
+#import "spark.api"
+#import "spark.services"
+#import "ui"
+#import "ui.code"
+#import "i18n"
+
+// The format tools of the Markdown editor: buttons (bold, italic, strikethrough, code, heading, lists, quote, indentation, link, code block, rule), their
+// short keys, the rows of the "Format" submenu and the Enter and Tab of lists. The work is done by Spark.Services.TextFormat (services/46_format.fire: a text
+// and a selection in, one replacement and the new selection out); here is only what touches the user interface. The commands act on a *target* - the text
+// and the selection of whatever field has the focus (IFormatTarget) -, not on the code editor in particular: the text view of this editor is one target
+// (CodeTarget), another view of the same file, or a text field of the canvas, can bring its own (FormatBar.SetTarget).
+namespace SparkMarkdown {
+    /// <summary>The text a format command acts on: read it and its selection, put a result in (as one step of the undo of the target).</summary>
+    interface IFormatTarget {
+        string TargetText()
+        int TargetStart()
+        int TargetEnd()
+        bool TargetEditable()
+        // the replacement and the new selection of a result of Spark.Services.TextFormat, as one undo step
+        undefined TargetApply(Spark.Services.FormatResult result)
+        // the focus goes back to the field after a click on a button
+        undefined TargetFocus()
+    }
+
+    /// <summary>The text view of the Markdown editor (a code editor) as a target.</summary>
+    class CodeTarget : SparkMarkdown.IFormatTarget {
+        UI.Code.CodeEditor code
+
+        construct(UI.Code.CodeEditor code) { this.code = code }
+
+        public string TargetText() { return this.code.Text }
+        public int TargetStart() { return this.code.SelectionStart }
+        public int TargetEnd() { return this.code.SelectionStart + this.code.SelectionLength }
+        public bool TargetEditable() { return !this.code.ReadOnly }
+
+        public undefined TargetApply(Spark.Services.FormatResult result) {
+            this.code.BeginGroup()
+            if (result.Changed) { this.code.Replace(result.Start, result.Removed, result.Inserted) }
+            this.code.SetCaret(result.SelEnd, result.SelStart)
+            this.code.EndGroup()
+        }
+
+        public undefined TargetFocus() {
+            var root = this.code.Host
+            if (root != undefined) { root.SetFocus(this.code) }
+        }
+    }
+
+    /// <summary>The code editor of the Markdown text: it asks `OnFormatKey` before it handles a key (true: the key was a format key).</summary>
+    class FormatCode : UI.Code.CodeEditor {
+        public bool lambda<UI.Keys, UI.KeyMods> OnFormatKey
+
+        construct(string text = "", defined int x = 0, defined int y = 0, defined int width = 400, defined int height = 300) : base(text, x, y, width, height) { }
+
+        public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
+            var f = this.OnFormatKey
+            if (f != undefined && !this.ReadOnly && !this.CompletionOpen() && f(key, mod) == true) { return }
+            base.KeyDown(root, key, mod)
+        }
+    }
+
+    /// <summary>The format tools of a Markdown text: puts the buttons into a toolbar, runs the commands on its target, shows what the selection is (bold,
+    /// a heading, a list: the buttons look pressed) and answers the short keys.
+    ///
+    /// Commands (`Run(name)`): bold, italic, strike, code, heading:N (the level 1 to 6 on, the same level again off; 0: paragraph), bullets, numbers,
+    /// tasks, quote, indent, outdent, codeblock, link, rule. Keys (`Key`): Ctrl+B, Ctrl+I, Ctrl+Shift+X, Ctrl+` and Ctrl+E, Ctrl+1 to Ctrl+6 and Ctrl+0,
+    /// Ctrl+Shift+8 / 7 / L (bullets, numbers, tasks), Ctrl+Shift+Q, Ctrl+] and Ctrl+[, Ctrl+K, Ctrl+Shift+K; Tab and Shift+Tab in a list item, Enter in a list
+    /// item or a quote.</summary>
+    class FormatBar {
+        Spark.Toolbar tools
+        SparkMarkdown.IFormatTarget target
+        bool active = true
+        // the tools of the bar (ids), to switch them together
+        List<string> ids
+
+        construct(Spark.Toolbar tools, SparkMarkdown.IFormatTarget target) {
+            this.tools = tools
+            this.target = take target
+            this.ids = new List<string>()
+        }
+
+        static string T(string key) { return I18n.Text("spark.markdown", key) }
+
+        /// The tool id of a command ("format.bold").
+        public static string IdOf(string name) { return "format." + name }
+
+        // ---- the buttons ----
+
+        undefined Tool(string name, string icon, bool checkable, int priority) {
+            string n = name
+            var item = this.tools.AddCommand(SparkMarkdown.FormatBar.IdOf(name), SparkMarkdown.FormatBar.T("format." + name), icon, SparkMarkdown.FormatBar.T("format." + name + ".tip"), func () on this => { this.Click((taking n)) })
+            item.Checkable = checkable
+            item.Priority = priority
+            this.ids.Add(item.Id)
+        }
+
+        /// Adds the format tools to the toolbar: the heading choice, bold, italic, strikethrough, code - the lists - the indentation - link, code block, rule.
+        public undefined Build() {
+            var levels = new List<string>()
+            levels.Add(SparkMarkdown.FormatBar.T("format.paragraph"))
+            for (var i = 1; i <= 6; i = i + 1) { levels.Add(I18n.Format("spark.markdown", "format.level", "level", i)) }
+            var heading = this.tools.AddSelector(SparkMarkdown.FormatBar.IdOf("heading"), SparkMarkdown.FormatBar.T("format.heading.tip"), levels, 0, func (int i) on this => { this.Level(i) })
+            heading.Icon = "Heading"
+            heading.Priority = 4
+            this.ids.Add(heading.Id)
+            this.Tool("bold", "Bold", true, 5)
+            this.Tool("italic", "Italic", true, 5)
+            this.Tool("strike", "Strikethrough", true, 3)
+            this.Tool("code", "Code", true, 3)
+            this.tools.AddSeparator()
+            this.Tool("bullets", "Bullets", true, 2)
+            this.Tool("numbers", "Numbers", true, 2)
+            this.Tool("tasks", "Tasks", true, 2)
+            this.Tool("quote", "Quote", true, 2)
+            this.tools.AddSeparator()
+            this.Tool("outdent", "Outdent", false, 1)
+            this.Tool("indent", "Indent", false, 1)
+            this.tools.AddSeparator()
+            this.Tool("link", "Link", true, 4)
+            this.Tool("codeblock", "CodeBlock", false, 1)
+            this.Tool("rule", "Rule", false, 0)
+            this.tools.AddSeparator()
+            this.Sync()
+        }
+
+        /// The target the commands act on from now on (a text field of another view of the file).
+        public undefined SetTarget(SparkMarkdown.IFormatTarget target) {
+            this.target = take target
+            this.SetActive(this.active)
+            this.Sync()
+        }
+
+        public SparkMarkdown.IFormatTarget Target { get { return this.target } }
+
+        /// The format tools work only where the text is edited: not in the preview (the buttons are off), not in a file that is read only.
+        public undefined SetActive(bool active) {
+            this.active = active
+            var enabled = this.CanRun()
+            foreach (id in this.ids) {
+                var item = this.tools.Find(id)
+                if (item != undefined) { item.Enabled = enabled }
+            }
+            this.tools.Changed()
+        }
+
+        public bool CanRun() { return this.active && this.target != undefined && this.target.TargetEditable() }
+
+        // ---- the state of the buttons ----
+
+        /// The buttons show the formatting at the selection of the target (pressed: bold, italic, strikethrough, code, link, a list, a quote; the heading level).
+        public undefined Sync() {
+            if (this.target == undefined) { return }
+            var text = this.target.TargetText()
+            var st = new Spark.Services.FormatState()
+            // (the state is read from the whole text - a block of code may open far above: a very long text shows none)
+            if (text.Length <= 400000) { st = Spark.Services.TextFormat.State(text, this.target.TargetStart(), this.target.TargetEnd()) }
+            var changed = false
+            changed = this.Check("bold", st.Bold) || changed
+            changed = this.Check("italic", st.Italic) || changed
+            changed = this.Check("strike", st.Strike) || changed
+            changed = this.Check("code", st.Code) || changed
+            changed = this.Check("link", st.Link) || changed
+            changed = this.Check("bullets", st.List == 1) || changed
+            changed = this.Check("numbers", st.List == 2) || changed
+            changed = this.Check("tasks", st.List == 3) || changed
+            changed = this.Check("quote", st.Quote) || changed
+            var heading = this.tools.Find(SparkMarkdown.FormatBar.IdOf("heading"))
+            if (heading != undefined && heading.Selected != st.Heading) {
+                heading.Selected = st.Heading
+                changed = true
+            }
+            // (in a code block the inline formats are not available)
+            if (changed) { this.tools.Changed() }
+        }
+
+        bool Check(string name, bool value) {
+            var item = this.tools.Find(SparkMarkdown.FormatBar.IdOf(name))
+            if (item == undefined || item.IsChecked == value) { return false }
+            item.IsChecked = value
+            return true
+        }
+
+        // ---- running a command ----
+
+        // a click on a button (a checkable one has toggled itself: Sync shows the truth afterwards)
+        undefined Click(string name) {
+            this.Run(name)
+            if (this.target != undefined) { this.target.TargetFocus() }
+        }
+
+        // a choice of the heading selector: that level (the paragraph for 0), not toggled
+        undefined Level(defined int i) {
+            if (!this.CanRun()) { return }
+            var st = Spark.Services.TextFormat.State(this.target.TargetText(), this.target.TargetStart(), this.target.TargetEnd())
+            if (st.Heading != i) { this.Run("heading:" + i) }
+            this.target.TargetFocus()
+        }
+
+        /// Runs a command on the target; true when the text changed.
+        public bool Run(string name) {
+            if (!this.CanRun()) { return false }
+            var text = this.target.TargetText()
+            var s = this.target.TargetStart()
+            var e = this.target.TargetEnd()
+            Spark.Services.FormatResult r = undefined
+            if (name == "bold") { r = Spark.Services.TextFormat.Bold(text, s, e) }
+            else if (name == "italic") { r = Spark.Services.TextFormat.Italic(text, s, e) }
+            else if (name == "strike") { r = Spark.Services.TextFormat.Strike(text, s, e) }
+            else if (name == "code") { r = Spark.Services.TextFormat.Code(text, s, e) }
+            else if (name.StartsWith("heading:")) { r = Spark.Services.TextFormat.Heading(text, s, e, name.Substring(8).ToInt()) }
+            else if (name == "bullets") { r = Spark.Services.TextFormat.Bullets(text, s, e) }
+            else if (name == "numbers") { r = Spark.Services.TextFormat.Numbers(text, s, e) }
+            else if (name == "tasks") { r = Spark.Services.TextFormat.Tasks(text, s, e) }
+            else if (name == "quote") { r = Spark.Services.TextFormat.Quote(text, s, e) }
+            else if (name == "indent") { r = Spark.Services.TextFormat.Indent(text, s, e) }
+            else if (name == "outdent") { r = Spark.Services.TextFormat.Outdent(text, s, e) }
+            else if (name == "codeblock") { r = Spark.Services.TextFormat.CodeBlock(text, s, e) }
+            else if (name == "link") { r = Spark.Services.TextFormat.Link(text, s, e) }
+            else if (name == "rule") { r = Spark.Services.TextFormat.Rule(text, s, e) }
+            else if (name == "enter") { r = Spark.Services.TextFormat.Enter(text, s, e) }
+            if (r == undefined) { return false }
+            if (r.Changed || r.SelStart != s || r.SelEnd != e) { this.target.TargetApply(r) }
+            this.Sync()
+            return r.Changed
+        }
+
+        // ---- keys ----
+
+        /// A key of the text field: true when it was a format key and was handled (Tab, Shift+Tab and Enter only in a list item or a quote).
+        public bool Key(UI.Keys key, UI.KeyMods mod) {
+            if (!this.CanRun()) { return false }
+            var ctrl = UI.Keyboard.Shortcut(mod)
+            var shift = UI.Keyboard.Shift(mod)
+            var alt = UI.Keyboard.Alt(mod)
+            if (alt) { return false }
+            if (!ctrl) {
+                if (key == UI.Keys.Enter && !shift) { return this.Run("enter") }
+                if (key == UI.Keys.Tab) {
+                    if (!Spark.Services.TextFormat.InList(this.target.TargetText(), this.target.TargetStart(), this.target.TargetEnd())) { return false }
+                    this.Run(shift ? "outdent" : "indent")
+                    return true
+                }
+                return false
+            }
+            string name = ""
+            if (!shift) {
+                if (key == UI.Keys.B) { name = "bold" }
+                else if (key == UI.Keys.I) { name = "italic" }
+                else if (key == UI.Keys.K) { name = "link" }
+                else if (key == 96 || key == UI.Keys.E) { name = "code" }
+                else if (key == UI.Keys.D0) { name = "heading:0" }
+                else if (key == UI.Keys.D1) { name = "heading:1" }
+                else if (key == UI.Keys.D2) { name = "heading:2" }
+                else if (key == UI.Keys.D3) { name = "heading:3" }
+                else if (key == UI.Keys.D4) { name = "heading:4" }
+                else if (key == UI.Keys.D5) { name = "heading:5" }
+                else if (key == UI.Keys.D6) { name = "heading:6" }
+                else if (key == 93) { name = "indent" }
+                else if (key == 91) { name = "outdent" }
+            } else {
+                if (key == UI.Keys.X) { name = "strike" }
+                else if (key == UI.Keys.D8) { name = "bullets" }
+                else if (key == UI.Keys.D7) { name = "numbers" }
+                else if (key == UI.Keys.L) { name = "tasks" }
+                else if (key == UI.Keys.Q) { name = "quote" }
+                else if (key == UI.Keys.K) { name = "codeblock" }
+            }
+            if (name == "") { return false }
+            this.Run(name)
+            return true
+        }
+
+        // ---- the context menu ----
+
+        /// The row "Format" with the commands below it (for the right click of the text).
+        public undefined AddMenu(UI.MenuItem holder) {
+            var sub = new UI.MenuItem(SparkMarkdown.FormatBar.T("format.menu"))
+            sub.Enabled = this.CanRun()
+            this.Row(sub, "bold", "Ctrl+B")
+            this.Row(sub, "italic", "Ctrl+I")
+            this.Row(sub, "strike", "Ctrl+Shift+X")
+            this.Row(sub, "code", "Ctrl+`")
+            sub.Add(UI.MenuItem.Separator())
+            this.Row(sub, "bullets", "Ctrl+Shift+8")
+            this.Row(sub, "numbers", "Ctrl+Shift+7")
+            this.Row(sub, "tasks", "Ctrl+Shift+L")
+            this.Row(sub, "quote", "Ctrl+Shift+Q")
+            sub.Add(UI.MenuItem.Separator())
+            this.Row(sub, "outdent", "Ctrl+[")
+            this.Row(sub, "indent", "Ctrl+]")
+            sub.Add(UI.MenuItem.Separator())
+            this.Row(sub, "link", "Ctrl+K")
+            this.Row(sub, "codeblock", "Ctrl+Shift+K")
+            this.Row(sub, "rule", "")
+            holder.Add(sub)
+        }
+
+        undefined Row(UI.MenuItem sub, string name, string key) {
+            string n = name
+            var row = new UI.MenuItem(SparkMarkdown.FormatBar.T("format." + name), func () on this => { this.Click((taking n)) })
+            row.Shortcut = key
+            sub.Add(row)
+        }
+    }
+}

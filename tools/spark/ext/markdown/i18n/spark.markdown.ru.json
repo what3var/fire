@@ -30,5 +30,38 @@
   "status": {
     "preview": "Просмотр",
     "position": "Стр {line}, Стлб {column}"
+  },
+  "format": {
+    "bold": "Полужирный",
+    "bold.tip": "Полужирный (Ctrl+B)",
+    "italic": "Курсив",
+    "italic.tip": "Курсив (Ctrl+I)",
+    "strike": "Зачёркнутый",
+    "strike.tip": "Зачёркнутый (Ctrl+Shift+X)",
+    "code": "Код",
+    "code.tip": "Код в тексте (Ctrl+`)",
+    "heading": "Заголовок",
+    "heading.tip": "Уровень заголовка (Ctrl+1 … Ctrl+6, Ctrl+0 для абзаца)",
+    "paragraph": "Абзац",
+    "level": "Заголовок {level}",
+    "bullets": "Маркированный список",
+    "bullets.tip": "Маркированный список (Ctrl+Shift+8)",
+    "numbers": "Нумерованный список",
+    "numbers.tip": "Нумерованный список (Ctrl+Shift+7)",
+    "tasks": "Список задач",
+    "tasks.tip": "Список задач (Ctrl+Shift+L)",
+    "quote": "Цитата",
+    "quote.tip": "Цитата (Ctrl+Shift+Q)",
+    "outdent": "Уменьшить отступ",
+    "outdent.tip": "Уменьшить отступ (Shift+Tab в списке, Ctrl+[)",
+    "indent": "Увеличить отступ",
+    "indent.tip": "Увеличить отступ (Tab в списке, Ctrl+])",
+    "link": "Ссылка",
+    "link.tip": "Ссылка (Ctrl+K)",
+    "codeblock": "Блок кода",
+    "codeblock.tip": "Блок кода (Ctrl+Shift+K)",
+    "rule": "Горизонтальная линия",
+    "rule.tip": "Горизонтальная линия",
+    "menu": "Формат"
   }
 }

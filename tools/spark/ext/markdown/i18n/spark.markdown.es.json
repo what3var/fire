@@ -30,5 +30,38 @@
   "status": {
     "preview": "Vista previa",
     "position": "Lín {line}, Col {column}"
+  },
+  "format": {
+    "bold": "Negrita",
+    "bold.tip": "Negrita (Ctrl+B)",
+    "italic": "Cursiva",
+    "italic.tip": "Cursiva (Ctrl+I)",
+    "strike": "Tachado",
+    "strike.tip": "Tachado (Ctrl+Mayús+X)",
+    "code": "Código",
+    "code.tip": "Código en línea (Ctrl+`)",
+    "heading": "Título",
+    "heading.tip": "Nivel de título (Ctrl+1 a Ctrl+6, Ctrl+0 para un párrafo)",
+    "paragraph": "Párrafo",
+    "level": "Título {level}",
+    "bullets": "Lista con viñetas",
+    "bullets.tip": "Lista con viñetas (Ctrl+Mayús+8)",
+    "numbers": "Lista numerada",
+    "numbers.tip": "Lista numerada (Ctrl+Mayús+7)",
+    "tasks": "Lista de tareas",
+    "tasks.tip": "Lista de tareas (Ctrl+Mayús+L)",
+    "quote": "Cita",
+    "quote.tip": "Cita (Ctrl+Mayús+Q)",
+    "outdent": "Reducir sangría",
+    "outdent.tip": "Reducir sangría (Mayús+Tab en una lista, Ctrl+[)",
+    "indent": "Aumentar sangría",
+    "indent.tip": "Aumentar sangría (Tab en una lista, Ctrl+])",
+    "link": "Enlace",
+    "link.tip": "Enlace (Ctrl+K)",
+    "codeblock": "Bloque de código",
+    "codeblock.tip": "Bloque de código (Ctrl+Mayús+K)",
+    "rule": "Línea horizontal",
+    "rule.tip": "Línea horizontal",
+    "menu": "Formato"
   }
 }

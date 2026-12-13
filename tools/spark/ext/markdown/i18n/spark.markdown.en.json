@@ -30,5 +30,38 @@
   "status": {
     "preview": "Preview",
     "position": "Ln {line}, Col {column}"
+  },
+  "format": {
+    "bold": "Bold",
+    "bold.tip": "Bold (Ctrl+B)",
+    "italic": "Italic",
+    "italic.tip": "Italic (Ctrl+I)",
+    "strike": "Strikethrough",
+    "strike.tip": "Strikethrough (Ctrl+Shift+X)",
+    "code": "Code",
+    "code.tip": "Inline code (Ctrl+`)",
+    "heading": "Heading",
+    "heading.tip": "Heading level (Ctrl+1 to Ctrl+6, Ctrl+0 for a paragraph)",
+    "paragraph": "Paragraph",
+    "level": "Heading {level}",
+    "bullets": "Bulleted list",
+    "bullets.tip": "Bulleted list (Ctrl+Shift+8)",
+    "numbers": "Numbered list",
+    "numbers.tip": "Numbered list (Ctrl+Shift+7)",
+    "tasks": "Task list",
+    "tasks.tip": "Task list (Ctrl+Shift+L)",
+    "quote": "Quote",
+    "quote.tip": "Quote (Ctrl+Shift+Q)",
+    "outdent": "Outdent",
+    "outdent.tip": "Outdent (Shift+Tab in a list, Ctrl+[)",
+    "indent": "Indent",
+    "indent.tip": "Indent (Tab in a list, Ctrl+])",
+    "link": "Link",
+    "link.tip": "Link (Ctrl+K)",
+    "codeblock": "Code block",
+    "codeblock.tip": "Code block (Ctrl+Shift+K)",
+    "rule": "Horizontal rule",
+    "rule.tip": "Horizontal rule",
+    "menu": "Format"
   }
 }

@@ -156,6 +156,20 @@ ICONS = [
     ("FolderOff", "mdiFolderOffOutline"),
     # the hare of the Build tool strip (quick build)
     ("Rabbit", "mdiRabbit"),
+    # the format tools of the Markdown editor (ext/markdown/format.fire; "Code" above is the inline code)
+    ("Bold", "mdiFormatBold"),
+    ("Italic", "mdiFormatItalic"),
+    ("Strikethrough", "mdiFormatStrikethroughVariant"),
+    ("Heading", "mdiFormatHeaderPound"),
+    ("Bullets", "mdiFormatListBulleted"),
+    ("Numbers", "mdiFormatListNumbered"),
+    ("Tasks", "mdiFormatListChecks"),
+    ("Quote", "mdiFormatQuoteClose"),
+    ("Indent", "mdiFormatIndentIncrease"),
+    ("Outdent", "mdiFormatIndentDecrease"),
+    ("CodeBlock", "mdiCodeBlockTags"),
+    ("Link", "mdiLinkVariant"),
+    ("Rule", "mdiMinus"),
 ]
 
 # the font of `ui` ("ui icons"): the navigation of the file dialogs, the places, the kinds of files, the symbols of the message boxes

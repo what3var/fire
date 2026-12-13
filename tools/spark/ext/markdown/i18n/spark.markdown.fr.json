@@ -30,5 +30,38 @@
   "status": {
     "preview": "Aperçu",
     "position": "Ln {line}, Col {column}"
+  },
+  "format": {
+    "bold": "Gras",
+    "bold.tip": "Gras (Ctrl+B)",
+    "italic": "Italique",
+    "italic.tip": "Italique (Ctrl+I)",
+    "strike": "Barré",
+    "strike.tip": "Barré (Ctrl+Maj+X)",
+    "code": "Code",
+    "code.tip": "Code en ligne (Ctrl+`)",
+    "heading": "Titre",
+    "heading.tip": "Niveau de titre (Ctrl+1 à Ctrl+6, Ctrl+0 pour un paragraphe)",
+    "paragraph": "Paragraphe",
+    "level": "Titre {level}",
+    "bullets": "Liste à puces",
+    "bullets.tip": "Liste à puces (Ctrl+Maj+8)",
+    "numbers": "Liste numérotée",
+    "numbers.tip": "Liste numérotée (Ctrl+Maj+7)",
+    "tasks": "Liste de tâches",
+    "tasks.tip": "Liste de tâches (Ctrl+Maj+L)",
+    "quote": "Citation",
+    "quote.tip": "Citation (Ctrl+Maj+Q)",
+    "outdent": "Réduire le retrait",
+    "outdent.tip": "Réduire le retrait (Maj+Tab dans une liste, Ctrl+[)",
+    "indent": "Augmenter le retrait",
+    "indent.tip": "Augmenter le retrait (Tab dans une liste, Ctrl+])",
+    "link": "Lien",
+    "link.tip": "Lien (Ctrl+K)",
+    "codeblock": "Bloc de code",
+    "codeblock.tip": "Bloc de code (Ctrl+Maj+K)",
+    "rule": "Ligne horizontale",
+    "rule.tip": "Ligne horizontale",
+    "menu": "Format"
   }
 }

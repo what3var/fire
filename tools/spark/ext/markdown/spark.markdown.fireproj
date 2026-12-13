@@ -3,7 +3,7 @@
   "name": "spark.markdown",
   "type": "library",
   "import": "spark.markdown",
-  "references": [ { "project": "../../api/spark.api.fireproj" } ],
+  "references": [ { "project": "../../api/spark.api.fireproj" }, { "project": "../../services/services.fireproj" } ],
   "settings": {
     "version": "1.0.0",
     "author": "fire",
