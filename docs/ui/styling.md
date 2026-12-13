@@ -148,7 +148,7 @@ A template replaces the look of a control with a tree of other elements. Size, c
 - Code: `new UI.ControlTemplate(func (UI.Element owner) => { ...; return root })`, `template.Bind("txt", "Text", "Text")` (part, property of the part,
   property of the control), `template.AddTrigger(trigger)`, `element.Template = template`. `element.FindPart("bd")` finds a part.
 - `Label`, `Button` and `CheckBox` take templates. A `TextBox` always draws itself (caret and selection).
-- Event handlers and `{Binding}` do not work inside a template - react to the control itself.
+- Event handlers do not work inside a template - react to the control itself. `{Binding Text, RelativeSource=TemplatedParent}` reads any member of the control (`{TemplateBinding}` is the short form for a property), `{Binding ..., ElementName=...}` an element of the view.
 
 ## Data templates
 
@@ -167,7 +167,7 @@ A data template builds the element that shows one data item - a row of a `ListBo
 ```
 
 In code: `list.ItemTemplate = new UI.DataTemplate(func (any item) => { return new UI.Label(item.Name) })`. `{Binding}` without a path is the item
-itself. Rows built by a template are for display only. More on lists: [lists and trees](lists.md).
+itself; `{Binding DataContext.Title, RelativeSource=Ancestor:ListBox}` reads the context of the list, `{Binding Text, ElementName=filter}` a named element of the view. Rows built by a template are for display only. More on lists: [lists and trees](lists.md).
 
 ## Binding
 
@@ -181,11 +181,12 @@ A binding ties a property of an element to a property of another object - the **
 | `Mode=OneTime` | read once |
 | `Converter=Upper` | a converter in between |
 | `ElementName=peopleList` | the source is another named element (`{Binding SelectedItem.Name, ElementName=peopleList}`) |
+| `RelativeSource=Self` / `Parent` / `TemplatedParent` / `Ancestor:ListBox[:2]` | the source is the element itself, its parent, the control of a template, or an ancestor of a type; the path starts at that element (`{Binding Width, RelativeSource=Ancestor:ListBox}`) - also in a data template |
 
 In markup bindings are built on [probes](../language/16-probes-and-reflection.md): nothing polls, a write to the source field updates the element. A
 property with only a `get` follows the fields its getter reads.
 
-In code: `element.Bind("Text", source, "Name", twoWay, converter, once)` - reconciled at every layout.
+In code: `element.Bind("Text", source, "Name", twoWay, converter, once)` - reconciled at every layout; the sources of a relation: `element.Bind("Text", undefined, "DataContext.Title", false, undefined, false, UI.BindingSource.Ancestor, "ListBox", 1)`. Details and the checks of the translator: [markup](markup.md#binding-sources-the-data-context-elementname-relativesource).
 
 ```fire
 #import "ui"
