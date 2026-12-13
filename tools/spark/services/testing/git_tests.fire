@@ -1,0 +1,476 @@
+// GitCli (72_git.fire, the Git panel and the Git menu): what git writes is read into the status, branches, log and stash; the operations run against a
+// real repository in a temporary folder (stage, commit, diff, discard, branches, stash, a server that is a folder, pull and a conflict) - left out where
+// there is no git. The configuration of git is the test's own (GIT_CONFIG_GLOBAL), so a signing key or an identity of the machine does not matter.
+#import "testing"
+#import "process"
+#import "filesystem"
+
+class GitTests {
+    [Test "the status of git: branch, distance to the server, changed, staged, renamed, conflicted and untracked files, folders, quoted paths"]
+    undefined ParseStatus() {
+        var text = "# branch.oid 1234567890abcdef1234567890abcdef12345678\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n"
+            + "1 M. N... 100644 100644 100644 aaa bbb staged.fire\n"
+            + "1 .M N... 100644 100644 100644 aaa bbb dir/with space.fire\n"
+            + "1 MM N... 100644 100644 100644 aaa bbb both.fire\n"
+            + "1 .D N... 100644 100644 000000 aaa bbb gone.fire\n"
+            + "2 R. N... 100644 100644 100644 aaa bbb R100 new name.fire\told name.fire\n"
+            + "u UU N... 100644 100644 100644 100644 aaa bbb ccc clash.fire\n"
+            + "? \"tab\\there.txt\"\n? build/\n? new.fire\n"
+        var s = Spark.Services.GitStatus.Parse(text, "/r")
+        Testing.Assert.AreEqual("main", s.Branch)
+        Testing.Assert.AreEqual("origin/main", s.Upstream)
+        Testing.Assert.IsTrue(s.HasUpstream)
+        Testing.Assert.AreEqual(2, s.Ahead)
+        Testing.Assert.AreEqual(1, s.Behind)
+        Testing.Assert.AreEqual(9, s.Changes.Count)
+        var staged = s.Find("staged.fire")
+        Testing.Assert.IsTrue(staged.IsStaged && !staged.IsChanged)
+        Testing.Assert.AreEqual("M", staged.Letter(true))
+        var spaced = s.Find("dir/with space.fire")
+        Testing.Assert.IsTrue(!spaced.IsStaged && spaced.IsChanged)
+        Testing.Assert.AreEqual("dir", spaced.Folder)
+        Testing.Assert.AreEqual("with space.fire", spaced.Name)
+        var both = s.Find("both.fire")
+        Testing.Assert.IsTrue(both.IsStaged && both.IsChanged)
+        Testing.Assert.AreEqual("D", s.Find("gone.fire").Letter(false))
+        var renamed = s.Find("new name.fire")
+        Testing.Assert.AreEqual("old name.fire", renamed.From)
+        Testing.Assert.AreEqual("R", renamed.Letter(true))
+        var clash = s.Find("clash.fire")
+        Testing.Assert.IsTrue(clash.IsConflict && clash.IsChanged && !clash.IsStaged)
+        Testing.Assert.AreEqual("!", clash.Letter(false))
+        Testing.Assert.IsTrue(s.Find("tab\there.txt").IsUntracked)
+        var folder = s.Find("build")
+        Testing.Assert.IsTrue(folder.IsUntracked && folder.IsDirectory)
+        Testing.Assert.AreEqual(3, s.Untracked().Count)
+        Testing.Assert.AreEqual(3, s.Staged().Count)
+        Testing.Assert.AreEqual(4, s.Unstaged().Count)
+        // a new repository, and a detached head
+        var fresh = Spark.Services.GitStatus.Parse("# branch.oid (initial)\n# branch.head main\n", "/r")
+        Testing.Assert.IsTrue(fresh.Unborn && fresh.Branch == "main" && !fresh.HasUpstream)
+        Testing.Assert.AreEqual("main", fresh.BranchText)
+        var detached = Spark.Services.GitStatus.Parse("# branch.oid 1234567890abcdef\n# branch.head (detached)\n", "/r")
+        Testing.Assert.AreEqual("(detached at 1234567)", detached.BranchText)
+    }
+
+    [Test "branches, log, stash and the reasons of a failure as git writes them"]
+    undefined ParseLists() {
+        var b = Spark.Services.GitBranch.Parse("*\trefs/heads/main\torigin/main\t[ahead 1, behind 2]\t1a2b3c4\tfirst\n \trefs/heads/work\t\t\t5d6e7f8\tsecond\n \trefs/remotes/origin/HEAD\t\t\t1a2b3c4\tfirst\n \trefs/remotes/origin/main\t\t\t1a2b3c4\tfirst\n")
+        Testing.Assert.AreEqual(3, b.Count)
+        Testing.Assert.IsTrue(b[0].IsCurrent && !b[0].IsRemote)
+        Testing.Assert.AreEqual("main", b[0].Name)
+        Testing.Assert.AreEqual("origin/main", b[0].Upstream)
+        Testing.Assert.AreEqual("ahead 1, behind 2", b[0].Track)
+        Testing.Assert.AreEqual("work", b[1].Name)
+        Testing.Assert.IsTrue(!b[1].IsCurrent)
+        Testing.Assert.IsTrue(b[2].IsRemote)
+        Testing.Assert.AreEqual("origin/main", b[2].Name)
+        var log = Spark.Services.GitCommit.Parse("aaa111\ta1\tJane\t2026-12-01\tHEAD -> main, origin/main\tFix: the tab\there\nbbb222\tb2\tJoe\t2026-11-30\t\tFirst\n")
+        Testing.Assert.AreEqual(2, log.Count)
+        Testing.Assert.AreEqual("Jane", log[0].Author)
+        Testing.Assert.AreEqual("HEAD -> main, origin/main", log[0].Refs)
+        Testing.Assert.AreEqual("Fix: the tab\there", log[0].Subject)
+        Testing.Assert.AreEqual("2026-11-30", log[1].Date)
+        var stash = Spark.Services.GitStash.Parse("stash@{0}\tOn main: work\nstash@{1}\tWIP on main: 1a2b3c4 first\n")
+        Testing.Assert.AreEqual(2, stash.Count)
+        Testing.Assert.AreEqual("stash@{1}", stash[1].Name)
+        Testing.Assert.AreEqual("On main: work", stash[0].Message)
+        Testing.Assert.AreEqual("credentials", Spark.Services.GitErrors.Classify("fatal: could not read Username for 'https://github.com': terminal prompts disabled"))
+        Testing.Assert.AreEqual("credentials", Spark.Services.GitErrors.Classify("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."))
+        Testing.Assert.AreEqual("identity", Spark.Services.GitErrors.Classify("Author identity unknown\n\n*** Please tell me who you are."))
+        Testing.Assert.AreEqual("conflict", Spark.Services.GitErrors.Classify("CONFLICT (content): Merge conflict in a.txt\nAutomatic merge failed; fix conflicts and then commit the result."))
+        Testing.Assert.AreEqual("nothing", Spark.Services.GitErrors.Classify("On branch main\nnothing to commit, working tree clean"))
+        Testing.Assert.AreEqual("rejected", Spark.Services.GitErrors.Classify(" ! [rejected]        main -> main (fetch first)"))
+        Testing.Assert.AreEqual("noremote", Spark.Services.GitErrors.Classify("fatal: No configured push destination."))
+        Testing.Assert.AreEqual("nocommits", Spark.Services.GitErrors.Classify("fatal: your current branch 'main' does not have any commits yet"))
+        Testing.Assert.AreEqual("other", Spark.Services.GitErrors.Classify("fatal: something else"))
+        Testing.Assert.AreEqual("", Spark.Services.GitErrors.Classify(""))
+        Testing.Assert.AreEqual("a/b.txt", Spark.Services.GitCli.Relative("/r", "/r/a/b.txt"))
+        Testing.Assert.AreEqual("a/b.txt", Spark.Services.GitCli.Relative("C:\\r", "C:\\r\\a\\b.txt"))
+        var added = Spark.Services.GitCli.NewFileDiff(FakeServe.Folder(), "nothing.txt")
+        Testing.Assert.AreEqual("", added)
+    }
+
+    static string Git() {
+        var found = Setup.Tools.Find("git")
+        return found == undefined ? undefined : found.Path
+    }
+
+    // git as the tests use it: its own configuration, an identity, the branch main
+    static Spark.Services.GitCli Cli(string home) {
+        var g = new Spark.Services.GitCli()
+        var config = IO.Path.Combine(home, "gitconfig")
+        if (!IO.File.Exists(config)) { IO.File.WriteAllText(config, "") }
+        g.Variables["GIT_CONFIG_GLOBAL"] = config
+        g.Variables["GIT_CONFIG_NOSYSTEM"] = "1"
+        g.Variables["GIT_AUTHOR_NAME"] = "Test"
+        g.Variables["GIT_AUTHOR_EMAIL"] = "test@example.com"
+        g.Variables["GIT_COMMITTER_NAME"] = "Test"
+        g.Variables["GIT_COMMITTER_EMAIL"] = "test@example.com"
+        g.Variables["GIT_CONFIG_COUNT"] = "1"
+        g.Variables["GIT_CONFIG_KEY_0"] = "init.defaultBranch"
+        g.Variables["GIT_CONFIG_VALUE_0"] = "main"
+        return g
+    }
+
+    // one operation, waited for: the answer (the last one)
+    static Spark.Services.GitResult Wait(Spark.Services.GitCli g) {
+        Testing.Assert.IsTrue(g.Wait(120000), "git did not end: " + ", ".Join(g.Commands))
+        return g.Last
+    }
+
+    static undefined Write(string folder, string name, string text) {
+        var p = IO.Path.Combine(folder, name)
+        var dir = IO.Path.GetDirectoryName(p)
+        if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
+        IO.File.WriteAllText(p, text)
+    }
+
+    // a git command of the test itself (the folder `where`)
+    static undefined Run(string home, string where, string args[]) {
+        var git = GitTests.Git()
+        var list = new List<string>(["-C", where])
+        foreach (a in args) { list.Add(a) }
+        var j = new Spark.Services.Job(git, list)
+        j.Variables["GIT_CONFIG_GLOBAL"] = IO.Path.Combine(home, "gitconfig")
+        j.Variables["GIT_CONFIG_NOSYSTEM"] = "1"
+        j.Variables["GIT_AUTHOR_NAME"] = "Other"
+        j.Variables["GIT_AUTHOR_EMAIL"] = "other@example.com"
+        j.Variables["GIT_COMMITTER_NAME"] = "Other"
+        j.Variables["GIT_COMMITTER_EMAIL"] = "other@example.com"
+        Testing.Assert.IsTrue(j.Start() && j.Wait(60000) && j.ExitCode == 0, "git " + " ".Join(list) + ": " + j.Error + j.Output)
+    }
+
+    [Test "a repository: init with a .gitignore, status of new files, stage, unstage, commit, the log, diff of the three kinds, discard of changed, added and new files"]
+    undefined Working() {
+        if (GitTests.Git() == undefined) { return }
+        var home = FakeServe.Folder()
+        var dir = IO.Path.Combine(home, "work")
+        IO.Directory.CreateDirectory(dir)
+        var g = GitTests.Cli(home)
+        // not a repository yet
+        g.Open(dir)
+        var r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("open", r.Kind)
+        Testing.Assert.AreEqual("", r.Root)
+        Testing.Assert.IsTrue(g.Root == undefined)
+        g.Init(dir)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, ".gitignore")))
+        GitTests.Write(dir, "a.txt", "one\ntwo\n")
+        GitTests.Write(dir, "sub/b.txt", "bee\n")
+        g.Open(dir)
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("status", r.Kind)
+        Testing.Assert.IsTrue(r.Status.Unborn)
+        Testing.Assert.AreEqual("main", r.Status.Branch)
+        Testing.Assert.AreEqual(dir, g.Root)
+        Testing.Assert.AreEqual(3, r.Status.Untracked().Count)
+        Testing.Assert.IsTrue(r.Status.Find("sub").IsDirectory)
+        // a diff of a new file: all of it added
+        g.Diff("a.txt", "worktree")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Text.Contains("+one") && r.Text.Contains("+two") && r.Text.Contains("new file"), r.Text)
+        // stage and unstage before the first commit
+        g.Stage(new List<string>(["a.txt"]))
+        GitTests.Wait(g)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("A", r.Status.Find("a.txt").Letter(true))
+        g.Unstage(new List<string>(["a.txt"]))
+        GitTests.Wait(g)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Status.Find("a.txt").IsUntracked, "a.txt is still staged")
+        // the first commit with everything
+        g.Commit("first", true)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error + r.Detail)
+        Testing.Assert.AreEqual("commit", r.Kind)
+        Testing.Assert.IsTrue(r.Text.Contains("first"), r.Text)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(0, r.Status.Changes.Count)
+        Testing.Assert.IsTrue(!r.Status.Unborn)
+        g.Log("", 10)
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(1, r.Log.Count)
+        Testing.Assert.AreEqual("first", r.Log[0].Subject)
+        Testing.Assert.AreEqual("Test", r.Log[0].Author)
+        // nothing to commit: an error that says so
+        g.Commit("again", false)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Ok)
+        Testing.Assert.AreEqual("nothing", r.ErrorKind)
+        // changes: one changed file, one new, one deleted
+        GitTests.Write(dir, "a.txt", "one\ntwo changed\n")
+        GitTests.Write(dir, "c.txt", "see\n")
+        IO.File.Delete(IO.Path.Combine(dir, "sub", "b.txt"))
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("M", r.Status.Find("a.txt").Letter(false))
+        Testing.Assert.AreEqual("D", r.Status.Find("sub/b.txt").Letter(false))
+        Testing.Assert.IsTrue(r.Status.Find("c.txt").IsUntracked)
+        g.Diff("a.txt", "worktree")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Text.Contains("-two") && r.Text.Contains("+two changed"), r.Text)
+        g.Diff("a.txt", "staged")
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("", r.Text)
+        g.Stage(new List<string>(["a.txt"]))
+        GitTests.Wait(g)
+        g.Diff("a.txt", "staged")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Text.Contains("+two changed"), r.Text)
+        g.Diff("a.txt", "head")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Text.Contains("+two changed"), r.Text)
+        g.Unstage(new List<string>(["a.txt"]))
+        GitTests.Wait(g)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Status.Find("a.txt").IsStaged)
+        // discard: the changed and the deleted file come back, the new one is deleted
+        g.Discard(r.Status.Changes)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        Testing.Assert.AreEqual("one\ntwo\n", IO.File.ReadAllText(IO.Path.Combine(dir, "a.txt")))
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "sub", "b.txt")))
+        Testing.Assert.IsTrue(!IO.File.Exists(IO.Path.Combine(dir, "c.txt")))
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(0, r.Status.Changes.Count)
+        // a staged new file is discarded too (out of the index and from the folder)
+        GitTests.Write(dir, "d.txt", "dee\n")
+        g.Stage(new List<string>(["d.txt"]))
+        GitTests.Wait(g)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("A", r.Status.Find("d.txt").Letter(true))
+        g.Discard(r.Status.Changes)
+        GitTests.Wait(g)
+        Testing.Assert.IsTrue(!IO.File.Exists(IO.Path.Combine(dir, "d.txt")))
+        // ignore
+        GitTests.Write(dir, "tmp/x.log", "x\n")
+        g.Ignore("tmp")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(dir, ".gitignore")).Contains("/tmp\n"))
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Status.Find("tmp") == undefined)
+        // the log of a file, and a commit as text
+        g.Log("a.txt", 10)
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(1, r.Log.Count)
+        g.Show(r.Log[0].Id)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Text.Contains("first") && r.Text.Contains("a.txt"), r.Text)
+    }
+
+    [Test "branches: create and switch, the list with the current one, delete; stash with a message, apply and pop, drop"]
+    undefined Branches() {
+        if (GitTests.Git() == undefined) { return }
+        var home = FakeServe.Folder()
+        var dir = IO.Path.Combine(home, "work")
+        IO.Directory.CreateDirectory(dir)
+        var g = GitTests.Cli(home)
+        g.Init(dir)
+        GitTests.Wait(g)
+        GitTests.Write(dir, "a.txt", "one\n")
+        g.Open(dir)
+        GitTests.Wait(g)
+        g.Commit("first", true)
+        var r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        g.CreateBranch("feature", true)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        GitTests.Write(dir, "f.txt", "feature\n")
+        g.Commit("on the feature", true)
+        GitTests.Wait(g)
+        g.Branches()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(2, r.Branches.Count)
+        var current = ""
+        foreach (b in r.Branches) { if (b.IsCurrent) { current = b.Name } }
+        Testing.Assert.AreEqual("feature", current)
+        g.Switch("main")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        Testing.Assert.IsTrue(!IO.File.Exists(IO.Path.Combine(dir, "f.txt")))
+        // a branch with commits that main does not have is not deleted without a word
+        g.DeleteBranch("feature")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Ok, "the unmerged branch was deleted")
+        Testing.Assert.IsTrue(r.Error.Contains("not fully merged"), r.Error)
+        g.Switch("feature")
+        GitTests.Wait(g)
+        Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "f.txt")))
+        // a switch with changes in the way says so
+        g.Switch("main")
+        GitTests.Wait(g)
+        GitTests.Write(dir, "a.txt", "one changed on main\n")
+        g.Commit("changed on main", true)
+        GitTests.Wait(g)
+        g.Switch("feature")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        // the stash: a changed and a new file go away and come back
+        GitTests.Write(dir, "f.txt", "feature changed\n")
+        GitTests.Write(dir, "new.txt", "new\n")
+        g.Stash("my work")
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        Testing.Assert.AreEqual("feature\n", IO.File.ReadAllText(IO.Path.Combine(dir, "f.txt")))
+        Testing.Assert.IsTrue(!IO.File.Exists(IO.Path.Combine(dir, "new.txt")))
+        g.Stashes()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(1, r.Stashes.Count)
+        Testing.Assert.IsTrue(r.Stashes[0].Message.Contains("my work"), r.Stashes[0].Message)
+        g.StashApply("stash@{0}", false)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        Testing.Assert.AreEqual("feature changed\n", IO.File.ReadAllText(IO.Path.Combine(dir, "f.txt")))
+        g.Stashes()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(1, r.Stashes.Count)
+        g.StashDrop("stash@{0}")
+        GitTests.Wait(g)
+        g.Stashes()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(0, r.Stashes.Count)
+        g.Stash("again")
+        GitTests.Wait(g)
+        g.StashApply("stash@{0}", true)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        g.Stashes()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(0, r.Stashes.Count)
+        Testing.Assert.AreEqual("new\n", IO.File.ReadAllText(IO.Path.Combine(dir, "new.txt")))
+    }
+
+    [Test "a server that is a folder: the first push sets the branch it follows, behind and ahead, fetch, pull; a conflict stops the pull and says so; no server, a server that is not there"]
+    undefined Server() {
+        if (GitTests.Git() == undefined) { return }
+        var home = FakeServe.Folder()
+        var bare = IO.Path.Combine(home, "server.git")
+        var dir = IO.Path.Combine(home, "work")
+        var other = IO.Path.Combine(home, "other")
+        IO.Directory.CreateDirectory(bare)
+        IO.Directory.CreateDirectory(dir)
+        GitTests.Run(home, bare, ["init", "-q", "--bare", "-b", "main"])
+        var g = GitTests.Cli(home)
+        g.Init(dir)
+        GitTests.Wait(g)
+        GitTests.Write(dir, "a.txt", "one\n")
+        g.Open(dir)
+        GitTests.Wait(g)
+        g.Commit("first", true)
+        GitTests.Wait(g)
+        // no server
+        g.Push()
+        var r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Ok)
+        Testing.Assert.AreEqual("push", r.Kind)
+        Testing.Assert.AreEqual("noremote", r.ErrorKind, r.Detail)
+        g.Remotes()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("", r.Text.Trim())
+        g.SetServer(bare)
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual("server", r.Kind)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        g.Remotes()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Text.Contains("origin") && r.Text.Contains("server.git"), r.Text)
+        // the first push follows the server's branch
+        g.Push()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error + r.Detail)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Status.HasUpstream)
+        Testing.Assert.AreEqual("origin/main", r.Status.Upstream)
+        Testing.Assert.AreEqual(0, r.Status.Ahead)
+        // a commit that is not pushed yet
+        GitTests.Write(dir, "b.txt", "bee\n")
+        g.Commit("second", true)
+        GitTests.Wait(g)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(1, r.Status.Ahead)
+        Testing.Assert.AreEqual(0, r.Status.Behind)
+        g.Push()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error + r.Detail)
+        // somebody else pushes a commit: fetch shows it as behind, pull takes it
+        var clone = new Spark.Services.Job(GitTests.Git(), ["clone", "-q", bare, other])
+        clone.Variables["GIT_CONFIG_GLOBAL"] = IO.Path.Combine(home, "gitconfig")
+        Testing.Assert.IsTrue(clone.Start() && clone.Wait(60000) && clone.ExitCode == 0, clone.Error)
+        GitTests.Write(other, "a.txt", "one from the other\n")
+        GitTests.Run(home, other, ["commit", "-q", "-am", "from the other"])
+        GitTests.Run(home, other, ["push", "-q"])
+        g.Fetch()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(1, r.Status.Behind)
+        g.Pull()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error + r.Detail)
+        Testing.Assert.AreEqual("one from the other\n", IO.File.ReadAllText(IO.Path.Combine(dir, "a.txt")))
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.AreEqual(0, r.Status.Behind)
+        // both change the same line: the pull stops with a conflict
+        GitTests.Write(other, "a.txt", "one from the other, again\n")
+        GitTests.Run(home, other, ["commit", "-q", "-am", "again from the other"])
+        GitTests.Run(home, other, ["push", "-q"])
+        GitTests.Write(dir, "a.txt", "one mine\n")
+        g.Commit("mine", true)
+        GitTests.Wait(g)
+        g.Pull()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Ok)
+        Testing.Assert.AreEqual("conflict", r.ErrorKind, r.Detail)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Status.Merging)
+        Testing.Assert.AreEqual("merge", r.Status.Operation)
+        Testing.Assert.IsTrue(r.Status.Find("a.txt").IsConflict)
+        Testing.Assert.IsTrue(IO.File.ReadAllText(IO.Path.Combine(dir, "a.txt")).Contains("<<<<<<<"))
+        // solved: staged and committed
+        GitTests.Write(dir, "a.txt", "one solved\n")
+        g.Stage(new List<string>(["a.txt"]))
+        GitTests.Wait(g)
+        g.Commit("solved", false)
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(r.Ok, r.Error + r.Detail)
+        g.Refresh()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Status.Merging)
+        Testing.Assert.AreEqual(2, r.Status.Ahead)
+        // a server that is not there: git's message
+        g.SetServer(IO.Path.Combine(home, "no-such-server.git"))
+        GitTests.Wait(g)
+        g.Fetch()
+        r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Ok)
+        Testing.Assert.IsTrue(r.Error.Contains("fatal") || r.Error.Contains("does not"), r.Error)
+    }
+
+    [Test "no git: every operation answers with the reason, and the program is not found by name"]
+    undefined NoGit() {
+        var home = FakeServe.Folder()
+        var g = new Spark.Services.GitCli()
+        g.Program = IO.Path.Combine(home, "no-such-git")
+        g.Open(home)
+        var r = GitTests.Wait(g)
+        Testing.Assert.IsTrue(!r.Ok)
+        Testing.Assert.AreEqual("nogit", r.ErrorKind)
+        Testing.Assert.IsTrue(r.Error.Contains("did not start") || r.Error.Contains("not found"), r.Error)
+    }
+}
