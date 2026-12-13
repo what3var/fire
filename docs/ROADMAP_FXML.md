@@ -559,6 +559,15 @@ Decision 3 of section 7a: in the project explorer `X.fxml.fire` is **nested unde
 * **Tests.** `ExplorerTests.CodeBehindNested` (services: the nesting, the orphan, the values), `ExplorerMenuTests.CodeBehind` (the app: the tree, both rows open, nothing to delete on the designer row, the target folder). Docs: `docs/tools/spark.md`.
 * **Not changed:** drag and drop, rename and delete of an `.fxml` do not take its code-behind along (as before: they work on the selected file); that would be a feature of its own (renaming the pair `Win.fxml` / `Win.fxml.fire` together with the class) - open; no decision needed to start; recommended: rename the pair together after a question.
 
+### Stand phase 7d: placeholders in the design view (13.12.2026)
+
+Decision 10: the design view draws the elements of classes of the code as placeholders (inlining or running the project classes stays later).
+
+* **Generator** (`native/forge/fireuigenerator.c`): in the preview an element whose definition is `custom` (a class of the project) becomes a `UI.StackPanel` with a `UI.Label` showing `‹tag›`; of its attributes only those a `UI.Element` has are emitted (position, size, margin, visibility), the rest (own properties, events) is dropped, `itemsSource` sample rows and property elements/parts of a placeholder are skipped, children are added with `Add`. Fields of the preview script use `UI.StackPanel` for them. The real generated code is unchanged.
+* **Test.** `tests/ide/serve-markup-project`: `markupModel` with `preview` of a window with two `local:Title` elements has no problems, the script has no `App.Title`, and `forge run` of it prints the layout (`@1 6 6 120 14`: `Width` honoured).
+* **Open:** inlining the markup of a markup class (`Title.fxml`) into the design view of the page that uses it; the placeholder has no own size when the element sets none.
+* **Known, not from this phase:** a preview with a `View` root fails in the script (`TC008 'FxPreview' has no field or property 'View'`), with or without custom elements.
+
 ## 3. How the definitions arise
 
 ### 3.1 The derivation rules

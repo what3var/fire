@@ -4,7 +4,7 @@ env FIRE_FXML=derived
 env FIRE_MARKUP_SOURCES=$CASE/../../../packages
 sh cp -r $CASE/app $OUT/app
 # the project the client sends (key k1) and the document of it that is open (its text is the editor's)
-sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"method":"project","params":{"key":"k1","files":[{"path":"$OUT/app/model.fire"},{"path":"$OUT/app/Title.fxml"},{"path":"$OUT/app/Title.fxml.fire"},{"path":"$OUT/app/Page.fxml"},{"path":"$OUT/app/main.fire"}]}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml","key":"k1"}}' '{"id":3,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml"}}' '{"id":4,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml","key":"k1","preview":true}}' '{"id":5,"method":"generate","params":{"path":"$OUT/app/Page.fxml","key":"k1"}}' '{"id":6,"method":"generate","params":{"path":"$OUT/app/Page.fxml"}}' '{"id":7,"method":"checkProject","params":{"key":"k1"}}' '{"method":"open","params":{"path":"$OUT/app/Page.fxml","version":1,"project":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"local:Person\">\n  <local:Ti"}}' '{"id":8,"method":"markupCompletion","params":{"path":"$OUT/app/Page.fxml","offset":71}}' '{"id":9,"method":"markupCompletion","params":{"path":"$OUT/app/Other.fxml","key":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"local:Pe","offset":53}}' '{"id":10,"method":"markupCompletion","params":{"path":"$OUT/app/Other.fxml","key":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"lo","offset":47}}' '{"id":11,"method":"markupAttributes","params":{"tag":"local:Title","path":"$OUT/app/Page.fxml"}}' '{"id":12,"method":"markupAttributes","params":{"tag":"local:Title"}}' '{"id":13,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"method":"project","params":{"key":"k1","files":[{"path":"$OUT/app/model.fire"},{"path":"$OUT/app/Title.fxml"},{"path":"$OUT/app/Title.fxml.fire"},{"path":"$OUT/app/Page.fxml"},{"path":"$OUT/app/Shell.fxml"},{"path":"$OUT/app/main.fire"}]}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml","key":"k1"}}' '{"id":3,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml"}}' '{"id":4,"method":"markupModel","params":{"path":"$OUT/app/Page.fxml","key":"k1","preview":true}}' '{"id":5,"method":"generate","params":{"path":"$OUT/app/Page.fxml","key":"k1"}}' '{"id":6,"method":"generate","params":{"path":"$OUT/app/Page.fxml"}}' '{"id":7,"method":"checkProject","params":{"key":"k1"}}' '{"method":"open","params":{"path":"$OUT/app/Page.fxml","version":1,"project":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"local:Person\">\n  <local:Ti"}}' '{"id":8,"method":"markupCompletion","params":{"path":"$OUT/app/Page.fxml","offset":71}}' '{"id":9,"method":"markupCompletion","params":{"path":"$OUT/app/Other.fxml","key":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"local:Pe","offset":53}}' '{"id":10,"method":"markupCompletion","params":{"path":"$OUT/app/Other.fxml","key":"k1","text":"<View Class=\"Page\" namespace=\"App\" DataType=\"lo","offset":47}}' '{"id":11,"method":"markupAttributes","params":{"tag":"local:Title","path":"$OUT/app/Page.fxml"}}' '{"id":12,"method":"markupAttributes","params":{"tag":"local:Title"}}' '{"id":14,"method":"markupModel","params":{"path":"$OUT/app/Shell.fxml","key":"k1","preview":true}}' '{"id":13,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
 sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
 save serve
 # markupModel with the project: the class of the tag is known, the path of the binding is checked against DataType (a warning of the lax mode)
@@ -21,9 +21,16 @@ contains "{\"id\":12,\"result\":{\"known\":false,\"attributes\":[]}}"
 contains "\"line\":3,\"column\":6,\"severity\":\"error\",\"code\":\"E8030\",\"message\":\"Unknown element 'local:Title'."
 sh grep '^{"id":2,' $OUT/serve.out | grep -qv "Unknown element"
 sh grep '^{"id":3,' $OUT/serve.out | grep -q "Unknown element 'local:Title'"
-sh grep '^{"id":4,' $OUT/serve.out | grep -q 'new App.Title()'
+sh grep '^{"id":4,' $OUT/serve.out | grep -q 'new UI.Label('
+sh grep '^{"id":4,' $OUT/serve.out | grep -qv 'new App.Title()'
 sh grep '^{"id":5,' $OUT/serve.out | grep -q '"ok":true'
 sh grep '^{"id":5,' $OUT/serve.out | grep -q 'App.Title'
 sh grep '^{"id":7,' $OUT/serve.out | grep -q "E8056"
 sh grep '^{"id":7,' $OUT/serve.out | grep -qv "Unknown element"
 sh test ! -s $OUT/serve.err
+# the design view draws the elements of the classes of the code as placeholders (a panel with the tag in a label; known attributes of the element are kept) and the script runs
+sh grep '^{"id":14,' $OUT/serve.out | sed 's/.*"preview":"//; s/","previewLines".*//' | sed 's/\\u000A/\n/g; s/\\"/"/g' > $OUT/shell-preview.fire
+sh grep -q 'new UI.Label(' $OUT/shell-preview.fire
+sh grep -q '120' $OUT/shell-preview.fire
+forge run $OUT/shell-preview.fire
+contains "@1 6 6 120 14"

@@ -246,7 +246,7 @@ A text that starts with a brace is written `{}{like this}`.
 **Objects:** `[Type Arg1, Arg2]` assigns a new instance of `Type` - the arguments go to its constructor: `Background="[SolidBrush #336699]"`, `ItemsSource="[Names 'Ada', 'Bob']"`.
 An argument is a number (also with a unit: `2.5mm`), a text in quotes (`'it''s'` - single quotes are easiest inside an attribute; two quotes stand for one), `#RRGGBB` (a colour number),
 `true`/`false`/`undefined`, `{Enum ...}`/`{Static ...}`/`{Expr ...}` or another object (`[Pair 1, [Point 2, 3]]`). The value is used as it is: a colour property gets the brush itself, not a
-`SolidBrush` around it. The design view makes objects of the libraries (`UI.*`, `SolidBrush`, `Pen`); objects of your own classes are left out there, like `{Expr ...}`.
+`SolidBrush` around it. The design view makes objects of the libraries (`UI.*`, `SolidBrush`, `Pen`); objects of your own classes are left out there, like `{Expr ...}`. An element of a class of your code (`<local:Toolbar .../>`) is drawn as a **placeholder**: a panel with the tag (`‹local:Toolbar›`) in a label; the attributes the element has as a `UI.Element` (`Width`, `Height`, `Margin`, `Visible`, ...) are kept, so it takes its place in the layout, the others are dropped; its children are placed inside the panel.
 A text that starts with `[` and a name is written `{}[like this]`.
 
 **Handlers:** `OnClick="Ok"` calls the method `undefined Ok(any sender)` of the object. The generated base class defines it empty, so a derived class overrides it - and a handler you do not
