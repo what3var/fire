@@ -1185,6 +1185,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "public Framebuffer Framebuffer");
         fmLine(g, "public Window Window");
         fmLine(g, "public UI.Root UIRoot");
+        if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel View");   /* (the panel the view's elements go into: `this.View` below) */
     }
     if (preview) fmLine(g, "List fxAll");
     for (i = 0; i < g->infoValues->count; i++) {
