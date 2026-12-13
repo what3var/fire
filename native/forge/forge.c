@@ -206,10 +206,13 @@ static void gxRegisterProject(const PjProject* p);   /* (tools/generate.c: the g
 
 /* `ui|biscuit|fdata <file>` (Program.cs: MarkupFiles.GenerateScript, the script on stdout, the diagnostics of a MarkupException on stderr) and
  * `falstad <file>` (FalstadImport.Convert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
-static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf* err) {
+static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf* err, const char* project) {
     FcCtx ctx;
     FcU16 text = {0};
     volatile int result = 0;
+    FcList* volatile held = NULL;
+    FcList* volatile old = NULL;
+    FcList* volatile sources = NULL;
     int i;
     fcCtxInit(&ctx);
     if (!fcReadText(path, &text)) {
@@ -224,7 +227,9 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
             fcOut8(out, r.biscuit);
         } else {
             fmbLastWarnings = NULL;
+            if (strcmp(command, "ui") == 0 && project) sources = gxMarkupEnter(&ctx, pjFull(&ctx, project, "."), &held, &old);   /* (`--project`: the classes of the project are known) */
             fcOut8(out, fmGenerateScript(&ctx, path, text.p, text.len));
+            if (sources) { gxMarkupLeave(sources, held, old); sources = NULL; }
             if (fmbLastWarnings) for (i = 0; i < fmbLastWarnings->count; i++) {
                 fcOut8(err, fcBaseName(path));
                 fcOut8(err, fmDiagText(&ctx, (const FmDiag*)fmbLastWarnings->items[i]));
@@ -232,6 +237,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
             }
         }
     } FC_CATCH(&ctx) {
+        if (sources) { gxMarkupLeave(sources, held, old); sources = NULL; }
         if (ctx.err.kind == FC_ERR_MARKUP) {
             for (i = 0; i < ctx.err.list->count; i++) {
                 fcOut8(err, fcBaseName(path));
@@ -651,10 +657,12 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
         FcBuf out = {0}, err = {0};
         int result, i;
         const char* to = NULL;   /* (Program.cs: `-o <file>` anywhere after the file; without it to the output) */
+        const char* project = NULL;   /* (`--project <file.fireproj>` of `forge ui`: the project whose classes `local:` and DataType name) */
         for (i = 3; i + 1 < argc; i++) if (strcmp(argv[i], "-o") == 0) { to = argv[i + 1]; break; }
+        for (i = 3; i + 1 < argc; i++) if (strcmp(argv[i], "--project") == 0) { project = argv[i + 1]; break; }
         fcBufStr(&out, "");
         fcBufStr(&err, "");
-        result = fcMarkupRun(argv[1], argv[2], &out, &err);
+        result = fcMarkupRun(argv[1], argv[2], &out, &err, project);
         if (result == 0 && to) { tcWriteAllText(to, &out, &err, &result); out.len = 0; }
         fwrite(err.p, 1, err.len, stderr);
         fwrite(out.p, 1, out.len, stdout);
@@ -692,7 +700,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
                     const char* command = fmIsUiMarkup(p) ? "ui" : fmIsBiscuit(p) ? "biscuit" : fmIsDataModel(p) ? "fdata" : "falstad";
                     fcBufStr(&out, "");
                     fcBufStr(&err, "");
-                    fcMarkupRun(command, p, &out, &err);
+                    fcMarkupRun(command, p, &out, &err, NULL);
                     fwrite(err.p, 1, err.len, f);
                     fwrite(out.p, 1, out.len, f);
                     fcBufFree(&out);

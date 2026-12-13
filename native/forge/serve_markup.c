@@ -16,7 +16,11 @@ typedef struct SmInfo {
     const char* ownNamespace;
 } SmInfo;
 
-typedef struct SmCtx { FcCtx* t; FcCtx* sc; const uint16_t* s; int n; } SmCtx;   /* t: the request's scratch, sc: the context of the schema */
+typedef struct SmCtx {
+    FcCtx* t; FcCtx* sc; const uint16_t* s; int n;   /* t: the request's scratch, sc: the context of the schema */
+    SmInfo* info;                                    /* what the document declares (NULL: not read) */
+    const FmSchema* ps;                              /* the schema with the classes of the project (docs/ROADMAP_FXML.md phase 7): NULL without a context or without a prefix in the document */
+} SmCtx;
 
 static const char* smLabel(const SmItem* i) { return i->display ? i->display : i->text; }
 static SmItem* smItem(FcCtx* t, const char* text, SmKind kind, const char* detail, int caretBack, const char* display) {
@@ -114,10 +118,66 @@ static SmInfo* smReadInfo(SmCtx* m) {
     return info;
 }
 
+/* ---- the classes of the project (a prefixed tag: `local:Toolbar`) ---- */
+/* the schema that has the classes of the project, when the request has the project's sources (serve.c svMarkupSources) and the document binds a prefix */
+static void smUseProject(SmCtx* m, SmInfo* info) {
+    FmdState* st;
+    m->info = info;
+    m->ps = NULL;
+    if (!fmbContext || fmbContext->count == 0 || !fmdFxmlDerived() || (info->prefixKeys->count == 0 && !info->ownNamespace)) return;
+    st = fmdProjectState(m->t, fmbContext);
+    if (st) m->ps = &st->schema;
+}
+/* the namespace a prefix of the document is bound to (`local`: the namespace of the markup itself) */
+static const char* smPrefixNamespace(const SmInfo* info, const char* prefix, size_t n) {
+    int i;
+    if (n == 5 && strncmp(prefix, "local", 5) == 0) return info->ownNamespace;
+    for (i = 0; i < info->prefixKeys->count; i++) {
+        const char* key = (const char*)info->prefixKeys->items[i];
+        if (strlen(key) == n && strncmp(key, prefix, n) == 0) return (const char*)info->prefixValues->items[i];
+    }
+    return NULL;
+}
+/* FindDef of a tag: the element of the packages, or - a prefixed tag - the class of the project the prefix names */
+static const FmElementDef* smFindDef(SmCtx* m, const char* tag) {
+    const char* colon = strchr(tag, ':');
+    const char* ns;
+    const char* q;
+    int i;
+    if (!colon) return fmFindDef(m->sc, tag);
+    if (!m->ps || !m->info || !(ns = smPrefixNamespace(m->info, tag, (size_t)(colon - tag)))) return NULL;
+    q = fcFmt(m->t, "%s.%s", ns, colon + 1);
+    for (i = 0; i < m->ps->elements->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)m->ps->elements->items[i];
+        if (d->custom && strcmp(d->cls, q) == 0) return d;
+    }
+    return NULL;
+}
+/* the elements of the project the prefixes of the document name: `local:Toolbar` */
+static void smProjectElements(SmCtx* m, FcList* out) {
+    int i, k;
+    if (!m->ps || !m->info) return;
+    for (i = 0; i < m->ps->elements->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)m->ps->elements->items[i];
+        const char* dot = d->custom && d->cls ? strrchr(d->cls, '.') : NULL;
+        const FdxClass* cls;
+        if (!dot || fmIsPart(d)) continue;
+        /* (the base class a markup file generates is not the element: its code-behind, `Class`, is - when there is one) */
+        cls = fdxClassGet(((const FmdState*)m->ps->derived)->index, d->cls);
+        if (cls && cls->generated && cls->rootClass && fdxClassGet(((const FmdState*)m->ps->derived)->index, fcFmt(m->t, "%.*s.%s", (int)(dot - d->cls), d->cls, cls->rootClass))) continue;
+        for (k = -1; k < m->info->prefixKeys->count; k++) {
+            const char* key = k < 0 ? "local" : (const char*)m->info->prefixKeys->items[k];
+            const char* ns = k < 0 ? m->info->ownNamespace : (const char*)m->info->prefixValues->items[k];
+            if (ns && strlen(ns) == (size_t)(dot - d->cls) && strncmp(ns, d->cls, (size_t)(dot - d->cls)) == 0)
+                fcListAdd(m->t, out, smItem(m->t, fcFmt(m->t, "%s:%s", key, dot + 1), MK_ELEMENT, d->cls, 0, NULL));
+        }
+    }
+}
 /* ---- elements ---- */
 static void smInterfaceElements(SmCtx* m, FcList* out) {
     FmSchema* s = fmSchema(m->sc);
     int i;
+    smProjectElements(m, out);
     for (i = 0; i < s->elements->count; i++) {
         FmElementDef* d = (FmElementDef*)s->elements->items[i];
         if (fmIsPart(d)) continue;
@@ -144,7 +204,7 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
     else if (fmIEq(tag, "Trigger")) { fcListAdd(t, r, smItem(t, "Condition", MK_ELEMENT, "another condition", 0, NULL)); fcListAdd(t, r, smItem(t, "Setter", MK_ELEMENT, "a value", 0, NULL)); }
     else if (fmIEq(tag, "ControlTemplate")) { fcListAdd(t, r, smItem(t, "Trigger", MK_ELEMENT, "values while a condition holds", 0, NULL)); smInterfaceElements(m, r); }
     else if (fmIEq(tag, "DataTemplate")) smInterfaceElements(m, r);
-    else if ((def = fmFindDef(m->sc, tag)) != NULL) {
+    else if ((def = smFindDef(m, tag)) != NULL) {
         if (def->children == CM_Parts) { for (i = 0; def->partTags && def->partTags[i]; i++) fcListAdd(t, r, smItem(t, def->partTags[i], MK_ELEMENT, fcFmt(t, "part of %s", def->tag), 0, NULL)); }
         else if (def->children == CM_Elements || def->children == CM_Single) smInterfaceElements(m, r);
         if (!fmIsPart(def)) fcListAdd(t, r, smItem(t, "ContextMenu", MK_ELEMENT, "the menu of a right click", 0, NULL));
@@ -224,7 +284,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         else known = false;
         if (known) { for (i = 0; fixed[i]; i++) smAddAttr(t, items, fixed[i], NULL); return items; }
     }
-    if ((def = fmFindDef(m->sc, tag)) == NULL) return items;
+    if ((def = smFindDef(m, tag)) == NULL) return items;
     if (def->cls && def->cls[0]) smAddAttr(t, items, "Name", "a field of the generated class");
     for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddAttr(t, items, p->name, smDescribe(t, p)); }
     for (i = 0; i < def->events->count; i++) {
@@ -385,6 +445,28 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
     return smResult(0, fcListNew(t));
 }
 
+/* the classes a DataType names: the prefixes, and after `prefix:` the classes of its namespace */
+static SmResult smDataTypes(SmCtx* m, SmInfo* info, const char* typed, int valueStart) {
+    FcCtx* t = m->t;
+    const char* colon = strchr(typed, ':');
+    FcList* items = fcListNew(t);
+    const char* ns;
+    int i;
+    if (!colon) return smResult(valueStart, smRank(t, smPrefixes(m, info), typed));
+    if (!m->ps || !m->info) return smResult(0, items);
+    ns = smPrefixNamespace(info, typed, (size_t)(colon - typed));
+    if (!ns) return smResult(0, items);
+    {
+        const FdxIndex* index = ((const FmdState*)m->ps->derived)->index;
+        for (i = 0; i < index->order->count; i++) {
+            const FdxClass* k = (const FdxClass*)index->order->items[i];
+            if (k->kind == FDX_ENUM || !k->ns || strcmp(k->ns, ns) != 0) continue;
+            fcListAdd(t, items, smItem(t, k->simple, MK_VALUE, k->name, 0, NULL));
+        }
+    }
+    return smResult(valueStart + fc8Units(fcStrN(t, typed, (size_t)(colon - typed))) + 1, smRank(t, items, colon + 1));
+}
+
 static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* stack, SmInfo* info, int valueStart, int offset) {
     FcCtx* t = m->t;
     const char* typed = smSub(m, valueStart, offset);
@@ -411,9 +493,10 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
         const char* propertyName = smAttr(tag, "property");
         property = !propertyName ? NULL : (target ? fmProperty(target, propertyName) : NULL);
         if (propertyName && !property) property = fmStateProperty(propertyName);
-    } else if (fmIEq(tag->tag, "window") && fmRootProperty(attribute)) property = fmRootProperty(attribute);
+    } else if (fmIEq(attribute, "datatype") && (fmIEq(tag->tag, "window") || fmIEq(tag->tag, "view") || fmIEq(tag->tag, "datatemplate"))) return smDataTypes(m, info, typed, valueStart);
+    else if (fmIEq(tag->tag, "window") && fmRootProperty(attribute)) property = fmRootProperty(attribute);
     else {
-        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : fmFindDef(m->sc, tag->tag);
+        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : smFindDef(m, tag->tag);
         if (def && fmEvent(def, attribute)) smWordList(t, items, info->handlers, "handler");
         else property = def ? fmProperty(def, attribute) : NULL;
     }
@@ -473,6 +556,7 @@ static SmResult smSuggest(SmCtx* m, int offset) {
         case FMP_S_TEXT: break;
     }
     info = smReadInfo(m);
+    smUseProject(m, info);
     parent = stack->count > 0 ? (SmOpen*)stack->items[stack->count - 1] : NULL;
     switch (state) {
         case SS_TAGNAME: return smResult(wordStart, smRank(t, smElementsIn(m, parent), smSub(m, wordStart, offset)));
@@ -489,15 +573,25 @@ static SmResult smSuggest(SmCtx* m, int offset) {
     }
 }
 
-static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b) {
+static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b, FcList* sources) {
     SmCtx m;
     SmResult r;
+    FcList* old;
     int i;
     m.t = S->lang.tmp;
     m.sc = &S->lang.pctx;
     m.s = text;
     m.n = n;
-    r = smSuggest(&m, offset);
+    m.info = NULL;
+    m.ps = NULL;
+    old = sources ? svMarkupEnter(sources) : NULL;
+    FC_TRY(m.t) {
+        r = smSuggest(&m, offset);
+    } FC_CATCH(m.t) {
+        if (sources) svMarkupLeave(old);
+        fcRethrow(m.t);
+    } FC_END_TRY;
+    if (sources) svMarkupLeave(old);
     fcBufFmt(b, "{\"replaceStart\":%d,\"items\":[", r.replaceStart);
     for (i = 0; i < r.items->count; i++) {
         SmItem* it = (SmItem*)r.items->items[i];
@@ -591,6 +685,8 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcList* lines;
     const char* volatile script = NULL;
     volatile bool other = false;
+    FcList* sources;
+    FcList* contextOld = NULL;
     double width = 0, height = 0;
     int i, k;
     if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
@@ -604,6 +700,8 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     elements = smTElements(&t, u.p, u.len);
     problems = fcListNew(&t);
     lines = fcListNew(&t);
+    sources = svMarkupSources(&t, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len);
+    if (sources) { gxInit(); gxLock(); contextOld = fmbSetContext(sources); }
     FC_TRY(&t) {
         FmDocument* doc = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
         if (fmDiagsHaveErrors(doc->diagnostics)) problems = doc->diagnostics;
@@ -624,6 +722,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
         else problems = t.err.list ? t.err.list : fcListNew(&t);
         script = NULL;
     } FC_END_TRY;
+    if (sources) { fmbSetContext(contextOld); gxUnlock(); }
     if (other) {
         fcU16Free(&u);
         fcCtxFree(&t);
@@ -699,12 +798,39 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
     FcList* infos;
     const FmElementDef* def;
     bool root, window, known;
+    FcU16 keep = {0};
+    FcList* held = NULL;
+    bool haveKeep = false, locked = false;
     int i;
     if (!tag) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     m.t = S->lang.tmp;
     m.sc = &S->lang.pctx;
     m.s = NULL;
     m.n = 0;
+    m.info = NULL;
+    m.ps = NULL;
+    /* a prefixed tag (`local:Toolbar`): `path` (and `text`, else the document or the file) says what its prefixes name, the project (`key`, else the document's) what the class has */
+    if (strchr(tag, ':') && svJStr(params, "path")) {
+        const char* path = svJStr(params, "path");
+        size_t bn = 0;
+        uint8_t* bytes = svBytesOf(S, path, svJStr(params, "text"), &bn);
+        if (bytes) {
+            FcU16 u = {0};
+            FcList* sources;
+            fcDecodeText(bytes, bn, &u);
+            free(bytes);
+            m.s = u.p;
+            m.n = u.len;
+            sources = svMarkupSources(m.t, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len);
+            if (sources) {   /* (the cache of the binder holds the schema: the lock stays until the answer is made) */
+                held = svMarkupEnter(sources);
+                locked = true;
+                smUseProject(&m, smReadInfo(&m));
+            }
+            keep = u;
+            haveKeep = true;
+        }
+    }
     stack = fcListNew(m.t);
     if (anc && anc->kind == FJ_ARR)
         for (i = 0; i < anc->items->count; i++) {
@@ -718,7 +844,7 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
     infos = smAttributesFor(&m, tag, stack);
     window = fmIEq(tag, "Window");
     root = window || fmIEq(tag, "View");
-    def = root ? NULL : fmIEq(tag, "CollectionView") ? fmSchema(m.sc)->collectionView : fmFindDef(m.sc, tag);
+    def = root ? NULL : fmIEq(tag, "CollectionView") ? fmSchema(m.sc)->collectionView : smFindDef(&m, tag);
     known = infos->count > 0 || def != NULL || fmIEq(tag, "Resources");
     fcBufFmt(b, "{\"known\":%s,\"attributes\":[", known ? "true" : "false");
     for (i = 0; i < infos->count; i++) {
@@ -733,6 +859,10 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
         fcBufFmt(b, ",\"category\":\"%s\"}", event ? "events" : strchr(a->name, '.') ? "layout" : "");
     }
     fcBufStr(b, "]}");
+    if (locked) svMarkupLeave(held);
+    if (haveKeep) fcU16Free(&keep);
 }
 
-static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) { svMarkupCompletionIn(S, d->text->p, d->text->len, offset, b); }
+static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
+    svMarkupCompletionIn(S, d->text->p, d->text->len, offset, b, svMarkupSources(S->lang.tmp, S, svFindProject(S, d->project), NULL, NULL, NULL, 0));
+}

@@ -515,8 +515,10 @@ in the project, in a library or in a package. It names a class, not a markup ele
 - **an inner `DataContext="{Binding Path}"`**: the elements below it follow the class that the path ends at; `{Expr}` and `[Type]` end the check below them.
 - Not checked: the bindings of a control template, a style or a trigger, and the bindings with `ElementName` or `RelativeSource` (those have [their own checks](#binding-sources-the-data-context-elementname-relativesource)).
 
-A `DataType` that names no class is **`E8055`** (also an enum, or a type name the project does not have). A document that is bound without the classes of a project (`forge ui X.fxml` of a file on its own, serve's `markupModel` for now) cannot look a
-class of the project up: it says nothing and checks nothing - `DataType="UI.Label"` and the classes of `ui` are known everywhere, and `#include "X.fxml"` of a script finds the classes in the script.
+A `DataType` that names no class is **`E8055`** (also an enum, or a type name the project does not have). A document that is bound without the classes of a project (`forge ui X.fxml` of a file on its own) cannot look a
+class of the project up: it says nothing and checks nothing - `DataType="UI.Label"` and the classes of `ui` are known everywhere, `#include "X.fxml"` of a script finds the classes in the script, and
+`forge ui X.fxml --project <file.fireproj>` (also `forge generate`) binds the file against the sources of that project. `forge serve` does the same for the documents of a project it was given (the `project` message): `markupModel`,
+`generate`, `checkProject` and the completion know the classes of the project, see [FORGE_SERVE.md](../spec/FORGE_SERVE.md).
 
 In the **strict** mode the generated class checks the object that is given as the data context too: `SetDataContext(other)` with an object that is no `Cart` throws an `ArgumentException` ("The data context of 'Shop' is declared as
 DataType="local:Cart" (App.Cart), not ...") - also when the window follows the context of its parent. An `undefined` is fine. In the lax mode any object is accepted, as without the declaration. Nothing else changes: the context is

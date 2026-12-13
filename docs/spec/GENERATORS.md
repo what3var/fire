@@ -160,6 +160,8 @@ Grenze und wie man sie ändert (geprüft: tests/ide/generator-sandbox).
 | `forge serve` | dieselben Wege in der Analyse; `checkProject` und `generate` (FORGE_SERVE.md) | wie oben, `file` die Eingabe |
 | `forge generate <datei> [--overlay [<datei>=]<text>] [--project <p>] [-o <aus>] [--json]` | ein Generator für eine Datei - auch die eingebauten | `<datei>(<zeile>,<spalte>): error GEN: ...`, Exitcode 1 |
 
+Eine `.fxml` mit `--project` wird gegen die Quellen des Projekts gebunden (`local:`, `DataType`; ihre Warnungen sind Einträge mit `severity` `warning`).
+
 `forge generate --json`: `{"path","generator","output":"source"|"resource","ok","cached","text"|"base64","items":[{"line","column","severity","code":"GEN","message","file"}],"log"}`.
 Ohne `--project` lädt `generate` das Projekt der Datei (die nächste `.fireproj` darüber), damit die Generatoren seiner Bibliotheken bekannt sind -
 `generate` von serve ebenso (F4, einmal je Projektdatei; Parameter `project` wie `--project`): ein Client, der nur eine Datei eines Projekts

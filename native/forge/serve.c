@@ -795,7 +795,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
 static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
-static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b);
+static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b, FcList* sources);
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static bool svIsNewName(const char* s);
@@ -909,6 +909,72 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     fcCtxFree(&t);
 }
 
+/* ---- the declarations a markup file is bound against (docs/ROADMAP_FXML.md phase 7) ----
+ * `local:Toolbar` and DataType="local:Person" name classes of the project: the markup of a project is bound against the sources of the project and of its
+ * libraries - code and markup, the text of the open documents - as the workspace does it while it builds (workspace.c pjReadSourcesIn). A document that is part of no
+ * project (no `project` message, no `key`) is bound alone. `own`: the text the request brings for `ownPath` instead of the one the server holds. */
+#ifdef SV_HAVE_MARKUP
+static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const SvSnapshot* snap, const char* ownPath, const uint16_t* own, int ownLen) {
+    FcList* list;
+    int i, k;
+    if (!p || !fmdFxmlDerived()) return NULL;
+    list = fcListNew(t);
+    for (i = -1; i < p->nlibs; i++) {
+        const SvPFile* files = i < 0 ? p->files : p->libs[i].files;
+        int n = i < 0 ? p->nfiles : p->libs[i].nfiles;
+        for (k = 0; k < n; k++) {
+            FmdSource* src;
+            const SvText* x;
+            if (!pjDeclarationFile(files[k].path)) continue;
+            x = svOverlayIn(S, snap, &files[k]);
+            if (!x) continue;
+            src = (FmdSource*)fcAlloc(t, sizeof *src);
+            src->path = fcStr(t, files[k].path);
+            src->text = x->p;
+            src->len = x->len;
+            if (own && ownPath && svSamePath(files[k].path, ownPath)) { src->text = own; src->len = ownLen; }
+            fcListAdd(t, list, src);
+        }
+    }
+    return list;
+}
+/* the project of a request about a document: the open document's, else `key` (a project sent with `project`) */
+static const SvProject* svMarkupProjectOf(SvServer* S, const char* path, FcJson* params) {
+    SvDoc* d = path ? svFindDoc(S, path) : NULL;
+    const char* key = d && d->project ? d->project : params ? svJStr(params, "key") : NULL;
+    return svFindProject(S, key);
+}
+/* what runs with a context of markup sources: the binder keeps it in a variable of the process (and the schema it makes in a cache), so one at a time - the lock of the
+ * generators, which the check thread holds while it generates the markup of a project */
+static FcList* svMarkupEnter(FcList* sources) {
+    gxInit();
+    gxLock();
+    return fmbSetContext(sources);
+}
+static void svMarkupLeave(FcList* old) {
+    fmbSetContext(old);
+    gxUnlock();
+}
+#endif
+static void svGenerateIn(FcCtx* t, FcList* sources, const char* path, const uint8_t* bytes, size_t n, GxResult* r) {
+#ifdef SV_HAVE_MARKUP
+    if (sources && fmIsUiMarkup(path)) {
+        FcList* old = svMarkupEnter(sources);
+        FC_TRY(t) {
+            gxGenerateAny(t, path, bytes, n, r);
+        } FC_CATCH(t) {
+            svMarkupLeave(old);
+            fcRethrow(t);
+        } FC_END_TRY;
+        svMarkupLeave(old);
+        return;
+    }
+#else
+    (void)sources;
+#endif
+    gxGenerateAny(t, path, bytes, n, r);
+}
+
 /* one message; false: exit */
 /* the bytes of a file as the server has it: the text of the open document (UTF-8), else the file; NULL: neither */
 static uint8_t* svBytesOf(SvServer* S, const char* path, const char* text, size_t* n) {
@@ -947,7 +1013,19 @@ static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
     if (!bytes) { fcCtxFree(&t); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
     gxKnowProjectOf(path, svJStr(params, "project"));
-    gxGenerateAny(&t, path, bytes, n, &r);
+    {
+        FcList* sources = NULL;
+#ifdef SV_HAVE_MARKUP
+        const char* text = svJStr(params, "text");
+        FcU16 ownText = {0};
+        if (text) fcU16FromFc8(text, &ownText);
+        sources = svMarkupSources(&t, S, svMarkupProjectOf(S, path, params), NULL, path, ownText.p, ownText.len);
+#endif
+        svGenerateIn(&t, sources, path, bytes, n, &r);
+#ifdef SV_HAVE_MARKUP
+        fcU16Free(&ownText);
+#endif
+    }
     free(bytes);
     fcBufStr(b, "");
     gxResultJson(&t, b, path, &r, !r.resource);
@@ -1076,6 +1154,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     SvProject* p;
     FcList* volatile paths = NULL;
     FcList* volatile errors = NULL;
+    FcList* markupSources = NULL;
     const char* volatile problem = NULL;
     int64_t started = svNowMs();
     int i, k;
@@ -1181,6 +1260,10 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
         }
     }
     p = temp ? temp : chk->project;
+    markupSources = NULL;
+#ifdef SV_HAVE_MARKUP
+    markupSources = svMarkupSources(c, S, p, &chk->snap, NULL, NULL, 0);   /* (the markup of the project is bound against its sources: `local:` classes, DataType) */
+#endif
     fcBufStr(b, "{\"project\":");
     svJsonEsc(b, projectName);
     fcBufStr(b, ",\"errors\":[");
@@ -1201,7 +1284,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             GxResult r;
             FcCtx t;
             fcCtxInit(&t);
-            if (bytes) gxGenerateAny(&t, path, bytes, n, &r);
+            if (bytes) svGenerateIn(&t, markupSources, path, bytes, n, &r);
             else { memset(&r, 0, sizeof r); r.diags = fcListNew(&t); gxAddDiag(&t, &r, "error", 0, 0, "the file cannot be read"); }
             free(bytes);
             svGenItems(b, path, &r);
@@ -1544,7 +1627,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcDecodeText((const uint8_t*)text, strlen(text), &u);
             if (svJNum(params, "offset", &at) && !(at >= 0 && at <= (double)u.len && at == (double)(int)at)) { fcU16Free(&u); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
             fcBufStr(&b, "");
-            svMarkupCompletionIn(S, u.p, u.len, (int)at, &b);
+            svMarkupCompletionIn(S, u.p, u.len, (int)at, &b, svMarkupSources(S->lang.tmp, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len));
             fcU16Free(&u);
             svReply(S, id, b.p);
             fcBufFree(&b);
