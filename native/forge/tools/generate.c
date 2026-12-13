@@ -71,6 +71,7 @@ static void gxSetFolders(const char* prelude, const char* store) {
     gxPreludePath = prelude ? fcStr(&gxArena, prelude) : NULL;
     if (!store || !gxStorePath || !streq0(store, gxStorePath)) gxScannedStore = NULL;
     gxStorePath = store ? fcStr(&gxArena, store) : NULL;
+    pjStoreRoot = gxStorePath;   /* (the sources of the packages a markup file names: project/linkplan.c) */
     gxUnlock();
 }
 /* the installed packages changed (serve: `invalidate`) */
@@ -1117,6 +1118,48 @@ static const char* gxProjectFileOf(FcCtx* c, const char* path) {
     closedir(d);
     return NULL;
 }
+/* the declarations a markup file is bound against when the command line says which project it belongs to (`forge ui|generate <file.fxml> --project <file.fireproj>`,
+ * docs/ROADMAP_FXML.md phase 7): the sources of the project and of its libraries, as the plan names them (serve hands the open project to Bind itself: svMarkupSources).
+ * NULL: no project, a project that cannot be planned, or the markup of the packages only (FIRE_FXML=legacy). The texts are kept in `held` until gxMarkupLeave. */
+static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, FcList** old) {
+    FcList* volatile sources = NULL;
+    *held = fcListNew(c);
+    *old = fmbContext;
+    if (!projectFile || !fmdFxmlDerived()) return NULL;
+    gxInit();
+    gxLock();   /* (the project model keeps a little state of the process while it sorts: pjPlanNoGenerate) */
+    pjPlanNoGenerate = true;
+    FC_TRY(c) {
+        PjWorkspace* w = pjWorkspaceOpen(c, projectFile);
+        PjLoaded* l = pjSelectProject(w, NULL);
+        PjPlan* plan = pjPlanCreate(w, l, true);
+        FcList* files = fcListNew(c);
+        FcDict* seen = fcDictNew(c, FC_KEY_STR);
+        int i, k;
+        sources = fcListNew(c);
+        for (i = 0; i < plan->sources->count; i++) fcListAdd(c, files, (void*)((const PjSource*)plan->sources->items[i])->path);
+        for (i = 0; i < plan->libraries->count; i++) {
+            const PjLibrary* lib = (const PjLibrary*)plan->libraries->items[i];
+            for (k = 0; k < lib->sources->count; k++) fcListAdd(c, files, (void*)((const PjSource*)lib->sources->items[k])->path);
+        }
+        pjContextAdd(c, (FcList*)sources, *held, seen, files);
+        pjPackageSources(c, (FcList*)sources, pjPackageSpecs(c, plan->packages, plan->libraries), pjStoreRoot);   /* (the classes of the packages it references) */
+    } FC_CATCH(c) {
+        pjPlanNoGenerate = false;
+        gxUnlock();
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+        return NULL;
+    } FC_END_TRY;
+    pjPlanNoGenerate = false;
+    gxUnlock();
+    if (sources) fmbSetContext(sources);
+    return sources;
+}
+static void gxMarkupLeave(FcList* sources, FcList* held, FcList* old) {
+    int i;
+    if (sources) fmbSetContext(old);
+    for (i = 0; i < held->count; i++) { fcU16Free((FcU16*)held->items[i]); free(held->items[i]); }
+}
 /* the generation of one file by any generator (the built-in ones too): `forge generate`, serve's `generate` and the check of a project */
 static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, GxResult* r) {
     const GxDecl* d;
@@ -1127,8 +1170,18 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
         const char* volatile script = NULL;
         fcDecodeText(bytes, n, &u);
         r->generator = fmIsUiMarkup(path) ? "fxml" : fmIsBiscuit(path) ? "biscuit" : "fdata";
+        fmbLastWarnings = NULL;
         FC_TRY(c) {
             script = fmGenerateScript(c, path, u.p, u.len);
+            /* (the problems that do not stop the translation - the lax binding mode: E8056 and the like - are warnings of the file, as `forge ui` and a build print them) */
+            if (fmIsUiMarkup(path) && fmbLastWarnings) {
+                int w;
+                for (w = 0; w < fmbLastWarnings->count; w++) {
+                    const FmDiag* x = (const FmDiag*)fmbLastWarnings->items[w];
+                    gxAddDiag(c, r, "warning", x->line, x->col, x->message);
+                    if (x->code) ((GxDiag*)r->diags->items[r->diags->count - 1])->code = fcFmt(c, "E%d", x->code);
+                }
+            }
         } FC_CATCH(c) {
             int i;
             if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&u); fcRethrow(c); }
@@ -1251,7 +1304,12 @@ static int gxGenerateMain(int argc, char** argv, const char* prelude, const char
     if (!bytes) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
     gxLoadProjectOf(c, file, project);
     file = pjFull(c, file, ".");
-    gxGenerateAny(c, file, bytes, n, &r);
+    {
+        FcList *held, *old, *sources = fmIsUiMarkup(file) ? gxMarkupEnter(c, project ? pjFull(c, project, ".") : NULL, &held, &old) : NULL;
+        if (!sources) { held = fcListNew(c); old = NULL; }
+        gxGenerateAny(c, file, bytes, n, &r);
+        gxMarkupLeave(sources, held, old);
+    }
     free(bytes);
     text = !r.resource;
     result = r.ok ? 0 : 1;

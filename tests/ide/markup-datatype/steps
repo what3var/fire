@@ -1,0 +1,58 @@
+title: DataType (docs/ui/markup.md "A declared data type") - the root declares the class of the data context and the binding paths are checked against it while translating: a warning in the lax mode (E8056), an error in the strict mode; an unknown type is E8055; the strict mode checks the given object when it is set; without a declaration nothing changes
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+env FIRE_FXML=derived
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+# a right declaration: the paths run through the declared types of the members (a nested object, the element type of a list, a DataType on a template, an inner DataContext), the program is the same as without it; the strict mode checks what is given
+sh cp -r $CASE/ok $OUT/ok
+forge run $OUT/ok/ok.fireproj
+contains "title=[the model] best=[bob] hp=[7] inner=[7]"
+contains "row=[7]"
+contains "The data context of 'Win' is declared as DataType=\"local:Model\" (App.Model), not <object App.Other>"
+# the strict mode: every path that names no member of the declared class is an error of the build (the row of a list: the element type of its ItemsSource; a template that no list uses is not checked); the right paths are not
+sh cp -r $CASE/strict $OUT/strict
+forge! build $OUT/strict/strict.fireproj
+contains "win.fxml(3,36) E8056 'App.Person' has no member 'Nmae' (the binding path 'Nmae' reads the item of the list (the element type of its ItemsSource: 'App.Person'))."
+contains "win.fxml(4,62) E8056 'App.Person' has no member 'Naem' (the binding path 'Naem' reads the item of the DataTemplate 'Typed' (DataType=\"local:Person\"))."
+contains "win.fxml(8,12) E8056 'App.Model' has no member 'Titel' (the binding path 'Titel' reads the data context (DataType=\"local:Model\"))."
+contains "win.fxml(9,12) E8056 'App.Person' has no member 'Nmae' (the binding path 'Best.Nmae' reads the data context (DataType=\"local:Model\"))."
+contains "win.fxml(11,48) E8056 'App.Person' has no member 'Titel' (the binding path 'Titel' reads the DataContext of an element above it)."
+lacks "win.fxml(5,"
+lacks "win.fxml(10,"
+# the lax mode: the same places are warnings, the build goes on, a program runs as without the declaration
+sh cp -r $CASE/lax $OUT/lax
+forge build $OUT/lax/lax.fireproj
+err-contains "win.fxml(3,36): warning E8056: 'App.Person' has no member 'Nmae'"
+err-contains "win.fxml(11,48): warning E8056: 'App.Person' has no member 'Titel'"
+forge build $OUT/lax/lax.fireproj --report json
+contains "\"type\":\"diagnostic\",\"severity\":\"warning\",\"code\":\"E8056\""
+contains "win.fxml\",\"line\":8,\"column\":12,\"message\":\"'App.Model' has no member 'Titel'"
+# a type that is no class, a prefix that is not bound: problems of the project; without a project (forge ui on a file) a class of the project cannot be looked up, nothing is checked and nothing is said
+forge ui $CASE/unknown.fxml
+lacks "E8055"
+forge! ui $CASE/prefix.fxml
+contains "prefix.fxml(1,21) E8031 Unknown namespace prefix 'm'"
+forge! ui $CASE/enum.fxml
+contains "enum.fxml(1,21) E8055 DataType names 'UI.Dock', which is an enum: the data context is an object (a class or an interface)."
+sh mkdir -p $OUT/unk && cp $CASE/ok/ok.fireproj $OUT/unk/unk.fireproj && cp $CASE/ok/main.fire $OUT/unk/main.fire && sed 's/local:Model/local:Nothing/' $CASE/ok/win.fxml > $OUT/unk/win.fxml
+forge! build $OUT/unk/unk.fireproj
+contains "win.fxml(1,54) E8055 DataType names 'local:Nothing', which is no class"
+# the classes of ui are known everywhere: on the root, on a DataTemplate (`Button` for `UI.Button`), on an element root
+forge! ui $CASE/builtin.fxml
+contains "builtin.fxml(3,54) E8056 'UI.Button' has no member 'Textt' (the binding path 'Textt' reads the item of the DataTemplate 'Row' (DataType=\"Button\"))."
+contains "builtin.fxml(7,12) E8056 'UI.Label' has no member 'Texxt' (the binding path 'Texxt' reads the data context (DataType=\"UI.Label\"))."
+lacks "builtin.fxml(6,"
+lacks "builtin.fxml(8,"
+forge! ui $CASE/element.fxml
+contains "element.fxml(3,10) E8056 'UI.Label' has no member 'Tex'"
+lacks "element.fxml(2,"
+# no declaration: nothing is checked (a typo is the run-time rule of the binding mode)
+forge ui $CASE/none.fxml
+lacks "E8056"
+# serve: a miss is a problem of markupModel with code, place and severity (a warning in the lax mode)
+sh sed 's/ Binding="strict"//' $CASE/builtin.fxml > $OUT/laxb.fxml
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$OUT/laxb.fxml"}}' '{"id":3,"method":"markupModel","params":{"path":"$CASE/builtin.fxml"}}' '{"id":4,"method":"markupModel","params":{"path":"$CASE/unknown.fxml"}}' '{"id":5,"method":"markupAttributes","params":{"tag":"Window"}}' '{"id":6,"method":"markupAttributes","params":{"tag":"DataTemplate"}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "\"line\":7,\"column\":12,\"code\":\"E8056\",\"severity\":\"warning\",\"message\":\"'UI.Label' has no member 'Texxt'"
+contains "\"line\":7,\"column\":12,\"code\":\"E8056\",\"message\":\"'UI.Label' has no member 'Texxt'"
+contains "{\"name\":\"DataType\""

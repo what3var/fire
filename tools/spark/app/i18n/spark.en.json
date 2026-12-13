@@ -497,6 +497,7 @@
     "openWith": "Open With...",
     "references": "References",
     "buildOutput": "Build output",
+    "designer": "Designer",
     "pathCopied": "Copied {path}",
     "newFileIn": "The name in {folder}:",
     "import.title": "Import existing",

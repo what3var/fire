@@ -1,0 +1,9 @@
+#include "markup/DataTypeTypo4862.fxml"
+class Person {
+    public string Name = "ann"
+}
+class Model {
+    public List<Person> People = new List<Person>()
+}
+print("never")
+//# name: Markup: strict und DataType - ein Pfad ohne dieses Mitglied ist ein Fehler

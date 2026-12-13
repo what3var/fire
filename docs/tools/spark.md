@@ -240,6 +240,9 @@ project by its kind (program, library, tests), the **start project** in heavy le
 Project File* / *Open Solution File* in the context menu of the project and of the solution open them (other `.fireproj`/`.firesln` files, not part of the
 open solution, stay normal files of their folder).
 
+**A markup file and its code-behind.** `X.fxml.fire` (the code-behind of [`X.fxml`](../ui/markup.md), made with it by *Add view*) is **nested under the markup file**: the `.fxml` row has two children, *Designer* and
+`X.fxml.fire`. A double click on the `.fxml` row opens the designer (and opens the row), the *Designer* row does the same, the code-behind row opens the code. A code-behind without its markup file stays a row of its folder.
+
 **Which folders show** ([projects](projects.md#folders-included-undecided-excluded)): a folder with code is *included* and normal; a folder without code that
 nothing names is *undecided* - pale, with the files in it (they are no part of the build, but open with a double click); an *excluded* folder (`out` in
 `excludedDirectories`, a `.gitignore` with *Sync .gitignore*; `bin`, `obj`, `.git`, `node_modules` and dot folders always) is **not in the tree**.

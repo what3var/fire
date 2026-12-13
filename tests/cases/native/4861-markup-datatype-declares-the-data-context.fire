@@ -1,0 +1,50 @@
+#include "markup/DataType4861.fxml"
+// DataType="local:Model" on the root declares the class of the data context: every binding path that reads it was checked while translating (paths through the declared types of
+// the members, the rows of a list through the element type of its ItemsSource, DataType on a DataTemplate, an inner DataContext), and in the strict mode the object given as the
+// context must be one (an ArgumentException). Everything else works as before: the context is set by the code.
+class Stats {
+    public int Hp = 7
+}
+class Person {
+    public string Name = "ann"
+    public Stats Stats = new Stats()
+    public List<Person> Friends = new List<Person>()
+}
+class Model {
+    public string Title = "the model"
+    public Person Best
+    public Person Gone
+    public Stats Stats = new Stats()
+    public List<Person> People = new List<Person>()
+}
+class Other {
+    public string Title = "other"
+}
+class Window1 : DataType4861Base { }
+
+var w = new Window1()
+var model = new Model()
+var bob = new Person()
+bob.Name = "bob"
+bob.Stats.Hp = 3
+var ann = new Person()
+ann.Friends.Add(bob)
+model.People.Add(ann)
+model.Best = bob
+w.SetDataContext(model)
+w.people.Items.Add(ann)
+w.stats.Items.Add(new Stats())
+w.UIRoot.Update()
+print("title=[" + w.title.Text + "] best=[" + w.best.Text + "] gone=[" + w.gone.Text + "] call=[" + w.call.Text + "] inner=[" + w.inner.Text + "]")
+UI.StackPanel row = w.people.RowElements[0]!UI.StackPanel
+print("row=[" + (row.Children[0]!UI.Label).Text + "] [" + (row.Children[1]!UI.Label).Text + "]")
+print("stat rows=" + w.stats.RowElements.Count)
+w.SetDataContext(undefined)
+print("undefined: [" + w.title.Text + "]")
+try {
+    w.SetDataContext(new Other())
+    print("no exception")
+} catch (e) {
+    print((e is of ArgumentException ? "ArgumentException" : "other") + ": " + e.Message)
+}
+//# name: Markup: DataType deklariert die Klasse des Datenkontexts

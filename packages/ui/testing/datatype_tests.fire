@@ -1,0 +1,93 @@
+// DataType (docs/ui/markup.md, "A declared data type"): the root of a markup says which class its data context is; the paths of its bindings are checked against that class while
+// translating (the build prints a warning in the lax mode and stops with an error in the strict mode: tests/ide/markup-datatype), and in the strict mode the object given as the
+// context is checked when it is set. What is tested here is that the program is the same as without the declaration.
+#import "testing"
+#include "MarkupDataTypeStrict.fxml"
+#include "MarkupDataTypeLax.fxml"
+
+class DtStats {
+    public int Hp = 7
+}
+class DtPerson {
+    public string Name = "ann"
+    public DtStats Stats = new DtStats()
+    public List<DtPerson> Friends = new List<DtPerson>()
+}
+class DtModel {
+    public string Title = "the model"
+    public DtPerson Best
+    public DtPerson Gone
+    public DtStats Stats = new DtStats()
+    public List<DtPerson> People = new List<DtPerson>()
+}
+class DtOther {
+    public string Title = "other"
+}
+class DtStrictWindow : MarkupDataTypeStrictBase { }
+class DtLaxWindow : MarkupDataTypeLaxBase { }
+
+class DataTypeTests {
+    DtStrictWindow Make() {
+        var w = new DtStrictWindow()
+        var model = new DtModel()
+        var bob = new DtPerson()
+        bob.Name = "bob"
+        bob.Stats.Hp = 3
+        var ann = new DtPerson()
+        ann.Friends.Add(bob)
+        model.People.Add(ann)
+        model.People.Add(bob)
+        model.Best = bob
+        w.SetDataContext(model)
+        w.people.Items.Add(ann)
+        w.stats.Items.Add(new DtStats())
+        w.UIRoot.Update()
+        return w
+    }
+
+    [Test]
+    undefined TheDeclaredClassChangesNothingAtRunTime() {
+        var w = this.Make()
+        Testing.Assert.AreEqual("the model", w.title.Text)
+        Testing.Assert.AreEqual("bob", w.best.Text)
+        Testing.Assert.AreEqual("", w.gone.Text)
+        Testing.Assert.AreEqual("7", w.hp.Text)
+        Testing.Assert.AreEqual("3", w.inner.Text)
+    }
+
+    [Test]
+    undefined TheRowsOfAListAreCheckedThroughItsElementType() {
+        var w = this.Make()
+        UI.StackPanel row = w.people.RowElements[0]!UI.StackPanel
+        Testing.Assert.AreEqual("ann", (row.Children[0]!UI.Label).Text)
+        Testing.Assert.AreEqual("7", (row.Children[1]!UI.Label).Text)
+        Testing.Assert.AreEqual(1, w.stats.RowElements.Count)
+    }
+
+    [Test]
+    undefined TheStrictModeChecksTheObjectThatIsGiven() {
+        var w = this.Make()
+        w.SetDataContext(undefined)
+        Testing.Assert.AreEqual("", w.title.Text)
+        try {
+            w.SetDataContext(new DtOther())
+            Testing.Assert.Fail("an object of another class is not the declared data context")
+        } catch (e) {
+            Testing.Assert.IsTrue(e is of ArgumentException, e.Message)
+            Testing.Assert.IsTrue(e.Message.Contains("DtModel"), e.Message)
+        }
+        w.SetDataContext(new DtModel())
+        Testing.Assert.AreEqual("the model", w.title.Text)
+    }
+
+    [Test]
+    undefined TheLaxModeTakesAnyObjectAndATypoShowsNothing() {
+        var w = new DtLaxWindow()
+        w.SetDataContext(new DtModel())
+        Testing.Assert.AreEqual("the model", w.ok.Text)
+        Testing.Assert.AreEqual("", w.typo.Text)
+        Testing.Assert.AreEqual("", w.deep.Text)
+        w.SetDataContext(new DtOther())
+        Testing.Assert.AreEqual("other", w.ok.Text)
+    }
+}

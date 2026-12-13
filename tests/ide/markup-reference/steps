@@ -1,0 +1,12 @@
+title: the markup reference page is generated (docs/ROADMAP_FXML.md phase 8) - forge markup-schema --docs makes docs/ui/markup_reference.md from the annotated code, the page in the repository is current
+env ROOT=$CASE/../../..
+env LC_ALL=C
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+# (regenerate after a change of the annotations: FIRE_MARKUP_SOURCES=packages forge-c markup-schema --docs > docs/ui/markup_reference.md)
+sh $FORGE markup-schema --docs
+contains "# Markup reference"
+contains "| `Button` | `UI.Button` | ui | none |"
+contains "| `DockManager` | `UI.Docking.DockManager` | ui.docking |"
+lacks "`Hover`"
+sh $FORGE markup-schema --docs > $OUT/reference.md
+sh diff $OUT/reference.md $ROOT/docs/ui/markup_reference.md

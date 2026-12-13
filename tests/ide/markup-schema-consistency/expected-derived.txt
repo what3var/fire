@@ -27,6 +27,7 @@ extra DataGrid.DataContext
 extra DataGrid.HasFocus
 extra DataGrid.ItemsSource
 extra DataGridColumn.Type
+extra DataTemplate.DataType
 extra DataTemplate.Key
 extra DockManager.DataContext
 extra DockManager.HasFocus

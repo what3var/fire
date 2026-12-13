@@ -1,0 +1,29 @@
+#using UI
+namespace App {
+    class Stats { public int Hp = 7 }
+    class Person {
+        public string Name = "ann"
+        public Stats Stats = new Stats()
+        public List<Person> Friends = new List<Person>()
+    }
+    class Model {
+        public string Title = "the model"
+        public Person Best
+        public Person Staff[]
+        public List<Person> People = new List<Person>()
+    }
+    class Other { public string Title = "other" }
+}
+var w = new App.WinBase()
+var model = new App.Model()
+var bob = new App.Person()
+bob.Name = "bob"
+model.Best = bob
+model.People.Add(bob)
+w.SetDataContext(model)
+w.list.Items.Add(bob)
+w.UIRoot.Update()
+print("title=[" + w.title.Text + "] best=[" + w.best.Text + "] hp=[" + w.hp.Text + "] inner=[" + w.inner.Text + "]")
+UI.Label cell = w.list.RowElements[0]!UI.Label
+print("row=[" + cell.Text + "]")
+try { w.SetDataContext(new App.Other()) } catch (e) { print(e.Message) }

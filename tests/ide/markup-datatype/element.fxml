@@ -1,0 +1,4 @@
+<Stack Class="Card" namespace="App" DataType="UI.Label" Binding="strict" Spacing="4">
+  <Label Text="{Binding Text}"/>
+  <Label Text="{Binding Tex}"/>
+</Stack>

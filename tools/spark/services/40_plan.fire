@@ -148,6 +148,12 @@ namespace Spark.Services {
             foreach (t in this.TestFiles) { w.BeginObject().Name("path").String(t).EndObject() }
             w.EndArray()
             w.Name("libraries").Raw(this.LibrariesJson)
+            if (this.Packages.Count > 0) {
+                // the packages it references: serve binds the markup against their classes too (`<g:Gauge>`, docs/ROADMAP_FXML.md phase 7)
+                w.Name("packages").BeginArray()
+                foreach (k in this.Packages) { w.String(k) }
+                w.EndArray()
+            }
             if (this.TypeChecking != undefined) { w.Name("typeChecking").String(this.TypeChecking) }
             if (this.IsLibrary) { w.Name("library").Bool(true).Name("projectImport").String(this.Import) }
             w.Name("projectFile").String(this.Path)

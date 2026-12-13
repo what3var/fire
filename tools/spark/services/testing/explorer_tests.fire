@@ -90,6 +90,35 @@ class ExplorerTests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "a markup file with its code-behind: the .fxml.fire is a child of the .fxml, next to a Designer row; alone it stays a file"]
+    undefined CodeBehindNested() {
+        var dir = ExplorerTests.Make()
+        var src = IO.Path.Combine(dir, "App", "src")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml"), "<Window Class=\"Win\"/>\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Win.fxml.fire"), "class Win : WinBase { }\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Other.fxml"), "<View Class=\"Other\"/>\n")
+        IO.File.WriteAllText(IO.Path.Combine(src, "Lonely.fxml.fire"), "class Lonely { }\n")
+        var plan = ExplorerTests.Plan(dir)
+        var rows = Spark.Services.ExplorerModel.Build(plan, false, "Solution App", "References", "Build output", "Design")
+        var top = rows[0]
+        var win = top.Find("file:" + IO.Path.Combine(src, "Win.fxml"))
+        Testing.Assert.IsNotUndefined(win, top.Dump())
+        Testing.Assert.AreEqual(2, win.Children.Count, top.Dump())
+        Testing.Assert.AreEqual("designer", win.Children[0].Kind)
+        Testing.Assert.AreEqual("Design", win.Children[0].Text)
+        Testing.Assert.AreEqual("designer:" + IO.Path.Combine(src, "Win.fxml"), win.Children[0].Value)
+        Testing.Assert.AreEqual("Win.fxml.fire", win.Children[1].Text)
+        Testing.Assert.AreEqual("file:" + IO.Path.Combine(src, "Win.fxml.fire"), win.Children[1].Value)
+        Testing.Assert.AreEqual("Flame", win.Children[1].Icon)
+        // the folder has the markup files and the code-behind that has no markup file; the nested one is only below its markup file
+        var folder = top.Find("dir:" + src)
+        var names = new List<string>()
+        foreach (c in folder.Children) { names.Add(c.Text) }
+        Testing.Assert.AreEqual("deep|Lonely.fxml.fire|Other.fxml|util.fire|Win.fxml", "|".Join(names))
+        Testing.Assert.AreEqual(0, folder.Children[2].Children.Count, "a markup file without a code-behind has no children")
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "with excluded folders shown: pale, with the symbol of an excluded folder, no files of it"]
     undefined ShowExcluded() {
         var dir = ExplorerTests.Make()

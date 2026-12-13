@@ -438,19 +438,32 @@ static int pjMarkupBindingOf(const PjSettings* s) {
     if (fcProcessTypes >= 0) return fcProcessTypes;
     return s && s->typeChecking && pjIEq(s->typeChecking, "strict") ? 1 : 0;
 }
-static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context);
-static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings) {
+static const char* pjStoreRoot;   /* the folder of the installed packages (tools/generate.c gxSetFolders): the sources of the classes a markup file can name */
+static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, const char* storeRoot);   /* (linkplan.c) */
+/* the package references of a project, and those of the libraries it needs, as the specs `pjPackageSources` takes */
+static FcList* pjPackageSpecs(FcCtx* c, const FcList* references, const FcList* libraries) {
+    FcList* r = fcListNew(c);
+    int i, k;
+    for (i = 0; references && i < references->count; i++) fcListAdd(c, r, (void*)((const PjReference*)references->items[i])->package);
+    for (i = 0; libraries && i < libraries->count; i++) {
+        const PjLibrary* lib = (const PjLibrary*)libraries->items[i];
+        for (k = 0; k < lib->packages->count; k++) fcListAdd(c, r, (void*)((const PjReference*)lib->packages->items[k])->package);
+    }
+    return r;
+}
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages);
+static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings, const FcList* packages) {
     int savedBinding = fmBindingDefault;
     fmBindingDefault = pjMarkupBindingOf(settings);
     FC_TRY(c) {
-        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context);
+        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context, packages);
     } FC_CATCH(c) {
         fmBindingDefault = savedBinding;
         fcRethrow(c);
     } FC_END_TRY;
     fmBindingDefault = savedBinding;
 }
-static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages) {
     PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
     bool anyMarkup = false;
     int i;
@@ -464,6 +477,7 @@ static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const
         FcList* held = fcListNew(c);
         FcList* old;
         pjContextAdd(c, sources, held, fcDictNew(c, FC_KEY_STR), context);
+        if (packages && packages->count > 0) pjPackageSources(c, sources, packages, pjStoreRoot);   /* (the `[Markup]` classes of the installed packages: `<g:Gauge>`) */
         old = fmbSetContext(sources);
         FC_TRY(c) {
             for (i = 0; i < files->count; i++) if (pjIsMarkupFile((const char*)files->items[i])) slot[i] = pjTryReadSource(c, (const char*)files->items[i], projectName, errors, prefix);
@@ -544,7 +558,7 @@ static PjLibrary* pjPlanOf(PjPlanning* x, PjLoaded* lib) {
                 for (r = 0; r < other->requires->count; r++) fcListAdd(c, needed, other->requires->items[r]);
             }
         }
-        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w));
+        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w), pjPackageSpecs(c, plan->packages, NULL));
     }
     plan->importName = pjImportName(c, lib->project);
     plan->project = lib;
@@ -585,7 +599,7 @@ static PjPlan* pjPlanCreate(PjWorkspace* w, PjLoaded* project, bool tests) {
             const PjLibrary* other = (const PjLibrary*)x.libraries->items[q];
             for (f = 0; f < other->project->files->count; f++) fcListAdd(c, context, other->project->files->items[f]);
         }
-        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w));
+        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w), pjPackageSpecs(c, plan->packages, x.libraries));
     }
     if (plan->sources->count == 0 && project->project->type == PJ_EXE && x.errors->count == 0) fcListAdd(c, x.errors, (void*)fcFmt(c, "The project '%s' has no files.", project->project->name));
     plan->project = project;

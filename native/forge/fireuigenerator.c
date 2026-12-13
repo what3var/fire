@@ -149,6 +149,9 @@ typedef struct FmGen {
     int indent;
     const FmElement* self;      /* an element root (not in the design view): the generated class is this element, its object is `this` */
     bool strict;                /* the binding mode of the document: strict (a text a converter cannot read is an exception) or lax (it gives undefined, the property keeps its default) */
+    const char* dataType;       /* DataType of the root, qualified (the declared class of the data context; NULL: none), with the text as written and the generated class: the strict mode checks it */
+    const char* dataTypeText;
+    const char* className;
     int parseCount;             /* the variables fxP1, fxP2, ... of the lax conversions that are assigned only when they have a value */
 } FmGen;
 
@@ -419,6 +422,12 @@ static const FmElement* fmContextOwner(FmGen* g, FcList* all, const FmElement* e
 static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* placeholder, const char* value) { return fmReplace(c, s, placeholder, value); }
 
 /* EmitElement */
+/* The design view does not have the classes of the project (docs/ROADMAP_FXML.md decision 10): an element of a class of the project - or of a package that is not of the ui
+ * family: `custom` - is a placeholder there: a stack panel with a label that names the tag, taking the layout attributes of any element (what `UI.Element` has) and the
+ * children that a container takes with `Add`. Its own properties, its bindings, its list rows and its property elements are left out. */
+static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom; }
+static const char* fmClassOf(const FmGen* g, const FmElementDef* def) { return fmPlaceholder(g, def) ? "UI.StackPanel" : def->cls; }
+
 static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, const FmElementDef* parentDef, FcList* partBindings,
                           const FmElementDef* templateTarget, const char* dataItem) {
     FcCtx* c = g->c;
@@ -445,6 +454,11 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         return;
     }
 
+    if (fmPlaceholder(g, info->def) && element != g->self) {
+        fmLineF(g, "var %s = new UI.StackPanel(0, 0, -1, -1)", local);
+        fmLineF(g, "var %sName = new UI.Label(%s, 0, 0)", local, fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", element->tag)));
+        fmLineF(g, "%s.Add(%sName)", local, local);
+    } else
     if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
     if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
@@ -464,6 +478,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         FmAttr* attribute = (FmAttr*)element->attributes->items[i];
         const FmPropDef* property;
         const char* value;
+        if (fmPlaceholder(g, info->def)) {   /* (only what every element has: size, margin, alignment, the attached properties of the containers) */
+            const FmPropDef* own = fmAttrProp(info->def, attribute);
+            if (!own || !fmSchema(c)->elementTarget || !fmProperty(fmSchema(c)->elementTarget, own->name)) continue;
+        }
         if (attribute->value->kind == FM_BINDING) {
             const FmValue* shown = attribute->value;
             const FmPropDef* textProperty = fmAttrProp(info->def, attribute);
@@ -526,7 +544,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     }
 
     /* the design view cannot run the data: a list that gets its rows from one shows three empty ones */
-    if (g->preview && fmProperty(info->def, "itemsSource") && (fmFind(element, "itemsSource") || fmFind(element, "view"))) {
+    if (g->preview && !fmPlaceholder(g, info->def) && fmProperty(info->def, "itemsSource") && (fmFind(element, "itemsSource") || fmFind(element, "view"))) {
         bool items = false;
         for (i = 0; i < element->children->count; i++) if (strcmp(((FmElement*)element->children->items[i])->tag, "Item") == 0) items = true;
         if (!items) for (i = 0; i < 3; i++) fmLineF(g, "%s.Add(\"\")", local);
@@ -556,12 +574,18 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", local, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", h->handler, element0, fcBufDone(c, &args));
         }
 
-    for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
+    for (i = 0; i < element->children->count; i++) {
+        FmElement* child = (FmElement*)element->children->items[i];
+        /* (a placeholder takes the elements that a container takes with `Add`: no property elements, no parts of a container it does not have) */
+        if (fmPlaceholder(g, info->def) && (child->via || fmIsPart(fmInfoOf(g, child)->def))) continue;
+        fmEmitElement(g, child, local, info->def, partBindings, templateTarget, dataItem);
+    }
     if (parent && element != g->self) {
         /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`); what a property element
          * made goes where the property says: assigned, added to its list, or handed to its method; `take`, because the variable of the element belongs to the
          * constructor and a plain field or list does not take it over by itself (docs/language/13-ownership.md) */
         const char* add = element->via ? (element->viaMode == FM_VIA_ADD ? fcFmt(c, "{p}.%s.Add(take {e})", fmFieldName(element->via)) : element->viaMode == FM_VIA_CALL ? fcFmt(c, "{p}.%s(take {e})", element->via->method) : fcFmt(c, "{p}.%s = take {e}", fmFieldName(element->via)))
+            : parentDef && fmPlaceholder(g, parentDef) ? "{p}.Add({e})"
             : fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
         fmLine(g, fmReplace(c, fmReplace(c, add, "{p}", parent), "{e}", local));
     }
@@ -771,6 +795,13 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLine(g, "// the bindings follow the data context: SetDataContext(object) of the element (or of the window/view), or the context of the parent that this one follows");
         fmLine(g, "public override undefined OnDataContextChanged() {");
         if (g->self) fmLine(g, "    base.OnDataContextChanged()");
+        /* DataType="..." in the strict mode: what is given as the data context is of that class (the paths of the bindings were checked against it while translating) */
+        if (g->strict && g->dataType) {
+            fmLine(g, "    var fxContext = this.DataContext");
+            fmLineF(g, "    if (fxContext != undefined && !(fxContext is of %s)) {", g->dataType);
+            fmLineF(g, "        throw new ArgumentException(%s + fxContext)", fmUiQuote(c, fcFmt(c, "The data context of '%s' is declared as DataType=\"%s\" (%s), not ", g->className, g->dataTypeText, g->dataType)));
+            fmLine(g, "    }");
+        }
         fmLine(g, "    this.fxUnbindAll()");
         fmLine(g, "    this.fxBindAll()");
         fmLine(g, "}");
@@ -981,6 +1012,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     memset(g, 0, sizeof *g);
     g->c = c;
     g->strict = document->binding ? document->binding == 2 : fmBindingDefault == 1;
+    g->dataType = document->dataType;
+    g->dataTypeText = document->dataTypeText;
+    g->className = document->className;
     g->preview = preview;
     g->previewLines = previewLines;
     g->errors = fcListCopy(c, document->diagnostics);
@@ -1155,7 +1189,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     if (preview) fmLine(g, "List fxAll");
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
-        if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", info->def->cls, info->field);
+        if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", fmClassOf(g, info->def), info->field);
     }
     /* (the elements the handlers reach through `this`: a field each, the parts of templates in one list) */
     {
@@ -1169,7 +1203,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             for (k = 0; k < inTemplates->count; k++) if (inTemplates->items[k] == info->element) inside = true;
             if (inside) { info->inTemplate = true; continue; }
             info->handlerField = fcFmt(c, "fxEl_%s", info->local);
-            fmLineF(g, "%s %s", info->def->cls, info->handlerField);
+            fmLineF(g, "%s %s", fmClassOf(g, info->def), info->handlerField);
         }
         for (i = 0; i < g->infoValues->count; i++) if (((FmInfo*)g->infoValues->items[i])->inTemplate) anyInTemplate = true;
         if (!preview && anyInTemplate) fmLine(g, "List fxTemplateEls");

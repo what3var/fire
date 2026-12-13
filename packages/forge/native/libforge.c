@@ -2985,6 +2985,7 @@ typedef struct FcPreprocessor {
     int slot;                 /* the file being read: 0 the source, k: mapFiles[k - 1] */
     int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
     bool mapped;              /* an `#include` wrote lines */
+    const uint16_t* hereText; int hereLen;   /* the text being read (the file that holds the `#include`): the markup it includes is bound against the classes declared in it */
 } FcPreprocessor;
 
 /* one line written to the output: line `line` of the file being read (1-based) */
@@ -3164,6 +3165,7 @@ static bool fmIsGenerated(const char* path);
 static bool fmIsBuiltinGenerated(const char* path);
 _Noreturn static void gxThrowInputError(FcCtx* c, const char* fullPath);   /* (tools/generate.c) */
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n);
+static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16_t* text, int n, const uint16_t* includer, int includerLen);   /* (biscuitgenerator.c) */
 static const char* fmBaseNameOf(const char* path) {
     const char* last = path;
     const char* p;
@@ -3195,7 +3197,7 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
         const char* volatile script = NULL;
         FcU16 generatedText = {0};
         FC_TRY(c) {
-            script = fmGenerateScript(c, fullPath, copy, n);
+            script = fmGenerateScriptFrom(c, fullPath, copy, n, pp->hereText, pp->hereLen);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_MARKUP) fcRethrow(c);
             if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
@@ -3405,6 +3407,10 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
     FcCondState conditional = {0};
     FcInlineCScan inlineC = {0};
     int lineStart = 0, lineNo = 0;
+    const uint16_t* hereBefore = pp->hereText;
+    int hereLenBefore = pp->hereLen;
+    pp->hereText = source;
+    pp->hereLen = length;
     for (;;) {
         int end = lineStart;
         FcSlice line;
@@ -3462,6 +3468,8 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
     }
     fcCondEnsureClosed(c, &conditional);
     free(conditional.frames);
+    pp->hereText = hereBefore;
+    pp->hereLen = hereLenBefore;
 }
 
 /* fcProcessInner, and on an exception the buffer freed (an error of a directive's handler, Phase C 3) */
@@ -3491,6 +3499,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.mapFiles = fcListNew(c);
     pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
     pp.mapped = false;
+    pp.hereText = NULL; pp.hereLen = 0;
     fcU16Put(&out, NULL, 0);
     FC_TRY(c) {
         fcProcessGuarded(&pp, source, length, basePath, &out);
@@ -54678,6 +54687,12 @@ static void nbDeleteTree(FcCtx* c, const char* path) {
             const char* full;
             if (streq0(e->d_name, ".") || streq0(e->d_name, "..")) continue;
             full = nbCombine(c, path, e->d_name);
+#ifndef _WIN32
+            {   /* (a link is removed, not followed: Directory.Delete(recursive) of .NET leaves what a link points to alone) */
+                struct stat ls;
+                if (lstat(full, &ls) == 0 && S_ISLNK(ls.st_mode)) { remove(full); continue; }
+            }
+#endif
             if (nbDirExists(full)) nbDeleteTree(c, full); else remove(full);
         }
         closedir(d);
@@ -61214,7 +61229,12 @@ typedef struct FmCondition { const char* property; FmValue* value; const char* s
 typedef struct FmTrigger { int line; int col; FcList* conditions; FcList* setters; } FmTrigger;
 typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: the legacy reader, found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
 typedef struct FmTemplate { const char* key; const char* target; const struct FmElementDef* def; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
-typedef struct FmDataTemplate { const char* key; int line; int col; FmElement* root; } FmDataTemplate;
+typedef struct FmDataTemplate {
+    const char* key; int line; int col; FmElement* root;
+    const char* dataType;      /* `DataType="local:Person"`: the qualified class of the item (the Bind step; NULL: none written, or it could not be told) */
+    const char* dataTypeText;  /* as written */
+    int dataTypeLine, dataTypeCol;
+} FmDataTemplate;
 typedef struct FmView { const char* key; int line; int col; FmElement* element; } FmView;
 
 /* MarkupDocument */
@@ -61230,6 +61250,8 @@ typedef struct FmDocument {
     FcList* imports;           /* the packages the namespaces of the markup come from (`namespace:dock="UI.Docking"` imports ui.docking): const char* - Bind (the derived path) fills it */
     int width, height;
     int binding;               /* the binding mode the root asked for (`Binding="lax|strict"`): 0 none (the default of the project), 1 lax, 2 strict */
+    const char* dataType;      /* `DataType="local:Person"` of the root: the qualified class the data context is declared to be (the Bind step; NULL: none, or it could not be told) */
+    const char* dataTypeText;  /* as written */
     FcList* rootAttributes;    /* FmAttr* */
     FcList* converters;
     FcList* styles;
@@ -62699,8 +62721,76 @@ static void fmdDumpSchema(FcCtx* c, FcBuf* b, FmSchema* s, bool sorted) {
     if (s->elementTarget) fmdDumpElement(c, b, s->elementTarget, sorted, "target");
 }
 
+static int fmdCmpCstr(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
+
+/* `forge-c markup-schema --docs`: the reference of docs/ui/markup_reference.md - one row per element with the properties and events it has besides the ones every
+ * element has (those of UI.Element, in the first paragraph). The text is the schema's: what the code says, so the page cannot drift from it. */
+static void fmdDocsNames(FcCtx* c, FcBuf* b, FcList* names, const char* none) {
+    int i;
+    qsort(names->items, (size_t)names->count, sizeof(void*), fmdCmpCstr);
+    if (names->count == 0) { fcBufStr(b, none); return; }
+    for (i = 0; i < names->count; i++) fcBufFmt(b, "%s`%s`", i ? ", " : "", (const char*)names->items[i]);
+    (void)c;
+}
+static bool fmdHasProp(const FmElementDef* d, const char* name) {
+    int i;
+    if (!d) return false;
+    for (i = 0; i < d->properties->count; i++) if (strcmp(((const FmPropDef*)d->properties->items[i])->name, name) == 0) return true;
+    return false;
+}
+static bool fmdHasEvent(const FmElementDef* d, const char* name) {
+    int i;
+    if (!d) return false;
+    for (i = 0; i < d->events->count; i++) if (strcmp(((const FmEventDef*)d->events->items[i])->name, name) == 0) return true;
+    return false;
+}
+static void fmdDumpDocs(FcCtx* c, FcBuf* b, FmSchema* s) {
+    FcList* els = fcListNew(c);
+    FcList* names;
+    const FmElementDef* common = s->elementTarget;
+    int i, k;
+    for (i = 0; i < s->elements->count; i++) fcListAdd(c, els, s->elements->items[i]);
+    qsort(els->items, (size_t)els->count, sizeof(void*), fmdCmpDefTag);
+    fcBufStr(b, "<!-- Generated by `forge markup-schema --docs` from the annotated code of the packages (docs/ROADMAP_FXML.md phase 8). Do not edit: change the code and generate it again. -->\n");
+    fcBufStr(b, "# Markup reference\n\n");
+    fcBufStr(b, "Every element and attribute the markup knows, read from the classes of the packages (`[Markup]`, `[NoMarkup]`, `[Content]`, see [markup](markup.md#members-of-your-own-classes-property-elements-converters-text)). ");
+    fcBufStr(b, "The prose is in [markup.md](markup.md); this page is the list and is made by the tool.\n\n");
+    if (common) {
+        names = fcListNew(c);
+        for (i = 0; i < common->properties->count; i++) fcListAdd(c, names, (void*)((const FmPropDef*)common->properties->items[i])->name);
+        fcBufStr(b, "**Every element** has: ");
+        fmdDocsNames(c, b, names, "");
+        names = fcListNew(c);
+        for (i = 0; i < common->events->count; i++) fcListAdd(c, names, (void*)((const FmEventDef*)common->events->items[i])->name);
+        if (names->count) { fcBufStr(b, "; events "); fmdDocsNames(c, b, names, ""); }
+        fcBufStr(b, ".\n\n");
+    }
+    fcBufStr(b, "| element | class | package | children | other properties | other events |\n|---|---|---|---|---|---|\n");
+    for (i = 0; i < els->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)els->items[i];
+        const char* package = d->package ? d->package : "ui";
+        fcBufFmt(b, "| `%s` | `%s` | %s | %s | ", d->tag, d->cls[0] ? d->cls : "-", package, fmdChildNames[d->children]);
+        names = fcListNew(c);
+        for (k = 0; k < d->properties->count; k++) {
+            const FmPropDef* p = (const FmPropDef*)d->properties->items[k];
+            if (fmdHasProp(common, p->name)) continue;
+            fcListAdd(c, names, (void*)(p->enumType && p->choices ? fcFmt(c, "%s (%s)", p->name, fmdJoin(c, p->choices, "/")) : p->name));
+        }
+        fmdDocsNames(c, b, names, "");
+        fcBufStr(b, " | ");
+        names = fcListNew(c);
+        for (k = 0; k < d->events->count; k++) {
+            const FmEventDef* e = (const FmEventDef*)d->events->items[k];
+            if (fmdHasEvent(common, e->name)) continue;
+            fcListAdd(c, names, (void*)e->name);
+        }
+        fmdDocsNames(c, b, names, "");
+        fcBufStr(b, " |\n");
+    }
+}
+
 FC_LATER static int fmdCommand(int argc, char** argv) {
-    bool legacy = false, sorted = false, problemsOnly = false;
+    bool legacy = false, sorted = false, problemsOnly = false, docs = false;
     FcCtx ctx, *c = &ctx;
     FcList* files;
     FcBuf out = {0};
@@ -62713,6 +62803,7 @@ FC_LATER static int fmdCommand(int argc, char** argv) {
         else if (!strcmp(argv[i], "--derived")) legacy = false;
         else if (!strcmp(argv[i], "--sort")) sorted = true;
         else if (!strcmp(argv[i], "--problems")) problemsOnly = true;
+        else if (!strcmp(argv[i], "--docs")) docs = true;
         else fcListAdd(c, files, argv[i]);
     }
     fcBufStr(&out, "");
@@ -62728,7 +62819,8 @@ FC_LATER static int fmdCommand(int argc, char** argv) {
             if (!root) { fprintf(stderr, "forge-c markup-schema: the sources of the packages were not found (FIRE_MARKUP_SOURCES, or files as arguments)\n"); return 2; }
         }
         st = fmdBuild(root, files->count > 0 ? files : NULL, NULL);
-        if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
+        if (docs) fmdDumpDocs(c, &out, &st->schema);
+        else if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
         else {
             fmdDumpSchema(c, &out, &st->schema, sorted);
             for (i = 0; i < st->roots->count; i++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, (const FmPropDef*)st->roots->items[i]); }
@@ -66123,6 +66215,9 @@ typedef struct FmGen {
     int indent;
     const FmElement* self;      /* an element root (not in the design view): the generated class is this element, its object is `this` */
     bool strict;                /* the binding mode of the document: strict (a text a converter cannot read is an exception) or lax (it gives undefined, the property keeps its default) */
+    const char* dataType;       /* DataType of the root, qualified (the declared class of the data context; NULL: none), with the text as written and the generated class: the strict mode checks it */
+    const char* dataTypeText;
+    const char* className;
     int parseCount;             /* the variables fxP1, fxP2, ... of the lax conversions that are assigned only when they have a value */
 } FmGen;
 
@@ -66393,6 +66488,12 @@ static const FmElement* fmContextOwner(FmGen* g, FcList* all, const FmElement* e
 static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* placeholder, const char* value) { return fmReplace(c, s, placeholder, value); }
 
 /* EmitElement */
+/* The design view does not have the classes of the project (docs/ROADMAP_FXML.md decision 10): an element of a class of the project - or of a package that is not of the ui
+ * family: `custom` - is a placeholder there: a stack panel with a label that names the tag, taking the layout attributes of any element (what `UI.Element` has) and the
+ * children that a container takes with `Add`. Its own properties, its bindings, its list rows and its property elements are left out. */
+static bool fmPlaceholder(const FmGen* g, const FmElementDef* def) { return g->preview && def->custom; }
+static const char* fmClassOf(const FmGen* g, const FmElementDef* def) { return fmPlaceholder(g, def) ? "UI.StackPanel" : def->cls; }
+
 static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, const FmElementDef* parentDef, FcList* partBindings,
                           const FmElementDef* templateTarget, const char* dataItem) {
     FcCtx* c = g->c;
@@ -66419,6 +66520,11 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         return;
     }
 
+    if (fmPlaceholder(g, info->def) && element != g->self) {
+        fmLineF(g, "var %s = new UI.StackPanel(0, 0, -1, -1)", local);
+        fmLineF(g, "var %sName = new UI.Label(%s, 0, 0)", local, fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", element->tag)));
+        fmLineF(g, "%s.Add(%sName)", local, local);
+    } else
     if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
     if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
@@ -66438,6 +66544,10 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         FmAttr* attribute = (FmAttr*)element->attributes->items[i];
         const FmPropDef* property;
         const char* value;
+        if (fmPlaceholder(g, info->def)) {   /* (only what every element has: size, margin, alignment, the attached properties of the containers) */
+            const FmPropDef* own = fmAttrProp(info->def, attribute);
+            if (!own || !fmSchema(c)->elementTarget || !fmProperty(fmSchema(c)->elementTarget, own->name)) continue;
+        }
         if (attribute->value->kind == FM_BINDING) {
             const FmValue* shown = attribute->value;
             const FmPropDef* textProperty = fmAttrProp(info->def, attribute);
@@ -66500,7 +66610,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     }
 
     /* the design view cannot run the data: a list that gets its rows from one shows three empty ones */
-    if (g->preview && fmProperty(info->def, "itemsSource") && (fmFind(element, "itemsSource") || fmFind(element, "view"))) {
+    if (g->preview && !fmPlaceholder(g, info->def) && fmProperty(info->def, "itemsSource") && (fmFind(element, "itemsSource") || fmFind(element, "view"))) {
         bool items = false;
         for (i = 0; i < element->children->count; i++) if (strcmp(((FmElement*)element->children->items[i])->tag, "Item") == 0) items = true;
         if (!items) for (i = 0; i < 3; i++) fmLineF(g, "%s.Add(\"\")", local);
@@ -66530,12 +66640,18 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             fmLineF(g, "%s.%s = func (%s) on this => { %s%s(%s%s) }", local, fmEventField(ev), fcBufDone(c, &params), ev->ret ? "return " : "", h->handler, element0, fcBufDone(c, &args));
         }
 
-    for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
+    for (i = 0; i < element->children->count; i++) {
+        FmElement* child = (FmElement*)element->children->items[i];
+        /* (a placeholder takes the elements that a container takes with `Add`: no property elements, no parts of a container it does not have) */
+        if (fmPlaceholder(g, info->def) && (child->via || fmIsPart(fmInfoOf(g, child)->def))) continue;
+        fmEmitElement(g, child, local, info->def, partBindings, templateTarget, dataItem);
+    }
     if (parent && element != g->self) {
         /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`); what a property element
          * made goes where the property says: assigned, added to its list, or handed to its method; `take`, because the variable of the element belongs to the
          * constructor and a plain field or list does not take it over by itself (docs/language/13-ownership.md) */
         const char* add = element->via ? (element->viaMode == FM_VIA_ADD ? fcFmt(c, "{p}.%s.Add(take {e})", fmFieldName(element->via)) : element->viaMode == FM_VIA_CALL ? fcFmt(c, "{p}.%s(take {e})", element->via->method) : fcFmt(c, "{p}.%s = take {e}", fmFieldName(element->via)))
+            : parentDef && fmPlaceholder(g, parentDef) ? "{p}.Add({e})"
             : fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
         fmLine(g, fmReplace(c, fmReplace(c, add, "{p}", parent), "{e}", local));
     }
@@ -66745,6 +66861,13 @@ static void fmEmitBindings(FmGen* g, FcList* bindings) {
         fmLine(g, "// the bindings follow the data context: SetDataContext(object) of the element (or of the window/view), or the context of the parent that this one follows");
         fmLine(g, "public override undefined OnDataContextChanged() {");
         if (g->self) fmLine(g, "    base.OnDataContextChanged()");
+        /* DataType="..." in the strict mode: what is given as the data context is of that class (the paths of the bindings were checked against it while translating) */
+        if (g->strict && g->dataType) {
+            fmLine(g, "    var fxContext = this.DataContext");
+            fmLineF(g, "    if (fxContext != undefined && !(fxContext is of %s)) {", g->dataType);
+            fmLineF(g, "        throw new ArgumentException(%s + fxContext)", fmUiQuote(c, fcFmt(c, "The data context of '%s' is declared as DataType=\"%s\" (%s), not ", g->className, g->dataTypeText, g->dataType)));
+            fmLine(g, "    }");
+        }
         fmLine(g, "    this.fxUnbindAll()");
         fmLine(g, "    this.fxBindAll()");
         fmLine(g, "}");
@@ -66955,6 +67078,9 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     memset(g, 0, sizeof *g);
     g->c = c;
     g->strict = document->binding ? document->binding == 2 : fmBindingDefault == 1;
+    g->dataType = document->dataType;
+    g->dataTypeText = document->dataTypeText;
+    g->className = document->className;
     g->preview = preview;
     g->previewLines = previewLines;
     g->errors = fcListCopy(c, document->diagnostics);
@@ -67129,7 +67255,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
     if (preview) fmLine(g, "List fxAll");
     for (i = 0; i < g->infoValues->count; i++) {
         FmInfo* info = (FmInfo*)g->infoValues->items[i];
-        if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", info->def->cls, info->field);
+        if (info->field) fmLineF(g, "%spublic %s %s", document->kind == FM_ELEMENT ? "[NoMarkup] " : "", fmClassOf(g, info->def), info->field);
     }
     /* (the elements the handlers reach through `this`: a field each, the parts of templates in one list) */
     {
@@ -67143,7 +67269,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             for (k = 0; k < inTemplates->count; k++) if (inTemplates->items[k] == info->element) inside = true;
             if (inside) { info->inTemplate = true; continue; }
             info->handlerField = fcFmt(c, "fxEl_%s", info->local);
-            fmLineF(g, "%s %s", info->def->cls, info->handlerField);
+            fmLineF(g, "%s %s", fmClassOf(g, info->def), info->handlerField);
         }
         for (i = 0; i < g->infoValues->count; i++) if (((FmInfo*)g->infoValues->items[i])->inTemplate) anyInTemplate = true;
         if (!preview && anyInTemplate) fmLine(g, "List fxTemplateEls");
@@ -67326,6 +67452,8 @@ enum {
     FMB_E_KIND,                 /* a kind of value that does not fit the member ({I18n} for a number, a text for a list) */
     FMB_E_REFERENCE,            /* a key, a converter or an element that does not exist */
     FMB_E_BINDING,              /* a binding where there can be none, a rule of a template */
+    FMB_E_DATATYPE,             /* DataType="..." that names no class (the declared type of the data context, docs/ui/markup.md "A declared data type") */
+    FMB_E_DATAPATH,             /* a binding path that names no member of the declared data type (a warning in the lax mode, an error in the strict mode) */
     /* resources */
     FMB_E_RESOURCE = 8060,      /* a resource that is none, without key or type, a key used twice */
     FMB_E_STYLE,                /* a style, a setter or a trigger that cannot be */
@@ -67347,6 +67475,7 @@ typedef struct FmbCtx {
     FcList* problems;           /* FmDiag* */
     FmDocument* doc;
     const FcXNode* rootNode;    /* the root of an element root: its Class, Base and namespaces are the document's, not the element's */
+    const FdxClass* dataClass;  /* DataType of the root: the class of the data context (NULL: none declared, or it cannot be told) */
 } FmbCtx;
 
 static void fmbP(FmbCtx* b, int code, int line, int col, const char* message) { fcListAdd(b->c, b->problems, fmDiagAt(b->c, code, line, col, message)); }
@@ -67696,6 +67825,42 @@ static void fmbReadStyle(FmbCtx* b, const FcXNode* node) {
     fcListAdd(b->c, b->doc->styles, style);
 }
 
+/* DataType="local:Person": the class the data context of the document (the root) or the item of a DataTemplate is declared to be - a `prefix:Class` of the namespaces of the markup, or a
+ * qualified name (`App.Models.Person`, `UI.Label`; a class of ui may be written without `UI.`). The declaration makes the paths of the bindings that read it checkable (fmbCheckDataTypes).
+ * NULL: no class - with a problem when the sources of the project are there to look in; a document without a project (`forge ui` on a file, `#include "X.fxml"`) cannot tell, says nothing
+ * and checks nothing. `qualified` gets the name of the class. */
+static const FdxClass* fmbDataClassOf(FmbCtx* b, const char* written, int line, int col, const char** qualified) {
+    FcCtx* c = b->c;
+    const char* text = fmTrim(c, written);
+    const char* q = text;
+    const FdxClass* k;
+    *qualified = NULL;
+    if (!b->st) return NULL;
+    if (text[0] == 0) { fmbP(b, FMB_E_DATATYPE, line, col, "DataType needs a class: DataType=\"local:Person\" (a class of the markup's namespace), or a qualified name."); return NULL; }
+    if (strchr(text, ':')) {
+        FcList* errors = fcListNew(c);
+        q = fmQualifyName(c, b->scope, text, line, errors);
+        if (errors->count > 0) { fmbP(b, FMB_E_PREFIX, line, col, ((const FmDiag*)errors->items[0])->message); return NULL; }
+    }
+    k = fdxClassGet(b->st->index, q);
+    if (!k && !strchr(text, ':') && !strchr(text, '.')) k = fdxClassGet(b->st->index, fcFmt(c, "UI.%s", text));
+    if (!k) {
+        if (fmbContext) fmbP(b, FMB_E_DATATYPE, line, col, fcFmt(c, "DataType names '%s', which is no class (a class of the project is written local:Name - the namespace of the markup - or with a prefix bound on the root).", text));
+        return NULL;
+    }
+    if (k->kind == FDX_ENUM) { fmbP(b, FMB_E_DATATYPE, line, col, fcFmt(c, "DataType names '%s', which is an enum: the data context is an object (a class or an interface).", k->name)); return NULL; }
+    *qualified = k->name;
+    return k;
+}
+static const FcXAttr* fmbXAttrNode(const FcXNode* node, const char* name) {
+    int i;
+    for (i = 0; i < node->attrs->count; i++) {
+        const FcXAttr* a = (const FcXAttr*)node->attrs->items[i];
+        if (!a->nsDecl && !a->prefix[0] && fmIEq(a->local, name)) return a;
+    }
+    return NULL;
+}
+
 static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
     static const char* const known[] = { "Key", "Target" };
     const char* key;
@@ -67736,19 +67901,26 @@ static void fmbReadTemplate(FmbCtx* b, const FcXNode* node) {
 }
 
 static void fmbReadDataTemplate(FmbCtx* b, const FcXNode* node) {
-    static const char* const known[] = { "Key" };
+    static const char* const known[] = { "Key", "DataType" };
     const char* key;
+    const FcXAttr* dataType;
     FmDataTemplate* template;
     FcList* roots;
     FcList* children;
     int i;
-    fmbCheckAttributes(b, node, known, 1);
+    fmbCheckAttributes(b, node, known, 2);
     key = fmbKeyOf(b, node, "DataTemplate", true);
     if (!key) return;
     template = (FmDataTemplate*)fcAlloc(b->c, sizeof *template);
     template->key = key;
     template->line = node->line;
     template->col = node->pos;
+    if ((dataType = fmbXAttrNode(node, "DataType")) != NULL) {
+        template->dataTypeText = dataType->value;
+        template->dataTypeLine = dataType->line;
+        template->dataTypeCol = dataType->pos;
+        fmbDataClassOf(b, dataType->value, dataType->line, dataType->pos, &template->dataType);
+    }
     roots = fcListNew(b->c);
     children = fmXElements(b->c, node);
     for (i = 0; i < children->count; i++) fmbReadElement(b, (const FcXNode*)children->items[i], roots, NULL);
@@ -68000,7 +68172,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         int line = attribute->line, col = attribute->pos;
         const FmEventDef* eventDef;
         const FmPropDef* property;
-        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace") || fmIEq(name, "Binding"))))) continue;   /* (the document's, read above) */
+        if (node == b->rootNode && (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0 || (!attribute->prefix[0] && (fmIEq(name, "Class") || fmIEq(name, "Base") || fmIEq(name, "namespace") || fmIEq(name, "Binding") || fmIEq(name, "DataType"))))) continue;   /* (the document's, read above) */
         if (attribute->prefix[0]) {
             fmbP(b, FMB_E_ATTRIBUTE, line, col, fcFmt(c, "'%s' has no attribute '%s'.", def->tag, attribute->name));
             continue;
@@ -68131,6 +68303,11 @@ static int fmbReadSize(FmbCtx* b, const FcXAttr* attribute, int fallback) {
 static bool fmbUsesPrefix(const FcXNode* x) {
     int i;
     if (x->prefix[0]) return true;
+    /* a DataType names a class of the project too: the sources of the project are needed to look it up */
+    for (i = 0; i < x->attrs->count; i++) {
+        const FcXAttr* a = (const FcXAttr*)x->attrs->items[i];
+        if (!a->nsDecl && !a->prefix[0] && fmIEq(a->local, "DataType") && !fmIsBlank(a->value)) return true;
+    }
     for (i = 0; i < x->nodes->count; i++) {
         const FcXNode* ch = (const FcXNode*)x->nodes->items[i];
         if (ch->kind == FCX_ELEMENT && fmbUsesPrefix(ch)) return true;
@@ -68195,6 +68372,8 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     const char* baseName = NULL;
     const char* title = NULL;
     int width = 640, height = 480, binding = 0;
+    const char* dataTypeText = NULL;
+    int dataTypeLine = 0, dataTypeCol = 0;
     FcList* rootAttributes = fcListNew(c);
     FcList* attrs;
     FcList* children;
@@ -68262,6 +68441,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             else if (strcmp(mode, "strict") == 0) binding = 2;
             else fmbP(b, FMB_E_VALUE, line, col, fcFmt(c, "'%s' is not a binding mode (Binding needs lax or strict).", attribute->value));
         }
+        else if (strcmp(lower, "datatype") == 0) { dataTypeText = attribute->value; dataTypeLine = line; dataTypeCol = col; }   /* DataType="local:Person": resolved below, when all prefixes are bound */
         else if (kind == FM_ELEMENT) continue;   /* (the attributes of the element: read with it, below) */
         else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
         else if (strcmp(lower, "width") == 0) width = fmbReadSize(b, attribute, width);
@@ -68280,7 +68460,7 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         } else {
             FcList* names = fcListNew(c);
             size_t k;
-            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Binding"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
+            fcListAdd(c, names, (void*)"Class"); fcListAdd(c, names, (void*)"Base"); fcListAdd(c, names, (void*)"namespace"); fcListAdd(c, names, (void*)"Binding"); fcListAdd(c, names, (void*)"DataType"); fcListAdd(c, names, (void*)"Width"); fcListAdd(c, names, (void*)"Height");
             if (kind == FM_WINDOW) {
                 fcListAdd(c, names, (void*)"Title");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
@@ -68316,6 +68496,11 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
         if (!package) continue;
         for (k = 0; k < document->imports->count; k++) if (strcmp((const char*)document->imports->items[k], package) == 0) seen = true;
         if (!seen) fcListAdd(c, document->imports, (void*)package);
+    }
+
+    if (dataTypeText) {
+        document->dataTypeText = dataTypeText;
+        b->dataClass = fmbDataClassOf(b, dataTypeText, dataTypeLine, dataTypeCol, &document->dataType);
     }
 
     if (kind == FM_ELEMENT) {
@@ -68632,20 +68817,24 @@ static const char* fmbStyleKeyOfClass(FcCtx* c, const char* cls) {
     if (fcStartsWith(cls, "UI.") || fcStartsWith(cls, "Markdown.")) return fcFmt(c, "%s", strrchr(cls, '.') + 1);
     return cls;
 }
-/* has the class (or one it derives from) a member of that name - a field, a property, a method, one of any access? `get_X`/`set_X` stand for the property X. `complete`: the whole chain
- * of base classes is known and none of them is made from markup (a class made from markup has the fields of its named elements, the code-behind has more): only then does a name
- * that is not there say something */
-static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* complete) {
+static bool fmbListHasPtr(const FcList* l, const void* p) { int i; for (i = 0; i < l->count; i++) if (l->items[i] == p) return true; return false; }
+/* the member of that name of the class or of one it derives from - a field, a property, a method, one of any access; `get_X`/`set_X` stand for the property X (its type is the one the getter
+ * gives back) - and the class that declares it; NULL when there is none. The members of the interfaces a class names are searched too. `complete`: the whole chain of base classes is
+ * known and none of them is made from markup (a class made from markup has the fields of its named elements, the code-behind has more): only then does a name that is not there
+ * say something */
+static const FdxMember* fmbMemberFind(FmbCtx* b, const char* cls, const char* name, bool* complete, const FdxClass** owner) {
     const FdxClass* k;
     FcList* chain;
+    FcList* all;
     const char* unknown = NULL;
     const char* getter;
     const char* setter;
-    int i, m;
+    int i, m, depth;
     *complete = false;
-    if (!b->st) return true;
+    if (owner) *owner = NULL;
+    if (!b->st) return NULL;
     k = fdxClassGet(b->st->index, cls);
-    if (!k) return true;
+    if (!k) return NULL;
     getter = fcFmt(b->c, "get_%s", name);
     setter = fcFmt(b->c, "set_%s", name);
     chain = fdxChain(b->st->index, k, &unknown);
@@ -68661,17 +68850,31 @@ static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* c
         }
         *complete = closed;
     }
-    for (i = -1; i < chain->count; i++) {
-        const FdxClass* x = i < 0 ? k : (const FdxClass*)chain->items[i];
+    /* the classes to look in: the class, its bases, then the interfaces they name (and those interfaces' own), a few levels deep */
+    all = fcListNew(b->c);
+    fcListAdd(b->c, all, (void*)k);
+    for (i = 0; i < chain->count; i++) fcListAdd(b->c, all, chain->items[i]);
+    for (depth = 0, i = 0; i < all->count && depth < 64; i++, depth++) {
+        const FdxClass* x = (const FdxClass*)all->items[i];
+        for (m = 0; m < x->bases->count; m++) {
+            const char* full = (const char*)x->bases->items[m];
+            const char* lt = strchr(full, '<');
+            const FdxClass* bk = fdxFind(b->st->index, x, lt ? fcStrN(b->c, full, (size_t)(lt - full)) : full);
+            if (bk && bk->kind == FDX_INTERFACE && !fmbListHasPtr(all, bk)) fcListAdd(b->c, all, (void*)bk);
+        }
+    }
+    for (i = 0; i < all->count; i++) {
+        const FdxClass* x = (const FdxClass*)all->items[i];
         if (x->generated) *complete = false;
         for (m = 0; m < x->members->count; m++) {
             const FdxMember* mem = (const FdxMember*)x->members->items[m];
             if (mem->kind == FDX_CONSTRUCTOR) continue;
-            if (strcmp(mem->name, name) == 0 || strcmp(mem->name, getter) == 0 || strcmp(mem->name, setter) == 0) return true;
+            if (strcmp(mem->name, name) == 0 || strcmp(mem->name, getter) == 0 || strcmp(mem->name, setter) == 0) { if (owner) *owner = x; return mem; }
         }
     }
-    return false;
+    return NULL;
 }
+static bool fmbMemberKnown(FmbCtx* b, const char* cls, const char* name, bool* complete) { return fmbMemberFind(b, cls, name, complete, NULL) != NULL; }
 static bool fmbStrictMode(const FmbCtx* b) { return b->doc->binding ? b->doc->binding == 2 : fmBindingDefault == 1; }
 
 /* the checks of one binding that has an ElementName or a RelativeSource: `where` 0 an element of the markup, 1 a ControlTemplate, 2 a DataTemplate, 3 a CollectionView; `ancestors` (where 0): the elements
@@ -68783,6 +68986,209 @@ static void fmbCheckSources(FmbCtx* b, FcList* all) {
     }
 }
 
+
+/* ---- a declared data type: DataType="local:Person" (docs/ui/markup.md "A declared data type") ----
+ * The data context is set by the code (`SetDataContext(model)`), so the markup knows nothing about its class - unless the root says: `DataType` on the root is the class of the data context
+ * of the whole document, `DataType` on a `DataTemplate` the class of its items. A binding path that reads the data context is then checked against the members of that class, step by
+ * step through the declared types of the members (the first step the class has no member for: a warning in the lax mode, an error in the strict mode; a class that is not completely
+ * known - a base the index does not know, a class made from markup - says nothing, nor does a type that is no class of the index: `any`, a number, a text, a generic list).
+ * The class of the items of a list that uses a template without DataType is the element type (`List<T>`, `T[]`) of its `ItemsSource` (or of the `Source` of its `View`) when that is known
+ * - and the same for every list that uses the template. An inner `DataContext="{Binding Path}"` gives the elements below the class of that path. */
+typedef struct FmbPathEnd {
+    const FdxClass* cls;        /* the class the whole path ends at (NULL: not known, or no class of the index) */
+    const char* typeText;       /* the qualified type of the last member (`List<App.Person>`, `string`), NULL: not known */
+    bool array;                 /* the last member is an array of that type */
+    const FdxClass* missingIn;  /* the class that has no member `missing` (NULL: every step was found, or could not be told) */
+    const char* missing;
+} FmbPathEnd;
+
+static bool fmbPlainIdentifier(const char* s) {
+    if (!(isalpha((unsigned char)s[0]) || s[0] == '_')) return false;
+    for (; *s; s++) if (!(isalnum((unsigned char)*s) || *s == '_')) return false;
+    return true;
+}
+/* the steps of a path from the class `start`; stops at the first step it cannot tell anything about */
+static FmbPathEnd fmbWalkPath(FmbCtx* b, const FdxClass* start, const char* path) {
+    FmbPathEnd end;
+    const FdxClass* cur = start;
+    const char* p = path;
+    memset(&end, 0, sizeof end);
+    end.cls = start;
+    end.typeText = start ? start->name : NULL;
+    while (cur && *p) {
+        const char* dot = strchr(p, '.');
+        const char* step = dot ? fcStrN(b->c, p, (size_t)(dot - p)) : p;
+        bool complete = false;
+        const FdxClass* owner = NULL;
+        const FdxMember* mem;
+        const FdxClass* next = NULL;
+        p = dot ? dot + 1 : p + strlen(p);
+        end.cls = NULL; end.typeText = NULL; end.array = false;
+        if (!fmbPlainIdentifier(step)) return end;
+        mem = fmbMemberFind(b, cur->name, step, &complete, &owner);
+        if (!mem) {
+            if (complete) { end.missingIn = cur; end.missing = step; }
+            return end;
+        }
+        if (mem->kind == FDX_METHOD && strcmp(mem->name, step) == 0) return end;   /* (a method: a command - nothing is known about the path behind it) */
+        if (!mem->type || mem->lambda || !owner) return end;
+        end.typeText = fdxQualified(b->st->index, owner, mem->type);
+        end.array = mem->isArray;
+        if (!mem->isArray && !strchr(end.typeText, '<')) next = fdxClassGet(b->st->index, end.typeText);
+        if (next && next->kind == FDX_ENUM) next = NULL;
+        end.cls = next;
+        cur = next;
+    }
+    return end;
+}
+/* the class of the elements of a list type: `List<App.Person>`, or `App.Person[]` (array) */
+static const FdxClass* fmbElementClassOf(FmbCtx* b, const FmbPathEnd* e) {
+    const char* t = e->typeText;
+    size_t n;
+    if (!t) return NULL;
+    if (e->array) return strchr(t, '<') ? NULL : fdxClassGet(b->st->index, t);
+    n = strlen(t);
+    if (n > 6 && strncmp(t, "List<", 5) == 0 && t[n - 1] == '>') {
+        const char* inner = fcStrN(b->c, t + 5, n - 6);
+        if (strchr(inner, '<') || strchr(inner, ',')) return NULL;
+        return fdxClassGet(b->st->index, inner);
+    }
+    return NULL;
+}
+
+typedef struct FmbDt {
+    FmbCtx* b;
+    bool report;                /* the last pass: tell what is wrong (the passes before only find the classes of the templates) */
+    bool changed;
+    int templates;
+    const FdxClass** tcls;      /* per DataTemplate: the class of its items (NULL: not known) */
+    int* tstate;                /* 0 not used by a list yet, 1 the element type of the lists that use it, 2 not known (a list without a known element type, or two classes), 3 declared by DataType */
+    const char** torigin;       /* what the messages call the data of the template */
+    const FdxClass** vcls;      /* per CollectionView: the class of its items (the element type of its Source) */
+} FmbDt;
+
+static int fmbDtTemplate(const FmbDt* d, const char* key) {
+    int i;
+    for (i = 0; i < d->templates; i++) if (strcmp(((const FmDataTemplate*)d->b->doc->dataTemplates->items[i])->key, key) == 0) return i;
+    return -1;
+}
+/* a list uses the template `key` for items of the class `cls` (NULL: not known) */
+static void fmbDtUse(FmbDt* d, const char* key, const FdxClass* cls) {
+    int t = fmbDtTemplate(d, key);
+    if (t < 0 || d->tstate[t] == 3 || d->tstate[t] == 2) return;
+    if (!cls) { d->tstate[t] = 2; d->tcls[t] = NULL; d->changed = true; }
+    else if (d->tstate[t] == 0) {
+        d->tstate[t] = 1; d->tcls[t] = cls; d->changed = true;
+        d->torigin[t] = fcFmt(d->b->c, "the item of the list (the element type of its ItemsSource: '%s')", cls->name);
+    } else if (d->tcls[t] != cls) { d->tstate[t] = 2; d->tcls[t] = NULL; d->changed = true; }
+}
+/* a binding that reads the data context: its path against the class of the context */
+static FmbPathEnd fmbDtCheck(FmbDt* d, const FmAttr* a, const FdxClass* ctx, const char* origin) {
+    FmbCtx* b = d->b;
+    FmbPathEnd end;
+    memset(&end, 0, sizeof end);
+    if (!ctx) return end;
+    end = fmbWalkPath(b, ctx, a->value->path);
+    if (d->report && end.missingIn) {
+        const char* message = fcFmt(b->c, "'%s' has no member '%s' (the binding path '%s' reads %s).", end.missingIn->name, end.missing, a->value->path, origin);
+        if (fmbStrictMode(b)) fmbP(b, FMB_E_DATAPATH, a->line, a->col, message);
+        else fcListAdd(b->c, b->problems, fmDiagWarn(b->c, FMB_E_DATAPATH, a->line, a->col, message));
+    }
+    return end;
+}
+static bool fmbReadsContext(const FmValue* v) { return v->kind == FM_BINDING && !v->elementName && v->relative == FM_REL_NONE; }
+static void fmbDtElement(FmbDt* d, const FmElement* e, const FdxClass* ctx, const char* origin) {
+    const FdxClass* mine = ctx;
+    const char* mineOrigin = origin;
+    const FmAttr* itemsSource = NULL;
+    const char* template = NULL;
+    const char* view = NULL;
+    FmbPathEnd items;
+    int i;
+    memset(&items, 0, sizeof items);
+    /* a DataContext of its own: the path starts at the context of the parent; what is below follows the class that it ends at */
+    for (i = 0; i < e->attributes->count; i++) {
+        const FmAttr* a = (const FmAttr*)e->attributes->items[i];
+        if (!a->prop || !a->prop->context) continue;
+        if (fmbReadsContext(a->value)) {
+            FmbPathEnd end = fmbDtCheck(d, a, ctx, origin);
+            mine = end.cls;
+            mineOrigin = "the DataContext of an element above it";
+        } else mine = NULL;
+    }
+    for (i = 0; i < e->attributes->count; i++) {
+        const FmAttr* a = (const FmAttr*)e->attributes->items[i];
+        FmbPathEnd end;
+        if (a->prop && a->prop->context) continue;
+        if (fmbReadsContext(a->value)) {
+            end = fmbDtCheck(d, a, mine, mineOrigin);
+            if (fmIEq(a->name, "ItemsSource")) { itemsSource = a; items = end; }
+        }
+        if (a->value->kind == FM_LITERAL && fmIEq(a->name, "ItemTemplate")) template = fmTrim(d->b->c, a->value->text);
+        if (a->value->kind == FM_LITERAL && fmIEq(a->name, "View")) view = fmTrim(d->b->c, a->value->text);
+    }
+    if (template) {
+        const FdxClass* cls = NULL;
+        if (itemsSource) cls = fmbElementClassOf(d->b, &items);
+        else if (view) {
+            int v;
+            for (v = 0; v < d->b->doc->views->count; v++) if (strcmp(((const FmView*)d->b->doc->views->items[v])->key, view) == 0) cls = d->vcls[v];
+        }
+        fmbDtUse(d, template, cls);
+    }
+    for (i = 0; i < e->children->count; i++) fmbDtElement(d, (const FmElement*)e->children->items[i], mine, mineOrigin);
+}
+static void fmbDtAll(FmbDt* d) {
+    FmbCtx* b = d->b;
+    FmDocument* doc = b->doc;
+    const char* rootOrigin = fcFmt(b->c, "the data context (DataType=\"%s\")", doc->dataTypeText ? doc->dataTypeText : "");
+    int i, k;
+    for (i = 0; i < doc->views->count; i++) {
+        const FmView* view = (const FmView*)doc->views->items[i];
+        d->vcls[i] = NULL;
+        for (k = 0; k < view->element->attributes->count; k++) {
+            const FmAttr* a = (const FmAttr*)view->element->attributes->items[k];
+            if (!fmbReadsContext(a->value)) continue;
+            {
+                FmbPathEnd end = fmbDtCheck(d, a, b->dataClass, rootOrigin);
+                if (fmIEq(a->name, "Source")) d->vcls[i] = fmbElementClassOf(b, &end);
+            }
+        }
+    }
+    for (i = 0; i < doc->children->count; i++) fmbDtElement(d, (const FmElement*)doc->children->items[i], b->dataClass, rootOrigin);
+    for (i = 0; i < d->templates; i++) {
+        const FmDataTemplate* t = (const FmDataTemplate*)doc->dataTemplates->items[i];
+        if (t->root && (d->tstate[i] == 1 || d->tstate[i] == 3)) fmbDtElement(d, t->root, d->tcls[i], d->torigin[i]);
+    }
+}
+static void fmbCheckDataTypes(FmbCtx* b) {
+    FmDocument* doc = b->doc;
+    FmbDt d;
+    int i, passes = 0;
+    bool any = b->dataClass != NULL;
+    if (!b->st) return;
+    for (i = 0; i < doc->dataTemplates->count; i++) if (((const FmDataTemplate*)doc->dataTemplates->items[i])->dataType) any = true;
+    if (!any) return;
+    memset(&d, 0, sizeof d);
+    d.b = b;
+    d.templates = doc->dataTemplates->count;
+    d.tcls = (const FdxClass**)fcAlloc(b->c, sizeof(void*) * (size_t)(d.templates + 1));
+    d.tstate = (int*)fcAlloc(b->c, sizeof(int) * (size_t)(d.templates + 1));
+    d.torigin = (const char**)fcAlloc(b->c, sizeof(void*) * (size_t)(d.templates + 1));
+    d.vcls = (const FdxClass**)fcAlloc(b->c, sizeof(void*) * (size_t)(doc->views->count + 1));
+    for (i = 0; i < d.templates; i++) {
+        const FmDataTemplate* t = (const FmDataTemplate*)doc->dataTemplates->items[i];
+        if (!t->dataType) continue;
+        d.tcls[i] = fdxClassGet(b->st->index, t->dataType);
+        d.tstate[i] = d.tcls[i] ? 3 : 0;
+        d.torigin[i] = fcFmt(b->c, "the item of the DataTemplate '%s' (DataType=\"%s\")", t->key, t->dataTypeText);
+    }
+    /* the passes that only find the classes of the templates (a list inside a template can give its own template a class), until nothing changes; then the one that tells */
+    do { d.changed = false; fmbDtAll(&d); } while (d.changed && ++passes < d.templates + 3);
+    d.report = true;
+    fmbDtAll(&d);
+}
+
 /* the method names the handlers use: one signature each */
 static void fmbValidateHandlers(FmbCtx* b, FcList* all) {
     FcCtx* c = b->c;
@@ -68837,6 +69243,7 @@ static void fmbValidate(FmbCtx* b) {
 
     fmbValidateResources(b);
     fmbCheckSources(b, all);
+    fmbCheckDataTypes(b);
 
     for (i = 0; i < document->views->count; i++) {
         FmView* view = (FmView*)document->views->items[i];
@@ -68918,6 +69325,31 @@ static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* 
     if (!fmIsUiMarkup(path) && gxIsGeneratedFile(path)) return gxGenerateSource(c, path, text, n);
     if (fmdFxmlDerived()) return fmbGenerateScript(c, path, text, n);   /* FIRE_FXML=derived: Bind and Emit (markupbind.c) */
     return fmUiGenerateScript(c, fmParse(c, text, n), path);
+}
+
+/* an `#include "X.fxml"` of a script that belongs to no project: the script that holds the `#include` is where the classes of the markup are declared, so Bind looks the classes of
+ * `local:` and a `DataType` up in its text (a project hands in all its sources instead: markupbind.c fmbSetContext) */
+static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16_t* text, int n, const uint16_t* includer, int includerLen) {
+    const char* volatile script = NULL;
+    FcList* sources;
+    FcList* old;
+    FmdSource* src;
+    if (!fmIsUiMarkup(path) || fmbContext || !includer || includerLen <= 0 || !fmdFxmlDerived()) return fmGenerateScript(c, path, text, n);
+    sources = fcListNew(c);
+    src = (FmdSource*)fcAlloc(c, sizeof *src);
+    src->path = "includer.fire";
+    src->text = includer;
+    src->len = includerLen;
+    fcListAdd(c, sources, src);
+    old = fmbSetContext(sources);
+    FC_TRY(c) {
+        script = fmGenerateScript(c, path, text, n);
+    } FC_CATCH(c) {
+        fmbSetContext(old);
+        fcRethrow(c);
+    } FC_END_TRY;
+    fmbSetContext(old);
+    return script;
 }
 
 /* FieldTypes: the kinds of elements and the class of the field of a named one */
@@ -75586,19 +76018,32 @@ static int pjMarkupBindingOf(const PjSettings* s) {
     if (fcProcessTypes >= 0) return fcProcessTypes;
     return s && s->typeChecking && pjIEq(s->typeChecking, "strict") ? 1 : 0;
 }
-static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context);
-static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings) {
+static const char* pjStoreRoot;   /* the folder of the installed packages (tools/generate.c gxSetFolders): the sources of the classes a markup file can name */
+static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, const char* storeRoot);   /* (linkplan.c) */
+/* the package references of a project, and those of the libraries it needs, as the specs `pjPackageSources` takes */
+static FcList* pjPackageSpecs(FcCtx* c, const FcList* references, const FcList* libraries) {
+    FcList* r = fcListNew(c);
+    int i, k;
+    for (i = 0; references && i < references->count; i++) fcListAdd(c, r, (void*)((const PjReference*)references->items[i])->package);
+    for (i = 0; libraries && i < libraries->count; i++) {
+        const PjLibrary* lib = (const PjLibrary*)libraries->items[i];
+        for (k = 0; k < lib->packages->count; k++) fcListAdd(c, r, (void*)((const PjReference*)lib->packages->items[k])->package);
+    }
+    return r;
+}
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages);
+static void pjReadSources(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const PjSettings* settings, const FcList* packages) {
     int savedBinding = fmBindingDefault;
     fmBindingDefault = pjMarkupBindingOf(settings);
     FC_TRY(c) {
-        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context);
+        pjReadSourcesIn(c, errors, files, projectName, prefix, out, context, packages);
     } FC_CATCH(c) {
         fmBindingDefault = savedBinding;
         fcRethrow(c);
     } FC_END_TRY;
     fmBindingDefault = savedBinding;
 }
-static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context) {
+static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const char* projectName, const char* prefix, FcList* out, const FcList* context, const FcList* packages) {
     PjSource** slot = (PjSource**)fcAlloc(c, sizeof(PjSource*) * (size_t)(files->count + 1));
     bool anyMarkup = false;
     int i;
@@ -75612,6 +76057,7 @@ static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const
         FcList* held = fcListNew(c);
         FcList* old;
         pjContextAdd(c, sources, held, fcDictNew(c, FC_KEY_STR), context);
+        if (packages && packages->count > 0) pjPackageSources(c, sources, packages, pjStoreRoot);   /* (the `[Markup]` classes of the installed packages: `<g:Gauge>`) */
         old = fmbSetContext(sources);
         FC_TRY(c) {
             for (i = 0; i < files->count; i++) if (pjIsMarkupFile((const char*)files->items[i])) slot[i] = pjTryReadSource(c, (const char*)files->items[i], projectName, errors, prefix);
@@ -75692,7 +76138,7 @@ static PjLibrary* pjPlanOf(PjPlanning* x, PjLoaded* lib) {
                 for (r = 0; r < other->requires->count; r++) fcListAdd(c, needed, other->requires->items[r]);
             }
         }
-        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w));
+        pjReadSources(c, x->errors, lib->files, lib->project->name, fcFmt(c, "%s: ", lib->project->name), plan->sources, context, pjMergeSettings(c, lib, x->w), pjPackageSpecs(c, plan->packages, NULL));
     }
     plan->importName = pjImportName(c, lib->project);
     plan->project = lib;
@@ -75733,7 +76179,7 @@ static PjPlan* pjPlanCreate(PjWorkspace* w, PjLoaded* project, bool tests) {
             const PjLibrary* other = (const PjLibrary*)x.libraries->items[q];
             for (f = 0; f < other->project->files->count; f++) fcListAdd(c, context, other->project->files->items[f]);
         }
-        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w));
+        pjReadSources(c, x.errors, files, project->project->name, "", plan->sources, context, pjMergeSettings(c, project, w), pjPackageSpecs(c, plan->packages, x.libraries));
     }
     if (plan->sources->count == 0 && project->project->type == PJ_EXE && x.errors->count == 0) fcListAdd(c, x.errors, (void*)fcFmt(c, "The project '%s' has no files.", project->project->name));
     plan->project = project;
@@ -76413,6 +76859,100 @@ static const char* pjLockedPackage(FcCtx* c, const char* storeRoot, const char* 
         if (r && pjIEq(r, repository)) return fcJsonStr(e, "package") ? fcJsonStr(e, "package") : "";
     }
     return NULL;
+}
+
+/* ---- the sources of installed packages for the markup (docs/ROADMAP_FXML.md phase 7) ----
+ * `<g:Gauge>` names a `[Markup]` class of a package that is not of the ui family (those come from the sources of the packages: markupderive.c): the classes of an
+ * installed package are in the prelude files of its imports. A project hands them to Bind next to its own sources (the packages it references, and those of the libraries it
+ * needs, with the imports they require). The store is read once (until its folder changes), the texts once (until the file changes): serve asks for them with every request. */
+typedef struct PjPkgText { char* path; int64_t stamp; FcU16 text; } PjPkgText;
+static PjPkgText* pjPkgTexts;
+static int pjPkgTextCount, pjPkgTextCap;
+static FcCtx* pjStoreCtx;
+static FcStore pjStoreCached;
+static int64_t pjStoreStamp;
+static int64_t pjFileStamp(const char* path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return (int64_t)st.st_mtime * 4099 + (int64_t)st.st_size;
+}
+static const FcU16* pjPkgText(const char* path) {
+    int64_t stamp = pjFileStamp(path);
+    int i;
+    PjPkgText* t;
+    if (stamp < 0) return NULL;
+    for (i = 0; i < pjPkgTextCount; i++)
+        if (strcmp(pjPkgTexts[i].path, path) == 0) {
+            if (pjPkgTexts[i].stamp == stamp) return &pjPkgTexts[i].text;
+            fcU16Free(&pjPkgTexts[i].text);
+            memset(&pjPkgTexts[i].text, 0, sizeof pjPkgTexts[i].text);
+            if (!fcReadText(path, &pjPkgTexts[i].text)) return NULL;
+            pjPkgTexts[i].stamp = stamp;
+            return &pjPkgTexts[i].text;
+        }
+    if (pjPkgTextCount == pjPkgTextCap) { pjPkgTextCap = pjPkgTextCap ? pjPkgTextCap * 2 : 8; pjPkgTexts = (PjPkgText*)realloc(pjPkgTexts, sizeof(PjPkgText) * (size_t)pjPkgTextCap); }
+    t = &pjPkgTexts[pjPkgTextCount];
+    memset(t, 0, sizeof *t);
+    if (!fcReadText(path, &t->text)) return NULL;
+    t->path = strdup(path);
+    t->stamp = stamp;
+    pjPkgTextCount++;
+    return &t->text;
+}
+static const FcStore* pjSourcesStore(const char* root) {
+    int64_t stamp = pjFileStamp(root);
+    if (stamp < 0) return NULL;
+    if (!pjStoreCtx || stamp != pjStoreStamp || !pjStoreCached.root || strcmp(pjStoreCached.root, root) != 0) {
+        if (pjStoreCtx) { fcCtxFree(pjStoreCtx); free(pjStoreCtx); }
+        pjStoreCtx = (FcCtx*)malloc(sizeof *pjStoreCtx);
+        fcCtxInit(pjStoreCtx);
+        memset(&pjStoreCached, 0, sizeof pjStoreCached);
+        pjStoreCached.root = fcStr(pjStoreCtx, root);
+        pjStoreStamp = stamp;
+        fcStoreLoad(pjStoreCtx, &pjStoreCached);
+    }
+    return &pjStoreCached;
+}
+/* `specs`: the references of a project (`name`, `name@version`, `github:owner/repo`); `sources` (FmdSource*) gets the preludes of their imports that are no standard package's, and of the imports those require */
+static void pjPackageSources(FcCtx* c, FcList* sources, const FcList* specs, const char* storeRoot) {
+    const FcStore* store;
+    FcList* wanted = fcListNew(c);   /* the import names to add: first those of the packages, then what they require */
+    FcList* added = fcListNew(c);
+    int i, m, q;
+    if (!storeRoot || !specs || !(store = pjSourcesStore(storeRoot))) return;
+    for (i = 0; i < specs->count; i++) {
+        const char* name = (const char*)specs->items[i];
+        const char* at = strchr(name, '@');
+        if (strlen(name) >= 7 && pjIEq(fcStrN(c, name, 7), "github:")) {
+            const char* repository = pjGitHubRepository(c, name);
+            name = repository ? pjLockedPackage(c, storeRoot, repository) : NULL;
+        } else if (at && at > name) name = fcStrN(c, name, (size_t)(at - name));
+        if (!name) continue;
+        for (m = 0; m < store->imports->count; m++) {
+            const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[m];
+            if (pi->packageName && pjIEq(pi->packageName, name)) fcListAdd(c, wanted, (void*)pi->name);
+        }
+    }
+    for (q = 0; q < wanted->count; q++)
+        for (m = 0; m < store->imports->count; m++) {
+            const FcPkgImport* pi = (const FcPkgImport*)store->imports->items[m];
+            const FcU16* text;
+            const char* path;
+            FmdSource* src;
+            int r;
+            if (!pjIEq(pi->name, (const char*)wanted->items[q]) || pi->standard || !pi->prelude || !pi->dir) continue;
+            path = fcFmt(c, "%s/%s", pi->dir, pi->prelude);
+            for (r = 0; r < added->count; r++) if (strcmp((const char*)added->items[r], path) == 0) break;
+            if (r < added->count) continue;
+            fcListAdd(c, added, (void*)path);
+            for (r = 0; r < pi->requires->count; r++) fcListAdd(c, wanted, pi->requires->items[r]);
+            if (!(text = pjPkgText(path))) continue;
+            src = (FmdSource*)fcAlloc(c, sizeof *src);
+            src->path = path;
+            src->text = text->p;
+            src->len = text->len;
+            fcListAdd(c, sources, src);
+        }
 }
 
 /* What a link with a plan is asked for: the engine `vm` (target NULL) or `native` for a target (FgOptions of gen/native.c) */
@@ -89386,6 +89926,7 @@ static void gxSetFolders(const char* prelude, const char* store) {
     gxPreludePath = prelude ? fcStr(&gxArena, prelude) : NULL;
     if (!store || !gxStorePath || !streq0(store, gxStorePath)) gxScannedStore = NULL;
     gxStorePath = store ? fcStr(&gxArena, store) : NULL;
+    pjStoreRoot = gxStorePath;   /* (the sources of the packages a markup file names: project/linkplan.c) */
     gxUnlock();
 }
 /* the installed packages changed (serve: `invalidate`) */
@@ -90432,6 +90973,48 @@ static const char* gxProjectFileOf(FcCtx* c, const char* path) {
     closedir(d);
     return NULL;
 }
+/* the declarations a markup file is bound against when the command line says which project it belongs to (`forge ui|generate <file.fxml> --project <file.fireproj>`,
+ * docs/ROADMAP_FXML.md phase 7): the sources of the project and of its libraries, as the plan names them (serve hands the open project to Bind itself: svMarkupSources).
+ * NULL: no project, a project that cannot be planned, or the markup of the packages only (FIRE_FXML=legacy). The texts are kept in `held` until gxMarkupLeave. */
+static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, FcList** old) {
+    FcList* volatile sources = NULL;
+    *held = fcListNew(c);
+    *old = fmbContext;
+    if (!projectFile || !fmdFxmlDerived()) return NULL;
+    gxInit();
+    gxLock();   /* (the project model keeps a little state of the process while it sorts: pjPlanNoGenerate) */
+    pjPlanNoGenerate = true;
+    FC_TRY(c) {
+        PjWorkspace* w = pjWorkspaceOpen(c, projectFile);
+        PjLoaded* l = pjSelectProject(w, NULL);
+        PjPlan* plan = pjPlanCreate(w, l, true);
+        FcList* files = fcListNew(c);
+        FcDict* seen = fcDictNew(c, FC_KEY_STR);
+        int i, k;
+        sources = fcListNew(c);
+        for (i = 0; i < plan->sources->count; i++) fcListAdd(c, files, (void*)((const PjSource*)plan->sources->items[i])->path);
+        for (i = 0; i < plan->libraries->count; i++) {
+            const PjLibrary* lib = (const PjLibrary*)plan->libraries->items[i];
+            for (k = 0; k < lib->sources->count; k++) fcListAdd(c, files, (void*)((const PjSource*)lib->sources->items[k])->path);
+        }
+        pjContextAdd(c, (FcList*)sources, *held, seen, files);
+        pjPackageSources(c, (FcList*)sources, pjPackageSpecs(c, plan->packages, plan->libraries), pjStoreRoot);   /* (the classes of the packages it references) */
+    } FC_CATCH(c) {
+        pjPlanNoGenerate = false;
+        gxUnlock();
+        if (c->err.kind != FC_ERR_PROJECT && c->err.kind != FC_ERR_PACKAGE) fcRethrow(c);
+        return NULL;
+    } FC_END_TRY;
+    pjPlanNoGenerate = false;
+    gxUnlock();
+    if (sources) fmbSetContext(sources);
+    return sources;
+}
+static void gxMarkupLeave(FcList* sources, FcList* held, FcList* old) {
+    int i;
+    if (sources) fmbSetContext(old);
+    for (i = 0; i < held->count; i++) { fcU16Free((FcU16*)held->items[i]); free(held->items[i]); }
+}
 /* the generation of one file by any generator (the built-in ones too): `forge generate`, serve's `generate` and the check of a project */
 static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size_t n, GxResult* r) {
     const GxDecl* d;
@@ -90442,8 +91025,18 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
         const char* volatile script = NULL;
         fcDecodeText(bytes, n, &u);
         r->generator = fmIsUiMarkup(path) ? "fxml" : fmIsBiscuit(path) ? "biscuit" : "fdata";
+        fmbLastWarnings = NULL;
         FC_TRY(c) {
             script = fmGenerateScript(c, path, u.p, u.len);
+            /* (the problems that do not stop the translation - the lax binding mode: E8056 and the like - are warnings of the file, as `forge ui` and a build print them) */
+            if (fmIsUiMarkup(path) && fmbLastWarnings) {
+                int w;
+                for (w = 0; w < fmbLastWarnings->count; w++) {
+                    const FmDiag* x = (const FmDiag*)fmbLastWarnings->items[w];
+                    gxAddDiag(c, r, "warning", x->line, x->col, x->message);
+                    if (x->code) ((GxDiag*)r->diags->items[r->diags->count - 1])->code = fcFmt(c, "E%d", x->code);
+                }
+            }
         } FC_CATCH(c) {
             int i;
             if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&u); fcRethrow(c); }
@@ -90566,7 +91159,12 @@ static int gxGenerateMain(int argc, char** argv, const char* prelude, const char
     if (!bytes) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
     gxLoadProjectOf(c, file, project);
     file = pjFull(c, file, ".");
-    gxGenerateAny(c, file, bytes, n, &r);
+    {
+        FcList *held, *old, *sources = fmIsUiMarkup(file) ? gxMarkupEnter(c, project ? pjFull(c, project, ".") : NULL, &held, &old) : NULL;
+        if (!sources) { held = fcListNew(c); old = NULL; }
+        gxGenerateAny(c, file, bytes, n, &r);
+        gxMarkupLeave(sources, held, old);
+    }
     free(bytes);
     text = !r.resource;
     result = r.ok ? 0 : 1;
@@ -91355,10 +91953,13 @@ static int tmNewMain(int argc, char** argv, const char* store) {
 
 /* `ui|biscuit|fdata <file>` (Program.cs: MarkupFiles.GenerateScript, the script on stdout, the diagnostics of a MarkupException on stderr) and
  * `falstad <file>` (FalstadImport.Convert: the warnings on stderr, the schematic on stdout); `out` and `err` get what forge writes there */
-static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf* err) {
+static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf* err, const char* project) {
     FcCtx ctx;
     FcU16 text = {0};
     volatile int result = 0;
+    FcList* volatile held = NULL;
+    FcList* volatile old = NULL;
+    FcList* volatile sources = NULL;
     int i;
     fcCtxInit(&ctx);
     if (!fcReadText(path, &text)) {
@@ -91373,7 +91974,9 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
             fcOut8(out, r.biscuit);
         } else {
             fmbLastWarnings = NULL;
+            if (strcmp(command, "ui") == 0 && project) sources = gxMarkupEnter(&ctx, pjFull(&ctx, project, "."), &held, &old);   /* (`--project`: the classes of the project are known) */
             fcOut8(out, fmGenerateScript(&ctx, path, text.p, text.len));
+            if (sources) { gxMarkupLeave(sources, held, old); sources = NULL; }
             if (fmbLastWarnings) for (i = 0; i < fmbLastWarnings->count; i++) {
                 fcOut8(err, fcBaseName(path));
                 fcOut8(err, fmDiagText(&ctx, (const FmDiag*)fmbLastWarnings->items[i]));
@@ -91381,6 +91984,7 @@ static int fcMarkupRun(const char* command, const char* path, FcBuf* out, FcBuf*
             }
         }
     } FC_CATCH(&ctx) {
+        if (sources) { gxMarkupLeave(sources, held, old); sources = NULL; }
         if (ctx.err.kind == FC_ERR_MARKUP) {
             for (i = 0; i < ctx.err.list->count; i++) {
                 fcOut8(err, fcBaseName(path));
@@ -94945,7 +95549,7 @@ static char* svDup(const char* s) { size_t n; char* r; if (!s) return NULL; n = 
 /* ---- documents and projects ---- */
 typedef struct SvPFile { char* path; SvText* text; } SvPFile;
 typedef struct SvPLib { char** names; int nnames; char* import; char* name; char* ns; char** requires; int nrequires; SvPFile* files; int nfiles; char* projectFile; bool inSolution; } SvPLib;
-typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; } SvProject;
+typedef struct SvProject { char* key; SvPFile* files; int nfiles; SvPLib* libs; int nlibs; bool strict; char* ownImport; char* projectFile; int stamp; char** packages; int npackages; /* the packages the project and its libraries reference */ } SvProject;
 
 #define SV_REMEMBERED 4
 
@@ -95515,6 +96119,8 @@ static void svProjectFree(SvProject* p) {
         free(l->names); free(l->requires); free(l->import); free(l->name); free(l->ns); free(l->projectFile);
         svFreeFiles(l->files, l->nfiles);
     }
+    for (i = 0; i < p->npackages; i++) free(p->packages[i]);
+    free(p->packages);
     free(p->libs); free(p->key); free(p->ownImport); free(p->projectFile);
     free(p);
 }
@@ -95530,6 +96136,25 @@ static char** svStrArray(FcJson* arr, int* n) {
         if (v->kind == FJ_STR) r[(*n)++] = svDup(v->s);
     }
     return r;
+}
+
+/* the package references of a `project` message (`packages`: names, `name@version`, `github:owner/repo`; or the objects of a plan: {"package","version"}) added to the project's */
+static void svAddPackages(SvProject* p, FcJson* arr) {
+    int i;
+    if (!arr || arr->kind != FJ_ARR) return;
+    for (i = 0; i < arr->items->count; i++) {
+        FcJson* v = (FcJson*)arr->items->items[i];
+        const char* name = v->kind == FJ_STR ? v->s : v->kind == FJ_OBJ ? svJStr(v, "package") : NULL;
+        const char* version = v->kind == FJ_OBJ ? svJStr(v, "version") : NULL;
+        char* spec;
+        int k;
+        if (!name || !*name) continue;
+        if (version && *version && !strchr(name, '@')) { spec = (char*)malloc(strlen(name) + strlen(version) + 2); sprintf(spec, "%s@%s", name, version); } else spec = svDup(name);
+        for (k = 0; k < p->npackages; k++) if (strcmp(p->packages[k], spec) == 0) break;
+        if (k < p->npackages) { free(spec); continue; }
+        p->packages = (char**)realloc(p->packages, sizeof(char*) * (size_t)(p->npackages + 1));
+        p->packages[p->npackages++] = spec;
+    }
 }
 
 /* every document of the project (or every document) is checked again */
@@ -95624,7 +96249,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
 static bool svInactiveSymbols(FcCtx* t, FcJson* params, FcList* symbols);
 static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b);
 static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b);
-static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b);
+static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b, FcList* sources);
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc);
 static bool svIsNewName(const char* s);
@@ -95738,6 +96363,88 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     fcCtxFree(&t);
 }
 
+/* ---- the declarations a markup file is bound against (docs/ROADMAP_FXML.md phase 7) ----
+ * `local:Toolbar` and DataType="local:Person" name classes of the project: the markup of a project is bound against the sources of the project and of its
+ * libraries - code and markup, the text of the open documents - as the workspace does it while it builds (workspace.c pjReadSourcesIn). A document that is part of no
+ * project (no `project` message, no `key`) is bound alone. `own`: the text the request brings for `ownPath` instead of the one the server holds. */
+#ifdef SV_HAVE_MARKUP
+static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const SvSnapshot* snap, const char* ownPath, const uint16_t* own, int ownLen) {
+    FcList* list;
+    int i, k;
+    if (!p || !fmdFxmlDerived()) return NULL;
+    list = fcListNew(t);
+    for (i = -1; i < p->nlibs; i++) {
+        const SvPFile* files = i < 0 ? p->files : p->libs[i].files;
+        int n = i < 0 ? p->nfiles : p->libs[i].nfiles;
+        for (k = 0; k < n; k++) {
+            FmdSource* src;
+            const SvText* x;
+            if (!pjDeclarationFile(files[k].path)) continue;
+            x = svOverlayIn(S, snap, &files[k]);
+            if (!x) continue;
+            src = (FmdSource*)fcAlloc(t, sizeof *src);
+            src->path = fcStr(t, files[k].path);
+            src->text = x->p;
+            src->len = x->len;
+            if (own && ownPath && svSamePath(files[k].path, ownPath)) { src->text = own; src->len = ownLen; }
+            fcListAdd(t, list, src);
+        }
+    }
+    if (p->npackages > 0) {   /* (the classes of the installed packages the project references: `<g:Gauge>`) */
+        FcList* specs = fcListNew(t);
+        for (i = 0; i < p->npackages; i++) fcListAdd(t, specs, p->packages[i]);
+        pjPackageSources(t, list, specs, pjStoreRoot);
+    }
+    return list;
+}
+/* the project of a request about a document: the open document's, else `key` (a project sent with `project`), else the first project that has the file among its
+ * files or those of its libraries (the designer of spark asks about a markup file without opening it) */
+static const SvProject* svMarkupProjectOf(SvServer* S, const char* path, FcJson* params) {
+    SvDoc* d = path ? svFindDoc(S, path) : NULL;
+    const char* key = d && d->project ? d->project : params ? svJStr(params, "key") : NULL;
+    SvProject* p = svFindProject(S, key);
+    int i, k, j;
+    if (p || key || !path) return p;
+    for (i = 0; i < S->nprojects; i++) {
+        for (k = 0; k < S->projects[i]->nfiles; k++) if (strcmp(S->projects[i]->files[k].path, path) == 0) return S->projects[i];
+    }
+    for (i = 0; i < S->nprojects; i++) {
+        for (k = 0; k < S->projects[i]->nlibs; k++)
+            for (j = 0; j < S->projects[i]->libs[k].nfiles; j++) if (strcmp(S->projects[i]->libs[k].files[j].path, path) == 0) return S->projects[i];
+    }
+    return NULL;
+}
+/* what runs with a context of markup sources: the binder keeps it in a variable of the process (and the schema it makes in a cache), so one at a time - the lock of the
+ * generators, which the check thread holds while it generates the markup of a project */
+static FcList* svMarkupEnter(FcList* sources) {
+    gxInit();
+    gxLock();
+    return fmbSetContext(sources);
+}
+static void svMarkupLeave(FcList* old) {
+    fmbSetContext(old);
+    gxUnlock();
+}
+#endif
+static void svGenerateIn(FcCtx* t, FcList* sources, const char* path, const uint8_t* bytes, size_t n, GxResult* r) {
+#ifdef SV_HAVE_MARKUP
+    if (sources && fmIsUiMarkup(path)) {
+        FcList* old = svMarkupEnter(sources);
+        FC_TRY(t) {
+            gxGenerateAny(t, path, bytes, n, r);
+        } FC_CATCH(t) {
+            svMarkupLeave(old);
+            fcRethrow(t);
+        } FC_END_TRY;
+        svMarkupLeave(old);
+        return;
+    }
+#else
+    (void)sources;
+#endif
+    gxGenerateAny(t, path, bytes, n, r);
+}
+
 /* one message; false: exit */
 /* the bytes of a file as the server has it: the text of the open document (UTF-8), else the file; NULL: neither */
 static uint8_t* svBytesOf(SvServer* S, const char* path, const char* text, size_t* n) {
@@ -95776,7 +96483,19 @@ static void svGenerateResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     bytes = svBytesOf(S, path, svJStr(params, "text"), &n);
     if (!bytes) { fcCtxFree(&t); fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "document"); }
     gxKnowProjectOf(path, svJStr(params, "project"));
-    gxGenerateAny(&t, path, bytes, n, &r);
+    {
+        FcList* sources = NULL;
+#ifdef SV_HAVE_MARKUP
+        const char* text = svJStr(params, "text");
+        FcU16 ownText = {0};
+        if (text) fcU16FromFc8(text, &ownText);
+        sources = svMarkupSources(&t, S, svMarkupProjectOf(S, path, params), NULL, path, ownText.p, ownText.len);
+#endif
+        svGenerateIn(&t, sources, path, bytes, n, &r);
+#ifdef SV_HAVE_MARKUP
+        fcU16Free(&ownText);
+#endif
+    }
     free(bytes);
     fcBufStr(b, "");
     gxResultJson(&t, b, path, &r, !r.resource);
@@ -95821,6 +96540,9 @@ static SvProject* svProjectCopy(const SvProject* p) {
     SvProject* r = (SvProject*)calloc(1, sizeof *r);
     int i, k;
     r->key = svDup(p->key); r->strict = p->strict; r->ownImport = svDup(p->ownImport); r->projectFile = svDup(p->projectFile); r->stamp = p->stamp;
+    r->packages = (char**)calloc((size_t)p->npackages + 1, sizeof(char*));
+    for (i = 0; i < p->npackages; i++) r->packages[i] = svDup(p->packages[i]);
+    r->npackages = p->npackages;
     r->files = (SvPFile*)calloc((size_t)p->nfiles + 1, sizeof(SvPFile));
     for (i = 0; i < p->nfiles; i++) { r->files[i].path = svDup(p->files[i].path); r->files[i].text = svTextRef(p->files[i].text); }
     r->nfiles = p->nfiles;
@@ -95905,6 +96627,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
     SvProject* p;
     FcList* volatile paths = NULL;
     FcList* volatile errors = NULL;
+    FcList* markupSources = NULL;
     const char* volatile problem = NULL;
     int64_t started = svNowMs();
     int i, k;
@@ -96010,6 +96733,10 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
         }
     }
     p = temp ? temp : chk->project;
+    markupSources = NULL;
+#ifdef SV_HAVE_MARKUP
+    markupSources = svMarkupSources(c, S, p, &chk->snap, NULL, NULL, 0);   /* (the markup of the project is bound against its sources: `local:` classes, DataType) */
+#endif
     fcBufStr(b, "{\"project\":");
     svJsonEsc(b, projectName);
     fcBufStr(b, ",\"errors\":[");
@@ -96030,7 +96757,7 @@ static bool svCheckProject(SvServer* S, SvCheck* chk, FcBuf* b, FcCtx* mc) {
             GxResult r;
             FcCtx t;
             fcCtxInit(&t);
-            if (bytes) gxGenerateAny(&t, path, bytes, n, &r);
+            if (bytes) svGenerateIn(&t, markupSources, path, bytes, n, &r);
             else { memset(&r, 0, sizeof r); r.diags = fcListNew(&t); gxAddDiag(&t, &r, "error", 0, 0, "the file cannot be read"); }
             free(bytes);
             svGenItems(b, path, &r);
@@ -96314,6 +97041,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                 p->projectFile = svDup(svJStr(params, "projectFile"));
                 svUnlock(&S->mu);   /* (reading the files from the disk without the lock) */
                 svFileList(&mc, fcJsonGet(params, "files"), &p->files, &p->nfiles);
+                svAddPackages(p, fcJsonGet(params, "packages"));
                 if (libs && libs->kind == FJ_ARR) {
                     p->libs = (SvPLib*)calloc((size_t)libs->items->count + 1, sizeof(SvPLib));
                     for (k = 0; k < libs->items->count; k++) {
@@ -96329,6 +97057,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
                         if (pl->nnames == 0) { free(pl->names); pl->names = (char**)calloc(2, sizeof(char*)); pl->names[0] = svDup(pl->import); pl->nnames = 1; }
                         pl->requires = svStrArray(fcJsonGet(l, "requires"), &pl->nrequires);
                         svFileList(&mc, fcJsonGet(l, "files"), &pl->files, &pl->nfiles);
+                        svAddPackages(p, fcJsonGet(l, "packages"));
                         p->nlibs++;
                     }
                 }
@@ -96373,7 +97102,7 @@ static bool svHandle(SvServer* S, SvMsg* m, int* exitCode) {
             fcDecodeText((const uint8_t*)text, strlen(text), &u);
             if (svJNum(params, "offset", &at) && !(at >= 0 && at <= (double)u.len && at == (double)(int)at)) { fcU16Free(&u); fcThrow(&mc, FC_ERR_INTERNAL, 0, 0, NULL, "params"); }
             fcBufStr(&b, "");
-            svMarkupCompletionIn(S, u.p, u.len, (int)at, &b);
+            svMarkupCompletionIn(S, u.p, u.len, (int)at, &b, svMarkupSources(S->lang.tmp, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len));
             fcU16Free(&u);
             svReply(S, id, b.p);
             fcBufFree(&b);
@@ -99309,7 +100038,11 @@ typedef struct SmInfo {
     const char* ownNamespace;
 } SmInfo;
 
-typedef struct SmCtx { FcCtx* t; FcCtx* sc; const uint16_t* s; int n; } SmCtx;   /* t: the request's scratch, sc: the context of the schema */
+typedef struct SmCtx {
+    FcCtx* t; FcCtx* sc; const uint16_t* s; int n;   /* t: the request's scratch, sc: the context of the schema */
+    SmInfo* info;                                    /* what the document declares (NULL: not read) */
+    const FmSchema* ps;                              /* the schema with the classes of the project (docs/ROADMAP_FXML.md phase 7): NULL without a context or without a prefix in the document */
+} SmCtx;
 
 static const char* smLabel(const SmItem* i) { return i->display ? i->display : i->text; }
 static SmItem* smItem(FcCtx* t, const char* text, SmKind kind, const char* detail, int caretBack, const char* display) {
@@ -99407,10 +100140,66 @@ static SmInfo* smReadInfo(SmCtx* m) {
     return info;
 }
 
+/* ---- the classes of the project (a prefixed tag: `local:Toolbar`) ---- */
+/* the schema that has the classes of the project, when the request has the project's sources (serve.c svMarkupSources) and the document binds a prefix */
+static void smUseProject(SmCtx* m, SmInfo* info) {
+    FmdState* st;
+    m->info = info;
+    m->ps = NULL;
+    if (!fmbContext || fmbContext->count == 0 || !fmdFxmlDerived() || (info->prefixKeys->count == 0 && !info->ownNamespace)) return;
+    st = fmdProjectState(m->t, fmbContext);
+    if (st) m->ps = &st->schema;
+}
+/* the namespace a prefix of the document is bound to (`local`: the namespace of the markup itself) */
+static const char* smPrefixNamespace(const SmInfo* info, const char* prefix, size_t n) {
+    int i;
+    if (n == 5 && strncmp(prefix, "local", 5) == 0) return info->ownNamespace;
+    for (i = 0; i < info->prefixKeys->count; i++) {
+        const char* key = (const char*)info->prefixKeys->items[i];
+        if (strlen(key) == n && strncmp(key, prefix, n) == 0) return (const char*)info->prefixValues->items[i];
+    }
+    return NULL;
+}
+/* FindDef of a tag: the element of the packages, or - a prefixed tag - the class of the project the prefix names */
+static const FmElementDef* smFindDef(SmCtx* m, const char* tag) {
+    const char* colon = strchr(tag, ':');
+    const char* ns;
+    const char* q;
+    int i;
+    if (!colon) return fmFindDef(m->sc, tag);
+    if (!m->ps || !m->info || !(ns = smPrefixNamespace(m->info, tag, (size_t)(colon - tag)))) return NULL;
+    q = fcFmt(m->t, "%s.%s", ns, colon + 1);
+    for (i = 0; i < m->ps->elements->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)m->ps->elements->items[i];
+        if (d->custom && strcmp(d->cls, q) == 0) return d;
+    }
+    return NULL;
+}
+/* the elements of the project the prefixes of the document name: `local:Toolbar` */
+static void smProjectElements(SmCtx* m, FcList* out) {
+    int i, k;
+    if (!m->ps || !m->info) return;
+    for (i = 0; i < m->ps->elements->count; i++) {
+        const FmElementDef* d = (const FmElementDef*)m->ps->elements->items[i];
+        const char* dot = d->custom && d->cls ? strrchr(d->cls, '.') : NULL;
+        const FdxClass* cls;
+        if (!dot || fmIsPart(d)) continue;
+        /* (the base class a markup file generates is not the element: its code-behind, `Class`, is - when there is one) */
+        cls = fdxClassGet(((const FmdState*)m->ps->derived)->index, d->cls);
+        if (cls && cls->generated && cls->rootClass && fdxClassGet(((const FmdState*)m->ps->derived)->index, fcFmt(m->t, "%.*s.%s", (int)(dot - d->cls), d->cls, cls->rootClass))) continue;
+        for (k = -1; k < m->info->prefixKeys->count; k++) {
+            const char* key = k < 0 ? "local" : (const char*)m->info->prefixKeys->items[k];
+            const char* ns = k < 0 ? m->info->ownNamespace : (const char*)m->info->prefixValues->items[k];
+            if (ns && strlen(ns) == (size_t)(dot - d->cls) && strncmp(ns, d->cls, (size_t)(dot - d->cls)) == 0)
+                fcListAdd(m->t, out, smItem(m->t, fcFmt(m->t, "%s:%s", key, dot + 1), MK_ELEMENT, d->cls, 0, NULL));
+        }
+    }
+}
 /* ---- elements ---- */
 static void smInterfaceElements(SmCtx* m, FcList* out) {
     FmSchema* s = fmSchema(m->sc);
     int i;
+    smProjectElements(m, out);
     for (i = 0; i < s->elements->count; i++) {
         FmElementDef* d = (FmElementDef*)s->elements->items[i];
         if (fmIsPart(d)) continue;
@@ -99437,7 +100226,7 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
     else if (fmIEq(tag, "Trigger")) { fcListAdd(t, r, smItem(t, "Condition", MK_ELEMENT, "another condition", 0, NULL)); fcListAdd(t, r, smItem(t, "Setter", MK_ELEMENT, "a value", 0, NULL)); }
     else if (fmIEq(tag, "ControlTemplate")) { fcListAdd(t, r, smItem(t, "Trigger", MK_ELEMENT, "values while a condition holds", 0, NULL)); smInterfaceElements(m, r); }
     else if (fmIEq(tag, "DataTemplate")) smInterfaceElements(m, r);
-    else if ((def = fmFindDef(m->sc, tag)) != NULL) {
+    else if ((def = smFindDef(m, tag)) != NULL) {
         if (def->children == CM_Parts) { for (i = 0; def->partTags && def->partTags[i]; i++) fcListAdd(t, r, smItem(t, def->partTags[i], MK_ELEMENT, fcFmt(t, "part of %s", def->tag), 0, NULL)); }
         else if (def->children == CM_Elements || def->children == CM_Single) smInterfaceElements(m, r);
         if (!fmIsPart(def)) fcListAdd(t, r, smItem(t, "ContextMenu", MK_ELEMENT, "the menu of a right click", 0, NULL));
@@ -99490,6 +100279,7 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         smAddAttr(t, items, "Base", "the name of the generated base class");
         smAddAttr(t, items, "namespace", "the namespace of the markup (local:)");
         smAddAttr(t, items, "Binding", "lax or strict: a text that a converter (Parse/TryParse) cannot read gives undefined or throws");
+        smAddAttr(t, items, "DataType", "the class of the data context: local:Person - the paths of the bindings are checked against it");
         if (fmIEq(tag, "Window")) smAddAttr(t, items, "Title", "the title of the window");
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");
@@ -99511,12 +100301,12 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         else if (fmIEq(tag, "setter")) { fixed[0] = "Property"; fixed[1] = "Value"; if (inTemplate) fixed[2] = "Target"; }
         else if (fmIEq(tag, "trigger") || fmIEq(tag, "condition")) { fixed[0] = "Property"; fixed[1] = "Value"; if (inTemplate) fixed[2] = "Source"; }
         else if (fmIEq(tag, "controltemplate")) { fixed[0] = "Key"; fixed[1] = "Target"; }
-        else if (fmIEq(tag, "datatemplate")) fixed[0] = "Key";
+        else if (fmIEq(tag, "datatemplate")) { fixed[0] = "Key"; fixed[1] = "DataType"; }
         else if (fmIEq(tag, "resources")) { }
         else known = false;
         if (known) { for (i = 0; fixed[i]; i++) smAddAttr(t, items, fixed[i], NULL); return items; }
     }
-    if ((def = fmFindDef(m->sc, tag)) == NULL) return items;
+    if ((def = smFindDef(m, tag)) == NULL) return items;
     if (def->cls && def->cls[0]) smAddAttr(t, items, "Name", "a field of the generated class");
     for (i = 0; i < def->properties->count; i++) { const FmPropDef* p = (const FmPropDef*)def->properties->items[i]; smAddAttr(t, items, p->name, smDescribe(t, p)); }
     for (i = 0; i < def->events->count; i++) {
@@ -99677,6 +100467,28 @@ static SmResult smExtensionValues(SmCtx* m, FcList* stack, SmInfo* info, const c
     return smResult(0, fcListNew(t));
 }
 
+/* the classes a DataType names: the prefixes, and after `prefix:` the classes of its namespace */
+static SmResult smDataTypes(SmCtx* m, SmInfo* info, const char* typed, int valueStart) {
+    FcCtx* t = m->t;
+    const char* colon = strchr(typed, ':');
+    FcList* items = fcListNew(t);
+    const char* ns;
+    int i;
+    if (!colon) return smResult(valueStart, smRank(t, smPrefixes(m, info), typed));
+    if (!m->ps || !m->info) return smResult(0, items);
+    ns = smPrefixNamespace(info, typed, (size_t)(colon - typed));
+    if (!ns) return smResult(0, items);
+    {
+        const FdxIndex* index = ((const FmdState*)m->ps->derived)->index;
+        for (i = 0; i < index->order->count; i++) {
+            const FdxClass* k = (const FdxClass*)index->order->items[i];
+            if (k->kind == FDX_ENUM || !k->ns || strcmp(k->ns, ns) != 0) continue;
+            fcListAdd(t, items, smItem(t, k->simple, MK_VALUE, k->name, 0, NULL));
+        }
+    }
+    return smResult(valueStart + fc8Units(fcStrN(t, typed, (size_t)(colon - typed))) + 1, smRank(t, items, colon + 1));
+}
+
 static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* stack, SmInfo* info, int valueStart, int offset) {
     FcCtx* t = m->t;
     const char* typed = smSub(m, valueStart, offset);
@@ -99703,9 +100515,10 @@ static SmResult smValues(SmCtx* m, SmOpen* tag, const char* attribute, FcList* s
         const char* propertyName = smAttr(tag, "property");
         property = !propertyName ? NULL : (target ? fmProperty(target, propertyName) : NULL);
         if (propertyName && !property) property = fmStateProperty(propertyName);
-    } else if (fmIEq(tag->tag, "window") && fmRootProperty(attribute)) property = fmRootProperty(attribute);
+    } else if (fmIEq(attribute, "datatype") && (fmIEq(tag->tag, "window") || fmIEq(tag->tag, "view") || fmIEq(tag->tag, "datatemplate"))) return smDataTypes(m, info, typed, valueStart);
+    else if (fmIEq(tag->tag, "window") && fmRootProperty(attribute)) property = fmRootProperty(attribute);
     else {
-        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : fmFindDef(m->sc, tag->tag);
+        const FmElementDef* def = fmIEq(tag->tag, "collectionview") ? fmSchema(m->sc)->collectionView : smFindDef(m, tag->tag);
         if (def && fmEvent(def, attribute)) smWordList(t, items, info->handlers, "handler");
         else property = def ? fmProperty(def, attribute) : NULL;
     }
@@ -99765,6 +100578,7 @@ static SmResult smSuggest(SmCtx* m, int offset) {
         case FMP_S_TEXT: break;
     }
     info = smReadInfo(m);
+    smUseProject(m, info);
     parent = stack->count > 0 ? (SmOpen*)stack->items[stack->count - 1] : NULL;
     switch (state) {
         case SS_TAGNAME: return smResult(wordStart, smRank(t, smElementsIn(m, parent), smSub(m, wordStart, offset)));
@@ -99781,15 +100595,25 @@ static SmResult smSuggest(SmCtx* m, int offset) {
     }
 }
 
-static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b) {
+static void svMarkupCompletionIn(SvServer* S, const uint16_t* text, int n, int offset, FcBuf* b, FcList* sources) {
     SmCtx m;
     SmResult r;
+    FcList* old;
     int i;
     m.t = S->lang.tmp;
     m.sc = &S->lang.pctx;
     m.s = text;
     m.n = n;
-    r = smSuggest(&m, offset);
+    m.info = NULL;
+    m.ps = NULL;
+    old = sources ? svMarkupEnter(sources) : NULL;
+    FC_TRY(m.t) {
+        r = smSuggest(&m, offset);
+    } FC_CATCH(m.t) {
+        if (sources) svMarkupLeave(old);
+        fcRethrow(m.t);
+    } FC_END_TRY;
+    if (sources) svMarkupLeave(old);
     fcBufFmt(b, "{\"replaceStart\":%d,\"items\":[", r.replaceStart);
     for (i = 0; i < r.items->count; i++) {
         SmItem* it = (SmItem*)r.items->items[i];
@@ -99883,6 +100707,8 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcList* lines;
     const char* volatile script = NULL;
     volatile bool other = false;
+    FcList* sources;
+    FcList* contextOld = NULL;
     double width = 0, height = 0;
     int i, k;
     if (!path) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
@@ -99896,6 +100722,8 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     elements = smTElements(&t, u.p, u.len);
     problems = fcListNew(&t);
     lines = fcListNew(&t);
+    sources = svMarkupSources(&t, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len);
+    if (sources) { gxInit(); gxLock(); contextOld = fmbSetContext(sources); }
     FC_TRY(&t) {
         FmDocument* doc = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
         if (fmDiagsHaveErrors(doc->diagnostics)) problems = doc->diagnostics;
@@ -99916,6 +100744,7 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
         else problems = t.err.list ? t.err.list : fcListNew(&t);
         script = NULL;
     } FC_END_TRY;
+    if (sources) { fmbSetContext(contextOld); gxUnlock(); }
     if (other) {
         fcU16Free(&u);
         fcCtxFree(&t);
@@ -99991,12 +100820,39 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
     FcList* infos;
     const FmElementDef* def;
     bool root, window, known;
+    FcU16 keep = {0};
+    FcList* held = NULL;
+    bool haveKeep = false, locked = false;
     int i;
     if (!tag) fcThrow(mc, FC_ERR_INTERNAL, 0, 0, NULL, "params");
     m.t = S->lang.tmp;
     m.sc = &S->lang.pctx;
     m.s = NULL;
     m.n = 0;
+    m.info = NULL;
+    m.ps = NULL;
+    /* a prefixed tag (`local:Toolbar`): `path` (and `text`, else the document or the file) says what its prefixes name, the project (`key`, else the document's) what the class has */
+    if (strchr(tag, ':') && svJStr(params, "path")) {
+        const char* path = svJStr(params, "path");
+        size_t bn = 0;
+        uint8_t* bytes = svBytesOf(S, path, svJStr(params, "text"), &bn);
+        if (bytes) {
+            FcU16 u = {0};
+            FcList* sources;
+            fcDecodeText(bytes, bn, &u);
+            free(bytes);
+            m.s = u.p;
+            m.n = u.len;
+            sources = svMarkupSources(m.t, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len);
+            if (sources) {   /* (the cache of the binder holds the schema: the lock stays until the answer is made) */
+                held = svMarkupEnter(sources);
+                locked = true;
+                smUseProject(&m, smReadInfo(&m));
+            }
+            keep = u;
+            haveKeep = true;
+        }
+    }
     stack = fcListNew(m.t);
     if (anc && anc->kind == FJ_ARR)
         for (i = 0; i < anc->items->count; i++) {
@@ -100010,7 +100866,7 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
     infos = smAttributesFor(&m, tag, stack);
     window = fmIEq(tag, "Window");
     root = window || fmIEq(tag, "View");
-    def = root ? NULL : fmIEq(tag, "CollectionView") ? fmSchema(m.sc)->collectionView : fmFindDef(m.sc, tag);
+    def = root ? NULL : fmIEq(tag, "CollectionView") ? fmSchema(m.sc)->collectionView : smFindDef(&m, tag);
     known = infos->count > 0 || def != NULL || fmIEq(tag, "Resources");
     fcBufFmt(b, "{\"known\":%s,\"attributes\":[", known ? "true" : "false");
     for (i = 0; i < infos->count; i++) {
@@ -100025,9 +100881,13 @@ static void svMarkupAttributes(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc)
         fcBufFmt(b, ",\"category\":\"%s\"}", event ? "events" : strchr(a->name, '.') ? "layout" : "");
     }
     fcBufStr(b, "]}");
+    if (locked) svMarkupLeave(held);
+    if (haveKeep) fcU16Free(&keep);
 }
 
-static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) { svMarkupCompletionIn(S, d->text->p, d->text->len, offset, b); }
+static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
+    svMarkupCompletionIn(S, d->text->p, d->text->len, offset, b, svMarkupSources(S->lang.tmp, S, svFindProject(S, d->project), NULL, NULL, NULL, 0));
+}
 /* ---- (native/forge/serve_markup.c ends: native/forge/serve.c) ---- */
 #endif
 /* ---- (native/forge/serve.c ends: native/forge/forge.c) ---- */
@@ -100217,10 +101077,12 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
         FcBuf out = {0}, err = {0};
         int result, i;
         const char* to = NULL;   /* (Program.cs: `-o <file>` anywhere after the file; without it to the output) */
+        const char* project = NULL;   /* (`--project <file.fireproj>` of `forge ui`: the project whose classes `local:` and DataType name) */
         for (i = 3; i + 1 < argc; i++) if (strcmp(argv[i], "-o") == 0) { to = argv[i + 1]; break; }
+        for (i = 3; i + 1 < argc; i++) if (strcmp(argv[i], "--project") == 0) { project = argv[i + 1]; break; }
         fcBufStr(&out, "");
         fcBufStr(&err, "");
-        result = fcMarkupRun(argv[1], argv[2], &out, &err);
+        result = fcMarkupRun(argv[1], argv[2], &out, &err, project);
         if (result == 0 && to) { tcWriteAllText(to, &out, &err, &result); out.len = 0; }
         fwrite(err.p, 1, err.len, stderr);
         fwrite(out.p, 1, out.len, stdout);
@@ -100258,7 +101120,7 @@ static int fcCliMain(int argc, char** argv, const char* prelude, const char* sto
                     const char* command = fmIsUiMarkup(p) ? "ui" : fmIsBiscuit(p) ? "biscuit" : fmIsDataModel(p) ? "fdata" : "falstad";
                     fcBufStr(&out, "");
                     fcBufStr(&err, "");
-                    fcMarkupRun(command, p, &out, &err);
+                    fcMarkupRun(command, p, &out, &err, NULL);
                     fwrite(err.p, 1, err.len, f);
                     fwrite(out.p, 1, out.len, f);
                     fcBufFree(&out);

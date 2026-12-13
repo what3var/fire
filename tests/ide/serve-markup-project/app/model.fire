@@ -1,0 +1,6 @@
+namespace App {
+    class Person {
+        public string Name = "ann"
+        public int Age = 3
+    }
+}

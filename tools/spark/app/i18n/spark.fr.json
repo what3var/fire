@@ -584,6 +584,7 @@
     "openWith": "Ouvrir avec...",
     "references": "Références",
     "buildOutput": "Sortie de build",
+    "designer": "Concepteur",
     "pathCopied": "{path} copié",
     "newFileIn": "Le nom dans {folder} :",
     "import.title": "Importer un existant",

@@ -44,6 +44,7 @@ typedef struct FcPreprocessor {
     int slot;                 /* the file being read: 0 the source, k: mapFiles[k - 1] */
     int genDepth, genSlot, genLine;   /* in a generated script: every line is the `#include` line (genSlot, genLine) */
     bool mapped;              /* an `#include` wrote lines */
+    const uint16_t* hereText; int hereLen;   /* the text being read (the file that holds the `#include`): the markup it includes is bound against the classes declared in it */
 } FcPreprocessor;
 
 /* one line written to the output: line `line` of the file being read (1-based) */
@@ -223,6 +224,7 @@ static bool fmIsGenerated(const char* path);
 static bool fmIsBuiltinGenerated(const char* path);
 _Noreturn static void gxThrowInputError(FcCtx* c, const char* fullPath);   /* (tools/generate.c) */
 static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* text, int n);
+static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16_t* text, int n, const uint16_t* includer, int includerLen);   /* (biscuitgenerator.c) */
 static const char* fmBaseNameOf(const char* path) {
     const char* last = path;
     const char* p;
@@ -254,7 +256,7 @@ static void fcProcessFileRecursive(FcPreprocessor* pp, const char* fullPath, FcU
         const char* volatile script = NULL;
         FcU16 generatedText = {0};
         FC_TRY(c) {
-            script = fmGenerateScript(c, fullPath, copy, n);
+            script = fmGenerateScriptFrom(c, fullPath, copy, n, pp->hereText, pp->hereLen);
         } FC_CATCH(c) {
             if (c->err.kind != FC_ERR_MARKUP) fcRethrow(c);
             if (!fmIsBuiltinGenerated(fullPath)) gxThrowInputError(c, fullPath);   /* (a generator of a package: the error is the input's - its file and line) */
@@ -464,6 +466,10 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
     FcCondState conditional = {0};
     FcInlineCScan inlineC = {0};
     int lineStart = 0, lineNo = 0;
+    const uint16_t* hereBefore = pp->hereText;
+    int hereLenBefore = pp->hereLen;
+    pp->hereText = source;
+    pp->hereLen = length;
     for (;;) {
         int end = lineStart;
         FcSlice line;
@@ -521,6 +527,8 @@ static void fcProcessInner(FcPreprocessor* pp, const uint16_t* source, int lengt
     }
     fcCondEnsureClosed(c, &conditional);
     free(conditional.frames);
+    pp->hereText = hereBefore;
+    pp->hereLen = hereLenBefore;
 }
 
 /* fcProcessInner, and on an exception the buffer freed (an error of a directive's handler, Phase C 3) */
@@ -550,6 +558,7 @@ FcProcessed* fcPreprocess(FcCtx* c, const uint16_t* source, int length, const ch
     pp.mapFiles = fcListNew(c);
     pp.slot = 0; pp.genDepth = 0; pp.genSlot = pp.genLine = 0;
     pp.mapped = false;
+    pp.hereText = NULL; pp.hereLen = 0;
     fcU16Put(&out, NULL, 0);
     FC_TRY(c) {
         fcProcessGuarded(&pp, source, length, basePath, &out);

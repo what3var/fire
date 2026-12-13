@@ -497,6 +497,7 @@
     "openWith": "Открыть с помощью...",
     "references": "Ссылки",
     "buildOutput": "Результат сборки",
+    "designer": "Дизайнер",
     "pathCopied": "Скопировано {path}",
     "newFileIn": "Имя в {folder}:",
     "import.title": "Импорт существующего",

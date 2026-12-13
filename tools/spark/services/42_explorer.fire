@@ -44,10 +44,10 @@ namespace Spark.Services {
 
     /// <summary>A row of the explorer: its kind, text, value (what the tree keeps in UI.TreeNode.value: "file:/p/a.fire"), symbol, state and children.</summary>
     class ExplorerRow {
-        /// "solution", "project", "folder", "file", "references", "reference".
+        /// "solution", "project", "folder", "file", "designer" (the designer of the markup file it is a child of), "references", "reference".
         public string Kind = ""
         public string Text = ""
-        /// "solution:<path>", "project:<path>", "dir:<path>", "file:<path>", "references:<project path>", "reference:<project path>", "package:<name>".
+        /// "solution:<path>", "project:<path>", "dir:<path>", "file:<path>", "designer:<path of the markup file>", "references:<project path>", "reference:<project path>", "package:<name>".
         public string Value = ""
         public string Icon = ""
         /// The symbol of an expanded folder ("" - the same one).
@@ -117,7 +117,7 @@ namespace Spark.Services {
     /// knows and those that are in it on the disk (a file of a pale folder is no part of the project, but it is there and opens).</summary>
     class ExplorerModel {
         /// The rows of a plan. `solutionText` is the text of the solution row, `referencesText` that of the references of a project.
-        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText, string buildOutputText = "") {
+        public static List<ExplorerRow> Build(SolutionPlan plan, bool showExcluded, string solutionText, string referencesText, string buildOutputText = "", string designerText = "Designer") {
             var rows = new List<ExplorerRow>(Owns.Values)
             ExplorerRow top = undefined
             if (plan.SolutionPath != undefined) {
@@ -128,7 +128,7 @@ namespace Spark.Services {
             if (plan.SolutionPath != undefined) { hidden[plan.SolutionPath.Replace("\\", "/")] = true }
             foreach (p in plan.Projects) { hidden[p.Path.Replace("\\", "/")] = true }
             foreach (p in plan.Projects) {
-                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden, buildOutputText)
+                var row = ExplorerModel.Project(p, plan.Startup == p.Name, showExcluded, referencesText, hidden, buildOutputText, designerText)
                 if (top != undefined) { top.Children.Add(row) } else { rows.Add(row) }
             }
             if (top != undefined) {
@@ -169,7 +169,7 @@ namespace Spark.Services {
         }
 
         /// One project: its project file, its references, its folders and files.
-        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText, Dictionary<string, bool> hidden = undefined, string buildOutputText = "") {
+        public static ExplorerRow Project(PlanProject p, bool startup, bool showExcluded, string referencesText, Dictionary<string, bool> hidden = undefined, string buildOutputText = "", string designerText = "Designer") {
             var row = new ExplorerRow("project", p.Name, "project:" + p.Path, ExplorerIcons.OfProject(p, startup))
             row.Strong = startup
             var dir = p.Directory.Replace("\\", "/")
@@ -246,8 +246,40 @@ namespace Spark.Services {
                 leaf.Faded = faded
                 parent.Children.Add(leaf)
             }
+            ExplorerModel.NestCodeBehind(row, designerText)
             row.SortChildren()
             return row
+        }
+
+        /// A markup file with its code-behind (`X.fxml` and `X.fxml.fire` in one folder): the code-behind is a child of the markup file, next to a "Designer" row that opens
+        /// the designer like the markup file itself does (docs/ROADMAP_FXML.md decision 3). A code-behind without its markup file stays where it is.
+        static undefined NestCodeBehind(ExplorerRow parent, string designerText) {
+            foreach (c in parent.Children) { if (c.Kind == "folder") { ExplorerModel.NestCodeBehind(c, designerText) } }
+            var markup = new Dictionary<string, ExplorerRow>()
+            foreach (c in parent.Children) { if (c.Kind == "file" && c.Text.ToLower().EndsWith(".fxml")) { markup[c.Text.ToLower()] = c } }
+            if (markup.Count == 0) { return }
+            // (the rows are owned by their list: a code-behind is taken out of the folder's list and put into the markup file's)
+            var moved = new List<ExplorerRow>()
+            var owners = new List<ExplorerRow>()
+            foreach (c in parent.Children) {
+                if (c.Kind != "file") { continue }
+                var lower = c.Text.ToLower()
+                if (!lower.EndsWith(".fxml.fire")) { continue }
+                var key = lower.Substring(0, lower.Length - 5)
+                if (!markup.ContainsKey(key)) { continue }
+                moved.Add(c)
+                owners.Add(markup[key])
+            }
+            for (var i = 0; i < moved.Count; i = i + 1) {
+                var owner = owners[i]
+                if (owner.Children.Count == 0) {
+                    var designer = new ExplorerRow("designer", designerText, "designer:" + owner.Value.Substring(5), "View")
+                    designer.Faded = owner.Faded
+                    owner.Children.Add(designer)
+                }
+                var taken = parent.Children.TakeAt(parent.Children.IndexOf(moved[i]))
+                owner.Children.Add(taken)
+            }
         }
 
         /// The notes folder of a project (`notes/` next to the project file, or the folder of its "notes" setting) is a row of its own: the folder of the plan

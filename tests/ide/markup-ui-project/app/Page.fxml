@@ -1,0 +1,7 @@
+<View Class="Page" namespace="App" DataType="local:Person" Width="200" Height="100">
+  <Stack>
+    <local:Title Name="t"/>
+    <Label Text="{Binding Nmae}"/>
+    <Label Text="{Binding Age}"/>
+  </Stack>
+</View>

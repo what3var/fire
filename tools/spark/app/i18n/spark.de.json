@@ -497,6 +497,7 @@
     "openWith": "Öffnen mit...",
     "references": "Verweise",
     "buildOutput": "Build-Ausgabe",
+    "designer": "Designer",
     "pathCopied": "{path} kopiert",
     "newFileIn": "Der Name in {folder}:",
     "import.title": "Vorhandene importieren",

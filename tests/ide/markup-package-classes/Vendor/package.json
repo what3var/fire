@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "Vendor",
+  "version": "1.0.0",
+  "author": "t",
+  "description": "a package with a markup element",
+  "license": "t",
+  "homepage": "",
+  "dependencies": [],
+  "imports": [
+    { "name": "Vendor", "standard": false, "prelude": "vendor/vendor.fire", "requires": ["ui"] }
+  ]
+}
