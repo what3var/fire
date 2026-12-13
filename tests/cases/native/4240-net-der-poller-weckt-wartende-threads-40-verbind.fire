@@ -31,7 +31,7 @@ var c = new Net.TcpClient("127.0.0.1", port)
 Net.TcpClient s = l.Accept(2000)
 var buf = new byte[4]
 c.ReadTimeout = 60
-try { c.Read(buf, 0, 4); print("no") } catch (Net.TimeoutException e) { print("timeout " + e.code) }
+try { c.Read(buf, 0, 4); print("no") } catch (Net.TimeoutException e) { print("timeout " + e.Code) }
 c.ReadTimeout = 10000
 var src = new CancellationSource()
 src.CancelAfter(40ms)

@@ -5,5 +5,5 @@ var bytes = [185, 128, 0, 0, 192, 15, 50, 137, 195, 73, 184, 5, 0, 0, 0, 1, 0, 0
 byte code[] = new byte[bytes.length]
 for (var i = 0; i < bytes.length; i++) { code[i] = bytes[i] }
 var r = X86.RunLong(code, new X86Registers(7))
-print("eax " + r.eax + " edx " + r.edx + " efer " + r.ebx)
+print("eax " + r.Eax + " edx " + r.Edx + " efer " + r.Ebx)
 print("done")

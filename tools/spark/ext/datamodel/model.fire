@@ -190,7 +190,7 @@ namespace SparkData {
 
         static bool Flag(JsonNode owner, string name) {
             var v = owner.Get(name)
-            return v != undefined && v.kind == JsonKind.Bool && v.flag
+            return v != undefined && v.Kind == JsonKind.Bool && v.Flag
         }
 
         static defined int Number(JsonNode owner, string name) {
@@ -198,7 +198,7 @@ namespace SparkData {
             if (v == undefined || !v.IsNumber) { return 0 }
             if (v.IsWholeNumber()) { return v.AsInt() }
             // (a place with a fraction: the whole pixels)
-            var t = v.text
+            var t = v.Text
             var dot = t.IndexOf(".")
             var whole = (dot > 0 ? t.Substring(0, dot) : t).TryToInt()
             return whole == undefined ? 0 : whole
@@ -230,8 +230,8 @@ namespace SparkData {
             var m = new SparkData.DataModel()
             if (text.Trim() == "") { return m }
             var options = new JsonReadOptions()
-            options.comments = true
-            options.trailingCommas = true
+            options.Comments = true
+            options.TrailingCommas = true
             JsonNode root = JsonNode.Parse(text, options)
             if (!root.IsObject) { throw new Exception("A .fdata file is a JSON object.") }
             var ns = SparkData.DataModel.Str(root, "namespace")
@@ -307,7 +307,7 @@ namespace SparkData {
             field.Column = SparkData.DataModel.Str(f, "column")
             field.Key = SparkData.DataModel.Flag(f, "key")
             var g = f.Get("generated")
-            field.Generated = !(g != undefined && g.kind == JsonKind.Bool && !g.flag)
+            field.Generated = !(g != undefined && g.Kind == JsonKind.Bool && !g.Flag)
             field.Required = SparkData.DataModel.Flag(f, "required")
             field.Length = SparkData.DataModel.Number(f, "length")
             field.Unique = SparkData.DataModel.Flag(f, "unique")

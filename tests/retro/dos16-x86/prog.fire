@@ -5,10 +5,10 @@ byte code[] = new byte[14]
 var bytes = [137, 24, 139, 16, 1, 202, 137, 208, 185, 120, 86, 52, 18, 195]
 for (var i = 0; i < 14; i++) { code[i] = bytes[i] }
 var r = new X86Registers(1179648)
-r.ebx = 1000000
-r.ecx = 23
+r.Ebx = 1000000
+r.Ecx = 23
 X86.RunProtected(code, r)
-print("eax " + r.eax + " ecx " + r.ecx)
+print("eax " + r.Eax + " ecx " + r.Ecx)
 byte data[] = new byte[70000]
 for (var i = 0; i < data.length; i++) { data[i] = i % 251 }
 X86.WriteLinear(2097152 + 3, data)
@@ -22,7 +22,7 @@ byte code2[] = new byte[10]
 var bytes2 = [185, 8, 0, 0, 0, 176, 65, 243, 170, 195]
 for (var i = 0; i < 10; i++) { code2[i] = bytes2[i] }
 var r2 = new X86Registers()
-r2.edi = X86.LinearOf(fill)
+r2.Edi = X86.LinearOf(fill)
 X86.RunProtected(code2, r2)
 print("filled " + fill[0] + " " + fill[7])
 try { X86.LinearOf(fill, 99) } catch (ArgumentException e) { print("outside") }

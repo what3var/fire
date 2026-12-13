@@ -192,7 +192,7 @@ class CompressionTests {
         Testing.Assert.AreEqual("x3", r.GetEntry("n3.txt").ReadAllText())
         // the data descriptors have 8-byte sizes: the next local header follows 24 bytes after the data
         var st = r.GetEntry("stream.bin")
-        var after = st.headerOffset + 30 + 10 + st.CompressedLength
+        var after = st.HeaderOffset + 30 + 10 + st.CompressedLength
         Testing.Assert.AreEqual(0x08074b50, Zip.Bytes.U32(b, after))
         Testing.Assert.AreEqual(st.CompressedLength, Zip.Bytes.U64(b, after + 8))
         Testing.Assert.AreEqual(30000, Zip.Bytes.U64(b, after + 16))

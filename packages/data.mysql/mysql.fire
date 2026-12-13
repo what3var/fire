@@ -416,8 +416,8 @@ namespace Data {
                 ask.Zeros(23)
                 this.Write(ask.ToBuffer())
                 var options = new Tls.Options()
-                options.verify = tlsMode == "verify"
-                if (ca != undefined) { options.caFile = ca }
+                options.Verify = tlsMode == "verify"
+                if (ca != undefined) { options.CaFile = ca }
                 var plain = take this.tcp
                 try {
                     var stream = new Tls.Stream(take plain, host, options, this.timeout)

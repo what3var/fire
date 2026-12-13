@@ -3053,7 +3053,7 @@ interface; it is more convenient to derive from `IO.Stream` and override `Read`/
 `CanRead`/`CanWrite`/`Position`/... whatever is supported) - `ReadByte`, `ReadBytes`, `ReadAll`,
 `CopyTo` then work automatically.
 
-**Errors** are catchable exceptions, all deriving from `IO.IOException` (`Message`, the field `code`):
+**Errors** are catchable exceptions, all deriving from `IO.IOException` (`Message`, the field `Code`):
 `IO.FileNotFoundException` (3), `IO.DirectoryNotFoundException` (4), `IO.FileExistsException`
 (7), `IO.StreamClosedException` (2), `IO.PermissionException` (5 = operating system, 6 =
 host policy), otherwise `IO.IOException` (1 invalid argument, 8 not supported,
@@ -3438,7 +3438,7 @@ the host can restrict the network with a `NetPolicy` (a refused access is a `Net
 ### 8.21 HTTP (`#import "http"`)
 
 The package `fire-http` ([Networking](../networking/README.md) is the reference): `Http.Client` (GET/POST/..., redirects, chunked bodies), `Http.Server` (routes, one connection after the other) and the classes around them, written in fire on the `net` package.
-Errors are `Http.HttpException` (with a `code`) and the exceptions of `net`.
+Errors are `Http.HttpException` (with a `Code`) and the exceptions of `net`.
 
 ### 8.22 TLS (`#import "tls"`)
 
@@ -3448,34 +3448,34 @@ The package `fire-tls` ([Networking](../networking/README.md) is the reference):
 ### 8.23 GPIO (`#import "gpio"`)
 
 The package `fire-gpio` ([Networking](../networking/README.md) is the reference): `Gpio.Pin` (input with pull and edge events, output, read/write/toggle), `Gpio.Board` (the chips of the machine) and `Gpio.Sim` (the simulated chip `"sim"` that every platform has); the character device of Linux or
-ESP-IDF underneath. It needs `time`. Nothing blocks: edges are collected and handed out by `TakeEdge`/`WaitEdge`/`Poll`. Errors are `Gpio.GpioException` (with a `code`) and subclasses.
+ESP-IDF underneath. It needs `time`. Nothing blocks: edges are collected and handed out by `TakeEdge`/`WaitEdge`/`Poll`. Errors are `Gpio.GpioException` (with a `Code`) and subclasses.
 
 ### 8.24 I2C (`#import "i2c"`)
 
 The package `fire-i2c` ([Networking](../networking/README.md) is the reference): `I2c.Bus` (write, read, write-then-read with a repeated start, register helpers, probe, scan), `I2c.Board` (the buses of the machine) and `I2c.Sim` (devices on the simulated bus `"sim"` that every platform has);
-`/dev/i2c-N` of Linux or the master driver of ESP-IDF underneath. Transfers are done in the call; errors are `I2c.I2cException` (with a `code`) and subclasses, `I2c.NoAckException` when no device answers.
+`/dev/i2c-N` of Linux or the master driver of ESP-IDF underneath. Transfers are done in the call; errors are `I2c.I2cException` (with a `Code`) and subclasses, `I2c.NoAckException` when no device answers.
 
 ### 8.25 SPI (`#import "spi"`)
 
 The package `fire-spi` ([Networking](../networking/README.md) is the reference): `Spi.Device` (a bus with one chip select: full-duplex `Transfer`, `Write`, `Read`, `WriteRead`, mode/speed/bit order), `Spi.Board` (the devices of the machine) and `Spi.Sim` (the simulated device `"sim"`: loopback or
-queued answers, a log of what was sent); `/dev/spidevB.C` of Linux or the SPI master driver of ESP-IDF underneath. Transfers are done in the call; errors are `Spi.SpiException` (with a `code`) and subclasses.
+queued answers, a log of what was sent); `/dev/spidevB.C` of Linux or the SPI master driver of ESP-IDF underneath. Transfers are done in the call; errors are `Spi.SpiException` (with a `Code`) and subclasses.
 
 ### 8.26 WiFi (`#import "wifi"`)
 
 The package `fire-wifi` ([Networking](../networking/README.md) is the reference): `WiFi.Station` (scan, join, state, address), `WiFi.AccessPoint`, `WiFi.Board` (the radios of the machine) and `WiFi.Sim` (the simulated radio `"sim"` that every platform has); the WiFi driver of ESP-IDF underneath, "not
-supported" where the operating system owns the network. It needs `time`; scanning and joining poll the natives and sleep between the questions. Errors are `WiFi.WiFiException` (with a `code`) and subclasses (`AuthException`, `NotFoundException`, `TimeoutException`, ...).
+supported" where the operating system owns the network. It needs `time`; scanning and joining poll the natives and sleep between the questions. Errors are `WiFi.WiFiException` (with a `Code`) and subclasses (`AuthException`, `NotFoundException`, `TimeoutException`, ...).
 
 ### 8.27 Audio (`#import "audio"`)
 
 The package `fire-audio` ([Sound](../audio/README.md) is the reference): `Audio.Output` (a sound device that plays 16 bit samples: `Write`/`Offer`, `Tone`, `Beep`, `Play(sound)`, `Drain`, `Stop`, volume), `Audio.Sound` (PCM in memory, read from a WAV file or generated), `Audio.Board` (the devices of the
 machine) and `Audio.Sim` (the simulated device `"sim"` that every platform has and that records what is played). PulseAudio or ALSA (whichever is there, loaded at run time) on Linux, winmm on Windows, Audio Queue Services on macOS, Web Audio in the browser, PWM on a GPIO pin that the program chooses (`new Audio.Output(25)`) on an ESP32. It needs `time`:
-`Write` and `Drain` sleep between the questions, so a program stays abortable. Errors are `Audio.AudioException` (with a `code`) and subclasses.
+`Write` and `Drain` sleep between the questions, so a program stays abortable. Errors are `Audio.AudioException` (with a `Code`) and subclasses.
 
 ### 8.28 Tracker modules (`#import "tracker"`)
 
 The package `fire-tracker` ([Tracker modules](../audio/tracker.md) is the reference): `Tracker.Song` (a ProTracker `.mod` module with 4 to 32 channels: its score, its instruments and the state of the replayer; `Render` mixes 16 bit samples into a buffer, `ToSound` renders the whole song,
 `Seek`, `Mute`, `Separation`, `Interpolate`, `Gain`, `Loop`), `Tracker.Player` (a song on an `Audio.Output`: `Pump()` feeds the output without waiting, `Play()` plays to the end) and `Tracker.Note`. The replayer and the mixer are C++ (the VM calls them through the package ABI, a native build compiles them in; both render the
-same samples). It needs `audio` and `time`. Errors are `Tracker.TrackerException` (with a `code`), `Tracker.BadFormatException` (8) and `Tracker.UnsupportedException` (6).
+same samples). It needs `audio` and `time`. Errors are `Tracker.TrackerException` (with a `Code`), `Tracker.BadFormatException` (8) and `Tracker.UnsupportedException` (6).
 
 ### 8.28b USB (`#import "usb"`)
 

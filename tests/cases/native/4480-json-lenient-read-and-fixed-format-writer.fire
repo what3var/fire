@@ -3,7 +3,7 @@ var text = "{\n  // the name\n  \"name\": \"kit\", /* a block\n comment */ \"tag
 try { JsonNode.Parse(text) } catch (JsonException e) { print("strict: " + e.Message) }
 try { JsonNode.Parse("[1, 2,]") } catch (JsonException e) { print("strict: " + e.Message) }
 var node = JsonNode.Parse(text, new JsonReadOptions(true))
-print(node.Get("name").AsString() + " " + node.Get("tags").Count + " " + node.Get("n").text + " " + node.Get("ok").AsBool() + " " + node.Get("none").IsNull)
+print(node.Get("name").AsString() + " " + node.Get("tags").Count + " " + node.Get("n").Text + " " + node.Get("ok").AsBool() + " " + node.Get("none").IsNull)
 print(node.ToJson())
 print(node.ToJson(new JsonWriteOptions(true)))
 var o = JsonNode.MakeObject()

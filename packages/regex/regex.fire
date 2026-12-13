@@ -21,26 +21,26 @@ class RegexNode {
     public static int KBackref = 9
     public static int KLook = 10
 
-    public defined int kind
+    public defined int Kind
     // the character (KChar), the class (KClass), the group (KGroup, -1: not capturing; KBackref), the assertion (KAssert), negative (KLook: 1)
-    public defined int value
-    public defined int min
-    public defined int max
-    public bool lazy
-    public List<RegexNode> parts
+    public defined int Value
+    public defined int Min
+    public defined int Max
+    public bool Lazy
+    public List<RegexNode> Parts
 
     construct(defined int kind) {
-        this.kind = kind
-        this.value = 0
-        this.min = 0
-        this.max = 0
-        this.lazy = false
-        this.parts = new List<RegexNode>(Owns.Values)
+        this.Kind = kind
+        this.Value = 0
+        this.Min = 0
+        this.Max = 0
+        this.Lazy = false
+        this.Parts = new List<RegexNode>(Owns.Values)
     }
 
     public static RegexNode Of(defined int kind, defined int value) {
         var n = new RegexNode(kind)
-        n.value = value
+        n.Value = value
         return n
     }
 }
@@ -50,16 +50,16 @@ class RegexClass {
     List<int> lo
     List<int> hi
     // \d \D \w \W \s \S inside the brackets: 1, 2, 3, 4, 5, 6
-    public List<int> shorthands
-    public bool negate
-    public bool ignoreCase
+    public List<int> Shorthands
+    public bool Negate
+    public bool IgnoreCase
 
     construct() {
         this.lo = new List<int>()
         this.hi = new List<int>()
-        this.shorthands = new List<int>()
-        this.negate = false
-        this.ignoreCase = false
+        this.Shorthands = new List<int>()
+        this.Negate = false
+        this.IgnoreCase = false
     }
 
     public undefined Add(defined int a, defined int b) {
@@ -81,46 +81,46 @@ class RegexClass {
         for (int i = 0; i < this.lo.Count; i++) {
             if (c >= this.lo[i] && c <= this.hi[i]) { return true }
         }
-        for (int j = 0; j < this.shorthands.Count; j++) {
-            if (RegexClass.Shorthand(this.shorthands[j], c)) { return true }
+        for (int j = 0; j < this.Shorthands.Count; j++) {
+            if (RegexClass.Shorthand(this.Shorthands[j], c)) { return true }
         }
         return false
     }
 
     public bool Contains(defined int c) {
         bool hit = this.Raw(c)
-        if (!hit && this.ignoreCase) {
+        if (!hit && this.IgnoreCase) {
             var ch = c.ToChar()
             hit = this.Raw(ch.ToUpper().ToInt()) || this.Raw(ch.ToLower().ToInt())
         }
-        return hit != this.negate
+        return hit != this.Negate
     }
 }
 
 /// <summary>One match: where it is, its text and the text of its groups (group 0 is the whole match).</summary>
 class RegexMatch {
-    public string input
-    public any caps
-    public List<string> names
-    public List<int> numbers
+    public string Input
+    public any Caps
+    public List<string> Names
+    public List<int> Numbers
 
     construct() { }
 
     /// <summary>Whether the pattern matched (Regex.Match gives an unsuccessful match rather than undefined).</summary>
-    public bool Success { get { return this.caps != undefined } }
-    public defined int Index { get { return this.Success ? this.caps[0] : -1 } }
-    public defined int Length { get { return this.Success ? this.caps[1] - this.caps[0] : 0 } }
-    public string Value { get { return this.Success ? this.input.Substring(this.caps[0], this.caps[1] - this.caps[0]) : "" } }
+    public bool Success { get { return this.Caps != undefined } }
+    public defined int Index { get { return this.Success ? this.Caps[0] : -1 } }
+    public defined int Length { get { return this.Success ? this.Caps[1] - this.Caps[0] : 0 } }
+    public string Value { get { return this.Success ? this.Input.Substring(this.Caps[0], this.Caps[1] - this.Caps[0]) : "" } }
     /// <summary>The number of groups, with group 0.</summary>
-    public defined int GroupCount { get { return this.Success ? this.caps.length / 2 : 0 } }
+    public defined int GroupCount { get { return this.Success ? this.Caps.length / 2 : 0 } }
 
     /// <summary>Did group `n` take part in the match?</summary>
-    public bool Has(defined int n) { return this.Success && n >= 0 && n * 2 < this.caps.length && this.caps[n * 2] >= 0 && this.caps[n * 2 + 1] >= 0 }
+    public bool Has(defined int n) { return this.Success && n >= 0 && n * 2 < this.Caps.length && this.Caps[n * 2] >= 0 && this.Caps[n * 2 + 1] >= 0 }
 
     /// <summary>The text of group `n` ("" when it did not take part in the match).</summary>
     public string Group(defined int n) {
         if (!this.Has(n)) { return "" }
-        return this.input.Substring(this.caps[n * 2], this.caps[n * 2 + 1] - this.caps[n * 2])
+        return this.Input.Substring(this.Caps[n * 2], this.Caps[n * 2 + 1] - this.Caps[n * 2])
     }
 
     /// <summary>The text of a named group `(?<name>...)` ("" when there is none of that name or it did not take part).</summary>
@@ -129,12 +129,12 @@ class RegexMatch {
     /// <summary>Where group `n` starts (-1 when it did not take part).</summary>
     public defined int GroupIndex(defined int n) {
         if (!this.Has(n)) { return -1 }
-        return this.caps[n * 2]
+        return this.Caps[n * 2]
     }
 
     public defined int NumberOf(string name) {
-        for (int i = 0; i < this.names.Count; i++) {
-            if (this.names[i] == name) { return this.numbers[i] }
+        for (int i = 0; i < this.Names.Count; i++) {
+            if (this.Names[i] == name) { return this.Numbers[i] }
         }
         return -1
     }
@@ -238,10 +238,10 @@ class Regex {
         var first = this.ParseSeq()
         if (!this.More || this.Peek() != '|') { return first }
         var alt = new RegexNode(RegexNode.KAlt)
-        alt.parts.Add(first)
+        alt.Parts.Add(first)
         while (this.More && this.Peek() == '|') {
             this.at++
-            alt.parts.Add(this.ParseSeq())
+            alt.Parts.Add(this.ParseSeq())
         }
         return alt
     }
@@ -250,9 +250,9 @@ class Regex {
         var seq = new RegexNode(RegexNode.KSeq)
         while (this.More && this.Peek() != '|' && this.Peek() != ')') {
             var atom = this.ParseAtom()
-            seq.parts.Add(this.ParseQuantifier(atom))
+            seq.Parts.Add(this.ParseQuantifier(atom))
         }
-        if (seq.parts.Count == 1) { return seq.parts[0] }
+        if (seq.Parts.Count == 1) { return seq.Parts[0] }
         return seq
     }
 
@@ -307,13 +307,13 @@ class Regex {
             min = n
             max = m
         } else { return atom }
-        if (atom.kind == RegexNode.KAssert || atom.kind == RegexNode.KLook) { throw this.Bad("a quantifier after an assertion") }
+        if (atom.Kind == RegexNode.KAssert || atom.Kind == RegexNode.KLook) { throw this.Bad("a quantifier after an assertion") }
         var rep = new RegexNode(RegexNode.KRepeat)
-        rep.min = min
-        rep.max = max
-        rep.parts.Add(take atom)
+        rep.Min = min
+        rep.Max = max
+        rep.Parts.Add(take atom)
         if (this.More && this.Peek() == '?') {
-            rep.lazy = true
+            rep.Lazy = true
             this.at++
         }
         if (this.More && (this.Peek() == '*' || this.Peek() == '+' || this.Peek() == '?' || this.Peek() == '{') && this.QuantifierFollows()) { throw this.Bad("a quantifier after a quantifier") }
@@ -353,7 +353,7 @@ class Regex {
             if (k == ':') { number = -1 }
             else if (k == '=' || k == '!') {
                 var look = RegexNode.Of(RegexNode.KLook, k == '!' ? 1 : 0)
-                look.parts.Add(this.ParseAlt())
+                look.Parts.Add(this.ParseAlt())
                 this.CloseGroup()
                 return look
             } else if (k == '<' || k == '\'') {
@@ -376,7 +376,7 @@ class Regex {
             this.groups++
         }
         var g = RegexNode.Of(RegexNode.KGroup, number)
-        g.parts.Add(this.ParseAlt())
+        g.Parts.Add(this.ParseAlt())
         this.CloseGroup()
         return g
     }
@@ -394,7 +394,7 @@ class Regex {
         int sh = Regex.ShorthandOf(e)
         if (sh > 0) {
             var cls = new RegexClass()
-            cls.shorthands.Add(sh)
+            cls.Shorthands.Add(sh)
             return RegexNode.Of(RegexNode.KClass, this.AddClass(cls))
         }
         if (e == 'b') { return RegexNode.Of(RegexNode.KAssert, Regex.OpWordB) }
@@ -467,7 +467,7 @@ class Regex {
     }
 
     defined int AddClass(RegexClass cls) {
-        cls.ignoreCase = (this.options & Regex.IgnoreCase) != 0
+        cls.IgnoreCase = (this.options & Regex.IgnoreCase) != 0
         this.classes.Add(take cls)
         return this.classes.Count - 1
     }
@@ -475,7 +475,7 @@ class Regex {
     RegexNode ParseClass() {
         var cls = new RegexClass()
         if (this.More && this.Peek() == '^') {
-            cls.negate = true
+            cls.Negate = true
             this.at++
         }
         bool first = true
@@ -495,7 +495,7 @@ class Regex {
                 this.at++
                 int sh = Regex.ShorthandOf(e)
                 if (sh > 0) {
-                    cls.shorthands.Add(sh)
+                    cls.Shorthands.Add(sh)
                     continue
                 }
                 if (e == 'b') { lo = 8 } else { lo = this.EscapedChar(e) }
@@ -523,11 +523,11 @@ class Regex {
 
     // does every match start at the beginning of the text (`^...` without Multiline, `\A...`)? Then only position 0 is tried.
     static bool StartsAnchored(RegexNode n, bool multiline) {
-        if (n.kind == RegexNode.KAssert) { return n.value == Regex.OpBegin || (n.value == Regex.OpBol && !multiline) }
-        if (n.kind == RegexNode.KSeq) { return n.parts.Count > 0 && Regex.StartsAnchored(n.parts[0], multiline) }
-        if (n.kind == RegexNode.KGroup) { return Regex.StartsAnchored(n.parts[0], multiline) }
-        if (n.kind == RegexNode.KAlt) {
-            foreach (part in n.parts) { if (!Regex.StartsAnchored(part, multiline)) { return false } }
+        if (n.Kind == RegexNode.KAssert) { return n.Value == Regex.OpBegin || (n.Value == Regex.OpBol && !multiline) }
+        if (n.Kind == RegexNode.KSeq) { return n.Parts.Count > 0 && Regex.StartsAnchored(n.Parts[0], multiline) }
+        if (n.Kind == RegexNode.KGroup) { return Regex.StartsAnchored(n.Parts[0], multiline) }
+        if (n.Kind == RegexNode.KAlt) {
+            foreach (part in n.Parts) { if (!Regex.StartsAnchored(part, multiline)) { return false } }
             return true
         }
         return false
@@ -544,12 +544,12 @@ class Regex {
     }
 
     undefined Compile(RegexNode n) {
-        int k = n.kind
+        int k = n.Kind
         if (k == RegexNode.KEmpty) { return }
         if (k == RegexNode.KChar) {
-            if ((this.options & Regex.IgnoreCase) != 0 && n.value.ToChar().ToUpper() != n.value.ToChar().ToLower()) {
-                this.Emit(Regex.OpCharFold, n.value.ToChar().ToLower().ToInt(), n.value.ToChar().ToUpper().ToInt())
-            } else { this.Emit(Regex.OpChar, n.value, 0) }
+            if ((this.options & Regex.IgnoreCase) != 0 && n.Value.ToChar().ToUpper() != n.Value.ToChar().ToLower()) {
+                this.Emit(Regex.OpCharFold, n.Value.ToChar().ToLower().ToInt(), n.Value.ToChar().ToUpper().ToInt())
+            } else { this.Emit(Regex.OpChar, n.Value, 0) }
             return
         }
         if (k == RegexNode.KAny) {
@@ -557,52 +557,52 @@ class Regex {
             return
         }
         if (k == RegexNode.KClass) {
-            this.Emit(Regex.OpClass, n.value, 0)
+            this.Emit(Regex.OpClass, n.Value, 0)
             return
         }
         if (k == RegexNode.KSeq) {
-            foreach (part in n.parts) { this.Compile(part) }
+            foreach (part in n.Parts) { this.Compile(part) }
             return
         }
         if (k == RegexNode.KAlt) {
             var ends = new List<int>()
-            for (int i = 0; i < n.parts.Count; i++) {
-                if (i < n.parts.Count - 1) {
+            for (int i = 0; i < n.Parts.Count; i++) {
+                if (i < n.Parts.Count - 1) {
                     int split = this.Emit(Regex.OpSplit, 0, 0)
                     this.a[split] = this.ops.Count
-                    this.Compile(n.parts[i])
+                    this.Compile(n.Parts[i])
                     ends.Add(this.Emit(Regex.OpJmp, 0, 0))
                     this.b[split] = this.ops.Count
-                } else { this.Compile(n.parts[i]) }
+                } else { this.Compile(n.Parts[i]) }
             }
             foreach (j in ends) { this.a[j] = this.ops.Count }
             return
         }
         if (k == RegexNode.KGroup) {
-            if (n.value >= 0) { this.Emit(Regex.OpSave, n.value * 2, 0) }
-            this.Compile(n.parts[0])
-            if (n.value >= 0) { this.Emit(Regex.OpSave, n.value * 2 + 1, 0) }
+            if (n.Value >= 0) { this.Emit(Regex.OpSave, n.Value * 2, 0) }
+            this.Compile(n.Parts[0])
+            if (n.Value >= 0) { this.Emit(Regex.OpSave, n.Value * 2 + 1, 0) }
             return
         }
         if (k == RegexNode.KAssert) {
-            this.Emit(n.value, 0, 0)
+            this.Emit(n.Value, 0, 0)
             return
         }
         if (k == RegexNode.KBackref) {
-            this.Emit(Regex.OpBackref, n.value, 0)
+            this.Emit(Regex.OpBackref, n.Value, 0)
             return
         }
         if (k == RegexNode.KLook) {
-            int look = this.Emit(Regex.OpLook, n.value, 0)
-            this.Compile(n.parts[0])
+            int look = this.Emit(Regex.OpLook, n.Value, 0)
+            this.Compile(n.Parts[0])
             this.Emit(Regex.OpMatch, 0, 0)
             this.b[look] = this.ops.Count
             return
         }
         // a repetition: the body `min` times, then (max - min) optional ones, or a loop for no upper bound
-        var body = n.parts[0]
-        for (int r = 0; r < n.min; r++) { this.Compile(body) }
-        if (n.max < 0) {
+        var body = n.Parts[0]
+        for (int r = 0; r < n.Min; r++) { this.Compile(body) }
+        if (n.Max < 0) {
             // L: split body, out; body: mark; X; check (an empty round does not count); jmp L
             int mark = this.marks
             this.marks++
@@ -612,17 +612,17 @@ class Regex {
             this.Compile(body)
             this.Emit(Regex.OpCheck, mark, 0)
             this.Emit(Regex.OpJmp, loop, 0)
-            this.Choice(loop, start, this.ops.Count, n.lazy)
+            this.Choice(loop, start, this.ops.Count, n.Lazy)
             return
         }
         var outs = new List<int>()
-        for (int r = n.min; r < n.max; r++) {
+        for (int r = n.Min; r < n.Max; r++) {
             int split = this.Emit(Regex.OpSplit, 0, 0)
             outs.Add(split)
             this.a[split] = this.ops.Count
             this.Compile(body)
         }
-        foreach (s in outs) { this.Choice(s, this.a[s], this.ops.Count, n.lazy) }
+        foreach (s in outs) { this.Choice(s, this.a[s], this.ops.Count, n.Lazy) }
     }
 
     // a split that tries `first` first (greedy) or `skip` first (lazy)
@@ -782,7 +782,7 @@ class Regex {
             for (int i = 0; i < marks.length; i++) { marks[i] = -1 }
             if (this.Run(input, 0, at, caps, marks, steps)) {
                 var found = this.MatchOf(input)
-                found.caps = take caps
+                found.Caps = take caps
                 return found
             }
         }
@@ -791,14 +791,14 @@ class Regex {
 
     RegexMatch MatchOf(string input) {
         var m = new RegexMatch()
-        m.input = input
-        m.caps = undefined
+        m.Input = input
+        m.Caps = undefined
         // (copies: the match may live longer than the Regex)
-        m.names = new List<string>()
-        m.numbers = new List<int>()
+        m.Names = new List<string>()
+        m.Numbers = new List<int>()
         for (int i = 0; i < this.names.Count; i++) {
-            m.names.Add(this.names[i])
-            m.numbers.Add(this.numbers[i])
+            m.Names.Add(this.names[i])
+            m.Numbers.Add(this.numbers[i])
         }
         return m
     }

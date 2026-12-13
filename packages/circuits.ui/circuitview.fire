@@ -11,26 +11,26 @@ namespace UI {
     class CircuitView : Element {
         Circuits.Circuit circuit
         /// <summary>Only look and switch: no editing.</summary>
-        public bool readOnly = false
+        public bool ReadOnly = false
         /// <summary>Simulate while the view is shown.</summary>
-        public bool running = true
+        public bool Running = true
         defined float lastFrame = 0.0
         // cycles of the simulation since the last picture (the dots of the current move by that many)
         defined int pendingCycles = 0
         /// <summary>Pixels per unit of the grid (zoom).</summary>
-        public defined float scale = 10.0
+        public defined float Scale = 10.0
         /// <summary>Where the point (0, 0) of the grid is, in pixels from the upper left corner of the view.</summary>
-        public defined float offsetX = 40.0
+        public defined float OffsetX = 40.0
         defined float offsetY = 40.0
         bool showGrid = true
         bool showCurrent = true
         bool showValues = true
         /// <summary>The voltage that gets the full colour (green or red).</summary>
-        public defined float voltageRange = 5.0
+        public defined float VoltageRange = 5.0
         /// <summary>How fast the dots of the current move (grid units per second of the interface per ampere, on a logarithmic scale).</summary>
-        public defined float currentSpeed = 1.0
+        public defined float CurrentSpeed = 1.0
         /// <summary>Elements snap to this many grid units when they are placed or moved.</summary>
-        public defined int snap = 2
+        public defined int SnapGrid = 2
         // pixels of the framebuffer per logical pixel while the view draws: it draws at the full resolution of the screen itself (the renderer at scale 1),
         // so that lines and text are sharp at any scaling, not placed on the coarser grid of logical pixels
         defined float dev = 1.0
@@ -51,7 +51,7 @@ namespace UI {
         public lambda<UI.CircuitView> OnSelect
         public lambda<Circuits.Element> OnEdit
         /// <summary>A text for the status (what is under the pointer, the hint of the tool).</summary>
-        public string status = ""
+        public string Status = ""
 
         List<Circuits.Element> selection
         // the info box: the element it was made for and the properties with a unit of its kind ("resistance", "Ω", ...)
@@ -148,10 +148,10 @@ namespace UI {
         /// <summary>The next press on the view places an element of this kind (drag for its length and direction, a click gives it its default length).
         /// "" stops placing.</summary>
         public undefined BeginPlace(string type) {
-            if (this.readOnly) { return }
+            if (this.ReadOnly) { return }
             if (type != "" && !Circuits.Symbols.Known(type)) { throw new ArgumentException("There is no element '" + type + "'.") }
             this.placeType = type
-            if (type == "") { this.status = "" } else { this.status = "Place " + type + ": click, or drag for length and direction (Esc stops)" }
+            if (type == "") { this.Status = "" } else { this.Status = "Place " + type + ": click, or drag for length and direction (Esc stops)" }
             this.Invalidate()
         }
 
@@ -220,7 +220,7 @@ namespace UI {
         public bool CanRedo { get { return this.redo.Count > 0 } }
 
         public undefined Undo() {
-            if (this.undo.Count == 0 || this.readOnly) { return }
+            if (this.undo.Count == 0 || this.ReadOnly) { return }
             this.redo.Add(this.Schematic.ToText())
             string text = this.undo[this.undo.Count - 1]
             this.undo.RemoveAt(this.undo.Count - 1)
@@ -231,7 +231,7 @@ namespace UI {
         }
 
         public undefined Redo() {
-            if (this.redo.Count == 0 || this.readOnly) { return }
+            if (this.redo.Count == 0 || this.ReadOnly) { return }
             this.undo.Add(this.Schematic.ToText())
             string text = this.redo[this.redo.Count - 1]
             this.redo.RemoveAt(this.redo.Count - 1)
@@ -243,7 +243,7 @@ namespace UI {
 
         /// <summary>Removes the selected elements.</summary>
         public undefined DeleteSelection() {
-            if (this.readOnly || this.selection.Count == 0) { return }
+            if (this.ReadOnly || this.selection.Count == 0) { return }
             this.Remember()
             var s = this.Schematic
             foreach (e in this.selection) { s.Remove(e) }
@@ -276,7 +276,7 @@ namespace UI {
         /// <summary>Turns the selected elements by 90 degrees - clockwise, or counterclockwise with `ccw` - around the first point of a single element, else
         /// around the middle of all (chips keep their orientation).</summary>
         public undefined RotateSelection(bool ccw = false) {
-            if (this.readOnly || this.selection.Count == 0) { return }
+            if (this.ReadOnly || this.selection.Count == 0) { return }
             this.Remember()
             var c = [0, 0]
             this.SelectionCenter(c)
@@ -293,7 +293,7 @@ namespace UI {
 
         /// <summary>Mirrors the selected elements: those with a "flip" property change it, the others swap their two points.</summary>
         public undefined FlipSelection() {
-            if (this.readOnly || this.selection.Count == 0) { return }
+            if (this.ReadOnly || this.selection.Count == 0) { return }
             this.Remember()
             var s = this.Schematic
             foreach (e in this.selection) {
@@ -307,7 +307,7 @@ namespace UI {
         /// <summary>Mirrors the selection left to right (`horizontal`) or top to bottom around its middle: the points are mirrored, an element with a "flip"
         /// property changes it as well (its side follows the mirror); a chip moves to the mirrored place and keeps its orientation.</summary>
         public undefined MirrorSelection(bool horizontal) {
-            if (this.readOnly || this.selection.Count == 0) { return }
+            if (this.ReadOnly || this.selection.Count == 0) { return }
             this.Remember()
             var c = [0, 0]
             this.SelectionCenter(c)
@@ -359,7 +359,7 @@ namespace UI {
         /// <summary>Puts elements from the clipboard into the schematic (with undo), a bit away from where they were copied, and selects them: a JSON list of
         /// elements, or a whole `.biscuit` text. A name an element already has is not given twice (the copy has none). False if the text holds no elements.</summary>
         public bool PasteText(string text) {
-            if (this.readOnly) { return false }
+            if (this.ReadOnly) { return false }
             any doc = undefined
             try { doc = Json.Parse(text.Trim()) } catch (Exception ex) { return false }
             any list = undefined
@@ -445,7 +445,7 @@ namespace UI {
         /// <summary>Replaces `find` with `replacement` in the names and property values of all elements (or only the selected ones), in one step of undo; the number
         /// of elements changed. Names that would clash or be no name are left.</summary>
         public defined int ReplaceAll(string find, string replacement, bool selectionOnly = false) {
-            if (this.readOnly || find == "") { return 0 }
+            if (this.ReadOnly || find == "") { return 0 }
             var s = this.Schematic
             var list = new List()
             foreach (e in s.Elements()) {
@@ -489,14 +489,14 @@ namespace UI {
         public undefined ScrollTo(Circuits.Element e) {
             var mx = (e.X1 + e.X2) / 2.0
             var my = (e.Y1 + e.Y2) / 2.0
-            this.offsetX = this.actualWidth / 2.0 - mx * this.scale
-            this.offsetY = this.actualHeight / 2.0 - my * this.scale
+            this.OffsetX = this.actualWidth / 2.0 - mx * this.Scale
+            this.offsetY = this.actualHeight / 2.0 - my * this.Scale
             this.Invalidate()
         }
 
         /// <summary>Copies the selected elements next to themselves (the copies are selected).</summary>
         public undefined DuplicateSelection() {
-            if (this.readOnly || this.selection.Count == 0) { return }
+            if (this.ReadOnly || this.selection.Count == 0) { return }
             this.Remember()
             var s = this.Schematic
             var copies = new List()
@@ -669,7 +669,7 @@ namespace UI {
 
         /// <summary>Adds an input ("input") or output ("output") with the next free name and color (with undo); bound to `pin` if it is given.</summary>
         public undefined AddPort(string direction, string pin = "") {
-            if (this.readOnly) { return }
+            if (this.ReadOnly) { return }
             this.Remember()
             this.Schematic.AddPortDefinition("", direction, pin)
             this.Changed()
@@ -678,7 +678,7 @@ namespace UI {
         /// <summary>Changes the input or output number `index` (with undo): "name", "direction", "pin" or "color".</summary>
         public undefined SetPort(defined int index, string key, string value) {
             var defs = this.Schematic.PortDefinitions()
-            if (this.readOnly || index < 0 || index >= defs.Count) { return }
+            if (this.ReadOnly || index < 0 || index >= defs.Count) { return }
             Circuits.PortDefinition d = defs[index]
             var old = ""
             if (key == "name") { old = d.Name } else if (key == "direction") { old = d.Direction } else if (key == "pin") { old = d.Pin } else if (key == "color") { old = d.Color }
@@ -691,7 +691,7 @@ namespace UI {
         /// <summary>Makes pin `slot` (from 0) of the element an input ("input") or output ("output") of the circuit, in one step of undo: an element without a name
         /// gets one first (R1, W2, ...), since a pin is named by its element.</summary>
         public undefined BindPin(Circuits.Element e, defined int slot, string direction) {
-            if (this.readOnly || e == undefined || slot < 0 || slot >= e.Pins.Count / 2) { return }
+            if (this.ReadOnly || e == undefined || slot < 0 || slot >= e.Pins.Count / 2) { return }
             this.Remember()
             var s = this.Schematic
             if (e.Name == "") { s.Rename(e, s.FreeName(e.Type)) }
@@ -703,7 +703,7 @@ namespace UI {
         /// <summary>Removes the input or output number `index` (with undo).</summary>
         public undefined RemovePort(defined int index) {
             var defs = this.Schematic.PortDefinitions()
-            if (this.readOnly || index < 0 || index >= defs.Count) { return }
+            if (this.ReadOnly || index < 0 || index >= defs.Count) { return }
             this.Remember()
             this.Schematic.RemovePortDefinition(index)
             this.Changed()
@@ -751,8 +751,8 @@ namespace UI {
             if (sy < s) { s = sy }
             if (s > 24.0) { s = 24.0 }
             if (s < 2.0) { s = 2.0 }
-            this.scale = s
-            this.offsetX = (this.actualWidth - w * s) / 2 - minX * s
+            this.Scale = s
+            this.OffsetX = (this.actualWidth - w * s) / 2 - minX * s
             this.offsetY = (this.actualHeight - h * s) / 2 - minY * s
             this.Invalidate()
         }
@@ -760,20 +760,20 @@ namespace UI {
         // ---- coordinates ----
 
         defined int Snap(defined int v) {
-            var s = this.snap
+            var s = this.SnapGrid
             if (s <= 1) { return v }
             if (v >= 0) { return (v + s / 2) / s * s }
             return -((-v + s / 2) / s * s)
         }
 
         // pixels in the view (relative to its corner) to grid units
-        defined float ToUnitX(defined float px) { return (px - this.offsetX) / this.scale }
-        defined float ToUnitY(defined float py) { return (py - this.offsetY) / this.scale }
+        defined float ToUnitX(defined float px) { return (px - this.OffsetX) / this.Scale }
+        defined float ToUnitY(defined float py) { return (py - this.offsetY) / this.Scale }
         defined int GridX(defined float px) { return this.Snap(Math.Round(this.ToUnitX(px))!int) }
         defined int GridY(defined float py) { return this.Snap(Math.Round(this.ToUnitY(py))!int) }
         // grid units to pixels on the screen
-        defined int SX(defined float ux) { return Math.Round((this.ax + this.offsetX + ux * this.scale) * this.dev)!int }
-        defined int SY(defined float uy) { return Math.Round((this.ay + this.offsetY + uy * this.scale) * this.dev)!int }
+        defined int SX(defined float ux) { return Math.Round((this.ax + this.OffsetX + ux * this.Scale) * this.dev)!int }
+        defined int SY(defined float uy) { return Math.Round((this.ay + this.offsetY + uy * this.Scale) * this.dev)!int }
         // a length in logical pixels as pixels of the framebuffer while drawing
         defined int Dp(defined float v) { return Math.Round(v * this.dev)!int }
 
@@ -783,8 +783,8 @@ namespace UI {
             base.Poll(root)
             var c = this.circuit
             // the view always simulates in real time, at the pace of the circuit (Circuit.Speed); a pause is not made up afterwards
-            if (!this.running) { c.RestartRealTime() }
-            if (this.running && this.actualWidth > 0) {
+            if (!this.Running) { c.RestartRealTime() }
+            if (this.Running && this.actualWidth > 0) {
                 var now = Circuits.RealTimeClock.Now()
                 // at most 30 pictures a second: between them the program has the time
                 if (now - this.lastFrame < 1.0 / 30) { return }
@@ -795,8 +795,8 @@ namespace UI {
                     // a little more than half of a picture's time for the simulation, the rest to draw
                     c.AdvanceRealTime(0.018)
                 } catch (Exception ex) {
-                    this.running = false
-                    this.status = "Simulation stopped: " + ex.Message
+                    this.Running = false
+                    this.Status = "Simulation stopped: " + ex.Message
                 }
                 this.pendingCycles = this.pendingCycles + 1
                 root.painting = false
@@ -807,7 +807,7 @@ namespace UI {
         // ---- the colours ----
 
         defined int VoltageColor(defined float v) {
-            var t = v / this.voltageRange
+            var t = v / this.VoltageRange
             if (t > 1.0) { t = 1.0 }
             if (t < -1.0) { t = -1.0 }
             var g = 128
@@ -826,13 +826,13 @@ namespace UI {
             float dy = y2 - y1
             any len = Math.Sqrt(dx * dx + dy * dy)
             this.flen = len
-            this.fx = (this.ax + this.offsetX + x1 * this.scale) * this.dev
-            this.fy = (this.ay + this.offsetY + y1 * this.scale) * this.dev
+            this.fx = (this.ax + this.OffsetX + x1 * this.Scale) * this.dev
+            this.fy = (this.ay + this.offsetY + y1 * this.Scale) * this.dev
             if (len > 0.0) {
-                this.fdx = dx / len * this.scale * this.dev
-                this.fdy = dy / len * this.scale * this.dev
+                this.fdx = dx / len * this.Scale * this.dev
+                this.fdy = dy / len * this.Scale * this.dev
             } else {
-                this.fdx = this.scale * this.dev
+                this.fdx = this.Scale * this.dev
                 this.fdy = 0.0
             }
             this.fnx = -this.fdy
@@ -885,14 +885,14 @@ namespace UI {
 
         undefined Arc(Root root, defined float s, defined float t, defined float r, int color) {
             this.pen.Color = color
-            var rr = Math.Round(r * this.scale * this.dev)!int
+            var rr = Math.Round(r * this.Scale * this.dev)!int
             this.Grow(this.PX(s, t), this.PY(s, t), rr)
             root.renderer.DrawCircle(this.PX(s, t), this.PY(s, t), rr, this.pen)
         }
 
         undefined Dot(Root root, defined float s, defined float t, defined float r, defined int color) {
             this.brush.Color = color
-            var rr = Math.Round(r * this.scale * this.dev)!int
+            var rr = Math.Round(r * this.Scale * this.dev)!int
             if (rr < 1) { rr = 1 }
             this.Grow(this.PX(s, t), this.PY(s, t), rr)
             root.renderer.FillCircle(this.PX(s, t), this.PY(s, t), rr, this.brush)
@@ -982,8 +982,8 @@ namespace UI {
             this.DrawBackground(root, ax, ay, w, h)
             // the pens grow with the zoom
             var pw = 1
-            if (this.scale >= 12.0) { pw = 2 }
-            if (this.scale >= 24.0) { pw = 3 }
+            if (this.Scale >= 12.0) { pw = 2 }
+            if (this.Scale >= 24.0) { pw = 3 }
             var wide = UI.M.Max(1, this.Dp(pw + 1))
             if (this.pen.Width != wide) { this.pen.Width = wide }
             var thinWidth = UI.M.Max(1, this.Dp(1))
@@ -1026,9 +1026,9 @@ namespace UI {
                 var y1 = this.SY(Math.Max(this.downY, this.mouseUY))
                 root.renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
             }
-            if (this.status != "" || !this.running) {
-                var line = this.status
-                if (!this.running) {
+            if (this.Status != "" || !this.Running) {
+                var line = this.Status
+                if (!this.Running) {
                     if (line != "") { line = line + "  |  " }
                     line = line + "paused"
                 }
@@ -1041,7 +1041,7 @@ namespace UI {
             // the pace, how much of it the simulation manages, and the time step it takes for that
             var share = Math.Round(this.circuit.RealTimeShare * 100)!int
             var rt = UI.CircuitView.SpeedText(this.circuit.Speed) + " " + share + "%  (step " + UI.CircuitView.Short(this.circuit.CurrentTimeStep / 1s) + "s)"
-            if (share >= 99 || !this.running) { this.textBrush.Color = UI.Color.Rgb(120, 200, 120) } else { this.textBrush.Color = UI.Color.Rgb(230, 180, 80) }
+            if (share >= 99 || !this.Running) { this.textBrush.Color = UI.Color.Rgb(120, 200, 120) } else { this.textBrush.Color = UI.Color.Rgb(230, 180, 80) }
             this.DrawString(root, ax + w - this.TextWidth(root, rt) - this.Dp(6), ay + this.Dp(6) + this.TextHeight(root), rt, this.textBrush)
             var infoTop = ay + this.Dp(12) + 2 * this.TextHeight(root)
             if (this.selection.Count == 1) { this.DrawInfo(root, this.selection[0], ax + w - this.Dp(6), infoTop) }
@@ -1303,7 +1303,7 @@ namespace UI {
                 if (e == undefined || d.Slot * 2 + 1 >= e.Pins.Count) { continue }
                 var px = this.SX(e.Pins[d.Slot * 2])
                 var py = this.SY(e.Pins[d.Slot * 2 + 1])
-                var r = UI.M.Max(3, this.Dp(Math.Round(this.scale * 0.45)!int))
+                var r = UI.M.Max(3, this.Dp(Math.Round(this.Scale * 0.45)!int))
                 // (a color belongs to what it is given to: one for each)
                 this.brush.Color = UI.CircuitView.HexColor(d.Color)
                 root.renderer.FillCircle(px, py, r, this.brush)
@@ -1319,11 +1319,11 @@ namespace UI {
         // The background and the grid dots. The grid costs thousands of dots: it is drawn into a layer of its own only when the size, the zoom, the
         // position or the grid change (then one row of dots, copied to the other rows) - every other picture copies the layer in one go.
         undefined DrawBackground(Root root, defined int ax, defined int ay, defined int w, defined int h) {
-            if (!this.showGrid || this.readOnly || this.scale < 5.0 || w <= 0 || h <= 0) {
+            if (!this.showGrid || this.ReadOnly || this.Scale < 5.0 || w <= 0 || h <= 0) {
                 root.renderer.FillRect(ax, ay, w, h, this.back)
                 return
             }
-            var key = "" + w + "x" + h + "|" + ax + "," + ay + "|" + this.scale + "|" + this.offsetX + "," + this.offsetY + "|" + this.ax + "," + this.ay + "|" + this.dev + "|" + this.snap
+            var key = "" + w + "x" + h + "|" + ax + "," + ay + "|" + this.Scale + "|" + this.OffsetX + "," + this.offsetY + "|" + this.ax + "," + this.ay + "|" + this.dev + "|" + this.SnapGrid
             if (key != this.gridKey || this.gridLayer == undefined) {
                 if (this.gridLayer == undefined || this.gridLayer.Width() != w || this.gridLayer.Height() != h) {
                     this.gridRenderer = undefined
@@ -1339,9 +1339,9 @@ namespace UI {
         // the grid into the layer (whose top left corner is at (ax, ay) of the framebuffer)
         undefined DrawGrid(Renderer r, defined int ax, defined int ay, defined int w, defined int h) {
             r.FillRect(0, 0, w, h, this.back)
-            var step = this.snap
+            var step = this.SnapGrid
             if (step < 1) { step = 1 }
-            while (step * this.scale < 8.0) { step = step * 2 }
+            while (step * this.Scale < 8.0) { step = step * 2 }
             var u0 = Math.Floor(this.ToUnitX(0.0) / step)!int * step
             var v0 = Math.Floor(this.ToUnitY(0.0) / step)!int * step
             var u1 = this.ToUnitX(this.actualWidth + 0.0)
@@ -1387,7 +1387,7 @@ namespace UI {
                 y1 = UI.M.Max(y1, ay1 + this.Dp(3))
             }
             root.renderer.DrawRect(x0, y0, x1 - x0, y1 - y0, this.thin)
-            if (!this.readOnly && this.selection.Count == 1 && !Circuits.Symbols.IsChip(e.Type) && e.Type != "Text") {
+            if (!this.ReadOnly && this.selection.Count == 1 && !Circuits.Symbols.IsChip(e.Type) && e.Type != "Text") {
                 this.brush.Color = UI.Color.Rgb(90, 160, 255)
                 var hs = this.Dp(3)
                 root.renderer.FillRect(this.SX(e.X1) - hs, this.SY(e.Y1) - hs, 2 * hs + 1, 2 * hs + 1, this.brush)
@@ -1666,7 +1666,7 @@ namespace UI {
                 this.Seg(root, 0.0, 0.0, m - 2.0, 0.0, c0)
                 this.Seg(root, m + 2.0, 0.0, L, 0.0, c1)
                 this.thin.Color = white
-                root.renderer.DrawRect(this.PX(m - 2.0, 0.0) - this.Dp(1), this.PY(m, -0.8), Math.Round(4.0 * this.scale * this.dev)!int, Math.Round(1.6 * this.scale * this.dev)!int, this.thin)
+                root.renderer.DrawRect(this.PX(m - 2.0, 0.0) - this.Dp(1), this.PY(m, -0.8), Math.Round(4.0 * this.Scale * this.dev)!int, Math.Round(1.6 * this.Scale * this.dev)!int, this.thin)
                 this.Label(root, m, -1.2, e.Get("formula"), gray)
             } else if (t == "Probe") {
                 this.thin.Color = gray
@@ -1730,7 +1730,7 @@ namespace UI {
 
         undefined Box(Root root, defined float s, defined float t, defined float half, int color) {
             this.thin.Color = color
-            var r = Math.Round(half * this.scale * this.dev)!int
+            var r = Math.Round(half * this.Scale * this.dev)!int
             this.Grow(this.PX(s, t), this.PY(s, t), r)
             root.renderer.DrawRect(this.PX(s, t) - r, this.PY(s, t) - r, 2 * r, 2 * r, this.thin)
         }
@@ -1871,9 +1871,9 @@ namespace UI {
         // a point of the grid in the current frame: (s, t)
         float[] Local(defined int gx, defined int gy) {
             var r = new float[2]
-            float x = (this.ax + this.offsetX + gx * this.scale) * this.dev - this.fx
-            float y = (this.ay + this.offsetY + gy * this.scale) * this.dev - this.fy
-            var k = this.scale * this.scale * this.dev * this.dev
+            float x = (this.ax + this.OffsetX + gx * this.Scale) * this.dev - this.fx
+            float y = (this.ay + this.offsetY + gy * this.Scale) * this.dev - this.fy
+            var k = this.Scale * this.Scale * this.dev * this.dev
             r[0] = (x * this.fdx + y * this.fdy) / k
             r[1] = (x * this.fnx + y * this.fny) / k
             return r
@@ -2218,7 +2218,7 @@ namespace UI {
             var lit = UI.Color.Rgb(255, 60, 60)
             var dark = UI.Color.Rgb(60, 24, 24)
             var old = this.pen.Width
-            this.pen.Width = UI.M.Max(2, Math.Round(this.scale * 0.35 * this.dev)!int)
+            this.pen.Width = UI.M.Max(2, Math.Round(this.Scale * 0.35 * this.dev)!int)
             for (int i = 0; i < 7; i++) {
                 var shine = e.PinVoltage(i) > supply / 2.0
                 if (shine) { this.pen.Color = lit } else { this.pen.Color = dark }
@@ -2234,7 +2234,7 @@ namespace UI {
             this.pen.Width = old
             if (e.Flag("point")) {
                 if (e.PinVoltage(7) > supply / 2.0) { this.brush.Color = lit } else { this.brush.Color = dark }
-                var r = UI.M.Max(2, Math.Round(this.scale * 0.3 * this.dev)!int)
+                var r = UI.M.Max(2, Math.Round(this.Scale * 0.3 * this.dev)!int)
                 root.renderer.FillCircle(this.SX(cx + w * 1.35), this.SY(cy + h), r, this.brush)
             }
         }
@@ -2910,7 +2910,7 @@ namespace UI {
                     // the speed grows with the logarithm of the current
                     var mag = Math.Log(Math.Abs(cur) * 1000000000.0) / Math.Log(10.0)
                     if (mag < 0.0) { mag = 0.0 }
-                    var speed = mag * 0.05 * this.currentSpeed * cycles
+                    var speed = mag * 0.05 * this.CurrentSpeed * cycles
                     if (cur < 0.0) { speed = -speed }
                     any ph = this.phases[i] + speed
                     while (ph >= 2.0) { ph = ph - 2.0 }
@@ -2933,10 +2933,10 @@ namespace UI {
             var white = UI.Color.Rgb(220, 220, 220)
             this.brush.Color = white
             for (int k = 0; k < this.junctions.Count / 2; k++) {
-                var r = UI.M.Max(this.Dp(2), Math.Round(this.scale * 0.35 * this.dev)!int)
+                var r = UI.M.Max(this.Dp(2), Math.Round(this.Scale * 0.35 * this.dev)!int)
                 root.renderer.FillCircle(this.SX(this.junctions[k * 2]), this.SY(this.junctions[k * 2 + 1]), r, this.brush)
             }
-            if (!this.readOnly) {
+            if (!this.ReadOnly) {
                 this.thin.Color = UI.Color.Rgb(200, 80, 80)
                 for (int k = 0; k < this.openPins.Count / 2; k++) {
                     root.renderer.DrawCircle(this.SX(this.openPins[k * 2]), this.SY(this.openPins[k * 2 + 1]), this.Dp(2), this.thin)
@@ -3165,7 +3165,7 @@ namespace UI {
         // which end of an element (1 or 2) is near the point, 0 if none
         defined int EndAt(Circuits.Element e, defined float ux, defined float uy) {
             if (Circuits.Symbols.IsChip(e.Type) || e.Type == "Text") { return 0 }
-            var r = 6.0 / this.scale
+            var r = 6.0 / this.Scale
             if (r < 0.6) { r = 0.6 }
             if (Math.Abs(ux - e.X1) <= r && Math.Abs(uy - e.Y1) <= r) { return 1 }
             if (Math.Abs(ux - e.X2) <= r && Math.Abs(uy - e.Y2) <= r) { return 2 }
@@ -3175,7 +3175,7 @@ namespace UI {
         // is the point (grid units) close to a pin? Then downGX/downGY become that pin.
         // the pin near a point: its element (contextPin is its index) or undefined
         Circuits.Element PinElementAt(defined float ux, defined float uy) {
-            var r = 5.0 / this.scale
+            var r = 5.0 / this.Scale
             if (r < 0.5) { r = 0.5 }
             foreach (e in this.Schematic.Elements()) {
                 if (e.Type == "Scope" || e.Type == "Text") { continue }
@@ -3190,7 +3190,7 @@ namespace UI {
         }
 
         bool NearPin(defined float ux, defined float uy) {
-            var r = 5.0 / this.scale
+            var r = 5.0 / this.Scale
             if (r < 0.5) { r = 0.5 }
             foreach (e in this.Schematic.Elements()) {
                 for (int i = 0; i < e.Pins.Count / 2; i++) {
@@ -3234,7 +3234,7 @@ namespace UI {
                 return
             }
             var hit = this.ElementAt(this.downX, this.downY)
-            if (this.readOnly) {
+            if (this.ReadOnly) {
                 if (hit != undefined && this.IsInteractive(hit)) {
                     this.pressedElement = hit
                     this.mode = 7
@@ -3285,8 +3285,8 @@ namespace UI {
             var gx = this.GridX(lx)
             var gy = this.GridY(ly)
             if (this.mode == 5) {
-                this.offsetX = this.offsetX + (ux - this.mouseUX) * this.scale
-                this.offsetY = this.offsetY + (uy - this.mouseUY) * this.scale
+                this.OffsetX = this.OffsetX + (ux - this.mouseUX) * this.Scale
+                this.offsetY = this.offsetY + (uy - this.mouseUY) * this.Scale
                 this.moved = true
                 this.Invalidate()
                 return
@@ -3351,7 +3351,7 @@ namespace UI {
             var uy = this.ToUnitY(py - this.ay + 0.0)
             var hit = this.ElementAt(ux, uy)
             if (hit != undefined && this.IsInteractive(hit)) { return UI.Cursor.Hand }
-            if (this.readOnly) { return UI.Cursor.Arrow }
+            if (this.ReadOnly) { return UI.Cursor.Arrow }
             if (this.NearPin(ux, uy)) { return UI.Cursor.Cross }
             if (this.selection.Count == 1 && this.EndAt(this.selection[0], ux, uy) > 0) { return UI.Cursor.Cross }
             if (hit != undefined && this.selection.IndexOf(hit) >= 0) { return UI.Cursor.SizeAll }
@@ -3365,8 +3365,8 @@ namespace UI {
             var text = ""
             if (hit != undefined) { text = this.Describe(hit) }
             if (this.placeType != "") { text = "Place " + this.placeType + " (Esc stops)" }
-            if (text != this.status) {
-                this.status = text
+            if (text != this.Status) {
+                this.Status = text
                 this.Invalidate()
             }
         }
@@ -3516,11 +3516,11 @@ namespace UI {
             var uy = this.ToUnitY(ly)
             var f = 1.25
             if (dy < 0) { f = 1.0 / f }
-            var s = this.scale * f
+            var s = this.Scale * f
             if (s < 2.0) { s = 2.0 }
             if (s > 48.0) { s = 48.0 }
-            this.scale = s
-            this.offsetX = lx - ux * s
+            this.Scale = s
+            this.OffsetX = lx - ux * s
             this.offsetY = ly - uy * s
             this.Invalidate()
             return true
@@ -3537,11 +3537,11 @@ namespace UI {
                 return
             }
             if (key == UI.Keys.Space) {
-                this.running = !this.running
+                this.Running = !this.Running
                 this.Invalidate()
                 return
             }
-            if (this.readOnly) { return }
+            if (this.ReadOnly) { return }
             if (key == UI.Keys.Delete || key == UI.Keys.Backspace) { this.DeleteSelection() }
             else if (ctrl && key == UI.Keys.Z && shift) { this.Redo() }
             else if (ctrl && key == UI.Keys.Z) { this.Undo() }
@@ -3563,7 +3563,7 @@ namespace UI {
             var uy = this.ToUnitY(py - this.ay + 0.0)
             // on a pin: a scope for the voltage of that pin
             var pinOf = this.PinElementAt(ux, uy)
-            if (pinOf != undefined && !this.readOnly) {
+            if (pinOf != undefined && !this.ReadOnly) {
                 this.contextElement = pinOf
                 if (this.contextItems == undefined) { this.contextItems = new List() } else { this.contextItems.Clear() }
                 var label = pinOf.Name
@@ -3587,7 +3587,7 @@ namespace UI {
             if (hit != undefined && this.selection.IndexOf(hit) < 0) { this.Select(hit, false) }
             if (this.contextItems == undefined) { this.contextItems = new List() } else { this.contextItems.Clear() }
             var items = this.contextItems
-            if (hit != undefined && !this.readOnly) {
+            if (hit != undefined && !this.ReadOnly) {
                 if (this.CanProbe(hit)) {
                     items.Add(new UI.CircuitMenuItem("Attach Scope (voltage)", this, "scope voltage time"))
                     if (this.HasCurrent(hit)) {
@@ -3632,12 +3632,12 @@ namespace UI {
                 if (hit != undefined && this.IsInteractive(hit)) { items.Add(new UI.CircuitMenuItem("Switch", this, "toggle")) }
                 var run = new UI.CircuitMenuItem("Run", this, "run")
                 run.Checkable = true
-                run.IsChecked = this.running
+                run.IsChecked = this.Running
                 run.Shortcut = "Space"
                 items.Add(take run)
                 items.Add(new UI.CircuitMenuItem("Reset Simulation", this, "reset"))
                 items.Add(UI.MenuItem.Separator())
-                if (!this.readOnly) {
+                if (!this.ReadOnly) {
                     var all = new UI.CircuitMenuItem("Select All", this, "selectall")
                     all.Shortcut = "Ctrl+A"
                     items.Add(take all)
@@ -3699,7 +3699,7 @@ namespace UI {
             else if (a == "flip") { this.FlipSelection() }
             else if (a == "duplicate") { this.DuplicateSelection() }
             else if (a == "delete") { this.DeleteSelection() }
-            else if (a == "run") { this.running = !this.running }
+            else if (a == "run") { this.Running = !this.Running }
             else if (a == "reset") { this.circuit.Reset() }
             else if (a == "selectall") { this.SelectAll() }
             else if (a == "fit") { this.FitToView() }
@@ -3712,7 +3712,7 @@ namespace UI {
         /// <summary>Puts a scope below an element that shows its voltage or current ("voltage"/"current") over time or as a spectrum ("time"/"spectrum").
         /// An element without a name gets one (the scope finds it by its name). Returns the scope element.</summary>
         public Circuits.Element AttachScope(Circuits.Element e, string quantity = "voltage", string display = "time", defined int pin = -1) {
-            if (e == undefined || this.readOnly) { return undefined }
+            if (e == undefined || this.ReadOnly) { return undefined }
             this.Remember()
             var s = this.Schematic
             if (e.Name == "") { s.Rename(e, this.NewName(e.Type)) }
@@ -3747,7 +3747,7 @@ namespace UI {
         }
 
         undefined Edit(Circuits.Element e) {
-            if (this.readOnly) { return }
+            if (this.ReadOnly) { return }
             var f = Handler.Live(this.OnEdit)
             if (f != undefined) {
                 f(e)

@@ -53,7 +53,7 @@ print(H.Of(pfb))
 var g = Fonts.FromBytes(new Resource("resources/tester.ttf").Bytes())
 r.ClearTo(0xFF000000)
 r.DrawText(2, 2, "AVAVHO iAi.Á", white, undefined, g, 20)
-print(g.Name() + " " + g.IsBitmap() + " " + (g.id != f.id))
+print(g.Name() + " " + g.IsBitmap() + " " + (g.Id != f.Id))
 g.Release()
 try {
     Fonts.Add(new Resource("resources/notafont.txt"))

@@ -35,7 +35,7 @@ namespace SparkCircuit {
         public undefined Attach(SparkCircuit.CircuitEditor e) {
             this.Editor = e
             this.Note.Visible = e == undefined
-            this.Palette.Enabled = e != undefined && !e.Schematic.readOnly
+            this.Palette.Enabled = e != undefined && !e.Schematic.ReadOnly
             this.view.Invalidate()
         }
 

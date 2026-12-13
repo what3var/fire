@@ -9,9 +9,9 @@ namespace Assistant {
         public string Heading
         public string Text
         // the heading, the file and the text in lower case (searched with IndexOf: the VM is quick with that, slow letter by letter)
-        public string lower = ""
-        public string head = ""
-        public defined int length = 1
+        public string Lower = ""
+        public string Head = ""
+        public defined int Length = 1
     }
 
     class Docs {
@@ -118,11 +118,11 @@ namespace Assistant {
             s.File = file
             s.Heading = heading
             s.Text = text
-            s.lower = text.ToLower()
-            s.head = (heading + " " + file.Replace("/", " ").Replace(".md", "")).ToLower()
+            s.Lower = text.ToLower()
+            s.Head = (heading + " " + file.Replace("/", " ").Replace(".md", "")).ToLower()
             // about six letters a word
             defined int length = text.Length / 6 + 1
-            s.length = length
+            s.Length = length
             this.sections.Add(take s)
             return length
         }
@@ -155,7 +155,7 @@ namespace Assistant {
                 defined int df = 0
                 for (int i = 0; i < n; i++) {
                     Assistant.DocSection s = this.sections[i]
-                    if (s.lower.IndexOf(w) >= 0 || s.head.IndexOf(w) >= 0) { df++ }
+                    if (s.Lower.IndexOf(w) >= 0 || s.Head.IndexOf(w) >= 0) { df++ }
                 }
                 dfs.Add(df)
             }
@@ -166,11 +166,11 @@ namespace Assistant {
                 defined float score = 0.0
                 for (int j = 0; j < words.Count; j++) {
                     string w = words[j]
-                    defined int tf = Assistant.Docs.Count(s.lower, w) + 2 * Assistant.Docs.Count(s.head, w)
+                    defined int tf = Assistant.Docs.Count(s.Lower, w) + 2 * Assistant.Docs.Count(s.Head, w)
                     if (tf == 0) { continue }
                     defined int df = dfs[j]
                     defined float idf = Math.Log(1.0 + (n - df + 0.5) / (df + 0.5))
-                    score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * s.length / this.average))
+                    score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * s.Length / this.average))
                 }
                 if (score <= 0) { continue }
                 // keep the best `max`, best first

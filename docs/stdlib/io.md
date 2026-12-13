@@ -58,7 +58,7 @@ var line = input.ReadLine()                        // what the user types (undef
 
 ## Errors
 
-`IO.IOException` (with a `code`) and its subclasses `FileNotFoundException`, `DirectoryNotFoundException`, `PermissionException`,
+`IO.IOException` (with a `Code`) and its subclasses `FileNotFoundException`, `DirectoryNotFoundException`, `PermissionException`,
 `FileExistsException`, `StreamClosedException`.
 
 ## The host decides

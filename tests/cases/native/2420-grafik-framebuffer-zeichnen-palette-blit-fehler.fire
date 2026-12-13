@@ -96,10 +96,10 @@ print(paths.Count)
 var total = 0
 foreach (p in paths) { total = total + p.Count() }
 print(total)
-if (paths.Count > 0) { print(paths[0].kind + " " + paths[0].closed + " " + paths[0].Count() + " " + paths[0].X(0) + " " + paths[0].Y(0)) }
+if (paths.Count > 0) { print(paths[0].Kind + " " + paths[0].Closed + " " + paths[0].Count() + " " + paths[0].X(0) + " " + paths[0].Y(0)) }
 var zz = new Slicer(1.5, 1.0)
-zz.strategy = FillStrategy.ZigZag
-zz.flipY = false
+zz.Strategy = FillStrategy.ZigZag
+zz.FlipY = false
 var zp = zz.Slice(mask)
 print(zp.Count)
 //# name: Grafik: Framebuffer, Zeichnen, Palette, Blit, Fehler, Slicer (Konsole)

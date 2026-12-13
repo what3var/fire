@@ -34,9 +34,9 @@ class GeneratorTests {
         ctx.Error(4, 2, "an error")
         Testing.Assert.IsTrue(ctx.HasErrors)
         Testing.Assert.AreEqual(2, ctx.Diagnostics.Count)
-        Testing.Assert.AreEqual("error", ctx.Diagnostics[1].severity)
-        Testing.Assert.AreEqual(4, ctx.Diagnostics[1].line)
-        Testing.Assert.AreEqual(2, ctx.Diagnostics[1].column)
+        Testing.Assert.AreEqual("error", ctx.Diagnostics[1].Severity)
+        Testing.Assert.AreEqual(4, ctx.Diagnostics[1].Line)
+        Testing.Assert.AreEqual(2, ctx.Diagnostics[1].Column)
     }
 
     [Test]
@@ -57,8 +57,8 @@ class GeneratorTests {
             (g!Forge.ISourceGenerator).Generate("x.up", "a bad one", ctx)
             Testing.Assert.Fail("no exception")
         } catch (Forge.GeneratorException e) {
-            Testing.Assert.AreEqual(2, e.line)
-            Testing.Assert.AreEqual(3, e.column)
+            Testing.Assert.AreEqual(2, e.Line)
+            Testing.Assert.AreEqual(3, e.Column)
             Testing.Assert.AreEqual("bad word", e.Message)
         }
     }

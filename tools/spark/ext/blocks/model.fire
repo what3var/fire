@@ -116,8 +116,8 @@ namespace SparkBlocks {
 
         public static JsonNode Root(string text, string key) {
             var options = new JsonReadOptions()
-            options.comments = true
-            options.trailingCommas = true
+            options.Comments = true
+            options.TrailingCommas = true
             JsonNode root = JsonNode.Parse(text, options)
             if (!root.IsObject || root.Get(key) == undefined || !root.Get(key).IsNumber || root.Get(key).AsInt() != 1) {
                 throw new Exception("Not a " + (key == "fblocks" ? "block" : "mesh") + " model (\"" + key + "\": 1 is missing).")

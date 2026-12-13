@@ -34,15 +34,15 @@ print("wr " + viaWr[0] + " " + viaWr[1])
 bus.Speed = 400000
 print("speed " + bus.Speed)
 bus.WriteByte(0x50, 0x20)
-try { bus.Write(0x60, raw) } catch (I2c.NoAckException e) { print("noack " + e.code + " " + e.Message) }
-try { bus.Read(0x60, 1) } catch (I2c.I2cException e) { print("noack2 " + e.code) }
-try { bus.Probe(200) } catch (I2c.I2cException e) { print("addr " + e.code) }
-try { bus.Write(0x50, raw, 2, 5) } catch (I2c.I2cException e) { print("range " + e.code) }
-try { new I2c.Bus(7) } catch (I2c.NotFoundException e) { print("nobus " + e.code) }
-try { I2c.Sim.SetRegister(0x33, 1, 1) } catch (I2c.NoAckException e) { print("simdev " + e.code) }
+try { bus.Write(0x60, raw) } catch (I2c.NoAckException e) { print("noack " + e.Code + " " + e.Message) }
+try { bus.Read(0x60, 1) } catch (I2c.I2cException e) { print("noack2 " + e.Code) }
+try { bus.Probe(200) } catch (I2c.I2cException e) { print("addr " + e.Code) }
+try { bus.Write(0x50, raw, 2, 5) } catch (I2c.I2cException e) { print("range " + e.Code) }
+try { new I2c.Bus(7) } catch (I2c.NotFoundException e) { print("nobus " + e.Code) }
+try { I2c.Sim.SetRegister(0x33, 1, 1) } catch (I2c.NoAckException e) { print("simdev " + e.Code) }
 I2c.Sim.Remove(0x50)
 print("removed " + bus.Probe(0x50))
 bus.Close()
-try { bus.Probe(1) } catch (I2c.I2cException e) { print("closed " + e.code) }
+try { bus.Probe(1) } catch (I2c.I2cException e) { print("closed " + e.Code) }
 print("avail " + I2c.Board.Available())
 //# name: I2c: simulierter Bus - Geraete, Register, Scan, Fehler

@@ -42,7 +42,7 @@ client.Close()
 | `Poll()`, `Notifications()`, `OnNotification` | what the server sends on its own (`notifications/tools/list_changed`, `notifications/resources/updated`, `notifications/message` ...): to the lambda `(string method, string paramsJson) => ...`, or kept for `Notifications()` (`Mcp.Notification`: `Method`, `Params`) |
 | `Timeout` | milliseconds a request may take (60000); then `notifications/cancelled` and an `Mcp.McpException` |
 
-An error of the server is an `Mcp.McpException` with its JSON-RPC `code` (-32601 no such method, -32602 invalid parameters - also an unknown tool -,
+An error of the server is an `Mcp.McpException` with its JSON-RPC `Code` (-32601 no such method, -32602 invalid parameters - also an unknown tool -,
 -32002 no such resource, -32603 internal). A tool that fails is no exception: its result has `IsError`.
 
 ## Transports

@@ -75,7 +75,7 @@ namespace Http {
             if (e is of UI.Image) {
                 // (another picture: another framebuffer - the pixels of the same one are not compared)
                 UI.Image im = e
-                if (im.Source != undefined) { img = "fb" + im.Source.id }
+                if (im.Source != undefined) { img = "fb" + im.Source.Id }
             }
             return Json.Serialize(t) + "|" + c + "|" + img + "|" + e.Visible + "|" + e.Enabled + "|" + fg + "|" + Http.PageHtml.Color(e.Background)
         }
@@ -555,82 +555,82 @@ namespace Http {
         // gets the result (JSON: numbers, texts, bool, arrays, JsonObjects; undefined when the function threw).
         public any Call(string name, any args = undefined, any callback = undefined, any limit = 10s) {
             if (args == undefined) { args = new any[0] }
-            var number = this.state.callbacks.Count
+            var number = this.state.Callbacks.Count
             var call = "{\"id\": " + number + ", \"fn\": " + Json.Serialize(name) + ", \"args\": " + Json.Serialize(args) + "}"
             if (callback != undefined) {
-                this.state.callbacks.Add(take callback)   // (the list keeps the lambda: it lives until its answer comes)
-                this.state.outbox.Add(call)
+                this.state.Callbacks.Add(take callback)   // (the list keeps the lambda: it lives until its answer comes)
+                this.state.Outbox.Add(call)
                 return undefined
             }
             // (waiting: the call goes out on the page's channel at once, the answer comes back through the directory - the circuit itself is busy
             // meanwhile)
-            this.state.callbacks.Add(undefined)
+            this.state.Callbacks.Add(undefined)
             var done = new Completion()
-            var d = this.state.directory
-            d.Expect(this.state.id + "/" + number, done.Share())   // (the answer may reach the directory first: it waits there for this)
-            if (this.state.link == undefined) { this.state.outbox.Add(call) }   // (not connected yet: with the first answer)
-            else { this.state.link.Send("{\"patches\": [], \"js\": [" + call + "]}") }
+            var d = this.state.Directory
+            d.Expect(this.state.Id + "/" + number, done.Share())   // (the answer may reach the directory first: it waits there for this)
+            if (this.state.Link == undefined) { this.state.Outbox.Add(call) }   // (not connected yet: with the first answer)
+            else { this.state.Link.Send("{\"patches\": [], \"js\": [" + call + "]}") }
             return done.Wait(limit)
         }
 
         // The canvas goes to the browser as its drawing calls, replayed on a canvas of the browser (rectangles, ellipses, lines, paths, rounded
         // rectangles, text in the browser's fonts) instead of a PNG of each frame: less to send for a big canvas or one that changes often. A frame with a
         // call the browser cannot replay (an image, a blur, a material) goes as a PNG.
-        undefined Vector(UI.DrawingCanvas canvas) { this.state.vectors.Add(canvas) }
+        undefined Vector(UI.DrawingCanvas canvas) { this.state.Vectors.Add(canvas) }
 
         // Gives the element the focus - in the UI root of the page (its keys go to it) and in the browser.
-        public undefined Focus(UI.Element element) { this.state.root.SetFocus(element) }
+        public undefined Focus(UI.Element element) { this.state.Root.SetFocus(element) }
 
         // The keys of the whole page, before the element with the focus gets them: `handler(key, mod)` (UI.Keys, UI.Keyboard.Shift(mod)/Shortcut(mod))
         // returns true when it took the key.
-        public undefined OnKey(lambda<UI.Keys, UI.KeyMods> handler) { this.state.root.onKeyPreview = take handler }
+        public undefined OnKey(lambda<UI.Keys, UI.KeyMods> handler) { this.state.Root.onKeyPreview = take handler }
 
         // Runs JS code in the page (no result).
         public undefined Run(string code) {
-            this.state.outbox.Add("{\"id\": -1, \"code\": " + Json.Serialize(code) + "}")
+            this.state.Outbox.Add("{\"id\": -1, \"code\": " + Json.Serialize(code) + "}")
         }
     }
 
     // What a page is in its circuit: the UI root, the page, its elements and what the browser has of them (the circuit owns one: a method of an actor
     // that calls another method of the same actor would only post a message, so the work is done here).
     class PageState {
-        public string id
-        public string session
+        public string Id
+        public string Session
         Framebuffer framebuffer
         Window window
-        public UI.Root root
+        public UI.Root Root
         any page
         List<UI.Element> elements
         List props
         // what goes to the browser with the next answer (JS calls) and the callbacks of the calls by their number
-        public List outbox
-        public List callbacks
+        public List Outbox
+        public List Callbacks
         Http.Browser browser
-        public Http.PageDirectory directory
+        public Http.PageDirectory Directory
         // the channel to the page's WebSocket (from the socket when the browser connects): the events come in, the answers and pushes go out
-        public ChannelEnd<string, string> link
+        public ChannelEnd<string, string> Link
         // the element with the focus as the browser has it (its number; -1 none)
         defined int seenFocus = -1
         // the context menu to show with the next answer (JSON: the element, the place, the rows) and the element whose menu is open
         string contextMenu = undefined
         defined int menuOwner = -1
         // the canvases that go as their drawing calls (browser.Vector)
-        public List<UI.DrawingCanvas> vectors = new List<UI.DrawingCanvas>()
+        public List<UI.DrawingCanvas> Vectors = new List<UI.DrawingCanvas>()
 
         construct(string typeName, string id, string session) {
-            this.id = id
-            this.session = session
+            this.Id = id
+            this.Session = session
             this.framebuffer = new Framebuffer(1280, 800)
             this.window = new Window(this.framebuffer, "page")
-            this.root = new UI.Root(this.framebuffer, this.window)
+            this.Root = new UI.Root(this.framebuffer, this.window)
             Type t = Type.Named(typeName)
             this.page = t.New(new any[0])
             UI.Element view = this.page.view!UI.Element
-            this.root.content.Add(view)
+            this.Root.content.Add(view)
             this.elements = new List<UI.Element>()
             this.props = new List()
-            this.outbox = new List()
-            this.callbacks = new List()
+            this.Outbox = new List()
+            this.Callbacks = new List()
             // (a page with a field `Http.Browser browser` gets the browser: browser.Call(...), browser.Run(...))
             if (Type.Of(this.page).Has("browser")) {
                 this.browser = new Http.Browser(this)
@@ -642,25 +642,25 @@ namespace Http {
                 Member m = fields[i]
                 if (m.IsStatic || !m.HasAttribute("Vector")) { continue }
                 any canvas = Reflect.Get(this.page, m.Name)
-                if (canvas is of UI.DrawingCanvas) { this.vectors.Add(canvas) }
+                if (canvas is of UI.DrawingCanvas) { this.Vectors.Add(canvas) }
             }
         }
 
         // (the layout of the UI library - the sizes of the panels with places and of the drawing canvases - and the painting of the canvases)
         undefined Layout() {
-            this.root.content.Measure(this.root, 1280, 800)
-            this.root.content.Arrange(this.root, 0, 0, 1280, 800)
+            this.Root.content.Measure(this.Root, 1280, 800)
+            this.Root.content.Arrange(this.Root, 0, 0, 1280, 800)
             // (a canvas of browser.Vector records what its next painting draws: a new list for a frame that will be painted)
-            for (var i = 0; i < this.vectors.Count; i++) {
-                UI.DrawingCanvas dc = this.vectors[i]
+            for (var i = 0; i < this.Vectors.Count; i++) {
+                UI.DrawingCanvas dc = this.Vectors[i]
                 if (dc.actualWidth <= 0 || dc.actualHeight <= 0) { continue }
                 dc.Ensure(dc.actualWidth, dc.actualHeight)
                 if (dc.renderer == undefined) { continue }
                 if (dc.renderer.Recording == undefined) { dc.dirty = true }
                 if (dc.dirty || dc.Continuous) { dc.renderer.Recording = new List() }
             }
-            this.root.content.Poll(this.root)
-            Http.PageHtml.BuildRows(this.root.content, this.root)
+            this.Root.content.Poll(this.Root)
+            Http.PageHtml.BuildRows(this.Root.content, this.Root)
         }
 
         // The HTML of the page (its view; the sizes of the panels with places from the layout of the UI library).
@@ -685,32 +685,32 @@ namespace Http {
             if (kind == "js") {
                 // (the answer of a browser.Call: its callback gets the result)
                 int call = o.Get("id")
-                if (call >= 0 && call < this.callbacks.Count) {
+                if (call >= 0 && call < this.Callbacks.Count) {
                     // (the list owns the lambda - Call took it -, and a list destroys what it owns when the place is overwritten: called first, then dropped)
-                    any callback = this.callbacks[call]
+                    any callback = this.Callbacks[call]
                     if (callback != undefined) {
                         if (Handler.Alive(callback)) { callback(o.Get("v")) }   // (its `on` target destroyed: skipped, and dropped all the same)
-                        this.callbacks[call] = undefined
+                        this.Callbacks[call] = undefined
                     }
                 }
                 return this.Changes()
             }
             if (kind == "focus") {
                 // (the browser moved the focus: the UI root follows)
-                if (id >= 0 && id < this.elements.Count) { this.root.SetFocus(this.elements[id]) }
-                else { this.root.SetFocus(undefined) }
+                if (id >= 0 && id < this.elements.Count) { this.Root.SetFocus(this.elements[id]) }
+                else { this.Root.SetFocus(undefined) }
                 this.seenFocus = id
                 return this.Changes()
             }
             if (kind == "key") {
                 // (a key: to the element with the focus - through the keys of the page, browser.OnKey - like on the desktop)
-                if (id >= 0 && id < this.elements.Count && this.root.focusElement != this.elements[id]) {
-                    this.root.SetFocus(this.elements[id])
+                if (id >= 0 && id < this.elements.Count && this.Root.focusElement != this.elements[id]) {
+                    this.Root.SetFocus(this.elements[id])
                     this.seenFocus = id
                 }
                 int key = o.Get("key")
                 int mod = o.Get("mod")
-                this.root.KeyDown(key!UI.Keys, mod!UI.KeyMods)
+                this.Root.KeyDown(key!UI.Keys, mod!UI.KeyMods)
                 return this.Changes()
             }
             if (id >= 0 && id < this.elements.Count) {
@@ -840,7 +840,7 @@ namespace Http {
 
         // (the member "focus" of an answer when the code of the page moved the focus - browser.Focus, a key that moved it)
         string FocusChange() {
-            var focus = this.root.focusElement
+            var focus = this.Root.focusElement
             var id = -1
             if (focus != undefined) { id = Http.PageHtml.IdOf(this.elements, focus) }
             if (id == this.seenFocus || id < 0) { return "" }
@@ -850,13 +850,13 @@ namespace Http {
 
         // (the JS calls that wait for the browser, as the member "js" of an answer)
         string TakeOutbox() {
-            if (this.outbox.Count == 0) { return "" }
+            if (this.Outbox.Count == 0) { return "" }
             var t = ", \"js\": ["
-            for (var i = 0; i < this.outbox.Count; i++) {
+            for (var i = 0; i < this.Outbox.Count; i++) {
                 if (i > 0) { t = t + ", " }
-                t = t + this.outbox[i]
+                t = t + this.Outbox[i]
             }
-            this.outbox = new List()
+            this.Outbox = new List()
             return t + "]"
         }
 
@@ -874,25 +874,25 @@ namespace Http {
     actor PageCircuit {
         Http.PageState state
         bool stopped
-        public bool connected
-        public defined int created
+        public bool Connected
+        public defined int Created
 
         construct(string typeName, string id, string session, Http.PageDirectory directory) {
             this.state = new Http.PageState(typeName, id, session)
-            this.state.directory = directory
+            this.state.Directory = directory
             this.stopped = false
-            this.connected = false
-            this.created = DateTime.UtcNow.Ticks
+            this.Connected = false
+            this.Created = DateTime.UtcNow.Ticks
         }
 
         public string Html() { return this.state.Html() }
         string OnEvent(string json) { return this.state.OnEvent(json) }
         string Poll() { return this.state.Poll() }
-        public string SessionId() { return this.state.session }
+        public string SessionId() { return this.state.Session }
         // The browser connected: its socket's end of the channel (the socket made it - it closes when the socket ends).
         public undefined Attach(ChannelEnd<string, string> end) {
-            this.state.link = take end
-            this.connected = true
+            this.state.Link = take end
+            this.Connected = true
         }
         public undefined Stop() { this.stopped = true }
         // An event of the browser (or "" after a tenth of a second without one: what changed meanwhile); the answer goes back on the channel.
@@ -903,17 +903,17 @@ namespace Http {
                 answer = this.state.OnEvent(ev)
                 if (answer == "{\"patches\": []}") { answer = "" }   // (nothing changed: nothing goes out)
             }
-            if (answer.Length > 0) { this.state.link.Send(answer) }
+            if (answer.Length > 0) { this.state.Link.Send(answer) }
         }
 
         // The thread of the circuit (its home): the messages until the browser connects, then the events of the channel - each answer goes back on it -
         // and every tenth of a second without one what changed meanwhile (timers, a continuous canvas, the messages of other tasks). It ends with Stop
         // (the directory, when the socket ended or the browser never came).
         public static undefined Serve(Http.PageCircuit c) {
-            while (!c.stopped && c.state.link == undefined) { process c }
+            while (!c.stopped && c.state.Link == undefined) { process c }
             while (!c.stopped) {
                 any ev = ""
-                try { ev = c.state.link.Receive(100ms) } catch (TimeoutException t) { ev = "" }
+                try { ev = c.state.Link.Receive(100ms) } catch (TimeoutException t) { ev = "" }
                 if (ev == undefined) { break }   // (the socket ended)
                 c.Handle(ev)   // (a message to itself: the handlers run as messages of the circuit - a browser.Call that waits there serves the others)
                 while (try process c) { }
@@ -925,41 +925,41 @@ namespace Http {
         // (the end after an error, on the circuit's thread: its direction of the link closes - the socket stops waiting)
         public static undefined End(Http.PageCircuit c) {
             c.stopped = true
-            if (c.state.link != undefined) { c.state.link.Close() }
+            if (c.state.Link != undefined) { c.state.Link.Close() }
         }
     }
 
     // (what the thread of a new circuit gets)
     class PageStart {
-        public string typeName
-        public string path
-        public string id
-        public string session
+        public string TypeName
+        public string Path
+        public string Id
+        public string Session
         construct(string typeName, string path, string id, string session) {
-            this.typeName = typeName
-            this.path = path
-            this.id = id
-            this.session = session
+            this.TypeName = typeName
+            this.Path = path
+            this.Id = id
+            this.Session = session
         }
     }
 
     // What the handler of Http.Pages.OnError gets: an exception that the code of a page did not catch.
     class PageError {
-        public string page       // the class of the page
-        public string path       // its path ([Page "/path"])
-        public string circuit    // the id of the circuit (the page view) that ended
-        public string session    // the id of its session
-        public string phase      // "start": while the page was made (its constructor), "html": while its first HTML was made, "event": later - a handler of the page
-        public string type       // the class of the exception
-        public string message    // its message
+        public string Page       // the class of the page
+        public string Path       // its path ([Page "/path"])
+        public string Circuit    // the id of the circuit (the page view) that ended
+        public string Session    // the id of its session
+        public string Phase      // "start": while the page was made (its constructor), "html": while its first HTML was made, "event": later - a handler of the page
+        public string Type       // the class of the exception
+        public string Message    // its message
         construct(string page, string path, string circuit, string session, string phase, string type, string message) {
-            this.page = page
-            this.path = path
-            this.circuit = circuit
-            this.session = session
-            this.phase = phase
-            this.type = type
-            this.message = message
+            this.Page = page
+            this.Path = path
+            this.Circuit = circuit
+            this.Session = session
+            this.Phase = phase
+            this.Type = type
+            this.Message = message
         }
     }
 
@@ -967,11 +967,11 @@ namespace Http {
     // errors of the pages - the handler never runs on the thread of a page, a connection or the directory.
     actor PageErrors {
         lambda<any> handler
-        public bool stopped
+        public bool Stopped
 
         construct(lambda<any> handler) {
             this.handler = take handler
-            this.stopped = false
+            this.Stopped = false
         }
 
         public undefined Report(string page, string path, string circuit, string session, string phase, string type, string message) {
@@ -984,7 +984,7 @@ namespace Http {
             }
         }
 
-        public undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.Stopped = true }
 
         // The line of an error for the log (without the session id: it is the key to the session).
         public static string Line(string page, string path, string circuit, string phase, string type, string message) {
@@ -1005,13 +1005,13 @@ namespace Http {
         Dictionary<string, string> early
         // the home of the OnError handler (undefined: the errors of the pages go to standard error, a line each)
         Http.PageErrors errors
-        public bool stopped
+        public bool Stopped
 
         construct() {
             this.circuits = new Dictionary<string, Http.PageCircuit>()
             this.waiting = new Dictionary<string, Completion>()
             this.early = new Dictionary<string, string>()
-            this.stopped = false
+            this.Stopped = false
         }
 
         // browser.Call waits for the answer of `key` on `done`.
@@ -1095,7 +1095,7 @@ namespace Http {
             var gone = new List<string>()
             foreach (var pair in circuits) {
                 Http.PageCircuit c = pair.Value
-                if (!c.connected && now - c.created > 600000000) { gone.Add(pair.Key) }
+                if (!c.Connected && now - c.Created > 600000000) { gone.Add(pair.Key) }
             }
             for (var i = 0; i < gone.Count; i++) {
                 Http.PageCircuit c = circuits[gone[i]]
@@ -1113,7 +1113,7 @@ namespace Http {
                 var e = this.errors
                 e.Stop()
             }
-            this.stopped = true
+            this.Stopped = true
         }
     }
 
@@ -1212,7 +1212,7 @@ namespace Http {
             fire handover back {
                 var d = new Http.PageDirectory()
                 back.Set(d)
-                while (!d.stopped) { process d }
+                while (!d.Stopped) { process d }
             }
         }
 
@@ -1224,7 +1224,7 @@ namespace Http {
                 bool started = false
                 Http.PageCircuit c = undefined   // (out here: the circuit - and its end of the link - lives until the directory knows of an error)
                 try {
-                    c = new Http.PageCircuit(start.typeName, start.id, start.session, directory)
+                    c = new Http.PageCircuit(start.TypeName, start.Id, start.Session, directory)
                     back.Set(c)
                     started = true
                     Http.PageCircuit.Serve(c)
@@ -1235,7 +1235,7 @@ namespace Http {
                     // was being made the request still waits: it gets the exception)
                     var phase = "event"
                     if (!started) { phase = "start" }
-                    directory.Failed(start.id, start.typeName, start.path, start.session, phase, Type.Of(e).Name, "" + e.Message)
+                    directory.Failed(start.Id, start.TypeName, start.Path, start.Session, phase, Type.Of(e).Name, "" + e.Message)
                     if (!started) { back.Fail(e) }
                     else { Http.PageCircuit.End(c) }
                 }
@@ -1363,7 +1363,7 @@ namespace Http {
             fire handover back handover handler {
                 var errors = new Http.PageErrors(take handler)
                 back.Set(errors)
-                while (!errors.stopped) { process errors }
+                while (!errors.Stopped) { process errors }
             }
         }
 

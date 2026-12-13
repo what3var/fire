@@ -1328,15 +1328,55 @@ Elemente wie `resistance`), der Falstad-Import und die i18n-Schlüssel bleiben; 
 und lesen die Schlüssel von Hand). `Reflect`/`Member` nehmen die Member der Bauteile nicht. Das Markup-Schema (`markupschema.c`) enthält keine Felder von
 `circuits`, `tests/ide/markup-schema-consistency/expected.txt` bleibt unverändert.
 
-Offen: die übrigen öffentlichen Member mit kleinem Anfangsbuchstaben, etwa 1 640 (Stand 12.12.2026, vor `http`, `data`, `circuits`; ohne die drei jetzt etwa 1 430), **paketweise** umbenennen - je Paket ein
-Schritt mit seinen Aufrufern (andere Pakete, spark, ember, Beispiele, Tests, Doku) und eigenem Commit. Die größten: tools/spark/app (352),
-packages/ui (257), tools/spark/ext (206), packages/markdown (111), packages/ui.code (109),
-tools/ember (69); danach die kleinen Pakete (darunter `packages/circuits.ui`). Was von außen per Name erreicht wird (JSON-Schlüssel,
+**Erledigt** (13.12.2026), je Bereich ein Commit, jeweils mit den Aufrufern:
+
+* `tools/spark/api` und `tools/spark/services`: `EditorBase`/`PanelBase` (`Document`, `Host`), `ServeReply`/`DebugReply.Message`, die Test-Helfer, `docs/spark/API.md`
+  und die Vorlagen-Texte von ember. Das Feld `tools` der Editoren bleibt klein, ist aber `protected` (die Zugriffe laufen über die Methoden).
+* `tools/spark/ext` (13 Erweiterungen, rund 200 Deklarationen): die `view`-Felder der Editoren und Panels (markdown, stats, packets, profile, hex, datamodel,
+  circuit mit `CircuitEditor`/`Toolbox`) bleiben klein und sind `protected`; `BlockEditor.model/layer` ebenso (Zugriff über `Model()`/`Layer()`). Abweichende Namen:
+  `ModelEditor.view` und `MarkupEditor.view` -> `Panel`, `StatsView`/`ProfileView.report` -> `ReportText`, `MarkupEditor.drawn` -> `Draws`,
+  `DataModelEditor.text/undo/redo` -> `TextView/UndoStack/RedoStack`.
+* `tools/spark/app` (rund 415 Deklarationen, 52 Dateien, rund 6 000 Stellen): `Extension.Kind/State/Message` - die Properties entfielen, die Felder tragen den Namen
+  (das Datengitter liest sie mit `Member=`); `Document.readOnly` ist privat, die Property `ReadOnly` hat jetzt einen Setter; `Document.text` -> `Content`;
+  die private Methode `Workbench.Panels()` -> `ToolWindows()`, `SettingsDialog.Caption(string)` -> `MakeCaption`, die Felder `SettingsDialog.FileTypePicker`/`FontSizeSlider`
+  (`FontSize` gehört `UI.Element`), `BreakpointDialog.EnabledBox`, `TemplateDialog.NameBox`, `Debugger.logged` -> `LoggedCount`, `FirstStartDialog.page/plan` -> `PageIndex/InstallPlan`,
+  `SetupRun.current` -> `CurrentIndex`, `RefactorDialog.looseFiles` -> `LooseList`, `Renamer.plan` -> `CurrentPlan`, `Runner.target` -> `TargetName`, `ForgeJob.line` -> `OnLine`,
+  `SetupActions.run` -> `CurrentRun`, `machineFile` -> `MachineFilePath`, `Splash.status` -> `StatusLabel`. Die Layout-Datei und die Einstellungen von spark (JSON-Schlüssel) sind unverändert.
+* `tools/ember` (69 Deklarationen): die private statische `PackageNative.Functions()` heißt `ReadFunctions()`; die Vorlage `spark-extension` erzeugt das Feld `Code` statt `code`.
+  Paket- und Registry-Formate (JSON-Schlüssel) sind unverändert.
+* `data.memory`, `data.mysql`, `data.postgres`, `data.sqlserver` (96 Deklarationen): wo eine gleichnamige Methode schon stand, heißen die Felder `ChangeCount`, `LastInsertId`
+  und (`data.memory`, `MemRun`) `NameList`.
+* Die kleinen Pakete (256 Deklarationen): `json`, `compression`, `regex`, `io`, `process`, `net`, `net.channel`, `tls`, `filesystem`, `http.rpc`, `http.pages`, `mcp`, `i18n`,
+  `assistant`, `ai`, `ai.agent`, `devices`, `generator`, `gpio`, `i2c`, `spi`, `audio`, `tracker`, `usb`, `wifi`, `dos`, `x86`, `graphics`, `scene3d` (mit `.physics`),
+  `circuits.ui`, `ui.host`, `dialogs`, `windows`, dazu `tests/cases/native` (21 Fälle), `tests/retro` (5 Programme), `docs/images/src` und die Dokumentation.
+  Abweichende Namen und Entscheidungen: in `compression` entfielen die reinen Lese-Properties von `Zip.Entry`/`Tar.Entry` (`FullName`, `Length`, `CompressedLength`, `Mode`,
+  `LinkName`; `Comment` ist privat), `Zip.Archive.open` -> `OpenEntry`, `Tar.Entry.typeFlag` -> `TypeByte` (die Property `TypeFlag` als `char` bleibt); in `usb` entfielen die
+  Properties von `DeviceInfo` (`Id`, `VendorId`, `ProductId`, `DeviceClass`, `Manufacturer`, `Product`, `SerialNumber`, `Bus`, `Address`), die früher privaten Felder sind öffentlich;
+  `devices`: `Device.owner`, `Device.name`, `Driver.devices` bleiben klein, aber `protected` (Zugriff über `Owner()`, `Name`, `Devices()`); `circuits.ui`: `CircuitView.snap` -> `SnapGrid`;
+  `scene3d`: `Model.model` -> `ModelHandle` und `Camera.scene` -> `OwnerScene` (ein Feld, das wie eine Klasse heißt, verdeckt sie im Besitzer). Von außen erreicht wird nichts: JSON-Schlüssel
+  (rpc/mcp, `Json`-Knoten, Einstellungen) stehen als Text im Code; `Json.Serialize` nimmt die Feldnamen der Klassen **des Benutzers**, nicht die der Pakete.
+
+**Bewusst nicht umbenannt:**
+* `time`: `TimeSpan.ticks` und `DateTime.ticks` liest der native Code **nach Namen** (`native/vm/vm_core.c` `ticksIndex`, `timeObjTicks` in `fire_rt.h`); die Properties `Ticks` gibt es schon. Eine
+  Umstellung braucht dort dieselbe Änderung (nicht semantisch, aber im C-Code und in der VM).
+* `windows`: die Felder von `SystemTheme` (`embedded`, `scale`, `dark`, `accent`, `font`, `fontSize`, `transparency`) und `Window.onCycle`, `graphics`: `Renderer.scale` und `Brush.id` - die Aufrufer liegen
+  in `packages/ui` (`90_root.fire`, `65_shapes.fire`, Tests), das ein anderer Schritt umstellt. **Mit `ui` zusammen nachholen.**
+* `ui.docking`: die Test-Helfer `n` und `said` (in `testing/`), um den Schritt von `ui` nicht zu stören.
+
+Offen: `packages/ui` (rund 284 nach dem Scanner, davon einige falsch erkannte), `packages/ui.code` (rund 117), `packages/markdown` (rund 113) - die drei zusammen mit ihren Aufrufern (`ui.docking`, spark) -,
+dazu die oben genannten Reste (`SystemTheme`, `Window.onCycle`, `Renderer.scale`, `Brush.id`, `ticks`). Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
 nennt die Änderung ausdrücklich. Für `packages/ui` gilt zusätzlich: seine Felder stehen im Markup-Schema auf vielen `FM_PF`-Zeilen (`markupschema.c`,
 `MarkupSchema.cs`) - beim Umbenennen dort die Abbildung streichen, und `tests/ide/markup-schema-consistency/expected.txt` neu schreiben.
-Werkzeug-Hinweis: `forge serve` löst Aufrufer über `var`/`any` nicht auf (ein Typ, der nur durch `var x = this.dock` bekannt ist) - nach dem `rename` alle
-Projekte mit `forge bytecode`/`forge test` übersetzen und TC008 abarbeiten.
+
+**Werkzeug-Hinweise (aus diesen Schritten):**
+* `forge serve` `rename` (scope `path`) löst Aufrufer über `var`/`any` nicht auf, und Lambdas mit `on x => { ... }` dürfen die Member **ohne `this.`** nennen - auch das folgt der Server nicht.
+  Er benennt außerdem gleichnamige Konstruktor-Parameter und bloße Bezeichner um (Diff prüfen, zurücknehmen).
+* Ein Feld, das wie eine Klasse heißt (`Font`, `Model`, `Scene`), nicht mit dem Server umbenennen (die Klasse wird mitgenommen) und nicht großschreiben, wenn es die Klasse im Besitzer verdeckt.
+* Ein Feld kann keine Interface-Property erfüllen (E4065); Feld und Methode oder Property gleichen Namens schließen sich aus; ein Feld einer Unterklasse mit dem Namen eines Basis-Members von `UI.Element`
+  (`Name`, `Enabled`, `FontSize`) bricht beim Konstruieren.
+* Orakel: für Bibliotheken `forge install-standard` (übersetzt alle Standard-Pakete, die Fehlerzeilen sind genau; vorher die geänderten Pakete nach `dist/Source` kopieren), für Anwendungen und Tests
+  `forge test <proj> --filter NurEinNichtVorhandenerName` (übersetzt nur) - TC008 abarbeiten, danach die Fälle und Tests laufen lassen, weil `any` nichts meldet.
 
 ## 23. Reflection: lange Namen, JSON-Tabellen
 

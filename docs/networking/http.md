@@ -349,15 +349,15 @@ server.Run()
   `browser.Call`, a `TimeoutException` of a waiting `browser.Call` - ends **that circuit only**: its WebSocket is closed with **4500** ("page error" -
   the text of the exception stays on the server), the directory forgets it (a new socket for its id gets 4404), its thread ends and with it the page,
   its UI root, window and framebuffer. The other pages, the session and the server go on; the script of the page shows a bar "This page ended with an
-  error. Reload" (nothing reconnects). `pages.OnError(func (any error) => ...)` gets every such error as an `Http.PageError`: `page` (the class),
-  `path`, `circuit` and `session` (their ids), `phase`, `type` (the class of the exception) and `message` - texts, the exception object stays in the
+  error. Reload" (nothing reconnects). `pages.OnError(func (any error) => ...)` gets every such error as an `Http.PageError`: `Page` (the class),
+  `Path`, `Circuit` and `Session` (their ids), `Phase`, `Type` (the class of the exception) and `Message` - texts, the exception object stays in the
   thread that ended. The handler is handed over to a thread of its own and runs there, one error after the other, never on the thread of a page or a
   connection (bound with `on` to an object it runs where the object lives; set it before the server runs; a handler that throws is a line on standard
   error). **Without a handler** every error is one line on standard error (`IO.Stdio.ErrorLine`):
   `Http.Pages: page 'HelloPage' (/hello), circuit <id>: a handler of the page threw Boom: bang`.
   ```fire
   var pages = new Http.Pages("My site")
-  pages.OnError(func (any error) => { print(error.phase + " " + error.page + " " + error.type + ": " + error.message) })
+  pages.OnError(func (any error) => { print(error.Phase + " " + error.Page + " " + error.Type + ": " + error.Message) })
   ```
   The phases: `"event"` - what is described above. `"start"` - the constructor of the page threw: there is no circuit, the request that asked for the
   page gets the exception (a 500, like every exception of a router) and OnError hears of it. `"html"` - the first HTML could not be made: the circuit

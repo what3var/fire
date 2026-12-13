@@ -105,18 +105,18 @@ class F4CircuitTests {
         IO.File.WriteAllText(path, F4Circuit.Rc())
         var m = F4Circuit.Open(w, path)
         Testing.Assert.AreEqual(7, m.Schematic.Schematic.Elements().Count)
-        Testing.Assert.IsFalse(m.Schematic.readOnly)
-        Testing.Assert.IsTrue(m.Schematic.running)
+        Testing.Assert.IsFalse(m.Schematic.ReadOnly)
+        Testing.Assert.IsTrue(m.Schematic.Running)
         SparkShots.Settle(w)
         // it simulates in spark's process: the time goes on, the capacitor charges
         Testing.Assert.IsTrue(F4Circuit.Simulated(w, 0.002), "the simulation did not run")
         Testing.Assert.IsTrue(m.Schematic.Schematic.Find("c1").PinVoltage(0) > 0.5)
         // the run tool pauses it
         m.Tools().Find("circuit.run").Run()
-        Testing.Assert.IsFalse(m.Schematic.running)
+        Testing.Assert.IsFalse(m.Schematic.Running)
         Testing.Assert.IsFalse(m.Tools().Find("circuit.run").IsChecked)
         m.Tools().Find("circuit.run").Run()
-        Testing.Assert.IsTrue(m.Schematic.running)
+        Testing.Assert.IsTrue(m.Schematic.Running)
         // forge: no problems, the script of the class
         Testing.Assert.IsTrue(F4Circuit.Answered(w), "forge did not answer")
         Testing.Assert.AreEqual(0, m.Problems.Count, ", ".Join(m.Problems))
@@ -163,7 +163,7 @@ class F4CircuitTests {
         Testing.Assert.IsTrue(box.Palette.Types.Contains("Resistor"))
         Testing.Assert.IsFalse(box.Palette.Types.Contains("Capacitor"))
         box.Palette.Select(box.Palette.Types.IndexOf("Resistor"))
-        Testing.Assert.IsTrue(m.Schematic.status.Contains("Resistor"), m.Schematic.status)
+        Testing.Assert.IsTrue(m.Schematic.Status.Contains("Resistor"), m.Schematic.Status)
         m.Place("")
         // the speed (saved with the circuit, with undo)
         m.Tools().Find("circuit.speed").Choose(3)
@@ -185,9 +185,9 @@ class F4CircuitTests {
         // another document: the simulation pauses; back: it runs again
         var other = SparkShots.Sample("other.md", "# Other\n")
         Testing.Assert.IsTrue(w.OpenPath(other))
-        Testing.Assert.IsFalse(m.Schematic.running)
+        Testing.Assert.IsFalse(m.Schematic.Running)
         Testing.Assert.IsTrue(w.OpenPath(path))
-        Testing.Assert.IsTrue(m.Schematic.running)
+        Testing.Assert.IsTrue(m.Schematic.Running)
     }
 
     [Test "the circuit editor: with nothing selected the Properties panel shows the circuit - a position operated there (a switch closed), an input added and bound to a pin -, and a circuit of Falstad's simulator imported through forge falstad (Undo brings the old one back)"]
@@ -267,7 +267,7 @@ class F4CircuitTests {
         UI.Docking.ToolWindow tool = w.PanelWindows.Get("circuit.toolbox")
         Testing.Assert.IsFalse(tool.IsHidden)
         box.Palette.Select(box.Palette.Types.IndexOf("Capacitor"))
-        Testing.Assert.IsTrue(m.Schematic.status.Contains("Capacitor"), m.Schematic.status)
+        Testing.Assert.IsTrue(m.Schematic.Status.Contains("Capacitor"), m.Schematic.Status)
         m.Place("")
         // closed, View shows it again (the menu has a row for it)
         tool.Hide()
@@ -496,7 +496,7 @@ class F4CircuitTests {
         SparkCircuit.CircuitEditor m = w.ActiveDocument.Editor!SparkCircuit.CircuitEditor
         // an empty schematic, not a text that is none
         Testing.Assert.AreEqual("", m.Broken)
-        Testing.Assert.IsFalse(m.Schematic.readOnly)
+        Testing.Assert.IsFalse(m.Schematic.ReadOnly)
         Testing.Assert.AreEqual(0, m.Schematic.Schematic.Elements().Count)
         SparkCircuit.Toolbox box = w.Panels.Get("circuit.toolbox")
         Testing.Assert.IsTrue(box.Editor == m)
@@ -525,7 +525,7 @@ class F4CircuitTests {
         Testing.Assert.AreEqual(first, m.Text())
         // the palette places a part in the new circuit
         box.Palette.Select(box.Palette.Types.IndexOf("Resistor"))
-        Testing.Assert.IsTrue(m.Schematic.status.Contains("Resistor"), m.Schematic.status)
+        Testing.Assert.IsTrue(m.Schematic.Status.Contains("Resistor"), m.Schematic.Status)
         m.Place("")
         // its text is a schematic; forge answers for it
         Testing.Assert.IsTrue(m.Text().Contains("\"elements\""), m.Text())

@@ -79,7 +79,7 @@ namespace Http {
 
         static string Ok(any result) {
             var options = new JsonOptions()
-            options.typeNames = false
+            options.TypeNames = false
             return "200\n{\"result\": " + Json.Serialize(result, options) + "}"
         }
 
@@ -163,7 +163,7 @@ namespace Http {
             var gone = new List<string>()
             foreach (var pair in slots) {
                 Http.RpcSlot s = pair.Value
-                if (now - s.touched > s.timeoutTicks) { gone.Add(pair.Key) }
+                if (now - s.Touched > s.TimeoutTicks) { gone.Add(pair.Key) }
             }
             for (var i = 0; i < gone.Count; i++) { slots.Remove(gone[i]) }
         }
@@ -178,14 +178,14 @@ namespace Http {
 
     // An instance of lifetime session or single at its home.
     class RpcSlot {
-        public any instance
-        public defined int touched
-        public defined int timeoutTicks
+        public any Instance
+        public defined int Touched
+        public defined int TimeoutTicks
 
         construct(any instance, defined int timeoutTicks) {
-            this.instance = take instance
-            this.touched = DateTime.UtcNow.Ticks
-            this.timeoutTicks = timeoutTicks
+            this.Instance = take instance
+            this.Touched = DateTime.UtcNow.Ticks
+            this.TimeoutTicks = timeoutTicks
         }
     }
 
@@ -193,12 +193,12 @@ namespace Http {
     actor RpcHome {
         Dictionary<string, Http.RpcSlot> slots
         List services
-        public bool stopped
+        public bool Stopped
 
         construct(List services) {
             this.slots = new Dictionary<string, Http.RpcSlot>()
             this.services = take services
-            this.stopped = false
+            this.Stopped = false
         }
 
         // The call on the instance of `key` (made when it is not there).
@@ -212,13 +212,13 @@ namespace Http {
                 this.slots.Add(key, new Http.RpcSlot(take made, Http.RpcCall.TimeoutTicksOf(t)))
             }
             Http.RpcSlot slot = this.slots[key]
-            slot.touched = DateTime.UtcNow.Ticks
-            return Http.RpcCall.Run(slot.instance, typeName, memberName, httpMethod, body)
+            slot.Touched = DateTime.UtcNow.Ticks
+            return Http.RpcCall.Run(slot.Instance, typeName, memberName, httpMethod, body)
         }
 
         public defined int Count() { return this.slots.Count }
 
-        public undefined Stop() { this.stopped = true }
+        public undefined Stop() { this.Stopped = true }
 
     }
 
@@ -266,7 +266,7 @@ namespace Http {
             fire handover services handover back {
                 var home = new Http.RpcHome(take services)
                 back.Set(home)
-                while (!home.stopped) { process home }
+                while (!home.Stopped) { process home }
             }
         }
 

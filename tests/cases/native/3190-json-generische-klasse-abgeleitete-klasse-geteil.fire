@@ -76,7 +76,7 @@ print(m.label + " " + m.next.label + " " + m.shared[2] + " " + (m.shared == m.ot
 
 // without type names: plain JSON for other programs
 var plain = new JsonOptions()
-plain.typeNames = false
+plain.TypeNames = false
 print(Json.Serialize(n2, plain))
 Node fromPlain = Json.Deserialize<Node>("{\"label\":\"p\",\"Next\":{\"label\":\"q\"},\"shared\":[5,6],\"data\":\"AQID\",\"unknown\":1}")
 print(fromPlain.label + " " + fromPlain.next.label + " " + fromPlain.shared[1] + " " + fromPlain.data[2])

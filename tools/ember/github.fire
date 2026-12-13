@@ -239,10 +239,10 @@ class GitHubSource {
     static string Segment(string text) { return Http.Uri.Encode(text).Replace("%2F", "/") }
 
     static string Str(JsonNode e, string name) {
-        if (e == undefined || e.kind != JsonKind.Object) { return undefined }
+        if (e == undefined || e.Kind != JsonKind.Object) { return undefined }
         var v = e.Get(name)
-        if (v == undefined || v.kind != JsonKind.String) { return undefined }
-        return v.text
+        if (v == undefined || v.Kind != JsonKind.String) { return undefined }
+        return v.Text
     }
 
     // ---- resolving ----
@@ -307,7 +307,7 @@ class GitHubSource {
             GitHubSource.CheckPinnedCommit(spec, pinned, tag, commit)
             var assets = new List<JsonNode>()
             var a = release.Get("assets")
-            if (a != undefined && a.kind == JsonKind.Array) { foreach (x in a.items) { assets.Add(x) } }
+            if (a != undefined && a.Kind == JsonKind.Array) { foreach (x in a.Items) { assets.Add(x) } }
             var chosen = GitHubSource.ChooseAsset(spec, tag, assets)
             if (chosen != undefined) {
                 string name = GitHubSource.Str(chosen, "name")
@@ -318,7 +318,7 @@ class GitHubSource {
                 string target = IO.Path.Combine(directory, IO.Path.GetFileName(name))
                 any size = undefined
                 var sz = chosen.Get("size")
-                if (sz != undefined && sz.IsWholeNumber()) { size = sz.text.ToInt() }
+                if (sz != undefined && sz.IsWholeNumber()) { size = sz.Text.ToInt() }
                 if (size != undefined && size > Downloads.MaxPackageBytes) { throw new PackageException(name + " has " + size + " bytes - more than ember takes (" + Downloads.MaxPackageBytes + " bytes).") }
                 int limit = Downloads.MaxPackageBytes
                 if (size != undefined) { limit = size }
@@ -571,9 +571,9 @@ class GitHubSource {
         try {
             root = JsonReader.Parse(IO.File.ReadAllText(file))
         } catch (JsonException e) { throw new PackageException(IO.Path.GetFileName(file) + " of the source is not valid: " + e.Message) }
-        if (root.kind != JsonKind.Object) { return false }
+        if (root.Kind != JsonKind.Object) { return false }
         var t = root.Get("type")
-        return t != undefined && t.kind == JsonKind.String && t.text.ToLower() == "library"
+        return t != undefined && t.Kind == JsonKind.String && t.Text.ToLower() == "library"
     }
 
     static List<string> ManifestPaths(PackageManifest m) {
@@ -600,8 +600,8 @@ class GitHubSource {
     }
 
     static undefined Walk(JsonNode e, List<string> result) {
-        if (e.kind == JsonKind.String) { result.Add(e.text) }
-        else { foreach (x in e.items) { GitHubSource.Walk(x, result) } }
+        if (e.Kind == JsonKind.String) { result.Add(e.Text) }
+        else { foreach (x in e.Items) { GitHubSource.Walk(x, result) } }
     }
 
     /// <summary>A path of the source that is absolute or leads out of it (`..`) would pack a file of this machine into the package: refused.</summary>

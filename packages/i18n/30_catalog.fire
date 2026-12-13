@@ -192,15 +192,15 @@ class I18nCatalog {
     // domain + "|" + culture -> the texts
     static Dictionary<string, Dictionary<string, string>> tables = new Dictionary<string, Dictionary<string, string>>(Owns.Values)
     // the domains that have a resource, and the cultures of each ("ui" -> "en|de|fr|es")
-    public static Dictionary<string, string> cultures = new Dictionary<string, string>()
+    public static Dictionary<string, string> Cultures = new Dictionary<string, string>()
 
     public static undefined Add(string domain, string culture, string text) {
         var name = I18nCulture.Normalize(culture)
         var id = domain + "|" + name
         if (!I18nCatalog.pending.ContainsKey(id)) { I18nCatalog.pending[id] = new List<string>() }
         I18nCatalog.pending[id].Add(text)
-        var known = I18nCatalog.cultures.Get(domain, "")
-        if (("|" + known + "|").IndexOf("|" + name + "|") < 0) { I18nCatalog.cultures[domain] = known == "" ? name : known + "|" + name }
+        var known = I18nCatalog.Cultures.Get(domain, "")
+        if (("|" + known + "|").IndexOf("|" + name + "|") < 0) { I18nCatalog.Cultures[domain] = known == "" ? name : known + "|" + name }
     }
 
     /// <summary>The texts of a domain in one culture (exactly that name, no fallback); undefined when it has none.</summary>

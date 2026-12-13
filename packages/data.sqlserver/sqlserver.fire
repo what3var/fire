@@ -529,8 +529,8 @@ namespace Data {
             // (a named instance: its port from the SQL Server Browser, unless one was given)
             if (instance != undefined && instance != "" && !portGiven) { port = Data.TdsConnection.InstancePort(host, instance, browser, this.timeout) }
             var o = new Tls.Options()
-            o.verify = !trustAll
-            if (ca != undefined) { o.caFile = ca }
+            o.Verify = !trustAll
+            if (ca != undefined) { o.CaFile = ca }
             try {
                 var tcp = new Net.TcpClient(host, port, this.timeout)
                 tcp.NoDelay = true

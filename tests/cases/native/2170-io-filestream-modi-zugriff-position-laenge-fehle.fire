@@ -27,23 +27,23 @@ var all = s.ReadAll()
 print(all.length + " " + all[3] + " " + all[11])
 s.Flush()
 s.Close()
-try { s.Position } catch (IO.StreamClosedException e) { print("closed " + e.code) }
+try { s.Position } catch (IO.StreamClosedException e) { print("closed " + e.Code) }
 var r = new IO.FileStream(p)
 print(r.CanRead + " " + r.CanWrite)
-try { r.Write(data, 0, 1) } catch (IO.IOException e) { print("read only " + e.code) }
-try { r.Seek(-5, IO.SeekOrigin.Begin) } catch (IO.IOException e) { print("before start " + e.code) }
-try { r.Read(chunk, 2, 4) } catch (IO.IOException e) { print("range " + e.code) }
+try { r.Write(data, 0, 1) } catch (IO.IOException e) { print("read only " + e.Code) }
+try { r.Seek(-5, IO.SeekOrigin.Begin) } catch (IO.IOException e) { print("before start " + e.Code) }
+try { r.Read(chunk, 2, 4) } catch (IO.IOException e) { print("range " + e.Code) }
 r.Close()
 var a = new IO.FileStream(p, IO.FileMode.Append)
 print(a.CanRead + " " + a.CanWrite + " " + a.Position)
 a.Write(data, 0, 3)
 print(a.Length)
 a.Close()
-try { var n = new IO.FileStream(p, IO.FileMode.CreateNew) } catch (IO.FileExistsException e) { print("exists " + e.code) }
-try { var n = new IO.FileStream(IO.Path.Combine(dir, "missing")) } catch (IO.FileNotFoundException e) { print("missing " + e.code) }
-try { var n = new IO.FileStream(IO.Path.Combine(dir, "nodir/x"), IO.FileMode.Create) } catch (IO.DirectoryNotFoundException e) { print("nodir " + e.code) }
-try { var n = new IO.FileStream(dir) } catch (IO.IOException e) { print("dir " + e.code) }
-try { var n = new IO.FileStream("  ") } catch (IO.IOException e) { print("blank " + e.code) }
+try { var n = new IO.FileStream(p, IO.FileMode.CreateNew) } catch (IO.FileExistsException e) { print("exists " + e.Code) }
+try { var n = new IO.FileStream(IO.Path.Combine(dir, "missing")) } catch (IO.FileNotFoundException e) { print("missing " + e.Code) }
+try { var n = new IO.FileStream(IO.Path.Combine(dir, "nodir/x"), IO.FileMode.Create) } catch (IO.DirectoryNotFoundException e) { print("nodir " + e.Code) }
+try { var n = new IO.FileStream(dir) } catch (IO.IOException e) { print("dir " + e.Code) }
+try { var n = new IO.FileStream("  ") } catch (IO.IOException e) { print("blank " + e.Code) }
 var oc = new IO.FileStream(IO.Path.Combine(dir, "oc.bin"), IO.FileMode.OpenOrCreate)
 oc.Write(data, 0, 2)
 oc.Close()

@@ -82,12 +82,12 @@ var player = snd.Open("sim")
 player.Play(snd)
 got = Audio.Sim.Data()
 print("wav data " + got.length + " " + got[0] + "," + got[1] + " " + got[2] + "," + got[3] + " " + got[4] + "," + got[5])
-try { out.Play(snd) } catch (Audio.AudioException e) { print("rate " + e.code) }
+try { out.Play(snd) } catch (Audio.AudioException e) { print("rate " + e.Code) }
 var gen = Audio.Sound.Tone(440, 100)
 print("tone sound " + gen.Rate + " " + gen.Frames + " " + gen.Length)
-try { Audio.Sound.FromWav(pcm) } catch (Audio.AudioException e) { print("notwav " + e.code) }
+try { Audio.Sound.FromWav(pcm) } catch (Audio.AudioException e) { print("notwav " + e.Code) }
 w[34] = 24
-try { Audio.Sound.FromWav(w) } catch (Audio.UnsupportedException e) { print("bits " + e.code) }
+try { Audio.Sound.FromWav(w) } catch (Audio.UnsupportedException e) { print("bits " + e.Code) }
 
 Audio.Sim.Reset()
 Audio.Sim.Hold(true)
@@ -100,14 +100,14 @@ took = out.Offer(big, 0, 100)
 Audio.Sim.Hold(false)
 print("released " + took + " " + Audio.Sim.Played() + " " + out.Queued)
 
-try { new Audio.Output("sim", 5, 1) } catch (Audio.AudioException e) { print("rate error " + e.code) }
-try { new Audio.Output("sim", 8000, 3) } catch (Audio.AudioException e) { print("channels error " + e.code) }
-try { new Audio.Output("nodevice") } catch (Audio.NotFoundException e) { print("nodevice " + e.code) }
-try { out.Write(pcm, 0, 3) } catch (Audio.AudioException e) { print("frame " + e.code) }
-try { out.Write(pcm, 6, 4) } catch (Audio.AudioException e) { print("range " + e.code) }
-try { out.Volume = 101 } catch (Audio.AudioException e) { print("volume error " + e.code) }
-try { out.Tone(5000, 10) } catch (Audio.AudioException e) { print("freq " + e.code) }
-try { new Audio.Output(25) } catch (Audio.NotFoundException e) { print("pwm pin " + e.code) }
+try { new Audio.Output("sim", 5, 1) } catch (Audio.AudioException e) { print("rate error " + e.Code) }
+try { new Audio.Output("sim", 8000, 3) } catch (Audio.AudioException e) { print("channels error " + e.Code) }
+try { new Audio.Output("nodevice") } catch (Audio.NotFoundException e) { print("nodevice " + e.Code) }
+try { out.Write(pcm, 0, 3) } catch (Audio.AudioException e) { print("frame " + e.Code) }
+try { out.Write(pcm, 6, 4) } catch (Audio.AudioException e) { print("range " + e.Code) }
+try { out.Volume = 101 } catch (Audio.AudioException e) { print("volume error " + e.Code) }
+try { out.Tone(5000, 10) } catch (Audio.AudioException e) { print("freq " + e.Code) }
+try { new Audio.Output(25) } catch (Audio.NotFoundException e) { print("pwm pin " + e.Code) }
 var hasAlsa = false
 var names = Audio.Board.Devices()
 for (var i = 0; i < names.Count; i++) { if (names[i] == "alsa") { hasAlsa = true } }
@@ -118,10 +118,10 @@ if (hasAlsa) {
         nul.Tone(440, 100)
         print("alsa null " + nul.Drain(3000) + " " + nul.Queued)
         nul.Close()
-    } catch (Audio.AudioException e) { print("alsa null error " + e.code) }
+    } catch (Audio.AudioException e) { print("alsa null error " + e.Code) }
 }
 out.Close()
-try { var q = out.Queued } catch (Audio.AudioException e) { print("closed " + e.code) }
+try { var q = out.Queued } catch (Audio.AudioException e) { print("closed " + e.Code) }
 print("avail " + Audio.Board.Available() + " " + Audio.Sim.Played())
 //# windows: the simulated device of audio is ALSA's null device of Linux
 //# name: Audio: simuliertes Geraet - Schreiben, Wellen, Lautstaerke, WAV, Halten/Stop, Fehler

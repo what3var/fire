@@ -10,8 +10,8 @@ s.WriteString("GET / HTTP/1.0\r\nHost: example.org\r\n\r\n")
 print(s.Info)                                              // "TLSv1.3 TLS_AES_256_GCM_SHA384"
 
 var o = new Tls.Options()
-o.caPem = IO.File.ReadAllText("my-ca.pem")                 // trust exactly these (or o.caFile = "path"); IO.File needs #import "filesystem"
-// o.verify = false                                        // no checking at all: for tests only
+o.CaPem = IO.File.ReadAllText("my-ca.pem")                 // trust exactly these (or o.CaFile = "path"); IO.File needs #import "filesystem"
+// o.Verify = false                                        // no checking at all: for tests only
 var t = Tls.Stream.Connect("intranet", 8443, o)
 
 var server = new Tls.Server(certPem, keyPem)               // PEM text: the certificate (then its chain) and the private key
@@ -21,7 +21,7 @@ var secure = server.Accept(listener.Accept())              // handshake as the s
 | class | |
 |---|---|
 | `Tls.Stream` | an `IO.Stream` like `Net.TcpClient`: `Read` (0 when the other side has ended the connection), `Write`, `WriteString`, `ReadTimeout`/`WriteTimeout`, `WaitReadable`, `WaitReadableOr`, `Info`, `RemoteHost`, `RemotePort`, `LocalHost`, `LocalPort` (a `Net.IConnection`), `Connection` (the TCP connection - do not use it), `Close()` (close_notify, then the connection is closed). `Tls.Stream.Connect(host, port, options = undefined, timeout = 10000)`; `new Tls.Stream(tcp, serverName, options, timeout)` wraps a connection you made (it belongs to the stream from then on) |
-| `Tls.Options` | `verify` (true), `caFile`, `caPem` (PEM text; both empty: the system's certificates), `certPem` + `keyPem` (a client certificate) |
+| `Tls.Options` | `Verify` (true), `CaFile`, `CaPem` (PEM text; both empty: the system's certificates), `CertPem` + `KeyPem` (a client certificate) |
 | `Tls.Server(certPem, keyPem)` | `Accept(tcp, timeout = 10000)` returns the `Tls.Stream`, `Close()` (close the streams first) |
 | `Tls.Support.Available()` | false on a build or platform without TLS |
 

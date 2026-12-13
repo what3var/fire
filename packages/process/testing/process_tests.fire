@@ -124,7 +124,7 @@ class ProcessTests {
             Process.Start("no-such-program-for-fire-tests")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.FileNotFound, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.FileNotFound, e.Code)
         }
     }
 
@@ -218,13 +218,13 @@ class ProcessTests {
             Process.RunElevatedWith(undefined, "true")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.Code)
         }
         try {
             Process.StartElevatedWith(undefined, "true")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.Code)
         }
         if (Environment.Platform == "windows") { return }
         // a tool that is not there
@@ -234,14 +234,14 @@ class ProcessTests {
             Process.RunElevatedWith("pkexec", "/bin/true")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.Code)
         }
         Environment.Set("PATH", old)
         try {
             Process.ElevatedCommand("magic", "/x", "true")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.ElevationUnavailable, e.Code)
         }
     }
 
@@ -297,20 +297,20 @@ class ProcessTests {
             Process.RunElevatedWith("pkexec", "true", [], options)
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.DirectoryNotFound, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.DirectoryNotFound, e.Code)
         }
         try {
             Process.RunElevatedWith("pkexec", "no-such-program-for-fire-tests")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.FileNotFound, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.FileNotFound, e.Code)
         }
         Environment.Set("PATH", deny + ":" + old)
         try {
             Process.RunElevatedWith("pkexec", "true")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.ElevationDenied, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.ElevationDenied, e.Code)
             Testing.Assert.IsTrue(e.Message.Contains("Not authorized."))
         }
         Environment.Set("PATH", old)
@@ -355,7 +355,7 @@ class ProcessTests {
             Process.RunElevatedWith("osascript", "true")
             Testing.Assert.Fail("no exception")
         } catch (ProcessException e) {
-            Testing.Assert.AreEqual(ProcessCodes.ElevationDenied, e.code)
+            Testing.Assert.AreEqual(ProcessCodes.ElevationDenied, e.Code)
         }
         Environment.Set("PATH", old)
         ProcessTests.RemoveTools(dir)

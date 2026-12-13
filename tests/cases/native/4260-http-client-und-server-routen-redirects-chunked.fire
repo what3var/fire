@@ -111,8 +111,8 @@ print(c2.Status + " " + c2.Reason + " [" + c2.Text() + "]")
 // ---- errors
 var silent = new Net.TcpListener("127.0.0.1", 0)
 client.Timeout = 300
-try { client.Get("http://127.0.0.1:" + silent.Port + "/") } catch (Net.TimeoutException e) { print("silent " + e.code) }
+try { client.Get("http://127.0.0.1:" + silent.Port + "/") } catch (Net.TimeoutException e) { print("silent " + e.Code) }
 silent.Close()
-try { client.Get("https://127.0.0.1:1/") } catch (Net.RefusedException e) { print("https refused " + e.code) }
+try { client.Get("https://127.0.0.1:1/") } catch (Net.RefusedException e) { print("https refused " + e.Code) }
 try { client.Get("ftp://127.0.0.1/") } catch (Http.HttpException e) { print("ftp " + e.Code) }
 //# name: Http: Client und Server (Routen, Redirects, chunked, Body bis Verbindungsende, Fehler) ueber Loopback

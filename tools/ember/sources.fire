@@ -130,20 +130,20 @@ class PackageIndex {
         any format = 1
         try {
             root = JsonReader.Parse(json)
-            if (root.kind == JsonKind.Null) { return result }
-            if (root.kind != JsonKind.Object) { throw Json2.Mismatch(root, "fire.Package.Manager.PackageIndex+IndexFile", "$") }
+            if (root.Kind == JsonKind.Null) { return result }
+            if (root.Kind != JsonKind.Object) { throw Json2.Mismatch(root, "fire.Package.Manager.PackageIndex+IndexFile", "$") }
             format = Json2.IntOf(root, "format", "$", 1, true)
         } catch (JsonException e) { throw new PackageException("The index of '" + sourceName + "' is not valid: " + e.Message) }
         if (format > PackageIndex.Format) { throw new PackageException("The index of '" + sourceName + "' has format " + format + "; this version of ember reads format " + PackageIndex.Format + " - a newer ember is needed.") }
         try {
             var packages = root.GetIgnoreCase("packages")
-            if (packages == undefined || packages.kind == JsonKind.Null) { return result }
-            if (packages.kind != JsonKind.Array) { throw Json2.Mismatch(packages, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexPackage]", "$.packages") }
-            for (int i = 0; i < packages.items.Count; i++) {
-                var p = packages.items[i]
+            if (packages == undefined || packages.Kind == JsonKind.Null) { return result }
+            if (packages.Kind != JsonKind.Array) { throw Json2.Mismatch(packages, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexPackage]", "$.packages") }
+            for (int i = 0; i < packages.Items.Count; i++) {
+                var p = packages.Items[i]
                 string path = "$.packages[" + i + "]"
-                if (p.kind == JsonKind.Null) { continue }
-                if (p.kind != JsonKind.Object) { throw Json2.Mismatch(p, "fire.Package.Manager.PackageIndex+IndexPackage", path) }
+                if (p.Kind == JsonKind.Null) { continue }
+                if (p.Kind != JsonKind.Object) { throw Json2.Mismatch(p, "fire.Package.Manager.PackageIndex+IndexPackage", path) }
                 string name = Json2.Str(p, "name", path, "", true)
                 if (Ci.IsBlank(name)) { continue }
                 var listing = new PackageListing(name)
@@ -153,13 +153,13 @@ class PackageIndex {
                 listing.Homepage = Json2.Str(p, "homepage", path, undefined, true) ?? ""
                 listing.Source = sourceName
                 var versions = p.GetIgnoreCase("versions")
-                if (versions != undefined && versions.kind != JsonKind.Null) {
-                    if (versions.kind != JsonKind.Array) { throw Json2.Mismatch(versions, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexVersion]", path + ".versions") }
-                    for (int k = 0; k < versions.items.Count; k++) {
-                        var v = versions.items[k]
+                if (versions != undefined && versions.Kind != JsonKind.Null) {
+                    if (versions.Kind != JsonKind.Array) { throw Json2.Mismatch(versions, "System.Collections.Generic.List`1[fire.Package.Manager.PackageIndex+IndexVersion]", path + ".versions") }
+                    for (int k = 0; k < versions.Items.Count; k++) {
+                        var v = versions.Items[k]
                         string vpath = path + ".versions[" + k + "]"
-                        if (v.kind == JsonKind.Null) { continue }
-                        if (v.kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageIndex+IndexVersion", vpath) }
+                        if (v.Kind == JsonKind.Null) { continue }
+                        if (v.Kind != JsonKind.Object) { throw Json2.Mismatch(v, "fire.Package.Manager.PackageIndex+IndexVersion", vpath) }
                         string url = Json2.Str(v, "url", vpath, "", true)
                         if (Ci.IsBlank(url)) { continue }
                         any yanked = Json2.BoolOf(v, "yanked", vpath, undefined, true)
@@ -198,7 +198,7 @@ class PackageIndex {
             // the newest file wins (they are sorted by name): author, description, licence and homepage are set again
             var versions = PackageIndex.VersionsOf(entry)
             var fresh = JsonNode.MakeObject()
-            fresh.Put("name", JsonNode.MakeText(entry.Get("name").text))
+            fresh.Put("name", JsonNode.MakeText(entry.Get("name").Text))
             fresh.Put("author", JsonNode.MakeText(m.Author ?? ""))
             fresh.Put("description", JsonNode.MakeText(m.Description ?? ""))
             if (!Ci.IsBlank(m.License)) { fresh.Put("license", JsonNode.MakeText(m.License)) }
@@ -238,12 +238,12 @@ class PackageIndex {
     }
 
     static JsonNode CopyOf(JsonNode n) {
-        var c = new JsonNode(n.kind)
-        c.flag = n.flag
-        c.text = n.text
-        for (int i = 0; i < n.items.Count; i++) {
-            if (n.kind == JsonKind.Object) { c.Put(n.keys[i], PackageIndex.CopyOf(n.items[i])) }
-            else { c.Push(PackageIndex.CopyOf(n.items[i])) }
+        var c = new JsonNode(n.Kind)
+        c.Flag = n.Flag
+        c.Text = n.Text
+        for (int i = 0; i < n.Items.Count; i++) {
+            if (n.Kind == JsonKind.Object) { c.Put(n.Keys[i], PackageIndex.CopyOf(n.Items[i])) }
+            else { c.Push(PackageIndex.CopyOf(n.Items[i])) }
         }
         return c
     }
@@ -357,10 +357,10 @@ class EmberSettings {
         var specs = new List<string>()
         var root = EmberSettings.LoadFile()
         if (root != undefined) {
-            if (root.kind == JsonKind.Object) {
+            if (root.Kind == JsonKind.Object) {
                 var list = root.Get("sources")
-                if (list != undefined && list.kind == JsonKind.Array) {
-                    foreach (item in list.items) { if (item.kind == JsonKind.String && item.text.Length > 0) { specs.Add(item.text) } }
+                if (list != undefined && list.Kind == JsonKind.Array) {
+                    foreach (item in list.Items) { if (item.Kind == JsonKind.String && item.Text.Length > 0) { specs.Add(item.Text) } }
                 }
             }
         } else {
@@ -383,13 +383,13 @@ class EmberSettings {
         string api = undefined
         string token = undefined
         var root = EmberSettings.LoadFile()
-        if (root != undefined && root.kind == JsonKind.Object) {
+        if (root != undefined && root.Kind == JsonKind.Object) {
             var gh = root.Get("github")
-            if (gh != undefined && gh.kind == JsonKind.Object) {
+            if (gh != undefined && gh.Kind == JsonKind.Object) {
                 var a = gh.Get("api")
-                if (a != undefined && a.kind == JsonKind.String) { api = a.text }
+                if (a != undefined && a.Kind == JsonKind.String) { api = a.Text }
                 var t = gh.Get("token")
-                if (t != undefined && t.kind == JsonKind.String) { token = t.text }
+                if (t != undefined && t.Kind == JsonKind.String) { token = t.Text }
             }
         }
         return GitHubSettings.Resolve(api, token)

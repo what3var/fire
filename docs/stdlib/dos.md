@@ -10,7 +10,7 @@ For the hardware itself (ports, physical memory, IRQs) see [the machine package]
 #import "xms"
 
 var r = Dos.Interrupt(0x1A, new DosRegisters(0))   // BIOS: the ticks since midnight in CX:DX
-print(r.cx * 65536 + r.dx)
+print(r.Cx * 65536 + r.Dx)
 
 var name = new byte[64]                           // DOS 47h: the current directory into DS:SI
 var q = new DosRegisters(0x4700)
@@ -29,7 +29,7 @@ block.Close()
 
 | Member | Meaning |
 |---|---|
-| `new DosRegisters()`, `new DosRegisters(ax)` | `ax`, `bx`, `cx`, `dx`, `si`, `di`, `ds`, `es` (0: the program's own data segment), `flags` after the call; `Carry`, and the halves `Ah`, `Al`, `Bh`, `Bl`, `Ch`, `Cl`, `Dh`, `Dl` |
+| `new DosRegisters()`, `new DosRegisters(ax)` | `Ax`, `Bx`, `Cx`, `Dx`, `Si`, `Di`, `Ds`, `Es` (0: the program's own data segment), `Flags` after the call; `Carry`, and the halves `Ah`, `Al`, `Bh`, `Bl`, `Ch`, `Cl`, `Dh`, `Dl` |
 | `Dos.Interrupt(number, registers)` | INT `number` (0..255); the registers hold what the function gave back (and are returned) |
 | `Dos.Call(registers)` | INT 21h |
 | `Dos.Version()` | `[major, minor]` |

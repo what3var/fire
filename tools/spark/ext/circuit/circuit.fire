@@ -223,10 +223,10 @@ namespace SparkCircuit {
             this.Load(doc.Text())
             // the toolbar
             this.tools = new Spark.Toolbar()
-            var run = this.tools.AddCommand("circuit.run", SparkCircuit.CircuitEditor.T("tool.run"), "Play", SparkCircuit.CircuitEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.Schematic.running) })
+            var run = this.tools.AddCommand("circuit.run", SparkCircuit.CircuitEditor.T("tool.run"), "Play", SparkCircuit.CircuitEditor.T("tool.run.tip"), func () on this => { this.SetRunning(!this.Schematic.Running) })
             run.Checkable = true
-            run.IsChecked = this.Schematic.running
-            run.Icon = this.Schematic.running ? "Pause" : "Play"
+            run.IsChecked = this.Schematic.Running
+            run.Icon = this.Schematic.Running ? "Pause" : "Play"
             this.tools.AddCommand("circuit.reset", SparkCircuit.CircuitEditor.T("tool.reset"), "Restart", SparkCircuit.CircuitEditor.T("tool.reset.tip"), func () on this => { this.Schematic.MenuAction("reset") })
             this.tools.AddSelector("circuit.speed", SparkCircuit.CircuitEditor.T("tool.speed"), SparkCircuit.CircuitEditor.SpeedNames(), this.SpeedIndex(), func (int i) on this => { this.SetSpeed(i) }).Icon = "PlaySpeed"
             this.tools.AddSeparator()
@@ -264,7 +264,7 @@ namespace SparkCircuit {
             } catch (Exception e) {
                 this.Broken = e.Message
             }
-            this.Schematic.readOnly = this.Broken != "" || this.Document.ReadOnly
+            this.Schematic.ReadOnly = this.Broken != "" || this.Document.ReadOnly
             this.keptText = text
         }
 
@@ -277,7 +277,7 @@ namespace SparkCircuit {
 
         // The next press on the schematic places a part of this type ("" stops placing).
         public undefined Place(string type) {
-            if (this.Schematic.readOnly) { return }
+            if (this.Schematic.ReadOnly) { return }
             this.Schematic.BeginPlace(type)
             this.FocusOn(this.Schematic)
         }
@@ -343,7 +343,7 @@ namespace SparkCircuit {
         // An example replaces the schematic (Undo brings the old one back), fitted into the view; the status says what it shows.
         public bool LoadSample(defined int index) {
             var ids = SparkCircuit.Samples.Ids()
-            if (index < 0 || index >= ids.Count || this.Schematic.readOnly) { return false }
+            if (index < 0 || index >= ids.Count || this.Schematic.ReadOnly) { return false }
             this.Schematic.LoadText(SparkCircuit.Samples.Text(index))
             this.Schematic.FitToView()
             string id = ids[index]
@@ -356,7 +356,7 @@ namespace SparkCircuit {
         public undefined Tick() {
             if (this.portsDirty) { this.FillPorts() }
             if (this.Due > 0 && SparkCircuit.CircuitEditor.Now() >= this.Due) { this.Refresh() }
-            var s = this.Schematic.status
+            var s = this.Schematic.Status
             if (s != this.lastStatus) {
                 this.lastStatus = s
                 if (this.Host != undefined && s != "") { this.Host.Status(s) }
@@ -379,7 +379,7 @@ namespace SparkCircuit {
         }
 
         public undefined SetRunning(bool run) {
-            this.Schematic.running = run
+            this.Schematic.Running = run
             if (!run) { this.Circuit.RestartRealTime() }
             this.ShowRunning(run)
         }
@@ -423,7 +423,7 @@ namespace SparkCircuit {
         // The speed of the simulation (saved with the circuit, with undo).
         public undefined SetSpeed(defined int i) {
             var speeds = SparkCircuit.CircuitEditor.Speeds()
-            if (i < 0 || i >= speeds.Count || this.Schematic.readOnly) { return }
+            if (i < 0 || i >= speeds.Count || this.Schematic.ReadOnly) { return }
             this.Schematic.SetCircuitProperty("speed", speeds[i])
         }
 
@@ -503,7 +503,7 @@ namespace SparkCircuit {
         Spark.Property Row(Spark.PropertySet set, string name, string kind, string value, string category, string what, string key) {
             var row = set.Add(name, kind, value, category)
             row.IsSet = value != ""
-            row.ReadOnly = this.Schematic.readOnly
+            row.ReadOnly = this.Schematic.ReadOnly
             string w = what
             string k = key
             row.OnSet = func (string v) on this => { this.SetProperty((taking w), (taking k), v) }
@@ -620,7 +620,7 @@ namespace SparkCircuit {
 
         // A value from the Properties panel: of an element ("el:<index>"), of the circuit (""), a position ("op:<index>"), a port ("port:<index>").
         public undefined SetProperty(string what, string key, string value) {
-            if (this.Schematic.readOnly) { return }
+            if (this.Schematic.ReadOnly) { return }
             var els = this.Schematic.Schematic.Elements()
             if (what == "") {
                 if (!this.Schematic.SetCircuitProperty(key, value)) {
@@ -662,7 +662,7 @@ namespace SparkCircuit {
 
         // An input ("input") or an output ("output") of the circuit: the next free name and colour, bound to no pin yet (its row binds it).
         public undefined AddPort(string direction) {
-            if (this.Schematic.readOnly) { return }
+            if (this.Schematic.ReadOnly) { return }
             this.Schematic.AddPort(direction)
             if (!this.PortsBar.Visible) { this.ShowPorts(true) }
         }
@@ -717,7 +717,7 @@ namespace SparkCircuit {
                 this.PortRows.Add(none)
             }
             var pins = this.Schematic.PinNames()
-            var ro = this.Schematic.readOnly
+            var ro = this.Schematic.ReadOnly
             foreach (l in lines) {
                 string line = l
                 var f = line.Split("|")
@@ -825,7 +825,7 @@ namespace SparkCircuit {
 
         public defined int ReplaceAll() {
             var t = this.FindText.Text
-            if (t == "" || this.Schematic.readOnly) { return 0 }
+            if (t == "" || this.Schematic.ReadOnly) { return 0 }
             var n = this.Schematic.ReplaceAll(t, this.ReplaceText.Text, false)
             if (this.Host != undefined) { this.Host.Status(I18n.Format("spark.circuit", "find.replaced", "count", n)) }
             return n
@@ -847,7 +847,7 @@ namespace SparkCircuit {
 
         // `forge falstad <file> -o <schematic>`: the file named in the bar, or the clipboard; the schematic replaces the one drawn (Undo brings it back).
         public undefined RunImport() {
-            if (this.Schematic.readOnly || this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
+            if (this.Schematic.ReadOnly || this.Host == undefined || this.Host.Forge == undefined || !this.Host.Forge.Available) { return }
             var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-circuit")
             if (!IO.Directory.Exists(dir)) { IO.Directory.CreateDirectory(dir) }
             var source = this.ImportPath.Text.Trim()
@@ -935,7 +935,7 @@ namespace SparkCircuit {
         public override undefined Activate() {
             this.active = true
             this.Toolbox.Attach(this)
-            this.Schematic.running = this.wasRunning
+            this.Schematic.Running = this.wasRunning
             if (this.tools != undefined) { this.ShowRunning(this.wasRunning) }
             if (this.Host != undefined) {
                 if (this.Shown == undefined) { this.UpdateProperties() }
@@ -947,8 +947,8 @@ namespace SparkCircuit {
         public override undefined Deactivate() {
             this.active = false
             this.Toolbox.Detach(this)
-            this.wasRunning = this.Schematic.running
-            this.Schematic.running = false
+            this.wasRunning = this.Schematic.Running
+            this.Schematic.Running = false
             this.Circuit.RestartRealTime()
             if (this.Host != undefined) { this.Host.ShowProperties(undefined) }
         }
@@ -976,7 +976,7 @@ namespace SparkCircuit {
 
         public override bool CanEdit(string command) {
             var selected = this.Schematic.Selection().Count > 0
-            var writable = !this.Schematic.readOnly
+            var writable = !this.Schematic.ReadOnly
             if (command == "copy") { return selected }
             if (command == "cut" || command == "delete") { return selected && writable }
             if (command == "paste" || command == "replace") { return writable }
@@ -1011,7 +1011,7 @@ namespace SparkCircuit {
         }
 
         public override undefined Dispose() {
-            this.Schematic.running = false
+            this.Schematic.Running = false
             this.Circuit.RestartRealTime()
             if (this.active && this.Host != undefined) { this.Host.ShowProperties(undefined) }
             this.active = false

@@ -7,11 +7,11 @@ class ShotDialog : Dialogs.OpenFileDialog {
     int cycles = 0
     public override undefined Build() {
         base.Build()
-        this.dialog.root.onTick = func () on this => {
+        this.Dialog.root.onTick = func () on this => {
             this.cycles++
             if (this.cycles == 12) {
-                Shot.SaveFramebuffer(this.dialog.root.framebuffer, "dialog-open.png")
-                this.dialog.Close(Dialogs.DialogResult.Cancel)
+                Shot.SaveFramebuffer(this.Dialog.root.framebuffer, "dialog-open.png")
+                this.Dialog.Close(Dialogs.DialogResult.Cancel)
             }
         }
     }

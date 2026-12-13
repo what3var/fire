@@ -2,11 +2,11 @@ namespace IO {
     enum SeekOrigin { Begin, Current, End }
 
     class IOException : Exception {
-        public defined int code
+        public defined int Code
 
         construct(string message, defined int code = 9) {
             this.message = message
-            this.code = code
+            this.Code = code
         }
     }
 
@@ -145,11 +145,11 @@ namespace IO {
     // Common base of FileStream and MemoryStream: behind them lies
     // a native handle. destruct() closes it when the owner ends.
     class NativeStream : Stream {
-        public defined int handle
+        public defined int Handle
         bool closed
 
         construct(defined int handle) {
-            this.handle = handle
+            this.Handle = handle
             this.closed = false
         }
 
@@ -163,9 +163,9 @@ namespace IO {
 
         bool IsClosed { get { return this.closed } }
 
-        public override bool CanRead { get { return !this.closed && __IOCanRead(this.handle) } }
-        public override bool CanWrite { get { return !this.closed && __IOCanWrite(this.handle) } }
-        public override bool CanSeek { get { return !this.closed && __IOCanSeek(this.handle) } }
+        public override bool CanRead { get { return !this.closed && __IOCanRead(this.Handle) } }
+        public override bool CanWrite { get { return !this.closed && __IOCanWrite(this.Handle) } }
+        public override bool CanSeek { get { return !this.closed && __IOCanSeek(this.Handle) } }
 
         // Throws if the stream is already closed.
         public undefined Check() {
@@ -176,60 +176,60 @@ namespace IO {
         public override undefined Close() {
             if (this.closed) { return }
             this.closed = true
-            if (this.handle >= 0) { __IOClose(this.handle) }
+            if (this.Handle >= 0) { __IOClose(this.Handle) }
         }
 
         public override defined int Position {
             get {
                 this.Check()
-                var p = __IOPosition(this.handle)
+                var p = __IOPosition(this.Handle)
                 if (p < 0) { IO.IOErrors.Throw() }
                 return p
             }
             set {
                 this.Check()
-                if (__IOSeek(this.handle, value, IO.SeekOrigin.Begin) < 0) { IO.IOErrors.Throw() }
+                if (__IOSeek(this.Handle, value, IO.SeekOrigin.Begin) < 0) { IO.IOErrors.Throw() }
             }
         }
 
         public override defined int Length {
             get {
                 this.Check()
-                var n = __IOLength(this.handle)
+                var n = __IOLength(this.Handle)
                 if (n < 0) { IO.IOErrors.Throw() }
                 return n
             }
             set {
                 this.Check()
-                if (!__IOSetLength(this.handle, value)) { IO.IOErrors.Throw() }
+                if (!__IOSetLength(this.Handle, value)) { IO.IOErrors.Throw() }
             }
         }
 
         // New position (from the start), `origin`: IO.SeekOrigin.
         public override defined int Seek(defined int offset, IO.SeekOrigin origin = IO.SeekOrigin.Begin) {
             this.Check()
-            var p = __IOSeek(this.handle, offset, origin)
+            var p = __IOSeek(this.Handle, offset, origin)
             if (p < 0) { IO.IOErrors.Throw() }
             return p
         }
 
         public override defined int Read(byte buffer[], defined int offset, defined int count) {
             this.Check()
-            var n = __IORead(this.handle, buffer, offset, count)
+            var n = __IORead(this.Handle, buffer, offset, count)
             if (n < 0) { IO.IOErrors.Throw() }
             return n
         }
 
         public override defined int Write(byte buffer[], defined int offset, defined int count) {
             this.Check()
-            var n = __IOWrite(this.handle, buffer, offset, count)
+            var n = __IOWrite(this.Handle, buffer, offset, count)
             if (n < 0) { IO.IOErrors.Throw() }
             return n
         }
 
         public override defined int ReadByte() {
             this.Check()
-            var b = __IOReadByte(this.handle)
+            var b = __IOReadByte(this.Handle)
             if (b == -1) { IO.IOErrors.Throw() }
             if (b == -2) { return -1 }
             return b
@@ -237,19 +237,19 @@ namespace IO {
 
         public override undefined WriteByte(defined int value) {
             this.Check()
-            if (__IOWriteByte(this.handle, value) < 0) { IO.IOErrors.Throw() }
+            if (__IOWriteByte(this.Handle, value) < 0) { IO.IOErrors.Throw() }
         }
 
         public override byte[] ReadAll() {
             this.Check()
-            var all = __IOReadRest(this.handle)
+            var all = __IOReadRest(this.Handle)
             if (all == undefined) { IO.IOErrors.Throw() }
             return all
         }
 
         public override undefined Flush() {
             this.Check()
-            if (!__IOFlush(this.handle)) { IO.IOErrors.Throw() }
+            if (!__IOFlush(this.Handle)) { IO.IOErrors.Throw() }
         }
     }
 
@@ -257,17 +257,17 @@ namespace IO {
     // buffer: starts with a COPY of its content, position 0.
     class MemoryStream : NativeStream {
         construct() : base(-1) {
-            this.handle = IO.IOErrors.Handle(__IOMemNew())
+            this.Handle = IO.IOErrors.Handle(__IOMemNew())
         }
 
         construct(byte buffer[]) : base(-1) {
-            this.handle = IO.IOErrors.Handle(__IOMemFromBuffer(buffer))
+            this.Handle = IO.IOErrors.Handle(__IOMemFromBuffer(buffer))
         }
 
         // The entire content (regardless of position) as a new buffer.
         public byte[] ToBuffer() {
             this.Check()
-            var all = __IOMemToBuffer(this.handle)
+            var all = __IOMemToBuffer(this.Handle)
             if (all == undefined) { IO.IOErrors.Throw() }
             return all
         }
@@ -503,7 +503,7 @@ namespace IO {
     // to the host and stay open.
     class StdStream : NativeStream {
         construct(defined int kind) : base(-1) {
-            this.handle = IO.IOErrors.Handle(__IOStdHandle(kind))
+            this.Handle = IO.IOErrors.Handle(__IOStdHandle(kind))
         }
 
         public override undefined Close() { }
