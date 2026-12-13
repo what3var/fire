@@ -207,6 +207,8 @@
     "project.addReference.tip": "Referencia un proyecto de biblioteca de la solución o un paquete instalado (el archivo del proyecto cambia).",
     "project.addProject.tip": "Añade a la solución un archivo de proyecto existente (.fireproj) (el archivo de la solución cambia).",
     "project.setStartup.tip": "Convierte el proyecto en el que ejecuta Iniciar (el archivo de la solución cambia).",
+    "project.addNew.image.tip": "Añade al proyecto una nueva imagen (PNG) del tamaño y fondo elegidos y la abre en el editor de píxeles.",
+    "file.new.image.tip": "Crea una nueva imagen del tamaño y fondo elegidos, sin archivo, en el editor de píxeles; Guardar pide el archivo.",
     "run.startWithout.tip": "Ejecuta el programa sin el depurador: se ignoran los puntos de interrupción.",
     "run.restart.tip": "Detiene el programa si se está ejecutando, lo compila de nuevo y lo inicia.",
     "run.build.tip": "Compila el programa (una biblioteca: su paquete) de forma nativa para el destino elegido con forge build.",
@@ -1284,5 +1286,19 @@
     "noFolder": "Indica la carpeta de la copia.",
     "copied": "Ejemplo {title} copiado en {folder}.",
     "none": "No se encontraron ejemplos junto al programa."
+  },
+  "image": {
+    "title": "Nueva imagen de mapa de bits",
+    "name": "Nombre",
+    "width": "Ancho (píxeles)",
+    "height": "Alto (píxeles)",
+    "background": "Fondo",
+    "bg.transparent": "Transparente",
+    "bg.white": "Blanco",
+    "bg.black": "Negro",
+    "create": "Crear",
+    "badSize": "El tamaño debe ser un número entero de píxeles de 1 a {max} por lado.",
+    "exists": "{file} ya existe.",
+    "made": "{file} creado ({w} x {h} píxeles)."
   }
 }

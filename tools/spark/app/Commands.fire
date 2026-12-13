@@ -42,6 +42,10 @@ namespace SparkApp {
         // a model of blocks / a mesh model in its editor (spark.blocks, spark.mesh: an empty text is the model of a new file)
         public override undefined NewBlocks(any sender) { this.NewDocument(".fblocks") }
         public override undefined NewMesh(any sender) { this.NewDocument(".fmesh") }
+        public override undefined NewCircuit(any sender) { this.NewDocument(".biscuit") }
+        public override undefined NewDataModel(any sender) { this.NewDocument(".fdata") }
+        // a picture without a file: the dialog asks name, size and background, the pixel editor opens it ("Untitled 1.png", changed)
+        public override undefined NewRasterImage(any sender) { this.ShowDialog(new NewImageDialog(this, "")) }
 
         // File > Open: one file or several (Ctrl/Shift+click, Ctrl+A in the dialog), each in its own tab; the tests answer with a path or a List<string> of them
         public override undefined OpenFile(any sender) {
@@ -97,6 +101,12 @@ namespace SparkApp {
         public override undefined ProjectAddReference(any sender) {
             var p = this.CommandProjectOrSay()
             if (p != undefined) { this.Explorer.AddReferenceTo(p) }
+        }
+
+        // Add New > Raster Image...: the same dialog, the picture is a file of the project (its folder: as the other Add New rows)
+        public override undefined ProjectAddImage(any sender) {
+            var p = this.CommandProjectOrSay()
+            if (p != undefined) { this.ShowDialog(new NewImageDialog(this, this.Explorer.CommandFolder(p))) }
         }
 
         public override undefined ProjectAddProject(any sender) { this.Explorer.Menu.AddExistingProject() }

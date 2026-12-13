@@ -282,7 +282,8 @@ one), - *Add class*, *Add view* and *Add window* (fxml) - *Add biscuit* - *Add m
 The **Project menu** does the same on the project of the command, as the C# spark chooses it: the project of the selected node of the Solution Explorer (a project or what it
 holds), else the project of the active document, else the startup project. *Add New > Fire Class / FXML Window / FXML View / Markdown Document...* ask the name and make the
 file from the template in the folder of the selected node (when it is in that project), else in the project's folder; *Script...* and *Other File...* open the template dialog there.
-*Add Existing File...* copies a file into that folder (the projects of spark in fire have no list of files: the folder is the list), *Add Reference...* is the dialog of the
+*Add Existing File...* copies a file into that folder (a project that lists its `files` gets the copy added to the list), *Add New > Raster Image...* asks name, size (1 to 4096 pixels
+a side) and background (transparent, white, black) and writes a PNG that opens in the pixel editor, *Add Reference...* is the dialog of the
 context menu (a library of the solution or a package), *Add Existing Project to Solution...* writes the project into the solution file and *Set as Start Project* sets `startup`
 (both only with a solution). Without a project or solution the status bar says that adding needs one.
 

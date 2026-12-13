@@ -55,11 +55,11 @@
           <MenuItem Header="{I18n spark:menu.file.new.script}" Icon="{Expr SparkApp.Icons.NewScript()}" Shortcut="Ctrl+N" OnClick="NewScript"/>
           <MenuSeparator/>
           <MenuItem Header="{I18n spark:menu.file.new.markdown}" Shortcut="Ctrl+Shift+N" OnClick="NewMarkdown"/>
-          <MenuItem Header="{I18n spark:menu.file.new.image}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.file.new.circuit}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.new.image}" ToolTip="{I18n spark:menu.file.new.image.tip}" OnClick="NewRasterImage"/>
+          <MenuItem Header="{I18n spark:menu.file.new.circuit}" OnClick="NewCircuit"/>
           <MenuItem Header="{I18n spark:menu.file.new.blocks}" OnClick="NewBlocks"/>
           <MenuItem Header="{I18n spark:menu.file.new.mesh}" OnClick="NewMesh"/>
-          <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.new.datamodel}" OnClick="NewDataModel"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.file.open}" Icon="{Expr SparkApp.Icons.Open()}" Shortcut="Ctrl+O" OnClick="OpenFile"/>
         <MenuItem Header="{I18n spark:menu.file.openWith}" ToolTip="{I18n spark:menu.file.openWith.tip}" OnClick="OpenWithMenu"/>
@@ -119,7 +119,7 @@
           <MenuItem Header="{I18n spark:menu.project.addNew.view}" ToolTip="{I18n spark:menu.project.addNew.view.tip}" OnClick="ProjectAddView"/>
           <MenuSeparator/>
           <MenuItem Header="{I18n spark:menu.project.addNew.markdown}" ToolTip="{I18n spark:menu.project.addNew.markdown.tip}" OnClick="ProjectAddMarkdown"/>
-          <MenuItem Header="{I18n spark:menu.project.addNew.image}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.project.addNew.image}" ToolTip="{I18n spark:menu.project.addNew.image.tip}" OnClick="ProjectAddImage"/>
           <MenuItem Header="{I18n spark:menu.project.addNew.other}" Icon="{Expr SparkApp.Icons.NewFile()}" OnClick="NewProjectFile"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.project.addExisting}" ToolTip="{I18n spark:menu.project.addExisting.tip}" OnClick="ProjectAddExisting"/>

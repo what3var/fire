@@ -1,0 +1,75 @@
+#import "ui"
+#import "spark.api"
+#import "graphics"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // New Raster Image (File > New: a picture without a file; Project > Add New: a file in a folder of the project): the name, the size in pixels and the
+    // background (transparent, white or black); the picture is a PNG - the pixel editor writes PNG only - and opens in the pixel editor (spark.pixel).
+    class NewImageDialog : SparkDialog {
+        // the largest side: a picture of 4096 x 4096 is 64 MB of pixels
+        public static defined int MaxSide = 4096
+        public UI.TextBox NameBox
+        public UI.TextBox WidthBox
+        public UI.TextBox HeightBox
+        public UI.RadioButtons BackgroundChoice
+        public UI.Label Problem
+        // the folder of the project the file goes into ("": a picture without a file)
+        string folder = ""
+
+        construct(Workbench bench, string folder, string name = "image") : base(bench, I18n.Text("spark", "image.title"), 460, 360) {
+            this.folder = folder
+            this.AddLabel(I18n.Text("spark", "image.name"))
+            this.NameBox = new UI.TextBox(name, 0, 0, -1, 28)
+            this.AddElement(this.NameBox)
+            this.AddLabel(I18n.Text("spark", "image.width"))
+            this.WidthBox = new UI.TextBox("64", 0, 0, 120, 28)
+            this.AddElement(this.WidthBox)
+            this.AddLabel(I18n.Text("spark", "image.height"))
+            this.HeightBox = new UI.TextBox("64", 0, 0, 120, 28)
+            this.AddElement(this.HeightBox)
+            this.AddLabel(I18n.Text("spark", "image.background"))
+            this.BackgroundChoice = SparkDialog.Choice(new List<string>([I18n.Text("spark", "image.bg.transparent"), I18n.Text("spark", "image.bg.white"), I18n.Text("spark", "image.bg.black")]), 0)
+            this.AddElement(this.BackgroundChoice)
+            this.Problem = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", "image.create"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+        }
+
+        // The name without a typed ".png".
+        public string FileName {
+            get {
+                var n = this.NameBox.Text.Trim()
+                if (n.ToLower().EndsWith(".png")) { n = n.Substring(0, n.Length - 4) }
+                return n
+            }
+        }
+
+        // The side in the box (a whole number from 1 to MaxSide), -1 when it is none.
+        static defined int Side(UI.TextBox box) {
+            var t = box.Text.Trim()
+            var n = t.TryToInt()
+            if (n == undefined || n < 1 || n > SparkApp.NewImageDialog.MaxSide) { return -1 }
+            return n
+        }
+
+        public override bool Accept(string result) {
+            var why = this.Bench.Explorer.CheckName(this.FileName)
+            if (why == "" && (SparkApp.NewImageDialog.Side(this.WidthBox) < 0 || SparkApp.NewImageDialog.Side(this.HeightBox) < 0)) {
+                why = I18n.Format("spark", "image.badSize", "max", "" + SparkApp.NewImageDialog.MaxSide)
+            }
+            if (why == "" && this.folder != "" && IO.File.Exists(IO.Path.Combine(this.folder, this.FileName + ".png"))) {
+                why = I18n.Format("spark", "image.exists", "file", this.FileName + ".png")
+            }
+            this.Problem.Text = why
+            return why == ""
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            var why = this.Bench.NewImage(this.folder, this.FileName, SparkApp.NewImageDialog.Side(this.WidthBox), SparkApp.NewImageDialog.Side(this.HeightBox), this.BackgroundChoice.SelectedIndex)
+            if (why != "") { this.Bench.Status(why) }
+        }
+    }
+}

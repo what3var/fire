@@ -792,6 +792,40 @@ namespace SparkApp {
             return this.Show(new Document("", title, Spark.DocumentKind.Text))
         }
 
+        // A new picture (New Raster Image): `width` x `height` pixels, the background 0 transparent, 1 white, 2 black, as a PNG. In `folder` (a project's):
+        // the file `name`.png is written (never over an existing one), the explorer reads the folder and the picture opens in its editor; "" for `folder`:
+        // a picture without a file ("Untitled 1.png", changed - Save asks for the file). "" when it was made, else why not.
+        public string NewImage(string folder, string name, defined int width, defined int height, defined int background) {
+            if (width < 1 || height < 1) { return I18n.Format("spark", "image.badSize", "max", "" + SparkApp.NewImageDialog.MaxSide) }
+            var picture = new Framebuffer(width, height)
+            if (background == 1 || background == 2) {
+                var r = new Renderer(picture)
+                r.FillRect(0, 0, width, height, new SolidBrush(background == 1 ? UI.Color.Rgb(255, 255, 255) : UI.Color.Rgb(0, 0, 0)))
+            }
+            var png = picture.ToPng()
+            if (folder == "") {
+                this.untitled = this.untitled + 1
+                var doc = new Document("", I18n.Format("spark", "app.untitled", "n", this.untitled) + ".png", Spark.DocumentKind.Bytes)
+                doc.SetBytes(png)
+                doc.SetDirty(true)
+                // (a picture opens in the viewer by default: a new one is for the pixel editor)
+                this.forcedChoice = "spark.pixel:pixel"
+                var shown = this.Show(take doc)
+                this.forcedChoice = ""
+                return shown == undefined ? I18n.Format("spark", "status.fileFailed", "reason", name) : ""
+            }
+            var path = IO.Path.Combine(folder, name + ".png")
+            if (IO.File.Exists(path)) { return I18n.Format("spark", "image.exists", "file", name + ".png") }
+            try {
+                if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) }
+                IO.File.WriteAllBytes(path, png)
+            } catch (Exception e) { return I18n.Format("spark", "status.fileFailed", "reason", e.Message) }
+            this.Explorer.NoteNewFiles(new List<string>([path]))
+            this.OpenWith(path, "spark.pixel:pixel", false)
+            this.Status(I18n.Format("spark", "image.made", "file", name + ".png", "w", "" + width, "h", "" + height))
+            return ""
+        }
+
         // The settings page `id` of an extension (its description's settingsPages) - what the extension made when it was loaded.
         public undefined RegisterSettingsPage(string extension, string id, Spark.ISettingsPage page) { this.settingsPages[extension + ":" + id] = take page }
 

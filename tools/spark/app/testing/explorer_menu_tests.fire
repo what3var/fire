@@ -8,7 +8,7 @@ class ExplorerMenuTests {
     undefined Headless() { SparkShots.Headless() }
 
     // S.firesln with App (src: code; assets: a picture, no code; out: excluded) and Lib
-    static string Make(string name) {
+    public static string Make(string name) {
         var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-expl-" + name)
         if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
         IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "src"))
@@ -259,7 +259,7 @@ class ExplorerMenuTests {
     }
 
     // the row of the Project menu with the header of the key (in its submenu "Add New" too)
-    static UI.MenuItem ProjectRow(SparkApp.MainWindow w, string key) {
+    public static UI.MenuItem ProjectRow(SparkApp.MainWindow w, string key) {
         var header = I18n.Text("spark", key)
         foreach (r in w.menuProject.Items) {
             if (!r.IsSeparator && r.Header == header) { return r }

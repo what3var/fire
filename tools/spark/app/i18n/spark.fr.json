@@ -207,6 +207,8 @@
     "project.addReference.tip": "Référence un projet de bibliothèque de la solution ou un paquet installé (le fichier de projet change).",
     "project.addProject.tip": "Ajoute un fichier de projet existant (.fireproj) à la solution (le fichier de solution change).",
     "project.setStartup.tip": "Fait de ce projet celui que Démarrer exécute (le fichier de solution change).",
+    "project.addNew.image.tip": "Ajoute au projet une nouvelle image (PNG) de la taille et de l’arrière-plan choisis et l’ouvre dans l’éditeur de pixels.",
+    "file.new.image.tip": "Crée une nouvelle image de la taille et de l’arrière-plan choisis, sans fichier, dans l’éditeur de pixels ; Enregistrer demande le fichier.",
     "run.startWithout.tip": "Exécute le programme sans le débogueur : les points d’arrêt sont ignorés.",
     "run.restart.tip": "Arrête le programme s’il s’exécute, le génère à nouveau et le démarre.",
     "run.build.tip": "Génère le programme (une bibliothèque : son paquet) en natif pour la cible choisie avec forge build.",
@@ -1284,5 +1286,19 @@
     "noFolder": "Indiquez le dossier de la copie.",
     "copied": "Exemple {title} copié dans {folder}.",
     "none": "Aucun exemple n'a été trouvé à côté du programme."
+  },
+  "image": {
+    "title": "Nouvelle image matricielle",
+    "name": "Nom",
+    "width": "Largeur (pixels)",
+    "height": "Hauteur (pixels)",
+    "background": "Arrière-plan",
+    "bg.transparent": "Transparent",
+    "bg.white": "Blanc",
+    "bg.black": "Noir",
+    "create": "Créer",
+    "badSize": "La taille doit être un nombre entier de pixels de 1 à {max} par côté.",
+    "exists": "{file} existe déjà.",
+    "made": "{file} créé ({w} x {h} pixels)."
   }
 }

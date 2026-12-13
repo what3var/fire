@@ -1463,12 +1463,16 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
   Die Kopfzeile der Spalte ist leer (keine neuen Texte). Tests: `DataGridTests.IconColumn` (ui), `F1Tests.SeveritySymbols` mit Referenzbild `f5-errors`, `F4Tests` (Spaltenfolge); die Goldenen von `ide/declindex` und
   `ide/markup-schema-consistency` (zwei neue Zeilen je Liste) sind nachgezogen.
 
-* **Projekt > Hinzufügen** (alle Punkte außer *Rasterbild*): *Fire-Klasse*, *FXML-Fenster* (neu auch im Kontextmenü, `Code/FXML Window`), *FXML-Ansicht*, *Markdown-Dokument...*, *Andere Datei...*/*Skript...*,
-  *Vorhandene Datei...* (kopiert in den Ordner; die Projekte von spark-fire haben keine Dateiliste), *Referenz...*, *Vorhandenes Projekt zur Solution...* und *Als Startprojekt festlegen* laufen über dieselben
+* **Projekt > Hinzufügen**: *Fire-Klasse*, *FXML-Fenster* (neu auch im Kontextmenü, `Code/FXML Window`), *FXML-Ansicht*, *Markdown-Dokument...*, *Andere Datei...*/*Skript...*,
+  *Vorhandene Datei...* (kopiert in den Ordner; hat das Projekt eine `files`-Liste, kommt die Kopie hinein), *Referenz...*, *Vorhandenes Projekt zur Solution...* und *Als Startprojekt festlegen* laufen über dieselben
   Wege wie das Kontextmenü des Explorers (`ExplorerMenu.AddFromTemplate`, `ImportExisting`, `AddExistingProject`, `Explorer.SetStartup`). Das Projekt des Befehls wählt `Explorer.CommandProject` wie das C#-spark
   (`CommandProject`): Projekt des gewählten Knotens, sonst des aktiven Dokuments, sonst das Startprojekt; der Ordner ist der des gewählten Knotens (im selben Projekt), sonst der Projektordner. Ohne Projekt sagt die
   Statuszeile, dass Hinzufügen eines braucht. Tooltips `menu.project.*.tip` in den sechs Sprachen. Test `ExplorerMenuTests.ProjectMenuAdd`; `Install Library` und `Install Package File` waren schon gebaut
   (`InstallTests`), die Liste führte sie noch als NotYet.
+* **Neues Rasterbild** (*Datei > Neu > Rasterbild*, *Projekt > Hinzufügen > Rasterbild...*; `NewImage.fire`, `Workbench.NewImage`): Dialog mit Name, Größe (1 bis 4096 Pixel je Seite; das C#-spark ging bis 8192) und Hintergrund
+  (durchsichtig, weiß, schwarz), immer PNG (der Pixeleditor schreibt nur PNG; das BMP des C#-Dialogs fehlt). Im Projekt wird die Datei in den Ordner des gewählten Knotens geschrieben (nie über eine vorhandene) und
+  im Pixeleditor geöffnet (ein PNG öffnet sonst im Bildbetrachter, `forcedChoice`); über das Menü *Datei > Neu* entsteht ein Bild ohne Datei ("Untitled 1.png", geändert, Speichern fragt nach der Datei). Dazu
+  *Datei > Neu > Schaltung* und *Datenmodell* (`NewDocument(".biscuit")`, `(".fdata")`). Tests `NewImageTests` (2).
 
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 

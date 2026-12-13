@@ -15,7 +15,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### File
 
-15 erledigt, 6 NotYet.
+18 erledigt, 3 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -23,11 +23,11 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | New > Project... |  | yes | erledigt | - |
 | New > Script... | Ctrl+N | yes | erledigt | SparkTitleBarTests |
 | New > Markdown | Ctrl+Shift+N | yes | erledigt | - |
-| New > Raster Image |  | yes | NotYet | - |
-| New > Circuit |  | yes | NotYet | - |
+| New > Raster Image |  | yes | erledigt | NewImageTests |
+| New > Circuit |  | yes | erledigt | NewImageTests |
 | New > Block Model |  | yes | erledigt | - |
 | New > Mesh Model (CAD) |  | yes | erledigt | - |
-| New > Data Model |  | yes | NotYet | - |
+| New > Data Model |  | yes | erledigt | NewImageTests |
 | Open... | Ctrl+O | yes | erledigt | DialogCommandTests |
 | Open With... |  | yes | erledigt | - |
 | Open Project or Solution... | Ctrl+Shift+O | yes | erledigt | - |
@@ -69,7 +69,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Project
 
-17 erledigt, 1 NotYet.
+18 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -78,7 +78,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Add New > FXML Window |  | yes | erledigt | ExplorerMenuTests |
 | Add New > FXML View |  | yes | erledigt | ExplorerMenuTests |
 | Add New > Markdown Document... |  | yes | erledigt | ExplorerMenuTests |
-| Add New > Raster Image... |  | yes | NotYet | - |
+| Add New > Raster Image... |  | yes | erledigt | NewImageTests |
 | Add New > Other File... |  | yes | erledigt | ExplorerMenuTests |
 | Add Existing File... |  | yes | erledigt | ExplorerMenuTests |
 | Add Reference... |  | yes | erledigt | ExplorerMenuTests |
@@ -289,7 +289,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Pack dialog (*Publish*) | erledigt | F2Tests |
 | Package manager dialog | NotYet (Tools > Package Manager, Install Package) | - |
 | Git dialogs (commit, clone, push, server) | NotYet | - |
-| New image dialog | NotYet (*File > New > Raster Image*) | - |
+| New image dialog | erledigt (name, size 1-4096, background; PNG only: the pixel editor writes PNG, the C# dialog also had BMP and went to 8192) | NewImageTests |
 | Circuit dialog and circuit find | erledigt (as questions of spark and the editor's own find) | F4CircuitTests |
 | Breakpoint conditions and tracepoints | erledigt | F2DebugTests |
 | Reference dialog, Open With, deleted-file question, input and confirm dialogs | erledigt | F1Tests, F3Tests, F1bTests, ServicesTests |

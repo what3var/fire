@@ -497,7 +497,8 @@ namespace SparkApp {
                 return why
             }
             this.bench.Status(I18n.Format("spark", "explorer.import.done", "file", IO.Path.GetFileName(target)))
-            this.explorer.Refresh()
+            // (a project that lists its `files` gets the copy added to the list: NoteNewFiles reads the plan again)
+            this.explorer.NoteNewFiles(new List<string>([target]))
             return ""
         }
 

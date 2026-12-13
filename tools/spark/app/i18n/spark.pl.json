@@ -207,6 +207,8 @@
     "project.addReference.tip": "Dodaje odwołanie do projektu biblioteki z rozwiązania lub do zainstalowanego pakietu (plik projektu się zmienia).",
     "project.addProject.tip": "Dodaje do rozwiązania istniejący plik projektu (.fireproj) (plik rozwiązania się zmienia).",
     "project.setStartup.tip": "Ustawia projekt jako ten, który uruchamia Start (plik rozwiązania się zmienia).",
+    "project.addNew.image.tip": "Dodaje do projektu nowy obraz (PNG) o wybranym rozmiarze i tle i otwiera go w edytorze pikseli.",
+    "file.new.image.tip": "Tworzy nowy obraz o wybranym rozmiarze i tle, bez pliku, w edytorze pikseli; Zapisz pyta o plik.",
     "run.startWithout.tip": "Uruchamia program bez debugera: punkty przerwania są ignorowane.",
     "run.restart.tip": "Zatrzymuje program, jeśli działa, kompiluje go ponownie i uruchamia.",
     "run.build.tip": "Kompiluje program (biblioteka: jej pakiet) natywnie dla wybranego celu przez forge build.",
@@ -1284,5 +1286,19 @@
     "noFolder": "Podaj folder kopii.",
     "copied": "Przykład {title} skopiowano do {folder}.",
     "none": "Obok programu nie znaleziono przykładów."
+  },
+  "image": {
+    "title": "Nowy obraz rastrowy",
+    "name": "Nazwa",
+    "width": "Szerokość (piksele)",
+    "height": "Wysokość (piksele)",
+    "background": "Tło",
+    "bg.transparent": "Przezroczyste",
+    "bg.white": "Białe",
+    "bg.black": "Czarne",
+    "create": "Utwórz",
+    "badSize": "Rozmiar musi być liczbą całkowitą pikseli od 1 do {max} na bok.",
+    "exists": "{file} już istnieje.",
+    "made": "Utworzono {file} ({w} x {h} pikseli)."
   }
 }

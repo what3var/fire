@@ -207,6 +207,8 @@
     "project.addReference.tip": "References a library project of the solution or an installed package (the project file changes).",
     "project.addProject.tip": "Adds an existing project file (.fireproj) to the solution (the solution file changes).",
     "project.setStartup.tip": "Makes the project the one that Start runs (the solution file changes).",
+    "project.addNew.image.tip": "Adds a new picture (PNG) of the size and background you choose to the project and opens it in the pixel editor.",
+    "file.new.image.tip": "Makes a new picture of the size and background you choose, without a file, in the pixel editor; Save asks for the file.",
     "run.startWithout.tip": "Runs the program without the debugger: breakpoints are ignored.",
     "run.restart.tip": "Stops the program if it runs, builds it again and starts it.",
     "run.build.tip": "Builds the program (a library: its package) natively for the chosen target with forge build.",
@@ -1284,5 +1286,19 @@
     "noFolder": "Enter the folder for the copy.",
     "copied": "Sample {title} copied to {folder}.",
     "none": "No samples were found next to the program."
+  },
+  "image": {
+    "title": "New Raster Image",
+    "name": "Name",
+    "width": "Width (pixels)",
+    "height": "Height (pixels)",
+    "background": "Background",
+    "bg.transparent": "Transparent",
+    "bg.white": "White",
+    "bg.black": "Black",
+    "create": "Create",
+    "badSize": "The size must be a whole number of pixels from 1 to {max} per side.",
+    "exists": "{file} exists already.",
+    "made": "{file} created ({w} x {h} pixels)."
   }
 }
