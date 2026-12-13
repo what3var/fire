@@ -97,12 +97,12 @@ class TimeoutException : CancelledException {
 /// a task with `until` (`fire until source.Token { ... }`, `await Load(url) until token, 5s`) - it is never copied.
 [NoCopy]
 class CancellationToken {
-    public int node = 0
-    construct(int node) { this.node = node }
-    destruct() { __cancel_release(this.node) }
-    public bool IsCancelled { get { return __cancel_state(this.node) != 0 } }
+    public int Node = 0
+    construct(int node) { this.Node = node }
+    destruct() { __cancel_release(this.Node) }
+    public bool IsCancelled { get { return __cancel_state(this.Node) != 0 } }
     public undefined ThrowIfCancelled() {
-        int state = __cancel_state(this.node)
+        int state = __cancel_state(this.Node)
         if (state == 2) { throw new TimeoutException() }
         if (state == 1) { throw new CancelledException() }
     }
@@ -167,29 +167,29 @@ interface IChannel<T> : IChannelEnd<T, T> {
 
 [NoCopy]
 class Channel<T> : IChannel<T> {
-    public int node = 0
+    public int Node = 0
     bool original = true
-    construct(int capacity = 16) { this.node = __chan_new(capacity) }
+    construct(int capacity = 16) { this.Node = __chan_new(capacity) }
     destruct() {
-        if (this.original) { __chan_close(this.node) }
-        __chan_release(this.node)
+        if (this.original) { __chan_close(this.Node) }
+        __chan_release(this.Node)
     }
     // (an end of its own on the same queue: what `fire with` gives a thread)
     public Channel<T> __End() {
         var c = new Channel<T>(1)
-        __chan_release(c.node)
-        c.node = __chan_ref(this.node)
+        __chan_release(c.Node)
+        c.Node = __chan_ref(this.Node)
         c.original = false
         return c
     }
-    public bool Send(T value) { return __chan_send(this.node, value, value is from local) }
-    public T Receive(any limit = undefined) { return __chan_receive(this.node, limit, true) }
-    public T TryReceive() { return __chan_receive(this.node, undefined, false) }
-    public undefined Close() { __chan_close(this.node) }
-    public bool IsClosed { get { return __chan_closed(this.node) } }
-    public int Count { get { return __chan_count(this.node) } }
+    public bool Send(T value) { return __chan_send(this.Node, value, value is from local) }
+    public T Receive(any limit = undefined) { return __chan_receive(this.Node, limit, true) }
+    public T TryReceive() { return __chan_receive(this.Node, undefined, false) }
+    public undefined Close() { __chan_close(this.Node) }
+    public bool IsClosed { get { return __chan_closed(this.Node) } }
+    public int Count { get { return __chan_count(this.Node) } }
     // (the queue Receive takes from: a wait for a socket or this channel, Net.IConnection.WaitReadableOr)
-    public int __Node() { return this.node }
+    public int __Node() { return this.Node }
     public IEnumerator<T> GetEnumerator() { return new ChannelIter<T>(this) }
     // Two directions: the end that sends A and receives B (`.Other()` gives the end that sends B and receives A).
     public static ChannelEnd<A, B> Pair<A, B>(int capacity = 16) { return new ChannelEnd<A, B>(new Channel<A>(capacity), new Channel<B>(capacity)) }
@@ -655,7 +655,7 @@ class ChannelIter<T> : IEnumerator<T> {
 // (`until x`: a token, a source or a time limit as the node a task follows)
 class __Cancel {
     public static int Limit(any limit) {
-        if (limit is of CancellationToken) { return __cancel_ref(limit.node) }
+        if (limit is of CancellationToken) { return __cancel_ref(limit.Node) }
         if (limit is of CancellationSource) { return __cancel_ref(limit.node) }
         return __cancel_time(limit)
     }
@@ -1691,17 +1691,17 @@ class extends char {
 
 // An embedded file (docs/stdlib/resources.md): `new Resource("images/logo.png")` - the compiler reads the file, embeds it and replaces the path by the number of the resource.
 class Resource {
-    public int id
+    public int Id
 
-    construct(int id) { this.id = id }
+    construct(int id) { this.Id = id }
 
     // the path as it was written in the source
-    public string Name() { return __ResourceCall(3, this.id) }
-    public int Length() { return __ResourceCall(1, this.id) }
+    public string Name() { return __ResourceCall(3, this.Id) }
+    public int Length() { return __ResourceCall(1, this.Id) }
     // the content as a byte buffer
-    public byte[] Bytes() { return __ResourceCall(2, this.id) }
+    public byte[] Bytes() { return __ResourceCall(2, this.Id) }
     // the content as text (UTF-8)
-    public string Text() { return __ResourceCall(4, this.id) }
+    public string Text() { return __ResourceCall(4, this.Id) }
 }
 
 /// Mathematical functions and constants (always available).
