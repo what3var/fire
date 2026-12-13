@@ -964,11 +964,22 @@ static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const 
     }
     return list;
 }
-/* the project of a request about a document: the open document's, else `key` (a project sent with `project`) */
+/* the project of a request about a document: the open document's, else `key` (a project sent with `project`), else the first project that has the file among its
+ * files or those of its libraries (the designer of spark asks about a markup file without opening it) */
 static const SvProject* svMarkupProjectOf(SvServer* S, const char* path, FcJson* params) {
     SvDoc* d = path ? svFindDoc(S, path) : NULL;
     const char* key = d && d->project ? d->project : params ? svJStr(params, "key") : NULL;
-    return svFindProject(S, key);
+    SvProject* p = svFindProject(S, key);
+    int i, k, j;
+    if (p || key || !path) return p;
+    for (i = 0; i < S->nprojects; i++) {
+        for (k = 0; k < S->projects[i]->nfiles; k++) if (strcmp(S->projects[i]->files[k].path, path) == 0) return S->projects[i];
+    }
+    for (i = 0; i < S->nprojects; i++) {
+        for (k = 0; k < S->projects[i]->nlibs; k++)
+            for (j = 0; j < S->projects[i]->libs[k].nfiles; j++) if (strcmp(S->projects[i]->libs[k].files[j].path, path) == 0) return S->projects[i];
+    }
+    return NULL;
 }
 /* what runs with a context of markup sources: the binder keeps it in a variable of the process (and the schema it makes in a cache), so one at a time - the lock of the
  * generators, which the check thread holds while it generates the markup of a project */

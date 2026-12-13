@@ -538,7 +538,7 @@ First item of phase 7 (serve and designer), the part that needs no decision: the
 * **Warnings in serve's `generate` and `checkProject`:** the non-fatal problems of the binder (`E8053`, `E8056`) are `warning` items there now (they were only in `markupModel`); `forge generate <file.fxml>` prints them too.
 * **Command line:** `forge ui X.fxml --project <file.fireproj>` and `forge generate X.fxml --project <file.fireproj>` bind against the plan of that project (`gxMarkupEnter`: the sources of the plan, no generation of the markup files; a project that cannot be planned: the file is bound alone). Without `--project` nothing changes (no search for the nearest project: a plan is not cheap, and a file in a folder is not always part of the project above it - decision left as it was; recommendation if wanted: search upward for `.fireproj` only for `forge generate`).
 * **Tests.** `tests/ide/serve-markup-project` (markupModel with and without the project, the design view, generate, checkProject, the completions, the attributes of a prefixed tag), `tests/ide/markup-ui-project` (`forge ui|generate --project`). The existing `serve-markup-model`, `serve-check`, `serve-generate-project` are unchanged and pass.
-* **Open (phase 7):** the explorer nesting and the design-view inlining below; the three scanners of `serve_markup.c` (the completion still reads the text with its own scanner on top of `markupparse.c`).
+* **Open (phase 7):** the design-view inlining below. (The explorer nesting is 7c. The three scanners of `serve_markup.c` were already down to one parser in phase 1: `smTElements`, `smReadInfo` and `smSuggest` all read the tree of `markupparse.c` - nothing left to remove.)
 
 ### Stand phase 7b: installed packages in the markup context (13.12.2026)
 
@@ -567,6 +567,10 @@ Decision 10: the design view draws the elements of classes of the code as placeh
 * **Test.** `tests/ide/serve-markup-project`: `markupModel` with `preview` of a window with two `local:Title` elements has no problems, the script has no `App.Title`, and `forge run` of it prints the layout (`@1 6 6 120 14`: `Width` honoured).
 * **Open:** inlining the markup of a markup class (`Title.fxml`) into the design view of the page that uses it; the placeholder has no own size when the element sets none.
 * **Known, not from this phase:** a preview with a `View` root fails in the script (`TC008 'FxPreview' has no field or property 'View'`), with or without custom elements.
+
+### Stand phase 7e: the project of a markup file without `key` (13.12.2026)
+
+The designer of spark asks `markupModel`, `markupCompletion` and `generate` about an `.fxml` file with `path` and `text`, without opening the document in serve and without a `key`. So that `local:` classes are known there, a request without an open document and without `key` takes **the first project that has the file among its files (or those of its libraries)** (`svMarkupProjectOf`); a file of no project is bound alone, as before. Test: `tests/ide/serve-markup-project` (a loose copy stays unknown, the project's own file is bound against the project).
 
 ## 3. How the definitions arise
 
