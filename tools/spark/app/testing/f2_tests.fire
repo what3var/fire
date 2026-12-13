@@ -523,6 +523,76 @@ class F2Tests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "Project > Properties: windowClass on the Run page - default, shared or instance, read and written back in place (the default takes it out of the file); off with its note for a target without desktop windows, its value stays"]
+    undefined ProjectWindowClass() {
+        var w = SparkShots.Make("project-window-class")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-windowclass")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App"))
+        var proj = IO.Path.Combine(dir, "App", "App.fireproj")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\",\n  \"entry\": \"main.fire\",\n  \"settings\": {\n    \"mode\": \"debug\",\n    \"windowClass\": \"instance\" // two instances side by side\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        w.Explorer.Open(proj)
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Explorer.Plan != undefined && this.Explorer.Plan.Projects.Count == 1 }, 30000), "plan")
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog d = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        var wc = d.Setting("windowClass")
+        Testing.Assert.AreEqual("run", wc.Page)
+        Testing.Assert.AreEqual("windowClassDefault", wc.EmptyText)
+        Testing.Assert.AreEqual(",shared,instance", ",".Join(wc.Choices))
+        Testing.Assert.AreEqual(2, wc.Choice.SelectedIndex)
+        Testing.Assert.IsTrue(wc.Choice.Enabled, "a program of the desktop: on")
+        Testing.Assert.IsTrue(Fixture.Has(wc.Choice.ToolTip, "instance"), wc.Choice.ToolTip)
+        Testing.Assert.AreEqual(I18n.Text("spark", "project.windowClass.note"), d.WindowClassNote.Text)
+        // shared: written in place, the comment stays
+        wc.Choice.SelectedIndex = 1
+        d.Press("ok")
+        var text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"windowClass\": \"shared\" // two instances side by side"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"debug\""), text)
+        // the target decides whether it is on: a browser or a board has no such windows (the value stays), a target of the desktop has them
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog e = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        Testing.Assert.AreEqual(1, e.Setting("windowClass").Choice.SelectedIndex)
+        e.Setting("target").Field.Text = "wasm"
+        e.Setting("target").Field.Changed()
+        Testing.Assert.IsFalse(e.Setting("windowClass").Choice.Enabled, "wasm")
+        Testing.Assert.IsTrue(Fixture.Has(e.WindowClassNote.Text, "wasm"), e.WindowClassNote.Text)
+        e.Setting("target").Field.Text = "esp32"
+        e.Setting("target").Field.Changed()
+        Testing.Assert.IsFalse(e.Setting("windowClass").Choice.Enabled, "esp32")
+        e.Setting("target").Field.Text = "macos"
+        e.Setting("target").Field.Changed()
+        Testing.Assert.IsFalse(e.Setting("windowClass").Choice.Enabled, "macos")
+        e.Setting("target").Field.Text = "windows"
+        e.Setting("target").Field.Changed()
+        Testing.Assert.IsTrue(e.Setting("windowClass").Choice.Enabled, "windows")
+        Testing.Assert.AreEqual(I18n.Text("spark", "project.windowClass.note"), e.WindowClassNote.Text)
+        e.Setting("target").Field.Text = "wasm"
+        e.Setting("target").Field.Changed()
+        e.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"windowClass\": \"shared\""), "off: the value stays - " + text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"target\": \"wasm\""), text)
+        // the default: the setting goes out of the file
+        w.ProjectProperties(w)
+        SparkApp.ProjectSettingsDialog f = w.OpenDialog!SparkApp.ProjectSettingsDialog
+        Testing.Assert.IsFalse(f.Setting("windowClass").Choice.Enabled, "wasm again")
+        f.Setting("target").Field.Text = ""
+        f.Setting("target").Field.Changed()
+        Testing.Assert.IsTrue(f.Setting("windowClass").Choice.Enabled)
+        f.Setting("windowClass").Choice.SelectedIndex = 0
+        f.Press("ok")
+        text = IO.File.ReadAllText(proj)
+        Testing.Assert.IsFalse(Fixture.Has(text, "windowClass"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"mode\": \"debug\""), text)
+        // the texts (the six languages have the same keys: ExtTests.TextsComplete)
+        Testing.Assert.IsTrue(I18n.Has("spark", "project.windowClassDefault") && I18n.Has("spark", "project.key.windowClass") && I18n.Has("spark", "project.windowClass.tip") && I18n.Has("spark", "project.windowClass.off"))
+        Testing.Assert.IsTrue(SparkApp.ProjectSettingsDialog.ShowWindowClass("") && SparkApp.ProjectSettingsDialog.ShowWindowClass("Linux") && !SparkApp.ProjectSettingsDialog.ShowWindowClass("dos"))
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "Run with Profiler: the program runs under the debugger and counts its lines; the Profile panel shows the lines of its file by their time"]
     undefined Profile() {
         var w = SparkShots.Make("profile")

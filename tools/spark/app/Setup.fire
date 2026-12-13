@@ -25,6 +25,8 @@ namespace SparkApp {
         public string EmptyText = "default"
         // a text field's hint while it is empty (project.<HintKey>; "": none)
         public string HintKey = ""
+        // the tooltip of its choice (project.<TipKey>; "": none)
+        public string TipKey = ""
         construct(string key, string page, string kind, string choices = "", string member = undefined, string file = "project") {
             this.Key = key
             this.Page = page
@@ -61,6 +63,8 @@ namespace SparkApp {
         List<string> pageNames
         List<UI.StackPanel> pageViews
         public UI.Label Problem
+        // the note under the window class of the Run page
+        public UI.Label WindowClassNote
 
         public static List<ProjectSetting> Table(bool solution) {
             var t = new List<ProjectSetting>(Owns.Values)
@@ -95,6 +99,12 @@ namespace SparkApp {
             t.Add(new ProjectSetting("subsystem", "run", "choice", "|console|gui"))
             t.Add(new ProjectSetting("globalJobs", "run", "choice", "|safepoints|sleep|sync"))
             t.Add(new ProjectSetting("arguments", "run", "list"))
+            // the class of the program's windows (docs/ui/windows.md): shared is the program's name, instance has two random numbers more; empty: forge's
+            // default (shared). Only for the targets that have it (ShowWindowClass).
+            var windowClass = new ProjectSetting("windowClass", "run", "choice", "|shared|instance")
+            windowClass.EmptyText = "windowClassDefault"
+            windowClass.TipKey = "windowClass.tip"
+            t.Add(windowClass)
             // the icon and what the program file says about itself
             t.Add(new ProjectSetting("icon", "icon", "text"))
             t.Add(new ProjectSetting("fileVersion", "icon", "text"))
@@ -164,6 +174,7 @@ namespace SparkApp {
                     foreach (c in s.Choices) { shown.Add(c == "" ? I18n.Text("spark", "project." + s.EmptyText) : c) }
                     s.Choice = SparkDialog.Choice(shown, UI.M.Max(0, s.Choices.IndexOf(now)))
                     view.Add(s.Choice)
+                    if (s.TipKey != "") { s.Choice.ToolTip = I18n.Text("spark", "project." + s.TipKey) }
                 } else if (s.Kind == "lines" || s.Kind == "json") {
                     s.Area = new UI.TextArea(now, 0, 0, -1, s.Kind == "json" ? 110 : 160)
                     view.Add(s.Area)
@@ -173,6 +184,13 @@ namespace SparkApp {
                     view.Add(s.Field)
                 }
             }
+            // the window class: the note under it says what it does - or why it is off (the target has no such windows); it follows the target field
+            this.WindowClassNote = new UI.Label("")
+            this.WindowClassNote.WordWrap = true
+            this.PageOf("run").Add(this.WindowClassNote)
+            var targetSetting = this.Setting("target")
+            if (targetSetting != undefined && targetSetting.Field != undefined) { targetSetting.Field.OnChange = func () on this => { this.UpdateWindowClass() } }
+            this.UpdateWindowClass()
             // what the build actions are (their names as forge reads them; Win32-Resource: a .rc or .res linked into the program for Windows)
             var actions = new UI.Label(I18n.Format("spark", "project.buildActionsHint", "actions", ProjectSettingsDialog.BuildActionNames()))
             actions.WordWrap = true
@@ -189,6 +207,30 @@ namespace SparkApp {
             if (startPage != "" && wanted >= 0) {
                 this.pageList.SelectedIndex = wanted
                 this.ShowPage(wanted)
+            }
+        }
+
+        // Whether the class of the windows means something for a target (the text of the target field; "": the program's own system): the desktops
+        // of Linux (X11 WM_CLASS, Wayland app_id) and Windows (AppUserModelID) use it; macOS groups by the program, the browser, the boards and the old
+        // PCs have no such windows. A target of fire.native.json (spark does not know it) counts as having it.
+        public static bool ShowWindowClass(string target) {
+            var t = target.Trim().ToLower()
+            if (t == "" || t == "linux" || t == "windows") { return true }
+            if (t == "macos") { return false }
+            var group = Spark.Services.Targets.GroupOf(t)
+            return group == "desktop" || group == "other"
+        }
+
+        // The window class is off (the choice cannot be changed, its value stays in the file) for a target that has no such windows; the note says which.
+        public undefined UpdateWindowClass() {
+            var s = this.Setting("windowClass")
+            var target = this.Setting("target")
+            if (s == undefined || s.Choice == undefined || target == undefined || target.Field == undefined) { return }
+            var shown = ProjectSettingsDialog.ShowWindowClass(target.Field.Text)
+            s.Choice.Enabled = shown
+            if (this.WindowClassNote != undefined) {
+                this.WindowClassNote.Text = shown ? I18n.Text("spark", "project.windowClass.note") : I18n.Format("spark", "project.windowClass.off", "target", target.Field.Text.Trim())
+                this.WindowClassNote.Invalidate()
             }
         }
 

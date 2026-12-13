@@ -99,6 +99,13 @@ syntax colours.
   *Copy if newer*, *Copy always* - and *Set by* (the file itself, a pattern or the default). Several files selected in the Solution Explorer (Ctrl+click,
   Shift+click) are changed at once (the window shows "(mixed)" when they differ); the context menu of a file has the same as *Build Action*. An ignored
   file is shown pale with "ignored", a copied one with "copy" ([projects](projects.md#build-actions)).
+- **Window class** (*Project > Properties*, page *Run*): the project setting `windowClass` - *default*, `shared` or `instance` - decides what the desktop
+  groups the windows of the program by (`Window.DefaultClass`: the program's name, or the name and two random numbers, so that the windows of two running instances
+  are not grouped - [windows](../ui/windows.md#the-class-and-the-handle-of-a-window)). The tooltip of the choice and the note under it say what each value does on
+  Linux (X11 `WM_CLASS`, Wayland `app_id`: the icon of the desktop entry) and on Windows (the AppUserModelID: the task bar group and the pinned shortcut). The
+  choice is saved like the other settings - in place, *default* takes the member out of the file - and is **off** (with the reason in the note, the value stays) while the
+  *Target* field on the *Native & Toolchain* page names a target without such windows: a browser (`wasm`), a board (ESP32 and the like), an old PC (DOS, Windows 3.x) or
+  macOS, whose Dock groups the windows by the program itself; an empty target or one of `fire.native.json` leaves it on.
 - **Quick build (the hare):** the hare left of *Build* and *Publish* in the *Build* tool strip (also *Run > Quick Build*; one state with the menu, kept in the settings of spark as `spark.quickBuild`)
   makes every native build and publish spark starts - *Build*, *Build Solution*, the build of a native *Run* or *Debug*, *Publish* - a **quick build for
   tests**: forge gets `--quick` ([forge](forge.md#options)), the C compiler works without optimisation (-O0; msvc /Od) and the program is compiled in

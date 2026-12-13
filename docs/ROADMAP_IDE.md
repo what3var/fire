@@ -875,6 +875,10 @@ Ende-zu-Ende `tests/spark/debugger`):
   geht samt Komma und Zeile, Kommentare bleiben). **Toolchains** (Extras > Toolchains): die C-Compiler der Maschine, die Wahl für Build und
   Veröffentlichen (`toolchain.json` des Benutzers; die portablen Toolchains in `Toolchains/` neben forge), *Testen* (`forge toolchaintest`), eine portable Toolchain holen (`forge toolchain-setup
   tcc|w64devkit|watcom`); **Extras > Standardpakete** (`forge install-standard`); die Ausgabe im Build-Log.
+* **Projekteigenschaften: `windowClass`** (Seite Ausführen): die Fensterklasse - Standard, `shared` oder `instance` (`Window.DefaultClass`, docs/ui/windows.md) -
+  mit Tooltip und Hinweis darunter, wie die anderen Einstellungen an Ort und Stelle gespeichert (Standard nimmt sie aus der Datei); aus (der Wert bleibt, der
+  Hinweis nennt den Grund), solange das Ziel keine Desktop-Fenster hat (`wasm`, Boards, DOS/Win3, macOS). Texte in allen sechs Sprachen, Test
+  `F2Tests.ProjectWindowClass`.
 * **`ui.code`**: `OnMarker`, `DebugLine`, `Markers.LinesWith`/`Clear` öffentlich (die Sichtbarkeit seit der Sprachänderung); `spark.api`: alle
   `CommandIds` öffentlich, neu `Continue`.
 * **Ausdrücke im Debugger** (Protokoll additiv, [NATIVE_DEBUG_PROTOCOL.md](spec/NATIVE_DEBUG_PROTOCOL.md) "Ausdrücke", "Bedingte Haltepunkte"): der Befehl
