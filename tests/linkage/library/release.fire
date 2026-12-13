@@ -3,7 +3,7 @@ var make = lib.Get("obj_new", "void*(int)", release: "obj_free")
 var get = lib.Get("obj_get", "int(void*)")
 var sum = lib.Get("obj_sum", "int(void*, int, void*)")
 var live = lib.Get("live_count", "int[32]()")
-class Holder { public NativeHandle h }
+class Holder { public NativeHandle H }
 {
     var a = make(5)
     var b = make(30)
@@ -23,17 +23,17 @@ try { var two = copy one } catch (ArgumentException e) { print("copy: " + e.Mess
 try { var two = flat one } catch (ArgumentException e) { print("flat: " + e.Message) }
 {
     var hb = new Holder()
-    hb.h = make(4)
+    hb.H = make(4)
     try { var hc = copy hb } catch (ArgumentException e) { print("deep: " + e.Message) }
     var hf = flat hb
-    print("flat shares " + (hf.h == hb.h) + " " + live())
+    print("flat shares " + (hf.H == hb.H) + " " + live())
 }
 delete one
 print("no copies " + live())
 {
     var box = new Holder()
-    box.h = make(9)
-    print("holder " + get(box.h) + " " + live())
+    box.H = make(9)
+    print("holder " + get(box.H) + " " + live())
 }
 print("holder gone " + live())
 var dup = lib.Get("text_dup", "string(string)", release: "obj_free")

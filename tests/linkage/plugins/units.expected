@@ -9,7 +9,7 @@ fast x1 9 True
 x1 10 Kit.FastDevice
 again 6
 nope: Unknown class 'Kit.Nope'.
-7 kit title:string level:int marks:List<int> dev:Api.Device method
+7 kit Title:string Level:int Marks:List<int> Dev:Api.Device method
 tuner 5 True True
 tag quick 3 HI! 2 Lquick devices True | tag x1 9 HI! 2 Lx1 devices True
 tag quick 3 tag r 1 Lquick ABC! False

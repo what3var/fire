@@ -258,8 +258,8 @@ List<Person> london = await db.From<Person>().Where(p => p.city == "London").ToL
 ### Projections, groups, joins
 
 ```fire
-record Line { public string name; float total; construct(string n, float t) { this.name = n; this.total = t } }
-record Total { public int customer; int count; float sum; construct(int c, int n, float s) { this.customer = c; this.count = n; this.sum = s } }
+record Line { public string Name; float total; construct(string n, float t) { this.Name = n; this.total = t } }
+record Total { public int Customer; int count; float sum; construct(int c, int n, float s) { this.Customer = c; this.count = n; this.sum = s } }
 List<string> names = db.From<Customer>().OrderBy(c => c.name).Select(c => c.name)
 List<Line> lines = db.From<Order>().Where(o => o.total > 6).Select(o => new Line(o.customer.name, o.total * 2))
 List<Total> totals = db.From<Order>().GroupBy(o => o.customerId).Having(g => g.Count() > 1).OrderBy(g => g.Key)

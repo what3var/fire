@@ -4,16 +4,16 @@
 #include "shot.fire"
 
 class MessageShot {
-    public Dialogs.DialogWindow dialog
-    public int cycles = 0
+    public Dialogs.DialogWindow Dialog
+    public int Cycles = 0
 
     construct() {
-        this.dialog = Dialogs.MessageBox.Build("Do you want to save the changes to notes.txt?", "Editor", Dialogs.MessageBoxButtons.YesNoCancel, Dialogs.MessageBoxIcon.Warning)
-        this.dialog.Root.OnTick = func () on this => {
-            this.cycles++
-            if (this.cycles == 12) {
-                Shot.SaveFramebuffer(this.dialog.Root.Framebuffer, "dialog-message.png")
-                this.dialog.Close(Dialogs.DialogResult.Cancel)
+        this.Dialog = Dialogs.MessageBox.Build("Do you want to save the changes to notes.txt?", "Editor", Dialogs.MessageBoxButtons.YesNoCancel, Dialogs.MessageBoxIcon.Warning)
+        this.Dialog.Root.OnTick = func () on this => {
+            this.Cycles++
+            if (this.Cycles == 12) {
+                Shot.SaveFramebuffer(this.Dialog.Root.Framebuffer, "dialog-message.png")
+                this.Dialog.Close(Dialogs.DialogResult.Cancel)
             }
         }
     }
@@ -21,4 +21,4 @@ class MessageShot {
 
 Dialogs.DialogWindow.DarkMode = 0
 var shot = new MessageShot()
-shot.dialog.Run()
+shot.Dialog.Run()

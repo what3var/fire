@@ -164,17 +164,17 @@ switch (s) {
 ```fire
 var p = new Point()
 with p {
-    .x = 3
-    .y = 4
-    print(.x + .y)      // 7
+    .X = 3
+    .Y = 4
+    print(.X + .Y)      // 7
 }
 
-class Point { public int x; public int y }
+class Point { public int X; public int Y }
 ```
 
 The expression after `with` is evaluated once. `with` blocks can be nested; a `.` always means the innermost one.
 
-`with` after a value (`r with { .x = 1 }`, `copy obj with { .size = 40 }`) is something else: an expression that makes a changed copy of a record or
+`with` after a value (`r with { .X = 1 }`, `copy obj with { .Size = 40 }`) is something else: an expression that makes a changed copy of a record or
 an object - see [Classes](08-classes.md#a-changed-copy-with).
 
 ## Blocks and scopes

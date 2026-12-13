@@ -7,8 +7,8 @@ An exception reports an error that the current code cannot handle itself. It is 
 
 ```fire
 class NotFound : Exception {
-    public string key
-    construct(string key) : base("not found: " + key) { this.key = key }
+    public string Key
+    construct(string key) : base("not found: " + key) { this.Key = key }
 }
 
 class Store {
@@ -23,7 +23,7 @@ try {
     print(Store.Find("b"))
     print("not reached")
 } catch (NotFound e) {
-    print("caught " + e.Message + " / " + e.key)
+    print("caught " + e.Message + " / " + e.Key)
 } catch (e) {
     print("something else: " + e.Message)
 } finally {
@@ -39,7 +39,7 @@ try {
   `IException`, the classes that implement it); `catch (name)` catches everything. A `catch` of a known type that is no exception (`catch (Dog e)`, an
   interface that does not derive from `IException`) would never catch anything: the error `TC040`.
   Since only exceptions are thrown, the `e` of `catch (e)` is an `Exception`: `e.Message` is checked, `e.Mesage` is the error `TC008`. A member of a
-  derived class needs a typed `catch` (`catch (NotFound e) { e.key }`) or a cast (`(e!NotFound).key`).
+  derived class needs a typed `catch` (`catch (NotFound e) { e.Key }`) or a cast (`(e!NotFound).Key`).
 - `finally` runs **always** when the `try` is left: normally, after a `catch`, when an exception passes on, on `return`, `break`, `continue`, `leave`
   and `terminate`.
 - An exception that nobody catches stops the program with its message (in the editor a dialog shows it and offers to go on). On the command line
@@ -56,8 +56,8 @@ constructor, or passes it to the base constructor:
 
 ```fire
 class Timeout : Exception {
-    public int seconds
-    construct(int seconds) { this.Message = "no answer after " + seconds + "s"; this.seconds = seconds }
+    public int Seconds
+    construct(int seconds) { this.Message = "no answer after " + seconds + "s"; this.Seconds = seconds }
 }
 class Refused : Exception {
     construct(string host) : base("refused by " + host) { }
@@ -78,12 +78,12 @@ the prelude are PascalCase as well: `IndexOutOfBoundsException.Index` and `.Leng
 interface of exceptions derives from it; such an interface can be thrown and caught like an exception class:
 
 ```fire
-interface INotFound : IException { string key { get; } }
+interface INotFound : IException { string Key { get; } }
 
 class FileMissing : Exception, INotFound {
     string path
     construct(string path) : base("missing: " + path) { this.path = path }
-    public string key { get { return this.path } }
+    public string Key { get { return this.path } }
 }
 
 class Files {
@@ -93,7 +93,7 @@ class Files {
 try {
     throw Files.Missing("a.txt")
 } catch (INotFound e) {
-    print(e.Message + " / " + e.key)     // missing: a.txt / a.txt
+    print(e.Message + " / " + e.Key)     // missing: a.txt / a.txt
 }
 ```
 

@@ -27,11 +27,11 @@ namespace Meter {
         }
     }
     class Reading {
-        public float level : pears = 3.0pears
-        public float span : km = 2.5km
-        public float heat : C = 20.0C
-        public any loose = 4.0bn
+        public float Level : pears = 3.0pears
+        public float Span : km = 2.5km
+        public float Heat : C = 20.0C
+        public any Loose = 4.0bn
         construct() { }
-        public string Show() { return level + " " + span + " " + heat + " " + heat:K + " " + loose }
+        public string Show() { return Level + " " + Span + " " + Heat + " " + Heat:K + " " + Loose }
     }
 }

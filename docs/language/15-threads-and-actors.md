@@ -36,16 +36,16 @@ Changes in the thread are invisible outside - until the thread writes the copy b
 ```fire
 #import "time"
 class Counter {
-    public int value
-    construct() { this.value = 10 }
+    public int Value
+    construct() { this.Value = 10 }
 }
 var counter = new Counter()
 fire taking counter {
-    counter.value = counter.value + 5       // the thread's own copy
+    counter.Value = counter.Value + 5       // the thread's own copy
     sync counter                            // write it back to the original
 }
 Sleep(200ms)
-print("main: " + counter.value)             // main: 15
+print("main: " + counter.Value)             // main: 15
 ```
 
 | Form | Meaning |
@@ -72,18 +72,18 @@ the thread starts - the thread gets a copy of each `taking` variable (as with `f
 
 ```fire
 #import "time"
-class Item { public int v
-    construct(int v) { this.v = v } }
+class Item { public int V
+    construct(int v) { this.V = v } }
 class Work {
     public static undefined Run() {
         var list = [new Item(1), new Item(2)]
         var node = new Item(7)
         fire {
-            (taking list)[0].v = 100                     // the thread's copy
-            print(list[0].v + " " + (handover node).v)   // 100 7 - `list` is the copy everywhere in the block
+            (taking list)[0].V = 100                     // the thread's copy
+            print(list[0].V + " " + (handover node).V)   // 100 7 - `list` is the copy everywhere in the block
         }
         Sleep(20ms)
-        print(list[0].v + " " + node)                    // 1 undefined
+        print(list[0].V + " " + node)                    // 1 undefined
     }
 }
 Work.Run()
@@ -110,13 +110,13 @@ without a copy: from then on the thread owns it (its destructor runs in the thre
 #import "time"
 [NoCopy]
 class Connection {
-    public int id
-    construct(int id) { this.id = id }
-    destruct() { print("closed " + this.id) }
+    public int Id
+    construct(int id) { this.Id = id }
+    destruct() { print("closed " + this.Id) }
 }
 var conn = new Connection(7)
 fire handover conn {
-    print("thread uses " + conn.id)
+    print("thread uses " + conn.Id)
 }                                           // closed 7 - at the end of the thread
 print(conn == undefined)                    // True - main no longer has it
 Sleep(100ms)
@@ -160,15 +160,15 @@ A lambda goes to a thread like any other value - as a `taking` copy, moved with 
     at once.
 
 ```fire
-class Counter { public int n = 0 }
+class Counter { public int Count = 0 }
 class Demo {
     public static undefined Run() {
         var c = new Counter()
-        var add = func (int k) on c => { n = n + k; return n }
+        var add = func (int k) on c => { Count = Count + k; return Count }
         int sum = await taking add {
             return add(5) + add(2)          // both run in the main program, on c itself
         }
-        print(sum + " " + c.n)              // 12 7
+        print(sum + " " + c.Count)              // 12 7
     }
 }
 Demo.Run()
@@ -198,10 +198,10 @@ happens to it:
 
 ```fire
 #import "time"
-class Box { public int v; construct(int v) { this.v = v } }
+class Box { public int V; construct(int v) { this.V = v } }
 class Store {
-    public List<Box> items = new List<Box>()
-    public undefined Put(Box b) { this.items.Add(take b) }
+    public List<Box> Items = new List<Box>()
+    public undefined Put(Box b) { this.Items.Add(take b) }
 }
 var store = new Store()
 Box last = undefined
@@ -216,7 +216,7 @@ fire {
     done = true
 }
 while (!done) { Sleep(1ms) }
-print(last.v + " " + store.items.Count)        // 1 2 - they outlive the thread
+print(last.V + " " + store.Items.Count)        // 1 2 - they outlive the thread
 ```
 
 - Values (numbers, strings, ...) go as they are; so do objects of the main program itself, actors and destroyed objects.
@@ -402,11 +402,11 @@ end of its own on the same queue:
 
 ```fire
 #import "time"
-class Job { public int n; construct(int n) { this.n = n } }
+class Job { public int Number; construct(int n) { this.Number = n } }
 var jobs = new Channel<Job>(4)      // at most 4 waiting values (the default: 16)
 var results = new Channel<int>()
 fire with jobs, results {
-    foreach (job in jobs) { results.Send(job.n * job.n) }   // until the channel is closed and empty
+    foreach (job in jobs) { results.Send(job.Number * job.Number) }   // until the channel is closed and empty
     results.Close()
 }
 for (int i = 1; i <= 3; i++) { jobs.Send(new Job(i)) }
@@ -428,16 +428,16 @@ print(sum)                          // 14
   it any more). When the owner moves it on (`take r`, `handover`), the receivers' references end the same way:
 
 ```fire
-record Note { public string text; construct(string t) { this.text = t } }
+record Note { public string Text; construct(string t) { this.Text = t } }
 var notes = new Channel<Note>()
 var read = new Channel<int>()
 var gone = new Channel<int>()
 fire with notes, read, gone {
     var n = notes.Receive()
-    print(n.text)                   // hello - lent, not copied
+    print(n.Text)                   // hello - lent, not copied
     read.Send(1)
     gone.Receive()
-    try { print(n.text) } catch (DestroyedException e) { print("gone with its owner") }
+    try { print(n.Text) } catch (DestroyedException e) { print("gone with its owner") }
 }
 if (true) {
     var note = new Note("hello")
@@ -480,21 +480,21 @@ that created the actor (its home thread) runs the messages with `process`:
 
 ```fire
 actor Logger {
-    public int count
-    construct() { this.count = 0 }
-    public undefined log(string text) {
-        this.count++
+    public int Count
+    construct() { this.Count = 0 }
+    public undefined Log(string text) {
+        this.Count++
         print("log: " + text)
     }
 }
 var logger = new Logger()
 fire with logger {
-    logger.log("one")                       // only posts a message
-    logger.log("two")
+    logger.Log("one")                       // only posts a message
+    logger.Log("two")
 }
 process logger                              // waits for a message and runs it
 process logger
-print("messages: " + logger.count)          // messages: 2
+print("messages: " + logger.Count)          // messages: 2
 print(try process logger)                   // False - the mailbox is empty
 ```
 
@@ -507,7 +507,7 @@ print(try process logger)                   // False - the mailbox is empty
   `process`; the result comes back (an exception that nothing in the method caught is thrown at the `await`). What the method made (`return new Box()`)
   is handed over; what the actor keeps - a field, a global - comes back as a copy. On the actor's home thread `await a.M()` runs the method at once,
   like a call (waiting for its own `process` would never end). Threads themselves have no return values.
-- The arguments of a message: a direct `new` (`logger.log(new Entry())`) is handed over to the actor's home thread; another new value (`copy x`, a call
+- The arguments of a message: a direct `new` (`logger.Log(new Entry())`) is handed over to the actor's home thread; another new value (`copy x`, a call
   result) belongs to the message and then to the method that runs it; a variable or a field is passed as a reference and stays with its owner.
 
 ## Ending: `leave` and `terminate`

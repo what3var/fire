@@ -260,12 +260,12 @@ float len : any m = 3km
 print(len)                      // 3km
 
 class Board {
-    public float:mm thickness
-    construct(float t : mm) { this.thickness = t }
-    public float:cm Thickness() { return this.thickness }
+    public float:mm ThicknessMm
+    construct(float t : mm) { this.ThicknessMm = t }
+    public float:cm Thickness() { return this.ThicknessMm }
 }
 var board = new Board(0.02m)
-print(board.thickness)          // 20mm
+print(board.ThicknessMm)          // 20mm
 print(board.Thickness())        // 2cm
 ```
 

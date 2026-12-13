@@ -3,21 +3,21 @@
 #import "hash"
 #import "compression"
 class Item {
-    public string name
-    public int count
-    construct(string name, int count) { this.name = name; this.count = count }
+    public string Name
+    public int Count
+    construct(string name, int count) { this.Name = name; this.Count = count }
 }
 class Store {
-    public List<Item> items = new List<Item>()
+    public List<Item> Items = new List<Item>()
     construct() { }
 }
 var s = new Store()
-for (var i = 0; i < 5; i++) { s.items.Add(new Item("item" + i, i * 3)) }
+for (var i = 0; i < 5; i++) { s.Items.Add(new Item("item" + i, i * 3)) }
 string text = Json.Serialize(s)
 print("other " + text.Length)
 var back = Json.Deserialize<Store>(text)
-print(back.items.Count + " " + back.items[4].name)
-print("big " + back.items.Where(x => x.count > 5).ToList().Count)
+print(back.Items.Count + " " + back.Items[4].Name)
+print("big " + back.Items.Where(x => x.Count > 5).ToList().Count)
 print(Hash.Sha256.HexOf(text))
 var packed = Compression.Deflate.Compress(text)
 print("deflate " + (packed.Length < text.Length) + " " + Compression.Deflate.DecompressText(packed).Length)

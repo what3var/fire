@@ -337,9 +337,9 @@ with `node.TakeTo(dict)`. An object that belongs to someone else (a plain refere
 
 ```fire
 class Node {
-    public string n
-    construct(string n) { this.n = n }
-    destruct() { print("~" + this.n) }
+    public string Name
+    construct(string n) { this.Name = n }
+    destruct() { print("~" + this.Name) }
 }
 var nodes = new Dictionary<string, Node>(Owns.Values)
 nodes["a"] = new Node("a")
@@ -347,7 +347,7 @@ nodes["a"] = new Node("b")          // ~a - the old value is destroyed
 var kept = nodes.Take("a")          // out of the dictionary, it belongs to `kept`'s scope now
 nodes["c"] = new Node("c")
 nodes.Clear()                       // ~c
-print(kept.n)                       // b
+print(kept.Name)                       // b
 ```
 
 With `Owns.Explicit` the same holds for what was handed over (`dict["a"] = new Node("a")`, `node.TakeTo(dict)`); a value that is only referenced

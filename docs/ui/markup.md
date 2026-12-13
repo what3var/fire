@@ -162,7 +162,7 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `AutoSuggestBox` (`<Suggestion>text</Suggestion>`) | `Text`, `MaxLength`, `MaxSuggestions`, `DisplayMember` | `OnChange`, `OnEnter`, `OnChosen` |
 | `ListBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
 | `ComboBox` (`<Item>text</Item>`) | `DisplayMember`, `SelectedIndex`, `MaxDropDownItems`, `ItemsSource` | `OnSelect` |
-| `ListView` (`<Column Header="Name" Member="name" Width="100"/>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
+| `ListView` (`<Column Header="Name" Member="Name" Width="100"/>`) | `DisplayMember`, `SelectedIndex` | `OnSelect`, `OnActivate` |
 | `TreeView` (`<TreeNode Text="..." Expanded="true">`, nested) | `Indent`, `SelectionMode` (`Single Multiple`, [several nodes](lists.md#selecting-several-nodes)) | `OnSelect`, `OnActivate`, `OnSelectionChanged` |
 | `RadioButtons` (`<Item>text</Item>`) | `Header`, `Horizontal`, `Spacing`, `SelectedIndex` | `OnChange` |
 | `Slider` | `Minimum`, `Maximum`, `Value`, `Step`, `LargeStep` (numbers: `0.5`, `-10`, `100`), `ShowValue`, `Decimals` | `OnChange` |
@@ -179,7 +179,7 @@ The old names `x`, `y`, `halign`, ... are reported with the new one.
 | `SplitPanel` (two elements at most: the first and the second pane) | `Orientation` (`Horizontal`/`Vertical`), `Horizontal`, `MinFirst`, `MinSecond`, `Position`, `Ratio` (a number), `KeepRatio`, `SplitterSize` | `OnSplitterMoved` |
 | `TabControl` (`<TabItem Header="..." CanClose="true" IsDirty="true" ToolTip="...">` with one element: the page) | `SelectedIndex`, `AllowReorder`, `Shortcuts`, `MostRecentOrder`, `ShowBorder`, `MaxTabWidth` | `OnSelect`, `OnClosing(tab)` -> `bool`, `OnClosed(tab)`, `OnReorder(from, to)` |
 | `PropertyGrid` | `NameWidth`, `Categorized`, `SelectedObject` (`{Binding ...}` or `{Expr ...}`) | `OnChanged(item)` |
-| `DataGrid` (`<DataGridColumn Header="Name" Member="name" Width="120" Type="Integer" ReadOnly="true" Sortable="false" MinWidth="40"/>`; `Type`: `Auto Text Number Integer Bool`) | `SelectedIndex`, `RowHeight`, `ItemsSource` | `OnSelect`, `OnCellEdited(row, column)`, `OnCommit(row, column, value)` -> `bool`, `OnSort(column, descending)` |
+| `DataGrid` (`<DataGridColumn Header="Name" Member="Name" Width="120" Type="Integer" ReadOnly="true" Sortable="false" MinWidth="40"/>`; `Type`: `Auto Text Number Integer Bool`) | `SelectedIndex`, `RowHeight`, `ItemsSource` | `OnSelect`, `OnCellEdited(row, column)`, `OnCommit(row, column, value)` -> `bool`, `OnSort(column, descending)` |
 | `DockManager` (of [`ui.docking`](docking.md#in-markup); the generated code imports it) | `LeftSize`, `TopSize`, `RightSize`, `BottomSize`, `SeparateWindows` | see [docking](docking.md#in-markup): `<ToolWindow>`, `<Documents>`, `<ToolStrip>`, `<StatusBar>` |
 
 **Handlers that give back a value:** `OnClosing` and `OnCommit` ask the program - the generated handler is `bool Closing(any sender, UI.TabItem tab) { return true }`,
@@ -255,24 +255,24 @@ inside a template (react to the control itself). Everything is explained in [sty
 <Resources>
   <DataTemplate Key="Person">                          <!-- one row: ONE root element; bindings go to the ITEM -->
     <StackPanel Horizontal="true" Spacing="6">
-      <Label Text="{Binding name, Converter=Upper}"/>
-      <Label Text="{Binding address.city}"/>
+      <Label Text="{Binding Name, Converter=Upper}"/>
+      <Label Text="{Binding Address.City}"/>
     </StackPanel>
   </DataTemplate>
   <DataTemplate Key="Plain"><Label Text="{Binding}"/></DataTemplate>      <!-- {Binding} without a path: the item itself -->
-  <CollectionView Key="ByName" Source="{Binding people}" SortBy="name" Descending="false" filter="{Expr func (p) on this => { return p.age > 17 }}"/>
+  <CollectionView Key="ByName" Source="{Binding People}" SortBy="Name" Descending="false" filter="{Expr func (p) on this => { return p.Age > 17 }}"/>
 </Resources>
-<ListBox View="ByName" ItemTemplate="Person" SelectedIndex="{Binding selected, Mode=TwoWay}"/>
-<ListBox ItemsSource="{Binding names}" ItemTemplate="Plain"/>
+<ListBox View="ByName" ItemTemplate="Person" SelectedIndex="{Binding Selected, Mode=TwoWay}"/>
+<ListBox ItemsSource="{Binding Names}" ItemTemplate="Plain"/>
 ```
 
 - **`ItemsSource`** is a list: `{Binding path}` (a list of the data context - when the context replaces the list the control follows, when the list changes the rows change) or `{Expr ...}`. The control does not own the list.
 - **`<CollectionView Key=...>`** is a sorted / filtered view of a list (`UI.CollectionView`): `Source` (`{Binding}` or `{Expr}`, read only), `SortBy` (a property of the items), `Descending`, `Filter` and `Comparer`
-  (`{Expr ...}`: lambdas; write `&lt;` for `<` inside an attribute, as everywhere in XML). A list says `View="Key"`; give either `View` or `ItemsSource`. The view is a field of the class, `fxView_Key`, so the code-behind can change it (`fxView_ByName.SortBy("age")`, `Invalidate()`).
+  (`{Expr ...}`: lambdas; write `&lt;` for `<` inside an attribute, as everywhere in XML). A list says `View="Key"`; give either `View` or `ItemsSource`. The view is a field of the class, `fxView_Key`, so the code-behind can change it (`fxView_ByName.SortBy("Age")`, `Invalidate()`).
 - **`<DataTemplate Key=...>`** builds one set of elements per item (`UI.DataTemplate`, the field is `fxData_Key`). `{Binding Path, Mode=..., Converter=...}` inside it binds to the item (`Path` through objects, empty = the item
   itself, which is read only); `TwoWay` writes into the item. There are no names, handlers, `ElementName` or `TemplateBinding` in a data template, and the rows only show data (they do not take input).
   A text property shows any value as its text. Without `ItemTemplate` a row shows the item as text (`DisplayMember` names the property).
-- `SelectedIndex="{Binding selected, Mode=TwoWay}"` ties the selection to the data context in both directions.
+- `SelectedIndex="{Binding Selected, Mode=TwoWay}"` ties the selection to the data context in both directions.
 - The design view cannot run the data: a list with `ItemsSource` or `View` shows three empty rows, and the bound texts of the data template read `‹path›`.
 - Keys of styles, templates, data templates and views share one namespace.
 
@@ -284,14 +284,14 @@ or, with `ElementName`, to a property of another named element. It is built on `
 - **Path**: `Name`, or a path through objects: `Player.Stats.Hp`. Every object on the way is watched, so if `Player` is replaced the binding connects to the new one. An `undefined` on the way (see *A broken path* below) makes the value `undefined`.
 - **Fields and properties**: the last step of a path may be a field or a property with `get`/`set`. A write to either (also through the setter of a property) updates the target, and a `TwoWay` binding writes through the setter. A property that only computes its value from other
   members (`get` without `set`) follows its sources: when a field (or settable property) that its getter reads is written, the getter runs again and the target gets the new value
-  (SPEC 8.14 - what the getter reads through other objects, `this.player.name`, is not followed).
+  (SPEC 8.14 - what the getter reads through other objects, `this.Player.Name`, is not followed).
 - **Mode**: `OneWay` (default; the source changes the property), `TwoWay` (the property writes back to the source as well - a `TextBox` or `TextArea` as the user types, a `CheckBox` when it is toggled; a write
   that does not change the value stops there, so a converter that normalizes a value cannot make the two chase each other), `OneTime` (read once when the context is set).
 - **Converter**: the key of a converter that sits between the two sides. A converter is a class with `any Convert(any value)` (source to property) and, for `TwoWay`, `any ConvertBack(any value)`;
   deriving from `UI.Converter` supplies the identity for the one you do not write. Declare them in `<Resources><Converter Key="Upper" Type="UpperConverter"/></Resources>`; these come with the library
   and need no declaration: `Not`, `IsEmpty`, `NotEmpty`, `Text` (`UI.NotConverter`, ...).
 - `SetDataContext(obj)` disconnects the old context and connects the new one; `SetDataContext(undefined)` disconnects it, and the bound properties go back to their defaults (a broken path, below).
-- **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
+- **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.Name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the
   old value. The converter gets `undefined` (write it so that it copes: `return value?.ToUpper()`; the built-in ones do - `Not` passes it on, `IsEmpty` gives `true`, `NotEmpty`
   `false`, `Text` `""`), and what reaches the property is:

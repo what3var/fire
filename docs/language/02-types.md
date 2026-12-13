@@ -61,14 +61,14 @@ initializer is `undefined` until it is assigned). This is checked at run time to
 
 ```fire
 class Box {
-    public float size
-    construct(float s) { this.size = s }
+    public float Size
+    construct(float s) { this.Size = s }
 }
 Box b = new Box(3)        // 3 becomes 3.0
-print(b.size)
+print(b.Size)
 any text = "big"
-try { b.size = text } catch (ArgumentException e) { print(e.Message) }   // Field 'size' is a float, not String.
-b.size = undefined        // allowed
+try { b.Size = text } catch (ArgumentException e) { print(e.Message) }   // Field 'Size' is a float, not String.
+b.Size = undefined        // allowed
 ```
 
 The same holds for a **class**: a parameter or field declared `Point p` holds `undefined` or an object of `Point` or of a class derived from it;
@@ -82,10 +82,10 @@ A **local variable** keeps the promise of its type too: `int x = someAny` with a
 (`Variable 'x' is an int, not String.`), checked only where the type checker cannot tell beforehand.
 
 ```fire
-class Point { public int x = 1 }
+class Point { public int X = 1 }
 class Other { int x = 2 }
 class Show {
-    public static string Of(Point p) { return p == undefined ? "nothing" : "x = " + p.x }
+    public static string Of(Point p) { return p == undefined ? "nothing" : "x = " + p.X }
 }
 print(Show.Of(new Point()))
 print(Show.Of(undefined))
@@ -103,12 +103,12 @@ never holds `undefined`: a parameter, a field, a property, a return value or a v
 
 ```fire
 class Stats {
-    public defined int count                      // starts at 0
+    public defined int Count                      // starts at 0
     defined float : m distance             // starts at 0m
     public static defined int Mix(defined int a, defined int b) { return a * 31 + b }
 }
 var s = new Stats()
-print(s.count)                             // 0
+print(s.Count)                             // 0
 int total = 0
 for (int i = 0; i < 5; i++) { total = Stats.Mix(total, i) }
 print(total)
@@ -129,19 +129,19 @@ parameter, a field, a property, a return value and a variable, with the same che
 ```fire
 enum Color { Red, Green, Blue }
 class Dog {
-    public string name
-    construct(string n) { this.name = n }
+    public string Name
+    construct(string n) { this.Name = n }
 }
 class Owner {
-    public defined string label                   // starts at ""
-    public defined Color favourite                // starts at the first value: Red
-    public defined Dog pet                        // no zero: every constructor sets it
-    construct(Dog d) { this.pet = take d }
+    public defined string Label                   // starts at ""
+    public defined Color Favourite                // starts at the first value: Red
+    public defined Dog Pet                        // no zero: every constructor sets it
+    construct(Dog d) { this.Pet = take d }
 }
 var o = new Owner(new Dog("Rex"))
-print("[" + o.label + "] " + o.favourite + " " + o.pet.name)              // [] Red Rex
+print("[" + o.Label + "] " + o.Favourite + " " + o.Pet.Name)              // [] Red Rex
 any nothing = undefined
-try { o.pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Field 'pet' is a Dog and never undefined.
+try { o.Pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Field 'Pet' is a Dog and never undefined.
 ```
 
 - A `defined string` starts at `""`, a `defined` enum at its first value.
@@ -183,14 +183,14 @@ JSON. What comes from outside is checked then: `Reflect.Set` and `Reflect.Call` 
 #import "reflection"
 [InferDefined]
 class Counter {
-    public int count = 0
-    public undefined Add(int n) { this.count = this.count + n }
+    public int Count = 0
+    public undefined Add(int n) { this.Count = this.Count + n }
 }
 var c = new Counter()
 c.Add(2)
-try { Reflect.Set(c, "count", undefined) } catch (ArgumentException e) { print(e.Message) }
-// Field 'count' (derived as never undefined: nothing in the program stores undefined in it) is an int and never undefined.
-print(c.count)                             // 2
+try { Reflect.Set(c, "Count", undefined) } catch (ArgumentException e) { print(e.Message) }
+// Field 'Count' (derived as never undefined: nothing in the program stores undefined in it) is an int and never undefined.
+print(c.Count)                             // 2
 ```
 
 Without the attribute the field stays as declared, and `Reflect.Set` stores the `undefined`. A debug build (the default in spark, `forge run -m

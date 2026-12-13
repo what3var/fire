@@ -1,16 +1,16 @@
 class Dog {
-    public string name
-    construct(string n) { this.name = n }
+    public string Name
+    construct(string n) { this.Name = n }
 }
-class Cat { public int lives = 7 }
+class Cat { public int Lives = 7 }
 Dog dogs[] = [new Dog("rex")]
 Cat cats[] = [new Cat()]
 var parts = "a,b,c".Split(",")
-print(dogs[0].name + " " + cats[0].lives + " " + parts.length + " " + parts[2])
+print(dogs[0].Name + " " + cats[0].Lives + " " + parts.length + " " + parts[2])
 var l = new List<Dog>()
 l.Add(new Dog("bello"))
 l.Add(new Dog("fido"))
-print(l[1].name + " " + l.Count)
+print(l[1].Name + " " + l.Count)
 var words = new List<string>()
 words.Add("w")
 print(words[0] + " " + "x y".Split(" ")[1])

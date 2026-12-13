@@ -71,12 +71,12 @@ properties.OnClose = func () => { message.Text = "Properties closed - shown agai
 
 // (a lambda sees copies of the variables outside: the count lives in an object)
 class Clock {
-    public int ticks = 0
+    public int Ticks = 0
 }
 var clock = new Clock()
 ui.OnTick = func () => {
-    clock.ticks = clock.ticks + 1
-    progress.Value = clock.ticks % 101
-    if (clock.ticks % 300 == 0 && properties.IsHidden) { properties.Show() }
+    clock.Ticks = clock.Ticks + 1
+    progress.Value = clock.Ticks % 101
+    if (clock.Ticks % 300 == 0 && properties.IsHidden) { properties.Show() }
 }
 ui.Run()

@@ -14,7 +14,7 @@ class VirtTests {
         b[1] = 9
         Testing.Assert.AreEqual(2, s.Write(b, 0, 2), "Write")
         s.Flush()
-        Testing.Assert.AreEqual("7 9 ", s.got, "got")
+        Testing.Assert.AreEqual("7 9 ", s.Got, "got")
         var list = new List<int>()
         list.Add(3)
         any things = [list, new HashSet<int>()]

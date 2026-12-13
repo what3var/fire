@@ -1,9 +1,9 @@
 #import "Api"
 namespace Kit {
     class Fast : Api.Counter {
-        public defined int extra = 1
+        public defined int Factor = 1
         string tag = "fast"
-        Boost() { this.hits = this.hits + 10; this.extra = this.extra * 3; this.dist = this.dist + 1m }
-        public string Extra() { this.Boost(); return this.tag + " " + this.extra + " " + this.hits }
+        Boost() { this.Hits = this.Hits + 10; this.Factor = this.Factor * 3; this.Dist = this.Dist + 1m }
+        public string Extra() { this.Boost(); return this.tag + " " + this.Factor + " " + this.Hits }
     }
 }

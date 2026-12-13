@@ -3,25 +3,25 @@
 #include "shot.fire"
 
 class Person {
-    public string name
-    public int born
-    public string field
-    construct(string name, int born, string field) { this.name = name; this.born = born; this.field = field }
+    public string Name
+    public int Born
+    public string Field
+    construct(string name, int born, string field) { this.Name = name; this.Born = born; this.Field = field }
 }
 
 class Model {
-    public List people = new List()
+    public List People = new List()
 }
 
 class PeopleWindow : PeopleBase {
-    public override undefined ShowPerson(any sender) { print("open " + this.table.SelectedItem.name) }
+    public override undefined ShowPerson(any sender) { print("open " + this.table.SelectedItem.Name) }
 }
 
 var model = new Model()
-model.people.Add(new Person("Ada Lovelace", 1815, "the first program"))
-model.people.Add(new Person("Grace Hopper", 1906, "compilers, COBOL"))
-model.people.Add(new Person("Alan Turing", 1912, "computability"))
-model.people.Add(new Person("Edsger Dijkstra", 1930, "shortest paths"))
+model.People.Add(new Person("Ada Lovelace", 1815, "the first program"))
+model.People.Add(new Person("Grace Hopper", 1906, "compilers, COBOL"))
+model.People.Add(new Person("Alan Turing", 1912, "computability"))
+model.People.Add(new Person("Edsger Dijkstra", 1930, "shortest paths"))
 var window = new PeopleWindow()
 window.SetDataContext(model)
 window.table.Select(1)

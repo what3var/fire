@@ -85,13 +85,13 @@ A lambda can use local variables of the method it is created in. A word where th
 
 ```fire
 class Box {
-    public int v = 0
-    construct(int v) { this.v = v }
+    public int V = 0
+    construct(int v) { this.V = v }
 }
 class Demo {
     static lambda Counter() {
         var box = new Box(0)
-        return () => { (handover box).v++; return box.v }   // the lambda owns the box: every call gets the same one
+        return () => { (handover box).V++; return box.V }   // the lambda owns the box: every call gets the same one
     }
     public static undefined Run() {
         var limit = 3
@@ -166,13 +166,13 @@ calling it is a `DestroyedException` ("Access to a destroyed lambda."). A lambda
 
 ```fire
 class Counter {
-    public int n = 0
+    public int Count = 0
 }
 var c = new Counter()
-var add = func (int by) on c => { n = n + by }
+var add = func (int by) on c => { Count = Count + by }
 add(2)
 add(3)
-print(c.n)                      // 5
+print(c.Count)                      // 5
 ```
 
 Unknown names in the body are members of the bound object; local variables, parameters and captured values come first.
@@ -181,16 +181,16 @@ Unknown names in the body are members of the bound object; local variables, para
 
 ```fire
 class Counter {
-    public int n = 0
+    public int Count = 0
 }
 var a = new Counter()
 var b = new Counter()
-var inc = func () on a => { n++ }
+var inc = func () on a => { Count++ }
 var incB = inc on b
 inc()
 incB()
 incB()
-print(a.n + " " + b.n)          // 1 2
+print(a.Count + " " + b.Count)          // 1 2
 ```
 
 The value before `on` must be a lambda (otherwise an `ArgumentException`).
@@ -217,20 +217,20 @@ again()                         // Rex (the Name of other)
 ```fire
 class Button {
     string text
-    public any onClick                 // a callback; undefined until one is set
+    public any OnClick                 // a callback; undefined until one is set
     construct(string text) { this.text = text }
     public undefined Click() {
-        if (this.onClick != undefined) { this.onClick() }
+        if (this.OnClick != undefined) { this.OnClick() }
     }
 }
 var b = new Button("OK")
-b.onClick = () => print("clicked")
+b.OnClick = () => print("clicked")
 b.Click()
-b.onClick()
+b.OnClick()
 ```
 
-`obj.name()` calls the method `name`; when no class has a method of that name but a field (or property) `name` can hold a lambda (declared as
-`lambda`, `any` or without a type), the lambda in the field is called - also as `onClick()` inside the class.
+`obj.Name()` calls the method `Name`; when no class has a method of that name but a field (or property) `Name` can hold a lambda (declared as
+`lambda`, `any` or without a type), the lambda in the field is called - also as `OnClick()` inside the class.
 
 Lambdas work well with lists and queries (see [Arrays and lists](07-arrays-and-lists.md#queries-import-linq)) and are the bodies of threads
 (see [Threads and actors](15-threads-and-actors.md)).
@@ -243,9 +243,9 @@ in which a method can be called gives such a reference when the parentheses are 
 
 ```fire
 class Window {
-    public string title
-    construct(string title) { this.title = title }
-    public undefined OnClick(string who) { print(this.title + " got " + who) }
+    public string Title
+    construct(string title) { this.Title = title }
+    public undefined OnClick(string who) { print(this.Title + " got " + who) }
     public static int Twice(int x) { return x * 2 }
     public lambda<string> Handler() { return OnClick }   // the same as this.OnClick
 }
@@ -290,7 +290,7 @@ print(twice == alsoTwice)                       // True
   it overrides, it is no other overload), and so is a method that implements an interface's method with loosely typed parameters (`Handle(any x)`
   for `Handle(int x)`): `obj.Handle` equals `handler.Handle` when `handler` is `obj` seen as the interface. A lambda written by hand is equal only to
   itself.
-- When a field or property of the name exists, `obj.name` is the field. `Class.InstanceMethod` is an error (`E4057`): an instance method needs its
+- When a field or property of the name exists, `obj.Name` is the field. `Class.InstanceMethod` is an error (`E4057`): an instance method needs its
   object. A private method can be referenced only where it could be called (`TC012`).
 
 ## Expression trees: `lambda expression<T>`
@@ -300,9 +300,9 @@ calls - next to the compiled code. A library can translate the tree (a query of 
 
 ```fire
 class Person {
-    public int age
-    public string name
-    construct(int a, string n) { this.age = a; this.name = n }
+    public int Age
+    public string Name
+    construct(int a, string n) { this.Age = a; this.Name = n }
 }
 class Probe<T> {
     public string Show(lambda expression<T> condition) { return condition.ToString() }
@@ -310,8 +310,8 @@ class Probe<T> {
 }
 var probe = new Probe<Person>()
 var min = 18
-print(probe.Show(p => p.age >= min && !(p.name == undefined)))   // p => ((p.age >= min) && !(p.name == undefined))
-print(probe.Run(p => p.age >= min, new Person(20, "Anna")))         // True
+print(probe.Show(p => p.Age >= min && !(p.Name == undefined)))   // p => ((p.Age >= min) && !(p.Name == undefined))
+print(probe.Run(p => p.Age >= min, new Person(20, "Anna")))         // True
 ```
 
 - In the method the parameter is a `LambdaExpression`: `Parameters`, `Body`, `ResultType`, `Invoke(...)` (the compiled lambda), `Compile()`.
@@ -319,13 +319,13 @@ print(probe.Run(p => p.age >= min, new Person(20, "Anna")))         // True
 - The nodes (classes of the prelude, all with `Kind` and `Type`, the type the type checker found): `LambdaExpression`, `ParameterExpression`,
   `MemberExpression` (`IsField`, `IsProperty`), `ConstantExpression` (a literal), `CapturedExpression`, `UnaryExpression`, `BinaryExpression` (`Op` as
   written: `==`, `&&`, ...), `ConditionalExpression`, `CallExpression` (`Target` undefined for a static method of `DeclaringType`), `NewExpression`,
-  `IsTypeExpression`, `IndexExpression`, `ConvertExpression` (`x!int`). A nested lambda (`p => p.orders.Any(o => o.total > 10)`) is a tree too.
-- Everything that does not depend on a parameter is a value: a variable, a member of it (`filter.minAge`), a call (`Util.Limit()`) becomes a
+  `IsTypeExpression`, `IndexExpression`, `ConvertExpression` (`x!int`). A nested lambda (`p => p.Orders.Any(o => o.Total > 10)`) is a tree too.
+- Everything that does not depend on a parameter is a value: a variable, a member of it (`filter.MinAge`), a call (`Util.Limit()`) becomes a
   `CapturedExpression` with its `Name` (the text) and its `Value` **when the tree is made** (an object as a copy). `tree.Captures()` gives them in order.
 - `ToString()` is the body in fire syntax - the same in the VM and in a native program. A visitor walks the tree: derive from `ExpressionVisitor` and
   override `VisitBinary`, `VisitMember`, ... (by default each visits the children); `tree.Accept(visitor)`.
 - `Equals` compares the **shape** (kinds, types, operators, names, constants, parameters by their place): a captured value counts by its name, not
-  its value - `p => p.age > min` equals `x => x.age > min` with another `min`. `GetHashCode` fits it, so a translator can keep what it made of a
+  its value - `p => p.Age > min` equals `x => x.Age > min` with another `min`. `GetHashCode` fits it, so a translator can keep what it made of a
   shape in a `Dictionary<LambdaExpression, string>` (an `Expression` is an `IEquatable`).
 - Combining: `Expression.And(a, b)` / `Expression.Or(a, b)` (`b`'s parameters become `a`'s; the same number of parameters, else an
   `ArgumentException`), `Expression.Not(a)` - their `Invoke` runs the compiled lambdas (`&&`/`||` short-circuit). `Expression.Replace(tree, part,
@@ -335,28 +335,28 @@ print(probe.Run(p => p.age >= min, new Person(20, "Anna")))         // True
 
 ```fire
 #import "linq"
-class Order { public int total; construct(int t) { this.total = t } }
+class Order { public int Total; construct(int t) { this.Total = t } }
 class Customer {
-    public int age
-    public List<Order> orders = new List<Order>()
-    construct(int a) { this.age = a }
+    public int Age
+    public List<Order> Orders = new List<Order>()
+    construct(int a) { this.Age = a }
 }
 class Trees<T> { public LambdaExpression Keep(lambda expression<T> condition) { return condition } }
 var trees = new Trees<Customer>()
-var adult = trees.Keep(c => c.age >= 18)
-var hasOrders = trees.Keep(c => c.orders.Any(o => o.total > 0))
+var adult = trees.Keep(c => c.Age >= 18)
+var hasOrders = trees.Keep(c => c.Orders.Any(o => o.Total > 0))
 var both = Expression.And(adult, hasOrders)
-print(both.ToString())    // c => ((c.age >= 18) && c.orders.Any(o => (o.total > 0)))
+print(both.ToString())    // c => ((c.Age >= 18) && c.Orders.Any(o => (o.Total > 0)))
 var anna = new Customer(30)
-anna.orders.Add(new Order(5))
+anna.Orders.Add(new Order(5))
 print(both.Invoke(anna))  // True
-print(adult.Equals(trees.Keep(x => x.age >= 18)) + " " + adult.Equals(trees.Keep(c => c.age > 18)))   // True False
+print(adult.Equals(trees.Keep(x => x.Age >= 18)) + " " + adult.Equals(trees.Keep(c => c.Age > 18)))   // True False
 ```
 - Only a lambda written at the call with an expression body goes there (`x => ...`), or a tree that is already made: a parameter
   `lambda expression<T>` of the calling method or a `LambdaExpression` is passed on as it is (`string Show(lambda expression<T> e) { return inner.Show(e) }`).
   A lambda in a variable, one with a block, and an assignment, `++` or `take` in it are the error `TC030`.
 - A method can be overloaded for both: `Where(bool lambda<T> f)` next to `Where(lambda expression<T> e)`. A lambda written with an expression body
-  goes to the tree (`q.Where(p => p.age > 3)`), a lambda with a block, a lambda in a variable and a call through `any` go to the lambda, a tree that
+  goes to the tree (`q.Where(p => p.Age > 3)`), a lambda with a block, a lambda in a variable and a call through `any` go to the lambda, a tree that
   is already made (a `LambdaExpression`) to the tree. LINQ on lists keeps its lambdas: a tree would only cost there. The call has to be one the compiler knows: through `any` the method gets only the code - the
   ArgumentException.
 - A tree can be given where a lambda is expected: `bool lambda<Person> f = tree` (also as an argument or a return value) takes its compiled lambda

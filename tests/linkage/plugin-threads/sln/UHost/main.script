@@ -34,11 +34,11 @@ print("after the thread: " + st.Keep() + " " + st.Show() + " " + st.Made())
 // (lib.Unload(): the plugin's scope goes - its destructors run -, its static fields are undefined; what the program held of it is destroyed; its code stays)
 lib.Unload()
 print("unloaded: " + st.Show() + " " + st.Keep() + " " + st.Made())
-try { print(held.name) } catch (DestroyedException e) { print("held: " + e.Message) }
+try { print(held.Name) } catch (DestroyedException e) { print("held: " + e.Message) }
 lib.Unload()
 print("again: " + st.Show())
 // (loaded again: its static initialisers run again, into a new scope)
 Library.Load(path)
-print("reloaded: " + st.Show() + " " + st.First().name)
+print("reloaded: " + st.Show() + " " + st.First().Name)
 try { Library.Load(clib).Unload() } catch (LibraryException e) { print("c: " + e.Message.Replace(clib, "<clib>")) }
 print("end")
