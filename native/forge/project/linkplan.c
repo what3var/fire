@@ -482,6 +482,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     c->programWordWidth = t ? t->wordWidth : 64;
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    fcCheckLinks(c, resolved, &L->store);
     /* (Linker.ForcedGlobalJobs: the project's settings.globalJobs before `#globaljobs`; GlobalJobsDefault: "globalJobs" of fire.native.json, a native build) */
     fcMonitorStep(0, "Compiling fire: generating bytecode", 3, 4);
     compiled = fcCompileJobs(c, program, resolved, &L->registry, false, plan->settings->globalJobs ? nbGlobalJobsParse(c, plan->settings->globalJobs) : -1, in->o ? in->o->globalJobs - 1 : -1);

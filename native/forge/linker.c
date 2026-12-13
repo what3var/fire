@@ -451,6 +451,66 @@ typedef struct FcFrontend { FcList* program; FcResolveResult* resolved; int firs
 
 static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved, bool strict, int firstUserSource, int reportFrom, int intWidth, int floatWidth, FcDict* nativeReturns);
 
+/* E6003, the link check (typechecker1.c LinkMiss): the sources of a module use a member of a class of another module that this version of that module does not
+ * have - a package of the store older than the library that uses it, or the other way round. The program would fail at run time (MissingMemberException), so the
+ * build fails here, whatever the mode; one error for each module, class and member (the first use). The errors of the type check come first (when there are
+ * any, they were thrown already). */
+static const char* nsStaleNote(FcCtx* c, const char* storeRoot, const char* packageName);   /* (project/standard.c) */
+static bool fcModuleIsPackage(const char* key) { return fcStartsWith(key, "pkg:") || streq0(key, "graphics") || streq0(key, "windows") || streq0(key, "ui") || streq0(key, "linq") || streq0(key, "reflection"); }
+/* the name of a module for a message: the import of a package as the package spells it (`pkg:circuits.ui`: circuits.ui), a library of the project by its import name */
+static const char* fcModuleName(FcCtx* c, FcStore* store, const char* key) {
+    FcPkgImport* pi;
+    if (!fcModuleIsPackage(key)) return key;
+    pi = fcStoreFindImport(c, store, fcStartsWith(key, "pkg:") ? key + 4 : key);
+    return pi ? pi->name : fcStartsWith(key, "pkg:") ? key + 4 : key;
+}
+static void fcCheckLinks(FcCtx* c, FcResolveResult* resolved, FcStore* store) {
+    FcList* errors;
+    int i;
+    if (!resolved->linkProblems || resolved->linkProblems->count == 0) return;
+    errors = fcListNew(c);
+    for (i = 0; i < resolved->linkProblems->count; i++) {
+        const FcLinkProblem* p = (const FcLinkProblem*)resolved->linkProblems->items[i];
+        const char* user = fcModuleName(c, store, p->userModule);
+        const char* decl = fcModuleName(c, store, p->declModule);
+        const char* cls = p->cls;
+        const char* text;
+        const char* hint;
+        const char* file = NULL;
+        FcProcessed* src = c->lineSources && p->source >= 0 && p->source < c->lineSourceTotal ? c->lineSources[p->source] : NULL;
+        switch (p->what) {
+            case LW_Read: text = fcFmt(c, "uses the field or property '%s' of '%s' (module %s), which this version of %s does not have", p->member, cls, decl, decl); break;
+            case LW_Write: text = fcFmt(c, "assigns the field or property '%s' of '%s' (module %s), which this version of %s does not have", p->member, cls, decl, decl); break;
+            case LW_Method: text = fcFmt(c, "calls the method '%s' of '%s' (module %s), which this version of %s does not have", p->member, cls, decl, decl); break;
+            case LW_Arity: text = fcFmt(c, "calls the method '%s' of '%s' (module %s) with %d argument(s), but this version of %s takes %s", p->member, cls, decl, p->argc, decl, p->takes); break;
+            default: text = fcFmt(c, "creates '%s' (module %s) with %d argument(s), but this version of %s takes %s", cls, decl, p->argc, decl, p->takes); break;
+        }
+        if (streq0(p->declModule, "core"))
+            hint = "this forge is probably older than the source that uses it: use the forge of the same checkout";
+        else if (fcModuleIsPackage(p->declModule)) {
+            FcPkgImport* pi = fcStoreFindImport(c, store, decl);
+            const char* note = pi && pi->packageName ? nsStaleNote(c, store->root, pi->packageName) : NULL;
+            hint = fcFmt(c, "the installed package is probably older than the source it was built against: run %s%s%s",
+                pi && !pi->standard ? "'forge install <folder>' with the current package" : "'forge install-standard' (or 'forge install <folder>')", note ? " - " : "", note ? note : "");
+        } else
+            hint = fcFmt(c, "'%s' and the library project '%s' do not fit each other: change the one or the other", user, decl);
+        if (src && src->name) file = src->name;
+        else file = user;
+        fcListAdd(c, errors, fcDiagAt(c, p->source, p->line, fcFmt(c, "'%s' %s - %s", user, text, hint), FC_SEV_ERROR, "E6003", file, 0));
+    }
+    {
+        FcDiagnostic* first = (FcDiagnostic*)errors->items[0];
+        c->err.kind = FC_ERR_TYPECHECK;
+        c->err.message = first->message;
+        c->err.line = first->line;
+        c->err.column = 0;
+        c->err.file = NULL;
+        c->err.source = -1;
+        c->err.list = errors;
+        fcRethrow(c);
+    }
+}
+
 /* Linker.CompileAndLink up to and with the type check (FrontendOnly) for one file */
 static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* preludePath, const char* storeRoot, bool strict) {
     FcLinker* L = (FcLinker*)fcAlloc(c, sizeof *L);
@@ -506,6 +566,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     floatWidth = L->directiveFloatWidth != FC_NULL_INT ? L->directiveFloatWidth : 64;
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    fcCheckLinks(c, fe->resolved, &L->store);
     return fe;
 }
 
