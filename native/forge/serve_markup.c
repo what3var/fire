@@ -561,7 +561,7 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
 /* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
  * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
  * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
- *  "problems":[{"line","message"}], "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
+ *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind, FIRE_FXML=derived), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -588,13 +588,13 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     problems = fcListNew(&t);
     lines = fcListNew(&t);
     FC_TRY(&t) {
-        FmDocument* doc = fmParse(&t, u.p, u.len);
+        FmDocument* doc = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
         if (doc->diagnostics->count > 0) problems = doc->diagnostics;
         else {
             /* (the program's script first: its mistakes are the ones of the file; the preview leaves out what it would not run) */
             fmUiGenerateScript(&t, doc, path);
             if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) {
-                FmDocument* shown = fmParse(&t, u.p, u.len);
+                FmDocument* shown = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
                 /* (the design view lays the interface out in the size of its pane, as the window of the program is laid out when it is resized) */
                 if (width >= 1 && width <= 16384) shown->width = (int)width;
                 if (height >= 1 && height <= 16384) shown->height = (int)height;
@@ -634,7 +634,9 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     for (i = 0; i < problems->count; i++) {
         const FmDiag* d = (const FmDiag*)problems->items[i];
         if (i) fcBufChar(b, ',');
-        fcBufFmt(b, "{\"line\":%d,\"message\":", d->line);
+        fcBufFmt(b, "{\"line\":%d,", d->line);
+        if (d->code) fcBufFmt(b, "\"column\":%d,\"code\":\"E%d\",", d->col, d->code);
+        fcBufStr(b, "\"message\":");
         svJsonEsc(b, d->message);
         fcBufChar(b, '}');
     }

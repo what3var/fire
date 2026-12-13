@@ -419,7 +419,7 @@ static GxProgram* gxProgramFor(const GxDecl* d) {
 }
 
 /* ---- a run ---- */
-typedef struct GxDiag { const char* severity; int line; int column; const char* message; } GxDiag;
+typedef struct GxDiag { const char* severity; int line; int column; const char* message; const char* code /* E8014 of the markup; NULL: GEN */; } GxDiag;
 typedef struct GxResult { bool ok; uint8_t* data; size_t n; FcList* diags /* GxDiag* */; const char* log; bool cached; const char* generator; bool resource; } GxResult;
 static void gxAddDiag(FcCtx* c, GxResult* r, const char* severity, int line, int column, const char* message) {
     GxDiag* d = (GxDiag*)fcAlloc(c, sizeof *d);
@@ -1132,7 +1132,7 @@ static void gxGenerateAny(FcCtx* c, const char* path, const uint8_t* bytes, size
         } FC_CATCH(c) {
             int i;
             if (c->err.kind != FC_ERR_MARKUP) { fcU16Free(&u); fcRethrow(c); }
-            for (i = 0; c->err.list && i < c->err.list->count; i++) { const FmDiag* x = (const FmDiag*)c->err.list->items[i]; gxAddDiag(c, r, "error", x->line, 0, x->message); }
+            for (i = 0; c->err.list && i < c->err.list->count; i++) { const FmDiag* x = (const FmDiag*)c->err.list->items[i]; gxAddDiag(c, r, "error", x->line, x->col, x->message); if (x->code) ((GxDiag*)r->diags->items[r->diags->count - 1])->code = fcFmt(c, "E%d", x->code); }
         } FC_END_TRY;
         fcU16Free(&u);
         if (script) { FcBuf b = {0}; fcBufStr(&b, ""); fcOut8(&b, script); r->data = (uint8_t*)fcStrN(c, b.p, b.len); r->n = b.len; r->ok = true; fcBufFree(&b); }
@@ -1173,7 +1173,7 @@ static void gxResultJson(FcCtx* c, FcBuf* b, const char* path, const GxResult* r
     for (i = 0; i < r->diags->count; i++) {
         const GxDiag* d = (const GxDiag*)r->diags->items[i];
         if (i) fcBufChar(b, ',');
-        fcBufFmt(b, "{\"line\":%d,\"column\":%d,\"severity\":\"%s\",\"code\":\"GEN\",\"message\":", d->line, d->column, d->severity);
+        fcBufFmt(b, "{\"line\":%d,\"column\":%d,\"severity\":\"%s\",\"code\":\"%s\",\"message\":", d->line, d->column, d->severity, d->code ? d->code : "GEN");
         fjEscape(b, d->message, true);
         fcBufStr(b, ",\"file\":");
         fjEscape(b, pjFull(c, path, "."), true);
@@ -1265,8 +1265,8 @@ static int gxGenerateMain(int argc, char** argv, const char* prelude, const char
     } else {
         for (i = 0; i < r.diags->count; i++) {
             const GxDiag* d = (const GxDiag*)r.diags->items[i];
-            if (d->line > 0 && d->column > 0) fprintf(stderr, "%s(%d,%d): %s GEN: %s\n", file, d->line, d->column, d->severity, d->message);
-            else if (d->line > 0) fprintf(stderr, "%s(%d): %s GEN: %s\n", file, d->line, d->severity, d->message);
+            if (d->line > 0 && d->column > 0) fprintf(stderr, "%s(%d,%d): %s %s: %s\n", file, d->line, d->column, d->severity, d->code ? d->code : "GEN", d->message);
+            else if (d->line > 0) fprintf(stderr, "%s(%d): %s %s: %s\n", file, d->line, d->severity, d->code ? d->code : "GEN", d->message);
             else fprintf(stderr, "%s: %s GEN: %s\n", file, d->severity, d->message);
         }
         if (r.ok) {

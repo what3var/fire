@@ -960,7 +960,7 @@ static void svGenItems(FcBuf* b, const char* path, const GxResult* r) {
     for (i = 0; i < r->diags->count; i++) {
         const GxDiag* d = (const GxDiag*)r->diags->items[i];
         if (i) fcBufChar(b, ',');
-        fcBufFmt(b, "{\"line\":%d,\"column\":%d,\"severity\":\"%s\",\"code\":\"GEN\",\"message\":", d->line, d->column, d->severity);
+        fcBufFmt(b, "{\"line\":%d,\"column\":%d,\"severity\":\"%s\",\"code\":\"%s\",\"message\":", d->line, d->column, d->severity, d->code ? d->code : "GEN");
         svJsonEsc(b, d->message);
         fcBufStr(b, ",\"file\":");
         svJsonEsc(b, path);
