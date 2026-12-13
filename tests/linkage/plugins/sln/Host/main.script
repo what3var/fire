@@ -17,7 +17,7 @@ print("classes" + listed + " " + lib.IsPlugin)
 Api.IDriver d = Reflect.New("Kit.MyDriver", [])
 print(d.Name())
 print(d.Run(21) + " " + d.Run(0))
-try { d.Run(-3) } catch (Api.DriverError e) { print("driver error " + e.Message + " " + e.code) }
+try { d.Run(-3) } catch (Api.DriverError e) { print("driver error " + e.Message + " " + e.Code) }
 print(d is of Api.IDriver)
 any again = Reflect.New("Kit.MyDriver", [])
 print(again.Name())
@@ -26,15 +26,15 @@ var devices = new List<Api.Device>()
 devices.Add(new Mine())
 devices.Add(dev)
 foreach (var one in devices) { print(one.Describe() + " " + one.Speed() + " " + (one is of Api.Device)) }
-print(Reflect.Get(dev, "id") + " " + Reflect.Call(d, "Run", [5]) + " " + Type.Of(dev).Name)
+print(Reflect.Get(dev, "Id") + " " + Reflect.Call(d, "Run", [5]) + " " + Type.Of(dev).Name)
 print("again " + Library.Load(Environment.Get("FIRE_TEST_PLUGIN")).Classes().Length)
 try { Reflect.New("Kit.Nope", []) } catch (ReflectionException e) { print("nope: " + e.Message) }
 // (Kit does not import reflection: its classes still carry their metadata - fields by name, Type.Of(x).Fields())
 any kitSettings = Reflect.New("Kit.Settings", [])
-Reflect.Set(kitSettings, "level", 7)
+Reflect.Set(kitSettings, "Level", 7)
 var kitFields = ""
 foreach (var kf in Type.Of(kitSettings).Fields()) { kitFields = kitFields + " " + kf.Name + ":" + kf.TypeName }
-print(Reflect.Get(kitSettings, "level") + " " + Reflect.Get(kitSettings, "title") + kitFields + " " + Type.Of(kitSettings).Find("Show").Kind)
+print(Reflect.Get(kitSettings, "Level") + " " + Reflect.Get(kitSettings, "Title") + kitFields + " " + Type.Of(kitSettings).Find("Show").Kind)
 Api.ITuned tuned = Reflect.New("Kit.Tuner", [])
 tuned.Level = 4
 tuned.Level = tuned.Level + 1

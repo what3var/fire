@@ -30,13 +30,13 @@ class Item {
     destruct() { print("destroy " + this.n) }
 }
 class Bag {
-    public Item item
-    construct() { this.item = new Item("in bag") }      // the bag owns its item
+    public Item Content
+    construct() { this.Content = new Item("in bag") }      // the bag owns its item
     destruct() { print("destroy bag") }
 }
 {
     var b = new Bag()
-    print(b.item is from b)         // True
+    print(b.Content is from b)         // True
 }                                   // destroy bag, destroy in bag
 print("after the block")
 ```
@@ -62,12 +62,12 @@ A method that returns `this` passes the temporary on, so builders work: the last
 
 ```fire
 class Builder {
-    public int size = 0
-    public Builder With(int n) { this.size = this.size + n; return this }
+    public int Size = 0
+    public Builder With(int n) { this.Size = this.Size + n; return this }
     destruct() { print("destroy builder") }
 }
 var b = new Builder().With(2).With(3)
-print(b.size)                       // 5 - the builder lives on in b
+print(b.Size)                       // 5 - the builder lives on in b
 ```
 
 The same holds for what hangs on a temporary: `var m = Type.Of(c).Find("radius")` keeps the member, although the type it belongs to dies at the end of the
@@ -132,18 +132,18 @@ that belongs to the method:
 
 ```fire
 class Item {
-    public string n
-    construct(string n) { this.n = n }
+    public string Name
+    construct(string n) { this.Name = n }
 }
 class Factory {
     public static Item Make(string n) { return new Item(n) }
 }
-class Box { public Item content }
+class Box { public Item Content }
 var kept = Factory.Make("returned")
 var box = new Box()
-box.content = Factory.Make("boxed")   // the box owns it
-print(kept.n + ", " + box.content.n)  // returned, boxed
-print(box.content is from box)        // True
+box.Content = Factory.Make("boxed")   // the box owns it
+print(kept.Name + ", " + box.Content.Name)  // returned, boxed
+print(box.Content is from box)        // True
 ```
 
 Arguments count as the method's own (they belong to the call), and a returned lambda takes along what it captured: `return new Wrapper(arg)` and
@@ -159,16 +159,16 @@ and lives as long as that block:
 
 ```fire
 class Item {
-    public string n
-    construct(string n) { this.n = n }
-    destruct() { print("destroy " + this.n) }
+    public string Name
+    construct(string n) { this.Name = n }
+    destruct() { print("destroy " + this.Name) }
 }
 Item last = undefined
 for (int i = 0; i < 2; i++) {
     var it = new Item("loop " + i)
     if (i == 1) { last = it }       // "loop 1" moves up to the block of `last`
 }                                   // destroy loop 0
-print("kept: " + last.n)
+print("kept: " + last.Name)
 ```
 
 It moves only upwards and never out of the method - out of a method a value goes only with `return` or `take`. Objects that are assigned in a loop
@@ -321,13 +321,13 @@ nothing moves - `TakeGlobal(Takes.Locals)` (or `Takes.All`) takes such objects a
 
 ```fire
 class Item {
-    public string n
-    construct(string n) { this.n = n }
+    public string Name
+    construct(string n) { this.Name = n }
 }
 class Holder {
-    public Item held
+    public Item Held
     public undefined Keep(Item i) {
-        this.held = i
+        this.Held = i
         try i.TakeTo(this)          // keep it if it was handed over
     }
 }
@@ -336,7 +336,7 @@ var h = new Holder()
     var temp = new Item("kept")
     h.Keep(take temp)               // hand temp over to the call
 }
-print(h.held.n)                     // kept - the holder owns it now
+print(h.Held.Name)                     // kept - the holder owns it now
 ```
 
 Without `take`, `temp` would still belong to the block and die at its end; `try` would not move it, because `Keep` is not its owner.
@@ -347,21 +347,21 @@ again, it dies when the method ends, even when a field or a list still points to
 
 ```fire
 class Item {
-    string n
-    construct(string n) { this.n = n }
+    public string Name
+    construct(string n) { this.Name = n }
 }
 class Shelf {
-    public List items
-    construct() { this.items = new List() }
-    public undefined Put(Item i) { this.items.Add(take i) }     // hand it on: the list owns it
-    public undefined Look(Item i) { this.items.Add(i) }         // only a reference: it dies with the call
+    public List Items
+    construct() { this.Items = new List() }
+    public undefined Put(Item i) { this.Items.Add(take i) }     // hand it on: the list owns it
+    public undefined Look(Item i) { this.Items.Add(i) }         // only a reference: it dies with the call
 }
 var shelf = new Shelf()
 shelf.Put(new Item("kept"))
 shelf.Look(new Item("lost"))
-print(shelf.items[0].n)                 // kept
+print(shelf.Items[0].Name)              // kept
 try {
-    print(shelf.items[1].n)
+    print(shelf.Items[1].Name)
 } catch (DestroyedException e) {
     print("lost: destroyed")
 }
@@ -404,18 +404,18 @@ class Item {
     construct(string n) { this.n = n }
 }
 class Holder {
-    public Item cache
+    public Item Cache
     public int Count {
         get {
             var it = new Item("cached")
-            this.cache = it             // the holder owns it now
+            this.Cache = it             // the holder owns it now
             return 1
         }
     }
 }
 var h = new Holder()
 print(h.Count)
-print(h.cache is from h)            // True - without the rule it would have died with the getter
+print(h.Cache is from h)            // True - without the rule it would have died with the getter
 ```
 
 Only fields of `this` take a local of the accessor over (`this.node.child = it` does not). Methods do not do this - there, use `take`/`TakeTo`. An
@@ -428,12 +428,12 @@ any object - and if it has none, to the first call it passes `value` to:
 
 ```fire
 class Item {
-    public string n
-    construct(string n) { this.n = n }
-    destruct() { print("destroy " + this.n) }
+    public string Name
+    construct(string n) { this.Name = n }
+    destruct() { print("destroy " + this.Name) }
 }
 class Shelf {
-    public Item top
+    Item top
     List log = new List()
     public Item Top {
         get { return this.top }
@@ -441,14 +441,14 @@ class Shelf {
     }
     public Item Peek {
         get { return this.top }
-        set { print("only looked at " + value.n) }   // no field, no call: the value dies with the setter
+        set { print("only looked at " + value.Name) }   // no field, no call: the value dies with the setter
     }
 }
 var shelf = new Shelf()
 shelf.Top = new Item("kept")
 shelf.Peek = new Item("seen")       // only looked at seen, then: destroy seen
-print(shelf.top.n)                  // kept
-print(shelf.top is from shelf)      // True
+print(shelf.Top.Name)                  // kept
+print(shelf.Top is from shelf)      // True
 ```
 
 The compiler decides this for every path through the setter. If the path that runs has no such assignment or call (a branch that is not taken), the
@@ -461,14 +461,14 @@ value is destroyed when the setter returns. Only the name `value` counts (`var v
 
 ```fire
 class Item {
-    public string n
-    construct(string n) { this.n = n }
-    destruct() { print("destroy " + this.n) }
+    public string Name
+    construct(string n) { this.Name = n }
+    destruct() { print("destroy " + this.Name) }
 }
 var x = new Item("deleted")
 delete x                            // destroy deleted
 try {
-    print(x.n)
+    print(x.Name)
 } catch (DestroyedException e) {
     print("caught: " + e.Message)
 }
@@ -486,17 +486,17 @@ parameter whose type argument is a class (`List<Item>.Add(x)`, `Box<Item>.Set(x)
 ```fire
 class Item { string n = "" }
 class Shelf {
-    public Item top
-    public static Item last
+    public Item Top
+    public static Item Last
 }
 class Fill {
-    public static undefined Run() { var i = new Item(); Shelf.last = i }    // `i` dies with the call
+    public static undefined Run() { var i = new Item(); Shelf.Last = i }    // `i` dies with the call
 }
 Fill.Run()
 var s = new Shelf()
-var stale = Shelf.last              // fine: an untyped variable
-try { s.top = stale } catch (DestroyedException e) { print("field: " + e.Message) }
-try { Item it = Shelf.last } catch (DestroyedException e) { print("variable: " + e.Message) }
+var stale = Shelf.Last              // fine: an untyped variable
+try { s.Top = stale } catch (DestroyedException e) { print("field: " + e.Message) }
+try { Item it = Shelf.Last } catch (DestroyedException e) { print("variable: " + e.Message) }
 ```
 
 ### Destroyed objects in containers
@@ -522,7 +522,7 @@ In `#performance` nothing is checked (SPEC 2.5).
 thread), `True` for every other value - a living object, array or buffer, a number, a text, a bool, a lambda. It is the guard in front of a use:
 
 ```fire
-class Item { public string n; construct(string n) { this.n = n } }
+class Item { public string Name; construct(string n) { this.Name = n } }
 var items = new List<Item>()
 var keep = new Item("keep")
 var gone = new Item("gone")
@@ -530,7 +530,7 @@ items.Add(keep)
 items.Add(gone)
 delete gone
 foreach (x in items) {
-    if (x is alive) { print(x.n) } else { print("(destroyed)") }
+    if (x is alive) { print(x.Name) } else { print("(destroyed)") }
 }
 any nothing = undefined
 print(nothing is alive)             // False
@@ -550,26 +550,26 @@ stored.
 
 ```fire
 class Item {
-    public string n
-    construct(string n) { this.n = n }
-    destruct() { print("destroy " + this.n) }
+    public string Name
+    construct(string n) { this.Name = n }
+    destruct() { print("destroy " + this.Name) }
 }
 class Shelf {
-    public Item top
-    public Item other
-    public int sizes[]
-    public static Item shared = new Item("static 1")
-    construct() { this.top = new Item("one"); this.sizes = [1, 2] }
+    public Item Top
+    public Item Other
+    public int Sizes[]
+    public static Item Shared = new Item("static 1")
+    construct() { this.Top = new Item("one"); this.Sizes = [1, 2] }
 }
 var shelf = new Shelf()
 var mine = new Item("mine")
-shelf.other = mine                      // only a reference: mine belongs to the top level
-replace shelf.top = new Item("two")     // destroy one
-var old = shelf.sizes
-replace shelf.sizes = new int[4]        // the old array is destroyed (old.length: DestroyedException)
-replace shelf.other = new Item("own")   // mine is not the shelf's: nothing is destroyed
-print(mine.n)                           // mine
-replace Shelf.shared = new Item("static 2")   // destroy static 1
+shelf.Other = mine                      // only a reference: mine belongs to the top level
+replace shelf.Top = new Item("two")     // destroy one
+var old = shelf.Sizes
+replace shelf.Sizes = new int[4]        // the old array is destroyed (old.length: DestroyedException)
+replace shelf.Other = new Item("own")   // mine is not the shelf's: nothing is destroyed
+print(mine.Name)                           // mine
+replace Shelf.Shared = new Item("static 2")   // destroy static 1
 ```
 
 - **`replace target = value`** is a statement; the target is a field: `this.f`, `f` in a class, `obj.f`, `Class.f` (a static field) or a
@@ -627,14 +627,14 @@ bag.Put(5)
 ```fire
 class Item { string n }
 class Bag {
-    public Item item
-    construct() { this.item = new Item() }
+    public Item Content
+    construct() { this.Content = new Item() }
 }
 var bag = new Bag()
 var shallow = flat bag
 var deep = copy bag
-print(shallow.item == bag.item)     // True - shared
-print(deep.item == bag.item)        // False - copied
+print(shallow.Content == bag.Content)     // True - shared
+print(deep.Content == bag.Content)        // False - copied
 ```
 
 No constructor runs for a copy. The copy has an owner like a new object (the current scope, the object it is assigned to, or the called method when it is

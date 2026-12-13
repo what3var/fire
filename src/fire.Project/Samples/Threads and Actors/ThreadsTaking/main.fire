@@ -8,15 +8,15 @@
 //   sync global { }       in the thread: a block that runs in the MAIN program with the real globals (to set a flag, add to a total).
 //   sync globals          in the main program: apply everything the threads have queued right now (waiting loops and Sleep do it by themselves).
 class Item {
-    public int n
-    construct(int n) { this.n = n }
+    public int N
+    construct(int n) { this.N = n }
 }
 class Player {
-    public string name
-    public Item item
+    public string Name
+    public Item Gear
     construct(string name, int n) {
-        this.name = name
-        this.item = new Item(n)
+        this.Name = name
+        this.Gear = new Item(n)
     }
 }
 
@@ -25,9 +25,9 @@ var finished = 0
 
 fire taking player {
     // this is a copy: change it freely
-    player.item.n = player.item.n - 10
-    player.name = "hero (hurt)"
-    print("thread: its copy is " + player.name + " with " + player.item.n)
+    player.Gear.N = player.Gear.N - 10
+    player.Name = "hero (hurt)"
+    print("thread: its copy is " + player.Name + " with " + player.Gear.N)
     Sleep(50ms)
     var ok = sync player                 // write the copy back to the original
     print("thread: sync = " + ok)
@@ -35,6 +35,6 @@ fire taking player {
 }
 
 Sleep(10ms)
-print("main:   still the original: " + player.name + " with " + player.item.n)
+print("main:   still the original: " + player.Name + " with " + player.Gear.N)
 while (finished == 0) { sync globals }   // apply what the thread queued (the Sleep in a loop would do the same)
-print("main:   after sync: " + player.name + " with " + player.item.n)
+print("main:   after sync: " + player.Name + " with " + player.Gear.N)

@@ -9,10 +9,10 @@ click or Enter as *activation*. Their items can come from the element itself, fr
 <!-- People.fxml -->
 <Window Class="People" Title="People" Width="560" Height="260">
   <Grid Width="560" Height="260" Columns="*, 180">
-    <ListView Name="table" Grid.Column="0" Width="-1" Height="-1" Margin="8" ItemsSource="{Binding people}" OnActivate="ShowPerson">
-      <Column Header="Name" Member="name" Width="140"/>
-      <Column Header="Born" Member="born" Width="60"/>
-      <Column Header="Known for" Member="field" Width="-1"/>
+    <ListView Name="table" Grid.Column="0" Width="-1" Height="-1" Margin="8" ItemsSource="{Binding People}" OnActivate="ShowPerson">
+      <Column Header="Name" Member="Name" Width="140"/>
+      <Column Header="Born" Member="Born" Width="60"/>
+      <Column Header="Known for" Member="Field" Width="-1"/>
     </ListView>
     <TreeView Grid.Column="1" Width="-1" Height="-1" Margin="0,8,8,8">
       <TreeNode Text="Computing" Expanded="true">
@@ -32,25 +32,25 @@ click or Enter as *activation*. Their items can come from the element itself, fr
 #include "People.fxml"
 
 class Person {
-    public string name
-    public int born
-    public string field
-    construct(string name, int born, string field) { this.name = name; this.born = born; this.field = field }
+    public string Name
+    public int Born
+    public string Field
+    construct(string name, int born, string field) { this.Name = name; this.Born = born; this.Field = field }
 }
 
 class Model {
-    public List people = new List()
+    public List People = new List()
 }
 
 class PeopleWindow : PeopleBase {
-    public override undefined ShowPerson(any sender) { print("open " + this.table.SelectedItem.name) }
+    public override undefined ShowPerson(any sender) { print("open " + this.table.SelectedItem.Name) }
 }
 
 var model = new Model()
-model.people.Add(new Person("Ada Lovelace", 1815, "the first program"))
-model.people.Add(new Person("Grace Hopper", 1906, "compilers, COBOL"))
-model.people.Add(new Person("Alan Turing", 1912, "computability"))
-model.people.Add(new Person("Edsger Dijkstra", 1930, "shortest paths"))
+model.People.Add(new Person("Ada Lovelace", 1815, "the first program"))
+model.People.Add(new Person("Grace Hopper", 1906, "compilers, COBOL"))
+model.People.Add(new Person("Alan Turing", 1912, "computability"))
+model.People.Add(new Person("Edsger Dijkstra", 1930, "shortest paths"))
 var window = new PeopleWindow()
 window.SetDataContext(model)
 window.Run()
@@ -62,7 +62,7 @@ window.Run()
 | Way | Markup | Code |
 | --- | --- | --- |
 | items of the element | `<Item>Ada</Item>` | `list.Add(item)`, `Remove(item)`, `Clear()`, `SetItems(list)` |
-| a list of the program | `ItemsSource="{Binding people}"` | `list.ItemsSource = people` |
+| a list of the program | `ItemsSource="{Binding People}"` | `list.ItemsSource = people` |
 | a sorted / filtered view | `View="ByName"` with a `<CollectionView Key="ByName" .../>` in the resources | `list.SetView(view, false)` |
 
 - An **item** is any value: a text, a number or an object. An object given to `Add` belongs to the list from then on; `SetItems(list, own = true)`
@@ -76,7 +76,7 @@ window.Run()
 
 | Member | Meaning |
 | --- | --- |
-| `SelectedIndex`, `SelectedItem`, `Select(i)` | the selected row (-1 / `undefined`: none); setting `SelectedIndex` from outside (also by a binding) acts like a selection. A probe on `SelectedItem` - a binding `{Binding SelectedItem.name, ElementName=list}` - follows every change of the selection (`Select`, a click, a key, `SelectedIndex`, rows that change under it); `Select(0)` works before the first drawing (a view is built when it is first used) |
+| `SelectedIndex`, `SelectedItem`, `Select(i)` | the selected row (-1 / `undefined`: none); setting `SelectedIndex` from outside (also by a binding) acts like a selection. A probe on `SelectedItem` - a binding `{Binding SelectedItem.Name, ElementName=list}` - follows every change of the selection (`Select`, a click, a key, `SelectedIndex`, rows that change under it); `Select(0)` works before the first drawing (a view is built when it is first used) |
 | `OnSelect` / `TakeChanged()` | the selection changed |
 | `OnActivate` / `TakeActivated()`, `Activate()` | Enter, or a double click on a row |
 | `Count`, `Rows()` | the number of rows, the rows shown |
@@ -95,7 +95,7 @@ A `ListBox` with columns and a header:
 
 | Markup | Code | Meaning |
 | --- | --- | --- |
-| `<Column Header="Name" Member="name" Width="140"/>` | `view.AddColumn("Name", "name", 140)` | a column showing the property `name`; width `-1`: the rest |
+| `<Column Header="Name" Member="Name" Width="140"/>` | `view.AddColumn("Name", "Name", 140)` | a column showing the property `Name`; width `-1`: the rest |
 
 A click on a column header sorts by it (once more: the other way round) - the list itself, or with a `CollectionView` the view (`SortBy`).
 `sortedBy` and `sortDescending` tell the state.
@@ -174,9 +174,9 @@ A view of a list: filtered, sorted and with a current item - without changing th
 
 ```xml
 <Resources>
-  <CollectionView Key="Adults" Source="{Binding people}" SortBy="name" Filter="{Expr func (p) on this => { return p.age &gt; 17 }}"/>
+  <CollectionView Key="Adults" Source="{Binding People}" SortBy="Name" Filter="{Expr func (p) on this => { return p.Age &gt; 17 }}"/>
 </Resources>
-<ListBox View="Adults" DisplayMember="name"/>
+<ListBox View="Adults" DisplayMember="Name"/>
 ```
 
 | Member | Meaning |
@@ -190,7 +190,7 @@ A view of a list: filtered, sorted and with a current item - without changing th
 | `Refresh()`, `Invalidate()` | recompute now / at the next paint |
 
 The view updates itself when the number of items in its source changes; after other changes call `Refresh()`. In markup the view is a field of
-the generated class (`fxView_Adults`), so the code-behind can change it: `this.fxView_Adults.SortBy("age")`.
+the generated class (`fxView_Adults`), so the code-behind can change it: `this.fxView_Adults.SortBy("Age")`.
 
 ## In code
 

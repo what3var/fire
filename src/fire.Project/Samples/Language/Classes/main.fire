@@ -1,12 +1,12 @@
 // Classes, inheritance and exceptions.
 class Animal {
-    public string name
+    public string Name
 
-    construct(string name) { this.name = name }
+    construct(string name) { this.Name = name }
 
     public string Sound() { return "..." }
 
-    string ToString() { return this.name + " says " + this.Sound() }
+    string ToString() { return this.Name + " says " + this.Sound() }
 }
 
 class Dog : Animal {

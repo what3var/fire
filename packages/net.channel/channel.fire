@@ -200,7 +200,7 @@ namespace Net {
             if (this.sendClosed) { return false }
             if (!(value is from local)) {
                 int id = this.nextId + 1
-                int kind = __chan_watch(value, this.outbox.node, "g " + id)
+                int kind = __chan_watch(value, this.outbox.Node, "g " + id)
                 if (kind == 1) {
                     this.nextId = id
                     return this.outbox.Send("l " + id + " " + Json.Serialize(value))

@@ -1,7 +1,7 @@
 namespace Lib {
     class Reply {
-        public int n = 0
-        construct(int n) { this.n = n }
+        public int N = 0
+        construct(int n) { this.N = n }
     }
     // a field that holds a lambda, called like a method (`p.Done(r)`) - and a method of the same name in another class, so the call goes through the
     // dispatcher of the module
@@ -11,9 +11,9 @@ namespace Lib {
         construct() { }
     }
     class Saver {
-        public int count = 0
+        public int Count = 0
         construct() { }
-        public undefined Done() { this.count = this.count + 1 }
+        public undefined Done() { this.Count = this.Count + 1 }
     }
     class Client {
         List<Pending> pending

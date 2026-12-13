@@ -10,36 +10,36 @@ class UpperConverter : UI.Converter {
 }
 
 class Person {
-    public string name
-    public bool member = false
-    construct(string name) { this.name = name }
+    public string Name
+    public bool Member = false
+    construct(string name) { this.Name = name }
 }
 
 // The data context: what the {Binding ...} paths in Main.fxml look up.
 // A fresh `new` handed to a call belongs to the called function, and List.Add keeps it (it takes it over).
 class Model {
-    public List people
+    public List People
     construct() {
-        this.people = new List()
-        this.people.Add(new Person("Carol"))
-        this.people.Add(new Person("alice"))
-        this.people.Add(new Person("Bob"))
+        this.People = new List()
+        this.People.Add(new Person("Carol"))
+        this.People.Add(new Person("alice"))
+        this.People.Add(new Person("Bob"))
         this.UpdateSummary()
     }
     // a property with a setter: writing it fires the binding (a probe watches the property, SPEC 8.14)
-    public string summary {
+    public string Summary {
         get { return this.text }
         set { this.text = value }
     }
     string text = ""
-    public undefined UpdateSummary() { this.summary = this.people.Count + " people" }
+    public undefined UpdateSummary() { this.Summary = this.People.Count + " people" }
 }
 
 class PeopleWindow : MainBase {            // the inheritance is declared here, in the code-behind
     public override undefined AddPerson(any sender) {
         Model model = this.dataContext
-        model.people.Add(new Person("new person " + model.people.Count))
-        model.UpdateSummary()           // the label {Binding summary} follows
+        model.People.Add(new Person("new person " + model.People.Count))
+        model.UpdateSummary()           // the label {Binding Summary} follows
     }
 }
 

@@ -7,18 +7,18 @@ import is needed.
 
 ```fire
 class Config {
-    public int volume = 10
-    int Double { get { return this.volume * 2 } }
+    public int Volume = 10
+    int Double { get { return this.Volume * 2 } }
 }
 var cfg = new Config()
 
-int h = probe cfg.volume changed { print(name + ": " + old + " -> " + value) }
-probe cfg.volume changing (int old, int nv) => nv <= 100     // false stops the write
+int h = probe cfg.Volume changed { print(name + ": " + old + " -> " + value) }
+probe cfg.Volume changing (int old, int nv) => nv <= 100     // false stops the write
 
-cfg.volume = 20             // volume: 10 -> 20
-cfg.volume = 500            // refused by the changing probe
-print(cfg.volume)           // 20
-cfg.volume++                // volume: 20 -> 21
+cfg.Volume = 20             // Volume: 10 -> 20
+cfg.Volume = 500            // refused by the changing probe
+print(cfg.Volume)           // 20
+cfg.Volume++                // Volume: 20 -> 21
 
 silence h                   // remove this one probe
 silence cfg                 // remove all probes of the object
@@ -64,10 +64,10 @@ Reflection describes classes at run time and uses members by their **name**.
 #import "reflection"
 class Shape { string label = "shape" }
 class Circle : Shape {
-    public float radius
-    construct(float r) { this.radius = r }
-    float Diameter { get { return this.radius * 2 } set { this.radius = value / 2 } }
-    float Scale(float f) { this.radius *= f; return this.radius }
+    public float Radius
+    construct(float r) { this.Radius = r }
+    float Diameter { get { return this.Radius * 2 } set { this.Radius = value / 2 } }
+    float Scale(float f) { this.Radius *= f; return this.Radius }
 }
 
 var c = new Circle(5.0)
@@ -76,9 +76,9 @@ print(t.Name + " : " + t.Base.Name)             // Circle : Shape
 foreach (m in t.All) {
     print(m.Kind + " " + m.Access + " " + m.TypeName + " " + m.Name)
 }
-print(Reflect.Get(c, "radius"))                 // 5
+print(Reflect.Get(c, "Radius"))                 // 5
 Reflect.Set(c, "Diameter", 20.0)
-print(c.radius)                                 // 10
+print(c.Radius)                                 // 10
 print(Reflect.Call(c, "Scale", [2.0]))          // 20
 Circle c2 = Reflect.New("Circle", [1.5])                 // Reflect gives `any`: the declaration checks it
 print(Reflect.Has(c, "Area"))                   // False
@@ -188,24 +188,24 @@ Plugin q = Reflect.New("Plugin", [])          // a literal: works without [Keep]
 
 ### Selectors
 
-A parameter of a selector type takes a lambda that **selects a member** (`c => c.radius`); inside the method the parameter is a `Selector` that
+A parameter of a selector type takes a lambda that **selects a member** (`c => c.Radius`); inside the method the parameter is a `Selector` that
 describes that member:
 
 ```fire
 #import "reflection"
 class Circle {
-    public float radius
-    construct(float r) { this.radius = r }
+    public float Radius
+    construct(float r) { this.Radius = r }
 }
 class Watch {
     public static undefined Show(lambda member<Circle> sel, Circle target) {
-        print(sel.Name + " = " + sel.Get(target))       // radius = 5
+        print(sel.Name + " = " + sel.Get(target))       // Radius = 5
         sel.Set(target, 3.0)
     }
 }
 var c = new Circle(5.0)
-Watch.Show(x => x.radius, c)
-print(c.radius)                                         // 3
+Watch.Show(x => x.Radius, c)
+print(c.Radius)                                         // 3
 ```
 
 | Type | The lambda may select |

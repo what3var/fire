@@ -5,10 +5,10 @@
     <Converter Key="Upper" Type="UpperConverter"/>
     <!-- how one person looks in the list -->
     <DataTemplate Key="Person">
-      <Label Text="{Binding name}" Margin="8,4"/>
+      <Label Text="{Binding Name}" Margin="8,4"/>
     </DataTemplate>
     <!-- the people, sorted by name -->
-    <CollectionView Key="ByName" Source="{Binding people}" SortBy="name"/>
+    <CollectionView Key="ByName" Source="{Binding People}" SortBy="Name"/>
   </Resources>
 
   <!-- a grid: the list on the left, the details of the selected person on the right; 16 pixels around, 8 between the rows -->
@@ -18,14 +18,14 @@
 
     <Label Grid.Row="1" Grid.Column="1" Text="Name:" VerticalAlign="Center" Margin="0,0,8,8"/>
     <!-- ElementName: the property of another element - here the selected person of the list. TwoWay: typing changes the data, a change of the data shows here -->
-    <TextBox Grid.Row="1" Grid.Column="2" Width="-1" Margin="0,0,0,8" Text="{Binding SelectedItem.name, ElementName=peopleList, Mode=TwoWay}"/>
-    <CheckBox Grid.Row="2" Grid.Column="2" Text="Member" Margin="0,0,0,8" IsChecked="{Binding SelectedItem.member, ElementName=peopleList, Mode=TwoWay}"/>
+    <TextBox Grid.Row="1" Grid.Column="2" Width="-1" Margin="0,0,0,8" Text="{Binding SelectedItem.Name, ElementName=peopleList, Mode=TwoWay}"/>
+    <CheckBox Grid.Row="2" Grid.Column="2" Text="Member" Margin="0,0,0,8" IsChecked="{Binding SelectedItem.Member, ElementName=peopleList, Mode=TwoWay}"/>
 
     <Label Grid.Row="3" Grid.Column="1" Text="Shown as:" Margin="0,0,8,8"/>
     <!-- a converter changes the value on its way to the screen -->
-    <Label Grid.Row="3" Grid.Column="2" Margin="0,0,0,8" Text="{Binding SelectedItem.name, ElementName=peopleList, Converter=Upper}"/>
+    <Label Grid.Row="3" Grid.Column="2" Margin="0,0,0,8" Text="{Binding SelectedItem.Name, ElementName=peopleList, Converter=Upper}"/>
     <Button Grid.Row="4" Grid.Column="2" Width="120" Text="Add person" OnClick="AddPerson"/>
 
-    <Label Grid.Row="6" Grid.ColumnSpan="3" Margin="0,8,0,0" Text="{Binding summary}"/>
+    <Label Grid.Row="6" Grid.ColumnSpan="3" Margin="0,8,0,0" Text="{Binding Summary}"/>
   </Grid>
 </Window>

@@ -9,7 +9,7 @@ fast x1 9 True
 x1 10 Kit.FastDevice
 again 6
 nope: Unknown class 'Kit.Nope'.
-7 kit title:string level:int marks:List<int> dev:Api.Device method
+7 kit Title:string Level:int Marks:List<int> Dev:Api.Device method
 tuner 5 True True
 tag quick 3 HI! 2 Lquick devices True | tag x1 9 HI! 2 Lx1 devices True
 tag quick 3 tag r 1 Lquick ABC! False
@@ -18,8 +18,8 @@ tag quick 3 tag r 1 Lquick ABC! False
 4bn 16mW 8bn 4s*W(×0.001) 1W True
 42 n=21 2 2 5 negative in C++
 3pears/kV 12pears*apples/kV 3pears*m/kV*s 4apples*s 3mm 2ft 4.2808398950131235ft 12pears*W/V(×1E-06)
-{"$type":"Kit.Settings","title":"kit","level":3,"marks":[1,2],"dev":{"$type":"Kit.FastDevice","id":"j0"}}
+{"$type":"Kit.Settings","Title":"kit","Level":3,"Marks":[1,2],"Dev":{"$type":"Kit.FastDevice","Id":"j0"}}
 kit 3 2 2 fast j0 9 Kit.Settings
 fast j1 9
-{"$type":"Meter.Reading","level":3.0,"span":2.5,"heat":20.0,"loose":{"$value":4.0,"$unit":"bn"}}
+{"$type":"Meter.Reading","Level":3.0,"Span":2.5,"Heat":20.0,"Loose":{"$value":4.0,"$unit":"bn"}}
 3pears 2.5km 20C 293.15K 4bn

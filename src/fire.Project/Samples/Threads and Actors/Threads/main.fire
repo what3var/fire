@@ -10,22 +10,22 @@
 //
 // Here two threads count with their own objects (nobody else touches them) and report by adding to the global `done`.
 class Counter {
-    public int n = 0
+    public int Count = 0
 }
 var a = new Counter()
 var b = new Counter()
 var done = 0
 
 fire {
-    for (var i = 0; i < 1000; i++) { a.n = a.n + 1 }
+    for (var i = 0; i < 1000; i++) { a.Count = a.Count + 1 }
     done = done + 1            // queued: the main program applies it when it next processes its queue
 }
 fire {
-    for (var i = 0; i < 2000; i++) { b.n = b.n + 1 }
+    for (var i = 0; i < 2000; i++) { b.Count = b.Count + 1 }
     done = done + 1
 }
 
 // Waiting like this lets the main program process the queue (Sleep does it too); a loop that never waits would need `sync globals`.
 while (done < 2) { Sleep(5ms) }
-print("thread 1 counted " + a.n)
-print("thread 2 counted " + b.n)
+print("thread 1 counted " + a.Count)
+print("thread 2 counted " + b.Count)

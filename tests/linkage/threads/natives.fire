@@ -1,19 +1,19 @@
 #import "compression"
 class Table {
-    public int v[] = new int[16]
-    construct() { for (var i = 0; i < 16; i++) { this.v[i] = 0 } }
-    public int Bump(int i) { this.v[i] = this.v[i] + 1; return this.v[i] }
+    public int V[] = new int[16]
+    construct() { for (var i = 0; i < 16; i++) { this.V[i] = 0 } }
+    public int Bump(int i) { this.V[i] = this.V[i] + 1; return this.V[i] }
 }
 class Shared {
-    public static Table tab = new Table()
-    public static string name = "shared"
+    public static Table Tab = new Table()
+    public static string Name = "shared"
 }
 var done = new Channel<int>()
 var go = new Channel<int>()
 fire with done, go {
     go.Receive()
     var s = 0
-    for (var i = 0; i < 2000; i++) { s = s + Shared.tab.Bump(i % 16) + Shared.name.length }
+    for (var i = 0; i < 2000; i++) { s = s + Shared.Tab.Bump(i % 16) + Shared.Name.length }
     done.Send(s)
 }
 class Frames {
@@ -31,6 +31,6 @@ class Frames {
 }
 var rounds = Frames.Run(done, go)
 var sum = 0
-for (var i = 0; i < 16; i++) { sum += Shared.tab.v[i] }
+for (var i = 0; i < 16; i++) { sum += Shared.Tab.V[i] }
 print("thread ran while the main program was in natives: " + (rounds < 4000))
 print("sum " + done.Receive() + ", bumps " + sum)

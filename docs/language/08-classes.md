@@ -7,24 +7,24 @@ from them with `new`.
 
 ```fire
 class Animal {
-    public string name             // a field
+    public string Name             // a field
     int legs = 4            // a field with an initial value
-    public static int created = 0  // one value for the whole class
+    public static int Created = 0  // one value for the whole class
 
     construct(string name) {
-        this.name = name
-        Animal.created++
+        this.Name = name
+        Animal.Created++
     }
 
     public string Describe() {
-        return this.name + " has " + this.legs + " legs"
+        return this.Name + " has " + this.legs + " legs"
     }
 }
 
 var cat = new Animal("Tom")
 print(cat.Describe())
-print(cat.name)
-print(Animal.created)       // 1
+print(cat.Name)
+print(Animal.Created)       // 1
 ```
 
 - A **field** is declared like a variable: `Type name` or `Type name = value`. A field always has a type (`var` is only for local variables).
@@ -35,13 +35,13 @@ print(Animal.created)       // 1
   when `Eat` takes the food; arguments with a default value may be left out) the error `TC002`; through `any` they are the `MissingMemberException`
   and the `ArgumentException` at run time.
 - **The fields of a class are fixed**: an object has exactly the fields its class (and its base classes) declare. Writing a field the class does not
-  declare is an error when the type is known (`cat.age = 3`: `TC008`, in lax mode too), and so is reading one (`print(cat.age)`); through `any` it is the
-  catchable `MissingMemberException` at run time - the same as reading one (`Field 'age' does not exist on an instance of 'Animal' (and there is no 'set_age' property either).`). Nothing adds a field to an
+  declare is an error when the type is known (`cat.Age = 3`: `TC008`, in lax mode too), and so is reading one (`print(cat.Age)`); through `any` it is the
+  catchable `MissingMemberException` at run time - the same as reading one (`Field 'Age' does not exist on an instance of 'Animal' (and there is no 'set_Age' property either).`). Nothing adds a field to an
   object afterwards, neither in the VM nor natively (`Reflect.Set` of an unknown name is a `ReflectionException`). A property with only `get` cannot
   be assigned (`ArgumentException`), one with only `set` cannot be read (`MissingMemberException`).
 - A **method** is `ReturnType Name(parameters) { ... }`. A method that returns nothing is declared `undefined`. A method without a return type returns
   `any` (the type checker says so, `TC005`).
-- Inside a method `this` is the object. A field can also be written without `this.` (`name` instead of `this.name`) when no local variable has the
+- Inside a method `this` is the object. A field can also be written without `this.` (`Name` instead of `this.Name`) when no local variable has the
   same name.
 - `static` fields and methods belong to the class: `Animal.created`, `Calc.Twice(2)`. A static method has no `this`. A name is static or for instances, never both: a class must not declare a
   static and an instance member of the same name - methods, fields and properties alike, also over its base classes (`E4076`, see
@@ -56,7 +56,7 @@ print(Animal.created)       // 1
   message names the cycle: `A.x -> B.y -> (through B.Get()) A.x`; a field that reads itself: `E4073`).
 
   Not seen by the compiler (the order of the declarations applies, the field may still be `undefined`): a read through `any` or an interface
-  (`any c = ...; c.width`), through reflection, a call of a method of a derived class that overrides the one called, and the body of a lambda -
+  (`any c = ...; c.Width`), through reflection, a call of a method of a derived class that overrides the one called, and the body of a lambda -
   it runs when it is called, so a lambda in an initial value may read every static field.
 
   **Top-level variables** are set by the top-level code, which runs after all static initial values: a static initial value that reads a
@@ -65,23 +65,23 @@ print(Animal.created)       // 1
 
   ```fire
   class Config {
-      public static int tile = Sizes.unit * 2       // runs after Sizes.unit, although Sizes comes later
-      public static Grid grid = new Grid()          // the constructor reads Grid.width: runs after it
-      public static int area = Config.Compute()     // Compute reads Grid.width: runs after it
-      static int Compute() { return Grid.width * Grid.width }
+      public static int Tile = Sizes.Unit * 2       // runs after Sizes.Unit, although Sizes comes later
+      public static Grid Layout = new Grid()          // the constructor reads Grid.Width: runs after it
+      public static int Area = Config.Compute()     // Compute reads Grid.Width: runs after it
+      static int Compute() { return Grid.Width * Grid.Width }
   }
   class Sizes {
-      public static int unit = 8
+      public static int Unit = 8
   }
   class Grid {
-      public static int width = Config.tile * 4
-      public int cells
-      construct() { this.cells = Grid.width * 2 }
+      public static int Width = Config.Tile * 4
+      public int Cells
+      construct() { this.Cells = Grid.Width * 2 }
   }
-  print(Config.tile)          // 16
-  print(Grid.width)           // 64
-  print(Config.grid.cells)    // 128
-  print(Config.area)          // 4096
+  print(Config.Tile)          // 16
+  print(Grid.Width)           // 64
+  print(Config.Layout.Cells)    // 128
+  print(Config.Area)          // 4096
   ```
 
 ## Parameters
@@ -128,14 +128,14 @@ its default value - also one in the middle:
 
 ```fire
 class Window {
-    public string title
+    public string Title
     construct(string title, int width = 640, int height = 480, bool resizable = true) {
-        this.title = title + " " + width + "x" + height + (resizable ? "" : " fixed")
+        this.Title = title + " " + width + "x" + height + (resizable ? "" : " fixed")
     }
     public static string Line(string text, int indent = 0, string bullet = "-") { return indent + bullet + " " + text }
 }
-print(new Window("Editor", height: 300).title)              // Editor 640x300
-print(new Window("Tool", resizable: false, width: 200).title) // Tool 200x480 fixed
+print(new Window("Editor", height: 300).Title)              // Editor 640x300
+print(new Window("Tool", resizable: false, width: 200).Title) // Tool 200x480 fixed
 print(Window.Line("item", bullet: "*"))                     // 0* item
 ```
 
@@ -249,9 +249,9 @@ class Order {
 ```
 
 This is a style agreement, not a rule of the language: the compiler does not check it and reports nothing - a lowercase public member compiles and
-works as before. The prelude's exceptions follow it (`e.Message`, `IndexOutOfBoundsException.Index`, `StackFrame.Line`,
-[Exceptions](14-exceptions.md#the-message-the-property-message)); other parts of the prelude and the packages still have lowercase public members
-and are renamed step by step ([SPEC 5.1.2](../spec/SPEC.md#512-naming-a-style-convention)).
+works as before. The prelude (`e.Message`, `IndexOutOfBoundsException.Index`, `StackFrame.Line`, `Resource.Id`,
+[Exceptions](14-exceptions.md#the-message-the-property-message)), the standard packages, the samples and the examples of this documentation follow it
+([SPEC 5.1.2](../spec/SPEC.md#512-naming-a-style-convention)); a lowercase public member in older code is renamed when it is touched.
 
 ## `readonly`
 
@@ -263,10 +263,10 @@ only when every instance member of that name in the program is a `readonly` fiel
 
 ```fire
 class Circle {
-    public readonly float radius
-    construct(float r) { this.radius = r }
+    public readonly float Radius
+    construct(float r) { this.Radius = r }
 }
-print(new Circle(2.5).radius)
+print(new Circle(2.5).Radius)
 ```
 
 ## Properties
@@ -275,16 +275,16 @@ A property looks like a field but runs code on reading (`get`) and writing (`set
 
 ```fire
 class Temperature {
-    public float celsius
+    public float Celsius
     public float Fahrenheit {
-        get { return this.celsius * 9 / 5 + 32 }
-        set { this.celsius = (value - 32) * 5 / 9 }
+        get { return this.Celsius * 9 / 5 + 32 }
+        set { this.Celsius = (value - 32) * 5 / 9 }
     }
-    public bool Freezing { get { return this.celsius <= 0 } }      // read-only
+    public bool Freezing { get { return this.Celsius <= 0 } }      // read-only
 }
 var t = new Temperature()
 t.Fahrenheit = 212
-print(t.celsius)        // 100
+print(t.Celsius)        // 100
 print(t.Freezing)       // False
 ```
 
@@ -528,26 +528,26 @@ try { some.x = 5 } catch (AccessDeniedException e) { print("unchangeable") }
 
 ### A changed copy: `with`
 
-`r with { .x = 1, .y = 2 }` is a copy of the record `r` with the named fields changed - the fields of the copy are written like in its construction,
+`r with { .X = 1, .Y = 2 }` is a copy of the record `r` with the named fields changed - the fields of the copy are written like in its construction,
 `r` stays as it is. For an object of a class the same works with the word of the copy: `copy obj with { ... }` (a deep copy) or `flat obj with { ... }`
 (a flat one, SPEC 2.4):
 
 ```fire
 record Point {
-    public int x
-    public int y
-    construct(int x, int y) { this.x = x; this.y = y }
+    public int X
+    public int Y
+    construct(int x, int y) { this.X = x; this.Y = y }
 }
 class Settings {
-    public string name = "default"
-    public int size = 10
+    public string Name = "default"
+    public int Size = 10
 }
 var p = new Point(1, 2)
-var moved = p with { .x = 5 }
-print(moved.x + " " + moved.y + " " + p.x)        // 5 2 1
+var moved = p with { .X = 5 }
+print(moved.X + " " + moved.Y + " " + p.X)        // 5 2 1
 var s = new Settings()
-var big = copy s with { .name = "big", .size = 40 }
-print(big.name + " " + big.size + " " + s.size)   // big 40 10
+var big = copy s with { .Name = "big", .Size = 40 }
+print(big.Name + " " + big.Size + " " + s.Size)   // big 40 10
 ```
 
 - The assignments run in their order with the rules of an ordinary assignment (a property's setter, the visibility, `take`); the constructor does not run.

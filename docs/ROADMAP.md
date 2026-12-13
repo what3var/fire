@@ -1400,10 +1400,34 @@ nun großgeschriebenen Felder ohne Attribut als `missing` und kennt `extra Curso
 * Suche nach weiteren öffentlichen Membern mit kleinem Anfangsbuchstaben (`forge-c declindex` über `packages/*`, `tools/spark/*`, `tools/ember` samt `testing/`, ausgewertet mit einem kleinen Skript;
   Fehlalarme: Felder mit Einheit `public defined float:Ohm Name`, die `declindex` abschneidet): übrig waren `SparkApp.Settings.recent/recentSolutions` (Properties) -> `Recent/RecentSolutions` und
   `SparkApp.ExtensionStamp.key/api/ok/error` -> `Key/Api/Ok/Error`. Die Datei `stamp.json` im Cache der Erweiterungen behält ihre Schlüssel (`key`, `api`, `ok`, `error`, `built`): sie werden von Hand
-  mit `JsonWriter` geschrieben und mit `GetIgnoreCase` gelesen. Nicht umgestellt, weil nicht Teil der Pakete: die Beispiele (`src/fire.Project/Samples`), `tests/linkage`, `docs/images/src` (Programme
-  des Benutzers) und die Prelude (`native/tables/prelude.fire`: `Resource.id`, `CancellationToken.node`, `Channel.node` sind öffentliche Griffe der Laufzeit, die Pakete wie `net.channel` lesen).
+  mit `JsonWriter` geschrieben und mit `GetIgnoreCase` gelesen. Nicht Teil der Pakete und im nächsten Abschnitt umgestellt: die Beispiele (`src/fire.Project/Samples`), `tests/linkage`, `docs/images/src` (Programme
+  des Benutzers) und die Prelude (`Resource.id`, `CancellationToken.node`, `Channel.node`).
 
-Offen (Stand 13.12.2026): nichts mehr in den Paketen und Werkzeugen; die drei Griffe der Prelude (oben) sind eine Entscheidung des Benutzers. Was von außen per Name erreicht wird (JSON-Schlüssel,
+**Erledigt - Prelude und Programme der Benutzer** (13.12.2026), zwei Schritte mit je einem Commit:
+
+* PC1, Prelude: `Resource.id` -> `Id`, `CancellationToken.node` -> `Node`, `Channel.node` -> `Node` (öffentliche Griffe der Laufzeit), mit den Aufrufern: `__Cancel.Limit` in der Prelude (der Zugriff
+  `limit.Node` geht über `any`, den der Typprüfer nicht findet - vier Fälle der Gruppe `native`, 1780, 1790, 1800, 4240, haben ihn gemeldet), `packages/net.channel` (`this.outbox.Node`),
+  `docs/stdlib/resources.md`, `tests/cases/native/4770`. Der C-Code, die VM und die Generatoren lesen diese drei Namen nicht (`fgFieldIndexOf`/`vmName` kennen nur `Ticks`, `message`, `items`, `count`,
+  `keys`, `values`, `owns`); `libforge.c` blieb unverändert. Privat und deshalb unverändert: `CancellationSource.node`, `Completion.node`, der Parameter `node` der Konstruktoren, `Exception.message`
+  (`protected`). Die übrigen Prelude-Klassen und Pakete haben keine öffentlichen Member mit kleinem Anfangsbuchstaben mehr (`declindex` über 413 Dateien).
+* PC2, Programme und Beispiele: `src/fire.Project/Samples` (`Docking`, `FxmlBinding` samt `Main.fxml`, `Classes`, `Ownership`, `Threads`, `Actors`, `ThreadsTaking`), `tests/linkage`
+  (`boundaries`, `cli`, `lambda-fields`, `library`, `meet`, `static-virtual`, `strip`, `threads`, `plugin-packed`, `plugin-reload`, `plugin-threads`, `plugins`, `plugin-names`),
+  `docs/images/src` (`dialog-message.fire`, `shot.fire`, `ui-lists.fire` und `ui-lists/People.fxml` neu aus `docs/ui/lists.md` erzeugt) und die Beispiele in `docs/language/*`, `docs/ui/*`
+  (`lists`, `markup`, `styling`), `docs/stdlib/json.md`, `docs/stdlib/resources.md`, `docs/data/README.md` (die Projektionen `Line.Name`, `Total.Customer`). Was nach außen sichtbar wurde und
+  angepasst ist: die Zeichenketten für Reflection (`Reflect.Get/Set/Probe`: `"X"`, `"Y"`, `"Factor"`, `"Hits"`, `"Id"`, `"Level"`, `"Title"`), die Bindungen in fxml (`{Binding Name}`,
+  `SortBy="Name"`, `Member="Name"`, `Bind(.., "Name")`) und die JSON-Schlüssel von `Json.Serialize` in den Erwartungsdateien `tests/linkage/cli/*.expected` (neuer SHA256),
+  `meet/meet.expected`, `plugins/{plugin,units,units-twice,json}.expected`; die JSON-Eingaben der Fälle `boundaries/sln` (`{"X": 3, "Y": 4}`) und `plugins` (`"Id"`) wurden auf die neuen Namen gestellt
+  (die Eingabe ist ohnehin ohne Unterscheidung der Groß- und Kleinschreibung gelesen). Umbenennungen, die über die Großschreibung hinausgehen, weil ein Name schon vergeben war oder die
+  Klasse verdeckt hätte: `Player.Item` -> `Gear`, `Look.style` -> `Primary`, `Extra` (Feld) -> `Factor` (die Methode `Extra()` gibt es), `Config.grid` -> `Layout`, `Bag.item` -> `Content`,
+  `Shape.kind` -> `Variant`, `Board.thickness` -> `ThicknessMm` (die Methode `Thickness()` gibt es). Bewusst unverändert: `tests/linkage/fallback/own.fire` (eine eigene Klasse `Exception` mit `message`, sie prüft den Rückfall auf die
+  Prelude), `probe-private` (`protected`), `tcc/small.fire` (private Felder), die Namen der fxml-Elemente (`Name="peopleList"` erzeugt ein kleingeschriebenes Feld im Fenster; auch die erzeugten
+  Mitglieder `window` und `dataContext`), `docs/data/README.md` und `designer.md` (Felder der Entitäten: sie sind die Namen der Spalten, eine Umbenennung ändert das Schema und `ToSql`), `docs/spec/*`
+  (SPEC 5.1.2 sagt noch „die übrigen Member werden Schritt für Schritt umgestellt“), das Beispiel `word` in `docs/language/01-basics.md` (zeigt ein kontextuelles Schlüsselwort). Ein Fehler
+  der Bilder-Programme wurde nebenbei behoben: `docs/images/src/shot.fire` las `ui.framebuffer` über `any` (die Umbenennung von `UI.Root` hatte es verfehlt) -> `ui.Framebuffer.ToPng()`; ebenso
+  ein Beispiel in `docs/language/13-ownership.md` (ein Feld ohne `public`, das von außen gelesen wurde: AccessDenied) und in `docs/ui/styling.md` (Settings mit `public`).
+
+Offen (Stand 13.12.2026): nichts mehr in den Paketen, Werkzeugen, der Prelude und den Programmen; Entscheidungen des Benutzers: die kleingeschriebenen fxml-Namen (`Name="peopleList"`, `window`,
+`dataContext`) und die Felder der Entitäten in `docs/data`. Was von außen per Name erreicht wird (JSON-Schlüssel,
 fxml-Attribute, Reflection, Datenbank-Spalten), wird bei einer künftigen Umstellung nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt nennt die Änderung ausdrücklich.
 Werkzeug-Hinweis: `forge serve` löst Aufrufer über `var`/`any` nicht auf (ein Typ, der nur durch `var x = this.dock` bekannt ist) - nach dem `rename` alle
 Projekte (auch die Tests: `forge test`, nicht nur `forge bytecode`) mit dem Typprüfer übersetzen und TC008 abarbeiten. Drei Stellen findet der Typprüfer nie und brauchen Suche und Läufe:

@@ -22,7 +22,7 @@ the file system at run time, so the program does not depend on the place it is s
   (*A Resource needs a path that is a string literal*). Neither a `//` comment nor a string that contains `new Resource("...")` is touched.
 - The path is relative to the **source file that mentions it** (also in an `#include`d file); an absolute path works too. A file that does not exist is a
   compile error with the line.
-- The same file is stored **once**, however often it is mentioned (`new Resource("a.png")` twice gives two objects with the same `id`).
+- The same file is stored **once**, however often it is mentioned (`new Resource("a.png")` twice gives two objects with the same `Id`).
 - The resources are part of the program: a large file makes the program (and a native binary) large.
 
 ## Resources of libraries and packages
@@ -41,6 +41,6 @@ a native build. A file that does not exist is an error when the library is packe
 | `Length()` | the number of bytes |
 | `Bytes()` | the content as a `byte` buffer (a copy) |
 | `Text()` | the content as text (UTF-8) |
-| `id` | the number of the resource |
+| `Id` | the number of the resource |
 
 Libraries take resources where they take files: `Framebuffer.FromResource(resource)` (PNG, BMP, GIF). `Fonts.Add(resource)` reads a TrueType font ([Fonts: bitmap and TrueType text](../graphics/fonts.md)).

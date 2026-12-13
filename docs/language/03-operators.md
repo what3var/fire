@@ -168,12 +168,12 @@ print(5mm is in m)          // True
 print(5mm is in kg)         // False
 print("x" is of string)     // True
 var bag = new Bag()
-print(bag.item is from bag) // True
+print(bag.Content is from bag) // True
 
 class Item { }
 class Bag {
-    public Item item
-    construct() { this.item = new Item() }
+    public Item Content
+    construct() { this.Content = new Item() }
 }
 ```
 
@@ -214,13 +214,13 @@ as `Length` or `TakeTo` count too).
 interface IAnimal { string Name() }
 class Dog : IAnimal { public string Name() { return "dog" } string Bark() { return "wuff" } }
 class Cat : IAnimal { public string Name() { return "cat" } }
-class Box { public int v = 3; public Box next }
+class Box { public int V = 3; public Box Next }
 
 Box b = new Box()
 Box none = undefined
-print(b?.v)                     // 3
-print(none?.v)                  // undefined
-print(none?.next.v)             // undefined - the whole chain is skipped
+print(b?.V)                     // 3
+print(none?.V)                  // undefined
+print(none?.Next.V)             // undefined - the whole chain is skipped
 IAnimal a = new Cat()
 print(a??.Bark())               // undefined: a cat cannot bark
 any x = 5

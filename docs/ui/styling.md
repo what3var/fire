@@ -139,15 +139,15 @@ A data template builds the element that shows one data item - a row of a `ListBo
 <Resources>
   <DataTemplate Key="Person">
     <StackPanel Orientation="Horizontal" Spacing="6">
-      <Label Text="{Binding name}"/>
-      <Label Text="{Binding address.city}"/>
+      <Label Text="{Binding Name}"/>
+      <Label Text="{Binding Address.City}"/>
     </StackPanel>
   </DataTemplate>
 </Resources>
-<ListBox ItemsSource="{Binding people}" ItemTemplate="Person"/>
+<ListBox ItemsSource="{Binding People}" ItemTemplate="Person"/>
 ```
 
-In code: `list.ItemTemplate = new UI.DataTemplate(func (any item) => { return new UI.Label(item.name) })`. `{Binding}` without a path is the item
+In code: `list.ItemTemplate = new UI.DataTemplate(func (any item) => { return new UI.Label(item.Name) })`. `{Binding}` without a path is the item
 itself. Rows built by a template are for display only. More on lists: [lists and trees](lists.md).
 
 ## Binding
@@ -161,19 +161,19 @@ A binding ties a property of an element to a property of another object - the **
 | `Mode=TwoWay` | the element writes back (a `TextBox` while typing, a `CheckBox` when toggled) |
 | `Mode=OneTime` | read once |
 | `Converter=Upper` | a converter in between |
-| `ElementName=peopleList` | the source is another named element (`{Binding SelectedItem.name, ElementName=peopleList}`) |
+| `ElementName=peopleList` | the source is another named element (`{Binding SelectedItem.Name, ElementName=peopleList}`) |
 
 In markup bindings are built on [probes](../language/16-probes-and-reflection.md): nothing polls, a write to the source field updates the element. A
 property with only a `get` follows the fields its getter reads.
 
-In code: `element.Bind("Text", source, "name", twoWay, converter, once)` - reconciled at every layout.
+In code: `element.Bind("Text", source, "Name", twoWay, converter, once)` - reconciled at every layout.
 
 ```fire
 #import "ui"
 
 class Settings {
-    string user = "ada"
-    bool loud = false
+    public string User = "ada"
+    public bool Loud = false
 }
 
 var fb = new Framebuffer(300, 120)
@@ -181,9 +181,9 @@ var win = new Window(fb, "Binding in code")
 var ui = new UI.Root(fb, win)
 var settings = new Settings()
 var box = new UI.TextBox("", 10, 10)
-box.Bind("Text", settings, "user", true)          // two-way
+box.Bind("Text", settings, "User", true)          // two-way
 var echo = new UI.Label("", 10, 50)
-echo.Bind("Text", settings, "user")               // one-way
+echo.Bind("Text", settings, "User")               // one-way
 ui.Add(box)
 ui.Add(echo)
 ui.Run()

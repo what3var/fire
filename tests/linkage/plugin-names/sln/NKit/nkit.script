@@ -2,6 +2,6 @@
 namespace Kit {
     class Painter : NApi.IPainter {
         construct() { }
-        public string Paint(NApi.Look look, NApi.ISide side) { return "painted " + look.style.size + " " + side.Command("go") }
+        public string Paint(NApi.Look look, NApi.ISide side) { return "painted " + look.Primary.Size + " " + side.Command("go") }
     }
 }

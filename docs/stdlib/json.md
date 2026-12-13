@@ -14,10 +14,10 @@ class Point {
 }
 
 class Person {
-    public string name
-    public int age
-    public Person friend
-    public List<Point> path
+    public string Name
+    public int Age
+    public Person Friend
+    public List<Point> Path
     [NonSerialized]
     int secret
     [JsonName "nick"]
@@ -26,21 +26,21 @@ class Person {
 }
 
 var ann = new Person()
-ann.name = "Ann"
-ann.age = 41
-ann.path = new List<Point>()
-ann.path.Add(new Point(1.5cm, 2cm))
+ann.Name = "Ann"
+ann.Age = 41
+ann.Path = new List<Point>()
+ann.Path.Add(new Point(1.5cm, 2cm))
 var bob = new Person()
-bob.name = "Bob"
-bob.friend = ann
-ann.friend = bob
+bob.Name = "Bob"
+bob.Friend = ann
+ann.Friend = bob
 
 string text = Json.Serialize(ann)
-// {"$type":"Person","$id":1,"name":"Ann","age":41,"friend":{"name":"Bob","age":null,"friend":{"$ref":1},"path":null,"nick":null},
-//  "path":[{"x":1.5,"y":2.0}],"nick":null}
+// {"$type":"Person","$id":1,"Name":"Ann","Age":41,"Friend":{"Name":"Bob","Age":null,"Friend":{"$ref":1},"Path":null,"nick":null},
+//  "Path":[{"x":1.5,"y":2.0}],"nick":null}
 
 Person back = Json.Deserialize<Person>(text)
-print(back.friend.friend == back)   // True: the cycle is back
+print(back.Friend.Friend == back)   // True: the cycle is back
 ```
 
 ## The API
@@ -55,7 +55,7 @@ print(back.friend.friend == back)   // True: the cycle is back
 | `Json.Parse(text, options)`, `Json.Deserialize<T>(text, options)` | with `JsonReadOptions` (below): comments and trailing commas |
 | `JsonNode` | JSON as a tree, read strictly or leniently and written in a fixed format (below) |
 | `JsonObject` | `Get(key)`, `Set(key, value)`, `Has(key)`, `Remove(key)`, `Keys()`, `Count` - members in the order of the text |
-| `JsonException` | a text that cannot be read (with line and column: `Expected ',' or ']' in an array (line 1, column 6).`) or a value that does not fit its type (`$.age: expected a whole number, found 1.5.`) |
+| `JsonException` | a text that cannot be read (with line and column: `Expected ',' or ']' in an array (line 1, column 6).`) or a value that does not fit its type (`$.Age: expected a whole number, found 1.5.`) |
 
 `new JsonOptions(true)` is the indented form.
 
@@ -105,10 +105,10 @@ options both stay strict.
 
 - **Objects**: a JSON object with the fields in declaration order (base class first). Static fields, lambdas and pointers are left out. Properties are not written:
   their fields are.
-- **`[NonSerialized]`** before a field leaves it out; **`[JsonName "x"]`** gives it another name in the text. Reading accepts the name in any case (`"Name"` for
-  `name`) when there is no exact match; members the class does not have are ignored.
+- **`[NonSerialized]`** before a field leaves it out; **`[JsonName "x"]`** gives it another name in the text. Reading accepts the name in any case (`"name"` for
+  `Name`) when there is no exact match; members the class does not have are ignored.
 - **`"$type"`** names the class where the declared type of the slot does not tell it: the root value, a field declared `any`, an object of a derived class in a slot
-  of its base class, and a generic object in a slot that does not give its type arguments (`{"$type":"Box<int>","value":42}`). `typeNames = false` never writes it;
+  of its base class, and a generic object in a slot that does not give its type arguments (`{"$type":"Box<int>","Value":42}`). `typeNames = false` never writes it;
   reading such text needs the classes from the declared types.
 - **Shared objects and cycles**: an object, array or buffer that is reached more than once gets `"$id": n` where it is written out and is `{"$ref": n}` everywhere
   else - like `copy`, the graph comes back with the same sharing. It is written out at its owner when its owner is part of the text, otherwise where it occurs

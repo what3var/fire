@@ -6,7 +6,7 @@ class Shot {
     // `ui` is a UI.Root (of a window made from markup: its field `UIRoot`).
     public static undefined Save(any ui, string file, int cycles = 8) {
         for (var i = 0; i < cycles; i++) { ui.Tick() }
-        IO.File.WriteAllBytes(file, ui.framebuffer.ToPng())
+        IO.File.WriteAllBytes(file, ui.Framebuffer.ToPng())
         print("wrote " + file)
     }
 

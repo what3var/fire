@@ -17,13 +17,13 @@ namespace Api {
     interface INamed { string Title { get; } }
     interface ITuned : Api.INamed { int Level { get; set; } }
     class Device {
-        public string id
-        construct(string id) { this.id = id }
-        public string Describe() { return "device " + id }
+        public string Id
+        construct(string id) { this.Id = id }
+        public string Describe() { return "device " + Id }
         public int Speed() { return 1 }
     }
     class DriverError : Exception {
-        public int code
-        construct(string m, int code) : base(m) { this.code = code }
+        public int Code
+        construct(string m, int code) : base(m) { this.Code = code }
     }
 }

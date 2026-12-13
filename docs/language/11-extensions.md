@@ -12,12 +12,12 @@ class Animal {
 }
 
 class extends Animal {
-    public int age
-    public string Describe() { return this.name + " (" + this.age + ")" }
+    public int Age
+    public string Describe() { return this.name + " (" + this.Age + ")" }
 }
 
 var a = new Animal("Tom")
-a.age = 3
+a.Age = 3
 print(a.Describe())         // Tom (3)
 ```
 

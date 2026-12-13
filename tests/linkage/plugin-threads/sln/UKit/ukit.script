@@ -1,9 +1,9 @@
 #import "TApi"
 namespace UKit {
     class Item {
-        public string name
-        construct(string name) { this.name = name }
-        destruct() { print("item " + name + " destroyed") }
+        public string Name
+        construct(string name) { this.Name = name }
+        destruct() { print("item " + Name + " destroyed") }
     }
     class Store : TApi.IBox {
         static UKit.Item first = new UKit.Item("u-first")
@@ -15,10 +15,10 @@ namespace UKit {
         construct() { }
         public string Make { set { UKit.Store.made = new UKit.Item(value) } }
         public string MakeT { set { UKit.Store.madeT = new UKit.Item(value) } }
-        public string Made() { return (UKit.Store.made == undefined ? "-" : UKit.Store.made.name) + " " + (UKit.Store.madeT == undefined ? "-" : UKit.Store.madeT.name) }
-        public string Show() { return (UKit.Store.first == undefined ? "undefined" : UKit.Store.first.name) + " " + (UKit.Store.marks == undefined ? "-" : "" + UKit.Store.marks.Count) }
+        public string Made() { return (UKit.Store.made == undefined ? "-" : UKit.Store.made.Name) + " " + (UKit.Store.madeT == undefined ? "-" : UKit.Store.madeT.Name) }
+        public string Show() { return (UKit.Store.first == undefined ? "undefined" : UKit.Store.first.Name) + " " + (UKit.Store.marks == undefined ? "-" : "" + UKit.Store.marks.Count) }
         public undefined Note(string s) { UKit.Store.later = new UKit.Item(s); UKit.Store.marks.Add(1) }
-        public string Keep() { return UKit.Store.later == undefined ? "no later" : UKit.Store.later.name }
+        public string Keep() { return UKit.Store.later == undefined ? "no later" : UKit.Store.later.Name }
         public UKit.Item First() { return UKit.Store.first }
     }
 }
