@@ -238,6 +238,9 @@ class MarkdownFormatTests {
         foreach (item in bar.Items) { Testing.Assert.IsTrue(item.Id == "" || !item.Id.StartsWith("format.") || !item.Enabled, item.Id) }
         Testing.Assert.IsFalse(bar.Find("format.bold").Enabled)
         Testing.Assert.IsFalse(bar.Find("format.heading").Enabled)
+        // (and not shown at all: the toolbar has room for the tools of the view)
+        foreach (item in bar.Items) { Testing.Assert.IsTrue(item.Id == "" || !item.Id.StartsWith("format.") || !item.Visible, item.Id) }
+        Testing.Assert.IsFalse(bar.Find("canvas.tool").Visible)
         Testing.Assert.IsTrue(bar.Find("markdown.back") != undefined)
         m.Code.Select(4, 3)
         Testing.Assert.IsFalse(m.Format.Run("bold"))
@@ -245,8 +248,17 @@ class MarkdownFormatTests {
         bar.Find("markdown.mode").Choose(0)
         Testing.Assert.IsTrue(bar.Find("format.bold").Enabled)
         Testing.Assert.IsTrue(bar.Find("format.heading").Enabled)
+        Testing.Assert.IsTrue(bar.Find("format.bold").Visible && bar.Find("format.heading").Visible)
+        // (Text alone: the canvas tools are not shown)
+        Testing.Assert.IsFalse(bar.Find("canvas.tool").Visible || bar.Find("canvas.delete").Visible || bar.Find("canvas.fit").Visible)
         bar.Find("markdown.mode").Choose(1)
         Testing.Assert.IsTrue(bar.Find("format.italic").Enabled)
+        Testing.Assert.IsTrue(bar.Find("format.italic").Visible && bar.Find("canvas.tool").Visible && bar.Find("canvas.fit").Visible)
+        // the Surface of a document that is no canvas (yet): the canvas tools, no format tools
+        bar.Find("markdown.mode").Choose(3)
+        Testing.Assert.IsTrue(bar.Find("canvas.tool").Visible && bar.Find("canvas.delete").Visible)
+        Testing.Assert.IsFalse(bar.Find("format.bold").Visible || bar.Find("format.heading").Visible)
+        bar.Find("markdown.mode").Choose(1)
         // the rows of the right click
         var holder = new UI.MenuItem("")
         m.Format.AddMenu(holder)

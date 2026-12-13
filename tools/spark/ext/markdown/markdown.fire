@@ -146,6 +146,7 @@ namespace SparkMarkdown {
             this.Mode = m
             this.Code.Visible = m == 0 || m == 1
             this.Format.SetActive(m == 0 || m == 1)
+            this.Format.SetShown(m == 0 || m == 1)
             this.Canvas.Apply(m)
             this.Preview.Visible = (m == 1 || m == 2) && !this.Canvas.Surface.Visible
             this.Code.Width = m == 1 ? 560 : -1

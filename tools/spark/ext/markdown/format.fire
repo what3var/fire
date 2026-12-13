@@ -132,6 +132,15 @@ namespace SparkMarkdown {
 
         public SparkMarkdown.IFormatTarget Target { get { return this.target } }
 
+        /// The tools are shown only where they work (the text views, a text field of the canvas): in the preview they are not there at all.
+        public undefined SetShown(bool shown) {
+            foreach (id in this.ids) {
+                var item = this.tools.Find(id)
+                if (item != undefined) { item.Visible = shown }
+            }
+            this.tools.Changed()
+        }
+
         /// The format tools work only where the text is edited: not in the preview (the buttons are off), not in a file that is read only.
         public undefined SetActive(bool active) {
             this.active = active

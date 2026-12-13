@@ -1290,12 +1290,27 @@ namespace SparkApp {
         // The buttons of a toolbar (its items stay where they are: a click finds its item again by the id - in the toolbar of the active editor, or
         // of spark's panel `owner` - so the click changes the toolbar itself, not a copy of the item).
         undefined FillStrip(UI.Docking.ToolStrip strip, List items, bool withSelectors, string owner = "editor") {
+            // (a tool that is not Visible is left out; then so is a separator that would stand first, last or twice in a row; without hidden tools the
+            // separators stay as they are)
+            var hidden = false
+            foreach (item in items) {
+                Spark.ToolItem probe = item!Spark.ToolItem
+                if (!probe.Visible) { hidden = true }
+            }
+            var pending = false
+            var started = false
             foreach (item in items) {
                 Spark.ToolItem t = item!Spark.ToolItem
                 string id = t.Id
                 if (t.Kind == Spark.ToolKind.Separator) {
-                    strip.AddSeparator()
-                } else if (t.Kind == Spark.ToolKind.Selector) {
+                    if (hidden) { pending = started } else { strip.AddSeparator() }
+                    continue
+                }
+                if (!t.Visible) { continue }
+                if (pending) { strip.AddSeparator() }
+                pending = false
+                started = true
+                if (t.Kind == Spark.ToolKind.Selector) {
                     this.AddSelector(strip, t, owner)
                 } else {
                     // (the symbol made in the call: the button keeps it)

@@ -40,6 +40,15 @@ class F5Overview {
         SparkShots.Settle(w)
     }
 
+    // The tooltips of the buttons of the strip of the active editor, joined.
+    public static string Tips(SparkApp.MainWindow w) {
+        var out = ""
+        var strip = w.ActiveDocument.Strip
+        if (strip == undefined) { return out }
+        foreach (c in strip.Children) { out = out + "|" + c.ToolTip }
+        return out
+    }
+
     public static bool Has(SparkMarkdown.MarkdownEditor e, string line) {
         return Spark.Services.OverviewSource.LinesOf(e.Code.Text).Contains(line)
     }
@@ -65,16 +74,28 @@ class F5OverviewTests {
         Testing.Assert.AreEqual("Surface", bar.Find("markdown.mode").SelectedText())
         Testing.Assert.AreEqual("Select", bar.Find("canvas.tool").SelectedText())
         Testing.Assert.IsTrue(bar.Find("canvas.tool").Enabled)
+        // the tools of the surface are shown, the format tools are not (their text field is not open)
+        Testing.Assert.IsTrue(bar.Find("canvas.tool").Visible && bar.Find("canvas.delete").Visible && bar.Find("canvas.fit").Visible)
+        Testing.Assert.IsFalse(bar.Find("format.bold").Visible || bar.Find("format.heading").Visible)
+        // the strip that spark builds leaves the hidden tools out (and the separators between them)
+        SparkShots.Settle(w)
+        var tips = F5Overview.Tips(w)
+        Testing.Assert.IsTrue(tips.IndexOf("everything fits") >= 0, tips)
+        Testing.Assert.IsTrue(tips.IndexOf("Bold") < 0 && tips.IndexOf("Strikethrough") < 0, tips)
         e.SetMode(1)
         Testing.Assert.IsTrue(e.Code.Visible && e.Canvas.Surface.Visible && !e.Preview.Visible)
         Testing.Assert.IsFalse(e.Canvas.Surface.ReadOnly)
         Testing.Assert.AreEqual("Ln 1, Col 1", e.Position())
+        Testing.Assert.IsTrue(bar.Find("canvas.tool").Visible && bar.Find("format.bold").Visible)
         e.SetMode(0)
         Testing.Assert.IsTrue(e.Code.Visible && !e.Canvas.Surface.Visible && !e.Preview.Visible)
         Testing.Assert.IsFalse(bar.Find("canvas.tool").Enabled)
+        Testing.Assert.IsFalse(bar.Find("canvas.tool").Visible || bar.Find("canvas.fit").Visible, "Text alone: no canvas tools")
+        Testing.Assert.IsTrue(bar.Find("format.bold").Visible)
         e.SetMode(2)
         Testing.Assert.IsTrue(!e.Code.Visible && e.Canvas.Surface.Visible && e.Canvas.Surface.ReadOnly)
         Testing.Assert.IsFalse(bar.Find("canvas.tool").Enabled)
+        Testing.Assert.IsFalse(bar.Find("canvas.tool").Visible || bar.Find("format.bold").Visible, "Preview: neither")
         e.SetMode(3)
         Testing.Assert.IsFalse(e.Canvas.Surface.ReadOnly)
         Testing.Assert.IsTrue(bar.Find("canvas.tool").Enabled)

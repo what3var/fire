@@ -1194,6 +1194,12 @@ namespace SparkMarkdown {
             if (this.bar == undefined) { return }
             var editable = this.Surface.Visible && !this.Surface.ReadOnly
             var tool = this.bar.Find("canvas.tool")
+            // the tools are shown where they work: in Text and Preview they are not there, in Text and Preview of a document that can become a canvas and
+            // in Surface they are
+            var shown = this.Editor.Mode == 1 || this.Editor.Mode == 3
+            tool.Visible = shown
+            this.bar.Find("canvas.delete").Visible = shown
+            this.bar.Find("canvas.fit").Visible = shown
             tool.Enabled = editable || (this.Editor.Mode == 1 && !this.Editor.Document.ReadOnly)
             this.bar.SetEnabled("canvas.delete", editable && this.Surface.HasSelection())
             this.bar.SetEnabled("canvas.fit", this.Surface.Visible)
