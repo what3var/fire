@@ -37,7 +37,7 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data`, `circuits`, `ui.code`, `markdown`, `ui`, spark, ember und die kleinen Pakete sind umgestellt, übrig sind wenige Reste (`ticks`, `SystemTheme` ...) |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data`, `circuits`, `ui.code`, `markdown`, `ui`, spark, ember und die kleinen Pakete sind umgestellt (die letzten Reste `ticks`, `SystemTheme` ... am 13.12.2026) |
 | 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ~~ein Grenzfall der Namenssuche (Korrektheit)~~ (erledigt) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
@@ -1383,17 +1383,28 @@ nun großgeschriebenen Felder ohne Attribut als `missing` und kennt `extra Curso
   `scene3d`: `Model.model` -> `ModelHandle` und `Camera.scene` -> `OwnerScene` (ein Feld, das wie eine Klasse heißt, verdeckt sie im Besitzer). Von außen erreicht wird nichts: JSON-Schlüssel
   (rpc/mcp, `Json`-Knoten, Einstellungen) stehen als Text im Code; `Json.Serialize` nimmt die Feldnamen der Klassen **des Benutzers**, nicht die der Pakete.
 
-**Bewusst nicht umbenannt:**
-* `time`: `TimeSpan.ticks` und `DateTime.ticks` liest der native Code **nach Namen** (`native/vm/vm_core.c` `ticksIndex`, `timeObjTicks` in `fire_rt.h`); die Properties `Ticks` gibt es schon. Eine
-  Umstellung braucht dort dieselbe Änderung (nicht semantisch, aber im C-Code und in der VM).
-* `windows`: die Felder von `SystemTheme` (`embedded`, `scale`, `dark`, `accent`, `font`, `fontSize`, `transparency`) und `Window.onCycle`, `graphics`: `Renderer.scale` und `Brush.id` - die Aufrufer liegen
-  in `packages/ui` (`90_root.fire`, `65_shapes.fire`, Tests), das ein anderer Schritt umstellt. **Mit `ui` zusammen nachholen.**
-* `ui.docking`: die Test-Helfer `n` und `said` (in `testing/`), um den Schritt von `ui` nicht zu stören.
+**Erledigt - die letzten Reste** (13.12.2026), je Schritt ein Commit mit allen Aufrufern:
 
-Offen (Stand 13.12.2026): nur noch die oben genannten Reste (`SystemTheme`, `Window.onCycle`, `Renderer.scale`, `Brush.id`, `ticks`, `ui.docking`-Testhelfer); `windows`/`graphics`
-brauchen die Aufrufer in `packages/ui` und können jetzt nachgezogen werden. Was von außen per Name erreicht wird (JSON-Schlüssel,
-fxml-Attribute, Reflection, Datenbank-Spalten), wird dabei nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt
-nennt die Änderung ausdrücklich.
+* `time`: `TimeSpan.ticks` und `DateTime.ticks` heißen `Ticks`; die gleichnamige Property entfiel (das Feld ist öffentlich). Die Namen liest der native Code: `native/vm/vm_core.c`
+  (`ticksIndex`: `vmName(p, "Ticks")`) und `native/forge/gen/cppgenerator2.c` (der Deskriptor der Klasse: `fgFieldIndexOf(g, cls->rc, "Ticks")`; `libforge.c` neu erzeugt); `timeObjTicks`
+  (`fire_rt.h`) liest über den Index des Deskriptors und blieb gleich. Die Regel bleibt, wie sie war: **jede** Klasse mit einem ganzzahligen Feld `Ticks` gilt für `Sleep`, `until` und die
+  Wartefunktionen als TimeSpan (vorher: mit einem Feld `ticks`). Eine Klasse des Programms mit einem Feld `ticks` wird damit kein TimeSpan mehr; die Zeitwerte der Pakete (`filesystem`, `setup` ...)
+  lesen `.Ticks` (jetzt das Feld), sie sind nicht betroffen. Ein Programm, das ein `DateTime` oder `TimeSpan` mit `Json.Serialize` schreibt, bekommt den Schlüssel `Ticks` statt `ticks` (die Felder
+  einer Klasse sind die Schlüssel).
+* `windows` und `graphics`: `SystemTheme.Embedded/Scale/Dark/Accent/Font/FontSize/Transparency`, `Window.OnCycle`, `Renderer.Scale`, `Brush.Id`, mit den Aufrufern `ui` (`90_root.fire`,
+  `65_shapes.fire`, `focus_tests`, `message_tests`), `ui.docking` (`Brush.Id` an vier Stellen), `circuits.ui`, spark (`Workbench.ApplyTheme`), dem Fall `tests/cases/native/3200` und den Dokumenten
+  (`docs/graphics/README.md`, `docs/ui/windows.md`, `docs/spec/GRAPHICS_LAYER.md`, `UI_PLATFORM.md`). `Renderer.id` ist privat und bleibt, wie es ist (nur `Brush.id` war öffentlich).
+  Das Feld `SystemTheme.Font` heißt nun wie die Klasse `Font` von `graphics`; es verdeckt sie nur in `SystemTheme`, das sie nicht nennt.
+* `ui.docking` (Test-Helfer): `Counter.n` -> `Count`, `Workbench.said` -> `Said`; `ui` (Test-Helfer): `Model.name` -> `Name` (der Pfad der Bindung `b.Bind("Text", m, "Name")` ist die Zeichenkette
+  des Namens und wurde mitgenommen), `TreeClock.now` -> `Now`.
+* Suche nach weiteren öffentlichen Membern mit kleinem Anfangsbuchstaben (`forge-c declindex` über `packages/*`, `tools/spark/*`, `tools/ember` samt `testing/`, ausgewertet mit einem kleinen Skript;
+  Fehlalarme: Felder mit Einheit `public defined float:Ohm Name`, die `declindex` abschneidet): übrig waren `SparkApp.Settings.recent/recentSolutions` (Properties) -> `Recent/RecentSolutions` und
+  `SparkApp.ExtensionStamp.key/api/ok/error` -> `Key/Api/Ok/Error`. Die Datei `stamp.json` im Cache der Erweiterungen behält ihre Schlüssel (`key`, `api`, `ok`, `error`, `built`): sie werden von Hand
+  mit `JsonWriter` geschrieben und mit `GetIgnoreCase` gelesen. Nicht umgestellt, weil nicht Teil der Pakete: die Beispiele (`src/fire.Project/Samples`), `tests/linkage`, `docs/images/src` (Programme
+  des Benutzers) und die Prelude (`native/tables/prelude.fire`: `Resource.id`, `CancellationToken.node`, `Channel.node` sind öffentliche Griffe der Laufzeit, die Pakete wie `net.channel` lesen).
+
+Offen (Stand 13.12.2026): nichts mehr in den Paketen und Werkzeugen; die drei Griffe der Prelude (oben) sind eine Entscheidung des Benutzers. Was von außen per Name erreicht wird (JSON-Schlüssel,
+fxml-Attribute, Reflection, Datenbank-Spalten), wird bei einer künftigen Umstellung nicht stillschweigend umbenannt: dort bleibt der Name des Formats, oder der Schritt nennt die Änderung ausdrücklich.
 Werkzeug-Hinweis: `forge serve` löst Aufrufer über `var`/`any` nicht auf (ein Typ, der nur durch `var x = this.dock` bekannt ist) - nach dem `rename` alle
 Projekte (auch die Tests: `forge test`, nicht nur `forge bytecode`) mit dem Typprüfer übersetzen und TC008 abarbeiten. Drei Stellen findet der Typprüfer nie und brauchen Suche und Läufe:
 Zugriffe auf `any` (`any root = o.host` in `Root.TouchedElement`), bloße Namen in `func ... on x =>` (`solutionTree.nodes` in einem Lambda `on w`) und Programme in Zeichenketten
