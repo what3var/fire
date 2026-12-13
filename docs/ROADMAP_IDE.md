@@ -1481,8 +1481,8 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
 * **Test > Bereich** (`Runner.TestScope`, `RunFileTests`, `RunFailedTests`): *Bereich: Solution / Projekt / Aktuelle Datei* (Haken im Menü; Solution ist der Standard und das bisherige Verhalten), *Tests dieser Datei
   ausführen* (setzt den Bereich Datei und läuft) und *Fehlgeschlagene Tests ausführen* (`Class.Method` der gescheiterten Ergebnisse als `--filter`, die übrigen Ergebnisse bleiben). Projekt: das Projekt des
   aktiven Dokuments, sonst des gewählten Knotens, sonst das Startprojekt; Datei: in einem Projekt die Klassen der Datei als `--filter` (`TestScan.ClassesOf`, liest die Zeilen: `class X`, `[Test]`; ohne forge
-  serve, ohne vorherigen Lauf), ohne Projekt die Datei selbst. Der Test Explorer des C#-spark entdeckt die Tests vor dem Lauf (Baum mit nicht gelaufenen Tests); der Baum in fire zeigt nur Ergebnisse - das
-  bleibt offen (siehe Bericht). Tests `TestScopeTests` (3), `TestScanTests` (2, Dienst), `MenuTipTests`.
+  serve, ohne vorherigen Lauf), ohne Projekt die Datei selbst. Der Test Explorer des C#-spark entdeckt die Tests vor dem Lauf (Baum mit nicht gelaufenen Tests); der Baum in fire zeigte zuerst nur Ergebnisse - das ist
+  geschlossen, siehe "Stand F5: Test Explorer". Tests `TestScopeTests` (3), `TestScanTests` (2, Dienst), `MenuTipTests`.
 * **Hilfe > Über spark** (`About.fire`, Dienst `AboutInfo` in `70_about.fire`): Bild, Version (`alpha-2611`, die des Installers `setup-fire.iss` - `AboutTests.Version` vergleicht beide), Copyright, System, die Werke,
   mit denen spark in fire gebaut ist (libschrift, pcface, Material Design Icons, Raven, Falstad - nicht die Pakete des C#-spark wie Avalonia), vier Lizenztexte (`Assets/licenses`, Kopien der Dateien aus dem
   Repository; ein `Resource` wird nur eingebettet, wenn sein Name im Code ausgeschrieben steht) und *Info kopieren*. Die Adressen sind Text (kein Link: es gibt keinen "URL öffnen"-Dienst). Test `AboutTests` (2).
@@ -1731,6 +1731,22 @@ Je Frage die Möglichkeiten und die Empfehlung dieses Plans.
   Adresse des Commits (die Meldung nennt die zwei Befehle), einzelne Zeilen bereitstellen, Strg+Eingabe im Nachrichtenfeld (`UI.TextArea` hat keinen Tastenhaken).
 * Tests: `GitTests` (6, Dienst: Parser, echte Repositories in einem temporären Ordner, ein Ordner als Server, kein git), `GitPanelTests` (9: Menü und Tooltips, kein Repository, Bereitstellen, Commit, Verwerfen und Diff, Zweige,
   Server mit Push/Pull/Fetch, Meldungen in sechs Sprachen, Stash, Bild `git-panel`), `MenuTipTests`. Ohne `git` werden die Tests mit Repository übersprungen.
+
+#### Stand F5: Test Explorer (13.12.2026)
+
+Der Test Explorer von spark in fire findet die Tests **vor** einem Lauf (Entscheidung des Nutzers); die Anfrage `tests` von forge serve gab es schon ([FORGE_SERVE.md](spec/FORGE_SERVE.md)), neu ist ihr Fall in `tests/ide`.
+
+* **Dienst** (`73_testcatalog.fire`): `TestCatalog` (Projekt, Datei, Klasse, Methode, Titel, Zeile) und `TestDiscovery`: je Testdatei (`testing/`) jedes Projekts des Plans eine Anfrage `tests` (ohne offenes Dokument,
+  nichts wird gebaut), die Antworten über die Pumpe des `ServeClient`; läuft forge serve nicht (oder antwortet mit einem Fehler), liest `TestScan.TestsOf` die Zeilen. `ServeClient.Tests` und `TestList` sind öffentlich.
+  **Namen:** forge nennt eine Klasse in einem Namespace voll (`Spec.MathTests`), in `tests`, in den Ergebnissen von `forge test --report json` und als Filter von `--filter` (der kurze Name trifft nichts);
+  `TestScan` (die Zeilenlesung hinter *Tests dieser Datei ausführen*) kennt jetzt Namespaces und gab vorher für eine Klasse im Namespace einen Filter, der nichts lief.
+* **Fenster** (`TestExplorer.fire`): Baum Projekt > Klasse > Test aus dem Katalog und den Ergebnissen (`Runner.TestRows`), Symbol und Farbe je Zeile (nicht gelaufen, läuft - ab `start` des Berichts bis zum Ergebnis -,
+  bestanden, fehlgeschlagen), Klasse und Projekt zeigen den schlechtesten Zustand und "(2 von 4 bestanden)"; der Baum wird höchstens einmal je Zyklus neu gemacht. Lauf: alle, das gewählte Projekt (nur dieses Ziel),
+  Klasse oder Test (im Projekt des Knotens, `--filter`), die fehlgeschlagenen, Debug; *Zum Test* öffnet die Datei an der Zeile der Methode, auch für einen Test, der nie lief; eine gespeicherte Testdatei wird neu gelesen,
+  *Tests suchen* in der Leiste liest alles neu. Ohne Projekt: die Tests des aktiven Skripts (Ansicht > Tests).
+* **Offen** (das C#-spark hat sie): eine Zeile je Parametersatz (`[Parameters]`), der Text ungespeicherter Dokumente, ein Detailbereich unter dem Baum; eine Klasse, die zwei Projekte gleich nennen, teilt ein Zustandssymbol.
+* Tests: `TestExplorerTests` (7: vor dem Lauf, Zum Test, Zustände und Läufe, läuft, gespeicherte Datei, Skript, Bild `test-explorer`), `TestCatalogTests` (4) und `TestScanTests` (3) im Dienst, `tests/ide/serve-tests`
+  (die Anfrage selbst: Namespace, Titel, Zeile, Text statt Datei, Datei ohne Tests, nicht lesbar).
 
 ### Fest eingeplant, später
 

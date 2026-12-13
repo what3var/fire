@@ -156,7 +156,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
-| Test Explorer |  | yes | erledigt | F1Tests |
+| Test Explorer |  | yes | erledigt | F1Tests, TestExplorerTests |
 | Run All Tests (of the Explorer's scope) | Ctrl+R | yes | erledigt | F1Tests, ServicesTests |
 | Debug the Selected Test |  | yes | erledigt | - |
 | Run Tests of This File |  | yes | erledigt | TestScopeTests |
@@ -224,7 +224,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Devices |  | yes | erledigt | - |
 | Solution Explorer |  | yes | erledigt | - |
 | Git |  | yes | erledigt | GitPanelTests |
-| Test Explorer |  | yes | erledigt | F1Tests |
+| Test Explorer |  | yes | erledigt | F1Tests, TestExplorerTests |
 | References |  | yes | erledigt | - |
 | Outline |  | yes | erledigt | - |
 | Generated Output |  | yes | erledigt | - |
@@ -260,7 +260,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Solution Explorer: the notes row (C#: the Notes folder) | erledigt (F5) | F5NotesTests; services: ExplorerTests |
 | Output panel with the input line | erledigt | ServicesTests |
 | Build log, Error List (symbol column for error / warning / message, filters, a click opens the place) | erledigt | F1Tests, ServicesTests |
-| Test Explorer (tree of tests, run, results) | teilweise: the panel runs and shows, *Run File*, *Run Failed*, the scope choice and the debug entry are there; the tree has results only - the C# explorer also lists the tests that have not run (discovery by forge serve `tests`) | F1bTests, ServicesTests, TestScopeTests |
+| Test Explorer (tree of tests, run, results) | erledigt (F5): the tests are listed before a run (forge serve `tests`; the lines of the file where forge does not run), project > class > test with a state symbol (not run, running, passed, failed), Run all / selected project, class or test / failed, Debug, Stop, Go to test also for a test that never ran, a saved test file is read again; NotYet: one row per parameter set, the text of unsaved documents, a details area below the tree | TestExplorerTests, F1Tests, F1bTests, ServicesTests, TestScopeTests; services: TestCatalogTests, TestScanTests; conformance: tests/ide/serve-tests |
 | Debugger panels: Threads, Call Stack, Scope, Watch, Exceptions, Breakpoints | erledigt | F2Tests, F2DebugTests |
 | Profile panel | erledigt | F2Tests |
 | Runtime panel (CPU, memory, events) | erledigt | FrameTests |

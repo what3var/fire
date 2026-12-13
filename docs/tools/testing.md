@@ -141,6 +141,8 @@ A test with `[Parameters]` gets one row per set of values. Below the tree, the d
 and the file and line; for a class or a project the tests that failed and the problems of the run (a program that does not compile, an attribute in the wrong
 place). A double click (or Enter) opens the test in the editor.
 
+**spark in fire** has this explorer in a smaller form ([spark.md](spark.md#tests)): the same tree (project, class, test) from the request `tests` of `forge serve` before a run, a state symbol per row, run all / selected / failed, go to test; the scope is the *Test > Scope* menu (no box in the panel), parameter sets are one row, the unsaved text of documents is not used.
+
 Stop ends the run at the next instruction of the VM; the test that was running is an error "cancelled". A program that is started with F5 and a test run do
 not run at the same time - stop the program first.
 

@@ -202,6 +202,17 @@ active document, else of the selected node, else the startup project; no project
 as `--filter`, else the file as a program of its own). *Run Tests of This File* sets that scope and runs; a file of a project without a test says so in the status bar. *Run Failed Tests*
 runs the failed tests of the results again (`Class.Method` as `--filter`; the other results stay). The check mark of the menu and `Runner.TestScope` say which scope is set.
 
+The **Test Explorer** panel (*View > Tests*, at the bottom) lists the tests **before a run**: for every test file (`testing/`) of every project of the plan spark asks `forge serve` for the
+`[Test]` methods (the request `tests`: nothing is built, no document has to be open; where forge serve does not run the lines of the file are read, `Spark.Services.TestDiscovery`,
+`TestScan.TestsOf`). The tree is **project > class > test**, a class named as forge names it (`Spec.MathTests` for a class in a namespace), a test with the title of `[Test "title"]`. A symbol and a colour on
+every row say its state: not run (pale flask), running (blue arrows), passed (green check), failed (red cross); a class and a project show the worst state of their tests and "(2 of 4 passed)". The
+tests are found again when the plan is loaded, when a test file is saved and with the strip button *Find the tests*. The strip: *Run all* (the scope of the Test menu), *Run the selected class or test* (a
+project node runs that project alone, a class or test node runs in its project with the class or `Class.Method` as `--filter`; the results of the others stay), *Run the failed tests*, *Debug*, *Stop*,
+*Go to test*, *Find the tests*, open / close all classes. A double click or *Go to test* opens the file at the line of the method - also for a test that never ran. Without a project the tests of the active
+script are listed (*View > Tests* or *Find the tests*) and a run gives the results as before. Not done (the C# explorer has them): rows for the parameter sets of a test with `[Parameters]`, the text of
+unsaved documents (the files on disk are read), a details area below the tree (a failed test shows the first line of its message; the Output panel has the rest). A class name that two projects of the solution
+share shares one state symbol.
+
 ## Live errors
 
 While you type, spark checks the document in the background - nothing of it runs on the keystroke itself:
