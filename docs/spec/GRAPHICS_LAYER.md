@@ -335,7 +335,7 @@ auf die rohen Pixel-Daten:
 
 ## Fenster-Manager (`WindowManager`, fire)
 
-Im Skript (`#import "windows"`) taktet ein **`WindowManager`** die Fenster, die an ihm hängen: jedes holt seine Ereignisse (Callbacks, Warteschlange), ruft sein `onCycle`
+Im Skript (`#import "windows"`) taktet ein **`WindowManager`** die Fenster, die an ihm hängen: jedes holt seine Ereignisse (Callbacks, Warteschlange), ruft sein `OnCycle`
 (ein `UI.Root` zeichnet dort) und zeigt sein Bild.
 
 | | |
@@ -354,7 +354,7 @@ Im Skript (`#import "windows"`) taktet ein **`WindowManager`** die Fenster, die 
 | `manager.IsStarted`, `manager.IsRunning`, `manager.Count` | läuft der Thread? betreibt jemand die Fenster (Thread, `Run`, ein modales Fenster)? wie viele Fenster sind noch offen? |
 
 **Was auf welchem Thread läuft.** Der Thread des Managers besitzt nur die Fenster des Betriebssystems (ein Fenstersystem bedient ein Fenster nur auf dem Thread, der es erzeugt hat - daher
-öffnet sich ein Fenster erst, wenn der Thread, der es zeigt, es zum ersten Mal pumpt). Alles, was das Programm berührt - Callbacks, `NextEvent`, `onCycle`, das Zeichnen -
+öffnet sich ein Fenster erst, wenn der Thread, der es zeigt, es zum ersten Mal pumpt). Alles, was das Programm berührt - Callbacks, `NextEvent`, `OnCycle`, das Zeichnen -
 läuft weiter auf dem Programm-Thread: der Thread des Managers bittet das Hauptprogramm nach jedem Zyklus um einen Lauf von `manager.Tick()`, das Hauptprogramm macht ihn an
 seinem nächsten sicheren Punkt (wie Host-Callbacks: nach einem nativen Aufruf, in Schleifen, in `Sleep`, bei `sync globals`; mit `#nosync` nur bei `sync globals`). Das Bild
 gibt das Programm am Ende des Zyklus als Kopie an den Thread weiter. Es gibt also keinen geteilten Speicher und keine Kopien der Objekte.
@@ -404,8 +404,8 @@ Die UI-Bibliothek schaltet `AutoResize` selbst ein (siehe [User interfaces](../u
 
 `window.SetSize(breite, höhe)` gibt dem Fenster selbst eine neue Größe in Bildschirmpixeln (vor dem ersten Zeigen: die Größe, mit der es aufgeht); der Framebuffer behält seine, mit `AutoResize` folgt er.
 
-`SystemTheme.Current()` sagt, wie Programme auf dem Desktop aussehen sollen: `scale` (1.5 = 150 %), `dark`, `accent` (0xRRGGBB), `font` (die erste installierte Schrift der Oberfläche, `""` = keine),
-`fontSize` (logische Pixel) und `embedded` (ein Board ohne Desktop). Die UI-Bibliothek nutzt es von selbst ([User interfaces](../ui/README.md) "Systemaussehen"); `FIRE_SYSTEM_THEME=off` schaltet die Abfrage ab.
+`SystemTheme.Current()` sagt, wie Programme auf dem Desktop aussehen sollen: `Scale` (1.5 = 150 %), `Dark`, `Accent` (0xRRGGBB), `Font` (die erste installierte Schrift der Oberfläche, `""` = keine),
+`FontSize` (logische Pixel) und `Embedded` (ein Board ohne Desktop). Die UI-Bibliothek nutzt es von selbst ([User interfaces](../ui/README.md) "Systemaussehen"); `FIRE_SYSTEM_THEME=off` schaltet die Abfrage ab.
 
 ## Touchscreen und Joystick
 

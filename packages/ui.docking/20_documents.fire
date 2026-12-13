@@ -640,7 +640,7 @@ namespace UI.Docking {
                 this.DrawString(root, ax + (this.ActualWidth - tw) / 2, ay + this.ActualHeight / 2, this.EmptyText, theme.TextDisabled)
             }
             if (this.Dropping) {
-                any color = __GRPHBshGetColor(theme.Accent.id)
+                any color = __GRPHBshGetColor(theme.Accent.Id)
                 any rgb = color % 16777216
                 if (rgb < 0) { rgb = rgb + 16777216 }
                 var shade = new SolidBrush(rgb + 1342177280)

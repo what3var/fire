@@ -10,7 +10,7 @@ class Window {
     // The manager that cycles this window (undefined until it is attached; Show and Run attach it to WindowManager.Default)
     public WindowManager Manager
     // Called once per cycle of the manager, after the events and before the frame is shown (a UI.Root draws here)
-    public lambda onCycle
+    public lambda OnCycle
     // true once the window has been closed (by the user or Close)
     public bool IsClosed = false
     // the modal window that blocks this one (see Show(true)): its depth in the manager's modal windows, 0 = none
@@ -69,7 +69,7 @@ class Window {
     // (IsActive as the last cycle saw it; kept for a window with an Owner)
     bool wasActive = false
 
-    // The window whose events or onCycle run now on the manager's loop (undefined: none) - the owner of a modal window it opens.
+    // The window whose events or OnCycle run now on the manager's loop (undefined: none) - the owner of a modal window it opens.
     static Window running
     public static Window Running { get { return Window.running } }
 
@@ -114,8 +114,8 @@ class Window {
         __GRPHWinSetBlocked(this.Id, false)
     }
 
-    // One cycle of the manager for this window: events in (callbacks, queue), onCycle, frame out. false once the window is closed.
-    // (an event handler or onCycle that throws: the frame is still shown, the exception goes on to the caller - SPEC 8.1.4)
+    // One cycle of the manager for this window: events in (callbacks, queue), OnCycle, frame out. false once the window is closed.
+    // (an event handler or OnCycle that throws: the frame is still shown, the exception goes on to the caller - SPEC 8.1.4)
     public bool Cycle() {
         if (this.IsClosed) { return false }
         if (!this.placed) { this.Place() }
@@ -125,7 +125,7 @@ class Window {
         try {
             open = __GRPHWinPump(this.Id)
             if (this.Owner != undefined) { this.wasActive = this.IsActive }
-            var hook = Handler.Live(this.onCycle)
+            var hook = Handler.Live(this.OnCycle)
             if (hook != undefined) { hook() }
         } finally {
             Window.running = outer
@@ -135,7 +135,7 @@ class Window {
         return !this.IsClosed
     }
 
-    // Half a cycle for a window that waits below a modal one: its events (without the input, see IsBlocked) and its last frame, without onCycle - it may be
+    // Half a cycle for a window that waits below a modal one: its events (without the input, see IsBlocked) and its last frame, without OnCycle - it may be
     // the window whose event opened the modal one, and that is still running.
     public bool Idle() {
         if (this.IsClosed) { return false }
@@ -752,17 +752,17 @@ class Window {
 // are asked; what cannot be found keeps its default (scale 1, light, 0x0078D7, no font), and FIRE_SYSTEM_THEME=off in the environment switches the query off.
 // A board without a desktop is `embedded`: the UI then uses its fast built-in font, whole-number scaling and dark violet.
 class SystemTheme {
-    public bool embedded = false
-    public defined float scale = 1.0
-    public bool dark = false
-    public defined int accent = 0x0078D7
+    public bool Embedded = false
+    public defined float Scale = 1.0
+    public bool Dark = false
+    public defined int Accent = 0x0078D7
     // the font of the interface: the first of the candidates that Fonts.Has finds ("" = none, the UI then keeps its own)
-    public string font = ""
+    public string Font = ""
     // the height of its letters in logical pixels (0 = not known)
-    public defined int fontSize = 0
+    public defined int FontSize = 0
     // false: the user switched transparency effects off (Windows "Transparency effects", macOS "Reduce transparency", the browser's prefers-reduced-transparency) - the
     // UI then draws no glass and no translucent surfaces; a board without a desktop has none either
-    public bool transparency = true
+    public bool Transparency = true
     static SystemTheme cached
 
     construct() { }
@@ -772,18 +772,18 @@ class SystemTheme {
         if (SystemTheme.cached != undefined) { return SystemTheme.cached }
         var t = new SystemTheme()
         any info = __GRPHWinSystemTheme()
-        t.embedded = info[0]
-        t.scale = info[1]
-        t.dark = info[2]
-        t.accent = info[3]
-        t.fontSize = info[5]
-        if (info.length > 6) { t.transparency = info[6] }
+        t.Embedded = info[0]
+        t.Scale = info[1]
+        t.Dark = info[2]
+        t.Accent = info[3]
+        t.FontSize = info[5]
+        if (info.length > 6) { t.Transparency = info[6] }
         string candidates = info[4]
         if (candidates != "") {
             var names = candidates.Split(";")
             for (int i = 0; i < names.length; i++) {
                 if (names[i] != "" && Fonts.Has(names[i])) {
-                    t.font = names[i]
+                    t.Font = names[i]
                     break
                 }
             }
@@ -872,9 +872,9 @@ class WindowManager {
         return this.started
     }
 
-    // One cycle of all windows on the calling thread: each gets its events, runs its onCycle and shows its frame. Closed windows are taken out.
+    // One cycle of all windows on the calling thread: each gets its events, runs its OnCycle and shows its frame. Closed windows are taken out.
     // false when no window is left.
-    // (a window's event handler or onCycle that throws: the exception goes on to the caller, the manager is ready for the next cycle - SPEC 8.1.4)
+    // (a window's event handler or OnCycle that throws: the exception goes on to the caller, the manager is ready for the next cycle - SPEC 8.1.4)
     public bool Tick() {
         if (this.ticking) { return this.windows.Count > 0 }
         this.ticking = true

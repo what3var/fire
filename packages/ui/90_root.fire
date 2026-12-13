@@ -400,17 +400,17 @@ namespace UI {
 
             // the look of the system: dark or light, its accent colour, its font, its scaling (a board: dark violet, the built-in font, whole-number scaling)
             var system = SystemTheme.Current()
-            this.embedded = system.embedded
-            this.dark = system.dark
-            this.accent = system.accent
-            if (system.font != "" && !this.embedded) {
-                this.Theme.Font = system.font
-                if (system.fontSize > 0) { this.Theme.FontSize = system.fontSize }
+            this.embedded = system.Embedded
+            this.dark = system.Dark
+            this.accent = system.Accent
+            if (system.Font != "" && !this.embedded) {
+                this.Theme.Font = system.Font
+                if (system.FontSize > 0) { this.Theme.FontSize = system.FontSize }
             }
             if (this.dark || this.accent != 0x0078D7) { this.Theme.SetColors(this.dark, this.accent, this.accentForeground) }
-            this.Theme.Transparency = UI.Effects.Transparency && system.transparency && !this.embedded
+            this.Theme.Transparency = UI.Effects.Transparency && system.Transparency && !this.embedded
             this.Theme.Glass = UI.Effects.Glass && this.Theme.Transparency
-            defined float scaleOfSystem = system.scale   // (the scale of the system: always a number)
+            defined float scaleOfSystem = system.Scale   // (the scale of the system: always a number)
             if (this.embedded) { scaleOfSystem = Math.Max(1.0, Math.Round(scaleOfSystem)) }
             if (!systemScale) { scaleOfSystem = 1.0 }
             this.Content = new Panel(0, 0, this.Width, this.Height)
@@ -422,7 +422,7 @@ namespace UI {
                 // onClick lambda sees the real global variables (a callback, by contrast, works on a copy, SPEC 8.1.4)
                 window.EnableEvents()
                 // the cycle of the window's manager (Window.Show/Run, WindowManager): the events of the window are distributed and the interface is drawn
-                window.onCycle = func () on this => { this.Cycle() }
+                window.OnCycle = func () on this => { this.Cycle() }
                 // If the user drags the window to another size, the framebuffer gets it (as long as it is valid) and the interface arranges itself anew - instead of its image being stretched.
                 // `window.AutoResize = false` leaves it at stretching.
                 window.AutoResize = true
@@ -444,7 +444,7 @@ namespace UI {
             if (s < 0.25) { s = 0.25 }
             if (this.embedded) { s = trust Math.Max(1.0, Math.Round(s)) }   // (Math gives a number for a number)
             this.scaling = s
-            this.Renderer.scale = s
+            this.Renderer.Scale = s
             this.Cw = this.Renderer.Logical(this.Renderer.CellWidth())
             this.ch = this.Renderer.Logical(this.Renderer.CellHeight())
             if (!resize) {
@@ -728,12 +728,12 @@ namespace UI {
             var pw = UI.M.Min(r.Px(x + w), fw) - px
             var ph = UI.M.Min(r.Px(y + h), fh) - py
             if (pw <= 0 || ph <= 0) { return }
-            var scale = r.scale
+            var scale = r.Scale
             var blending = r.AlphaBlending
-            r.scale = 1.0
+            r.Scale = 1.0
             r.AlphaBlending = false
             r.BlitRegion(this.emulated, px, py, pw, ph, px, py)
-            r.scale = scale
+            r.Scale = scale
             r.AlphaBlending = blending
         }
 
@@ -841,10 +841,10 @@ namespace UI {
             var pad = 16
             bool behindFresh = this.fullRedraw || (this.hasDirtyRect && this.dirtyX0 <= x - pad && this.dirtyY0 <= y - pad && this.dirtyX1 >= x + w + pad && this.dirtyY1 >= y + h + pad)
             if (!behindFresh && cache.Picture != undefined && cache.X == px && cache.Y == py && cache.W == pw && cache.H == ph) {
-                var scale = r.scale
-                r.scale = 1.0
+                var scale = r.Scale
+                r.Scale = 1.0
                 r.BlitRegion(cache.Picture, 0, 0, pw, ph, px, py)
-                r.scale = scale
+                r.Scale = scale
                 return
             }
             var options = MaterialOptions.Blur + MaterialOptions.Transparency
@@ -1134,7 +1134,7 @@ namespace UI {
             return open
         }
 
-        // The interface's part of a cycle of the window's manager (Window.onCycle): distribute the events that came in, bring the interface up to date
+        // The interface's part of a cycle of the window's manager (Window.OnCycle): distribute the events that came in, bring the interface up to date
         // (only what has changed is painted) and call onTick. The manager then shows the frame.
         undefined Cycle() {
             this.Cycles = this.Cycles + 1

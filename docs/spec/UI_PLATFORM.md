@@ -207,7 +207,7 @@ Noch offen:
   `DrawRoundRect`, `DrawShadow`, `Blur`, `DrawMaterial` (`MaterialKind`, `MaterialOptions`); die C#-Rückfall-Implementierung zeichnet die einfachen Formen.
 * **Stil von `ui`:** Radien 4/8 px, weichere Ränder, Fokus als 2-px-Akzentrand, Auswahl als abgerundete Pille, Scrollbalken als Pillen, Menüs auf Acryl mit feinem Schatten (pro
   Popup im Cache, neu nur wenn der Hintergrund samt Rand neu gezeichnet wurde), Schatten für alle schwebenden Elemente.
-* **Schalter:** `UI.Effects.Glass/Transparency`, `root.Glass/Transparency`; Standard nach `SystemTheme.transparency` (neu: Windows `EnableTransparency`, macOS
+* **Schalter:** `UI.Effects.Glass/Transparency`, `root.Glass/Transparency`; Standard nach `SystemTheme.Transparency` (neu: Windows `EnableTransparency`, macOS
   `reduceTransparency`, Browser `prefers-reduced-transparency`; Board: aus).
 * **Fenster-Hintergrund:** `root.WindowBackdrop` fordert ihn an; was der Desktop gibt, macht die Grundfläche durchscheinend.
 * **Nur Geändertes präsentieren:** `Window.PresentArea(x, y, w, h)` (optional in der HAL: `fire_display_presentArea`, `FIRE_DISPLAY_PRESENT_AREA`); X11 rechnet nur den

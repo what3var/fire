@@ -51,7 +51,7 @@ window, and in every cycle it distributes the events, paints what changed and ca
 
 A game draws its own picture (a `scene3d` image, a framebuffer of its own) in its own loop, and puts a menu or a HUD over it. For that the root gets
 only a framebuffer - `new UI.Root(framebuffer)` - and touches no window: it does not take its events (`EnableEvents`), hooks into no cycle
-(`onCycle`), resizes nothing (`AutoResize`), leaves `TouchMouse` and the cursor of the window alone and hands no area to the window
+(`OnCycle`), resizes nothing (`AutoResize`), leaves `TouchMouse` and the cursor of the window alone and hands no area to the window
 (`PresentArea`). The program does that part:
 
 ```fire
@@ -177,7 +177,7 @@ spark's dialogs in windows of their own (the welcome dialog, the assistant of th
 (Windows: an owned window, without a button of its own in the task bar; X11: `WM_TRANSIENT_FOR` and the type of a dialog). Shown modal (`Show(true)`), the
 owner also takes no input from the desktop meanwhile: Windows disables it - a click on it, its button in the task bar or Alt+Tab bring the modal window
 forward and flash it, as with the dialogs of Windows -, X11 gets `_NET_WM_STATE_MODAL`. `Show(true)` takes the window whose event (or cycle) opens it as
-the owner when none is set (`Window.Running`: the window whose events or `onCycle` run now). Wayland (each window of fire has a connection of its own:
+the owner when none is set (`Window.Running`: the window whose events or `OnCycle` run now). Wayland (each window of fire has a connection of its own:
 `xdg_toplevel.set_parent` cannot name it) and macOS keep no owner; the program's own blocking of the other windows still holds there.
 
 ## Focus and activation
@@ -437,10 +437,10 @@ var icon = white.Tinted(UI.Color.Rgb((fg >> 16) & 255, (fg >> 8) & 255, fg & 255
 ```
 
 The elements keep working in **logical pixels**: positions, sizes, `ui.Width` and the mouse positions stay the same, the renderer converts to screen
-pixels while drawing (`ui.Renderer.scale`). TrueType text is drawn at the larger size and stays sharp; the bitmap fonts keep their size. Window and
+pixels while drawing (`ui.Renderer.Scale`). TrueType text is drawn at the larger size and stays sharp; the bitmap fonts keep their size. Window and
 framebuffer grow with the scale: a 400 x 300 framebuffer at 150 % is a 600 x 450 window.
 
-On a **board without a desktop** (ESP32, FreeRTOS: `SystemTheme.embedded`) the look is dark with a violet accent, the fast built-in font and only
+On a **board without a desktop** (ESP32, FreeRTOS: `SystemTheme.Embedded`) the look is dark with a violet accent, the fast built-in font and only
 whole-number scaling. What cannot be found keeps the default (100 %, light, accent `0x0078D7`, console font); `FIRE_SYSTEM_THEME=off` in the
 environment switches the query off.
 

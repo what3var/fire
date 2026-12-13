@@ -288,15 +288,15 @@ enum PenShape {
 // framebuffer's palette, any other is a direct value r + g*256 + b*65536 + a*16777216 (a = 255 opaque; see UI.Color.Rgb). An alpha below 255 is blended
 // (Renderer.AlphaBlending); in a palette framebuffer a colour from alpha 128 up is copied and one below it is not drawn.
 class Brush {
-    public defined int id
+    public defined int Id
 
     construct(defined int id) {
-        this.id = id
+        this.Id = id
     }
 
     destruct() {
-        if (this.id > 0) {
-            __GRPHBshDestroy(this.id)
+        if (this.Id > 0) {
+            __GRPHBshDestroy(this.Id)
         }
     }
 }
@@ -304,15 +304,15 @@ class Brush {
 // A single-colour brush.
 class SolidBrush : Brush {
     construct(int color) : base(__GRPHBshCreateSolid(color)) {
-        if (this.id == -1) {
+        if (this.Id == -1) {
             throw new HandleUnavailableException("The brush could not be created.")
         }
     }
 
     // The colour (a change applies to everything drawn with this brush afterwards)
     public defined int Color {
-        get { return __GRPHBshGetColor(this.id) }
-        set { __GRPHBshSetColor(this.id, value) }
+        get { return __GRPHBshGetColor(this.Id) }
+        set { __GRPHBshSetColor(this.Id, value) }
     }
 }
 
@@ -465,7 +465,7 @@ class Renderer {
     defined int id
     // Logical pixels -> pixels of the framebuffer (1.5 = 150 %): everything that is drawn, clipped or measured is scaled, TrueType text is drawn at the larger size
     // (sharp, not stretched); the bitmap fonts keep their size. A UI.Root sets it from the system (Root.Scaling). 1 = no scaling (the default).
-    public defined float scale = 1.0
+    public defined float Scale = 1.0
     // The drawing calls as data (http.pages replays them on a canvas of the browser): a list of JSON arrays in pixels of the framebuffer, ["u"] for a
     // call that cannot be replayed (an image, a blur). Undefined (the default): nothing is recorded.
     public List Recording = undefined
@@ -549,44 +549,44 @@ class Renderer {
     // It does not apply to Clear/ClearTo.
     public undefined SetClip(defined int x, defined int y, defined int w, defined int h) {
         if (this.Recording != undefined) { this.Recording.Add("[\"clip\"," + this.RectText(x, y, w, h) + "]") }
-        if (this.scale == 1.0) { __GRPHRndSetClip(this.id, x, y, w, h) }
+        if (this.Scale == 1.0) { __GRPHRndSetClip(this.id, x, y, w, h) }
         else { __GRPHRndSetClip(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y)) }
     }
 
     // A logical coordinate in pixels of the framebuffer (rounded).
     public defined int Px(defined float v) {
-        if (this.scale == 1.0) { return v!int }
-        return Math.Floor(v * this.scale + 0.5)!int
+        if (this.Scale == 1.0) { return v!int }
+        return Math.Floor(v * this.Scale + 0.5)!int
     }
     // A length (a radius, a width) in pixels of the framebuffer: at least 1 when the logical length is not 0.
     defined int Len(defined float v) {
         if (v == 0) { return 0 }
-        var n = Math.Floor(v * this.scale + 0.5)!int
+        var n = Math.Floor(v * this.Scale + 0.5)!int
         if (n == 0) { return 1 }
         return n
     }
     // Pixels of the framebuffer back to logical ones (rounded up: a measured text never comes out too small).
     public defined int Logical(defined int v) {
-        if (this.scale == 1.0) { return v }
-        return Math.Ceiling(v / this.scale)!int
+        if (this.Scale == 1.0) { return v }
+        return Math.Ceiling(v / this.Scale)!int
     }
     // A point list in pixels of the framebuffer.
     float[] Points(float points[]) {
         var out = new float[points.length]
-        for (int i = 0; i < points.length; i++) { out[i] = points[i] * this.scale }
+        for (int i = 0; i < points.length; i++) { out[i] = points[i] * this.Scale }
         return out
     }
     // The size of TrueType text in pixels of the framebuffer (0 = 14).
     defined int TextSize(int size) {
         defined int s = 14
         if (size != undefined && size > 0) { s = trust size }
-        if (this.scale == 1.0) { return s }
+        if (this.Scale == 1.0) { return s }
         return this.Len(s)
     }
     // Draws with a pen of the scaled width (the pen keeps its own).
     defined int PenOn(Pen pen) {
         var w = pen.Width
-        if (this.scale != 1.0) { pen.Width = this.Len(w) }
+        if (this.Scale != 1.0) { pen.Width = this.Len(w) }
         return w
     }
     public undefined ResetClip() {
@@ -611,14 +611,14 @@ class Renderer {
     }
     undefined NoteStroke(string kind, string args, Pen pen) {
         var w = pen.Width
-        if (this.scale != 1.0) { w = this.Len(w) }
+        if (this.Scale != 1.0) { w = this.Len(w) }
         this.Recording.Add("[\"" + kind + "\"," + args + "," + pen.Color + "," + w + "]")
     }
     string PointsText(float points[]) {
         var t = "["
         for (int i = 0; i < points.length; i++) {
             if (i > 0) { t = t + "," }
-            t = t + Math.Floor(points[i] * this.scale + 0.5)!int
+            t = t + Math.Floor(points[i] * this.Scale + 0.5)!int
         }
         return t + "]"
     }
@@ -661,11 +661,11 @@ class Renderer {
     // A pixel in the colour (a number as with the brush; blended if it is semi-transparent and AlphaBlending is on)
     public undefined SetPixel(defined int x, defined int y, defined int color) {
         if (this.Recording != undefined) { this.Recording.Add("[\"fr\"," + this.Px(x) + "," + this.Px(y) + ",1,1," + color + "]") }
-        if (this.scale == 1.0) { __GRPHRndSetPixel(this.id, x, y, color) } else { __GRPHRndSetPixel(this.id, this.Px(x), this.Px(y), color) }
+        if (this.Scale == 1.0) { __GRPHRndSetPixel(this.id, x, y, color) } else { __GRPHRndSetPixel(this.id, this.Px(x), this.Px(y), color) }
     }
     // The colour of the pixel as a SIGNED 32-bit number (opaque colours are negative)
     public defined int GetPixel(defined int x, defined int y) {
-        if (this.scale == 1.0) { return __GRPHRndGetPixel(this.id, x, y) }
+        if (this.Scale == 1.0) { return __GRPHRndGetPixel(this.id, x, y) }
         return __GRPHRndGetPixel(this.id, this.Px(x), this.Px(y))
     }
     // The palette index of the pixel (RGBA framebuffer: the entry that comes closest to its colour)
@@ -677,7 +677,7 @@ class Renderer {
     // `font` (a Font, see Fonts.Get; without or the console font: the font of the renderer) and `size` (the height of the letters in pixels, 0 = 14; the two bitmap fonts ignore it) choose the font.
     public undefined DrawText(defined int x, defined int y, string text, Brush foreground, Brush background = undefined, any font = undefined, defined int size = 0) {
         var back = 0
-        if (background != undefined) { back = background.id }
+        if (background != undefined) { back = background.Id }
         var fontId = 0
         if (font != undefined) { fontId = font.Id }
         if (this.Recording != undefined) {
@@ -691,9 +691,9 @@ class Renderer {
             else { this.Recording.Add("[\"t\"," + this.Px(x) + "," + this.Px(y) + "," + Renderer.Quote(text) + "," + fc + "," + bc + "," + height + "," + Renderer.JsonBool(fontId == 0) + "]") }
         }
         if (fontId == 0) {
-            __GRPHRndDrawText(this.id, this.Px(x), this.Px(y), text, foreground.id, back)
+            __GRPHRndDrawText(this.id, this.Px(x), this.Px(y), text, foreground.Id, back)
         } else {
-            __GRPHRndDrawTextFont(this.id, this.Px(x), this.Px(y), text, foreground.id, back, fontId, this.TextSize(size))
+            __GRPHRndDrawTextFont(this.id, this.Px(x), this.Px(y), text, foreground.Id, back, fontId, this.TextSize(size))
         }
     }
 
@@ -730,54 +730,54 @@ class Renderer {
     // ---- Fills (brush) ----
     public undefined FillRect(defined int x, defined int y, defined int w, defined int h, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fr", this.RectText(x, y, w, h), brush) }
-        if (this.scale == 1.0) { __GRPHRndFillRect(this.id, x, y, w, h, brush.id) }
-        else { __GRPHRndFillRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), brush.id) }
+        if (this.Scale == 1.0) { __GRPHRndFillRect(this.id, x, y, w, h, brush.Id) }
+        else { __GRPHRndFillRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), brush.Id) }
     }
     // Fills the whole framebuffer (blended if AlphaBlending is on; ClearTo sets without blending)
     public undefined Fill(Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fa", "0", brush) }
-        __GRPHRndFill(this.id, brush.id)
+        __GRPHRndFill(this.id, brush.Id)
     }
     // Circle around (cx, cy) with radius r, ellipse with the semi-axes rx (horizontal) and ry (vertical), including the edge
     public undefined FillCircle(defined int cx, defined int cy, defined int r, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fe", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(r) + "," + this.Len(r), brush) }
-        __GRPHRndFillCircle(this.id, this.Px(cx), this.Px(cy), this.Len(r), brush.id)
+        __GRPHRndFillCircle(this.id, this.Px(cx), this.Px(cy), this.Len(r), brush.Id)
     }
     public undefined FillEllipse(defined int cx, defined int cy, defined int rx, defined int ry, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fe", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(rx) + "," + this.Len(ry), brush) }
-        __GRPHRndFillEllipse(this.id, this.Px(cx), this.Px(cy), this.Len(rx), this.Len(ry), brush.id)
+        __GRPHRndFillEllipse(this.id, this.Px(cx), this.Px(cy), this.Len(rx), this.Len(ry), brush.Id)
     }
     public undefined FillTriangle(defined int x0, defined int y0, defined int x1, defined int y1, defined int x2, defined int y2, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fp", "[" + this.Px(x0) + "," + this.Px(y0) + "," + this.Px(x1) + "," + this.Px(y1) + "," + this.Px(x2) + "," + this.Px(y2) + "]", brush) }
-        __GRPHRndFillTriangle(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), this.Px(x2), this.Px(y2), brush.id)
+        __GRPHRndFillTriangle(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), this.Px(x2), this.Px(y2), brush.Id)
     }
     // points: an array [x0, y0, x1, y1, ...]; filled by the even-odd rule (overlapping parts stay empty)
     public undefined FillPolygon(float points[], Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("fp", this.PointsText(points), brush) }
-        if (this.scale == 1.0) { __GRPHRndFillPolygon(this.id, points, brush.id) }
-        else { __GRPHRndFillPolygon(this.id, this.Points(points), brush.id) }
+        if (this.Scale == 1.0) { __GRPHRndFillPolygon(this.id, points, brush.Id) }
+        else { __GRPHRndFillPolygon(this.id, this.Points(points), brush.Id) }
     }
     // Fills the connected area with the colour of the pixel (x, y). With `border`, FloodFill instead fills up to pixels of that colour (like PAINT in QBasic).
     public undefined FloodFill(defined int x, defined int y, Brush brush) {
         this.Note("[\"u\"]")
-        __GRPHRndFloodFill(this.id, this.Px(x), this.Px(y), brush.id)
+        __GRPHRndFloodFill(this.id, this.Px(x), this.Px(y), brush.Id)
     }
     public undefined FloodFillBorder(defined int x, defined int y, Brush brush, defined int border) {
         this.Note("[\"u\"]")
-        __GRPHRndFloodFillBorder(this.id, this.Px(x), this.Px(y), brush.id, border)
+        __GRPHRndFloodFillBorder(this.id, this.Px(x), this.Px(y), brush.Id, border)
     }
 
     // ---- Zeichnen (Stift) ----
     undefined DrawPoint(defined int x, defined int y, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("dp", this.Px(x) + "," + this.Px(y), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawPoint(this.id, x, y, pen.Id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawPoint(this.id, x, y, pen.Id); return }
         var w = this.PenOn(pen)
         __GRPHRndDrawPoint(this.id, this.Px(x), this.Px(y), pen.Id)
         pen.Width = w
     }
     public undefined DrawLine(defined int x0, defined int y0, defined int x1, defined int y1, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("dl", this.Px(x0) + "," + this.Px(y0) + "," + this.Px(x1) + "," + this.Px(y1), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawLine(this.id, x0, y0, x1, y1, pen.Id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawLine(this.id, x0, y0, x1, y1, pen.Id); return }
         var w = this.PenOn(pen)
         __GRPHRndDrawLine(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), pen.Id)
         pen.Width = w
@@ -785,7 +785,7 @@ class Renderer {
     // A path through the points [x0, y0, x1, y1, ...]; closed connects the last to the first
     public undefined DrawPath(float points[], Pen pen, bool closed = false) {
         if (this.Recording != undefined) { this.NoteStroke("ds", this.PointsText(points) + "," + Renderer.JsonBool(closed), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawPath(this.id, points, pen.Id, closed); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawPath(this.id, points, pen.Id, closed); return }
         var w = this.PenOn(pen)
         __GRPHRndDrawPath(this.id, this.Points(points), pen.Id, closed)
         pen.Width = w
@@ -793,35 +793,35 @@ class Renderer {
     // Outlines: paths made from the pixels of the shape
     public undefined DrawRect(defined int x, defined int y, defined int w, defined int h, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("dr", this.RectText(x, y, w, h), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawRect(this.id, x, y, w, h, pen.Id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawRect(this.id, x, y, w, h, pen.Id); return }
         var pw = this.PenOn(pen)
         __GRPHRndDrawRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), pen.Id)
         pen.Width = pw
     }
     public undefined DrawCircle(defined int cx, defined int cy, defined int r, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("de", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(r) + "," + this.Len(r), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawCircle(this.id, cx, cy, r, pen.Id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawCircle(this.id, cx, cy, r, pen.Id); return }
         var w = this.PenOn(pen)
         __GRPHRndDrawCircle(this.id, this.Px(cx), this.Px(cy), this.Len(r), pen.Id)
         pen.Width = w
     }
     public undefined DrawEllipse(defined int cx, defined int cy, defined int rx, defined int ry, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("de", this.Px(cx) + "," + this.Px(cy) + "," + this.Len(rx) + "," + this.Len(ry), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawEllipse(this.id, cx, cy, rx, ry, pen.Id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawEllipse(this.id, cx, cy, rx, ry, pen.Id); return }
         var w = this.PenOn(pen)
         __GRPHRndDrawEllipse(this.id, this.Px(cx), this.Px(cy), this.Len(rx), this.Len(ry), pen.Id)
         pen.Width = w
     }
     public undefined DrawTriangle(defined int x0, defined int y0, defined int x1, defined int y1, defined int x2, defined int y2, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("ds", "[" + this.Px(x0) + "," + this.Px(y0) + "," + this.Px(x1) + "," + this.Px(y1) + "," + this.Px(x2) + "," + this.Px(y2) + "],true", pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawTriangle(this.id, x0, y0, x1, y1, x2, y2, pen.Id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawTriangle(this.id, x0, y0, x1, y1, x2, y2, pen.Id); return }
         var w = this.PenOn(pen)
         __GRPHRndDrawTriangle(this.id, this.Px(x0), this.Px(y0), this.Px(x1), this.Px(y1), this.Px(x2), this.Px(y2), pen.Id)
         pen.Width = w
     }
     public undefined DrawPolygon(float points[], Pen pen, bool closed = true) {
         if (this.Recording != undefined) { this.NoteStroke("ds", this.PointsText(points) + "," + Renderer.JsonBool(closed), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawPolygon(this.id, points, pen.Id, closed); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawPolygon(this.id, points, pen.Id, closed); return }
         var w = this.PenOn(pen)
         __GRPHRndDrawPolygon(this.id, this.Points(points), pen.Id, closed)
         pen.Width = w
@@ -830,13 +830,13 @@ class Renderer {
     // ---- rounded rectangles and effects (docs/spec/UI_PLATFORM.md): antialiased at their edges; the radius is clamped to half the shorter side (0: a plain rectangle) ----
     public undefined FillRoundRect(defined int x, defined int y, defined int w, defined int h, defined int radius, Brush brush) {
         if (this.Recording != undefined) { this.NoteFill("frr", this.RectText(x, y, w, h) + "," + this.Len(radius), brush) }
-        if (this.scale == 1.0) { __GRPHRndFillRoundRect(this.id, x, y, w, h, radius, brush.id); return }
-        __GRPHRndFillRoundRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), brush.id)
+        if (this.Scale == 1.0) { __GRPHRndFillRoundRect(this.id, x, y, w, h, radius, brush.Id); return }
+        __GRPHRndFillRoundRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), brush.Id)
     }
     // The outline, as wide as the pen (its shape does not count)
     public undefined DrawRoundRect(defined int x, defined int y, defined int w, defined int h, defined int radius, Pen pen) {
         if (this.Recording != undefined) { this.NoteStroke("drr", this.RectText(x, y, w, h) + "," + this.Len(radius), pen) }
-        if (this.scale == 1.0) { __GRPHRndDrawRoundRect(this.id, x, y, w, h, radius, pen.Id); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawRoundRect(this.id, x, y, w, h, radius, pen.Id); return }
         var pw = this.PenOn(pen)
         __GRPHRndDrawRoundRect(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), pen.Id)
         pen.Width = pw
@@ -845,13 +845,13 @@ class Renderer {
     // 0x26000000), `softness` how far it fades out, `offsetY` how far it lies lower. Its blurred mask is made at a quarter of the size and kept for the next time.
     public undefined DrawShadow(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int softness, defined int color, defined int offsetY = 0) {
         this.Note("[\"u\"]")
-        if (this.scale == 1.0) { __GRPHRndDrawShadow(this.id, x, y, w, h, radius, softness, color, offsetY); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawShadow(this.id, x, y, w, h, radius, softness, color, offsetY); return }
         __GRPHRndDrawShadow(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), this.Len(softness), color, this.Len(offsetY))
     }
     // Blurs what is drawn in the rounded rectangle by `radius` pixels (the cost does not grow with the radius)
     public undefined Blur(defined int x, defined int y, defined int w, defined int h, defined int radius, defined int cornerRadius = 0) {
         this.Note("[\"u\"]")
-        if (this.scale == 1.0) { __GRPHRndBlur(this.id, x, y, w, h, radius, cornerRadius); return }
+        if (this.Scale == 1.0) { __GRPHRndBlur(this.id, x, y, w, h, radius, cornerRadius); return }
         __GRPHRndBlur(this.id, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), this.Len(cornerRadius))
     }
     // A material in the rounded rectangle, over what is drawn there: Glass (blurred a little, a light tint), Acrylic (blurred more, a denser tint, a fine grain) or a plain
@@ -860,7 +860,7 @@ class Renderer {
     // over baseColor); Dark - the hairline of a dark theme.
     public undefined DrawMaterial(MaterialKind kind, defined int x, defined int y, defined int w, defined int h, defined int radius, defined int tint, defined int baseColor, defined int options = 3) {
         this.Note("[\"u\"]")
-        if (this.scale == 1.0) { __GRPHRndDrawMaterial(this.id, kind!int, x, y, w, h, radius, tint, baseColor, options); return }
+        if (this.Scale == 1.0) { __GRPHRndDrawMaterial(this.id, kind!int, x, y, w, h, radius, tint, baseColor, options); return }
         __GRPHRndDrawMaterial(this.id, kind!int, this.Px(x), this.Px(y), this.Px(x + w) - this.Px(x), this.Px(y + h) - this.Px(y), this.Len(radius), tint, baseColor, options)
     }
 

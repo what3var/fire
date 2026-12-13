@@ -31,7 +31,7 @@ namespace UI.Docking {
 
         // A small check mark centred at (cx, cy).
         public static undefined Check(UI.Root root, defined int cx, defined int cy, Brush brush) {
-            var tick = new Pen(__GRPHBshGetColor(brush.id), 2)
+            var tick = new Pen(__GRPHBshGetColor(brush.Id), 2)
             root.Renderer.DrawLine(cx - 4, cy, cx - 1, cy + 3, tick)
             root.Renderer.DrawLine(cx - 1, cy + 3, cx + 4, cy - 4, tick)
         }
@@ -44,7 +44,7 @@ namespace UI.Docking {
 
         // The cross of a close button centred at (cx, cy).
         public static undefined Cross(UI.Root root, defined int cx, defined int cy, Brush brush) {
-            var pen = new Pen(__GRPHBshGetColor(brush.id), 1)
+            var pen = new Pen(__GRPHBshGetColor(brush.Id), 1)
             root.Renderer.DrawLine(cx - 3, cy - 3, cx + 3, cy + 3, pen)
             root.Renderer.DrawLine(cx - 3, cy + 3, cx + 3, cy - 3, pen)
         }

@@ -509,7 +509,7 @@ namespace SparkApp {
         // (UI.SparkTheme.ApplyMaterial); the panels in windows of their own take it too, the windows of the dialogs keep acrylic (DialogHost), menus and
         // popups their acrylic surfaces.
         undefined ApplyTheme() {
-            var dark = SystemTheme.Current().dark
+            var dark = SystemTheme.Current().Dark
             if (this.ThemeChoice == "dark") { dark = true }
             if (this.ThemeChoice == "light") { dark = false }
             var root = this.UIRoot

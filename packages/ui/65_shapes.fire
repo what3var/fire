@@ -53,7 +53,7 @@ namespace UI {
             }
             var box = UI.M.Max(this.Width(), this.Height()) + 1
             var scale = size * 1.0 / box
-            var pen = new Pen(__GRPHBshGetColor(brush.id), UI.M.Max(1, size / 8))
+            var pen = new Pen(__GRPHBshGetColor(brush.Id), UI.M.Max(1, size / 8))
             for (var i = 0; i < this.Figures.Count; i = i + 1) {
                 any f = this.Figures[i]
                 if (f.Count() < 2) { continue }
