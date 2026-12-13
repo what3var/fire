@@ -489,6 +489,7 @@ namespace UI {
             box.SelectAll()
             box.TakeTo(this)
             box.Parent = this
+            box.SetOwnDataContext(item)   // (the editor of a cell: its context is the item of the row, like a row of a list)
             this.Editor = box
             this.editRow = row
             this.editColumn = columnIndex

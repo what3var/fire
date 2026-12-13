@@ -241,19 +241,11 @@ namespace Http {
                 UI.ItemsControl ic = e
                 if (ic.ItemTemplate == undefined) { return }
                 var rows = ic.Rows()
-                if (ic.BuiltCount != rows.Count) {
-                    ic.DropRows()
-                    for (var i = 0; i < rows.Count; i++) { ic.RowElements.Add(undefined) }
-                    ic.BuiltCount = rows.Count
-                }
-                var tpl = ic.ItemTemplate
+                ic.PrepareRows(rows)
                 for (var i = 0; i < rows.Count; i++) {
-                    any row = ic.RowElements[i]
-                    if (row == undefined) {
-                        row = tpl.Build(rows[i])
-                        row.TakeTo(ic)
-                        row.Parent = ic
-                        ic.RowElements[i] = row!UI.Element
+                    bool fresh = ic.RowElements[i] == undefined
+                    UI.Element row = ic.MakeRow(i, rows[i])   // (its data context is its item)
+                    if (fresh) {
                         row.Poll(root)
                         row.Measure(root, -1, -1)
                     }

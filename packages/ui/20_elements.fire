@@ -638,6 +638,15 @@ namespace UI {
             this.fxPropagateContext()
         }
 
+        /// <summary>Gives the element a data context of its own even when it is undefined: the element has it and does not follow its parent's then. The row of a list gets its item this way
+        /// (docs/ui/markup.md, "Data context"): a row whose item is undefined has no context. Unlike SetDataContext the object is not taken (it belongs to whoever has it: the list),
+        /// and undefined is a context as well.</summary>
+        public undefined SetOwnDataContext(any context) {
+            this.fxContext = context
+            this.fxHasContext = true
+            this.fxPropagateContext()
+        }
+
         /// <summary>Called when the data context of the element changed (its own, or that of an ancestor that it follows): a class with bindings connects them to the new one.</summary>
         public undefined OnDataContextChanged() { }
 

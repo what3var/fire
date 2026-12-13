@@ -164,9 +164,10 @@ namespace UI {
         bool changed = false
         [NoMarkup]
         public bool Activated = false
-        // the built row elements of the template (by index)
+        // the built row elements of the template (by index), and the item each was made for (the data context of the row; a row whose item is another one is built anew)
         [NoMarkup]
         public List<Element> RowElements
+        List rowItems
         [NoMarkup]
         public defined int BuiltCount = -1
         // what Poll saw last: row count of the list and state of the view
@@ -191,6 +192,7 @@ namespace UI {
             this.scroller = new Scroller(false)
             this.scroller.Owner = this
             this.RowElements = new List<Element>()
+            this.rowItems = new List()
         }
 
         // The rows: those of the view (brought up to date first: a view is built at the first use, Select(0) before the first drawing finds its rows),
@@ -219,6 +221,7 @@ namespace UI {
         undefined Remove(any item) {
             var index = this.Items.IndexOf(item)
             if (index < 0) { return }
+            this.DropRows()   // (the rows hold the items as their data context: they go first)
             this.Items.RemoveAt(index)
             if (this.SelectedIndex >= this.Items.Count) { this.SelectedIndex = this.Items.Count - 1 }
             this.seenSelected = this.SelectedIndex
@@ -227,6 +230,7 @@ namespace UI {
         }
 
         undefined Clear() {
+            this.DropRows()
             this.Items = new List()
             this.SelectedIndex = -1
             this.seenSelected = -1
@@ -244,6 +248,7 @@ namespace UI {
 
         // Replaces the elements by `list`; `own`: the list belongs to this control from now on.
         public undefined SetItems(List list, bool own = true) {
+            this.DropRows()
             if (own) { list.TakeTo(this) }
             this.View = undefined
             this.Items = list
@@ -257,6 +262,7 @@ namespace UI {
         // Shows the elements of a CollectionView (the selection follows its `current`).
         [Markup "View"]
         public undefined SetView(CollectionView source, bool own = true) {
+            this.DropRows()
             if (own) { source.TakeTo(this) }
             this.View = source
             this.SelectedIndex = source.Current
@@ -304,7 +310,14 @@ namespace UI {
             }
             for (var i = 0; i < this.RowElements.Count; i = i + 1) {
                 var row = this.RowElements[i]
-                if (row != undefined) { row.Poll(root) }
+                if (row == undefined) { continue }
+                // (another element at the place of the item of a built row: the row is made for the new one)
+                if (i < this.rowItems.Count && i < n && this.rowItems[i] != this.Rows()[i]) {
+                    this.DropRow(i)
+                    this.Invalidate()
+                    continue
+                }
+                row.Poll(root)
             }
         }
 
@@ -317,7 +330,18 @@ namespace UI {
                 }
             }
             this.RowElements = new List<Element>()
+            this.rowItems = new List()
             this.BuiltCount = -1
+        }
+
+        // Drops the built row `index` (it is made anew when it is needed).
+        undefined DropRow(defined int index) {
+            var row = this.RowElements[index]
+            if (row == undefined) { return }
+            if (this.Host != undefined) { this.Host.Forget(row) }
+            this.RowElements[index] = undefined
+            this.rowItems[index] = undefined
+            delete row
         }
 
         public string ItemText(any item) { return UI.M.Text(UI.M.Member(item, this.DisplayMember)) }
@@ -434,28 +458,47 @@ namespace UI {
             return list
         }
 
-        // Builds the elements of the rows (only the visible ones, as needed).
-        undefined BuildRows(Root root, List rows) {
+        // Makes room for the rows of `rows`: the built rows go when the number of rows changed (a row added or removed: all of them are made anew, with their items).
+        public undefined PrepareRows(List rows) {
             if (this.BuiltCount != rows.Count) {
                 this.DropRows()
-                for (var i = 0; i < rows.Count; i = i + 1) { this.RowElements.Add(undefined) }
+                for (var i = 0; i < rows.Count; i = i + 1) {
+                    this.RowElements.Add(undefined)
+                    this.rowItems.Add(undefined)
+                }
                 this.BuiltCount = rows.Count
             }
+        }
+
+        // The row `index` for `item`: built from the template when there is none for this item. The data context of the row is its item (docs/ui/markup.md, "Data context"):
+        // `{Binding Name}` of a custom element in the row reads `item.Name`; an item that is undefined gives the row the context undefined (it does not follow the list's).
+        public Element MakeRow(defined int index, any item) {
+            any row = this.RowElements[index]
+            if (row != undefined && this.rowItems[index] != item) {
+                this.DropRow(index)
+                row = undefined
+            }
+            if (row == undefined) {
+                row = this.ItemTemplate.Build(item)
+                row.TakeTo(this)
+                row.Parent = this
+                row.SetOwnDataContext(item)
+                this.RowElements[index] = row!UI.Element
+                this.rowItems[index] = item
+            }
+            return row!UI.Element
+        }
+
+        // Builds the elements of the rows (only the visible ones, as needed).
+        undefined BuildRows(Root root, List rows) {
+            this.PrepareRows(rows)
             var rh = this.RowHeight(root)
             var first = this.scroller.Offset / rh
             var last = UI.M.Min(rows.Count - 1, (this.scroller.Offset + this.viewH) / rh)
-            var tpl = this.ItemTemplate
             for (var i = first; i <= last; i = i + 1) {
-                any row = this.RowElements[i]
-                if (row == undefined) {
-                    row = tpl.Build(rows[i])
-                    row.TakeTo(this)
-                    row.Parent = this
-                    // (the row follows the data context of the list: its template, a custom element in it, bindings; the context of a row is not its item)
-                    row.ParentChanged()
-                    this.RowElements[i] = row!UI.Element
-                    row.Poll(root)
-                }
+                bool fresh = this.RowElements[i] == undefined || this.rowItems[i] != rows[i]
+                Element row = this.MakeRow(i, rows[i])
+                if (fresh) { row.Poll(root) }
                 row.Measure(root, this.ViewW, rh)
                 row.Arrange(root, 0, 0, this.ViewW, rh)
             }

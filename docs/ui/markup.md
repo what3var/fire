@@ -403,7 +403,7 @@ or, with `ElementName`, to a property of another named element. It is built on `
   **The `DataContext` attribute** of an inner element gives that element (and what is inside) another context: `<Stack DataContext="{Binding Selected}">`. It takes `{Binding path}` (the path starts at the
   context of the parent; `{Expr ...}` and `[Type ...]` give the object itself), no literal text, and it is one-way. The bindings inside follow it, also those of a custom element. A path that breaks gives back the
   context of the parent. The context reaches the containers of `ui.docking` (`DockManager`, tool windows, panes, floating windows, strips, document groups) and the rows of a list (`ListBox`, `ComboBox`, ...,
-  the `Element`s of an `ItemsControl`); the row is not given the item as its context (it follows the context of the list). The nodes of a `TreeView` are no elements and have none.
+  the `Element`s of an `ItemsControl`). **The row of a list has its item as its context** (`ListBox`, `ListView`, `DataGrid`): `{Binding Name}` in a row follows the item, an undefined item gives an undefined context; the row without a template is text as before, `SelectedItem` is unchanged. A row cannot reach the context of the list from inside a data template. The nodes of a `TreeView` are no elements and have none.
   A control template's elements follow the control, not the data context.
 - **A broken path**: when a step of the path is `undefined` - no data context yet, `{Binding SelectedItem.Name, ElementName=list}` while nothing is selected (`Select(-1)`), a `Player`
   that is set to `undefined`, or a last step that is `undefined` itself - the value of the binding is `undefined`, and it is passed on, not skipped: the property does not keep the
