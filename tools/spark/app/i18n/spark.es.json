@@ -262,7 +262,9 @@
     "git.branches.tip": "Lista las ramas de este repositorio y las de los servidores; cambiar a una, crear una nueva en el commit actual o borrar una.",
     "git.panel.tip": "Muestra el panel Git: la rama, los cambios del árbol de trabajo, el mensaje de commit y los stashes.",
     "git.refresh.tip": "Vuelve a leer el estado del repositorio (git pudo usarse fuera de spark).",
-    "view.git.tip": "Muestra u oculta el panel Git: rama, cambios del árbol de trabajo, commit, stash."
+    "view.git.tip": "Muestra u oculta el panel Git: rama, cambios del árbol de trabajo, commit, stash.",
+    "view.preview.tip": "Alterna el archivo Markdown de la pestaña entre el texto y la vista previa (lienzo: termina antes la edición de un contenedor).",
+    "help.language.tip": "Abre la referencia del lenguaje fire (docs/language) en la vista previa de Markdown."
   },
   "hamburger": {
     "tip": "Menú (Alt+M)",

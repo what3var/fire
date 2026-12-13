@@ -269,7 +269,7 @@
         <MenuItem Name="menuViewRuntime" Header="{I18n spark:menu.view.runtime}" Checkable="true" IsChecked="true" OnClick="ViewRuntime"/>
         <MenuSeparator/>
         <MenuItem Name="menuViewToolbars" Header="{I18n spark:menu.view.toolbars}" Checkable="true" IsChecked="true" OnClick="ViewToolbars"/>
-        <MenuItem Header="{I18n spark:menu.view.preview}" Icon="{Expr SparkApp.Icons.Preview()}" Shortcut="Ctrl+Shift+V" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.view.preview}" Icon="{Expr SparkApp.Icons.Preview()}" Shortcut="Ctrl+Shift+V" ToolTip="{I18n spark:menu.view.preview.tip}" OnClick="ViewPreview"/>
         <MenuSeparator/>
         <MenuItem Name="menuSmallMode" Header="{I18n spark:menu.view.smallMode}" OnClick="SmallMode"/>
         <MenuItem Header="{I18n spark:menu.view.theme}" Icon="{Expr SparkApp.Icons.ThemeSystem()}">
@@ -285,7 +285,7 @@
         <MenuItem Header="{I18n spark:menu.help.setup}" Icon="{Expr SparkApp.Icons.Robot()}" OnClick="FirstStartAssistant"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.firstSteps}" Icon="{Expr SparkApp.Icons.Help()}" Shortcut="F1" OnClick="NotYet"/>
-        <MenuItem Header="{I18n spark:menu.help.language}" OnClick="NotYet"/>
+        <MenuItem Header="{I18n spark:menu.help.language}" ToolTip="{I18n spark:menu.help.language.tip}" OnClick="HelpLanguage"/>
         <MenuSeparator/>
         <MenuItem Header="{I18n spark:menu.help.samples}" Icon="{Expr SparkApp.Icons.Samples()}" OnClick="HelpSamples"/>
         <MenuSeparator/>

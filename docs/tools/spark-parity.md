@@ -206,7 +206,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### View
 
-27 erledigt, 1 NotYet.
+28 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -232,7 +232,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Properties |  | yes | erledigt | - |
 | Runtime |  | yes | erledigt | - |
 | Toolbars |  | yes | erledigt | - |
-| Toggle Markdown / Design Preview | Ctrl+Shift+V | yes | NotYet | - |
+| Toggle Markdown / Design Preview | Ctrl+Shift+V | yes | erledigt (Markdown: Text/Split <-> Vorschau, Leinwand beendet das Bearbeiten eines Containers; die Entwurfsvorschau des Markup-Editors fehlt noch) | HelpMenuTests |
 | Small Mode (one document) |  | yes | erledigt | - |
 | Theme > As the System |  | yes | erledigt | - |
 | Theme > Dark |  | yes | erledigt | - |
@@ -241,14 +241,14 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### ?
 
-4 erledigt, 2 NotYet.
+5 erledigt, 1 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
 | Welcome... | Ctrl+F1 | yes | erledigt | F4CircuitTests, F5SamplesTests, SparkTitleBarTests |
 | Setup Wizard... |  | yes | erledigt | - |
 | First Steps | F1 | yes | NotYet | - |
-| The fire Language |  | yes | NotYet | - |
+| The fire Language |  | yes | erledigt (`docs/language/README.md` in der Vorschau; Ordner wie bei Help > Documentation: FIRE_DOCS, `docs/` neben spark oder darueber) | HelpMenuTests |
 | Samples... |  | yes | erledigt | F5SamplesTests |
 | About spark... |  | yes | erledigt | AboutTests |
 

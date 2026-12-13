@@ -519,6 +519,18 @@ namespace SparkApp {
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
         // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened
         public override undefined HelpSamples(any sender) { SamplesActions.Show(this) }
+        // View > Toggle Markdown / Design Preview (Ctrl+Shift+V): the editor of the tab, when it has views to toggle
+        public override undefined ViewPreview(any sender) { this.EditCommand("togglePreview") }
+        // Help > The fire Language: the reference of the language (docs/language) in the Markdown preview, from the docs of the installation
+        public override undefined HelpLanguage(any sender) {
+            var docs = SparkMarkdown.HelpCommand.DocsFolder()
+            var page = docs == "" ? "" : IO.Path.Combine(IO.Path.Combine(docs, "language"), "README.md")
+            if (page == "" || !IO.File.Exists(page)) {
+                this.Status(I18n.Text("spark.markdown", "help.missing"))
+                return
+            }
+            this.OpenPath(page)
+        }
         // Help > About spark: the version, what spark is built with, the license texts
         public override undefined HelpAbout(any sender) { this.ShowDialog(new AboutDialog(this)) }
 

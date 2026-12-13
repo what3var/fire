@@ -1,0 +1,61 @@
+// View > Toggle Markdown / Design Preview (Ctrl+Shift+V) and Help > The fire Language (ROADMAP_IDE F5).
+#import "testing"
+#import "filesystem"
+
+class HelpMenuTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "View > Toggle Markdown Preview: a Markdown tab goes from the text and the preview to the preview and back to the text; another editor does nothing and the menu row has its hint"]
+    undefined TogglePreview() {
+        var w = Ext.Window("helpmenu-toggle")
+        var path = SparkShots.Sample("toggle.md", "# Title\n\nSome text.\n")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(1, m.Mode)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(2, m.Mode)
+        Testing.Assert.IsTrue(m.Preview.Visible && !m.Code.Visible)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(0, m.Mode)
+        Testing.Assert.IsTrue(m.Code.Visible && !m.Preview.Visible)
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(2, m.Mode)
+        // the selector of the tool bar follows
+        Testing.Assert.AreEqual("Preview", m.Tools().Find("markdown.mode").SelectedText())
+        // a script has no preview: nothing happens (the editor answers false)
+        var script = SparkShots.Sample("plain.fire", "print(1)\n")
+        Testing.Assert.IsTrue(w.OpenPath(script))
+        Testing.Assert.IsFalse(w.ActiveDocument.Editor.CanEdit("togglePreview"))
+        w.ViewPreview(undefined)
+        Testing.Assert.AreEqual(2, m.Mode)
+        foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
+            I18n.Culture = c
+            Testing.Assert.IsTrue(I18n.Text("spark", "menu.view.preview.tip") != "menu.view.preview.tip", c)
+        }
+        I18n.Culture = "en"
+    }
+
+    [Test "Help > The fire Language: docs/language/README.md opens in the preview of the Markdown editor; without the docs the status bar says so and nothing opens"]
+    undefined Language() {
+        var w = Ext.Window("helpmenu-language")
+        Environment.Set("FIRE_DOCS", "")
+        w.HelpLanguage(undefined)
+        Testing.Assert.IsTrue(w.ActiveDocument != undefined)
+        var doc = w.ActiveDocument.Doc.Path.Replace("\\", "/")
+        Testing.Assert.IsTrue(doc.EndsWith("docs/language/README.md"), doc)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, m.Mode)
+        // no docs: the folder named by FIRE_DOCS has no language folder
+        var empty = IO.Path.Combine(IO.Path.GetTempPath(), "spark-helpmenu-nodocs")
+        if (IO.Directory.Exists(empty)) { IO.Directory.Delete(empty, true) }
+        IO.Directory.CreateDirectory(empty)
+        IO.File.WriteAllText(IO.Path.Combine(empty, "README.md"), "# docs\n")
+        Environment.Set("FIRE_DOCS", empty)
+        w.HelpLanguage(undefined)
+        Environment.Set("FIRE_DOCS", "")
+        Testing.Assert.AreEqual(doc, w.ActiveDocument.Doc.Path.Replace("\\", "/"))
+        Testing.Assert.AreEqual(I18n.Text("spark.markdown", "help.missing"), w.statusText.Text)
+        IO.Directory.Delete(empty, true)
+    }
+}

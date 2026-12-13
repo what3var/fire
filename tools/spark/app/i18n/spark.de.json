@@ -262,7 +262,9 @@
     "git.branches.tip": "Listet die Branches dieses Repositorys und die der Server; zu einem wechseln, einen neuen am aktuellen Commit anlegen oder einen löschen.",
     "git.panel.tip": "Zeigt das Git-Fenster: den Branch, die Änderungen des Arbeitsverzeichnisses, die Commit-Nachricht und die Stashes.",
     "git.refresh.tip": "Liest den Zustand des Repositorys neu (Git kann außerhalb von spark benutzt worden sein).",
-    "view.git.tip": "Zeigt oder verbirgt das Git-Fenster: Branch, Änderungen des Arbeitsverzeichnisses, Commit, Stash."
+    "view.git.tip": "Zeigt oder verbirgt das Git-Fenster: Branch, Änderungen des Arbeitsverzeichnisses, Commit, Stash.",
+    "view.preview.tip": "Schaltet die Markdown-Datei im Reiter zwischen Text und Vorschau um (Leinwand: beendet zuerst die Bearbeitung eines Containers).",
+    "help.language.tip": "Öffnet die Referenz der Sprache fire (docs/language) in der Markdown-Vorschau."
   },
   "hamburger": {
     "tip": "Menü (Alt+M)",

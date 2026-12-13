@@ -280,6 +280,7 @@ namespace SparkMarkdown {
         }
 
         public override bool CanEdit(string command) {
+            if (command == "togglePreview") { return this.Canvas.Surface.Editing || (this.Mode != 3 && !(this.Mode == 2 && this.Code.ReadOnly)) }
             if (this.Canvas.Surface.Editing) { return command == "copy" || command == "selectAll" || command == "cut" || command == "paste" }
             if (this.Mode == 3) { return command == "delete" && this.Canvas.Surface.HasSelection() && !this.Canvas.Surface.ReadOnly }
             if (command == "copy" || command == "selectAll" || command == "goToLine") { return true }
@@ -287,7 +288,16 @@ namespace SparkMarkdown {
             return false
         }
 
+        // Ctrl+Shift+V (View > Toggle Markdown / Design Preview): the surface of a canvas ends the editing of the container; the text and the
+        // preview switch (Text and Split to Preview, Preview back to Text - not for a file that is read only: it stays in the preview).
+        bool TogglePreview() {
+            if (!this.CanEdit("togglePreview")) { return false }
+            if (this.Canvas.Surface.Editing) { this.Canvas.Surface.EndField(true) } else { this.SetMode(this.Mode == 2 ? 0 : 2) }
+            return true
+        }
+
         public override bool Edit(string command) {
+            if (command == "togglePreview") { return this.TogglePreview() }
             if (this.Canvas.Surface.Editing) {
                 var field = this.Canvas.Surface.Field
                 if (command == "cut") { field.Cut() }
@@ -297,6 +307,7 @@ namespace SparkMarkdown {
                 else { return false }
                 return true
             }
+            if (command == "togglePreview") { return this.TogglePreview() }
             if (this.Mode == 3) { return command == "delete" && this.Canvas.Surface.DeleteSelection() }
             if (command == "cut") { this.Code.Cut() }
             else if (command == "copy") { this.Code.Copy() }

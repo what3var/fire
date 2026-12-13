@@ -1748,6 +1748,10 @@ Der Test Explorer von spark in fire findet die Tests **vor** einem Lauf (Entsche
 * Tests: `TestExplorerTests` (7: vor dem Lauf, Zum Test, Zustände und Läufe, läuft, gespeicherte Datei, Skript, Bild `test-explorer`), `TestCatalogTests` (4) und `TestScanTests` (3) im Dienst, `tests/ide/serve-tests`
   (die Anfrage selbst: Namespace, Titel, Zeile, Text statt Datei, Datei ohne Tests, nicht lesbar).
 
+#### Stand F5: Hilfemenue (13.12.2026)
+
+*Help > The fire Language* oeffnet `docs/language/README.md` (Ordner wie beim Befehl `markdown.help`), *View > Toggle Markdown / Design Preview* (`Ctrl+Shift+V`) schaltet den Markdown-Reiter zwischen Text und Vorschau (neuer Editorbefehl `togglePreview` von `IEditor.Edit`). Offen: *Help > First Steps* (der Text liegt nur in `src/fire.Editor/Help/First Steps.md`; Ort im Install und in den Docs ist zu entscheiden), die Entwurfsvorschau des Markup-Editors. Tests `HelpMenuTests` (2), `MenuTipTests`.
+
 ### Fest eingeplant, später
 
 | Was | Phase |

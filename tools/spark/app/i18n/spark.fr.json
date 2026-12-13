@@ -262,7 +262,9 @@
     "git.branches.tip": "Liste les branches de ce dépôt et celles des serveurs ; basculer vers l'une, en créer une au commit courant ou en supprimer une.",
     "git.panel.tip": "Affiche le panneau Git : la branche, les modifications de l'arbre de travail, le message de commit et les remises.",
     "git.refresh.tip": "Relit l'état du dépôt (git a pu être utilisé en dehors de spark).",
-    "view.git.tip": "Affiche ou masque le panneau Git : branche, modifications de l'arbre de travail, commit, remise."
+    "view.git.tip": "Affiche ou masque le panneau Git : branche, modifications de l'arbre de travail, commit, remise.",
+    "view.preview.tip": "Bascule le fichier Markdown de l'onglet entre le texte et l'aperçu (canevas : termine d'abord la modification d'un conteneur).",
+    "help.language.tip": "Ouvre la référence du langage fire (docs/language) dans l'aperçu Markdown."
   },
   "hamburger": {
     "tip": "Menu (Alt+M)",
