@@ -378,6 +378,30 @@ class F5TodoTests {
         Testing.Assert.AreEqual("[ ] from the setting", F5Todo.Rows(w2))
     }
 
+    [Test "todo.md in the Markdown preview: all four marks are tasks (the boxes of the todo list, Markdown.MarkdownView.TaskMarks), the other Markdown lists stay as they are"]
+    undefined PreviewHasTheBoxes() {
+        var sln = F5Todo.Make("preview", F5Todo.Text())
+        var w = Fixture.Opened("f5-preview", sln)
+        var path = F5Todo.TodoOf(F5Todo.Dir(sln), "App")
+        Testing.Assert.IsTrue(w.OpenPath(path))
+        SparkShots.Settle(w)
+        SparkMarkdown.MarkdownEditor e = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.IsTrue(e.Preview.TaskMarks)
+        e.SetMode(2)
+        SparkShots.Settle(w)
+        var marks = ""
+        foreach (b in e.Preview.Document.Children) {
+            if (b.Kind == Markdown.NodeKind.List) { foreach (item in b.Children) { marks = marks + item.Task + " " } }
+        }
+        // first free task, set up CI, write the docs, fix the crash, later, tag it (the sub task is nested)
+        Testing.Assert.AreEqual("0 1 2 3 0 0 ", marks)
+        // a plain Markdown file with such an item shows the same boxes: the option belongs to the preview of spark
+        var md = SparkShots.Sample("f5-preview-plain.md", "- [/] half\n- [ ] open\n")
+        Testing.Assert.IsTrue(w.OpenPath(md))
+        SparkMarkdown.MarkdownEditor p = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual(2, p.Preview.Document.Children[0].Children[0].Task)
+    }
+
     [Test "the picture of the Todo window (open, in progress, blocked first and red, done struck through, the groups with their counts)"]
     undefined Picture() {
         var sln = F5Todo.Make("picture", F5Todo.Text())

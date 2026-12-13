@@ -101,6 +101,8 @@ namespace SparkMarkdown {
             this.view.Add(this.Code)
             this.Preview = new Markdown.MarkdownView(doc.Text(), 0, 0, -1, -1)
             this.Preview.Padding = 20
+            // the todo lists of spark (docs/tools/notes.md): [/] in progress and [#] blocked are tasks with their own boxes
+            this.Preview.TaskMarks = true
             if (doc.Path != "") { this.Preview.BasePath = IO.Path.GetDirectoryName(doc.Path) }
             this.Preview.OnLink = func (string url) on this => { this.Link(url) }
             this.view.Add(this.Preview)

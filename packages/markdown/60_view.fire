@@ -3,6 +3,8 @@ namespace Markdown {
     // repaint what they say).
     class ViewState {
         public string Parsed = ""
+        // the TaskMarks of the view when the text was parsed
+        public bool ParsedMarks = false
         public bool HasDoc = false
         public Markdown.Node Doc
         public List<Markdown.BlockBox> Boxes
@@ -30,6 +32,11 @@ namespace Markdown {
         public Brush TableHead
         public Brush TableStripe
         public Brush CheckBrush
+        // the todo look of the boxes (TaskMarks): the ground of a box, a task that is done (its text and its box), a blocked one
+        public Brush TaskBack
+        public Brush TaskDone
+        public Brush TaskBlocked
+        public Pen TaskPen
         public Brush SelBrush
         public Brush Back
         public Pen GridPen
@@ -79,6 +86,10 @@ namespace Markdown {
         public defined int Padding = 12
         // Colours for fire code blocks (```fire).
         public bool HighlightCode = true
+        // The todo lists of spark (docs/tools/notes.md): the items "[ ]", "[/]" (in progress), "[#]" (blocked) and "[x]" are tasks with rounded boxes that have a
+        // ground a little darker than the page - "[/]" filled up to the diagonal and its text in the accent colour, "[#]" red, "[x]" filled with its text
+        // dimmed and struck through. Off (the default): the task lists of GitHub, "[/]" and "[#]" are text, as GitHub shows them.
+        public bool TaskMarks = false
         // A link was clicked: OnLink(url).
         [Names "url"]
         public lambda<string> OnLink
@@ -113,11 +124,12 @@ namespace Markdown {
         }
 
         undefined EnsureParsed() {
-            if (this.St.HasDoc && this.St.Parsed == this.Text) { return }
+            if (this.St.HasDoc && this.St.Parsed == this.Text && this.St.ParsedMarks == this.TaskMarks) { return }
             var st = this.St
             st.Parsed = this.Text
+            st.ParsedMarks = this.TaskMarks
             st.HasDoc = true
-            replace st.Doc = Markdown.Parser.Parse(this.Text)
+            replace st.Doc = Markdown.Parser.ParseWith(this.Text, this.TaskMarks)
             st.Boxes.Clear()
             foreach (child in st.Doc.Children) {
                 var box = new Markdown.BlockBox(child)
@@ -188,6 +200,10 @@ namespace Markdown {
             replace st.TableHead = new SolidBrush(UI.Theme.Mix(b, t, 0.08))
             replace st.TableStripe = new SolidBrush(UI.Theme.Mix(b, t, 0.03))
             replace st.CheckBrush = new SolidBrush(accent)
+            replace st.TaskBack = new SolidBrush(UI.Theme.Mix(b, t, dark ? 0.16 : 0.09))
+            replace st.TaskDone = new SolidBrush(UI.Theme.Mix(t, b, 0.5))
+            replace st.TaskBlocked = new SolidBrush(UI.Theme.FromRgb(0xD9534F))
+            replace st.TaskPen = new Pen(accent, 2)
             replace st.SelBrush = new SolidBrush(UI.Theme.Mix(b, a, 0.35))
             replace st.GridPen = new Pen(UI.Theme.Mix(b, t, 0.2))
             replace st.MarkerPen = new Pen(UI.Theme.Mix(t, b, 0.2))
@@ -800,6 +816,39 @@ namespace Markdown {
             if (st.ShowV) { this.Vbar.Draw(root, ax + 1 + st.ViewW, ay + 1, st.ViewH) }
         }
 
+        // A box of a todo list: rounded, with a ground a little darker than the page; by the state of the task: open (the outline), in progress (the accent
+        // colour: outline and the lower right half, up to the diagonal), blocked (red, two bars), done (filled, a tick).
+        undefined DrawTask(Renderer r, Markdown.Deco d, defined int x, defined int y) {
+            var st = this.St
+            var white = new Pen(UI.Color.Rgb(255, 255, 255), 2)
+            if (d.Task == 3) {
+                r.FillRoundRect(x, y, d.W, d.H, d.Radius, st.TaskBlocked)
+                r.DrawLine(x + d.W * 2 / 5, y + d.H / 4, x + d.W * 2 / 5, y + d.H * 3 / 4, white)
+                r.DrawLine(x + d.W * 3 / 5, y + d.H / 4, x + d.W * 3 / 5, y + d.H * 3 / 4, white)
+                return
+            }
+            if (d.Task == 1) {
+                r.FillRoundRect(x, y, d.W, d.H, d.Radius, st.TaskDone)
+                r.DrawLine(x + d.W / 5, y + d.H / 2, x + d.W * 2 / 5, y + d.H * 3 / 4, white)
+                r.DrawLine(x + d.W * 2 / 5, y + d.H * 3 / 4, x + d.W * 4 / 5, y + d.H / 4, white)
+                return
+            }
+            r.FillRoundRect(x, y, d.W, d.H, d.Radius, st.TaskBack)
+            if (d.Task == 2) {
+                var half = new float[6]
+                half[0] = x + d.W - 1
+                half[1] = y + 1
+                half[2] = x + d.W - 1
+                half[3] = y + d.H - 1
+                half[4] = x + 1
+                half[5] = y + d.H - 1
+                r.FillPolygon(half, st.CheckBrush)
+                r.DrawRoundRect(x, y, d.W, d.H, d.Radius, st.TaskPen)
+                return
+            }
+            r.DrawRoundRect(x, y, d.W, d.H, d.Radius, d.Pen)
+        }
+
         undefined DrawBox(UI.Root root, Markdown.BlockBox box, defined int bx, defined int by, defined int selA, defined int selB) {
             var r = root.Renderer
             var st = this.St
@@ -810,6 +859,8 @@ namespace Markdown {
                     if (d.Radius > 0) { r.FillRoundRect(x, y, d.W, d.H, d.Radius, d.Brush) } else { r.FillRect(x, y, d.W, d.H, d.Brush) }
                 } else if (d.Kind == Markdown.DecoKind.Frame) {
                     r.DrawRect(x, y, d.W, d.H, d.Pen)
+                } else if (d.Kind == Markdown.DecoKind.CheckBox && d.Task >= 0) {
+                    this.DrawTask(r, d, x, y)
                 } else if (d.Kind == Markdown.DecoKind.CheckBox) {
                     if (d.Checked) {
                         r.FillRoundRect(x, y, d.W, d.H, d.Radius, d.Brush)

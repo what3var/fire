@@ -34,7 +34,7 @@ namespace Markdown {
         public bool Ordered = false
         public defined int Start = 1
         public bool Tight = true
-        // ListItem of a task list (GFM): -1 none, 0 "[ ]", 1 "[x]"
+        // ListItem of a task list (GFM): -1 none, 0 "[ ]", 1 "[x]"; with Parser.ParseWith(text, true) also 2 "[/]" (in progress) and 3 "[#]" (blocked)
         public defined int Task = -1
         // TableCell: the alignment of its column; TableRow: true for the row of the head
         public Markdown.Align Alignment = Markdown.Align.None

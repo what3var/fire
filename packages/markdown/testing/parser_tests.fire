@@ -203,7 +203,30 @@ class BlockTests {
         s.Check("- [x] foo\n  - [ ] bar\n  - [x] baz\n- [ ] bim\n",
             "<ul>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> foo\n<ul>\n<li><input disabled=\"\" type=\"checkbox\"> bar</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> baz</li>\n</ul>\n</li>\n<li><input disabled=\"\" type=\"checkbox\"> bim</li>\n</ul>\n")
         s.Check("- [y] no\n", "<ul>\n<li>[y] no</li>\n</ul>\n")
+        // GitHub shows [/] and [#] as text
+        s.Check("- [/] part\n- [#] stuck\n", "<ul>\n<li>[/] part</li>\n<li>[#] stuck</li>\n</ul>\n")
         s.Done()
+    }
+
+    // The marks of a todo list (ParseWith(text, true), what spark's preview does): "[/]" is a task in progress (Task 2), "[#]" a blocked one (Task 3), "[ ]" and "[x]"
+    // stay what they are; the mark goes out of the text; the other rules of a task (a space or the end after the mark, a list item) are the same.
+    [Test]
+    undefined TaskMarks() {
+        var doc = Markdown.Parser.ParseWith("- [ ] a\n- [/] b\n- [#] c\n- [x] d\n- [X] e\n- [/]no\n- [y] f\n  - [/] sub\n1. [#] n\n", true)
+        var list = doc.Children[0]
+        var tasks = ""
+        foreach (item in list.Children) { tasks = tasks + item.Task + " " }
+        Testing.Assert.AreEqual("0 2 3 1 1 -1 -1 ", tasks)
+        Testing.Assert.AreEqual(2, list.Children[6].Children[1].Children[0].Task)
+        Testing.Assert.AreEqual(3, doc.Children[1].Children[0].Task)
+        Testing.Assert.AreEqual("b", Markdown.BlockText.Of(list.Children[1]).Trim())
+        // off: the default Parse is the one of GitHub
+        var plain = Markdown.Parser.Parse("- [/] b\n- [#] c\n- [x] d\n")
+        Testing.Assert.AreEqual(-1, plain.Children[0].Children[0].Task)
+        Testing.Assert.AreEqual(-1, plain.Children[0].Children[1].Task)
+        Testing.Assert.AreEqual(1, plain.Children[0].Children[2].Task)
+        Testing.Assert.AreEqual("<ul>\n<li>[/] b</li>\n<li>[#] c</li>\n<li><input checked=\"\" disabled=\"\" type=\"checkbox\"> d</li>\n</ul>\n", Markdown.Html.Render(plain))
+        Testing.Assert.AreEqual("<ul>\n<li>[/] b</li>\n<li>[#] c</li>\n</ul>\n", Markdown.Html.Render(Markdown.Parser.ParseWith("- [/] b\n- [#] c\n", true)))
     }
 }
 
