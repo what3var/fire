@@ -305,7 +305,7 @@ struct FcCtx {
     /* Linker.TestDriver (`forge test`, Phase D 4, tools/testdriver.c): the source of the test driver for the parsed program; NULL: none */
     const char* (*testDriver)(struct FcCtx* c, void* state, FcList* program, int firstUserSource);
     void* testDriverState;
-    /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupschema.c) */
+    /* the markup generators (Phase C 5): the schema of the elements, made on first use (markupdefs.c, markupderive.c) */
     void* markupSchema;
     /* the line maps of the parsed program (preprocessor.c FcLineMap, set by fcParseMultiple): the sources (FcProcessed*) and their number; the files
      * `#include`d into them (FcIncludedFile*), which the line tables name as sources after the program's: lineSourceCount + their index */
@@ -61107,7 +61107,7 @@ typedef struct FmElement {
     const char* tag;
     int line;
     int col;
-    const struct FmElementDef* def;   /* the Bind step: the class the tag stands for (NULL on the old path: fmFindDef(tag)) */
+    const struct FmElementDef* def;   /* the Bind step: the class the tag stands for (NULL: fmFindDef(tag) finds it) */
     const char* name;
     FcList* attributes;   /* FmAttr* */
     FcList* handlers;     /* FmHandler* */
@@ -61227,7 +61227,7 @@ typedef struct FmConverter { const char* key; const char* type; int line; int co
 typedef struct FmSetter { const char* property; FmValue* value; const char* target; int line; int col; } FmSetter;
 typedef struct FmCondition { const char* property; FmValue* value; const char* source; int line; int col; } FmCondition;
 typedef struct FmTrigger { int line; int col; FcList* conditions; FcList* setters; } FmTrigger;
-typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: the legacy reader, found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
+typedef struct FmStyle { const char* key; const char* target; const struct FmElementDef* def; /* the element the target names (Bind; NULL: found by `target`) */ const char* basedOn; int line; int col; FcList* setters; FcList* triggers; } FmStyle;
 typedef struct FmTemplate { const char* key; const char* target; const struct FmElementDef* def; int line; int col; FmElement* root; FcList* triggers; } FmTemplate;
 typedef struct FmDataTemplate {
     const char* key; int line; int col; FmElement* root;
@@ -61313,10 +61313,11 @@ static FmAttr* fmFind(const FmElement* e, const char* name) {
     return NULL;
 }
 /* ---- (native/forge/markupmodel.c ends: native/forge/forge.c) ---- */
-/* ---- native/forge/markupschema.c ---- */
-/* native/forge/markupschema.c - port of src/fire.UI.Markup/MarkupSchema.cs (commit 7a594769): PropertyKind, PropertyDef, ChildMode, EventDef,
- * ElementDef and MarkupSchema (the elements of the library `ui`, the converters, the UIRoot.* properties, the reserved names, the patterns).
- * The definitions are constant tables; the elements with their properties (the common ones first) are made once per context (FcCtx.markupSchema). */
+/* ---- native/forge/markupdefs.c ---- */
+/* native/forge/markupdefs.c - the definitions the markup is built from: PropertyKind, PropertyDef, ChildMode, EventDef, ElementDef and the schema the context keeps
+ * (FmSchema), the converters, the reserved names, the patterns of names. The elements with their properties and events are **not** here: they are derived from
+ * the annotated code of the packages (markupderive.c, docs/ROADMAP_FXML.md); this file only has the few rows that are no classes (the parts Item, Suggestion,
+ * Column, Menu, MenuSeparator, ContextMenu - the "overlay", docs/ROADMAP_FXML.md 3.5). (It was markupschema.c, the hand-written table, until phase 8.) */
 
 typedef enum FmPropKind {
     PK_Int, PK_Number, PK_Bool, PK_Text, PK_Color, PK_Orientation, PK_Pen, PK_Thickness, PK_Enum, PK_Image, PK_Geometry,
@@ -61370,7 +61371,7 @@ typedef struct FmElementDef {
     const char* const* partOf;
     const char* const* addCalls;   /* pairs container tag, call; NULL-terminated */
     int maxChildren;               /* at most this many elements inside (0: no limit; SplitPanel: 2) */
-    const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui, or the table: fmElementImport) */
+    const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui; fmElementImport) */
     bool custom;                   /* derived: a class of the project or of a library of it (markupbind.c: found by prefix only, its tag is the qualified class name) */
     const FmPropDef* textProp;     /* derived: where the text between the tags goes when there is no `Text` (the [Content] member of type string) */
 } FmElementDef;
@@ -61394,10 +61395,12 @@ static const char* fmAddCallIn(const FmElementDef* d, const char* parentTag) {
     return d->addCall;
 }
 
+
+/* the code of the problem "the sources of the packages were not found" (docs/tools/errors.md E8090; markupbind.c FMB_E_SOURCES) */
+#define FM_E_SOURCES 8090
+
 /* ---- MarkupSchema ---- */
 
-static const char* const fmChoicesHAlign[] = { "Fill", "Start", "Center", "End", NULL };
-static const char* const fmChoicesVAlign[] = { "Fill", "Start", "Center", "End", NULL };
 /* the names of earlier versions (pairs: old, new): still read, no longer offered (fmEnumChoice) */
 static const char* const fmEnumAliases[] = { "UI.HAlign", "Stretch", "Fill", "UI.HAlign", "Left", "Start", "UI.HAlign", "Right", "End",
     "UI.VAlign", "Stretch", "Fill", "UI.VAlign", "Top", "Start", "UI.VAlign", "Bottom", "End", NULL };
@@ -61413,13 +61416,6 @@ static const char* fmEnumChoice(const FmPropDef* property, const char* text) {
         if (strcmp(fmEnumAliases[i], property->enumType) == 0 && fmIEq(fmEnumAliases[i + 1], text)) return fmEnumAliases[i + 2];
     return NULL;
 }
-static const char* const fmChoicesDock[] = { "Left", "Top", "Right", "Bottom", NULL };
-static const char* const fmChoicesScroll[] = { "Disabled", "Auto", "Visible", NULL };
-static const char* const fmChoicesStretch[] = { "None", "Fill", "Uniform", "UniformToFill", NULL };
-static const char* const fmChoicesBackdrop[] = { "None", "Mica", "Acrylic", "Blur", "Transparent", NULL };
-static const char* const fmChoicesStartupPosition[] = { "Default", "ParentCenter", "ScreenCenter", "Minimized", "Maximized", NULL };
-static const char* const fmChoicesSelectionMode[] = { "Single", "Multiple", NULL };
-static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "Integer", "Bool", NULL };
 
 #define FM_P(n, k) { n, k, NULL, NULL, NULL, NULL, NULL, NULL }
 #define FM_PF(n, k, f) { n, k, f, NULL, NULL, NULL, NULL, NULL }
@@ -61427,229 +61423,22 @@ static const char* const fmChoicesColumnKind[] = { "Auto", "Text", "Number", "In
 #define FM_PM(n, k, m) { n, k, NULL, NULL, NULL, m, NULL, NULL }
 #define FM_PD(n, k, d) { n, k, NULL, NULL, NULL, NULL, d, NULL }
 
-static const FmPropDef fmCommon[] = {
-    FM_P("Left", PK_Int), FM_P("Top", PK_Int), FM_P("Width", PK_Int), FM_P("Height", PK_Int),
-    FM_P("Visible", PK_Bool), FM_P("Enabled", PK_Bool), FM_P("HasFocus", PK_Bool),
-    FM_P("Margin", PK_Thickness),
-    FM_PE("HorizontalAlign", "UI.HAlign", fmChoicesHAlign),
-    FM_PE("VerticalAlign", "UI.VAlign", fmChoicesVAlign),
-    FM_P("MinWidth", PK_Int), FM_P("MinHeight", PK_Int), FM_P("MaxWidth", PK_Int), FM_P("MaxHeight", PK_Int),
-    FM_P("Background", PK_Color), FM_P("Foreground", PK_Color), FM_P("Pen", PK_Pen),
-    FM_P("Font", PK_Text), FM_P("FontSize", PK_Int), FM_P("ToolTip", PK_Text),
-    FM_P("Style", PK_StyleRef), FM_P("Template", PK_TemplateRef),
-    FM_PF("Grid.Row", PK_Int, "GridRow"), FM_PF("Grid.Column", PK_Int, "GridColumn"),
-    FM_PF("Grid.RowSpan", PK_Int, "GridRowSpan"), FM_PF("Grid.ColumnSpan", PK_Int, "GridColumnSpan"),
-    { "DockPanel.Dock", PK_Enum, "Dock", "UI.Dock", fmChoicesDock, NULL, NULL, NULL },
-};
-
 /* StateProperties */
 static const FmPropDef fmStateProperties[] = { FM_P("Hover", PK_Bool), FM_P("Pressed", PK_Bool), FM_P("Focused", PK_Bool) };
 
-static const FmPropDef fmStackProperties[] = {
-    FM_PF("Orientation", PK_Orientation, "Horizontal"), FM_P("Horizontal", PK_Bool), FM_P("Spacing", PK_Int), FM_P("Padding", PK_Int),
-};
-static const FmPropDef fmPanelLook[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool) };
-static const char* const fmItemParts[] = { "Item", NULL };
-static const FmPropDef fmListSources[] = {
-    FM_P("ItemsSource", PK_Collection), FM_P("ItemTemplate", PK_DataTemplateRef), FM_PM("View", PK_ViewRef, "SetView"),
-};
-
-static const FmPropDef fmCollectionViewProps[] = {
-    FM_P("Source", PK_Collection), FM_PF("SortBy", PK_Text, "sortBy"), FM_P("Descending", PK_Bool), FM_P("Filter", PK_Code), FM_P("Comparer", PK_Code),
-};
-
-/* the own properties of the elements (each after the common ones) */
-static const FmPropDef fmDockOwn[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_P("LastChildFill", PK_Bool) };
-static const FmPropDef fmWrapOwn[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_P("Vertical", PK_Bool), FM_P("ItemWidth", PK_Int), FM_P("ItemHeight", PK_Int) };
-static const FmPropDef fmFlowOwn[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_P("LineSpacing", PK_Int) };
-static const FmPropDef fmRunOwn[] = { FM_P("Text", PK_Text), FM_P("Color", PK_Color) };
-static const FmPropDef fmGridOwn[] = { FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_PM("Rows", PK_Text, "SetRows"), FM_PM("Columns", PK_Text, "SetColumns") };
-static const FmPropDef fmBorderOwn[] = { FM_P("Padding", PK_Thickness), FM_P("Thickness", PK_Int), FM_P("CornerRadius", PK_Int) };
-/* the title bar of a window that draws its own (UI.TitleBar, a DockPanel with the buttons of the window) */
-static const FmPropDef fmTitleBarOwn[] = {
-    FM_P("ShowBorder", PK_Bool), FM_P("Filled", PK_Bool), FM_P("LastChildFill", PK_Bool), FM_P("ShowButtons", PK_Bool), FM_P("ShowMinimize", PK_Bool),
-    FM_P("ShowMaximize", PK_Bool), FM_P("ButtonWidth", PK_Int), FM_P("MakeFrameless", PK_Bool), FM_P("ResizeBorder", PK_Int),
-    FM_P("CanMinimize", PK_Bool), FM_P("CanMaximize", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("ButtonRule", PK_Text), FM_P("BarHeight", PK_Int),
-    FM_P("KeepDesktopFrame", PK_Bool),
-};
-static const FmPropDef fmScrollOwn[] = { FM_PE("VerticalScrollMode", "UI.ScrollMode", fmChoicesScroll), FM_PE("HorizontalScrollMode", "UI.ScrollMode", fmChoicesScroll) };
-static const FmPropDef fmLabelOwn[] = { FM_P("Text", PK_Text), FM_P("Color", PK_Color), FM_P("WordWrap", PK_Bool) };
-static const FmPropDef fmButtonOwn[] = { FM_P("Text", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Image", PK_Image), FM_P("IconSize", PK_Int), FM_P("WordWrap", PK_Bool) };
-static const FmPropDef fmCheckOwn[] = { FM_P("Text", PK_Text), FM_P("IsChecked", PK_Bool) };
-static const FmPropDef fmTextBoxOwn[] = { FM_P("Text", PK_Text), FM_P("MaxLength", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("UndoLimit", PK_Int), FM_P("Hint", PK_Text) };
-static const FmPropDef fmTextAreaOwn[] = {
-    FM_P("Text", PK_Text), FM_P("MaxLength", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("WordWrap", PK_Bool),
-    FM_P("AcceptsReturn", PK_Bool), FM_P("AcceptsTab", PK_Bool), FM_P("TabSize", PK_Int), FM_P("UndoLimit", PK_Int),
-};
-static const FmPropDef fmSuggestOwn[] = { FM_P("Text", PK_Text), FM_P("MaxLength", PK_Int), FM_P("MaxSuggestions", PK_Int), FM_P("DisplayMember", PK_Text) };
-static const FmPropDef fmListBoxOwn[] = {
-    FM_P("DisplayMember", PK_Text), FM_P("SelectedIndex", PK_Int),
-    FM_P("ItemsSource", PK_Collection), FM_P("ItemTemplate", PK_DataTemplateRef), FM_PM("View", PK_ViewRef, "SetView"),
-};
-static const FmPropDef fmComboOwn[] = { FM_P("DisplayMember", PK_Text), FM_P("SelectedIndex", PK_Int), FM_P("MaxDropDownItems", PK_Int), FM_P("ItemsSource", PK_Collection) };
-static const FmPropDef fmTreeOwn[] = { FM_P("Indent", PK_Int), FM_PE("SelectionMode", "UI.SelectionMode", fmChoicesSelectionMode) };
-static const FmPropDef fmRadioOwn[] = { FM_P("Header", PK_Text), FM_P("Horizontal", PK_Bool), FM_P("Spacing", PK_Int), FM_P("SelectedIndex", PK_Int) };
-static const FmPropDef fmSliderOwn[] = {
-    FM_P("Minimum", PK_Number), FM_P("Maximum", PK_Number), FM_P("Value", PK_Number), FM_P("Step", PK_Number),
-    FM_P("LargeStep", PK_Number), FM_P("ShowValue", PK_Bool), FM_P("Decimals", PK_Int),
-};
-static const FmPropDef fmStepperOwn[] = { FM_P("DisplayMember", PK_Text), FM_P("SelectedIndex", PK_Int), FM_P("Wrap", PK_Bool), FM_P("ItemsSource", PK_Collection) };
-static const FmPropDef fmImageOwn[] = { FM_P("Source", PK_Image), FM_PE("Stretch", "UI.Stretch", fmChoicesStretch) };
-static const FmPropDef fmShapeOwn[] = { FM_P("Fill", PK_Color), FM_P("Stroke", PK_Pen) };
-static const FmPropDef fmLineOwn[] = { FM_P("X1", PK_Int), FM_P("Y1", PK_Int), FM_P("X2", PK_Int), FM_P("Y2", PK_Int), FM_P("Stroke", PK_Pen) };
-static const FmPropDef fmPathOwn[] = { FM_PM("Data", PK_Text, "SetData"), FM_P("Fill", PK_Color), FM_P("Stroke", PK_Pen) };
-static const FmPropDef fmCanvasOwn[] = { FM_P("Continuous", PK_Bool) };
+/* the properties and parts of the overlay rows */
 static const FmPropDef fmItemOwn[] = { FM_PD("Text", PK_Text, "\"\"") };
 static const FmPropDef fmColumnOwn[] = { FM_PD("Header", PK_Text, "\"\""), FM_PD("Member", PK_Text, "\"\""), FM_PD("Width", PK_Int, "100") };
-static const FmPropDef fmTreeNodeOwn[] = { FM_P("Text", PK_Text), FM_P("Expanded", PK_Bool) };
 static const FmPropDef fmMenuOwn[] = { FM_P("Header", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Enabled", PK_Bool) };
-static const FmPropDef fmMenuItemOwn[] = { FM_P("Header", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Shortcut", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool), FM_P("Enabled", PK_Bool) };
-/* the workbench (docs/ui/workbench.md) */
-static const FmPropDef fmProgressOwn[] = {
-    FM_P("Minimum", PK_Number), FM_P("Maximum", PK_Number), FM_P("Value", PK_Number), FM_P("IsIndeterminate", PK_Bool), FM_P("ShowText", PK_Bool),
-    FM_P("IndeterminateWidth", PK_Int), FM_P("Speed", PK_Int),
-};
-static const FmPropDef fmSplitOwn[] = {
-    FM_PF("Orientation", PK_Orientation, "Horizontal"), FM_P("Horizontal", PK_Bool), FM_P("MinFirst", PK_Int), FM_P("MinSecond", PK_Int),
-    FM_P("Position", PK_Int), FM_P("Ratio", PK_Number), FM_P("KeepRatio", PK_Bool), FM_P("SplitterSize", PK_Int),
-};
-static const FmPropDef fmTabControlOwn[] = {
-    FM_P("SelectedIndex", PK_Int), FM_P("AllowReorder", PK_Bool), FM_P("Shortcuts", PK_Bool), FM_P("MostRecentOrder", PK_Bool), FM_P("ShowBorder", PK_Bool),
-    FM_P("MaxTabWidth", PK_Int),
-};
-static const FmPropDef fmTabItemOwn[] = { FM_P("Header", PK_Text), FM_P("ToolTip", PK_Text), FM_P("CanClose", PK_Bool), FM_P("IsDirty", PK_Bool) };
-static const FmPropDef fmPropertyGridOwn[] = { FM_P("NameWidth", PK_Int), FM_P("Categorized", PK_Bool), FM_P("SelectedObject", PK_Collection) };
-static const FmPropDef fmDataGridOwn[] = { FM_P("SelectedIndex", PK_Int), FM_P("RowHeight", PK_Int), FM_P("ItemsSource", PK_Collection) };
-static const FmPropDef fmDataGridColumnOwn[] = {
-    FM_P("Header", PK_Text), FM_P("Member", PK_Text), FM_P("Width", PK_Int), FM_P("MinWidth", PK_Int), FM_P("ReadOnly", PK_Bool), FM_P("Sortable", PK_Bool),
-    { "Type", PK_Enum, "Kind", "UI.ColumnKind", fmChoicesColumnKind, NULL, NULL, NULL },
-};
-/* the docking (docs/ui/docking.md) */
-static const FmPropDef fmDockManagerOwn[] = {
-    FM_P("LeftSize", PK_Int), FM_P("TopSize", PK_Int), FM_P("RightSize", PK_Int), FM_P("BottomSize", PK_Int),
-    FM_P("SeparateWindows", PK_Bool),
-};
-static const FmPropDef fmToolWindowOwn[] = {
-    FM_P("Title", PK_Text), FM_P("Icon", PK_Geometry), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL, NULL }, FM_P("Group", PK_Text),
-    FM_P("Floating", PK_Bool), FM_P("Hidden", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("CanFloat", PK_Bool),
-    FM_P("FloatX", PK_Int), FM_P("FloatY", PK_Int), FM_P("FloatWidth", PK_Int), FM_P("FloatHeight", PK_Int),
-};
-static const FmPropDef fmDocumentsOwn[] = { FM_P("EmptyText", PK_Text), FM_P("Horizontal", PK_Bool), FM_P("Shortcuts", PK_Bool) };
-static const FmPropDef fmDocumentOwn[] = {
-    FM_P("Title", PK_Text), FM_P("Path", PK_Text), FM_P("ToolTip", PK_Text), FM_P("IsDirty", PK_Bool), FM_P("CanClose", PK_Bool), FM_P("Group", PK_Int),
-};
-static const FmPropDef fmToolStripOwn[] = {
-    FM_P("Text", PK_Text), { "Side", PK_Enum, "DockSide", "UI.Dock", fmChoicesDock, NULL, NULL, NULL }, FM_P("Row", PK_Int),
-    FM_P("ShowGrip", PK_Bool), FM_P("CanOverflow", PK_Bool),
-};
-static const FmPropDef fmStripButtonOwn[] = {
-    FM_P("Text", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Icon", PK_Geometry), FM_P("Checkable", PK_Bool), FM_P("IsChecked", PK_Bool),
-    FM_P("ShowText", PK_Bool), FM_P("Spring", PK_Bool), FM_P("Enabled", PK_Bool),
-};
-static const FmPropDef fmStripLabelOwn[] = { FM_P("Text", PK_Text), FM_P("ToolTip", PK_Text), FM_P("Spring", PK_Bool) };
-static const FmPropDef fmStripProgressOwn[] = { FM_P("Value", PK_Int), FM_P("Maximum", PK_Int), FM_P("Width", PK_Int) };
 
-/* the code editor of the package ui.code (UI.Code.CodeEditor) */
-static const FmPropDef fmCodeEditorOwn[] = {
-    FM_P("Text", PK_Text), FM_P("Language", PK_Text), FM_P("ReadOnly", PK_Bool), FM_P("ShowLineNumbers", PK_Bool), FM_P("ShowMarkers", PK_Bool),
-    FM_P("ShowFolding", PK_Bool), FM_P("TabSize", PK_Int), FM_P("InsertSpaces", PK_Bool), FM_P("AutoIndent", PK_Bool), FM_P("AutoComplete", PK_Bool),
-    FM_P("HighlightCurrentLine", PK_Bool), FM_P("MatchBrackets", PK_Bool), FM_P("HoverDelay", PK_Int),
-    FM_P("WordWrap", PK_Bool), FM_P("WrapColumn", PK_Int), FM_P("FindBar", PK_Code),
-};
-/* the find bar of ui.code (UI.Code.FindBar): Target="{Expr this.code}" - the editor it searches in */
-static const FmPropDef fmFindBarOwn[] = { FM_P("Target", PK_Code), FM_P("MatchCase", PK_Bool), FM_P("WholeWord", PK_Bool), FM_P("UseRegex", PK_Bool) };
-static const char* const fmArgsOffset[] = { "offset", NULL };
-static const char* const fmTypesOffset[] = { "int", NULL };
-static const char* const fmArgsHover[] = { "offset", "line", "column", NULL };
-static const char* const fmTypesHover[] = { "int", "int", "int", NULL };
-static const FmEventDef fmEvOnCaret = { "OnCaret", NULL, NULL }, fmEvOnCompletion = { "OnCompletion", fmArgsOffset, fmTypesOffset },
-    fmEvOnHover = { "OnHover", fmArgsHover, fmTypesHover }, fmEvOnSignatureHelp = { "OnSignatureHelp", fmArgsOffset, fmTypesOffset }, fmEvOnFindClose = { "OnClose", NULL, NULL },
-    fmEvOnCtrlClick = { "OnCtrlClick", fmArgsOffset, fmTypesOffset };
-/* the document view of the package markdown (Markdown.MarkdownView) and the view of a program in another process of ui.host (UI.Host.HostView) */
-static const FmPropDef fmMarkdownViewOwn[] = { FM_P("Text", PK_Text), FM_P("BasePath", PK_Text), FM_P("Padding", PK_Int), FM_P("HighlightCode", PK_Bool) };
-static const FmPropDef fmHostViewOwn[] = { FM_P("Program", PK_Text), FM_P("Arguments", PK_Text), FM_P("WorkingDirectory", PK_Text), FM_P("AutoStart", PK_Bool) };
-static const char* const fmArgsUrl[] = { "url", NULL };
-static const char* const fmArgsLine[] = { "line", NULL };
-static const char* const fmArgsCode[] = { "code", NULL };
-static const char* const fmTypesString[] = { "string", NULL };
-static const char* const fmTypesInt[] = { "int", NULL };
-static const FmEventDef fmEvOnLink = { "OnLink", fmArgsUrl, fmTypesString }, fmEvOnMessage = { "OnMessage", fmArgsLine, fmTypesString },
-    fmEvOnExited = { "OnExited", fmArgsCode, fmTypesInt };
-/* the elements that come from a package of their own: the import the generated code needs for them (pairs tag, import; NULL-terminated) */
-static const char* const fmElementImports[] = {
-    "CodeEditor", "ui.code", "FindBar", "ui.code", "MarkdownView", "markdown", "HostView", "ui.host",
-    "DockManager", "ui.docking", "ToolWindow", "ui.docking", "Documents", "ui.docking", "Document", "ui.docking", "ToolStrip", "ui.docking", "StatusBar", "ui.docking",
-    "ToolStripButton", "ui.docking", "ToolStripSeparator", "ui.docking", "ToolStripLabel", "ui.docking", "ToolStripProgressBar", "ui.docking",
-    NULL,
-};
-static const char* fmdElementImport(const char* tag);   /* markupderive.c: the package of a derived element (NULL: not derived mode, or ui) */
-static bool fmdActive(void);
-static const char* fmElementImport(const char* tag) {
-    int i;
-    if (fmdActive()) return fmdElementImport(tag);
-    for (i = 0; fmElementImports[i]; i += 2) if (fmIEq(fmElementImports[i], tag)) return fmElementImports[i + 1];
-    return NULL;
-}
-
-static const char* const fmArgsCanvas[] = { "canvas", NULL };
-static const char* const fmTypesCanvas[] = { "UI.DrawingCanvas", NULL };
-static const char* const fmArgsXYB[] = { "x", "y", "button", NULL };
-static const char* const fmTypesXYB[] = { "int", "int", "int", NULL };
-static const char* const fmArgsXY[] = { "x", "y", NULL };
-static const char* const fmTypesXY[] = { "int", "int", NULL };
-static const char* const fmArgsTab[] = { "tab", NULL };
-static const char* const fmTypesTab[] = { "UI.TabItem", NULL };
-static const char* const fmArgsFromTo[] = { "from", "to", NULL };
-static const char* const fmArgsItem[] = { "item", NULL };
-static const char* const fmTypesItem[] = { "UI.PropertyItem", NULL };
-static const char* const fmArgsRowColumn[] = { "row", "column", NULL };
-static const char* const fmTypesRowColumn[] = { "any", "UI.DataGridColumn", NULL };
-static const char* const fmArgsRowColumnValue[] = { "row", "column", "value", NULL };
-static const char* const fmTypesRowColumnValue[] = { "any", "UI.DataGridColumn", "any", NULL };
-static const char* const fmArgsColumnDescending[] = { "column", "descending", NULL };
-static const char* const fmTypesColumnDescending[] = { "UI.DataGridColumn", "bool", NULL };
-static const FmEventDef fmEvOnClick = { "OnClick", NULL, NULL }, fmEvOnChange = { "OnChange", NULL, NULL }, fmEvOnEnter = { "OnEnter", NULL, NULL },
-    fmEvOnChosen = { "OnChosen", NULL, NULL }, fmEvOnSelect = { "OnSelect", NULL, NULL }, fmEvOnActivate = { "OnActivate", NULL, NULL },
-    fmEvOnPaint = { "OnPaint", fmArgsCanvas, fmTypesCanvas }, fmEvOnMouseDown = { "OnMouseDown", fmArgsXYB, fmTypesXYB },
-    fmEvOnMouseMove = { "OnMouseMove", fmArgsXY, fmTypesXY }, fmEvOnMouseUp = { "OnMouseUp", fmArgsXYB, fmTypesXYB },
-    fmEvOnSelectionChanged = { "OnSelectionChanged", NULL, NULL }, fmEvOnSplitterMoved = { "OnSplitterMoved", NULL, NULL },
-    fmEvOnClosing = { "OnClosing", fmArgsTab, fmTypesTab, "bool", "true", NULL }, fmEvOnClosed = { "OnClosed", fmArgsTab, fmTypesTab },
-    fmEvOnReorder = { "OnReorder", fmArgsFromTo, fmTypesXY }, fmEvOnChanged = { "OnChanged", fmArgsItem, fmTypesItem },
-    fmEvOnCellEdited = { "OnCellEdited", fmArgsRowColumn, fmTypesRowColumn },
-    fmEvOnCommit = { "OnCommit", fmArgsRowColumnValue, fmTypesRowColumnValue, "bool", "true", NULL },
-    fmEvOnSort = { "OnSort", fmArgsColumnDescending, fmTypesColumnDescending }, fmEvOnClose = { "OnClose", NULL, NULL };
-
-static const char* const fmPartsSuggestion[] = { "Suggestion", NULL };
-static const char* const fmPartsListView[] = { "Column", "Item", NULL };
-static const char* const fmPartsTree[] = { "TreeNode", NULL };
-static const char* const fmPartsMenuBar[] = { "Menu", NULL };
-static const char* const fmPartsMenu[] = { "MenuItem", "MenuSeparator", NULL };
 static const char* const fmPartOfItem[] = { "ListBox", "ListView", "RadioButtons", "ComboBox", "Stepper", NULL };
 static const char* const fmPartOfSuggestion[] = { "AutoSuggestBox", NULL };
 static const char* const fmPartOfColumn[] = { "ListView", NULL };
-static const char* const fmPartOfTreeNode[] = { "TreeView", "TreeNode", NULL };
 static const char* const fmPartOfMenu[] = { "MenuBar", NULL };
 static const char* const fmPartOfMenuItem[] = { "Menu", "MenuItem", "ContextMenu", NULL };
 /* "*": a part of any element that is no part itself (the context menu of an element) */
 static const char* const fmPartOfAny[] = { "*", NULL };
-static const char* const fmAddCallsTreeNode[] = { "TreeView", "{p}.AddNode({e})", "TreeNode", "{p}.Add({e})", NULL };
-static const char* const fmPartsTabControl[] = { "TabItem", NULL };
-static const char* const fmPartOfTabItem[] = { "TabControl", NULL };
-static const char* const fmAddCallsTabItem[] = { "TabControl", "{p}.Add({e})", NULL };
-static const char* const fmPartsDataGrid[] = { "DataGridColumn", NULL };
-static const char* const fmPartOfDataGridColumn[] = { "DataGrid", NULL };
-static const char* const fmAddCallsDataGridColumn[] = { "DataGrid", "{p}.InsertColumn({e})", NULL };
-static const char* const fmPartsDockManager[] = { "ToolWindow", "Documents", "ToolStrip", "StatusBar", NULL };
-static const char* const fmPartOfDockManager[] = { "DockManager", NULL };
-static const char* const fmAddCallsToolWindow[] = { "DockManager", "{p}.Place({e})", NULL };
-static const char* const fmAddCallsDocuments[] = { "DockManager", "{p}.SetContent({e})", NULL };
-static const char* const fmAddCallsToolStrip[] = { "DockManager", "{p}.PlaceStrip({e})", NULL };
-static const char* const fmAddCallsStatusBar[] = { "DockManager", "{p}.SetStatusBar({e})", NULL };
-static const char* const fmPartsDocuments[] = { "Document", NULL };
-static const char* const fmPartOfDocument[] = { "Documents", NULL };
-static const char* const fmAddCallsDocument[] = { "Documents", "{p}.Open({e})", NULL };
-static const char* const fmPartsToolStrip[] = { "ToolStripButton", "ToolStripSeparator", "ToolStripLabel", "ToolStripProgressBar", NULL };
-static const char* const fmPartOfStripItem[] = { "ToolStrip", "StatusBar", NULL };
+static const char* const fmPartsMenu[] = { "MenuItem", "MenuSeparator", NULL };
 
 /* one element of the table: Define (the common properties, then the own ones) or an ElementDef of its own (a part: only its own) */
 typedef struct FmElementSpec {
@@ -61657,7 +61446,6 @@ typedef struct FmElementSpec {
     const char* cls;        /* NULL: "UI." + tag */
     FmChildMode children;
     const char* create;
-    bool common;
     const FmPropDef* own;
     int ownCount;
     const FmEventDef* events[6];
@@ -61669,89 +61457,31 @@ typedef struct FmElementSpec {
     int maxChildren;
 } FmElementSpec;
 
+
 #define FM_OWN(a) a, (int)(sizeof a / sizeof a[0])
-static const FmElementSpec fmElementSpecs[] = {
-    { "Panel", NULL, CM_Elements, "new UI.Panel(0, 0, 100, 100)", true, FM_OWN(fmPanelLook), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Stack", NULL, CM_Elements, "new UI.Stack(0, 0, 100, 100)", true, NULL, -1, {0}, NULL, "StackPanel", NULL, NULL, NULL },
-    { "StackPanel", NULL, CM_Elements, "new UI.StackPanel(0, 0, -1, -1)", true, NULL, -1, {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Canvas", NULL, CM_Elements, "new UI.Canvas(0, 0, -1, -1)", true, FM_OWN(fmPanelLook), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "DockPanel", NULL, CM_Elements, "new UI.DockPanel(0, 0, -1, -1)", true, FM_OWN(fmDockOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "TitleBar", NULL, CM_Elements, "new UI.TitleBar(0, 0, -1, -1)", true, FM_OWN(fmTitleBarOwn), { &fmEvOnFindClose }, NULL, NULL, NULL, NULL, NULL },
-    { "WrapPanel", NULL, CM_Elements, "new UI.WrapPanel(0, 0, -1, -1)", true, FM_OWN(fmWrapOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "FlowPanel", NULL, CM_Elements, "new UI.FlowPanel(0, 0, -1, -1)", true, FM_OWN(fmFlowOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Run", NULL, CM_None, "new UI.Run(\"\")", true, FM_OWN(fmRunOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "LineBreak", NULL, CM_None, "new UI.LineBreak()", true, NULL, 0, {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Grid", NULL, CM_Elements, "new UI.Grid(0, 0, -1, -1)", true, FM_OWN(fmGridOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Border", NULL, CM_Single, "new UI.Border(0, 0, -1, -1)", true, FM_OWN(fmBorderOwn), {0}, "{p}.SetChild({e})", NULL, NULL, NULL, NULL },
-    { "ScrollViewer", NULL, CM_Single, "new UI.ScrollViewer(0, 0, -1, -1)", true, FM_OWN(fmScrollOwn), {0}, "{p}.SetContent({e})", NULL, NULL, NULL, NULL },
-    { "ToolBar", NULL, CM_Elements, "new UI.ToolBar(0, 0, -1, -1)", true, FM_OWN(fmPanelLook), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Label", NULL, CM_None, "new UI.Label(\"\", 0, 0)", true, FM_OWN(fmLabelOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Button", NULL, CM_None, "new UI.Button(\"\", 0, 0)", true, FM_OWN(fmButtonOwn), { &fmEvOnClick }, NULL, NULL, NULL, NULL, NULL },
-    { "CheckBox", NULL, CM_None, "new UI.CheckBox(\"\", 0, 0)", true, FM_OWN(fmCheckOwn), { &fmEvOnChange }, NULL, NULL, NULL, NULL, NULL },
-    { "TextBox", NULL, CM_None, "new UI.TextBox(\"\", 0, 0)", true, FM_OWN(fmTextBoxOwn), { &fmEvOnChange, &fmEvOnEnter }, NULL, NULL, NULL, NULL, NULL },
-    { "TextArea", NULL, CM_None, "new UI.TextArea(\"\", 0, 0)", true, FM_OWN(fmTextAreaOwn), { &fmEvOnChange }, NULL, NULL, NULL, NULL, NULL },
-    { "AutoSuggestBox", NULL, CM_Parts, "new UI.AutoSuggestBox(\"\", 0, 0, 160, 24)", true, FM_OWN(fmSuggestOwn), { &fmEvOnChange, &fmEvOnEnter, &fmEvOnChosen }, NULL, NULL, fmPartsSuggestion, NULL, NULL },
-    { "ListBox", NULL, CM_Parts, "new UI.ListBox(0, 0, 160, 120)", true, FM_OWN(fmListBoxOwn), { &fmEvOnSelect, &fmEvOnActivate }, NULL, NULL, fmItemParts, NULL, NULL },
-    { "ComboBox", NULL, CM_Parts, "new UI.ComboBox(0, 0, 140, 24)", true, FM_OWN(fmComboOwn), { &fmEvOnSelect }, NULL, NULL, fmItemParts, NULL, NULL },
-    { "ListView", NULL, CM_Parts, "new UI.ListView(0, 0, 240, 140)", true, FM_OWN(fmListBoxOwn), { &fmEvOnSelect, &fmEvOnActivate }, NULL, NULL, fmPartsListView, NULL, NULL },
-    { "TreeView", NULL, CM_Parts, "new UI.TreeView(0, 0, 200, 160)", true, FM_OWN(fmTreeOwn), { &fmEvOnSelect, &fmEvOnActivate, &fmEvOnSelectionChanged }, NULL, NULL, fmPartsTree, NULL, NULL },
-    { "RadioButtons", NULL, CM_Parts, "new UI.RadioButtons(0, 0)", true, FM_OWN(fmRadioOwn), { &fmEvOnChange }, NULL, NULL, fmItemParts, NULL, NULL },
-    { "Slider", NULL, CM_None, "new UI.Slider()", true, FM_OWN(fmSliderOwn), { &fmEvOnChange }, NULL, NULL, NULL, NULL, NULL },
-    { "Stepper", NULL, CM_Parts, "new UI.Stepper(0, 0)", true, FM_OWN(fmStepperOwn), { &fmEvOnChange }, NULL, NULL, fmItemParts, NULL, NULL },
-    { "MenuBar", NULL, CM_Parts, "new UI.MenuBar(0, 0, -1, -1)", true, NULL, 0, {0}, NULL, NULL, fmPartsMenuBar, NULL, NULL },
-    { "Separator", NULL, CM_None, "new UI.Separator()", true, NULL, 0, {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Image", NULL, CM_None, "new UI.Image(undefined, 0, 0, -1, -1)", true, FM_OWN(fmImageOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Rectangle", NULL, CM_None, "new UI.Rectangle(0, 0, -1, -1)", true, FM_OWN(fmShapeOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Ellipse", NULL, CM_None, "new UI.Ellipse(0, 0, -1, -1)", true, FM_OWN(fmShapeOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Line", NULL, CM_None, "new UI.Line(0, 0, 0, 0)", true, FM_OWN(fmLineOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "Path", NULL, CM_None, "new UI.Path(undefined, 0, 0)", true, FM_OWN(fmPathOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "DrawingCanvas", NULL, CM_None, "new UI.DrawingCanvas(0, 0, 200, 150)", true, FM_OWN(fmCanvasOwn), { &fmEvOnPaint, &fmEvOnMouseDown, &fmEvOnMouseMove, &fmEvOnMouseUp }, NULL, NULL, NULL, NULL, NULL },
-    { "ProgressBar", NULL, CM_None, "new UI.ProgressBar(0.0, 0, 0, -1, -1)", true, FM_OWN(fmProgressOwn), {0}, NULL, NULL, NULL, NULL, NULL },
-    { "SplitPanel", NULL, CM_Elements, "new UI.SplitPanel(true, 0, 0, -1, -1)", true, FM_OWN(fmSplitOwn), { &fmEvOnSplitterMoved }, NULL, NULL, NULL, NULL, NULL, 2 },
-    { "TabControl", NULL, CM_Parts, "new UI.TabControl(0, 0, -1, -1)", true, FM_OWN(fmTabControlOwn), { &fmEvOnSelect, &fmEvOnClosing, &fmEvOnClosed, &fmEvOnReorder }, NULL, NULL, fmPartsTabControl, NULL, NULL },
-    { "PropertyGrid", NULL, CM_None, "new UI.PropertyGrid(0, 0, -1, -1)", true, FM_OWN(fmPropertyGridOwn), { &fmEvOnChanged }, NULL, NULL, NULL, NULL, NULL },
-    { "DataGrid", NULL, CM_Parts, "new UI.DataGrid(0, 0, -1, -1)", true, FM_OWN(fmDataGridOwn), { &fmEvOnSelect, &fmEvOnCellEdited, &fmEvOnCommit, &fmEvOnSort }, NULL, NULL, fmPartsDataGrid, NULL, NULL },
-    { "DockManager", "UI.Docking.DockManager", CM_Parts, "new UI.Docking.DockManager(0, 0, -1, -1)", true, FM_OWN(fmDockManagerOwn), {0}, NULL, NULL, fmPartsDockManager, NULL, NULL },
-    { "CodeEditor", "UI.Code.CodeEditor", CM_None, "new UI.Code.CodeEditor(\"\", 0, 0, -1, -1)", true, FM_OWN(fmCodeEditorOwn), { &fmEvOnChange, &fmEvOnCaret, &fmEvOnCompletion, &fmEvOnHover, &fmEvOnSignatureHelp, &fmEvOnCtrlClick }, NULL, NULL, NULL, NULL, NULL },
-    { "FindBar", "UI.Code.FindBar", CM_None, "new UI.Code.FindBar()", true, FM_OWN(fmFindBarOwn), { &fmEvOnFindClose }, NULL, NULL, NULL, NULL, NULL },
-    { "MarkdownView", "Markdown.MarkdownView", CM_None, "new Markdown.MarkdownView(\"\", 0, 0, -1, -1)", true, FM_OWN(fmMarkdownViewOwn), { &fmEvOnLink }, NULL, NULL, NULL, NULL, NULL },
-    { "HostView", "UI.Host.HostView", CM_None, "new UI.Host.HostView(0, 0, -1, -1)", true, FM_OWN(fmHostViewOwn), { &fmEvOnMessage, &fmEvOnExited }, NULL, NULL, NULL, NULL, NULL },
-    /* ---- parts: what the containers above contain (no common properties, no style) ---- */
-    { "Item", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
-    { "Suggestion", "", CM_None, "", false, FM_OWN(fmItemOwn), {0}, "{p}.AddSuggestion({Text})", NULL, NULL, fmPartOfSuggestion, NULL },
-    { "Column", "", CM_None, "", false, FM_OWN(fmColumnOwn), {0}, "{p}.AddColumn({Header}, {Member}, {Width})", NULL, NULL, fmPartOfColumn, NULL },
-    { "TreeNode", "UI.TreeNode", CM_Parts, "new UI.TreeNode(\"\")", false, FM_OWN(fmTreeNodeOwn), {0}, NULL, NULL, fmPartsTree, fmPartOfTreeNode, fmAddCallsTreeNode },
-    { "Menu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuOwn), {0}, NULL, NULL, fmPartsMenu, fmPartOfMenu, NULL },
-    { "MenuItem", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, FM_OWN(fmMenuItemOwn), { &fmEvOnClick }, NULL, NULL, fmPartsMenu, fmPartOfMenuItem, NULL },
-    { "MenuSeparator", "", CM_None, "", false, NULL, 0, {0}, "{p}.Add(UI.MenuItem.Separator())", NULL, NULL, fmPartOfMenuItem, NULL },
-    { "ContextMenu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", false, NULL, 0, {0}, "{p}.SetContextMenu({e})", NULL, fmPartsMenu, fmPartOfAny, NULL },
-    /* a part with one element inside: addCall adds that element to the part, addCalls the part to its container */
-    { "TabItem", "UI.TabItem", CM_Single, "new UI.TabItem(\"\")", false, FM_OWN(fmTabItemOwn), {0}, "{p}.SetContent({e})", NULL, NULL, fmPartOfTabItem, fmAddCallsTabItem },
-    { "DataGridColumn", "UI.DataGridColumn", CM_None, "new UI.DataGridColumn(\"\")", false, FM_OWN(fmDataGridColumnOwn), {0}, NULL, NULL, NULL, fmPartOfDataGridColumn, fmAddCallsDataGridColumn },
-    { "ToolWindow", "UI.Docking.ToolWindow", CM_Single, "new UI.Docking.ToolWindow(\"\")", false, FM_OWN(fmToolWindowOwn), { &fmEvOnClose }, "{p}.SetContent({e})", NULL, NULL, fmPartOfDockManager, fmAddCallsToolWindow },
-    { "Documents", "UI.Docking.DocumentArea", CM_Parts, "new UI.Docking.DocumentArea(0, 0, -1, -1)", false, FM_OWN(fmDocumentsOwn), { &fmEvOnSelect, &fmEvOnClosing, &fmEvOnClosed, &fmEvOnReorder }, NULL, NULL, fmPartsDocuments, fmPartOfDockManager, fmAddCallsDocuments },
-    { "Document", "UI.Docking.Document", CM_Single, "new UI.Docking.Document(\"\")", false, FM_OWN(fmDocumentOwn), {0}, "{p}.SetContent({e})", NULL, NULL, fmPartOfDocument, fmAddCallsDocument },
-    { "ToolStrip", "UI.Docking.ToolStrip", CM_Parts, "new UI.Docking.ToolStrip(\"\")", false, FM_OWN(fmToolStripOwn), {0}, NULL, NULL, fmPartsToolStrip, fmPartOfDockManager, fmAddCallsToolStrip },
-    { "StatusBar", "UI.Docking.StatusBar", CM_Parts, "new UI.Docking.StatusBar()", false, NULL, 0, {0}, NULL, NULL, fmPartsToolStrip, fmPartOfDockManager, fmAddCallsStatusBar },
-    { "ToolStripButton", "UI.Docking.ToolStripButton", CM_None, "new UI.Docking.ToolStripButton(\"\")", false, FM_OWN(fmStripButtonOwn), { &fmEvOnClick }, NULL, NULL, NULL, fmPartOfStripItem, NULL },
-    { "ToolStripSeparator", "UI.Docking.ToolStripSeparator", CM_None, "new UI.Docking.ToolStripSeparator()", false, NULL, 0, {0}, NULL, NULL, NULL, fmPartOfStripItem, NULL },
-    { "ToolStripLabel", "UI.Docking.ToolStripLabel", CM_None, "new UI.Docking.ToolStripLabel(\"\")", false, FM_OWN(fmStripLabelOwn), {0}, NULL, NULL, NULL, fmPartOfStripItem, NULL },
-    { "ToolStripProgressBar", "UI.Docking.ToolStripProgressBar", CM_None, "new UI.Docking.ToolStripProgressBar(100)", false, FM_OWN(fmStripProgressOwn), {0}, NULL, NULL, NULL, fmPartOfStripItem, NULL },
+/* the rows that are no classes: parts a container takes (`<Item>`, `<Menu>` ...), with the call that adds them (markupderive.c adds the parts to the derived containers) */
+static const FmElementSpec fmOverlaySpecs[] = {
+    { "Item", "", CM_None, "", FM_OWN(fmItemOwn), {0}, "{p}.Add({Text})", NULL, NULL, fmPartOfItem, NULL },
+    { "Suggestion", "", CM_None, "", FM_OWN(fmItemOwn), {0}, "{p}.AddSuggestion({Text})", NULL, NULL, fmPartOfSuggestion, NULL },
+    { "Column", "", CM_None, "", FM_OWN(fmColumnOwn), {0}, "{p}.AddColumn({Header}, {Member}, {Width})", NULL, NULL, fmPartOfColumn, NULL },
+    { "Menu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", FM_OWN(fmMenuOwn), {0}, NULL, NULL, fmPartsMenu, fmPartOfMenu, NULL },
+    { "MenuSeparator", "", CM_None, "", NULL, 0, {0}, "{p}.Add(UI.MenuItem.Separator())", NULL, NULL, fmPartOfMenuItem, NULL },
+    { "ContextMenu", "UI.MenuItem", CM_Parts, "new UI.MenuItem(\"\")", NULL, 0, {0}, "{p}.SetContextMenu({e})", NULL, fmPartsMenu, fmPartOfAny, NULL },
 };
+
 /* the context menu may stand in any element, whatever it contains otherwise */
 static bool fmIsContextMenuTag(const char* tag) { return tag && fmIEq(tag, "ContextMenu"); }
 
 /* what the context keeps of the schema (made on first use) */
 typedef struct FmSchema {
-    FcList* elements;          /* FmElementDef* in the order of the table */
+    FcList* elements;          /* FmElementDef*: the classes with [Markup] in the order of the index, then the overlay rows */
     FmElementDef* collectionView;
     FmElementDef* elementTarget;   /* FindTarget("Element") */
-    FcList* rootProps;             /* derived: FmPropDef* of the `UIRoot.` settings (NULL: the table fmRootProperties) */
-    void* derived;                 /* derived: the FmdState the schema was made from (the index of the classes; NULL: the table) */
+    FcList* rootProps;             /* FmPropDef* of the `UIRoot.` settings */
+    void* derived;                 /* the FmdState the schema was made from (the index of the classes; NULL: the sources were not found) */
 } FmSchema;
 
 static void fmAddProps(FcCtx* c, FcList* l, const FmPropDef* p, int n) { int i; for (i = 0; i < n; i++) fcListAdd(c, l, (void*)&p[i]); }
-
 /* one row of the table as a definition */
 static FmElementDef* fmBuildDef(FcCtx* c, const FmElementSpec* sp) {
     int i;
@@ -61762,12 +61492,7 @@ static FmElementDef* fmBuildDef(FcCtx* c, const FmElementSpec* sp) {
         d->children = sp->children;
         d->create = sp->create;
         d->properties = fcListNew(c);
-        if (sp->common) fmAddProps(c, d->properties, fmCommon, (int)(sizeof fmCommon / sizeof fmCommon[0]));
-        if (sp->ownCount < 0) {
-            /* Stack, StackPanel: StackProperties.Concat(PanelLook) */
-            fmAddProps(c, d->properties, fmStackProperties, (int)(sizeof fmStackProperties / sizeof fmStackProperties[0]));
-            fmAddProps(c, d->properties, fmPanelLook, (int)(sizeof fmPanelLook / sizeof fmPanelLook[0]));
-        } else fmAddProps(c, d->properties, sp->own, sp->ownCount);
+        fmAddProps(c, d->properties, sp->own, sp->ownCount);
         d->events = fcListNew(c);
         for (i = 0; i < (int)(sizeof sp->events / sizeof sp->events[0]) && sp->events[i]; i++) fcListAdd(c, d->events, (void*)sp->events[i]);
         d->addCall = sp->addCall ? sp->addCall : "{p}.Add({e})";
@@ -61779,37 +61504,27 @@ static FmElementDef* fmBuildDef(FcCtx* c, const FmElementSpec* sp) {
         return d;
     }
 }
-static FmSchema* fmdBuildSchema(FcCtx* c);   /* markupderive.c: the schema derived from the sources (FIRE_FXML_SCHEMA=derived) */
-static bool fmdWanted(void);
+
+/* the minimal definitions a schema without sources has (and a source set whose UI.CollectionView or UI.Element has no [Markup "-"]): no properties */
+static FmElementDef* fmBareDef(FcCtx* c, const char* tag, const char* cls, const char* create, const char* styleKey) {
+    FmElementDef* d = (FmElementDef*)fcAlloc(c, sizeof *d);
+    d->tag = tag;
+    d->cls = cls;
+    d->children = CM_None;
+    d->create = create;
+    d->properties = fcListNew(c);
+    d->events = fcListNew(c);
+    d->addCall = "{p}.Add({e})";
+    d->styleKey = styleKey;
+    return d;
+}
+static FmSchema* fmdBuildSchema(FcCtx* c);   /* markupderive.c: the schema derived from the sources of the packages (always: there is no other) */
+
+/* the schema of the context: the one derived from the code of the packages; when their sources are not found it is empty (and Bind says E8090 for every file) */
 static FmSchema* fmSchema(FcCtx* c) {
     FmSchema* s = (FmSchema*)c->markupSchema;
-    size_t k;
-    int i;
     if (s) return s;
-    if (fmdWanted() && (s = fmdBuildSchema(c)) != NULL) { c->markupSchema = s; return s; }
-    s = (FmSchema*)fcAlloc(c, sizeof *s);
-    s->elements = fcListNew(c);
-    for (k = 0; k < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; k++) fcListAdd(c, s->elements, fmBuildDef(c, &fmElementSpecs[k]));
-    (void)i;
-    s->collectionView = (FmElementDef*)fcAlloc(c, sizeof *s->collectionView);
-    s->collectionView->tag = "CollectionView";
-    s->collectionView->cls = "UI.CollectionView";
-    s->collectionView->children = CM_None;
-    s->collectionView->create = "new UI.CollectionView(undefined)";
-    s->collectionView->properties = fcListNew(c);
-    fmAddProps(c, s->collectionView->properties, fmCollectionViewProps, (int)(sizeof fmCollectionViewProps / sizeof fmCollectionViewProps[0]));
-    s->collectionView->events = fcListNew(c);
-    s->collectionView->addCall = "{p}.Add({e})";
-    s->elementTarget = (FmElementDef*)fcAlloc(c, sizeof *s->elementTarget);
-    s->elementTarget->tag = "Element";
-    s->elementTarget->cls = "UI.Element";
-    s->elementTarget->children = CM_None;
-    s->elementTarget->create = "";
-    s->elementTarget->properties = fcListNew(c);
-    fmAddProps(c, s->elementTarget->properties, fmCommon, (int)(sizeof fmCommon / sizeof fmCommon[0]));
-    s->elementTarget->events = fcListNew(c);
-    s->elementTarget->addCall = "{p}.Add({e})";
-    s->elementTarget->styleKey = "Element";
+    s = fmdBuildSchema(c);
     c->markupSchema = s;
     return s;
 }
@@ -61840,23 +61555,13 @@ static const char* fmBuiltInConverter(const char* key) {
 /* string.Join(", ", BuiltInConverters.Keys) */
 static const char* fmBuiltInConverterKeys = "Not, IsEmpty, NotEmpty, Text";
 
-/* RootProperties (RootPrefix "UIRoot.") */
-static const FmPropDef fmRootProperties[] = {
-    { "UIRoot.WindowBackdrop", PK_Enum, "WindowBackdrop", "Backdrop", fmChoicesBackdrop, NULL, NULL, NULL },
-    { "UIRoot.StartupPosition", PK_Enum, "StartupPosition", "StartupPosition", fmChoicesStartupPosition, NULL, NULL, NULL },
-    FM_PF("UIRoot.WindowBackground", PK_Color, "WindowBackground"),
-    FM_PF("UIRoot.Dark", PK_Bool, "Dark"),
-    FM_PF("UIRoot.Accent", PK_Int, "Accent"),
-    FM_PF("UIRoot.Glass", PK_Bool, "Glass"),
-    FM_PF("UIRoot.Transparency", PK_Bool, "Transparency"),
-};
+/* the import the generated code needs for an element of another package than ui (NULL: none) */
+static const char* fmdElementImport(const char* tag);
+static const char* fmElementImport(const char* tag) { return fmdElementImport(tag); }
+/* the settings of the root (`UIRoot.X`): derived from the members with [Markup "UIRoot.X"] (markupderive.c) */
 static const FmPropDef* fmdRootProperty(const char* attribute);
-static const FmPropDef* fmRootProperty(const char* attribute) {
-    size_t i;
-    if (fmdActive()) return fmdRootProperty(attribute);
-    for (i = 0; i < sizeof fmRootProperties / sizeof fmRootProperties[0]; i++) if (fmIEq(fmRootProperties[i].name, attribute)) return &fmRootProperties[i];
-    return NULL;
-}
+static FcList* fmdRootProperties(void);
+static const FmPropDef* fmRootProperty(const char* attribute) { return fmdRootProperty(attribute); }
 
 /* ReservedNames (ordinal) */
 static const char* const fmReservedNames[] = { "Framebuffer", "Window", "UIRoot", "View", "DataContext", "SetDataContext", "Run", "Show", "ShowMessage", "OnTick", "Attach", "Open", NULL };
@@ -61903,11 +61608,11 @@ static bool fmIsDottedName(const char* text) {
     while (*p == '.' && fmMatchIdent(p + 1)) p = fmMatchIdent(p + 1);
     return fmRegexEnd(p);
 }
-/* ---- (native/forge/markupschema.c ends: native/forge/forge.c) ---- */
+/* ---- (native/forge/markupdefs.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/markupderive.c ---- */
-/* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3, "derived schema, beside the table").
+/* native/forge/markupderive.c - the markup schema derived from the code (docs/ROADMAP_FXML.md, phase 3; since phase 8 the only schema there is).
  *
- * The DeclIndex (declindex.c) of the packages ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
+ * The DeclIndex (declindex.c) of the packages windows, ui, ui.docking, ui.code, ui.host and markdown is read for the annotations
  *
  *   [Markup]               on a class: the class is an element, its public PascalCase fields/properties and `On*` lambdas are attributes and events;
  *                          [Markup "Tag"] renames the tag, [Markup "-"] makes the class a *base only* (its members count, it is no tag: Element, Shape, ...)
@@ -61919,10 +61624,11 @@ static bool fmIsDottedName(const char* text) {
  *   [Names "x", "y"]       on a lambda member: the names of the parameters of the generated handler (a1..aN without it)
  *   [Default v]            on a lambda member with a result: what the generated handler gives back (true for bool, else the default of the type)
  *
- * and builds the same structures the table of markupschema.c builds (FmElementDef, FmPropDef, FmEventDef), so that `forge-c markup-schema` can dump either and the
- * generator and serve can use either (FIRE_FXML_SCHEMA=derived; the table stays the source of truth until phase 4 switches). What is not a class stays in the table
- * (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - and `Orientation`, the legacy name of the bool `Horizontal`).
- * Included after markupschema.c. */
+ * and builds the structures of markupdefs.c (FmElementDef, FmPropDef, FmEventDef) that Bind (markupbind.c), the generator (fireuigenerator.c) and serve use.
+ * What is not a class stays by hand (the "overlay": the parts Item, Suggestion, Column, Menu, MenuSeparator, ContextMenu - fmOverlaySpecs of markupdefs.c - and
+ * `Orientation`, the legacy name of the bool `Horizontal`). The sources of the packages are found in FIRE_MARKUP_SOURCES, the repository (`packages/` next to
+ * `native/`) or `Source/` next to forge; where they are not, the schema is empty and every markup file is an error (E8090, docs/tools/errors.md).
+ * Included after markupdefs.c. */
 
 typedef struct FmdOverlayExtra { const char* tag; const char* const* partTags; const char* const* partOf; } FmdOverlayExtra;
 static const char* const fmdPartsItem[] = { "Item", NULL };
@@ -61951,32 +61657,15 @@ typedef struct FmdState {
     FcDict packageOf;       /* class name -> package */
 } FmdState;
 static FmdState* fmdState;
-static bool fmdUseLegacy;
 /* the classes of the sources of a project (markupbind.c hands them in): packageOf holds this mark for them */
 static const char fmdProjectMarkText[] = "(project)";
 #define FMD_PROJECT_MARK ((const char*)fmdProjectMarkText)
 typedef struct FmdSource { const char* path; const uint16_t* text; int len; } FmdSource;
 
 static const char* fmdSourceRoot(FcCtx* c);
-#define FMD_FXML_DEFAULT_DERIVED 1   /* what FIRE_FXML unset means: 1 = derived (Bind and Emit, the schema from the code), 0 = legacy; FIRE_FXML=legacy|derived decides either way */
-/* FIRE_FXML: `legacy` - the table, the old reader and the old generator (the way out until docs/ROADMAP_FXML.md phase 8) - or `derived` (the default: the schema
- * derived from the code, Bind and Emit). `derived` needs the sources of the packages; without them (a forge-c next to nothing) the legacy path is used. */
-static bool fmdFxmlDerived(void) {
-    const char* e = getenv("FIRE_FXML");
-    FcCtx tmp;
-    static int sourcesFound = -1;
-    if (e && strcmp(e, "legacy") == 0) return false;
-    if ((!e || strcmp(e, "derived") != 0) && !FMD_FXML_DEFAULT_DERIVED) return false;
-    if (sourcesFound < 0) { fcCtxInit(&tmp); sourcesFound = fmdSourceRoot(&tmp) != NULL ? 1 : 0; fcCtxFree(&tmp); }
-    return sourcesFound == 1;
-}
-static bool fmdWanted(void) {
-    const char* e = getenv("FIRE_FXML_SCHEMA");
-    if (e && strcmp(e, "derived") == 0) return true;
-    if (e && strcmp(e, "table") == 0) return false;
-    return fmdFxmlDerived();
-}
-static bool fmdActive(void) { return fmdState != NULL; }
+/* the names of the packages the schema is derived from (fmdPackages) as the message of E8090 lists them */
+static const char* fmdMissingMessage(FcCtx* c);
+static bool fmdSourcesMissing;   /* the sources of the packages were not found (the schema is empty) */
 
 /* ---- reading the annotations ---- */
 static const FdxAttr* fmdAttr(const FcList* attrs, const char* name) {
@@ -62426,17 +62115,33 @@ static void fmdAddText(FmdState* st, FdxCache* ca, const FmdSource* src) {
 }
 static const char* const fmdPackages[] = { "windows", "ui", "ui.docking", "ui.code", "ui.host", "markdown", NULL };
 
-/* where the sources of the packages are: FIRE_MARKUP_SOURCES, the repository (native/../packages), a distribution (Source/ next to forge) */
+/* the folder `dir` has the packages the schema is derived from (it holds `ui/00_core.fire`) */
+static bool fmdHasPackages(FcCtx* c, const char* dir) {
+    return dir && *dir && nbDirExists(nbCombine(c, dir, "ui")) && nbFileExists(nbCombine(c, nbCombine(c, dir, "ui"), "00_core.fire"));
+}
+/* where the sources of the packages are: FIRE_MARKUP_SOURCES (when it is set it is the only place), else the repository (native/../packages), a distribution
+ * (Source/ next to forge), `packages` of the working folder; NULL: nowhere */
 static const char* fmdSourceRoot(FcCtx* c) {
     const char* e = getenv("FIRE_MARKUP_SOURCES");
     const char* candidates[3];
     int i;
-    if (e && *e) return e;
+    if (e && *e) return fmdHasPackages(c, e) ? e : NULL;
     candidates[0] = nbCombine(c, nbCombine(c, nbNativeRoot, ".."), "packages");
     candidates[1] = nbBaseDirectory ? nbCombine(c, nbBaseDirectory, "Source") : NULL;
     candidates[2] = "packages";
-    for (i = 0; i < 3; i++) if (candidates[i] && nbDirExists(nbCombine(c, candidates[i], "ui")) && nbFileExists(nbCombine(c, nbCombine(c, candidates[i], "ui"), "00_core.fire"))) return candidates[i];
+    for (i = 0; i < 3; i++) if (fmdHasPackages(c, candidates[i])) return candidates[i];
     return NULL;
+}
+/* the text of E8090: which packages, where they are looked for */
+static const char* fmdMissingMessage(FcCtx* c) {
+    FcBuf b = {0};
+    const char* e = getenv("FIRE_MARKUP_SOURCES");
+    int i;
+    fcBufStr(&b, "The sources of the packages ");
+    for (i = 0; fmdPackages[i]; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, fmdPackages[i]); }
+    if (e && *e) fcBufFmt(&b, " were not found in FIRE_MARKUP_SOURCES ('%s'): the folder must have ui/00_core.fire and the other packages as folders; fix it or unset it to look in Source/ next to forge.", e);
+    else fcBufStr(&b, " were not found: put them in Source/ next to forge, or set FIRE_MARKUP_SOURCES to the folder that has them (the packages/ of the repository).");
+    return fcBufDone(c, &b);
 }
 
 static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcList* project /* FmdSource*: the sources of the project and its libraries */) {
@@ -62547,38 +62252,49 @@ static FmdState* fmdBuild(const char* root, const FcList* extraFiles, const FcLi
             if (addCalls[i]->count > 0) d->addCalls = fmdStrArray(st, addCalls[i]);
         }
     }
-    /* the overlay: the rows of the table that are no classes */
+    /* the overlay: the rows that are no classes */
     for (i = 0; fmdOverlayTags[i]; i++) {
         size_t s;
-        for (s = 0; s < sizeof fmElementSpecs / sizeof fmElementSpecs[0]; s++)
-            if (!strcmp(fmElementSpecs[s].tag, fmdOverlayTags[i])) fcListAdd(c, st->schema.elements, fmBuildDef(c, &fmElementSpecs[s]));
+        for (s = 0; s < sizeof fmOverlaySpecs / sizeof fmOverlaySpecs[0]; s++)
+            if (!strcmp(fmOverlaySpecs[s].tag, fmdOverlayTags[i])) fcListAdd(c, st->schema.elements, fmBuildDef(c, &fmOverlaySpecs[s]));
     }
     if (!st->schema.collectionView || !st->schema.elementTarget) {
-        /* (a source set without them: the table's) */
-        FmSchema* legacy;
-        FcCtx tmp;
-        fcCtxInit(&tmp);
-        fmdUseLegacy = true;
-        legacy = fmSchema(&tmp);
-        fmdUseLegacy = false;
-        if (!st->schema.collectionView) st->schema.collectionView = legacy->collectionView;
-        if (!st->schema.elementTarget) st->schema.elementTarget = legacy->elementTarget;
-        fcListAdd(c, st->problems, (void*)"UI.CollectionView or UI.Element carries no [Markup \"-\"]: the table's definition is used");
+        /* (a source set without them: a definition without properties) */
+        if (!st->schema.collectionView) st->schema.collectionView = fmBareDef(c, "CollectionView", "UI.CollectionView", "new UI.CollectionView(undefined)", NULL);
+        if (!st->schema.elementTarget) st->schema.elementTarget = fmBareDef(c, "Element", "UI.Element", "", "Element");
+        fcListAdd(c, st->problems, (void*)"UI.CollectionView or UI.Element carries no [Markup \"-\"]: a definition without properties is used");
     }
     return st;
 }
 
+/* the schema of a forge that cannot find the sources of the packages: no elements, no settings of the root (Bind says E8090 before it looks at a file) */
+static FmSchema* fmdMissingSchema(void) {
+    static FmSchema* missing;
+    if (!missing) {
+        FcCtx* c = (FcCtx*)malloc(sizeof *c);
+        if (!c) fbOutOfMemory();
+        fcCtxInit(c);
+        missing = (FmSchema*)fcAlloc(c, sizeof *missing);
+        missing->elements = fcListNew(c);
+        missing->rootProps = fcListNew(c);
+        missing->collectionView = fmBareDef(c, "CollectionView", "UI.CollectionView", "new UI.CollectionView(undefined)", NULL);
+        missing->elementTarget = fmBareDef(c, "Element", "UI.Element", "", "Element");
+    }
+    return missing;
+}
 static FmSchema* fmdBuildSchema(FcCtx* c) {
-    static bool tried;
     const char* root;
-    if (fmdUseLegacy) return NULL;
     if (fmdState) return &fmdState->schema;
-    if (tried) return NULL;
-    tried = true;
+    if (fmdSourcesMissing) return fmdMissingSchema();
     root = fmdSourceRoot(c);
-    if (!root) { fprintf(stderr, "forge-c: FIRE_FXML_SCHEMA=derived: the sources of the packages ui... were not found (FIRE_MARKUP_SOURCES); the table is used\n"); return NULL; }
+    if (!root) { fmdSourcesMissing = true; return fmdMissingSchema(); }
     fmdState = fmdBuild(root, NULL, NULL);
     return &fmdState->schema;
+}
+/* true when the sources of the packages cannot be found: no markup file can be translated (Bind: E8090, `forge markup-schema`: exit 2) */
+static bool fmdMarkupSourcesMissing(FcCtx* c) {
+    fmSchema(c);
+    return fmdSourcesMissing;
 }
 /* the schema of a project: the packages and the classes of the sources the project hands in (one is kept: the next project replaces it) */
 static uint64_t fmdSourcesHash(const FcList* sources) {
@@ -62639,6 +62355,8 @@ static const FmPropDef* fmdRootProperty(const char* attribute) {
     }
     return NULL;
 }
+/* the settings of the root (`UIRoot.X`) of the schema in use (FmPropDef*; empty without sources) */
+static FcList* fmdRootProperties(void) { return fmdState ? fmdState->roots : NULL; }
 
 /* ---- the dump: `forge-c markup-schema` ---- */
 static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse" };
@@ -62790,46 +62508,34 @@ static void fmdDumpDocs(FcCtx* c, FcBuf* b, FmSchema* s) {
 }
 
 FC_LATER static int fmdCommand(int argc, char** argv) {
-    bool legacy = false, sorted = false, problemsOnly = false, docs = false;
+    bool sorted = false, problemsOnly = false, docs = false;
     FcCtx ctx, *c = &ctx;
     FcList* files;
     FcBuf out = {0};
     FmdState* st = NULL;
+    const char* root = NULL;
     int i;
     fcCtxInit(c);
     files = fcListNew(c);
     for (i = 2; i < argc; i++) {
-        if (!strcmp(argv[i], "--legacy")) legacy = true;
-        else if (!strcmp(argv[i], "--derived")) legacy = false;
-        else if (!strcmp(argv[i], "--sort")) sorted = true;
+        if (!strcmp(argv[i], "--sort")) sorted = true;
         else if (!strcmp(argv[i], "--problems")) problemsOnly = true;
         else if (!strcmp(argv[i], "--docs")) docs = true;
+        else if (!strcmp(argv[i], "--derived")) continue;
         else fcListAdd(c, files, argv[i]);
     }
     fcBufStr(&out, "");
-    if (legacy) {
-        FmSchema* s;
-        fmdUseLegacy = true;
-        s = fmSchema(c);
-        fmdDumpSchema(c, &out, s, sorted);
-    } else {
-        const char* root = NULL;
-        if (files->count == 0) {
-            root = fmdSourceRoot(c);
-            if (!root) { fprintf(stderr, "forge-c markup-schema: the sources of the packages were not found (FIRE_MARKUP_SOURCES, or files as arguments)\n"); return 2; }
-        }
-        st = fmdBuild(root, files->count > 0 ? files : NULL, NULL);
-        if (docs) fmdDumpDocs(c, &out, &st->schema);
-        else if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
-        else {
-            fmdDumpSchema(c, &out, &st->schema, sorted);
-            for (i = 0; i < st->roots->count; i++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, (const FmPropDef*)st->roots->items[i]); }
-            for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "problem %s\n", (const char*)st->problems->items[i]);
-        }
+    if (files->count == 0) {
+        root = fmdSourceRoot(c);
+        if (!root) { fprintf(stderr, "forge-c markup-schema: E%d %s\n", FM_E_SOURCES, fmdMissingMessage(c)); return 2; }
     }
-    if (legacy && !problemsOnly) {
-        size_t k;
-        for (k = 0; k < sizeof fmRootProperties / sizeof fmRootProperties[0]; k++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, &fmRootProperties[k]); }
+    st = fmdBuild(root, files->count > 0 ? files : NULL, NULL);
+    if (docs) fmdDumpDocs(c, &out, &st->schema);
+    else if (problemsOnly) { for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "%s\n", (const char*)st->problems->items[i]); }
+    else {
+        fmdDumpSchema(c, &out, &st->schema, sorted);
+        for (i = 0; i < st->roots->count; i++) { fcBufStr(&out, "root"); fmdDumpProp(c, &out, (const FmPropDef*)st->roots->items[i]); }
+        for (i = 0; i < st->problems->count; i++) fcBufFmt(&out, "problem %s\n", (const char*)st->problems->items[i]);
     }
     fwrite(out.p, 1, out.len, stdout);
     fcBufFree(&out);
@@ -63463,7 +63169,7 @@ static void fcxWrite(FcBuf* b, const FcXNode* x) {
  *   - the designer's model (`markupModel` of serve: smTElements is a projection of this tree),
  *   - completion (smSuggest parses the text up to the caret and reads where the parser stopped; smReadInfo reads keys, names, handlers and prefixes from the
  *     attributes of the tree),
- *   - the build (fmParse: fmpToXml turns a tree without problems into the FcXNode tree that markupparser.c reads - the same tree xml.c made).
+ *   - the build (Bind, markupbind.c: fmpToXmlLoose turns the tree into the FcXNode tree that it reads - the same tree xml.c made).
  * xml.c stays for the Falstad import.
  *
  * What it knows: elements with attributes (names `Prefix:Local` and `Owner.Member` are plain names: prefix and local part are split at the first ':'),
@@ -64044,7 +63750,7 @@ static FmpDoc* fmpParse(FcCtx* c, const uint16_t* s, int n) {
     return d;
 }
 
-/* ---- from the tree to the one of the strict reader (what markupparser.c reads) ---- */
+/* ---- from the tree to the FcXNode tree Bind reads ---- */
 
 typedef struct FmpNs { FcList* pairs; } FmpNs;   /* prefix, uri, prefix, uri ... (innermost last) */
 
@@ -64150,28 +63856,6 @@ static FcXNode* fmpConvElement(FmpConv* v, const FmpNode* x, FcXNode* parent) {
     }
     v->ns.pairs->count = mark;
     return e;
-}
-
-/* The root element as the strict reader made it (fcXmlParse), or NULL and the first problem as its error: the text of the problem and a line, the
- * column in the message (the root's missing: line 0, no place). A text with a problem is the mistake the strict reader stopped at. */
-static FcXNode* fmpToXml(FcCtx* c, FmpDoc* d, FcXmlError* error) {
-    FmpConv* v;
-    const FmpNode* root = NULL;
-    int k;
-    if (d->problems->count > 0) {
-        const FmpProblem* p = (const FmpProblem*)d->problems->items[0];
-        error->line = p->line;
-        error->pos = p->col;
-        error->message = p->line > 0 ? fcFmt(c, "%s Line %d, position %d.", p->message, p->line, p->col) : p->message;
-        return NULL;
-    }
-    for (k = 0; k < d->nodes->count; k++) if (((FmpNode*)d->nodes->items[k])->kind == FMP_ELEMENT) { root = (const FmpNode*)d->nodes->items[k]; break; }
-    v = (FmpConv*)fcAlloc(c, sizeof *v);
-    v->d = d;
-    v->ns.pairs = fcListNew(c);
-    v->error = error;
-    if (setjmp(v->fail) != 0) return NULL;
-    return fmpConvElement(v, root, NULL);
 }
 
 /* ---- the same tree as a text (`forge-c markup --parse`) and a check of its rules ---- */
@@ -64700,9 +64384,10 @@ static _Noreturn void fjThrowInvalid(FcCtx* c, const FjError* e) {
     fmThrow1(c, (int)(e->line + 1), fcFmt(c, "The file is no valid JSON: %s", m));
 }
 /* ---- (native/forge/json.c ends: native/forge/forge.c) ---- */
-/* ---- native/forge/markupparser.c ---- */
-/* native/forge/markupparser.c - port of src/fire.UI.Markup/MarkupParser.cs (commit 7a594769): reads a markup file (XML, xml.c) into an FmDocument,
- * collecting the mistakes with their lines. The namespaces of the markup that is read ([ThreadStatic] s_scope in C#) travel as FmScope (L6). */
+/* ---- native/forge/markupvalue.c ---- */
+/* native/forge/markupvalue.c - what Bind (markupbind.c) and the generator (fireuigenerator.c) share of the first reader of markup (markupparser.c, removed in phase 8 of
+ * docs/ROADMAP_FXML.md): the namespaces of the file that is read (FmScope), the helpers of the XML tree (fmXAttrs, fmXElements), and the reading of the text of an
+ * attribute value - `{Binding ...}`, `{I18n ...}`, `[Type ...]`, numbers, plain text - into an FmValue (fmReadValue). */
 
 #define FM_NAMESPACE_PREFIX_URI "urn:fire:namespace"
 
@@ -64720,46 +64405,6 @@ static void fmScopeBind(FcCtx* c, FmScope* s, const char* prefix, const char* ns
     fcListAdd(c, s->boundValues, (void*)ns);
 }
 
-/* \w of .NET's Regex (letters, digits, the connector punctuation; marks are rare in a tag) */
-static bool fmIsWordUnit(uint16_t u) { return fcIsLetterOrDigit(u) || u == '_'; }
-
-/* DeclareNamespacePrefix: `namespace:prefix="..."` needs the prefix `namespace` declared for XML */
-static void fmDeclareNamespacePrefix(FcCtx* c, const uint16_t* s, int n, const uint16_t** out, int* outN) {
-    int i, k;
-    bool hasDecl = false, uses = false;
-    static const char decl[] = "xmlns:namespace", use[] = "namespace:";
-    *out = s;
-    *outN = n;
-    for (i = 0; i < n && !hasDecl; i++) {
-        for (k = 0; decl[k] && i + k < n && s[i + k] == (uint16_t)decl[k]; k++) {}
-        if (!decl[k]) hasDecl = true;
-    }
-    for (i = 0; i < n && !uses; i++) {
-        for (k = 0; use[k] && i + k < n && s[i + k] == (uint16_t)use[k]; k++) {}
-        if (!use[k]) uses = true;
-    }
-    if (hasDecl || !uses) return;
-    /* RootTag: <(?![?!/])[A-Za-z_][\w.\-]* */
-    for (i = 0; i < n; i++) {
-        int j;
-        if (s[i] != '<' || i + 1 >= n) continue;
-        if (s[i + 1] == '?' || s[i + 1] == '!' || s[i + 1] == '/') continue;
-        if (!((s[i + 1] >= 'A' && s[i + 1] <= 'Z') || (s[i + 1] >= 'a' && s[i + 1] <= 'z') || s[i + 1] == '_')) continue;
-        j = i + 2;
-        while (j < n && (fmIsWordUnit(s[j]) || s[j] == '.' || s[j] == '-')) j++;
-        {
-            static const char ins[] = " xmlns:namespace=\"" FM_NAMESPACE_PREFIX_URI "\"";
-            int m = (int)strlen(ins);
-            uint16_t* r = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(n + m + 1));
-            memcpy(r, s, sizeof(uint16_t) * (size_t)j);
-            for (k = 0; k < m; k++) r[j + k] = (uint16_t)ins[k];
-            memcpy(r + j + m, s + j, sizeof(uint16_t) * (size_t)(n - j));
-            *out = r;
-            *outN = n + m;
-        }
-        return;
-    }
-}
 
 /* QualifyName */
 static const char* fmQualifyName(FcCtx* c, FmScope* scope, const char* name, int line, FcList* errors) {
@@ -64777,7 +64422,6 @@ static const char* fmQualifyName(FcCtx* c, FmScope* scope, const char* name, int
     return NULL;
 }
 
-static int fmLineOf(const FcXNode* x) { return x->line; }
 
 /* the attributes of an element that are no namespace declarations */
 static FcList* fmXAttrs(FcCtx* c, const FcXNode* e) {
@@ -64816,13 +64460,6 @@ static bool fmTryParseInt(const char* text, int* out) {
     return true;
 }
 
-static int fmReadSize(FcCtx* c, const FcXAttr* attribute, int fallback, FcList* errors) {
-    int n;
-    if (fmTryParseInt(attribute->value, &n) && n > 0) return n;
-    fcListAdd(c, errors, fmDiag(c, attribute->line, fcFmt(c, "'%s' must be a positive whole number, not '%s'.", attribute->local, attribute->value)));
-    return fallback;
-}
-
 static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line, FcList* errors);
 static bool fmIsTypeName(const char* text);
 /* the children of an element without its context menu */
@@ -64832,8 +64469,6 @@ static int fmCountNotContextMenu(FcList* children) {
     return n;
 }
 
-static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList* into, FcList* errors, const FmElementDef* parent);
-static void fmValidate(FcCtx* c, FmDocument* document);
 
 /* Attr: the value of an attribute, whatever the case of its name; NULL if it is missing */
 static const char* fmXAttr(const FcXNode* node, const char* name) {
@@ -64843,303 +64478,6 @@ static const char* fmXAttr(const FcXNode* node, const char* name) {
         if (!a->nsDecl && a->ns[0] == 0 && fmIEq(a->local, name)) return a->value;
     }
     return NULL;
-}
-
-static const char* fmKeyOf(FcCtx* c, const FcXNode* node, const char* what, FcList* errors, bool required) {
-    const char* key = fmXAttr(node, "Key");
-    if (fmIsBlank(key)) {
-        if (required) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "A '%s' needs Key=\"...\".", what)));
-        return NULL;
-    }
-    if (!fmIsIdentifier(key)) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' is not a valid key.", key)));
-        return NULL;
-    }
-    return key;
-}
-
-static void fmCheckAttributes(FcCtx* c, const FcXNode* node, const char* const* known, int knownCount, FcList* errors) {
-    int i, k;
-    for (i = 0; i < node->attrs->count; i++) {
-        const FcXAttr* a = (const FcXAttr*)node->attrs->items[i];
-        bool found = false;
-        if (a->nsDecl) continue;
-        for (k = 0; k < knownCount; k++) if (fmIEq(known[k], a->local)) found = true;
-        if (!found) {
-            FcBuf b = {0};
-            fcBufStr(&b, "");
-            for (k = 0; k < knownCount; k++) { if (k) fcBufStr(&b, ", "); fcBufStr(&b, known[k]); }
-            fcListAdd(c, errors, fmDiag(c, a->line, fcFmt(c, "'%s' has no attribute '%s' (known: %s).", node->local, a->local, fcBufDone(c, &b))));
-        }
-    }
-}
-
-static const char* fmPropertyNames(FcCtx* c, const FmElementDef* d, bool withState) {
-    FcBuf b = {0};
-    int i;
-    size_t k;
-    fcBufStr(&b, "");
-    for (i = 0; i < d->properties->count; i++) { if (i) fcBufStr(&b, ", "); fcBufStr(&b, ((const FmPropDef*)d->properties->items[i])->name); }
-    if (withState)
-        for (k = 0; k < sizeof fmStateProperties / sizeof fmStateProperties[0]; k++) { if (i || k) fcBufStr(&b, ", "); fcBufStr(&b, fmStateProperties[k].name); }
-    return fcBufDone(c, &b);
-}
-
-/* ReadSetter (template: whether it is in a ControlTemplate) */
-static FmSetter* fmReadSetter(FcCtx* c, FmScope* scope, const FcXNode* node, const FmElementDef* target, bool template, FcList* errors) {
-    static const char* const known2[] = { "Property", "Value" }, * const known3[] = { "Property", "Value", "Target" };
-    const char* property;
-    const char* value;
-    const char* part;
-    FmValue* parsed;
-    FmSetter* s;
-    fmCheckAttributes(c, node, template ? known3 : known2, template ? 3 : 2, errors);
-    property = fmXAttr(node, "Property");
-    value = fmXAttr(node, "Value");
-    part = fmXAttr(node, "Target");
-    if (fmIsBlank(property) || !value) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), "A 'Setter' needs Property=\"...\" and Value=\"...\"."));
-        return NULL;
-    }
-    if (!template && !fmProperty(target, property)) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' has no property '%s' (known: %s).", target->tag, property, fmPropertyNames(c, target, false))));
-        return NULL;
-    }
-    parsed = fmReadValue(c, scope, value, fmLineOf(node), errors);
-    if (!parsed) return NULL;
-    if (parsed->kind == FM_BINDING || parsed->kind == FM_TEMPLATEBINDING) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), "A 'Setter' takes a plain value, not a binding."));
-        return NULL;
-    }
-    s = (FmSetter*)fcAlloc(c, sizeof *s);
-    s->property = property;
-    s->value = parsed;
-    s->target = part;
-    s->line = fmLineOf(node);
-    return s;
-}
-
-/* ReadTrigger: Condition() of the node and its <Condition> children */
-static bool fmTriggerCondition(FcCtx* c, FmScope* scope, const FcXNode* from, const FmElementDef* target, FmTrigger* trigger, FcList* errors) {
-    const char* property = fmXAttr(from, "Property");
-    const char* value = fmXAttr(from, "Value");
-    const char* source = fmXAttr(from, "Source");
-    FmValue* parsed;
-    FmCondition* cond;
-    if (fmIsBlank(property) || !value) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(from), "A trigger condition needs Property=\"...\" and Value=\"...\"."));
-        return false;
-    }
-    if (!source && !fmProperty(target, property) && !fmStateProperty(property)) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(from), fcFmt(c, "'%s' has no property '%s' to test (known: %s).", target->tag, property, fmPropertyNames(c, target, true))));
-        return false;
-    }
-    parsed = fmReadValue(c, scope, value, fmLineOf(from), errors);
-    if (!parsed || parsed->kind == FM_BINDING || parsed->kind == FM_TEMPLATEBINDING) {
-        if (parsed) fcListAdd(c, errors, fmDiag(c, fmLineOf(from), "A trigger condition compares with a plain value, not a binding."));
-        return false;
-    }
-    cond = (FmCondition*)fcAlloc(c, sizeof *cond);
-    cond->property = property;
-    cond->value = parsed;
-    cond->source = source;
-    cond->line = fmLineOf(from);
-    fcListAdd(c, trigger->conditions, cond);
-    return true;
-}
-
-static FmTrigger* fmReadTrigger(FcCtx* c, FmScope* scope, const FcXNode* node, const FmElementDef* target, bool template, FcList* errors) {
-    static const char* const known2[] = { "Property", "Value" }, * const known3[] = { "Property", "Value", "Source" };
-    FmTrigger* trigger = (FmTrigger*)fcAlloc(c, sizeof *trigger);
-    FcList* children;
-    bool ok = true;
-    int i;
-    fmCheckAttributes(c, node, template ? known3 : known2, template ? 3 : 2, errors);
-    trigger->line = fmLineOf(node);
-    trigger->conditions = fcListNew(c);
-    trigger->setters = fcListNew(c);
-    if (!fmTriggerCondition(c, scope, node, target, trigger, errors)) ok = false;
-    children = fmXElements(c, node);
-    for (i = 0; i < children->count; i++) {
-        const FcXNode* child = (const FcXNode*)children->items[i];
-        if (fmIEq(child->local, "Condition")) { if (!fmTriggerCondition(c, scope, child, target, trigger, errors)) ok = false; }
-        else if (fmIEq(child->local, "Setter")) {
-            FmSetter* setter = fmReadSetter(c, scope, child, target, template, errors);
-            if (setter) fcListAdd(c, trigger->setters, setter);
-        }
-        else fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "A 'Trigger' contains 'Condition' and 'Setter', not '%s'.", child->local)));
-    }
-    return ok ? trigger : NULL;
-}
-
-static void fmReadStyle(FcCtx* c, FmScope* scope, const FcXNode* node, FmDocument* document, FcList* errors) {
-    static const char* const known[] = { "Key", "Target", "BasedOn" };
-    const char* key;
-    const char* targetName;
-    const FmElementDef* target;
-    FmStyle* style;
-    FcList* children;
-    int i;
-    fmCheckAttributes(c, node, known, 3, errors);
-    key = fmKeyOf(c, node, "Style", errors, false);
-    targetName = fmXAttr(node, "Target");
-    target = targetName ? fmFindTarget(c, targetName) : NULL;
-    if (!target) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), !targetName ? "A 'Style' needs Target=\"...\" (the kind of element it is for, e.g. Button)."
-            : fcFmt(c, "Unknown style target '%s' (an element of the markup, or Element).", targetName)));
-        return;
-    }
-    style = (FmStyle*)fcAlloc(c, sizeof *style);
-    style->key = key;
-    style->target = target->tag;
-    style->basedOn = fmXAttr(node, "BasedOn");
-    style->line = fmLineOf(node);
-    style->setters = fcListNew(c);
-    style->triggers = fcListNew(c);
-    children = fmXElements(c, node);
-    for (i = 0; i < children->count; i++) {
-        const FcXNode* child = (const FcXNode*)children->items[i];
-        if (fmIEq(child->local, "Setter")) {
-            FmSetter* setter = fmReadSetter(c, scope, child, target, false, errors);
-            if (setter) fcListAdd(c, style->setters, setter);
-        } else if (fmIEq(child->local, "Trigger")) {
-            FmTrigger* trigger = fmReadTrigger(c, scope, child, target, false, errors);
-            if (trigger) fcListAdd(c, style->triggers, trigger);
-        } else fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "A 'Style' contains 'Setter' and 'Trigger', not '%s'.", child->local)));
-    }
-    fcListAdd(c, document->styles, style);
-}
-
-static void fmReadTemplate(FcCtx* c, FmScope* scope, const FcXNode* node, FmDocument* document, FcList* errors) {
-    static const char* const known[] = { "Key", "Target" };
-    const char* key;
-    const char* targetName;
-    const FmElementDef* target;
-    FmTemplate* template;
-    FcList* roots;
-    FcList* children;
-    int i;
-    fmCheckAttributes(c, node, known, 2, errors);
-    key = fmKeyOf(c, node, "ControlTemplate", errors, true);
-    targetName = fmXAttr(node, "Target");
-    target = targetName ? fmFindTarget(c, targetName) : NULL;
-    if (!key) return;
-    if (!target) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), !targetName ? "A 'ControlTemplate' needs Target=\"...\" (the kind of control it is for, e.g. Button)."
-            : fcFmt(c, "Unknown template target '%s'.", targetName)));
-        return;
-    }
-    template = (FmTemplate*)fcAlloc(c, sizeof *template);
-    template->key = key;
-    template->target = target->tag;
-    template->line = fmLineOf(node);
-    template->triggers = fcListNew(c);
-    roots = fcListNew(c);
-    children = fmXElements(c, node);
-    for (i = 0; i < children->count; i++) {
-        const FcXNode* child = (const FcXNode*)children->items[i];
-        if (fmIEq(child->local, "Trigger")) {
-            FmTrigger* trigger = fmReadTrigger(c, scope, child, target, true, errors);
-            if (trigger) fcListAdd(c, template->triggers, trigger);
-        } else fmReadElement(c, scope, child, roots, errors, NULL);
-    }
-    if (roots->count != 1) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), "A 'ControlTemplate' contains exactly one element: the root of the parts."));
-    else template->root = (FmElement*)roots->items[0];
-    fcListAdd(c, document->templates, template);
-}
-
-static void fmReadDataTemplate(FcCtx* c, FmScope* scope, const FcXNode* node, FmDocument* document, FcList* errors) {
-    static const char* const known[] = { "Key" };
-    const char* key;
-    FmDataTemplate* template;
-    FcList* roots;
-    FcList* children;
-    int i;
-    fmCheckAttributes(c, node, known, 1, errors);
-    key = fmKeyOf(c, node, "DataTemplate", errors, true);
-    if (!key) return;
-    template = (FmDataTemplate*)fcAlloc(c, sizeof *template);
-    template->key = key;
-    template->line = fmLineOf(node);
-    roots = fcListNew(c);
-    children = fmXElements(c, node);
-    for (i = 0; i < children->count; i++) fmReadElement(c, scope, (const FcXNode*)children->items[i], roots, errors, NULL);
-    if (roots->count != 1) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), "A 'DataTemplate' contains exactly one element: what is shown for one item."));
-    else template->root = (FmElement*)roots->items[0];
-    fcListAdd(c, document->dataTemplates, template);
-}
-
-static void fmReadView(FcCtx* c, FmScope* scope, const FcXNode* node, FmDocument* document, FcList* errors) {
-    const FmElementDef* def = fmSchema(c)->collectionView;
-    const char* known[8];
-    int nk = 0, i;
-    const char* key;
-    FmElement* element;
-    FmView* view;
-    FcList* children;
-    for (i = 0; i < def->properties->count; i++) known[nk++] = ((const FmPropDef*)def->properties->items[i])->name;
-    known[nk++] = "Key";
-    fmCheckAttributes(c, node, known, nk, errors);
-    key = fmKeyOf(c, node, "CollectionView", errors, true);
-    if (!key) return;
-    children = fmXElements(c, node);
-    if (children->count > 0) fcListAdd(c, errors, fmDiag(c, fmLineOf((const FcXNode*)children->items[0]), "A 'CollectionView' contains no elements."));
-    element = fmElement(c, def->tag, fmLineOf(node));
-    for (i = 0; i < node->attrs->count; i++) {
-        const FcXAttr* a = (const FcXAttr*)node->attrs->items[i];
-        const FmPropDef* property;
-        FmValue* value;
-        if (a->nsDecl || fmIEq(a->local, "Key")) continue;
-        property = fmProperty(def, a->local);
-        if (!property) continue;   /* reported by CheckAttributes */
-        value = fmReadValue(c, scope, a->value, a->line, errors);
-        if (value) fcListAdd(c, element->attributes, fmAttr(c, property->name, value, a->line));
-    }
-    view = (FmView*)fcAlloc(c, sizeof *view);
-    view->key = key;
-    view->line = fmLineOf(node);
-    view->element = element;
-    fcListAdd(c, document->views, view);
-}
-
-static void fmReadResources(FcCtx* c, FmScope* scope, const FcXNode* resources, FmDocument* document, FcList* errors) {
-    FcList* items = fmXElements(c, resources);
-    int i, k;
-    for (i = 0; i < items->count; i++) {
-        const FcXNode* item = (const FcXNode*)items->items[i];
-        const char* kind = item->local;
-        const char* key;
-        const char* type;
-        bool twice = false;
-        if (fmIEq(kind, "Style")) { fmReadStyle(c, scope, item, document, errors); continue; }
-        if (fmIEq(kind, "ControlTemplate")) { fmReadTemplate(c, scope, item, document, errors); continue; }
-        if (fmIEq(kind, "DataTemplate")) { fmReadDataTemplate(c, scope, item, document, errors); continue; }
-        if (fmIEq(kind, "CollectionView")) { fmReadView(c, scope, item, document, errors); continue; }
-        if (!fmIEq(kind, "Converter")) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(item), fcFmt(c, "Unknown resource '%s' (known: Converter, Style, ControlTemplate, DataTemplate, CollectionView).", item->local)));
-            continue;
-        }
-        key = fmXAttr(item, "Key");
-        type = fmXAttr(item, "Type");
-        if (fmIsBlank(key) || fmIsBlank(type)) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(item), "A 'Converter' needs Key=\"...\" (the name bindings use) and Type=\"...\" (the class)."));
-            continue;
-        }
-        for (k = 0; k < document->converters->count; k++) if (strcmp(((FmConverter*)document->converters->items[k])->key, key) == 0) twice = true;
-        if (!fmIsIdentifier(key)) fcListAdd(c, errors, fmDiag(c, fmLineOf(item), fcFmt(c, "'%s' is not a valid converter key.", key)));
-        else if (!fmIsTypeName(type)) fcListAdd(c, errors, fmDiag(c, fmLineOf(item), fcFmt(c, "'%s' is not a valid class name.", type)));
-        else if (twice) fcListAdd(c, errors, fmDiag(c, fmLineOf(item), fcFmt(c, "The converter '%s' is declared twice.", key)));
-        else {
-            const char* qualified = fmQualifyName(c, scope, type, fmLineOf(item), errors);
-            if (qualified) {
-                FmConverter* conv = (FmConverter*)fcAlloc(c, sizeof *conv);
-                conv->key = key;
-                conv->type = qualified;
-                conv->line = fmLineOf(item);
-                fcListAdd(c, document->converters, conv);
-            }
-        }
-    }
 }
 
 /* Regex.Replace(text, @"\s+", " ") */
@@ -65163,136 +64501,6 @@ static const char* fmJoinTags(FcCtx* c, const char* const* tags, const char* sep
     fcBufStr(&b, "");
     for (i = 0; tags && tags[i]; i++) { if (i) fcBufStr(&b, sep); fcBufFmt(&b, "'%s'", tags[i]); }
     return fcBufDone(c, &b);
-}
-
-static void fmReadElement(FcCtx* c, FmScope* scope, const FcXNode* node, FcList* into, FcList* errors, const FmElementDef* parent) {
-    const FmElementDef* def = fmFindDef(c, node->local);
-    FmElement* element;
-    FcList* attrs;
-    FcList* children;
-    int i, k;
-    if (!def) {
-        FmSchema* s = fmSchema(c);
-        FcBuf b = {0};
-        bool first = true;
-        fcBufStr(&b, "");
-        for (i = 0; i < s->elements->count; i++) {
-            const FmElementDef* e = (const FmElementDef*)s->elements->items[i];
-            if (fmIsPart(e)) continue;
-            if (!first) fcBufStr(&b, ", ");
-            fcBufStr(&b, e->tag);
-            first = false;
-        }
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "Unknown element '%s' (known: %s).", node->local, fcBufDone(c, &b))));
-        return;
-    }
-    if (fmIsPart(def)) {
-        bool inside = false;
-        if (parent) for (k = 0; def->partOf[k]; k++) if (strcmp(def->partOf[k], parent->tag) == 0 || (strcmp(def->partOf[k], "*") == 0 && !fmIsPart(parent))) inside = true;
-        if (!inside) {
-            if (strcmp(def->partOf[0], "*") == 0) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside an element of the interface.", def->tag)));
-            else fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only be inside %s.", def->tag, fmJoinTags(c, def->partOf, " or "))));
-            return;
-        }
-    }
-    if (!fmIsPart(def) && parent && parent->children == CM_Parts) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' can only contain %s, not '%s'.", parent->tag, fmJoinTags(c, parent->partTags, ", "), def->tag)));
-        return;
-    }
-
-    element = fmElement(c, def->tag, fmLineOf(node));
-    attrs = fmXAttrs(c, node);
-    for (i = 0; i < attrs->count; i++) {
-        const FcXAttr* attribute = (const FcXAttr*)attrs->items[i];
-        const char* name = attribute->local;
-        int line = attribute->line;
-        const FmEventDef* eventDef;
-        const FmPropDef* property;
-        if (fmIEq(name, "name")) {
-            if (!fmIsIdentifier(attribute->value)) fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'%s' is not a valid name.", attribute->value)));
-            else element->name = attribute->value;
-        } else if ((eventDef = fmEvent(def, name)) != NULL) {
-            if (!fmIsIdentifier(attribute->value)) fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'%s' is not a valid method name for '%s'.", attribute->value, eventDef->name)));
-            else {
-                FmHandler* h = (FmHandler*)fcAlloc(c, sizeof *h);
-                h->event = eventDef->name;
-                h->handler = attribute->value;
-                h->line = line;
-                fcListAdd(c, element->handlers, h);
-            }
-        } else if ((property = fmProperty(def, name)) != NULL) {
-            FmValue* value = fmReadValue(c, scope, attribute->value, line, errors);
-            if (value) fcListAdd(c, element->attributes, fmAttr(c, property->name, value, line));
-        } else {
-            const char* renamed = fmRenamedAttribute(name);
-            if (renamed && fmProperty(def, renamed)) fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'%s' is now called '%s'.", name, renamed)));
-            else {
-                FcBuf b = {0};
-                fcBufStr(&b, "");
-                for (k = 0; k < def->properties->count; k++) { fcBufStr(&b, ((const FmPropDef*)def->properties->items[k])->name); fcBufStr(&b, ", "); }
-                for (k = 0; k < def->events->count; k++) { fcBufStr(&b, ((const FmEventDef*)def->events->items[k])->name); fcBufStr(&b, ", "); }
-                fcBufStr(&b, "Name");
-                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'%s' has no property or event '%s' (known: %s).", def->tag, name, fcBufDone(c, &b))));
-            }
-        }
-    }
-
-    /* a FlowPanel: its text and its elements in their order - every piece of text between the elements is a Run (spaces folded to one) */
-    if (strcmp(def->tag, "FlowPanel") == 0) {
-        for (i = 0; i < node->nodes->count; i++) {
-            const FcXNode* part = (const FcXNode*)node->nodes->items[i];
-            if (part->kind == FCX_TEXT || part->kind == FCX_CDATA) {
-                const char* folded = fmFoldSpace(c, part->text);
-                FmElement* run;
-                if (folded[0] == 0 || (strcmp(folded, " ") == 0 && (part->index == 0 || part->index == node->nodes->count - 1))) continue;
-                run = fmElement(c, "Run", fmLineOf(node));
-                fcListAdd(c, run->attributes, fmAttr(c, "Text", fmValue(c, FM_LITERAL, folded), fmLineOf(node)));
-                fcListAdd(c, element->children, run);
-            } else if (part->kind == FCX_ELEMENT) fmReadElement(c, scope, part, element->children, errors, def);
-        }
-        fcListAdd(c, into, element);
-        return;
-    }
-
-    /* the text between the tags is the text of the element: <Button>OK</Button> */
-    {
-        FcBuf b = {0};
-        const char* content;
-        fcBufStr(&b, "");
-        for (i = 0; i < node->nodes->count; i++) {
-            const FcXNode* part = (const FcXNode*)node->nodes->items[i];
-            if (part->kind == FCX_TEXT || part->kind == FCX_CDATA) fcBufStr(&b, part->text);
-        }
-        content = fmTrim(c, fcBufDone(c, &b));
-        if (content[0]) {
-            if (!fmProperty(def, "Text")) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), fcFmt(c, "'%s' cannot have text content.", def->tag)));
-            else if (fmFind(element, "Text")) fcListAdd(c, errors, fmDiag(c, fmLineOf(node), "The text is given twice (attribute and content)."));
-            else {
-                FmValue* v = fmReadValue(c, scope, fmFoldSpace(c, content), fmLineOf(node), errors);
-                fcListAdd(c, element->attributes, fmAttr(c, "Text", v ? v : fmValue(c, FM_LITERAL, content), fmLineOf(node)));
-            }
-        }
-    }
-
-    children = fmXElements(c, node);
-    for (i = 0; i < children->count; i++) {
-        const FcXNode* child = (const FcXNode*)children->items[i];
-        if (fmIsContextMenuTag(child->local) && !fmIsPart(def)) { fmReadElement(c, scope, child, element->children, errors, def); continue; }
-        if (def->children == CM_None) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' cannot contain elements.", def->tag)));
-            continue;
-        }
-        if (def->maxChildren > 0 && fmCountNotContextMenu(element->children) >= def->maxChildren) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' contains at most %d elements.", def->tag, def->maxChildren)));
-            continue;
-        }
-        if (def->children == CM_Single && fmCountNotContextMenu(element->children) >= 1) {
-            fcListAdd(c, errors, fmDiag(c, fmLineOf(child), fcFmt(c, "'%s' contains only one element.", def->tag)));
-            continue;
-        }
-        fmReadElement(c, scope, child, element->children, errors, def);
-    }
-    fcListAdd(c, into, element);
 }
 
 /* ---- the patterns ---- */
@@ -65639,167 +64847,17 @@ static FmValue* fmReadValue(FcCtx* c, FmScope* scope, const char* raw, int line,
     return NULL;
 }
 
-/* Parse */
-static FmDocument* fmParse(FcCtx* c, const uint16_t* source, int length) {
-    FcList* errors = fcListNew(c);
-    FmScope* scope = (FmScope*)fcAlloc(c, sizeof *scope);
-    const uint16_t* text;
-    int n, i;
-    FcXmlError xerr;
-    FcXNode* root;
-    FmRootKind kind;
-    const char* className = NULL;
-    const char* baseName = NULL;
-    const char* title = NULL;
-    int width = 640, height = 480;
-    FcList* rootAttributes = fcListNew(c);
-    FcList* attrs;
-    FcList* children;
-    FmDocument* document;
-    scope->boundPrefixes = fcListNew(c);
-    scope->boundValues = fcListNew(c);
-    fmDeclareNamespacePrefix(c, source, length, &text, &n);
-    root = fmpToXml(c, fmpParse(c, text, n), &xerr);   /* (markupparse.c: the tolerant parser; the first problem of the text is the error) */
-    if (!root) {
-        FmDocument* broken = fmDocument(c);
-        broken->kind = FM_WINDOW;
-        fcListAdd(c, broken->diagnostics, fmDiag(c, xerr.line, xerr.message));
-        return broken;
-    }
-    kind = fmIEq(root->local, "View") ? FM_VIEW : FM_WINDOW;
-    if (!fmIEq(root->local, "Window") && kind != FM_VIEW)
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(root), fcFmt(c, "The root element must be 'Window' or 'View', not '%s'.", root->local)));
-
-    attrs = fmXAttrs(c, root);
-    for (i = 0; i < attrs->count; i++) {
-        const FcXAttr* attribute = (const FcXAttr*)attrs->items[i];
-        const char* name = attribute->local;
-        int line = attribute->line;
-        const char* lower;
-        const FmPropDef* rootProperty;
-        if (strcmp(attribute->ns, FM_NAMESPACE_PREFIX_URI) == 0) {
-            /* namespace:prefix="Name.Space": binds another namespace */
-            const char* bound = fmTrim(c, attribute->value);
-            if (strcmp(name, "local") == 0) fcListAdd(c, errors, fmDiag(c, line, "The prefix 'local' is the namespace of the markup itself (namespace=\"...\"); bind another one under another prefix."));
-            else if (!fmIsDottedName(bound)) fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'%s' is not a valid namespace name.", bound)));
-            else fmScopeBind(c, scope, name, bound);
-            continue;
-        }
-        if (attribute->ns[0]) {
-            fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown attribute '%s' of '%s' in the XML namespace '%s'.", attribute->local, root->local, attribute->ns)));
-            continue;
-        }
-        lower = fmToLower(c, name);
-        if (strcmp(lower, "namespace") == 0) {
-            if (!fmIsDottedName(fmTrim(c, attribute->value))) fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'%s' is not a valid namespace name.", attribute->value)));
-            else scope->own = fmTrim(c, attribute->value);
-        } else if (strcmp(lower, "class") == 0) className = attribute->value;
-        else if (strcmp(lower, "base") == 0) baseName = attribute->value;
-        else if (strcmp(lower, "title") == 0 && kind == FM_WINDOW) title = attribute->value;
-        else if (strcmp(lower, "width") == 0) width = fmReadSize(c, attribute, width, errors);
-        else if (strcmp(lower, "height") == 0) height = fmReadSize(c, attribute, height, errors);
-        else if (kind == FM_WINDOW && (rootProperty = fmRootProperty(name)) != NULL) {
-            /* UIRoot.WindowBackdrop="Acrylic": a property of the UI root of the window */
-            FmValue* rootValue = fmReadValue(c, scope, attribute->value, line, errors);
-            if (rootValue && (rootValue->kind == FM_BINDING || rootValue->kind == FM_TEMPLATEBINDING))
-                fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "'%s' cannot be bound.", rootProperty->name)));
-            else if (rootValue) fcListAdd(c, rootAttributes, fmAttr(c, rootProperty->name, rootValue, line));
-        } else {
-            FcBuf b = {0};
-            size_t k;
-            fcBufStr(&b, "");
-            if (kind == FM_WINDOW) {
-                fcBufStr(&b, ", ");
-                for (k = 0; k < sizeof fmRootProperties / sizeof fmRootProperties[0]; k++) { if (k) fcBufStr(&b, ", "); fcBufStr(&b, fmRootProperties[k].name); }
-            }
-            fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "Unknown attribute '%s' of '%s' (known: Class, Base, namespace, namespace:prefix, %sWidth, Height%s).",
-                name, root->local, kind == FM_WINDOW ? "Title, " : "", fcBufDone(c, &b))));
-        }
-    }
-
-    if (fmIsBlank(className)) {
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(root), fcFmt(c, "'%s' needs the attribute Class=\"...\": the name of the class of the code-behind.", root->local)));
-        className = "Ui";
-    } else if (!fmIsIdentifier(className))
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(root), fcFmt(c, "'%s' is not a valid class name.", className)));
-
-    if (fmIsBlank(baseName)) baseName = fcFmt(c, "%sBase", className);
-    else if (!fmIsIdentifier(baseName))
-        fcListAdd(c, errors, fmDiag(c, fmLineOf(root), fcFmt(c, "'%s' is not a valid class name.", baseName)));
-
-    document = fmDocument(c);
-    document->kind = kind;
-    document->className = className;
-    document->baseName = baseName;
-    document->title = title ? title : className;
-    document->width = width;
-    document->height = height;
-    document->ns = scope->own;
-    for (i = 0; i < scope->boundPrefixes->count; i++) { fcListAdd(c, document->nsPrefixes, scope->boundPrefixes->items[i]); fcListAdd(c, document->nsValues, scope->boundValues->items[i]); }
-    for (i = 0; i < rootAttributes->count; i++) fcListAdd(c, document->rootAttributes, rootAttributes->items[i]);
-
-    children = fmXElements(c, root);
-    for (i = 0; i < children->count; i++) {
-        const FcXNode* child = (const FcXNode*)children->items[i];
-        if (fmIEq(child->local, "Resources")) fmReadResources(c, scope, child, document, errors);
-        else fmReadElement(c, scope, child, document->children, errors, NULL);
-    }
-
-    for (i = 0; i < errors->count; i++) fcListAdd(c, document->diagnostics, errors->items[i]);
-    fmValidate(c, document);
-    return document;
-}
-
-/* ---- ValidateResources and Validate ---- */
 
 static bool fmHasConverter(const FmDocument* d, const char* key) {
     int i;
     for (i = 0; i < d->converters->count; i++) if (strcmp(((FmConverter*)d->converters->items[i])->key, key) == 0) return true;
     return false;
 }
-static void fmCheckConverter(FcCtx* c, FmDocument* document, const FmValue* binding, int line) {
-    if (binding->converter && !fmHasConverter(document, binding->converter) && !fmBuiltInConverter(binding->converter))
-        fcListAdd(c, document->diagnostics, fmDiag(c, line,
-            fcFmt(c, "Unknown converter '%s' (declare it in <Resources>, or use one of: %s).", binding->converter, fmBuiltInConverterKeys)));
-}
 static FmStyle* fmStyleByKey(const FmDocument* d, const char* key) {
     int i;
     for (i = 0; i < d->styles->count; i++) { FmStyle* s = (FmStyle*)d->styles->items[i]; if (s->key && key && strcmp(s->key, key) == 0) return s; }
     return NULL;
 }
-static void fmCheckReference(FcCtx* c, FmDocument* document, const FmPropDef* property, const char* text, int line) {
-    const char* key = fmTrim(c, text);
-    int i;
-    bool found;
-    if (!property) return;
-    if (property->kind == PK_StyleRef && !fmStyleByKey(document, key))
-        fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "Unknown style '%s' (give a <Style Key=\"...\"> in the Resources).", key)));
-    if (property->kind == PK_TemplateRef) {
-        found = false;
-        for (i = 0; i < document->templates->count; i++) if (strcmp(((FmTemplate*)document->templates->items[i])->key, key) == 0) found = true;
-        if (!found) fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "Unknown template '%s' (give a <ControlTemplate Key=\"...\"> in the Resources).", key)));
-    }
-    if (property->kind == PK_DataTemplateRef) {
-        found = false;
-        for (i = 0; i < document->dataTemplates->count; i++) if (strcmp(((FmDataTemplate*)document->dataTemplates->items[i])->key, key) == 0) found = true;
-        if (!found) fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "Unknown data template '%s' (give a <DataTemplate Key=\"...\"> in the Resources).", key)));
-    }
-    if (property->kind == PK_ViewRef) {
-        found = false;
-        for (i = 0; i < document->views->count; i++) if (strcmp(((FmView*)document->views->items[i])->key, key) == 0) found = true;
-        if (!found) fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "Unknown view '%s' (give a <CollectionView Key=\"...\"> in the Resources).", key)));
-    }
-}
-static void fmCheckValueKind(FcCtx* c, FmDocument* document, const FmPropDef* property, const FmValue* value, int line) {
-    if (!property) return;
-    if (value->kind == FM_TEXTKEY && property->kind != PK_Text)
-        fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "'%s' is not a text: {I18n ...} gives a text.", property->name)));
-    if (property->kind == PK_Collection && value->kind == FM_LITERAL)
-        fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "'%s' is a list: give {Binding ...} or {Expr ...}.", property->name)));
-    if (property->kind == PK_Code && value->kind != FM_EXPRESSION && value->kind != FM_OBJECT)
-        fcListAdd(c, document->diagnostics, fmDiag(c, line, fcFmt(c, "'%s' is code: give {Expr ...} or [Type ...].", property->name)));
-}
-
 /* new Stack<MarkupElement>(new[] { root }) popped, children pushed: the order of that walk */
 static FcList* fmStackWalk(FcCtx* c, FmElement* root) {
     FcList* stack = fcListNew(c);
@@ -65813,256 +64871,7 @@ static FcList* fmStackWalk(FcCtx* c, FmElement* root) {
     }
     return out;
 }
-
-static void fmValidateResources(FcCtx* c, FmDocument* document) {
-    FcList* d = document->diagnostics;
-    FcList* keys = fcListNew(c);
-    FcList* implicitTargets = fcListNew(c);
-    FcList* all;
-    int i, k, m;
-    for (i = 0; i < document->views->count; i++) {
-        FmView* view = (FmView*)document->views->items[i];
-        for (k = 0; k < view->element->attributes->count; k++) {
-            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
-            if (attribute->value->kind != FM_BINDING) continue;
-            if (attribute->value->path[0] == 0) fcListAdd(c, d, fmDiag(c, attribute->line, "A binding needs a path like Name or Player.Hp."));
-            fmCheckConverter(c, document, attribute->value, attribute->line);
-        }
-    }
-    {
-        /* the keys of styles, templates, data templates and views share one namespace */
-        struct { FcList* list; int kind; } groups[4] = { { document->styles, 0 }, { document->templates, 1 }, { document->dataTemplates, 2 }, { document->views, 3 } };
-        int g;
-        for (g = 0; g < 4; g++)
-            for (i = 0; i < groups[g].list->count; i++) {
-                void* x = groups[g].list->items[i];
-                const char* key = g == 0 ? ((FmStyle*)x)->key : g == 1 ? ((FmTemplate*)x)->key : g == 2 ? ((FmDataTemplate*)x)->key : ((FmView*)x)->key;
-                int line = g == 0 ? ((FmStyle*)x)->line : g == 1 ? ((FmTemplate*)x)->line : g == 2 ? ((FmDataTemplate*)x)->line : ((FmView*)x)->line;
-                if (!key) continue;
-                if (fcListHasStr(keys, key)) fcListAdd(c, d, fmDiag(c, line, fcFmt(c, "The key '%s' of a style or template is used twice.", key)));
-                else fcListAdd(c, keys, (void*)key);
-            }
-    }
-    for (i = 0; i < document->styles->count; i++) {
-        FmStyle* style = (FmStyle*)document->styles->items[i];
-        if (!style->key) {
-            if (fcListHasStr(implicitTargets, style->target)) fcListAdd(c, d, fmDiag(c, style->line, fcFmt(c, "There are two styles without a key for '%s'.", style->target)));
-            else fcListAdd(c, implicitTargets, (void*)style->target);
-        }
-        if (style->basedOn) {
-            FmStyle* based = fmStyleByKey(document, style->basedOn);
-            if (!based) fcListAdd(c, d, fmDiag(c, style->line, fcFmt(c, "The style 'BasedOn=\"%s\"' does not exist (it needs a key).", style->basedOn)));
-            else {
-                /* a cycle of basedOn */
-                FcList* seen = fcListNew(c);
-                FmStyle* next;
-                fcListAdd(c, seen, style);
-                for (next = based; next; next = next->basedOn ? fmStyleByKey(document, next->basedOn) : NULL) {
-                    bool dup = false;
-                    for (k = 0; k < seen->count; k++) if (seen->items[k] == next) dup = true;
-                    if (dup) { fcListAdd(c, d, fmDiag(c, style->line, fcFmt(c, "The styles '%s' and '%s' are based on each other.", style->key ? style->key : "", style->basedOn))); break; }
-                    fcListAdd(c, seen, next);
-                }
-            }
-        }
-    }
-
-    /* references from the attributes */
-    all = fmAllElements(c, document);
-    {
-        FcList* t = fmTemplateElements(c, document);
-        FcList* dt = fmDataTemplateElements(c, document);
-        for (i = 0; i < t->count; i++) fcListAdd(c, all, t->items[i]);
-        for (i = 0; i < dt->count; i++) fcListAdd(c, all, dt->items[i]);
-    }
-    for (i = 0; i < all->count; i++) {
-        FmElement* element = (FmElement*)all->items[i];
-        const FmElementDef* def = fmFindDef(c, element->tag);
-        if (!def) continue;
-        for (k = 0; k < element->attributes->count; k++) {
-            FmAttr* attribute = (FmAttr*)element->attributes->items[k];
-            const FmPropDef* property = fmProperty(def, attribute->name);
-            if (attribute->value->kind == FM_LITERAL) fmCheckReference(c, document, property, attribute->value->text, attribute->line);
-            fmCheckValueKind(c, document, property, attribute->value, attribute->line);
-        }
-        if (fmFind(element, "view") && fmFind(element, "itemsSource"))
-            fcListAdd(c, d, fmDiag(c, element->line, fcFmt(c, "'%s' shows a 'View' or an 'ItemsSource', not both.", element->tag)));
-    }
-    for (i = 0; i < document->views->count; i++) {
-        FmView* view = (FmView*)document->views->items[i];
-        for (k = 0; k < view->element->attributes->count; k++) {
-            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
-            const FmPropDef* property = fmProperty(fmSchema(c)->collectionView, attribute->name);
-            fmCheckValueKind(c, document, property, attribute->value, attribute->line);
-            if (attribute->value->kind == FM_BINDING && attribute->value->mode == FM_TWOWAY)
-                fcListAdd(c, d, fmDiag(c, attribute->line, "The source of a 'CollectionView' is read only (Mode=OneWay or OneTime)."));
-            if (fmIEq(attribute->name, "SortBy") && attribute->value->kind == FM_LITERAL && !fmIsIdentifier(fmTrim(c, attribute->value->text)))
-                fcListAdd(c, d, fmDiag(c, attribute->line, fcFmt(c, "'SortBy' needs the name of a property, not '%s'.", attribute->value->text)));
-            if (fmIEq(attribute->name, "Descending") && attribute->value->kind != FM_LITERAL)
-                fcListAdd(c, d, fmDiag(c, attribute->line, "'Descending' needs true or false."));
-        }
-    }
-    for (i = 0; i < document->styles->count; i++) {
-        FmStyle* style = (FmStyle*)document->styles->items[i];
-        FcList* setters = fcListCopy(c, style->setters);
-        for (k = 0; k < style->triggers->count; k++) {
-            FmTrigger* t = (FmTrigger*)style->triggers->items[k];
-            for (m = 0; m < t->setters->count; m++) fcListAdd(c, setters, t->setters->items[m]);
-        }
-        for (k = 0; k < setters->count; k++) {
-            FmSetter* setter = (FmSetter*)setters->items[k];
-            const FmElementDef* def = fmFindTarget(c, style->target);
-            const FmPropDef* property = def ? fmProperty(def, setter->property) : NULL;
-            if (setter->value->kind == FM_LITERAL) fmCheckReference(c, document, property, setter->value->text, setter->line);
-            fmCheckValueKind(c, document, property, setter->value, setter->line);
-        }
-    }
-
-    /* inside a template */
-    for (i = 0; i < document->templates->count; i++) {
-        FmTemplate* template = (FmTemplate*)document->templates->items[i];
-        const FmElementDef* target;
-        FcList* partNames;
-        FcList* partElements;
-        FcList* walk;
-        if (!template->root) continue;
-        target = fmFindTarget(c, template->target);
-        partNames = fcListNew(c);
-        partElements = fcListNew(c);
-        walk = fmStackWalk(c, template->root);
-        for (k = 0; k < walk->count; k++) {
-            FmElement* e = (FmElement*)walk->items[k];
-            if (e->name) {
-                if (fcListHasStr(partNames, e->name)) fcListAdd(c, d, fmDiag(c, e->line, fcFmt(c, "The part name '%s' is used twice in the template '%s'.", e->name, template->key)));
-                else { fcListAdd(c, partNames, (void*)e->name); fcListAdd(c, partElements, e); }
-            }
-            if (e->handlers->count > 0) fcListAdd(c, d, fmDiag(c, e->line, "Event handlers are not available inside a ControlTemplate (react to the control itself)."));
-            for (m = 0; m < e->attributes->count; m++) {
-                FmAttr* attribute = (FmAttr*)e->attributes->items[m];
-                if (attribute->value->kind == FM_BINDING)
-                    fcListAdd(c, d, fmDiag(c, attribute->line, "'{Binding ...}' is not available inside a ControlTemplate; use '{TemplateBinding Property}'."));
-                if (attribute->value->kind == FM_TEMPLATEBINDING && !fmProperty(target, attribute->value->text) && !fmStateProperty(attribute->value->text))
-                    fcListAdd(c, d, fmDiag(c, attribute->line, fcFmt(c, "'%s' has no property '%s' to bind to.", template->target, attribute->value->text)));
-            }
-        }
-        for (k = 0; k < template->triggers->count; k++) {
-            FmTrigger* trigger = (FmTrigger*)template->triggers->items[k];
-            for (m = 0; m < trigger->conditions->count; m++) {
-                FmCondition* cond = (FmCondition*)trigger->conditions->items[m];
-                if (cond->source && !fcListHasStr(partNames, cond->source))
-                    fcListAdd(c, d, fmDiag(c, cond->line, fcFmt(c, "The template '%s' has no part '%s'.", template->key, cond->source)));
-            }
-            for (m = 0; m < trigger->setters->count; m++) {
-                FmSetter* setter = (FmSetter*)trigger->setters->items[m];
-                if (!setter->target) {
-                    if (!fmProperty(target, setter->property))
-                        fcListAdd(c, d, fmDiag(c, setter->line, fcFmt(c, "'%s' has no property '%s'.", template->target, setter->property)));
-                } else {
-                    int at = -1, q;
-                    for (q = 0; q < partNames->count; q++) if (strcmp((const char*)partNames->items[q], setter->target) == 0) at = q;
-                    if (at < 0) fcListAdd(c, d, fmDiag(c, setter->line, fcFmt(c, "The template '%s' has no part '%s'.", template->key, setter->target)));
-                    else {
-                        FmElement* part = (FmElement*)partElements->items[at];
-                        const FmElementDef* pd = fmFindDef(c, part->tag);
-                        if (!pd || !fmProperty(pd, setter->property))
-                            fcListAdd(c, d, fmDiag(c, setter->line, fcFmt(c, "'%s' has no property '%s'.", part->tag, setter->property)));
-                    }
-                }
-            }
-        }
-    }
-    /* inside a data template: bindings go to the item; nothing that needs a name or a handler */
-    for (i = 0; i < document->dataTemplates->count; i++) {
-        FmDataTemplate* template = (FmDataTemplate*)document->dataTemplates->items[i];
-        FcList* walk;
-        if (!template->root) continue;
-        walk = fmStackWalk(c, template->root);
-        for (k = 0; k < walk->count; k++) {
-            FmElement* e = (FmElement*)walk->items[k];
-            if (e->name) fcListAdd(c, d, fmDiag(c, e->line, "Elements inside a DataTemplate have no name (there is one set of elements per item)."));
-            if (e->handlers->count > 0) fcListAdd(c, d, fmDiag(c, e->line, "Event handlers are not available inside a DataTemplate (the rows only show data)."));
-            for (m = 0; m < e->attributes->count; m++) {
-                FmAttr* attribute = (FmAttr*)e->attributes->items[m];
-                const FmValue* binding = attribute->value;
-                if (binding->kind == FM_TEMPLATEBINDING)
-                    fcListAdd(c, d, fmDiag(c, attribute->line, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate."));
-                if (binding->kind != FM_BINDING) continue;
-                if (binding->relative != FM_REL_NONE || binding->elementName)
-                    fcListAdd(c, d, fmDiag(c, attribute->line, "'ElementName' and 'RelativeSource' inside a DataTemplate are not available in the old reader (FIRE_FXML=legacy)."));
-                if (binding->path[0] == 0 && binding->mode == FM_TWOWAY)
-                    fcListAdd(c, d, fmDiag(c, attribute->line, "A binding to the item itself is read only (Mode=OneWay or OneTime)."));
-                fmCheckConverter(c, document, binding, attribute->line);
-            }
-        }
-    }
-    /* a trigger of a style cannot name parts */
-    for (i = 0; i < document->styles->count; i++) {
-        FmStyle* style = (FmStyle*)document->styles->items[i];
-        for (k = 0; k < style->triggers->count; k++) {
-            FmTrigger* trigger = (FmTrigger*)style->triggers->items[k];
-            for (m = 0; m < trigger->setters->count; m++) {
-                FmSetter* setter = (FmSetter*)trigger->setters->items[m];
-                if (setter->target) fcListAdd(c, d, fmDiag(c, setter->line, "'Target' is only for the setters of a ControlTemplate."));
-            }
-        }
-    }
-}
-
-/* Validate: unique names, converters and elements that bindings name */
-static void fmValidate(FcCtx* c, FmDocument* document) {
-    FcList* d = document->diagnostics;
-    FcList* names = fcListNew(c);
-    FcList* all = fmAllElements(c, document);
-    int i, k;
-    for (i = 0; i < all->count; i++) {
-        FmElement* element = (FmElement*)all->items[i];
-        if (!element->name) continue;
-        if (fmIsReserved(element->name) || fcStartsWith(element->name, "fx"))
-            fcListAdd(c, d, fmDiag(c, element->line, fcFmt(c, "The name '%s' is used by the generated class.", element->name)));
-        else if (fcListHasStr(names, element->name)) fcListAdd(c, d, fmDiag(c, element->line, fcFmt(c, "The name '%s' is used twice.", element->name)));
-        else fcListAdd(c, names, (void*)element->name);
-    }
-    for (i = 0; i < all->count; i++) {
-        FmElement* element = (FmElement*)all->items[i];
-        for (k = 0; k < element->handlers->count; k++) {
-            FmHandler* h = (FmHandler*)element->handlers->items[k];
-            if (fcListHasStr(names, h->handler) || fmIsReserved(h->handler))
-                fcListAdd(c, d, fmDiag(c, h->line, fcFmt(c, "The method name '%s' is already used.", h->handler)));
-        }
-    }
-
-    fmValidateResources(c, document);
-
-    for (i = 0; i < document->views->count; i++) {
-        FmView* view = (FmView*)document->views->items[i];
-        for (k = 0; k < view->element->attributes->count; k++) {
-            FmAttr* attribute = (FmAttr*)view->element->attributes->items[k];
-            if (attribute->value->kind == FM_BINDING && attribute->value->elementName && !fcListHasStr(names, attribute->value->elementName))
-                fcListAdd(c, d, fmDiag(c, attribute->line, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", attribute->value->elementName)));
-        }
-    }
-
-    for (i = 0; i < all->count; i++) {
-        FmElement* element = (FmElement*)all->items[i];
-        for (k = 0; k < element->attributes->count; k++) {
-            FmAttr* attribute = (FmAttr*)element->attributes->items[k];
-            const FmValue* binding = attribute->value;
-            if (binding->kind == FM_TEMPLATEBINDING)
-                fcListAdd(c, d, fmDiag(c, attribute->line, "'{TemplateBinding ...}' is only for the elements inside a ControlTemplate."));
-            if (binding->kind != FM_BINDING) continue;
-            if (binding->relative != FM_REL_NONE)
-                fcListAdd(c, d, fmDiag(c, attribute->line, "'RelativeSource' is not available in the old reader (FIRE_FXML=legacy)."));
-            if (binding->path[0] == 0 && !binding->elementName)
-                fcListAdd(c, d, fmDiag(c, attribute->line, "A binding needs a path like Name or Player.Hp (a binding without a path is for the elements of a DataTemplate)."));
-            if (binding->elementName && !fcListHasStr(names, binding->elementName))
-                fcListAdd(c, d, fmDiag(c, attribute->line, fcFmt(c, "The binding names the element '%s', which does not exist (give it Name=\"...\").", binding->elementName)));
-            if (binding->converter && !fmHasConverter(document, binding->converter) && !fmBuiltInConverter(binding->converter))
-                fcListAdd(c, d, fmDiag(c, attribute->line,
-                    fcFmt(c, "Unknown converter '%s' (declare it in <Resources>, or use one of: %s).", binding->converter, fmBuiltInConverterKeys)));
-        }
-    }
-}
-/* ---- (native/forge/markupparser.c ends: native/forge/forge.c) ---- */
+/* ---- (native/forge/markupvalue.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/fireuigenerator.c ---- */
 /* native/forge/fireuigenerator.c - port of src/fire.UI.Markup/FireUiGenerator.cs (commit 7a594769): an FmDocument as the fire script of the
  * interface (docs/ui/markup.md) - ONE class, the base class of the code-behind, with the elements, the handlers, the data bindings (probes, with the
@@ -66302,7 +65111,7 @@ static bool fmTryParseColor(const char* text, int* r, int* g, int* b) {
     return true;
 }
 
-/* the element a bound element stands for (Bind sets it; the legacy reader leaves it to the tag) */
+/* the element a bound element stands for (Bind sets it; without, the tag finds it) */
 static const FmElementDef* fmElDef(FcCtx* c, const FmElement* e) { return e->def ? e->def : fmFindDef(c, e->tag); }
 static void fmError(FmGen* g, int line, const char* message) { fcListAdd(g->c, g->errors, fmDiag(g->c, line, message)); }
 
@@ -66454,7 +65263,7 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
     }
 }
 
-/* the member an attribute was bound to (Bind knows it; the legacy reader finds it by the name) */
+/* the member an attribute was bound to (Bind knows it; without, it is found by the name) */
 static const FmPropDef* fmAttrProp(const FmElementDef* def, const FmAttr* a) { return a->prop ? a->prop : fmProperty(def, a->name); }
 
 /* has the element a `DataContext="{Binding ...}"`? */
@@ -67251,6 +66060,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
         fmLine(g, "public Framebuffer Framebuffer");
         fmLine(g, "public Window Window");
         fmLine(g, "public UI.Root UIRoot");
+        if (document->kind == FM_VIEW) fmLine(g, "public UI.Panel View");   /* (the panel the view's elements go into: `this.View` below) */
     }
     if (preview) fmLine(g, "List fxAll");
     for (i = 0; i < g->infoValues->count; i++) {
@@ -67415,7 +66225,7 @@ static FC_LATER const char* fmUiGeneratePreview(FcCtx* c, FmDocument* document, 
  * resources - into the FmDocument that the generator (fireuigenerator.c, the Emit step) prints. Nothing is thrown: whatever is wrong is a problem with a code (E8xxx,
  * docs/tools/errors.md), a line and a column, and an element that cannot be bound is left out of the tree (the rest is bound as far as it goes).
  *
- * What the old reader (markupparser.c, FIRE_FXML=legacy) did with the table it does here with classes:
+ * The elements are classes (what the first reader, markupparser.c, did with a hand-written table until phase 8):
  *   - `<Button>` (no prefix) is the element of the default namespaces (ui, ui.docking, ui.code, ui.host, markdown: what the packages mark with [Markup]);
  *   - `<local:Toolbar>` is the class `Toolbar` of the namespace of the markup (`namespace="App"` on the root), `<m:Card>` the class of the namespace that
  *     `namespace:m="App.Models"` binds - a class of the project, of a library of it or of a package, with [Markup] on it. A project class is never found without a
@@ -67460,7 +66270,9 @@ enum {
     FMB_E_TEMPLATE,             /* a template that cannot be */
     /* property elements */
     FMB_E_MEMBER = 8070,        /* `<Owner.Member>` that is none, of another owner, with no such member, with attributes, given twice */
-    FMB_E_MEMBER_CONTENT        /* what is inside a property element: text and elements together, nothing, elements for a text value, the wrong class, too many */
+    FMB_E_MEMBER_CONTENT,       /* what is inside a property element: text and elements together, nothing, elements for a text value, the wrong class, too many */
+    /* the environment */
+    FMB_E_SOURCES = FM_E_SOURCES    /* the sources of the packages the schema is derived from were not found (nothing can be bound: one problem for the file) */
 };
 
 /* the sources of the project the markup is read for (FmdSource*: its files and those of its libraries, the text as the workspace has it); NULL: none (a file on its own) */
@@ -67646,7 +66458,7 @@ static const FmElementDef* fmbResolve(FmbCtx* b, const FcXNode* node, const FmEl
 }
 
 /* ---- values ---- */
-/* the value of an attribute (the readers of markupparser.c: `{...}`, `[Type ...]`, plain text); their problems carry the place of the attribute */
+/* the value of an attribute (the readers of markupvalue.c: `{...}`, `[Type ...]`, plain text); their problems carry the place of the attribute */
 static FmValue* fmbReadValue(FmbCtx* b, const char* raw, int line, int col) {
     FcList* errors = fcListNew(b->c);
     FmValue* v = fmReadValue(b->c, b->scope, raw, line, errors);
@@ -68387,6 +67199,13 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
     b->problems = fcListNew(c);
     scope->boundPrefixes = fcListNew(c);
     scope->boundValues = fcListNew(c);
+    if (fmdMarkupSourcesMissing(c)) {
+        /* no schema, no binding: the one problem is the missing sources (not the "unknown element" of every tag) */
+        fmbP(b, FMB_E_SOURCES, 1, 1, fmdMissingMessage(c));
+        document->kind = FM_WINDOW;
+        document->diagnostics = b->problems;
+        return document;
+    }
     for (i = 0; i < parsed->problems->count; i++) {
         const FmpProblem* p = (const FmpProblem*)parsed->problems->items[i];
         fmbP(b, p->code, p->line, p->col, p->message);
@@ -68464,7 +67283,6 @@ static FmDocument* fmbBind(FcCtx* c, const uint16_t* source, int length) {
             if (kind == FM_WINDOW) {
                 fcListAdd(c, names, (void*)"Title");
                 if (b->st) { for (k = 0; k < (size_t)b->st->roots->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)b->st->roots->items[k])->name); }
-                else for (k = 0; k < sizeof fmRootProperties / sizeof fmRootProperties[0]; k++) fcListAdd(c, names, (void*)fmRootProperties[k].name);
             }
             fmbP(b, FMB_E_ROOT_ATTRIBUTE, line, col, fmbWithHint(c, fcFmt(c, "'%s' has no attribute '%s'.", root->local, name), fmbNearest(name, names)));
         }
@@ -69323,8 +68141,7 @@ static const char* fmGenerateScript(FcCtx* c, const char* path, const uint16_t* 
     if (fmIsBiscuit(path)) return fmBiscuitGenerate(c, fc8FromU16(c, text, n), path);
     if (fmIsDataModel(path)) return fmDataGenerate(c, fc8FromU16(c, text, n), path);
     if (!fmIsUiMarkup(path) && gxIsGeneratedFile(path)) return gxGenerateSource(c, path, text, n);
-    if (fmdFxmlDerived()) return fmbGenerateScript(c, path, text, n);   /* FIRE_FXML=derived: Bind and Emit (markupbind.c) */
-    return fmUiGenerateScript(c, fmParse(c, text, n), path);
+    return fmbGenerateScript(c, path, text, n);   /* Bind and Emit (markupbind.c) */
 }
 
 /* an `#include "X.fxml"` of a script that belongs to no project: the script that holds the `#include` is where the classes of the markup are declared, so Bind looks the classes of
@@ -69334,7 +68151,7 @@ static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16
     FcList* sources;
     FcList* old;
     FmdSource* src;
-    if (!fmIsUiMarkup(path) || fmbContext || !includer || includerLen <= 0 || !fmdFxmlDerived()) return fmGenerateScript(c, path, text, n);
+    if (!fmIsUiMarkup(path) || fmbContext || !includer || includerLen <= 0) return fmGenerateScript(c, path, text, n);
     sources = fcListNew(c);
     src = (FmdSource*)fcAlloc(c, sizeof *src);
     src->path = "includer.fire";
@@ -76052,7 +74869,7 @@ static void pjReadSourcesIn(FcCtx* c, FcList* errors, const FcList* files, const
         if (pjIsMarkupFile(path)) { if (fmIsUiMarkup(path)) anyMarkup = true; continue; }
         slot[i] = pjTryReadSource(c, path, projectName, errors, prefix);
     }
-    if (anyMarkup && !pjPlanNoGenerate && fmdFxmlDerived()) {
+    if (anyMarkup && !pjPlanNoGenerate) {
         FcList* sources = fcListNew(c);
         FcList* held = fcListNew(c);
         FcList* old;
@@ -90963,24 +89780,25 @@ static const char* gxProjectFileOf(FcCtx* c, const char* path) {
     const char* dir;
     DIR* d;
     struct dirent* e;
+    const char* best = NULL;   /* (the first by name when a folder has several: the directory order is not the same everywhere) */
     if (!fcEndsWith(folder, "/obj/generated")) return NULL;
     dir = fcStrN(c, folder, strlen(folder) - 14);
     if (!(d = opendir(dir))) return NULL;
     while ((e = readdir(d)) != NULL) {
         size_t n = strlen(e->d_name);
-        if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj")) { const char* r = nbCombine(c, dir, e->d_name); closedir(d); return r; }
+        if (n > 9 && gxIEq(e->d_name + n - 9, ".fireproj") && (!best || strcmp(e->d_name, best) < 0)) best = fcStr(c, e->d_name);
     }
     closedir(d);
-    return NULL;
+    return best ? nbCombine(c, dir, best) : NULL;
 }
 /* the declarations a markup file is bound against when the command line says which project it belongs to (`forge ui|generate <file.fxml> --project <file.fireproj>`,
  * docs/ROADMAP_FXML.md phase 7): the sources of the project and of its libraries, as the plan names them (serve hands the open project to Bind itself: svMarkupSources).
- * NULL: no project, a project that cannot be planned, or the markup of the packages only (FIRE_FXML=legacy). The texts are kept in `held` until gxMarkupLeave. */
+ * NULL: no project, a project that cannot be planned, or the markup of the packages only. The texts are kept in `held` until gxMarkupLeave. */
 static FcList* gxMarkupEnter(FcCtx* c, const char* projectFile, FcList** held, FcList** old) {
     FcList* volatile sources = NULL;
     *held = fcListNew(c);
     *old = fmbContext;
-    if (!projectFile || !fmdFxmlDerived()) return NULL;
+    if (!projectFile) return NULL;
     gxInit();
     gxLock();   /* (the project model keeps a little state of the process while it sorts: pjPlanNoGenerate) */
     pjPlanNoGenerate = true;
@@ -91157,8 +89975,10 @@ static int gxGenerateMain(int argc, char** argv, const char* prelude, const char
     }
     bytes = fbReadFile(overlay ? overlay : file, &n);
     if (!bytes) { fprintf(stderr, "Could not find file '%s'.\n", fcFullPath(c, ".", overlay ? overlay : file)); fcCtxFree(c); return 1; }
-    gxLoadProjectOf(c, file, project);
     file = pjFull(c, file, ".");
+    /* a markup file without --project belongs to the nearest project above it (the project of its folder or of a folder above); `forge ui` stays explicit */
+    if (!project && fmIsUiMarkup(file)) project = gxProjectFileOf(c, file);
+    gxLoadProjectOf(c, file, project);
     {
         FcList *held, *old, *sources = fmIsUiMarkup(file) ? gxMarkupEnter(c, project ? pjFull(c, project, ".") : NULL, &held, &old) : NULL;
         if (!sources) { held = fcListNew(c); old = NULL; }
@@ -92279,7 +91099,7 @@ static void svThreadStart(SvThread* t, void* (*fn)(void*), void* arg) { pthread_
 #define SV_THREAD_RET return NULL
 #endif
 
-/* the markup schema (markupschema.c, Phase C step 5) is part of the program: the completion of markup files, too */
+/* the markup schema (markupdefs.c and markupderive.c) is part of the program: the completion of markup files, too */
 #ifdef FM_P
 #define SV_HAVE_MARKUP
 #endif
@@ -96371,7 +95191,7 @@ static void svTestsResult(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
 static FcList* svMarkupSources(FcCtx* t, SvServer* S, const SvProject* p, const SvSnapshot* snap, const char* ownPath, const uint16_t* own, int ownLen) {
     FcList* list;
     int i, k;
-    if (!p || !fmdFxmlDerived()) return NULL;
+    if (!p) return NULL;
     list = fcListNew(t);
     for (i = -1; i < p->nlibs; i++) {
         const SvPFile* files = i < 0 ? p->files : p->libs[i].files;
@@ -100022,9 +98842,9 @@ static void svMarkupCompletion(SvServer* S, SvDoc* d, int offset, FcBuf* b) { (v
 /* ---- native/forge/serve_markup.c ---- */
 /* native/forge/serve_markup.c - the completion of markup files (.fxml) of `forge serve`: src/fire.UI.Markup/MarkupCompletion.cs (commit 1c549476:
  * Suggest, Rank, ElementsIn, AttributesFor, Describe, Values, TargetOf, ValuesOf, Prefixes, ExtensionValues, DocumentInfo), method for method, on the
- * markup schema in C (markupschema.c, Phase C step 5: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
+ * markup schema in C (markupdefs.c and markupderive.c: FmSchema, fmFindDef, fmFindTarget, the root and state properties). A small scanner reads the
  * text up to the caret (it is being typed: not well formed); what the document declares (keys, names, handlers, prefixes) is read with patterns.
- * Included by serve.c when markupschema.c is part of the program (FM_P defined). */
+ * Included by serve.c when markupdefs.c is part of the program (FM_P defined). */
 
 typedef enum SmKind { MK_ELEMENT, MK_ATTRIBUTE, MK_VALUE, MK_EXTENSION, MK_NAMESPACE } SmKind;
 static const char* const smKindNames[] = { "element", "attribute", "value", "extension", "namespace" };
@@ -100146,7 +98966,7 @@ static void smUseProject(SmCtx* m, SmInfo* info) {
     FmdState* st;
     m->info = info;
     m->ps = NULL;
-    if (!fmbContext || fmbContext->count == 0 || !fmdFxmlDerived() || (info->prefixKeys->count == 0 && !info->ownNamespace)) return;
+    if (!fmbContext || fmbContext->count == 0 || (info->prefixKeys->count == 0 && !info->ownNamespace)) return;
     st = fmdProjectState(m->t, fmbContext);
     if (st) m->ps = &st->schema;
 }
@@ -100283,8 +99103,11 @@ static FcList* smAttributesFor(SmCtx* m, const char* tag, FcList* stack) {
         if (fmIEq(tag, "Window")) smAddAttr(t, items, "Title", "the title of the window");
         smAddAttr(t, items, "Width", "pixels");
         smAddAttr(t, items, "Height", "pixels");
-        if (fmIEq(tag, "Window"))
-            for (i = 0; i < (int)(sizeof fmRootProperties / sizeof fmRootProperties[0]); i++) smAddAttr(t, items, fmRootProperties[i].name, fcFmt(t, "the UI root: %s", smDescribe(t, &fmRootProperties[i])));
+        if (fmIEq(tag, "Window") && fmdRootProperties())
+            for (i = 0; i < fmdRootProperties()->count; i++) {
+                const FmPropDef* rp = (const FmPropDef*)fmdRootProperties()->items[i];
+                smAddAttr(t, items, rp->name, fcFmt(t, "the UI root: %s", smDescribe(t, rp)));
+            }
         return items;
     }
     if (fmIEq(tag, "CollectionView")) {
@@ -100694,7 +99517,7 @@ static FcList* smTElements(FcCtx* t, const uint16_t* s, int n) {
 /* `markupModel`: path, text? (else the open document, else the file), preview? (true: also the script of the design view), width?, height? (the
  * size of the picture of the design view instead of the markup's Width/Height - the size of the pane that shows it). Result:
  * {"elements":[{"tag","line","start","startTagEnd","end","insertAt","selfClosing","parent","attributes":[{"name","value","nameStart","valueStart","valueEnd"}]}],
- *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind, FIRE_FXML=derived), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
+ *  "problems":[{"line","column","code","message"}] (column and code: of the problems of Bind), "preview": the script | null, "previewLines":[the line of the element of each `@N` the script prints]} */
 static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     FcCtx t;
     const char* path = params ? svJStr(params, "path") : NULL;
@@ -100725,14 +99548,14 @@ static void svMarkupModel(SvServer* S, FcJson* params, FcBuf* b, FcCtx* mc) {
     sources = svMarkupSources(&t, S, svMarkupProjectOf(S, path, params), NULL, path, u.p, u.len);
     if (sources) { gxInit(); gxLock(); contextOld = fmbSetContext(sources); }
     FC_TRY(&t) {
-        FmDocument* doc = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
+        FmDocument* doc = fmbBind(&t, u.p, u.len);
         if (fmDiagsHaveErrors(doc->diagnostics)) problems = doc->diagnostics;
         else {
             problems = doc->diagnostics;   /* (the warnings only: the script is made all the same) */
             /* (the program's script first: its mistakes are the ones of the file; the preview leaves out what it would not run) */
             fmUiGenerateScript(&t, doc, path);
             if (wantPreview && wantPreview->kind == FJ_BOOL && wantPreview->b) {
-                FmDocument* shown = fmdFxmlDerived() ? fmbBind(&t, u.p, u.len) : fmParse(&t, u.p, u.len);
+                FmDocument* shown = fmbBind(&t, u.p, u.len);
                 /* (the design view lays the interface out in the size of its pane, as the window of the program is laid out when it is resized) */
                 if (width >= 1 && width <= 16384) shown->width = (int)width;
                 if (height >= 1 && height <= 16384) shown->height = (int)height;
