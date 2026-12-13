@@ -934,6 +934,9 @@ namespace SparkApp {
             return this.templates.OfScope(scope)
         }
 
+        // The next dialog asks forge again (a template was added: Copy Template).
+        public undefined ForgetTemplates() { this.templates = undefined }
+
         // `forge new`: "" when it worked (the file opens; a new project or solution is opened), else why not.
         public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution) {
             var t = new Spark.Services.Templates()

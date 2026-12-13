@@ -47,6 +47,11 @@ namespace SparkApp {
         // a picture without a file: the dialog asks name, size and background, the pixel editor opens it ("Untitled 1.png", changed)
         public override undefined NewRasterImage(any sender) { this.ShowDialog(new NewImageDialog(this, "")) }
 
+        // File > Templates: open a template's files as text, copy a template to the user's own, the folder of those
+        public override undefined TemplatesOpen(any sender) { this.Templates.Ask(false) }
+        public override undefined TemplatesCopy(any sender) { this.Templates.Ask(true) }
+        public override undefined TemplatesFolder(any sender) { this.Templates.ShowFolder() }
+
         // File > Open: one file or several (Ctrl/Shift+click, Ctrl+A in the dialog), each in its own tab; the tests answer with a path or a List<string> of them
         public override undefined OpenFile(any sender) {
             var paths = new List<string>()

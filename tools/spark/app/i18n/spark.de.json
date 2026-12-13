@@ -209,6 +209,9 @@
     "project.setStartup.tip": "Macht das Projekt zu dem, das Start ausführt (die Solution-Datei ändert sich).",
     "project.addNew.image.tip": "Fügt dem Projekt ein neues Bild (PNG) in der gewählten Größe und mit dem gewählten Hintergrund hinzu und öffnet es im Pixeleditor.",
     "file.new.image.tip": "Erstellt ein neues Bild in der gewählten Größe und mit dem gewählten Hintergrund ohne Datei im Pixeleditor; Speichern fragt nach der Datei.",
+    "file.templates.open.tip": "Öffnet die Dateien einer Vorlage als Text zum Bearbeiten; eine Vorlage der Installation wird auf Wunsch zuerst kopiert.",
+    "file.templates.copy.tip": "Kopiert eine Vorlage mit ihren Dateien in Ihre eigenen Vorlagen (~/spark/templates), wo fire sie bei den anderen auflistet, und öffnet die Kopie.",
+    "file.templates.folder.tip": "Zeigt den Ordner Ihrer eigenen Vorlagen (~/spark/templates) im Dateimanager; er wird angelegt, wenn es ihn noch nicht gibt.",
     "run.startWithout.tip": "Führt das Programm ohne Debugger aus: Haltepunkte werden übergangen.",
     "run.restart.tip": "Beendet das Programm, falls es läuft, baut es neu und startet es.",
     "run.build.tip": "Baut das Programm (eine Bibliothek: ihr Paket) nativ für das gewählte Ziel mit forge build.",
@@ -1300,5 +1303,25 @@
     "badSize": "Die Größe muss eine ganze Zahl von 1 bis {max} Pixel je Seite sein.",
     "exists": "{file} gibt es schon.",
     "made": "{file} erstellt ({w} x {h} Pixel)."
+  },
+  "templates": {
+    "openTitle": "Vorlage öffnen",
+    "copyTitle": "Vorlage in Meine Vorlagen kopieren",
+    "openHint": "Die Dateien der gewählten Vorlage öffnen sich als Text. * kennzeichnet Ihre eigenen Vorlagen.",
+    "copyHint": "Die Vorlage wird mit ihren Dateien in Ihre eigenen Vorlagen kopiert, die Kopie öffnet sich. * kennzeichnet Ihre eigenen Vorlagen.",
+    "open": "Öffnen",
+    "copy": "Kopieren",
+    "kind.project": "Projekt",
+    "kind.code": "Datei",
+    "none": "Keine Vorlagen gefunden.",
+    "askTitle": "Vorlage der Installation",
+    "askText": "„{title}“ gehört zu fire oder stammt aus einem Paket. Eine Kopie in Ihren eigenen Vorlagen öffnen oder das Original unverändert?",
+    "askCopy": "Kopieren und öffnen",
+    "askHere": "Hier öffnen",
+    "copied": "Vorlage „{title}“ nach {folder} kopiert",
+    "copyFailed": "Die Vorlage „{title}“ konnte nicht kopiert werden: {reason}",
+    "opened": "Vorlage „{title}“ geöffnet",
+    "noFiles": "Die Vorlage „{title}“ hat keine Dateien zum Öffnen.",
+    "folderFailed": "Der Ordner Ihrer Vorlagen konnte nicht angelegt werden: {reason}"
   }
 }

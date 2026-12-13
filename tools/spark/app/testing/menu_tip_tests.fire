@@ -42,12 +42,15 @@ class MenuTipTests {
     static UI.MenuItem MenuOf(SparkApp.MainWindow w, string key) {
         if (key.StartsWith("menu.run")) { return w.menuRun }
         if (key.StartsWith("menu.project")) { return w.menuProject }
+        if (key.StartsWith("menu.file")) { return w.menuFile }
         return w.menuTools
     }
 
     static UI.MenuItem Row(UI.MenuItem menu, string key) {
         foreach (r in menu.Items) {
             if (r.Header == I18n.Text("spark", key)) { return r }
+            // (a row of a submenu: File > Templates)
+            foreach (x in r.Items) { if (!x.IsSeparator && x.Header == I18n.Text("spark", key)) { return x } }
         }
         return undefined
     }
@@ -120,7 +123,7 @@ class MenuTipTests {
         var w = SparkShots.Make("menu-tip-run")
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
-        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup"]
+        var keys = ["menu.run.build", "menu.run.buildVirtual", "menu.run.clean", "menu.run.publish", "menu.run.quickBuild", "menu.project.pack", "menu.tools.toolchains", "menu.project.addExisting", "menu.project.addReference", "menu.project.addProject", "menu.project.setStartup", "menu.file.templates.open", "menu.file.templates.copy", "menu.file.templates.folder"]
         foreach (c in ["en", "de", "fr", "es", "pl", "ru"]) {
             I18n.Culture = c
             SparkShots.Settle(w)

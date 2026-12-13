@@ -1,0 +1,159 @@
+#import "ui"
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // File > Templates (ROADMAP_IDE F5): Open Template shows the files of a template as text to edit (not as part of a project, so what `$name$` stands for
+    // is no error), Copy Template makes a template of the user's own from any template (`~/spark/templates`, which forge lists with the others), Open My
+    // Templates Folder shows that folder. A template that ships with fire or comes from a package is not meant to be edited: Open Template asks first
+    // whether to copy it and open the copy, or to open the original.
+    class TemplateActions {
+        Workbench bench
+        // the folder of the user's templates (undefined: `~/spark/templates`; the tests set one of their own)
+        public string Root = undefined
+
+        construct(Workbench bench) { this.bench = bench }
+
+        public string UserRoot { get { return this.Root != undefined ? this.Root : Spark.Services.UserTemplates.Root() } }
+
+        // Every template, the project templates first (the way the new-project and new-file dialogs list them).
+        public List<Spark.Services.TemplateInfo> All() {
+            var list = new List<Spark.Services.TemplateInfo>()
+            foreach (t in this.bench.Explorer.TemplatesOf("project")) { list.Add(t) }
+            foreach (t in this.bench.Explorer.TemplatesOf("code")) { list.Add(t) }
+            return list
+        }
+
+        // File > Templates > Open Template... / Copy Template to My Templates...: the dialog with the list.
+        public undefined Ask(bool toCopy) {
+            var all = this.All()
+            if (all.Count == 0) {
+                this.bench.Status(I18n.Text("spark", "templates.none"))
+                return
+            }
+            this.bench.ShowDialog(new TemplatePickDialog(this.bench, this, take all, toCopy))
+        }
+
+        // The chosen template, for Open: one of the user's opens, any other asks first.
+        public undefined Open(Spark.Services.TemplateInfo t) {
+            if (Spark.Services.UserTemplates.IsUser(t, this.UserRoot)) {
+                this.OpenFilesOf(t, undefined)
+                return
+            }
+            this.bench.ShowDialog(new TemplateAskDialog(this.bench, this, t))
+        }
+
+        // A copy of the template in the user's own templates, opened: "" when it worked, else why not.
+        public string CopyAndOpen(Spark.Services.TemplateInfo t, bool open) {
+            string made = undefined
+            try {
+                Spark.Services.UserTemplates.EnsureFolders(this.UserRoot)
+                made = Spark.Services.UserTemplates.Copy(t, this.UserRoot)
+            } catch (Exception e) {
+                var why = I18n.Format("spark", "templates.copyFailed", "title", t.Title, "reason", e.Message)
+                this.bench.Status(why)
+                return why
+            }
+            // (forge lists the copy from now on)
+            this.bench.Explorer.ForgetTemplates()
+            this.bench.Status(I18n.Format("spark", "templates.copied", "title", t.Title, "folder", made))
+            if (open) { this.OpenFilesOf(t, made) }
+            return ""
+        }
+
+        // The files of a template (in `folder`: those of its copy) as text; the first one is shown.
+        public undefined OpenFilesOf(Spark.Services.TemplateInfo t, string folder) {
+            var files = Spark.Services.UserTemplates.FilesOf(t, folder)
+            if (files.Count == 0) {
+                this.bench.Status(I18n.Format("spark", "templates.noFiles", "title", t.Title))
+                return
+            }
+            foreach (f in files) { this.bench.OpenWith(f, "spark:text", false) }
+            // (the first one is the one in front)
+            this.bench.OpenPath(files[0])
+            this.bench.Status(I18n.Format("spark", "templates.opened", "title", t.Title))
+        }
+
+        // File > Templates > Open My Templates Folder: made (with Code and Project in it) when it is not there yet, then shown in the file manager.
+        public undefined ShowFolder() {
+            try { Spark.Services.UserTemplates.EnsureFolders(this.UserRoot) } catch (Exception e) {
+                this.bench.Status(I18n.Format("spark", "templates.folderFailed", "reason", e.Message))
+                return
+            }
+            this.bench.Explorer.Menu.OpenFolder(this.UserRoot)
+        }
+    }
+
+    // The list of all templates (the project ones first), the description of the chosen one; "ok" opens it or copies it.
+    class TemplatePickDialog : SparkDialog {
+        public UI.ListBox List
+        public UI.Label Description
+        public List<Spark.Services.TemplateInfo> Templates
+        TemplateActions actions
+        bool toCopy = false
+
+        construct(Workbench bench, TemplateActions actions, List<Spark.Services.TemplateInfo> templates, bool toCopy) : base(bench, I18n.Text("spark", toCopy ? "templates.copyTitle" : "templates.openTitle"), 560, 420) {
+            this.actions = actions
+            this.toCopy = toCopy
+            this.Templates = try take templates
+            this.AddLabel(I18n.Text("spark", toCopy ? "templates.copyHint" : "templates.openHint"), true)
+            this.List = new UI.ListBox(0, 0, -1, 200)
+            foreach (t in templates) {
+                var kind = I18n.Text("spark", t.IsProject ? "templates.kind.project" : "templates.kind.code")
+                var user = Spark.Services.UserTemplates.IsUser(t, actions.UserRoot) ? "  *" : ""
+                this.List.Add(t.Title + "  (" + kind + ")" + user)
+            }
+            this.AddElement(this.List)
+            this.List.OnSelect = func () on this => { this.Chosen() }
+            this.Description = this.AddLabel("", true)
+            this.AddButton(I18n.Text("spark", toCopy ? "templates.copy" : "templates.open"), "ok")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.List.SelectedIndex = 0
+            this.Chosen()
+        }
+
+        // The template that is selected (undefined: none).
+        public Spark.Services.TemplateInfo Selected {
+            get {
+                var i = this.List.SelectedIndex
+                if (i < 0 || i >= this.Templates.Count) { return undefined }
+                return this.Templates[i]
+            }
+        }
+
+        public undefined Chosen() {
+            var t = this.Selected
+            this.Description.Text = t == undefined ? "" : t.Description
+        }
+
+        public override undefined Closed(string result) {
+            if (result != "ok") { return }
+            var t = this.Selected
+            if (t == undefined) { return }
+            if (this.toCopy) { this.actions.CopyAndOpen(t, true) } else { this.actions.Open(t) }
+        }
+    }
+
+    // The question for a template that is not the user's: a copy in My Templates (and open that), the original as it is, or nothing.
+    class TemplateAskDialog : SparkDialog {
+        TemplateActions actions
+        Spark.Services.TemplateInfo template
+
+        construct(Workbench bench, TemplateActions actions, Spark.Services.TemplateInfo t) : base(bench, I18n.Text("spark", "templates.askTitle"), 520, 190) {
+            this.actions = actions
+            this.template = t
+            this.AddLabel(I18n.Format("spark", "templates.askText", "title", t.Title))
+            this.AddButton(I18n.Text("spark", "templates.askCopy"), "copy")
+            this.AddButton(I18n.Text("spark", "templates.askHere"), "here")
+            this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
+            this.DefaultResult = "copy"
+        }
+
+        public override undefined Closed(string result) {
+            if (result == "copy") { this.actions.CopyAndOpen(this.template, true) }
+            if (result == "here") { this.actions.OpenFilesOf(this.template, undefined) }
+        }
+    }
+}

@@ -209,6 +209,9 @@
     "project.setStartup.tip": "Makes the project the one that Start runs (the solution file changes).",
     "project.addNew.image.tip": "Adds a new picture (PNG) of the size and background you choose to the project and opens it in the pixel editor.",
     "file.new.image.tip": "Makes a new picture of the size and background you choose, without a file, in the pixel editor; Save asks for the file.",
+    "file.templates.open.tip": "Opens the files of a template as text to edit them; a template of the installation is copied first if you want.",
+    "file.templates.copy.tip": "Copies a template with its files to your own templates (~/spark/templates), where fire lists it with the others, and opens the copy.",
+    "file.templates.folder.tip": "Shows the folder of your own templates (~/spark/templates) in the file manager; it is made when it is not there yet.",
     "run.startWithout.tip": "Runs the program without the debugger: breakpoints are ignored.",
     "run.restart.tip": "Stops the program if it runs, builds it again and starts it.",
     "run.build.tip": "Builds the program (a library: its package) natively for the chosen target with forge build.",
@@ -1300,5 +1303,25 @@
     "badSize": "The size must be a whole number of pixels from 1 to {max} per side.",
     "exists": "{file} exists already.",
     "made": "{file} created ({w} x {h} pixels)."
+  },
+  "templates": {
+    "openTitle": "Open Template",
+    "copyTitle": "Copy Template to My Templates",
+    "openHint": "The files of the chosen template open as text. * marks your own templates.",
+    "copyHint": "The template is copied with its files to your own templates and the copy opens. * marks your own templates.",
+    "open": "Open",
+    "copy": "Copy",
+    "kind.project": "project",
+    "kind.code": "file",
+    "none": "No templates found.",
+    "askTitle": "Template of the installation",
+    "askText": "'{title}' ships with fire or comes from a package. Open a copy in your own templates, or the original as it is?",
+    "askCopy": "Copy and Open",
+    "askHere": "Open Here",
+    "copied": "Template '{title}' copied to {folder}",
+    "copyFailed": "Could not copy the template '{title}': {reason}",
+    "opened": "Template '{title}' opened",
+    "noFiles": "The template '{title}' has no files to open.",
+    "folderFailed": "Could not make the folder of your templates: {reason}"
   }
 }

@@ -15,7 +15,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### File
 
-18 erledigt, 3 NotYet.
+21 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -31,9 +31,9 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Open... | Ctrl+O | yes | erledigt | DialogCommandTests |
 | Open With... |  | yes | erledigt | - |
 | Open Project or Solution... | Ctrl+Shift+O | yes | erledigt | - |
-| Templates > Open Template... |  | yes | NotYet | - |
-| Templates > Copy Template to My Templates... |  | yes | NotYet | - |
-| Templates > Open My Templates Folder |  | yes | NotYet | - |
+| Templates > Open Template... |  | yes | erledigt | TemplatesTests |
+| Templates > Copy Template to My Templates... |  | yes | erledigt | TemplatesTests |
+| Templates > Open My Templates Folder |  | yes | erledigt | TemplatesTests |
 | Close Solution / Project |  | yes | erledigt | - |
 | Save | Ctrl+S | yes | erledigt | F1Tests, F1bTests, F5OverviewTests |
 | Save As... |  | yes | erledigt | - |
@@ -284,7 +284,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Splash window | erledigt | FrameTests |
 | Options (General, Editors, extension pages, file types, language) | erledigt | F1Tests, F3Tests, FrameTests |
 | Project properties and the native build options (compiler, targets, defines) | erledigt | F2Tests, SplitTests |
-| New project / template dialog, *Copy Template*, *My Templates* | teilweise: the dialog is there; *Open Template*, *Copy Template*, *My Templates Folder* are NotYet | ServicesTests |
+| New project / template dialog, *Copy Template*, *My Templates* | erledigt | ServicesTests, TemplatesTests; services: UserTemplatesTests |
 | Samples dialog | erledigt (F5) | F5SamplesTests; services: SamplesTests |
 | Pack dialog (*Publish*) | erledigt | F2Tests |
 | Package manager dialog | NotYet (Tools > Package Manager, Install Package) | - |

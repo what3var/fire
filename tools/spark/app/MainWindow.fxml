@@ -69,9 +69,9 @@
           <MenuItem Header="{I18n spark:menu.file.recent.none}" Enabled="false"/>
         </MenuItem>
         <MenuItem Header="{I18n spark:menu.file.templates}" Icon="{Expr SparkApp.Icons.File()}">
-          <MenuItem Header="{I18n spark:menu.file.templates.open}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.file.templates.copy}" OnClick="NotYet"/>
-          <MenuItem Header="{I18n spark:menu.file.templates.folder}" OnClick="NotYet"/>
+          <MenuItem Header="{I18n spark:menu.file.templates.open}" ToolTip="{I18n spark:menu.file.templates.open.tip}" OnClick="TemplatesOpen"/>
+          <MenuItem Header="{I18n spark:menu.file.templates.copy}" ToolTip="{I18n spark:menu.file.templates.copy.tip}" OnClick="TemplatesCopy"/>
+          <MenuItem Header="{I18n spark:menu.file.templates.folder}" ToolTip="{I18n spark:menu.file.templates.folder.tip}" OnClick="TemplatesFolder"/>
         </MenuItem>
         <MenuItem Name="menuCloseWorkspace" Header="{I18n spark:menu.file.closeWorkspace}" ToolTip="{I18n spark:menu.file.closeWorkspace.tip}" Icon="{Expr SparkApp.Icons.Close()}" OnClick="CloseWorkspace"/>
         <MenuSeparator/>

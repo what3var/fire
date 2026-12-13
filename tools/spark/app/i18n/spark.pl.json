@@ -209,6 +209,9 @@
     "project.setStartup.tip": "Ustawia projekt jako ten, który uruchamia Start (plik rozwiązania się zmienia).",
     "project.addNew.image.tip": "Dodaje do projektu nowy obraz (PNG) o wybranym rozmiarze i tle i otwiera go w edytorze pikseli.",
     "file.new.image.tip": "Tworzy nowy obraz o wybranym rozmiarze i tle, bez pliku, w edytorze pikseli; Zapisz pyta o plik.",
+    "file.templates.open.tip": "Otwiera pliki szablonu jako tekst do edycji; szablon z instalacji jest na życzenie najpierw kopiowany.",
+    "file.templates.copy.tip": "Kopiuje szablon wraz z plikami do Twoich szablonów (~/spark/templates), gdzie fire wyświetla go razem z pozostałymi, i otwiera kopię.",
+    "file.templates.folder.tip": "Pokazuje folder Twoich szablonów (~/spark/templates) w menedżerze plików; jest tworzony, jeśli jeszcze go nie ma.",
     "run.startWithout.tip": "Uruchamia program bez debugera: punkty przerwania są ignorowane.",
     "run.restart.tip": "Zatrzymuje program, jeśli działa, kompiluje go ponownie i uruchamia.",
     "run.build.tip": "Kompiluje program (biblioteka: jej pakiet) natywnie dla wybranego celu przez forge build.",
@@ -1300,5 +1303,25 @@
     "badSize": "Rozmiar musi być liczbą całkowitą pikseli od 1 do {max} na bok.",
     "exists": "{file} już istnieje.",
     "made": "Utworzono {file} ({w} x {h} pikseli)."
+  },
+  "templates": {
+    "openTitle": "Otwórz szablon",
+    "copyTitle": "Kopiuj szablon do Moich szablonów",
+    "openHint": "Pliki wybranego szablonu otwierają się jako tekst. * oznacza Twoje własne szablony.",
+    "copyHint": "Szablon jest kopiowany wraz z plikami do Twoich szablonów i kopia się otwiera. * oznacza Twoje własne szablony.",
+    "open": "Otwórz",
+    "copy": "Kopiuj",
+    "kind.project": "projekt",
+    "kind.code": "plik",
+    "none": "Nie znaleziono szablonów.",
+    "askTitle": "Szablon z instalacji",
+    "askText": "„{title}” jest częścią fire lub pochodzi z pakietu. Otworzyć kopię w Twoich szablonach czy oryginał bez zmian?",
+    "askCopy": "Kopiuj i otwórz",
+    "askHere": "Otwórz tutaj",
+    "copied": "Szablon „{title}” skopiowano do {folder}",
+    "copyFailed": "Nie można skopiować szablonu „{title}”: {reason}",
+    "opened": "Otwarto szablon „{title}”",
+    "noFiles": "Szablon „{title}” nie ma plików do otwarcia.",
+    "folderFailed": "Nie można utworzyć folderu Twoich szablonów: {reason}"
   }
 }

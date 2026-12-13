@@ -287,6 +287,12 @@ a side) and background (transparent, white, black) and writes a PNG that opens i
 context menu (a library of the solution or a package), *Add Existing Project to Solution...* writes the project into the solution file and *Set as Start Project* sets `startup`
 (both only with a solution). Without a project or solution the status bar says that adding needs one.
 
+*File > Templates* works on the templates that `forge templates` lists: *Open Template...* shows all of them (the project templates first) with their description and opens the files of the
+chosen one as text - not as part of a project, so what `$name$` stands for is no error (a `.fire` file of a template has no program language). A template of the installation or of a package asks first:
+*Copy and Open*, *Open Here* or cancel. *Copy Template to My Templates...* copies the template folder to `~/spark/templates/Code/<title>` (or `Project/`), sets its title to `<title> (copy)`, refuses
+when the folder is there, and opens the copy; *Open My Templates Folder* makes `Code` and `Project` there and shows the folder in the file manager. The copy is one of the user's templates: forge lists it
+with the others from then on (services: `Spark.Services.UserTemplates`).
+
 *Include in Project* writes the folder (relative to the project file, with `/`) into `includedDirectories`, *Exclude from Project* into
 `excludedDirectories` (and takes an exact entry of the other list out); the project file is changed in place, its comments and order stay. With
 `syncGitignore` (default on) *Exclude* also writes the line `/App/assets/` below `# spark: excluded from App.fireproj` into the `.gitignore` nearest to the

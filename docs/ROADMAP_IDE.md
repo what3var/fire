@@ -1473,6 +1473,11 @@ Fortsetzung der Liste [spark-parity.md](tools/spark-parity.md): die Punkte, die 
   (durchsichtig, weiß, schwarz), immer PNG (der Pixeleditor schreibt nur PNG; das BMP des C#-Dialogs fehlt). Im Projekt wird die Datei in den Ordner des gewählten Knotens geschrieben (nie über eine vorhandene) und
   im Pixeleditor geöffnet (ein PNG öffnet sonst im Bildbetrachter, `forcedChoice`); über das Menü *Datei > Neu* entsteht ein Bild ohne Datei ("Untitled 1.png", geändert, Speichern fragt nach der Datei). Dazu
   *Datei > Neu > Schaltung* und *Datenmodell* (`NewDocument(".biscuit")`, `(".fdata")`). Tests `NewImageTests` (2).
+* **Datei > Vorlagen** (`Templates.fire`, Dienst `UserTemplates` in `45_templates.fire`): *Vorlage öffnen...* zeigt alle Vorlagen (Projektvorlagen zuerst, mit Beschreibung) und öffnet die Dateien der gewählten als
+  Text - nicht als Teil eines Projekts, `$name$` ist also kein Fehler (`Workbench.LanguageFor`: eine `.fire`-Datei mit `$` im Namen oder neben einer `template.json` bekommt keine Programmsprache). Eine
+  Vorlage der Installation oder eines Pakets fragt zuerst (*Kopieren und öffnen*, *Hier öffnen*, Abbrechen), wie das C#-spark. *Vorlage nach Meine Vorlagen kopieren...* kopiert den Ordner nach
+  `~/spark/templates/Code|Project/<Titel>` (ungültige Zeichen werden `-`), setzt den Titel auf "<Titel> (copy)", behält die Beschreibung, verweigert eine vorhandene Kopie und öffnet die Kopie; *Meine Vorlagen
+  öffnen* legt `Code` und `Project` an und zeigt den Ordner im Dateimanager. Tests `TemplatesTests` (3), `UserTemplatesTests` (6, Dienst), `MenuTipTests`.
 
 #### Stand: Formatbuttons Markdown-Editor (13.12.2026)
 

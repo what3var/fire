@@ -106,6 +106,8 @@ namespace SparkApp {
         public TodoWindow Todo
         // Project > Overview, the notes row of the Solution Explorer (Notes.fire)
         public NotesActions Notes
+        // File > Templates
+        public TemplateActions Templates
         defined int todoToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
@@ -227,6 +229,7 @@ namespace SparkApp {
             this.errors.Columns[3].Format = func (any v) => { return v is of int && v!int > 0 ? "" + v : "" }
             this.ErrorTools = this.MakeErrorTools()
             this.Notes = new NotesActions(this)
+            this.Templates = new TemplateActions(this)
             this.Todo = new TodoWindow(this)
             this.Todo.Make(this.todoPage)
             this.SyncPanelTools()
@@ -1552,7 +1555,12 @@ namespace SparkApp {
                 }
             }
             var ext = IO.Path.GetExtension(path).ToLower()
-            if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") { return this.FireLanguage }
+            if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") {
+                // (a file of a template has `$name$` in it: no program, so no errors - `$` is no name of a file, and the folder holds template.json)
+                var dir = IO.Path.GetDirectoryName(path)
+                if (IO.Path.GetFileName(path).Contains("$") || (dir != "" && IO.File.Exists(IO.Path.Combine(dir, "template.json")))) { return this.plainLanguage }
+                return this.FireLanguage
+            }
             return this.plainLanguage
         }
 

@@ -1,0 +1,148 @@
+// File > Templates (Templates.fire): Open Template shows the files of a template as text (a template of the installation asks first), Copy Template makes a
+// template of the user's own, Open My Templates Folder shows it. The user's folder is one of the test (TemplateActions.Root). Headless, against the real forge.
+#import "testing"
+#import "filesystem"
+
+class TemplatesTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    // the row of File > Templates with the header of the key
+    static UI.MenuItem Row(SparkApp.MainWindow w, string key) {
+        var header = I18n.Text("spark", key)
+        foreach (r in w.menuFile.Items) {
+            if (r.IsSeparator || r.Header != I18n.Text("spark", "menu.file.templates")) { continue }
+            foreach (x in r.Items) { if (!x.IsSeparator && x.Header == header) { return x } }
+        }
+        return undefined
+    }
+
+    static int IndexOf(SparkApp.TemplatePickDialog d, string id) {
+        for (var i = 0; i < d.Templates.Count; i = i + 1) { if (d.Templates[i].Id == id) { return i } }
+        return -1
+    }
+
+    static string Fresh(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-templates-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        return dir
+    }
+
+    [Test "File > Templates > Open Template: every template is listed, a template of the installation asks first (open here: its files as text, no errors for $name$)"]
+    undefined OpenOriginal() {
+        var w = SparkShots.Make("templates-open")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        w.Templates.Root = IO.Path.Combine(TemplatesTests.Fresh("open"), "mine")
+        foreach (key in ["menu.file.templates.open", "menu.file.templates.copy", "menu.file.templates.folder"]) {
+            var row = TemplatesTests.Row(w, key)
+            Testing.Assert.IsTrue(row != undefined, key)
+            Testing.Assert.IsTrue(row.ToolTip != "" && row.ToolTip != undefined, key)
+            Testing.Assert.AreEqual(I18n.Text("spark", key + ".tip"), row.ToolTip)
+        }
+        TemplatesTests.Row(w, "menu.file.templates.open").OnClick()
+        SparkApp.TemplatePickDialog d = w.OpenDialog!SparkApp.TemplatePickDialog
+        Testing.Assert.IsTrue(d != undefined, "the dialog")
+        Testing.Assert.IsTrue(d.Templates.Count >= 10, "" + d.Templates.Count)
+        var at = TemplatesTests.IndexOf(d, "Code/Fire Class")
+        Testing.Assert.IsTrue(at >= 0, "Fire Class listed")
+        // (the project templates come first)
+        Testing.Assert.IsTrue(d.Templates[0].IsProject)
+        d.List.SelectedIndex = at
+        d.Chosen()
+        Testing.Assert.AreEqual(d.Templates[at].Description, d.Description.Text)
+        var t = d.Templates[at]
+        var before = w.Open.Count
+        d.Press("ok")
+        // not the user's: the question
+        SparkApp.TemplateAskDialog ask = w.OpenDialog!SparkApp.TemplateAskDialog
+        Testing.Assert.IsTrue(ask != undefined, "the question")
+        ask.Press("cancel")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.AreEqual(before, w.Open.Count, "nothing opened")
+        w.Templates.Open(t)
+        w.OpenDialog.Press("here")
+        Testing.Assert.AreEqual(before + 2, w.Open.Count)
+        var shown = w.ActiveDocument.Doc.Path
+        Testing.Assert.IsTrue(shown.StartsWith(t.Directory), shown)
+        Testing.Assert.AreEqual("spark", w.ActiveDocument.Extension)
+        // the file with $name$ has no program language: no errors from it
+        foreach (f in Spark.Services.UserTemplates.FilesOf(t)) {
+            if (f.EndsWith(".fire")) { Testing.Assert.IsFalse(w.LanguageFor(f) is of SparkApp.FireLanguage, f) }
+        }
+        Testing.Assert.IsTrue(w.LanguageFor(IO.Path.Combine(IO.Path.GetTempPath(), "x.fire")) is of SparkApp.FireLanguage)
+        // nothing was copied
+        Testing.Assert.IsFalse(IO.Directory.Exists(w.Templates.Root))
+    }
+
+    [Test "File > Templates > Copy Template: the copy is in My Templates (Code or Project), with (copy) in its title, opens; a second copy says it exists; a copy opens without a question"]
+    undefined CopyTemplate() {
+        var w = SparkShots.Make("templates-copy")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var root = IO.Path.Combine(TemplatesTests.Fresh("copy"), "mine")
+        w.Templates.Root = root
+        TemplatesTests.Row(w, "menu.file.templates.copy").OnClick()
+        SparkApp.TemplatePickDialog d = w.OpenDialog!SparkApp.TemplatePickDialog
+        var at = TemplatesTests.IndexOf(d, "Code/Fire Class")
+        d.List.SelectedIndex = at
+        var t = d.Templates[at]
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "no question for a copy")
+        var made = IO.Path.Combine(root, "Code", "Fire Class")
+        Testing.Assert.IsTrue(IO.Directory.Exists(made), made)
+        var json = IO.File.ReadAllText(IO.Path.Combine(made, "template.json"))
+        Testing.Assert.IsTrue(Fixture.Has(json, "Fire Class (copy)"), json)
+        foreach (f in Spark.Services.UserTemplates.FilesOf(t)) {
+            Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(made, IO.Path.GetFileName(f))), f)
+        }
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.StartsWith(made), w.ActiveDocument.Doc.Path)
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Fire Class") , w.statusText.Text)
+        var count = w.Open.Count
+        // a second copy: it exists
+        TemplatesTests.Row(w, "menu.file.templates.copy").OnClick()
+        d = w.OpenDialog!SparkApp.TemplatePickDialog
+        d.List.SelectedIndex = TemplatesTests.IndexOf(d, "Code/Fire Class")
+        d.Press("ok")
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "exists already"), w.statusText.Text)
+        Testing.Assert.AreEqual(count, w.Open.Count)
+        // the copy as forge would list it: the user's, so Open Template asks nothing
+        var mine = new Spark.Services.TemplateInfo()
+        mine.Scope = "code"
+        mine.Id = "Code/Fire Class (copy)"
+        mine.Title = "Fire Class (copy)"
+        mine.Directory = made
+        mine.Files = t.Files
+        Testing.Assert.IsTrue(Spark.Services.UserTemplates.IsUser(mine, root))
+        w.Templates.Open(mine)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, "no question for the user's own")
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "opened"), w.statusText.Text)
+    }
+
+    [Test "File > Templates > Copy and Open from the question, and Open My Templates Folder (made with Code and Project, shown in the file manager)"]
+    undefined AskCopyAndFolder() {
+        var w = SparkShots.Make("templates-ask")
+        SparkShots.BeginFull(w)
+        SparkShots.Settle(w)
+        var root = IO.Path.Combine(TemplatesTests.Fresh("ask"), "mine")
+        w.Templates.Root = root
+        var all = w.Templates.All()
+        Testing.Assert.IsTrue(all.Count > 0)
+        var project = all[0]
+        Testing.Assert.IsTrue(project.IsProject)
+        w.Templates.Open(project)
+        SparkApp.TemplateAskDialog ask = w.OpenDialog!SparkApp.TemplateAskDialog
+        Testing.Assert.IsTrue(ask != undefined)
+        ask.Press("copy")
+        var made = IO.Path.Combine(root, "Project", Spark.Services.UserTemplates.FolderName(project.Title))
+        Testing.Assert.IsTrue(IO.Directory.Exists(made), made)
+        // the folder
+        var other = IO.Path.Combine(TemplatesTests.Fresh("folder"), "mine")
+        w.Templates.Root = other
+        TemplatesTests.Row(w, "menu.file.templates.folder").OnClick()
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(other, "Code")))
+        Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(other, "Project")))
+        Testing.Assert.AreEqual("folder " + other, w.Said[w.Said.Count - 1])
+    }
+}

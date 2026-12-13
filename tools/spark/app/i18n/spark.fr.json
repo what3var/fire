@@ -209,6 +209,9 @@
     "project.setStartup.tip": "Fait de ce projet celui que Démarrer exécute (le fichier de solution change).",
     "project.addNew.image.tip": "Ajoute au projet une nouvelle image (PNG) de la taille et de l’arrière-plan choisis et l’ouvre dans l’éditeur de pixels.",
     "file.new.image.tip": "Crée une nouvelle image de la taille et de l’arrière-plan choisis, sans fichier, dans l’éditeur de pixels ; Enregistrer demande le fichier.",
+    "file.templates.open.tip": "Ouvre les fichiers d’un modèle comme texte pour les modifier ; un modèle de l’installation est d’abord copié si vous le souhaitez.",
+    "file.templates.copy.tip": "Copie un modèle avec ses fichiers dans vos propres modèles (~/spark/templates), où fire le liste avec les autres, et ouvre la copie.",
+    "file.templates.folder.tip": "Affiche le dossier de vos propres modèles (~/spark/templates) dans le gestionnaire de fichiers ; il est créé s’il n’existe pas encore.",
     "run.startWithout.tip": "Exécute le programme sans le débogueur : les points d’arrêt sont ignorés.",
     "run.restart.tip": "Arrête le programme s’il s’exécute, le génère à nouveau et le démarre.",
     "run.build.tip": "Génère le programme (une bibliothèque : son paquet) en natif pour la cible choisie avec forge build.",
@@ -1300,5 +1303,25 @@
     "badSize": "La taille doit être un nombre entier de pixels de 1 à {max} par côté.",
     "exists": "{file} existe déjà.",
     "made": "{file} créé ({w} x {h} pixels)."
+  },
+  "templates": {
+    "openTitle": "Ouvrir un modèle",
+    "copyTitle": "Copier un modèle dans Mes modèles",
+    "openHint": "Les fichiers du modèle choisi s’ouvrent comme texte. * marque vos propres modèles.",
+    "copyHint": "Le modèle est copié avec ses fichiers dans vos propres modèles et la copie s’ouvre. * marque vos propres modèles.",
+    "open": "Ouvrir",
+    "copy": "Copier",
+    "kind.project": "projet",
+    "kind.code": "fichier",
+    "none": "Aucun modèle trouvé.",
+    "askTitle": "Modèle de l’installation",
+    "askText": "« {title} » est fourni avec fire ou vient d’un paquet. Ouvrir une copie dans vos propres modèles ou l’original tel quel ?",
+    "askCopy": "Copier et ouvrir",
+    "askHere": "Ouvrir ici",
+    "copied": "Modèle « {title} » copié dans {folder}",
+    "copyFailed": "Impossible de copier le modèle « {title} » : {reason}",
+    "opened": "Modèle « {title} » ouvert",
+    "noFiles": "Le modèle « {title} » n’a aucun fichier à ouvrir.",
+    "folderFailed": "Impossible de créer le dossier de vos modèles : {reason}"
   }
 }

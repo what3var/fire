@@ -209,6 +209,9 @@
     "project.setStartup.tip": "Convierte el proyecto en el que ejecuta Iniciar (el archivo de la solución cambia).",
     "project.addNew.image.tip": "Añade al proyecto una nueva imagen (PNG) del tamaño y fondo elegidos y la abre en el editor de píxeles.",
     "file.new.image.tip": "Crea una nueva imagen del tamaño y fondo elegidos, sin archivo, en el editor de píxeles; Guardar pide el archivo.",
+    "file.templates.open.tip": "Abre los archivos de una plantilla como texto para editarlos; una plantilla de la instalación se copia antes si lo desea.",
+    "file.templates.copy.tip": "Copia una plantilla con sus archivos a sus propias plantillas (~/spark/templates), donde fire la lista con las demás, y abre la copia.",
+    "file.templates.folder.tip": "Muestra la carpeta de sus propias plantillas (~/spark/templates) en el gestor de archivos; se crea si aún no existe.",
     "run.startWithout.tip": "Ejecuta el programa sin el depurador: se ignoran los puntos de interrupción.",
     "run.restart.tip": "Detiene el programa si se está ejecutando, lo compila de nuevo y lo inicia.",
     "run.build.tip": "Compila el programa (una biblioteca: su paquete) de forma nativa para el destino elegido con forge build.",
@@ -1300,5 +1303,25 @@
     "badSize": "El tamaño debe ser un número entero de píxeles de 1 a {max} por lado.",
     "exists": "{file} ya existe.",
     "made": "{file} creado ({w} x {h} píxeles)."
+  },
+  "templates": {
+    "openTitle": "Abrir plantilla",
+    "copyTitle": "Copiar plantilla a Mis plantillas",
+    "openHint": "Los archivos de la plantilla elegida se abren como texto. * marca sus propias plantillas.",
+    "copyHint": "La plantilla se copia con sus archivos a sus propias plantillas y la copia se abre. * marca sus propias plantillas.",
+    "open": "Abrir",
+    "copy": "Copiar",
+    "kind.project": "proyecto",
+    "kind.code": "archivo",
+    "none": "No se encontraron plantillas.",
+    "askTitle": "Plantilla de la instalación",
+    "askText": "«{title}» viene con fire o de un paquete. ¿Abrir una copia en sus propias plantillas o el original tal cual?",
+    "askCopy": "Copiar y abrir",
+    "askHere": "Abrir aquí",
+    "copied": "Plantilla «{title}» copiada en {folder}",
+    "copyFailed": "No se pudo copiar la plantilla «{title}»: {reason}",
+    "opened": "Plantilla «{title}» abierta",
+    "noFiles": "La plantilla «{title}» no tiene archivos que abrir.",
+    "folderFailed": "No se pudo crear la carpeta de sus plantillas: {reason}"
   }
 }
