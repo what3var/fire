@@ -1,11 +1,11 @@
 #import "ui"
 var sys = SystemTheme.Current()
 // (accent, font and size are those of the machine: only whether they are there)
-print("system " + sys.embedded + " " + sys.scale + " " + sys.dark + " " + (sys.accent >= 0) + " " + (sys.font != undefined) + " " + (sys.fontSize >= 0))
+print("system " + sys.Embedded + " " + sys.Scale + " " + sys.Dark + " " + (sys.Accent >= 0) + " " + (sys.Font != undefined) + " " + (sys.FontSize >= 0))
 var fb = new Framebuffer(200, 100)
 var win = new Window(fb, "t")
 var root = new UI.Root(fb, win)
-print("start " + root.Scaling + " " + root.Dark + " " + (root.Accent == sys.accent) + " " + root.Width + "x" + root.Height)
+print("start " + root.Scaling + " " + root.Dark + " " + (root.Accent == sys.Accent) + " " + root.Width + "x" + root.Height)
 var b = new UI.Button("Hi", 10, 10)
 root.Add(b)
 root.Draw()

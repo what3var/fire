@@ -284,7 +284,7 @@ class ServicesTests {
         f.Press("ok")
         Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "lib")))
         // the recent solutions
-        Testing.Assert.AreEqual(sln, w.Settings.recentSolutions[0])
+        Testing.Assert.AreEqual(sln, w.Settings.RecentSolutions[0])
     }
 
     [Test "the settings dialog changes the culture, the theme and the editor; settings.json changed on the disk is read again"]

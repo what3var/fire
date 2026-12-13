@@ -3348,7 +3348,7 @@ FIRE_FN void objSetTArgs(Obj* o, TArgs targs) { if (targs || o->ext) objExt(o)->
 
 /* A class of the program as the runtime sees it (ROADMAP 9, A0): the generated program fills a table of these (one row per class id, `g_classDescs`) instead of a
  * function with a switch over the class ids for each question. Its name, the number of fields, the field `message` (an exception that nothing catches) and the
- * whole-number field `ticks` (a TimeSpan for the time functions) - -1 when the class has none or the program does not need it -, the destructors of the class
+ * whole-number field `Ticks` (a TimeSpan for the time functions) - -1 when the class has none or the program does not need it -, the destructors of the class
  * and its base classes (derived class first, NULL: none), ToString() (NULL: none) and the exception types (the ids of `catch (T e)`, HandlerInfo.types) an
  * object of the class is, ending with -1 (NULL: none). */
 #ifdef FIRE_MODULES
@@ -7007,7 +7007,7 @@ FIRE_FN Value accessDenied(const char* text) {
  * --------------------------------------------------------------------------------------------------------------------- */
 #define TICKS_PER_MS ((int64_t)10000)
 
-/* The `ticks` of a TimeSpan (any class with a whole number field `ticks`, the descriptor of the class); false for another object (and for every object when the
+/* The `Ticks` of a TimeSpan (any class with a whole number field `Ticks`, the descriptor of the class); false for another object (and for every object when the
  * program has none). */
 FIRE_RT_FN bool timeObjTicks(Value v, int64_t* ticks);
 

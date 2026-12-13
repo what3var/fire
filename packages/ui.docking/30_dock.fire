@@ -387,7 +387,7 @@ namespace UI.Docking {
                 UI.Docking.Paint.Cross(root, cx, cy, color)
                 return
             }
-            var pen = new Pen(__GRPHBshGetColor(color.id), 1)
+            var pen = new Pen(__GRPHBshGetColor(color.Id), 1)
             if (this.Floating) {
                 // dock: a window with a thick bar on the left
                 r.DrawRect(cx - 4, cy - 4, 9, 9, pen)
@@ -2401,7 +2401,7 @@ namespace UI.Docking {
             var r = root.Renderer
             var theme = root.Theme
             if (this.DropKind != UI.Docking.Drop.None) {
-                any color = __GRPHBshGetColor(theme.Accent.id)
+                any color = __GRPHBshGetColor(theme.Accent.Id)
                 any rgb = color % 16777216
                 if (rgb < 0) { rgb = rgb + 16777216 }
                 var shade = new SolidBrush(rgb + 1342177280)

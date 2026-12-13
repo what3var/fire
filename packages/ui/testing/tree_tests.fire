@@ -2,7 +2,7 @@
 // (`forge test packages/ui/ui.fireproj --filter TreeSelectionTests.*`).
 #import "testing"
 
-class TreeClock { public static defined int now = 1000 }
+class TreeClock { public static defined int Now = 1000 }
 
 class TreeSelectionTests {
     // r1 { a b c } r2 { d e } - every row visible: r1 a b c r2 d e (rows 0 .. 6)
@@ -241,7 +241,7 @@ class TreeSelectionTests {
 
     // 30 rows in a small tree (rows 0 .. 29: "n0" .. "n29"), every 5th one ("n0", "n5", ...) has a closed child
     static UI.TreeView Long(UI.Root root) {
-        root.Clock = func () => { return TreeClock.now }
+        root.Clock = func () => { return TreeClock.Now }
         var tree = new UI.TreeView(0, 0, 240, 120)
         for (var i = 0; i < 30; i = i + 1) {
             var n = tree.AddNode(new UI.TreeNode("n" + i, "n" + i))
@@ -264,7 +264,7 @@ class TreeSelectionTests {
     // time passes: `steps` cycles of 20 ms
     static undefined Wait(UI.Root root, int steps) {
         for (var i = 0; i < steps; i = i + 1) {
-            TreeClock.now = TreeClock.now + 20
+            TreeClock.Now = TreeClock.Now + 20
             root.Tick()
         }
     }
@@ -272,7 +272,7 @@ class TreeSelectionTests {
     [Test "dragging: near the edge the tree scrolls while the pointer rests - faster closer to the edge; DragAutoScroll = false stops it"]
     undefined AutoScroll() {
         var root = Shots.Root(240, 200)
-        TreeClock.now = 1000
+        TreeClock.Now = 1000
         var tree = TreeSelectionTests.Long(root)
         root.Dispatch([8, 1, 60, tree.Ay + 8])
         root.Dispatch([9, 60, tree.Ay + 20])
@@ -311,7 +311,7 @@ class TreeSelectionTests {
     [Test "dragging: a closed node that the pointer rests on for DragExpandDelay opens, and stays open after the drop or a cancel; 0 switches it off"]
     undefined AutoExpand() {
         var root = Shots.Root(240, 200)
-        TreeClock.now = 1000
+        TreeClock.Now = 1000
         var tree = TreeSelectionTests.Long(root)
         var rh = tree.RowHeight(root)
         // drag from row 1 to the closed node n5 (row 5)

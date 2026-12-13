@@ -42,7 +42,7 @@ fire {
 }
 Sleep(400)
 var o = new Tls.Options()
-o.caPem = certPem
+o.CaPem = certPem
 var tcp = new Net.TcpClient("127.0.0.1", port)
 tcp.ReadTimeout = 5000
 var e = new Tls.Engine("localhost", o)
@@ -70,7 +70,7 @@ while (true) {
 print("answer " + answer)
 e.Close()
 tcp.Close()
-try { var x = new Tls.Engine("localhost", o); x.Close(); x.Step() } catch (Net.ClosedException c) { print("closed " + c.code) }
+try { var x = new Tls.Engine("localhost", o); x.Close(); x.Step() } catch (Net.ClosedException c) { print("closed " + c.Code) }
 var tcp2 = new Net.TcpClient("127.0.0.1", port)
 tcp2.ReadTimeout = 5000
 var strict = new Tls.Engine("localhost")
@@ -80,5 +80,5 @@ try {
         if (!Shuttle.Receive(tcp2, strict)) { break }
     }
     print("strict accepted?")
-} catch (Tls.CertificateException c) { print("untrusted " + c.code) }
+} catch (Tls.CertificateException c) { print("untrusted " + c.Code) }
 tcp2.Close()

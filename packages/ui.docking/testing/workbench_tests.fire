@@ -4,9 +4,9 @@
 #include "WorkbenchSample.fxml"
 
 class Workbench : WorkbenchSampleBase {
-    public List said
+    public List Said
     construct() : base() {
-        this.said = new List()
+        this.Said = new List()
         // the same pictures everywhere (DockShots.Root): the console font, spark's colours, no transparency
         var root = this.UIRoot
         root.Theme.Font = ""
@@ -15,13 +15,13 @@ class Workbench : WorkbenchSampleBase {
         root.Glass = false
         UI.SparkTheme.Apply(root, true, false)
     }
-    public override undefined NewFile(any sender) { this.said.Add("new") }
-    public override undefined Save(any sender) { this.said.Add("save") }
-    public override undefined Start(any sender) { this.said.Add("run") }
-    public override undefined Build(any sender) { this.said.Add("build") }
-    public override undefined OutputClosed(any sender) { this.said.Add("output closed") }
+    public override undefined NewFile(any sender) { this.Said.Add("new") }
+    public override undefined Save(any sender) { this.Said.Add("save") }
+    public override undefined Start(any sender) { this.Said.Add("run") }
+    public override undefined Build(any sender) { this.Said.Add("build") }
+    public override undefined OutputClosed(any sender) { this.Said.Add("output closed") }
     public override bool Closing(any sender, UI.TabItem tab) {
-        this.said.Add("closing " + tab.Header)
+        this.Said.Add("closing " + tab.Header)
         return !tab.IsDirty
     }
 }
@@ -66,20 +66,20 @@ class WorkbenchTests {
         root.Dispatch([9, run.Ax + 4, run.Ay + 4])
         root.Dispatch([8, 1, run.Ax + 4, run.Ay + 4])
         root.Dispatch([11, 1, run.Ax + 4, run.Ay + 4])
-        Testing.Assert.AreEqual("save", w.said[0])
-        Testing.Assert.AreEqual("run", w.said[1])
-        Testing.Assert.AreEqual("build", w.said[2])
-        Testing.Assert.AreEqual("run", w.said[3])
+        Testing.Assert.AreEqual("save", w.Said[0])
+        Testing.Assert.AreEqual("run", w.Said[1])
+        Testing.Assert.AreEqual("build", w.Said[2])
+        Testing.Assert.AreEqual("run", w.Said[3])
         // OnClosing of the documents (a handler that gives back a value): the dirty document stays
         var docs = w.documents
         var util = docs.Find("/spark/util.fire")
         Testing.Assert.IsFalse(docs.Close(util))
         Testing.Assert.IsTrue(docs.Close(docs.Find("/spark/main.fire")))
-        Testing.Assert.AreEqual("closing util.fire", w.said[4])
+        Testing.Assert.AreEqual("closing util.fire", w.Said[4])
         Testing.Assert.AreEqual(2, docs.Count)
         // OnClose of a tool window
         w.output.Close()
-        Testing.Assert.AreEqual("output closed", w.said[w.said.Count - 1])
+        Testing.Assert.AreEqual("output closed", w.Said[w.Said.Count - 1])
     }
 
     [Test]

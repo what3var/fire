@@ -335,11 +335,11 @@ namespace SparkApp {
             if (x.Kind == "static") { return this.LoadStatic(x) }
             var stamp = this.ReadStamp(x)
             var key = this.KeyOf(x)
-            if (stamp != undefined && stamp.key == key && stamp.api == Spark.Api.Text()) {
-                if (!stamp.ok) {
+            if (stamp != undefined && stamp.Key == key && stamp.Api == Spark.Api.Text()) {
+                if (!stamp.Ok) {
                     // (a build that failed is not repeated for the same key - Rebuild does)
                     x.State = "failed"
-                    x.Message = I18n.Format("spark", "ext.buildFailed", "name", x.Title, "reason", stamp.error)
+                    x.Message = I18n.Format("spark", "ext.buildFailed", "name", x.Title, "reason", stamp.Error)
                     x.Log = this.ReadLog(x)
                     return false
                 }
@@ -500,12 +500,12 @@ namespace SparkApp {
             try {
                 var n = JsonNode.Parse(IO.File.ReadAllText(file))
                 var s = new ExtensionStamp()
-                s.key = n.GetIgnoreCase("key").AsString()
-                s.api = n.GetIgnoreCase("api").AsString()
-                s.ok = n.GetIgnoreCase("ok").AsBool()
+                s.Key = n.GetIgnoreCase("key").AsString()
+                s.Api = n.GetIgnoreCase("api").AsString()
+                s.Ok = n.GetIgnoreCase("ok").AsBool()
                 var err = n.GetIgnoreCase("error")
-                if (err != undefined && err.IsString) { s.error = err.AsString() }
-                if (s.ok && !IO.File.Exists(this.PluginFile(x))) { return undefined }
+                if (err != undefined && err.IsString) { s.Error = err.AsString() }
+                if (s.Ok && !IO.File.Exists(this.PluginFile(x))) { return undefined }
                 return s
             } catch (Exception e) { return undefined }
         }
@@ -520,7 +520,7 @@ namespace SparkApp {
         // Is the build in the cache the one of the extension as it is now (and did it work)? Then Ensure loads it without building.
         public bool IsCurrent(Extension x) {
             var stamp = this.ReadStamp(x)
-            return stamp != undefined && stamp.ok && stamp.key == this.KeyOf(x) && stamp.api == Spark.Api.Text()
+            return stamp != undefined && stamp.Ok && stamp.Key == this.KeyOf(x) && stamp.Api == Spark.Api.Text()
         }
 
         public undefined DeleteStamp(Extension x) {
@@ -639,10 +639,10 @@ namespace SparkApp {
 
     // What the cache says of a build: its key, the version of spark.api it was built for, whether it worked and why not.
     class ExtensionStamp {
-        public string key = ""
-        public string api = ""
-        public bool ok = false
-        public string error = ""
+        public string Key = ""
+        public string Api = ""
+        public bool Ok = false
+        public string Error = ""
         construct() { }
     }
 }

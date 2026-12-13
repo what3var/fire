@@ -92,7 +92,7 @@ transparent source pixels - alpha 0, or the colour key / transparent index of a 
 **Alpha blending** (`renderer.AlphaBlending`, on by default) mixes translucent colours with what is below - in an RGBA framebuffer. In a palette
 framebuffer an alpha from 128 is opaque, below it nothing is drawn. `Clear` and `ClearTo` always set the pixels as they are.
 
-**Scale:** `renderer.scale` (1.0) draws everything larger - the UI uses it for the display scaling; coordinates stay logical.
+**Scale:** `renderer.Scale` (1.0) draws everything larger - the UI uses it for the display scaling; coordinates stay logical.
 
 ### Rounded shapes, shadows and materials
 
@@ -195,7 +195,7 @@ it is given another.
 | Call | Meaning |
 | --- | --- |
 | `win.Tick()` in a loop of your own | one cycle of this window |
-| `win.Run()` / `manager.Run()` | the manager's loop on this thread until its windows are closed; `win.onCycle` (a lambda) runs in every cycle |
+| `win.Run()` / `manager.Run()` | the manager's loop on this thread until its windows are closed; `win.OnCycle` (a lambda) runs in every cycle |
 | `win.Show()` | shows the window and goes on: the manager gets a thread of its own, the program handles events at its safe points and waits at its end until the window is closed |
 | `win.Show(true)` | modal: returns when the window is closed; the manager's other windows take no input meanwhile (`IsBlocked`) |
 
@@ -215,7 +215,7 @@ It holds one thing at a time. Without a desktop (a board, a test) the program ha
 
 ## The system theme
 
-`SystemTheme.Current()` tells the look of the desktop: `scale`, `dark`, `accent` (`0xRRGGBB`), `font`, `fontSize`, `transparency`, `embedded` (a
+`SystemTheme.Current()` tells the look of the desktop: `Scale`, `Dark`, `Accent` (`0xRRGGBB`), `Font`, `FontSize`, `Transparency`, `Embedded` (a
 board without a desktop). The UI uses it; details in [windows and appearance](../ui/windows.md#the-look-of-the-system).
 
 ## Slicer: pictures to tool paths

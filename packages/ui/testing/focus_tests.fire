@@ -176,12 +176,12 @@ class ModalActivationTests {
         this.dialog = new Window(new Framebuffer(100, 60), "dialog")
         this.dialog.Owner = this.main
         // (the dialog's own cycle: it is the active one, and closes itself)
-        this.dialog.onCycle = func () on this => {
+        this.dialog.OnCycle = func () on this => {
             this.dialogActive = this.dialog.IsActive
             this.mainActive = this.main.IsActive
             this.dialog.Close()
         }
-        this.main.onCycle = func () on this => {
+        this.main.OnCycle = func () on this => {
             if (this.opened) { return }
             this.opened = true
             this.dialog.Show(true)

@@ -1526,13 +1526,13 @@ namespace SparkApp {
             this.Restyle(band, foot)
             this.AddRow(I18n.Text("spark", "welcome.open"), "Open", "open")
             var shown = 0
-            foreach (sln in bench.Settings.recentSolutions) {
+            foreach (sln in bench.Settings.RecentSolutions) {
                 if (shown >= 5) { break }
                 this.Recent.Add(sln)
                 this.AddRow(sln, "Recent", "recent:" + shown)
                 shown = shown + 1
             }
-            foreach (file in bench.Settings.recent) {
+            foreach (file in bench.Settings.Recent) {
                 if (shown >= 5) { break }
                 this.Recent.Add(file)
                 this.AddRow(file, "Recent", "recent:" + shown)

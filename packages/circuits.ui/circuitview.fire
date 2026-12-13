@@ -962,12 +962,12 @@ namespace UI {
             if (!this.NeedsDraw(root, ax, ay)) { return }
             root.PushClip(ax, ay, this.ActualWidth, this.ActualHeight)
             // drawn in pixels of the framebuffer (see dev)
-            var scaled = root.Renderer.scale
+            var scaled = root.Renderer.Scale
             this.dev = scaled
             this.device = true
-            root.Renderer.scale = 1.0
+            root.Renderer.Scale = 1.0
             try { this.DrawAll(root, ax, ay) } finally {
-                root.Renderer.scale = scaled
+                root.Renderer.Scale = scaled
                 this.device = false
                 this.dev = 1.0
             }

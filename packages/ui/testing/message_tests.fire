@@ -103,12 +103,12 @@ class MessageTests {
     undefined ModalWindowsBelongToTheirOpener() {
         this.First = new Window(new Framebuffer(120, 80), "first")
         this.Second = new Window(new Framebuffer(60, 40), "second")
-        this.Second.onCycle = func () on this => {
+        this.Second.OnCycle = func () on this => {
             this.SeenOwner = this.Second.Owner
             this.SeenRunning = Window.Running
             this.Second.Close()
         }
-        this.First.onCycle = func () on this => {
+        this.First.OnCycle = func () on this => {
             if (this.Opened) { return }
             this.Opened = true
             this.Second.Show(true)
