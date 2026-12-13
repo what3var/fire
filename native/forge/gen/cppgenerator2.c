@@ -1808,14 +1808,14 @@ static const char* IndexHelpers(FgGen* g) {
     if (fgHasNameArgc(g, g->dispatchers, "GetIndex", 1))
         fcBufFmt(&sb, "    if (a.kind == K_Class) { Value r = %s(a, i%s); adopt(r, list); return r; }\n", CallFn(g, "GetIndex", 1, "call_"), DispatchTail(g, "GetIndex", 1, "list", "0xFFFFFFFFu"));
     else fcBufStr(&sb, "    (void)list;\n");
-    fcBufStr(&sb, "    return arrayGet(a, i);\n");
+    fcBufStr(&sb, "    return arrayGetQ(a, i);\n");
     fcBufStr(&sb, "}\n");
     fcBufFmt(&sb, "%sValue %saset_g(Value a, Value i, Value v, OwnList* list) {\n", HelperInline, Px);
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
         fcBufFmt(&sb, "    if (a.kind == K_Class) { claimToHolder(a, i, list); Value r = %s(a, i, v%s); adopt(r, list);%s return v; }\n", CallFn(g, "SetIndex", 2, "call_"), DispatchTail(g, "SetIndex", 2, "list", "0xFFFFFFFFu"), secEnd);
     else fcBufStr(&sb, "    (void)list;\n");
-    fcBufFmt(&sb, "%s\n", g->usesThreads ? fcFmt(g->c, "    v = arraySet(a, i, v);%s\n    return v;", secEnd) : "    return arraySet(a, i, v);");
+    fcBufFmt(&sb, "%s\n", g->usesThreads ? fcFmt(g->c, "    v = arraySet(a, i, v);%s\n    return v;", secEnd) : "    return arraySetQ(a, i, v);");
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }

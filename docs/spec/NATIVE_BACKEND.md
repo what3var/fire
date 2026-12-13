@@ -621,6 +621,25 @@ Damit laufen alle neun Benchmarks nativ (`lambda` siehe unten). Mit clang++ sind
 (Typinferenz) wird `fib` weitere ~4x schneller (`native/spike/spike.cpp`). Die Zahlen sind Momentaufnahmen von einer
 einzigen Maschine, keine Garantie.
 
+### Generische Werte ohne Aufruf für Zahlen (13.12.2026)
+
+Profil (callgrind, `-O2`) des erzeugten C für `array` (`var a = new int[n]` auf oberster Ebene, `total = total + a[i]`): der Zugriff auf Arrays und Variablen, deren Typ der Generator nicht kennt
+(offene Arrays, `any`, untypisierte Globale), ruft je Element `arrayGet`/`arraySet`, `retain`/`release`, `claimToList`, `hoistFrom` und `adopt` - jede Funktion prüft zuerst, ob der Wert überhaupt etwas
+zu besitzen oder zu zählen hat (eine Zahl hat nichts), und der Aufruf kostet mehr als diese Prüfung. Jetzt steht die Prüfung am Aufrufer (Laufzeit, `fire_rt.h`; Verhalten, Fehler und Fehlertexte gleich,
+die alten Funktionen sind der Rückfall):
+
+* `aget_g`/`aset_g` (die erzeugten Helfer für `a[i]`, `a[i] = v`) rufen `arrayGetQ`/`arraySetQ`: ein lebendes Array, ein `int`-Index im Bereich - ungetypt (Zuweisung mit `retainQ`/`releaseQ` des alten und
+  neuen Werts), oder gepackt `int`/`float` mit einer einfachen Zahl - erledigen sie an Ort und Stelle, alles andere (Puffer, String, Klasse mit `GetIndex`, ein Fehler, gewandelte Elemente) `arrayGet`/`arraySet`.
+* `retainP`/`releaseP`: "String oder Lambda?" am Aufrufer (`isRef`), das Zählen in `retainCounted`/`releaseCounted` (nicht inline).
+* `claimToListP`, `hoistFromP`, `adoptP`: nur ein Wert mit Kopf (`FIRE_OWNKIND`: Objekt, Lambda, Array, Puffer) bzw. gezählter (`adopt`) ruft die Funktion.
+
+Messwerte (gleiche Sitzung, unter Last, CPU, Minimum von 5 Läufen): `array` 4,21 s -> 1,83 s (297 -> 157 Instruktionen je Element), `list` 9,10 -> 7,91 s, `lambda` 2,46 -> 2,02 s, `fib`
+unverändert, `alloc` +3 % (Rauschen), Debug-Build von `array` nicht langsamer; ausführlich in [BENCHMARKS.md](../BENCHMARKS.md). Versucht und verworfen: der Operator-Wrapper `ov_<op>` mit dem Test
+`a.kind == K_Class` inline und der Klassen-`switch` in einer eigenen Funktion (weniger Instruktionen, aber `array` 1,8 -> 2,2 s: der inline `addR` macht `main` größer und die Register knapp).
+
+Bewusst nicht geändert (Semantik oder Größe, Vorschläge in BENCHMARKS.md): die Typen untypisierter Globaler aus ihrem Initialisierer (offene Arrays nehmen jeden Wert), das Enumerator-Protokoll von
+`foreach` über `List`, `holdTemp` des Aufgerufenen und der `FIRE_UW`-Test nach Aufrufen von Funktionen ohne Frame.
+
 ### Klassen-Deskriptoren statt `switch` in den Hooks der Runtime (ROADMAP 9, A0)
 
 Was die Runtime über eine Klasse wissen muss - ihr Name (`className`), die Destruktoren ihrer Kette (`runDestructors`), `ToString()` (`userToString`), das Feld
@@ -860,7 +879,8 @@ bleiben ganz, damit ihre Variablen in Registern bleiben.
   seiner Form - Argumente, `list`, `caller` - für `rf_invoke` und die Listen der Klassen, für die er eine Instanzmethode bzw. eine statische ist: `kRfCL<i>`,
   gleiche Listen einmal), für `Reflect.New` je Klasse `rfw_<Klasse>` (ein Konstruktor je Zahl der Argumente) im Feld `make` ihrer Zeile `RfClass` (das Feld,
   über das schon die Klassen der Plugins gemacht werden), für die Proben `kRfProbeNames`/`kRfComputed` nach der Nummer der Klasse (Daten statt eines `switch`).
-  Gesucht wird binär (`rf_lookup`, `rf_nameCmp`: dieselbe Gleichheit wie `strIs`, die Tabellen sind in derselben Ordnung der UTF-16-Einheiten sortiert);
+  Gesucht wird binär (`rf_lookup`, `rf_nameCmp`: dieselbe Gleichheit wie `strIs`, die Tabellen sind in derselben Ordnung der UTF-16-Einheiten sortiert; beide vergleichen über `strCmpUtf8` den **ganzen** Namen und seine Länge -
+  früher cutte `utf8ToUtf16` den Tabellennamen auf 160 Einheiten, ein Name von mehr als rund 158 Einheiten wurde nicht gefunden, zwei Namen, die sich erst danach unterschieden, hatten denselben Schlüssel; der Sortierschlüssel `FgRfKey` von forge-c ist ebenso ohne Grenze; Fall `tests/cases/native/1237`). Messung (gcc -O2, ein Programm mit `Reflect.Get` auf fünf Namen, 2·10⁶ Aufrufe, Last etwa 4): `fire_program.c` 86 098 -> 85 844 Byte, CPU 0,35 s -> 0,30 s (der Vergleich liest den Namen der Tabelle einmal, ohne den Puffer von 160 Einheiten);
   Bedeutung, Reihenfolge der Prüfungen und Fehlermeldungen sind dieselben. Ein Programm für sich (eine Datei, keine Module, keine Plugins) erzeugt `rf_get`/`rf_set`,
   `rf_call` und `rf_new` mit ihren Tabellen nur, wenn eine seiner Funktionen sie aufruft (die Stufen oben); mit Modulen und Plugins rufen sie die Libraries und
   Plugins, dort bleiben sie immer. Kleiner wurden auch die Tabellen: gleiche Feldtabellen von JSON (`kJsonF`) stehen einmal, der Name der deklarierenden Klasse

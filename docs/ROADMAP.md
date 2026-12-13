@@ -37,8 +37,8 @@ Leitlinien:
 | 8 | [Scene3D für Spiele](#16-scene3d-für-spiele) | 13 (Ziele, Breiten), 11 (Weglassen) | Spiele bis hinunter auf DOS: Größe zuerst, dann Terrain, Modelle, Animation, Effekte, Physik |
 | 3 | ~~[Volle Qualifikation mit dem Importnamen](#18-volle-qualifikation-mit-dem-importnamen)~~ (umgesetzt) | - | zwei Bibliotheken mit derselben Klasse auf oberster Ebene (spätestens bei JSON) sind heute nicht auseinanderzuhalten |
 | 4 | ~~[Arrays mit jedem Typ](#19-arrays-mit-jedem-typ)~~ (umgesetzt) | 13 (typisierte Arrays) | ein Array soll mit allen Typen funktionieren, auch mit `defined`: Klassen, Interfaces, Records, string, Enums, Lambdas, Typparameter |
-| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data`, `circuits`, `ui.code`, `markdown` und `ui` sind umgestellt, der Rest (spark, ember, kleine Pakete) folgt Paket für Paket |
-| 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ein Grenzfall der Namenssuche (Korrektheit) und später eine globale Einstellung für die Größe |
+| 6 | [Öffentliche Member in PascalCase, paketweise](#22-öffentliche-member-in-pascalcase-paketweise) | - | Stil-Konvention (Entscheidung des Benutzers): die Prelude, die Exceptions, `ui.docking`, `http`, `data`, `circuits`, `ui.code`, `markdown`, `ui`, spark, ember und die kleinen Pakete sind umgestellt, übrig sind wenige Reste (`ticks`, `SystemTheme` ...) |
+| 6 | [Reflection: lange Namen, JSON-Tabellen](#23-reflection-lange-namen-json-tabellen) | - | ~~ein Grenzfall der Namenssuche (Korrektheit)~~ (erledigt) und später eine globale Einstellung für die Größe |
 
 **Arbeitsreihenfolge (Entscheidung des Benutzers, nach Tasks Schritt 8):**
 
@@ -1413,9 +1413,12 @@ Name, den ein Vorfahre schon hat (`Top`, `Length`, `Cursor`), verdeckt ihn still
 
 Seit die Reflection des nativen Backends in Tabellen steht (docs/spec/NATIVE_BACKEND.md, „Reflection in Tabellen“):
 
-* **Offen (Entscheidung des Benutzers: angehen, zuerst auf der Roadmap):** der Sortierschlüssel der Namenssuche (`rf_lookup`) vergleicht wie
-  vorher `strIs` nur die ersten rund 158 UTF-16-Einheiten. Zwei Member-Namen, die erst danach verschieden sind, würden verwechselt. Eine echte
-  Längenprüfung (Länge mit im Schlüssel, Vergleich über den ganzen Namen) - VM und nativ gleich, mit einem Fall in den Tests.
+* **Erledigt (13.12.2026):** der Sortierschlüssel der Namenssuche (`rf_lookup`) und `strIs` verglichen nur die ersten rund 158 UTF-16-Einheiten des Namens
+  (ein Name von mehr als 158 Einheiten wurde in der Tabelle nicht gefunden, zwei Namen, die sich erst danach unterscheiden, hätten dieselbe Zeile gehabt). Jetzt
+  vergleicht `strCmpUtf8` (die Laufzeit: `strIs`, `rf_nameCmp`) den ganzen Namen und seine Länge, und der Schlüssel, nach dem forge-c die Tabellen sortiert
+  (`FgRfKey`), hat keine Grenze mehr; die VM hat sie nie gehabt. Fall: `tests/cases/native/1237-reflection-membernamen-erst-nach-158-zeichen-verschi`
+  (zwei Felder und zwei Methoden, 176 gleiche Zeichen, per `Reflect.Get/Set/Has/Call`, `Type.Find`, `Member.Call/Get` und `Json.Serialize/Deserialize`; VM und nativ).
+  Tabellengröße und Suche nicht schlechter, gemessen (docs/spec/NATIVE_BACKEND.md, „Reflection in Tabellen“).
 * **Später, vielleicht (Entscheidung des Benutzers):** jede Klasse bekommt heute eine JSON-Feldtabelle, weil `Serialize` jedes Objekt nimmt und ein
   JSON-Slot ohne deklarierte Klasse jede Klasse erreicht. Eine Einschränkung wäre eine Änderung der Semantik und käme, wenn überhaupt, als
   **global** einstellbare Option (für das ganze Programm), nicht als Annotation je Klasse.
