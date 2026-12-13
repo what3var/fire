@@ -506,7 +506,7 @@ static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, con
     VmProgram* prog = vm->prog;
     uint32_t elem = code & 0x3F;
     Value v = *pv;
-    if (code & 0x80) { if (v.kind != K_Buffer) arrMarkOpen(v, (uint8_t)elem, (int)rank, 1); return; }
+    if (code & 0x80) { if (v.kind != K_Buffer) arrOpenTyped(v, (uint8_t)elem, (int)rank, vmConstStrUtf8(prog, "(no unit)"), 1); return; }
     if (elem == 11) { *pv = typeBuffer(v, (int)rank, temp); return; }
     if (elem == 12) { *pv = typeWordBuffer(v, (int)rank, temp); return; }
     if (elem == 13) {   /* an array of a class, a string or an enum: its entry of g_arrClasses */

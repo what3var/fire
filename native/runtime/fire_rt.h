@@ -5407,6 +5407,17 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
                     * destroyed, which is skipped like the callbacks the runtime calls itself (lamTargetGone, SPEC 4.2) */
             return Bool(a.kind != K_Undefined && !lamTargetGone(a));
+        case 14: {   /* the prelude's List.GetEnumerator: is the class of `a` exactly the one named `b` ("List" - not a subclass, which may override `operator[]`) */
+            const char* cn;
+            const Str* sn;
+            uint32_t i;
+            if (a.kind != K_Class || !leafAlive(a) || b.kind != K_String) return Bool(false);
+            cn = className(asObj(a)->cls);
+            sn = strOf(b);
+            if (strlen(cn) != sn->length) return Bool(false);
+            for (i = 0; i < sn->length; i++) if ((fire_char16)(unsigned char)cn[i] != sn->data[i]) return Bool(false);
+            return Bool(true);
+        }
         case 10:   /* e.Frames: b -1 the number of frames, else frame b / 4, part b % 4 */
             if (b.kind != K_Int || b.i < 0) return fire_exc_frames(a, Int(-1), Int(0), list);
             return fire_exc_frames(a, Int(b.i / 4), Int(b.i % 4), list);
@@ -7475,10 +7486,45 @@ FIRE_COLD FIRE_FN bool typeArrayWrong(Value v, uint8_t elem, uint32_t unit, uint
     fireError("ArgumentException", text);
     return false;
 }
+/* The open array `a` (typed as the kind it was made for, `new int[n]`) takes the type of a declaration: its elements are converted (false: one did not fit, the
+ * exception is thrown and `a` stays as it was). */
+FIRE_FN bool arrRetypeOpen(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
+    ArrTyped* t = a->typed;
+    ArrTyped probe;
+    Value* items = arrItems(a);   /* (the Values: unpacked once) */
+    uint32_t i;
+    bool ok;
+    memset(&probe, 0, sizeof probe);
+    probe.elem = elem; probe.unit = unit; probe.flags = flags; probe.unitText = unitText;
+#define FIRE_ARR_PLAIN_UNDEF2(x) ((x).kind == K_Undefined && (x).unit == 0 && !(flags & TU_UNIT))
+    for (i = 0; i < a->length; i++) { if (FIRE_ARR_PLAIN_UNDEF2(items[i])) continue; arrElemConvert(&probe, items[i], &ok); if (!ok) return false; }
+    if (flags & (TU_DIMONLY | TU_ANY)) {   /* (keeps Values, as arrMakeTyped) */
+        for (i = 0; i < a->length; i++) { Value nv = arrElemConvert(&probe, items[i], &ok); if (FIRE_UNLIKELY(!ok)) return false; items[i] = nv; }
+        t->elem = elem; t->unit = unit; t->flags = flags; t->unitText = unitText;
+        return true;
+    }
+    {
+        void* data = dataAlloc(1, a->length, arrElemSize(elem));
+        void* old = (t->own & AT_DATA) ? t->data : NULL;
+        if (FIRE_UNLIKELY(!data)) allocFailed();
+        t->elem = elem; t->unit = unit; t->flags = flags; t->unitText = unitText;
+        t->data = data;
+        t->packed = 1;
+        t->own = (uint8_t)(t->own | AT_DATA);
+        for (i = 0; i < a->length; i++) {
+            Value v = items[i];
+            if (!FIRE_ARR_PLAIN_UNDEF2(v)) v = arrElemConvert(&probe, v, &ok);
+            arrPackedSet(a, i, v);
+        }
+        if (old) dataFree(old);
+    }
+#undef FIRE_ARR_PLAIN_UNDEF2
+    return true;
+}
 FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8_t flags, Value unitText, int depth);
 /* (the common case - an array that has this type already, `int b[] = this.buckets` - embedded: one look at its type) */
 FIRE_ALWAYS_INLINE FIRE_FN bool typeArray(Value v, uint8_t elem, int rank, uint32_t unit, uint8_t flags, Value unitText, int depth) {
-    if (FIRE_LIKELY(rank == 1 && v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && arrOf(v)->typed->elem == elem && arrOf(v)->typed->flags == flags
+    if (FIRE_LIKELY(rank == 1 && v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && !arrOf(v)->open && arrOf(v)->typed->elem == elem && arrOf(v)->typed->flags == flags
                     && (!(flags & (TU_UNIT | TU_CLASS)) || arrOf(v)->typed->unit == unit))) return true;
     return typeArraySlow(v, elem, rank, unit, flags, unitText, depth);
 }
@@ -7502,6 +7548,24 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
         for (i = 0; i < a->length; i++) if (!typeArray(items[i], elem, rank, unit, flags, unitText, depth + 1)) return false;
         return true;
     }
+    if (a->typed && a->open) {
+        /* (`new int[n]` is an array of int, closed: it takes ints only. A declaration takes it as it is made for - ints of any width and unit, or floats, not a class, a string or
+         * bools; the VM: ArrayElem.OpenFits - and gives it the type it declares, once: the elements are converted, the array is closed then) */
+        if (!arrOpenFits(a->open, elem)) {
+            snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", arrElemName(a->open), arrTypeName(elem, unit, flags));
+            fireError("ArgumentException", text);
+            return false;
+        }
+        if (a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == (flags & ~TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit)) {
+            a->open = 0;
+            if (flags & TU_DEFINED) return arrMakeDefined(a);
+            return true;
+        }
+        if (!arrRetypeOpen(a, elem, unit, (uint8_t)(flags & ~TU_DEFINED), unitText)) return false;
+        a->open = 0;
+        if (flags & TU_DEFINED) return arrMakeDefined(a);
+        return true;
+    }
     if (a->typed) {
         /* (a defined array goes where one of its elements is declared; a declaration of a defined one makes an array defined) */
         if (a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == (flags & ~TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit)) {
@@ -7522,16 +7586,12 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
         fireError("ArgumentException", text);
         return false;
     }
-    /* (`new int[n]` goes where ints are declared - of any width and unit - or floats, not where a class, a string or bools are; the VM: ArrayElem.OpenFits) */
-    if (a->open && !arrOpenFits(a->open, elem)) {
-        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", arrElemName(a->open), arrTypeName(elem, unit, flags));
-        fireError("ArgumentException", text);
-        return false;
-    }
     return arrMakeTyped(a, elem, unit, flags, unitText);
 }
-/* OpCode.TypeArray with the open flag (`new int[n]`, `new float[2][3]`): the arrays at depth `rank` remember their kind (the VM: MarkOpenArray). */
-FIRE_FN void arrMarkOpen(Value v, uint8_t kind, int rank, int depth) {
+/* OpCode.TypeArray with the open flag (`new int[n]`, `new float[2][3]`): the arrays at depth `rank` are typed as the kind they were made for (an array of int, float,
+ * bool or char of no unit, as `var a = new int[n]` is) and remember that (`open`): a declaration that takes them may still give them its width and unit
+ * (`int[8] b[] = a`, arrRetypeOpen), anything else that is stored in them is checked as in every typed array. (the VM: MarkOpenArray) */
+FIRE_FN void arrOpenTyped(Value v, uint8_t kind, int rank, Value unitText, int depth) {
     Arr* a;
     if (v.kind != K_Array || !leafAlive(v) || depth > 64) return;
     a = arrOf(v);
@@ -7539,12 +7599,11 @@ FIRE_FN void arrMarkOpen(Value v, uint8_t kind, int rank, int depth) {
         uint32_t i;
         Value* items = arrValues(a);
         if (!items) return;
-        for (i = 0; i < a->length; i++) arrMarkOpen(items[i], kind, rank, depth + 1);
+        for (i = 0; i < a->length; i++) arrOpenTyped(items[i], kind, rank, unitText, depth + 1);
         return;
     }
-    if (!a->typed) a->open = kind;
+    if (!a->typed && arrMakeTyped(a, kind, 0, 0, unitText)) a->open = kind;
 }
-
 /* `x!int[]`, `x!Circle[][]` (OpCode.CastTo of a name with "[]", SPEC 6): is `v` an array of `elem` at depth `rank` - nothing is converted. `elem` is
  * int, float, bool, char, string or the name of a class, an interface or an enum (`plain`: its plain name, as g_arrClasses has it; `isOf`: its `is of` test).
  * A typed array fits when its element type is `elem` (any width of int or float) or, for classes, a class below it (as an assignment takes it: the array
@@ -7743,6 +7802,13 @@ FIRE_FN Value newTypedArray(Value size, uint8_t elem, uint32_t unit, uint8_t fla
     slotAcquire(&a->h);
     ownLink(list, &a->h);
     return ArrV(a);
+}
+
+/* `new int[n]` made at once as a packed array (NewArray right before the open TypeArray; as newTypedArray) that is still open. */
+FIRE_FN Value newTypedArrayOpen(Value size, uint8_t kind, Value unitText, OwnList* list) {
+    Value r = newTypedArray(size, kind, 0, 0, unitText, list);
+    if (r.kind == K_Array) arrOf(r)->open = kind;
+    return r;
 }
 
 /* A copy of a packed array (copy, taking, sync) made at once like newTypedArray - the numbers only, no Values beside them (on 16-bit DOS those would not fit).

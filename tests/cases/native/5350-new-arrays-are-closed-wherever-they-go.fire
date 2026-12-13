@@ -1,0 +1,133 @@
+// `new int[n]` (SPEC 3.1, 8.4.2) is an array of int that takes ints only - not only as the initializer of a `var` or of a declaration with a type, in every place it can be:
+// in an `any` variable, as an argument, a return value, a field, an element of another array. The array is closed, the VARIABLE `any` is not: it may hold any
+// other array or value later. A wrong element is the ArgumentException of a typed array, in the VM and in the native build.
+class K {
+    public any held
+    public static any Make() { return new float[2] }
+    public static undefined Poke(any items, any value) {
+        try { items[0] = value; print("stored " + items[0]) } catch (e) { print("poke: " + e.Message) }
+    }
+    public static int Sum(int items[]) {
+        var s = 0
+        for (var i = 0; i < items.length; i = i + 1) { s = s + items[i] }
+        return s
+    }
+    public static int Wide(int[8] items[]) { items[0] = 300; return items[0] }
+    public undefined Fill() {
+        this.held = new int[2]
+        this.held[0] = 5
+        try { this.held[1] = "x" } catch (e) { print("field: " + e.Message) }
+    }
+}
+
+// an `any` variable
+any a = new int[3]
+a[0] = 7
+a[2] = undefined
+print(a[0] + " " + a[1] + " " + a[2] + " " + a.length)
+try { a[1] = "x" } catch (e) { print("any: " + e.Message) }
+try { a[1] = 2.5 } catch (e) { print("any: " + e.Message) }
+try { a[1] = true } catch (e) { print("any: " + e.Message) }
+print(a[1])
+a[1] = 9
+print(a[0] + a[1])
+
+// a loop that fills it through the `any` stops where the wrong value is
+var done = 0
+try {
+    for (var i = 0; i < 3; i = i + 1) { if (i == 2) { a[i] = "late" } else { a[i] = i + 10 }; done = done + 1 }
+} catch (e) { print("fill stopped after " + done + ": " + e.Message) }
+print(a[0] + " " + a[1] + " " + a[2])
+
+// the variable is `any`: it holds any other array, or anything, afterwards
+a = [1, "two", 3.5]
+a[0] = "one"
+print(a[0] + " " + a[1] + " " + a[2])
+a = new float[2]
+a[0] = 1
+a[1] = 2.5
+print(a[0] + a[1])
+try { a[0] = "x" } catch (e) { print("float: " + e.Message) }
+a = new int[2]
+a[1] = 3
+try { a[0] = 0.5 } catch (e) { print("again: " + e.Message) }
+a = new any[2]
+a[0] = "any"
+a[1] = 1.5
+print(a[0] + " " + a[1])
+a = "now a string"
+print(a)
+a = new int[1]
+a[0] = 4
+print(a[0])
+
+// bool and char
+any flags = new bool[2]
+any text = new char[2]
+flags[0] = true
+text[1] = 'q'
+try { flags[1] = 1 } catch (e) { print("bool: " + e.Message) }
+try { text[0] = "s" } catch (e) { print("char: " + e.Message) }
+print(flags[0] + " " + text[1])
+
+// as an argument
+K.Poke(new int[2], 3)
+K.Poke(new int[2], "three")
+K.Poke(new float[2], 3)
+K.Poke(new float[2], "three")
+K.Poke(new bool[1], "no")
+var four = new int[4]
+for (var i = 0; i < 4; i = i + 1) { four[i] = i + 1 }
+print(K.Sum(four) + " " + K.Wide(new int[2]))
+
+// as a return value
+any made = K.Make()
+made[0] = 2
+try { made[1] = "s" } catch (e) { print("returned: " + e.Message) }
+try { K.Make()[0] = "direct" } catch (e) { print("direct: " + e.Message) }
+print(made[0])
+
+// in a field
+var k = new K()
+k.Fill()
+print(k.held[0])
+try { k.held[1] = "y" } catch (e) { print("outside: " + e.Message) }
+
+// an element of another array or a list
+any parts = [new int[2], new float[2]]
+parts[0][0] = 1
+try { parts[0][1] = "s" } catch (e) { print("part: " + e.Message) }
+try { parts[1][0] = "s" } catch (e) { print("part: " + e.Message) }
+var list = new List()
+list.Add(new int[2])
+list[0][1] = 8
+try { list[0][0] = "s" } catch (e) { print("list: " + e.Message) }
+print(list[0][1])
+
+// a copy of a closed array is closed
+any original = new int[2]
+original[0] = 1
+any twin = copy original
+try { twin[1] = "s" } catch (e) { print("copy: " + e.Message) }
+print(twin[0])
+
+// two dimensions: the arrays at the bottom are closed
+any grid = new int[2][2]
+grid[1][0] = 6
+try { grid[0][1] = "s" } catch (e) { print("grid: " + e.Message) }
+print(grid[1][0])
+
+// a declaration that takes it still gives it its width and unit (the kind is the one made for)
+int[8] narrow[] = new int[2]
+narrow[0] = 300
+any viaAny = new int[2]
+int[8] narrow2[] = viaAny!int[]
+narrow2[0] = 300
+print(narrow[0] + " " + narrow2[0])
+any other = new int[2]
+try { string names[] = other!string[] } catch (e) { print("declared: " + e.Message) }
+// ... the array is the width it was given from then on (its elements are converted, as every int[8] does) - and closed
+other[0] = 70000
+int[8] tiny[] = other!int[]
+print(other[0])
+try { other[1] = "s" } catch (e) { print("after: " + e.Message) }

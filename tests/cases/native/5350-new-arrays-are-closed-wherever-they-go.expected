@@ -1,0 +1,42 @@
+7 undefined undefined 3
+any: An element of an array of int must be an int (or undefined), not String.
+any: An element of an array of int must be an int (or undefined), not Float.
+any: An element of an array of int must be an int (or undefined), not Bool.
+undefined
+16
+fill stopped after 2: An element of an array of int must be an int (or undefined), not String.
+10 11 undefined
+one two 3.5
+3.5
+float: An element of an array of float must be a number (or undefined), not String.
+again: An element of an array of int must be an int (or undefined), not Float.
+any 1.5
+now a string
+4
+bool: An element of an array of bool must be a bool (or undefined), not Int.
+char: An element of an array of char must be a char (or undefined), not String.
+True q
+stored 3
+poke: An element of an array of int must be an int (or undefined), not String.
+stored 3
+poke: An element of an array of float must be a number (or undefined), not String.
+poke: An element of an array of bool must be a bool (or undefined), not String.
+10 44
+returned: An element of an array of float must be a number (or undefined), not String.
+direct: An element of an array of float must be a number (or undefined), not String.
+2
+field: An element of an array of int must be an int (or undefined), not String.
+5
+outside: An element of an array of int must be an int (or undefined), not String.
+part: An element of an array of int must be an int (or undefined), not String.
+part: An element of an array of float must be a number (or undefined), not String.
+list: An element of an array of int must be an int (or undefined), not String.
+8
+copy: An element of an array of int must be an int (or undefined), not String.
+1
+grid: An element of an array of int must be an int (or undefined), not String.
+6
+44 44
+declared: Cannot convert an array of int to 'string[]'.
+112
+after: An element of an array of int[8] must be an int (or undefined), not String.

@@ -163,6 +163,15 @@ static FgStep xNewArray(FgSC* x) {
     if (at + 1 < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0 && p[at].a[1] == 1 && p[at + 1].op == OP_TypeArray && p[at + 1].a[1] == 1
         && (p[at + 1].a[0] == AE_U8 || p[at + 1].a[0] == AE_Word || fgAeOpenFits(p[at].a[0] & ~AE_OpenFlag & 0xFF, p[at + 1].a[0] & 0xFF)))
         at++;
+    else if (at < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0 && p[at].a[1] == 1 && p[at].a[2] == 0xFFFF && fgAeTypeOf(p[at].a[0] & ~AE_OpenFlag & 0xFF) != AE_Class) {
+        /* (`new int[n]` that no declaration types right after it: the array of int made at once, packed - it stays open for a declaration that gives it its width and unit; the
+         * TypeArray that follows has nothing left to do, xTypeArray) */
+        const char* s = S(d - 1);
+        E("%s = newTypedArrayOpen(%s, %d, %s, &%s);", s, s, p[at].a[0] & ~AE_OpenFlag & 0xFF, Constant(g, fcMakeString(g->c, "(no unit)")), OwnerList());
+        Check();
+        SetR(d - 1, true);
+        return Next();
+    }
     else if (at < n && p[at].op == OP_TypeArray && (p[at].a[0] & AE_OpenFlag) != 0) at = n;
     if (at < n && p[at].op == OP_TypeArray && p[at].a[1] == 1 && p[at].a[0] == AE_U8) {
         const char* s = S(d - 1);
@@ -200,8 +209,10 @@ static FgStep xNewArray(FgSC* x) {
 
 static FgStep xTypeArray(FgSC* x) {
     if ((ins->a[0] & AE_OpenFlag) != 0) {
+        int at = f->indexOf[ins->addr] - 2;
         Need(1);
-        if (!(K(d - 1) == KindBuf || BK(d - 1) == KindArr)) E("arrMarkOpen(%s, %d, %d, 1);", S(d - 1), ins->a[0] & ~AE_OpenFlag, ins->a[1]);
+        if (ins->a[1] == 1 && ins->a[2] == 0xFFFF && at >= 0 && f->decoded.p[at].op == OP_NewArray) { g->kindsKept = true; return Next(); }   /* (made open by xNewArray) */
+        if (!(K(d - 1) == KindBuf || BK(d - 1) == KindArr)) E("arrOpenTyped(%s, %d, %d, %s, 1);", S(d - 1), ins->a[0] & ~AE_OpenFlag, ins->a[1], Constant(g, fcMakeString(g->c, "(no unit)")));
         g->kindsKept = true; return Next();
     }
     if ((ins->a[0] == AE_U8 || ins->a[0] == AE_Word) && ins->a[1] == 1 && K(d - 1) == KindBuf && U(d - 1) == (ins->a[0] == AE_U8 ? BufBytes : BufWords)) { Need(1); g->kindsKept = true; return Next(); }

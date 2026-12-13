@@ -1,6 +1,6 @@
 // `var a = new int[n]` (SPEC 3.1, 8.4.2): a `var` has the type of its initializer for good, at run time too - the array is typed as the one of `int a[] = new int[n]`
 // is: an element of another type is the ArgumentException of a declared array, in a local `var` and in a top-level `var`, in the VM and in the native build.
-// (`any a = new int[n]` and the literal `[1, 2]` say no element type: they take anything.)
+// (the literal `[1, 2]` and `new any[n]` say no element type: they take anything; `any a = new int[n]` is an array of int too, the variable is `any`: tests/cases/native/5350.)
 var top = new int[4]
 var topFloat = new float[2]
 var topFlags = new bool[2]
@@ -55,7 +55,7 @@ class K {
 print(K.Run())
 print(K.Sum(top))
 // the untyped ones stay untyped
-any open = new int[2]
+any open = new any[2]
 open[0] = "text"
 open[1] = 2.5
 print(open[0] + " " + open[1])
