@@ -342,7 +342,8 @@
     "extensions": "Rozszerzenia",
     "properties.press": "Naciśnij",
     "runtime.cpuSplit": "CPU {value} % (program {program} %)",
-    "runtime.memorySplit": "Pamięć {value} (program {program})"
+    "runtime.memorySplit": "Pamięć {value} (program {program})",
+    "todo": "Zadania"
   },
   "status": {
     "openedMany": "Otwarto pliki: {count}.",
@@ -415,7 +416,8 @@
     "newProject": "Nowy projekt...",
     "open": "Otwórz folder, projekt lub rozwiązanie...",
     "continue": "Kontynuuj bez kodu",
-    "showAtStart": "Pokazuj przy starcie"
+    "showAtStart": "Pokazuj przy starcie",
+    "samples": "Przykłady..."
   },
   "settings": {
     "theme": "Motyw",
@@ -546,7 +548,9 @@
     "menu.exclude.tip": "Dodaje folder do folderów wykluczonych projektu: jego pliki nie należą już do projektu (plik projektu się zmienia).",
     "menu.removeExclusion.tip": "Usuwa folder z folderów wykluczonych projektu: jego pliki znów do niego należą (plik projektu się zmienia).",
     "menu.showExcluded.tip": "Pokazuje wykluczone foldery wyblakłe i bez ich plików.",
-    "menu.addBiscuit.tip": "Dodaje nowy plik układu (biscuit) z szablonu."
+    "menu.addBiscuit.tip": "Dodaje nowy plik układu (biscuit) z szablonu.",
+    "menu.openOverview": "Otwórz przegląd",
+    "menu.openTodo": "Lista zadań"
   },
   "first": {
     "title": "Witaj w spark",
@@ -742,7 +746,9 @@
     "confirm": "Zmienić nazwę {name} na {newName}: miejsca: {n}, pliki: {files}?",
     "disk": "Te pliki nie są otwarte i zostaną nadpisane na dysku: {files}",
     "stale": "Te pliki zmieniły się od odczytu i pozostają bez zmian: {files}",
-    "done": "{name} nazywa się teraz {newName} (pliki: {files})."
+    "done": "{name} nazywa się teraz {newName} (pliki: {files}).",
+    "neverSaved": "Dokument nigdy nie był zapisany.",
+    "exists": "„{file}” już istnieje."
   },
   "reference": {
     "of": "Czego używa {project}: biblioteki z rozwiązania",
@@ -1220,5 +1226,55 @@
     "flashing": "Wgrywanie przez {port} ...",
     "connecting": "Łączenie z programem na {port} ({baud} baud) ...",
     "waiting": "Czekam na program na urządzeniu docelowym przez {port} ({baud} baud). Skopiuj {file} na tamten komputer i uruchom go tam."
+  },
+  "todo": {
+    "add": "Dodaj",
+    "apply": "Zastosuj",
+    "input": "Dodaj zadanie (Enter)",
+    "input.edit": "Nowy tekst zadania (Enter zapisuje)",
+    "noText": "(bez tekstu)",
+    "tip": "Kliknięcie pola przesuwa zadanie dalej: otwarte, w toku, zrobione. Dwukrotne kliknięcie: zmiana tekstu.",
+    "scope.tip": "Lista zadań projektu lub rozwiązania",
+    "scope.project": "Projekt",
+    "scope.solution": "Rozwiązanie",
+    "new": "Nowe zadanie",
+    "new.tip": "Wpisz nowe zadanie (do grupy wybranego)",
+    "edit": "Zmień tekst",
+    "edit.tip": "Zmień tekst wybranego zadania",
+    "next": "Dalej",
+    "next.tip": "Otwarte, w toku, zrobione, znów otwarte",
+    "block": "Zablokowane",
+    "block.tip": "Oznacz zadanie jako zablokowane (jest wtedy pierwsze w grupie) lub otwórz ponownie",
+    "delete": "Usuń",
+    "delete.tip": "Usuń zadanie wraz z podzadaniami",
+    "open": "Otwórz todo.md",
+    "open.tip": "Otwórz listę jako dokument Markdown",
+    "noWorkspace": "Otwórz projekt lub rozwiązanie, aby prowadzić listę zadań (notes/todo.md).",
+    "noSolution": "Nie otwarto rozwiązania: lista projektu jest pod „Projekt”.",
+    "noProject": "Nie wybrano projektu.",
+    "dirty": "todo.md ma niezapisane zmiany w swoim dokumencie: zapisz go, aby zmienić listę tutaj.",
+    "unreadable": "Nie można odczytać todo.md: {reason}",
+    "writeFailed": "Nie można zapisać listy zadań: {reason}",
+    "titleProject": "Projekt: {name}",
+    "titleSolution": "Rozwiązanie: {name}",
+    "empty": "Brak zadań. Wpisz jedno poniżej: zostanie zapisane w notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "O czym jest ten projekt.",
+    "noWorkspace": "Otwórz projekt lub rozwiązanie: jego przegląd to notes/overview.xmd.",
+    "writeFailed": "Nie można utworzyć przeglądu: {reason}"
+  },
+  "samples": {
+    "title": "Przykłady",
+    "about": "Projekty przykładowe dołączone do fire: kopia powstaje w twoim folderze i zostaje otwarta.",
+    "all": "Wszystkie",
+    "folder": "Folder na kopię",
+    "browse": "Wybierz...",
+    "browseTitle": "Folder na kopię przykładu",
+    "copy": "Kopiuj i otwórz",
+    "choose": "Wybierz przykład.",
+    "noFolder": "Podaj folder kopii.",
+    "copied": "Przykład {title} skopiowano do {folder}.",
+    "none": "Obok programu nie znaleziono przykładów."
   }
 }

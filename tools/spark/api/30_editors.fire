@@ -71,6 +71,9 @@ namespace Spark {
         undefined Input(string title, string prompt, string value, lambda<string, bool> reply, lambda<string> check = undefined)
         // A message with OK (a failed export, a file that holds nothing to import).
         undefined Message(string title, string text)
+        // (1.4) The file of a document renamed on the disk (a Markdown document that becomes a canvas: `.md` to `.xmd`): the document, the explorer and the
+        // project files that name it follow it. "" when it was done, else why it was not (the document was never saved, `newPath` exists, a fault of the disk).
+        string RenameDocument(Spark.IDocument doc, string newPath)
     }
 
     // The settings of one extension: values by key, written as JSON into spark's settings. The description declares them (type, default, title, page);

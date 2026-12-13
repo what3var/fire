@@ -386,6 +386,8 @@ namespace SparkApp {
 
         undefined ActivateValue(string v) {
             if (v.StartsWith("file:")) { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
+            // the notes folder of a project: its overview canvas (made, with the folder, when it is not there yet)
+            else if (v.StartsWith("dir:") && this.RowOf(v) != undefined && this.RowOf(v).Notes) { this.bench.Notes.OpenOverview(this.bench.Notes.ProjectOfPath(SparkApp.Explorer.PathOf(v))) }
             // a reference to a project opens its project file
             else if (v.StartsWith("reference:") && SparkApp.Explorer.PathOf(v) != "") { this.bench.OpenPath(SparkApp.Explorer.PathOf(v)) }
         }

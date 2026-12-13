@@ -22,13 +22,33 @@
   "mode": {
     "edit": "Texto",
     "split": "Texto y vista previa",
-    "preview": "Vista previa"
+    "preview": "Vista previa",
+    "surface": "Superficie"
   },
   "link": {
     "missing": "El enlace no lleva a ninguna parte: {file}"
   },
   "status": {
     "preview": "Vista previa",
-    "position": "Lín {line}, Col {column}"
+    "position": "Lín {line}, Col {column}",
+    "zoom": "{zoom} %"
+  },
+  "canvas": {
+    "tool": "Herramienta",
+    "select": "Seleccionar",
+    "container": "Contenedor",
+    "rect": "Rectángulo",
+    "ellipse": "Elipse",
+    "arrow": "Flecha",
+    "pen": "Lápiz",
+    "connect": "Conectar",
+    "delete": "Eliminar",
+    "delete.tip": "Eliminar la selección (Supr)",
+    "fit": "Ajustar",
+    "fit.tip": "Ajustar todo a la ventana",
+    "convert.title": "Lienzo",
+    "convert.text": "Los contenedores, dibujos y líneas convierten \"{name}\" en un lienzo. Se renombra a .xmd: spark lo abre como lienzo, otros programas muestran su texto.\n\n¿Convertirlo en lienzo?",
+    "convert.done": "Renombrado a {file}: ahora es un lienzo.",
+    "convert.failed": "«{file}» no se puede renombrar: {reason}"
   }
 }

@@ -253,7 +253,27 @@ parsed value back), `J` (reading what `Json.Parse` gives without checks at each 
 | `run_tests.fire` | a hello program in the VM (lines, exit code, arguments), input and Stop, a program that does not build, an unhandled exception, the startup project of a solution, a native build (program, report, errors, cancel), `forge test` with a filter and the places of the tests, `ProcessStats` (from `/proc` and from the natives), the readers |
 | `packages_tests.fire` | PackageSources: the states against a store of the test (new, same, changed, version, unknown; a program is no package), Mark, the hash of a folder is the mark forge made for each of the 62 standard packages of `Source/` next to forge, ember next to forge |
 | `settings_tests.fire` | the round trip, a broken file, the recent list, the first start |
+| `notes_tests.fire`, `overview_tests.fire`, `samples_tests.fire` | the notes folder and the todo list (the four marks, writing back only a line, line endings, a stale line is refused), the overview parser (containers, sketches, lines, problems, the rules that keep a canvas invisible elsewhere) and the line-wise changes (move, size, insert, remove, own text), the sample catalog (categories, order, copy, a folder that is not empty) |
 | `debug_tests.fire` | the framing (CRC, frames, a garbled one); a fake agent in the test's own process (a TCP connection that plays the program: a wrong token, hello, the breakpoints by file, continue, stopped, scopes, expand, trace, set refused, a request nobody answers, a plugin's sources, the connection that breaks); the real VM over tcp and framed over stdio and a native debug build: breakpoint, the hashes of hello, scopes, call stack, globals, step over/out/into, continue, the end; pause and Stop, a program that does not build; break on a caught throw (VM and native) |
+
+## Notes, overview and samples (`44_notes.fire`, `46_overview.fire`, `47_overview_source.fire`, `48_samples.fire`)
+
+Without a window, tested without one (`testing/notes_tests.fire`, `overview_tests.fire`, `samples_tests.fire`; the explorer's notes row in `explorer_tests.fire`) - the formats are
+described in [notes](../tools/notes.md):
+
+* `ProjectNotes` finds the folder `notes/` of a project or a solution (next to the `.fireproj`/`.firesln`, or the `"notes"` setting) and the files in it (`todo.md`,
+  `overview.xmd`). `TodoList.Parse/Load/Save` read and write the task list of `todo.md`; its changes go **by line and text**: `ItemAt(line)`, `SetStateAt(line, text, state)`,
+  `SetTextAt(line, oldText, text)`, `RemoveAt(line, text)` (with the lines indented below it) and `Add(text, group, state)` check that the line still holds the task (the file may have changed meanwhile) and change
+  only that line; the line endings of the file stay as they are, even mixed ones. `TodoState` has the four marks `[ ] [/] [#] [x]`.
+* `OverviewParser.Parse(markdown)` reads a canvas into an `OverviewDocument`: the text of the overview, `OvContainer`s (text, nested elements, `src`), `OvSketch`es with `OvShape`s
+  (`rect`, `ellipse`, `path`, `text`), `OvLine`s between containers and the `Problems` (each with its line) - everything that is not a definition stays Markdown.
+  `OvAttributes` reads and `OvNumber` writes the numbers of the attributes (at most two decimals).
+* `OverviewSource` changes **lines**: `SetAttributes` (a moved or resized container, only its line), `Insert` and `AddShape` (a new container, sketch, shape or line at the end of a
+  container or of the overview), `Remove`/`RemoveShape` (a container or shape with what belongs to it), `MoveShape`, `ResizeShape`, `ReplaceOwnText`, `UniqueName`; the result of
+  a change is an `OvChange` (first line, count, new lines) that `Apply` carries out. The canvas of the Markdown editor of spark (`tools/spark/ext/markdown/canvas.fire`) is built on these.
+* `SampleCatalog` finds the samples of fire (`FIRE_SAMPLES`, `Samples/` next to forge, `src/fire.Project/Samples` of a checkout), reads their `sample.json`
+  (`title`, `description`, `open`, `order`), sorts them by `order` and title, and `CopyTo(sample, folder)` copies one without `sample.json` (a folder that is not empty is refused,
+  `ProposeTarget` proposes `~/spark/samples/<Name>`).
 
 ## Open points
 

@@ -1,0 +1,70 @@
+#import "spark.api"
+#import "spark.services"
+#import "filesystem"
+#import "i18n"
+
+namespace SparkApp {
+    // The notes of a project (ROADMAP_IDE F5, docs/tools/notes.md) as the menus and the Solution Explorer use them: Project > Overview and the notes row
+    // open the overview canvas `notes/overview.xmd` of a project (the folder and the file are made at the first use), Todo List shows the Todo window.
+    class NotesActions {
+        Workbench bench
+
+        construct(Workbench bench) { this.bench = bench }
+
+        // The project that a folder is the notes folder of, else the one that holds the path (undefined: none).
+        public Spark.Services.PlanProject ProjectOfPath(string path) {
+            var plan = this.bench.Explorer.Plan
+            if (plan == undefined) { return undefined }
+            var held = this.bench.Explorer.Menu.ProjectHolding(path)
+            if (held != undefined) { return held }
+            var full = IO.Path.GetFullPath(path)
+            foreach (p in plan.Projects) {
+                if (Spark.Services.ProjectNotes.FolderOf(p.Path) == full) { return p }
+            }
+            return undefined
+        }
+
+        // The text of a new overview: the title and a line to be written over.
+        public static string NewOverview(string title) {
+            return "# " + title + "\n\n" + I18n.Text("spark", "notes.overviewText") + "\n"
+        }
+
+        // Opens the overview of a project (undefined: the one of the active document, else of the solution); the notes folder and the canvas are made when
+        // they are not there yet.
+        public bool OpenOverview(Spark.Services.PlanProject project) {
+            var plan = this.bench.Explorer.Plan
+            string owner = undefined
+            string name = ""
+            var p = project != undefined ? project : this.bench.Todo.CurrentProject()
+            if (p != undefined) {
+                owner = p.Path
+                name = p.Name
+            } else if (plan != undefined && plan.SolutionPath != undefined) {
+                owner = plan.SolutionPath
+                name = plan.SolutionName != undefined ? plan.SolutionName : IO.Path.GetFileNameWithoutExtension(plan.SolutionPath)
+            }
+            if (owner == undefined) {
+                this.bench.Status(I18n.Text("spark", "notes.noWorkspace"))
+                return false
+            }
+            var file = Spark.Services.ProjectNotes.OverviewPathOf(owner)
+            if (!IO.File.Exists(file)) {
+                try {
+                    IO.Directory.CreateDirectory(IO.Path.GetDirectoryName(file))
+                    IO.File.WriteAllText(file, SparkApp.NotesActions.NewOverview(name))
+                } catch (Exception e) {
+                    this.bench.Status(I18n.Format("spark", "notes.writeFailed", "reason", e.Message))
+                    return false
+                }
+                this.bench.Explorer.Refresh()
+            }
+            return this.bench.OpenPath(file)
+        }
+
+        // Shows the Todo window (the list of the project that the Solution Explorer or the active document is in).
+        public undefined ShowTodo(Spark.Services.PlanProject project = undefined) {
+            this.bench.Todo.Pin(project)
+            this.bench.ShowTodo()
+        }
+    }
+}

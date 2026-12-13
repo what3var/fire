@@ -57,7 +57,7 @@ class ExplorerTests {
         // the project file first, then the references, then the folders, then the files
         var names = new List<string>()
         foreach (c in app.Children) { names.Add(c.Text) }
-        Testing.Assert.AreEqual("References|assets|src|main.fire|README.md", "|".Join(names))
+        Testing.Assert.AreEqual("References|assets|notes|src|main.fire|README.md", "|".Join(names))
         Testing.Assert.AreEqual("References", app.Children[0].Icon)
         Testing.Assert.AreEqual("Lib", app.Children[0].Children[0].Text)
         // the project files and the solution file are no rows (the project row and the solution row open them)
@@ -75,7 +75,7 @@ class ExplorerTests {
         Testing.Assert.IsTrue(logo.Faded)
         Testing.Assert.AreEqual("icons", assets.Children[0].Text)
         Testing.Assert.IsTrue(assets.Children[0].Children[0].Faded)
-        var src = app.Children[2]
+        var src = app.Children[3]
         Testing.Assert.AreEqual("included", src.State)
         Testing.Assert.IsFalse(src.Faded)
         Testing.Assert.AreEqual("deep|util.fire", src.Children[0].Text + "|" + src.Children[1].Text)
@@ -457,5 +457,83 @@ class ExplorerTests {
         Testing.Assert.IsTrue(ExplorerTests.WaitFiles(client, 5), "a file in the new folder")
         client.Close()
         IO.Directory.Delete(dir, true)
+    }
+
+    static Spark.Services.ExplorerRow Child(Spark.Services.ExplorerRow row, string text) {
+        foreach (c in row.Children) { if (c.Text == text) { return c } }
+        return undefined
+    }
+
+    [Test "the notes folder of a project is a row of its own: pale and with its symbol while the folder does not exist, the folder of the plan (with its files) when it does; the entries Open Overview and Todo List, in a missing folder only these"]
+    undefined NotesRow() {
+        var dir = ExplorerTests.Make()
+        var plan = ExplorerTests.Plan(dir)
+        var app = ExplorerTests.Child(ExplorerTests.Top(plan, false), "App")
+        var notes = ExplorerTests.Child(app, "notes")
+        Testing.Assert.IsNotUndefined(notes)
+        Testing.Assert.IsTrue(notes.Notes)
+        Testing.Assert.IsTrue(notes.Faded)
+        Testing.Assert.AreEqual("Notes", notes.Icon)
+        Testing.Assert.AreEqual("folder", notes.Kind)
+        Testing.Assert.AreEqual("dir:" + IO.Path.Combine(IO.Path.Combine(dir, "App"), "notes").Replace("\\", "/"), notes.Value.Replace("\\", "/"))
+        Testing.Assert.AreEqual(0, notes.Children.Count)
+        // the other project has one as well
+        Testing.Assert.IsNotUndefined(ExplorerTests.Child(ExplorerTests.Child(ExplorerTests.Top(plan, false), "Lib"), "notes"))
+        // the menu of a folder that is not there: the notes entries and Refresh
+        var c = new Spark.Services.ExplorerContext()
+        c.Kind = "folder"
+        c.NotesFolder = true
+        c.NotesExists = false
+        var ids = new List<string>()
+        foreach (e in Spark.Services.ExplorerMenus.For(c)) { ids.Add(e.Separator ? "-" : e.Id) }
+        Testing.Assert.AreEqual("openOverview|openTodo|-|refresh", "|".Join(ids))
+        // ... and of one that is: the notes entries first, then those of every folder
+        c.NotesExists = true
+        var ids2 = new List<string>()
+        foreach (e in Spark.Services.ExplorerMenus.For(c)) { ids2.Add(e.Separator ? "-" : e.Id) }
+        Testing.Assert.IsTrue(("|".Join(ids2)).StartsWith("openOverview|openTodo|-|add|addFolder"), "|".Join(ids2))
+        // the folder exists: forge lists it (reason Notes), its files are there, it keeps being the notes row
+        var notesDir = IO.Path.Combine(IO.Path.Combine(dir, "App"), "notes")
+        IO.Directory.CreateDirectory(notesDir)
+        IO.File.WriteAllText(IO.Path.Combine(notesDir, "todo.md"), "- [ ] a\n")
+        IO.File.WriteAllText(IO.Path.Combine(notesDir, "overview.xmd"), "# App\n")
+        var plan2 = ExplorerTests.Plan(dir)
+        var notes2 = ExplorerTests.Child(ExplorerTests.Child(ExplorerTests.Top(plan2, false), "App"), "notes")
+        Testing.Assert.IsTrue(notes2.Notes)
+        Testing.Assert.IsFalse(notes2.Faded)
+        Testing.Assert.AreEqual("Notes", notes2.Icon)
+        Testing.Assert.AreEqual("Notes", notes2.IconOpen)
+        var files = new List<string>()
+        foreach (f in notes2.Children) { files.Add(f.Text + ":" + f.Icon) }
+        Testing.Assert.AreEqual("overview.xmd:Overview|todo.md:Markdown", "|".Join(files))
+    }
+
+    [Test "the \"notes\" setting of the project file moves the notes row: a nested folder is a row of the folder it is in, a folder outside the project is a pale row of the project with its path"]
+    undefined NotesRowFollowsTheSetting() {
+        var dir = ExplorerTests.Make()
+        var app = IO.Path.Combine(dir, "App")
+        IO.File.WriteAllText(IO.Path.Combine(app, "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"notes\": \"src/plan\", \"excludedDirectories\": [ \"out\", \"gen\" ] }\n")
+        var top = ExplorerTests.Top(ExplorerTests.Plan(dir), false)
+        var a = ExplorerTests.Child(top, "App")
+        Testing.Assert.IsTrue(ExplorerTests.Child(a, "notes") == undefined, "the default folder is no notes row any more")
+        var plan = ExplorerTests.Child(ExplorerTests.Child(a, "src"), "plan")
+        Testing.Assert.IsNotUndefined(plan)
+        Testing.Assert.IsTrue(plan.Notes)
+        Testing.Assert.IsTrue(plan.Faded)
+        // outside of the project (the notes of a solution live next to it): the row of the project, named by the path, files from the disk
+        var outside = IO.Path.Combine(dir, "shared-notes")
+        IO.Directory.CreateDirectory(outside)
+        IO.File.WriteAllText(IO.Path.Combine(outside, "todo.md"), "- [ ] x\n")
+        IO.File.WriteAllText(IO.Path.Combine(app, "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"notes\": \"../shared-notes\", \"excludedDirectories\": [ \"out\", \"gen\" ] }\n")
+        var a2 = ExplorerTests.Child(ExplorerTests.Top(ExplorerTests.Plan(dir), false), "App")
+        var row = ExplorerTests.Child(a2, outside.Replace("\\", "/"))
+        Testing.Assert.IsNotUndefined(row, a2.Dump())
+        Testing.Assert.IsTrue(row.Notes)
+        Testing.Assert.IsFalse(row.Faded)
+        Testing.Assert.AreEqual("todo.md", row.Children[0].Text)
+        // a setting that names the project folder itself: no row
+        IO.File.WriteAllText(IO.Path.Combine(app, "App.fireproj"), "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\", \"notes\": \".\", \"excludedDirectories\": [ \"out\", \"gen\" ] }\n")
+        var a3 = ExplorerTests.Child(ExplorerTests.Top(ExplorerTests.Plan(dir), false), "App")
+        foreach (c in a3.Children) { Testing.Assert.IsFalse(c.Notes) }
     }
 }

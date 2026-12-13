@@ -80,6 +80,8 @@ namespace SparkMarkdown {
         protected UI.DockPanel view
         public UI.Code.CodeEditor Code
         public Markdown.MarkdownView Preview
+        // the surface of a canvas (canvas.fire): the view Surface, and beside the text in Split of a canvas
+        public SparkMarkdown.CanvasPart Canvas
         public defined int Mode = 1
         bool loading = false
         // the files shown in the preview by following links (the document's own first), and where it is
@@ -100,17 +102,21 @@ namespace SparkMarkdown {
             if (doc.Path != "") { this.Preview.BasePath = IO.Path.GetDirectoryName(doc.Path) }
             this.Preview.OnLink = func (string url) on this => { this.Link(url) }
             this.view.Add(this.Preview)
+            this.Canvas = new SparkMarkdown.CanvasPart(this, doc.Text())
+            this.view.Add(this.Canvas.Surface)
             string chosen = "split"
             if (host != undefined) { chosen = host.Settings("spark.markdown").Text("markdown.mode", "split") }
             var m = SparkMarkdown.MarkdownEditor.Modes().IndexOf(chosen)
             if (m < 0) { m = 1 }
+            if (this.Canvas.IsCanvas()) { m = 3 }
             if (doc.ReadOnly || SparkMarkdown.MarkdownEditor.InDocs(doc.Path)) { m = 2 }
             this.tools = new Spark.Toolbar()
-            this.tools.AddSelector("markdown.mode", SparkMarkdown.MarkdownEditor.T("tool.mode"), SparkMarkdown.MarkdownEditor.T("mode.edit") + "|" + SparkMarkdown.MarkdownEditor.T("mode.split") + "|" + SparkMarkdown.MarkdownEditor.T("mode.preview"), m, func (int i) on this => { this.SetMode(i) })
+            this.tools.AddSelector("markdown.mode", SparkMarkdown.MarkdownEditor.T("tool.mode"), SparkMarkdown.MarkdownEditor.T("mode.edit") + "|" + SparkMarkdown.MarkdownEditor.T("mode.split") + "|" + SparkMarkdown.MarkdownEditor.T("mode.preview") + "|" + SparkMarkdown.MarkdownEditor.T("mode.surface"), m, func (int i) on this => { this.SetMode(i) })
             this.tools.AddSeparator()
             this.tools.AddCommand("markdown.back", SparkMarkdown.MarkdownEditor.T("tool.back"), "Back", SparkMarkdown.MarkdownEditor.T("tool.back.tip"), func () on this => { this.Back() })
             this.tools.AddCommand("markdown.forward", SparkMarkdown.MarkdownEditor.T("tool.forward"), "Forward", SparkMarkdown.MarkdownEditor.T("tool.forward.tip"), func () on this => { this.Forward() })
             this.tools.AddCommand("markdown.help", SparkMarkdown.MarkdownEditor.T("tool.help"), "Help", SparkMarkdown.MarkdownEditor.T("tool.help.tip"), func () on this => { new SparkMarkdown.HelpCommand().Run(this.Host) })
+            this.Canvas.AddTools(this.tools)
             this.SetMode(m)
         }
 
@@ -122,11 +128,12 @@ namespace SparkMarkdown {
 
         public override UI.Element View() { return this.view }
 
-        // 0 Edit, 1 Split, 2 Preview.
+        // 0 Edit, 1 Split, 2 Preview, 3 Surface (the canvas, canvas.fire: in a canvas the surface stands where the preview does in Split and Preview).
         public undefined SetMode(defined int m) {
             this.Mode = m
-            this.Code.Visible = m != 2
-            this.Preview.Visible = m != 0
+            this.Code.Visible = m == 0 || m == 1
+            this.Canvas.Apply(m)
+            this.Preview.Visible = (m == 1 || m == 2) && !this.Canvas.Surface.Visible
             this.Code.Width = m == 1 ? 560 : -1
             var sel = this.tools.Find("markdown.mode")
             if (sel != undefined && sel.Selected != m) { sel.Selected = m }
@@ -146,6 +153,7 @@ namespace SparkMarkdown {
             this.Document.MarkChanged()
             // (the preview shows the text of the document while it is not on another file of its history)
             if (this.At == 0) { this.Preview.Text = this.Code.Text }
+            this.Canvas.TextChanged(this.Code.Text)
         }
 
         public undefined Link(string url) {
@@ -237,21 +245,24 @@ namespace SparkMarkdown {
             this.Code.SetText(doc.Text())
             this.loading = false
             if (this.At == 0) { this.Preview.Text = doc.Text() }
+            this.Canvas.TextChanged(doc.Text())
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.Code.CanUndo } }
-        public override bool CanRedo { get { return this.Code.CanRedo } }
-        public override undefined Undo() { this.Code.Undo() }
-        public override undefined Redo() { this.Code.Redo() }
+        public override bool CanUndo { get { return this.Canvas.CanUndo || this.Code.CanUndo } }
+        public override bool CanRedo { get { return this.Canvas.CanRedo || this.Code.CanRedo } }
+        public override undefined Undo() { if (this.Canvas.CanUndo) { this.Canvas.Undo() } else { this.Code.Undo() } }
+        public override undefined Redo() { if (this.Canvas.CanRedo) { this.Canvas.Redo() } else { this.Code.Redo() } }
 
         public override bool CanEdit(string command) {
+            if (this.Mode == 3) { return command == "delete" && this.Canvas.Surface.HasSelection() && !this.Canvas.Surface.ReadOnly }
             if (command == "copy" || command == "selectAll" || command == "goToLine") { return true }
             if (command == "cut" || command == "paste" || command == "delete") { return !this.Code.ReadOnly && this.Mode != 2 }
             return false
         }
 
         public override bool Edit(string command) {
+            if (this.Mode == 3) { return command == "delete" && this.Canvas.Surface.DeleteSelection() }
             if (command == "cut") { this.Code.Cut() }
             else if (command == "copy") { this.Code.Copy() }
             else if (command == "paste") { this.Code.Paste() }
@@ -261,12 +272,13 @@ namespace SparkMarkdown {
         }
 
         public override string Position() {
+            if (this.Mode == 3) { return I18n.Format("spark.markdown", "status.zoom", "zoom", (this.Canvas.Surface.Zoom * 100.0)!int) }
             if (this.Mode == 2) { return I18n.Text("spark.markdown", "status.preview") }
             return I18n.Format("spark.markdown", "status.position", "line", this.Code.CaretLine + 1, "column", this.Code.CaretColumn + 1)
         }
 
         public override undefined GoTo(defined int line, defined int column) {
-            if (this.Mode == 2) { this.SetMode(1) }
+            if (this.Mode == 2 || this.Mode == 3) { this.SetMode(1) }
             this.Code.GoTo(line - 1, UI.M.Max(0, column - 1))
         }
     }

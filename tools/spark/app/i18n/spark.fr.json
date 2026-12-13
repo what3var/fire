@@ -389,7 +389,8 @@
     "extensions": "Extensions",
     "properties.press": "Appuyer",
     "runtime.cpuSplit": "CPU {value} % (programme {program} %)",
-    "runtime.memorySplit": "Mémoire {value} (programme {program})"
+    "runtime.memorySplit": "Mémoire {value} (programme {program})",
+    "todo": "À faire"
   },
   "status": {
     "openedMany": "{count} fichiers ouverts.",
@@ -524,7 +525,9 @@
     "confirm": "Renommer {name} en {newName} : {n} endroit(s) dans {files} fichier(s) ?",
     "disk": "Ces fichiers ne sont pas ouverts et sont écrasés sur le disque : {files}",
     "stale": "Ces fichiers ont changé depuis leur lecture et restent tels quels : {files}",
-    "done": "{name} s'appelle maintenant {newName} ({files} fichier(s))."
+    "done": "{name} s'appelle maintenant {newName} ({files} fichier(s)).",
+    "neverSaved": "Le document n'a jamais été enregistré.",
+    "exists": "« {file} » existe déjà."
   },
   "explorer": {
     "open": "Ouvrir",
@@ -632,7 +635,9 @@
     "menu.exclude.tip": "Ajoute le dossier aux dossiers exclus du projet : ses fichiers n’en font plus partie (le fichier de projet change).",
     "menu.removeExclusion.tip": "Retire le dossier des dossiers exclus du projet : ses fichiers en refont partie (le fichier de projet change).",
     "menu.showExcluded.tip": "Affiche les dossiers exclus en pâle et sans leurs fichiers.",
-    "menu.addBiscuit.tip": "Ajoute un nouveau fichier de circuit (un biscuit) à partir du modèle."
+    "menu.addBiscuit.tip": "Ajoute un nouveau fichier de circuit (un biscuit) à partir du modèle.",
+    "menu.openOverview": "Ouvrir la vue d'ensemble",
+    "menu.openTodo": "Liste de tâches"
   },
   "reference": {
     "of": "Ce que {project} utilise : une bibliothèque de la solution",
@@ -676,7 +681,8 @@
     "newProject": "Nouveau projet...",
     "open": "Ouvrir un dossier, un projet ou une solution...",
     "continue": "Continuer sans code",
-    "showAtStart": "Afficher au démarrage"
+    "showAtStart": "Afficher au démarrage",
+    "samples": "Exemples..."
   },
   "first": {
     "title": "Bienvenue dans spark",
@@ -1220,5 +1226,55 @@
     "flashing": "Flashage via {port} ...",
     "connecting": "Connexion au programme sur {port} ({baud} bauds) ...",
     "waiting": "En attente du programme sur la cible via {port} ({baud} bauds). Copiez {file} sur la machine et lancez-le là-bas."
+  },
+  "todo": {
+    "add": "Ajouter",
+    "apply": "Appliquer",
+    "input": "Ajouter une tâche (Entrée)",
+    "input.edit": "Nouveau texte de la tâche (Entrée l'écrit)",
+    "noText": "(sans texte)",
+    "tip": "Un clic sur la case fait avancer la tâche : ouverte, en cours, terminée. Double clic : modifier le texte.",
+    "scope.tip": "La liste de tâches du projet ou de la solution",
+    "scope.project": "Projet",
+    "scope.solution": "Solution",
+    "new": "Nouvelle tâche",
+    "new.tip": "Saisir une nouvelle tâche (dans le groupe de la tâche choisie)",
+    "edit": "Modifier le texte",
+    "edit.tip": "Modifier le texte de la tâche choisie",
+    "next": "Faire avancer",
+    "next.tip": "Ouverte, en cours, terminée, de nouveau ouverte",
+    "block": "Bloquée",
+    "block.tip": "Marquer la tâche comme bloquée (elle passe en tête de son groupe) ou la rouvrir",
+    "delete": "Supprimer",
+    "delete.tip": "Supprimer la tâche et ses sous-tâches",
+    "open": "Ouvrir todo.md",
+    "open.tip": "Ouvrir la liste comme document Markdown",
+    "noWorkspace": "Ouvrez un projet ou une solution pour tenir une liste de tâches (notes/todo.md).",
+    "noSolution": "Aucune solution n'est ouverte : la liste d'un projet est sous « Projet ».",
+    "noProject": "Aucun projet n'est sélectionné.",
+    "dirty": "todo.md a des modifications non enregistrées dans son document : enregistrez-le pour modifier la liste ici.",
+    "unreadable": "todo.md ne peut pas être lu : {reason}",
+    "writeFailed": "La liste de tâches ne peut pas être écrite : {reason}",
+    "titleProject": "Projet : {name}",
+    "titleSolution": "Solution : {name}",
+    "empty": "Pas encore de tâches. Saisissez-en une ci-dessous : elle est écrite dans notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "De quoi parle ce projet.",
+    "noWorkspace": "Ouvrez un projet ou une solution : sa vue d'ensemble est notes/overview.xmd.",
+    "writeFailed": "La vue d'ensemble ne peut pas être créée : {reason}"
+  },
+  "samples": {
+    "title": "Exemples",
+    "about": "Les projets d'exemple fournis avec fire : une copie est créée dans un dossier à vous et ouverte.",
+    "all": "Tous",
+    "folder": "Dossier de la copie",
+    "browse": "Choisir...",
+    "browseTitle": "Dossier pour la copie de l'exemple",
+    "copy": "Copier et ouvrir",
+    "choose": "Choisissez un exemple.",
+    "noFolder": "Indiquez le dossier de la copie.",
+    "copied": "Exemple {title} copié dans {folder}.",
+    "none": "Aucun exemple n'a été trouvé à côté du programme."
   }
 }

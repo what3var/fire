@@ -389,7 +389,8 @@
     "extensions": "Extensiones",
     "properties.press": "Pulsar",
     "runtime.cpuSplit": "CPU {value} % (programa {program} %)",
-    "runtime.memorySplit": "Memoria {value} (programa {program})"
+    "runtime.memorySplit": "Memoria {value} (programa {program})",
+    "todo": "Tareas"
   },
   "status": {
     "openedMany": "Se abrieron {count} archivos.",
@@ -524,7 +525,9 @@
     "confirm": "¿Cambiar {name} por {newName}: {n} lugar(es) en {files} archivo(s)?",
     "disk": "Estos archivos no están abiertos y se sobrescriben en el disco: {files}",
     "stale": "Estos archivos cambiaron desde que se leyeron y se quedan como están: {files}",
-    "done": "{name} ahora se llama {newName} ({files} archivo(s))."
+    "done": "{name} ahora se llama {newName} ({files} archivo(s)).",
+    "neverSaved": "El documento nunca se guardó.",
+    "exists": "«{file}» ya existe."
   },
   "explorer": {
     "open": "Abrir",
@@ -632,7 +635,9 @@
     "menu.exclude.tip": "Añade la carpeta a las carpetas excluidas del proyecto: sus archivos ya no forman parte de él (cambia el archivo de proyecto).",
     "menu.removeExclusion.tip": "Quita la carpeta de las carpetas excluidas del proyecto: sus archivos vuelven a formar parte de él (cambia el archivo de proyecto).",
     "menu.showExcluded.tip": "Muestra las carpetas excluidas atenuadas y sin sus archivos.",
-    "menu.addBiscuit.tip": "Añade un nuevo archivo de circuito (un biscuit) a partir de la plantilla."
+    "menu.addBiscuit.tip": "Añade un nuevo archivo de circuito (un biscuit) a partir de la plantilla.",
+    "menu.openOverview": "Abrir resumen",
+    "menu.openTodo": "Lista de tareas"
   },
   "reference": {
     "of": "Lo que usa {project}: una biblioteca de la solución",
@@ -676,7 +681,8 @@
     "newProject": "Nuevo proyecto...",
     "open": "Abrir una carpeta, un proyecto o una solución...",
     "continue": "Continuar sin código",
-    "showAtStart": "Mostrar al iniciar"
+    "showAtStart": "Mostrar al iniciar",
+    "samples": "Ejemplos..."
   },
   "first": {
     "title": "Bienvenido a spark",
@@ -1220,5 +1226,55 @@
     "flashing": "Grabando por {port} ...",
     "connecting": "Conectando con el programa en {port} ({baud} baudios) ...",
     "waiting": "Esperando el programa en el destino por {port} ({baud} baudios). Copia {file} al equipo y ejecútalo allí."
+  },
+  "todo": {
+    "add": "Añadir",
+    "apply": "Aplicar",
+    "input": "Añadir una tarea (Intro)",
+    "input.edit": "Nuevo texto de la tarea (Intro lo escribe)",
+    "noText": "(sin texto)",
+    "tip": "Un clic en la casilla avanza la tarea: abierta, en curso, hecha. Doble clic: cambiar el texto.",
+    "scope.tip": "La lista de tareas del proyecto o de la solución",
+    "scope.project": "Proyecto",
+    "scope.solution": "Solución",
+    "new": "Nueva tarea",
+    "new.tip": "Escribir una nueva tarea (en el grupo de la elegida)",
+    "edit": "Editar texto",
+    "edit.tip": "Cambiar el texto de la tarea elegida",
+    "next": "Avanzar",
+    "next.tip": "Abierta, en curso, hecha, de nuevo abierta",
+    "block": "Bloqueada",
+    "block.tip": "Marcar la tarea como bloqueada (queda la primera de su grupo) o abrirla de nuevo",
+    "delete": "Eliminar",
+    "delete.tip": "Eliminar la tarea con sus subtareas",
+    "open": "Abrir todo.md",
+    "open.tip": "Abrir la lista como documento Markdown",
+    "noWorkspace": "Abre un proyecto o una solución para llevar una lista de tareas (notes/todo.md).",
+    "noSolution": "No hay ninguna solución abierta: la lista de un proyecto está en «Proyecto».",
+    "noProject": "No hay ningún proyecto seleccionado.",
+    "dirty": "todo.md tiene cambios sin guardar en su documento: guárdalo para cambiar la lista aquí.",
+    "unreadable": "todo.md no se puede leer: {reason}",
+    "writeFailed": "La lista de tareas no se puede escribir: {reason}",
+    "titleProject": "Proyecto: {name}",
+    "titleSolution": "Solución: {name}",
+    "empty": "Aún no hay tareas. Escribe una abajo: se escribe en notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "De qué trata este proyecto.",
+    "noWorkspace": "Abre un proyecto o una solución: su resumen es notes/overview.xmd.",
+    "writeFailed": "No se puede crear el resumen: {reason}"
+  },
+  "samples": {
+    "title": "Ejemplos",
+    "about": "Los proyectos de ejemplo que acompañan a fire: se hace una copia en una carpeta tuya y se abre.",
+    "all": "Todos",
+    "folder": "Carpeta de la copia",
+    "browse": "Elegir...",
+    "browseTitle": "Carpeta para la copia del ejemplo",
+    "copy": "Copiar y abrir",
+    "choose": "Elige un ejemplo.",
+    "noFolder": "Indica la carpeta de la copia.",
+    "copied": "Ejemplo {title} copiado en {folder}.",
+    "none": "No se encontraron ejemplos junto al programa."
   }
 }

@@ -1,0 +1,326 @@
+# The list of equality: C# spark and spark in fire
+
+The one list that says, for every function of the C# spark (`src/fire.Editor`), where spark in fire (`tools/spark`) stands: **erledigt** (done), **teilweise** (partly: what is
+missing is named), **NotYet** (the menu item or window is there, or still missing, and does nothing yet). It is the list of the section "Übergang" of
+[ROADMAP_IDE](../ROADMAP_IDE.md): the C# spark goes when it is green except for what the user strikes out, and spark in fire has run for one version in daily use.
+
+How the list was made (13.12.2026): the menu rows come from `tools/spark/app/MainWindow.fxml` (an item with `OnClick="NotYet"` is NotYet, every other has a handler in `Commands.fire`);
+the *Test* column names the test class (`tools/spark/app/testing`, headless against the real forge) whose source mentions the handler, the command text or its key - a search,
+not a proof: `-` means no test names the item directly (it may be covered through another path, as every item of a group that has a test of the group). The rows below the
+menus are written by hand from [spark.md](spark.md), the tests and the C# sources. The conformance runs of forge (`forge conformance spark`, `ide`) cover the processes underneath
+(`tests/spark/*`, `tests/ide/*`). Windows and macOS are not checked at all (only Linux, headless).
+
+
+## Menus
+
+### File
+
+15 erledigt, 6 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| New > Solution... |  | yes | erledigt | - |
+| New > Project... |  | yes | erledigt | - |
+| New > Script... | Ctrl+N | yes | erledigt | SparkTitleBarTests |
+| New > Markdown | Ctrl+Shift+N | yes | erledigt | - |
+| New > Raster Image |  | yes | NotYet | - |
+| New > Circuit |  | yes | NotYet | - |
+| New > Block Model |  | yes | erledigt | - |
+| New > Mesh Model (CAD) |  | yes | erledigt | - |
+| New > Data Model |  | yes | NotYet | - |
+| Open... | Ctrl+O | yes | erledigt | DialogCommandTests |
+| Open With... |  | yes | erledigt | - |
+| Open Project or Solution... | Ctrl+Shift+O | yes | erledigt | - |
+| Templates > Open Template... |  | yes | NotYet | - |
+| Templates > Copy Template to My Templates... |  | yes | NotYet | - |
+| Templates > Open My Templates Folder |  | yes | NotYet | - |
+| Close Solution / Project |  | yes | erledigt | - |
+| Save | Ctrl+S | yes | erledigt | F1Tests, F1bTests, F5OverviewTests |
+| Save As... |  | yes | erledigt | - |
+| Save All | Ctrl+Shift+S | yes | erledigt | - |
+| Close Document | Ctrl+W | yes | erledigt | - |
+| Exit |  | yes | erledigt | - |
+
+### Edit
+
+19 erledigt, 0 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Undo | Ctrl+Z | yes | erledigt | ExtTests, F1Tests, F4BlocksTests |
+| Redo | Ctrl+Y | yes | erledigt | ExtTests, F1Tests, F4BlocksTests |
+| Cut | Ctrl+X | yes | erledigt | F1bTests |
+| Copy | Ctrl+C | yes | erledigt | DialogCommandTests, F3Tests, F4GeneratorTests |
+| Paste | Ctrl+V | yes | erledigt | F4DataTests |
+| Delete | Delete | yes | erledigt | DialogCommandTests, ExplorerMenuTests, F1Tests |
+| Select All | Ctrl+A | yes | erledigt | - |
+| Find... | Ctrl+F | yes | erledigt | ExplorerMenuTests, ExtTests, F1Tests |
+| Find Next | F3 | yes | erledigt | F4CircuitTests |
+| Find Previous | Shift+F3 | yes | erledigt | - |
+| Go to Line... | Ctrl+G | yes | erledigt | - |
+| Go to Definition (Ctrl+Click) | F12 | yes | erledigt | - |
+| Find References | Shift+F12 | yes | erledigt | - |
+| Rename Symbol... | F2 | yes | erledigt | F1Tests, F1bTests, RefactorUiTests |
+| Refactor > Rename Symbol... | F2 | yes | erledigt | F1Tests, F1bTests, RefactorUiTests |
+| Refactor > Move to Namespace... |  | yes | erledigt | - |
+| Refactor > Undo Refactoring |  | yes | erledigt | - |
+| Refactor > Split into Class Files... |  | yes | erledigt | SplitAppTests |
+| Toggle Comment | Ctrl+Shift+C | yes | erledigt | - |
+
+### Project
+
+8 erledigt, 10 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Add New > Script... |  | yes | erledigt | - |
+| Add New > Fire Class |  | yes | NotYet | - |
+| Add New > FXML Window |  | yes | NotYet | - |
+| Add New > FXML View |  | yes | NotYet | - |
+| Add New > Markdown Document... |  | yes | NotYet | - |
+| Add New > Raster Image... |  | yes | NotYet | - |
+| Add New > Other File... |  | yes | erledigt | - |
+| Add Existing File... |  | yes | NotYet | - |
+| Add Reference... |  | yes | NotYet | - |
+| New Project in Solution... |  | yes | erledigt | - |
+| Add Existing Project to Solution... |  | yes | NotYet | - |
+| Set as Start Project |  | yes | NotYet | - |
+| Pack Library as Package (.fpk)... |  | yes | erledigt | F2Tests |
+| Install Library (pack and install) |  | yes | NotYet | - |
+| Reload Project (read the folder again) |  | yes | erledigt | - |
+| Todo List |  | yes | erledigt | F5NotesTests, F5TodoTests |
+| Overview |  | yes | erledigt | F5NotesTests |
+| Project Properties... |  | yes | erledigt | F2Tests, SplitAppTests |
+
+### Git
+
+0 erledigt, 15 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Create Repository... |  | yes | NotYet | - |
+| Clone Repository... |  | yes | NotYet | - |
+| Commit... |  | yes | NotYet | - |
+| Pull |  | yes | NotYet | - |
+| Push |  | yes | NotYet | - |
+| Fetch |  | yes | NotYet | - |
+| Server Address... |  | yes | NotYet | - |
+| Repository (Branches, Graph, Rebase, Reset) |  | yes | NotYet | - |
+| History... |  | yes | NotYet | - |
+| History of This File... |  | yes | NotYet | - |
+| Show Changes of This File |  | yes | NotYet | - |
+| Discard Changes of This File... |  | yes | NotYet | - |
+| Branches... |  | yes | NotYet | - |
+| Show Git Panel |  | yes | NotYet | - |
+| Refresh |  | yes | NotYet | - |
+
+### Run
+
+29 erledigt, 0 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Start / Continue (to next breakpoint) | F5 | yes | erledigt | F1Tests, F2Tests, ServicesTests |
+| Start Without Debugging | Ctrl+F5 | yes | erledigt | - |
+| Recompile and Start | Ctrl+Shift+F5 | yes | erledigt | - |
+| Build |  | yes | erledigt | ServicesTests, ToolbarTests |
+| Build Solution | Ctrl+Shift+B | yes | erledigt | - |
+| Build virtual... |  | yes | erledigt | F2Tests, ToolbarTests |
+| Clean |  | yes | erledigt | F2Tests |
+| Clean Solution |  | yes | erledigt | - |
+| Publish |  | yes | erledigt | - |
+| Publish Solution |  | yes | erledigt | - |
+| Cancel Build | Ctrl+Pause | yes | erledigt | - |
+| Quick Build (for tests: -O0, split) |  | yes | erledigt | ToolbarTests |
+| Step Over | F10 | yes | erledigt | - |
+| Step Into | F11 | yes | erledigt | - |
+| Step Out | Shift+F11 | yes | erledigt | - |
+| Continue (like F5) | F8 | yes | erledigt | F2Tests |
+| Break All |  | yes | erledigt | - |
+| Run to End (ignore breakpoints) |  | yes | erledigt | - |
+| Ignore Error and Continue | Shift+F8 | yes | erledigt | F2Tests |
+| Stop | Shift+F5 | yes | erledigt | F2DebugTests |
+| Debug |  | yes | erledigt | ToolbarTests |
+| Release |  | yes | erledigt | ToolbarTests |
+| Performance |  | yes | erledigt | ToolbarTests |
+| Run Engine > Virtual Machine |  | yes | erledigt | - |
+| Run Engine > Native (build and run the program) |  | yes | erledigt | - |
+| Program Arguments... |  | yes | erledigt | F1Tests |
+| Run with Profiler |  | yes | erledigt | F2Tests |
+| Save Profile |  | yes | erledigt | F2Tests |
+| Toggle Breakpoint (current line) | F9 | yes | erledigt | F2DebugTests, F2Tests |
+
+### Test
+
+4 erledigt, 5 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Test Explorer |  | yes | erledigt | F1Tests |
+| Run All Tests (of the Explorer's scope) | Ctrl+R | yes | erledigt | F1Tests, ServicesTests |
+| Debug the Selected Test |  | yes | erledigt | - |
+| Run Tests of This File |  | yes | NotYet | - |
+| Run Failed Tests |  | yes | NotYet | - |
+| Stop Test Run |  | yes | erledigt | - |
+| Scope: Solution |  | yes | NotYet | - |
+| Scope: Project |  | yes | NotYet | - |
+| Scope: Current File |  | yes | NotYet | - |
+
+### Devices
+
+0 erledigt, 7 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Search for Devices |  | yes | NotYet | - |
+| Connect |  | yes | NotYet | - |
+| Disconnect |  | yes | NotYet | - |
+| Set as Default Device |  | yes | NotYet | - |
+| Clear Default Device |  | yes | NotYet | - |
+| Open Packet Trace |  | yes | NotYet | - |
+| Show Simulated Loopback Device |  | yes | NotYet | - |
+
+### Tools
+
+13 erledigt, 4 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Package Manager (ember)... |  | yes | NotYet | - |
+| Install Package File (.fpk)... |  | yes | NotYet | - |
+| Open the Package Sources Folder |  | yes | erledigt | - |
+| Install Changed Package Sources |  | yes | erledigt | F2Tests |
+| Install Changed Packages of the Solution... |  | yes | erledigt | DialogCommandTests |
+| Toolchain Settings... |  | yes | erledigt | F2Tests, PrepareTests |
+| Extensions |  | yes | erledigt | F3Tests |
+| Language > As the System |  | yes | erledigt | - |
+| Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
+| Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
+| Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
+| Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
+| Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
+| Language >  |  | yes | erledigt | ExplorerMenuTests, ExtTests |
+| Options... |  | yes | erledigt | F1Tests, F3Tests, FrameTests |
+| Assistant |  | yes | NotYet | - |
+| MCP Server (for AI Tools) |  | yes | NotYet | - |
+
+### View
+
+26 erledigt, 2 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Output |  | yes | erledigt | - |
+| Build Log |  | yes | erledigt | - |
+| Error List |  | yes | erledigt | - |
+| Threads |  | yes | erledigt | - |
+| Scope |  | yes | erledigt | F4CircuitTests |
+| Stack |  | yes | erledigt | - |
+| Watch |  | yes | erledigt | - |
+| Exceptions |  | yes | erledigt | - |
+| Breakpoints |  | yes | erledigt | F2DebugTests |
+| Profile |  | yes | erledigt | - |
+| Extensions |  | yes | erledigt | F3Tests |
+| Devices |  | yes | erledigt | - |
+| Solution Explorer |  | yes | erledigt | - |
+| Git |  | yes | NotYet | - |
+| Test Explorer |  | yes | erledigt | F1Tests |
+| References |  | yes | erledigt | - |
+| Outline |  | yes | erledigt | - |
+| Generated Output |  | yes | erledigt | - |
+| Todo |  | yes | erledigt | F5TodoTests |
+| Properties |  | yes | erledigt | - |
+| Runtime |  | yes | erledigt | - |
+| Toolbars |  | yes | erledigt | - |
+| Toggle Markdown / Design Preview | Ctrl+Shift+V | yes | NotYet | - |
+| Small Mode (one document) |  | yes | erledigt | - |
+| Theme > As the System |  | yes | erledigt | - |
+| Theme > Dark |  | yes | erledigt | - |
+| Theme > Light |  | yes | erledigt | - |
+| Reset Layout |  | yes | erledigt | - |
+
+### ?
+
+3 erledigt, 3 NotYet.
+
+| Menu item | Keys | C# | spark in fire | Test |
+|---|---|---|---|---|
+| Welcome... | Ctrl+F1 | yes | erledigt | F4CircuitTests, F5SamplesTests, SparkTitleBarTests |
+| Setup Wizard... |  | yes | erledigt | - |
+| First Steps | F1 | yes | NotYet | - |
+| The fire Language |  | yes | NotYet | - |
+| Samples... |  | yes | erledigt | F5SamplesTests |
+| About spark... |  | yes | NotYet | - |
+
+## Panels and windows
+
+| Function (C# spark) | spark in fire | Test |
+|---|---|---|
+| Solution Explorer: tree from the plan, symbols, context menu by node, filter, drag and drop, tool bar, *Show All Files* | erledigt | ExplorerMenuTests, F1Tests; services: ExplorerTests |
+| Solution Explorer: the notes row (C#: the Notes folder) | erledigt (F5) | F5NotesTests; services: ExplorerTests |
+| Output panel with the input line | erledigt | ServicesTests |
+| Build log, Error List (filters, a click opens the place) | erledigt | F1Tests, ServicesTests |
+| Test Explorer (tree of tests, run, results) | teilweise: the panel runs and shows; *Run File*, *Run Failed*, the scope choice and the debug entry are NotYet | F1bTests, ServicesTests |
+| Debugger panels: Threads, Call Stack, Scope, Watch, Exceptions, Breakpoints | erledigt | F2Tests, F2DebugTests |
+| Profile panel | erledigt | F2Tests |
+| Runtime panel (CPU, memory, events) | erledigt | FrameTests |
+| Devices panel | teilweise: the panel is there, every *Devices* menu item is NotYet | ServicesTests |
+| Properties panel (file, element, schematic, model) | erledigt | F1Tests, F4Tests, F4CircuitTests |
+| References panel, Outline | erledigt | F1bTests, ServicesTests |
+| Git panel, repository view, diff, branches | NotYet (the panel and every *Git* menu item) | - |
+| Todo panel | erledigt (F5: the Todo window, project and solution, four states, writes back only the changed line) | F5TodoTests; services: NotesTests |
+| Extensions panel (new in spark in fire) | erledigt | F3Tests |
+| Generated Output (the code of a generator) | erledigt | F4GeneratorTests |
+| Small mode (one document), full mode, themes, layouts, reset layout | erledigt | FrameTests |
+| Tool strips (Run, Build, target box, hare) | erledigt | ToolbarTests |
+| Busy pointer and the progress popup | erledigt | FrameTests, SplitTests |
+
+## Dialogs
+
+| Dialog (C#) | spark in fire | Test |
+|---|---|---|
+| Welcome window (new project, open, recent; with *Samples...* link in spark in fire) | erledigt | FrameTests, ServicesTests, F5SamplesTests |
+| Setup wizard (first start, compilers, models) | teilweise: language, compilers and the preparation after *Finish* are there; the model catalog and download of the C# wizard (`ModelCatalog`, `ModelDownload`) are not ported (checked by file names only) | PrepareTests, ServicesTests |
+| Splash window | erledigt | FrameTests |
+| Options (General, Editors, extension pages, file types, language) | erledigt | F1Tests, F3Tests, FrameTests |
+| Project properties and the native build options (compiler, targets, defines) | erledigt | F2Tests, SplitTests |
+| New project / template dialog, *Copy Template*, *My Templates* | teilweise: the dialog is there; *Open Template*, *Copy Template*, *My Templates Folder* are NotYet | ServicesTests |
+| Samples dialog | erledigt (F5) | F5SamplesTests; services: SamplesTests |
+| Pack dialog (*Publish*) | erledigt | F2Tests |
+| Package manager dialog | NotYet (Tools > Package Manager, Install Package) | - |
+| Git dialogs (commit, clone, push, server) | NotYet | - |
+| New image dialog | NotYet (*File > New > Raster Image*) | - |
+| Circuit dialog and circuit find | erledigt (as questions of spark and the editor's own find) | F4CircuitTests |
+| Breakpoint conditions and tracepoints | erledigt | F2DebugTests |
+| Reference dialog, Open With, deleted-file question, input and confirm dialogs | erledigt | F1Tests, F3Tests, F1bTests, ServicesTests |
+| Refactoring dialog (rename, move to namespace, split into class files) | erledigt | RefactorTests, SplitTests |
+| Device terminal window | NotYet | - |
+| About window | NotYet | - |
+| Build progress window | erledigt (the progress popup and the Build Log) | SplitTests |
+
+## Editors
+
+| Editor (C#) | spark in fire | Test |
+|---|---|---|
+| Code editor (colours, folding, completion, hover, live errors, go to definition, find references) | erledigt | FrameTests, ServicesTests, F1Tests |
+| Markdown (text, preview, both; help view) and the canvas (notes/overview.xmd) | teilweise (F5): `spark.markdown` has the views Text / Text and Preview / Preview / Surface for every document; the canvas (`canvas.fire`): surface, select/move/size, tools Container/Rect/Ellipse/Arrow/Pen/Connect, Delete, zoom, Fit, undo, the question that makes a `.md` a canvas (rename to `.xmd`); NotYet: editing text on the surface, the Text tool, Embed, Color/Fill, selecting a line, the contents of `src=` containers, rendered Markdown in containers | ExtTests, F5OverviewTests; services: OverviewTests |
+| Todo list in the Markdown preview (boxes of the four marks) | NotYet (the Markdown view of spark in fire does not draw `[/]` and `[#]` boxes) | - |
+| Circuit editor (`.biscuit`) | erledigt | F4CircuitTests |
+| Block editor (`.fblocks`) | erledigt | F4BlocksTests |
+| CAD editor (`.fmesh`) | erledigt (F4MeshTests is known red: 19 pixels of a picture) | F4MeshTests |
+| Markup designer (`.fxml`) | erledigt | F4Tests |
+| Data model designer (`.fdata`, database) | erledigt | F4DataTests |
+| Hex editor, image viewer, pixel editor | erledigt | ExtTests |
+| Build statistics viewer, profile viewer, packet recordings | erledigt | ExtTests, F2Tests |
+| File viewer window | NotYet | - |
+
+## What the processes underneath have
+
+| Function | C# | spark in fire | Test |
+|---|---|---|---|
+| Notes folder, todo list, canvas format (headless) | `fire.Project/Notes` | erledigt (`Spark.Services`) | NotesTests, OverviewTests (services) |
+| Sample catalog and `forge package-dist` ships `Samples/` | `SampleCatalog` | erledigt | SamplesTests (services), `tests/ide` |
+| MCP server (`Mcp.Server`) | yes | NotYet (Tools > MCP) | - |
+| Assistant (builds and starts `packages/assistant`) | yes | NotYet (Tools > Assistant) | - |
+| Settings of the C# spark read at the first start | - | NotYet (see [SERVICES](../spark/SERVICES.md) "Open points") | - |
+| Windows and macOS | yes | not checked | - |

@@ -27,6 +27,8 @@ namespace SparkApp {
             this.Bench.ShowDialog(ExtensionDialog.Input(this.Bench, title, prompt, value, take reply, take check, this.Source()))
         }
         public undefined Message(string title, string text) { this.Bench.ShowDialog(ExtensionDialog.Message(this.Bench, title, text, this.Source())) }
+        // (1.4)
+        public string RenameDocument(Spark.IDocument doc, string newPath) { return this.Bench.RenameDocument(doc, newPath) }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
             var a = this.Bench.ActiveDocument

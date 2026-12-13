@@ -342,7 +342,8 @@
     "extensions": "Extensions",
     "properties.press": "Press",
     "runtime.cpuSplit": "CPU {value} % (program {program} %)",
-    "runtime.memorySplit": "Memory {value} (program {program})"
+    "runtime.memorySplit": "Memory {value} (program {program})",
+    "todo": "Todo"
   },
   "status": {
     "openedMany": "Opened {count} files.",
@@ -415,7 +416,8 @@
     "newProject": "New project...",
     "open": "Open a folder, project or solution...",
     "continue": "Continue without code",
-    "showAtStart": "Show at start"
+    "showAtStart": "Show at start",
+    "samples": "Samples..."
   },
   "settings": {
     "theme": "Theme",
@@ -546,7 +548,9 @@
     "menu.exclude.tip": "Adds the folder to the excluded folders of the project: its files are no longer part of it (the project file changes).",
     "menu.removeExclusion.tip": "Takes the folder off the excluded folders of the project: its files belong to it again (the project file changes).",
     "menu.showExcluded.tip": "Shows the excluded folders pale and without their files.",
-    "menu.addBiscuit.tip": "Adds a new circuit file (a biscuit) from the template."
+    "menu.addBiscuit.tip": "Adds a new circuit file (a biscuit) from the template.",
+    "menu.openOverview": "Open Overview",
+    "menu.openTodo": "Todo List"
   },
   "first": {
     "title": "Welcome to spark",
@@ -742,7 +746,9 @@
     "confirm": "Rename {name} to {newName}: {n} place(s) in {files} file(s)?",
     "disk": "These files are not open and are overwritten on the disk: {files}",
     "stale": "These files changed since they were read and stay as they are: {files}",
-    "done": "{name} is now {newName} ({files} file(s))."
+    "done": "{name} is now {newName} ({files} file(s)).",
+    "neverSaved": "The document was never saved.",
+    "exists": "\"{file}\" exists already."
   },
   "reference": {
     "of": "What {project} uses: a library of the solution",
@@ -1220,5 +1226,55 @@
     "flashing": "Flashing over {port} ...",
     "connecting": "Connecting to the program on {port} ({baud} baud) ...",
     "waiting": "Waiting for the program on the target over {port} ({baud} baud). Copy {file} to the machine and start it there."
+  },
+  "todo": {
+    "add": "Add",
+    "apply": "Apply",
+    "input": "Add a task (Enter)",
+    "input.edit": "New text of the task (Enter writes it)",
+    "noText": "(no text)",
+    "tip": "A click on the box moves a task on: open, in progress, done. Double click: change the text.",
+    "scope.tip": "The todo list of the project or of the solution",
+    "scope.project": "Project",
+    "scope.solution": "Solution",
+    "new": "New Task",
+    "new.tip": "Type a new task (into the group of the chosen one)",
+    "edit": "Edit Text",
+    "edit.tip": "Change the text of the chosen task",
+    "next": "Move On",
+    "next.tip": "Open, in progress, done, open again",
+    "block": "Blocked",
+    "block.tip": "Mark the task as blocked (it comes first in its group) or open it again",
+    "delete": "Delete",
+    "delete.tip": "Delete the task with its subtasks",
+    "open": "Open todo.md",
+    "open.tip": "Open the list as a Markdown document",
+    "noWorkspace": "Open a project or a solution to keep a todo list (notes/todo.md).",
+    "noSolution": "No solution is open: the todo list of a project is under \"Project\".",
+    "noProject": "No project is selected.",
+    "dirty": "todo.md has unsaved changes in its document: save it to change the list here.",
+    "unreadable": "todo.md cannot be read: {reason}",
+    "writeFailed": "The todo list cannot be written: {reason}",
+    "titleProject": "Project: {name}",
+    "titleSolution": "Solution: {name}",
+    "empty": "No tasks yet. Type one below: it is written to notes/todo.md."
+  },
+  "notes": {
+    "overviewText": "What this project is about.",
+    "noWorkspace": "Open a project or a solution: its overview is notes/overview.xmd.",
+    "writeFailed": "The overview cannot be made: {reason}"
+  },
+  "samples": {
+    "title": "Samples",
+    "about": "The sample projects that ship with fire: a copy is made in a folder of yours and opened.",
+    "all": "All",
+    "folder": "Folder for the copy",
+    "browse": "Choose...",
+    "browseTitle": "Folder for the copy of the sample",
+    "copy": "Copy and Open",
+    "choose": "Choose a sample.",
+    "noFolder": "Enter the folder for the copy.",
+    "copied": "Sample {title} copied to {folder}.",
+    "none": "No samples were found next to the program."
   }
 }

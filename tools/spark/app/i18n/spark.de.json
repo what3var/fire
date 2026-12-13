@@ -342,7 +342,8 @@
     "extensions": "Erweiterungen",
     "properties.press": "Drücken",
     "runtime.cpuSplit": "CPU {value} % (Programm {program} %)",
-    "runtime.memorySplit": "Speicher {value} (Programm {program})"
+    "runtime.memorySplit": "Speicher {value} (Programm {program})",
+    "todo": "Todo"
   },
   "status": {
     "openedMany": "{count} Dateien geöffnet.",
@@ -415,7 +416,8 @@
     "newProject": "Neues Projekt ...",
     "open": "Ordner, Projekt oder Projektmappe öffnen ...",
     "continue": "Ohne Code fortfahren",
-    "showAtStart": "Beim Start zeigen"
+    "showAtStart": "Beim Start zeigen",
+    "samples": "Beispiele..."
   },
   "settings": {
     "theme": "Design",
@@ -546,7 +548,9 @@
     "menu.exclude.tip": "Nimmt den Ordner in die ausgeschlossenen Ordner des Projekts auf: seine Dateien gehören nicht mehr dazu (die Projektdatei ändert sich).",
     "menu.removeExclusion.tip": "Nimmt den Ordner aus den ausgeschlossenen Ordnern des Projekts heraus: seine Dateien gehören wieder dazu (die Projektdatei ändert sich).",
     "menu.showExcluded.tip": "Zeigt die ausgeschlossenen Ordner blass und ohne ihre Dateien.",
-    "menu.addBiscuit.tip": "Fügt eine neue Schaltungsdatei (ein Biscuit) aus der Vorlage hinzu."
+    "menu.addBiscuit.tip": "Fügt eine neue Schaltungsdatei (ein Biscuit) aus der Vorlage hinzu.",
+    "menu.openOverview": "Übersicht öffnen",
+    "menu.openTodo": "Todo-Liste"
   },
   "first": {
     "title": "Willkommen bei spark",
@@ -742,7 +746,9 @@
     "confirm": "{name} in {newName} umbenennen: {n} Stelle(n) in {files} Datei(en)?",
     "disk": "Diese Dateien sind nicht offen und werden auf der Platte überschrieben: {files}",
     "stale": "Diese Dateien haben sich geändert, seit sie gelesen wurden, und bleiben, wie sie sind: {files}",
-    "done": "{name} heißt jetzt {newName} ({files} Datei(en))."
+    "done": "{name} heißt jetzt {newName} ({files} Datei(en)).",
+    "neverSaved": "Das Dokument wurde noch nie gespeichert.",
+    "exists": "\"{file}\" gibt es schon."
   },
   "reference": {
     "of": "Was {project} benutzt: eine Bibliothek der Solution",
@@ -1220,5 +1226,55 @@
     "flashing": "Flashen über {port} ...",
     "connecting": "Verbinde mit dem Programm auf {port} ({baud} Baud) ...",
     "waiting": "Warte auf das Programm am Ziel über {port} ({baud} Baud). Kopiere {file} auf den Rechner und starte es dort."
+  },
+  "todo": {
+    "add": "Hinzufügen",
+    "apply": "Übernehmen",
+    "input": "Aufgabe hinzufügen (Enter)",
+    "input.edit": "Neuer Text der Aufgabe (Enter schreibt ihn)",
+    "noText": "(ohne Text)",
+    "tip": "Ein Klick auf das Kästchen schaltet weiter: offen, in Arbeit, erledigt. Doppelklick: Text ändern.",
+    "scope.tip": "Die Todo-Liste des Projekts oder der Projektmappe",
+    "scope.project": "Projekt",
+    "scope.solution": "Projektmappe",
+    "new": "Neue Aufgabe",
+    "new.tip": "Eine neue Aufgabe eingeben (in die Gruppe der gewählten)",
+    "edit": "Text ändern",
+    "edit.tip": "Den Text der gewählten Aufgabe ändern",
+    "next": "Weiterschalten",
+    "next.tip": "Offen, in Arbeit, erledigt, wieder offen",
+    "block": "Blockiert",
+    "block.tip": "Die Aufgabe als blockiert markieren (sie steht dann zuerst in ihrer Gruppe) oder wieder öffnen",
+    "delete": "Löschen",
+    "delete.tip": "Die Aufgabe mit ihren Unteraufgaben löschen",
+    "open": "todo.md öffnen",
+    "open.tip": "Die Liste als Markdown-Dokument öffnen",
+    "noWorkspace": "Öffne ein Projekt oder eine Projektmappe, um eine Todo-Liste zu führen (notes/todo.md).",
+    "noSolution": "Es ist keine Projektmappe offen: die Liste eines Projekts steht unter „Projekt“.",
+    "noProject": "Es ist kein Projekt gewählt.",
+    "dirty": "todo.md hat ungespeicherte Änderungen in seinem Dokument: Speichere es, um die Liste hier zu ändern.",
+    "unreadable": "todo.md kann nicht gelesen werden: {reason}",
+    "writeFailed": "Die Todo-Liste kann nicht geschrieben werden: {reason}",
+    "titleProject": "Projekt: {name}",
+    "titleSolution": "Projektmappe: {name}",
+    "empty": "Noch keine Aufgaben. Tippe unten eine ein: sie wird nach notes/todo.md geschrieben."
+  },
+  "notes": {
+    "overviewText": "Worum es in diesem Projekt geht.",
+    "noWorkspace": "Öffne ein Projekt oder eine Projektmappe: die Übersicht ist notes/overview.xmd.",
+    "writeFailed": "Die Übersicht kann nicht angelegt werden: {reason}"
+  },
+  "samples": {
+    "title": "Beispiele",
+    "about": "Die Beispielprojekte von fire: eine Kopie entsteht in einem Ordner von dir und wird geöffnet.",
+    "all": "Alle",
+    "folder": "Ordner für die Kopie",
+    "browse": "Wählen...",
+    "browseTitle": "Ordner für die Kopie des Beispiels",
+    "copy": "Kopieren und öffnen",
+    "choose": "Wähle ein Beispiel.",
+    "noFolder": "Gib den Ordner für die Kopie an.",
+    "copied": "Beispiel {title} nach {folder} kopiert.",
+    "none": "Neben dem Programm wurden keine Beispiele gefunden."
   }
 }

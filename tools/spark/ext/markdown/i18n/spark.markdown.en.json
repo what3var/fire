@@ -22,13 +22,33 @@
   "mode": {
     "edit": "Text",
     "split": "Text and Preview",
-    "preview": "Preview"
+    "preview": "Preview",
+    "surface": "Surface"
   },
   "link": {
     "missing": "The link goes nowhere: {file}"
   },
   "status": {
     "preview": "Preview",
-    "position": "Ln {line}, Col {column}"
+    "position": "Ln {line}, Col {column}",
+    "zoom": "{zoom} %"
+  },
+  "canvas": {
+    "tool": "Tool",
+    "select": "Select",
+    "container": "Container",
+    "rect": "Rectangle",
+    "ellipse": "Ellipse",
+    "arrow": "Arrow",
+    "pen": "Pen",
+    "connect": "Connect",
+    "delete": "Delete",
+    "delete.tip": "Delete the selection (Del)",
+    "fit": "Fit",
+    "fit.tip": "Zoom so that everything fits into the window",
+    "convert.title": "Canvas",
+    "convert.text": "Containers, drawings and lines make \"{name}\" a canvas. It is renamed to .xmd: spark opens it as a canvas, other programs show its text.\n\nMake it a canvas?",
+    "convert.done": "Renamed to {file}: it is a canvas now.",
+    "convert.failed": "\"{file}\" cannot be renamed: {reason}"
   }
 }

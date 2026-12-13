@@ -96,6 +96,11 @@ namespace SparkApp {
         defined int watchToolsShown = -1
         public UI.Docking.ToolStrip BuildStrip
         defined int buildToolsShown = -1
+        // the Todo window (Todo.fire): the tasks of notes/todo.md; its strip is data (Todo.Tools)
+        public TodoWindow Todo
+        // Project > Overview, the notes row of the Solution Explorer (Notes.fire)
+        public NotesActions Notes
+        defined int todoToolsShown = -1
         // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
         // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes as soon as its modal loop returned)
@@ -212,6 +217,9 @@ namespace SparkApp {
             // (the column of a problem that has none - 0 - is no number to show)
             this.errors.Columns[2].Format = func (any v) => { return v is of int && v!int > 0 ? "" + v : "" }
             this.ErrorTools = this.MakeErrorTools()
+            this.Notes = new NotesActions(this)
+            this.Todo = new TodoWindow(this)
+            this.Todo.Make(this.todoPage)
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows
             this.testTools = this.Runner.MakeTestTools()
@@ -602,6 +610,7 @@ namespace SparkApp {
             this.Settings.Poll()
             this.Disk.Poll()
             this.Debugger.Poll()
+            this.Todo.Poll()
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
@@ -1612,6 +1621,11 @@ namespace SparkApp {
                 this.BuildStrip = this.PanelStrip(this.buildPage, this.BuildStrip, bt, "build")
                 this.buildToolsShown = bt.Version
             }
+            var tt = this.Todo.Tools
+            if (tt.Version != this.todoToolsShown) {
+                this.Todo.Strip = this.PanelStrip(this.todoPage, this.Todo.Strip, tt, "todo")
+                this.todoToolsShown = tt.Version
+            }
             var xt = this.ExtensionTools
             if (xt != undefined && xt.Version != this.extensionToolsShown) {
                 this.ExtensionStrip = this.PanelStrip(this.extensionsPage, this.ExtensionStrip, xt, "extensions")
@@ -1755,6 +1769,22 @@ namespace SparkApp {
             this.Debugger.Renamed(from, to)
         }
 
+        // IEditorHost.RenameDocument: the file of an open document gets another name (a Markdown document that becomes a canvas); the document, the explorer's
+        // project files and the debugger follow. "" when done, else why not.
+        public string RenameDocument(Spark.IDocument doc, string newPath) {
+            var from = doc.Path
+            if (from == "") { return I18n.Text("spark", "rename.neverSaved") }
+            if (IO.File.Exists(newPath) || IO.Directory.Exists(newPath)) { return I18n.Format("spark", "rename.exists", "file", IO.Path.GetFileName(newPath)) }
+            try {
+                if (IO.File.Exists(from)) { IO.File.Move(from, newPath) }
+            } catch (Exception e) {
+                return e.Message
+            }
+            this.Renamed(from, newPath)
+            if (this.Explorer != undefined) { this.Explorer.FollowRename(from, newPath) }
+            return ""
+        }
+
         // ---- the outline of the active document ----
 
         undefined RefreshOutline() {
@@ -1869,12 +1899,12 @@ namespace SparkApp {
 
         List<UI.Docking.ToolWindow> ToolWindows() {
             var list = new List<UI.Docking.ToolWindow>()
-            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions]) { list.Add(w) }
+            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions, this.panelTodo]) { list.Add(w) }
             return list
         }
 
         static List<string> PanelNames() {
-            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions"])
+            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions", "todo"])
         }
 
         static string SideName(UI.Dock side) {
@@ -2587,6 +2617,13 @@ namespace SparkApp {
                 if (x.Description.About != "") { text = text + "\n" + x.Description.About }
             }
             if (this.extensionInfo.Text != text) { this.extensionInfo.Text = text }
+        }
+
+        // The Todo window in front, with the list of the project that is current now.
+        public undefined ShowTodo() {
+            this.Todo.Reveal()
+            this.ShowPanel(this.panelTodo)
+            this.menuViewTodo.IsChecked = true
         }
 
         // Shows a tool window (also a hidden one) and makes it the active one.

@@ -21,6 +21,7 @@ namespace Spark.Services {
             if (ext == ".fxml" || ext == ".xml" || ext == ".xaml" || ext == ".html") { return "FileXml" }
             if (ext == ".biscuit") { return "Biscuit" }
             if (ext == ".md" || ext == ".markdown") { return "Markdown" }
+            if (ext == ".xmd") { return "Overview" }
             if (ext == ".json" || ext == ".jsonc") { return "FileJson" }
             if (ext == ".fireproj") { return "FileConfig" }
             if (ext == ".firesln") { return "Solution" }
@@ -60,6 +61,8 @@ namespace Spark.Services {
         /// A folder: the entry of the folder lists (or the line of .gitignore) that decides it, as forge says (undefined: none); EntryKnown: forge said it.
         public string Entry = undefined
         public bool EntryKnown = false
+        /// A folder: it is the notes folder of its project (docs/tools/notes.md) - always a row, pale while the folder does not exist yet.
+        public bool Notes = false
         /// Where it goes among its brothers: the project file, the references, the folders, the files.
         public int Rank = 3
         public List<ExplorerRow> Children
@@ -170,6 +173,7 @@ namespace Spark.Services {
                 folders[full] = fr
                 if (f.State != "excluded") { live.Add(full) }
             }
+            ExplorerModel.NotesRow(p, dir, folders, row)
             // the files: those the plan knows, those on the disk in the folders that are shown
             var seen = new Dictionary<string, bool>()
             seen[p.Path.Replace("\\", "/")] = true
@@ -210,6 +214,51 @@ namespace Spark.Services {
             }
             row.SortChildren()
             return row
+        }
+
+        /// The notes folder of a project (`notes/` next to the project file, or the folder of its "notes" setting) is a row of its own: the folder of the plan
+        /// when the plan has it (forge lists it when it exists), else a pale row while it does not exist yet - a double click makes it and the overview canvas.
+        /// A folder that exists but is not in the plan (outside the project, or excluded) shows its files from the disk.
+        static undefined NotesRow(PlanProject p, string dir, Dictionary<string, ExplorerRow> folders, ExplorerRow row) {
+            var full = ProjectNotes.FolderOf(p.Path).Replace("\\", "/")
+            while (full.Length > 1 && full.EndsWith("/")) { full = full.Substring(0, full.Length - 1) }
+            if (full == dir) { return }
+            if (folders.ContainsKey(full)) {
+                var known = folders[full]
+                known.Notes = true
+                known.Icon = "Notes"
+                known.IconOpen = "Notes"
+                return
+            }
+            ExplorerRow parent = row
+            var name = full
+            if (full.StartsWith(dir + "/")) {
+                var rel = full.Substring(dir.Length + 1)
+                var cut = rel.LastIndexOf("/")
+                name = rel
+                if (cut >= 0) {
+                    var up = dir + "/" + rel.Substring(0, cut)
+                    if (folders.ContainsKey(up)) {
+                        parent = folders[up]
+                        name = rel.Substring(cut + 1)
+                    }
+                }
+            }
+            var exists = IO.Directory.Exists(full)
+            var notes = new ExplorerRow("folder", name, "dir:" + full, "Notes")
+            notes.IconOpen = "Notes"
+            notes.Notes = true
+            notes.Faded = !exists
+            if (exists) {
+                try {
+                    foreach (f in IO.Directory.GetFiles(full)) {
+                        string leaf = IO.Path.GetFileName(f)
+                        if (leaf.StartsWith(".")) { continue }
+                        notes.Children.Add(new ExplorerRow("file", leaf, "file:" + f.Replace("\\", "/"), ExplorerIcons.OfFile(f)))
+                    }
+                } catch (Exception e) { }
+            }
+            parent.Children.Add(notes)
         }
 
         static ExplorerRow Reference(PlanReference r) {
@@ -582,6 +631,9 @@ namespace Spark.Services {
         public bool NamespaceFolder = false
         public string NamespaceName = ""
         public string NamespaceWhy = ""
+        /// A folder: the notes folder of its project (the entries "Open Overview" and "Todo List"), and whether it exists yet.
+        public bool NotesFolder = false
+        public bool NotesExists = false
 
         construct() { this.ProjectNames = new List<string>() }
     }
@@ -699,6 +751,16 @@ namespace Spark.Services {
         }
 
         static undefined Folder(ExplorerContext c, List<MenuEntry> list) {
+            if (c.NotesFolder) {
+                // (the notes: the overview canvas and the todo list; a folder that is not there yet has only these - they make it)
+                list.Add(ExplorerMenus.Item("openOverview", "Overview"))
+                list.Add(ExplorerMenus.Item("openTodo", "Todo"))
+                list.Add(MenuEntry.Line())
+                if (!c.NotesExists) {
+                    list.Add(ExplorerMenus.Item("refresh", "Refresh"))
+                    return
+                }
+            }
             var excluded = c.FolderState == "excluded"
             var undecided = c.FolderState == "undecided"
             if (!excluded) {

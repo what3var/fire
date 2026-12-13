@@ -1,6 +1,7 @@
 #!/bin/sh
 # The forge/VM part of a distribution of fire without .NET (docs/ROADMAP_C_PORT.md, Phase D step 6): forge-c built with the C compiler, then
-# `forge-c package-dist <folder>` - forge, the VM in C and its variants, native/, Source/ (the standard packages) and Prebuilt/ (their libraries for this machine).
+# `forge-c package-dist <folder>` - forge, the VM in C and its variants, native/, Source/ (the standard packages), Templates/, Samples/ (the sample projects of
+# Help > Samples) and Prebuilt/ (their libraries for this machine).
 #
 #   native/forge/package-dist.sh <folder> [--dry-run] [--name <program>] [--no-vm] [--no-prebuilt]
 #

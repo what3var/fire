@@ -1,6 +1,6 @@
 # spark.api - what spark and its extensions say to each other
 
-Status: **version 1.3** - 1.0 frozen in F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and
+Status: **version 1.4** - 1.0 frozen in F3 of [ROADMAP_IDE.md](../ROADMAP_IDE.md) (drafted in F1, track 6; decisions E1, E7, E14, the toolbar rule and
 the small mode), revisions 1 to 3 added in F4 (`Spark.PropertySet`, [The Properties panel](#the-properties-panel); `IForge.RunWith`; the
 [dialogs](#dialogs) and the `when` of a panel). What "frozen" means is in
 [Versions and stability](#versions-and-stability).
@@ -44,15 +44,15 @@ class PixelEditor : Spark.EditorBase {
 ## Versions and stability
 
 spark.api has a **version**: `Spark.Api.Version()` (the main version, `1`), `Spark.Api.Revision()` (what was added within it, `1`) and
-`Spark.Api.Text()` (`"1.3"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.3"` (it needs
-revision 3). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
+`Spark.Api.Text()` (`"1.4"`). The `"api"` of a description says what the extension is written against: `"1"` (any 1.x) or `"1.4"` (it needs
+revision 4). `Spark.Api.Check(api)` gives the reason an extension does not fit this spark, and spark lists it with that reason instead of loading it:
 
-| `"api"` | spark.api 1.3 says |
+| `"api"` | spark.api 1.4 says |
 |---|---|
-| `"1"`, `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"` | fits |
-| `"1.4"` | `spark.api 1.4 needs revision 4 of spark.api 1; this spark has 1.3.` |
-| `"2"` | `spark.api 2 is newer than this spark (1.3): it needs a newer spark.` |
-| `"0"` | `spark.api 0 is an older main version than this spark's (1.3): the extension has to be ported to spark.api 1.` |
+| `"1"`, `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"`, `"1.4"` | fits |
+| `"1.5"` | `spark.api 1.5 needs revision 5 of spark.api 1; this spark has 1.4.` |
+| `"2"` | `spark.api 2 is newer than this spark (1.4): it needs a newer spark.` |
+| `"0"` | `spark.api 0 is an older main version than this spark's (1.4): the extension has to be ported to spark.api 1.` |
 | missing, `"one"` | `spark.api is missing ...` / `spark.api is 'one' (a main version ...)` |
 
 **The rules of a main version** (what may change without a new main version):
@@ -74,7 +74,7 @@ read it) -, the kinds `slider` (with `Property.Minimum` and `Maximum`) and `butt
 property row, and View lists the panels of the descriptions (it loads their extension and shows a panel that was closed). **1.3** (F4):
 `IEditorHost.Confirm`, `Ask`, `Input`, `Message` - spark's own dialogs for an extension ([Dialogs](#dialogs)); `"when"` of a panel
 (`"editor == circuit"`: spark shows it while such an editor is the active one and hides it when none is) with `Spark.Description.WhenHolds`;
-and spark now calls `IPanel.Shown()` and `Hidden()` (they were in 1.0, but never called).
+and spark now calls `IPanel.Shown()` and `Hidden()` (they were in 1.0, but never called). **1.4** (F5): `IEditorHost.RenameDocument` - a Markdown document that becomes a canvas is renamed from `.md` to `.xmd` (the open document follows).
 
 **Binary compatibility** is a second, separate check: a plugin is built on the machine from its sources against the spark.api of the running spark
 (see [Loading](#loading-extensions)). `Library.Load` compares the hashes of the interfaces of every module the plugin was built against with the
@@ -90,7 +90,7 @@ spark itself, and the stamp of a built plugin keeps `Spark.Api.Text()` - a plugi
 | `IEditor` (`EditorBase`) | extension | `View()` (the element in the tab), `Tools()` (its toolbar **as data**), `Activate`/`Deactivate`, `Save(doc)` (the model into the document), `Reload(doc)`, `OwnUndo` + `CanUndo`/`CanRedo`/`Undo`/`Redo` (an editor without its own undo uses the document's stack), `CanEdit(cmd)`/`Edit(cmd)` (`cut copy paste delete selectAll find replace findNext findPrevious goToLine toggleComment goToDefinition`), `SelectedText()`, `Position()` (status bar), `GoTo(line, column)`, `Dispose()` |
 | `IDocument` | spark | `Path`, `Title`, `Kind` (`Text`/`Bytes`), `Version`, `IsDirty`, `ReadOnly`, `Text()`, `Bytes()`, `SetText`, `SetBytes`, `MarkChanged()` (an editor with its own model), `Undo` (an `IUndoStack`), `Watch(handler)`/`Unwatch` (`"changed"`, `"dirty"`, `"saved"`, `"path"`, `"disk"`) - **owned by spark**: when an editor dies, the content stays |
 | `IUndoStack`, `IUndoStep` | spark / extension | `Push(step)`, `BeginGroup(title)`/`EndGroup()` (nested groups are one step), `Undo`/`Redo`, `CanUndo`/`CanRedo`, `UndoTitle`/`RedoTitle`, `MarkSaved()`/`AtSaved` (the dirty mark follows it), `Clear`, `Count`; a step has `Title`, `Undo()`, `Redo()` |
-| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel: a `PropertySet` as its rows, any other object with its public fields; `undefined` empties it), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()`; since 1.3 `Confirm`, `Ask`, `Input`, `Message` ([Dialogs](#dialogs)) |
+| `IEditorHost` | spark | `Post(work)`, `Publish(path, source, diagnostics)` (error list, squiggles), `Status(text)`, `Output(text)`, `Open(path, line, column)`, `ShowProperties(object)` (the Properties panel: a `PropertySet` as its rows, any other object with its public fields; `undefined` empties it), `Settings(extension)` (an `ISettings`), `Forge` (an `IForge`), `LanguageFor(path)`, `ToolsChanged()`; since 1.3 `Confirm`, `Ask`, `Input`, `Message` ([Dialogs](#dialogs)); since 1.4 `RenameDocument(doc, newPath)` (the file of an open document gets another name; the document, the explorer's project files and the debugger follow; `""` when done, else why not) |
 | `PropertySet`, `Property` (1.1) | data | what the Properties panel shows for a selection that is no object with fields - [below](#the-properties-panel) |
 | `ISettings` | spark | `Get(key, fallback)`, `Set(key, value)`, `Bool`/`Int`/`Text`, `Watch(key, handler)`/`Unwatch` - JSON in spark's settings, one section per extension |
 | `ICommand` (`LambdaCommand`) | extension | `CanRun(host, editor)`, `Run(host)` - a menu row and a key from the description |
@@ -286,7 +286,7 @@ Code: `tools/spark/app/Extensions.fire` (`Extensions`, `Extension`, `Registry`),
 
 | Extension | Kind | Files | What |
 |---|---|---|---|
-| `spark.markdown` | built in | `*.md`, `*.markdown`, `*.mdown`, `*.xmd` | text, preview or both (selector), links followed in the preview with back/forward; the help: *Help > Documentation* (F1) opens `docs/README.md` (`FIRE_DOCS`, or `docs/` next to spark) in the preview |
+| `spark.markdown` | built in | `*.md`, `*.markdown`, `*.mdown`, `*.xmd` | text, preview, both or the **surface** of a canvas (selector; [docs/tools/notes.md](../tools/notes.md): containers, drawings and lines on a surface, the tools in its tool bar, a Markdown document becomes a canvas after a question and is renamed to `.xmd`), links followed in the preview with back/forward; the help: *Help > Documentation* (F1) opens `docs/README.md` (`FIRE_DOCS`, or `docs/` next to spark) in the preview |
 | `spark.stats` | built in | `*.stats.json` | the statistics of a native build (`--stats`) as a report: size, code and data by origin, typing by module, the biggest functions, no C interface, helpers; reload, copy |
 | `spark.profile` | built in | `*.fireprofile` | a profiled run: the lines that cost the most, every file's lines with code (never ran marked), a line opens its file; *Run > Save Profile* writes one from the Profile panel |
 | `spark.packets` | built in | `*.fplog` | a packet recording: time, direction, device, length, hex, text; filtered by direction, copied |

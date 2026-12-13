@@ -1,0 +1,221 @@
+// Notes (44_notes.fire, docs/tools/notes.md): the folder `notes/` of a project or a solution, and the todo list - read into groups, tasks and subtasks and
+// written back only where something changed. A port of NotesTests of the C# spark (src/fire.Testing/NotesTests.cs, the specification of the behaviour).
+#import "testing"
+#import "filesystem"
+
+class NotesTests {
+    static string Sample() {
+        var rows = [
+            "# Todo", "", "Notes for the whole list.", "", "- [ ] loose task", "",
+            "## Circuits",
+            "- [ ] Show the probe values",
+            "- [/] Falstad import",
+            "  - [x] Parser",
+            "  - [ ] Dialog",
+            "",
+            "  A note below the Falstad task.",
+            "- [#] Tube models",
+            "- [X] RC sample",
+            "- a list item without a mark",
+            "",
+            "```",
+            "- [ ] not a task: in a code block",
+            "```",
+            "",
+            "## Docs",
+            "1. [ ] CIRCUITS.md in English",
+            "2) [x] Second",
+            ""
+        ]
+        return "\n".Join(rows)
+    }
+
+    static List<string> TextsOf(Spark.Services.TodoList list) {
+        var out = new List<string>()
+        foreach (i in list.Items) { out.Add(i.Text) }
+        return out
+    }
+
+    [Test "reading: title, groups, tasks (not in a code block, not without a mark), states, subtasks, ordered lists"]
+    undefined Reading() {
+        var list = Spark.Services.TodoList.Parse(NotesTests.Sample())
+        Testing.Assert.AreEqual("Todo", list.Title)
+        Testing.Assert.AreEqual("Circuits,Docs", ",".Join(list.Groups))
+        Testing.Assert.AreEqual(9, list.Items.Count, ", ".Join(NotesTests.TextsOf(list)))
+        Testing.Assert.AreEqual("loose task", list.Items[0].Text)
+        Testing.Assert.IsUndefined(list.Items[0].Group)
+        Testing.Assert.IsTrue(list.Items[1].State == Spark.Services.TodoState.Open)
+        Testing.Assert.IsTrue(list.Items[2].State == Spark.Services.TodoState.InProgress)
+        Testing.Assert.IsTrue(list.Items[3].State == Spark.Services.TodoState.Done)
+        Testing.Assert.IsTrue(list.Items[5].State == Spark.Services.TodoState.Blocked)
+        Testing.Assert.IsTrue(list.Items[6].State == Spark.Services.TodoState.Done)
+        var falstad = list.Items[2]
+        Testing.Assert.AreEqual(2, falstad.Children.Count)
+        Testing.Assert.IsTrue(list.Items[3].Parent == falstad)
+        Testing.Assert.AreEqual(1, list.Items[3].Depth())
+        Testing.Assert.IsUndefined(list.Items[5].Parent)
+        Testing.Assert.AreEqual("Tube models", list.Items[5].Text)
+        Testing.Assert.AreEqual("1.", list.Items[7].Bullet)
+        Testing.Assert.AreEqual("2)", list.Items[8].Bullet)
+        Testing.Assert.AreEqual("Docs", list.Items[8].Group)
+        Testing.Assert.AreEqual("Circuits", list.Items[1].Group)
+        var empty = Spark.Services.TodoList.Parse("")
+        Testing.Assert.AreEqual(0, empty.Items.Count)
+        Testing.Assert.IsFalse(empty.HasContent())
+        Testing.Assert.AreEqual("", Spark.Services.TodoList.Parse("- [ ]\n").Items[0].Text)
+        Testing.Assert.AreEqual("Group", Spark.Services.TodoList.Parse("## Group ##\n- [ ] a\n").Items[0].Group)
+        Testing.Assert.AreEqual("C#", Spark.Services.TodoList.Parse("## C#\n- [ ] a\n").Items[0].Group)
+        // no gap between the bracket and the text: no task; a heading needs a space after the hashes
+        Testing.Assert.AreEqual(0, Spark.Services.TodoList.Parse("- [ ]x\n#nope\n").Items.Count)
+        Testing.Assert.AreEqual(0, Spark.Services.TodoList.Parse("- [?] unknown\n").Items.Count)
+    }
+
+    [Test "states: only the character between the brackets changes; a click moves on; a stale task is not changed"]
+    undefined States() {
+        var sample = NotesTests.Sample()
+        var list = Spark.Services.TodoList.Parse(sample)
+        list.SetState(list.Items[1], Spark.Services.TodoState.Blocked)
+        Testing.Assert.AreEqual(sample.Replace("- [ ] Show the probe values", "- [#] Show the probe values"), list.ToString())
+        list.SetState(list.Items[6], Spark.Services.TodoState.Open)
+        Testing.Assert.IsTrue(list.ToString().Contains("- [ ] RC sample"), "[X] is written as [ ]")
+        list.SetState(list.Items[3], Spark.Services.TodoState.InProgress)
+        Testing.Assert.IsTrue(list.ToString().Contains("  - [/] Parser"))
+        Testing.Assert.IsTrue(Spark.Services.ProjectNotes.Next(Spark.Services.TodoState.Open) == Spark.Services.TodoState.InProgress)
+        Testing.Assert.IsTrue(Spark.Services.ProjectNotes.Next(Spark.Services.TodoState.InProgress) == Spark.Services.TodoState.Done)
+        Testing.Assert.IsTrue(Spark.Services.ProjectNotes.Next(Spark.Services.TodoState.Done) == Spark.Services.TodoState.Open)
+        Testing.Assert.IsTrue(Spark.Services.ProjectNotes.Next(Spark.Services.TodoState.Blocked) == Spark.Services.TodoState.Open)
+        // the task of before is gone after a change; its line and text say it is stale
+        var line = list.Items[1].Line
+        var text = list.Items[1].Text
+        list.SetTextAt(line, text, "changed")
+        var threw = false
+        try { list.SetStateAt(line, text, Spark.Services.TodoState.Done) } catch (Exception e) { threw = true }
+        Testing.Assert.IsTrue(threw)
+        Testing.Assert.AreEqual("x", Spark.Services.ProjectNotes.Mark(Spark.Services.TodoState.Done))
+        Testing.Assert.IsTrue(Spark.Services.ProjectNotes.StateOf("X") == Spark.Services.TodoState.Done)
+        Testing.Assert.IsUndefined(Spark.Services.ProjectNotes.StateOf("?"))
+    }
+
+    [Test "texts: only the text of the line changes; line breaks become spaces; an empty text"]
+    undefined Texts() {
+        var sample = NotesTests.Sample()
+        var list = Spark.Services.TodoList.Parse(sample)
+        list.SetText(list.Items[2], "Falstad import: group linked pots")
+        Testing.Assert.AreEqual(sample.Replace("- [/] Falstad import\n", "- [/] Falstad import: group linked pots\n"), list.ToString())
+        list.SetText(list.Items[0], "two\nlines")
+        Testing.Assert.AreEqual("two lines", list.Items[0].Text)
+        list.SetText(list.Items[0], "")
+        Testing.Assert.IsTrue(list.ToString().Contains("\n- [ ]\n"))
+        Testing.Assert.AreEqual("a b", Spark.Services.TodoList.OneLine("  a \r\n  b  "))
+    }
+
+    [Test "deleting: the task with its subtasks and the note indented below it; the last task of the file"]
+    undefined Removing() {
+        var sample = NotesTests.Sample()
+        var list = Spark.Services.TodoList.Parse(sample)
+        list.Remove(list.Items[2])
+        var gone = "- [/] Falstad import\n  - [x] Parser\n  - [ ] Dialog\n\n  A note below the Falstad task.\n"
+        Testing.Assert.AreEqual(sample.Replace(gone, ""), list.ToString())
+        var second = list.ItemAt(list.LineCount() - 1)
+        Testing.Assert.AreEqual("Second", second.Text)
+        list.Remove(second)
+        Testing.Assert.IsTrue(list.ToString().EndsWith("## Docs\n1. [ ] CIRCUITS.md in English\n"), list.ToString())
+    }
+
+    [Test "adding: a title for the first task, below the last task of a group, a new group at the end, bullets of the neighbours"]
+    undefined Adding() {
+        var list = Spark.Services.TodoList.Empty()
+        list.Add("first")
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] first\n", list.ToString())
+        list.Add("second")
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] first\n- [ ] second\n", list.ToString())
+        list.Add("in a group", "Later")
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] first\n- [ ] second\n\n## Later\n- [ ] in a group\n", list.ToString())
+        list.Add("ungrouped")
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] first\n- [ ] second\n- [ ] ungrouped\n\n## Later\n- [ ] in a group\n", list.ToString())
+
+        list = Spark.Services.TodoList.Parse(NotesTests.Sample())
+        var added = list.Add("Probe tooltip colours", "Circuits", Spark.Services.TodoState.InProgress)
+        Testing.Assert.IsTrue(list.ToString().Contains("- [X] RC sample\n- [/] Probe tooltip colours\n- a list item without a mark"), list.ToString())
+        Testing.Assert.AreEqual("Probe tooltip colours", added.Text)
+        Testing.Assert.AreEqual("Circuits", added.Group)
+        list.Add("Third", "Docs")
+        Testing.Assert.IsTrue(list.ToString().Contains("2) [x] Second\n3) [ ] Third\n"), list.ToString())
+
+        list = Spark.Services.TodoList.Parse("# Todo\n\n## Empty\n\n## Full\n- [ ] a\n")
+        list.Add("b", "Empty")
+        Testing.Assert.AreEqual("# Todo\n\n## Empty\n- [ ] b\n\n## Full\n- [ ] a\n", list.ToString())
+
+        list = Spark.Services.TodoList.Parse("# Todo\n\nSome text.\n\n## Group\n- [ ] a\n")
+        list.Add("loose")
+        Testing.Assert.AreEqual("# Todo\n\nSome text.\n\n- [ ] loose\n\n## Group\n- [ ] a\n", list.ToString())
+
+        list = Spark.Services.TodoList.Parse("# Todo\n\nJust text.\n")
+        list.Add("x")
+        Testing.Assert.AreEqual("# Todo\n\nJust text.\n\n- [ ] x\n", list.ToString())
+
+        list = Spark.Services.TodoList.Parse("* [ ] star\n")
+        list.Add("next")
+        Testing.Assert.AreEqual("* [ ] star\n* [ ] next\n", list.ToString())
+
+        // an indented list keeps its indentation
+        list = Spark.Services.TodoList.Parse("  - [ ] a\n")
+        list.Add("b")
+        Testing.Assert.AreEqual("  - [ ] a\n  - [ ] b\n", list.ToString())
+    }
+
+    [Test "line endings: CRLF stays, no line break at the end stays, mixed endings stay where they were"]
+    undefined LineEndings() {
+        var list = Spark.Services.TodoList.Parse("# Todo\r\n\r\n- [ ] a\r\n- [ ] b")
+        list.SetState(list.Items[1], Spark.Services.TodoState.Done)
+        list.Add("c")
+        Testing.Assert.AreEqual("# Todo\r\n\r\n- [ ] a\r\n- [x] b\r\n- [ ] c", list.ToString())
+        // deleting the last line of a file without a final line break
+        list.Remove(list.Items[2])
+        Testing.Assert.AreEqual("# Todo\r\n\r\n- [ ] a\r\n- [x] b", list.ToString())
+        // mixed: the untouched lines keep their endings exactly
+        var mixed = Spark.Services.TodoList.Parse("# Todo\n\n- [ ] a\r\n- [ ] b\n- [ ] c\r\n")
+        mixed.SetState(mixed.Items[1], Spark.Services.TodoState.Done)
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] a\r\n- [x] b\n- [ ] c\r\n", mixed.ToString())
+        mixed.Add("d")
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] a\r\n- [x] b\n- [ ] c\r\n- [ ] d\r\n", mixed.ToString())
+        // an untouched file is written back exactly
+        var odd = "# T\r\n\r\ntext\n\n- [ ] a\n\n\n## G\r\n- [/] b\r\n  note"
+        Testing.Assert.AreEqual(odd, Spark.Services.TodoList.Parse(odd).ToString())
+    }
+
+    [Test "the folder: notes/ next to the project, the \"notes\" setting of a project and of a solution, no setting written"]
+    undefined Folders() {
+        var root = FakeServe.Folder()
+        IO.Directory.CreateDirectory(IO.Path.Combine(root, "App"))
+        var project = IO.Path.Combine(root, "App", "App.fireproj")
+        IO.File.WriteAllText(project, "{ \"format\": 1, \"name\": \"App\", \"type\": \"exe\" }")
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "App", "notes"), Spark.Services.ProjectNotes.FolderOf(project))
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "App", "notes", "todo.md"), Spark.Services.ProjectNotes.TodoPathOf(project))
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "App", "notes", "overview.xmd"), Spark.Services.ProjectNotes.OverviewPathOf(project))
+        IO.File.WriteAllText(project, "{\n  // the notes elsewhere\n  \"format\": 1, \"name\": \"App\", \"notes\": \"docs/notes\"\n}")
+        Testing.Assert.AreEqual("docs/notes", Spark.Services.ProjectNotes.SettingOf(project))
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "App", "docs", "notes"), Spark.Services.ProjectNotes.FolderOf(project))
+        var solution = IO.Path.Combine(root, "All.firesln")
+        IO.File.WriteAllText(solution, "{ \"format\": 1, \"name\": \"All\", \"notes\": \"planning\", \"projects\": [] }")
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "planning", "todo.md"), Spark.Services.ProjectNotes.TodoPathOf(solution))
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "App", "notes"), Spark.Services.ProjectNotes.Folder(project.Replace("App.fireproj", "x.fireproj"), ""))
+        // a file that is not there or has no valid JSON: the default
+        Testing.Assert.AreEqual("", Spark.Services.ProjectNotes.SettingOf(IO.Path.Combine(root, "none.fireproj")))
+        IO.File.WriteAllText(IO.Path.Combine(root, "bad.fireproj"), "not json")
+        Testing.Assert.AreEqual(IO.Path.Combine(root, "notes"), Spark.Services.ProjectNotes.FolderOf(IO.Path.Combine(root, "bad.fireproj")))
+    }
+
+    [Test "a list that is not a file: empty, no folder; saving makes the folder; loading reads it again"]
+    undefined Files() {
+        var root = FakeServe.Folder()
+        var todo = IO.Path.Combine(root, "App", "docs", IO.Path.Combine("notes", "todo.md"))
+        var list = Spark.Services.TodoList.Load(todo)
+        Testing.Assert.IsFalse(list.HasContent())
+        Testing.Assert.IsFalse(IO.Directory.Exists(IO.Path.GetDirectoryName(todo)))
+        list.Add("first")
+        list.Save(todo)
+        Testing.Assert.AreEqual("# Todo\n\n- [ ] first\n", IO.File.ReadAllText(todo))
+        Testing.Assert.AreEqual("first", Spark.Services.TodoList.Load(todo).Items[0].Text)
+    }
+}

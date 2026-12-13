@@ -368,6 +368,18 @@ namespace SparkApp {
             if (row.IsChecked) { w.Show() } else { w.Hide() }
         }
 
+        // the Todo window (View: shows and hides it; Project > Todo List: shows it with the list of the project of the active document, in front)
+        public override undefined ViewTodo(any sender) {
+            this.Toggle(this.panelTodo, this.menuViewTodo)
+            if (this.menuViewTodo.IsChecked) { this.Todo.Reveal() }
+        }
+        public override undefined ProjectTodo(any sender) {
+            this.Todo.Unpin()
+            this.ShowTodo()
+        }
+        // Project > Overview: the canvas notes/overview.xmd of the project of the active document (made, with its folder, when it is not there yet)
+        public override undefined ProjectOverview(any sender) { this.Notes.OpenOverview(undefined) }
+
         public override undefined ViewOutput(any sender) { this.Toggle(this.panelOutput, this.menuViewOutput) }
         public override undefined ViewBuildLog(any sender) { this.Toggle(this.panelBuildLog, this.menuViewBuildLog) }
         public override undefined ViewErrors(any sender) { this.Toggle(this.panelErrors, this.menuViewErrors) }
@@ -405,6 +417,8 @@ namespace SparkApp {
         public override undefined Options(any sender) { this.ShowDialog(new SettingsDialog(this)) }
         public override undefined FirstStartAssistant(any sender) { this.ShowFirstStart() }
         public override undefined ShowWelcome(any sender) { this.OpenWelcome() }
+        // Help > Samples: the sample projects that ship with fire, copied into a folder of the user's and opened
+        public override undefined HelpSamples(any sender) { SamplesActions.Show(this) }
 
         // ---- the title bar ----
 

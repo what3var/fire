@@ -1,0 +1,589 @@
+// The model of a project overview (docs/tools/notes.md "Project overviews") without a user interface: the canvas `.xmd` is Markdown in which what only spark
+// understands is written as link reference definitions - `[container]: <x= y= w=> "name"` ... `[/]: <>`, `[sketch]: <>` with shapes, `[line]: <from= to=>`.
+// OverviewParser reads it into containers, sketches and lines; OverviewSource makes the changes the surface does to the text, line by line, so that a change
+// touches only the lines it concerns. A port of src/fire.Editor/Notes/OverviewParser.cs of the C# spark: the files are the same, the two programs take turns
+// on one file. Tests: tools/spark/services/testing/overview_tests.fire.
+namespace Spark.Services {
+    /// <summary>A number from text: only what is plainly a number (`-3`, `1.5`, `.5`, `2e3`), without a unit - `5mm` is no number here.</summary>
+    class OvNumber {
+        public static float Parse(string text) {
+            if (text == undefined) { return undefined }
+            var n = text.Length
+            var i = 0
+            if (i < n && (text[i] == '-' || text[i] == '+')) { i = i + 1 }
+            var digits = 0
+            while (i < n && text[i] >= '0' && text[i] <= '9') {
+                i = i + 1
+                digits = digits + 1
+            }
+            if (i < n && text[i] == '.') {
+                i = i + 1
+                while (i < n && text[i] >= '0' && text[i] <= '9') {
+                    i = i + 1
+                    digits = digits + 1
+                }
+            }
+            if (digits == 0) { return undefined }
+            if (i < n && (text[i] == 'e' || text[i] == 'E')) {
+                i = i + 1
+                if (i < n && (text[i] == '-' || text[i] == '+')) { i = i + 1 }
+                var ed = 0
+                while (i < n && text[i] >= '0' && text[i] <= '9') {
+                    i = i + 1
+                    ed = ed + 1
+                }
+                if (ed == 0) { return undefined }
+            }
+            if (i != n) { return undefined }
+            return text.ToFloat()
+        }
+
+        /// A number as it is written into an attribute: at most two decimals, no trailing zeros (`40`, `12.35`).
+        public static string Text(float value) {
+            var scaled = value * 100.0
+            var n = scaled!int
+            var negative = n < 0
+            if (negative) { n = 0 - n }
+            var whole = n / 100
+            var frac = n % 100
+            var s = "" + whole
+            if (frac > 0) {
+                var f = (frac < 10 ? "0" : "") + frac
+                if (f.EndsWith("0")) { f = f.Substring(0, 1) }
+                s = s + "." + f
+            }
+            if (negative && n > 0) { s = "-" + s }
+            return s
+        }
+    }
+
+    /// <summary>A definition line `[label]: <destination> "title"` cut into its parts. `Valid`: it is a well formed definition (the title, if there is one, in `"..."`,
+    /// `'...'` or `(...)`, and nothing after it). `HasDest`: at least the head up to the closing `>` is there.</summary>
+    class OvDef {
+        public bool HasDest = false
+        public bool Valid = false
+        public string Label = ""
+        /// The destination as written (with its escapes).
+        public string Dest = ""
+        /// The title, unescaped; undefined: none.
+        public string Title = undefined
+        /// The index after the `<` and the index of the closing `>`.
+        public int DestStart = 0
+        public int DestEnd = 0
+        construct() { }
+
+        public static string Unescape(string text) {
+            if (text.IndexOf("\\") < 0) { return text }
+            var sb = new StringBuilder()
+            var i = 0
+            while (i < text.Length) {
+                if (text[i] == '\\' && i + 1 < text.Length) { i = i + 1 }
+                sb.Append(text[i])
+                i = i + 1
+            }
+            return sb.ToString()
+        }
+
+        /// Reads a line as a definition; `HasDest` false when it is none.
+        public static OvDef Scan(string line) {
+            var d = new OvDef()
+            var n = line.Length
+            var i = 0
+            while (i < n && i < 3 && line[i] == ' ') { i = i + 1 }
+            if (i >= n || line[i] != '[') { return d }
+            i = i + 1
+            var ls = i
+            while (i < n && line[i] != ']' && line[i] != '\r' && line[i] != '\n') { i = i + 1 }
+            if (i >= n || line[i] != ']' || i == ls) { return d }
+            d.Label = line.Substring(ls, i - ls)
+            i = i + 1
+            if (i >= n || line[i] != ':') { return d }
+            i = i + 1
+            while (i < n && (line[i] == ' ' || line[i] == '\t')) { i = i + 1 }
+            if (i >= n || line[i] != '<') { return d }
+            i = i + 1
+            d.DestStart = i
+            while (i < n && line[i] != '>') {
+                if (line[i] == '<') { return d }
+                if (line[i] == '\\') {
+                    if (i + 1 >= n) { return d }
+                    i = i + 2
+                } else {
+                    i = i + 1
+                }
+            }
+            if (i >= n) { return d }
+            d.DestEnd = i
+            d.Dest = line.Substring(d.DestStart, i - d.DestStart)
+            d.HasDest = true
+            i = i + 1
+            // the title: after white space, in "...", '...' or (...); then only white space
+            var gap = i
+            while (i < n && (line[i] == ' ' || line[i] == '\t')) { i = i + 1 }
+            if (i >= n) {
+                d.Valid = true
+                return d
+            }
+            if (i == gap) { return d }
+            var open = line[i]
+            if (open != '"' && open != '\'' && open != '(') { return d }
+            var close = open == '(' ? ')' : open
+            var ts = i + 1
+            var k = ts
+            while (k < n && line[k] != close) {
+                if (line[k] == '\\' && open != '(') { k = k + 2 } else { k = k + 1 }
+            }
+            if (k >= n) { return d }
+            d.Title = OvDef.Unescape(line.Substring(ts, k - ts))
+            k = k + 1
+            while (k < n && (line[k] == ' ' || line[k] == '\t')) { k = k + 1 }
+            if (k != n) {
+                d.Title = undefined
+                return d
+            }
+            d.Valid = true
+            return d
+        }
+    }
+
+    /// <summary>The attributes of a definition: what stands between `<` and `>` - `key=value` pairs (a value with spaces in quotes) and words without a key.</summary>
+    class OvAttributes {
+        public Dictionary<string, string> Named
+        public List<string> Positional
+
+        construct() {
+            this.Named = new Dictionary<string, string>()
+            this.Positional = new List<string>()
+        }
+
+        /// The value of `key` (any case); undefined: none.
+        public string Get(string key) {
+            if (this.Named.ContainsKey(key)) { return this.Named[key] }
+            var lower = key.ToLower()
+            foreach (pair in this.Named) { if (pair.Key.ToLower() == lower) { return pair.Value } }
+            return undefined
+        }
+
+        public bool Has(string key) { return this.Get(key) != undefined }
+
+        /// The name the key is written with (any case); undefined: none.
+        public string KeyOf(string key) {
+            if (this.Named.ContainsKey(key)) { return key }
+            var lower = key.ToLower()
+            foreach (pair in this.Named) { if (pair.Key.ToLower() == lower) { return pair.Key } }
+            return undefined
+        }
+
+        /// The number of `key`, else the positional word at `index` (if given); undefined: none or not a number.
+        public float Number(string key, int index = -1) {
+            var text = this.Get(key)
+            if (text == undefined && index >= 0 && index < this.Positional.Count) { text = this.Positional[index] }
+            if (text == undefined) { return undefined }
+            return OvNumber.Parse(text)
+        }
+
+        static bool IsWhite(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
+
+        static bool KeyChar(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+        }
+
+        // the end of the value that starts at `i` (a quoted one: after its closing quote)
+        static int ValueEnd(string text, int i) {
+            var n = text.Length
+            if (i < n && (text[i] == '"' || text[i] == '\'')) {
+                var quote = text[i]
+                i = i + 1
+                while (i < n && text[i] != quote) {
+                    if (text[i] == '\\' && i + 1 < n) { i = i + 1 }
+                    i = i + 1
+                }
+                return i < n ? i + 1 : n
+            }
+            while (i < n && !OvAttributes.IsWhite(text[i])) { i = i + 1 }
+            return i
+        }
+
+        // the value text from `i` to `end`, without quotes and escapes of a quoted one
+        static string ValueText(string text, int i, int end) {
+            if (i < text.Length && (text[i] == '"' || text[i] == '\'')) {
+                var quote = text[i]
+                var sb = new StringBuilder()
+                var k = i + 1
+                while (k < text.Length && text[k] != quote) {
+                    if (text[k] == '\\' && k + 1 < text.Length) { k = k + 1 }
+                    sb.Append(text[k])
+                    k = k + 1
+                }
+                return sb.ToString()
+            }
+            return text.Substring(i, end - i)
+        }
+
+        public static OvAttributes Parse(string text) {
+            var result = new OvAttributes()
+            var n = text.Length
+            var i = 0
+            while (i < n) {
+                while (i < n && OvAttributes.IsWhite(text[i])) { i = i + 1 }
+                if (i >= n) { break }
+                var start = i
+                var k = i
+                while (k < n && OvAttributes.KeyChar(text[k])) { k = k + 1 }
+                if (k > start && ((text[start] >= 'a' && text[start] <= 'z') || (text[start] >= 'A' && text[start] <= 'Z')) && k < n && text[k] == '=') {
+                    var key = text.Substring(start, k - start)
+                    var vs = k + 1
+                    var ve = OvAttributes.ValueEnd(text, vs)
+                    result.Named[key] = OvAttributes.ValueText(text, vs, ve)
+                    i = ve
+                    continue
+                }
+                var e = OvAttributes.ValueEnd(text, start)
+                result.Positional.Add(OvAttributes.ValueText(text, start, e))
+                i = e
+            }
+            return result
+        }
+
+        /// The place of `key=value` in raw destination text: its first index and its end; first -1 when the key is not there. A new attribute is added at the end.
+        public static List<int> Find(string dest, string key) {
+            var found = new List<int>()
+            var n = dest.Length
+            var i = 0
+            var lower = key.ToLower()
+            while (i < n) {
+                while (i < n && OvAttributes.IsWhite(dest[i])) { i = i + 1 }
+                if (i >= n) { break }
+                var start = i
+                var k = i
+                while (k < n && OvAttributes.KeyChar(dest[k])) { k = k + 1 }
+                if (k > start && ((dest[start] >= 'a' && dest[start] <= 'z') || (dest[start] >= 'A' && dest[start] <= 'Z')) && k < n && dest[k] == '=') {
+                    var ve = OvAttributes.ValueEnd(dest, k + 1)
+                    if (dest.Substring(start, k - start).ToLower() == lower) {
+                        found.Add(start)
+                        found.Add(ve)
+                        return found
+                    }
+                    i = ve
+                    continue
+                }
+                i = OvAttributes.ValueEnd(dest, start)
+            }
+            found.Add(-1)
+            found.Add(-1)
+            return found
+        }
+    }
+
+    /// <summary>What every element of an overview has: the name (the title of its definition; undefined: none), its line (0-based) and its attributes.</summary>
+    class OvElement {
+        public string Name = undefined
+        public int Line = 0
+        public OvAttributes Attributes
+        construct() { this.Attributes = new OvAttributes() }
+    }
+
+    /// <summary>A container: at X/Y (relative to the container it is in), W wide, H high (undefined: as high as its content); text and further elements - or a
+    /// document (`Src`).</summary>
+    class OvContainer : OvElement {
+        /// Its text (Markdown), without the definitions of the elements in it.
+        public string Markdown = ""
+        public List<OvElement> Children
+        /// The line of its end (`[/]: <>`); -1: none (a container with `src`, or one that is not closed).
+        public int EndLine = -1
+        construct() : base() { this.Children = new List<OvElement>(Owns.Values) }
+
+        /// The containers directly in this one.
+        public List<OvContainer> Containers() {
+            var list = new List<OvContainer>()
+            foreach (e in this.Children) { if (e is of OvContainer c) { list.Add(c) } }
+            return list
+        }
+
+        /// The sketches directly in this one.
+        public List<OvSketch> Sketches() {
+            var list = new List<OvSketch>()
+            foreach (e in this.Children) { if (e is of OvSketch s) { list.Add(s) } }
+            return list
+        }
+
+        public float X() { return this.Attributes.Number("x") == undefined ? 0.0 : this.Attributes.Number("x") }
+        public float Y() { return this.Attributes.Number("y") == undefined ? 0.0 : this.Attributes.Number("y") }
+        public float W() { return this.Attributes.Number("w") == undefined ? 300.0 : this.Attributes.Number("w") }
+        /// undefined: as high as its content.
+        public float H() { return this.Attributes.Number("h") }
+        /// The document it shows (a path relative to the overview); undefined: its own content.
+        public string Src() { return this.Attributes.Get("src") }
+    }
+
+    /// <summary>A shape of a sketch: Kind is `rect`, `ellipse`, `path` or `text`; the title of the definition (`Name`) is the text of a `text`.</summary>
+    class OvShape : OvElement {
+        public string Kind = ""
+        construct() : base() { }
+    }
+
+    /// <summary>Drawings, relative to the container the sketch is in.</summary>
+    class OvSketch : OvElement {
+        public List<OvShape> Shapes
+        public int EndLine = -1
+        construct() : base() { this.Shapes = new List<OvShape>(Owns.Values) }
+    }
+
+    /// <summary>A line between two named containers; it follows them when they move. `Name` is its label.</summary>
+    class OvLine : OvElement {
+        construct() : base() { }
+        public string From() { return this.Attributes.Get("from") == undefined ? "" : this.Attributes.Get("from") }
+        public string To() { return this.Attributes.Get("to") == undefined ? "" : this.Attributes.Get("to") }
+        /// `none`, `end`, `start` or `both`.
+        public string Arrow() { return this.Attributes.Get("arrow") == undefined ? "none" : this.Attributes.Get("arrow") }
+    }
+
+    /// <summary>A parsed overview: its own text, the elements on it, the lines between containers and what is wrong in the file.</summary>
+    class OverviewDocument {
+        public string Markdown = ""
+        public List<OvElement> Children
+        public List<OvLine> Lines
+        /// Problems, each with its line (1-based) in front.
+        public List<string> Problems
+
+        construct() {
+            this.Children = new List<OvElement>(Owns.Values)
+            this.Lines = new List<OvLine>(Owns.Values)
+            this.Problems = new List<string>()
+        }
+
+        static undefined Walk(List<OvElement> elements, List<OvContainer> into) {
+            foreach (e in elements) {
+                if (e is of OvContainer c) {
+                    into.Add(c)
+                    OverviewDocument.Walk(c.Children, into)
+                }
+            }
+        }
+
+        /// The containers of the overview itself (not the nested ones).
+        public List<OvContainer> Containers() {
+            var list = new List<OvContainer>()
+            foreach (e in this.Children) { if (e is of OvContainer c) { list.Add(c) } }
+            return list
+        }
+
+        /// The sketches of the overview itself.
+        public List<OvSketch> Sketches() {
+            var list = new List<OvSketch>()
+            foreach (e in this.Children) { if (e is of OvSketch s) { list.Add(s) } }
+            return list
+        }
+
+        /// Every container, also the nested ones, in the order of the file (references: the document owns them).
+        public List<OvContainer> AllContainers() {
+            var list = new List<OvContainer>()
+            OverviewDocument.Walk(this.Children, list)
+            return list
+        }
+
+        /// The container with that name (undefined: none).
+        public OvContainer Container(string name) {
+            foreach (c in this.AllContainers()) { if (c.Name == name) { return c } }
+            return undefined
+        }
+
+        /// The container that starts on a line (undefined: none).
+        public OvContainer ContainerAt(int line) {
+            foreach (c in this.AllContainers()) { if (c.Line == line) { return c } }
+            return undefined
+        }
+    }
+
+    /// <summary>Reads a project overview: Markdown in which what only spark understands is written as link reference definitions. Everything else is the text
+    /// of the overview or of the container it is in.</summary>
+    class OverviewParser {
+        /// The extension of a canvas: Markdown with containers, sketches and lines.
+        public static string CanvasExtension() { return ".xmd" }
+
+        static bool IsFence(string line) {
+            var i = 0
+            while (i < line.Length && i < 4 && line[i] == ' ') { i = i + 1 }
+            if (i > 3 || i + 3 > line.Length) { return false }
+            var f = line.Substring(i, 3)
+            return f == "```" || f == "~~~"
+        }
+
+        static bool IsHeadingLine(string line) {
+            var i = 0
+            while (i < line.Length && i < 4 && line[i] == ' ') { i = i + 1 }
+            if (i > 3) { return false }
+            var hashes = 0
+            while (i < line.Length && line[i] == '#') {
+                i = i + 1
+                hashes = hashes + 1
+            }
+            if (hashes < 1 || hashes > 6) { return false }
+            return i >= line.Length || line[i] == ' ' || line[i] == '\t' || line[i] == '\r'
+        }
+
+        static bool IsShapeKind(string label) {
+            var l = label.ToLower()
+            return l == "rect" || l == "ellipse" || l == "path" || l == "text"
+        }
+
+        /// A Markdown text is an overview when it has at least one container, sketch or line.
+        public static bool IsOverview(string markdown) {
+            foreach (line in markdown.Replace("\r\n", "\n").Split("\n")) {
+                var d = OvDef.Scan(line)
+                if (!d.HasDest) { continue }
+                var l = d.Label.Trim().ToLower()
+                if (l == "container" || l == "sketch" || l == "line") { return true }
+            }
+            return false
+        }
+
+        public static OverviewDocument Parse(string markdown) {
+            var doc = new OverviewDocument()
+            var lines = markdown.Replace("\r\n", "\n").Split("\n")
+            var open = new List<OvElement>()
+            var builders = new List<StringBuilder>()
+            var root = new StringBuilder()
+            var inFence = false
+            var sketchFence = false
+            var previous = ""
+            for (var i = 0; i < lines.Length; i = i + 1) {
+                var line = lines[i]
+                OvSketch sketch = undefined
+                if (open.Count > 0 && open[open.Count - 1] is of OvSketch top) { sketch = top }
+                var fence = OverviewParser.IsFence(line)
+                if (sketch == undefined && fence) {
+                    inFence = !inFence
+                    OverviewParser.TextOf(open, builders, root).Append(line + "\n")
+                    previous = line
+                    continue
+                }
+                if (inFence) {
+                    OverviewParser.TextOf(open, builders, root).Append(line + "\n")
+                    previous = line
+                    continue
+                }
+                if (sketch != undefined && fence) {
+                    sketchFence = !sketchFence
+                    previous = line
+                    continue
+                }
+                var m = OvDef.Scan(line)
+                if (!m.Valid) {
+                    // in a sketch only shapes count (a code fence around them shows them as code elsewhere)
+                    if (sketch == undefined) { OverviewParser.TextOf(open, builders, root).Append(line + "\n") }
+                    previous = line
+                    continue
+                }
+                var label = m.Label.Trim()
+                var lower = label.ToLower()
+                var attributes = OvAttributes.Parse(OvDef.Unescape(m.Dest))
+                var title = m.Title
+                var known = label.StartsWith("/") || lower == "container" || lower == "sketch" || lower == "line" || (sketch != undefined && OverviewParser.IsShapeKind(label))
+                if (known && !(sketch != undefined && sketchFence) && previous.Trim().Length > 0 && !OvDef.Scan(previous).Valid && !OverviewParser.IsHeadingLine(previous) && !OverviewParser.IsFence(previous)) {
+                    doc.Problems.Add("" + (i + 1) + ": [" + label + "] directly follows text: other programs show it as a link - put an empty line before it.")
+                }
+                if (label.StartsWith("/")) {
+                    var what = label.Substring(1).Trim()
+                    if (open.Count == 0) {
+                        doc.Problems.Add("" + (i + 1) + ": [/] ends nothing: there is no open container or sketch.")
+                    } else {
+                        var closing = open[open.Count - 1]
+                        var kind = closing is of OvSketch ? "sketch" : "container"
+                        if (what.Length > 0 && what.ToLower() != kind) { doc.Problems.Add("" + (i + 1) + ": [/" + what + "] ends a " + kind + ".") }
+                        var body = builders[builders.Count - 1].ToString().TrimEnd()
+                        open.RemoveAt(open.Count - 1)
+                        builders.RemoveAt(builders.Count - 1)
+                        if (closing is of OvContainer cc) {
+                            cc.EndLine = i
+                            cc.Markdown = body
+                        } else if (closing is of OvSketch cs) {
+                            cs.EndLine = i
+                            sketchFence = false
+                        }
+                    }
+                } else if (sketch != undefined && OverviewParser.IsShapeKind(label)) {
+                    var shape = new OvShape()
+                    shape.Kind = lower
+                    shape.Attributes = take attributes
+                    shape.Name = title
+                    shape.Line = i
+                    sketch.Shapes.Add(take shape)
+                } else if (lower == "container") {
+                    if (sketch != undefined) { doc.Problems.Add("" + (i + 1) + ": A container cannot be in a sketch.") }
+                    var container = new OvContainer()
+                    container.Name = title
+                    container.Attributes = take attributes
+                    container.Line = i
+                    if (attributes.Get("w") == undefined) { doc.Problems.Add("" + (i + 1) + ": The container has no width (w=): 300 is used.") }
+                    var into = OverviewParser.ChildrenOf(open, doc)
+                    into.Add(take container)
+                    var added = into[into.Count - 1]
+                    if (added is of OvContainer ac && ac.Src() == undefined) {
+                        open.Add(added)
+                        builders.Add(new StringBuilder())
+                    }
+                } else if (lower == "sketch") {
+                    var s = new OvSketch()
+                    s.Name = title
+                    s.Attributes = take attributes
+                    s.Line = i
+                    var into2 = OverviewParser.ChildrenOf(open, doc)
+                    into2.Add(take s)
+                    open.Add(into2[into2.Count - 1])
+                    builders.Add(new StringBuilder())
+                } else if (lower == "line") {
+                    var l = new OvLine()
+                    l.Name = title
+                    l.Attributes = take attributes
+                    l.Line = i
+                    if (l.From() == "" || l.To() == "") { doc.Problems.Add("" + (i + 1) + ": A line needs from= and to= (the names of two containers).") }
+                    doc.Lines.Add(take l)
+                } else if (sketch == undefined) {
+                    // a definition of the author's own (a link reference): part of the text
+                    OverviewParser.TextOf(open, builders, root).Append(line + "\n")
+                }
+                previous = line
+            }
+            for (var k = open.Count - 1; k >= 0; k = k - 1) {
+                var what2 = open[k] is of OvSketch ? "sketch" : "container"
+                doc.Problems.Add("" + (open[k].Line + 1) + ": The " + what2 + " is not ended: [/]: <> is missing.")
+                if (open[k] is of OvContainer oc) { oc.Markdown = builders[k].ToString().TrimEnd() }
+            }
+            doc.Markdown = root.ToString().TrimEnd()
+            // names: each only once, and the lines go to names that exist
+            var names = new List<string>()
+            foreach (c in doc.AllContainers()) {
+                if (c.Name == undefined) { continue }
+                if (names.Contains(c.Name)) {
+                    doc.Problems.Add("" + (c.Line + 1) + ": The name '" + c.Name + "' is used by more than one container.")
+                } else {
+                    names.Add(c.Name)
+                }
+            }
+            foreach (l in doc.Lines) {
+                var ends = [l.From(), l.To()]
+                foreach (end in ends) {
+                    if (end.Length > 0 && !names.Contains(end)) {
+                        doc.Problems.Add("" + (l.Line + 1) + ": The line goes to '" + end + "', but no container has that name.")
+                    }
+                }
+            }
+            return doc
+        }
+
+        static StringBuilder TextOf(List<OvElement> open, List<StringBuilder> builders, StringBuilder root) {
+            for (var i = open.Count - 1; i >= 0; i = i - 1) {
+                if (open[i] is of OvContainer) { return builders[i] }
+            }
+            return root
+        }
+
+        static List<OvElement> ChildrenOf(List<OvElement> open, OverviewDocument doc) {
+            if (open.Count == 0) { return doc.Children }
+            var last = open[open.Count - 1]
+            if (last is of OvContainer lc) { return lc.Children }
+            return new List<OvElement>()
+        }
+    }
+}
