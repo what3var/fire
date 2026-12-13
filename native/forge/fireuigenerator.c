@@ -336,6 +336,9 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
         case PK_TemplateRef: return fcFmt(c, "this.fxTemplate_%s", trimmed);
         case PK_DataTemplateRef: return fcFmt(c, "this.fxData_%s", trimmed);
         case PK_ViewRef: return fcFmt(c, "this.fxView_%s, false", trimmed);   /* the view belongs to the window, not to the list (SetView(view, own)) */
+        case PK_Parse:
+            /* a class with `static T Parse(string)` (or TryParse): the text is handed to it at run time (the generator cannot run fire code) */
+            return fcFmt(c, "%s.%s(%s)", property->typeName, property->parse, fmUiQuote(c, text));
         case PK_Collection:
         case PK_Code:
             fmError(g, line, fcFmt(c, "'%s' needs {Binding ...} or {Expr ...}.", property->name));
@@ -364,6 +367,9 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
             return NULL;
     }
 }
+
+/* the member an attribute was bound to (Bind knows it; the legacy reader finds it by the name) */
+static const FmPropDef* fmAttrProp(const FmElementDef* def, const FmAttr* a) { return a->prop ? a->prop : fmProperty(def, a->name); }
 
 static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* placeholder, const char* value) { return fmReplace(c, s, placeholder, value); }
 
@@ -395,7 +401,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     }
 
     if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
-    if (g->preview && !partBindings && !fmIsPart(info->def)) {
+    if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
         if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
     }
@@ -415,13 +421,13 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         const char* value;
         if (attribute->value->kind == FM_BINDING) {
             const FmValue* shown = attribute->value;
-            const FmPropDef* textProperty = fmProperty(info->def, attribute->name);
+            const FmPropDef* textProperty = fmAttrProp(info->def, attribute);
             /* the design view shows the path of a bound text; the other bound properties keep their default */
             if (g->preview && textProperty && textProperty->kind == PK_Text && !textProperty->method)
                 fmLineF(g, "%s.%s = %s", local, fmFieldName(textProperty), fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", shown->path[0] == 0 ? "item" : shown->path)));
             else if (dataItem && !g->preview) {
                 /* inside a data template: the property follows a property of the item (checked at every layout, see UI.Binding) */
-                const FmPropDef* bound = fmProperty(info->def, attribute->name);
+                const FmPropDef* bound = fmAttrProp(info->def, attribute);
                 if (bound->method) fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 else {
                     const char* converter = shown->converter ? fcFmt(c, "this.fxConv_%s", shown->converter) : "undefined";
@@ -431,7 +437,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             }
             continue;   /* made by the binding */
         }
-        property = fmProperty(info->def, attribute->name);
+        property = fmAttrProp(info->def, attribute);
         if (attribute->value->kind == FM_TEMPLATEBINDING) {
             if (partBindings && partName) {
                 const FmPropDef* owner = templateTarget ? fmProperty(templateTarget, attribute->value->text) : NULL;
@@ -488,8 +494,11 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
 
     for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
     if (parent && element != g->self) {
-        /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`) */
-        const char* add = fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
+        /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`); what a property element
+         * made goes where the property says: assigned, added to its list, or handed to its method; `take`, because the variable of the element belongs to the
+         * constructor and a plain field or list does not take it over by itself (docs/language/13-ownership.md) */
+        const char* add = element->via ? (element->viaMode == FM_VIA_ADD ? fcFmt(c, "{p}.%s.Add(take {e})", fmFieldName(element->via)) : element->viaMode == FM_VIA_CALL ? fcFmt(c, "{p}.%s(take {e})", element->via->method) : fcFmt(c, "{p}.%s = take {e}", fmFieldName(element->via)))
+            : fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
         fmLine(g, fmReplace(c, fmReplace(c, add, "{p}", parent), "{e}", local));
     }
     if (info->field) fmLineF(g, "this.%s = %s", info->field, local);
@@ -921,7 +930,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             const char* source;
             FmBinding* b;
             if (value->kind != FM_BINDING) continue;
-            property = fmProperty(info->def, attribute->name);
+            property = fmAttrProp(info->def, attribute);
             if (property->method || info->def->cls[0] == 0) {
                 fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 continue;

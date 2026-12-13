@@ -149,7 +149,9 @@
 - create new UI.MenuItem("")
 ## element Path
 + create new UI.Path()
++ prop Data geometry
 - create new UI.Path(undefined, 0, 0)
+- prop Data text method=SetData
 ## element ProgressBar
 + create new UI.ProgressBar()
 - create new UI.ProgressBar(0.0, 0, 0, -1, -1)

@@ -1,0 +1,7 @@
+<Window Class="Win" namespace="App" Width="300" Height="200">
+  <StackPanel>
+    <Button Name="b">
+      <Button.Text>Click me</Button.Text>
+    </Button>
+  </StackPanel>
+</Window>

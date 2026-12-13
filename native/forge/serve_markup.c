@@ -154,7 +154,7 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
 
 /* ---- attributes ---- */
 static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
-    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code" };
+    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code", "parse" };
     switch (p->kind) {
         case PK_Enum: {
             FcBuf b = {0};
@@ -174,6 +174,7 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
         case PK_ViewRef: return "the key of a CollectionView";
         case PK_Collection: return "a list: {Binding ...}";
         case PK_Code: return "{Expr ...}";
+        case PK_Parse: return p->typeName ? fcFmt(t, "text for %s.%s", p->typeName, p->parse) : "text";
         case PK_Image: return "the path of an image";
         case PK_Geometry: return "a symbol (Up, Home, ...) or path data";
         default: return kinds[p->kind];

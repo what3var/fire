@@ -2068,10 +2068,9 @@ class UI.Icons  [65_shapes.fire]
   method public static Material(string name, UI.Geometry fallback) : UI.Geometry
 @Markup
 class UI.Path : UI.Shape  [65_shapes.fire]
-  field private data : UI.Geometry
+  field public Data : UI.Geometry
   ctor public Path(any data = undefined, defined int x = 0, defined int y = 0)
   method public override StyleKey() : string
-  @Markup "Data"
   method public SetData(string text) : undefined
   method public override MeasureCore(UI.Root root, defined int aw, defined int ah) : undefined
   method public override Draw(UI.Root root, defined int ax, defined int ay) : undefined

@@ -1,0 +1,23 @@
+<Window Class="Win" namespace="App" Width="300" Height="200">
+  <StackPanel>
+    <Button.Text>x</Button.Text>
+    <local:Chart>
+      <Label.Text>x</Label.Text>
+      <local:Chart.Nope>1</local:Chart.Nope>
+      <local:Chart.Items>
+        <Label Text="not a series"/>
+      </local:Chart.Items>
+      <local:Chart.Lvl a="1">abc</local:Chart.Lvl>
+      <local:Chart.Lvl>abc</local:Chart.Lvl>
+      <local:Chart.Header>
+        <Label Text="a"/>
+        <Label Text="b"/>
+      </local:Chart.Header>
+      <local:Chart.Tmp>
+        <Label Text="a"/>
+      </local:Chart.Tmp>
+      <local:Chart.Items/>
+      <local:Chart.Tmp>text <Label/></local:Chart.Tmp>
+    </local:Chart>
+  </StackPanel>
+</Window>

@@ -427,35 +427,35 @@ namespace UI {
     // relative to the top left corner of the element; it is as big as the Geometry.
     [Markup]
     class Path : Shape {
-        Geometry data
+        // the figures: `Data="M 0 0 L 10 10"` in markup (or a symbol name), a style setter, a binding
+        public Geometry Data
 
         construct(any data = undefined, defined int x = 0, defined int y = 0) : base(x, y, -1, -1) {
-            this.data = try take data
+            this.Data = try take data
         }
 
         public override string StyleKey() { return "Path" }
 
         // Sets the Geometry from path data (see Geometry.Parse).
-        [Markup "Data"]
         public undefined SetData(string text) {
-            this.data = UI.Geometry.Parse(text)
+            this.Data = UI.Geometry.Parse(text)
         }
 
         public override undefined MeasureCore(Root root, defined int aw, defined int ah) {
-            if (this.data == undefined) {
+            if (this.Data == undefined) {
                 this.Cw = 0
                 this.Ch = 0
                 return
             }
-            this.Cw = this.data.Width() + 1
-            this.Ch = this.data.Height() + 1
+            this.Cw = this.Data.Width() + 1
+            this.Ch = this.Data.Height() + 1
         }
 
         public override undefined Draw(Root root, defined int ax, defined int ay) {
             if (!this.NeedsDraw(root, ax, ay)) { return }
-            if (this.data == undefined) { return }
-            for (var i = 0; i < this.data.Figures.Count; i = i + 1) {
-                any f = this.data.Figures[i]
+            if (this.Data == undefined) { return }
+            for (var i = 0; i < this.Data.Figures.Count; i = i + 1) {
+                any f = this.Data.Figures[i]
                 if (f.Count() < 2) { continue }
                 // (the renderer takes floats: `ToArray()` gives an int array, which stays one)
                 var pts = new float[f.Points.Count]

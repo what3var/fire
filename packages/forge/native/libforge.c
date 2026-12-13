@@ -60823,7 +60823,10 @@ typedef struct FmElement {
     FcList* attributes;   /* FmAttr* */
     FcList* handlers;     /* FmHandler* */
     FcList* children;     /* FmElement* */
+    const struct FmPropDef* via;   /* a property element (`<Owner.Member>`) made it: the member of the parent that takes it (NULL: an ordinary child, added by the content rule of the parent) */
+    int viaMode;                   /* FM_VIA_ASSIGN: `parent.Member = e`, FM_VIA_ADD: `parent.Member.Add(e)` (a List<T> member), FM_VIA_CALL: `parent.Method(e)` */
 } FmElement;
+enum { FM_VIA_ASSIGN = 1, FM_VIA_ADD = 2, FM_VIA_CALL = 3 };
 
 static FmElement* fmElement(FcCtx* c, const char* tag, int line) {
     FmElement* e = (FmElement*)fcAlloc(c, sizeof *e);
@@ -61020,7 +61023,8 @@ static FmAttr* fmFind(const FmElement* e, const char* name) {
 
 typedef enum FmPropKind {
     PK_Int, PK_Number, PK_Bool, PK_Text, PK_Color, PK_Orientation, PK_Pen, PK_Thickness, PK_Enum, PK_Image, PK_Geometry,
-    PK_StyleRef, PK_TemplateRef, PK_DataTemplateRef, PK_ViewRef, PK_Collection, PK_Code
+    PK_StyleRef, PK_TemplateRef, PK_DataTemplateRef, PK_ViewRef, PK_Collection, PK_Code,
+    PK_Parse    /* a class with `static T Parse(string)` (or TryParse): the text of the attribute becomes `T.Parse("text")` (docs/ROADMAP_FXML.md phase 6) */
 } FmPropKind;
 
 /* PropertyDef (Field: NULL for the name itself; Choices: NULL-terminated) */
@@ -61033,6 +61037,10 @@ typedef struct FmPropDef {
     const char* method;
     const char* def;
     const char* const* aliases;   /* derived (markupderive.c): pairs old name, member - the enum's members with the value of an earlier member; NULL: the table of fmEnumAliases */
+    const char* typeName;         /* derived: the qualified type of the member when it is a class (what an object given as a property element must be; PK_Parse: the type that is parsed) */
+    const char* itemType;         /* derived: a `List<T>` member: T (the elements of a property element are added to it) */
+    const char* parse;            /* derived, PK_Parse: the static method that makes the value from the text: "Parse" (throws) or "TryParse" (undefined for a text that is no value) */
+    bool context;                 /* derived: the data context of the element (set by SetDataContext; a binding to it follows the context of the parent) */
 } FmPropDef;
 static const char* fmFieldName(const FmPropDef* p) { return p->field ? p->field : p->name; }
 
@@ -61066,6 +61074,7 @@ typedef struct FmElementDef {
     int maxChildren;               /* at most this many elements inside (0: no limit; SplitPanel: 2) */
     const char* package;           /* derived (markupderive.c): the package the class comes from (NULL: ui, or the table: fmElementImport) */
     bool custom;                   /* derived: a class of the project or of a library of it (markupbind.c: found by prefix only, its tag is the qualified class name) */
+    const FmPropDef* textProp;     /* derived: where the text between the tags goes when there is no `Text` (the [Content] member of type string) */
 } FmElementDef;
 
 static int fmCount(const char* const* l) { int n = 0; while (l && l[n]) n++; return n; }
@@ -61931,6 +61940,35 @@ static const char* const* fmdStrArray(FmdState* st, FcList* l) {
     return a;
 }
 
+/* the converter of a class: `public static T Parse(string)` (throws) or `public static T TryParse(string)` (undefined for a text that is no value); both are found by their
+ * shape, no annotation (docs/ROADMAP_FXML.md decision 2). The name of the one to call: Parse when there is one, else TryParse; NULL: none. */
+static const char* fmdParseMethod(const FdxClass* k) {
+    const char* found = NULL;
+    int i;
+    if (!k || k->kind != FDX_CLASS) return NULL;
+    for (i = 0; i < k->members->count; i++) {
+        const FdxMember* m = (const FdxMember*)k->members->items[i];
+        const FdxParam* p;
+        if (m->kind != FDX_METHOD || !m->isStatic || m->access != FDX_PUBLIC) continue;
+        if (strcmp(m->name, "Parse") != 0 && strcmp(m->name, "TryParse") != 0) continue;
+        if (!m->params || m->params->count < 1) continue;
+        p = (const FdxParam*)m->params->items[0];
+        if (!p->type || strcmp(p->type, "string") != 0) continue;
+        if (m->params->count > 1 && !((const FdxParam*)m->params->items[1])->def) continue;
+        if (strcmp(m->name, "Parse") == 0) return "Parse";
+        found = "TryParse";
+    }
+    return found;
+}
+/* the declared type of a member as text (a setter method: the type of its parameter) */
+static const char* fmdMemberTypeText(const FdxMember* m) {
+    if (m->kind == FDX_METHOD) {
+        const FdxParam* p = m->params && m->params->count > 0 ? (const FdxParam*)m->params->items[0] : NULL;
+        return p ? p->type : NULL;
+    }
+    return m->type;
+}
+
 static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMember* m, const char* name) {
     FcCtx* c = st->c;
     FmPropDef* p = (FmPropDef*)fcAlloc(c, sizeof *p);
@@ -61939,6 +61977,21 @@ static FmPropDef* fmdMakeProp(FmdState* st, const FdxClass* owner, const FdxMemb
     p->kind = fmdKindOf(st, owner, m, &en);
     if (m->kind == FDX_METHOD) p->method = m->name;
     else if (strcmp(name, m->name) != 0) p->field = m->name;
+    {
+        /* the type of a member that holds an object: what a property element may give it; a list: what it takes; a class with Parse: the converter */
+        const char* tt = m->lambda || m->isArray ? NULL : fmdMemberTypeText(m);
+        if (tt && (p->kind == PK_Code || p->kind == PK_Collection || p->kind == PK_Color || p->kind == PK_Pen)) {
+            const char* q = fdxQualified(st->index, owner, tt);
+            p->typeName = q;
+            if (!strncmp(q, "List<", 5) && q[strlen(q) - 1] == '>') p->itemType = fcStrN(c, q + 5, strlen(q) - 6);
+            if (p->kind == PK_Code) {
+                const FdxClass* k = fdxClassGet(st->index, q);
+                const char* parse = fmdParseMethod(k);
+                if (parse) { p->kind = PK_Parse; p->parse = parse; }
+            }
+        }
+        p->context = !strcmp(owner->name, "UI.Element") && !strcmp(name, "DataContext");
+    }
     if (en) {
         FcList* ch = fcListNew(c);
         FcList* al = fcListNew(c);
@@ -62041,6 +62094,14 @@ static FmElementDef* fmdBuildElement(FmdState* st, const FdxClass* k, const char
         d->children = s->max == 1 ? CM_Single : CM_Elements;
         if (s->max > 1) d->maxChildren = s->max;
         break;
+    }
+    /* the text between the tags: `Text` of the element, else the [Content] member that takes a string (`<Button>OK</Button>`, `<local:Note>text</local:Note>`) */
+    for (i = 0; i < slots->count && !d->textProp; i++) {
+        const FmdSlot* s = (const FmdSlot*)slots->items[i];
+        const char* name;
+        if (strcmp(s->type, "string") != 0) continue;
+        name = fmdExposedName(st, s->owner, s->m);
+        d->textProp = fmdMakeProp(st, s->owner, s->m, name ? name : s->m->name);
     }
     if (slotsOut) for (i = 0; i < slots->count; i++) fcListAdd(c, slotsOut, slots->items[i]);
     return d;
@@ -62279,7 +62340,7 @@ static const FmPropDef* fmdRootProperty(const char* attribute) {
 }
 
 /* ---- the dump: `forge-c markup-schema` ---- */
-static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code" };
+static const char* const fmdKindNames[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "style", "template", "datatemplate", "view", "collection", "code", "parse" };
 static const char* const fmdChildNames[] = { "none", "elements", "single", "parts" };
 
 static int fmdCmpStr(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
@@ -64396,7 +64457,7 @@ static bool fmIsTypeName(const char* text);
 /* the children of an element without its context menu */
 static int fmCountNotContextMenu(FcList* children) {
     int i, n = 0;
-    for (i = 0; i < children->count; i++) if (!fmIsContextMenuTag(((FmElement*)children->items[i])->tag)) n++;
+    for (i = 0; i < children->count; i++) if (!fmIsContextMenuTag(((FmElement*)children->items[i])->tag) && !((FmElement*)children->items[i])->via) n++;
     return n;
 }
 
@@ -65926,6 +65987,9 @@ static const char* fmConvert(FmGen* g, const FmPropDef* property, const char* te
         case PK_TemplateRef: return fcFmt(c, "this.fxTemplate_%s", trimmed);
         case PK_DataTemplateRef: return fcFmt(c, "this.fxData_%s", trimmed);
         case PK_ViewRef: return fcFmt(c, "this.fxView_%s, false", trimmed);   /* the view belongs to the window, not to the list (SetView(view, own)) */
+        case PK_Parse:
+            /* a class with `static T Parse(string)` (or TryParse): the text is handed to it at run time (the generator cannot run fire code) */
+            return fcFmt(c, "%s.%s(%s)", property->typeName, property->parse, fmUiQuote(c, text));
         case PK_Collection:
         case PK_Code:
             fmError(g, line, fcFmt(c, "'%s' needs {Binding ...} or {Expr ...}.", property->name));
@@ -65954,6 +66018,9 @@ static const char* fmValueCode(FmGen* g, const FmPropDef* property, const FmValu
             return NULL;
     }
 }
+
+/* the member an attribute was bound to (Bind knows it; the legacy reader finds it by the name) */
+static const FmPropDef* fmAttrProp(const FmElementDef* def, const FmAttr* a) { return a->prop ? a->prop : fmProperty(def, a->name); }
 
 static const char* fmReplacePlaceholder(FcCtx* c, const char* s, const char* placeholder, const char* value) { return fmReplace(c, s, placeholder, value); }
 
@@ -65985,7 +66052,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
     }
 
     if (element != g->self) fmLineF(g, "var %s = %s", local, info->def->create);
-    if (g->preview && !partBindings && !fmIsPart(info->def)) {
+    if (g->preview && !partBindings && !fmIsPart(info->def) && !element->via) {
         fmLineF(g, "this.fxAll.Add(%s)", local);
         if (g->previewLines) fcListAdd(c, g->previewLines, (void*)(intptr_t)element->line);
     }
@@ -66005,13 +66072,13 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
         const char* value;
         if (attribute->value->kind == FM_BINDING) {
             const FmValue* shown = attribute->value;
-            const FmPropDef* textProperty = fmProperty(info->def, attribute->name);
+            const FmPropDef* textProperty = fmAttrProp(info->def, attribute);
             /* the design view shows the path of a bound text; the other bound properties keep their default */
             if (g->preview && textProperty && textProperty->kind == PK_Text && !textProperty->method)
                 fmLineF(g, "%s.%s = %s", local, fmFieldName(textProperty), fmUiQuote(c, fcFmt(c, "\xE2\x80\xB9%s\xE2\x80\xBA", shown->path[0] == 0 ? "item" : shown->path)));
             else if (dataItem && !g->preview) {
                 /* inside a data template: the property follows a property of the item (checked at every layout, see UI.Binding) */
-                const FmPropDef* bound = fmProperty(info->def, attribute->name);
+                const FmPropDef* bound = fmAttrProp(info->def, attribute);
                 if (bound->method) fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 else {
                     const char* converter = shown->converter ? fcFmt(c, "this.fxConv_%s", shown->converter) : "undefined";
@@ -66021,7 +66088,7 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
             }
             continue;   /* made by the binding */
         }
-        property = fmProperty(info->def, attribute->name);
+        property = fmAttrProp(info->def, attribute);
         if (attribute->value->kind == FM_TEMPLATEBINDING) {
             if (partBindings && partName) {
                 const FmPropDef* owner = templateTarget ? fmProperty(templateTarget, attribute->value->text) : NULL;
@@ -66078,8 +66145,11 @@ static void fmEmitElement(FmGen* g, FmElement* element, const char* parent, cons
 
     for (i = 0; i < element->children->count; i++) fmEmitElement(g, (FmElement*)element->children->items[i], local, info->def, partBindings, templateTarget, dataItem);
     if (parent && element != g->self) {
-        /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`) */
-        const char* add = fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
+        /* a part knows how its container takes it; any other element is taken the way its container says (`Add`, `SetChild`, `SetContent`); what a property element
+         * made goes where the property says: assigned, added to its list, or handed to its method; `take`, because the variable of the element belongs to the
+         * constructor and a plain field or list does not take it over by itself (docs/language/13-ownership.md) */
+        const char* add = element->via ? (element->viaMode == FM_VIA_ADD ? fcFmt(c, "{p}.%s.Add(take {e})", fmFieldName(element->via)) : element->viaMode == FM_VIA_CALL ? fcFmt(c, "{p}.%s(take {e})", element->via->method) : fcFmt(c, "{p}.%s = take {e}", fmFieldName(element->via)))
+            : fmIsPart(info->def) && parentDef ? fmAddCallIn(info->def, parentDef->tag) : parentDef ? parentDef->addCall : "{p}.Add({e})";
         fmLine(g, fmReplace(c, fmReplace(c, add, "{p}", parent), "{e}", local));
     }
     if (info->field) fmLineF(g, "this.%s = %s", info->field, local);
@@ -66511,7 +66581,7 @@ static const char* fmUiGenerateLines(FcCtx* c, FmDocument* document, const char*
             const char* source;
             FmBinding* b;
             if (value->kind != FM_BINDING) continue;
-            property = fmProperty(info->def, attribute->name);
+            property = fmAttrProp(info->def, attribute);
             if (property->method || info->def->cls[0] == 0) {
                 fmError(g, attribute->line, fcFmt(c, "'%s' of '%s' cannot be bound.", attribute->name, info->def->tag));
                 continue;
@@ -66802,7 +66872,10 @@ enum {
     /* resources */
     FMB_E_RESOURCE = 8060,      /* a resource that is none, without key or type, a key used twice */
     FMB_E_STYLE,                /* a style, a setter or a trigger that cannot be */
-    FMB_E_TEMPLATE              /* a template that cannot be */
+    FMB_E_TEMPLATE,             /* a template that cannot be */
+    /* property elements */
+    FMB_E_MEMBER = 8070,        /* `<Owner.Member>` that is none, of another owner, with no such member, with attributes, given twice */
+    FMB_E_MEMBER_CONTENT        /* what is inside a property element: text and elements together, nothing, elements for a text value, the wrong class, too many */
 };
 
 /* the sources of the project the markup is read for (FmdSource*: its files and those of its libraries, the text as the workspace has it); NULL: none (a file on its own) */
@@ -67312,9 +67385,133 @@ static void fmbReadResources(FmbCtx* b, const FcXNode* resources) {
 /* ---- elements ---- */
 static int fmbCountNotContextMenu(FcList* children) { return fmCountNotContextMenu(children); }
 
+/* ---- property elements: `<Owner.Member>` inside an element ---- */
+/* is the class of `d` the class of `base`, or derived from it (the elements without a class - parts of the table - only when they are the same) */
+static bool fmbDerivesFrom(const FmbCtx* b, const FmElementDef* d, const char* cls) {
+    if (!b->st || !d->cls[0]) return false;
+    return fmdIsA(b->st, fdxClassGet(b->st->index, d->cls), cls);
+}
+static bool fmbDerives(const FmbCtx* b, const FmElementDef* d, const FmElementDef* base) {
+    if (d == base) return true;
+    if (!b->st || !d->cls[0] || !base->cls[0]) return fmIEq(d->tag, base->tag);
+    return fmbDerivesFrom(b, d, base->cls);
+}
+/* the text between the tags of a node (text and CDATA, in their order) */
+static const char* fmbNodeText(FcCtx* c, const FcXNode* node) {
+    FcBuf buf = {0};
+    int i;
+    fcBufStr(&buf, "");
+    for (i = 0; i < node->nodes->count; i++) {
+        const FcXNode* part = (const FcXNode*)node->nodes->items[i];
+        if (part->kind == FCX_TEXT || part->kind == FCX_CDATA) fcBufStr(&buf, part->text);
+    }
+    return fcBufDone(c, &buf);
+}
+/* can a member of this kind hold an object that is made from an element (not a number, a text, a colour of the table's kinds, ...: those are written as text) */
+static bool fmbHoldsObject(const FmPropDef* p) {
+    switch (p->kind) {
+        case PK_Collection: case PK_Code: case PK_Parse: case PK_Color: case PK_Pen: return true;
+        default: return false;
+    }
+}
+
+static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const FmElementDef* parent);
+
+/* `<Owner.Member>text</Owner.Member>` is `Member="text"` (for a value too big for an attribute: a long text, a binding with many parts);
+ * `<Owner.Member><local:Thing/></Owner.Member>` gives the member an object made from the element - or, for a member of type List<T>, adds each element to the list.
+ * `Owner` is the element or a class it derives from. The elements inside are bound like any, and checked against the type of the member. */
+static void fmbReadPropertyElement(FmbCtx* b, const FcXNode* node, FmElement* element, const FmElementDef* def) {
+    FcCtx* c = b->c;
+    const FmPropDef* property = NULL;
+    const char* dot = strrchr(node->local, '.');
+    FcList* attrs = fmXAttrs(c, node);
+    FcList* children = fmXElements(c, node);
+    const char* text;
+    const char* member;
+    int i, k, mode;
+    if (!node->prefix[0] && (property = fmProperty(def, node->local)) != NULL) {
+        /* an attached property written as an element (`<Grid.Row>2</Grid.Row>`): its name is the whole tag */
+    } else {
+        const char* ownerLocal = fcStrN(c, node->local, (size_t)(dot - node->local));
+        const FmElementDef* owner;
+        FcXNode ownerNode = *node;
+        member = dot + 1;
+        if (!ownerLocal[0] || !member[0]) { fmbPN(b, FMB_E_MEMBER, node, fcFmt(c, "'%s' is no property element: it is written Owner.Member.", node->name)); return; }
+        ownerNode.local = ownerLocal;
+        ownerNode.name = node->prefix[0] ? fcFmt(c, "%s:%s", node->prefix, ownerLocal) : ownerLocal;
+        owner = fmbResolve(b, &ownerNode, NULL);
+        if (!owner) return;
+        if (!fmbDerives(b, def, owner)) {
+            fmbPN(b, FMB_E_MEMBER, node, fcFmt(c, "'%s' is a property of '%s', not of '%s'.", node->name, ownerNode.name, def->tag));
+            return;
+        }
+        property = fmProperty(def, member);
+        if (!property) {
+            FcList* names = fcListNew(c);
+            for (k = 0; k < def->properties->count; k++) fcListAdd(c, names, (void*)((const FmPropDef*)def->properties->items[k])->name);
+            fmbPN(b, FMB_E_MEMBER, node, fmbWithHint(c, fcFmt(c, "'%s' has no property '%s'.", ownerNode.name, member), fmbNearest(member, names)));
+            return;
+        }
+    }
+    if (attrs->count > 0) {
+        const FcXAttr* a = (const FcXAttr*)attrs->items[0];
+        fmbP(b, FMB_E_MEMBER, a->line, a->pos, fcFmt(c, "A property element has no attributes ('%s' has '%s').", node->name, a->name));
+    }
+    {
+        bool twice = fmFind(element, property->name) != NULL;
+        for (i = 0; i < element->children->count && !twice; i++) if (((const FmElement*)element->children->items[i])->via == property) twice = true;
+        if (twice) { fmbPN(b, FMB_E_MEMBER, node, fcFmt(c, "'%s' is given twice (as an attribute or as another property element).", property->name)); return; }
+    }
+    text = fmTrim(c, fmbNodeText(c, node));
+    if (children->count > 0 && text[0]) { fmbPN(b, FMB_E_MEMBER_CONTENT, node, fcFmt(c, "'%s' contains text and elements: write a value or the elements.", node->name)); return; }
+    if (children->count == 0) {
+        FmValue* value;
+        FmAttr* at;
+        if (!text[0]) { fmbPN(b, FMB_E_MEMBER_CONTENT, node, fcFmt(c, "'%s' is empty: write the value, or the element that it is.", node->name)); return; }
+        value = fmbReadValue(b, text, node->line, node->pos);
+        if (!value) return;
+        at = fmAttr(c, property->name, value, node->line);
+        at->col = node->pos;
+        at->prop = property;
+        fcListAdd(c, element->attributes, at);
+        return;
+    }
+    if (!fmbHoldsObject(property)) {
+        fmbPN(b, FMB_E_MEMBER_CONTENT, node, fcFmt(c, "'%s' is a value written as text; it holds no element (write %s=\"...\" or text inside the tags).", property->name, property->name));
+        return;
+    }
+    mode = property->itemType ? FM_VIA_ADD : property->method ? FM_VIA_CALL : FM_VIA_ASSIGN;
+    if (mode != FM_VIA_ADD && children->count > 1) {
+        fmbPN(b, FMB_E_MEMBER_CONTENT, (const FcXNode*)children->items[1], fcFmt(c, "'%s' takes one element%s.", node->name, property->kind == PK_Collection ? "" : " (an object, not a list)"));
+        return;
+    }
+    for (i = 0; i < children->count; i++) {
+        const FcXNode* child = (const FcXNode*)children->items[i];
+        FcList* made = fcListNew(c);
+        const char* want = property->itemType ? property->itemType : property->typeName;
+        fmbReadElement(b, child, made, NULL);
+        for (k = 0; k < made->count; k++) {
+            FmElement* e = (FmElement*)made->items[k];
+            const FdxClass* wantClass = want && b->st && strcmp(want, "any") != 0 ? fdxClassGet(b->st->index, want) : NULL;
+            if (wantClass && wantClass->kind == FDX_CLASS && e->def && e->def->cls[0] && !fmbDerivesFrom(b, e->def, wantClass->name)) {
+                fmbPN(b, FMB_E_MEMBER_CONTENT, child, fcFmt(c, "'%s' is no %s: '%s' takes %s.", child->name, wantClass->name, node->name, property->itemType ? fcFmt(c, "elements of %s", wantClass->name) : fcFmt(c, "an object of %s", wantClass->name)));
+                continue;
+            }
+            e->via = property;
+            e->viaMode = mode;
+            fcListAdd(c, element->children, e);
+        }
+    }
+}
+
 static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const FmElementDef* parent) {
     FcCtx* c = b->c;
-    const FmElementDef* def = fmbResolve(b, node, parent);
+    const FmElementDef* def;
+    if (strchr(node->local, '.')) {
+        fmbPN(b, FMB_E_MEMBER, node, fcFmt(c, "'%s' is a property element: it belongs inside the element that has the property (<Owner.Member> as a child of Owner).", node->name));
+        return;
+    }
+    def = fmbResolve(b, node, parent);
     FmElement* element;
     FcList* attrs;
     FcList* children;
@@ -67405,7 +67602,10 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
                     fcListAdd(c, run->attributes, at);
                 }
                 fcListAdd(c, element->children, run);
-            } else if (part->kind == FCX_ELEMENT) fmbReadElement(b, part, element->children, def);
+            } else if (part->kind == FCX_ELEMENT) {
+                if (strchr(part->local, '.')) fmbReadPropertyElement(b, part, element, def);
+                else fmbReadElement(b, part, element->children, def);
+            }
         }
         fcListAdd(c, into, element);
         return;
@@ -67422,13 +67622,16 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
         }
         content = fmTrim(c, fcBufDone(c, &buf));
         if (content[0]) {
-            if (!fmProperty(def, "Text")) fmbPN(b, FMB_E_TEXT, node, fcFmt(c, "'%s' cannot have text content.", def->tag));
-            else if (fmFind(element, "Text")) fmbPN(b, FMB_E_TEXT, node, "The text is given twice (attribute and content).");
+            /* the text goes to `Text`, else to the [Content] member of type string */
+            const FmPropDef* textProp = fmProperty(def, "Text");
+            if (!textProp) textProp = def->textProp;
+            if (!textProp) fmbPN(b, FMB_E_TEXT, node, fcFmt(c, "'%s' cannot have text content.", def->tag));
+            else if (fmFind(element, textProp->name)) fmbPN(b, FMB_E_TEXT, node, "The text is given twice (attribute and content).");
             else {
                 FmValue* v = fmbReadValue(b, fmFoldSpace(c, content), node->line, node->pos);
-                FmAttr* at = fmAttr(c, "Text", v ? v : fmValue(c, FM_LITERAL, content), node->line);
+                FmAttr* at = fmAttr(c, textProp->name, v ? v : fmValue(c, FM_LITERAL, content), node->line);
                 at->col = node->pos;
-                at->prop = fmProperty(def, "Text");
+                at->prop = textProp;
                 fcListAdd(c, element->attributes, at);
             }
         }
@@ -67438,6 +67641,7 @@ static void fmbReadElement(FmbCtx* b, const FcXNode* node, FcList* into, const F
     for (i = 0; i < children->count; i++) {
         const FcXNode* child = (const FcXNode*)children->items[i];
         if (node == b->rootNode && !child->prefix[0] && fmIEq(child->local, "Resources")) { fmbReadResources(b, child); continue; }
+        if (strchr(child->local, '.')) { fmbReadPropertyElement(b, child, element, def); continue; }
         if (fmIsContextMenuTag(child->local) && !child->prefix[0] && !fmIsPart(def)) { fmbReadElement(b, child, element->children, def); continue; }
         if (def->children == CM_None) {
             fmbPN(b, FMB_E_CHILDREN, child, fcFmt(c, "'%s' cannot contain elements.", def->tag));
@@ -98226,7 +98430,7 @@ static FcList* smElementsIn(SmCtx* m, SmOpen* parent) {
 
 /* ---- attributes ---- */
 static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
-    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code" };
+    static const char* const kinds[] = { "int", "number", "bool", "text", "color", "orientation", "pen", "thickness", "enum", "image", "geometry", "styleref", "templateref", "datatemplateref", "viewref", "collection", "code", "parse" };
     switch (p->kind) {
         case PK_Enum: {
             FcBuf b = {0};
@@ -98246,6 +98450,7 @@ static const char* smDescribe(FcCtx* t, const FmPropDef* p) {
         case PK_ViewRef: return "the key of a CollectionView";
         case PK_Collection: return "a list: {Binding ...}";
         case PK_Code: return "{Expr ...}";
+        case PK_Parse: return p->typeName ? fcFmt(t, "text for %s.%s", p->typeName, p->parse) : "text";
         case PK_Image: return "the path of an image";
         case PK_Geometry: return "a symbol (Up, Home, ...) or path data";
         default: return kinds[p->kind];

@@ -95,7 +95,10 @@ typedef struct FmElement {
     FcList* attributes;   /* FmAttr* */
     FcList* handlers;     /* FmHandler* */
     FcList* children;     /* FmElement* */
+    const struct FmPropDef* via;   /* a property element (`<Owner.Member>`) made it: the member of the parent that takes it (NULL: an ordinary child, added by the content rule of the parent) */
+    int viaMode;                   /* FM_VIA_ASSIGN: `parent.Member = e`, FM_VIA_ADD: `parent.Member.Add(e)` (a List<T> member), FM_VIA_CALL: `parent.Method(e)` */
 } FmElement;
+enum { FM_VIA_ASSIGN = 1, FM_VIA_ADD = 2, FM_VIA_CALL = 3 };
 
 static FmElement* fmElement(FcCtx* c, const char* tag, int line) {
     FmElement* e = (FmElement*)fcAlloc(c, sizeof *e);

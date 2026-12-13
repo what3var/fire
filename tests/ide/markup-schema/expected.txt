@@ -1228,7 +1228,7 @@ element Path  class UI.Path  package -
   prop Background color
   prop ClipToBounds bool
   prop Cursor enum enum=UI.Cursor [Inherit,Arrow,IBeam,Wait,Cross,Progress,SizeNWSE,SizeNESW,SizeWE,SizeNS,SizeAll,No,Hand]
-  prop Data text method=SetData
+  prop Data geometry
   prop DockPanel.Dock enum field=Dock enum=UI.Dock [Left,Top,Right,Bottom]
   prop Enabled bool
   prop Fill color

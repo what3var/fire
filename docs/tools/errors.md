@@ -456,6 +456,13 @@ The problems of a `.fxml` file: `forge ui` and the build print `Name.fxml(line,c
 | `E8061` | A style that cannot be: no target, a setter or trigger that does not fit it, two styles without a key for one target, `BasedOn` that does not exist or is a circle. A `Target` is `Button` or `prefix:Tag` of an element of a bound package (`dock:DockManager`); a class of the project is not a target yet. |
 | `E8062` | A control template or data template that cannot be: not exactly one root element, a part that does not exist, a rule that is not allowed inside it. |
 
+**Property elements (`<Owner.Member>`):**
+
+| Code | Message |
+|---|---|
+| `E8070` | A property element that cannot be: written without `Owner.Member`, at a place where no element has the member (the root, or inside another owner), of an owner that is not the element or one of its bases (`<Button.Text>` inside a `StackPanel`), a member that does not exist, with attributes, or given twice (as an attribute and as an element, or as two elements). |
+| `E8071` | The content of a property element does not fit the member: empty, text and elements together, elements for a member that holds a text or a number, more than one element for a member that holds one object, an element of the wrong class (`'Label' is no App.Series`). |
+
 ### TCxxx - Type checker ([Gradual typing](../spec/TYPES.md))
 
 A warning in lax mode, an error in strict mode (`--types`, the project setting `typeChecking`, `#lax` / `#strict` in a file); the code is the same.

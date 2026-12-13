@@ -11,4 +11,5 @@
 - parts TabItem
 - parts ToolStripButton ToolStripLabel ToolStripProgressBar ToolStripSeparator
 - parts ToolStripButton ToolStripLabel ToolStripProgressBar ToolStripSeparator
+- prop Data text method=SetData
 - prop SortBy text field=sortBy
