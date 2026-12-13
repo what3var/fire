@@ -1,0 +1,7 @@
+<Window Class="Win" namespace="App" namespace:m="Other.Space">
+  <local:Toolbar Caption="hi" Counter="3"/>
+  <local:Plain/>
+  <local:Tolbar/>
+  <m:Card/>
+  <q:Card/>
+</Window>

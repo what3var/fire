@@ -1,0 +1,16 @@
+<Window Class="A" Wdth="3" Width="x">
+  <Buton Text="a"/>
+  <StackPanel>
+    <Button Text="a" OnClik="X" Nme="b" Name="1x"/>
+    <Label Text="{I18n k}" Width="{I18n k}" Height="abc"/>
+    <x:Foo/>
+    <Label Text="a">text</Label>
+    <Button Style="nostyle" Visible="maybe"/>
+    <Button Text="{Binding}"/>
+    <Button Click="X"/>
+  </StackPanel>
+  <Resources>
+    <Style Target="Buton"/>
+    <Foo/>
+  </Resources>
+</Window>

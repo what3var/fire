@@ -1,0 +1,48 @@
+title: markup Bind (docs/ROADMAP_FXML.md phase 4, markupbind.c) - the problems of a .fxml with their code, line and column (E8xxx, docs/tools/errors.md) and a hint at the nearest name; a class of the project with [Markup] is an element by its prefix (`<local:Toolbar>`, `namespace:m="..."`), and a class without it, a name that is not there and a prefix that is not bound are problems; Bind and Emit give the script of the old path (tests/ide/markup-schema-compare)
+env ROOT=$CASE/../../..
+env FIRE_DISPLAY=headless
+env FIRE_FXML=derived
+env FIRE_MARKUP_SOURCES=$ROOT/packages
+# every problem of one file, in the order of the file, each with its code and the place of the attribute or the tag
+forge! ui $CASE/bad.fxml
+contains "bad.fxml(1,19) E8021 'Window' has no attribute 'Wdth'. Did you mean 'Width'?"
+contains "bad.fxml(1,28) E8024 'Width' must be a positive whole number, not 'x'."
+contains "bad.fxml(2,4) E8030 Unknown element 'Buton'. Did you mean 'Button'?"
+contains "bad.fxml(4,22) E8040 'Button' has no attribute 'OnClik'. Did you mean 'OnClick'?"
+contains "bad.fxml(4,33) E8040 'Button' has no attribute 'Nme'. Did you mean 'Name'?"
+contains "bad.fxml(4,41) E8042 '1x' is not a valid name."
+contains "bad.fxml(5,28) E8052 'Width' is not a text: {I18n ...} gives a text."
+contains "bad.fxml(5,45) E8050 'Height' needs a whole number (or {Enum Type.Member}), not 'abc'."
+contains "bad.fxml(6,6) E8031 Unknown prefix 'x'"
+contains "bad.fxml(7,6) E8035 The text is given twice (attribute and content)."
+contains "bad.fxml(8,13) E8053 Unknown style 'nostyle'"
+contains "bad.fxml(8,29) E8050 'Visible' needs true or false, not 'maybe'."
+contains "bad.fxml(9,13) E8054 A binding needs a path"
+contains "bad.fxml(10,13) E8040 'Button' has no attribute 'Click'."
+contains "bad.fxml(13,6) E8061 Unknown style target 'Buton'."
+contains "bad.fxml(14,6) E8060 Unknown resource 'Foo'"
+# the problems of the parser are there too, with the problems of Bind that follow
+sh printf '<Window Class="D">\n  <Buttn Text="x"/>\n  <Label Text="half' > $OUT/cut.fxml
+forge! ui $OUT/cut.fxml
+contains "cut.fxml(2,4) E8030 Unknown element 'Buttn'. Did you mean 'Button'?"
+contains "cut.fxml(3,20) E8004 There is an unclosed literal string."
+# the elements of a project: its own classes by a prefix, a library or a package by `namespace:p="..."`
+sh cp -r $CASE/app $OUT/app
+forge run $OUT/app/app.fireproj
+contains "bar hi 3"
+# the same project, its markup wrong in the ways a prefix can be: the plan of the build names every problem of the file
+sh cp -r $CASE/broken $OUT/broken
+forge! build $OUT/broken/broken.fireproj
+contains "win.fxml(2,31) E8040 'App.Toolbar' has no attribute 'Counter'. Did you mean 'Count'?"
+contains "win.fxml(3,4) E8032 'local:Plain' is no markup element: give the class App.Plain the attribute [Markup]."
+contains "win.fxml(4,4) E8030 Unknown element 'local:Tolbar'. Did you mean 'local:Toolbar'?"
+contains "win.fxml(5,4) E8030 Unknown element 'm:Card'."
+contains "win.fxml(6,4) E8031 Unknown prefix 'q': bind it on the root (namespace:q=\"Name.Space\")"
+# serve: the problems of markupModel with column and code
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{}}' '{"id":2,"method":"markupModel","params":{"path":"$CASE/bad.fxml"}}' '{"id":3,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in
+contains "{\"line\":2,\"column\":4,\"code\":\"E8030\",\"message\":\"Unknown element 'Buton'. Did you mean 'Button'?\"}"
+# FIRE_FXML=legacy: the old path (until docs/ROADMAP_FXML.md phase 8) with its own messages
+env FIRE_FXML=legacy
+forge! ui $CASE/bad.fxml
+contains "bad.fxml: line 6: 'x' is an undeclared prefix."
