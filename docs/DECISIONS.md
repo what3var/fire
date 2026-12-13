@@ -264,6 +264,14 @@ weiter ungeprüft; ein Literal (`[1, 2]`) merkt sich nichts. Nativ kostet das Me
 { return a }` gab ein Dog-Array zurück, `int[] F(any a)` sogar einen String. Der Typprüfer meldet ein Array der Basisklasse in der Deklaration
 der abgeleiteten (`Dog d[] = animals`) als TC001 (ein einzelnes Objekt darf weiter die abgeleitete Klasse sein).
 DeclaredType.WithTypeArgs / TypeArgsFit, VM.ClassArrayIsOf, nativ ClassGuard mit `guardTypeArgsFailed`, `TArg.isA` / `ArrClass.isA` mit `typeNameIn`.
+**Nachtrag Dezember 2026: jedes `new T[n]` ist geschlossen** (`new int[n]`, `new float[n]`, `new bool[n]`, `new char[n]`, `new int[n][m]`; Entscheidung des Besitzers): "ein noch offenes Array nimmt
+alles" gilt nicht mehr, an keiner Stelle - `any a = new int[n]`, Argument, Rueckgabe, Feld, Element eines anderen Arrays. Das Array ist ein int-Array (float, bool, char entsprechend; ohne Einheit,
+wie das von `var a = new int[n]`), `a[i] = "x"` ist die ArgumentException eines typisierten Arrays, VM und nativ gleich; wo der Typ des Arrays dem Typpruefer bekannt ist, ist es TC001 an der
+Zuweisung (Warnung im lax-Modus, Fehler im strict-Modus: unveraendert). Die *Variable* `any` bleibt frei: sie darf spaeter ein anderes Array (`[1, "zwei"]`, `new any[n]`, `new float[n]`) oder einen
+anderen Wert halten. Offen bleiben nur Breite und Einheit: `Arr.open` (VM wie nativ) heisst nur noch "eine Deklaration darf dem Array einmal ihre Breite und Einheit geben" (`int[8] b[] = a`,
+`float:m c[] = a`, `arrRetypeOpen`), die Art-Regel (`arrOpenFits`) ist die alte. Das Array entsteht von Anfang an gepackt (nativ `newTypedArrayOpen`).
+**`foreach` ueber eine Unterklasse von `List`, die `operator[]` ueberschreibt, ruft die Ueberschreibung** (wie `list[i]`): der schnelle Enumerator (liest das Array hinter der Liste) gilt nur, wenn die
+Klasse des Objekts genau `List` ist (`__EnvCall(14, ...)`), sonst liest der Enumerator durch die Liste.
 
 ### D8. Eine Deklaration `Color c` prüft zur Laufzeit
 

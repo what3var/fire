@@ -142,7 +142,8 @@ print(ops[1](6, 7))                 // 42
 - `new Dog[n]` (a class, an interface, a record, `string`, an enum) **is** an array of Dog from the start, also where no declaration says so:
   `any d = new Dog[2]`, `var x = new Dog[2]`, an argument. `Cat c[] = d` is the `ArgumentException` above, `Animal a[] = d` is fine and `a[0] = new
   Cat()` is refused by the Dog array. An array of numbers (`new int[n]`) and a literal (`[a, b]`) take their element type from the first declaration
-  they are stored in (`int[8] small[] = new int[4]`, `float:m lens[] = new float[3]`). `new int[n]` remembers that it was made for ints all the same:
+  they are stored in (`int[8] small[] = new int[4]`, `float:m lens[] = new float[3]`). `new int[n]` is an array of int from the start, wherever it goes (`any a = new int[3]`,
+  an argument, a return value): `a[0] = "x"` is the `ArgumentException` of an element of the wrong type, the variable `any` may hold another array later. Its width and unit are open until a declaration takes it:
   it goes where ints (of any width and unit) or floats are declared, and nowhere else - `any d = new int[2]; Cat c[] = d` is the
   `ArgumentException` (`An array of int cannot be stored where an array of Cat is declared.`); a `new float[n]` does not go into `int a[]`.
 - A method that returns an array (`Cat[] Find()`, `int[] Sizes()`) checks what it returns like a variable of that type: an array of another
@@ -234,7 +235,8 @@ A list owns the objects that are handed over to `Add`: one made in the argument 
 An object that `Add` only gets a reference to (`list.Add(item)`) keeps its owner and dies with it (see [Ownership](13-ownership.md)). `List<int>` and `List<string>` are
 checked by the type checker: `list.Add("x")` on a `List<int>` is reported. `new List()` without a type argument takes everything. A `List<int>`,
 `List<float>`, `List<bool>` or `List<char>` keeps its elements in a typed array (like `int a[]`: raw numbers, natively 8 bytes or less each) - inside a
-generic class `new T[n]` makes such an array for the type argument it runs with.
+generic class `new T[n]` makes such an array for the type argument it runs with. `foreach` over a list reads the elements as `list[i]` does: a class derived from `List` that overrides
+`operator[]` (`override any operator[](int i) { ... }`) is read through its override by `foreach` as well - only a `List` itself is enumerated by reading its array directly (the same elements, faster).
 
 An element that is destroyed after it went in (its owner ended, `delete`) stays in the list: the list may hold it, but using it is a
 `DestroyedException` (see [Ownership](13-ownership.md#destroyed-objects-in-containers)). `Count`, `list[i]`, `RemoveAt`, `Insert` and `foreach` give

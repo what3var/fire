@@ -1,0 +1,7 @@
+var: An element of an array of int must be an int (or undefined), not String.
+temporary: An element of an array of int must be an int (or undefined), not String.
+returned: An element of an array of int must be an int (or undefined), not String.
+field: An element of an array of int must be an int (or undefined), not String.
+float: An element of an array of float must be a number (or undefined), not Bool.
+any: An element of an array of int must be an int (or undefined), not String.
+done

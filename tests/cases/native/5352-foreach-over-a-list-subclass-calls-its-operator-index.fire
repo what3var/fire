@@ -1,0 +1,77 @@
+// `foreach` over a subclass of List that overrides `operator[]` reads the elements through the override, as `list[i]` does (SPEC 8.4.2): the enumerator that reads
+// the array of the list itself (the fast path) is for a List and for a subclass that does not override it only - the same output in the VM and in the native
+// build, with and without `-D listgeneric`.
+class Doubled : List {
+    public int reads = 0
+    override any operator[](int i) { this.reads = this.reads + 1; return 100 + i }
+}
+class Untouched : List { }
+class Offset : List<int> {
+    override int operator[](int i) { return 1000 + i }
+}
+class Deeper : Doubled { }
+class Shifted : List {
+    construct() { }
+    override any operator[](int i) { return "item " + i }
+}
+
+var plain = new List()
+plain.Add("a"); plain.Add("b")
+var seen = ""
+foreach (p in plain) { seen = seen + p + ";" }
+print("List: " + seen)
+
+var d = new Doubled()
+d.Add(1); d.Add(2); d.Add(3)
+seen = ""
+foreach (x in d) { seen = seen + x + ";" }
+print("Doubled: " + seen + " reads " + d.reads + " [1] " + d[1])
+
+var u = new Untouched()
+u.Add(4); u.Add(5)
+seen = ""
+foreach (x in u) { seen = seen + x + ";" }
+print("Untouched: " + seen + " [0] " + u[0])
+
+var o = new Offset()
+o.Add(1); o.Add(2)
+seen = ""
+foreach (n in o) { seen = seen + n + ";" }
+print("Offset: " + seen + " Count " + o.Count)
+
+var deep = new Deeper()
+deep.Add("x"); deep.Add("y")
+seen = ""
+foreach (x in deep) { seen = seen + x + ";" }
+print("Deeper: " + seen)
+
+// the list grows while it is enumerated: the loop runs over the elements it had
+var s = new Shifted()
+s.Add(1); s.Add(2)
+seen = ""
+foreach (x in s) { seen = seen + x + ";"; if (s.Count < 6) { s.Add(0); s.Add(0); s.Add(0); s.Add(0) } }
+print("Shifted: " + seen + " count " + s.Count)
+
+// a List<int> typed as such, and as `any` (the class of the object decides, not the variable)
+List<int> typed = new Offset()
+typed.Add(7)
+seen = ""
+foreach (n in typed) { seen = seen + n + ";" }
+print("typed: " + seen)
+any anyList = new Doubled()
+anyList.Add(1)
+seen = ""
+foreach (x in anyList) { seen = seen + x + ";" }
+print("any: " + seen)
+
+// nothing else changed: a List<int>, List<float>, List<string> and the one of `any` go on as before
+List<int> ints = new List<int>()
+for (var i = 0; i < 5; i = i + 1) { ints.Add(i * i) }
+var total = 0
+foreach (n in ints) { total = total + n }
+print("ints " + total)
+List<float> floats = new List<float>()
+floats.Add(0.5); floats.Add(1.5)
+var ft = 0.0
+foreach (f in floats) { ft = ft + f }
+print("floats " + ft)
