@@ -1,0 +1,211 @@
+// The sources of a binding besides the data context: the element itself, its parent, an ancestor of a class, and an element by name (UI.BindingSource, Element.Bind; markup:
+// `RelativeSource=Self|Parent|Ancestor:Type[:n]`, `ElementName=name`, docs/ui/markup.md).
+#import "testing"
+#import "graphics"
+
+class SourceItem {
+    public string Title = ""
+    construct(string title = "") { this.Title = title }
+}
+
+class BindingSourceTests {
+    UI.Label head
+    UI.Root MakeRoot() { return new UI.Root(new Framebuffer(240, 160), systemScale: false) }
+
+    // a list of SourceItem items whose rows are labels: the label reads the item (`Title`), `how` adds a second binding to the same label through `Binder`
+    UI.ListBox MakeList(UI.Root root, int count, lambda<UI.Label, UI.Element> binder) {
+        var list = new UI.ListBox(0, 0, 200, 120)
+        list.ItemTemplate = new UI.DataTemplate(func (any item) on this => {
+            var panel = new UI.StackPanel()
+            var label = new UI.Label("")
+            label.Bind("Text", item, "Title", false, undefined, false)
+            panel.Add(label)
+            var second = new UI.Label("")
+            binder(second, panel)
+            panel.Add(second)
+            return panel
+        })
+        for (var i = 0; i < count; i = i + 1) { list.Items.Add(new SourceItem("row " + i)) }
+        root.Add(list)
+        return list
+    }
+
+    undefined Settle(UI.Root root) {
+        root.Update()
+        root.Update()
+    }
+
+    UI.Label First(UI.ListBox list, int row) {
+        UI.StackPanel panel = list.RowElements[row]!UI.StackPanel
+        return panel.Children[0]!UI.Label
+    }
+
+    // the label of a row (the one it binds to its relative source)
+    UI.Label Second(UI.ListBox list, int row) {
+        UI.StackPanel panel = list.RowElements[row]!UI.StackPanel
+        return panel.Children[1]!UI.Label
+    }
+
+    [Test]
+    undefined TheRowReadsTheContextOfTheListWithAnAncestor() {
+        var root = this.MakeRoot()
+        var list = this.MakeList(root, 3, func (UI.Label l, UI.Element p) => {
+            l.Bind("Text", undefined, "DataContext.Title", false, undefined, false, UI.BindingSource.Ancestor, "ListBox", 1)
+        })
+        list.SetDataContext(new SourceItem("the list"))
+        this.Settle(root)
+        Testing.Assert.AreEqual("row 0", this.First(list, 0).Text)
+        Testing.Assert.AreEqual("the list", this.Second(list, 0).Text)
+        Testing.Assert.AreEqual("the list", this.Second(list, 2).Text)
+        // the context of the list changes: the rows follow
+        list.SetDataContext(new SourceItem("another"))
+        this.Settle(root)
+        Testing.Assert.AreEqual("another", this.Second(list, 1).Text)
+    }
+
+    [Test]
+    undefined APropertyOfTheAncestorAndItsBaseClass() {
+        var root = this.MakeRoot()
+        var list = this.MakeList(root, 2, func (UI.Label l, UI.Element p) => {
+            l.Bind("Text", undefined, "Width", false, undefined, false, UI.BindingSource.Ancestor, "ItemsControl", 1)
+        })
+        this.Settle(root)
+        Testing.Assert.AreEqual("200", this.Second(list, 0).Text)
+        list.Width = 150
+        this.Settle(root)
+        Testing.Assert.AreEqual("150", this.Second(list, 1).Text)
+    }
+
+    [Test]
+    undefined SelfAndParent() {
+        var root = this.MakeRoot()
+        var list = this.MakeList(root, 2, func (UI.Label l, UI.Element p) => {
+            l.Name = "me"
+            p.Name = "the parent"
+            l.Bind("Text", undefined, "Name", false, undefined, false, UI.BindingSource.Self)
+            l.Bind("ToolTip", undefined, "Name", false, undefined, false, UI.BindingSource.Parent)
+        })
+        this.Settle(root)
+        // the parent is not set yet while the template runs (`p` is the panel, named before the label is added): the binding looks at every layout
+        Testing.Assert.AreEqual("me", this.Second(list, 0).Text)
+        Testing.Assert.AreEqual("the parent", this.Second(list, 1).ToolTip)
+    }
+
+    [Test]
+    undefined AnAncestorOfALevel() {
+        var root = this.MakeRoot()
+        var outer = new UI.Panel(0, 0, 100, 100)
+        outer.Name = "outer"
+        var inner = new UI.Panel(0, 0, 50, 50)
+        inner.Name = "inner"
+        var label = new UI.Label("")
+        label.Bind("Text", undefined, "Name", false, undefined, false, UI.BindingSource.Ancestor, "Panel", 1)
+        var far = new UI.Label("")
+        far.Bind("Text", undefined, "Name", false, undefined, false, UI.BindingSource.Ancestor, "Panel", 2)
+        var none = new UI.Label("x")
+        none.Bind("Text", undefined, "Name", false, undefined, false, UI.BindingSource.Ancestor, "Panel", 9)
+        inner.Add(label)
+        inner.Add(far)
+        inner.Add(none)
+        outer.Add(inner)
+        root.Add(outer)
+        this.Settle(root)
+        Testing.Assert.AreEqual("inner", label.Text)
+        Testing.Assert.AreEqual("outer", far.Text)
+        // no such ancestor: a broken path, the text is empty
+        Testing.Assert.AreEqual("", none.Text)
+    }
+
+    [Test]
+    undefined AnElementThatIsMovedFollowsItsNewAncestor() {
+        var root = this.MakeRoot()
+        var a = new UI.Stack(0, 0, 100, 100)
+        a.Name = "A"
+        var b = new UI.Stack(0, 0, 100, 100)
+        b.Name = "B"
+        var holder = new UI.Panel(0, 0, 50, 50)
+        var label = new UI.Label("")
+        label.Bind("Text", undefined, "Name", false, undefined, false, UI.BindingSource.Ancestor, "Stack", 1)
+        holder.Add(label)
+        a.Add(holder)
+        root.Add(a)
+        root.Add(b)
+        this.Settle(root)
+        Testing.Assert.AreEqual("A", label.Text)
+        // the label itself moves
+        holder.Remove(label)
+        b.Add(label)
+        this.Settle(root)
+        Testing.Assert.AreEqual("B", label.Text)
+        // an ancestor of the label moves (the label stays in its holder)
+        b.Remove(label)
+        holder.Add(label)
+        a.Remove(holder)
+        b.Add(holder)
+        this.Settle(root)
+        Testing.Assert.AreEqual("B", label.Text)
+        // under a container with no Stack above it: broken
+        b.Remove(holder)
+        var plain = new UI.Panel(0, 0, 50, 50)
+        plain.Add(holder)
+        root.Add(plain)
+        this.Settle(root)
+        Testing.Assert.AreEqual("", label.Text)
+    }
+
+    [Test]
+    undefined TwoWayWritesIntoTheAncestor() {
+        var root = this.MakeRoot()
+        var panel = new UI.Panel(0, 0, 100, 100)
+        panel.Name = "start"
+        var box = new UI.TextBox("")
+        box.Bind("Text", undefined, "Name", true, undefined, false, UI.BindingSource.Ancestor, "Panel", 1)
+        panel.Add(box)
+        root.Add(panel)
+        this.Settle(root)
+        Testing.Assert.AreEqual("start", box.Text)
+        box.Text = "typed"
+        this.Settle(root)
+        Testing.Assert.AreEqual("typed", panel.Name)
+        panel.Name = "again"
+        this.Settle(root)
+        Testing.Assert.AreEqual("again", box.Text)
+    }
+
+    [Test]
+    undefined ANamedElementOfTheViewAsTheSourceOfARow() {
+        var root = this.MakeRoot()
+        this.head = new UI.Label("first")
+        this.head.Name = "head"
+        root.Add(this.head)
+        var list = new UI.ListBox(0, 20, 200, 100)
+        list.ItemTemplate = new UI.DataTemplate(func (any item) on this => {
+            var label = new UI.Label("")
+            label.Bind("Text", this.head, "Text", false, undefined, false)
+            return label
+        })
+        list.Items.Add(new SourceItem("a"))
+        list.Items.Add(new SourceItem("b"))
+        root.Add(list)
+        this.Settle(root)
+        Testing.Assert.AreEqual("first", list.RowElements[0]!UI.Label.Text)
+        this.head.Text = "second"
+        this.Settle(root)
+        Testing.Assert.AreEqual("second", list.RowElements[1]!UI.Label.Text)
+    }
+
+    [Test]
+    undefined TheTemplatedParentOfAControlTemplate() {
+        var root = this.MakeRoot()
+        var button = new UI.Button("go", 0, 0, 80, 24)
+        button.Template = new UI.ControlTemplate(func (UI.Element owner) => {
+            var label = new UI.Label("")
+            label.Name = "part"
+            label.Bind("Text", owner, "Text", true, undefined, false)
+            return label
+        })
+        root.Add(button)
+        this.Settle(root)
+        Testing.Assert.AreEqual("go", button.FindPart("part")!UI.Label.Text)
+    }
+}
