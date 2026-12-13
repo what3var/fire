@@ -109,6 +109,11 @@ namespace SparkApp {
         // File > Templates
         public TemplateActions Templates
         defined int todoToolsShown = -1
+        // the Git panel (Git.fire): the state of the working tree, commit, branches; its strip is data (GitWindow.Tools)
+        public GitWindow GitWindow
+        defined int gitToolsShown = -1
+        // the language of a diff (the changes of a file, Git.fire)
+        Spark.ILanguage diffLanguage
         // the dialog that is open (a popup of the root: it belongs to the root; or the content of a window of its own, SparkDialog.OwnWindow)
         SparkDialog dialog
         // the windows of the dialogs with a window of their own (one is open at a time; a closed one goes as soon as its modal loop returned)
@@ -186,6 +191,7 @@ namespace SparkApp {
             this.Host = new EditorHost(this)
             this.FireLanguage = new FireLanguage(this)
             this.plainLanguage = new Spark.LexerLanguage("text", "plain")
+            this.diffLanguage = new DiffLanguage()
             this.Factories["text"] = new TextEditorFactory()
             this.Loader = new Extensions(this)
             string culture = this.Settings.Get("spark", "culture", "")
@@ -232,6 +238,8 @@ namespace SparkApp {
             this.Templates = new TemplateActions(this)
             this.Todo = new TodoWindow(this)
             this.Todo.Make(this.todoPage)
+            this.GitWindow = new GitWindow(this)
+            this.GitWindow.Make(this.gitPage)
             this.SyncPanelTools()
             this.references.ItemsSource = this.ReferenceRows
             this.testTools = this.Runner.MakeTestTools()
@@ -623,6 +631,7 @@ namespace SparkApp {
             this.Disk.Poll()
             this.Debugger.Poll()
             this.Todo.Poll()
+            if (this.GitWindow != undefined) { this.GitWindow.Poll() }
             if (this.cycle % 120 == 0) { this.SaveLayoutIfChanged() }
             while (this.posted.Count > 0) {
                 lambda work = this.posted.TakeAt(0)
@@ -784,6 +793,24 @@ namespace SparkApp {
             var name = this.Generators.Path == "" ? "generated" : IO.Path.GetFileName(this.Generators.Path)
             var doc = new Document("", I18n.Format("spark", "generated.title", "file", name) + (this.Generators.Resource ? ".txt" : ".fire"), Spark.DocumentKind.Text)
             doc.SetText(this.Generators.Shown())
+            doc.ReadOnly = true
+            return this.Show(take doc)
+        }
+
+        // A read-only document with a title and a text, without a file (the changes of a file: Git.fire); one with the same title is replaced.
+        public OpenDocument ShowText(string title, string text) {
+            foreach (d in this.Open) {
+                if (d.Doc.Title == title && d.Doc.Path == "") {
+                    d.Doc.ReadOnly = false
+                    d.Doc.SetText(text)
+                    d.Doc.ReadOnly = true
+                    d.Editor.Reload(d.Doc)
+                    this.dock.Documents().Activate(d.Tab)
+                    return d
+                }
+            }
+            var doc = new Document("", title, Spark.DocumentKind.Text)
+            doc.SetText(text)
             doc.ReadOnly = true
             return this.Show(take doc)
         }
@@ -1033,6 +1060,7 @@ namespace SparkApp {
             this.Settings.AddRecent(path)
             this.FillRecent()
             this.Status(I18n.Format("spark", "status.saved", "file", d.Doc.Title))
+            if (this.GitWindow != undefined) { this.GitWindow.Touch() }
             return ok
         }
 
@@ -1591,6 +1619,7 @@ namespace SparkApp {
                 }
             }
             var ext = IO.Path.GetExtension(path).ToLower()
+            if (ext == ".diff" || ext == ".patch") { return this.diffLanguage }
             if (ext == ".fire" || ext == ".fi" || ext == ".fic" || ext == ".script") {
                 // (a file of a template has `$name$` in it: no program, so no errors - `$` is no name of a file, and the folder holds template.json)
                 var dir = IO.Path.GetDirectoryName(path)
@@ -1765,6 +1794,11 @@ namespace SparkApp {
             if (tt.Version != this.todoToolsShown) {
                 this.Todo.Strip = this.PanelStrip(this.todoPage, this.Todo.Strip, tt, "todo")
                 this.todoToolsShown = tt.Version
+            }
+            var gt = this.GitWindow.Tools
+            if (gt.Version != this.gitToolsShown) {
+                this.GitWindow.Strip = this.PanelStrip(this.gitPage, this.GitWindow.Strip, gt, "git")
+                this.gitToolsShown = gt.Version
             }
             var xt = this.ExtensionTools
             if (xt != undefined && xt.Version != this.extensionToolsShown) {
@@ -2055,12 +2089,12 @@ namespace SparkApp {
 
         List<UI.Docking.ToolWindow> ToolWindows() {
             var list = new List<UI.Docking.ToolWindow>()
-            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions, this.panelTodo]) { list.Add(w) }
+            foreach (w in [this.panelSolution, this.panelOutline, this.panelRuntime, this.panelDevices, this.panelProperties, this.panelOutput, this.panelBuildLog, this.panelErrors, this.panelReferences, this.panelTests, this.panelThreads, this.panelScope, this.panelStack, this.panelWatch, this.panelExceptions, this.panelProfile, this.panelBreakpoints, this.panelExtensions, this.panelTodo, this.panelGit]) { list.Add(w) }
             return list
         }
 
         static List<string> PanelNames() {
-            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions", "todo"])
+            return new List<string>(["solution", "outline", "runtime", "devices", "properties", "output", "buildLog", "errors", "references", "tests", "threads", "scope", "stack", "watch", "exceptions", "profile", "breakpoints", "extensions", "todo", "git"])
         }
 
         static string SideName(UI.Dock side) {

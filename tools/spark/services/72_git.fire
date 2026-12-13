@@ -329,7 +329,7 @@ namespace Spark.Services {
             foreach (p in ["has no upstream branch", "no tracking information", "no upstream configured"]) {
                 if (GitErrors.Has(text, p)) { return "noupstream" }
             }
-            foreach (p in ["No configured push destination", "No remote repository specified", "does not appear to be a git repository", "No such remote", "no remote"]) {
+            foreach (p in ["No configured push destination", "No remote repository specified", "'origin' does not appear to be a git repository", "No such remote", "no remote"]) {
                 if (GitErrors.Has(text, p)) { return "noremote" }
             }
             foreach (p in ["CONFLICT", "Automatic merge failed", "unmerged paths", "unresolved conflict", "fix conflicts"]) {
