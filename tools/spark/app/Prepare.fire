@@ -21,7 +21,7 @@ namespace SparkApp {
         public defined int Percent = -1
         public string Error = ""
         // (the part of the extension's build log that is already in the log of the run)
-        public defined int logSeen = 0
+        public defined int LogSeen = 0
 
         construct(string key, string title, any arguments = undefined, string program = undefined) {
             this.Key = key
@@ -42,25 +42,25 @@ namespace SparkApp {
     // the dispatcher (the main window's cycle; the assistant's window drains it while it runs modal). With `popup` the steps show in the progress popup.
     class SetupRun {
         Workbench bench
-        public List<SetupStep> steps
-        public defined int current = -1
+        public List<SetupStep> Steps
+        public defined int CurrentIndex = -1
         Spark.Services.Job job
         // every line of the steps, with a line for each step that begins
-        public List<string> log
-        public bool started = false
-        public bool finished = false
-        public bool cancelled = false
+        public List<string> Log
+        public bool Started = false
+        public bool Finished = false
+        public bool Cancelled = false
         // a step failed: Retry or Skip
-        public bool waiting = false
-        public bool popup = false
+        public bool Waiting = false
+        public bool Popup = false
         // counts every change (a page redraws when it differs)
-        public defined int version = 0
+        public defined int Version = 0
 
         construct(Workbench bench, bool popup) {
             this.bench = bench
-            this.popup = popup
-            this.steps = new List<SetupStep>(Owns.Values)
-            this.log = new List<string>()
+            this.Popup = popup
+            this.Steps = new List<SetupStep>(Owns.Values)
+            this.Log = new List<string>()
         }
 
         destruct() {
@@ -92,63 +92,63 @@ namespace SparkApp {
         // The plugins of the extension folders whose build in the cache is not the current one (the built-in extensions are part of spark).
         public static List<SetupStep> PluginSteps(Workbench bench) {
             var out = new List<SetupStep>(Owns.Values)
-            var ext = bench.loader
+            var ext = bench.Loader
             if (ext == undefined) { return out }
-            foreach (x in ext.all) {
-                if (x.kind != "plugin" || !ext.Usable(x) || x.state == "loaded" || ext.IsCurrent(x)) { continue }
+            foreach (x in ext.All) {
+                if (x.Kind != "plugin" || !ext.Usable(x) || x.State == "loaded" || ext.IsCurrent(x)) { continue }
                 out.Add(SetupRun.Plugin(x.Name, x.Title))
             }
             return out
         }
 
-        public undefined Add(SetupStep s) { this.steps.Add(s) }
+        public undefined Add(SetupStep s) { this.Steps.Add(s) }
 
         // ---- the run ----
 
-        public bool Running { get { return this.started && !this.finished } }
+        public bool Running { get { return this.Started && !this.Finished } }
         // through, every step done (or skipped because there was nothing to do)
         public bool Succeeded {
             get {
-                if (!this.finished || this.cancelled) { return false }
-                foreach (s in this.steps) { if (s.State != "done" && s.State != "skipped") { return false } }
+                if (!this.Finished || this.Cancelled) { return false }
+                foreach (s in this.Steps) { if (s.State != "done" && s.State != "skipped") { return false } }
                 return true
             }
         }
         public defined int DoneCount {
             get {
                 var n = 0
-                foreach (s in this.steps) { if (s.Ended) { n = n + 1 } }
+                foreach (s in this.Steps) { if (s.Ended) { n = n + 1 } }
                 return n
             }
         }
-        public SetupStep Current { get { return this.current >= 0 && this.current < this.steps.Count ? this.steps[this.current] : undefined } }
+        public SetupStep Current { get { return this.CurrentIndex >= 0 && this.CurrentIndex < this.Steps.Count ? this.Steps[this.CurrentIndex] : undefined } }
         // how far it is (0..1): the steps that ended, the percentage of the one that runs
         public defined float Fraction {
             get {
-                if (this.steps.Count == 0) { return 1.0 }
+                if (this.Steps.Count == 0) { return 1.0 }
                 defined float done = this.DoneCount * 1.0
                 var s = this.Current
                 if (s != undefined && s.State == "running" && s.Percent > 0) { done = done + s.Percent * 1.0 / 100.0 }
-                return done / (this.steps.Count * 1.0)
+                return done / (this.Steps.Count * 1.0)
             }
         }
 
         public undefined Start() {
-            if (this.started) { return }
-            this.started = true
+            if (this.Started) { return }
+            this.Started = true
             this.Next()
         }
 
-        undefined Changed() { this.version = this.version + 1 }
+        undefined Changed() { this.Version = this.Version + 1 }
 
         undefined Next() {
-            this.current = this.current + 1
+            this.CurrentIndex = this.CurrentIndex + 1
             this.Changed()
-            if (this.current >= this.steps.Count) {
-                this.finished = true
+            if (this.CurrentIndex >= this.Steps.Count) {
+                this.Finished = true
                 return
             }
-            this.Begin(this.steps[this.current])
+            this.Begin(this.Steps[this.CurrentIndex])
         }
 
         undefined Begin(SetupStep s) {
@@ -156,14 +156,14 @@ namespace SparkApp {
             s.Last = ""
             s.Error = ""
             s.Percent = -1
-            this.log.Add("> " + s.Title)
-            this.bench.runner.Log("> " + s.Title)
-            if (this.popup) { this.bench.ProgressBegin("run:" + s.Key, s.Title) }
+            this.Log.Add("> " + s.Title)
+            this.bench.Runner.Log("> " + s.Title)
+            if (this.Popup) { this.bench.ProgressBegin("run:" + s.Key, s.Title) }
             this.Changed()
             if (s.Extension != "") {
-                var ext = this.bench.loader
+                var ext = this.bench.Loader
                 var x = ext == undefined ? undefined : ext.Named(s.Extension)
-                if (x == undefined || !ext.Usable(x) || x.kind != "plugin") {
+                if (x == undefined || !ext.Usable(x) || x.Kind != "plugin") {
                     this.End(s, -1, I18n.Format("spark", "prepare.noExtension", "name", s.Extension))
                     return
                 }
@@ -172,13 +172,13 @@ namespace SparkApp {
                     this.End(s, 0, "")
                     return
                 }
-                s.logSeen = 0
+                s.LogSeen = 0
                 ext.Build(x, ext.KeyOf(x), false)
-                if (x.state != "building") { this.End(s, -1, x.message) }
+                if (x.State != "building") { this.End(s, -1, x.Message) }
                 return
             }
             var program = s.Program
-            if (program == undefined) { program = this.bench.services.forgePath }
+            if (program == undefined) { program = this.bench.Services.ForgePath }
             if (program == undefined) {
                 this.End(s, -1, I18n.Text("spark", "build.noForge"))
                 return
@@ -198,8 +198,8 @@ namespace SparkApp {
             if (s == undefined) { return }
             var t = line.TrimEnd()
             if (t == "") { return }
-            this.log.Add(t)
-            this.bench.runner.Log(t)
+            this.Log.Add(t)
+            this.bench.Runner.Log(t)
             s.Last = t
             var at = t.IndexOf("%")
             if ((t.StartsWith("Downloading") || t.StartsWith("Preparing")) && at > 0) {
@@ -208,13 +208,13 @@ namespace SparkApp {
                 int n = t.Substring(from, at - from).TryToInt()
                 if (n != undefined) { s.Percent = n }
             }
-            if (this.popup) { this.bench.ProgressLine("run:" + s.Key, t) }
+            if (this.Popup) { this.bench.ProgressLine("run:" + s.Key, t) }
             this.Changed()
         }
 
         // The step ended with `code` (0: it worked); `why` the reason of a failure (else its last lines).
         undefined End(SetupStep s, defined int code, string why) {
-            if (this.cancelled) {
+            if (this.Cancelled) {
                 s.State = "cancelled"
                 this.Changed()
                 return
@@ -222,43 +222,43 @@ namespace SparkApp {
             if (code == 0) {
                 s.State = "done"
                 s.Percent = 100
-                if (this.popup) { this.bench.ProgressEnd("run:" + s.Key, true, "") }
+                if (this.Popup) { this.bench.ProgressEnd("run:" + s.Key, true, "") }
                 this.Next()
                 return
             }
             s.State = "failed"
             s.Error = why != undefined && why != "" ? why : (s.Last != "" ? s.Last : I18n.Format("spark", "prepare.exitCode", "code", code))
-            this.log.Add(I18n.Format("spark", "prepare.stepFailed", "step", s.Title, "reason", s.Error))
-            if (this.popup) {
+            this.Log.Add(I18n.Format("spark", "prepare.stepFailed", "step", s.Title, "reason", s.Error))
+            if (this.Popup) {
                 this.bench.ProgressEnd("run:" + s.Key, false, s.Title + ": " + s.Error)
                 // (in the popup nobody answers: the next step comes)
                 this.Next()
                 return
             }
-            this.waiting = true
+            this.Waiting = true
             this.Changed()
         }
 
         public bool Pump() {
-            if (!this.Running || this.waiting) { return false }
+            if (!this.Running || this.Waiting) { return false }
             var s = this.Current
             if (s == undefined) { return false }
             if (s.Extension != "") {
-                var ext = this.bench.loader
+                var ext = this.bench.Loader
                 var x = ext.Named(s.Extension)
                 if (x == undefined) {
                     this.End(s, -1, "")
                     return true
                 }
                 // (its build log as it comes)
-                if (x.log.Length > s.logSeen) {
-                    var fresh = x.log.Substring(s.logSeen)
-                    s.logSeen = x.log.Length
+                if (x.Log.Length > s.LogSeen) {
+                    var fresh = x.Log.Substring(s.LogSeen)
+                    s.LogSeen = x.Log.Length
                     foreach (l in fresh.Split("\n")) { this.Line(s, l) }
                 }
-                if (ext.building.IndexOf(s.Extension) >= 0) { return false }
+                if (ext.Building.IndexOf(s.Extension) >= 0) { return false }
                 var ok = ext.IsCurrent(x)
-                this.End(s, ok ? 0 : 1, ok ? "" : x.message)
+                this.End(s, ok ? 0 : 1, ok ? "" : x.Message)
                 return true
             }
             if (this.job == undefined) { return false }
@@ -276,35 +276,35 @@ namespace SparkApp {
 
         // Retry: the step that failed again.
         public undefined Retry() {
-            if (!this.waiting) { return }
-            this.waiting = false
+            if (!this.Waiting) { return }
+            this.Waiting = false
             this.Begin(this.Current)
         }
 
         // Skip (continue anyway): the step stays failed, the next one runs.
         public undefined Skip() {
-            if (!this.waiting) { return }
-            this.waiting = false
+            if (!this.Waiting) { return }
+            this.Waiting = false
             this.Next()
         }
 
         // Cancel: the step that runs is stopped (a build of a plugin goes on in the background), the ones that wait are left.
         public undefined Cancel() {
-            if (!this.started || this.finished) { return }
-            this.cancelled = true
-            this.waiting = false
+            if (!this.Started || this.Finished) { return }
+            this.Cancelled = true
+            this.Waiting = false
             if (this.job != undefined) {
                 try { this.job.Kill() } catch (Exception e) { }
                 this.job = undefined
             }
-            foreach (s in this.steps) {
+            foreach (s in this.Steps) {
                 if (s.State == "running" || s.State == "failed") {
                     if (s.State == "running") { s.State = "cancelled" }
-                    if (this.popup) { this.bench.ProgressEnd("run:" + s.Key, false, s.Title + ": " + I18n.Text("spark", "prepare.state.cancelled")) }
+                    if (this.Popup) { this.bench.ProgressEnd("run:" + s.Key, false, s.Title + ": " + I18n.Text("spark", "prepare.state.cancelled")) }
                 } else if (s.State == "waiting") { s.State = "skipped" }
             }
-            this.log.Add(I18n.Text("spark", "prepare.cancelled"))
-            this.finished = true
+            this.Log.Add(I18n.Text("spark", "prepare.cancelled"))
+            this.Finished = true
             this.Changed()
         }
 
@@ -312,7 +312,7 @@ namespace SparkApp {
         public defined int Failures {
             get {
                 var n = 0
-                foreach (s in this.steps) { if (s.State == "failed") { n = n + 1 } }
+                foreach (s in this.Steps) { if (s.State == "failed") { n = n + 1 } }
                 return n
             }
         }
@@ -323,15 +323,15 @@ namespace SparkApp {
     // runs) and the log of all steps behind "Details" (it opens by itself when a step fails). Show redraws it from the run.
     class PreparePanel : UI.StackPanel {
         Workbench bench
-        public UI.Label headline
-        public UI.ProgressBar overall
+        public UI.Label Headline
+        public UI.ProgressBar Overall
         UI.StackPanel rows
-        public List<UI.Label> titles
-        public List<UI.Label> lines
+        public List<UI.Label> Titles
+        public List<UI.Label> Lines
         List<UI.Button> marks
         List<UI.ProgressBar> bars
-        public UI.Button details
-        public UI.TextArea logView
+        public UI.Button Details
+        public UI.TextArea LogView
         defined int shownVersion = -1
         defined int shownLines = 0
         bool openedOnFailure = false
@@ -341,32 +341,32 @@ namespace SparkApp {
 
         construct(Workbench bench) : base(0, 0, -1, -1, false, 10, 0) {
             this.bench = bench
-            this.titles = new List<UI.Label>()
-            this.lines = new List<UI.Label>()
+            this.Titles = new List<UI.Label>()
+            this.Lines = new List<UI.Label>()
             this.marks = new List<UI.Button>()
             this.bars = new List<UI.ProgressBar>()
-            this.headline = new UI.Label("")
-            this.headline.FontSize = 17
-            this.Add(this.headline)
-            this.overall = new UI.ProgressBar(0.0, 0, 0, -1, 8)
-            this.overall.Background = PreparePanel.Track(bench)
-            this.Add(this.overall)
+            this.Headline = new UI.Label("")
+            this.Headline.FontSize = 17
+            this.Add(this.Headline)
+            this.Overall = new UI.ProgressBar(0.0, 0, 0, -1, 8)
+            this.Overall.Background = PreparePanel.Track(bench)
+            this.Add(this.Overall)
             this.rows = new UI.StackPanel(0, 0, -1, -1, false, 8, 0)
             this.rows.Margin = new UI.Thickness(0, 6, 0, 0)
             this.Add(this.rows)
-            this.details = new UI.Button(I18n.Text("spark", "prepare.showDetails"), 0, 0, -1, 26)
-            this.details.HorizontalAlign = UI.HAlign.Start
-            this.details.MinWidth = 140
-            SparkDialog.SetIcon(this.details, "Down")
-            this.details.OnClick = func () on this => { this.ShowLog(!this.logView.Visible) }
-            this.Add(this.details)
-            this.logView = new UI.TextArea("", 0, 0, -1, 150)
-            this.logView.ReadOnly = true
-            this.logView.WordWrap = true
-            this.logView.Font = TextEditor.CodeFont()
-            this.logView.FontSize = 12
-            this.logView.Visible = false
-            this.Add(this.logView)
+            this.Details = new UI.Button(I18n.Text("spark", "prepare.showDetails"), 0, 0, -1, 26)
+            this.Details.HorizontalAlign = UI.HAlign.Start
+            this.Details.MinWidth = 140
+            SparkDialog.SetIcon(this.Details, "Down")
+            this.Details.OnClick = func () on this => { this.ShowLog(!this.LogView.Visible) }
+            this.Add(this.Details)
+            this.LogView = new UI.TextArea("", 0, 0, -1, 150)
+            this.LogView.ReadOnly = true
+            this.LogView.WordWrap = true
+            this.LogView.Font = TextEditor.CodeFont()
+            this.LogView.FontSize = 12
+            this.LogView.Visible = false
+            this.Add(this.LogView)
         }
 
         bool Dark { get { return this.bench.UIRoot.Dark } }
@@ -382,20 +382,20 @@ namespace SparkApp {
         }
 
         public undefined ShowLog(bool open) {
-            this.logView.Visible = open
-            this.details.Text = I18n.Text("spark", open ? "prepare.hideDetails" : "prepare.showDetails")
-            SparkDialog.SetIcon(this.details, open ? "Up" : "Down")
+            this.LogView.Visible = open
+            this.Details.Text = I18n.Text("spark", open ? "prepare.hideDetails" : "prepare.showDetails")
+            SparkDialog.SetIcon(this.Details, open ? "Up" : "Down")
             this.Invalidate()
         }
 
         // The rows for the steps of a run (once, when it begins).
         undefined Rows(SetupRun run) {
             this.rows.Clear()
-            this.titles.Clear()
-            this.lines.Clear()
+            this.Titles.Clear()
+            this.Lines.Clear()
             this.marks.Clear()
             this.bars.Clear()
-            foreach (s in run.steps) {
+            foreach (s in run.Steps) {
                 var row = new UI.DockPanel(0, 0, -1, -1)
                 var mark = new UI.Button("", 0, 0, 26, 26)
                 SparkDialog.Paint(mark, -1, -1)
@@ -418,8 +418,8 @@ namespace SparkApp {
                 row.Add(text)
                 this.rows.Add(row)
                 this.marks.Add(mark)
-                this.titles.Add(title)
-                this.lines.Add(line)
+                this.Titles.Add(title)
+                this.Lines.Add(line)
                 this.bars.Add(bar)
             }
         }
@@ -427,26 +427,26 @@ namespace SparkApp {
         // Redraws the page from the run (only when it changed).
         public undefined Show(SetupRun run) {
             if (run == undefined) { return }
-            if (this.titles.Count != run.steps.Count) {
+            if (this.Titles.Count != run.Steps.Count) {
                 this.Rows(run)
                 this.shownVersion = -1
                 this.shownLines = 0
-                this.logView.SetText("")
+                this.LogView.SetText("")
             }
-            if (run.version == this.shownVersion) { return }
-            this.shownVersion = run.version
+            if (run.Version == this.shownVersion) { return }
+            this.shownVersion = run.Version
             var s = run.Current
-            var n = run.steps.Count
-            if (run.waiting && s != undefined) { this.headline.Text = I18n.Format("spark", "prepare.headline.failed", "step", s.Title) }
-            else if (run.cancelled) { this.headline.Text = I18n.Text("spark", "prepare.headline.cancelled") }
-            else if (run.finished) {
+            var n = run.Steps.Count
+            if (run.Waiting && s != undefined) { this.Headline.Text = I18n.Format("spark", "prepare.headline.failed", "step", s.Title) }
+            else if (run.Cancelled) { this.Headline.Text = I18n.Text("spark", "prepare.headline.cancelled") }
+            else if (run.Finished) {
                 var f = run.Failures
-                this.headline.Text = f == 0 ? I18n.Text("spark", "prepare.headline.done") : I18n.Format("spark", "prepare.headline.doneWithErrors", "n", f)
-            } else if (s != undefined) { this.headline.Text = I18n.Format("spark", "prepare.headline.running", "step", s.Title, "n", run.current + 1, "count", n) }
-            else { this.headline.Text = I18n.Text("spark", "prepare.headline.waiting") }
-            this.overall.Value = run.Fraction * 100.0
-            for (var i = 0; i < n && i < this.titles.Count; i = i + 1) {
-                var step = run.steps[i]
+                this.Headline.Text = f == 0 ? I18n.Text("spark", "prepare.headline.done") : I18n.Format("spark", "prepare.headline.doneWithErrors", "n", f)
+            } else if (s != undefined) { this.Headline.Text = I18n.Format("spark", "prepare.headline.running", "step", s.Title, "n", run.CurrentIndex + 1, "count", n) }
+            else { this.Headline.Text = I18n.Text("spark", "prepare.headline.waiting") }
+            this.Overall.Value = run.Fraction * 100.0
+            for (var i = 0; i < n && i < this.Titles.Count; i = i + 1) {
+                var step = run.Steps[i]
                 var icon = "Recent"
                 var tone = "dim"
                 var text = I18n.Text("spark", "prepare.state." + step.State)
@@ -468,8 +468,8 @@ namespace SparkApp {
                 var mark = this.marks[i]
                 SparkDialog.SetIcon(mark, icon)
                 mark.Foreground = new SolidBrush(UI.Theme.FromRgb(this.Tone(tone)))
-                this.titles[i].Color = new SolidBrush(UI.Theme.FromRgb(this.Tone(step.State == "waiting" ? "dim" : "text")))
-                var line = this.lines[i]
+                this.Titles[i].Color = new SolidBrush(UI.Theme.FromRgb(this.Tone(step.State == "waiting" ? "dim" : "text")))
+                var line = this.Lines[i]
                 line.Text = text
                 line.Color = new SolidBrush(UI.Theme.FromRgb(this.Tone(step.State == "failed" ? "bad" : "dim")))
                 var bar = this.bars[i]
@@ -478,13 +478,13 @@ namespace SparkApp {
                 bar.Value = step.Percent < 0 ? 0.0 : step.Percent * 1.0
             }
             // the new lines of the log
-            if (run.log.Count > this.shownLines) {
+            if (run.Log.Count > this.shownLines) {
                 var add = ""
-                for (var k = this.shownLines; k < run.log.Count; k = k + 1) { add = add + (this.logView.Text == "" && k == this.shownLines ? "" : "\n") + run.log[k] }
-                this.shownLines = run.log.Count
-                this.logView.AppendText(add)
+                for (var k = this.shownLines; k < run.Log.Count; k = k + 1) { add = add + (this.LogView.Text == "" && k == this.shownLines ? "" : "\n") + run.Log[k] }
+                this.shownLines = run.Log.Count
+                this.LogView.AppendText(add)
             }
-            if (run.waiting && !this.openedOnFailure) {
+            if (run.Waiting && !this.openedOnFailure) {
                 this.openedOnFailure = true
                 this.ShowLog(true)
             }

@@ -76,7 +76,7 @@ namespace SparkApp {
             c.Kind = SparkApp.ExplorerMenu.KindOf(v)
             c.Path = v == "" ? "" : SparkApp.Explorer.PathOf(v)
             c.ShowExcluded = this.explorer.ShowExcluded
-            var idle = this.bench.services.forgePath != undefined && !this.bench.runner.IsBusy
+            var idle = this.bench.Services.ForgePath != undefined && !this.bench.Runner.IsBusy
             c.CanBuild = idle
             c.CanRun = idle
             if (plan != undefined) {
@@ -152,9 +152,9 @@ namespace SparkApp {
         // The declarations of a code file (Spark.Services.Refactor.Primary picks the one "Rename" and "Move to Namespace" are for), asked of forge serve; undefined
         // when serve is not there or the text is not known. The text is the open document's, else the disk's.
         public Spark.Services.Declarations ScanOf(string path) {
-            var serve = this.bench.services.serve
+            var serve = this.bench.Services.Serve
             if (!serve.IsReady) { return undefined }
-            var text = this.bench.renamer.TextOf(path)
+            var text = this.bench.Renamer.TextOf(path)
             if (text == undefined) { return undefined }
             var scratch = IO.Path.Combine(IO.Path.Combine(IO.Path.GetTempPath(), "spark-split"), "menu.fire")
             return Spark.Services.ClassSplitter.ScanText(serve, text, scratch, 2000)
@@ -179,7 +179,7 @@ namespace SparkApp {
                 r.Why = I18n.Format("spark", "explorer.ns.badName", "folder", rel)
                 return r
             }
-            var serve = this.bench.services.serve
+            var serve = this.bench.Services.Serve
             if (!serve.IsReady) {
                 r.Why = I18n.Text("spark", "split.noServe")
                 return r
@@ -192,7 +192,7 @@ namespace SparkApp {
             foreach (f in names) {
                 if (looked >= 20) { break }
                 looked = looked + 1
-                var text = this.bench.renamer.TextOf(f)
+                var text = this.bench.Renamer.TextOf(f)
                 if (text == undefined) { continue }
                 var scan = Spark.Services.ClassSplitter.ScanText(serve, text, scratch, 2000)
                 if (!scan.Ok) { continue }
@@ -258,7 +258,7 @@ namespace SparkApp {
             var plan = this.explorer.Plan
             var project = this.ProjectOfNode(value)
             var path = value == "" ? "" : SparkApp.Explorer.PathOf(value)
-            var runner = this.bench.runner
+            var runner = this.bench.Runner
             if (id == "buildSolution") { runner.BuildSolution() }
             else if (id == "rebuildSolution") { runner.RebuildSolution() }
             else if (id == "cleanSolution") { runner.Clean(true) }
@@ -286,11 +286,11 @@ namespace SparkApp {
             else if (id == "showExcluded") { this.explorer.SetShowExcluded(!this.explorer.ShowExcluded) }
             else if (id == "open") { this.explorer.Activated() }
             else if (id == "openWith") { this.bench.AskOpenWith(path) }
-            else if (id == "split") { this.bench.splitter.AskSelected() }
+            else if (id == "split") { this.bench.Splitter.AskSelected() }
             else if (id == "rename") { this.RenameNode(value, path) }
-            else if (id == "renameClass") { this.bench.renamer.AskForFile(path, "rename") }
-            else if (id == "moveToNamespace") { this.bench.renamer.AskForFile(path, "move") }
-            else if (id == "renameNamespace") { this.bench.renamer.AskNamespace(path, this.NamespaceOf(path)) }
+            else if (id == "renameClass") { this.bench.Renamer.AskForFile(path, "rename") }
+            else if (id == "moveToNamespace") { this.bench.Renamer.AskForFile(path, "move") }
+            else if (id == "renameNamespace") { this.bench.Renamer.AskNamespace(path, this.NamespaceOf(path)) }
             else if (id == "delete") { this.explorer.Delete() }
             else if (id == "copyPath") { this.CopyPath(path, value) }
             else if (id == "openFolder") { this.OpenFolder(this.FolderFor(value, plan)) }
@@ -307,7 +307,7 @@ namespace SparkApp {
                 var scan = this.ScanOf(path)
                 var item = scan == undefined ? undefined : Spark.Services.Refactor.Primary(scan, path)
                 if (item != undefined && Spark.Services.Refactor.NamedLike(path, item.Name)) {
-                    if (this.bench.renamer.AskForFile(path, "rename") == "") { return }
+                    if (this.bench.Renamer.AskForFile(path, "rename") == "") { return }
                 }
             }
             this.explorer.Rename()
@@ -320,7 +320,7 @@ namespace SparkApp {
             if (kind == "folder") { return path }
             if (kind == "project" || kind == "solution" || kind == "file") { return IO.Path.GetDirectoryName(path) }
             if (plan != undefined && plan.SolutionPath != undefined) { return IO.Path.GetDirectoryName(plan.SolutionPath) }
-            return this.explorer.workspace == undefined ? "" : IO.Path.GetDirectoryName(this.explorer.workspace)
+            return this.explorer.Workspace == undefined ? "" : IO.Path.GetDirectoryName(this.explorer.Workspace)
         }
 
         // The settings of a project on one of their pages (the dialog of Project > Properties).
@@ -341,8 +341,8 @@ namespace SparkApp {
 
         undefined ShowInFileManager(string path, bool isFile) {
             if (path == undefined || path == "") { return }
-            this.bench.said.Add((isFile ? "reveal " : "folder ") + path)
-            if (this.bench.answer != undefined) { return }
+            this.bench.Said.Add((isFile ? "reveal " : "folder ") + path)
+            if (this.bench.Answer != undefined) { return }
             var why = SparkApp.ExplorerMenu.StartFileManager(path, isFile)
             if (why != "") { this.bench.Status(why) }
         }
@@ -371,7 +371,7 @@ namespace SparkApp {
         public undefined CopyPath(string path, string value = "") {
             var text = path
             if (value != "") { text = "\n".Join(this.explorer.PathsFor(value)) }
-            this.bench.said.Add("copy " + text)
+            this.bench.Said.Add("copy " + text)
             try { Clipboard.SetText(text) } catch (Exception e) { }
             this.bench.Status(I18n.Format("spark", "explorer.pathCopied", "path", text))
         }
@@ -449,7 +449,7 @@ namespace SparkApp {
         // Import existing...: a file of the disk is copied into the folder (asking when it is there already).
         public undefined ImportExisting() {
             var folder = this.explorer.TargetFolder()
-            string source = this.bench.answer is of string ? this.bench.answer : Dialogs.OpenFileDialog.Show("*|*.*")
+            string source = this.bench.Answer is of string ? this.bench.Answer : Dialogs.OpenFileDialog.Show("*|*.*")
             if (source == undefined || source == "") { return }
             this.ImportFile(source, folder)
         }
@@ -496,7 +496,7 @@ namespace SparkApp {
                 this.bench.Status(I18n.Text("spark", "explorer.noSolution"))
                 return
             }
-            string file = this.bench.answer is of string ? this.bench.answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "explorer.projectFilter"))
+            string file = this.bench.Answer is of string ? this.bench.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "explorer.projectFilter"))
             if (file == undefined || file == "") { return }
             var why = this.AddProjectToSolution(file)
             if (why != "") { this.bench.Status(why) }

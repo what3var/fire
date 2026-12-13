@@ -27,13 +27,13 @@ class Fixture {
     public static SparkApp.MainWindow Opened(string name, string sln) {
         var w = SparkShots.Make(name)
         w.Begin(new string[0])
-        Testing.Assert.IsTrue(w.explorer.Open(sln))
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000), "the plan: " + w.explorer.problem)
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)
         return w
     }
 
     public static SparkApp.TextEditor Editor(SparkApp.MainWindow w) {
-        SparkApp.TextEditor t = w.ActiveDocument.editor!SparkApp.TextEditor
+        SparkApp.TextEditor t = w.ActiveDocument.Editor!SparkApp.TextEditor
         return t
     }
 
@@ -62,48 +62,48 @@ class ServicesTests {
         UI.TreeNode app = solution.children[0]
         Testing.Assert.AreEqual(2, app.children.Count)
         // the project went to serve with its files
-        Testing.Assert.AreEqual(1, w.explorer.keys.Count)
+        Testing.Assert.AreEqual(1, w.Explorer.Keys.Count)
         // open main.fire (as the explorer does: a double click on its node)
         var main = Fixture.Main(sln)
         foreach (n in app.children) {
             if (n.Text == "main.fire") { tree.SelectNode(n) }
         }
-        w.explorer.Activated()
-        Testing.Assert.AreEqual("main.fire", w.ActiveDocument.doc.Title)
+        w.Explorer.Activated()
+        Testing.Assert.AreEqual("main.fire", w.ActiveDocument.Doc.Title)
         var t = Fixture.Editor(w)
-        Testing.Assert.IsTrue(t.language is of SparkApp.FireLanguage)
+        Testing.Assert.IsTrue(t.Language is of SparkApp.FireLanguage)
         // a correct file: no errors (Greeter comes from the other file of the project)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return services.check.Analyses > 0 && !services.check.IsBusy }, 60000))
-        Testing.Assert.AreEqual(0, w.errorRows.Count, w.errorRows.Count > 0 ? w.errorRows[0].Message : "")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Services.Check.Analyses > 0 && !this.Services.Check.IsBusy }, 60000))
+        Testing.Assert.AreEqual(0, w.ErrorRows.Count, w.ErrorRows.Count > 0 ? w.ErrorRows[0].Message : "")
         // type an error
-        t.code.SetCaret(t.code.Text.Length)
-        t.code.InsertText("var z = nope\n")
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return errorRows.Count > 0 }, 60000), "no error came")
-        var row = w.errorRows[0]
+        t.Code.SetCaret(t.Code.Text.Length)
+        t.Code.InsertText("var z = nope\n")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ErrorRows.Count > 0 }, 60000), "no error came")
+        var row = w.ErrorRows[0]
         Testing.Assert.IsTrue(Fixture.Has(row.Message, "nope"), row.Message)
         Testing.Assert.AreEqual(3, row.Line)
         Testing.Assert.AreEqual(main, row.Path)
-        Testing.Assert.IsTrue(t.code.diagnostics.Count >= 1)
+        Testing.Assert.IsTrue(t.Code.diagnostics.Count >= 1)
         Testing.Assert.IsTrue(Fixture.Has(w.panelErrors.Title, "1"), w.panelErrors.Title)
         // a click on the row: the caret goes to its line
-        t.code.SetCaret(0)
+        t.Code.SetCaret(0)
         w.ErrorChosenAt(0)
-        Testing.Assert.AreEqual(2, t.code.CaretLine)
+        Testing.Assert.AreEqual(2, t.Code.CaretLine)
         // the outline of the active document (greeter.fire: the class and its members); a double click on a member goes there
         w.OpenPath(IO.Path.Combine(IO.Path.GetDirectoryName(main), "greeter.fire"))
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000), "the outline")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000), "the outline")
         UI.TreeNode greeter = w.outline.nodes[0]
         Testing.Assert.IsTrue(Fixture.Has(greeter.Text, "Greeter"), greeter.Text)
         Testing.Assert.AreEqual(3, greeter.children.Count)
         w.outline.SelectNode(greeter.children[2])
         w.OutlineChosen()
-        Testing.Assert.AreEqual(3, Fixture.Editor(w).code.CaretLine)
+        Testing.Assert.AreEqual(3, Fixture.Editor(w).Code.CaretLine)
         w.OpenPath(main)
         t = Fixture.Editor(w)
         // fixed again: the list is empty
-        t.code.SetText("var g = new Greeter(\"fire\")\nprint(g.Text())\n")
+        t.Code.SetText("var g = new Greeter(\"fire\")\nprint(g.Text())\n")
         t.Edited()
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return errorRows.Count == 0 }, 60000), "the error stays")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ErrorRows.Count == 0 }, 60000), "the error stays")
         SparkShots.Settle(w)
     }
 
@@ -114,47 +114,47 @@ class ServicesTests {
         w.OpenPath(Fixture.Main(sln))
         var t = Fixture.Editor(w)
         var root = w.UIRoot
-        root.SetFocus(t.code)
+        root.SetFocus(t.Code)
         SparkShots.Settle(w)
         // "g." at the end: the editor asks after the dot, serve answers with the members of Greeter
-        t.code.SetCaret(t.code.Text.Length)
+        t.Code.SetCaret(t.Code.Text.Length)
         Fixture.Type(root, "g.")
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on t => { return code.CompletionOpen() }, 30000), "the completion did not open")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on t => { return this.Code.CompletionOpen() }, 30000), "the completion did not open")
         var labels = new List<string>()
-        foreach (item in t.code.completionItems) { labels.Add(item.Label) }
+        foreach (item in t.Code.completionItems) { labels.Add(item.Label) }
         Testing.Assert.IsTrue(labels.Contains("Text"), ",".Join(labels))
         SparkShots.Key(root, 27)
         // signature help inside a call
-        t.code.SetText("class P {\n    public int Add(int a, int b) { return a + b }\n}\nvar p = new P()\np.Add(1, ")
+        t.Code.SetText("class P {\n    public int Add(int a, int b) { return a + b }\n}\nvar p = new P()\np.Add(1, ")
         t.Edited()
-        t.code.SetCaret(t.code.Text.Length)
-        t.SignatureAt(t.code.Text.Length)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on t => { return code.SignatureOpen() }, 30000), "no signature")
+        t.Code.SetCaret(t.Code.Text.Length)
+        t.SignatureAt(t.Code.Text.Length)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on t => { return this.Code.SignatureOpen() }, 30000), "no signature")
         // F12 on Greeter: greeter.fire opens at the class
-        t.code.SetText("var g = new Greeter(\"fire\")\nprint(g.Text())\n")
+        t.Code.SetText("var g = new Greeter(\"fire\")\nprint(g.Text())\n")
         t.Edited()
-        t.code.SetCaret(t.code.Text.IndexOf("Greeter") + 2)
+        t.Code.SetCaret(t.Code.Text.IndexOf("Greeter") + 2)
         SparkShots.Key(root, 1073741893)   // F12 (Edit > Go to Definition)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return ActiveDocument.doc.Title == "greeter.fire" }, 30000), "F12 did not open greeter.fire")
-        Testing.Assert.AreEqual(0, Fixture.Editor(w).code.CaretLine)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return ActiveDocument.Doc.Title == "greeter.fire" }, 30000), "F12 did not open greeter.fire")
+        Testing.Assert.AreEqual(0, Fixture.Editor(w).Code.CaretLine)
         // Shift+F12 on Text in greeter.fire: the References panel (the declaration; main.fire is another document)
         var g = Fixture.Editor(w)
-        g.code.SetCaret(g.code.Text.IndexOf("Text()") + 1)
+        g.Code.SetCaret(g.Code.Text.IndexOf("Text()") + 1)
         SparkShots.Key(root, 1073741893, 0x1)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return referenceRows.Count > 0 }, 30000), "no references")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ReferenceRows.Count > 0 }, 30000), "no references")
         Testing.Assert.IsTrue(Fixture.Has(w.panelReferences.Title, "Text"), w.panelReferences.Title)
         Testing.Assert.IsFalse(w.panelReferences.IsHidden)
         // serve is killed: the client starts it again with the documents; the status says so, the completion works again
                 if (Environment.Platform == "windows") { return }
-        Process.Run("kill", ["-9", "" + w.services.serve.ProcessId])
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return services.readyCount >= 2 }, 30000), "serve was not started again")
+        Process.Run("kill", ["-9", "" + w.Services.Serve.ProcessId])
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Services.ReadyCount >= 2 }, 30000), "serve was not started again")
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "restarted"), w.statusText.Text)
-        g.code.SetCaret(g.code.Text.Length)
-        g.code.InsertText("var q = new Greeter(\"x\")\n")
-        root.SetFocus(g.code)
+        g.Code.SetCaret(g.Code.Text.Length)
+        g.Code.InsertText("var q = new Greeter(\"x\")\n")
+        root.SetFocus(g.Code)
         SparkShots.Settle(w)
         Fixture.Type(root, "q.")
-                Testing.Assert.IsTrue(w.services.RunUntil(func () on g => { return code.CompletionOpen() }, 30000), "no completion after the restart")
+                Testing.Assert.IsTrue(w.Services.RunUntil(func () on g => { return this.Code.CompletionOpen() }, 30000), "no completion after the restart")
     }
 
     [Test "F5 in the small mode runs the script in the VM: its output and exit code in the Output panel"]
@@ -167,20 +167,20 @@ class ServicesTests {
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.IsSmall)
         SparkShots.Key(w.UIRoot, 1073741886)   // F5
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.programs > 0 && runner.state == "ended" }, 60000), "state " + w.runner.state + ": " + w.output.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Runner.Programs > 0 && this.Runner.State == "ended" }, 60000), "state " + w.Runner.State + ": " + w.output.Text)
         var out = w.output.Text
         Testing.Assert.IsTrue(Fixture.Has(out, "hello spark"), out)
         Testing.Assert.IsTrue(Fixture.Has(out, "42"), out)
         Testing.Assert.IsTrue(Fixture.Has(out, "exit code 0"), out)
-        Testing.Assert.AreEqual(0, w.runner.exitCode)
+        Testing.Assert.AreEqual(0, w.Runner.ExitCode)
         Testing.Assert.IsTrue(Fixture.Has(w.runtimeState.Text, "0"), w.runtimeState.Text)
         // a program that does not build: its error in the Error List
         var bad = SparkShots.Sample("bad.fire", "print(nothing)\n")
         w.OpenPath(bad)
         w.Start(w)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.state == "failed" }, 60000), "state " + w.runner.state)
-        Testing.Assert.IsTrue(w.errorRows.Count > 0, w.output.Text)
-        Testing.Assert.AreEqual("bad.fire", w.errorRows[0].File)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Runner.State == "failed" }, 60000), "state " + w.Runner.State)
+        Testing.Assert.IsTrue(w.ErrorRows.Count > 0, w.output.Text)
+        Testing.Assert.AreEqual("bad.fire", w.ErrorRows[0].File)
     }
 
     [Test "Test runs forge test and lists the results; a native build of a file with an error: the Build Log and the Error List"]
@@ -190,10 +190,10 @@ class ServicesTests {
         var path = SparkShots.Sample("t_tests.fire", "#import \"testing\"\nclass T {\n    [Test]\n    undefined Good() { Testing.Assert.AreEqual(1, 1) }\n    [Test]\n    undefined Bad() { Testing.Assert.AreEqual(1, 2) }\n}\n")
         w.OpenPath(path)
         w.RunTests(w)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.testRows.Count >= 2 && !services.tests.IsRunning }, 120000), "tests: " + w.runner.testRows.Count)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Runner.TestRows.Count >= 2 && !this.Services.Tests.IsRunning }, 120000), "tests: " + w.Runner.TestRows.Count)
         var passed = 0
         var failed = 0
-        foreach (r in w.runner.testRows) {
+        foreach (r in w.Runner.TestRows) {
             if (r.Status == "passed") { passed = passed + 1 }
             if (r.Status == "failed") { failed = failed + 1 }
         }
@@ -204,9 +204,9 @@ class ServicesTests {
         var bad = SparkShots.Sample("badbuild.fire", "print(nothing)\n")
         w.OpenPath(bad)
         w.Build(w)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "build")
-        Testing.Assert.IsTrue(w.errorRows.Count > 0, w.buildLog.Text)
-        Testing.Assert.AreEqual("badbuild.fire", w.errorRows[0].File)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Services.Build.IsRunning && this.Runner.State != "building" }, 120000), "build")
+        Testing.Assert.IsTrue(w.ErrorRows.Count > 0, w.buildLog.Text)
+        Testing.Assert.AreEqual("badbuild.fire", w.ErrorRows[0].File)
         Testing.Assert.IsTrue(w.buildLog.Text != "")
     }
 
@@ -218,14 +218,14 @@ class ServicesTests {
         args[0] = path
         w.Begin(args)
         w.Start(w)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.state == "running" }, 60000), "state " + w.runner.state + ": " + w.output.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Runner.State == "running" }, 60000), "state " + w.Runner.State + ": " + w.output.Text)
         Testing.Assert.IsTrue(w.toolStop.Enabled)
         w.input.Text = "abc"
         w.SendInput(w)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return output.Text.IndexOf("got abc") >= 0 }, 30000), w.output.Text)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return output.Text.IndexOf("got abc") >= 0 }, 30000), w.output.Text)
         Testing.Assert.AreEqual("", w.input.Text)
         SparkShots.Key(w.UIRoot, 1073741886, 0x1)   // Shift+F5
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return runner.state == "ended" }, 30000), "state " + w.runner.state)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Runner.State == "ended" }, 30000), "state " + w.Runner.State)
         Testing.Assert.IsTrue(Fixture.Has(w.output.Text, "stopped"), w.output.Text)
         Testing.Assert.IsFalse(w.toolStop.Enabled)
     }
@@ -238,53 +238,53 @@ class ServicesTests {
         // select the project: a new file from the template Script goes into its folder
         UI.TreeNode app = w.solutionTree.nodes[0].children[0]
         w.solutionTree.SelectNode(app)
-        w.explorer.NewFile()
+        w.Explorer.NewFile()
         SparkApp.TemplateDialog d = w.OpenDialog!SparkApp.TemplateDialog
-        Testing.Assert.IsTrue(d.ids.Count > 0)
-        d.list.SelectedIndex = d.ids.IndexOf("Code/Script")
+        Testing.Assert.IsTrue(d.Ids.Count > 0)
+        d.List.SelectedIndex = d.Ids.IndexOf("Code/Script")
         d.Chosen()
-        d.name.Text = "extra"
+        d.NameBox.Text = "extra"
         d.Press("ok")
-        Testing.Assert.IsTrue(w.OpenDialog == undefined, d.problem.Text)
+        Testing.Assert.IsTrue(w.OpenDialog == undefined, d.Problem.Text)
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "extra.fire")))
-        Testing.Assert.AreEqual("extra.fire", w.ActiveDocument.doc.Title)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 1 && !services.plans.IsBusy }, 60000))
+        Testing.Assert.AreEqual("extra.fire", w.ActiveDocument.Doc.Title)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 1 && !this.Services.Plans.IsBusy }, 60000))
         // rename it (the open document follows)
         UI.TreeNode file = undefined
         foreach (n in w.solutionTree.nodes[0].children[0].children) { if (n.Text == "extra.fire") { file = n } }
         Testing.Assert.IsTrue(file != undefined)
         w.solutionTree.SelectNode(file)
-        w.explorer.Rename()
+        w.Explorer.Rename()
         SparkApp.InputDialog r = w.OpenDialog!SparkApp.InputDialog
-        r.field.Text = "bad/name"
+        r.Field.Text = "bad/name"
         r.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "a bad name keeps it open")
-        r.field.Text = "renamed.fire"
+        r.Field.Text = "renamed.fire"
         r.Press("ok")
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
-        Testing.Assert.AreEqual("renamed.fire", w.ActiveDocument.doc.Title)
+        Testing.Assert.AreEqual("renamed.fire", w.ActiveDocument.Doc.Title)
         // delete asks; No keeps it, Yes deletes it
-        var planned = w.explorer.plans
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return !services.plans.IsBusy }, 60000))
+        var planned = w.Explorer.Plans
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return !this.Services.Plans.IsBusy }, 60000))
         foreach (n in w.solutionTree.nodes[0].children[0].children) { if (n.Text == "renamed.fire") { w.solutionTree.SelectNode(n) } }
-        Testing.Assert.IsTrue(w.explorer.Selected.EndsWith("renamed.fire"), w.explorer.Selected)
-        w.explorer.Delete()
+        Testing.Assert.IsTrue(w.Explorer.Selected.EndsWith("renamed.fire"), w.Explorer.Selected)
+        w.Explorer.Delete()
         SparkApp.ConfirmDialog c = w.OpenDialog!SparkApp.ConfirmDialog
         c.Press("cancel")
         Testing.Assert.IsTrue(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
-        w.explorer.Delete()
+        w.Explorer.Delete()
         SparkApp.ConfirmDialog c2 = w.OpenDialog!SparkApp.ConfirmDialog
         c2.Press("yes")
         Testing.Assert.IsFalse(IO.File.Exists(IO.Path.Combine(dir, "renamed.fire")))
         // a new folder
         w.solutionTree.SelectNode(w.solutionTree.nodes[0].children[0])
-        w.explorer.NewFolder()
+        w.Explorer.NewFolder()
         SparkApp.InputDialog f = w.OpenDialog!SparkApp.InputDialog
-        f.field.Text = "lib"
+        f.Field.Text = "lib"
         f.Press("ok")
         Testing.Assert.IsTrue(IO.Directory.Exists(IO.Path.Combine(dir, "lib")))
         // the recent solutions
-        Testing.Assert.AreEqual(sln, w.settings.recentSolutions[0])
+        Testing.Assert.AreEqual(sln, w.Settings.recentSolutions[0])
     }
 
     [Test "the settings dialog changes the culture, the theme and the editor; settings.json changed on the disk is read again"]
@@ -297,31 +297,31 @@ class ServicesTests {
         SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
         Testing.Assert.IsTrue(d != undefined)
         SparkShots.Settle(w)
-        d.culture.SelectedIndex = 2
-        d.fontSize.Value = 18.0
-        d.tabSize.Value = 2.0
+        d.Culture.SelectedIndex = 2
+        d.FontSizeSlider.Value = 18.0
+        d.TabSize.Value = 2.0
         d.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
         Testing.Assert.AreEqual("Datei", w.menuFile.Label())
-        Testing.Assert.AreEqual("de", w.settings.Get("spark", "culture", ""))
-        Testing.Assert.AreEqual(18, w.settings.Get("editor", "fontSize", 0))
-        Testing.Assert.AreEqual(18, Fixture.Editor(w).code.FontSize)
-        Testing.Assert.AreEqual(2, Fixture.Editor(w).code.TabSize)
+        Testing.Assert.AreEqual("de", w.Settings.Get("spark", "culture", ""))
+        Testing.Assert.AreEqual(18, w.Settings.Get("editor", "fontSize", 0))
+        Testing.Assert.AreEqual(18, Fixture.Editor(w).Code.FontSize)
+        Testing.Assert.AreEqual(2, Fixture.Editor(w).Code.TabSize)
         // Escape cancels
         w.Options(w)
         SparkApp.SettingsDialog e = w.OpenDialog!SparkApp.SettingsDialog
-        e.culture.SelectedIndex = 1
-        w.UIRoot.SetFocus(e.culture)
+        e.Culture.SelectedIndex = 1
+        w.UIRoot.SetFocus(e.Culture)
         SparkShots.Key(w.UIRoot, 27)
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
         Testing.Assert.AreEqual("Datei", w.menuFile.Label())
         // another program writes the file: spark reads it again (the watcher), the culture and the theme follow
-        var file = w.settings.SettingsFile()
+        var file = w.Settings.SettingsFile()
         IO.File.WriteAllText(file, "{ \"spark\": { \"culture\": \"en\", \"theme\": \"light\" }, \"editor\": { \"fontSize\": 12 } }\n")
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return themeChoice == "light" }, 20000), "not read again")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.ThemeChoice == "light" }, 20000), "not read again")
         Testing.Assert.AreEqual("File", w.menuFile.Label())
-        Testing.Assert.AreEqual(12, Fixture.Editor(w).code.FontSize)
-        Testing.Assert.IsTrue(w.settings.reloads >= 1)
+        Testing.Assert.AreEqual(12, Fixture.Editor(w).Code.FontSize)
+        Testing.Assert.IsTrue(w.Settings.Reloads >= 1)
         I18n.Culture = "en"
     }
 
@@ -334,59 +334,59 @@ class ServicesTests {
         SparkApp.FirstStartDialog d = w.OpenDialog!SparkApp.FirstStartDialog
         Testing.Assert.IsTrue(d != undefined, "the assistant did not come")
         // git: found, or the plan to install it (only planned here - Install would ask the system for the rights)
-        Testing.Assert.IsTrue(d.gitState.Text != "")
-        if (d.plan != undefined) { Testing.Assert.IsTrue(Fixture.Has(d.gitState.Text, "git")) }
+        Testing.Assert.IsTrue(d.GitState.Text != "")
+        if (d.InstallPlan != undefined) { Testing.Assert.IsTrue(Fixture.Has(d.GitState.Text, "git")) }
         // the pages: one is seen at a time; Next and Back turn them (the dialog stays), Enter is Next up to the summary (on Windows a page more: the file types)
         var count = SparkApp.FileTypes.Available ? 7 : 6
-        Testing.Assert.AreEqual(count, d.pages.Count)
-        Testing.Assert.AreEqual(SparkApp.FileTypes.Available, d.fileTypeChoice != undefined)
-        Testing.Assert.AreEqual("Language selection", d.step.Text)
-        Testing.Assert.AreEqual("1/" + count, d.counter.Text)
+        Testing.Assert.AreEqual(count, d.Pages.Count)
+        Testing.Assert.AreEqual(SparkApp.FileTypes.Available, d.FileTypeChoice != undefined)
+        Testing.Assert.AreEqual("Language selection", d.Step.Text)
+        Testing.Assert.AreEqual("1/" + count, d.Counter.Text)
         // the languages as tiles (the chosen one in the accent colour); a click chooses
-        Testing.Assert.AreEqual(7, d.culture.tiles.Count)
-        d.culture.tiles[2].Click()
-        Testing.Assert.AreEqual(2, d.culture.SelectedIndex)
-        d.culture.tiles[0].Click()
-        Testing.Assert.IsTrue(d.pages[0].Visible && !d.pages[1].Visible)
-        Testing.Assert.IsFalse(d.back.Visible)
-        Testing.Assert.IsFalse(d.finish.Visible)
+        Testing.Assert.AreEqual(7, d.Culture.Tiles.Count)
+        d.Culture.Tiles[2].Click()
+        Testing.Assert.AreEqual(2, d.Culture.SelectedIndex)
+        d.Culture.Tiles[0].Click()
+        Testing.Assert.IsTrue(d.Pages[0].Visible && !d.Pages[1].Visible)
+        Testing.Assert.IsFalse(d.Back.Visible)
+        Testing.Assert.IsFalse(d.Finish.Visible)
         d.Press("next")
         Testing.Assert.IsTrue(w.OpenDialog == d)
-        Testing.Assert.AreEqual(1, d.page)
-        Testing.Assert.IsTrue(!d.pages[0].Visible && d.pages[1].Visible && d.back.Visible)
+        Testing.Assert.AreEqual(1, d.PageIndex)
+        Testing.Assert.IsTrue(!d.Pages[0].Visible && d.Pages[1].Visible && d.Back.Visible)
         d.Press("back")
-        Testing.Assert.AreEqual(0, d.page)
-        Testing.Assert.AreEqual("next", d.defaultResult)
-        d.Press(d.defaultResult)
-        d.Press(d.defaultResult)
-        d.Press(d.defaultResult)
-        Testing.Assert.AreEqual("4/" + count, d.counter.Text)
-        Testing.Assert.AreEqual("toolchains", d.pageNames[d.page])
+        Testing.Assert.AreEqual(0, d.PageIndex)
+        Testing.Assert.AreEqual("next", d.DefaultResult)
+        d.Press(d.DefaultResult)
+        d.Press(d.DefaultResult)
+        d.Press(d.DefaultResult)
+        Testing.Assert.AreEqual("4/" + count, d.Counter.Text)
+        Testing.Assert.AreEqual("toolchains", d.PageNames[d.PageIndex])
         // the toolchains: the same panel as Tools > Toolchains (Automatic, TinyCC, GCC, Clang - MSVC only on Windows), Automatic chosen
-        Testing.Assert.IsTrue(d.toolchains.choice.rows.Count >= 4)
-        Testing.Assert.AreEqual("auto", d.toolchains.Chosen(true))
-        Testing.Assert.AreEqual("auto", d.toolchains.Chosen(false))
+        Testing.Assert.IsTrue(d.Toolchains.Choice.Rows.Count >= 4)
+        Testing.Assert.AreEqual("auto", d.Toolchains.Chosen(true))
+        Testing.Assert.AreEqual("auto", d.Toolchains.Chosen(false))
         d.Press("next")
-        Testing.Assert.AreEqual("assistant", d.pageNames[d.page])
-        Testing.Assert.IsFalse(d.assistantOn.IsChecked)
+        Testing.Assert.AreEqual("assistant", d.PageNames[d.PageIndex])
+        Testing.Assert.IsFalse(d.AssistantOn.IsChecked)
         d.Press("next")
         if (SparkApp.FileTypes.Available) {
-            Testing.Assert.AreEqual("filetypes", d.pageNames[d.page])
+            Testing.Assert.AreEqual("filetypes", d.PageNames[d.PageIndex])
             // a box per type (spark runs as a script here: none ticked, none to tick); not written by the test - the registry or ~/.local/share stays
-            Testing.Assert.AreEqual(9, d.fileTypeChoice.Boxes.Count)
-            Testing.Assert.AreEqual(0, d.fileTypeChoice.Selected().Count)
-            d.fileTypeChoice.SetAll(false)
+            Testing.Assert.AreEqual(9, d.FileTypeChoice.Boxes.Count)
+            Testing.Assert.AreEqual(0, d.FileTypeChoice.Selected().Count)
+            d.FileTypeChoice.SetAll(false)
             d.Press("next")
         }
-        Testing.Assert.AreEqual("summary", d.pageNames[d.page])
-        Testing.Assert.IsTrue(d.finish.Visible && !d.next.Visible)
-        Testing.Assert.AreEqual("Assistant: off", (d.summary.children[3]!UI.Label).Text)
+        Testing.Assert.AreEqual("summary", d.PageNames[d.PageIndex])
+        Testing.Assert.IsTrue(d.Finish.Visible && !d.Next.Visible)
+        Testing.Assert.AreEqual("Assistant: off", (d.Summary.children[3]!UI.Label).Text)
         // (the preparation has its own test: nothing to prepare here, Finish closes at once)
-        d.standard.IsChecked = false
-        d.toolchains.choice.download = false
+        d.Standard.IsChecked = false
+        d.Toolchains.Choice.Download = false
         d.Press("ok")
         Testing.Assert.IsTrue(d.IsClosed)
-        Testing.Assert.IsTrue(w.settings.Store.Has("setup.stamp"))
+        Testing.Assert.IsTrue(w.Settings.Store.Has("setup.stamp"))
         // then the welcome dialog
         Testing.Assert.IsTrue(w.OpenDialog is of SparkApp.WelcomeDialog, "no welcome dialog after the assistant")
         w.OpenDialog.Press("cancel")
@@ -396,7 +396,7 @@ class ServicesTests {
         Testing.Assert.IsTrue(again.OpenDialog is of SparkApp.WelcomeDialog)
         again.OpenDialog.Press("cancel")
         // an update (another stamp): it comes again; Skip keeps the new stamp too
-        again.settings.Store.Set("setup.stamp", "0.0.1|1|1")
+        again.Settings.Store.Set("setup.stamp", "0.0.1|1|1")
         var updated = new SparkApp.MainWindow(new SparkApp.Settings(home))
         updated.Begin(new string[0])
         SparkApp.FirstStartDialog u = updated.OpenDialog!SparkApp.FirstStartDialog
@@ -499,7 +499,7 @@ class ServicesTests {
             w.Begin(new string[0])
             w.ShowDialog(new SparkApp.SettingsDialog(w))
             SparkApp.SettingsDialog s = w.OpenDialog!SparkApp.SettingsDialog
-            Testing.Assert.IsTrue(s.fileTypes == undefined)
+            Testing.Assert.IsTrue(s.FileTypePicker == undefined)
             s.Press("cancel")
         }
         if (Environment.Platform != "windows") {
@@ -613,27 +613,27 @@ class ServicesTests {
         SparkApp.FirstStartDialog d = s.OpenDialog!SparkApp.FirstStartDialog
         Testing.Assert.IsTrue(d != undefined)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
-        for (var i = 0; i < d.pages.Count; i = i + 1) {
-            if (d.pageNames[d.page] == "assistant") {
+        for (var i = 0; i < d.Pages.Count; i = i + 1) {
+            if (d.PageNames[d.PageIndex] == "assistant") {
                 // what assistant.json says is chosen
-                Testing.Assert.AreEqual(2, d.character.SelectedIndex)
-                Testing.Assert.AreEqual(0, d.model.SelectedIndex)
-                d.assistantOn.IsChecked = true
-                d.character.Select(1)
-                d.model.SelectedIndex = 1
+                Testing.Assert.AreEqual(2, d.Character.SelectedIndex)
+                Testing.Assert.AreEqual(0, d.Model.SelectedIndex)
+                d.AssistantOn.IsChecked = true
+                d.Character.Select(1)
+                d.Model.SelectedIndex = 1
             }
             if (folder != undefined && folder != "") {
                 SparkShots.Settle(s)
                 IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-first-" + (i + 1) + ".png"), SparkShots.DialogPicture(s, d))
             }
-            if (i < d.pages.Count - 1) { d.Press("next") }
+            if (i < d.Pages.Count - 1) { d.Press("next") }
         }
-        Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", (d.summary.children[3]!UI.Label).Text)
-        Testing.Assert.IsFalse(d.toolchains.Changed())
-        d.standard.IsChecked = false
-        d.toolchains.choice.download = false
+        Testing.Assert.AreEqual("Assistant: on - Flint, LFM3 1.7B", (d.Summary.children[3]!UI.Label).Text)
+        Testing.Assert.IsFalse(d.Toolchains.Changed())
+        d.Standard.IsChecked = false
+        d.Toolchains.Choice.Download = false
         d.Press("ok")
-        Testing.Assert.IsTrue(s.settings.Get("spark", "assistant", false))
+        Testing.Assert.IsTrue(s.Settings.Get("spark", "assistant", false))
         var text = IO.File.ReadAllText(IO.Path.Combine(home, "assistant.json"))
         Testing.Assert.IsTrue(Fixture.Has(text, "\"character\": \"flint\"") && Fixture.Has(text, "\"model\": \"lfm3-1.7b\"") && Fixture.Has(text, "\"muted\": \"f5\""), text)
         Testing.Assert.AreEqual("flint", SparkApp.FirstStartDialog.ReadAssistant(s)[0])
@@ -646,9 +646,9 @@ class ServicesTests {
         var file = SparkShots.Sample("WelcomeSample.fire", "print(1)\n")
         var settings = new SparkApp.Settings(home)
         var w = new SparkApp.MainWindow(settings)
-        w.settings.AddRecent(file)
+        w.Settings.AddRecent(file)
         // (the stamp is that of this spark: no assistant)
-        var probe = new Spark.Services.FirstStart(w.settings.Store, "0.1.0")
+        var probe = new Spark.Services.FirstStart(w.Settings.Store, "0.1.0")
         probe.Done()
         // (the pictures in the font of the documentation's screenshots)
         var shots = Environment.Get("FIRE_SPARK_SHOTS")
@@ -659,10 +659,10 @@ class ServicesTests {
         w.Begin(new string[0])
         SparkApp.WelcomeDialog d = w.OpenDialog!SparkApp.WelcomeDialog
         Testing.Assert.IsTrue(d != undefined, "no welcome dialog")
-        Testing.Assert.AreEqual(3, d.tiles.Count)
-        Testing.Assert.AreEqual("New biscuit", d.tiles[1].Text)
-        Testing.Assert.AreEqual(2, d.rows.Count)
-        Testing.Assert.AreEqual(file, d.recent[0])
+        Testing.Assert.AreEqual(3, d.Tiles.Count)
+        Testing.Assert.AreEqual("New biscuit", d.Tiles[1].Text)
+        Testing.Assert.AreEqual(2, d.Rows.Count)
+        Testing.Assert.AreEqual(file, d.Recent[0])
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
         if (folder != undefined && folder != "") {
             SparkShots.Settle(w)
@@ -689,22 +689,22 @@ class ServicesTests {
             d = w.OpenDialog!SparkApp.WelcomeDialog
         }
         // a new circuit from its tile
-        var before = w.open.Count
-        d.tiles[1].Click()
+        var before = w.Open.Count
+        d.Tiles[1].Click()
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
-        Testing.Assert.AreEqual(before + 1, w.open.Count)
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.Title.EndsWith(".biscuit"), w.ActiveDocument.doc.Title)
+        Testing.Assert.AreEqual(before + 1, w.Open.Count)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Title.EndsWith(".biscuit"), w.ActiveDocument.Doc.Title)
         // a recent file from its row
         w.ShowWelcome()
         d = w.OpenDialog!SparkApp.WelcomeDialog
-        d.rows[1].Click()
-        Testing.Assert.AreEqual("WelcomeSample.fire", w.ActiveDocument.doc.Title)
+        d.Rows[1].Click()
+        Testing.Assert.AreEqual("WelcomeSample.fire", w.ActiveDocument.Doc.Title)
         // switched off: not at the next start
         w.ShowWelcome()
         d = w.OpenDialog!SparkApp.WelcomeDialog
-        d.showAtStart.IsChecked = false
+        d.ShowAtStart.IsChecked = false
         d.Press("cancel")
-        Testing.Assert.IsFalse(w.settings.Get("spark", "welcomeDialog", true))
+        Testing.Assert.IsFalse(w.Settings.Get("spark", "welcomeDialog", true))
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
         again.Begin(new string[0])
         Testing.Assert.IsTrue(again.OpenDialog == undefined)
@@ -717,43 +717,43 @@ class ServicesTests {
         var file = SparkShots.Sample("StartSmall.fire", "print(2)\n")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
         // (the stamp is that of this spark: no assistant)
-        var probe = new Spark.Services.FirstStart(w.settings.Store, "0.1.0")
+        var probe = new Spark.Services.FirstStart(w.Settings.Store, "0.1.0")
         probe.Done()
-        w.settings.AddRecent(file)
+        w.Settings.AddRecent(file)
         w.Begin(new string[0])
         Testing.Assert.IsTrue(w.IsSmall)
-        Testing.Assert.AreEqual(0, w.open.Count)
+        Testing.Assert.AreEqual(0, w.Open.Count)
         Testing.Assert.AreEqual(0, w.dock.Documents().Count)
         SparkApp.WelcomeDialog d = w.OpenDialog!SparkApp.WelcomeDialog
         Testing.Assert.IsTrue(d != undefined, "no welcome dialog")
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(d.windowHost != undefined, "the welcome dialog has no window")
-        Testing.Assert.IsTrue(d.windowHost.window.Owner == w.window)
-        Testing.Assert.IsTrue(d.windowHost.window.StartupPosition == StartupPosition.ParentCenter)
+        Testing.Assert.IsTrue(d.WindowHost != undefined, "the welcome dialog has no window")
+        Testing.Assert.IsTrue(d.WindowHost.Window.Owner == w.window)
+        Testing.Assert.IsTrue(d.WindowHost.Window.StartupPosition == StartupPosition.ParentCenter)
         var folder = Environment.Get("FIRE_SPARK_SHOTS")
         if (folder != undefined && folder != "") { IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-start-small.png"), w.UIRoot.framebuffer.ToPng()) }
         // closed: small, nothing open
         d.Press("cancel")
         SparkShots.Settle(w)
         Testing.Assert.IsTrue(w.IsSmall)
-        Testing.Assert.AreEqual(0, w.open.Count)
+        Testing.Assert.AreEqual(0, w.Open.Count)
         // a file (a recent one): its editor, small
         w.ShowWelcome()
         d = w.OpenDialog!SparkApp.WelcomeDialog
-        d.rows[1].Click()
+        d.Rows[1].Click()
         Testing.Assert.IsTrue(w.OpenDialog == undefined)
         Testing.Assert.IsTrue(w.IsSmall)
-        Testing.Assert.AreEqual("StartSmall.fire", w.ActiveDocument.doc.Title)
+        Testing.Assert.AreEqual("StartSmall.fire", w.ActiveDocument.Doc.Title)
         // a solution (Open...): the full mode, its explorer
         var sln = Fixture.Solution("startsmall")
         w.ShowWelcome()
         d = w.OpenDialog!SparkApp.WelcomeDialog
-        w.answer = sln
-        d.rows[0].Click()
-        w.answer = undefined
+        w.Answer = sln
+        d.Rows[0].Click()
+        w.Answer = undefined
         Testing.Assert.IsFalse(w.IsSmall)
-        Testing.Assert.IsTrue(w.explorer.IsOpen)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000), "the plan: " + w.explorer.problem)
+        Testing.Assert.IsTrue(w.Explorer.IsOpen)
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000), "the plan: " + w.Explorer.Problem)
         // a start with a single file: small, no welcome dialog
         var one = new SparkApp.MainWindow(new SparkApp.Settings(home))
         string args[] = new string[1]
@@ -761,20 +761,20 @@ class ServicesTests {
         one.Begin(args)
         Testing.Assert.IsTrue(one.IsSmall)
         Testing.Assert.IsTrue(one.OpenDialog == undefined)
-        Testing.Assert.AreEqual(1, one.open.Count)
+        Testing.Assert.AreEqual(1, one.Open.Count)
     }
 
     [Test "the layout of the panels is saved and restored"]
     undefined Layout() {
         var home = SparkShots.Home("layout")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(home))
-        w.askFirstStart = false
+        w.AskFirstStart = false
         SparkShots.BeginFull(w)
         w.panelDevices.Hide()
         w.dock.SetSideSize(UI.Dock.Left, 300)
         w.SaveLayoutIfChanged()
         var again = new SparkApp.MainWindow(new SparkApp.Settings(home))
-        again.askFirstStart = false
+        again.AskFirstStart = false
         SparkShots.BeginFull(again)
         Testing.Assert.IsTrue(again.panelDevices.IsHidden)
         Testing.Assert.AreEqual(300, again.dock.LeftSize)
@@ -792,20 +792,20 @@ class ServicesTests {
         I18n.Culture = "de"
         var sln = Fixture.Solution("shots")
         var w = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-sln")))
-        w.askFirstStart = false
+        w.AskFirstStart = false
         w.UIRoot.theme.font = "DejaVu Sans"
         w.UIRoot.theme.fontSize = 13
         w.SetTheme("dark")
         w.Begin(new string[0])
-        w.explorer.Open(sln)
-        w.services.RunUntil(func () on w => { return explorer.plans > 0 }, 60000)
+        w.Explorer.Open(sln)
+        w.Services.RunUntil(func () on w => { return this.Explorer.Plans > 0 }, 60000)
         w.OpenPath(Fixture.Main(sln))
         var t = Fixture.Editor(w)
-        t.code.SetCaret(t.code.Text.Length)
-        t.code.InsertText("var gruss = g.Txt()\nprint(nirgends)\n")
-        w.services.RunUntil(func () on w => { return errorRows.Count > 0 }, 60000)
+        t.Code.SetCaret(t.Code.Text.Length)
+        t.Code.InsertText("var gruss = g.Txt()\nprint(nirgends)\n")
+        w.Services.RunUntil(func () on w => { return this.ErrorRows.Count > 0 }, 60000)
         w.panelErrors.Activate()
-        w.services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000)
+        w.Services.RunUntil(func () on w => { return outline.nodes.Count > 0 }, 20000)
         w.panelOutline.Activate()
         w.panelSolution.Activate()
         SparkShots.Settle(w)
@@ -813,7 +813,7 @@ class ServicesTests {
         var code = "// Ein kleines Skript in spark\nclass Gruss {\n    string name\n    construct(string name) { this.name = name }\n    public string Text() { return \"Hallo, \" + this.name + \"!\" }\n}\n\nvar g = new Gruss(\"fire\")\nfor (var i = 0; i < 3; i = i + 1) {\n    print(g.Text() + \" \" + i)\n}\n"
         var path = SparkShots.Sample("MeinSkript.fire", code)
         var s = new SparkApp.MainWindow(new SparkApp.Settings(SparkShots.Home("shot-run")))
-        s.askFirstStart = false
+        s.AskFirstStart = false
         s.UIRoot.theme.font = "DejaVu Sans"
         s.UIRoot.theme.fontSize = 13
         s.SetTheme("dark")
@@ -821,7 +821,7 @@ class ServicesTests {
         args[0] = path
         s.Begin(args)
         s.Start(s)
-        s.services.RunUntil(func () on s => { return runner.state == "ended" }, 60000)
+        s.Services.RunUntil(func () on s => { return this.Runner.State == "ended" }, 60000)
         SparkShots.Settle(s)
         IO.File.WriteAllBytes(IO.Path.Combine(folder, "spark-fire-run-small-dark-de.png"), s.UIRoot.framebuffer.ToPng())
         I18n.Culture = "en"

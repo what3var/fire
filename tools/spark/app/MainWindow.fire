@@ -29,19 +29,19 @@ namespace SparkApp {
 
     // One open document: the document (spark's), its editor (the extension's), the tab, the strip of the editor's tools in full mode.
     class OpenDocument {
-        public Document doc
-        public Spark.IEditor editor
-        public UI.Docking.Document tab
+        public Document Doc
+        public Spark.IEditor Editor
+        public UI.Docking.Document Tab
         // the page of the tab: the editor's strip on top, its view below
-        public UI.DockPanel page
-        public UI.Docking.ToolStrip strip
+        public UI.DockPanel Page
+        public UI.Docking.ToolStrip Strip
         // the toolbar version the strip shows (-1: not yet)
-        public defined int shownVersion = -1
+        public defined int ShownVersion = -1
         // the extension that made the editor ("spark" for the built-in ones)
-        public string extension = "spark"
+        public string Extension = "spark"
         // the id of its editor ("text": the built-in one) and the extension whose build it waits for ("" none: PendingEditor shows that)
-        public string editorId = "text"
-        public string pending = ""
-        public defined int watch = 0
+        public string EditorId = "text"
+        public string Pending = ""
+        public defined int Watch = 0
     }
 }

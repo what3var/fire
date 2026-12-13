@@ -65,9 +65,9 @@ class ExtTests {
         }
         Testing.Assert.AreEqual(65, checkedFiles)
         var w = Ext.Window("exttexts")
-        foreach (x in w.loader.all) {
+        foreach (x in w.Loader.All) {
             Testing.Assert.IsFalse(x.Title.StartsWith("@"), x.Name)
-            foreach (e in x.description.Editors) { Testing.Assert.IsTrue(!e.Title.StartsWith("@") || I18n.Has(x.Name, e.Title.Substring(1, e.Title.Length - 1)), x.Name + " " + e.Title) }
+            foreach (e in x.Description.Editors) { Testing.Assert.IsTrue(!e.Title.StartsWith("@") || I18n.Has(x.Name, e.Title.Substring(1, e.Title.Length - 1)), x.Name + " " + e.Title) }
         }
     }
 
@@ -75,16 +75,16 @@ class ExtTests {
     undefined Markdown() {
         var w = Ext.Window("extmd")
         foreach (name in ["spark.markdown", "spark.stats", "spark.profile", "spark.packets", "spark.pixel", "spark.markup", "spark.datamodel", "spark.circuit"]) {
-            var x = w.loader.Named(name)
+            var x = w.Loader.Named(name)
             Testing.Assert.IsTrue(x != undefined, name)
-            Testing.Assert.AreEqual("static", x.kind)
-            Testing.Assert.AreEqual("described", x.state)
+            Testing.Assert.AreEqual("static", x.Kind)
+            Testing.Assert.AreEqual("described", x.State)
         }
         var path = SparkShots.Sample("notes.md", "# Notes\n\nSome *text*.\n")
         Testing.Assert.IsTrue(w.OpenPath(path))
-        Testing.Assert.AreEqual("loaded", w.loader.Named("spark.markdown").state, w.loader.Named("spark.markdown").message + w.output.Text)
-        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.extension)
-        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.AreEqual("loaded", w.Loader.Named("spark.markdown").State, w.Loader.Named("spark.markdown").Message + w.output.Text)
+        Testing.Assert.AreEqual("spark.markdown", w.ActiveDocument.Extension)
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
         Testing.Assert.AreEqual(1, m.Mode)
         Testing.Assert.IsTrue(m.Code.Visible && m.Preview.Visible)
         Testing.Assert.AreEqual("Ln 1, Col 1", m.Position())
@@ -96,17 +96,17 @@ class ExtTests {
         m.Code.SetCaret(m.Code.Text.Length)
         Fixture.Type(w.UIRoot, "More.")
         SparkShots.Settle(w)
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
         Testing.Assert.IsTrue(m.Preview.Text.EndsWith("More."))
         bar.Find("markdown.mode").Choose(2)
         Testing.Assert.IsFalse(m.Code.Visible)
         Testing.Assert.AreEqual("Preview", m.Position())
-        w.answer = undefined
+        w.Answer = undefined
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
         Testing.Assert.IsTrue(IO.File.ReadAllText(path).EndsWith("More."))
         // German: the tools in the culture
         I18n.Culture = "de"
-        var de = new SparkMarkdown.MarkdownEditor(w.ActiveDocument.doc, w.host)
+        var de = new SparkMarkdown.MarkdownEditor(w.ActiveDocument.Doc, w.Host)
         Testing.Assert.AreEqual("Text und Vorschau", de.Tools().Find("markdown.mode").Choices[1])
         I18n.Culture = "en"
     }
@@ -115,8 +115,8 @@ class ExtTests {
     undefined Help() {
         var w = Ext.Window("exthelp")
         Testing.Assert.IsTrue(w.RunExtensionCommand("markdown.help"))
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.Path.EndsWith("README.md"))
-        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.editor!SparkMarkdown.MarkdownEditor
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.EndsWith("README.md"))
+        SparkMarkdown.MarkdownEditor m = w.ActiveDocument.Editor!SparkMarkdown.MarkdownEditor
         Testing.Assert.AreEqual(2, m.Mode)
         var readme = m.Showing()
         // a link of the page (relative): followed in the tab
@@ -132,7 +132,7 @@ class ExtTests {
         Testing.Assert.IsTrue(target != "", "a link in docs/README.md")
         m.Link(target)
         Testing.Assert.IsTrue(m.Showing().EndsWith(IO.Path.GetFileName(SparkMarkdown.MarkdownEditor.Unescape(target))), m.Showing())
-        Testing.Assert.AreEqual(1, w.open.Count)
+        Testing.Assert.AreEqual(1, w.Open.Count)
         Testing.Assert.IsTrue(m.Tools().Find("markdown.back").Enabled)
         m.Back()
         Testing.Assert.AreEqual(readme, m.Showing())
@@ -153,8 +153,8 @@ class ExtTests {
             + " \"Typing\": [ { \"Module\": \"program\", \"Functions\": 12, \"Bytes\": 1000, \"WithCAbi\": 6, \"Params\": 10, \"CParams\": 4, \"ValueLocals\": 3, \"CLocals\": 5, \"StackSlots\": 8, \"Shadows\": 2 } ],\n"
             + " \"NoCAbi\": { \"lambda\": 3 }, \"Biggest\": [ { \"CName\": \"f_main\", \"What\": \"<main>\", \"Origin\": \"program\", \"Bytes\": 400 } ], \"Generated\": { \"box\": 2 }, \"Functions\": [] }\n")
         Testing.Assert.IsTrue(w.OpenPath(stats))
-        Testing.Assert.AreEqual("spark.stats", w.ActiveDocument.extension)
-        SparkStats.StatsView s = w.ActiveDocument.editor!SparkStats.StatsView
+        Testing.Assert.AreEqual("spark.stats", w.ActiveDocument.Extension)
+        SparkStats.StatsView s = w.ActiveDocument.Editor!SparkStats.StatsView
         Testing.Assert.IsTrue(s.Valid)
         Testing.Assert.IsTrue(s.ReportText.IndexOf("Build statistics: linux") >= 0, s.ReportText)
         Testing.Assert.IsTrue(s.ReportText.IndexOf("123 456") >= 0)
@@ -163,7 +163,7 @@ class ExtTests {
         Testing.Assert.IsTrue(s.Tools().Find("stats.reload") != undefined && s.Tools().Find("stats.copy") != undefined)
         var bad = SparkShots.Sample("bad.stats.json", "{ \"x\": 1 }")
         Testing.Assert.IsTrue(w.OpenPath(bad))
-        SparkStats.StatsView b = w.ActiveDocument.editor!SparkStats.StatsView
+        SparkStats.StatsView b = w.ActiveDocument.Editor!SparkStats.StatsView
         Testing.Assert.IsFalse(b.Valid)
         // the profile: a file with three lines of code, one never ran
         var src = SparkShots.Sample("calc-prof.fire", "var a = 1\nvar b = 2\nif (a > 5) { print(b) }\nprint(a)\n")
@@ -172,8 +172,8 @@ class ExtTests {
             + " { \"Line\": 3, \"Text\": \"if (a > 5) { print(b) }\", \"Hits\": 1, \"Instructions\": 150, \"Executable\": true },"
             + " { \"Line\": 2, \"Text\": \"var b = 2\", \"Hits\": 0, \"Instructions\": 0, \"Executable\": true } ] } ] }")
         Testing.Assert.IsTrue(w.OpenPath(prof))
-        Testing.Assert.AreEqual("spark.profile", w.ActiveDocument.extension)
-        SparkProfile.ProfileView p = w.ActiveDocument.editor!SparkProfile.ProfileView
+        Testing.Assert.AreEqual("spark.profile", w.ActiveDocument.Extension)
+        SparkProfile.ProfileView p = w.ActiveDocument.Editor!SparkProfile.ProfileView
         Testing.Assert.IsTrue(p.Valid, p.ReportText)
         Testing.Assert.IsTrue(p.ReportText.IndexOf("2 of 3 lines with code ran, 1 never") >= 0, p.ReportText)
         Testing.Assert.IsTrue(p.ReportText.IndexOf("Never ran: lines 2") >= 0)
@@ -181,8 +181,8 @@ class ExtTests {
         var top = p.ReportText.IndexOf("calc-prof.fire:3")
         Testing.Assert.IsTrue(top >= 0 && top < p.ReportText.IndexOf("calc-prof.fire:1"), p.ReportText)
         p.Link("line:0")
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.Path.EndsWith("calc-prof.fire"))
-        Testing.Assert.AreEqual("Ln 3, Col 1", w.ActiveDocument.editor.Position())
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.Path.EndsWith("calc-prof.fire"))
+        Testing.Assert.AreEqual("Ln 3, Col 1", w.ActiveDocument.Editor.Position())
         Testing.Assert.IsTrue(w.OpenPath(prof))
         p.Tools().Find("profile.fallow").Run()
         p.Tools().Find("profile.fallow").Run()
@@ -196,8 +196,8 @@ class ExtTests {
         var w = Ext.Window("extpackets")
         var log = SparkShots.Sample("uart.fplog", "# fire-packetlog 1\n2026-12-01T10:00:00.0000000Z\tH2D\tserial:COM3\t48 69\n2026-12-01T10:00:01.0000000Z\tD2H\tserial:COM3\t4F 4B 0D 0A\n\n2026-12-01T10:00:02.0000000Z\tD2H\tserial:COM3\t\n")
         Testing.Assert.IsTrue(w.OpenPath(log))
-        Testing.Assert.AreEqual("spark.packets", w.ActiveDocument.extension)
-        SparkPackets.PacketView v = w.ActiveDocument.editor!SparkPackets.PacketView
+        Testing.Assert.AreEqual("spark.packets", w.ActiveDocument.Extension)
+        SparkPackets.PacketView v = w.ActiveDocument.Editor!SparkPackets.PacketView
         Testing.Assert.AreEqual(3, v.Rows.Count)
         Testing.Assert.AreEqual("Hi", v.Rows[0].Text)
         Testing.Assert.AreEqual(4, v.Rows[1].Length)
@@ -208,7 +208,7 @@ class ExtTests {
         Testing.Assert.IsTrue(v.AsText().IndexOf("4F 4B 0D 0A") >= 0)
         var bad = SparkShots.Sample("bad.fplog", "2026-12-01T10:00:00Z\tUP\tdev\t00\n")
         Testing.Assert.IsTrue(w.OpenPath(bad))
-        SparkPackets.PacketView b = w.ActiveDocument.editor!SparkPackets.PacketView
+        SparkPackets.PacketView b = w.ActiveDocument.Editor!SparkPackets.PacketView
         Testing.Assert.IsTrue(b.Info.Text.IndexOf("'UP'") >= 0, b.Info.Text)
     }
 
@@ -228,12 +228,12 @@ class ExtTests {
     undefined PluginsAndPixel() {
         var w = Ext.Window("extplugins")
         w.AddExtensions(new List<string>([Ext.Folder()]))
-        var hex = w.loader.Named("spark.hex")
-        var image = w.loader.Named("spark.image")
-        Testing.Assert.AreEqual("static", hex.kind)
-        Testing.Assert.AreEqual("static", image.kind)
+        var hex = w.Loader.Named("spark.hex")
+        var image = w.Loader.Named("spark.image")
+        Testing.Assert.AreEqual("static", hex.Kind)
+        Testing.Assert.AreEqual("static", image.Kind)
         var count = 0
-        foreach (x in w.loader.all) {
+        foreach (x in w.Loader.All) {
             if (x.Name == "spark.hex" || x.Name == "spark.image") { count = count + 1 }
         }
         Testing.Assert.AreEqual(2, count)
@@ -246,17 +246,17 @@ class ExtTests {
         bytes[21] = 66
         IO.File.WriteAllBytes(bin, bytes)
         Testing.Assert.IsTrue(w.OpenPath(bin))
-        Testing.Assert.AreEqual("loaded", hex.state, hex.message + hex.log)
-        Testing.Assert.IsTrue(hex.library == undefined)
-        var e = w.ActiveDocument.editor
-        Testing.Assert.AreEqual("spark.hex", w.ActiveDocument.extension)
+        Testing.Assert.AreEqual("loaded", hex.State, hex.Message + hex.Log)
+        Testing.Assert.IsTrue(hex.Library == undefined)
+        var e = w.ActiveDocument.Editor
+        Testing.Assert.AreEqual("spark.hex", w.ActiveDocument.Extension)
         Testing.Assert.AreEqual("0x00000000 of 40 bytes", e.Position())
         Testing.Assert.AreEqual(1, e.Tools().Selectors().Count)
         any he = e
         Testing.Assert.IsTrue(he.Type("f"))
         Testing.Assert.IsTrue(he.Type("F"))
         Testing.Assert.AreEqual("0x00000001 of 40 bytes", e.Position())
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
         Testing.Assert.IsTrue(e.CanUndo)
         e.Undo()
         e.Redo()
@@ -270,19 +270,19 @@ class ExtTests {
         // a picture: the image viewer (built in too)
         var png = ExtTests.Picture("small.png")
         Testing.Assert.IsTrue(w.OpenPath(png))
-        Testing.Assert.AreEqual("loaded", image.state, image.message + image.log)
-        Testing.Assert.AreEqual(0, w.loader.builds)
-        Testing.Assert.AreEqual("spark.image", w.ActiveDocument.extension)
-        Testing.Assert.IsTrue(w.ActiveDocument.editor.Position().StartsWith("3 × 2 pixels"), w.ActiveDocument.editor.Position())
+        Testing.Assert.AreEqual("loaded", image.State, image.Message + image.Log)
+        Testing.Assert.AreEqual(0, w.Loader.Builds)
+        Testing.Assert.AreEqual("spark.image", w.ActiveDocument.Extension)
+        Testing.Assert.IsTrue(w.ActiveDocument.Editor.Position().StartsWith("3 × 2 pixels"), w.ActiveDocument.Editor.Position())
         SparkShots.Settle(w)
         // Open With: the viewer, the pixel editor (an option of spark.pixel), the hex editor (any file), the text editor
         var choices = w.EditorsFor(png)
         var names = ""
-        foreach (c in choices) { names = names + c.choice + " " }
+        foreach (c in choices) { names = names + c.Choice + " " }
         Testing.Assert.IsTrue(names.IndexOf("spark.image:image") >= 0 && names.IndexOf("spark.pixel:pixel") >= 0 && names.IndexOf("spark.hex:hex.any") >= 0, names)
         Testing.Assert.IsTrue(w.OpenWith(png, "spark.pixel:pixel", false))
-        Testing.Assert.AreEqual("spark.pixel", w.ActiveDocument.extension)
-        SparkPixel.PixelEditor p = w.ActiveDocument.editor!SparkPixel.PixelEditor
+        Testing.Assert.AreEqual("spark.pixel", w.ActiveDocument.Extension)
+        SparkPixel.PixelEditor p = w.ActiveDocument.Editor!SparkPixel.PixelEditor
         Testing.Assert.AreEqual(3, p.Width)
         Testing.Assert.AreEqual(0xFFFF0000, p.Pixel(0, 0) & 0xFFFFFFFF)
         Testing.Assert.AreEqual(3, p.Tools().Selectors().Count)
@@ -290,7 +290,7 @@ class ExtTests {
         p.Tools().Find("pixel.color").Choose(12)
         p.Click(1 * p.Zoom + 1, 1 * p.Zoom + 1)
         Testing.Assert.AreEqual(0xFF3F48CC, p.Pixel(1, 1) & 0xFFFFFFFF)
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
         p.Undo()
         Testing.Assert.AreEqual(0xFFFFFFFF, p.Pixel(1, 1) & 0xFFFFFFFF)
         p.Redo()
@@ -339,7 +339,7 @@ class ExtTests {
         }
         foreach (f in files) {
             Testing.Assert.IsTrue(w.OpenPath(f), f)
-            ExtTests.AllGlyphs(w.ActiveDocument.editor.Tools(), f + " (" + w.ActiveDocument.extension + ")")
+            ExtTests.AllGlyphs(w.ActiveDocument.Editor.Tools(), f + " (" + w.ActiveDocument.Extension + ")")
         }
         foreach (owner in ["errors", "tests", "exceptions", "watch", "breakpoints", "build", "extensions"]) { ExtTests.AllGlyphs(w.ToolsOf(owner), owner) }
         // (the plugins: hex and image)

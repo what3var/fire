@@ -10,43 +10,43 @@ namespace SparkApp {
     }
 
     class TextEditor : Spark.EditorBase {
-        public UI.Code.CodeEditor code
-        public Spark.ILanguage language
+        public UI.Code.CodeEditor Code
+        public Spark.ILanguage Language
         defined int watch = 0
         // the content is being put in by Reload (no change of the document)
         bool loading = false
         bool isScript = false
 
         construct(Spark.IDocument doc, Spark.IEditorHost host) : base(doc, host) {
-            this.code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
-            this.code.FontSize = 14
-            this.code.ReadOnly = doc.ReadOnly
-            this.language = host.LanguageFor(doc.Path)
-            if (this.language != undefined) {
-                this.code.Lexer = this.language.Lexer()
-                this.isScript = this.language.Id == "fire"
-                this.language.Opened(doc, doc.Text())
+            this.Code = new UI.Code.CodeEditor(doc.Text(), 0, 0, -1, -1)
+            this.Code.FontSize = 14
+            this.Code.ReadOnly = doc.ReadOnly
+            this.Language = host.LanguageFor(doc.Path)
+            if (this.Language != undefined) {
+                this.Code.Lexer = this.Language.Lexer()
+                this.isScript = this.Language.Id == "fire"
+                this.Language.Opened(doc, doc.Text())
             }
-            this.code.OnChange = func () on this => { this.Edited() }
-            this.code.OnCaret = func () on this => { this.Moved() }
-            this.code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
-            this.code.OnHover = func (int offset, int line, int column) on this => { this.HoverAt(offset) }
-            this.code.OnSignatureHelp = func (int offset) on this => { this.SignatureAt(offset) }
+            this.Code.OnChange = func () on this => { this.Edited() }
+            this.Code.OnCaret = func () on this => { this.Moved() }
+            this.Code.OnCompletion = func (int offset) on this => { this.Complete(offset) }
+            this.Code.OnHover = func (int offset, int line, int column) on this => { this.HoverAt(offset) }
+            this.Code.OnSignatureHelp = func (int offset) on this => { this.SignatureAt(offset) }
             // Ctrl+click (Cmd+click): the definition of the name there, like F12
-            if (this.isScript) { this.code.OnCtrlClick = func (int offset) on this => { this.GoToDefinition() } }
+            if (this.isScript) { this.Code.OnCtrlClick = func (int offset) on this => { this.GoToDefinition() } }
             this.tools = this.MakeTools()
-            if (this.isScript) { this.code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) } }
+            if (this.isScript) { this.Code.OnEditMenu = func (UI.MenuItem holder) on this => { this.AddMenuRows(holder) } }
         }
 
         // The rows spark adds to the right click of a code file: Rename and Refactor > Split into class files.
         undefined AddMenuRows(UI.MenuItem holder) {
             var rename = new UI.MenuItem(I18n.Text("spark", "menu.edit.rename"), func () on this => { this.RenameSymbol() })
             rename.Icon = SparkApp.Icons.Rename()
-            rename.Enabled = !this.code.ReadOnly
+            rename.Enabled = !this.Code.ReadOnly
             holder.Add(rename)
             var move = new UI.MenuItem(I18n.Text("spark", "menu.edit.refactor.move"), func () on this => { this.MoveToNamespace() })
             move.Icon = SparkApp.Icons.Refactor()
-            move.Enabled = !this.code.ReadOnly
+            move.Enabled = !this.Code.ReadOnly
             holder.Add(move)
             var split = new UI.MenuItem(I18n.Text("spark", "menu.edit.refactor.split"), func () on this => { this.SplitIntoClasses() })
             split.Icon = SparkApp.Icons.Refactor()
@@ -57,7 +57,7 @@ namespace SparkApp {
         public undefined SplitIntoClasses() {
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
-                h.bench.splitter.Ask(this.Document.Path)
+                h.Bench.Splitter.Ask(this.Document.Path)
             }
         }
 
@@ -78,7 +78,7 @@ namespace SparkApp {
                 defined int now = 0
                 if (this.Host is of EditorHost) {
                     EditorHost h = this.Host!EditorHost
-                    now = h.bench.runner.mode
+                    now = h.Bench.Runner.Mode
                 }
                 var mode = bar.AddSelector("run.mode", I18n.Text("spark", "tool.mode"), "Debug|Release|Performance", now, func (int i) on this => { this.ModeChosen(i) })
                 mode.Icon = "Settings"
@@ -107,11 +107,11 @@ namespace SparkApp {
         undefined EngineChosen(defined int i) { this.Host.Status(I18n.Text("spark", "tool.engine") + ": " + this.tools.Find("run.engine").SelectedText()) }
 
         undefined ToggleWrap() {
-            this.code.WordWrap = !this.code.WordWrap
+            this.Code.WordWrap = !this.Code.WordWrap
             this.tools.Changed()
         }
 
-        public override UI.Element View() { return this.code }
+        public override UI.Element View() { return this.Code }
 
         public undefined Edited() {
             if (this.loading) { return }
@@ -119,11 +119,11 @@ namespace SparkApp {
             this.highlightedWord = ""
             this.highlightStart = -1
             this.Document.MarkChanged()
-            if (this.language != undefined) { this.language.Changed(this.Document, this.code.Text) }
+            if (this.Language != undefined) { this.Language.Changed(this.Document, this.Code.Text) }
             // (the breakpoints moved with their lines: the debugger hears it at once, also while a session runs)
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
-                h.bench.debugger.TextEdited(this, this.Document.Path)
+                h.Bench.Debugger.TextEdited(this, this.Document.Path)
             }
         }
 
@@ -137,8 +137,8 @@ namespace SparkApp {
         string highlightedWord = ""
         defined int highlightStart = -1
         undefined HighlightSymbol() {
-            if (!this.isScript || !(this.language is of FireLanguage)) { return }
-            var c = this.code
+            if (!this.isScript || !(this.Language is of FireLanguage)) { return }
+            var c = this.Code
             var text = c.Text
             var a = c.Caret
             while (a > 0 && SparkApp.TextEditor.IsWord(text[a - 1])) { a = a - 1 }
@@ -153,7 +153,7 @@ namespace SparkApp {
             this.highlightedWord = name
             this.highlightStart = a
             c.ClearSymbolHighlights()
-            FireLanguage fl = this.language!FireLanguage
+            FireLanguage fl = this.Language!FireLanguage
             defined int start = a
             fl.Occurrences(this.Document, c.Caret, func (any offsets, any lengths) on this => { this.Highlighted(offsets!int[], lengths!int[], (taking start)) })
         }
@@ -162,31 +162,31 @@ namespace SparkApp {
             if (start != this.highlightStart) { return }
             // (a name with one place only - its declaration - is not worth a mark)
             if (offsets.length < 2) { return }
-            this.code.SetSymbolHighlights(offsets, lengths)
+            this.Code.SetSymbolHighlights(offsets, lengths)
         }
 
         static bool IsDigit(char ch) { return ch >= '0' && ch <= '9' }
 
         undefined Complete(defined int offset) {
-            if (this.language == undefined) { return }
-            this.language.Complete(this.Document, offset, func (List items, int start) on this => {
-                if (items != undefined && items.Count > 0) { this.code.ShowCompletion(items, start) }
+            if (this.Language == undefined) { return }
+            this.Language.Complete(this.Document, offset, func (List items, int start) on this => {
+                if (items != undefined && items.Count > 0) { this.Code.ShowCompletion(items, start) }
             })
         }
 
         public undefined SignatureAt(defined int offset) {
-            if (this.language == undefined) { return }
-            this.language.Signature(this.Document, offset, func (string label, List parameters, int active, string documentation) on this => {
+            if (this.Language == undefined) { return }
+            this.Language.Signature(this.Document, offset, func (string label, List parameters, int active, string documentation) on this => {
                 string names[] = new string[parameters.Count]
                 for (var i = 0; i < parameters.Count; i = i + 1) { names[i] = parameters[i] }
-                this.code.ShowSignature(label, names, active, documentation)
+                this.Code.ShowSignature(label, names, active, documentation)
             })
         }
 
         // F12: where the name at the caret is declared - this file, another one (it opens), or a prelude (read only).
         undefined GoToDefinition() {
-            if (this.language == undefined) { return }
-            this.language.Definition(this.Document, this.code.Caret, func (Spark.Location place) on this => {
+            if (this.Language == undefined) { return }
+            this.Language.Definition(this.Document, this.Code.Caret, func (Spark.Location place) on this => {
                 if (place == undefined) {
                     this.Host.Status(I18n.Text("spark", "status.noDefinition"))
                     return
@@ -197,38 +197,38 @@ namespace SparkApp {
 
         // Shift+F12: every place of the name at the caret, in the References panel.
         undefined FindReferences() {
-            if (this.language == undefined) { return }
+            if (this.Language == undefined) { return }
             var name = this.WordAtCaret()
-            this.language.References(this.Document, this.code.Caret, func (List places) on this => { this.ShowReferences(places, name) })
+            this.Language.References(this.Document, this.Code.Caret, func (List places) on this => { this.ShowReferences(places, name) })
         }
 
         undefined ShowReferences(List places, string name) {
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
-                h.bench.ShowReferences(places, name)
+                h.Bench.ShowReferences(places, name)
             }
         }
 
         // F2: the name at the caret gets a new one, in the whole project (the workbench asks and applies; Renamer).
         undefined RenameSymbol() {
-            if (this.language == undefined || this.code.ReadOnly) { return }
+            if (this.Language == undefined || this.Code.ReadOnly) { return }
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
-                h.bench.renamer.Ask(this.Document, this.code.Caret, this.WordAtCaret())
+                h.Bench.Renamer.Ask(this.Document, this.Code.Caret, this.WordAtCaret())
             }
         }
 
         // Move to Namespace: the class (interface, enum) at the caret goes into another namespace (the workbench asks and applies; Renamer).
         undefined MoveToNamespace() {
-            if (this.language == undefined || this.code.ReadOnly) { return }
+            if (this.Language == undefined || this.Code.ReadOnly) { return }
             if (this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
-                h.bench.renamer.AskMove(this.Document, this.code.Caret, this.WordAtCaret())
+                h.Bench.Renamer.AskMove(this.Document, this.Code.Caret, this.WordAtCaret())
             }
         }
 
         string WordAtCaret() {
-            var c = this.code
+            var c = this.Code
             var text = c.Text
             var a = c.Caret
             var b = c.Caret
@@ -264,7 +264,7 @@ namespace SparkApp {
         // The diagnostics of the document (all their sources): squiggles - from the column to the end of the word there, a whole line when the column
         // is not known; then the regions of folding and of #if anew (they follow the same text).
         public undefined ShowDiagnostics(List items) {
-            var c = this.code
+            var c = this.Code
             c.ClearDiagnostics()
             foreach (x in items) {
                 Spark.Diagnostic d = x!Spark.Diagnostic
@@ -290,52 +290,52 @@ namespace SparkApp {
         }
 
         undefined RefreshRegions() {
-            if (this.language == undefined || !this.isScript) { return }
-            this.language.Folding(this.Document, func (any starts, any ends) on this => { this.code.SetFolding(starts!int[], ends!int[]) })
-            this.language.Inactive(this.Document, func (any starts, any ends) on this => { this.code.SetInactiveRegions(starts!int[], ends!int[]) })
+            if (this.Language == undefined || !this.isScript) { return }
+            this.Language.Folding(this.Document, func (any starts, any ends) on this => { this.Code.SetFolding(starts!int[], ends!int[]) })
+            this.Language.Inactive(this.Document, func (any starts, any ends) on this => { this.Code.SetInactiveRegions(starts!int[], ends!int[]) })
         }
 
         undefined HoverAt(defined int offset) {
             // paused in the debugger: the value of the name there (a path like p.x, this.count), evaluated by the program
             if (this.isScript && this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
-                if (h.bench.debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.code.Text, offset), offset)) { return }
+                if (h.Bench.Debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.Code.Text, offset), offset)) { return }
             }
-            if (this.language == undefined) { return }
-            this.language.Hover(this.Document, offset, func (string text) on this => {
-                if (text != undefined && text != "") { this.code.ShowHover(text, offset) }
+            if (this.Language == undefined) { return }
+            this.Language.Hover(this.Document, offset, func (string text) on this => {
+                if (text != undefined && text != "") { this.Code.ShowHover(text, offset) }
             })
         }
 
         public override bool Save(Spark.IDocument doc) {
-            doc.SetText(this.code.Text)
+            doc.SetText(this.Code.Text)
             return true
         }
 
         public override undefined Reload(Spark.IDocument doc) {
             this.loading = true
-            this.code.SetText(doc.Text())
+            this.Code.SetText(doc.Text())
             this.loading = false
-            if (this.language != undefined) { this.language.Changed(this.Document, this.code.Text) }
+            if (this.Language != undefined) { this.Language.Changed(this.Document, this.Code.Text) }
         }
 
         public override bool OwnUndo { get { return true } }
-        public override bool CanUndo { get { return this.code.CanUndo } }
-        public override bool CanRedo { get { return this.code.CanRedo } }
-        public override undefined Undo() { this.code.Undo() }
-        public override undefined Redo() { this.code.Redo() }
+        public override bool CanUndo { get { return this.Code.CanUndo } }
+        public override bool CanRedo { get { return this.Code.CanRedo } }
+        public override undefined Undo() { this.Code.Undo() }
+        public override undefined Redo() { this.Code.Redo() }
 
         public override bool CanEdit(string command) {
             if (command == "copy" || command == "selectAll" || command == "find" || command == "findNext" || command == "findPrevious" || command == "goToLine") { return true }
-            if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.code.ReadOnly }
-            if (command == "toggleComment") { return !this.code.ReadOnly && this.isScript }
+            if (command == "cut" || command == "paste" || command == "delete" || command == "replace") { return !this.Code.ReadOnly }
+            if (command == "toggleComment") { return !this.Code.ReadOnly && this.isScript }
             if (command == "goToDefinition" || command == "findReferences") { return this.isScript }
-            if (command == "renameSymbol" || command == "moveToNamespace") { return this.isScript && !this.code.ReadOnly }
+            if (command == "renameSymbol" || command == "moveToNamespace") { return this.isScript && !this.Code.ReadOnly }
             return false
         }
 
         public override bool Edit(string command) {
-            var c = this.code
+            var c = this.Code
             if (command == "cut") { c.Cut() }
             else if (command == "copy") { c.Copy() }
             else if (command == "paste") { c.Paste() }
@@ -356,7 +356,7 @@ namespace SparkApp {
 
         // `//` in front of the lines of the selection, or away when all of them have it (one step of undo).
         undefined ToggleComment() {
-            var c = this.code
+            var c = this.Code
             var first = c.LineOf(c.SelectionStart)
             var last = c.LineOf(c.SelectionStart + c.SelectionLength)
             var all = true
@@ -377,19 +377,19 @@ namespace SparkApp {
             c.EndGroup()
         }
 
-        public override string SelectedText() { return this.code.SelectedText }
+        public override string SelectedText() { return this.Code.SelectedText }
 
-        public override string Position() { return I18n.Format("spark", "status.position", "line", this.code.CaretLine + 1, "column", this.code.CaretColumn + 1) }
+        public override string Position() { return I18n.Format("spark", "status.position", "line", this.Code.CaretLine + 1, "column", this.Code.CaretColumn + 1) }
 
-        public override undefined GoTo(defined int line, defined int column) { this.code.GoTo(UI.M.Max(0, line - 1), UI.M.Max(0, column - 1)) }
+        public override undefined GoTo(defined int line, defined int column) { this.Code.GoTo(UI.M.Max(0, line - 1), UI.M.Max(0, column - 1)) }
 
         public override undefined Activate() {
-            var root = this.code.host
-            if (root != undefined) { root.SetFocus(this.code) }
+            var root = this.Code.host
+            if (root != undefined) { root.SetFocus(this.Code) }
         }
 
         public override undefined Dispose() {
-            if (this.language != undefined) { this.language.Closed(this.Document) }
+            if (this.Language != undefined) { this.Language.Closed(this.Document) }
         }
     }
 }

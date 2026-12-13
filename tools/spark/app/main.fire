@@ -27,13 +27,13 @@ if (play == "" && picture == "") {
     if (splash != undefined) { splash.Status(I18n.Text("spark", "splash.workbench")) }
 }
 var window = new SparkApp.MainWindow()
-if (play != "") { window.askFirstStart = false }
+if (play != "") { window.AskFirstStart = false }
 if (splash != undefined) { splash.Status(I18n.Text("spark", "splash.opening")) }
 window.Begin(files)
 if (play != "") {
     var player = new SparkApp.Player(window)
     var code = player.Play(play)
-    window.services.Shutdown()
+    window.Services.Shutdown()
     print("spark: " + (code == 0 ? "done" : "failed"))
     Environment.Exit(code)
 } else if (picture != "") {

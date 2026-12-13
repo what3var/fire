@@ -20,7 +20,7 @@ class ToolbarTests {
     // heading, this machine).
     static UI.MenuItem Row(SparkApp.MainWindow w, string group, string name) {
         var inGroup = group == ""
-        foreach (r in w.bar.targetBox.Rows) {
+        foreach (r in w.Bar.TargetBox.Rows) {
             if (r.Heading) {
                 inGroup = r.Header == group
                 if (inGroup && name == "") { return r }
@@ -33,7 +33,7 @@ class ToolbarTests {
 
     // The entry that the open tree marks (the check mark), and the row under the pointer, which is the same one.
     static string Marked(SparkApp.MainWindow w) {
-        var box = w.bar.targetBox
+        var box = w.Bar.TargetBox
         SparkShots.Settle(w)
         box.OpenDropDown()
         Testing.Assert.IsTrue(box.IsDropDownOpen())
@@ -54,9 +54,9 @@ class ToolbarTests {
 
     // A second window on the same settings (a later session of spark).
     static SparkApp.MainWindow Again(SparkApp.MainWindow w) {
-        var again = new SparkApp.MainWindow(new SparkApp.Settings(w.settings.Folder))
-        again.askFirstStart = false
-        again.runner.consoleWindows = false
+        var again = new SparkApp.MainWindow(new SparkApp.Settings(w.Settings.Folder))
+        again.AskFirstStart = false
+        again.Runner.ConsoleWindows = false
         return again
     }
 
@@ -65,25 +65,25 @@ class ToolbarTests {
         var w = SparkShots.Make("toolbars-elements")
         SparkShots.BeginFull(w)
         SparkShots.Settle(w)
-        var bar = w.bar
+        var bar = w.Bar
         // Run: [Debug v] | Start ...
-        Testing.Assert.AreEqual(3, bar.modeBox.Count)
-        Testing.Assert.AreEqual(0, bar.modeBox.SelectedIndex)
-        Testing.Assert.AreEqual("Debug", bar.modeBox.Text)
-        bar.modeBox.Select(1)
-        Testing.Assert.AreEqual("Release", bar.modeBox.Text)
-        bar.modeBox.Select(2)
-        Testing.Assert.AreEqual("Performance", bar.modeBox.Text)
-        bar.modeBox.Select(0)
-        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripRun, bar.modeBox))
+        Testing.Assert.AreEqual(3, bar.ModeBox.Count)
+        Testing.Assert.AreEqual(0, bar.ModeBox.SelectedIndex)
+        Testing.Assert.AreEqual("Debug", bar.ModeBox.Text)
+        bar.ModeBox.Select(1)
+        Testing.Assert.AreEqual("Release", bar.ModeBox.Text)
+        bar.ModeBox.Select(2)
+        Testing.Assert.AreEqual("Performance", bar.ModeBox.Text)
+        bar.ModeBox.Select(0)
+        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripRun, bar.ModeBox))
         Testing.Assert.IsTrue(ToolbarTests.At(w.stripRun, w.toolStart) > 1)
-        Testing.Assert.IsTrue(bar.modeBox.ToolTip != "")
-        Testing.Assert.IsTrue(bar.modeBox.Visible && w.stripRun.Visible)
+        Testing.Assert.IsTrue(bar.ModeBox.ToolTip != "")
+        Testing.Assert.IsTrue(bar.ModeBox.Visible && w.stripRun.Visible)
         // Build: [This machine v] [hare] Build Publish
-        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.targetBox))
+        Testing.Assert.AreEqual(0, ToolbarTests.At(w.stripBuild, bar.TargetBox))
         Testing.Assert.AreEqual(1, ToolbarTests.At(w.stripBuild, w.toolQuick))
-        Testing.Assert.IsTrue(bar.targetBox.ToolTip != "")
-        Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
+        Testing.Assert.IsTrue(bar.TargetBox.ToolTip != "")
+        Testing.Assert.AreEqual("This machine", bar.TargetBox.Text)
         Testing.Assert.IsTrue(w.toolQuick.ToolTip != "")
         Testing.Assert.IsTrue(w.toolQuick.Checkable)
         Testing.Assert.IsTrue(w.toolQuick.Icon != undefined, "the hare is a glyph of the icon font")
@@ -91,12 +91,12 @@ class ToolbarTests {
         Testing.Assert.IsTrue(SparkApp.Icons.Char("Rabbit") != "")
         // the small mode has no strips: nothing of it to see there
         w.SetSmallMode(true)
-        Testing.Assert.IsFalse(bar.modeBox.Visible && w.stripRun.Visible)
+        Testing.Assert.IsFalse(bar.ModeBox.Visible && w.stripRun.Visible)
         w.SetSmallMode(false)
         // a German window: the tooltips are German
         var de = SparkShots.Make("toolbars-de", "de")
         SparkShots.BeginFull(de)
-        Testing.Assert.AreEqual("Dieser Rechner", de.bar.targetBox.Text)
+        Testing.Assert.AreEqual("Dieser Rechner", de.Bar.TargetBox.Text)
         Testing.Assert.IsTrue(Fixture.Has(de.toolQuick.ToolTip, "Schnellbuild"), de.toolQuick.ToolTip)
     }
 
@@ -107,51 +107,51 @@ class ToolbarTests {
         SparkShots.BeginFull(w)
         Testing.Assert.IsTrue(w.OpenPath(path))
         SparkShots.Settle(w)
-        var bar = w.bar
-        var selector = w.ActiveDocument.editor.Tools().Find("run.mode")
-        Testing.Assert.AreEqual(0, w.runner.mode)
+        var bar = w.Bar
+        var selector = w.ActiveDocument.Editor.Tools().Find("run.mode")
+        Testing.Assert.AreEqual(0, w.Runner.Mode)
         // the box
-        bar.modeBox.Select(1)
-        Testing.Assert.AreEqual(1, w.runner.mode)
+        bar.ModeBox.Select(1)
+        Testing.Assert.AreEqual(1, w.Runner.Mode)
         Testing.Assert.IsTrue(w.menuModeRelease.IsChecked)
         Testing.Assert.IsFalse(w.menuModeDebug.IsChecked)
         Testing.Assert.AreEqual(1, selector.Selected)
         Testing.Assert.AreEqual("Release", selector.SelectedText())
-        Testing.Assert.AreEqual(1, w.settings.Get("spark", "runMode", 0))
+        Testing.Assert.AreEqual(1, w.Settings.Get("spark", "runMode", 0))
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Release"), w.statusText.Text)
         // the menu
         w.ModePerformance(w)
-        Testing.Assert.AreEqual(2, w.runner.mode)
-        Testing.Assert.AreEqual(2, bar.modeBox.SelectedIndex)
+        Testing.Assert.AreEqual(2, w.Runner.Mode)
+        Testing.Assert.AreEqual(2, bar.ModeBox.SelectedIndex)
         Testing.Assert.AreEqual(2, selector.Selected)
         Testing.Assert.IsTrue(w.menuModePerformance.IsChecked)
         Testing.Assert.IsFalse(w.menuModeRelease.IsChecked)
-        Testing.Assert.AreEqual(2, w.settings.Get("spark", "runMode", 0))
+        Testing.Assert.AreEqual(2, w.Settings.Get("spark", "runMode", 0))
         // the selector of the script (the pill, the strip of the editor)
         w.Choose(selector, 0)
-        Testing.Assert.AreEqual(0, w.runner.mode)
-        Testing.Assert.AreEqual(0, bar.modeBox.SelectedIndex)
+        Testing.Assert.AreEqual(0, w.Runner.Mode)
+        Testing.Assert.AreEqual(0, bar.ModeBox.SelectedIndex)
         Testing.Assert.IsTrue(w.menuModeDebug.IsChecked)
-        Testing.Assert.AreEqual(0, w.settings.Get("spark", "runMode", 0))
+        Testing.Assert.AreEqual(0, w.Settings.Get("spark", "runMode", 0))
         // the settings, changed by hand while spark runs
-        w.settings.Set("spark", "runMode", 1)
-        Testing.Assert.AreEqual(1, w.runner.mode)
-        Testing.Assert.AreEqual(1, bar.modeBox.SelectedIndex)
+        w.Settings.Set("spark", "runMode", 1)
+        Testing.Assert.AreEqual(1, w.Runner.Mode)
+        Testing.Assert.AreEqual(1, bar.ModeBox.SelectedIndex)
         Testing.Assert.IsTrue(w.menuModeRelease.IsChecked)
         Testing.Assert.AreEqual(1, selector.Selected)
         // a script opened later shows the mode that is set; the other open one follows too
         var other = SparkShots.Sample("modes2.fire", "print(\"two\")\n")
         Testing.Assert.IsTrue(w.OpenPath(other))
-        Testing.Assert.AreEqual(1, w.ActiveDocument.editor.Tools().Find("run.mode").Selected)
+        Testing.Assert.AreEqual(1, w.ActiveDocument.Editor.Tools().Find("run.mode").Selected)
         w.ModePerformance(w)
-        foreach (d in w.open) {
-            var item = d.editor.Tools() == undefined ? undefined : d.editor.Tools().Find("run.mode")
-            if (item != undefined) { Testing.Assert.AreEqual(2, item.Selected, d.doc.Title) }
+        foreach (d in w.Open) {
+            var item = d.Editor.Tools() == undefined ? undefined : d.Editor.Tools().Find("run.mode")
+            if (item != undefined) { Testing.Assert.AreEqual(2, item.Selected, d.Doc.Title) }
         }
         // a later session: the mode of the last
         var again = ToolbarTests.Again(w)
-        Testing.Assert.AreEqual(2, again.runner.mode)
-        Testing.Assert.AreEqual(2, again.bar.modeBox.SelectedIndex)
+        Testing.Assert.AreEqual(2, again.Runner.Mode)
+        Testing.Assert.AreEqual(2, again.Bar.ModeBox.SelectedIndex)
         Testing.Assert.IsTrue(again.menuModePerformance.IsChecked)
     }
 
@@ -165,49 +165,49 @@ class ToolbarTests {
         w.SetSmallMode(false)
         SparkShots.Settle(w)
         var plain = w.toolQuick.Foreground
-        Testing.Assert.IsFalse(w.runner.quick)
+        Testing.Assert.IsFalse(w.Runner.Quick)
         Testing.Assert.IsFalse(w.toolQuick.IsChecked)
         // the button (a checkable one: it toggles, then the handler runs)
         w.toolQuick.IsChecked = true
         w.QuickBuildTool(w)
-        Testing.Assert.IsTrue(w.runner.quick)
+        Testing.Assert.IsTrue(w.Runner.Quick)
         Testing.Assert.IsTrue(w.menuQuickBuild.IsChecked)
         Testing.Assert.IsTrue(w.toolQuick.Foreground != undefined, "amber while it is on")
-        Testing.Assert.IsTrue(w.settings.Get("spark", "quickBuild", false) == true)
+        Testing.Assert.IsTrue(w.Settings.Get("spark", "quickBuild", false) == true)
         // the menu
         w.menuQuickBuild.IsChecked = false
         w.QuickBuild(w)
-        Testing.Assert.IsFalse(w.runner.quick)
+        Testing.Assert.IsFalse(w.Runner.Quick)
         Testing.Assert.IsFalse(w.toolQuick.IsChecked)
         Testing.Assert.IsTrue(w.toolQuick.Foreground == plain)
-        Testing.Assert.IsFalse(w.settings.Get("spark", "quickBuild", false) == true)
+        Testing.Assert.IsFalse(w.Settings.Get("spark", "quickBuild", false) == true)
         // the settings by hand
-        w.settings.Set("spark", "quickBuild", true)
-        Testing.Assert.IsTrue(w.runner.quick)
+        w.Settings.Set("spark", "quickBuild", true)
+        Testing.Assert.IsTrue(w.Runner.Quick)
         Testing.Assert.IsTrue(w.toolQuick.IsChecked)
         Testing.Assert.IsTrue(w.menuQuickBuild.IsChecked)
         // a later session
         var again = ToolbarTests.Again(w)
-        Testing.Assert.IsTrue(again.runner.quick)
+        Testing.Assert.IsTrue(again.Runner.Quick)
         Testing.Assert.IsTrue(again.toolQuick.IsChecked)
         Testing.Assert.IsTrue(again.menuQuickBuild.IsChecked)
         // Build: --quick, and the target (what forge builds for)
-        w.bar.TargetsNeeded()
-        Testing.Assert.IsTrue(w.bar.Has("windows"), "forge's targets")
-        w.bar.SetTarget("windows")
+        w.Bar.TargetsNeeded()
+        Testing.Assert.IsTrue(w.Bar.Has("windows"), "forge's targets")
+        w.Bar.SetTarget("windows")
         w.Build(w)
-        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("--quick"), ",".Join(w.runner.lastArguments))
-        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("-t"), ",".Join(w.runner.lastArguments))
-        Testing.Assert.IsTrue(w.runner.lastArguments.Contains("windows"))
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "build")
+        Testing.Assert.IsTrue(w.Runner.LastArguments.Contains("--quick"), ",".Join(w.Runner.LastArguments))
+        Testing.Assert.IsTrue(w.Runner.LastArguments.Contains("-t"), ",".Join(w.Runner.LastArguments))
+        Testing.Assert.IsTrue(w.Runner.LastArguments.Contains("windows"))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Build.IsRunning && this.Runner.State != "building" }, 120000), "build")
         // for the VM no target; this machine none either
         w.BuildVirtual(w)
-        Testing.Assert.IsFalse(w.runner.lastArguments.Contains("-t"), ",".Join(w.runner.lastArguments))
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "virtual build")
-        w.bar.SetTarget("")
+        Testing.Assert.IsFalse(w.Runner.LastArguments.Contains("-t"), ",".Join(w.Runner.LastArguments))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Build.IsRunning && this.Runner.State != "building" }, 120000), "virtual build")
+        w.Bar.SetTarget("")
         w.Build(w)
-        Testing.Assert.IsFalse(w.runner.lastArguments.Contains("-t"), ",".Join(w.runner.lastArguments))
-        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !services.build.IsRunning && runner.state != "building" }, 120000), "build")
+        Testing.Assert.IsFalse(w.Runner.LastArguments.Contains("-t"), ",".Join(w.Runner.LastArguments))
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return !this.Services.Build.IsRunning && this.Runner.State != "building" }, 120000), "build")
     }
 
     [Test "the target box is a tree of the targets of forge by group (Desktop, Browser, Embedded, ...) with the project's own targets; a choice sets the runner and the settings; this machine is the default"]
@@ -220,21 +220,21 @@ class ToolbarTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
         var w = SparkShots.Make("toolbars-targets")
         SparkShots.BeginFull(w)
-        var bar = w.bar
-        Testing.Assert.IsTrue(bar.targetsRead, "read when the full mode came")
-        var before = bar.targetReads
+        var bar = w.Bar
+        Testing.Assert.IsTrue(bar.TargetsRead, "read when the full mode came")
+        var before = bar.TargetReads
         // forge's own list: the built-in targets, in groups
         Testing.Assert.IsTrue(bar.Has("linux") && bar.Has("windows") && bar.Has("macos") && bar.Has("esp32") && bar.Has("wasm"), ToolbarTests.Names(bar))
         Testing.Assert.IsFalse(bar.Has("my-board"))
-        Testing.Assert.AreEqual("This machine", bar.targetBox.Rows[0].Header)
-        Testing.Assert.AreEqual(0, bar.targetBox.Rows[0].Indent)
+        Testing.Assert.AreEqual("This machine", bar.TargetBox.Rows[0].Header)
+        Testing.Assert.AreEqual(0, bar.TargetBox.Rows[0].Indent)
         Testing.Assert.AreEqual("This machine", ToolbarTests.Marked(w))
         // the tree: bold headings that can not be chosen, the targets below them moved to the right - in one menu, no submenus
         var groupRow = ToolbarTests.Row(w, "Desktop", "")
         Testing.Assert.IsTrue(groupRow != undefined && groupRow.Heading && !groupRow.HasSubmenu())
         Testing.Assert.AreEqual(1, ToolbarTests.Row(w, "Desktop", "linux").Indent)
         Testing.Assert.IsFalse(ToolbarTests.Row(w, "Desktop", "linux").Heading)
-        foreach (r in bar.targetBox.Rows) { Testing.Assert.IsFalse(r.HasSubmenu()) }
+        foreach (r in bar.TargetBox.Rows) { Testing.Assert.IsFalse(r.HasSubmenu()) }
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "linux") != undefined)
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Desktop", "windows") != undefined)
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Browser", "wasm") != undefined)
@@ -243,106 +243,106 @@ class ToolbarTests {
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Old PCs (DOS, Windows 3.x, BIOS)", "dos16") != undefined)
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Of this project (fire.native.json)", "") == undefined)
         // a project with a fire.native.json: its targets are in the tree
-        Testing.Assert.IsTrue(w.explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
-        Testing.Assert.IsTrue(bar.targetReads > before, "read again for the project")
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
+        Testing.Assert.IsTrue(bar.TargetReads > before, "read again for the project")
         Testing.Assert.IsTrue(bar.Has("my-board"), ToolbarTests.Names(bar))
         Testing.Assert.IsTrue(ToolbarTests.Row(w, "Of this project (fire.native.json)", "my-board") != undefined)
         // a choice: the row of the tree
-        var reads = bar.targetReads
+        var reads = bar.TargetReads
         ToolbarTests.Row(w, "Embedded boards", "esp32").Activate()
-        Testing.Assert.AreEqual("esp32", w.runner.target)
-        Testing.Assert.AreEqual("esp32", bar.targetBox.Text)
-        Testing.Assert.AreEqual("esp32", w.settings.Get("spark", "buildTarget", ""))
+        Testing.Assert.AreEqual("esp32", w.Runner.TargetName)
+        Testing.Assert.AreEqual("esp32", bar.TargetBox.Text)
+        Testing.Assert.AreEqual("esp32", w.Settings.Get("spark", "buildTarget", ""))
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "esp32"), w.statusText.Text)
-        Testing.Assert.AreEqual(reads, bar.targetReads, "a choice does not ask forge again")
+        Testing.Assert.AreEqual(reads, bar.TargetReads, "a choice does not ask forge again")
         Testing.Assert.AreEqual("esp32", ToolbarTests.Marked(w), "the tree marks the choice when it opens")
         // a later session: the target of the last
         var again = ToolbarTests.Again(w)
-        Testing.Assert.AreEqual("esp32", again.runner.target)
+        Testing.Assert.AreEqual("esp32", again.Runner.TargetName)
         // the settings by hand, and back to this machine
-        w.settings.Set("spark", "buildTarget", "wasm")
-        Testing.Assert.AreEqual("wasm", w.runner.target)
-        Testing.Assert.AreEqual("wasm", bar.targetBox.Text)
-        bar.targetBox.Rows[0].Activate()
-        Testing.Assert.AreEqual("", w.runner.target)
-        Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
+        w.Settings.Set("spark", "buildTarget", "wasm")
+        Testing.Assert.AreEqual("wasm", w.Runner.TargetName)
+        Testing.Assert.AreEqual("wasm", bar.TargetBox.Text)
+        bar.TargetBox.Rows[0].Activate()
+        Testing.Assert.AreEqual("", w.Runner.TargetName)
+        Testing.Assert.AreEqual("This machine", bar.TargetBox.Text)
         // the project's own target, then the project closes: its target is not there any more, so this machine
         ToolbarTests.Row(w, "Of this project (fire.native.json)", "my-board").Activate()
-        Testing.Assert.AreEqual("my-board", w.runner.target)
-        w.explorer.Close()
+        Testing.Assert.AreEqual("my-board", w.Runner.TargetName)
+        w.Explorer.Close()
         Testing.Assert.IsFalse(bar.Has("my-board"))
-        Testing.Assert.AreEqual("", w.runner.target)
-        Testing.Assert.AreEqual("This machine", bar.targetBox.Text)
+        Testing.Assert.AreEqual("", w.Runner.TargetName)
+        Testing.Assert.AreEqual("This machine", bar.TargetBox.Text)
     }
 
     [Test "remote line: the box Interface, its baud box, the refresh and Remote show only for a remote target; refresh reads the ports again, the choice stays - marked unavailable - when its port goes; the baud is per line; the settings keep both"]
     undefined RemoteLine() {
         var w = SparkShots.Make("toolbars-remote")
         SparkShots.BeginFull(w)
-        var bar = w.bar
-        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1"])
+        var bar = w.Bar
+        bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1"])
         // next to the target box, not visible for this machine or a desktop target; the devices are not read yet
-        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.portBox) > ToolbarTests.At(w.stripBuild, w.toolQuick))
-        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.remoteButton) > ToolbarTests.At(w.stripBuild, bar.refreshButton))
-        Testing.Assert.IsFalse(bar.portBox.Visible || bar.baudBox.Visible || bar.waitBox.Visible || bar.refreshButton.Visible || bar.remoteButton.Visible)
-        Testing.Assert.IsFalse(bar.linesRead)
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.PortBox) > ToolbarTests.At(w.stripBuild, w.toolQuick))
+        Testing.Assert.IsTrue(ToolbarTests.At(w.stripBuild, bar.RemoteButton) > ToolbarTests.At(w.stripBuild, bar.RefreshButton))
+        Testing.Assert.IsFalse(bar.PortBox.Visible || bar.BaudBox.Visible || bar.WaitBox.Visible || bar.RefreshButton.Visible || bar.RemoteButton.Visible)
+        Testing.Assert.IsFalse(bar.LinesRead)
         bar.SetTarget("linux")
-        Testing.Assert.IsFalse(bar.portBox.Visible)
+        Testing.Assert.IsFalse(bar.PortBox.Visible)
         Testing.Assert.IsFalse(bar.IsRemote)
         // a remote target: the controls, the ports (read now), the placeholder entry at the end
         bar.SetTarget("dos16")
         Testing.Assert.IsTrue(bar.IsRemote)
-        Testing.Assert.IsTrue(bar.portBox.Visible && bar.baudBox.Visible && bar.waitBox.Visible && bar.refreshButton.Visible && bar.remoteButton.Visible)
-        Testing.Assert.IsTrue(bar.linesRead)
-        Testing.Assert.AreEqual(3, bar.portBox.Count)
-        Testing.Assert.AreEqual("Remote", bar.remoteButton.Text)
-        Testing.Assert.IsTrue(bar.portBox.ToolTip != "" && bar.baudBox.ToolTip != "" && bar.waitBox.ToolTip != "" && bar.refreshButton.ToolTip != "" && bar.remoteButton.ToolTip != "")
-        Testing.Assert.AreEqual(-1, bar.portBox.SelectedIndex, "nothing is chosen for the user")
+        Testing.Assert.IsTrue(bar.PortBox.Visible && bar.BaudBox.Visible && bar.WaitBox.Visible && bar.RefreshButton.Visible && bar.RemoteButton.Visible)
+        Testing.Assert.IsTrue(bar.LinesRead)
+        Testing.Assert.AreEqual(3, bar.PortBox.Count)
+        Testing.Assert.AreEqual("Remote", bar.RemoteButton.Text)
+        Testing.Assert.IsTrue(bar.PortBox.ToolTip != "" && bar.BaudBox.ToolTip != "" && bar.WaitBox.ToolTip != "" && bar.RefreshButton.ToolTip != "" && bar.RemoteButton.ToolTip != "")
+        Testing.Assert.AreEqual(-1, bar.PortBox.SelectedIndex, "nothing is chosen for the user")
         // a choice, with its baud
-        bar.portBox.Select(1)
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.lines.Selected)
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", w.settings.Get("spark", "remoteConnection", ""))
-        Testing.Assert.AreEqual("115200", bar.baudBox.Text)
-        bar.baudBox.SelectText("9600")
-        Testing.Assert.AreEqual(9600, bar.lines.Baud("serial:/dev/ttyUSB1"))
-        Testing.Assert.AreEqual(115200, bar.lines.Baud("serial:/dev/ttyUSB0"), "the baud is per line")
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB1=9600", w.settings.Get("spark", "remoteBauds", ""))
+        bar.PortBox.Select(1)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.Lines.Selected)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", w.Settings.Get("spark", "remoteConnection", ""))
+        Testing.Assert.AreEqual("115200", bar.BaudBox.Text)
+        bar.BaudBox.SelectText("9600")
+        Testing.Assert.AreEqual(9600, bar.Lines.Baud("serial:/dev/ttyUSB1"))
+        Testing.Assert.AreEqual(115200, bar.Lines.Baud("serial:/dev/ttyUSB0"), "the baud is per line")
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1=9600", w.Settings.Get("spark", "remoteBauds", ""))
         // the port goes away: nothing detects it, so the list is as it was until the refresh - then the choice stays, marked
-        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB0"])
-        Testing.Assert.AreEqual(3, bar.portBox.Count)
-        bar.refreshButton.OnClick()
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.lines.Selected)
-        Testing.Assert.AreEqual("/dev/ttyUSB1 (not available)", bar.portBox.Text)
-        Testing.Assert.IsFalse(bar.lines.Current.Available)
-        Testing.Assert.AreEqual("9600", bar.baudBox.Text)
+        bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB0"])
+        Testing.Assert.AreEqual(3, bar.PortBox.Count)
+        bar.RefreshButton.OnClick()
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.Lines.Selected)
+        Testing.Assert.AreEqual("/dev/ttyUSB1 (not available)", bar.PortBox.Text)
+        Testing.Assert.IsFalse(bar.Lines.Current.Available)
+        Testing.Assert.AreEqual("9600", bar.BaudBox.Text)
         // Remote on a line that is gone does not start
-        bar.remoteButton.OnClick()
-        Testing.Assert.IsFalse(w.debugger.IsDebugging)
+        bar.RemoteButton.OnClick()
+        Testing.Assert.IsFalse(w.Debugger.IsDebugging)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "not available"), w.statusText.Text)
         // the port is back
-        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyUSB2"])
+        bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyUSB2"])
         bar.RefreshLines(true)
-        Testing.Assert.AreEqual("/dev/ttyUSB1", bar.portBox.Text)
+        Testing.Assert.AreEqual("/dev/ttyUSB1", bar.PortBox.Text)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "3"), w.statusText.Text)
         // "Add connection..." is a placeholder: the choice does not change
-        bar.portBox.Select(bar.portBox.Count - 1)
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.lines.Selected)
-        Testing.Assert.AreEqual("/dev/ttyUSB1", bar.portBox.Text)
+        bar.PortBox.Select(bar.PortBox.Count - 1)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", bar.Lines.Selected)
+        Testing.Assert.AreEqual("/dev/ttyUSB1", bar.PortBox.Text)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "not there yet"), w.statusText.Text)
         // a target that no line carries (win16): said so
         bar.SetTarget("win16")
-        Testing.Assert.IsFalse(bar.portBox.Visible)
-        bar.remoteButton.OnClick()
+        Testing.Assert.IsFalse(bar.PortBox.Visible)
+        bar.RemoteButton.OnClick()
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "win16"), w.statusText.Text)
         // a later session: line and baud as they were
         bar.SetTarget("esp32")
         var again = ToolbarTests.Again(w)
         // (the saved target esp32 read the devices of this machine when the window was made: the fake ports come with the refresh)
-        again.bar.lines.FakePorts = new List<string>(["/dev/ttyUSB1"])
-        again.bar.RefreshLines(false)
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", again.bar.lines.Selected)
-        Testing.Assert.AreEqual("9600", again.bar.baudBox.Text)
-        Testing.Assert.AreEqual("/dev/ttyUSB1", again.bar.portBox.Text)
+        again.Bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB1"])
+        again.Bar.RefreshLines(false)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB1", again.Bar.Lines.Selected)
+        Testing.Assert.AreEqual("9600", again.Bar.BaudBox.Text)
+        Testing.Assert.AreEqual("/dev/ttyUSB1", again.Bar.PortBox.Text)
     }
 
     [Test "remote line: without a choice the port and baud of the project (settings.port, settings.baud) are the default; the choice in the toolbar wins and is not written into the project"]
@@ -356,20 +356,20 @@ class ToolbarTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
         var w = SparkShots.Make("toolbars-remote-project")
         SparkShots.BeginFull(w)
-        Testing.Assert.IsTrue(w.explorer.Open(proj))
-        var bar = w.bar
+        Testing.Assert.IsTrue(w.Explorer.Open(proj))
+        var bar = w.Bar
         Testing.Assert.AreEqual("/dev/ttyUSB7", bar.ProjectValue("port"))
         Testing.Assert.AreEqual("57600", bar.ProjectValue("baud"))
-        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB7", "/dev/ttyUSB8"])
+        bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB7", "/dev/ttyUSB8"])
         bar.SetTarget("esp8266")
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB7", bar.lines.Selected)
-        Testing.Assert.AreEqual("/dev/ttyUSB7", bar.portBox.Text)
-        Testing.Assert.AreEqual("57600", bar.baudBox.Text)
-        Testing.Assert.AreEqual("", w.settings.Get("spark", "remoteConnection", ""), "a default is no choice: nothing is saved")
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB7", bar.Lines.Selected)
+        Testing.Assert.AreEqual("/dev/ttyUSB7", bar.PortBox.Text)
+        Testing.Assert.AreEqual("57600", bar.BaudBox.Text)
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "remoteConnection", ""), "a default is no choice: nothing is saved")
         // the toolbar wins
-        bar.portBox.Select(1)
-        Testing.Assert.AreEqual("serial:/dev/ttyUSB8", bar.lines.Selected)
-        Testing.Assert.AreEqual("115200", bar.baudBox.Text)
+        bar.PortBox.Select(1)
+        Testing.Assert.AreEqual("serial:/dev/ttyUSB8", bar.Lines.Selected)
+        Testing.Assert.AreEqual("115200", bar.BaudBox.Text)
         Testing.Assert.AreEqual(text, IO.File.ReadAllText(proj), "the project is not changed")
     }
 
@@ -382,30 +382,30 @@ class ToolbarTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
         var w = SparkShots.Make("toolbars-remote-start")
         SparkShots.BeginFull(w)
-        Testing.Assert.IsTrue(w.explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
-        var bar = w.bar
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
+        var bar = w.Bar
         // not a remote target, no line: said so
-        w.runner.StartRemote()
-        Testing.Assert.IsFalse(w.debugger.IsDebugging)
+        w.Runner.StartRemote()
+        Testing.Assert.IsFalse(w.Debugger.IsDebugging)
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "Remote is for"), w.statusText.Text)
-        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB-none"])
+        bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB-none"])
         bar.SetTarget("dos16")
-        w.runner.StartRemote()
+        w.Runner.StartRemote()
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "No interface"), w.statusText.Text)
         bar.SelectLine("serial:/dev/ttyUSB-none")
-        bar.baudBox.SelectText("19200")
-        w.runner.StartRemote()
-        Testing.Assert.IsTrue(w.debugger.IsDebugging, "the run began")
-        var run = w.debugger.run
+        bar.BaudBox.SelectText("19200")
+        w.Runner.StartRemote()
+        Testing.Assert.IsTrue(w.Debugger.IsDebugging, "the run began")
+        var run = w.Debugger.Run
         Testing.Assert.AreEqual("dos16", run.Remote.Target)
         Testing.Assert.AreEqual("/dev/ttyUSB-none", run.Remote.Port)
         Testing.Assert.AreEqual(19200, run.Remote.Baud)
         Testing.Assert.IsTrue(run.Wait(240000), run.State)
         Testing.Assert.AreEqual("failed", run.State, "no such port (or no toolchain for the build here)")
-        Testing.Assert.IsFalse(w.debugger.IsDebugging)
+        Testing.Assert.IsFalse(w.Debugger.IsDebugging)
         // an ordinary run afterwards is a run on this machine again
         bar.SetTarget("")
-        Testing.Assert.IsFalse(bar.portBox.Visible)
+        Testing.Assert.IsFalse(bar.PortBox.Visible)
     }
 
     [Test "remote wait: the box shows the wait of the target for the debugger (a PC 30 s, a board 3 s), a choice is kept per target in spark.remoteWaits and reaches the run and its build as -D FIRE_DEBUG_WAIT_MS; the default passes nothing"]
@@ -417,50 +417,50 @@ class ToolbarTests {
         IO.File.WriteAllText(IO.Path.Combine(dir, "main.fire"), "print(\"p\")\n")
         var w = SparkShots.Make("toolbars-remote-wait")
         SparkShots.BeginFull(w)
-        Testing.Assert.IsTrue(w.explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
-        var bar = w.bar
-        bar.lines.FakePorts = new List<string>(["/dev/ttyUSB-none"])
+        Testing.Assert.IsTrue(w.Explorer.Open(IO.Path.Combine(dir, "P.fireproj")))
+        var bar = w.Bar
+        bar.Lines.FakePorts = new List<string>(["/dev/ttyUSB-none"])
         bar.SetTarget("dos16")
-        Testing.Assert.IsTrue(bar.waitBox.Visible)
-        Testing.Assert.AreEqual("30", bar.waitBox.Text)
+        Testing.Assert.IsTrue(bar.WaitBox.Visible)
+        Testing.Assert.AreEqual("30", bar.WaitBox.Text)
         bar.SetTarget("esp32")
-        Testing.Assert.AreEqual("3", bar.waitBox.Text)
-        Testing.Assert.AreEqual("", w.settings.Get("spark", "remoteWaits", ""), "showing a default saves nothing")
+        Testing.Assert.AreEqual("3", bar.WaitBox.Text)
+        Testing.Assert.AreEqual("", w.Settings.Get("spark", "remoteWaits", ""), "showing a default saves nothing")
         // a choice for the board: kept for it, the PC target keeps its own
-        bar.waitBox.SelectText("10")
-        Testing.Assert.AreEqual("esp32=10000", w.settings.Get("spark", "remoteWaits", ""))
-        Testing.Assert.AreEqual(10000, bar.lines.Wait("esp32"))
-        Testing.Assert.AreEqual(30000, bar.lines.Wait("dos16"))
+        bar.WaitBox.SelectText("10")
+        Testing.Assert.AreEqual("esp32=10000", w.Settings.Get("spark", "remoteWaits", ""))
+        Testing.Assert.AreEqual(10000, bar.Lines.Wait("esp32"))
+        Testing.Assert.AreEqual(30000, bar.Lines.Wait("dos16"))
         bar.SetTarget("dos16")
-        Testing.Assert.AreEqual("30", bar.waitBox.Text)
-        bar.waitBox.SelectText("0")
-        Testing.Assert.AreEqual(0, bar.lines.Wait("dos16"), "0: without a limit")
+        Testing.Assert.AreEqual("30", bar.WaitBox.Text)
+        bar.WaitBox.SelectText("0")
+        Testing.Assert.AreEqual(0, bar.Lines.Wait("dos16"), "0: without a limit")
         bar.SetTarget("esp32")
-        Testing.Assert.AreEqual("10", bar.waitBox.Text)
+        Testing.Assert.AreEqual("10", bar.WaitBox.Text)
         // the run takes it (only a changed wait): the build gets the define
         bar.SetTarget("dos16")
         bar.SelectLine("serial:/dev/ttyUSB-none")
-        w.runner.StartRemote()
-        var run = w.debugger.run
+        w.Runner.StartRemote()
+        var run = w.Debugger.Run
         Testing.Assert.AreEqual(0, run.Remote.WaitMs)
         Testing.Assert.IsTrue(" ".Join(run.RemoteBuildCommand("p.fire", "/tmp/p.exe")).Contains("-D FIRE_DEBUG_WAIT_MS=0"))
         run.Wait(240000)
         // back to the default: nothing is passed
-        bar.waitBox.SelectText("30")
-        w.runner.StartRemote()
-        Testing.Assert.AreEqual(-1, w.debugger.run.Remote.WaitMs)
-        w.debugger.run.Wait(240000)
+        bar.WaitBox.SelectText("30")
+        w.Runner.StartRemote()
+        Testing.Assert.AreEqual(-1, w.Debugger.Run.Remote.WaitMs)
+        w.Debugger.Run.Wait(240000)
         // the settings by hand
-        w.settings.Set("spark", "remoteWaits", "dos16=45000;esp32=7000")
+        w.Settings.Set("spark", "remoteWaits", "dos16=45000;esp32=7000")
         bar.SettingsChanged("remoteWaits")
-        Testing.Assert.AreEqual("45", bar.waitBox.Text)
+        Testing.Assert.AreEqual("45", bar.WaitBox.Text)
         bar.SetTarget("")
-        Testing.Assert.IsFalse(bar.waitBox.Visible)
+        Testing.Assert.IsFalse(bar.WaitBox.Visible)
     }
 
     static string Names(SparkApp.BuildBar bar) {
         var out = ""
-        foreach (t in bar.targets) { out = out + t.Group + ":" + t.Name + " " }
+        foreach (t in bar.Targets) { out = out + t.Group + ":" + t.Name + " " }
         return out
     }
 
@@ -475,20 +475,20 @@ class ToolbarTests {
             }
             SparkShots.BeginFull(w)
             w.SetTheme(look)
-            w.bar.SetMode(1)
-            w.bar.SetQuick(true)
-            w.bar.SetTarget("esp32")
+            w.Bar.SetMode(1)
+            w.Bar.SetQuick(true)
+            w.Bar.SetTarget("esp32")
             SparkShots.Settle(w)
             var root = w.UIRoot
             if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + ".png"), root.framebuffer.ToPng()) }
             // the box of the mode, open
-            w.bar.modeBox.OpenDropDown()
+            w.Bar.ModeBox.OpenDropDown()
             SparkShots.Settle(w)
-            Testing.Assert.IsTrue(w.bar.modeBox.IsDropDownOpen())
+            Testing.Assert.IsTrue(w.Bar.ModeBox.IsDropDownOpen())
             if (shots != undefined && shots != "") { IO.File.WriteAllBytes(IO.Path.Combine(shots, "toolbars-" + look + "-mode.png"), root.framebuffer.ToPng()) }
-            w.bar.modeBox.CloseDropDown()
+            w.Bar.ModeBox.CloseDropDown()
             // the tree of the targets: one popup, the target that is chosen marked
-            var box = w.bar.targetBox
+            var box = w.Bar.TargetBox
             box.OpenDropDown()
             Testing.Assert.IsTrue(box.IsDropDownOpen())
             SparkShots.Settle(w)

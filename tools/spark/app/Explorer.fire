@@ -12,32 +12,32 @@ namespace SparkApp {
     class Explorer {
         Workbench bench
         // what was opened (a .firesln, a .fireproj) - undefined: nothing
-        public string workspace
+        public string Workspace
         // the projects sent to serve (their keys: the paths of their project files)
-        public List<string> keys
+        public List<string> Keys
         // the nodes that were open (by their value), kept when the tree is made anew
         List<string> expanded
         // the templates of forge (read once, when a dialog needs them)
         Spark.Services.TemplateList templates
         // the last message of the plan ("" when it worked)
-        public string problem = ""
-        public defined int plans = 0
+        public string Problem = ""
+        public defined int Plans = 0
         // what the tree shows (Spark.Services.ExplorerModel: symbols, pale folders, ...), as the last plan made it
-        public List<Spark.Services.ExplorerRow> model
+        public List<Spark.Services.ExplorerRow> Model
         // the context menu and what its entries do (ExplorerMenu.fire)
-        public ExplorerMenu menu
+        public ExplorerMenu Menu
 
         construct(Workbench bench) {
             this.bench = bench
-            this.keys = new List<string>()
+            this.Keys = new List<string>()
             this.expanded = new List<string>()
-            this.model = new List<Spark.Services.ExplorerRow>(Owns.Values)
-            this.menu = new ExplorerMenu(bench, this)
+            this.Model = new List<Spark.Services.ExplorerRow>(Owns.Values)
+            this.Menu = new ExplorerMenu(bench, this)
         }
 
-        public bool IsOpen { get { return this.workspace != undefined } }
+        public bool IsOpen { get { return this.Workspace != undefined } }
 
-        public Spark.Services.SolutionPlan Plan { get { return this.bench.services.plans.Current } }
+        public Spark.Services.SolutionPlan Plan { get { return this.bench.Services.Plans.Current } }
 
         // The solution or project of a path: the file itself, or the first .firesln (else .fireproj) of a folder.
         static string WorkspaceOf(string path) {
@@ -58,19 +58,19 @@ namespace SparkApp {
                 return false
             }
             this.Close()
-            this.workspace = file
-            this.problem = ""
-            this.bench.debugger.Restore(file)
+            this.Workspace = file
+            this.Problem = ""
+            this.bench.Debugger.Restore(file)
             this.bench.SetSmallMode(false)
-            this.bench.bar.TargetsNeeded()
-            var services = this.bench.services
+            this.bench.Bar.TargetsNeeded()
+            var services = this.bench.Services
             services.EnsureServe()
             // the plan is read by forge in the background: the progress popup and the busy pointer say so until it is there (PlanLoaded) or failed (PlanFailed)
-            this.opening = true
+            this.Opening = true
             this.bench.BusyBegin(SparkApp.Explorer.BusyKey, I18n.Format("spark", "progress.project", "name", IO.Path.GetFileName(file)), func () on this => { this.CancelOpening() })
-            services.plans.Open(file)
-            services.check.ProjectFile = file
-            this.bench.settings.AddRecentSolution(file)
+            services.Plans.Open(file)
+            services.Check.ProjectFile = file
+            this.bench.Settings.AddRecentSolution(file)
             this.bench.FillRecent()
             this.bench.solutionHint.Visible = false
             this.bench.Status(I18n.Format("spark", "status.planning", "file", IO.Path.GetFileName(file)))
@@ -81,35 +81,35 @@ namespace SparkApp {
         // The key of the work "a project or solution is being opened" in the progress popup (Workbench.BusyBegin).
         public static string BusyKey = "project"
         // the plan of the project that was opened is on its way (the first one)
-        public bool opening = false
+        public bool Opening = false
 
         // The user stopped the opening (the Cancel button of the popup): the project is closed again, the window is as before.
         public undefined CancelOpening() {
-            if (!this.opening) { return }
+            if (!this.Opening) { return }
             this.Close()
             this.bench.Status(I18n.Text("spark", "status.openCancelled"))
         }
 
         // The opening is over (the plan came, failed, or the project was closed): the popup and the pointer go.
         undefined OpeningEnded(bool ok, string text) {
-            if (!this.opening) { return }
-            this.opening = false
+            if (!this.Opening) { return }
+            this.Opening = false
             this.bench.BusyEnd(SparkApp.Explorer.BusyKey, ok, text)
         }
 
         public undefined Close() {
             this.OpeningEnded(true, "")
-            if (this.workspace == undefined) { return }
-            var services = this.bench.services
-            services.plans.Close()
-            services.check.ProjectFile = undefined
-            foreach (k in this.keys) { services.serve.DropProject(k) }
-            this.keys.Clear()
+            if (this.Workspace == undefined) { return }
+            var services = this.bench.Services
+            services.Plans.Close()
+            services.Check.ProjectFile = undefined
+            foreach (k in this.Keys) { services.Serve.DropProject(k) }
+            this.Keys.Clear()
             this.bench.ClearDiagnostics("project")
-            this.workspace = undefined
+            this.Workspace = undefined
             this.bench.solutionTree.Clear()
             this.bench.solutionHint.Visible = true
-            this.bench.bar.TargetsNeeded()
+            this.bench.Bar.TargetsNeeded()
             this.bench.UpdateTitle()
         }
 
@@ -119,24 +119,24 @@ namespace SparkApp {
         }
 
         undefined PlanFilled(Spark.Services.SolutionPlan plan) {
-            this.plans = this.plans + 1
-            var serve = this.bench.services.serve
-            foreach (k in this.keys) { serve.DropProject(k) }
-            this.keys.Clear()
+            this.Plans = this.Plans + 1
+            var serve = this.bench.Services.Serve
+            foreach (k in this.Keys) { serve.DropProject(k) }
+            this.Keys.Clear()
             foreach (p in plan.Projects) {
                 serve.Project(p.Path, p.ServeParams(p.Path))
-                this.keys.Add(p.Path)
+                this.Keys.Add(p.Path)
             }
-            var check = this.bench.services.check
+            var check = this.bench.Services.Check
             if (plan.SolutionPath == undefined && plan.Projects.Count > 0) { check.ProjectFile = plan.Projects[0].Path }
-            this.bench.fireLanguage.Recontext()
+            this.bench.FireLanguage.Recontext()
             this.AddPendingFiles(plan)
             var problems = plan.AllProblems()
-            this.problem = problems.Count > 0 ? problems[0] : ""
+            this.Problem = problems.Count > 0 ? problems[0] : ""
             foreach (x in problems) { this.bench.Output(x) }
             this.Fill(plan)
             check.ProjectChanged()
-            var name = plan.SolutionName != undefined ? plan.SolutionName : IO.Path.GetFileName(this.workspace)
+            var name = plan.SolutionName != undefined ? plan.SolutionName : IO.Path.GetFileName(this.Workspace)
             this.bench.Status(I18n.Format("spark", "status.planned", "name", name, "projects", plan.Projects.Count))
         }
 
@@ -180,7 +180,7 @@ namespace SparkApp {
 
         public undefined PlanFailed(string why) {
             this.OpeningEnded(false, I18n.Format("spark", "status.planFailed", "reason", why))
-            this.problem = why
+            this.Problem = why
             this.bench.Output(I18n.Format("spark", "status.planFailed", "reason", why))
             this.bench.Status(I18n.Format("spark", "status.planFailed", "reason", why))
         }
@@ -188,7 +188,7 @@ namespace SparkApp {
         // The key (project file) of the project a source belongs to (undefined: none, or no plan).
         public string ProjectKeyOf(string path) {
             var plan = this.Plan
-            if (plan == undefined || this.workspace == undefined) { return undefined }
+            if (plan == undefined || this.Workspace == undefined) { return undefined }
             var p = plan.ProjectOf(path)
             if (p == undefined) { return undefined }
             return p.Path
@@ -200,7 +200,7 @@ namespace SparkApp {
         Spark.Services.PlanProject Startup {
             get {
                 var plan = this.Plan
-                if (plan == undefined || this.workspace == undefined) { return undefined }
+                if (plan == undefined || this.Workspace == undefined) { return undefined }
                 var p = plan.StartupProject
                 if (p == undefined && plan.Projects.Count > 0) { return plan.Projects[0] }
                 return p
@@ -220,11 +220,11 @@ namespace SparkApp {
             if (r.Errors.Count > 0) {
                 var plan = new List<Spark.Diagnostic>(Owns.Values)
                 foreach (e in r.Errors) {
-                    var d = new Spark.Diagnostic(this.workspace, 1, 0, e)
+                    var d = new Spark.Diagnostic(this.Workspace, 1, 0, e)
                     d.Source = "project"
                     plan.Add(d)
                 }
-                this.bench.Publish(this.workspace, "project", plan)
+                this.bench.Publish(this.Workspace, "project", plan)
             }
         }
 
@@ -239,8 +239,8 @@ namespace SparkApp {
             var offset = tree.scroller.offset
             tree.Clear()
             var solutionText = plan.SolutionPath != undefined ? I18n.Format("spark", "explorer.solution", "name", plan.SolutionName, "count", plan.Projects.Count) : ""
-            this.model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"))
-            foreach (row in this.model) { tree.AddNode(this.NodeOf(row)) }
+            this.Model = Spark.Services.ExplorerModel.Build(plan, this.ShowExcluded, solutionText, I18n.Text("spark", "explorer.references"), I18n.Text("spark", "explorer.buildOutput"))
+            foreach (row in this.Model) { tree.AddNode(this.NodeOf(row)) }
             if (chosenAll.Count > 1) { this.ReselectMany(tree, chosenAll, chosen) }
             else { this.Reselect(tree, tree.nodes, chosen) }
             tree.Invalidate()
@@ -292,16 +292,16 @@ namespace SparkApp {
         }
 
         // Whether folders that are excluded are shown (pale, without their files): "Show Excluded Folders" in the menu, kept in the settings.
-        public bool ShowExcluded { get { return this.bench.settings.Get("spark", "explorerShowExcluded", false) == true } }
+        public bool ShowExcluded { get { return this.bench.Settings.Get("spark", "explorerShowExcluded", false) == true } }
 
         public undefined SetShowExcluded(bool show) {
-            this.bench.settings.Set("spark", "explorerShowExcluded", show)
+            this.bench.Settings.Set("spark", "explorerShowExcluded", show)
             if (this.Plan != undefined) { this.Fill(this.Plan) }
         }
 
         // The row of a node (undefined: none).
         public Spark.Services.ExplorerRow RowOf(string value) {
-            foreach (r in this.model) {
+            foreach (r in this.Model) {
                 var found = r.Find(value)
                 if (found != undefined) { return found }
             }
@@ -319,7 +319,7 @@ namespace SparkApp {
         }
 
         bool WasOpen(string value, bool fallback) {
-            if (this.plans <= 1) { return fallback }
+            if (this.Plans <= 1) { return fallback }
             return this.expanded.IndexOf(value) >= 0
         }
 
@@ -398,7 +398,7 @@ namespace SparkApp {
             if (v.StartsWith("file:") || v.StartsWith("project:") || v.StartsWith("solution:")) { return IO.Path.GetDirectoryName(path) }
             var s = this.Startup
             if (s != undefined) { return s.Directory }
-            if (this.workspace != undefined) { return IO.Path.GetDirectoryName(this.workspace) }
+            if (this.Workspace != undefined) { return IO.Path.GetDirectoryName(this.Workspace) }
             return IO.Directory.GetCurrentDirectory()
         }
 
@@ -425,7 +425,7 @@ namespace SparkApp {
 
         public undefined NewProject(bool solution) {
             var home = IO.Directory.GetHomeDirectory()
-            var where = this.workspace != undefined ? IO.Path.GetDirectoryName(this.workspace) : home
+            var where = this.Workspace != undefined ? IO.Path.GetDirectoryName(this.Workspace) : home
             this.bench.ShowDialog(new TemplateDialog(this.bench, "project", where, undefined))
         }
 
@@ -477,17 +477,17 @@ namespace SparkApp {
             return p
         }
 
-        public undefined Refresh() { this.bench.services.plans.Refresh() }
+        public undefined Refresh() { this.bench.Services.Plans.Refresh() }
 
         // F2 and Del while the tree has the focus (Workbench.SmallKeys): rename and delete of the selected node, when its menu allows it.
-        public bool TreeKey(UI.Keys key) { return this.menu.TreeKey(key) }
+        public bool TreeKey(UI.Keys key) { return this.Menu.TreeKey(key) }
 
         // The answer of an InputDialog.
         public undefined InputDone(string purpose, string path, string value) {
             try {
                 if (purpose.StartsWith("template:")) {
                     // Add class / view / biscuit / Markdown (ExplorerMenu)
-                    this.menu.TemplateNamed(purpose, path, value)
+                    this.Menu.TemplateNamed(purpose, path, value)
                     return
                 } else if (purpose == "newFolder") {
                     IO.Directory.CreateDirectory(IO.Path.Combine(path, value))
@@ -513,7 +513,7 @@ namespace SparkApp {
         // The answer of a ConfirmDialog.
         public undefined Confirmed(string purpose, string path) {
             if (purpose == "importOverwrite") {
-                this.menu.ImportConfirmed(path)
+                this.Menu.ImportConfirmed(path)
                 return
             }
             if (purpose == "dropReplace") {
@@ -563,7 +563,7 @@ namespace SparkApp {
         // solution, a project, a folder (by its state), a file.
         public undefined MenuFor(UI.TreeNode node, UI.MenuItem holder) {
             if (!this.IsOpen) { return }
-            this.menu.Fill(node, holder)
+            this.Menu.Fill(node, holder)
         }
 
         // The project of the selected node (undefined: none).
@@ -895,7 +895,7 @@ namespace SparkApp {
         public List<Spark.Services.TemplateInfo> TemplatesOf(string scope) {
             if (this.templates == undefined) {
                 var t = new Spark.Services.Templates()
-                t.ForgePath = this.bench.services.forgePath
+                t.ForgePath = this.bench.Services.ForgePath
                 this.templates = t.List()
             }
             return this.templates.OfScope(scope)
@@ -904,7 +904,7 @@ namespace SparkApp {
         // `forge new`: "" when it worked (the file opens; a new project or solution is opened), else why not.
         public string FromTemplate(string scope, string template, string folder, string name, string project, bool solution) {
             var t = new Spark.Services.Templates()
-            t.ForgePath = this.bench.services.forgePath
+            t.ForgePath = this.bench.Services.ForgePath
             var made = t.New(template, folder, name, project, solution)
             if (!made.Ok) { return made.ErrorMessage }
             if (scope == "project") {

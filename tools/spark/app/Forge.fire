@@ -4,13 +4,13 @@
 namespace SparkApp {
     // A request of IForge.Serve on its way: the reply of the extension, called with the result as JSON text.
     class ForgeCall {
-        public any reply
-        public bool done = false
+        public any Reply
+        public bool Done = false
         construct() { }
 
         public undefined Answered(Spark.Services.ServeReply r) {
-            this.done = true
-            any f = this.reply
+            this.Done = true
+            any f = this.Reply
             if (!r.Ok) {
                 f("", r.ErrorCode == "" ? "error" : r.ErrorCode)
                 return
@@ -34,25 +34,25 @@ namespace SparkApp {
             this.serveIds = new Dictionary<int, int>()
         }
 
-        public bool Available { get { return this.bench.services.HasForge } }
+        public bool Available { get { return this.bench.Services.HasForge } }
 
         ForgeCall Call(any reply) {
             var i = this.calls.Count - 1
             while (i >= 0) {
-                if (this.calls[i].done) { this.calls.RemoveAt(i) }
+                if (this.calls[i].Done) { this.calls.RemoveAt(i) }
                 i = i - 1
             }
             var c = new ForgeCall()
-            c.reply = take reply
+            c.Reply = take reply
             this.calls.Add(c)
             return this.calls[this.calls.Count - 1]
         }
 
         public defined int Serve(string method, string paramsJson, lambda<string, string> reply) {
-            var services = this.bench.services
+            var services = this.bench.Services
             services.EnsureServe()
             var c = this.Call(reply)
-            var serveId = services.serve.Send(method, paramsJson, func (Spark.Services.ServeReply r) on c => { this.Answered(r) })
+            var serveId = services.Serve.Send(method, paramsJson, func (Spark.Services.ServeReply r) on c => { this.Answered(r) })
             var id = this.next
             this.next = this.next + 1
             this.serveIds[id] = serveId
@@ -72,11 +72,11 @@ namespace SparkApp {
             this.next = this.next + 1
             var list = new List<string>()
             foreach (a in arguments) { list.Add(a) }
-            var forge = this.bench.services.forgePath
+            var forge = this.bench.Services.ForgePath
             var j = new ForgeJob(id, forge == undefined ? "forge" : forge, list)
-            j.line = take line
-            j.done = take done
-            j.job.KeepOutput = false
+            j.OnLine = take line
+            j.Done = take done
+            j.Job.KeepOutput = false
             this.Start(j)
             return id
         }
@@ -86,12 +86,12 @@ namespace SparkApp {
             this.next = this.next + 1
             var list = new List<string>()
             foreach (a in arguments) { list.Add(a) }
-            var forge = this.bench.services.forgePath
+            var forge = this.bench.Services.ForgePath
             var j = new ForgeJob(id, forge == undefined ? "forge" : forge, list)
-            if (variables != undefined) { foreach (pair in variables) { j.job.Variables[pair.Key] = pair.Value } }
-            j.line = take line
-            j.done = take done
-            j.job.KeepOutput = false
+            if (variables != undefined) { foreach (pair in variables) { j.Job.Variables[pair.Key] = pair.Value } }
+            j.OnLine = take line
+            j.Done = take done
+            j.Job.KeepOutput = false
             this.Start(j)
             return id
         }
@@ -99,28 +99,28 @@ namespace SparkApp {
         public defined int Plan(string path, lambda<string, string> reply) {
             var id = this.next
             this.next = this.next + 1
-            var forge = this.bench.services.forgePath
+            var forge = this.bench.Services.ForgePath
             var j = new ForgeJob(id, forge == undefined ? "forge" : forge, new List<string>(["plan", "--json", path]))
-            j.reply = take reply
+            j.Reply = take reply
             this.Start(j)
             return id
         }
 
         undefined Start(ForgeJob j) {
-            var jobs = this.bench.services.jobs
+            var jobs = this.bench.Services.Jobs
             jobs.Add(take j)
             ForgeJob added = jobs[jobs.Count - 1]!SparkApp.ForgeJob
-            added.job.OnOutput = func (string text) on added => { this.Line(text) }
+            added.Job.OnOutput = func (string text) on added => { this.Line(text) }
             // (one that does not start is finished: it is answered at the next cycle)
-            added.job.Start()
+            added.Job.Start()
         }
 
         public undefined Cancel(defined int id) {
             if (this.serveIds.ContainsKey(id)) {
-                this.bench.services.serve.Cancel(this.serveIds[id])
+                this.bench.Services.Serve.Cancel(this.serveIds[id])
                 return
             }
-            foreach (j in this.bench.services.jobs) {
+            foreach (j in this.bench.Services.Jobs) {
                 if (j.id == id) { j.job.Cancel() }
             }
         }

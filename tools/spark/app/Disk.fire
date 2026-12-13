@@ -25,9 +25,9 @@ namespace SparkApp {
         // The watchers follow the open documents: a folder no document is in any more is not watched; a new one is.
         public undefined Sync() {
             var want = new List<string>()
-            foreach (d in this.bench.open) {
-                if (d.doc.Path == "") { continue }
-                var folder = IO.Path.GetDirectoryName(d.doc.Path)
+            foreach (d in this.bench.Open) {
+                if (d.Doc.Path == "") { continue }
+                var folder = IO.Path.GetDirectoryName(d.Doc.Path)
                 if (!want.Contains(folder)) { want.Add(folder) }
             }
             var i = this.folders.Count - 1
@@ -70,16 +70,16 @@ namespace SparkApp {
             var path = e.FullPath
             if (e.Change == IO.WatcherChange.Deleted) {
                 // (looked at in the next cycle: a program that writes a file anew - delete, then create - is no deletion)
-                foreach (d in this.bench.open) {
-                    if (d.doc.Path == path) {
+                foreach (d in this.bench.Open) {
+                    if (d.Doc.Path == path) {
                         this.bench.Post(func () on this => { this.bench.DiskDeleted((taking path)) })
                         return
                     }
                 }
                 return
             }
-            foreach (d in this.bench.open) {
-                if (d.doc.Path == path) {
+            foreach (d in this.bench.Open) {
+                if (d.Doc.Path == path) {
                     this.noticed = this.noticed + 1
                     this.bench.DiskChanged(d)
                     return

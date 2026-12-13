@@ -11,13 +11,13 @@ namespace SparkApp {
         public static defined int PopupWidth = 380
         Workbench bench
         UI.StackPanel rows
-        public UI.Button hide
+        public UI.Button Hide
         // the works shown (ProgressRow, in the order they began)
-        public List<ProgressRow> works
+        public List<ProgressRow> Works
 
         construct(Workbench bench) : base(0, 0, SparkApp.ProgressPopup.PopupWidth, 100) {
             this.bench = bench
-            this.works = new List<ProgressRow>()
+            this.Works = new List<ProgressRow>()
             this.CornerRadius = 8
             this.Thickness = 1
             this.Padding = new UI.Thickness(12)
@@ -25,13 +25,13 @@ namespace SparkApp {
             this.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Panel() : 0xFFFFFF))
             this.Pen = new Pen(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
             var body = new UI.DockPanel(0, 0, -1, -1)
-            this.hide = new UI.Button(I18n.Text("spark", "progress.hide"), 0, 0, -1, 26)
-            this.hide.MinWidth = 80
-            this.hide.Dock = UI.Dock.Bottom
-            this.hide.HorizontalAlign = UI.HAlign.End
-            this.hide.Margin = new UI.Thickness(0, 8, 0, 0)
-            this.hide.OnClick = func () on this => { this.bench.ProgressHide() }
-            body.Add(this.hide)
+            this.Hide = new UI.Button(I18n.Text("spark", "progress.hide"), 0, 0, -1, 26)
+            this.Hide.MinWidth = 80
+            this.Hide.Dock = UI.Dock.Bottom
+            this.Hide.HorizontalAlign = UI.HAlign.End
+            this.Hide.Margin = new UI.Thickness(0, 8, 0, 0)
+            this.Hide.OnClick = func () on this => { this.bench.ProgressHide() }
+            body.Add(this.Hide)
             this.rows = new UI.StackPanel(0, 0, -1, -1, false, 10, 0)
             body.Add(this.rows)
             this.SetChild(body)
@@ -42,16 +42,16 @@ namespace SparkApp {
 
         // The row of the work `key` (undefined: none).
         public ProgressRow Work(string key) {
-            foreach (r in this.works) {
-                if (r.key == key) { return r }
+            foreach (r in this.Works) {
+                if (r.Key == key) { return r }
             }
             return undefined
         }
 
         // Whether a work is still going on (not only failed ones shown).
         public bool Running() {
-            foreach (r in this.works) {
-                if (!r.ended) { return true }
+            foreach (r in this.Works) {
+                if (!r.Ended) { return true }
             }
             return false
         }
@@ -61,7 +61,7 @@ namespace SparkApp {
             var r = this.Work(key)
             if (r == undefined) {
                 r = new ProgressRow(key, this.bench.UIRoot.Dark)
-                this.works.Add(r)
+                this.Works.Add(r)
                 this.rows.Add(r)
             }
             r.Start(title)
@@ -82,7 +82,7 @@ namespace SparkApp {
             var r = this.Work(key)
             if (r != undefined) {
                 if (ok) {
-                    this.works.Remove(r)
+                    this.Works.Remove(r)
                     this.rows.Remove(r)
                     delete r
                 } else {
@@ -90,15 +90,15 @@ namespace SparkApp {
                 }
             }
             this.Changed()
-            return this.works.Count > 0
+            return this.Works.Count > 0
         }
 
         // Height and place after the rows (lower right, above the status bar), and the button: Hide while something runs, Close after.
         public undefined Changed() {
-            this.hide.Text = I18n.Text("spark", this.Running() ? "progress.hide" : "progress.close")
+            this.Hide.Text = I18n.Text("spark", this.Running() ? "progress.hide" : "progress.close")
             // (padding and frame 26, the button and its gap 34; a row 50 - with a Cancel button 82 - and 10 between two)
             var rowsHeight = 0
-            foreach (r in this.works) { rowsHeight = rowsHeight + r.RowHeight() + 10 }
+            foreach (r in this.Works) { rowsHeight = rowsHeight + r.RowHeight() + 10 }
             this.Height = 26 + 34 + rowsHeight - 10
             var root = this.bench.UIRoot
             this.Left = UI.M.Max(0, root.width - this.Width - 12)
@@ -132,59 +132,59 @@ namespace SparkApp {
 
     // One work of the ProgressPopup: its title, the last line and the bar.
     class ProgressRow : UI.StackPanel {
-        public string key = ""
-        public UI.Label title
-        public UI.Label detail
-        public UI.ProgressBar bar
-        public bool ended = false
+        public string Key = ""
+        public UI.Label Title
+        public UI.Label Detail
+        public UI.ProgressBar Bar
+        public bool Ended = false
         // the button of a work that can be stopped (shown while it runs) and what it runs
-        public UI.Button cancel
+        public UI.Button Cancel
         lambda cancelWork
 
         construct(string key, bool dark) : base(0, 0, -1, -1, false, 4, 0) {
-            this.key = key
-            this.title = new UI.Label("")
-            this.Add(this.title)
-            this.detail = new UI.Label(" ")
-            this.detail.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
-            this.Add(this.detail)
-            this.bar = new UI.ProgressBar(0.0, 0, 0, -1, 6)
-            this.bar.IsIndeterminate = true
+            this.Key = key
+            this.Title = new UI.Label("")
+            this.Add(this.Title)
+            this.Detail = new UI.Label(" ")
+            this.Detail.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Add(this.Detail)
+            this.Bar = new UI.ProgressBar(0.0, 0, 0, -1, 6)
+            this.Bar.IsIndeterminate = true
             // (the track as the lines of the theme: seen on the panel)
-            this.bar.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xE4DEE8))
-            this.Add(this.bar)
-            this.cancel = new UI.Button(I18n.Text("spark", "progress.cancel"), 0, 0, -1, 24)
-            this.cancel.MinWidth = 80
-            this.cancel.HorizontalAlign = UI.HAlign.End
-            this.cancel.Visible = false
-            this.cancel.OnClick = func () on this => { this.Cancelled() }
-            this.Add(this.cancel)
+            this.Bar.Background = new SolidBrush(UI.Theme.FromRgb(dark ? UI.SparkTheme.Border() : 0xE4DEE8))
+            this.Add(this.Bar)
+            this.Cancel = new UI.Button(I18n.Text("spark", "progress.cancel"), 0, 0, -1, 24)
+            this.Cancel.MinWidth = 80
+            this.Cancel.HorizontalAlign = UI.HAlign.End
+            this.Cancel.Visible = false
+            this.Cancel.OnClick = func () on this => { this.Cancelled() }
+            this.Add(this.Cancel)
         }
 
         // The work can be stopped by the user (undefined: it cannot): the Cancel button shows while it runs.
         public undefined SetCancel(lambda work) {
             var stoppable = work != undefined
             this.cancelWork = take work
-            this.cancel.Visible = stoppable
+            this.Cancel.Visible = stoppable
         }
 
         undefined Cancelled() {
             var work = Handler.Live(this.cancelWork)
-            this.cancel.Visible = false
+            this.Cancel.Visible = false
             if (work != undefined) { work() }
             this.cancelWork = undefined
         }
 
         // The height of the row with what shows in it (the title, the line, the bar, the button).
-        public defined int RowHeight() { return this.cancel.Visible ? 82 : 50 }
+        public defined int RowHeight() { return this.Cancel.Visible ? 82 : 50 }
 
         public undefined Start(string title) {
-            this.title.Text = title
-            this.detail.Text = " "
-            this.ended = false
-            this.bar.IsIndeterminate = true
-            this.bar.Value = 0.0
-            this.bar.Foreground = undefined
+            this.Title.Text = title
+            this.Detail.Text = " "
+            this.Ended = false
+            this.Bar.IsIndeterminate = true
+            this.Bar.Value = 0.0
+            this.Bar.Foreground = undefined
         }
 
         // A line of forge: shown (the start of a long one); a percentage makes the bar determinate.
@@ -192,23 +192,23 @@ namespace SparkApp {
             var text = line.Trim()
             if (text == "") { return }
             if (text.Length > 64) { text = text.Substring(0, 61) + "..." }
-            this.detail.Text = text
+            this.Detail.Text = text
             var p = SparkApp.ProgressPopup.PercentOf(line)
             if (p >= 0) {
-                this.bar.IsIndeterminate = false
-                this.bar.Value = p * 1.0
+                this.Bar.IsIndeterminate = false
+                this.Bar.Value = p * 1.0
             }
             this.Invalidate()
         }
 
         public undefined Failed(string text) {
-            this.ended = true
-            this.cancel.Visible = false
+            this.Ended = true
+            this.Cancel.Visible = false
             this.cancelWork = undefined
-            this.detail.Text = text
-            this.bar.IsIndeterminate = false
-            this.bar.Value = 100.0
-            this.bar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xE5484D))
+            this.Detail.Text = text
+            this.Bar.IsIndeterminate = false
+            this.Bar.Value = 100.0
+            this.Bar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xE5484D))
             this.Invalidate()
         }
     }

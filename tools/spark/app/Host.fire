@@ -6,31 +6,31 @@ namespace SparkApp {
 
     // What spark gives its editors (Spark.IEditorHost): the workbench behind an interface.
     class EditorHost : Spark.IEditorHost {
-        public Workbench bench
+        public Workbench Bench
 
-        construct(Workbench bench) { this.bench = bench }
+        construct(Workbench bench) { this.Bench = bench }
 
-        public undefined Post(lambda work) { this.bench.Post(work) }
-        public undefined Publish(string path, string source, List<Spark.Diagnostic> items) { this.bench.Publish(path, source, items) }
-        public undefined Status(string text) { this.bench.Status(text) }
-        public undefined Output(string text) { this.bench.Output(text) }
-        public bool Open(string path, defined int line = 0, defined int column = 0) { return this.bench.OpenPath(path, line, column) }
-        public undefined ShowProperties(any target) { this.bench.ShowProperties(target) }
-        public Spark.ISettings Settings(string extension) { return new ExtensionSettings(this.bench.settings, extension) }
-        public Spark.IForge Forge { get { return this.bench.forge } }
-        public Spark.ILanguage LanguageFor(string path) { return this.bench.LanguageFor(path) }
-        public undefined ToolsChanged() { this.bench.ToolsChanged() }
+        public undefined Post(lambda work) { this.Bench.Post(work) }
+        public undefined Publish(string path, string source, List<Spark.Diagnostic> items) { this.Bench.Publish(path, source, items) }
+        public undefined Status(string text) { this.Bench.Status(text) }
+        public undefined Output(string text) { this.Bench.Output(text) }
+        public bool Open(string path, defined int line = 0, defined int column = 0) { return this.Bench.OpenPath(path, line, column) }
+        public undefined ShowProperties(any target) { this.Bench.ShowProperties(target) }
+        public Spark.ISettings Settings(string extension) { return new ExtensionSettings(this.Bench.Settings, extension) }
+        public Spark.IForge Forge { get { return this.Bench.Forge } }
+        public Spark.ILanguage LanguageFor(string path) { return this.Bench.LanguageFor(path) }
+        public undefined ToolsChanged() { this.Bench.ToolsChanged() }
         // (1.3) spark's dialogs for an extension (ExtensionDialog)
-        public undefined Confirm(string title, string text, lambda<bool> reply) { this.bench.ShowDialog(ExtensionDialog.Confirm(this.bench, title, text, take reply, this.Source())) }
-        public undefined Ask(string title, string text, string buttons[], lambda<int> reply) { this.bench.ShowDialog(ExtensionDialog.Ask(this.bench, title, text, buttons, take reply, this.Source())) }
+        public undefined Confirm(string title, string text, lambda<bool> reply) { this.Bench.ShowDialog(ExtensionDialog.Confirm(this.Bench, title, text, take reply, this.Source())) }
+        public undefined Ask(string title, string text, string buttons[], lambda<int> reply) { this.Bench.ShowDialog(ExtensionDialog.Ask(this.Bench, title, text, buttons, take reply, this.Source())) }
         public undefined Input(string title, string prompt, string value, lambda<string, bool> reply, lambda<string> check = undefined) {
-            this.bench.ShowDialog(ExtensionDialog.Input(this.bench, title, prompt, value, take reply, take check, this.Source()))
+            this.Bench.ShowDialog(ExtensionDialog.Input(this.Bench, title, prompt, value, take reply, take check, this.Source()))
         }
-        public undefined Message(string title, string text) { this.bench.ShowDialog(ExtensionDialog.Message(this.bench, title, text, this.Source())) }
+        public undefined Message(string title, string text) { this.Bench.ShowDialog(ExtensionDialog.Message(this.Bench, title, text, this.Source())) }
         // whose question it is (the extension of the active editor), for the Output when its answer throws
         string Source() {
-            var a = this.bench.ActiveDocument
-            return a != undefined ? a.extension : "spark"
+            var a = this.Bench.ActiveDocument
+            return a != undefined ? a.Extension : "spark"
         }
     }
 }

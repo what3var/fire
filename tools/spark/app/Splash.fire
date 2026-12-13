@@ -9,42 +9,42 @@ namespace SparkApp {
     class Splash {
         public static defined int Width = 640
         public static defined int Height = 384
-        public Framebuffer framebuffer
-        public Window window
-        public UI.Root root
-        public UI.Label status
-        public UI.ProgressBar bar
-        public bool closed = false
+        public Framebuffer Framebuffer
+        public Window Window
+        public UI.Root Root
+        public UI.Label StatusLabel
+        public UI.ProgressBar Bar
+        public bool Closed = false
 
         construct() {
             SparkApp.Texts.Register()
-            this.framebuffer = new Framebuffer(SparkApp.Splash.Width, SparkApp.Splash.Height)
-            this.window = new Window(this.framebuffer, "spark")
-            this.window.Frameless = true
-            this.window.ShowInTaskbar = false
-            this.window.TopMost = true
+            this.Framebuffer = new Framebuffer(SparkApp.Splash.Width, SparkApp.Splash.Height)
+            this.Window = new Window(this.Framebuffer, "spark")
+            this.Window.Frameless = true
+            this.Window.ShowInTaskbar = false
+            this.Window.TopMost = true
             // (Status shows each frame at once: no wait for the monitor)
-            this.window.VSync = false
-            this.window.SetIcon(SparkApp.MainWindow.Icon())
-            this.root = new UI.Root(this.framebuffer, this.window)
-            UI.SparkTheme.Apply(this.root, true, false)
-            var w = this.root.width
-            var h = this.root.height
+            this.Window.VSync = false
+            this.Window.SetIcon(SparkApp.MainWindow.Icon())
+            this.Root = new UI.Root(this.Framebuffer, this.Window)
+            UI.SparkTheme.Apply(this.Root, true, false)
+            var w = this.Root.width
+            var h = this.Root.height
             var picture = new UI.Image(Framebuffer.FromResource(new Resource("Assets/splash.png")), 0, 0, w, h)
             picture.Stretch = UI.Stretch.Fill
-            this.root.Add(picture)
-            this.status = new UI.Label(I18n.Text("spark", "splash.starting"), 20, h - 34)
-            this.status.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
-            this.root.Add(this.status)
-            this.bar = new UI.ProgressBar(0.0, 0, h - 3, w, 3)
-            this.bar.IsIndeterminate = true
-            this.bar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xF2479E))
-            this.bar.Background = new SolidBrush(UI.Theme.FromRgb(0x18151C))
-            this.root.Add(this.bar)
+            this.Root.Add(picture)
+            this.StatusLabel = new UI.Label(I18n.Text("spark", "splash.starting"), 20, h - 34)
+            this.StatusLabel.Color = new SolidBrush(UI.Theme.FromRgb(0xA094A8))
+            this.Root.Add(this.StatusLabel)
+            this.Bar = new UI.ProgressBar(0.0, 0, h - 3, w, 3)
+            this.Bar.IsIndeterminate = true
+            this.Bar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xF2479E))
+            this.Bar.Background = new SolidBrush(UI.Theme.FromRgb(0x18151C))
+            this.Root.Add(this.Bar)
             // (a hairline around it, as the border of the C# splash)
             var frame = new UI.Rectangle(0, 0, w, h)
             frame.Stroke = new Pen(UI.Theme.FromRgb(UI.SparkTheme.Border()), 1)
-            this.root.Add(frame)
+            this.Root.Add(frame)
             // the first frame opens the window; then the desktop says where its work area is
             this.Show()
             this.Center()
@@ -54,34 +54,34 @@ namespace SparkApp {
 
         // The middle of the work area of the screen (where the desktop says it; Wayland places the window itself).
         undefined Center() {
-            int area[] = this.window.WorkArea()
+            int area[] = this.Window.WorkArea()
             if (area[2] <= 0 || area[3] <= 0) { return }
-            this.window.SetPosition(area[0] + (area[2] - this.framebuffer.Width()) / 2, area[1] + (area[3] - this.framebuffer.Height()) / 2)
+            this.Window.SetPosition(area[0] + (area[2] - this.Framebuffer.Width()) / 2, area[1] + (area[3] - this.Framebuffer.Height()) / 2)
             this.Show()
         }
 
         // Draws the splash and shows it now.
         undefined Show() {
-            if (this.closed) { return }
-            this.root.cycles = this.root.cycles + 6
-            this.root.Draw()
-            this.window.Tick()
+            if (this.Closed) { return }
+            this.Root.cycles = this.Root.cycles + 6
+            this.Root.Draw()
+            this.Window.Tick()
         }
 
         // What spark does now ("Loading the extensions..."): the line at the bottom.
         public undefined Status(string text) {
-            if (this.closed) { return }
-            this.status.Text = text
+            if (this.Closed) { return }
+            this.StatusLabel.Text = text
             this.Show()
         }
 
         // The main window is ready: the splash goes.
         public undefined Close() {
-            if (this.closed) { return }
-            this.closed = true
+            if (this.Closed) { return }
+            this.Closed = true
             // (the window of the desktop goes with the object: nobody cycles it any more)
-            delete this.root
-            delete this.window
+            delete this.Root
+            delete this.Window
         }
 
         // The splash for a start with a desktop; undefined when there is none (no display, `--picture`, `--play`) - no splash is no reason not to start.

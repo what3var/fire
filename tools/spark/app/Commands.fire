@@ -46,8 +46,8 @@ namespace SparkApp {
         // File > Open: one file or several (Ctrl/Shift+click, Ctrl+A in the dialog), each in its own tab; the tests answer with a path or a List<string> of them
         public override undefined OpenFile(any sender) {
             var paths = new List<string>()
-            if (this.answer is of string) { paths.Add(this.answer) }
-            else if (this.answer is of List) { foreach (p in this.answer) { paths.Add(p) } }
+            if (this.Answer is of string) { paths.Add(this.Answer) }
+            else if (this.Answer is of List) { foreach (p in this.Answer) { paths.Add(p) } }
             else {
                 var d = new Dialogs.OpenFileDialog()
                 d.MultiSelect = true
@@ -64,30 +64,30 @@ namespace SparkApp {
 
         // a folder, a project or a solution: the full mode (E4), the solution explorer from its plan (forge plan --json)
         public override undefined OpenWorkspace(any sender) {
-            string path = this.answer is of string ? this.answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
-            if (path != undefined) { this.explorer.Open(path) }
+            string path = this.Answer is of string ? this.Answer : Dialogs.OpenFileDialog.Show(I18n.Text("spark", "dialog.workspaceFilter"))
+            if (path != undefined) { this.Explorer.Open(path) }
         }
 
-        public override undefined CloseWorkspace(any sender) { this.explorer.Close() }
-        public override undefined NewSolution(any sender) { this.explorer.NewProject(true) }
-        public override undefined NewProject(any sender) { this.explorer.NewProject(false) }
-        public override undefined NewProjectFile(any sender) { this.explorer.NewFile() }
-        public override undefined ReloadProject(any sender) { this.explorer.Refresh() }
+        public override undefined CloseWorkspace(any sender) { this.Explorer.Close() }
+        public override undefined NewSolution(any sender) { this.Explorer.NewProject(true) }
+        public override undefined NewProject(any sender) { this.Explorer.NewProject(false) }
+        public override undefined NewProjectFile(any sender) { this.Explorer.NewFile() }
+        public override undefined ReloadProject(any sender) { this.Explorer.Refresh() }
 
         // ---- the solution explorer ----
-        public override undefined ExplorerNewFile(any sender) { this.explorer.NewFile() }
-        public override undefined ExplorerNewFolder(any sender) { this.explorer.NewFolder() }
-        public override undefined ExplorerRename(any sender) { this.explorer.Rename() }
-        public override undefined ExplorerDelete(any sender) { this.explorer.Delete() }
-        public override undefined ExplorerRefresh(any sender) { this.explorer.Refresh() }
-        public override undefined SolutionActivated(any sender) { this.explorer.Activated() }
+        public override undefined ExplorerNewFile(any sender) { this.Explorer.NewFile() }
+        public override undefined ExplorerNewFolder(any sender) { this.Explorer.NewFolder() }
+        public override undefined ExplorerRename(any sender) { this.Explorer.Rename() }
+        public override undefined ExplorerDelete(any sender) { this.Explorer.Delete() }
+        public override undefined ExplorerRefresh(any sender) { this.Explorer.Refresh() }
+        public override undefined SolutionActivated(any sender) { this.Explorer.Activated() }
         public override undefined OutlineActivated(any sender) { this.OutlineChosen() }
-        public override undefined Save(any sender) { this.SaveDocument(this.active, false) }
-        public override undefined SaveAs(any sender) { this.SaveDocument(this.active, true) }
+        public override undefined Save(any sender) { this.SaveDocument(this.Active, false) }
+        public override undefined SaveAs(any sender) { this.SaveDocument(this.Active, true) }
 
         public override undefined SaveAll(any sender) {
-            foreach (d in this.open) {
-                if (d.doc.IsDirty) { this.SaveDocument(d, false) }
+            foreach (d in this.Open) {
+                if (d.Doc.IsDirty) { this.SaveDocument(d, false) }
             }
         }
 
@@ -101,32 +101,32 @@ namespace SparkApp {
 
         // The window closes when every document with changes was saved or let go.
         public override undefined CloseRequested(any sender) {
-            foreach (d in this.open) {
+            foreach (d in this.Open) {
                 if (!this.MayClose(d)) { return }
             }
             this.SaveLayoutIfChanged()
-            this.runner.Stop()
-            this.settings.Save()
+            this.Runner.Stop()
+            this.Settings.Save()
             if (this.window != undefined) { this.window.Close() }
         }
 
         // ---- Edit: the active editor (its own undo, or the document's) ----
         public override undefined Undo(any sender) {
-            var d = this.active
+            var d = this.Active
             if (d == undefined) { return }
-            if (d.editor.OwnUndo) { this.Guard(d, func () on this => { this.active.editor.Undo() }) } else { d.doc.Undo.Undo() }
+            if (d.Editor.OwnUndo) { this.Guard(d, func () on this => { this.Active.Editor.Undo() }) } else { d.Doc.Undo.Undo() }
         }
 
         public override undefined Redo(any sender) {
-            var d = this.active
+            var d = this.Active
             if (d == undefined) { return }
-            if (d.editor.OwnUndo) { this.Guard(d, func () on this => { this.active.editor.Redo() }) } else { d.doc.Undo.Redo() }
+            if (d.Editor.OwnUndo) { this.Guard(d, func () on this => { this.Active.Editor.Redo() }) } else { d.Doc.Undo.Redo() }
         }
 
         undefined EditCommand(string command) {
-            var d = this.active
+            var d = this.Active
             if (d == undefined) { return }
-            this.Guard(d, func () on this => { this.active.editor.Edit(command) })
+            this.Guard(d, func () on this => { this.Active.Editor.Edit(command) })
         }
 
         public override undefined Cut(any sender) { this.EditCommand("cut") }
@@ -150,69 +150,69 @@ namespace SparkApp {
         public override undefined FindReferences(any sender) { this.EditCommand("findReferences") }
         public override undefined RenameSymbol(any sender) { this.EditCommand("renameSymbol") }
         // Edit > Refactor: the file of the active document
-        public override undefined SplitIntoClasses(any sender) { this.splitter.AskActive() }
+        public override undefined SplitIntoClasses(any sender) { this.Splitter.AskActive() }
         public override undefined MoveToNamespace(any sender) { this.EditCommand("moveToNamespace") }
         public override undefined UndoRefactoring(any sender) {
-            var why = this.renamer.UndoLast()
+            var why = this.Renamer.UndoLast()
             if (why != "") { this.Status(why) }
         }
         public override undefined ToggleComment(any sender) { this.EditCommand("toggleComment") }
 
         // ---- Run, Build and Test (spark.services: RunClient, BuildClient, TestClient, DebugRun) ----
-        public override undefined Start(any sender) { this.runner.Start() }
-        public override undefined StartWithoutDebugging(any sender) { this.runner.Start(false) }
-        public override undefined Restart(any sender) { this.runner.Restart() }
-        public override undefined Stop(any sender) { this.runner.Stop() }
+        public override undefined Start(any sender) { this.Runner.Start() }
+        public override undefined StartWithoutDebugging(any sender) { this.Runner.Start(false) }
+        public override undefined Restart(any sender) { this.Runner.Restart() }
+        public override undefined Stop(any sender) { this.Runner.Stop() }
 
         // F10/F11: a step of the paused thread; before a run they start it under the debugger at the first line of the program
         undefined DebugStep(string kind) {
-            if (this.debugger.HasSession) { this.debugger.Step(kind) }
-            else if (kind != "out") { this.runner.StartAtFirstLine() }
+            if (this.Debugger.HasSession) { this.Debugger.Step(kind) }
+            else if (kind != "out") { this.Runner.StartAtFirstLine() }
         }
 
         public override undefined StepOver(any sender) { this.DebugStep("line") }
         public override undefined StepInto(any sender) { this.DebugStep("into") }
         public override undefined StepOut(any sender) { this.DebugStep("out") }
         public override undefined Continue(any sender) {
-            if (this.debugger.IsPaused) { this.debugger.Continue() } else { this.runner.Start() }
+            if (this.Debugger.IsPaused) { this.Debugger.Continue() } else { this.Runner.Start() }
         }
-        public override undefined PauseDebugging(any sender) { this.debugger.Pause() }
+        public override undefined PauseDebugging(any sender) { this.Debugger.Pause() }
         public override undefined RunToEnd(any sender) {
-            if (this.debugger.IsPaused) { this.debugger.run.Client.Continue(undefined, false) }
+            if (this.Debugger.IsPaused) { this.Debugger.Run.Client.Continue(undefined, false) }
         }
-        public override undefined IgnoreException(any sender) { this.debugger.IgnoreException() }
+        public override undefined IgnoreException(any sender) { this.Debugger.IgnoreException() }
 
-        public override undefined Build(any sender) { this.runner.Build() }
-        public override undefined BuildVirtual(any sender) { this.runner.BuildVirtual() }
-        public override undefined BuildSolution(any sender) { this.runner.BuildSolution() }
-        public override undefined Clean(any sender) { this.runner.Clean(false) }
-        public override undefined CleanSolution(any sender) { this.runner.Clean(true) }
-        public override undefined Publish(any sender) { this.runner.Publish(false) }
-        public override undefined PublishSolution(any sender) { this.runner.Publish(true) }
-        public override undefined Pack(any sender) { this.runner.Pack() }
-        public override undefined QuickBuild(any sender) { this.bar.SetQuick(this.menuQuickBuild.IsChecked) }
+        public override undefined Build(any sender) { this.Runner.Build() }
+        public override undefined BuildVirtual(any sender) { this.Runner.BuildVirtual() }
+        public override undefined BuildSolution(any sender) { this.Runner.BuildSolution() }
+        public override undefined Clean(any sender) { this.Runner.Clean(false) }
+        public override undefined CleanSolution(any sender) { this.Runner.Clean(true) }
+        public override undefined Publish(any sender) { this.Runner.Publish(false) }
+        public override undefined PublishSolution(any sender) { this.Runner.Publish(true) }
+        public override undefined Pack(any sender) { this.Runner.Pack() }
+        public override undefined QuickBuild(any sender) { this.Bar.SetQuick(this.menuQuickBuild.IsChecked) }
         // the hare of the Build tool strip (a checkable button: it has toggled already)
-        public override undefined QuickBuildTool(any sender) { this.bar.SetQuick(this.toolQuick.IsChecked) }
+        public override undefined QuickBuildTool(any sender) { this.Bar.SetQuick(this.toolQuick.IsChecked) }
         // the console of the program: the Output panel or a console window of its own (per target, Runner.ToggleConsole)
-        public override undefined ToggleConsole(any sender) { this.runner.ToggleConsole() }
-        public override undefined CancelBuild(any sender) { this.runner.CancelBuild() }
+        public override undefined ToggleConsole(any sender) { this.Runner.ToggleConsole() }
+        public override undefined CancelBuild(any sender) { this.Runner.CancelBuild() }
 
         // ---- the panels of the debugger ----
-        public override undefined ThreadActivated(any sender) { this.debugger.ThreadChosen(this.threads.SelectedIndex) }
-        public override undefined FrameActivated(any sender) { this.debugger.FrameChosen(this.callStack.SelectedIndex) }
+        public override undefined ThreadActivated(any sender) { this.Debugger.ThreadChosen(this.threads.SelectedIndex) }
+        public override undefined FrameActivated(any sender) { this.Debugger.FrameChosen(this.callStack.SelectedIndex) }
         public override undefined AddWatch(any sender) {
             var text = this.watchInput.Text
             this.watchInput.Text = ""
-            this.debugger.AddWatch(text)
+            this.Debugger.AddWatch(text)
         }
         public override undefined ViewStack(any sender) { this.Toggle(this.panelStack, this.menuViewStack) }
         public override undefined ViewWatch(any sender) { this.ShowPanel(this.panelWatch) }
         public override undefined ViewExceptions(any sender) { this.ShowPanel(this.panelExceptions) }
         public override undefined ViewBreakpoints(any sender) {
-            this.debugger.RefreshBreakpoints()
+            this.Debugger.RefreshBreakpoints()
             this.ShowPanel(this.panelBreakpoints)
         }
-        public override undefined BreakpointActivated(any sender) { this.debugger.BreakpointChosen(this.breakpointsList.SelectedIndex) }
+        public override undefined BreakpointActivated(any sender) { this.Debugger.BreakpointChosen(this.breakpointsList.SelectedIndex) }
         public override undefined ViewProfile(any sender) { this.ShowPanel(this.panelProfile) }
         public override undefined ViewExtensions(any sender) {
             this.FillExtensionRows()
@@ -220,20 +220,20 @@ namespace SparkApp {
         }
         public override undefined ExtensionChosen(any sender) { this.ExtensionSelected() }
         public override undefined OpenWithMenu(any sender) { this.AskOpenWith("") }
-        public override undefined Profile(any sender) { this.runner.StartProfiled() }
-        public override undefined SaveProfile(any sender) { this.debugger.SaveProfile() }
+        public override undefined Profile(any sender) { this.Runner.StartProfiled() }
+        public override undefined SaveProfile(any sender) { this.Debugger.SaveProfile() }
         public override undefined ProfileChosen(any sender) {
-            if (this.UIRoot.focusElement == this.profileGrid) { this.debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
+            if (this.UIRoot.focusElement == this.profileGrid) { this.Debugger.ProfileChosen(this.profileGrid.SelectedIndex) }
         }
 
         // ---- project settings, toolchains, the standard packages ----
         public override undefined ProjectProperties(any sender) {
-            var plan = this.explorer.Plan
-            if (!this.explorer.IsOpen || plan == undefined) {
+            var plan = this.Explorer.Plan
+            if (!this.Explorer.IsOpen || plan == undefined) {
                 this.Status(I18n.Text("spark", "project.needsProject"))
                 return
             }
-            var name = this.runner.ContextProject(plan)
+            var name = this.Runner.ContextProject(plan)
             foreach (p in plan.Projects) {
                 if (p.Name == name && p.Path != undefined) {
                     this.ShowDialog(new ProjectSettingsDialog(this, p.Name, p.Path, plan.SolutionPath))
@@ -245,7 +245,7 @@ namespace SparkApp {
         public override undefined Toolchains(any sender) { this.ShowDialog(new ToolchainDialog(this)) }
         // Tools > Open the Package Sources Folder: the folder of forge's standard package sources (Source/ next to forge) in the file manager
         public override undefined OpenPackageSources(any sender) {
-            var folder = this.setup.PackageSourcesFolder()
+            var folder = this.Setup.PackageSourcesFolder()
             if (folder == "") {
                 this.Status(I18n.Text("spark", "build.noForge"))
                 return
@@ -255,19 +255,19 @@ namespace SparkApp {
                 return
             }
             this.Status(I18n.Format("spark", "status.sourcesOpened", "folder", folder))
-            this.explorer.menu.OpenFolder(folder)
+            this.Explorer.Menu.OpenFolder(folder)
         }
         // Tools > Install Changed Package Sources: forge install-standard (the packages of Source/ that changed are packed and installed), in the progress popup
-        public override undefined InstallStandard(any sender) { this.setup.InstallStandard() }
-        public override undefined RunTests(any sender) { this.runner.RunTests() }
-        public override undefined StopTests(any sender) { this.runner.StopTests() }
-        public override undefined DebugTest(any sender) { this.runner.DebugSelectedTest() }
+        public override undefined InstallStandard(any sender) { this.Setup.InstallStandard() }
+        public override undefined RunTests(any sender) { this.Runner.RunTests() }
+        public override undefined StopTests(any sender) { this.Runner.StopTests() }
+        public override undefined DebugTest(any sender) { this.Runner.DebugSelectedTest() }
 
         // the input line of the Output panel: a line for the program's stdin
         public override undefined SendInput(any sender) {
             var line = this.input.Text
             this.input.Text = ""
-            this.runner.Input(line)
+            this.Runner.Input(line)
         }
 
         // a row of the Error List / of the References panel: its file at its line
@@ -280,9 +280,9 @@ namespace SparkApp {
             if (this.UIRoot.focusElement == this.references) { this.ReferenceChosenAt(this.references.SelectedIndex) }
         }
 
-        public override undefined ToggleBreakpoint(any sender) { this.debugger.Toggle() }
+        public override undefined ToggleBreakpoint(any sender) { this.Debugger.Toggle() }
 
-        undefined Mode(defined int which) { this.bar.SetMode(which) }
+        undefined Mode(defined int which) { this.Bar.SetMode(which) }
 
         public override undefined ModeDebug(any sender) { this.Mode(0) }
         public override undefined ModeRelease(any sender) { this.Mode(1) }
@@ -291,21 +291,21 @@ namespace SparkApp {
         public override undefined EngineVm(any sender) {
             this.menuEngineVm.IsChecked = true
             this.menuEngineNative.IsChecked = false
-            this.runner.engine = 0
+            this.Runner.Engine = 0
             this.SelectTool("run.engine", 0)
         }
 
         public override undefined EngineNative(any sender) {
             this.menuEngineVm.IsChecked = false
             this.menuEngineNative.IsChecked = true
-            this.runner.engine = 1
+            this.Runner.Engine = 1
             this.SelectTool("run.engine", 1)
         }
 
         // the menu and the selector of the active script say the same
         undefined SelectTool(string id, defined int index) {
-            if (this.active == undefined) { return }
-            var tools = this.active.editor.Tools()
+            if (this.Active == undefined) { return }
+            var tools = this.Active.Editor.Tools()
             if (tools == undefined) { return }
             var item = tools.Find(id)
             if (item != undefined) { this.Choose(item, index) }
@@ -332,7 +332,7 @@ namespace SparkApp {
         public override undefined ViewGenerated(any sender) { this.ShowGenerated() }
 
         public override undefined ViewToolbars(any sender) {
-            foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.small }
+            foreach (strip in this.dock.ToolStrips()) { strip.Visible = this.menuViewToolbars.IsChecked && !this.Small }
         }
 
         public override undefined SmallMode(any sender) { this.SetSmallMode(true) }
@@ -373,8 +373,8 @@ namespace SparkApp {
         public override undefined PaintCpu(any sender, UI.DrawingCanvas canvas) {
             var totals = new List<float>()
             var bases = new List<float>()
-            foreach (v in this.runner.stats.CpuHistory) { totals.Add(v) }
-            foreach (v in this.runner.stats.BaseCpuHistory) { bases.Add(v) }
+            foreach (v in this.Runner.Stats.CpuHistory) { totals.Add(v) }
+            foreach (v in this.Runner.Stats.BaseCpuHistory) { bases.Add(v) }
             float most = 100.0
             foreach (v in totals) { if (v > most) { most = v } }
             this.PaintGraph(canvas, totals, bases, most)
@@ -384,12 +384,12 @@ namespace SparkApp {
             var totals = new List<float>()
             var bases = new List<float>()
             float most = 1.0
-            foreach (v in this.runner.stats.MemoryHistory) {
+            foreach (v in this.Runner.Stats.MemoryHistory) {
                 float x = v
                 totals.Add(x)
                 if (x > most) { most = x }
             }
-            foreach (v in this.runner.stats.BaseMemoryHistory) {
+            foreach (v in this.Runner.Stats.BaseMemoryHistory) {
                 float x = v
                 bases.Add(x)
             }
@@ -432,22 +432,22 @@ namespace SparkApp {
             }
         }
 
-        public override undefined RunSettings(any sender) { this.runner.AskArguments() }
+        public override undefined RunSettings(any sender) { this.Runner.AskArguments() }
 
         // a double click in the Test Explorer: to the test (the strip runs it again)
-        public override undefined TestActivated(any sender) { this.runner.GoToSelectedTest() }
+        public override undefined TestActivated(any sender) { this.Runner.GoToSelectedTest() }
 
         public override undefined NotYet(any sender) {
             var what = ""
             if (sender is of UI.MenuItem) { what = UI.MenuItem.LabelOf(sender.Header) }
             this.Status(I18n.Format("spark", "status.notYet", "what", what))
-            this.said.Add("notYet " + what)
+            this.Said.Add("notYet " + what)
         }
 
         undefined NotYetNamed(string key) {
             var what = UI.MenuItem.LabelOf(I18n.Text("spark", key))
             this.Status(I18n.Format("spark", "status.notYet", "what", what))
-            this.said.Add("notYet " + what)
+            this.Said.Add("notYet " + what)
         }
     }
 }

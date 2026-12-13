@@ -20,7 +20,7 @@ namespace SparkApp {
         defined int nextWatch = 1
         IO.FileWatcher watcher
         // how often the file was read again because it changed on the disk
-        public defined int reloads = 0
+        public defined int Reloads = 0
 
         construct(string folder = "") {
             this.folder = folder
@@ -167,7 +167,7 @@ namespace SparkApp {
             string text = ""
             try { text = IO.File.ReadAllText(path) } catch (Exception e) { return }
             if (this.store.IsOwnText(text) || text.Trim() == this.store.ToJson().Trim()) { return }
-            this.reloads = this.reloads + 1
+            this.Reloads = this.Reloads + 1
             this.store.Reload()
         }
 

@@ -70,7 +70,7 @@ namespace SparkApp {
         // Toolchains/ next to forge: the portable toolchains, shared by the users of the machine - where forge toolchain-setup puts them (undefined: forge
         // was not found)
         public static string Root(Workbench bench) {
-            var forge = bench.services.forgePath
+            var forge = bench.Services.ForgePath
             if (forge == undefined) { return undefined }
             return IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchains")
         }
@@ -78,7 +78,7 @@ namespace SparkApp {
         // The folders of the portable toolchains forge looks in: Toolchains/, then Toolchain/ (where fire kept them before; only read).
         public static List<string> Roots(Workbench bench) {
             var roots = new List<string>()
-            var forge = bench.services.forgePath
+            var forge = bench.Services.ForgePath
             if (forge == undefined) { return roots }
             roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchains"))
             roots.Add(IO.Path.Combine(IO.Path.GetDirectoryName(forge), "Toolchain"))
@@ -319,20 +319,20 @@ namespace SparkApp {
     // Windows MSVC when there is no GCC to get) and what a column comes to: the chosen one when it is there (or downloaded first), else the first of
     // forge's order that is.
     class ToolchainChoice {
-        public List<ToolchainInfo> rows
-        public string build = "auto"
-        public string publish = "auto"
+        public List<ToolchainInfo> Rows
+        public string Build = "auto"
+        public string Publish = "auto"
         // the chosen ones that are missing are downloaded (forge toolchain-setup) - where forge can
-        public bool download = true
+        public bool Download = true
 
-        construct(List<ToolchainInfo> rows) { this.rows = take rows }
+        construct(List<ToolchainInfo> rows) { this.Rows = take rows }
 
         public ToolchainInfo Row(string kind) {
-            foreach (r in this.rows) { if (r.Kind == kind) { return r } }
+            foreach (r in this.Rows) { if (r.Kind == kind) { return r } }
             return undefined
         }
 
-        public string Choice(bool forBuild) { return forBuild ? this.build : this.publish }
+        public string Choice(bool forBuild) { return forBuild ? this.Build : this.Publish }
 
         // forge's automatic order (build/toolchain.c: Windows takes cl before clang)
         public static List<string> Order(bool forBuild) {
@@ -353,7 +353,7 @@ namespace SparkApp {
         public bool Available(string kind) {
             var r = this.Row(kind)
             if (r == undefined || !r.Machine) { return false }
-            return r.Installed || (this.download && r.Installable)
+            return r.Installed || (this.Download && r.Installable)
         }
 
         // [the kind a column comes to ("" none), the key of why]
@@ -382,7 +382,7 @@ namespace SparkApp {
         // The downloads (forge toolchain-setup <id>) the choice needs: the effective compilers of the two columns that are not there.
         public List<string> Downloads() {
             var ids = new List<string>()
-            if (!this.download) { return ids }
+            if (!this.Download) { return ids }
             foreach (b in [true, false]) {
                 var k = this.Effective(b)[0]
                 var r = this.Row(k)
@@ -401,47 +401,47 @@ namespace SparkApp {
     // downloads go to Toolchains/ next to forge - when that folder cannot be written the panel says so above the table and offers no download.
     class ToolchainPanel : UI.StackPanel {
         Workbench bench
-        public ToolchainChoice choice
+        public ToolchainChoice Choice
         // the assistant: the downloads come at Finish (no Download buttons in the rows)
-        public bool assistant = false
+        public bool Assistant = false
         // the choice as it was read: [build, publish, own kind, own compiler] (Save writes only a changed one)
         List<string> before
         // the own compiler that is entered: [kind, path] ("" none)
-        public List<string> custom
+        public List<string> Custom
         // the table and what is below it
         UI.Border frame
-        public UI.Grid table
-        public List<UI.RadioButtons> buildRadios
-        public List<UI.RadioButtons> publishRadios
+        public UI.Grid Table
+        public List<UI.RadioButtons> BuildRadios
+        public List<UI.RadioButtons> PublishRadios
         // the kinds of the radios ("auto" first) and the lines of the state of the rows (in the order of choice.rows), their symbols, their buttons
         List<string> radioKinds
-        public List<UI.Label> states
+        public List<UI.Label> States
         List<UI.Button> marks
-        public List<UI.Button> actions
-        public UI.CheckBox downloadBox
+        public List<UI.Button> Actions
+        public UI.CheckBox DownloadBox
         // why the downloads cannot go into Toolchains/ ("" they can; shown in red above the table)
-        public UI.Label writeProblem
-        public UI.Label buildSummary
-        public UI.Label publishSummary
+        public UI.Label WriteProblem
+        public UI.Label BuildSummary
+        public UI.Label PublishSummary
         UI.StackPanel customRow
-        public UI.TextBox customField
-        public UI.Label customProblem
+        public UI.TextBox CustomField
+        public UI.Label CustomProblem
         // the state of the tests and downloads as shown (Poll redraws the rows when SetupActions has something new)
         defined int seenTests = -1
         bool wasBusy = false
         // what the panel found the last time (the tests: Refresh)
-        public defined int scans = 0
+        public defined int Scans = 0
 
         public static List<string> Kinds() { return new List<string>(["auto", "tcc", "gcc", "clang", "msvc"]) }
 
         construct(Workbench bench, bool assistant = false) : base(0, 0, -1, -1, false, 10, 0) {
             this.bench = bench
-            this.assistant = assistant
+            this.Assistant = assistant
             this.before = SetupActions.MachineChoice(bench)
             var own = SetupActions.CustomCompiler(bench)
             this.before.Add(own[0])
             this.before.Add(own[1])
-            this.custom = new List<string>([own[0], own[1]])
+            this.Custom = new List<string>([own[0], own[1]])
             this.Build()
         }
 
@@ -472,75 +472,75 @@ namespace SparkApp {
         // (re)builds everything from a new scan of the machine; the choice made so far stays
         undefined Build() {
             this.Clear()
-            this.scans = this.scans + 1
-            var keepBuild = this.choice != undefined ? this.choice.build : this.before[0]
-            var keepPublish = this.choice != undefined ? this.choice.publish : this.before[1]
-            var keepDownload = this.choice != undefined ? this.choice.download : true
-            replace this.choice = new ToolchainChoice(ToolchainScan.Detect(this.bench, this.custom))
-            this.choice.download = keepDownload
+            this.Scans = this.Scans + 1
+            var keepBuild = this.Choice != undefined ? this.Choice.Build : this.before[0]
+            var keepPublish = this.Choice != undefined ? this.Choice.Publish : this.before[1]
+            var keepDownload = this.Choice != undefined ? this.Choice.Download : true
+            replace this.Choice = new ToolchainChoice(ToolchainScan.Detect(this.bench, this.Custom))
+            this.Choice.Download = keepDownload
             // (a choice of a compiler that is not a row - e.g. uninstalled since: automatic until it is there again)
-            this.choice.build = this.Known(keepBuild)
-            this.choice.publish = this.Known(keepPublish)
-            replace this.buildRadios = new List<UI.RadioButtons>()
-            replace this.publishRadios = new List<UI.RadioButtons>()
+            this.Choice.Build = this.Known(keepBuild)
+            this.Choice.Publish = this.Known(keepPublish)
+            replace this.BuildRadios = new List<UI.RadioButtons>()
+            replace this.PublishRadios = new List<UI.RadioButtons>()
             replace this.radioKinds = new List<string>()
-            replace this.states = new List<UI.Label>()
+            replace this.States = new List<UI.Label>()
             replace this.marks = new List<UI.Button>()
-            replace this.actions = new List<UI.Button>()
-            this.table = new UI.Grid(0, 0, -1, -1)
-            this.table.SetColumns("*, 76, 76, 96")
+            replace this.Actions = new List<UI.Button>()
+            this.Table = new UI.Grid(0, 0, -1, -1)
+            this.Table.SetColumns("*, 76, 76, 96")
             var heads = new List<string>(["", I18n.Text("spark", "toolchains.column.build"), I18n.Text("spark", "toolchains.column.publish"), ""])
             var rowsSpec = "auto"
             var n = 1
             var head = ToolchainPanel.Text(I18n.Text("spark", "toolchains.column.toolchain"), this.Tone("head"), 11)
             head.Margin = new UI.Thickness(0, 0, 0, 6)
-            this.table.AddAt(head, 0, 0)
+            this.Table.AddAt(head, 0, 0)
             for (var c = 1; c < 3; c = c + 1) {
                 var h = ToolchainPanel.Text(heads[c], this.Tone("head"), 11)
                 h.HorizontalAlign = UI.HAlign.Center
                 h.ToolTip = I18n.Text("spark", c == 1 ? "toolchains.column.buildTip" : "toolchains.column.publishTip")
-                this.table.AddAt(h, 0, c)
+                this.Table.AddAt(h, 0, c)
             }
             // Automatic, then a row per toolchain
             this.AddRow(n, undefined)
             n = n + 1
-            foreach (r in this.choice.rows) {
+            foreach (r in this.Choice.Rows) {
                 this.AddRow(n, r)
                 n = n + 1
             }
             for (var k = 1; k < n; k = k + 1) { rowsSpec = rowsSpec + ", auto" }
-            this.table.SetRows(rowsSpec)
+            this.Table.SetRows(rowsSpec)
             this.frame = new UI.Border(0, 0, -1, -1)
             this.frame.CornerRadius = 8
             this.frame.Thickness = 1
             this.frame.Pen = new Pen(UI.Theme.FromRgb(this.Tone("line")), 1)
             this.frame.Padding = new UI.Thickness(12, 8, 12, 4)
-            this.frame.SetChild(this.table)
+            this.frame.SetChild(this.Table)
             // the downloads (where forge can bring one) - into Toolchains/ next to forge, which must be writable (the setup of fire gives users write access)
             var offers = false
             var anyDownload = false
-            foreach (r in this.choice.rows) { if (r.Installable) { anyDownload = true } }
+            foreach (r in this.Choice.Rows) { if (r.Installable) { anyDownload = true } }
             var problem = anyDownload ? ToolchainScan.WriteProblem(this.bench) : ""
-            this.writeProblem = ToolchainPanel.Text(problem, this.Tone("bad"))
-            this.writeProblem.WordWrap = true
-            this.writeProblem.Visible = problem != ""
-            this.Add(this.writeProblem)
+            this.WriteProblem = ToolchainPanel.Text(problem, this.Tone("bad"))
+            this.WriteProblem.WordWrap = true
+            this.WriteProblem.Visible = problem != ""
+            this.Add(this.WriteProblem)
             this.Add(this.frame)
             if (problem != "") {
-                this.choice.download = false
-                foreach (b in this.actions) { if (b.Visible && b.Text == I18n.Text("spark", "toolchains.get")) { b.Enabled = false } }
+                this.Choice.Download = false
+                foreach (b in this.Actions) { if (b.Visible && b.Text == I18n.Text("spark", "toolchains.get")) { b.Enabled = false } }
             }
             // (only the compilers of Build and Publish: the 16-bit one is never chosen here)
-            foreach (r in this.choice.rows) { if (r.Machine && r.Installable && ToolchainPanel.Kinds().Contains(r.Kind)) { offers = true } }
-            this.downloadBox = new UI.CheckBox(I18n.Text("spark", "toolchains.downloadMissing"), 0, 0, this.choice.download)
-            this.downloadBox.ToolTip = I18n.Text("spark", "toolchains.downloadMissingTip")
-            this.downloadBox.OnChange = func () on this => {
-                this.choice.download = this.downloadBox.IsChecked
+            foreach (r in this.Choice.Rows) { if (r.Machine && r.Installable && ToolchainPanel.Kinds().Contains(r.Kind)) { offers = true } }
+            this.DownloadBox = new UI.CheckBox(I18n.Text("spark", "toolchains.downloadMissing"), 0, 0, this.Choice.Download)
+            this.DownloadBox.ToolTip = I18n.Text("spark", "toolchains.downloadMissingTip")
+            this.DownloadBox.OnChange = func () on this => {
+                this.Choice.Download = this.DownloadBox.IsChecked
                 this.ShowChoice()
             }
-            this.downloadBox.Visible = offers
-            this.downloadBox.Enabled = problem == ""
-            this.Add(this.downloadBox)
+            this.DownloadBox.Visible = offers
+            this.DownloadBox.Enabled = problem == ""
+            this.Add(this.DownloadBox)
             // what the choice comes to
             var box = new UI.Border(0, 0, -1, -1)
             box.CornerRadius = 6
@@ -548,10 +548,10 @@ namespace SparkApp {
             box.Background = new SolidBrush(UI.Theme.FromRgb(this.Tone("tint")))
             box.Padding = new UI.Thickness(12, 7, 12, 7)
             var lines = new UI.StackPanel(0, 0, -1, -1, false, 2, 0)
-            this.buildSummary = ToolchainPanel.Text("", this.Tone("text"))
-            this.publishSummary = ToolchainPanel.Text("", this.Tone("text"))
-            lines.Add(this.buildSummary)
-            lines.Add(this.publishSummary)
+            this.BuildSummary = ToolchainPanel.Text("", this.Tone("text"))
+            this.PublishSummary = ToolchainPanel.Text("", this.Tone("text"))
+            lines.Add(this.BuildSummary)
+            lines.Add(this.PublishSummary)
             box.SetChild(lines)
             this.Add(box)
             // Refresh and an own compiler
@@ -578,24 +578,24 @@ namespace SparkApp {
             use.MinWidth = 80
             use.Dock = UI.Dock.Right
             use.Margin = new UI.Thickness(8, 0, 0, 0)
-            use.OnClick = func () on this => { this.UseCustom(this.customField.Text) }
+            use.OnClick = func () on this => { this.UseCustom(this.CustomField.Text) }
             fieldRow.Add(use)
             var remove = new UI.Button(I18n.Text("spark", "toolchains.customRemove"), 0, 0, -1, 26)
             remove.MinWidth = 80
             remove.Dock = UI.Dock.Right
             remove.Margin = new UI.Thickness(8, 0, 0, 0)
-            remove.Enabled = this.custom[1] != ""
+            remove.Enabled = this.Custom[1] != ""
             remove.OnClick = func () on this => { this.UseCustom("") }
             fieldRow.Add(remove)
-            this.customField = new UI.TextBox(this.custom[1], 0, 0, -1, 26)
-            fieldRow.Add(this.customField)
+            this.CustomField = new UI.TextBox(this.Custom[1], 0, 0, -1, 26)
+            fieldRow.Add(this.CustomField)
             this.customRow.Add(ToolchainPanel.Text(I18n.Text("spark", "toolchains.customPrompt"), this.Tone("dim")))
             this.customRow.Add(fieldRow)
-            this.customProblem = ToolchainPanel.Text("", this.Tone("bad"))
-            this.customRow.Add(this.customProblem)
-            this.customRow.Visible = this.custom[1] != ""
+            this.CustomProblem = ToolchainPanel.Text("", this.Tone("bad"))
+            this.customRow.Add(this.CustomProblem)
+            this.customRow.Visible = this.Custom[1] != ""
             this.Add(this.customRow)
-            if (!this.assistant) {
+            if (!this.Assistant) {
                 var hint = ToolchainPanel.Text(I18n.Text("spark", "toolchains.hint"), this.Tone("dim"))
                 hint.WordWrap = true
                 this.Add(hint)
@@ -605,7 +605,7 @@ namespace SparkApp {
 
         string Known(string kind) {
             if (kind == "auto") { return "auto" }
-            var r = this.choice.Row(kind)
+            var r = this.Choice.Row(kind)
             if (r == undefined || !r.Machine || !r.CanChoose) { return "auto" }
             return kind
         }
@@ -616,7 +616,7 @@ namespace SparkApp {
             line.Thickness = 0
             line.Background = new SolidBrush(UI.Theme.FromRgb(this.Tone("line")))
             line.VerticalAlign = UI.VAlign.Start
-            if (at > 1) { this.table.AddAt(line, at, 0, 1, 4) }
+            if (at > 1) { this.Table.AddAt(line, at, 0, 1, 4) }
             var cell = new UI.DockPanel(0, 0, -1, -1)
             cell.Margin = new UI.Thickness(0, 7, 8, 7)
             // the symbol of its state
@@ -633,8 +633,8 @@ namespace SparkApp {
             top.Add(name)
             var enabled = r == undefined || r.CanChoose
             if (r != undefined) {
-                if (r.Machine && this.choice.Recommended(true) == r.Kind) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.build"), this.Tone("build"))) }
-                if (r.Machine && this.choice.Recommended(false) == r.Kind) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.publish"), this.Tone("publish"))) }
+                if (r.Machine && this.Choice.Recommended(true) == r.Kind) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.build"), this.Tone("build"))) }
+                if (r.Machine && this.Choice.Recommended(false) == r.Kind) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.publish"), this.Tone("publish"))) }
                 if (r.Custom) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.custom"), this.Tone("dim"))) }
                 if (!r.Machine) { top.Add(this.Badge(I18n.Text("spark", "toolchains.badge.targets"), this.Tone("dim"))) }
             }
@@ -647,14 +647,14 @@ namespace SparkApp {
                 state.WordWrap = true
                 state.ToolTip = r.Path != undefined ? r.Path : ""
                 text.Add(state)
-                this.states.Add(state)
+                this.States.Add(state)
                 this.marks.Add(mark)
             } else {
                 SparkDialog.SetIcon(mark, "Settings")
                 mark.Foreground = new SolidBrush(UI.Theme.FromRgb(this.Tone("dim")))
             }
             cell.Add(text)
-            this.table.AddAt(cell, at, 0)
+            this.Table.AddAt(cell, at, 0)
             // the two choices
             var kind = r == undefined ? "auto" : r.Kind
             this.radioKinds.Add(kind)
@@ -664,19 +664,19 @@ namespace SparkApp {
                 radio.HorizontalAlign = UI.HAlign.Center
                 radio.VerticalAlign = UI.VAlign.Center
                 var forBuild = c == 1
-                radio.SelectedIndex = this.choice.Choice(forBuild) == kind ? 0 : -1
+                radio.SelectedIndex = this.Choice.Choice(forBuild) == kind ? 0 : -1
                 radio.Enabled = enabled && (r == undefined || r.Machine)
                 radio.Visible = r == undefined || r.Machine
                 radio.ToolTip = I18n.Format("spark", forBuild ? "toolchains.chooseBuild" : "toolchains.choosePublish", "name", r == undefined ? I18n.Text("spark", "toolchains.auto") : r.Name)
                 string k = kind
                 if (forBuild) {
                     radio.OnChange = func () on this => { this.Choose(true, (taking k)) }
-                    this.buildRadios.Add(radio)
+                    this.BuildRadios.Add(radio)
                 } else {
                     radio.OnChange = func () on this => { this.Choose(false, (taking k)) }
-                    this.publishRadios.Add(radio)
+                    this.PublishRadios.Add(radio)
                 }
-                this.table.AddAt(radio, at, c)
+                this.Table.AddAt(radio, at, c)
             }
             // Test (there) or Download (the dialog: forge can bring it now)
             if (r != undefined) {
@@ -688,17 +688,17 @@ namespace SparkApp {
                     b.Text = I18n.Text("spark", "toolchains.test")
                     b.ToolTip = I18n.Text("spark", "toolchains.testTip")
                     b.OnClick = func () on this => { this.Test((taking kk)) }
-                } else if (r.Installable && !this.assistant) {
+                } else if (r.Installable && !this.Assistant) {
                     b.Text = I18n.Text("spark", "toolchains.get")
                     SparkDialog.SetIcon(b, "Download")
                     b.ToolTip = I18n.Format("spark", "toolchains.getTip", "size", r.DownloadMb)
                     string id = r.DownloadId
-                    b.OnClick = func () on this => { this.bench.setup.ToolchainSetup((taking id)) }
+                    b.OnClick = func () on this => { this.bench.Setup.ToolchainSetup((taking id)) }
                 } else {
                     b.Visible = false
                 }
-                this.actions.Add(b)
-                this.table.AddAt(b, at, 3)
+                this.Actions.Add(b)
+                this.Table.AddAt(b, at, 3)
             }
         }
 
@@ -715,13 +715,13 @@ namespace SparkApp {
 
         // A column's choice (the other radios of the column let go).
         public undefined Choose(bool forBuild, string kind) {
-            var radios = forBuild ? this.buildRadios : this.publishRadios
+            var radios = forBuild ? this.BuildRadios : this.PublishRadios
             var chosen = this.radioKinds.IndexOf(kind)
             if (chosen < 0 || radios[chosen].SelectedIndex != 0) { return }
             for (var i = 0; i < radios.Count; i = i + 1) {
                 if (i != chosen && radios[i].SelectedIndex != -1) { radios[i].SelectedIndex = -1 }
             }
-            if (forBuild) { this.choice.build = kind } else { this.choice.publish = kind }
+            if (forBuild) { this.Choice.Build = kind } else { this.Choice.Publish = kind }
             this.ShowChoice()
         }
 
@@ -729,23 +729,23 @@ namespace SparkApp {
         public undefined Pick(bool forBuild, string kind) {
             var i = this.radioKinds.IndexOf(kind)
             if (i < 0) { return }
-            var radios = forBuild ? this.buildRadios : this.publishRadios
+            var radios = forBuild ? this.BuildRadios : this.PublishRadios
             radios[i].Select(0)
         }
 
         // the summary and the state of the rows anew
         undefined ShowChoice() {
-            this.buildSummary.Text = this.choice.Summary(true)
-            this.publishSummary.Text = this.choice.Summary(false)
+            this.BuildSummary.Text = this.Choice.Summary(true)
+            this.PublishSummary.Text = this.Choice.Summary(false)
             this.ShowStates()
             this.Invalidate()
         }
 
         // The state line and symbol of each row: what the scan found, a test that runs or ended, a download that comes.
         public undefined ShowStates() {
-            var tests = this.bench.setup.tests
-            for (var i = 0; i < this.choice.rows.Count; i = i + 1) {
-                var r = this.choice.rows[i]
+            var tests = this.bench.Setup.Tests
+            for (var i = 0; i < this.Choice.Rows.Count; i = i + 1) {
+                var r = this.Choice.Rows[i]
                 var text = r.StateText()
                 var tone = r.Installed ? "ok" : (r.Installable ? "get" : "bad")
                 var icon = r.Installed ? "Check" : (r.Installable ? "Download" : "Warning")
@@ -759,10 +759,10 @@ namespace SparkApp {
                         icon = "Error"
                     }
                 }
-                if (!r.Installed && r.Installable && this.assistant && this.choice.Downloads().Contains(r.DownloadId)) {
+                if (!r.Installed && r.Installable && this.Assistant && this.Choice.Downloads().Contains(r.DownloadId)) {
                     text = I18n.Format("spark", "toolchains.state.willDownload", "size", r.DownloadMb)
                 }
-                var state = this.states[i]
+                var state = this.States[i]
                 state.Text = text
                 state.Color = new SolidBrush(UI.Theme.FromRgb(this.Tone(tone)))
                 var mark = this.marks[i]
@@ -773,7 +773,7 @@ namespace SparkApp {
 
         // Test: forge toolchaintest <kind> (the result comes into the row).
         public undefined Test(string kind) {
-            this.bench.setup.TestToolchain(kind)
+            this.bench.Setup.TestToolchain(kind)
             this.ShowStates()
             this.Invalidate()
         }
@@ -789,52 +789,52 @@ namespace SparkApp {
             var p = path.Trim()
             if (p.StartsWith("\"") && p.EndsWith("\"") && p.Length >= 2) { p = p.Substring(1, p.Length - 2) }
             if (p == "") {
-                this.custom[0] = ""
-                this.custom[1] = ""
+                this.Custom[0] = ""
+                this.Custom[1] = ""
                 this.Refresh()
                 return
             }
             var kind = ToolchainScan.KindOfProgram(p)
             if (!IO.File.Exists(p)) {
-                this.customProblem.Text = I18n.Format("spark", "toolchains.customMissing", "path", p)
+                this.CustomProblem.Text = I18n.Format("spark", "toolchains.customMissing", "path", p)
                 return
             }
             if (kind == "") {
-                this.customProblem.Text = I18n.Format("spark", "toolchains.customUnknown", "name", IO.Path.GetFileName(p))
+                this.CustomProblem.Text = I18n.Format("spark", "toolchains.customUnknown", "name", IO.Path.GetFileName(p))
                 return
             }
-            this.custom[0] = kind
-            this.custom[1] = IO.Path.GetFullPath(p)
+            this.Custom[0] = kind
+            this.Custom[1] = IO.Path.GetFullPath(p)
             this.Refresh()
         }
 
         // Something new from SetupActions (a test ended, a download ended): the rows again - after a download the machine is looked at again.
         public override undefined Poll(UI.Root root) {
             base.Poll(root)
-            var setup = this.bench.setup
-            if (setup.testsVersion != this.seenTests) {
-                this.seenTests = setup.testsVersion
+            var setup = this.bench.Setup
+            if (setup.TestsVersion != this.seenTests) {
+                this.seenTests = setup.TestsVersion
                 this.ShowStates()
                 this.Invalidate()
             }
             var busy = setup.IsBusy
-            var downloaded = this.wasBusy && !busy && setup.what.StartsWith("toolchain-setup")
+            var downloaded = this.wasBusy && !busy && setup.What.StartsWith("toolchain-setup")
             this.wasBusy = busy
             if (downloaded) { this.Refresh() }
         }
 
         // Whether the choice differs from toolchain.json.
         public bool Changed() {
-            return this.choice.build != this.before[0] || this.choice.publish != this.before[1] || this.custom[0] != this.before[2] || this.custom[1] != this.before[3]
+            return this.Choice.Build != this.before[0] || this.Choice.Publish != this.before[1] || this.Custom[0] != this.before[2] || this.Custom[1] != this.before[3]
         }
 
         // The kind Test and the summary of the assistant take for a column ("" none).
-        public string Chosen(bool forBuild) { return this.choice.Choice(forBuild) }
+        public string Chosen(bool forBuild) { return this.Choice.Choice(forBuild) }
 
         // Writes the choice (always, or only a changed one); the status bar says how it went.
         public undefined Save(bool always) {
             if (!always && !this.Changed()) { return }
-            var why = SetupActions.SaveMachineChoice(this.bench, this.choice.build, this.choice.publish, this.custom[0], this.custom[1])
+            var why = SetupActions.SaveMachineChoice(this.bench, this.Choice.Build, this.Choice.Publish, this.Custom[0], this.Custom[1])
             if (why != "") { this.bench.Status(I18n.Format("spark", "status.fileFailed", "reason", why)) }
             else { this.bench.Status(I18n.Format("spark", "toolchains.saved", "file", SetupActions.MachineFile(this.bench))) }
         }
@@ -842,21 +842,21 @@ namespace SparkApp {
 
     // Tools > Toolchains: the ToolchainPanel in a dialog; OK saves the choice and starts the downloads it needs (the progress popup shows them).
     class ToolchainDialog : SparkDialog {
-        public ToolchainPanel panel
+        public ToolchainPanel Panel
 
         construct(Workbench bench) : base(bench, I18n.Text("spark", "toolchains.title"), 780, 640) {
-            this.panel = new ToolchainPanel(bench)
-            this.AddElement(this.panel)
+            this.Panel = new ToolchainPanel(bench)
+            this.AddElement(this.Panel)
             this.AddButton(I18n.Text("spark", "dialog.ok"), "ok")
             this.AddButton(I18n.Text("spark", "dialog.cancel"), "cancel")
         }
 
         public override undefined Closed(string result) {
             if (result != "ok") { return }
-            this.panel.Save(true)
-            var downloads = this.panel.choice.Downloads()
+            this.Panel.Save(true)
+            var downloads = this.Panel.Choice.Downloads()
             if (downloads.Count == 0) { return }
-            var run = this.bench.setup.NewRun(true)
+            var run = this.Bench.Setup.NewRun(true)
             foreach (id in downloads) { run.Add(SetupRun.Download(id)) }
             run.Start()
         }

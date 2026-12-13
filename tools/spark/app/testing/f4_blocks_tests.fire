@@ -19,9 +19,9 @@ class F4Blocks {
 
     // forge answered for the model as it is now (the editor's tick asks a moment after a change)
     public static bool Answered(SparkApp.MainWindow w) {
-        return w.services.RunUntil(func () on w => {
+        return w.Services.RunUntil(func () on w => {
             UIRoot.Update()
-            SparkBlocks.ModelEditor e = ActiveDocument.editor
+            SparkBlocks.ModelEditor e = ActiveDocument.Editor
             return e.Due == 0 && e.Answered == e.Version
         }, 60000)
     }
@@ -29,8 +29,8 @@ class F4Blocks {
     // the bytes forge makes of a model text (serve's generate, as the preview gets them)
     public static byte[] Generated(SparkApp.MainWindow w, string path, string text) {
         var box = new List<string>()
-        w.host.Forge.Generate(path, text, func (string result, string error) on box => { this.Add(error == "" ? result : "error " + error) })
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on box => { return this.Count > 0 }, 60000), "forge did not answer")
+        w.Host.Forge.Generate(path, text, func (string result, string error) on box => { this.Add(error == "" ? result : "error " + error) })
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on box => { return this.Count > 0 }, 60000), "forge did not answer")
         Testing.Assert.IsFalse(box[0].StartsWith("error"), box[0])
         var root = JsonNode.Parse(box[0])
         Testing.Assert.IsTrue(root.Get("ok").AsBool(), box[0])
@@ -130,8 +130,8 @@ class F4BlocksTests {
         var original = IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks"))
         IO.File.WriteAllText(path, original)
         Testing.Assert.IsTrue(w.OpenPath(path))
-        Testing.Assert.AreEqual("spark.blocks", w.ActiveDocument.extension, w.loader.Named("spark.blocks").message + w.output.Text)
-        SparkBlocks.BlockEditor m = w.ActiveDocument.editor!SparkBlocks.BlockEditor
+        Testing.Assert.AreEqual("spark.blocks", w.ActiveDocument.Extension, w.Loader.Named("spark.blocks").Message + w.output.Text)
+        SparkBlocks.BlockEditor m = w.ActiveDocument.Editor!SparkBlocks.BlockEditor
         SparkShots.Settle(w)
         Testing.Assert.AreEqual(original, m.Text())
         // the palette under the editor: an outer vertical StackPanel - the editor on top, the colours underneath across its width, in one row
@@ -143,8 +143,8 @@ class F4BlocksTests {
         Testing.Assert.IsTrue(m.Palette.actualHeight < 40, "the palette has more than one row")
         Testing.Assert.IsTrue(m.BlockView.actualHeight > m.Panel.actualHeight / 2, "the view has not the height the palette leaves")
         Testing.Assert.IsTrue(m.BlockView.Drawn > 0, "no faces drawn")
-        Testing.Assert.AreEqual("Block model", w.shownSet.Title)
-        Testing.Assert.AreEqual("6 8 4", w.shownSet.Find("Size").Value)
+        Testing.Assert.AreEqual("Block model", w.ShownSet.Title)
+        Testing.Assert.AreEqual("6 8 4", w.ShownSet.Find("Size").Value)
         var count = m.Model.Count
         // the pencil on the layer view (a cell of layer 0 that is empty) - and undo
         m.SetLayer(0)
@@ -158,7 +158,7 @@ class F4BlocksTests {
         lv.MouseUp(root, 1, px, py)
         Testing.Assert.IsTrue(m.Model.Has(0, 0, 0))
         Testing.Assert.AreEqual(count + 1, m.Model.Count)
-        Testing.Assert.IsTrue(w.ActiveDocument.doc.IsDirty)
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
         Testing.Assert.IsTrue(m.CanUndo)
         m.Undo()
         Testing.Assert.AreEqual(count, m.Model.Count)
@@ -212,10 +212,10 @@ class F4BlocksTests {
         m.Tools().Find("blocks.addColor").Run()
         SparkApp.ExtensionDialog ask = w.OpenDialog!SparkApp.ExtensionDialog
         Testing.Assert.IsTrue(ask != undefined, "no dialog for the colour")
-        ask.field.Text = "red"
+        ask.Field.Text = "red"
         ask.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "a wrong colour closed the dialog")
-        ask.field.Text = "#12AB34"
+        ask.Field.Text = "#12AB34"
         ask.Press("ok")
         Testing.Assert.AreEqual(colours + 1, m.Model.Palette.Count)
         Testing.Assert.AreEqual(0x12AB34, m.Model.Palette[colours])
@@ -223,34 +223,34 @@ class F4BlocksTests {
         // a part (a name that is taken is refused) hanging from the part chosen
         m.Tools().Find("blocks.addPart").Run()
         SparkApp.ExtensionDialog part = w.OpenDialog!SparkApp.ExtensionDialog
-        part.field.Text = "head"
+        part.Field.Text = "head"
         part.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "a part name that is taken")
-        part.field.Text = "hat"
+        part.Field.Text = "hat"
         part.Press("ok")
         Testing.Assert.AreEqual(3, m.Model.Parts.Count)
         Testing.Assert.AreEqual(2, m.Part)
         Testing.Assert.AreEqual(3, m.Tools().Find("blocks.part").Choices.Count)
-        Testing.Assert.AreEqual("hat", w.shownSet.Find("Name").Value)
+        Testing.Assert.AreEqual("hat", w.ShownSet.Find("Name").Value)
         // the size in the Properties panel
-        SparkApp.Workbench.SetProperty(w.shownSet.Find("Size"), "6 9 4")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Size"), "6 9 4")
         Testing.Assert.AreEqual(9, m.Model.SizeY)
         // an animation and a key of the part chosen
         m.Tools().Find("blocks.addAnimation").Run()
         SparkApp.ExtensionDialog anim = w.OpenDialog!SparkApp.ExtensionDialog
-        anim.field.Text = "nod"
+        anim.Field.Text = "nod"
         anim.Press("ok")
         Testing.Assert.IsTrue(w.OpenDialog != undefined, "the sample has an animation 'nod' already")
-        anim.field.Text = "wave"
+        anim.Field.Text = "wave"
         anim.Press("ok")
         Testing.Assert.AreEqual(3, m.Model.Animations.Count)
         Testing.Assert.AreEqual(3, m.Tools().Find("blocks.animation").Selected)
-        SparkApp.Workbench.SetProperty(w.shownSet.Find("Time (s)"), "0.5")
-        SparkApp.Workbench.SetProperty(w.shownSet.Find("Rotate (degrees)"), "20 0 0")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Time (s)"), "0.5")
+        SparkApp.Workbench.SetProperty(w.ShownSet.Find("Rotate (degrees)"), "20 0 0")
         Testing.Assert.AreEqual(1, m.Model.Animations[2].Keys.Count)
         Testing.Assert.AreEqual(2, m.Model.Animations[2].Keys[0].Part)
         Testing.Assert.AreEqual(20.0, m.Model.Animations[2].Keys[0].Rotate[0])
-        Testing.Assert.AreEqual("20 0 0", w.shownSet.Find("Rotate (degrees)").Value)
+        Testing.Assert.AreEqual("20 0 0", w.ShownSet.Find("Rotate (degrees)").Value)
         // saved: the text of the model, read back the same
         Testing.Assert.IsTrue(w.SaveDocument(w.ActiveDocument, false))
         var saved = IO.File.ReadAllText(path)
@@ -271,19 +271,19 @@ class F4BlocksTests {
         Testing.Assert.AreEqual("nod", m.Preview.Animation)
         m.Preview.Step()
         // a text that is no model: the problem, kept as it is
-        w.ActiveDocument.doc.SetText("{ \"fblocks\": 1, \"size\": [1, 2] }")
-        m.Reload(w.ActiveDocument.doc)
+        w.ActiveDocument.Doc.SetText("{ \"fblocks\": 1, \"size\": [1, 2] }")
+        m.Reload(w.ActiveDocument.Doc)
         Testing.Assert.IsTrue(m.Broken != "")
         Testing.Assert.IsTrue(m.ReadOnly)
         Testing.Assert.IsTrue(F4Blocks.Answered(w))
         Testing.Assert.IsTrue(m.Problems.Count > 0)
         // the export of the sample: the same model file as forge makes of the original text
-        w.ActiveDocument.doc.SetText(original)
-        m.Reload(w.ActiveDocument.doc)
+        w.ActiveDocument.Doc.SetText(original)
+        m.Reload(w.ActiveDocument.Doc)
         Testing.Assert.AreEqual("", m.Broken)
         var target = IO.Path.Combine(dir, "figure.f3d")
         m.Export(target)
-        Testing.Assert.IsTrue(w.services.RunUntil(func () on m => { return ExportResult != "" }, 120000), "the export did not end")
+        Testing.Assert.IsTrue(w.Services.RunUntil(func () on m => { return ExportResult != "" }, 120000), "the export did not end")
         Testing.Assert.AreEqual("ok", m.ExportResult, ", ".Join(m.ExportLines))
         var exported = IO.File.ReadAllBytes(target)
         Testing.Assert.IsTrue(F4Blocks.Same(exported, F4Blocks.Generated(w, F4Blocks.Sample("figure.fblocks"), original)), "the export is another model file")
@@ -297,7 +297,7 @@ class F4BlocksTests {
         var path = IO.Path.Combine(dir, "figure.fblocks")
         IO.File.WriteAllText(path, IO.File.ReadAllText(F4Blocks.Sample("figure.fblocks")))
         Testing.Assert.IsTrue(w.OpenPath(path))
-        SparkBlocks.BlockEditor m = w.ActiveDocument.editor!SparkBlocks.BlockEditor
+        SparkBlocks.BlockEditor m = w.ActiveDocument.Editor!SparkBlocks.BlockEditor
         m.SetLayer(2)
         m.ShowPreview(true)
         Testing.Assert.IsTrue(F4Blocks.Answered(w), "forge did not answer")
