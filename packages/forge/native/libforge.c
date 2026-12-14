@@ -19761,7 +19761,116 @@ static const FcST* InferOverloadArg(FcTC* t, FcList* candidates, FcList* argName
     return InferExpected(t, arg, target);
 }
 
-static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall) {
+/* ---- no overload fits (SPEC 5.4.3, DECISIONS Nachtrag 14.12.2026): a call whose arguments all have a known type that no candidate takes ----
+ * The verdict is the run time's (Overloads.Select, vmSelect): the same scores (StaticScore), so where it says "none" the run time would throw the
+ * ArgumentException. Not decided here (false): an argument whose type is not known (`any`, a number of either kind, a class that is not fully known),
+ * a candidate that may take one (TC_Unknown: a class or an interface the value may be at run time), a parameter typed by a type parameter of the
+ * class (its type argument is checked at run time). */
+static bool fcArgsAllKnown(FcTC* t, FcList* args) {
+    int i;
+    for (i = 0; i < args->count; i++) {
+        const FcST* a = (const FcST*)args->items[i];
+        if (stIsDynamic(a)) return false;
+        if (a->kind == STK_Class && (a->cls == NULL || (!fcDictHas(&t->interfaces, a->cls) && !FullyKnown(t, a)))) return false;
+    }
+    return true;
+}
+/* 1: none of the arguments rules the candidate out (it fits, or may), 0: one does */
+static bool fcCandidateMayTake(FcTC* t, FcMethodDecl* m, FcDict* map, FcList* args) {
+    int i;
+    for (i = 0; i < args->count && i < m->params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)m->params->items[i];
+        int score;
+        if (p->type && map && fcDictHas(map, p->type->baseName)) continue;
+        score = StaticScore(t, (const FcST*)args->items[i], p, m, map);
+        if (score == TC_NoMatch) return false;
+    }
+    return true;
+}
+static bool NoOverloadFits(FcTC* t, FcList* candidates, FcList* args) {
+    int c;
+    if (candidates->count == 0 || !fcArgsAllKnown(t, args)) return false;
+    for (c = 0; c < candidates->count; c++) {
+        FcCand* cand = (FcCand*)candidates->items[c];
+        if (fcCandidateMayTake(t, cand->method, cand->map, args)) return false;
+    }
+    return true;
+}
+/* A class below `cls` (or one that implements the interface `cls`) whose own method `name` may take the arguments: the object of a virtual call
+ * may be one of them, and the run time chooses among its methods */
+static bool SubtypeMayTake(FcTC* t, const char* cls, const char* name, FcList* args) {
+    int k;
+    FC_DICT_EACH(t->classes, e) {
+        const char* key = (const char*)e->key;
+        FcClassDecl* d = (FcClassDecl*)e->value;
+        if (streq0(key, cls) || !(ClassDistance(t, key, cls) > 0 || Implements(t, key, cls))) continue;
+        for (k = 0; k < d->members->count; k++) {
+            FcMethodDecl* m = (FcMethodDecl*)d->members->items[k];
+            if (m->h.kind != SK_MethodDecl || m->isStatic || !streq0(m->name, name) || !Fits(m->params, args->count)) continue;
+            if (fcCandidateMayTake(t, m, NULL, args)) return true;
+        }
+    }
+    return false;
+}
+static void fcTypeRefShort(FcTC* t, FcBuf* b, FcTypeRef* r) {
+    int i;
+    fcBufStr(b, fcPlainName(TC_, r->baseName));
+    if (r->typeArgs && r->typeArgs->count > 0) {
+        fcBufChar(b, '<');
+        for (i = 0; i < r->typeArgs->count; i++) { if (i) fcBufStr(b, ", "); fcTypeRefShort(t, b, (FcTypeRef*)r->typeArgs->items[i]); }
+        fcBufChar(b, '>');
+    }
+    for (i = 0; i < r->arrayRank; i++) fcBufStr(b, "[]");
+}
+/* `H(ColorMode, int = …)`: the parameter types of a candidate (`= …`: one with a default value) */
+static const char* CandidateText(FcTC* t, const char* name, FcList* params) {
+    FcBuf b = {0};
+    int i, k;
+    fcBufStr(&b, name);
+    fcBufChar(&b, '(');
+    for (i = 0; i < params->count; i++) {
+        FcLambdaParam* p = (FcLambdaParam*)params->items[i];
+        if (i) fcBufStr(&b, ", ");
+        if (p->byRef) fcBufStr(&b, "ref ");
+        if (p->type == NULL || fcTrIsInferred(p->type)) fcBufStr(&b, "any");
+        else fcTypeRefShort(t, &b, p->type);
+        for (k = 0; k < p->arrayRanks->count; k++) fcBufStr(&b, "[]");
+        if (p->defaultValue) fcBufStr(&b, " = \xe2\x80\xa6");
+    }
+    fcBufChar(&b, ')');
+    return fcBufDone(TC_, &b);
+}
+/* The text of a call no overload takes: "No overload of 'H' of 'G' takes (bool) - the candidates are H(ColorMode), H(Shade)" */
+static const char* NoOverloadText(FcTC* t, const char* what, const char* shown, FcList* candidates, FcList* args) {
+    FcBuf types = {0};
+    FcList* texts = fcListNew(TC_);
+    int i;
+    fcBufStr(&types, "");
+    for (i = 0; i < args->count; i++) { if (i) fcBufStr(&types, ", "); fcBufStr(&types, S_(t, (const FcST*)args->items[i])); }
+    for (i = 0; i < candidates->count && i < 8; i++) fcListAdd(TC_, texts, (void*)CandidateText(t, shown, ((FcCand*)candidates->items[i])->method->params));
+    if (candidates->count > 8) fcListAdd(TC_, texts, (void*)"\xe2\x80\xa6");
+    return TF(t, "No %s takes (%s) - the candidates are %s", what, fcBufDone(TC_, &types), fcJoinDistinct(t, texts, ", "));
+}
+
+/* receiver: the class or interface whose methods the candidates are, where a call that no overload takes is an error (NULL: not decided here) */
+/* The same for the overloads of a base-type extension (`class extends string { ... }`, SPEC 5.1): a string, a number, an enum value, an array whose
+ * extension has two or more methods `name` of that number of arguments, none of which takes their types (a built-in method of the name decides alone) */
+static void ExtensionNoOverloadFits(FcTC* t, const FcST* target, const char* name, FcList* args, int line) {
+    FcClassDecl* ext;
+    FcList* candidates;
+    int i, min, max, gap;
+    if (!IsKnownValueType(target) || (ext = ValueExtension(t, target)) == NULL) return;
+    if (BuiltinValueMethod(target, name, &min, &max, &gap) && args->count >= min && args->count <= max && args->count != gap) return;
+    candidates = fcListNew(TC_);
+    for (i = 0; i < ext->members->count; i++) {
+        FcMethodDecl* m = (FcMethodDecl*)ext->members->items[i];
+        if (m->h.kind == SK_MethodDecl && !m->isStatic && streq0(m->name, name) && Fits(m->params, args->count)) fcListAdd(TC_, candidates, fcCand(t, m, NULL));
+    }
+    if (candidates->count < 2 || !NoOverloadFits(t, candidates, args)) return;
+    (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, NoOverloadText(t, TF(t, "overload of '%s' of '%s'", name, S_(t, target)), name, candidates, args), line);
+}
+
+static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidates, const char* receiverClass, bool virtualCall, const FcST* receiver) {
     FcList* args = fcListNew(TC_);
     FcCand* picked;
     FcMethodDecl* method;
@@ -19769,7 +19878,13 @@ static const FcST* InferOverloadedCall(FcTC* t, FcCallExpr* c, FcList* candidate
     const char* hint;
     int i;
     for (i = 0; i < c->args->count; i++) fcListAdd(TC_, args, (void*)InferOverloadArg(t, candidates, c->argNames, (FcExpr*)c->args->items[i], i));
-    if (!(picked = PickOverload(t, candidates, args))) return ST_DYNAMIC;
+    if (!(picked = PickOverload(t, candidates, args))) {
+        const char* name = ((FcCand*)candidates->items[0])->method->name;
+        if (receiver != NULL && receiver->kind == STK_Class && receiver->cls != NULL && c->argNames == NULL && (FullyKnown(t, receiver) || InterfaceFullyKnown(t, receiver))
+            && NoOverloadFits(t, candidates, args) && !(virtualCall && SubtypeMayTake(t, receiver->cls, name, args)))
+            (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode, NoOverloadText(t, TF(t, "overload of '%s' of '%s'", name, S_(t, receiver)), name, candidates, args), c->h.line);
+        return ST_DYNAMIC;
+    }
     method = picked->method;
     map = picked->map;
     if (receiverClass != NULL && (hint = OverloadHintFor(t, method, candidates, args, receiverClass, virtualCall)) != NULL) fcDictPut(t->rr->overloadHints, c, (void*)hint);
@@ -19829,7 +19944,12 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
         if ((builtin = BuiltinCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return builtin; }
-        if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) { for (i = 0; i < c->args->count; i++) Infer(t, (FcExpr*)c->args->items[i]); return extended; }
+        if (!staticCall && (extended = ExtensionCallType(t, target, m->name, c->args->count)) != NULL) {
+            FcList* inferred = fcListNew(TC_);
+            for (i = 0; i < c->args->count; i++) fcListAdd(TC_, inferred, (void*)Infer(t, (FcExpr*)c->args->items[i]));
+            ExtensionNoOverloadFits(t, target, m->name, inferred, c->h.line);
+            return extended;
+        }
         if (target->kind == STK_Class) {
             const FcST* field;
             candidates = FindMethods(t, target, m->name, c->args->count);
@@ -19909,7 +20029,8 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         if (named->count == 1) candidates = named;
     }
     if (candidates && candidates->count > 1 && c->argNames == NULL) candidates = TreeOverloads(t, c, candidates);
-    if (candidates && candidates->count > 1) return InferOverloadedCall(t, c, candidates, receiverClass, virtualCall);
+    if (candidates && candidates->count > 1)
+        return InferOverloadedCall(t, c, candidates, receiverClass, virtualCall, c->callee->kind == EK_MemberExpr ? calleeTarget : implicitClass);
     if (candidates && candidates->count == 1) { method = ((FcCand*)candidates->items[0])->method; map = ((FcCand*)candidates->items[0])->map; }
     argParams = method == NULL ? NULL : ArgParams(t, method->params, c->argNames, c->args->count, method->name, c->h.line);
 
@@ -19963,7 +20084,10 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
     }
     if (lambda) return CallLambda(t, lambda, args, c, name);
     if (method == NULL) {
-        if (c->callee->kind == EK_MemberExpr && calleeTarget) ReportMissingMethod(t, ((FcMemberExpr*)c->callee)->name, ((FcMemberExpr*)c->callee)->h.line, calleeTarget, c->args->count);
+        if (c->callee->kind == EK_MemberExpr && calleeTarget) {
+            ExtensionNoOverloadFits(t, calleeTarget, ((FcMemberExpr*)c->callee)->name, args, c->h.line);
+            ReportMissingMethod(t, ((FcMemberExpr*)c->callee)->name, ((FcMemberExpr*)c->callee)->h.line, calleeTarget, c->args->count);
+        }
         else if (implicitClass) ReportMissingMethod(t, ((FcIdentifierExpr*)c->callee)->name, ((FcIdentifierExpr*)c->callee)->h.line, implicitClass, c->args->count);
         return ST_DYNAMIC;
     }
@@ -20093,7 +20217,9 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
                 for (i = 0; i < asMethods->count; i++) fcListAdd(TC_, methods, ((FcCand*)asMethods->items[i])->method);
                 if ((hint = ConstructorHint(t, decl, plain, chosen, methods, ctorArgs)) != NULL) fcDictPut(t->rr->overloadHints, n, (void*)hint);
             }
-        }
+        } else if (NoOverloadFits(t, asMethods, ctorArgs))
+            (t->treeTypes != NULL ? Report : ReportError)(t, TC_ArgumentCode,
+                NoOverloadText(t, TF(t, "constructor of '%s'", PlainName(t, plain)), TF(t, "new %s", PlainName(t, plain)), asMethods, ctorArgs), n->h.line);
         return stClassOf(TC_, plain, typeArgs);
     }
     args = fcListNew(TC_);
