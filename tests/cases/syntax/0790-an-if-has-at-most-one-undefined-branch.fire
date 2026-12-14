@@ -1,0 +1,4 @@
+bool c = undefined
+if (c) { print(1) } undefined { print(2) } else { print(3) } undefined { print(4) }
+//# modes: Release
+//# name: syntax: an if has at most one undefined branch

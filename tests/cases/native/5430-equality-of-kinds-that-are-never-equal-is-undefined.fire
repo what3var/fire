@@ -1,7 +1,8 @@
 // `==` and `!=` of two kinds that are never equal (SPEC 5.4.3; DECISIONS Nachtrag 14.12.2026 (5)), VM and native alike: a number (int, float, word,
 // char - its code -, an enum value), a bool, a string, an array and a lambda are five kinds; comparing two of them is `undefined`, for `==` and `!=`
-// (here through `any`, where the type checker cannot see it). A condition `undefined` is the ArgumentException it always was ("A condition must be a
-// bool"), `!` and `&&` of it too. Numbers among themselves, `undefined` (the test), objects (their operator== or identity) are compared as before.
+// (here through `any`, where the type checker cannot see it). As a condition it is neither true nor false (SPEC 5.10.1, 5431): no `then`, the
+// `else`; `!` of it is undefined, `&&` three-valued. Numbers among themselves, `undefined` (the test), objects (their operator== or identity) are
+// compared as before.
 // The case of a switch takes no undefined: a value of another kind does not match it. -c and ~c of a char are ints (its code).
 enum Color { Red, Green }
 class One {
@@ -26,16 +27,14 @@ print((one == fl) + " " + (ch == 97) + " " + (ch != 98) + " " + (s == "1") + " "
 print((o == one) + " " + (t == s) + " " + (s == t) + " " + (col == 1) + " " + (col == s))
 var r = s == one
 print(r is of bool)
-try {
-    if (s == one) print("then")
-    else print("else")
-} catch (ArgumentException e) { print("if ==: " + e.Message) }
-try {
-    if (s != one) print("then")
-} catch (ArgumentException e) { print("if !=: " + e.Message) }
-try { print(!(s == one)) } catch (ArgumentException e) { print("!: " + e.Message) }
-try { print((s == one) && true) } catch (ArgumentException e) { print("&&: " + e.Message) }
-try { while (yes == 1) { break } } catch (ArgumentException e) { print("while: " + e.Message) }
+if (s == one) print("if ==: then")
+else print("if ==: else")
+if (s != one) { print("if !=: then") } undefined { print("if !=: undefined") }
+print("!: " + !(s == one))
+print("&&: " + ((s == one) && true) + " " + ((s == one) && false))
+int loops = 0
+while (yes == 1) { loops++; break }
+print("while: " + loops)
 foreach (v in [s, one, yes, ch, fl, arr]) {
     switch (v) {
         case "1": print("string 1")

@@ -1,0 +1,33 @@
+T && T = T;  T || T = T (b not run)
+T && F = F;  T || F = T (b not run)
+T && U = U;  T || U = T (b not run)
+F && T = F (b not run);  F || T = T
+F && F = F (b not run);  F || F = F
+F && U = F (b not run);  F || U = U
+U && T = U;  U || T = T
+U && F = F;  U || F = U
+U && U = U;  U || U = U
+!T = F
+!F = T
+!U = U
+U U F F T T U U U
+U U U U T
+T: A|A|A|A|A
+F: E|E|E||
+U: U|U|E|U|
+TT: A|A|A|A
+TF: A|A|A|A
+TU: A|A|A|A
+FT: B|B|B|B
+FF: E|E|E|E
+FU: Ub|E|Ub|E
+UT: B|Ua|B|B
+UF: E|Ua|E|E
+UU: Ub|Ua|Ub|E
+while: 0
+do: 1
+for: 1
+?: U
+?: 1 2 U
+else
+never equal: undefined
