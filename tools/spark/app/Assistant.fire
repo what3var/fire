@@ -362,6 +362,11 @@ namespace SparkApp {
             this.bench.menuAssistant.IsChecked = this.IsOn
             if (this.IsOn) { this.Start() }
             else if (this.IsRunning || this.IsBuilding) { this.SwitchOff() }
+            // (off, and another spark's assistant served this one: it lets this spark go, the MCP server only as Tools > MCP Server wants it)
+            else if (this.bench.Mcp.IsRunning && this.bench.Settings.Get("spark", "mcpServer", false) != true) {
+                this.Stop()
+                this.bench.Mcp.Apply()
+            }
         }
 
         // Tools > Assistant, the box of Options: the setting (spark.assistant) and the assistant now.
