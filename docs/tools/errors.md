@@ -244,6 +244,15 @@ configuration of the native build, a toolchain that is missing).
 | `E3165` | 'replace' needs an assignment with '=': replace this.field = value (`replace x += 1`, `replace f()`) |
 | `E3166` | 'replace' assigns a field (replace this.field = value, replace Class.field = value) - not an element or a pointer (`replace a[i] = v`) |
 | `E3167` | '#stacktrace' expects off, calls or lines |
+| `E3168` | `[RuntimeOnly]` / `[DesignOnly]` take no arguments |
+| `E3169` | `[RuntimeOnly]` stands before a class, a method or a constructor - not before a field or a property ([code at design time](../ui/markup.md#code-at-design-time-and-at-run-time)) |
+| `E3170` | `[DesignOnly]` stands before a method - not before a class, a constructor, a field or a property |
+| `E3171` | `[RuntimeOnly]` and `[DesignOnly]` on the same member exclude each other |
+| `E3172` | A `[DesignOnly]` method returns nothing (`undefined`): at run time it does nothing, so it has no result to give |
+| `E3173` | `[DesignAllow ...]` stands before a class |
+| `E3174` | `[DesignAllow ...]` names at least one capability category |
+| `E3175` | `[DesignAllow ...]` takes the names of capability categories as text (`[DesignAllow "device", "audio"]`) |
+| `E3176` | `'…'` is no capability category of the sandbox (the list is in [SANDBOX.md](../spec/SANDBOX.md#capability-categories)) |
 
 ### E4xxx - Resolver: names, types, declarations
 

@@ -902,9 +902,7 @@ from design code: a database access, a file write or a network call in a constru
    `[DesignAllow "device", "audio"]` (the circuit classes carry it, so a circuit view in a designer keeps its devices and its sound).
 2. **Attributes.** `[RuntimeOnly]` (class, method, constructor): not executed in the designer - a method returns `undefined` (the default of a `defined` return type), a class
    or a class with such a constructor is shown as a placeholder. `[DesignOnly]` (method): executed only in the designer (sample data), a no-op at run time. Both are in the
-   reflection tables of the VM and of native builds ([Stripping levels and Reflection tables](../docs/language/16-probes-and-reflection.md): they are ordinary attributes, kept at
-   every level where the member is kept; a `[RuntimeOnly]`/`[DesignOnly]` marks the member as used by the designer: it is not stripped by the program's own reachability).
-   Where they may stand is checked by the compiler (`E4120`).
+   reflection tables of the VM and of native builds (they are ordinary attributes of the class, method and - new - constructor, kept wherever the member is kept at every stripping level, [reflection in native builds](language/16-probes-and-reflection.md#reflection-in-native-builds); they do not make a member `[Keep]`). The compiler lowers `[RuntimeOnly]` and `[DesignOnly]` into a first statement of the body that tests `UI.Design.Active` (below), so VM and native build behave the same and a native build keeps `UI.Design` because the guard names it. Where they may stand is checked by the compiler (`E3168`-`E3176`).
 3. **A query.** `UI.Design.Active` (the `ui` package, `UI.Design`, PascalCase public members) is `true` in a design host (the generated script of the design view sets it): the escape hatch
    for a block in the middle of a method.
 4. **Sample data (last).** With a declared `DataType` ([6e](#stand-phase-6e-a-declared-data-type-13122026)) the designer takes its data context from a `[DesignData]` static method

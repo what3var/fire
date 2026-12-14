@@ -536,6 +536,44 @@ In the **strict** mode the generated class checks the object that is given as th
 DataType="local:Cart" (App.Cart), not ...") - also when the window follows the context of its parent. An `undefined` is fine. In the lax mode any object is accepted, as without the declaration. Nothing else changes: the context is
 assigned by the code as before, a document without `DataType` is bound and generated exactly as before.
 
+## Code at design time and at run time
+
+The design view of spark ([the editor](#the-editor)) draws the elements of your own classes. A class of the project has a constructor and initializers, and not every project keeps
+productive code (a database, a file, a network call) apart from the code that draws. Three tools let you say what may run in the designer; the sandbox that keeps the rest
+from doing harm is [docs/spec/SANDBOX.md](../spec/SANDBOX.md).
+
+**`UI.Design.Active`** is `true` in the process of the design view (its script sets it before anything of the project runs) and `false` everywhere else. It is the query for a block in the middle
+of a method:
+
+```fire
+construct() {
+    this.Title = "Orders"
+    if (UI.Design.Active) { this.Items = Order.Samples() } else { this.Load() }
+}
+```
+
+**`[RuntimeOnly]`** before a class, a method or a constructor: not executed in the designer. A method returns `undefined` at once (`0`, `0.0`, `false`, `""` where its return type is
+`defined`), a constructor ends at once, a class - or a class with such a constructor - is drawn as a placeholder. **`[DesignOnly]`** before a method: executed only in the designer (it fills a sample
+list), at run time it does nothing - so it returns nothing (`undefined`):
+
+```fire
+class OrderPage : UI.Stack {
+    [RuntimeOnly]
+    undefined Connect() { this.db = new Db("orders.sqlite") }
+
+    [DesignOnly]
+    undefined Sample() { this.Orders.Add(new Order("A-1", 12)) }
+}
+```
+
+The compiler turns both into a first statement of the body, `if (UI.Design.Active) { return }` (`[DesignOnly]`: `if (!UI.Design.Active) { return }`), so they work in the VM and in native builds the same and
+cost one test of a field; the attributes stay in the reflection tables (`Type.Attributes`, `Member.Attributes`; a constructor has them too - `[RuntimeOnly] construct(...)` - and
+`Type.Constructors()` lists them), which is where the designer finds a `[RuntimeOnly]` class. The package `ui` has to be imported (the guard names `UI.Design`). Where the attributes may stand is checked: `[RuntimeOnly]` on a field or a
+property is `E3169`, `[DesignOnly]` anywhere but before a method `E3170`, both on one member `E3171`, a `[DesignOnly]` method with a result `E3172` ([errors](../tools/errors.md)).
+
+**`[DesignAllow "device", "audio"]`** before a class says which capabilities of the sandbox the designer lets the code of the project use (`E3173` to `E3176`):
+the categories in [SANDBOX.md](../spec/SANDBOX.md#capability-categories). The circuit classes carry it for their devices and their sound.
+
 ## The editor
 
 ![The markup designer of spark](../images/spark-designer.png)

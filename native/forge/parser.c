@@ -3241,6 +3241,9 @@ static FcList* ParseClassMember(FcParser* p) {
     return result;
 }
 
+enum { DA_Class, DA_Method, DA_Constructor, DA_Field, DA_Property };   /* ([RuntimeOnly], [DesignOnly], [DesignAllow]: where an attribute stands) */
+static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType);
+
 /* AttributesBeforeClass: a ParseException while the attributes are read means they are no attributes (the position goes back; what the
  * `finally` blocks of the code in between restore is restored, as in C#) */
 static FcList* fcTryAttributes(FcParser* p, int start, int depth) {
@@ -3264,6 +3267,7 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
     decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
+    CheckDesignAttributes(p, attributes, DA_Class, NULL);
     decl->attributes = attributes;
     return (FcStmt*)decl;
 }
@@ -3271,10 +3275,88 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
 static FcExpr* ParseBraceArray(FcParser* p);
 static const char* TokensText(FcParser* p, int first, int end);
 
+/* ---- [RuntimeOnly], [DesignOnly], [DesignAllow ...] (docs/spec/SANDBOX.md, docs/ui/markup.md "Code at design time and at run time") ----
+ * Three attributes the compiler itself reads. Where they may stand is checked here (E3168 - E3171); `[RuntimeOnly]` on a method or a constructor and `[DesignOnly]` on a method
+ * are lowered into a first statement of the body that tests the design flag of the `ui` package: `if (UI.Design.Active) { return }` / `if (!UI.Design.Active) { return }`
+ * (a method with a result returns undefined, or 0, 0.0, false, "" where its type is `defined`). The attributes stay in the lists the reflection tables are built from. */
+static const char* const kDesignCapabilities[] = { "file-read", "file-write", "network", "database", "process", "shell", "library", "thread", "sleep", "console", "clipboard", "window", "device", "audio", "ai", NULL };
+
+static FcAttributeDecl* FindAttribute(FcList* attributes, const char* name) {
+    int i;
+    if (!attributes) return NULL;
+    for (i = 0; i < attributes->count; i++) if (streq(((FcAttributeDecl*)attributes->items[i])->name, name)) return (FcAttributeDecl*)attributes->items[i];
+    return NULL;
+}
+
+static void CheckDesignAttributes(FcParser* p, FcList* attributes, int where, const FcTypeRef* returnType) {
+    FcAttributeDecl* runtimeOnly = FindAttribute(attributes, "RuntimeOnly");
+    FcAttributeDecl* designOnly = FindAttribute(attributes, "DesignOnly");
+    FcAttributeDecl* designAllow = FindAttribute(attributes, "DesignAllow");
+    int i, k;
+    if (runtimeOnly && runtimeOnly->args->count > 0) ParseError(p, "[RuntimeOnly] takes no arguments", runtimeOnly->line, runtimeOnly->column);
+    if (designOnly && designOnly->args->count > 0) ParseError(p, "[DesignOnly] takes no arguments", designOnly->line, designOnly->column);
+    if (runtimeOnly && where != DA_Class && where != DA_Method && where != DA_Constructor)
+        ParseError(p, "[RuntimeOnly] stands before a class, a method or a constructor - not before a field or a property", runtimeOnly->line, runtimeOnly->column);
+    if (designOnly && where != DA_Method)
+        ParseError(p, "[DesignOnly] stands before a method - not before a class, a constructor, a field or a property", designOnly->line, designOnly->column);
+    if (runtimeOnly && designOnly)
+        ParseError(p, "[RuntimeOnly] and [DesignOnly] exclude each other - a member is not executed in the designer, or only there", designOnly->line, designOnly->column);
+    if (designOnly && returnType && !(streq(returnType->baseName, "undefined") && returnType->pointerDepth == 0))
+        ParseError(p, "A [DesignOnly] method returns nothing (undefined): at run time it does nothing, so it has no result to give", designOnly->line, designOnly->column);
+    if (designAllow && where != DA_Class)
+        ParseError(p, "[DesignAllow ...] stands before a class - it names the capabilities its code needs in the designer", designAllow->line, designAllow->column);
+    if (designAllow) {
+        if (designAllow->args->count == 0) ParseError(p, "[DesignAllow ...] names at least one capability category (\"device\", \"audio\", ...)", designAllow->line, designAllow->column);
+        for (i = 0; i < designAllow->args->count; i++) {
+            FcExpr* e = (FcExpr*)designAllow->args->items[i];
+            bool known = false;
+            if (e->kind != EK_LiteralExpr || ((FcLiteralExpr*)e)->value.kind != VK_String)
+                ParseError(p, "[DesignAllow ...] takes the names of capability categories as text (\"device\", \"audio\", ...)", designAllow->line, designAllow->column);
+            for (k = 0; kDesignCapabilities[k]; k++) if (streq(kDesignCapabilities[k], ((FcLiteralExpr*)e)->value.s)) known = true;
+            if (!known)
+                ParseError(p, S(p, "'%s' is no capability category of the sandbox (file-read, file-write, network, database, process, shell, library, thread, sleep, console, clipboard, window, device, audio, ai)",
+                    ((FcLiteralExpr*)e)->value.s), designAllow->line, designAllow->column);
+        }
+    }
+}
+
+/* the value `return` gives in a lowered guard: nothing for undefined, else undefined - or the zero of a `defined` type */
+static FcExpr* DesignGuardResult(FcParser* p, int line, const FcTypeRef* returnType) {
+    FcValue v;
+    const char* b;
+    if (!returnType || (streq(returnType->baseName, "undefined") && returnType->pointerDepth == 0)) return NULL;
+    memset(&v, 0, sizeof v);
+    b = returnType->baseName;
+    if (returnType->nonNull && returnType->pointerDepth == 0 && returnType->arrayRank == 0) {
+        if (streq(b, "int") || streq(b, "byte") || streq(b, "word") || streq(b, "long")) { v.kind = VK_Int; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "float")) { v.kind = VK_Float; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "bool")) { v.kind = VK_Bool; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+        if (streq(b, "string")) { v.kind = VK_String; v.s = ""; return (FcExpr*)FC_NEW(C_, FcLiteralExpr, .h = {EK_LiteralExpr, line}, .value = v); }
+    }
+    return mkUndefined(p, line);
+}
+
+/* `if (UI.Design.Active) { return <result> }` (negate: `if (!UI.Design.Active) ...`) as the first statement of a body */
+static FcBlockStmt* DesignGuard(FcParser* p, FcBlockStmt* body, int line, bool negate, const FcTypeRef* returnType) {
+    FcExpr* active = mkMember(p, line, mkMember(p, line, mkIdent(p, line, "UI"), "Design"), "Active");
+    FcBlockStmt* then = mkBlock(p, line, L1(p, mkReturn(p, line, DesignGuardResult(p, line, returnType))));
+    FcStmt* guard = (FcStmt*)FC_NEW(C_, FcIfStmt, .h = {SK_IfStmt, p->sourceIndex, line}, .condition = negate ? mkUnary(p, line, UOP_LogicalNot, active) : active, .then = (FcStmt*)then);
+    FcList* statements = L(p);
+    int i;
+    FcBlockStmt* copy;
+    if (!body) return body;
+    LA(p, statements, guard);
+    for (i = 0; i < body->statements->count; i++) LA(p, statements, body->statements->items[i]);
+    copy = (FcBlockStmt*)fcNodeDup(p->ctx, body, sizeof *body);
+    copy->statements = statements;
+    return copy;
+}
+
 static FcList* ParseAttributes(FcParser* p) {
     FcList* attributes = L(p);
     while (Check(p, TT_LBracket) && PeekAt(p, 1)->type == TT_Identifier) {
-        int line = Advance(p)->line;
+        FcToken* open = Advance(p);
+        int line = open->line;
         const char* name = Advance(p)->lexeme;
         FcList* args = L(p);
         FcList* texts = L(p);
@@ -3288,7 +3370,7 @@ static FcList* ParseAttributes(FcParser* p) {
         }
         Expect(p, TT_RBracket, S(p, "Expected ']' after the attribute '%s'", name));
         a = (FcAttributeDecl*)fcAlloc(p->ctx, sizeof *a);
-        a->line = line; a->name = name; a->args = args; a->argTexts = texts;
+        a->line = line; a->column = open->column; a->name = name; a->args = args; a->argTexts = texts;
         LA(p, attributes, a);
     }
     return attributes;
@@ -3370,18 +3452,34 @@ static FcList* ParseClassMemberCore(FcParser* p) {
     if (attributes->count == 0) return result;
     for (i = 0; i < result->count; i++) {
         FcStmtKind k = ((FcStmt*)result->items[i])->kind;
-        if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl) allMembers = false;
+        if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl && k != SK_ConstructorDecl) allMembers = false;
         if (k != SK_FieldDecl) anyNotField = true;
     }
     if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField))
-        Error(p, "Attributes ('[Name ...]') can only stand before a method, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
+        Error(p, "Attributes ('[Name ...]') can only stand before a method, a constructor, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
     withAttributes = L(p);
     for (i = 0; i < result->count; i++) {
         FcStmt* m = (FcStmt*)result->items[i];
         switch (m->kind) {
-            case SK_MethodDecl: { FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
-            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_MethodDecl: {
+                FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
+                CheckDesignAttributes(p, attributes, DA_Method, x->returnType);
+                x->attributes = attributes;
+                if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, x->returnType);
+                else if (FindAttribute(attributes, "DesignOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "DesignOnly")->line, true, x->returnType);
+                m = (FcStmt*)x;
+                break;
+            }
+            case SK_ConstructorDecl: {
+                FcConstructorDecl* x = (FcConstructorDecl*)fcNodeDup(p->ctx, m, sizeof *x);
+                CheckDesignAttributes(p, attributes, DA_Constructor, NULL);
+                x->attributes = attributes;
+                if (FindAttribute(attributes, "RuntimeOnly")) x->body = DesignGuard(p, x->body, FindAttribute(attributes, "RuntimeOnly")->line, false, NULL);
+                m = (FcStmt*)x;
+                break;
+            }
+            case SK_FieldDecl: { FcFieldDecl* x = (FcFieldDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Field, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
+            case SK_PropertyDecl: { FcPropertyDecl* x = (FcPropertyDecl*)fcNodeDup(p->ctx, m, sizeof *x); CheckDesignAttributes(p, attributes, DA_Property, NULL); x->attributes = attributes; m = (FcStmt*)x; break; }
             default: break;
         }
         LA(p, withAttributes, m);

@@ -1,0 +1,1 @@
+0720-runtime-only-before-a-field-is-an-error.fire(2): error E3169: [RuntimeOnly] stands before a class, a method or a constructor - not before a field or a property

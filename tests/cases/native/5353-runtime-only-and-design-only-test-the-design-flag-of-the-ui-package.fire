@@ -1,0 +1,46 @@
+// [RuntimeOnly] (a method, a constructor) is not executed while UI.Design.Active is set; [DesignOnly] (a method) only then. The ui package has UI.Design; the case brings its own.
+namespace UI {
+    class Design {
+        public static bool Active = false
+    }
+}
+
+class Probe {
+    public string name = "p"
+
+    [RuntimeOnly]
+    construct(int a) { this.name = "runtime" }
+    construct() { this.name = "plain" }
+
+    [RuntimeOnly]
+    public int Load() { print("loading"); return 5 }
+
+    [RuntimeOnly]
+    public defined int Count() { print("count"); return 7 }
+
+    [RuntimeOnly]
+    public defined string Name() { return "x" }
+
+    [DesignOnly]
+    public undefined Fill() { print("filling") }
+
+    [RuntimeOnly]
+    public undefined Save() { print("saving") }
+}
+
+var p = new Probe()
+print(p.Load())
+print(p.Count())
+print("[" + p.Name() + "]")
+p.Fill()
+p.Save()
+print(new Probe(1).name)
+UI.Design.Active = true
+var q = new Probe()
+print(q.Load())
+print(q.Count())
+print("[" + q.Name() + "]")
+q.Fill()
+q.Save()
+print(new Probe(1).name)
+//# name: Attributes: [RuntimeOnly] and [DesignOnly] test UI.Design.Active at the start of a method or constructor

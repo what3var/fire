@@ -1,0 +1,1 @@
+0730-design-only-before-a-class-is-an-error.fire(1): error E3170: [DesignOnly] stands before a method - not before a class, a constructor, a field or a property

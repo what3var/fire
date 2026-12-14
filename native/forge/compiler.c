@@ -1034,6 +1034,7 @@ static FcClassMeta* BuildClassMeta(FcComp* cm, FcClassDecl* cd) {
                 m = fcMemberMetaNew(CC_);
                 m->name = cd->name; m->kind = "constructor"; m->access = AccessText(ctor->access);
                 fcMetaAddParams(cm, m, ctor->params);
+                m->attributes = fcOrEmpty(cm, AttributeMetas(cm, ctor->attributes));
                 fcListAdd(CC_, meta->members, m);
                 break;
             }

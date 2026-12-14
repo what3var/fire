@@ -9,6 +9,13 @@ namespace UI {
         public static defined int Transparent() { return 256 }
     }
 
+    /// <summary>Is this program run to be drawn, not to be used? `UI.Design.Active` is true in the process of the design view of spark (its script sets it first thing)
+    /// and false everywhere else. The attributes `[RuntimeOnly]` and `[DesignOnly]` test it for a whole method or constructor (docs/ui/markup.md, "Code at design time and at run
+    /// time"); this is the query for a block in the middle of a method: `if (UI.Design.Active) { this.Items = sample } else { this.Load() }`.</summary>
+    class Design {
+        public static bool Active = false
+    }
+
     // Layout: how an element sits in the slot its container gives it (docs/ui/README.md). Enums are plain ints.
     // Start, Center, End and Fill do not depend on the direction (Start: left / top, End: right / bottom, Fill: the whole space). Auto (the default) is
     // Fill everywhere, except in the running direction of a StackPanel, where it stays the size the element asks for (only an explicit Fill takes the rest there).
