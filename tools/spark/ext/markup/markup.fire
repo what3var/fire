@@ -781,6 +781,11 @@ namespace SparkMarkup {
         bool hung = false
         // IEditorHost.ProjectChanges as the list of failed classes saw it
         defined int seenChanges = 0
+        // the defaults of the Properties panel (docs/ui/markup.md "Defaults for the designer"): the values of a fresh instance of each element class the design view runs, which its
+        // script prints after the picture (serve: markupModel `defaults`; `@default <element>|<attribute>|<value>`) - key element + "\u0001" + attribute in lower case. DefaultsRead: the
+        // elements done (also those whose class threw: they keep the [Default] of their members); the script reads only the others. Both start anew when the project changes.
+        public Dictionary<string, string> Defaults
+        public List<string> DefaultsRead
         // the runs whose end was taken (their places read)
         public defined int Draws = 0
         string folder = ""
@@ -808,6 +813,8 @@ namespace SparkMarkup {
             this.Catalog = new List<SparkMarkup.ElementKind>(Owns.Values)
             this.Menu = new List<UI.MenuItem>(Owns.Values)
             this.Skip = new List<string>()
+            this.Defaults = new Dictionary<string, string>()
+            this.DefaultsRead = new List<string>()
             this.stamp = SparkMarkup.MarkupEditor.Now() % 1000000000
             this.PendingLines = new List<int>()
             this.PendingSet = new List<string>()
@@ -980,6 +987,8 @@ namespace SparkMarkup {
             var skip = JsonNode.MakeObject()
             for (var i = 0; i + 1 < this.Skip.Count; i = i + 2) { skip.Put(this.Skip[i], JsonNode.MakeText(this.Skip[i + 1])) }
             p.Put("skip", skip)
+            // (the defaults of the Properties panel of the elements not read yet: after the picture)
+            p.Put("defaults", JsonNode.Strings(this.DefaultsRead))
             // (the size of the picture: the pane's, while it is laid out and the picture follows it)
             this.AskedWidth = 0
             this.AskedHeight = 0
@@ -999,6 +1008,9 @@ namespace SparkMarkup {
             this.Skip.Clear()
             this.NoReal = false
             this.retries = 0
+            // (a class may set other values now)
+            this.Defaults = new Dictionary<string, string>()
+            this.DefaultsRead.Clear()
         }
 
         // The time the program of the design view may run (it draws once and ends; a class that never returns would freeze the preview): seconds, the setting
@@ -1145,6 +1157,7 @@ namespace SparkMarkup {
             this.drawnAt = 0
             this.beganAt = 0
             this.Design.TakePlaces()
+            this.TakeDefaults()
             bool stopped = this.hung
             this.hung = false
             if (stopped && this.Unfinished()) { return }
@@ -1180,6 +1193,45 @@ namespace SparkMarkup {
             try { this.Design.Stop(0) } catch (Exception e) { }
             // (a program that was gone already: Drawn came from its own end)
             if (this.hung && !this.Design.IsRunning) { this.Drawn(this.Design.ExitCode) }
+        }
+
+        // The defaults the script printed after its picture (`@default <element>|<attribute>|<value>`, `@defaults <element>` or `@defaults <element>|<message>` when the class threw):
+        // new ones show in the Properties panel at once.
+        public undefined TakeDefaults() {
+            var all = this.Design.Messages
+            var changed = false
+            for (var i = this.Design.FirstMessage; i < all.Count; i = i + 1) {
+                string m = all[i]
+                if (m.StartsWith("@default ")) {
+                    var rest = m.Substring(9)
+                    var bar = rest.IndexOf("|")
+                    if (bar <= 0) { continue }
+                    var tail = rest.Substring(bar + 1)
+                    var second = tail.IndexOf("|")
+                    if (second <= 0) { continue }
+                    this.Defaults[rest.Substring(0, bar) + "\u0001" + tail.Substring(0, second).ToLower()] = tail.Substring(second + 1)
+                } else if (m.StartsWith("@defaults ")) {
+                    var name = m.Substring(10)
+                    var bar = name.IndexOf("|")
+                    if (bar >= 0) { name = name.Substring(0, bar) }
+                    if (name != "" && this.DefaultsRead.IndexOf(name) < 0) {
+                        this.DefaultsRead.Add(name)
+                        changed = true
+                    }
+                }
+            }
+            // (the panel shows the element again)
+            if (changed) { this.ShownKey = "\u0001" }
+        }
+
+        // The default the Properties panel shows for an attribute the markup does not give: the value of a fresh instance of the element (TakeDefaults), else the [Default v] of the
+        // member (serve's markupAttributes: `shown`), else none ("").
+        public string DefaultOf(string element, string attribute, string shown) {
+            if (element != "") {
+                var key = element + "\u0001" + attribute.ToLower()
+                if (this.Defaults.ContainsKey(key)) { return this.Defaults[key] }
+            }
+            return shown
         }
 
         // The program was stopped for the time: which class it was in is the one the script made last (`@cur`, the same heuristic as for `@fail`: a failure of a property setter after a
@@ -1298,6 +1350,8 @@ namespace SparkMarkup {
             if (index < 0) { return }
             var e = this.Model.Elements[index]
             var root = JsonNode.Parse(result)
+            var element = root.Get("element")
+            string owner = element != undefined && element.IsString ? element.AsString() : ""
             var name = e.Find("Name")
             if (name == undefined) { name = e.Find("Key") }
             var set = new Spark.PropertySet("<" + e.Tag + ">" + (name != undefined ? "  " + name.Value : ""))
@@ -1310,9 +1364,9 @@ namespace SparkMarkup {
                 var kind = a.Get("kind").AsString()
                 var category = a.Get("category").AsString()
                 var present = e.Find(n)
-                // (an attribute that is not there shows its default - Anchor "Top, Left" -; set to the default again, it goes)
+                // (an attribute that is not there shows its default - the value of a fresh instance, else the [Default] of the member: Anchor "Top, Left" -; set to the default again, it goes)
                 var shown = a.Get("default")
-                string fallback = shown != undefined && shown.IsString ? shown.AsString() : ""
+                string fallback = this.DefaultOf(owner, n, shown != undefined && shown.IsString ? shown.AsString() : "")
                 var row = set.Add(n, kind == "event" ? "text" : kind, present != undefined ? present.Value : fallback, SparkMarkup.MarkupEditor.T(category == "" ? "category.element" : "category." + category))
                 row.IsSet = present != undefined
                 var detail = a.Get("detail")
