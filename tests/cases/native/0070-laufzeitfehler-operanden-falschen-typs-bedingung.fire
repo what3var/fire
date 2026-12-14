@@ -1,7 +1,7 @@
 try { print(undefined * 2) } catch (ArgumentException e) { print("1 " + e.Message) }
 try { print(-"a") } catch (ArgumentException e) { print("2 " + e.Message) }
-try { var x = 5; if (x) { print("y") } } catch (ArgumentException e) { print("3 " + e.Message) }
-try { print(!5) } catch (ArgumentException e) { print("4 " + e.Message) }
+try { any x = 5; if (x) { print("y") } } catch (ArgumentException e) { print("3 " + e.Message) }
+try { any f = 5; print(!f) } catch (ArgumentException e) { print("4 " + e.Message) }
 try { any a = "a"; print(a - 1) } catch (ArgumentException e) { print("5 " + e.Message) }
 try { any t = true; print(t + 1) } catch (ArgumentException e) { print("6 " + e.Message) }
 try { any x = "x"; print(2 ^ x) } catch (ArgumentException e) { print("7 " + e.Message) }
@@ -13,7 +13,7 @@ try { any five = 5; print(true && five) } catch (ArgumentException e) { print("1
 print("end")
 int loops = 0
 while (loops < 3) { loops++; try { var q = undefined; q = q * 2 } catch (ArgumentException e) { print("loop " + loops) } }
-try { var w2 = 1; while (w2) { w2 = 0 } } catch (ArgumentException e) { print(e.Message) }
+try { any w2 = 1; while (w2) { w2 = 0 } } catch (ArgumentException e) { print(e.Message) }
 try { var s = "abc"; s[0] = 'x' } catch (ArgumentException e) { print(e.Message) }
 try { print(1m + 1s) } catch (UnitMismatchException e) { print(e.Message + " | " + e.ExpectedUnit + " | " + e.ActualUnit) }
 try { print(2m < 3kg) } catch (UnitMismatchException e) { print(e.Message) }

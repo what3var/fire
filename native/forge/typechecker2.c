@@ -1357,7 +1357,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand = Infer(t, u->operand);
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
-    if (u->op == UOP_LogicalNot) CheckLogicalOperand(t, operand, "!", u->h.line);
+    if (u->op == UOP_LogicalNot) CheckBoolValue(t, operand, u->operand, "!", u->h.line);
     switch (u->op) {
         /* (a char is its code: -c and ~c are ints) */
         case UOP_Negate: return operand->kind == STK_Int || operand->kind == STK_Float ? operand : operand->kind == STK_Word ? ST_WORD : operand->kind == STK_Char ? ST_INT : ST_DYNAMIC;
