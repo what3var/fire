@@ -45,7 +45,12 @@ namespace SparkMarkup {
         public defined int H = 0
         // the moved element stays where it is among the children (a move inside an absolute container: only Left/Top change)
         public bool InPlace = false
-        construct() { this.Attributes = new List<string>() }
+        // the guide lines (snaplines) an absolute container shows for the place: x0 y0 x1 y1 each (Snaplines.Lines)
+        public List<int> Lines
+        construct() {
+            this.Attributes = new List<string>()
+            this.Lines = new List<int>()
+        }
 
         public undefined Set(string name, string value) {
             this.Attributes.Add(name)
@@ -213,7 +218,9 @@ namespace SparkMarkup {
         // Rows of a grid ...: `attribute(element, name)`); (w, h) the size of what is dropped (the rectangle of an absolute container); (grabX, grabY) where the
         // pointer holds it (from its corner: an absolute container puts the corner at the pointer less these), `grid` the snapping of Left/Top (0: none).
         // undefined: nowhere.
-        public static SparkMarkup.Insertion Find(List<SparkMarkup.Box> boxes, defined int x, defined int y, defined int skip, defined int w, defined int h, string lambda<int, string> attribute, List<int> order, defined int grabX = 0, defined int grabY = 0, defined int grid = 0) {
+        // `reach`: the guide lines of an absolute container snap an edge (or the middle) of the element within so many pixels and are shown (0: none); `also`:
+        // elements that move with it (a selection of several) - no guides of theirs.
+        public static SparkMarkup.Insertion Find(List<SparkMarkup.Box> boxes, defined int x, defined int y, defined int skip, defined int w, defined int h, string lambda<int, string> attribute, List<int> order, defined int grabX = 0, defined int grabY = 0, defined int grid = 0, defined int reach = 0, List<int> also = undefined) {
             var target = SparkMarkup.Layout.Target(boxes, x, y, skip, SparkMarkup.Layout.Edge())
             if (target < 0) { return undefined }
             var box = SparkMarkup.Layout.BoxOf(boxes, target)
@@ -222,6 +229,10 @@ namespace SparkMarkup {
             placement.GrabY = grabY
             placement.Grid = grid
             if (skip >= 0) { placement.Moved = SparkMarkup.Layout.BoxOf(boxes, skip) }
+            if (reach > 0 && box.IsAbsolute()) {
+                placement.Reach = reach
+                placement.Guides = SparkMarkup.Snaplines.Of(box, SparkMarkup.Layout.Others(boxes, target, skip, also))
+            }
             var ins = placement.Place(box, SparkMarkup.Layout.ChildrenOf(boxes, target, skip), x, y, w, h, attribute)
             ins.Container = target
             // (the place among the children of the markup: the children without a picture, and the element itself when it is moved, count too; a move in
@@ -229,6 +240,29 @@ namespace SparkMarkup {
             if (ins.InPlace && order.IndexOf(skip) >= 0) { ins.Index = order.IndexOf(skip) }
             else { ins.Index = SparkMarkup.Layout.MarkupIndex(order, ins.Index, boxes, target, skip) }
             return ins
+        }
+
+        // The children of a container but the element `skip` and those in `also` (undefined: none).
+        public static List<SparkMarkup.Box> Others(List<SparkMarkup.Box> boxes, defined int container, defined int skip, List<int> also = undefined) {
+            var out = new List<SparkMarkup.Box>()
+            foreach (b in boxes) {
+                if (b.Parent == container && b.Element != skip && (also == undefined || also.IndexOf(b.Element) < 0)) { out.Add(b) }
+            }
+            return out
+        }
+
+        // The children of a container whose boxes a rectangle (two corners in any order: the rubber band) touches, in the order of the markup.
+        public static List<int> InRect(List<SparkMarkup.Box> boxes, defined int container, defined int x0, defined int y0, defined int x1, defined int y1) {
+            var left = UI.M.Min(x0, x1)
+            var right = UI.M.Max(x0, x1)
+            var top = UI.M.Min(y0, y1)
+            var bottom = UI.M.Max(y0, y1)
+            var out = new List<int>()
+            foreach (b in boxes) {
+                if (b.Parent != container || b.Element == container) { continue }
+                if (b.X <= right && b.X + b.W >= left && b.Y <= bottom && b.Y + b.H >= top) { out.Add(b.Element) }
+            }
+            return out
         }
 
         // The place among the children the strategy saw (the boxes of the picture, without the moved element) as the place among the children of the markup
@@ -252,6 +286,9 @@ namespace SparkMarkup {
         public defined int GrabY = 0
         public defined int Grid = 0
         public SparkMarkup.Box Moved
+        // the guide lines of an absolute container (undefined: none) and how near an edge snaps to one (Reach px)
+        public SparkMarkup.Snaplines Guides
+        public defined int Reach = 0
         construct() { }
 
         public static SparkMarkup.Placement For(string layout) {
@@ -515,11 +552,17 @@ namespace SparkMarkup {
                 originX = moved.X - SparkMarkup.CanvasPlacement.Number(attribute(moved.Element, "Left"))
                 originY = moved.Y - SparkMarkup.CanvasPlacement.Number(attribute(moved.Element, "Top"))
             }
-            left = UI.M.Max(0, SparkMarkup.Layout.Snap(cornerX - originX, this.Grid))
-            top = UI.M.Max(0, SparkMarkup.Layout.Snap(cornerY - originY, this.Grid))
+            // (a guide within reach wins over the grid: an edge or the middle of the element on an edge or the middle of a sibling or of the container)
+            var guides = this.Reach > 0 ? this.Guides : undefined
+            var none = SparkMarkup.Snaplines.None()
+            var sx = guides == undefined ? none : guides.Nearest(true, new List<int>([cornerX, cornerX + w / 2, cornerX + w]), this.Reach)
+            var sy = guides == undefined ? none : guides.Nearest(false, new List<int>([cornerY, cornerY + h / 2, cornerY + h]), this.Reach)
+            left = UI.M.Max(0, sx != none ? cornerX - originX + sx : SparkMarkup.Layout.Snap(cornerX - originX, this.Grid))
+            top = UI.M.Max(0, sy != none ? cornerY - originY + sy : SparkMarkup.Layout.Snap(cornerY - originY, this.Grid))
             ins.Set("Left", left == 0 ? "" : "" + left)
             ins.Set("Top", top == 0 ? "" : "" + top)
             ins.Mark("rect", originX + left, originY + top, UI.M.Max(8, w), UI.M.Max(8, h))
+            if (guides != undefined) { replace ins.Lines = guides.Lines(originX + left, originY + top, w, h, SparkMarkup.Snaplines.All()) }
             return ins
         }
     }
@@ -533,16 +576,37 @@ namespace SparkMarkup {
         public static bool MovesTop(defined int handle) { return handle == 0 || handle == 1 || handle == 2 }
         public static bool MovesBottom(defined int handle) { return handle == 4 || handle == 5 || handle == 6 }
 
-        public static List<int> Bounds(defined int handle, defined int left, defined int top, defined int w, defined int h, defined int dx, defined int dy, defined int grid, defined int least = 4) {
+        // With `guides` (and `reach` > 0) a moved edge within reach of a guide line snaps to it instead of the grid; (originX, originY): where Left/Top 0 is in
+        // the picture (the guides are in pixels of the picture).
+        public static List<int> Bounds(defined int handle, defined int left, defined int top, defined int w, defined int h, defined int dx, defined int dy, defined int grid, defined int least = 4, SparkMarkup.Snaplines guides = undefined, defined int reach = 0, defined int originX = 0, defined int originY = 0) {
             var l = left
             var t = top
             var r = left + w
             var b = top + h
-            if (SparkMarkup.Resize.MovesLeft(handle)) { l = UI.M.Min(r - least, SparkMarkup.Layout.Snap(l + dx, grid)) }
-            if (SparkMarkup.Resize.MovesRight(handle)) { r = UI.M.Max(l + least, SparkMarkup.Layout.Snap(r + dx, grid)) }
-            if (SparkMarkup.Resize.MovesTop(handle)) { t = UI.M.Min(b - least, SparkMarkup.Layout.Snap(t + dy, grid)) }
-            if (SparkMarkup.Resize.MovesBottom(handle)) { b = UI.M.Max(t + least, SparkMarkup.Layout.Snap(b + dy, grid)) }
+            if (SparkMarkup.Resize.MovesLeft(handle)) { l = UI.M.Min(r - least, SparkMarkup.Resize.Edge(l + dx, grid, guides, reach, true, originX)) }
+            if (SparkMarkup.Resize.MovesRight(handle)) { r = UI.M.Max(l + least, SparkMarkup.Resize.Edge(r + dx, grid, guides, reach, true, originX)) }
+            if (SparkMarkup.Resize.MovesTop(handle)) { t = UI.M.Min(b - least, SparkMarkup.Resize.Edge(t + dy, grid, guides, reach, false, originY)) }
+            if (SparkMarkup.Resize.MovesBottom(handle)) { b = UI.M.Max(t + least, SparkMarkup.Resize.Edge(b + dy, grid, guides, reach, false, originY)) }
             return new List<int>([l, t, r - l, b - t])
+        }
+
+        // An edge moved to `value` (in the container): on a guide within reach, else on the grid.
+        static defined int Edge(defined int value, defined int grid, SparkMarkup.Snaplines guides, defined int reach, bool vertical, defined int origin) {
+            if (guides != undefined && reach > 0) {
+                var s = guides.Nearest(vertical, new List<int>([origin + value]), reach, true)
+                if (s != SparkMarkup.Snaplines.None()) { return value + s }
+            }
+            return SparkMarkup.Layout.Snap(value, grid)
+        }
+
+        // The edges a handle moves as a mask of Snaplines (1 left, 4 right, 8 top, 32 bottom).
+        public static defined int Mask(defined int handle) {
+            var m = 0
+            if (SparkMarkup.Resize.MovesLeft(handle)) { m = m + 1 }
+            if (SparkMarkup.Resize.MovesRight(handle)) { m = m + 4 }
+            if (SparkMarkup.Resize.MovesTop(handle)) { m = m + 8 }
+            if (SparkMarkup.Resize.MovesBottom(handle)) { m = m + 32 }
+            return m
         }
     }
 
@@ -591,6 +655,175 @@ namespace SparkMarkup {
                 }
             }
             return out
+        }
+    }
+
+    // The guide lines (snaplines) of an absolute container while an element is moved or resized in it, as in the designers of WinForms: the edges and the
+    // middles of the other children and of the container itself, in pixels of the picture. An edge of the element snaps to an edge (left and right alike: two
+    // elements side by side, or aligned), its middle to a middle, when it is within the reach (Nearest - that wins over the grid); the lines show where the
+    // element lies on one (Lines).
+    class Snaplines {
+        // the vertical guides: their x, whether a middle (1) or an edge (0), and the span (y from, y to) of the box they belong to; the horizontal ones the same
+        public List<int> X
+        public List<int> XKind
+        public List<int> XFrom
+        public List<int> XTo
+        public List<int> Y
+        public List<int> YKind
+        public List<int> YFrom
+        public List<int> YTo
+        construct() {
+            this.X = new List<int>()
+            this.XKind = new List<int>()
+            this.XFrom = new List<int>()
+            this.XTo = new List<int>()
+            this.Y = new List<int>()
+            this.YKind = new List<int>()
+            this.YFrom = new List<int>()
+            this.YTo = new List<int>()
+        }
+
+        // (no guide within reach)
+        public static defined int None() { return 1000000000 }
+        // the mask of all edges and middles: 1 left, 2 the middle across, 4 right, 8 top, 16 the middle down, 32 bottom
+        public static defined int All() { return 63 }
+
+        // The guides of a container (its edges and middles) and of its other children.
+        public static SparkMarkup.Snaplines Of(SparkMarkup.Box container, List<SparkMarkup.Box> others) {
+            var s = new SparkMarkup.Snaplines()
+            s.Add(container.X, container.Y, container.W, container.H)
+            foreach (b in others) { s.Add(b.X, b.Y, b.W, b.H) }
+            return s
+        }
+
+        public undefined Add(defined int x, defined int y, defined int w, defined int h) {
+            for (var k = 0; k < 3; k = k + 1) {
+                this.X.Add(x + w * k / 2)
+                this.XKind.Add(k == 1 ? 1 : 0)
+                this.XFrom.Add(y)
+                this.XTo.Add(y + h)
+                this.Y.Add(y + h * k / 2)
+                this.YKind.Add(k == 1 ? 1 : 0)
+                this.YFrom.Add(x)
+                this.YTo.Add(x + w)
+            }
+        }
+
+        // The shift that puts one of `values` (the left edge, the middle, the right edge of the element - or its top, middle, bottom: `vertical` false) on a
+        // guide of its kind, the nearest within `reach` (None: none). `edges`: all values are edges (a resize moves edges only).
+        public defined int Nearest(bool vertical, List<int> values, defined int reach, bool edges = false) {
+            var at = vertical ? this.X : this.Y
+            var kinds = vertical ? this.XKind : this.YKind
+            var best = SparkMarkup.Snaplines.None()
+            for (var i = 0; i < values.Count; i = i + 1) {
+                var kind = !edges && i == 1 ? 1 : 0
+                for (var g = 0; g < at.Count; g = g + 1) {
+                    if (kinds[g] != kind) { continue }
+                    var d = at[g] - values[i]
+                    if (UI.M.Abs(d) <= reach && UI.M.Abs(d) < UI.M.Abs(best)) { best = d }
+                }
+            }
+            return best
+        }
+
+        // The lines for an element at (x, y, w, h): where its edges and middle (those of `mask`) lie on a guide of their kind - from the element to what the
+        // guide belongs to; x0 y0 x1 y1 each, one line per place.
+        public List<int> Lines(defined int x, defined int y, defined int w, defined int h, defined int mask) {
+            var across = new List<int>()
+            var down = new List<int>()
+            var xs = new List<int>([x, x + w / 2, x + w])
+            var ys = new List<int>([y, y + h / 2, y + h])
+            for (var i = 0; i < 3; i = i + 1) {
+                if ((mask & (1 << i)) != 0) {
+                    for (var g = 0; g < this.X.Count; g = g + 1) {
+                        if (this.X[g] == xs[i] && this.XKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(down, xs[i], UI.M.Min(y, this.XFrom[g]), UI.M.Max(y + h, this.XTo[g])) }
+                    }
+                }
+                if ((mask & (8 << i)) != 0) {
+                    for (var g = 0; g < this.Y.Count; g = g + 1) {
+                        if (this.Y[g] == ys[i] && this.YKind[g] == (i == 1 ? 1 : 0)) { SparkMarkup.Snaplines.Line(across, ys[i], UI.M.Min(x, this.YFrom[g]), UI.M.Max(x + w, this.YTo[g])) }
+                    }
+                }
+            }
+            var out = new List<int>()
+            for (var i = 0; i + 2 < down.Count; i = i + 3) { foreach (v in [down[i], down[i + 1], down[i], down[i + 2]]) { out.Add(v) } }
+            for (var i = 0; i + 2 < across.Count; i = i + 3) { foreach (v in [across[i + 1], across[i], across[i + 2], across[i]]) { out.Add(v) } }
+            return out
+        }
+
+        // A line at `at` from `from` to `to` (at, from, to); one at the same place grows to cover both.
+        static undefined Line(List<int> lines, defined int at, defined int from, defined int to) {
+            for (var i = 0; i + 2 < lines.Count; i = i + 3) {
+                if (lines[i] == at) {
+                    lines[i + 1] = UI.M.Min(lines[i + 1], from)
+                    lines[i + 2] = UI.M.Max(lines[i + 2], to)
+                    return
+                }
+            }
+            lines.Add(at)
+            lines.Add(from)
+            lines.Add(to)
+        }
+    }
+
+    // The commands of a selection of several elements of an absolute container: align them on the edges or the middle of the primary one (the one selected
+    // last - the reference, as in Visual Studio), give them its width or height, or spread them with equal gaps between them. `rects`: Left, Top, Width,
+    // Height of each (in the container); the new ones in the same order.
+    class Arrangement {
+        public static List<int> Apply(string how, List<int> rects, defined int primary) {
+            var out = new List<int>()
+            foreach (v in rects) { out.Add(v) }
+            var n = rects.Count / 4
+            if (n < 2 || primary < 0 || primary >= n) { return out }
+            var pl = rects[primary * 4]
+            var pt = rects[primary * 4 + 1]
+            var pw = rects[primary * 4 + 2]
+            var ph = rects[primary * 4 + 3]
+            if (how == "hspace" || how == "vspace") {
+                SparkMarkup.Arrangement.Spread(out, how == "hspace" ? 0 : 1)
+                return out
+            }
+            for (var i = 0; i < n; i = i + 1) {
+                var w = rects[i * 4 + 2]
+                var h = rects[i * 4 + 3]
+                if (how == "left") { out[i * 4] = pl }
+                else if (how == "right") { out[i * 4] = pl + pw - w }
+                else if (how == "center") { out[i * 4] = pl + pw / 2 - w / 2 }
+                else if (how == "top") { out[i * 4 + 1] = pt }
+                else if (how == "bottom") { out[i * 4 + 1] = pt + ph - h }
+                else if (how == "middle") { out[i * 4 + 1] = pt + ph / 2 - h / 2 }
+                if (how == "width" || how == "size") { out[i * 4 + 2] = pw }
+                if (how == "height" || how == "size") { out[i * 4 + 3] = ph }
+                out[i * 4] = UI.M.Max(0, out[i * 4])
+                out[i * 4 + 1] = UI.M.Max(0, out[i * 4 + 1])
+            }
+            return out
+        }
+
+        // Equal gaps along an axis (0 across, 1 down): the first and the last (by their place) stay, the others between them in their order.
+        static undefined Spread(List<int> out, defined int axis) {
+            var n = out.Count / 4
+            if (n < 3) { return }
+            var order = new List<int>()
+            for (var i = 0; i < n; i = i + 1) {
+                var k = order.Count
+                while (k > 0 && out[order[k - 1] * 4 + axis] > out[i * 4 + axis]) { k = k - 1 }
+                order.Insert(k, i)
+            }
+            var first = order[0]
+            var last = order[n - 1]
+            var start = out[first * 4 + axis]
+            var end = out[last * 4 + axis] + out[last * 4 + 2 + axis]
+            var sizes = 0
+            foreach (i in order) { sizes = sizes + out[i * 4 + 2 + axis] }
+            var gaps = end - start - sizes
+            var at = start
+            for (var k = 0; k < n; k = k + 1) {
+                var i = order[k]
+                // (the gaps share what is left; the first ones take the remainder)
+                if (k > 0 && k < n - 1) { out[i * 4 + axis] = at }
+                at = at + out[i * 4 + 2 + axis] + gaps / (n - 1) + (k < gaps % (n - 1) ? 1 : 0)
+            }
         }
     }
 }
