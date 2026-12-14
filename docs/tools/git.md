@@ -174,9 +174,42 @@ and nothing is stored by spark.
 
 * **Credentials:** git runs with `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`: there is **no password dialog**. A server works when git finds the credentials itself - a credential helper
   (`git config --global credential.helper ...`, the Git Credential Manager on Windows and macOS) or an SSH agent. When it does not, the notice at the top of the panel says so, with git's own words.
-* **Identity:** the name and address of a commit come from the configuration of git (`user.name`, `user.email`); without them the notice says which two commands to run (there is no dialog for it).
+* **Identity:** the name and address of a commit come from the configuration of git (`user.name`, `user.email`). When a commit (or a merge, a cherry-pick, an annotated tag) fails because git does not
+  know who you are, the **Commit Identity** dialog opens by itself: a name, an e-mail address and where they are valid - *this repository* (`git config user.name` in its `.git/config`) or *all
+  repositories* (`git config --global`). The commit that failed is made again when you save (**Cancel** leaves the message in the box and the notice says what is missing). *Git > Commit Identity...*
+  opens the same dialog at any time and shows what is set. Only `git config` is run; nothing is stored by spark.
 * **Language:** git runs with `LC_ALL=C`, so the messages of git are the ones spark recognises; the sentences you read are the translated ones of spark.
 * **Layout:** the panel has the lists *Staged Changes*, *Changes*, *Untracked* and *Stashes* instead of the commit dialog with check boxes; *Stage* / *Unstage* take the selected rows (a heading takes its
-  list). Not ported: the Repository view (graph, rebase, merge, cherry-pick, revert, reset), the file letters in the explorer and the branch in the status bar, staging of single lines.
-* **Code:** `tools/spark/services/72_git.fire` (`IGit`, `GitCli`, the parsers), `tools/spark/app/Git.fire` (the panel and its dialogs). Tests: `GitTests` (services, a real repository in a temp
-  folder, a folder as the server) and `GitPanelTests` (the panel); both are left out where there is no `git`.
+  list). Staging of single lines is not ported (later).
+* **Buttons on the rows:** while the pointer is on a file (or the heading of a list) its buttons come up at the right edge - **+** stages, **back arrow** unstages, **curved arrow** discards (asks
+  first, as in the context menu); the tooltip of a button names it. Everything the strip and the context menu do.
+* **Ctrl+Enter** in the message box commits (the same as the *Commit* button: what is staged, or asks for all). It is `UI.TextArea.OnKey`, a hook for any key ([controls](../ui/controls.md)).
+* **File letters in the Explorer:** a file that differs from the last commit has a coloured letter behind its name - `M` changed (orange), `A` added and `U` new (green), `D` deleted and `!` conflict
+  (red), `R` renamed (violet) - and a folder, a project and the solution that hold such files have a `*`. One `git status --porcelain=v2` serves all rows (no process per file): it is read when
+  the repository is found, after every command, after a save (once per burst, after a short rest) and now and then, and the letters only follow when the status changed. *Git > File States in the
+  Explorer* switches it off (setting `spark.explorerGitMarks`); the entry is off where the folder is no repository or git is not found.
+* **Status bar:** `git: main  2 to push, 1 to pull  3 changed` - the branch (a detached head says so), the distance to the server, an unfinished merge / rebase / cherry-pick / revert, and how many
+  files changed. A click opens the Repository view. It is not shown without a repository.
+* **Repository view** (*Git > Repository*, the status bar): a window of its own, modal for spark (Escape or *Close*). Left: the **head**, the **branches** (`*` the current one, how far each is from its
+  server), the **servers'** branches, the **tags** and the **stashes**; a click on one chooses its commit, a double click on a branch switches to it. Middle: the **commits of all branches** (also
+  those of the servers and the tags), newest first, as a **graph**: a lane for every line that is open, a ring for a merge, the commit you are on circled; names as chips at their commits (blue the
+  branches, `*` the current one, orange the servers', yellow the tags); id, date and author at the right. They are read in pages of 300 (the last row reads the next page). Above: **Fetch**, **Pull**,
+  **Push**, **Stash...**, **Refresh**, and three filters - the text of the message, the author, a path - applied with Enter (or after you stopped typing; the lines of the graph are left out while a
+  filter is on). Right: the header of the commit (`git show --format=fuller`), the **files** it changed (`A` / `M` / `D` / `R`; against the first parent for a merge, a root commit against nothing)
+  and the **changes** of the file you pick.
+  * The **context menu of a commit** (right click): *Check out* (a detached head), *New branch here...*, *New tag here...*, *Cherry-pick onto main...*, *Revert...*, *Merge into main...*, *Rebase main
+    onto this...*, *Reset main to this* (*Soft*, *Mixed*, *Hard*), *Copy the id*. A **branch** adds *Switch to* and *Delete branch*; a **server's branch** *Check out as a local branch*; a **tag**
+    *Push tag* (to `origin`) and *Delete tag*; a **stash** *Apply*, *Pop*, *Drop*. Every row has a tooltip.
+  * Every command **asks first, in a strip under the toolbar** (there is only one dialog at a time), with a field for a name or a message where it needs one. The question **names what is lost**:
+    *Reset* tells the commits that leave the branch (the first five) and how many of them are in no other branch, tag or server's branch (lost, only the reflog knows them), and for *Hard* the number
+    of files with uncommitted changes that are thrown away; *Rebase* says that the commits get new ids (a forced push follows if the branch is on a server); a branch that is not fully merged
+    is deleted only after a second question; *Abort* says that everything the operation did is undone.
+  * A **merge, rebase, cherry-pick or revert that stops** (conflicts, or a step that needs you) leaves git in the middle of it: a **banner** over the graph says what stopped - for a rebase *step 2 of 5*
+    - with **Continue** (open documents are saved first; the files must be staged), **Skip** (not for a merge) and **Abort** (asks). The Git panel shows the files with `!`, the status bar says
+    *merge not finished*, and *Commit* in the panel refuses during a rebase and says to use the view.
+  * Long commands run as jobs (the window stays alive); `Reload` reads the branches, tags, stashes and the first page again after every command.
+  * Not in the view: an interactive rebase (reorder, squash), a forced push, ssh remotes are as git has them; a switch with uncommitted changes shows git's refusal (no stash and carry over).
+* **Code:** `tools/spark/services/72_git.fire` (`IGit`, `GitCli`, the parsers, `GitGraphLayout`, `GitMarks`), `tools/spark/app/Git.fire` (the panel, its row buttons and dialogs, the identity dialog),
+  `tools/spark/app/GitRepository.fire` (the Repository view), `Explorer.fire` (the letters). Tests: `GitTests` (services, a real repository in a temp folder, a folder as the server: the lanes,
+  tags, cherry-pick, revert, reset, merge and rebase with a conflict, continue / skip / abort, the identity, the marks) and, in the app, `GitPanelTests`, `GitExtrasTests` (Ctrl+Enter, the buttons of
+  a row, the identity dialog, the letters, the status bar) and `GitRepoTests` (the Repository view, with the picture `git-repository`); all are left out where there is no `git`.

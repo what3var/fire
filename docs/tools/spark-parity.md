@@ -94,7 +94,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 
 ### Git
 
-14 erledigt, 1 NotYet.
+15 erledigt, 0 NotYet.
 
 | Menu item | Keys | C# | spark in fire | Test |
 |---|---|---|---|---|
@@ -105,7 +105,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Push |  | yes | erledigt | GitPanelTests, GitTests |
 | Fetch |  | yes | erledigt | GitPanelTests, GitTests |
 | Server Address... |  | yes | erledigt | GitPanelTests, GitTests |
-| Repository (Branches, Graph, Rebase, Reset) |  | yes | NotYet | - |
+| Repository (Branches, Graph, Rebase, Reset) |  | yes | erledigt | GitRepoTests |
 | History... |  | yes | erledigt | GitPanelTests, GitTests |
 | History of This File... |  | yes | erledigt | GitPanelTests |
 | Show Changes of This File |  | yes | erledigt | GitPanelTests |
@@ -267,7 +267,7 @@ menus are written by hand from [spark.md](spark.md), the tests and the C# source
 | Devices panel | teilweise: the panel is there, every *Devices* menu item is NotYet | ServicesTests |
 | Properties panel (file, element, schematic, model) | erledigt | F1Tests, F4Tests, F4CircuitTests |
 | References panel, Outline | erledigt | F1bTests, ServicesTests |
-| Git panel, diff, branches | teilweise (F5): the panel (View > Git) with the branch line (ahead / behind), the message and Commit / Commit & Push, the lists Staged / Changes / Untracked / Stashes with the letters and colours of the rows, Stage / Unstage / Discard / Ignore / Open, Fetch / Pull / Push, Stash / Apply / Pop / Drop, the diff of a file as a coloured read-only document, the branch dialog (switch, create, delete), the history dialog; system `git` as a job. NotYet: the Repository view (commit graph, rebase, merge, cherry-pick, revert, reset, tags), the letters of the files in the Explorer, the branch in the status bar, the dialog for the identity (the notice says what to set), per-row buttons (strip and context menu instead), staging single lines | GitPanelTests; services: GitTests |
+| Git panel, diff, branches, Repository view | teilweise (F5): the panel (View > Git) with the branch line (ahead / behind), the message (Ctrl+Enter commits) and Commit / Commit & Push, the lists Staged / Changes / Untracked / Stashes with the letters and colours of the rows and the buttons of a row (stage, unstage, discard), Stage / Unstage / Discard / Ignore / Open, Fetch / Pull / Push, Stash / Apply / Pop / Drop, the diff of a file as a coloured read-only document, the branch dialog (switch, create, delete), the history dialog, the Commit Identity dialog (`git config`, opens when a commit lacks an identity); the Repository view (a window of its own: the graph of all branches with lanes, branches, servers' branches, tags, stashes, the files and changes of a commit, filters by text / author / path; check out, branch and tag here, cherry-pick, revert, merge, rebase, reset soft / mixed / hard with the loss named in the question, delete, push and delete a tag; the banner with Continue / Skip / Abort for a merge, rebase, cherry-pick or revert that stopped); the letters of the files and a `*` on folders in the Explorer (*Git > File States in the Explorer*), the branch with its distance in the status bar; system `git` as a job. NotYet: staging single lines; the view is a window of its own, not a tab | GitPanelTests, GitExtrasTests, GitRepoTests; services: GitTests |
 | Todo panel | erledigt (F5: the Todo window, active project / chosen project / solution, four states, edit in place, context menu, writes back only the changed line) | F5TodoTests, F5NotesTests; services: NotesTests |
 | Extensions panel (new in spark in fire) | erledigt | F3Tests |
 | Generated Output (the code of a generator) | erledigt | F4GeneratorTests |
