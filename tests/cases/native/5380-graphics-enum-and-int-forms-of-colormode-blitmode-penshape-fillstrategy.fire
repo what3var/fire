@@ -1,7 +1,7 @@
 #import "graphics"
-// ColorMode / BlitMode / PenShape / FillStrategy as the enum (Create, FromPixelsAs, BlitAs, BlitRegionAs, BlitScaledAs, Pen.Create, Slicer.Fill)
-// and as an int (the constructor, FromPixels, Blit, BlitRegion, BlitScaled, new Pen, Slicer.Strategy): the same results. (An enum parameter is an
-// int one for the overloads, so the enum forms have their own names.)
+// ColorMode / BlitMode / PenShape / PathKind / FillStrategy as the enum and as an int: the same methods and constructors, overloaded on the enum
+// (new Framebuffer, FromPixels, FromImage, Blit, BlitRegion, BlitScaled, new Pen, new ToolPath, new Slicer; Slicer.Strategy stays the int) - the
+// same results (SPEC 5.4.3: an enum is a type of its own for overloading).
 class Show {
     public static string Px(Framebuffer fb) {
         var s = fb.Mode() + ":" + fb.Width() + "x" + fb.Height()
@@ -10,9 +10,9 @@ class Show {
     }
 }
 var a = new Framebuffer(3, 2)
-var b = Framebuffer.Create(3, 2, ColorMode.Rgba)
+var b = new Framebuffer(3, 2, ColorMode.Rgba)
 var c = new Framebuffer(3, 2, 1)
-var d = Framebuffer.Create(3, 2, ColorMode.Palette)
+var d = new Framebuffer(3, 2, ColorMode.Palette)
 print(a.Mode() + " " + b.Mode() + " " + c.Mode() + " " + d.Mode())
 print(a.Mode() == ColorMode.Rgba)
 print(d.Mode() == ColorMode.Palette)
@@ -21,25 +21,25 @@ print(d.Mode() == ColorMode.Palette)
 var raw = new byte[24]
 for (var i = 0; i < 24; i++) { raw[i] = (i * 11) % 256 }
 var p1 = Framebuffer.FromPixels(3, 2, raw, 0)
-var p2 = Framebuffer.FromPixelsAs(3, 2, raw, ColorMode.Rgba)
+var p2 = Framebuffer.FromPixels(3, 2, raw, ColorMode.Rgba)
 print(Show.Px(p1) == Show.Px(p2))
 var idx = new byte[6]
 for (var i = 0; i < 6; i++) { idx[i] = i * 3 }
 var q1 = Framebuffer.FromPixels(3, 2, idx, 1)
-var q2 = Framebuffer.FromPixelsAs(3, 2, idx, ColorMode.Palette)
+var q2 = Framebuffer.FromPixels(3, 2, idx, ColorMode.Palette)
 print(Show.Px(q1) + " " + (Show.Px(q1) == Show.Px(q2)))
-try { Framebuffer.FromPixelsAs(3, 2, new byte[5], ColorMode.Rgba) } catch (ImageException e) { print(e.Message) }
+try { Framebuffer.FromPixels(3, 2, new byte[5], ColorMode.Rgba) } catch (ImageException e) { print(e.Message) }
 
 // an image forced into a mode
 var png = p1.ToPng()
 var i1 = Framebuffer.FromImage(png)
 var i2 = Framebuffer.FromImage(png, 1)
-var i3 = Framebuffer.FromImageAs(png, ColorMode.Palette)
-var i4 = Framebuffer.FromImageAs(png, ColorMode.Rgba)
+var i3 = Framebuffer.FromImage(png, ColorMode.Palette)
+var i4 = Framebuffer.FromImage(png, ColorMode.Rgba)
 print(i1.Mode() + " " + i2.Mode() + " " + i3.Mode() + " " + i4.Mode() + " " + (Show.Px(i2) == Show.Px(i3)) + " " + (Show.Px(i1) == Show.Px(i4)))
 
 // blits: the int forms and the enum forms draw the same
-var src = Framebuffer.FromPixelsAs(2, 2, [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 255, 255, 255, 255], ColorMode.Rgba)
+var src = Framebuffer.FromPixels(2, 2, [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 255, 255, 255, 255], ColorMode.Rgba)
 var modes = [BlitMode.Copy, BlitMode.Transparent, BlitMode.Blend]
 for (var m = 0; m < 3; m++) {
     var x = new Framebuffer(5, 5)
@@ -49,34 +49,34 @@ for (var m = 0; m < 3; m++) {
     rx.ClearTo(0xFF202020)
     ry.ClearTo(0xFF202020)
     rx.Blit(src, 1, 1, m)
-    ry.BlitAs(src, 1, 1, modes[m])
+    ry.Blit(src, 1, 1, modes[m])
     rx.BlitRegion(src, 0, 0, 1, 2, 4, 0, m)
-    ry.BlitRegionAs(src, 0, 0, 1, 2, 4, 0, modes[m])
+    ry.BlitRegion(src, 0, 0, 1, 2, 4, 0, modes[m])
     rx.BlitScaled(src, 0, 0, 2, 2, 0, 3, -2, 2, m)
-    ry.BlitScaledAs(src, 0, 0, 2, 2, 0, 3, -2, 2, modes[m])
+    ry.BlitScaled(src, 0, 0, 2, 2, 0, 3, -2, 2, modes[m])
     print("blit " + m + " " + (Show.Px(x) == Show.Px(y)) + " " + (Show.Px(x) != Show.Px(new Framebuffer(5, 5))))
 }
 var k1 = new Framebuffer(4, 1, 1)
-var k2 = Framebuffer.Create(4, 1, ColorMode.Palette)
-var ps = Framebuffer.FromPixelsAs(2, 1, [1, 0], ColorMode.Palette)
+var k2 = new Framebuffer(4, 1, ColorMode.Palette)
+var ps = Framebuffer.FromPixels(2, 1, [1, 0], ColorMode.Palette)
 ps.TransparentIndex = 0
 new Renderer(k1).Blit(ps, 0, 0, 1)
-new Renderer(k2).BlitAs(ps, 0, 0, BlitMode.Transparent)
+new Renderer(k2).Blit(ps, 0, 0, BlitMode.Transparent)
 print("palette " + Show.Px(k1) + " " + (Show.Px(k1) == Show.Px(k2)))
 k1.WriteByte(2, 9)
 k1.WriteByte(3, 9)
-new Renderer(k1).BlitAs(ps, 2, 0, BlitMode.Transparent, 1)
+new Renderer(k1).Blit(ps, 2, 0, BlitMode.Transparent, 1)
 print(k1.ReadByte(2) + " " + k1.ReadByte(3))
 
 // pens
-var f1 = Framebuffer.Create(12, 12, ColorMode.Rgba)
+var f1 = new Framebuffer(12, 12, ColorMode.Rgba)
 var f2 = new Framebuffer(12, 12)
-new Renderer(f1).DrawLine(1, 1, 10, 10, Pen.Create(0xFFFFFFFF, 7, PenShape.Square))
+new Renderer(f1).DrawLine(1, 1, 10, 10, new Pen(0xFFFFFFFF, 7, PenShape.Square))
 new Renderer(f2).DrawLine(1, 1, 10, 10, new Pen(0xFFFFFFFF, 7, 1))
 print("square " + (Show.Px(f1) == Show.Px(f2)) + " " + (Show.Px(f1) != Show.Px(new Framebuffer(12, 12))))
 var f3 = new Framebuffer(12, 12)
 var f4 = new Framebuffer(12, 12)
-new Renderer(f3).DrawLine(1, 1, 10, 10, Pen.Create(0xFFFFFFFF, 7, PenShape.Round))
+new Renderer(f3).DrawLine(1, 1, 10, 10, new Pen(0xFFFFFFFF, 7, PenShape.Round))
 new Renderer(f4).DrawLine(1, 1, 10, 10, new Pen(0xFFFFFFFF, 7))
 print("round " + (Show.Px(f3) == Show.Px(f4)) + " " + (Show.Px(f3) != Show.Px(f2)))
 
@@ -90,13 +90,13 @@ var counts = ""
 for (var s = 0; s < 3; s++) {
     sl.Strategy = s
     var n1 = sl.Slice(mask.ToMask(128, false, 128)).Count
-    sl.Fill = FillStrategy.Contour
-    sl.Fill = [FillStrategy.Contour, FillStrategy.ZigZag, FillStrategy.OutlineOnly][s]
-    var n2 = sl.Slice(mask.ToMask(128, false, 128)).Count
-    counts = counts + n1 + "/" + n2 + "/" + (sl.Fill == s) + "/" + sl.Strategy + " "
+    var byEnum = new Slicer(2.0, 1.0, [FillStrategy.Contour, FillStrategy.ZigZag, FillStrategy.OutlineOnly][s])
+    var byInt = new Slicer(2.0, 1.0, s)
+    var n2 = byEnum.Slice(mask.ToMask(128, false, 128)).Count
+    counts = counts + n1 + "/" + n2 + "/" + (byEnum.Strategy == byInt.Strategy) + "/" + byEnum.Strategy + " "
 }
 print(counts)
-var tp = ToolPath.Create(PathKind.Outline, true, [0.0, 0.0, 1.0, 0.0, 1.0, 1.0])
+var tp = new ToolPath(PathKind.Outline, true, [0.0, 0.0, 1.0, 0.0, 1.0, 1.0])
 print(tp.Kind + " " + (tp.Kind == PathKind.Outline) + " " + tp.Count())
 var tq = new ToolPath(0, false, [0.0, 0.0, 2.0, 2.0])
 print(tq.Kind + " " + (tq.Kind == PathKind.Fill) + " " + tq.Count())

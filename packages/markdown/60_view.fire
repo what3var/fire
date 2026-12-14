@@ -907,7 +907,7 @@ namespace Markdown {
                 var x = bx + p.X
                 var y = by + p.Y
                 if (p.Image != undefined) {
-                    r.BlitScaledAs(p.Image, 0, 0, p.Image.Width(), p.Image.Height(), x, y, p.W, p.H, BlitMode.Blend)
+                    r.BlitScaled(p.Image, 0, 0, p.Image.Width(), p.Image.Height(), x, y, p.W, p.H, BlitMode.Blend)
                     continue
                 }
                 if (p.Text == "") { continue }

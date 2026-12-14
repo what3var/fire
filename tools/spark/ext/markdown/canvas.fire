@@ -615,7 +615,7 @@ namespace SparkMarkdown {
                 defined float scale = Math.Min(availW / (iw * 1.0), availH / (ih * 1.0))
                 var pw = UI.M.Max(1, (iw * scale)!int)
                 var ph = UI.M.Max(1, (ih * scale)!int)
-                root.Renderer.BlitScaledAs(img, 0, 0, iw, ih, x + 4, y + 4, pw, ph, BlitMode.Blend)
+                root.Renderer.BlitScaled(img, 0, 0, iw, ih, x + 4, y + 4, pw, ph, BlitMode.Blend)
             } else {
                 var name = b.C.Src()
                 if (b.Kind == "missing") { name = name + " (" + I18n.Text("spark.markdown", "canvas.missing") + ")" }
