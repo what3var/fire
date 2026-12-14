@@ -1258,7 +1258,7 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
         const FcST* declared = Declared(t, p->type, p->arrayRanks->count, NULL);
         if (declared) {
             if (context && !Assignable(t, (const FcST*)context->items[i], declared))
-                Report(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i])), lam->h.line);
+                ReportError(t, TC_ArgumentCode, TF(t, "Parameter '%s' of the lambda is of type '%s', but the lambda is called with '%s'", p->name, S_(t, declared), S_(t, (const FcST*)context->items[i])), lam->h.line);
             fcListAdd(TC_, parameterTypes, (void*)declared);
         } else if (context) {
             FcTypeRef* contextType;

@@ -490,7 +490,9 @@ static void CheckAssignableAt(FcTC* t, const FcST* value, const FcST* target, in
     if (CheckClassAssignable(t, value, target, line, what, code, valueExpr)) return;
     if (CheckArrayKeepsType(t, value, target, line, what)) return;
     CheckDynamicAssignable(t, value, target, line, what, code, valueExpr);
-    if (!Assignable(t, value, target)) { Report(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
+    /* a value whose type is KNOWN to be no fit for the target: an error in both modes (decision of 13.12.2026; the cases above are the same). What is only not known - the
+     * value is `any` - is CheckDynamicAssignable's: a warning in lax mode, an error in strict mode */
+    if (!Assignable(t, value, target)) { ReportError(t, code, TF(t, "Cannot assign a value of type '%s' to %s of type '%s'", S_(t, value), what, S_(t, target)), line); return; }
     if (parameter && CheckNumberAsText(t, value, target, parameter, line)) { /* TC037 says it */ }
     else if (Strict(t) && target->kind == STK_String && !stIsDynamic(value) && value->kind != STK_String && value->kind != STK_Undefined)
         Report(t, TC_TextConversionCode, TF(t, "A value of type '%s' goes into %s, which is a 'string': it becomes its text (ToString()) - write '.ToString()' or '\"\" + ...' where that is meant", S_(t, value), what), line);
