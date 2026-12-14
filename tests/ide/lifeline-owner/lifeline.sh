@@ -20,7 +20,7 @@ reported() {
     while [ $i -lt 300 ]; do [ -s "$1" ] && return 0; sleep 0.1; i=$((i + 1)); done
     return 1
 }
-printf 'print("up")\nwhile (true) { Sleep(20) }\n' > $OUT/loop.fire
+printf '#import "time"\nprint("up")\nwhile (true) { Sleep(20) }\n' > $OUT/loop.fire
 "$FORGE" bytecode $OUT/loop.fire -o $OUT/loop.fbc > $OUT/bytecode.out 2>&1 || { echo "FAIL bytecode"; cat $OUT/bytecode.out; exit 1; }
 
 # 1: forge run - forge and the VM it started watch the owner

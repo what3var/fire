@@ -38,6 +38,56 @@ class ProcessTests {
         Testing.Assert.AreEqual("hidden", Process.WindowMode(plain))
     }
 
+    [Test "An owned process (POSIX): FIRE_OWNER_PID is this program, FIRE_PROCESS_REPORT its record; what it records is in TreeIds, KillTree ends it with the process, IsAlive says so"]
+    undefined OwnedTree() {
+        if (Environment.Platform == "windows") { return }
+        var options = new ProcessOptions()
+        options.Owned = true
+        options.RedirectOutput = true
+        // (the shell records a child as a VM would record itself - stamp 0: ended by its pid alone)
+        var p = Process.Start("sh", ["-c", "sleep 600 & echo \"$! 0\" >> \"${FIRE_PROCESS_REPORT%%:*}\"; echo \"$FIRE_OWNER_PID\"; wait"], options)
+        var reader = new IO.TextReader(p.StandardOutput)
+        Testing.Assert.AreEqual("" + Process.CurrentId, reader.ReadLine().Trim())
+        List<int> ids = p.TreeIds
+        Testing.Assert.AreEqual(1, ids.Count)
+        var child = ids[0]
+        Testing.Assert.IsTrue(Process.IsAlive(child))
+        Testing.Assert.IsTrue(Process.IsAlive(p.Id))
+        p.KillTree()
+        Testing.Assert.IsTrue(p.WaitForExit(10000))
+        var end = DateTime.UtcNow.Ticks / 10000 + 5000
+        while (Process.IsAlive(child) && DateTime.UtcNow.Ticks / 10000 < end) { Sleep(20) }
+        Testing.Assert.IsFalse(Process.IsAlive(child), "the recorded child")
+        p.Close()
+        // not owned: no variables, no record, KillTree as Kill
+        var plain = new ProcessOptions()
+        plain.RedirectOutput = true
+        var q = Process.Start("sh", ["-c", "echo \"[$FIRE_PROCESS_REPORT]\"; exec sleep 600"], plain)
+        var r2 = new IO.TextReader(q.StandardOutput)
+        Testing.Assert.AreEqual("[]", r2.ReadLine().Trim())
+        Testing.Assert.AreEqual(0, q.TreeIds.Count)
+        q.KillTree()
+        Testing.Assert.IsTrue(q.WaitForExit(10000))
+        q.Close()
+    }
+
+    [Test "A program in an owned tree records every process it starts with its start time (FIRE_PROCESS_REPORT of this program); a stamp that is not the process's own leaves the pid alone"]
+    undefined RecordsWhatItStarts() {
+        var report = IO.Path.Combine(IO.Path.GetTempPath(), "fire-process-tests-" + Process.CurrentId + ".pids")
+        IO.File.WriteAllText(report, "")
+        var before = Environment.Get("FIRE_PROCESS_REPORT")
+        Environment.Set("FIRE_PROCESS_REPORT", report)
+        var r = Process.Run(ProcessTests.ShellName(), ProcessTests.ShellArgs("exit 0", "exit /b 0"))
+        Environment.Set("FIRE_PROCESS_REPORT", before == undefined ? "" : before)
+        Testing.Assert.AreEqual(0, r.ExitCode)
+        var lines = IO.File.ReadAllText(report).Trim().Split(" ")
+        Testing.Assert.AreEqual(2, lines.length, IO.File.ReadAllText(report))
+        Testing.Assert.IsTrue(lines[0].ToInt() > 0)
+        IO.File.Delete(report)
+        Testing.Assert.IsFalse(Process.IsAlive(-5))
+        Testing.Assert.IsTrue(Process.IsAlive(Process.CurrentId))
+    }
+
     [Test "A hidden start and a start with a console of its own run as any other (POSIX: no window to change)"]
     undefined HiddenStart() {
         var options = new ProcessOptions()
