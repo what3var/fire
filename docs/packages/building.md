@@ -203,6 +203,6 @@ A package needs a `license` that allows passing it on; names that start with `fi
 Every command and output on this page was run with the forge of this repository (a distribution without `Source/`, a store of its own, `FIRE_PACKAGES`): `forge build` of a library
 (with and without `-o`, from a project and from a solution with `-p`, with `versionAutoIncrement: "patch"`, a library with a C native, an `#import` of nothing), `forge install` of a project, `forge test`, `forge install-standard` on an empty store (62 packages), the use of the
 installed package by a program, the `E6003` example, the contents of the `.fpk` and its `package.json`, and `ember create`, `ember forge`, `ember install` and `ember list` (ember run as
-`forge run tools/ember/ember.fireproj`, not built as a program). The conformance cases `install-package`, `pkglib-hash-headers` and `manifest-check` cover the same ground.
+`forge run tools/ember/ember.fireproj`, not built as a program). The conformance cases `install-package` and `manifest-check` (`forge conformance ide`) passed there and cover the same ground.
 Not run for this page: the installs from the web and from GitHub (described in [Packages and ember](README.md)), the spark menu items named above, packages for Windows and macOS, and a package
 whose libraries are built from C on first use (see [natives](natives.md)).

@@ -229,6 +229,8 @@ generator of its own; a generator is for file types that are not markup.
 ## What was checked, and what was not
 
 The sample of this page - the library `Names`, `colors.names`, `note.rev`, the program `App`, `forge generators`, `forge generate` (text, `--json`, a resource), the errors and warnings with their lines, `forge install`
-and a loose script with `#include`, `FIRE_GENERATORS=off` - was run with the forge of this repository on Linux x64. The conformance cases `generator-build`, `generator-installed`, `generator-sandbox`, `manifest-check` and
-`markup-package-classes` run the same things with the sample package `tests/ide/fsm` (see the results in the commit message of this page). Not run: the sandbox on Windows and macOS, the preview in spark, a generator that is
-slow or large beyond the limits (the cases do that), `ember install` of a package that has a generator from a registry.
+and a loose script with `#include`, `FIRE_GENERATORS=off`, a project that lists its `files` - was run with the forge of this repository on Linux x64. The conformance cases `generator-build`, `generator-installed`,
+`generator-sandbox` and `manifest-check` (which run the same things with the sample package `tests/ide/fsm`, the sandbox with its limits, and ember's check of the declaration) passed there; the sandbox messages quoted above
+are from `generator-sandbox`. Not confirmed: the `[Markup]` elements of a package in markup (`tests/ide/markup-package-classes` did not pass in the test distribution used here - its store of links could not install the standard
+packages; the text follows [ROADMAP_FXML.md](../ROADMAP_FXML.md#stand-phase-7b-installed-packages-in-the-markup-context-13122026) and was not run); the sandbox on Windows and macOS; the preview in spark; `ember install` of a package with a generator
+from a registry.
