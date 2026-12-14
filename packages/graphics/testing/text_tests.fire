@@ -253,23 +253,32 @@ class BoldTextTests {
     // The darkness (0 .. 255) of the pixel in black text on white, without gamma, so that coverage and darkness are the same number
     static defined int Dark(Renderer r, defined int x, defined int y) { return 255 - (r.GetPixel(x, y) & 0xFF) }
 
-    static Renderer Page(Framebuffer fb) {
+    public static Renderer Page(Framebuffer fb) {
         var r = new Renderer(fb)
         r.FillRect(0, 0, fb.Width(), fb.Height(), new SolidBrush(0xFFFFFFFF))
         r.TextGamma = false
         return r
     }
 
-    [Test "bold: every row of a glyph is the sum of the plain row and the plain row one pixel to the right (two pixels from 24 px), cut at full coverage - no edge is blended twice"]
+    // The smear of a font size in quarter pixels: size / 14 pixels, at least one (the same numbers as fire_gfx_boldQuarters in the C source)
+    static defined int Quarters(defined int size) {
+        var q = size * 4 / 14
+        if (q < 4) { q = 4 }
+        return q
+    }
+
+    [Test "bold: every row of a glyph is the sum of the plain row and the plain rows before it up to the smear (size / 14 pixels, at least 1) with the fraction as the weight of the last, cut at full coverage - no edge is blended twice"]
     undefined SmearIsTheSum() {
         var f = TextFonts.Latin()
-        var sizes = [8, 11, 16, 24, 30]
+        var sizes = [8, 11, 17, 24, 36]
         var count = 5
         for (var s = 0; s < count; s = s + 1) {
             var size = sizes[s]
-            var extra = 1 + size / 24
-            var plain = BoldTextTests.Page(new Framebuffer(120, 50))
-            var bold = BoldTextTests.Page(new Framebuffer(120, 50))
+            var q = BoldTextTests.Quarters(size)
+            var whole = q / 4
+            var part = (q % 4) / 4.0
+            var plain = BoldTextTests.Page(new Framebuffer(200, 56))
+            var bold = BoldTextTests.Page(new Framebuffer(200, 56))
             var rp = plain
             var rb = bold
             rp.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, size)
@@ -277,15 +286,16 @@ class BoldTextTests {
             rb.DrawText(4, 4, "H H H H", new SolidBrush(0xFF000000), undefined, f, size)
             var checked = 0
             var wider = 0
-            for (var y = 0; y < 50; y = y + 1) {
-                for (var x = 0; x < 120; x = x + 1) {
-                    var sum = 0
-                    for (var k = 0; k <= extra; k = k + 1) {
+            for (var y = 0; y < 56; y = y + 1) {
+                for (var x = 0; x < 200; x = x + 1) {
+                    var sum = 0.0
+                    for (var k = 0; k <= whole; k = k + 1) {
                         if (x - k >= 0) { sum = sum + BoldTextTests.Dark(rp, x - k, y) }
                     }
+                    if (part > 0 && x - whole - 1 >= 0) { sum = sum + part * BoldTextTests.Dark(rp, x - whole - 1, y) }
                     if (sum > 255) { sum = 255 }
                     var got = BoldTextTests.Dark(rb, x, y)
-                    Testing.Assert.IsTrue(got >= sum - 2 && got <= sum + 2, "size " + size + " at " + x + "," + y + ": " + got + " instead of " + sum)
+                    Testing.Assert.IsTrue(got >= sum - 3 && got <= sum + 3, "size " + size + " at " + x + "," + y + ": " + got + " instead of " + sum)
                     if (got > 0) { checked = checked + 1 }
                     if (got > BoldTextTests.Dark(rp, x, y) + 40) { wider = wider + 1 }
                 }
@@ -318,16 +328,20 @@ class BoldTextTests {
         Testing.Assert.IsTrue(worse > 0, "somewhere the text drawn twice is visibly lighter")
     }
 
-    [Test "bold: the text is wider by what it is smeared (TrueType 1 px, from 24 px 2, the bitmap fonts 1 px), DrawText of a bitmap font draws it twice, and the option is off again afterwards"]
+    [Test "bold: the text is wider by what it is smeared (TrueType: size / 14 pixels, at least 1, rounded with the width; the bitmap fonts 1 px), DrawText of a bitmap font draws it twice, and the option is off again afterwards"]
     undefined WidthAndBitmap() {
         var f = TextFonts.Latin()
         var fb = new Framebuffer(80, 30)
         var r = new Renderer(fb)
         var plain = r.TextWidth("Hxo", f, 16)
-        var plainBig = r.TextWidth("Hxo", f, 30)
+        var plainBig = r.TextWidth("Hxo", f, 28)
+        var plainBigger = r.TextWidth("Hxo", f, 56)
+        var plain13 = r.TextWidth("Hxo", f, 13)
         r.TextBold = true
         Testing.Assert.AreEqual(plain + 1, r.TextWidth("Hxo", f, 16))
-        Testing.Assert.AreEqual(plainBig + 2, r.TextWidth("Hxo", f, 30))
+        Testing.Assert.AreEqual(plain13 + 1, r.TextWidth("Hxo", f, 13))
+        Testing.Assert.AreEqual(plainBig + 2, r.TextWidth("Hxo", f, 28))
+        Testing.Assert.AreEqual(plainBigger + 4, r.TextWidth("Hxo", f, 56))
         var console = Fonts.Console()
         var wide = r.TextWidth("abc", console, 14)
         r.TextBold = false
@@ -347,5 +361,81 @@ class BoldTextTests {
             var lit = (r.GetPixel(x, 6) & 0xFFFFFF) != 0
             Testing.Assert.AreEqual(lit, (once[x] != 0) || (once[x - 1] != 0), "column " + x)
         }
+    }
+
+    // The width of the ink of a row (the sum of the coverage of its pixels, in pixels): on one channel, or the mean of the three (the sub-pixel text has a different coverage in each)
+    public static defined float RowInk(Renderer r, defined int y, defined int width, bool channels) {
+        var sum = 0.0
+        for (var x = 0; x < width; x = x + 1) {
+            var p = r.GetPixel(x, y)
+            var d = 255.0 - (p & 0xFF)
+            if (channels) { d = (3 * 255 - (p & 0xFF) - ((p >> 8) & 0xFF) - ((p >> 16) & 0xFF)) / 3.0 }
+            sum = sum + d / 255.0
+        }
+        return sum
+    }
+
+    // The ink of the widest row of "T" (the bar, as dark as it gets) of a bold text minus that of the plain one: the smear
+    static defined float Smear(defined int size, defined int subpixel) {
+        var f = TextFonts.Latin()
+        var plain = BoldTextTests.Page(new Framebuffer(120, 100))
+        var bold = BoldTextTests.Page(new Framebuffer(120, 100))
+        var rp = plain
+        var rb = bold
+        rp.TextSubpixel = subpixel
+        rb.TextSubpixel = subpixel
+        rb.TextBold = true
+        rp.DrawText(10, 4, "T", new SolidBrush(0xFF000000), undefined, f, size)
+        rb.DrawText(10, 4, "T", new SolidBrush(0xFF000000), undefined, f, size)
+        var best = 0.0
+        var bestBold = 0.0
+        for (var y = 0; y < 100; y = y + 1) {
+            var a = BoldTextTests.RowInk(rp, y, 120, subpixel != 0)
+            if (a > best) {
+                best = a
+                bestBold = BoldTextTests.RowInk(rb, y, 120, subpixel != 0)
+            }
+        }
+        return bestBold - best
+    }
+
+    [Test "bold: the smear grows with the font size - a bar of the text is about size / 14 pixels wider (1 px up to 17 px), also with sub-pixel text, continuously and not in steps of whole pixels"]
+    undefined SmearGrowsWithTheSize() {
+        var sizes = [24, 32, 40, 48, 64]
+        for (var i = 0; i < 5; i = i + 1) {
+            var size = sizes[i]
+            var want = BoldTextTests.Quarters(size) / 4.0
+            var grey = BoldTextTests.Smear(size, 0)
+            var lcd = BoldTextTests.Smear(size, 1)
+            // (the weighted last tap and a bar end that is not on a pixel edge make the gain up to half a pixel more than the smear)
+            Testing.Assert.IsTrue(grey > want - 0.1 && grey < want + 0.6, "size " + size + ": the bar is " + grey + " px wider instead of " + want)
+            Testing.Assert.IsTrue(lcd > want - 0.2 && lcd < want + 0.7, "size " + size + " sub-pixel: the bar is " + lcd + " px wider instead of " + want)
+        }
+        // 24 px: 1.5, 48 px: 3.25, 64 px: 4.5 - the growth is proportional
+        var g24 = BoldTextTests.Smear(24, 0)
+        var g48 = BoldTextTests.Smear(48, 0)
+        var g64 = BoldTextTests.Smear(64, 0)
+        Testing.Assert.IsTrue(g48 - g24 > 1.3, "48 px against 24 px: " + g48 + " against " + g24)
+        Testing.Assert.IsTrue(g64 - g48 > 0.7, "64 px against 48 px: " + g64 + " against " + g48)
+    }
+
+    [Test "bold: TextWidth counts the smear (rounded with the width), grows with the size, and is the same for sub-pixel text"]
+    undefined WidthGrowsWithTheSize() {
+        var f = TextFonts.Latin()
+        var r = new Renderer(new Framebuffer(20, 20))
+        var last = 0
+        for (var size = 12; size <= 96; size = size + 6) {
+            r.TextBold = false
+            var plain = r.TextWidth("Hxo To fi", f, size)
+            r.TextBold = true
+            var extra = r.TextWidth("Hxo To fi", f, size) - plain
+            var s = BoldTextTests.Quarters(size) / 4.0
+            Testing.Assert.IsTrue(extra >= s - 1 && extra <= s + 1 && extra >= 1, "size " + size + ": " + extra + " wider for a smear of " + s)
+            last = extra
+            r.TextSubpixel = 1
+            Testing.Assert.AreEqual(plain + extra, r.TextWidth("Hxo To fi", f, size), "size " + size + " sub-pixel")
+            r.TextSubpixel = 0
+        }
+        Testing.Assert.IsTrue(last >= 6, "96 px: the smear is 6 px or more")
     }
 }
