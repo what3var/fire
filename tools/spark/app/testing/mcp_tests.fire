@@ -1,0 +1,272 @@
+// spark as an MCP server (Mcp.fire, docs/tools/spark-mcp.md): Tools > MCP Server starts it, the connection file says where it is, a client of the
+// package mcp (in a fire thread: the server answers only between the cycles of the window) lists the tools and calls them against an open solution -
+// open, read, change, the errors, check, run and its output, the documentation and the samples -, Stop removes the files; a taken port, a second
+// server. Headless, against the real forge and the VM that `forge test` names.
+#import "testing"
+#import "filesystem"
+#import "mcp"
+#import "json"
+#import "http"
+#import "time"
+
+// What the client thread found (written back with sync).
+class McpProbe {
+    public string Text = ""
+    public bool Done = false
+}
+
+class McpFixture {
+    // The folder of the connection files of the tests (FIRE_MCP_FOLDER: never the user's), emptied.
+    public static string Folder(string name) {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-mcp-" + name)
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(dir)
+        Environment.Set("FIRE_MCP_FOLDER", dir)
+        return dir
+    }
+
+    // A small documentation (FIRE_DOCS): the index of the tests reads it at once.
+    public static string Docs() {
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-mcp-docs")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "language"))
+        IO.File.WriteAllText(IO.Path.Combine(dir, "README.md"), "# fire\n\nThe documentation.\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "language", "07-arrays-and-lists.md"),
+                             "# Arrays and lists\n\nA list grows.\n\n## Sorting\n\nlist.Sort() sorts a list in place.\n\n## Searching\n\nIndexOf finds an element.\n")
+        Environment.Set("FIRE_DOCS", dir)
+        return dir
+    }
+
+    public static any Json(string path) { return Json.Parse(IO.File.ReadAllText(path)) }
+}
+
+class McpTests {
+    [PrepareTesting]
+    undefined Headless() { SparkShots.Headless() }
+
+    [Test "Tools > MCP Server: the connection file (url on 127.0.0.1, token, pid); a client of the package lists the tools of the C# spark and calls them end to end against an open solution - open, read, change, errors, check, run and its output, the documentation and the samples, the state as a resource and the build as a notification; off again: the files are gone"]
+    undefined EndToEnd() {
+        var folder = McpFixture.Folder("e2e")
+        McpFixture.Docs()
+        Environment.Set("FIRE_SAMPLES", F5Samples.Make("mcp"))
+        var sln = Fixture.Solution("mcp")
+        var w = Fixture.Opened("mcp", sln)
+        Testing.Assert.IsFalse(w.Mcp.IsRunning)
+        Testing.Assert.IsFalse(w.menuMcp.IsChecked)
+        // the menu row switches it on (and the setting: at the next start too)
+        w.menuMcp.IsChecked = true
+        w.McpServer(w)
+        Testing.Assert.IsTrue(w.Mcp.IsRunning, w.Mcp.Error)
+        Testing.Assert.AreEqual(true, w.Settings.Get("spark", "mcpServer", false))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "MCP server: http://127.0.0.1:"), w.statusText.Text)
+        var file = IO.Path.Combine(folder, "spark-mcp.json")
+        var own = IO.Path.Combine(folder, "spark-mcp", "" + Process.CurrentId + ".json")
+        Testing.Assert.IsTrue(IO.File.Exists(file), "spark-mcp.json")
+        Testing.Assert.IsTrue(IO.File.Exists(own), "spark-mcp/<pid>.json")
+        any conn = McpFixture.Json(file)
+        string url = conn.Get("url")
+        string token = conn.Get("token")
+        Testing.Assert.AreEqual(w.Mcp.Url, url)
+        Testing.Assert.IsTrue(url.StartsWith("http://127.0.0.1:") && url.EndsWith("/mcp"), url)
+        Testing.Assert.AreEqual(48, token.Length)
+        Testing.Assert.AreEqual("" + Process.CurrentId, "" + conn.Get("pid"))
+        Testing.Assert.AreEqual("spark", conn.Get("server"))
+        any mine = McpFixture.Json(own)
+        Testing.Assert.AreEqual("S", mine.Get("project"))
+        Testing.Assert.AreEqual(IO.Path.GetDirectoryName(sln), mine.Get("folder"))
+        var probe = new McpProbe()
+        fire taking probe taking url taking token {
+            string out = ""
+            try {
+                // without the token: 401
+                var raw = new Http.Client()
+                out += "anonymous " + raw.Post(url, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}", "application/json").Status + "\n"
+                var transport = new Mcp.HttpTransport(url)
+                transport.Headers.Set("Authorization", "Bearer " + token)
+                transport.Timeout = 240000
+                var client = new Mcp.Client(transport)
+                client.Timeout = 240000
+                client.Initialize("mcp-test", "1.0")
+                out += "server " + client.ServerName + "\n"
+                var names = new List<string>()
+                foreach (t in client.Tools()) { Mcp.Tool tool = t; names.Add(tool.Name) }
+                out += "tools " + ",".Join(names) + "\n"
+                client.Subscribe("spark://state")
+                out += "open " + client.CallTool("open_file", "{\"path\":\"App/main.fire\",\"line\":2}").Text + "\n"
+                out += "read " + client.CallTool("read_document", "{}").Text
+                out += "lines " + client.CallTool("read_document", "{\"path\":\"App/greeter.fire\",\"firstLine\":4,\"lastLine\":4}").Text
+                out += "state " + client.CallTool("spark_state").Text + "\n"
+                out += "files " + client.CallTool("list_files").Text
+                out += "nofile " + client.CallTool("open_file", "{\"path\":\"App/none.fire\"}").IsError + "\n"
+                // an error put in, checked: the check fails with it; taken out again: the check succeeds
+                out += "replace " + client.CallTool("replace_lines", "{\"firstLine\":2,\"lastLine\":2,\"text\":\"print(g.Text(\"}").Text + "\n"
+                var failed = client.CallTool("check")
+                out += "check1 " + failed.Text + "\n"
+                out += "diagnostics " + client.CallTool("get_diagnostics").Text + "\n"
+                out += "replace2 " + client.CallTool("replace_lines", "{\"firstLine\":2,\"lastLine\":2,\"text\":\"print(g.Text() + \\\" via mcp\\\")\"}").Text + "\n"
+                out += "check2 " + client.CallTool("check").Text + "\n"
+                out += "selection " + client.CallTool("get_selection").Text + "\n"
+                out += "run " + client.CallTool("run").Text + "\n"
+                string output = ""
+                var waited = 0
+                while (output.IndexOf("via mcp") < 0 && waited < 120000) {
+                    Sleep(200ms)
+                    waited += 200
+                    output = client.CallTool("get_output").Text
+                }
+                out += "output " + output + "\n"
+                out += "last " + client.CallTool("get_output", "{\"lastLines\":1}").Text + "\n"
+                out += "search " + client.CallTool("search_docs", "{\"query\":\"sort a list\"}").Text
+                out += "doc " + client.CallTool("read_doc", "{\"path\":\"language/07-arrays-and-lists.md\",\"heading\":\"Sorting\"}").Text
+                out += "heads " + client.CallTool("read_doc", "{\"path\":\"language/07-arrays-and-lists.md\"}").Text + "\n"
+                out += "nodoc " + client.CallTool("read_doc", "{\"path\":\"language/arrays.md\"}").Text + "\n"
+                out += "samples " + client.CallTool("list_samples").Text + "\n"
+                out += "samplefiles " + client.CallTool("list_sample_files", "{\"name\":\"HelloWorld\"}").Text + "\n"
+                out += "sample " + client.CallTool("read_sample_file", "{\"name\":\"HelloWorld\"}").Text + "\n"
+                out += "resource " + client.ReadResource("spark://state").IndexOf("\"activeDocument\"") + "\n"
+                out += "replacesel " + client.CallTool("replace_selection", "{\"text\":\"// mcp\\n\"}").Text + "\n"
+                foreach (n in client.Notifications()) { Mcp.Notification note = n; out += "note " + note.Method + " " + note.Params + "\n" }
+                client.Close()
+            } catch (Exception e) { out += "error " + e.Message + "\n" }
+            probe.Text = out
+            probe.Done = true
+            sync probe
+        }
+        Testing.Assert.IsTrue(F1.Until(w, func () on probe => { return Done }, 400000), "the client did not end")
+        var text = probe.Text
+        print(text)
+        Testing.Assert.IsFalse(Fixture.Has(text, "error "), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "anonymous 401\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "server spark\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "tools spark_state,read_document,get_selection,get_diagnostics,open_file,replace_selection,replace_lines,list_files,check,run,stop,get_output,search_docs,read_doc,list_samples,list_sample_files,read_sample_file\n"), text)
+        var main = Fixture.Main(sln)
+        Testing.Assert.IsTrue(Fixture.Has(text, "open Opened " + main + " at line 2.\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "read 1: var g = new Greeter(\"fire\")\n2: print(g.Text())\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "lines 4:     public string Text() { return \"Hello, \" + this.name }\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"solutionName\": \"S\""), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"caretLine\":2"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "files Project App ("), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "nofile True\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "replace Changed main.fire: lines 2..2.\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "check1 The check failed.\nError "), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "diagnostics Error E3000 main.fire:"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "check2 The check succeeded.\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "selection {\"path\":"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "run Started.\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "Hello, fire via mcp"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "search path: language/07-arrays-and-lists.md heading: Sorting - list.Sort() sorts a list in place.\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "doc ## Sorting\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "heads The headings of language/07-arrays-and-lists.md (read one with read_doc and its heading):\n- 07-arrays-and-lists\n- Arrays and lists\n- Sorting\n- Searching\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "nodoc There is no page 'language/arrays.md'. Did you mean: language/07-arrays-and-lists.md\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "HelloWorld: The smallest program."), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "samplefiles HelloWorld (Hello, World): main.fire, src/util.fire\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "sample print(\"HelloWorld\")\n"), text)
+        Testing.Assert.IsFalse(Fixture.Has(text, "resource -1"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "replacesel Changed main.fire at line "), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "note notifications/message {\"level\":\"warning\",\"logger\":\"spark\",\"data\":{\"event\":\"build\",\"what\":\"build\",\"ok\":false"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "\"data\":{\"event\":\"build\",\"what\":\"build\",\"ok\":true,\"errors\":0"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "note notifications/resources/updated {\"uri\":\"spark://state\"}"), text)
+        // the changes went through the editor: not saved, the user can undo them
+        Testing.Assert.IsTrue(w.ActiveDocument.Doc.IsDirty)
+        Testing.Assert.IsTrue(Fixture.Has(Fixture.Editor(w).Code.Text, "// mcp\n"), Fixture.Editor(w).Code.Text)
+        Testing.Assert.AreEqual("var g = new Greeter(\"fire\")\nprint(g.Text())\n", IO.File.ReadAllText(main))
+        Testing.Assert.IsTrue(Fixture.Editor(w).Code.CanUndo)
+        // the client said goodbye: no session is left
+        Testing.Assert.IsTrue(F1.Until(w, func () on w => { return this.Mcp.Clients().Count == 0 }, 10000), "sessions: " + w.Mcp.Clients().Count)
+        // off: the files are gone
+        w.menuMcp.IsChecked = false
+        w.McpServer(w)
+        Testing.Assert.IsFalse(w.Mcp.IsRunning)
+        Testing.Assert.IsFalse(IO.File.Exists(file), "spark-mcp.json stays")
+        Testing.Assert.IsFalse(IO.File.Exists(own), "the file of this spark stays")
+        Testing.Assert.AreEqual(false, w.Settings.Get("spark", "mcpServer", true))
+        Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "MCP server stopped."), w.statusText.Text)
+    }
+
+    [Test "a second server: with a port of its own spark-mcp.json names the one started last; on a port that is taken it does not start (the status bar says why, the files stay those of the first); the setting starts it with the window; the files of a spark that ended are removed"]
+    undefined SecondServer() {
+        var folder = McpFixture.Folder("second")
+        // a spark that ended without removing its file (a process that is not there)
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder, "spark-mcp"))
+        var stale = IO.Path.Combine(folder, "spark-mcp", "2147480000.json")
+        IO.File.WriteAllText(stale, "{\"url\":\"http://127.0.0.1:1/mcp\",\"token\":\"x\",\"pid\":2147480000}")
+        var first = SparkShots.Make("mcp-first")
+        first.Begin(new string[0])
+        first.Settings.Set("spark", "mcpServer", true)
+        first.Mcp.Apply()
+        Testing.Assert.IsTrue(first.Mcp.IsRunning, first.Mcp.Error)
+        Testing.Assert.IsFalse(IO.File.Exists(stale), "the stale file stays")
+        var file = IO.Path.Combine(folder, "spark-mcp.json")
+        Testing.Assert.AreEqual(first.Mcp.Url, McpFixture.Json(file).Get("url"))
+        // the second on the port of the first: refused
+        var second = SparkShots.Make("mcp-second")
+        second.Begin(new string[0])
+        second.Settings.Set("spark", "mcpPort", first.Mcp.Port)
+        second.Settings.Set("spark", "mcpServer", true)
+        second.Mcp.Apply()
+        Testing.Assert.IsFalse(second.Mcp.IsRunning)
+        Testing.Assert.IsTrue(second.Mcp.Error != "", "no reason")
+        Testing.Assert.IsTrue(Fixture.Has(second.statusText.Text, "The MCP server could not start"), second.statusText.Text)
+        Testing.Assert.AreEqual(first.Mcp.Url, McpFixture.Json(file).Get("url"))
+        // a free port: it starts, and spark-mcp.json names it now
+        second.Settings.Set("spark", "mcpPort", 0)
+        second.Mcp.Apply()
+        Testing.Assert.IsTrue(second.Mcp.IsRunning, second.Mcp.Error)
+        Testing.Assert.IsTrue(second.Mcp.Port != first.Mcp.Port)
+        Testing.Assert.AreEqual(second.Mcp.Url, McpFixture.Json(file).Get("url"))
+        // the first still answers
+        var probe = new McpProbe()
+        string url = first.Mcp.Url
+        string token = first.Mcp.Token
+        fire taking probe taking url taking token {
+            string out = ""
+            try {
+                var transport = new Mcp.HttpTransport(url)
+                transport.Headers.Set("Authorization", "Bearer " + token)
+                var client = new Mcp.Client(transport)
+                client.Initialize("second-test")
+                out = client.CallTool("get_diagnostics").Text
+                client.Close()
+            } catch (Exception e) { out = "error " + e.Message }
+            probe.Text = out
+            probe.Done = true
+            sync probe
+        }
+        Testing.Assert.IsTrue(F1.Until(first, func () on probe => { return Done }, 60000), "the client did not end")
+        Testing.Assert.AreEqual("No errors and no warnings.", probe.Text)
+        second.Mcp.Stop()
+        first.Mcp.Stop()
+        Testing.Assert.IsFalse(IO.File.Exists(file))
+        // the setting: a new window starts it at once
+        var third = new SparkApp.MainWindow(new SparkApp.Settings(first.Settings.Folder))
+        Testing.Assert.IsTrue(third.Mcp.IsRunning, third.Mcp.Error)
+        Testing.Assert.IsTrue(third.menuMcp.IsChecked)
+        third.Mcp.Stop()
+    }
+
+    [Test "Tools > Options: the page AI Tools - the MCP server at the start and its port; a port that is no number keeps the dialog open"]
+    undefined OptionsPage() {
+        McpFixture.Folder("options")
+        var w = SparkShots.Make("mcp-options")
+        w.Begin(new string[0])
+        w.Options(w)
+        SparkApp.SettingsDialog d = w.OpenDialog!SparkApp.SettingsDialog
+        var page = d.PageNamed("AI Tools")
+        Testing.Assert.IsTrue(page > 0, "no page")
+        Testing.Assert.IsFalse(d.McpAtStart.IsChecked)
+        Testing.Assert.AreEqual("0", d.McpPort.Text)
+        d.McpPort.Text = "70000"
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == d)
+        Testing.Assert.IsTrue(d.Pages[page].View.Visible)
+        Testing.Assert.IsTrue(Fixture.Has(d.Problem.Text, "65535"), d.Problem.Text)
+        d.McpPort.Text = "0"
+        d.McpAtStart.IsChecked = true
+        d.Press("ok")
+        Testing.Assert.IsTrue(w.OpenDialog == undefined)
+        Testing.Assert.IsTrue(w.Mcp.IsRunning, w.Mcp.Error)
+        Testing.Assert.IsTrue(w.menuMcp.IsChecked)
+        Testing.Assert.AreEqual(true, w.Settings.Get("spark", "mcpServer", false))
+        w.Mcp.Stop()
+    }
+}
